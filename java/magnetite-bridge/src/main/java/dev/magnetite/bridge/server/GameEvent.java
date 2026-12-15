@@ -96,6 +96,7 @@ import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerBedLeaveEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
@@ -117,6 +118,7 @@ import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerItemMendEvent;
 import org.bukkit.event.player.PlayerLevelChangeEvent;
 import org.bukkit.event.player.PlayerLocaleChangeEvent;
+import org.bukkit.event.player.PlayerPickupItemEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerRecipeDiscoverEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
@@ -157,6 +159,7 @@ import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.world.WorldSaveEvent;
 
 /** Game events Rust fires through the up_event slot. Ids match the events module in Rust. */
+@SuppressWarnings("deprecation")
 public enum GameEvent {
     /** Block broken by a player. */
     BLOCK_BREAK(16, BlockBreakEvent::getHandlerList),
@@ -195,7 +198,8 @@ public enum GameEvent {
     /** Dig started. */
     BLOCK_DAMAGE(36, BlockDamageEvent::getHandlerList),
     /** Player picks up an item. */
-    PICKUP_ITEM(32, EntityPickupItemEvent::getHandlerList),
+    PICKUP_ITEM(32, EntityPickupItemEvent::getHandlerList, PlayerPickupItemEvent::getHandlerList,
+            PlayerAttemptPickupItemEvent::getHandlerList),
     /** Player about to enter a bed. */
     BED_ENTER(35, PlayerBedEnterEvent::getHandlerList),
     /** Player arrived in another world. */

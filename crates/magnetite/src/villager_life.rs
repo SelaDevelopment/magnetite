@@ -2,6 +2,8 @@
 
 use crate::game::Game;
 use magnetite_data::entity_data::villager as vdata;
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::mob::brain::{HOME, Note, with_occupied};
 use magnetite_entity::{Aabb, Effect, GameOp, Rng, Vec3, entity_rng, mth, new_mob, spawned};
 use magnetite_protocol::Packet;
@@ -267,14 +269,14 @@ impl Game {
         let Some(kind) = magnetite_data::entities::by_name("minecraft:villager") else {
             return;
         };
-        let Some(mut child) = new_mob(0, kind, at, entity_rng()) else {
+        let Some(child) = new_mob(0, kind, at, entity_rng()) else {
             return;
         };
         // Paper asks the breed event.
-        if !villager_birth_allowed(parents, at, dim) {
+        let Some(mut child) = villager_birth(child, parents, dim) else {
             self.dims.cur.pois.release(bed);
             return;
-        }
+        };
         if let Some(v) = self.entities.get_mut(a) {
             v.apply_age(6000);
         }
@@ -386,9 +388,10 @@ impl Game {
                 continue;
             }
             let pos = Vec3::new(at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
-            if let Some(golem) = new_mob(0, kind, pos, entity_rng()) {
-                self.add_entity(spawned(golem));
-                return true;
+            if let Some(mut golem) = new_mob(0, kind, pos, entity_rng()) {
+                golem.birth.reason = SpawnReason::VillageDefense;
+                let id = self.add_entity(spawned(golem));
+                return self.entities.get(id).is_some();
             }
         }
         false
@@ -400,68 +403,30 @@ type Parents = (
     magnetite_entity::entity_events::Who<'static>,
 );
 
-// The breed and spawn events of a villager baby.
-fn villager_birth_allowed(parents: Parents, at: Vec3, dim: u8) -> bool {
+// The breed and spawn events of a villager baby. None when it is not born.
+fn villager_birth(mut child: Fresh, parents: Parents, dim: u8) -> Option<Fresh> {
     use magnetite_entity::life_events;
     if life_events::listening_breed_tame() {
-        let kid = magnetite_entity::entity_events::Who {
-            id: -1,
-            kind: "minecraft:villager",
-            pos: at.to_array(),
-        };
         let empty = magnetite_protocol::types::ItemStack::empty();
-        if life_events::breed(kid, parents.0, parents.1, None, &empty, 0).is_none() {
-            return false;
-        }
+        let (c, exp) = fresh::show(Some(dim), child, |kid| {
+            let kid = magnetite_entity::entity_events::Who::named(kid);
+            life_events::breed(kid, parents.0, parents.1, None, &empty, 0)
+        })?;
+        exp?;
+        child = c;
     }
-    !crate::plugin_events::spawn(
-        "minecraft:villager",
-        at.to_array(),
-        crate::plugin_events::reason::BREEDING,
-        Some(dim),
-    )
+    let reason = SpawnReason::Breeding;
+    crate::plugin_events::spawn(child, reason, Some(dim))
 }
 
 #[cfg(test)]
 mod tests {
     use crate::entities::{LeaseView, TileOut};
-    use crate::game::Shared;
-    use crate::game::test_server::TestServer;
+    use crate::game::test_server::{TestServer, on_tile};
     use magnetite_entity::{Level, Vec3};
-    use magnetite_lattice::{TileLease, TilePos};
     use magnetite_text::Component;
     use magnetite_world::ChunkPos;
     use std::sync::Mutex;
-
-    // Runs work on the tile of a player with a lease.
-    fn on_tile(s: &mut TestServer, pid: i32, f: &(dyn Fn(&mut TileLease<'_>, &Shared<'_>) + Sync)) {
-        let world = s.game.world_info();
-        let g = &mut s.game;
-        let at = g.entities.get(pid).expect("player").pos;
-        let tile = TilePos::of_chunk(ChunkPos::new(
-            at.x.floor() as i32 >> 4,
-            at.z.floor() as i32 >> 4,
-        ));
-        let shared = Shared {
-            entities: &g.entities,
-            tick: g.tick,
-            chat_in: &g.chat_in,
-            commands: &g.commands,
-            suggestions: &g.suggestions,
-            bridge: g.bridge.as_ref(),
-            lending: &g.lending,
-            out: &g.tile_out,
-            world,
-            spawn: &g.mob_spawn,
-            lists: &g.lists,
-            sim: &g.sim_set,
-            pois: &g.dims.cur.pois,
-            scoreboard: &g.world.cmd.scoreboard,
-        };
-        let tiles = g.lattice.colorize([tile]);
-        g.lattice
-            .run_stage(&mut g.chunks, &tiles, |lease| f(lease, &shared));
-    }
 
     // Clicks the villager and opens its trading screen when it offers one.
     fn click(s: &mut TestServer, pid: i32, vid: i32) -> bool {

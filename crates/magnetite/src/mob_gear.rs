@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use magnetite_block::Level as _;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Effect, Vec3};
 
 // Shared read of an entity.
@@ -423,7 +424,7 @@ pub(crate) fn try_copper_golem(game: &mut Game, pos: [i32; 3]) -> bool {
         f64::from(pos[1]) + 0.05,
         f64::from(pos[2]) + 0.5,
     ];
-    let golem = game.summon("minecraft:copper_golem", at);
+    let golem = game.spawn_kind("minecraft:copper_golem", at, SpawnReason::BuildCopperGolem);
     if let Some(id) = golem {
         if let Some(e) = game.entities.get_mut(id) {
             e.yaw = 0.0;

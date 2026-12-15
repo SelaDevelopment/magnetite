@@ -5,6 +5,7 @@ use crate::game::{Game, GameEntity};
 use magnetite_block::sculk::{self, SculkCall};
 use magnetite_block::{Level, Pos};
 use magnetite_command::GameMode;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::gameevent::{
     Emission, GameEvent, Source, center, containing, in_listener_range,
 };
@@ -913,7 +914,7 @@ impl Game {
             if !clear {
                 continue;
             }
-            if let Some(id) = self.summon(kind.name, at) {
+            if let Some(id) = self.spawn_kind(kind.name, at, SpawnReason::Natural) {
                 let mut fx = Vec::new();
                 if let Some(w) = self.entities.get_mut(id) {
                     w.warden_emerge(&mut fx);

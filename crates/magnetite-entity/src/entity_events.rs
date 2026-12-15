@@ -134,6 +134,15 @@ impl Who<'static> {
         }
     }
 
+    /// An entity plugins are asked about before it spawns.
+    pub fn named(n: crate::projectile_hooks::Named<'static>) -> Self {
+        Self {
+            id: n.id,
+            kind: n.kind,
+            pos: n.pos.to_array(),
+        }
+    }
+
     /// The entity itself.
     pub fn of<P>(e: &Entity<P>) -> Self {
         Self {

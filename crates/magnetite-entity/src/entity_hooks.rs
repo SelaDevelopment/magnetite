@@ -1,0 +1,120 @@
+// Events about entities that are pushed.
+
+use crate::entity::Entity;
+use crate::math::Vec3;
+use crate::plugin_hooks::{self as hooks, Payload, ids};
+
+/// Who pushes an entity and why.
+#[derive(Debug, Clone, Copy)]
+pub struct Push {
+    /// The entity behind the push.
+    pub by: Option<i32>,
+    /// Name of the cause.
+    pub cause: &'static str,
+}
+
+impl Push {
+    /// A push with a cause.
+    pub const fn new(by: Option<i32>, cause: &'static str) -> Self {
+        Self { by, cause }
+    }
+
+    /// The push of taking damage.
+    pub const fn damage(by: Option<i32>) -> Self {
+        match by {
+            Some(_) => Self::new(by, "ENTITY_ATTACK"),
+            None => Self::new(None, "DAMAGE"),
+        }
+    }
+}
+
+impl Payload {
+    /// Appends an entity with its type and position.
+    pub fn who<P>(&mut self, e: &Entity<P>) -> &mut Self {
+        self.entity(e.id, e.kind.name, e.pos.to_array())
+    }
+}
+
+/// What plugins leave of a push that adds to the velocity.
+pub fn push<P>(e: &Entity<P>, why: Push, strength: f64, add: Vec3) -> Option<Vec3> {
+    let Some(mut a) = hooks::fire(ids::KNOCKBACK, |p| {
+        p.who(e)
+            .int(why.by.unwrap_or(-1))
+            .str(why.cause)
+            .double(strength)
+            .vec(add.to_array());
+    }) else {
+        return Some(add);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    match (a.double(), a.double(), a.double()) {
+        (Some(x), Some(y), Some(z)) => Some(Vec3::new(x, y, z)),
+        _ => Some(add),
+    }
+}
+
+/// True when plugins let a player tie an entity to a holder.
+pub fn may_leash<P, Q>(e: &Entity<P>, holder: &Entity<Q>, player: i32) -> bool {
+    may_leash_at(e, (holder.id, holder.kind.name, holder.pos), player)
+}
+
+/// True when plugins let a player tie an entity to a holder that may not exist yet.
+pub fn may_leash_at<P>(e: &Entity<P>, holder: (i32, &str, Vec3), player: i32) -> bool {
+    !hooks::cancelled(ids::LEASH, |p| {
+        p.who(e)
+            .entity(holder.0, holder.1, holder.2.to_array())
+            .int(player);
+    })
+}
+
+/// Whether a lead that comes off drops.
+pub fn unleash<P>(e: &Entity<P>, reason: &str, player: Option<i32>, drop: bool) -> Option<bool> {
+    if e.leash.is_none() {
+        return Some(drop);
+    }
+    let Some(mut a) = hooks::fire(ids::UNLEASH, |p| {
+        p.who(e)
+            .str(reason)
+            .int(player.unwrap_or(-1))
+            .int(i32::from(drop));
+    }) else {
+        return Some(drop);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    Some(a.int().map_or(drop, |d| d != 0))
+}
+
+/// The color plugins leave a player to dye an entity in.
+pub fn dye<P>(e: &Entity<P>, player: i32, color: u8) -> Option<u8> {
+    let Some(mut a) = hooks::fire(ids::DYE, |p| {
+        p.who(e).int(player).int(i32::from(color));
+    }) else {
+        return Some(color);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    Some(a.int().map_or(color, |c| c as u8 & 15))
+}
+
+/// Tells plugins that an entity joined the world of this thread.
+pub fn added<P>(e: &Entity<P>) {
+    hooks::fire(ids::ADD_TO_WORLD, |p| {
+        p.who(e);
+    });
+}
+
+/// Tells plugins that an entity is about to leave the world of this thread.
+pub fn removed<P>(e: &Entity<P>) {
+    hooks::fire(ids::REMOVE_FROM_WORLD, |p| {
+        p.who(e);
+    });
+}
+
+#[cfg(test)]
+#[path = "entity_hooks_tests.rs"]
+mod entity_hooks_tests;

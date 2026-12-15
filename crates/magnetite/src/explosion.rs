@@ -5,6 +5,7 @@ use crate::game::Game;
 use magnetite_block::{Level as _, flags};
 use magnetite_data::block_data::explosion_resistance;
 use magnetite_data::blocks::{self, Fluid};
+use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::{
     Aabb, BlockView, DamageSource, Effect, Explosion, ExplosionInteraction, Rng, Vec3, clip_blocks,
     mth, sound_id,
@@ -466,6 +467,13 @@ impl Game {
             let push = dir * power;
             // Passengers stay in their seat.
             let pushed = e.vehicle.is_none();
+            let why = Push::new(ex.source, "EXPLOSION");
+            let asks = pushed && power > 0.0 && !creative;
+            let push = if asks {
+                entity_hooks::push(e, why, power, push).unwrap_or(Vec3::ZERO)
+            } else {
+                push
+            };
             if is_player {
                 if !creative {
                     if pushed {

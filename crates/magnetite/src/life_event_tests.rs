@@ -1,9 +1,10 @@
-// Jump, gear, totem, shear, spawn point and item use events through the fake hooks.
+// Events about players and their items through the fake hooks.
 
 use super::*;
-use crate::game::test_server::TestServer;
+use crate::entities::TileOut;
+use crate::game::test_server::{TestServer, on_tile};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake};
-use magnetite_entity::{DamageSource, Effect};
+use magnetite_entity::{DamageSource, Effect, Rng, new_item};
 use magnetite_inventory::stack::item_id;
 use magnetite_world::ChunkPos;
 
@@ -195,4 +196,116 @@ fn letting_go_of_an_item_tells_its_ticks() {
     assert_eq!(r.int(), Some(7));
     assert_eq!(r.item().unwrap().item, item_id("minecraft:bow"));
     assert_eq!(r.int(), Some(15));
+}
+
+#[test]
+fn plugins_move_and_refuse_what_a_player_picks() {
+    let item = stack("minecraft:stone");
+    let what = Pick::Block([1, 64, 1], false);
+    assert_eq!(pick(7, what, &item, 3, Some(20)), Some((3, Some(20))));
+    fake::listen();
+    assert_eq!(pick(7, what, &item, 3, Some(20)), Some((3, Some(20))));
+    fake::answer_with(ids::PICK, 0, |p| {
+        p.int(8).int(-1);
+    });
+    assert_eq!(pick(7, what, &item, 3, Some(20)), Some((8, None)));
+    // A slot outside the hotbar changes nothing.
+    fake::answer_with(ids::PICK, 0, |p| {
+        p.int(40).int(99);
+    });
+    let pig = Pick::Entity((5, "minecraft:pig", [1.0; 3]), true);
+    assert_eq!(pick(7, pig, &item, 3, Some(20)), Some((3, None)));
+    fake::answer(ids::PICK, vec![CANCELLED]);
+    assert_eq!(pick(7, what, &item, 3, None), None);
+    fake::clear_answers();
+}
+
+#[test]
+fn plugins_choose_what_a_broken_block_drops() {
+    let drop = |id: i32| {
+        new_item(
+            id,
+            Vec3::ZERO,
+            stack("minecraft:stone"),
+            None,
+            10,
+            Rng::new(1),
+        )
+    };
+    fake::listen();
+    let gold = stack("minecraft:gold_ingot");
+    fake::answer_with(ids::BLOCK_DROPS, 0, |p| {
+        p.int(2).int(22).item(&gold).int(99).item(&gold);
+    });
+    let left = block_drops(7, [1, 64, 1], 1, vec![drop(21), drop(22)]);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, 22);
+    assert_eq!(left[0].item().unwrap().stack, gold);
+    fake::answer(ids::BLOCK_DROPS, vec![CANCELLED]);
+    assert!(block_drops(7, [1, 64, 1], 1, vec![drop(21)]).is_empty());
+    fake::clear_answers();
+}
+
+#[test]
+fn plugins_change_and_stop_a_cooldown() {
+    let pearl = "minecraft:ender_pearl";
+    assert_eq!(cooldown(7, pearl, pearl, 20), Some(20));
+    fake::listen();
+    fake::answer_with(ids::COOLDOWN, 0, |p| {
+        p.int(-5);
+    });
+    assert_eq!(cooldown(7, pearl, pearl, 20), Some(0));
+    fake::answer(ids::COOLDOWN, vec![CANCELLED]);
+    assert_eq!(cooldown(7, pearl, pearl, 20), None);
+    fake::clear_answers();
+}
+
+// Uses the held item on a mob while plugins may refuse to dye it.
+fn click(s: &mut TestServer, id: i32, mob: i32, refuse: bool) {
+    on_tile(s, id, &|lease, shared| {
+        if refuse {
+            fake::listen();
+            fake::answer(ids::DYE, vec![CANCELLED]);
+        }
+        // Safe because the test runs this one tile alone.
+        let p = unsafe { shared.entities.get_unchecked(id) }.expect("player");
+        let mut out = TileOut::new(2, lease.tile());
+        crate::mobs::interact(lease, shared, p, mob, &mut out.effects);
+        fake::clear_answers();
+    });
+}
+
+fn hold(s: &mut TestServer, id: i32, name: &str) {
+    let sim = s.game.entities.get_mut(id).unwrap().player_mut().unwrap();
+    let slot = sim.inventory.selected;
+    sim.inventory.slots[slot] = ItemStack::new(item_id(name), 4);
+}
+
+#[test]
+fn owners_dye_the_collars_of_their_pets() {
+    use magnetite_data::entity_data::wolf;
+    use magnetite_protocol::types::MetaValue;
+    let (mut s, id) = server("event-collar");
+    let (at, owner) = {
+        let p = s.game.entities.get(id).unwrap();
+        (p.pos.to_array(), p.uuid)
+    };
+    let pet = s.game.summon("minecraft:wolf", at).unwrap();
+    let collar = |s: &mut TestServer| {
+        let e = s.game.entities.get(pet).unwrap();
+        match e.meta.get(wolf::DATA_COLLAR_COLOR.index) {
+            Some(MetaValue::Int(c)) => *c,
+            _ => 14,
+        }
+    };
+    hold(&mut s, id, "minecraft:blue_dye");
+    click(&mut s, id, pet, false);
+    assert_eq!(collar(&mut s), 14, "a wild wolf has no collar");
+    let e = s.game.entities.get_mut(pet).unwrap();
+    assert!(e.tame(id));
+    e.set_owner_uuid(owner);
+    click(&mut s, id, pet, true);
+    assert_eq!(collar(&mut s), 14);
+    click(&mut s, id, pet, false);
+    assert_eq!(collar(&mut s), 11);
 }

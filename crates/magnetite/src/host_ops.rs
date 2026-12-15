@@ -658,21 +658,9 @@ impl Game {
         self.apply_entity_api_ops();
     }
 
-    // Puts an entity a plugin spawned into the world.
-    fn spawn_pending(&mut self, dim: u8, e: Box<crate::game::GameEntity>) {
-        let pos = e.pos.to_array();
-        let kind = e.kind.name;
-        // Items and projectiles fire their own event when they join the world.
-        if crate::spawn_hooks::own_event(kind)
-            || !crate::plugin_events::spawn(
-                kind,
-                pos,
-                crate::plugin_events::reason::CUSTOM,
-                Some(dim),
-            )
-        {
-            self.with_dim(dim, |g| g.add_entity(*e));
-        }
+    /// Puts an entity a plugin spawned into its world.
+    pub(crate) fn spawn_pending(&mut self, dim: u8, e: Box<crate::game::GameEntity>) {
+        self.with_dim(dim, |g| g.add_entity(*e));
     }
 
     /// Puts entities plugins spawned earlier in this window into the world at once.

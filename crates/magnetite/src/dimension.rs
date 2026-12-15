@@ -1,6 +1,7 @@
 // Every loaded world side by side.
 
 use crate::game::{Game, GameEntity, run_tiles, teleport};
+use crate::life_events::Respawning;
 use crate::native_plugins::Stage;
 use crate::view::Outgoing;
 use magnetite_anvil::ChunkStorage;
@@ -1287,6 +1288,7 @@ impl Game {
 
     // Takes an entity out of the chunk list of the active world.
     fn detach(&mut self, id: i32) {
+        self.tell_removed(id);
         let Some(e) = self.ent(id) else {
             return;
         };
@@ -1309,6 +1311,7 @@ impl Game {
             c.inner_mut().entities.push(id);
         }
         self.mob_spawn.added(kind);
+        self.tell_added(id);
     }
 
     /// Spawn info for the dimension change packet of the active world.
@@ -1450,22 +1453,43 @@ impl Game {
         if !ok {
             return;
         }
-        let (dim, pos, angle, _) = self.respawn_target(id);
-        let a = Arrival {
+        let (dim, pos, angle, invalid) = self.respawn_target(id);
+        let saved = self
+            .entities
+            .get_mut(id)
+            .and_then(crate::survival::state)
+            .is_some_and(|s| s.spawn.is_some());
+        let mut at = Respawning {
             dim,
             pos,
+            yaw: angle,
+            pitch: 0.0,
+            bed: saved && !invalid,
+            anchor: false,
+            reason: "END_PORTAL",
+        };
+        if let Some(moved) = crate::plugin_events::respawn(id, &at)
+            && self.worlds.contains(moved.dim)
+        {
+            at = moved;
+        }
+        let a = Arrival {
+            dim: at.dim,
+            pos: at.pos,
             yaw: 0.0,
             pitch: 0.0,
             keep: 3,
         };
         if let Some(e) = self.entities.get_mut(id) {
-            e.yaw = angle;
+            e.yaw = at.yaw;
+            e.pitch = at.pitch;
         }
         let here = self.dims.active;
         if self.dim_of(id) != self.dims.active {
             self.enter(self.dim_of(id));
         }
         self.move_to(id, &a);
+        crate::life_events::respawned(id, &at);
         self.enter(here);
     }
 
@@ -1656,7 +1680,7 @@ impl Game {
     }
 
     /// Moves a dead player into another world without packets.
-    fn silent_move(&mut self, id: i32, dim: u8) {
+    pub(crate) fn silent_move(&mut self, id: i32, dim: u8) {
         let from = self.dim_of(id);
         self.enter(from);
         self.detach(id);
@@ -1672,6 +1696,7 @@ impl Game {
         if let Some(k) = kind {
             self.mob_spawn.added(k);
         }
+        self.tell_added(id);
     }
 
     /// Teleports an entity to a position in a named dimension.

@@ -2,6 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use magnetite_block::flags;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::enchant_fx::{Fired, level_field};
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
 use magnetite_entity::{
@@ -129,7 +130,7 @@ fn run(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
                 return;
             }
             let pick = &kinds[rng.next_int(kinds.len() as i32) as usize];
-            game.summon(pick, f.pos.to_array());
+            game.spawn_kind(pick, f.pos.to_array(), SpawnReason::Enchantment);
         }
         "run_function" => {
             if let Some(func) = effect.get("function").and_then(Value::as_str) {

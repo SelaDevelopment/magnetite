@@ -7,16 +7,12 @@ import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.StateBlockData;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityType;
-import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
@@ -158,46 +154,12 @@ final class EventIn {
         return w.i64(Double.doubleToLongBits(v));
     }
 
-    static int stateOf(BlockState state) {
-        return StateBlockData.stateOf(state.getBlockData());
+    /** Reads an item entity and its stack. */
+    @Nullable EventItem itemEntity() {
+        return EventItem.of(entity(), item());
     }
 
-    // An item entity view over an entity.
-    static Item itemEntity(@Nullable Entity base, ItemStack stack) {
-        ItemStack[] held = {stack};
-        return (Item) Proxy.newProxyInstance(Item.class.getClassLoader(), new Class<?>[] {Item.class},
-                (proxy, method, args) -> {
-                    switch (method.getName()) {
-                        case "getItemStack" -> {
-                            return held[0];
-                        }
-                        case "setItemStack" -> {
-                            held[0] = (ItemStack) args[0];
-                            return null;
-                        }
-                        case "getType" -> {
-                            return EntityType.ITEM;
-                        }
-                        case "hashCode" -> {
-                            return System.identityHashCode(proxy);
-                        }
-                        case "equals" -> {
-                            return proxy == args[0];
-                        }
-                        case "toString" -> {
-                            return "EventItem{" + held[0] + "}";
-                        }
-                        default -> {
-                            if (base == null) {
-                                throw new UnsupportedOperationException("Item." + method.getName());
-                            }
-                            try {
-                                return method.invoke(base, args);
-                            } catch (InvocationTargetException e) {
-                                throw e.getCause();
-                            }
-                        }
-                    }
-                });
+    static int stateOf(BlockState state) {
+        return StateBlockData.stateOf(state.getBlockData());
     }
 }

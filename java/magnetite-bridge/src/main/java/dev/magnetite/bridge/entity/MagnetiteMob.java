@@ -6,6 +6,7 @@ import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.registry.Unimplemented;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -25,8 +26,10 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -150,14 +153,9 @@ public final class MagnetiteMob implements InvocationHandler {
         return make(rec, true);
     }
 
-    private static int dimOf(World world) {
-        List<World> worlds = Bukkit.getWorlds();
-        for (int i = 0; i < worlds.size(); i++) {
-            if (worlds.get(i) == world) {
-                return i;
-            }
-        }
-        return 0;
+    /** Returns the Rust index of a world. */
+    public static int dimOf(World world) {
+        return world instanceof MagnetiteWorld known ? known.rustId() : 0;
     }
 
     /** Wraps an entity from a record Rust wrote. */
@@ -208,14 +206,31 @@ public final class MagnetiteMob implements InvocationHandler {
         return spawn(at, type.getKey().toString(), null);
     }
 
+    /** Spawns an entity with the reason its spawn event tells. */
+    public static @Nullable Entity spawn(Location at, EntityType type, CreatureSpawnEvent.SpawnReason reason) {
+        return spawn(at, type.getKey().toString(), null, reason);
+    }
+
+    /** The spawn reason with this name. */
+    public static CreatureSpawnEvent.SpawnReason spawnReason(String name) {
+        try {
+            return CreatureSpawnEvent.SpawnReason.valueOf(name);
+        } catch (IllegalArgumentException e) {
+            return CreatureSpawnEvent.SpawnReason.DEFAULT;
+        }
+    }
+
     /** Spawns an entity from saved network NBT and returns it at once. */
     public static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data) {
+        return spawn(at, typeKey, data, CreatureSpawnEvent.SpawnReason.CUSTOM);
+    }
+
+    private static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data,
+            CreatureSpawnEvent.SpawnReason reason) {
         World w = at.getWorld();
         Wire.Writer in = new Wire.Writer().text(typeKey);
         dbl(dbl(dbl(in, at.getX()), at.getY()), at.getZ());
-        if (data != null) {
-            in.bytes(data);
-        }
+        in.bytes(data == null ? new byte[0] : data).text(reason.name());
         HostCall.Result r = HostCall.call(HostCall.MOB_SPAWN, w == null ? 0 : dimOf(w), in.toBytes());
         return r.ok() ? make(Rec.read(r.reader()), false) : null;
     }
@@ -299,9 +314,8 @@ public final class MagnetiteMob implements InvocationHandler {
     }
 
     private World world() {
-        List<World> worlds = Bukkit.getWorlds();
-        int dim = rec().dim();
-        return worlds.get(dim >= 0 && dim < worlds.size() ? dim : 0);
+        World world = MagnetiteWorld.byRustId(rec().dim());
+        return world == null ? Bukkit.getWorlds().getFirst() : world;
     }
 
     private static Wire.Writer dbl(Wire.Writer w, double v) {
@@ -649,7 +663,12 @@ public final class MagnetiteMob implements InvocationHandler {
                 return rec().age();
             }
             case "getName" -> {
-                return type.getKey().getKey();
+                String custom = rec().name();
+                if (!custom.isEmpty()) {
+                    return Text.toLegacy(Text.fromJson(custom));
+                }
+                return proxy instanceof Item item ? EntityNames.of(item.getItemStack())
+                        : EntityNames.of(type.getKey().getKey());
             }
             case "customName" -> {
                 if (count == 1) {
@@ -730,8 +749,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return id;
             }
             case "equals" -> {
-                return proxy == a[0] || id >= 0 && a[0] != null && Proxy.isProxyClass(a[0].getClass())
-                        && Proxy.getInvocationHandler(a[0]) instanceof MagnetiteMob other && other.id == id;
+                return proxy == a[0] || id >= 0 && a[0] instanceof Entity other && other.getEntityId() == id;
             }
             case "toString" -> {
                 return "MagnetiteMob{" + type.getKey() + " #" + id + "}";

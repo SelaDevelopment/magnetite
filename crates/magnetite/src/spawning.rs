@@ -5,6 +5,7 @@ use groups::{Ctx, Group};
 use magnetite_data::blocks;
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_entity::IdBuild;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Aabb, BlockView, Effect, Level, Rng, Vec3, collect_boxes, mth, new_mob};
 use magnetite_lattice::TileLease;
 use magnetite_world::{Chunk, ChunkPos};
@@ -885,14 +886,10 @@ fn spawn_in_chunk(
             };
             groups::finalize(&mut mob, &mut group, &mut cx);
             let extra = cx.out;
-            if crate::plugin_events::spawn(
-                mob.kind.name,
-                mob.pos.to_array(),
-                crate::plugin_events::reason::NATURAL,
-                None,
-            ) {
+            let reason = SpawnReason::Natural;
+            let Some(mob) = crate::plugin_events::spawn(mob, reason, None) else {
                 continue;
-            }
+            };
             if let Some(c) = cost_at(level, kind.id, p) {
                 state.fresh.lock().push((p, c.charge));
             }

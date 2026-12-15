@@ -25,7 +25,6 @@ import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
 import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -99,6 +98,7 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerBedLeaveEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -106,6 +106,7 @@ import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerPickupItemEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
@@ -335,18 +336,21 @@ final class GameEvents {
         return hand == 0 ? EquipmentSlot.HAND : EquipmentSlot.OFF_HAND;
     }
 
-    // Block break, result cancel, drop items and the exp or minus one.
+    // Player, block, state and exp. Result cancel, drop items and the exp.
     private byte[] blockBreak(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         Block block = block(in.i32(), in.i32(), in.i32());
+        in.i32();
+        int exp = in.i32();
         if (p == null) {
             return NONE;
         }
         BlockBreakEvent event = new BlockBreakEvent(block, p);
+        event.setExpToDrop(exp);
         server.plugins().callEvent(event);
         Wire.Writer out = new Wire.Writer();
         out.raw(new byte[] {event.isCancelled() ? CANCELLED : 0});
-        out.i32(event.isDropItems() ? 1 : 0).i32(event.getExpToDrop() != 0 ? event.getExpToDrop() : -1);
+        out.i32(event.isDropItems() ? 1 : 0).i32(event.getExpToDrop());
         return out.toBytes();
     }
 
@@ -402,15 +406,32 @@ final class GameEvents {
         return (block ? 2 : 0) | (item ? 4 : 0) | (block && item ? CANCELLED : 0);
     }
 
+    // The stack of an item entity before the id and the place of it.
+    private @Nullable EventItem itemEntity(@Nullable MagnetitePlayer p, Wire.Reader in) {
+        ItemStack stack = item(in);
+        int id = in.i32();
+        double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
+            Double.longBitsToDouble(in.i64())};
+        return p == null ? null : EventItem.of(MagnetiteMob.ref(id, "minecraft:item", p.getWorld(), at), stack);
+    }
+
+    // Player and item entity. Result cancel and the changed stack.
     private byte[] drop(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
-        ItemStack stack = item(in);
-        if (p == null) {
+        EventItem item = itemEntity(p, in);
+        if (p == null || item == null) {
             return NONE;
         }
-        PlayerDropItemEvent event = new PlayerDropItemEvent(p, DroppedItem.of(server.world(), p.getLocation(), stack));
+        PlayerDropItemEvent event = new PlayerDropItemEvent(p, item.view());
         server.plugins().callEvent(event);
-        return flags(event.isCancelled());
+        return changed(event.isCancelled(), item);
+    }
+
+    private static byte[] changed(boolean cancelled, EventItem item) {
+        boolean other = item.changed();
+        byte[] stack = item.answer();
+        Wire.Writer out = EventIn.result(cancelled, other ? 2 : 0);
+        return other ? out.bytes(stack).toBytes() : out.toBytes();
     }
 
     private byte[] toggle(Wire.Reader in, boolean sneak) {
@@ -505,12 +526,13 @@ final class GameEvents {
     private byte[] damage(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         Block block = block(in.i32(), in.i32(), in.i32());
+        BlockFace face = face(in.i32());
         ItemStack stack = item(in);
         boolean insta = in.i32() != 0;
         if (p == null) {
             return NONE;
         }
-        BlockDamageEvent event = new BlockDamageEvent(p, block, stack, insta);
+        BlockDamageEvent event = new BlockDamageEvent(p, block, face, stack, insta);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
                 .i32(event.getInstaBreak() ? 1 : 0).toBytes();
@@ -535,17 +557,41 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    // Player.
+    // Player, item entity and the count that does not fit. Result cancel and the changed stack.
     private byte[] pickup(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
-        ItemStack stack = item(in);
-        if (p == null) {
+        EventItem item = itemEntity(p, in);
+        int left = in.i32();
+        if (p == null || item == null) {
             return NONE;
         }
-        EntityPickupItemEvent event = new EntityPickupItemEvent(p,
-                DroppedItem.of(server.world(), p.getLocation(), stack), 0);
+        PlayerAttemptPickupItemEvent attempt = new PlayerAttemptPickupItemEvent(p, item.view(), left);
+        server.plugins().callEvent(attempt);
+        ItemStack whole = item.stack();
+        int fits = whole.getAmount() - left;
+        if (attempt.isCancelled() || fits <= 0) {
+            return changed(attempt.isCancelled(), item);
+        }
+        // These events show only what fits.
+        ItemStack part = whole.asQuantity(fits);
+        item.put(part.clone());
+        boolean cancelled = refused(p, item, left);
+        if (item.stack().equals(part)) {
+            item.put(whole);
+        }
+        return changed(cancelled, item);
+    }
+
+    private boolean refused(MagnetitePlayer p, EventItem item, int left) {
+        PlayerPickupItemEvent old = new PlayerPickupItemEvent(p, item.view(), left);
+        old.setCancelled(!p.getCanPickupItems());
+        server.plugins().callEvent(old);
+        if (old.isCancelled()) {
+            return true;
+        }
+        EntityPickupItemEvent event = new EntityPickupItemEvent(p, item.view(), left);
         server.plugins().callEvent(event);
-        return flags(event.isCancelled());
+        return event.isCancelled();
     }
 
     // The mob snapshot at the start of a mob event.
@@ -730,38 +776,17 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    private static CreatureSpawnEvent.SpawnReason reason(int id) {
-        return switch (id) {
-            case 0 -> CreatureSpawnEvent.SpawnReason.NATURAL;
-            case 1 -> CreatureSpawnEvent.SpawnReason.SPAWNER_EGG;
-            case 2 -> CreatureSpawnEvent.SpawnReason.BREEDING;
-            case 3 -> CreatureSpawnEvent.SpawnReason.COMMAND;
-            case 4 -> CreatureSpawnEvent.SpawnReason.SPAWNER;
-            case 5 -> CreatureSpawnEvent.SpawnReason.CUSTOM;
-            case 6 -> CreatureSpawnEvent.SpawnReason.CHUNK_GEN;
-            case 7 -> CreatureSpawnEvent.SpawnReason.DROWNED;
-            case 8 -> CreatureSpawnEvent.SpawnReason.INFECTION;
-            case 9 -> CreatureSpawnEvent.SpawnReason.CURED;
-            case 10 -> CreatureSpawnEvent.SpawnReason.PIGLIN_ZOMBIFIED;
-            case 11 -> CreatureSpawnEvent.SpawnReason.SHEARED;
-            case 12 -> CreatureSpawnEvent.SpawnReason.METAMORPHOSIS;
-            case 13 -> CreatureSpawnEvent.SpawnReason.FROZEN;
-            case 14 -> CreatureSpawnEvent.SpawnReason.LIGHTNING;
-            default -> CreatureSpawnEvent.SpawnReason.DEFAULT;
-        };
-    }
-
     // Result bit of a spawn by a spawner.
     private static final byte SPAWNER_CANCELLED = 2;
 
-    // Entity type, spawn reason, world, position and spawner. Result cancel or the spawner bit.
+    // Entity type, spawn reason, world, position, id and spawner. Result cancel or the spawner bit.
     private byte[] spawn(Wire.Reader in) {
         String type = in.text();
-        int reason = in.i32();
+        CreatureSpawnEvent.SpawnReason reason = MagnetiteMob.spawnReason(in.text());
         int dim = in.i32();
         double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
             Double.longBitsToDouble(in.i64())};
-        Entity entity = MagnetiteMob.embryo(type, server.world(dim), at);
+        Entity entity = MagnetiteMob.ref(in.i32(), type, server.world(dim), at);
         if (entity == null) {
             return NONE;
         }
@@ -781,8 +806,7 @@ final class GameEvents {
             }
         }
         if (entity instanceof LivingEntity living) {
-            CreatureSpawnEvent event = new CreatureSpawnEvent(living,
-                    reason(reason));
+            CreatureSpawnEvent event = new CreatureSpawnEvent(living, reason);
             server.plugins().callEvent(event);
             return flags(event.isCancelled());
         }
@@ -1249,23 +1273,30 @@ final class GameEvents {
     // Result bit 2 when a listener moved the respawn point.
     private byte[] respawn(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
+        World world = server.world(in.i32());
         double x = Double.longBitsToDouble(in.i64());
         double y = Double.longBitsToDouble(in.i64());
         double z = Double.longBitsToDouble(in.i64());
+        float yaw = (float) Double.longBitsToDouble(in.i64());
+        float pitch = (float) Double.longBitsToDouble(in.i64());
         boolean bed = in.i32() != 0;
+        boolean anchor = in.i32() != 0;
+        PlayerRespawnEvent.RespawnReason reason = EventIn.named(PlayerRespawnEvent.RespawnReason.class, in.text(),
+                PlayerRespawnEvent.RespawnReason.DEATH);
         if (p == null) {
             return NONE;
         }
-        Location at = new Location(server.world(), x, y, z);
-        PlayerRespawnEvent event = new PlayerRespawnEvent(p, at, bed, false, false,
-                PlayerRespawnEvent.RespawnReason.DEATH);
+        Location at = new Location(world, x, y, z, yaw, pitch);
+        PlayerRespawnEvent event = new PlayerRespawnEvent(p, at.clone(), bed, anchor, false, reason);
         server.plugins().callEvent(event);
         Location to = event.getRespawnLocation();
-        boolean moved = to.getX() != x || to.getY() != y || to.getZ() != z;
-        Wire.Writer out = new Wire.Writer().raw(new byte[] {moved ? (byte) 2 : 0});
-        out.i64(Double.doubleToLongBits(to.getX())).i64(Double.doubleToLongBits(to.getY()))
-                .i64(Double.doubleToLongBits(to.getZ()));
-        return out.toBytes();
+        if (to.equals(at)) {
+            return NONE;
+        }
+        World into = to.getWorld() == null ? world : to.getWorld();
+        Wire.Writer out = EventIn.result(false, 2).i32(MagnetiteMob.dimOf(into));
+        EventIn.dbl(EventIn.dbl(EventIn.dbl(out, to.getX()), to.getY()), to.getZ());
+        return EventIn.dbl(EventIn.dbl(out, to.getYaw()), to.getPitch()).toBytes();
     }
 
     // Menus
@@ -1516,27 +1547,5 @@ final class GameEvents {
         server.plugins().callEvent(new TradeResultUpdateEvent(view, recipe,
                 result.getType().isAir() ? null : result));
         return NONE;
-    }
-
-    /** A dropped item stack for events. */
-    private static final class DroppedItem {
-        static Item of(World world, Location at, ItemStack stack) {
-            UUID id = UUID.randomUUID();
-            return (Item) Proxy.newProxyInstance(Item.class.getClassLoader(),
-                    new Class<?>[] {Item.class}, (proxy, method, args) -> switch (method.getName()) {
-                        case "getItemStack" -> stack;
-                        case "getLocation" -> at.clone();
-                        case "getWorld" -> world;
-                        case "getUniqueId" -> id;
-                        case "getEntityId" -> -1;
-                        case "getType" -> EntityType.ITEM;
-                        case "isValid" -> true;
-                        case "isDead" -> false;
-                        case "hashCode" -> id.hashCode();
-                        case "equals" -> proxy == args[0];
-                        case "toString" -> "DroppedItem{" + stack + "}";
-                        default -> throw new UnsupportedOperationException("Item." + method.getName());
-                    });
-        }
     }
 }

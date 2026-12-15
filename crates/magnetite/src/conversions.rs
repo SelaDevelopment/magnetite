@@ -1,39 +1,37 @@
 // Mobs turning into other mobs on the game side.
 
 use crate::game::{Game, GameEntity};
-use crate::plugin_events::reason as spawn;
 use magnetite_data::entity_data::mushroom_cow;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_events::{self, Burner, Who};
+use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::life_events::{self, reason};
 use magnetite_entity::mob::convert::{self, Conversion};
-use magnetite_entity::{DamageSource, Effect, Entity, Vec3, VehicleOp, mth, spawned};
+use magnetite_entity::{DamageSource, Effect, Vec3, VehicleOp, mth, spawned};
 use magnetite_protocol::types::MetaValue;
-use std::convert::Infallible;
 use uuid::Uuid;
 
-/// True when a plugin stops an entity turning into a new one.
-pub(crate) fn transform_cancelled(old: &GameEntity, why: &str, new: &Entity<Infallible>) -> bool {
+/// Asks plugins about an entity turning into a new one. None when it stays as it is.
+pub(crate) fn transform(old: &GameEntity, why: &str, new: Fresh) -> Option<Fresh> {
     if !life_events::listening_transform() {
-        return false;
+        return Some(new);
     }
-    let into = Who {
-        id: -1,
-        kind: new.kind.name,
-        pos: new.pos.to_array(),
-    };
-    life_events::transform(Who::of(old), why, &[into])
+    let (new, denied) = fresh::show(Some(old.dim), new, |into| {
+        life_events::transform(Who::of(old), why, &[Who::named(into)])
+    })?;
+    (!denied).then_some(new)
 }
 
 // Transform and spawn reasons of a conversion.
-fn reasons(how: Conversion) -> (&'static str, i32) {
+fn reasons(how: Conversion) -> (&'static str, SpawnReason) {
     match how {
-        Conversion::Drowned => (reason::DROWNED, spawn::DROWNED),
-        Conversion::Frozen => (reason::FROZEN, spawn::FROZEN),
-        Conversion::Zombified => (reason::PIGLIN_ZOMBIFIED, spawn::PIGLIN_ZOMBIFIED),
-        Conversion::Metamorphosis => (reason::METAMORPHOSIS, spawn::METAMORPHOSIS),
-        Conversion::Infection { .. } => (reason::INFECTION, spawn::INFECTION),
-        Conversion::Sheared => (reason::SHEARED, spawn::SHEARED),
-        Conversion::Lightning { .. } => (reason::LIGHTNING, spawn::LIGHTNING),
+        Conversion::Drowned => (reason::DROWNED, SpawnReason::Drowned),
+        Conversion::Frozen => (reason::FROZEN, SpawnReason::Frozen),
+        Conversion::Zombified => (reason::PIGLIN_ZOMBIFIED, SpawnReason::PiglinZombified),
+        Conversion::Metamorphosis => (reason::METAMORPHOSIS, SpawnReason::Metamorphosis),
+        Conversion::Infection { .. } => (reason::INFECTION, SpawnReason::Infection),
+        Conversion::Sheared => (reason::SHEARED, SpawnReason::Sheared),
+        Conversion::Lightning { .. } => (reason::LIGHTNING, SpawnReason::Lightning),
     }
 }
 
@@ -126,10 +124,10 @@ impl Game {
             new.set_frog_variant(v);
         }
         let (why, spawn_reason) = reasons(how);
-        if transform_cancelled(e, why, &new) {
+        let Some(new) = transform(e, why, new) else {
             e.conversion_cancelled(how);
             return;
-        }
+        };
         let mut fx = Vec::new();
         match how {
             // A piglin drops the item it was admiring and its inventory.
@@ -170,7 +168,7 @@ impl Game {
         let new = infects
             .then(|| v.conversion_of(how, difficulty))
             .flatten()
-            .filter(|n| !transform_cancelled(v, reason::INFECTION, n));
+            .and_then(|n| transform(v, reason::INFECTION, n));
         let Some(new) = new else {
             let mut fx = Vec::new();
             match gear {
@@ -180,7 +178,7 @@ impl Game {
             self.apply_effects(fx);
             return;
         };
-        self.finish_conversion(villager, new, spawn::INFECTION);
+        self.finish_conversion(villager, new, SpawnReason::Infection);
         if let Some(at) = at {
             self.entity_level_event(1026, at, 0);
         }
@@ -205,18 +203,18 @@ impl Game {
                 let Some(new) = e.conversion_of(how, difficulty) else {
                     return;
                 };
-                if transform_cancelled(e, reason::LIGHTNING, &new) {
+                let Some(new) = transform(e, reason::LIGHTNING, new) else {
                     // A stopped pig zap spares the pig and a villager takes the hit.
                     if !pig {
                         self.thunder_hit(id, bolt, pos);
                     }
                     return;
-                }
+                };
                 if !pig {
                     e.release_pois(&mut fx);
                 }
                 self.apply_effects(fx);
-                self.finish_conversion(id, new, spawn::LIGHTNING);
+                self.finish_conversion(id, new, SpawnReason::Lightning);
                 return;
             }
             _ => {}
@@ -259,13 +257,12 @@ impl Game {
     pub(crate) fn finish_conversion(
         &mut self,
         old: i32,
-        new: Entity<Infallible>,
-        spawn_reason: i32,
+        new: Fresh,
+        spawn_reason: SpawnReason,
     ) -> Option<i32> {
         let e = self.entities.get(old)?;
         let (uuid, dim, riders, vehicle) = (e.uuid, e.dim, e.passengers.clone(), e.vehicle);
-        let denied =
-            crate::plugin_events::spawn(new.kind.name, new.pos.to_array(), spawn_reason, Some(dim));
+        let new = crate::plugin_events::spawn(new, spawn_reason, Some(dim));
         // The old mob leaves its vehicle and its riders get off.
         let mut fx: Vec<Effect> = riders
             .iter()
@@ -275,12 +272,10 @@ impl Game {
             fx.push(Effect::Vehicle(VehicleOp::Dismount { passenger: old }));
         }
         self.apply_effects(fx);
-        let id = if denied {
-            None
-        } else {
+        let id = new.and_then(|new| {
             let id = self.add_entity(spawned(new));
             self.entities.get(id).map(|_| id)
-        };
+        });
         if let Some(id) = id {
             self.inherit_tags(uuid, id);
             let mut fx = Vec::new();

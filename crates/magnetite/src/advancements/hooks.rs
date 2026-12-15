@@ -2,6 +2,7 @@
 
 use super::{Arg, ItemF};
 use crate::game::Game;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Thing, ThingKind};
 
 impl Game {
@@ -83,9 +84,11 @@ impl Game {
         if pos.y < f64::from(top) - 1.0 {
             return;
         }
-        self.world_events.bolt_cause = Some(crate::world_events::lightning_cause::ENCHANTMENT);
-        let bolt = self.summon("minecraft:lightning_bolt", pos.to_array());
-        self.world_events.bolt_cause = None;
+        let bolt = self.spawn_kind(
+            "minecraft:lightning_bolt",
+            pos.to_array(),
+            SpawnReason::Enchantment,
+        );
         if let Some(id) = bolt
             && let Some(Thing {
                 owner: o,

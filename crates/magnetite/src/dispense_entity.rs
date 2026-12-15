@@ -6,6 +6,7 @@ use magnetite_command::GameMode;
 use magnetite_data::entity_data::{
     abstract_chested_horse, abstract_horse, armor_stand, bogged, snow_golem, sulfur_cube,
 };
+use magnetite_entity::entity_hooks;
 use magnetite_entity::mob::equip;
 use magnetite_entity::{
     Aabb, Effect, LootContext, Rng, Store, Vec3, entity_rng, item_info, new_item, roll_loot,
@@ -500,7 +501,9 @@ impl Game {
         match how {
             EntityUse::Shear => {
                 if e.leash.is_some() || !tied.is_empty() {
-                    e.unleash(true, &mut fx);
+                    if let Some(drop) = entity_hooks::unleash(e, "UNKNOWN", None, true) {
+                        e.unleash(drop, &mut fx);
+                    }
                     sound(e, "minecraft:item.shears.snip", 4, &mut fx);
                 } else if ready_for_shearing(e) {
                     let drops = shear_drops(e);
@@ -570,8 +573,10 @@ impl Game {
             p.publish(&state);
         }
         for t in tied {
-            if let Some(o) = self.entities.get_mut(t) {
-                o.unleash(true, &mut fx);
+            if let Some(o) = self.entities.get_mut(t)
+                && let Some(drop) = entity_hooks::unleash(o, "UNKNOWN", None, true)
+            {
+                o.unleash(drop, &mut fx);
             }
         }
         self.apply_effects(fx);

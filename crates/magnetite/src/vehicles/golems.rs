@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use magnetite_block::flags;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
 
@@ -43,7 +44,7 @@ fn try_pumpkin(game: &mut Game, pos: [i32; 3]) {
             pos[1] as f64 - 1.95,
             pos[2] as f64 + 0.5,
         ];
-        if let Some(id) = game.summon("minecraft:snow_golem", at) {
+        if let Some(id) = game.spawn_kind("minecraft:snow_golem", at, SpawnReason::BuildSnowman) {
             game.summoned_near(id, 5.0);
         }
         return;
@@ -69,7 +70,9 @@ fn try_pumpkin(game: &mut Game, pos: [i32; 3]) {
                 pos[1] as f64 - 2.95,
                 pos[2] as f64 + 0.5,
             ];
-            if let Some(id) = game.summon("minecraft:iron_golem", at) {
+            if let Some(id) =
+                game.spawn_kind("minecraft:iron_golem", at, SpawnReason::BuildIronGolem)
+            {
                 game.summoned_near(id, 5.0);
             }
             return;
@@ -112,7 +115,8 @@ fn try_wither(game: &mut Game, pos: [i32; 3]) {
                     down(2)[1] as f64 + 0.55,
                     c[2] as f64 + 0.5,
                 ];
-                if let Some(id) = game.summon("minecraft:wither", at) {
+                if let Some(id) = game.spawn_kind("minecraft:wither", at, SpawnReason::BuildWither)
+                {
                     if let Some(e) = game.entities.get_mut(id) {
                         e.yaw = if axis[0] != 0 { 0.0 } else { 90.0 };
                         e.meta.set(19, MetaValue::Int(220));

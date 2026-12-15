@@ -1,6 +1,7 @@
 // Leads.
 
 use crate::entity::{Effect, Entity};
+use crate::entity_hooks;
 use crate::math::Vec3;
 use crate::ride::{VehicleOp, y_rot};
 use magnetite_protocol::Packet;
@@ -122,7 +123,8 @@ impl<P> Entity<P> {
     /// One tick of a leash. It snaps when too far and pulls past slack.
     pub fn tick_leash(&mut self, holder: Option<Holder>, fx: &mut Vec<Effect>) {
         let Some(h) = holder else {
-            self.unleash(true, fx);
+            let drop = entity_hooks::unleash(self, "HOLDER_GONE", None, true);
+            self.unleash(drop.unwrap_or(true), fx);
             return;
         };
         let b = self.bbox();
@@ -140,6 +142,9 @@ impl<P> Entity<P> {
         }
         let (slack, snap) = self.leash_distances();
         if dist > snap {
+            let Some(drop) = entity_hooks::unleash(self, "DISTANCE", None, true) else {
+                return;
+            };
             let seed = self.rng.next_long();
             if let Some(packet) = crate::sound::sound_packet(
                 "minecraft:item.lead.break",
@@ -151,7 +156,7 @@ impl<P> Entity<P> {
             ) {
                 fx.push(Effect::Sound { pos: h.pos, packet });
             }
-            self.unleash(true, fx);
+            self.unleash(drop, fx);
             return;
         }
         if dist > slack - h.width as f64 - w && self.leash_pull(&h, quad, slack, w, ht) {

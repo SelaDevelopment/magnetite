@@ -8,19 +8,27 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.ClientOption;
+import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
+import com.destroystokyo.paper.event.player.PlayerPostRespawnEvent;
 import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
+import io.papermc.paper.event.entity.EntityDyeEvent;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
+import io.papermc.paper.event.entity.EntityKnockbackEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
+import io.papermc.paper.event.player.PlayerItemGroupCooldownEvent;
+import io.papermc.paper.event.player.PlayerPickItemEvent;
 import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.reflect.Field;
@@ -37,6 +45,7 @@ import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.DyeColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
@@ -48,6 +57,8 @@ import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
@@ -64,17 +75,27 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntityMountEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
+import org.bukkit.event.entity.EntityUnleashEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.entity.VillagerAcquireTradeEvent;
 import org.bukkit.event.entity.VillagerReplenishTradeEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInputEvent;
+import org.bukkit.event.player.PlayerPickupItemEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerRiptideEvent;
 import org.bukkit.event.player.PlayerShearEntityEvent;
 import org.bukkit.event.player.PlayerSpawnChangeEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
@@ -86,6 +107,7 @@ import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.util.Vector;
 
 /** Payloads of the world hook events as Rust builds them. */
 @SuppressWarnings({"deprecation", "removal"})
@@ -128,6 +150,10 @@ final class HookEventHarness {
             h.drags();
             h.jumpsAndGear();
             h.shearsAndSpawns();
+            h.pushesAndLeads();
+            h.dropsAndPicks();
+            h.itemsOnTheGround();
+            h.breaksAndRespawns();
             withHostCalls(h::configuration);
         } finally {
             server.run(() -> {
@@ -244,6 +270,166 @@ final class HookEventHarness {
         assertTrue(spawn.text().contains("moved"));
         fire(160, new Wire.Writer().i32(0).i32(STEVE).bytes(stone).i32(12));
         assertEquals(List.of("shear 1", "old BED", "new BED true", "stop 12"), seen);
+        seen.clear();
+    }
+
+    private static Wire.Writer dbl(Wire.Writer w, double... values) {
+        for (double v : values) {
+            w.i64(Double.doubleToLongBits(v));
+        }
+        return w;
+    }
+
+    private static double dbl(Wire.Reader in) {
+        return Double.longBitsToDouble(in.i64());
+    }
+
+    // The Bukkit event sees the push first and the Paper event sees what it left.
+    private void pushesAndLeads() throws Exception {
+        on(EntityAddToWorldEvent.class, e -> seen.add("add " + e.getEntity().getType()));
+        on(EntityRemoveFromWorldEvent.class, e -> seen.add("remove " + e.getEntity().getType()));
+        on(org.bukkit.event.entity.EntityKnockbackEvent.class, e -> {
+            seen.add("old " + e.getCause() + " " + e.getKnockback().getX());
+            e.setFinalKnockback(e.getFinalKnockback().add(new Vector(1, 0, 0)));
+        });
+        on(EntityKnockbackEvent.class, e -> {
+            seen.add(e.getClass().getSimpleName() + " " + e.getKnockback().getX());
+            e.setKnockback(e.getKnockback().multiply(2));
+        });
+        on(PlayerLeashEntityEvent.class, e -> e.setCancelled(true));
+        on(EntityUnleashEvent.class, e -> {
+            seen.add(e.getClass().getSimpleName() + " " + e.getReason());
+            e.setDropLeash(false);
+        });
+        on(EntityDyeEvent.class, e -> {
+            seen.add(e.getClass().getSimpleName() + " " + e.getColor());
+            e.setColor(DyeColor.RED);
+        });
+        fire(161, zombie(new Wire.Writer().i32(0)));
+        fire(162, zombie(new Wire.Writer().i32(0)));
+        Wire.Writer alone = zombie(new Wire.Writer().i32(0)).i32(-1).text("DAMAGE");
+        assertEquals(3.0, dbl(result(fire(163, dbl(alone, 0.4, 0.5, 0, 0)))));
+        Wire.Writer hit = zombie(new Wire.Writer().i32(0)).i32(STEVE).text("ENTITY_ATTACK");
+        assertEquals(3.0, dbl(result(fire(163, dbl(hit, 0.4, 0.5, 0, 0)))));
+        Wire.Writer shove = zombie(new Wire.Writer().i32(0)).i32(STEVE).text("PUSH");
+        assertEquals(1.0, dbl(result(fire(163, dbl(shove, 0.4, 0.5, 0, 0)))));
+        assertEquals(1, fire(164, mob(zombie(new Wire.Writer().i32(0)), "minecraft:leash_knot").i32(STEVE))[0]);
+        assertEquals(0, result(fire(165, zombie(new Wire.Writer().i32(0)).text("DISTANCE").i32(-1).i32(1))).i32());
+        assertEquals(0, result(fire(165, zombie(new Wire.Writer().i32(0)).text("PLAYER_UNLEASH").i32(STEVE).i32(1))).i32());
+        Wire.Writer sheep = mob(new Wire.Writer().i32(0), "minecraft:sheep").i32(STEVE).i32(11);
+        assertEquals(DyeColor.RED.ordinal(), result(fire(166, sheep)).i32());
+        fire(166, mob(new Wire.Writer().i32(0), "minecraft:wolf").i32(STEVE).i32(0));
+        assertEquals(List.of("add ZOMBIE", "remove ZOMBIE", "old DAMAGE 0.5", "EntityKnockbackEvent 1.5",
+                "old ENTITY_ATTACK 0.5", "EntityKnockbackByEntityEvent 1.5", "EntityPushedByEntityAttackEvent 0.5",
+                "EntityUnleashEvent DISTANCE", "PlayerUnleashEntityEvent PLAYER_UNLEASH", "SheepDyeWoolEvent BLUE",
+                "EntityDyeEvent WHITE"), seen);
+        seen.clear();
+    }
+
+    private void dropsAndPicks() throws Exception {
+        on(PlayerInputEvent.class, e -> seen.add("keys " + e.getInput().isForward() + " " + e.getInput().isJump()));
+        on(PlayerPostRespawnEvent.class, e -> seen.add("back " + e.getRespawnedLocation().getY() + " " + e.isBedSpawn()
+                + " " + e.getRespawnReason()));
+        on(BlockDropItemEvent.class, e -> {
+            seen.add("drops " + e.getItems().size() + " " + e.getBlockState().getType());
+            e.getItems().removeFirst();
+            e.getItems().getFirst().getItemStack().setAmount(5);
+        });
+        on(PlayerRiptideEvent.class, e -> e.setCancelled(e.getVelocity().getY() == 2));
+        on(PrePlayerAttackEntityEvent.class, e -> e.setCancelled(!e.willAttack()));
+        on(PlayerPickItemEvent.class, e -> {
+            seen.add(e.getClass().getSimpleName() + " " + e.getSourceSlot());
+            e.setTargetSlot(8);
+            e.setSourceSlot(-1);
+        });
+        on(PlayerItemGroupCooldownEvent.class, e -> {
+            seen.add(e.getClass().getSimpleName() + " " + e.getCooldownGroup());
+            e.setCooldown(e.getCooldown() * 2);
+        });
+        byte[] stone = ItemCodec.encode(new ItemStack(Material.STONE));
+        fire(167, new Wire.Writer().i32(0).i32(STEVE).i32(17));
+        fire(168, spot(new Wire.Writer().i32(0).i32(STEVE).i32(0), 1, 70, 1).i32(1).i32(0).text("DEATH"));
+        Wire.Writer broken = new Wire.Writer().i32(0).i32(STEVE).i32(1).i32(64).i32(1).i32(STONE).i32(2);
+        item(broken, 301).bytes(stone);
+        item(broken, 302).bytes(stone);
+        Wire.Reader left = result(fire(169, broken));
+        assertEquals(1, left.i32());
+        assertEquals(302, left.i32());
+        assertEquals(5, ItemCodec.decode(left.bytes()).getAmount());
+        assertEquals(1, fire(170, dbl(new Wire.Writer().i32(0).i32(STEVE).bytes(stone), 0, 2, 0))[0]);
+        assertEquals(1, fire(171, zombie(new Wire.Writer().i32(0).i32(STEVE)).i32(0))[0]);
+        assertEquals(0, fire(171, zombie(new Wire.Writer().i32(0).i32(STEVE)).i32(1))[0]);
+        Wire.Reader slots = result(fire(172, new Wire.Writer().i32(0).i32(STEVE).i32(0).i32(1).i32(64).i32(1)
+                .bytes(stone).i32(0).i32(3).i32(20)));
+        assertEquals(8, slots.i32());
+        assertEquals(-1, slots.i32());
+        fire(172, zombie(new Wire.Writer().i32(0).i32(STEVE).i32(1)).bytes(stone).i32(0).i32(3).i32(-1));
+        assertEquals(40, result(fire(173, new Wire.Writer().i32(0).i32(STEVE).text("minecraft:ender_pearl")
+                .text("minecraft:ender_pearl").i32(20))).i32());
+        fire(173, new Wire.Writer().i32(0).i32(STEVE).text("").text("shop:wand").i32(20));
+        assertEquals(List.of("keys true true", "back 70.0 true DEATH", "drops 2 STONE", "PlayerPickBlockEvent 20",
+                "PlayerPickEntityEvent -1", "PlayerItemCooldownEvent minecraft:ender_pearl",
+                "PlayerItemGroupCooldownEvent shop:wand"), seen);
+        seen.clear();
+    }
+
+    private static Wire.Writer item(Wire.Writer w, int id) {
+        return dbl(w.i32(id).text("minecraft:item"), 1, 64, 1);
+    }
+
+    // Five of eight stones fit and the events about them show only those.
+    private void itemsOnTheGround() throws Exception {
+        boolean[] change = {false};
+        on(PlayerDropItemEvent.class, e -> {
+            seen.add("drop " + e.getItemDrop().getItemStack().getAmount());
+            e.getItemDrop().setItemStack(new ItemStack(Material.GOLD_BLOCK));
+        });
+        on(PlayerAttemptPickupItemEvent.class, e -> seen.add("attempt " + e.getItem().getItemStack().getAmount()));
+        on(PlayerPickupItemEvent.class, e -> seen.add("player " + e.getItem().getItemStack().getAmount()
+                + " " + e.getRemaining()));
+        on(EntityPickupItemEvent.class, e -> {
+            seen.add("entity " + e.getItem().getItemStack().getAmount());
+            if (change[0]) {
+                e.getItem().getItemStack().setAmount(1);
+            }
+        });
+        on(ItemSpawnEvent.class, e -> e.getEntity().setItemStack(new ItemStack(Material.GOLD_BLOCK)));
+        byte[] eight = ItemCodec.encode(new ItemStack(Material.STONE, 8));
+        Wire.Reader dropped = result(fire(19, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1)));
+        assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(dropped.bytes()).getType());
+        byte[] same = fire(32, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1).i32(3));
+        assertArrayEquals(new byte[] {0}, same);
+        change[0] = true;
+        byte[] fewer = fire(32, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1).i32(3));
+        assertEquals(2, fewer[0]);
+        assertEquals(1, ItemCodec.decode(result(fewer).bytes()).getAmount());
+        fire(32, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1).i32(8));
+        Wire.Reader joins = result(fire(124, item(new Wire.Writer().i32(0), 301).bytes(eight)));
+        assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(joins.bytes()).getType());
+        assertEquals(List.of("drop 8", "attempt 8", "player 5 3", "entity 5", "attempt 8", "player 5 3", "entity 5",
+                "attempt 8"), seen);
+        seen.clear();
+    }
+
+    private void breaksAndRespawns() throws Exception {
+        on(BlockBreakEvent.class, e -> {
+            seen.add("break " + e.getExpToDrop());
+            e.setExpToDrop(0);
+        });
+        on(PlayerRespawnEvent.class, e -> {
+            seen.add("respawn " + e.isAnchorSpawn() + " " + e.getRespawnReason());
+            e.setRespawnLocation(e.getRespawnLocation().add(0, 5, 0));
+        });
+        Wire.Reader broken = result(fire(16, new Wire.Writer().i32(STEVE).i32(1).i32(64).i32(1).i32(STONE).i32(7)));
+        assertEquals(1, broken.i32());
+        assertEquals(0, broken.i32(), "no experience is a choice too");
+        byte[] moved = fire(28, spot(new Wire.Writer().i32(STEVE).i32(0), 1, 70, 1).i32(0).i32(1).text("END_PORTAL"));
+        assertEquals(2, moved[0]);
+        Wire.Reader to = result(moved);
+        assertEquals(0, to.i32());
+        assertEquals(1.0, dbl(to));
+        assertEquals(75.0, dbl(to));
+        assertEquals(List.of("break 7", "respawn true END_PORTAL"), seen);
         seen.clear();
     }
 

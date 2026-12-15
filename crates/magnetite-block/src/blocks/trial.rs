@@ -4,6 +4,7 @@ use super::attached::default_entity;
 use crate::behaviour::{Behaviour, UseContext, UseResult};
 use crate::level::{EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, center};
 use crate::state;
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_entity::loot::roll_equipment;
 use magnetite_entity::{LootContext, Rng, roll_loot, roll_loot_seeded};
 use magnetite_nbt::{Compound, Tag};
@@ -917,6 +918,7 @@ impl Tick<'_> {
             Tag::List(vec![Tag::Float(yaw), Tag::Float(0.0)]),
         );
         tag.insert("PersistenceRequired".into(), Tag::Byte(1));
+        spawn_reason(&mut tag, SpawnReason::TrialSpawner);
         let id = level.spawn_entity_tracked(&kind, at, tag)?;
         if info.is_living()
             && id > 0

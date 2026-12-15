@@ -5,11 +5,13 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-use super::Game;
+use super::{Game, Shared};
 use crate::Config;
+use magnetite_lattice::{TileLease, TilePos};
 use magnetite_net::{Join, Link, Out};
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::types::{GameProfile, Property};
+use magnetite_world::ChunkPos;
 use std::path::PathBuf;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -174,6 +176,40 @@ impl TestServer {
             while rx.try_recv().is_ok() {}
         }
     }
+}
+
+/// Runs work on the tile of a player with a lease.
+pub(crate) fn on_tile(
+    s: &mut TestServer,
+    pid: i32,
+    f: &(dyn Fn(&mut TileLease<'_>, &Shared<'_>) + Sync),
+) {
+    let world = s.game.world_info();
+    let g = &mut s.game;
+    let at = g.entities.get(pid).expect("player").pos;
+    let tile = TilePos::of_chunk(ChunkPos::new(
+        at.x.floor() as i32 >> 4,
+        at.z.floor() as i32 >> 4,
+    ));
+    let shared = Shared {
+        entities: &g.entities,
+        tick: g.tick,
+        chat_in: &g.chat_in,
+        commands: &g.commands,
+        suggestions: &g.suggestions,
+        bridge: g.bridge.as_ref(),
+        lending: &g.lending,
+        out: &g.tile_out,
+        world,
+        spawn: &g.mob_spawn,
+        lists: &g.lists,
+        sim: &g.sim_set,
+        pois: &g.dims.cur.pois,
+        scoreboard: &g.world.cmd.scoreboard,
+    };
+    let tiles = g.lattice.colorize([tile]);
+    g.lattice
+        .run_stage(&mut g.chunks, &tiles, |lease| f(lease, &shared));
 }
 
 impl Drop for TestServer {

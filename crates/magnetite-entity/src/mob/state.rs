@@ -1,6 +1,7 @@
 // Per mob state shared by every species.
 
 use super::Species;
+use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::math::Rng;
 use crate::orb::{new_orb, orb_value};
@@ -859,23 +860,24 @@ impl<P> Entity<P> {
                     child.apply_age(BABY_AGE);
                 }
                 child.set_cube_size(half);
+                child.birth.reason = SpawnReason::SlimeSplit;
                 cubes.push(child);
             }
         }
         // Then the transform event names every new cube at once.
         if listening && !cubes.is_empty() {
-            let into: Vec<_> = cubes
-                .iter()
-                .map(|c| crate::entity_events::Who {
-                    id: -1,
-                    kind: c.kind.name,
-                    pos: c.pos.to_array(),
-                })
-                .collect();
             let me = crate::entity_events::Who::of(self);
-            if crate::life_events::transform(me, crate::life_events::reason::SPLIT, &into) {
+            let (left, denied) = crate::fresh::show_all(None, cubes, |names| {
+                let into: Vec<_> = names
+                    .iter()
+                    .map(|n| crate::entity_events::Who::named(*n))
+                    .collect();
+                crate::life_events::transform(me, crate::life_events::reason::SPLIT, &into)
+            });
+            if denied == Some(true) {
                 return;
             }
+            cubes = left;
         }
         for c in cubes {
             fx.push(Effect::Spawn(Box::new(c)));

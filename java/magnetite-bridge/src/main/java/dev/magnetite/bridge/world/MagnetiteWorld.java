@@ -197,6 +197,16 @@ public final class MagnetiteWorld extends CraftWorld {
         return name;
     }
 
+    /** The loaded world with this Rust world index. */
+    public static @Nullable MagnetiteWorld byRustId(int id) {
+        for (var world : Bukkit.getWorlds()) {
+            if (world instanceof MagnetiteWorld w && w.rustId() == id) {
+                return w;
+            }
+        }
+        return null;
+    }
+
     /** Returns the Rust world id. */
     public int rustId() {
         return id;
@@ -426,9 +436,15 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public Entity spawnEntity(Location location, EntityType type) {
+        return spawnEntity(location, type, CreatureSpawnEvent.SpawnReason.CUSTOM);
+    }
+
+    @Override
+    public Entity spawnEntity(Location location, EntityType type,
+            CreatureSpawnEvent.SpawnReason reason) {
         Location at = location.clone();
         at.setWorld(this);
-        Entity e = MagnetiteMob.spawn(at, type);
+        Entity e = MagnetiteMob.spawn(at, type, reason);
         if (e == null) {
             throw new IllegalArgumentException("Cannot spawn " + type);
         }
@@ -436,16 +452,19 @@ public final class MagnetiteWorld extends CraftWorld {
     }
 
     @Override
-    public Entity spawnEntity(Location location, EntityType type,
-            CreatureSpawnEvent.SpawnReason reason) {
-        return spawnEntity(location, type);
+    public <T extends Entity> T spawn(Location location, Class<T> cls) {
+        return spawnAs(location, cls, CreatureSpawnEvent.SpawnReason.CUSTOM, null);
     }
 
-    @Override
-    public <T extends Entity> T spawn(Location location, Class<T> cls) {
+    private <T extends Entity> T spawnAs(Location location, Class<T> cls,
+            CreatureSpawnEvent.SpawnReason reason, @Nullable Consumer<? super T> function) {
         for (EntityType type : EntityType.values()) {
             if (type != EntityType.UNKNOWN && type.getEntityClass() == cls) {
-                return cls.cast(spawnEntity(location, type));
+                T entity = cls.cast(spawnEntity(location, type, reason));
+                if (function != null) {
+                    function.accept(entity);
+                }
+                return entity;
             }
         }
         throw new IllegalArgumentException("Cannot spawn " + cls);
@@ -673,11 +692,7 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> clazz, boolean randomizeData,
             @Nullable Consumer<? super T> function) {
-        T entity = spawn(location, clazz);
-        if (function != null) {
-            function.accept(entity);
-        }
-        return entity;
+        return spawnAs(location, clazz, CreatureSpawnEvent.SpawnReason.CUSTOM, function);
     }
 
     @Override
@@ -2133,14 +2148,14 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> clazz, @Nullable Consumer<? super T> function,
             CreatureSpawnEvent.SpawnReason reason) {
-        return spawn(location, clazz, true, function);
+        return spawnAs(location, clazz, reason, function);
     }
 
     @Override
     public <T extends LivingEntity> T spawn(Location location, Class<T> clazz,
             CreatureSpawnEvent.SpawnReason reason, boolean randomizeData,
             @Nullable Consumer<? super T> function) {
-        return spawn(location, clazz, randomizeData, function);
+        return spawnAs(location, clazz, reason, function);
     }
 
     // Trees.

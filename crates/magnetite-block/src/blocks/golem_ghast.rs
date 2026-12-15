@@ -5,6 +5,7 @@ use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, flags};
 use crate::state::{self, flag, int, with, with_int};
 use crate::update::set_block;
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
 
@@ -58,6 +59,7 @@ impl DriedGhast {
             "Rotation".into(),
             Tag::List(vec![Tag::Float(yaw), Tag::Float(0.0)]),
         );
+        spawn_reason(&mut data, SpawnReason::Rehydration);
         level.spawn_entity("minecraft:happy_ghast", at, data);
         level.sound(at, "entity.ghastling.spawn", 1.0, 1.0);
     }
@@ -192,6 +194,7 @@ impl Statue {
             f64::from(pos[1]),
             f64::from(pos[2]) + 0.5,
         ];
+        spawn_reason(&mut data, SpawnReason::Reanimate);
         level.spawn_entity("minecraft:copper_golem", at, data);
         level.sound(at, "entity.copper_golem.spawn", 1.0, 1.0);
         level.remove_block_entity(pos);

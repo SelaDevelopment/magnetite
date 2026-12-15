@@ -2,6 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use magnetite_command::server::SlotHolder;
+use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::{Vec3, spawned};
 use magnetite_entity::{item_from_nbt, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
@@ -156,18 +157,10 @@ impl Game {
         if let Some(m) = e.mob_mut() {
             m.x.equip.done = true;
         }
-        // Items and projectiles fire their own event when they join the world.
-        if !self.summon_allowed(&e, pos)
-            || (!crate::spawn_hooks::own_event(info.name)
-                && crate::plugin_events::spawn(
-                    info.name,
-                    pos,
-                    crate::plugin_events::reason::COMMAND,
-                    Some(self.dims.active),
-                ))
-        {
-            return None;
-        }
+        e.birth = Birth {
+            reason: SpawnReason::Command,
+            ..Birth::default()
+        };
         let id = self.add_entity(spawned(e));
         self.entities.get(id)?;
         self.summoned(id, info.name, pos);
@@ -989,14 +982,20 @@ impl Game {
         }
         for e in out.entities {
             let at = [e.pos.0, e.pos.1, e.pos.2].map(|c| f64::from(c) + 0.5);
-            let reason = crate::plugin_events::reason::COMMAND;
-            if !crate::spawn_hooks::own_event(&e.id)
-                && crate::plugin_events::spawn(&e.id, at, reason, Some(self.dims.active))
-            {
-                continue;
-            }
             let chunk = ChunkPos::new(e.pos.0 >> 4, e.pos.2 >> 4);
-            self.spawn_saved_entities(vec![(chunk, vec![e.to_nbt()])]);
+            let mut tag = e.to_nbt();
+            if let Some(mut fresh) =
+                magnetite_entity::nbt::entity_from_nbt(&e.id, Vec3::from_array(at), &tag, 0)
+            {
+                fresh.birth.reason = SpawnReason::Command;
+                let Some(asked) = crate::spawn_hooks::ask(fresh, self.dims.active) else {
+                    continue;
+                };
+                for (k, v) in magnetite_entity::nbt::entity_to_nbt(&asked).unwrap_or_default() {
+                    tag.insert(k, v);
+                }
+            }
+            self.spawn_saved_entities(vec![(chunk, vec![tag])]);
         }
         for p in touched {
             if let Some(c) = self.chunks.get(p) {

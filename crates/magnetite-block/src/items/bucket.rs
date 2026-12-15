@@ -6,6 +6,7 @@ use crate::state::{self, default_of, is_air};
 use crate::ticking::{FluidKind, FluidState, fluid_of, place_liquid};
 use magnetite_data::blocks::{collision_boxes, is_solid};
 use magnetite_data::registries::ITEM;
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_entity::player_hooks;
 use magnetite_protocol::types::ItemStack;
 
@@ -270,10 +271,11 @@ fn swap_held(ctx: &mut UseContext, result: ItemStack) {
 
 /// Lets out the fish, axolotl or tadpole a water bucket holds.
 pub fn spawn_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack) {
-    let data = {
+    let mut data = {
         let mut roll = |bound: i32| level.next_int(bound);
         magnetite_entity::mob::fish_bucket::fish_bucket_spawn_data(name, bucket, &mut roll)
     };
+    spawn_reason(&mut data, SpawnReason::Bucket);
     level.spawn_entity(
         name,
         [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5],
@@ -283,7 +285,8 @@ pub fn spawn_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack
 
 /// Lets out the mob a fluidless bucket holds with the state the bucket kept.
 pub fn spawn_bucket_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack) {
-    let data = magnetite_entity::mob::sulfur_bucket::sulfur_bucket_spawn_data(bucket);
+    let mut data = magnetite_entity::mob::sulfur_bucket::sulfur_bucket_spawn_data(bucket);
+    spawn_reason(&mut data, SpawnReason::Bucket);
     level.spawn_entity(
         name,
         [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5],

@@ -1,6 +1,7 @@
 // Infested blocks let a silverfish out when they break.
 
 use crate::level::{Level, Pos};
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::{ItemStack, Particle, ParticleOptions};
 
@@ -22,7 +23,9 @@ pub fn spawn_after_break(level: &mut dyn Level, state: u32, pos: Pos, tool: &Ite
         f64::from(pos[1]),
         f64::from(pos[2]) + 0.5,
     ];
-    level.spawn_entity("minecraft:silverfish", at, Compound::new());
+    let mut data = Compound::new();
+    spawn_reason(&mut data, SpawnReason::SilverfishBlock);
+    level.spawn_entity("minecraft:silverfish", at, data);
     // The spawn smoke of spawnAnim around the box of the new silverfish.
     let poof = Particle::named("minecraft:poof", ParticleOptions::None);
     level.particles(

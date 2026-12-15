@@ -13,6 +13,7 @@ use crate::ticking::util::{
     bid, destroy, face_center_sturdy, face_sturdy, in_tag, pop, set, stack,
 };
 use crate::update::{destroy_block, set_block};
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 
 // True when the item in hand places the block of this state.
 fn same_item(ctx: &PlaceContext, st: u32) -> bool {
@@ -765,6 +766,7 @@ impl Behaviour for Frogspawn {
                     magnetite_nbt::Tag::Float(0.0),
                 ]),
             );
+            spawn_reason(&mut data, SpawnReason::Egg);
             level.spawn_entity("minecraft:tadpole", [x, pos[1] as f64 - 0.5, z], data);
         }
     }

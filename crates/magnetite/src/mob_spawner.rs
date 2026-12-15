@@ -7,6 +7,7 @@ use crate::blocks::{ChunkAccess, GameLevel, WorldInfo};
 use crate::game::{Game, GameEntity};
 use magnetite_block::{GameEvent, Level, Pos};
 use magnetite_data::entities;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::loot::roll_equipment;
 use magnetite_entity::{Aabb, Effect, Ext, LootContext, Rng, Store, Vec3, VehicleOp, mth};
 use magnetite_nbt::{Compound, Tag};
@@ -542,18 +543,19 @@ impl BaseSpawner {
             }
         }
         // Plugins hear of the spawn.
-        use crate::plugin_events::SpawnerSpawn;
-        match crate::plugin_events::spawner_spawn(kind.name, at.to_array(), w.facts.dim, pos) {
-            SpawnerSpawn::Spawn => {}
-            SpawnerSpawn::SpawnerCancelled => return Try::Spawned,
-            SpawnerSpawn::Cancelled => return Try::Stop,
-        }
+        use crate::plugin_events::SpawnerRefusal;
+        let mob = match crate::plugin_events::spawner_spawn(mob, w.facts.dim, pos) {
+            Ok(mob) => mob,
+            Err(SpawnerRefusal::Spawner) => return Try::Spawned,
+            Err(SpawnerRefusal::Creature) => return Try::Stop,
+        };
         let id = mob.id;
         let is_mob = mob.mob().is_some();
         w.fresh.push((mob.kind.id, mob.pos));
         w.fx.push(Effect::Spawn(Box::new(mob)));
-        for r in riders {
+        for mut r in riders {
             w.fresh.push((r.kind.id, r.pos));
+            r.birth.reason = SpawnReason::Spawner;
             w.fx.push(Effect::Spawn(Box::new(r)));
         }
         for (passenger, vehicle) in mounts {

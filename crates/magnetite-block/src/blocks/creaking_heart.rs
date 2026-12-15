@@ -4,6 +4,7 @@ use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{prop, with};
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{Particle, ParticleOptions};
 
@@ -210,6 +211,7 @@ pub fn spawn_creaking(level: &mut dyn Level, pos: Pos) -> Option<u128> {
     ];
     data.insert("UUID".into(), Tag::IntArray(u));
     data.insert("home_pos".into(), Tag::IntArray(pos.to_vec()));
+    spawn_reason(&mut data, SpawnReason::Spawner);
     level.spawn_entity("minecraft:creaking", at, data);
     set_creaking(level, pos, Some(uuid));
     level.sound(at, "minecraft:entity.creaking.spawn", 1.0, 1.0);

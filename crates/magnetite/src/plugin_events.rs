@@ -1,6 +1,10 @@
 // Fires Bukkit events into the Java bridge from gameplay code.
 
 use crate::game::Shared;
+use crate::life_events::Respawning;
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::{self, Fresh};
+use magnetite_entity::projectile_hooks::Named;
 use magnetite_jvm::events::Verdict;
 use magnetite_jvm::wire::WireWriter;
 use magnetite_jvm::{Bridge, Lending};
@@ -125,30 +129,28 @@ pub(crate) fn item(w: &mut WireWriter, s: &ItemStack) {
 }
 
 use magnetite_block::Dir;
-use magnetite_block::state::is_air;
 use magnetite_jvm::events as ev;
 
-/// A left click on a block. True when cancelled.
-pub(crate) fn left_click(
+/// A player starts to dig a block. Says if it breaks at once. None when cancelled.
+pub(crate) fn block_damage(
     id: i32,
     held: &ItemStack,
     pos: [i32; 3],
     face: Dir,
-    state: u32,
-    creative: bool,
-) -> bool {
-    if punched(id, held, Some((pos, face))) {
-        return true;
-    }
-    if is_air(state) {
-        return false;
-    }
-    fire(ev::BLOCK_DAMAGE, |w| {
+    instant: bool,
+) -> Option<bool> {
+    let Some(v) = fire(ev::BLOCK_DAMAGE, |w| {
         w.int(id).int(pos[0]).int(pos[1]).int(pos[2]);
+        w.int(face.id() as i32);
         item(w, held);
-        w.int(i32::from(creative));
-    })
-    .is_some_and(|v| v.cancelled())
+        w.int(i32::from(instant));
+    }) else {
+        return Some(instant);
+    };
+    if v.cancelled() {
+        return None;
+    }
+    Some(v.reader().int().map_or(instant, |now| now != 0))
 }
 
 /// A left click on a block or into the air. True when cancelled.
@@ -212,12 +214,34 @@ pub(crate) fn block_place(
     })
 }
 
-/// A player about to drop an item. True when cancelled.
-pub(crate) fn drop_item(id: i32, stack: &ItemStack) -> bool {
-    cancelled(ev::DROP_ITEM, |w| {
-        w.int(id);
-        item(w, stack);
-    })
+/// Asks plugins about an item a player is about to drop. None when it stays.
+pub(crate) fn drop_item(player: i32, e: Fresh) -> Option<Fresh> {
+    if !listening(ev::DROP_ITEM) {
+        return Some(e);
+    }
+    let stack = e.item()?.stack.clone();
+    let (mut e, answer) = fresh::show(None, e, |who| {
+        fire(ev::DROP_ITEM, |w| {
+            w.int(player);
+            item(w, &stack);
+            w.int(who.id);
+            for c in who.pos.to_array() {
+                w.double(c);
+            }
+        })
+    })?;
+    if let Some(v) = answer {
+        if v.cancelled() {
+            crate::fresh::forget(e.id);
+            return None;
+        }
+        if v.has(2)
+            && let Some(stack) = v.reader().bytes()
+        {
+            e.set_item_stack(parse_item(stack));
+        }
+    }
+    Some(e)
 }
 
 /// A sneak or sprint change. True when cancelled.
@@ -528,23 +552,35 @@ pub(crate) fn teleport(
 }
 
 /// The respawn event. Some with the new position when a listener moved the respawn point.
-pub(crate) fn respawn(id: i32, pos: [f64; 3], bed: bool) -> Option<[f64; 3]> {
+pub(crate) fn respawn(id: i32, at: &Respawning) -> Option<Respawning> {
     let v = fire(ev::RESPAWN, |w| {
         w.int(id);
-        w.double(pos[0]);
-        w.double(pos[1]);
-        w.double(pos[2]);
-        w.int(i32::from(bed));
+        w.int(i32::from(at.dim));
+        w.double(at.pos[0]);
+        w.double(at.pos[1]);
+        w.double(at.pos[2]);
+        w.double(f64::from(at.yaw));
+        w.double(f64::from(at.pitch));
+        w.int(i32::from(at.bed));
+        w.int(i32::from(at.anchor));
+        w.str(at.reason);
     })?;
     if !v.has(2) {
         return None;
     }
     let mut r = v.reader();
-    let mut next = [0.0; 3];
+    let dim = u8::try_from(r.int()?).ok()?;
+    let mut next = [0.0; 5];
     for c in &mut next {
         *c = f64::from_bits(r.long()? as u64);
     }
-    Some(next)
+    Some(Respawning {
+        dim,
+        pos: [next[0], next[1], next[2]],
+        yaw: next[3] as f32,
+        pitch: next[4] as f32,
+        ..*at
+    })
 }
 
 /// What consume listeners decided.
@@ -762,68 +798,77 @@ pub(crate) fn hook_loot(
     *drops = out;
 }
 
-/// Spawn reasons for the spawn event.
-pub(crate) mod reason {
-    pub const NATURAL: i32 = 0;
-    pub const SPAWNER_EGG: i32 = 1;
-    pub const BREEDING: i32 = 2;
-    pub const COMMAND: i32 = 3;
-    pub const SPAWNER: i32 = 4;
-    pub const CUSTOM: i32 = 5;
-    pub const CHUNK_GEN: i32 = 6;
-    pub const DROWNED: i32 = 7;
-    pub const INFECTION: i32 = 8;
-    pub const CURED: i32 = 9;
-    pub const PIGLIN_ZOMBIFIED: i32 = 10;
-    pub const SHEARED: i32 = 11;
-    pub const METAMORPHOSIS: i32 = 12;
-    pub const FROZEN: i32 = 13;
-    pub const LIGHTNING: i32 = 14;
+/// True when some plugin listens to spawns.
+pub(crate) fn spawn_listening() -> bool {
+    listening(ev::ENTITY_SPAWN)
 }
 
-/// A creature or entity about to spawn. True when a listener cancelled it.
-pub(crate) fn spawn(kind: &str, pos: [f64; 3], reason: i32, dim: Option<u8>) -> bool {
-    cancelled(ev::ENTITY_SPAWN, |w| {
-        let dim = dim.unwrap_or_else(|| STAGE_DIM.with(Cell::get));
-        w.str(kind).int(reason).int(i32::from(dim));
-        for c in pos {
-            w.double(c);
-        }
-    })
+/// Asks plugins about a creature or entity that is about to spawn. None when it may not.
+pub(crate) fn spawn(mut e: Fresh, reason: SpawnReason, dim: Option<u8>) -> Option<Fresh> {
+    e.birth.reason = reason;
+    e.birth.asked = true;
+    if !spawn_listening() {
+        return Some(e);
+    }
+    let dim = dim.unwrap_or_else(current_dim);
+    let (e, denied) = fresh::show(Some(dim), e, |who| {
+        cancelled(ev::ENTITY_SPAWN, |w| put_spawn(w, who, reason, dim))
+    })?;
+    if denied {
+        crate::fresh::forget(e.id);
+        return None;
+    }
+    Some(e)
 }
 
-/// What listeners made of an entity a spawner is about to spawn.
+fn put_spawn(w: &mut WireWriter, who: Named<'_>, reason: SpawnReason, dim: u8) {
+    w.str(who.kind).str(reason.name()).int(i32::from(dim));
+    for c in who.pos.to_array() {
+        w.double(c);
+    }
+    w.int(who.id);
+}
+
+/// Why an entity of a spawner does not spawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SpawnerSpawn {
-    /// The entity spawns.
-    Spawn,
+pub(crate) enum SpawnerRefusal {
     /// The spawner event was cancelled.
-    SpawnerCancelled,
+    Spawner,
     /// The creature spawn event was cancelled.
-    Cancelled,
+    Creature,
 }
 
 /// Result flag of a spawn by a spawner.
 const SPAWNER_CANCELLED: u8 = 2;
 
 /// An entity a spawner is about to spawn.
-pub(crate) fn spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i32; 3]) -> SpawnerSpawn {
-    let Some(v) = fire(ev::ENTITY_SPAWN, |w| {
-        w.str(kind).int(reason::SPAWNER).int(i32::from(dim));
-        for c in pos {
-            w.double(c);
-        }
-        w.int(spawner[0]).int(spawner[1]).int(spawner[2]);
-    }) else {
-        return SpawnerSpawn::Spawn;
-    };
-    if v.has(SPAWNER_CANCELLED) {
-        SpawnerSpawn::SpawnerCancelled
-    } else if v.cancelled() {
-        SpawnerSpawn::Cancelled
-    } else {
-        SpawnerSpawn::Spawn
+pub(crate) fn spawner_spawn(
+    mut e: Fresh,
+    dim: u8,
+    spawner: [i32; 3],
+) -> Result<Fresh, SpawnerRefusal> {
+    e.birth.reason = SpawnReason::Spawner;
+    e.birth.from_spawner = true;
+    e.birth.asked = true;
+    if !spawn_listening() {
+        return Ok(e);
     }
+    let shown = fresh::show(Some(dim), e, |who| {
+        fire(ev::ENTITY_SPAWN, |w| {
+            put_spawn(w, who, SpawnReason::Spawner, dim);
+            w.int(spawner[0]).int(spawner[1]).int(spawner[2]);
+        })
+    });
+    let Some((e, answer)) = shown else {
+        return Err(SpawnerRefusal::Spawner);
+    };
+    let refusal = match answer {
+        Some(v) if v.has(SPAWNER_CANCELLED) => SpawnerRefusal::Spawner,
+        Some(v) if v.cancelled() => SpawnerRefusal::Creature,
+        _ => return Ok(e),
+    };
+    crate::fresh::forget(e.id);
+    Err(refusal)
 }
 
 /// What listeners made of a spawn a spawner is about to try.
@@ -968,12 +1013,31 @@ pub(crate) fn piston(
     })
 }
 
-/// A player about to pick up an item entity. True when cancelled.
-pub(crate) fn pickup(player: i32, stack: &ItemStack) -> bool {
-    cancelled(ev::PICKUP_ITEM, |w| {
+/// Asks plugins about an item entity a player touches. Returns the stack to pick up.
+pub(crate) fn pickup(
+    player: i32,
+    entity: Named<'_>,
+    stack: &ItemStack,
+    left: i32,
+) -> Option<ItemStack> {
+    let Some(v) = fire(ev::PICKUP_ITEM, |w| {
         w.int(player);
         item(w, stack);
-    })
+        w.int(entity.id);
+        for c in entity.pos.to_array() {
+            w.double(c);
+        }
+        w.int(left);
+    }) else {
+        return Some(stack.clone());
+    };
+    if v.cancelled() {
+        return None;
+    }
+    match v.reader().bytes() {
+        Some(changed) if v.has(2) => Some(parse_item(changed)),
+        _ => Some(stack.clone()),
+    }
 }
 
 /// Block flow, burn, leaf decay and wire power events. True when cancelled.

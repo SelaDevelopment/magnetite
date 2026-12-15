@@ -3,6 +3,8 @@
 use super::{Val, apply, read};
 use crate::game::test_server::TestServer;
 use magnetite_command::rules::{Value, id as rule};
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 
 fn world(name: &str) -> (TestServer, i32, f64) {
@@ -841,4 +843,61 @@ fn sulfur_cubes_and_sniffers_answer_plugin_calls() {
 
 fn bool_of(b: bool) -> Val {
     Val::Long(i64::from(b))
+}
+
+#[test]
+fn spawned_entities_keep_their_reason_and_place() {
+    let (mut s, _, y) = world("species-birth");
+    let pig = spawn(&mut s, "pig", 2.5, y);
+    let text = |v: &str| Some(Val::Text(v.to_owned()));
+    assert_eq!(get(&mut s, pig, "spawn_reason"), text("COMMAND"));
+    assert_eq!(get(&mut s, pig, "from_spawner"), Some(no()));
+    let place = text(&format!("0,2.5,{y},0.5"));
+    assert_eq!(get(&mut s, pig, "origin"), place);
+    let raider = s
+        .game
+        .spawn_kind("minecraft:pillager", [4.5, y, 0.5], SpawnReason::Raid)
+        .expect("pillager");
+    assert_eq!(get(&mut s, raider, "spawn_reason"), text("RAID"));
+    // A save keeps all of it.
+    let e = s.game.entities.get_mut(pig).expect("pig");
+    e.pos.x += 3.0;
+    let saved = magnetite_entity::nbt::entity_to_nbt(e).expect("saved");
+    let back = magnetite_entity::nbt::entity_from_tag(&saved, 0).expect("loaded");
+    assert_eq!(back.birth.reason, SpawnReason::Command);
+    assert_eq!(back.birth.origin, Some([2.5, y, 0.5]));
+}
+
+#[test]
+fn a_plugin_is_asked_once_about_a_new_boat() {
+    let (mut s, _, y) = world("species-boat");
+    let at = [2.5, y, 0.5];
+    fake::listen();
+    let asked = |fired: Vec<(u16, Vec<u8>)>| fired.iter().filter(|f| f.0 == ids::VEHICLE).count();
+    fake::fired();
+    let boat = s.game.summon("minecraft:oak_boat", at);
+    assert!(boat.is_some());
+    assert_eq!(asked(fake::fired()), 1);
+    fake::answer(ids::VEHICLE, vec![CANCELLED]);
+    assert_eq!(s.game.summon("minecraft:oak_boat", at), None);
+    fake::clear_answers();
+}
+
+#[test]
+fn projectiles_burn_for_the_ticks_a_plugin_sets() {
+    let (mut s, _, y) = world("species-burn");
+    let ball = spawn(&mut s, "snowball", 2.5, y + 60.0);
+    assert_eq!(get(&mut s, ball, "fire_ticks"), Some(Val::Long(0)));
+    assert!(set(&mut s, ball, "fire_ticks", Val::Long(3)));
+    assert_eq!(get(&mut s, ball, "fire_ticks"), Some(Val::Long(3)));
+    let burning = |s: &mut TestServer| {
+        let e = s.game.entities.get_mut(ball).expect("snowball");
+        e.projectile_burning()
+    };
+    assert!(burning(&mut s));
+    for _ in 0..3 {
+        s.tick();
+    }
+    assert_eq!(get(&mut s, ball, "fire_ticks"), Some(Val::Long(0)));
+    assert!(!burning(&mut s));
 }

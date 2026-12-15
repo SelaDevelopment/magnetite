@@ -3,6 +3,7 @@
 use super::weapon;
 use crate::game::GameEntity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
+use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
 use magnetite_entity::{
     Aabb, BlockView, DamageSource, Effect, GameOp, Rng, Store, Vec3, hit_cause, mth, sound_packet,
@@ -150,13 +151,13 @@ pub(crate) fn hurt_victim(
 }
 
 /// Knockback a living victim takes away from an attacker's facing.
-pub(crate) fn push_back(victim: &mut GameEntity, power: f64, yaw: f32) {
+pub(crate) fn push_back(victim: &mut GameEntity, power: f64, yaw: f32, why: Push) {
     let r = f64::from(yaw * mth::DEG_TO_RAD);
     let (sin, cos) = (f64::from(mth::sin(r)), f64::from(mth::cos(r)));
     if victim.is_player() {
-        crate::survival::knockback(victim, power, -sin, cos);
+        crate::survival::knockback(victim, power, -sin, cos, why);
     } else {
-        victim.knockback(power, sin, -cos);
+        victim.knockback(power, sin, -cos, why);
     }
 }
 
@@ -166,12 +167,17 @@ pub(super) fn extra_knockback(p: &mut GameEntity, victim: &mut GameEntity, k: f3
         return;
     }
     if living {
-        push_back(victim, f64::from(k), p.yaw);
+        let why = Push::new(Some(p.id), "ENTITY_ATTACK");
+        push_back(victim, f64::from(k), p.yaw, why);
     } else {
         let r = f64::from(p.yaw * mth::DEG_TO_RAD);
         let (sin, cos) = (f64::from(mth::sin(r)), f64::from(mth::cos(r)));
-        victim.vel = victim.vel + Vec3::new(-sin * f64::from(k), 0.1, cos * f64::from(k));
-        victim.needs_sync = true;
+        let add = Vec3::new(-sin * f64::from(k), 0.1, cos * f64::from(k));
+        let why = Push::new(Some(p.id), "PUSH");
+        if let Some(add) = entity_hooks::push(victim, why, f64::from(k), add) {
+            victim.vel = victim.vel + add;
+            victim.needs_sync = true;
+        }
     }
     p.vel = p.vel.multiply(0.6, 1.0, 0.6);
     if let Some(s) = p.player_mut() {
@@ -241,6 +247,10 @@ pub(crate) fn player_attack(
         return false;
     };
     if victim.removed {
+        return false;
+    }
+    let hits = is_living(victim) || victim.ext().is_some();
+    if crate::life_events::attack_refused(id, victim, hits) {
         return false;
     }
     let mut rng = Rng::new(victim.rng.next_long() as u64);
@@ -479,7 +489,8 @@ fn sweep_attack(
         let before = health_of(other);
         let (hurt, _) = hurt_victim((a.entities, a.tick), (p, me), other, swept, amount, fx);
         if hurt {
-            push_back(other, 0.4000000059604645, p.yaw);
+            let why = Push::new(Some(p.id), "SWEEP_ATTACK");
+            push_back(other, 0.4000000059604645, p.yaw, why);
             let hit = HitParties {
                 victim: &them,
                 victim_pos: other.pos,

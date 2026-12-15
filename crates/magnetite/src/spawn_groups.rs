@@ -4,6 +4,7 @@ use super::biome_tagged;
 use super::rules::{self, Reason, SpawnLevel, short};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data as data;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::mob::equip::{MAINHAND, OFFHAND, SADDLE};
 use magnetite_entity::{Effect, Rng, Vec3, VehicleOp, mth, new_mob};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -474,6 +475,12 @@ fn rider<L: SpawnLevel>(name: &str, at: Vec3, yaw: f32, cx: &mut Ctx<'_, L>) -> 
     m.body_yaw = yaw;
     m.head_yaw = yaw;
     m.id = (cx.reserve)();
+    m.birth.reason = match m.kind.name {
+        "minecraft:chicken" | "minecraft:camel_husk" | "minecraft:zombie_nautilus" => {
+            SpawnReason::Mount
+        }
+        _ => SpawnReason::Jockey,
+    };
     Some(m)
 }
 

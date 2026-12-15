@@ -8,6 +8,9 @@ use crate::potion::{EffectApply, EffectSpec};
 use crate::thing::{Pickup, Thing, ThingKind};
 use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, StatusEffectInstance};
 
+// Ticks an arrow of a flame bow burns.
+const FLAME_TICKS: i32 = 2000;
+
 /// An arrow or trident that met an entity.
 pub struct Strike {
     /// The arrow or trident.
@@ -284,16 +287,51 @@ impl<P> Entity<P> {
         // A cancelled shot takes the arrow away and makes no sound.
         if crate::projectile_hooks::shoot_bow_listening() {
             let me = crate::projectile_hooks::Named::of(self);
-            let shot = crate::projectile_hooks::Named::of(&arrow);
             let force = if crossbow { 1.0 } else { 0.8 };
-            if crate::projectile_hooks::shoot_bow(me, &bow, &ammo, shot, 0, force, true).is_none() {
+            let asked = crate::fresh::show(None, arrow, |shot| {
+                crate::projectile_hooks::shoot_bow(me, &bow, &ammo, shot, 0, force, true)
+            });
+            let Some((changed, Some(_))) = asked else {
                 return;
-            }
+            };
+            arrow = changed;
         }
         fx.push(Effect::Spawn(Box::new(arrow)));
         let name = format!("minecraft:entity.{}.shoot", self.m().x.name);
         let pitch = 1.0 / (self.rng.next_float() * 0.4 + 0.8);
         self.play_sound(&name, 1.0, pitch, fx);
+    }
+
+    /// Fire ticks of an entity that is no mob. None for other ones.
+    pub fn burn_ticks(&self) -> Option<i32> {
+        self.burns_alone().then_some(self.burn)
+    }
+
+    // True when the entity keeps its fire ticks here.
+    fn burns_alone(&self) -> bool {
+        !self.is_player() && self.mob().is_none() && self.stand().is_none()
+    }
+
+    /// Sets the fire ticks of an entity that is no mob. False for other ones.
+    pub fn set_burn(&mut self, ticks: i32) -> bool {
+        if !self.burns_alone() {
+            return false;
+        }
+        self.burn = ticks;
+        if ticks <= 0
+            && let Some(ThingKind::Arrow { flame, .. }) = self.thing_mut().map(|t| &mut t.kind)
+        {
+            *flame = false;
+        }
+        self.set_shared_flag(0, ticks > 0);
+        true
+    }
+
+    /// Burns one tick down.
+    pub(crate) fn tick_burn(&mut self) {
+        if self.burn > 0 {
+            self.set_burn(self.burn - 1);
+        }
     }
 
     /// Shows the flames of an arrow that burns.
@@ -302,6 +340,7 @@ impl<P> Entity<P> {
             self.thing().map(|t| &t.kind),
             Some(ThingKind::Arrow { flame: true, .. })
         ) {
+            self.burn = FLAME_TICKS;
             self.meta.init(0, MetaValue::Byte(1));
         }
     }

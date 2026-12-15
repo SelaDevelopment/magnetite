@@ -1316,6 +1316,7 @@ impl Game {
             if !found {
                 let id = self.entities.reserve_id();
                 let k = magnetite_entity::new_knot(id, p, magnetite_entity::entity_rng());
+                let _quiet = crate::spawn_hooks::loading();
                 self.add_entity(spawned(k));
             }
         }

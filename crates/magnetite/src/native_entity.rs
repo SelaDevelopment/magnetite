@@ -432,14 +432,8 @@ impl Game {
         for op in ops {
             match op {
                 Op::Spawn(dim, e) => {
-                    let pos = e.pos.to_array();
-                    let reason = crate::plugin_events::reason::CUSTOM;
                     // Java plugins hear the spawn like one of their own.
-                    if crate::spawn_hooks::own_event(e.kind.name)
-                        || !crate::plugin_events::spawn(e.kind.name, pos, reason, Some(dim))
-                    {
-                        self.with_dim(dim, |g| g.add_entity(*e));
-                    }
+                    self.spawn_pending(dim, e);
                 }
                 Op::Mob(id, w) => self.apply_mob_write(id, w),
                 Op::Name(id, name) => {

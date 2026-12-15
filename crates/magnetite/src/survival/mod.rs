@@ -17,8 +17,7 @@ pub(crate) mod command;
 pub(crate) mod orb;
 
 pub(crate) use consume::consume;
-pub(crate) use damage::knockback_from as knockback;
-pub(crate) use damage::{Hit, Striker, apply_queued as hurt_queued, hurt};
+pub(crate) use damage::{Hit, Striker, apply_queued as hurt_queued, hurt, knockback};
 pub(crate) use death::{respawn_player, respawn_position};
 pub(crate) use effects::{ActiveEffect, add_effect, dig_speed_factor};
 pub(crate) use equip::attack_damage;

@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use magnetite_block::Dir;
 use magnetite_data::entity_data::sulfur_cube;
+use magnetite_entity::entity_hooks;
 use magnetite_entity::gameevent::{Emission, GameEvent};
 use magnetite_entity::{Effect, GameOp, Vec3, mth};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -150,7 +151,8 @@ fn bucket_pickup(
             crate::advancements::Arg::Item(crate::advancements::ItemF::of(&bucket)),
         )]
     });
-    e.unleash(true, fx);
+    let drop = entity_hooks::unleash(e, "LEASHED_GONE", None, true);
+    e.unleash(drop.unwrap_or(true), fx);
     e.discard(fx);
     Some(true)
 }

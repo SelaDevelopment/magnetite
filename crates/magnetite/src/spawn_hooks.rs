@@ -1,47 +1,30 @@
 // Plugin events of entities joining a world. Saved ones fire none.
 
 use crate::game::GameEntity;
-use magnetite_entity::projectile_hooks::{self as hooks, Named};
-use parking_lot::Mutex;
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::{self, Fresh};
+use magnetite_entity::projectile_hooks as hooks;
+use magnetite_entity::{Ext, spawned, unspawned, vehicle_events};
 use std::cell::Cell;
-use std::convert::Infallible;
 
 thread_local! {
     // Saved entities loading on this thread.
     static LOADING: Cell<u32> = const { Cell::new(0) };
 }
 
-// Projectiles whose launch event already ran where a player threw them.
-static ASKED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-
-/// Asks plugins about a thrown projectile before the item is used. True when cancelled.
-pub(crate) fn launch_now(e: &magnetite_entity::Entity<Infallible>) -> bool {
+/// Asks plugins about a thrown projectile before the item is used. None when it does not fly.
+pub(crate) fn launch_now(mut e: Fresh) -> Option<Fresh> {
+    e.birth.asked = true;
     if !hooks::launch_listening() {
-        return false;
+        return Some(e);
     }
     let shooter = e.thing().and_then(|t| t.owner);
-    if hooks::launch(Named::of(e), shooter) {
-        return true;
+    let (e, denied) = fresh::show(None, e, |shot| hooks::launch(shot, shooter))?;
+    if denied {
+        crate::fresh::forget(e.id);
+        return None;
     }
-    let mut asked = ASKED.lock();
-    // Throws that never reached the world are forgotten after a while.
-    if asked.len() >= 4096 {
-        asked.clear();
-    }
-    asked.push(e.id);
-    false
-}
-
-// True when the launch event of a projectile already ran.
-fn asked_before(id: i32) -> bool {
-    let mut asked = ASKED.lock();
-    match asked.iter().position(|&x| x == id) {
-        Some(i) => {
-            asked.swap_remove(i);
-            true
-        }
-        None => false,
-    }
+    Some(e)
 }
 
 /// Keeps entity adds on this thread quiet while it lives.
@@ -59,36 +42,102 @@ pub(crate) fn loading() -> Loading {
     Loading
 }
 
-/// True for entity types whose adds fire their own event in place of the spawn event.
-pub(crate) fn own_event(kind: &str) -> bool {
-    kind == "minecraft:item" || hooks::is_projectile(kind)
+// Event an entity fires when it joins.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Event {
+    Item,
+    Launch,
+    Vehicle,
+    Bolt,
+    Spawn,
 }
 
-/// Asks plugins about a fresh item or projectile. False when cancelled.
-pub(crate) fn admit(e: &mut GameEntity) -> bool {
-    if LOADING.with(Cell::get) > 0 {
-        return true;
+fn event_of<P>(e: &magnetite_entity::Entity<P>) -> Event {
+    if e.item().is_some() {
+        Event::Item
+    } else if hooks::is_projectile(e.kind.name) {
+        Event::Launch
+    } else if matches!(e.ext(), Some(Ext::Boat(_) | Ext::Cart(_))) {
+        Event::Vehicle
+    } else if e.kind.name == "minecraft:lightning_bolt" {
+        Event::Bolt
+    } else {
+        Event::Spawn
     }
-    if e.kind.name == "minecraft:item" {
-        let verdict = match e.item() {
-            Some(i) => hooks::item_spawn(Named::of(e), &i.stack),
-            None => return true,
-        };
-        return match verdict {
-            None => false,
-            Some(Some(stack)) => {
+}
+
+// True when some plugin listens to the event.
+fn listening(event: Event) -> bool {
+    match event {
+        Event::Item => hooks::item_spawn_listening(),
+        Event::Launch => hooks::launch_listening(),
+        Event::Vehicle => vehicle_events::listening(),
+        Event::Bolt => crate::world_events::lightning_listening(),
+        Event::Spawn => crate::plugin_events::spawn_listening(),
+    }
+}
+
+// Why a bolt strikes in the words of the lightning event.
+fn bolt_cause(reason: SpawnReason) -> &'static str {
+    match reason {
+        SpawnReason::Command
+        | SpawnReason::Custom
+        | SpawnReason::Spawner
+        | SpawnReason::Trap
+        | SpawnReason::Enchantment => reason.name(),
+        _ => "UNKNOWN",
+    }
+}
+
+/// Asks plugins about an entity that is about to join a world. None when it does not.
+pub(crate) fn ask(mut e: Fresh, dim: u8) -> Option<Fresh> {
+    if e.birth.asked {
+        return Some(e);
+    }
+    e.birth.asked = true;
+    match event_of(&e) {
+        Event::Item => {
+            let stack = e.item()?.stack.clone();
+            let (mut e, verdict) =
+                fresh::show(Some(dim), e, |item| hooks::item_spawn(item, &stack))?;
+            let Some(changed) = verdict else {
+                crate::fresh::forget(e.id);
+                return None;
+            };
+            if let Some(stack) = changed {
                 e.set_item_stack(stack);
-                true
             }
-            Some(None) => true,
-        };
-    }
-    if hooks::is_projectile(e.kind.name) && hooks::launch_listening() {
-        if asked_before(e.id) {
-            return true;
+            Some(e)
         }
-        let shooter = e.thing().and_then(|t| t.owner);
-        return !hooks::launch(Named::of(e), shooter);
+        Event::Launch => launch_now(e),
+        Event::Vehicle => {
+            let id = e.id;
+            let e = vehicle_events::create_fresh(e);
+            if e.is_none() {
+                crate::fresh::forget(id);
+            }
+            e
+        }
+        Event::Bolt => {
+            let cause = bolt_cause(e.birth.reason);
+            let cancelled = crate::world_events::lightning(dim, e.id, e.pos.to_array(), cause);
+            (!cancelled).then_some(e)
+        }
+        Event::Spawn => {
+            let reason = e.birth.reason;
+            crate::plugin_events::spawn(e, reason, Some(dim))
+        }
     }
-    true
+}
+
+/// Asks plugins about an entity the game adds. None when it does not join.
+pub(crate) fn admit(mut e: GameEntity, dim: u8) -> Option<GameEntity> {
+    if e.is_player() || e.birth.asked {
+        return Some(e);
+    }
+    if LOADING.with(Cell::get) > 0 || !listening(event_of(&e)) {
+        e.birth.asked = true;
+        return Some(e);
+    }
+    ask(unspawned(e)?, dim).map(spawned)
 }

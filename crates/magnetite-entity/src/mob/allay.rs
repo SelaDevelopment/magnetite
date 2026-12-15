@@ -1,5 +1,6 @@
 // Allays fetch the item they hold, dance to jukebox music and duplicate with an amethyst shard.
 
+use crate::birth::SpawnReason;
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Aabb, Vec3};
 use crate::mob::brain::center;
@@ -144,6 +145,7 @@ impl<P> Entity<P> {
         twin.yaw = self.yaw;
         twin.pitch = self.pitch;
         twin.m().x.persistent = true;
+        twin.birth.reason = SpawnReason::Duplication;
         twin.set_duplication_cooldown(DUPLICATION_COOLDOWN);
         self.set_duplication_cooldown(DUPLICATION_COOLDOWN);
         Some(twin)

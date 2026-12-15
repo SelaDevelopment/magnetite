@@ -1,5 +1,6 @@
 // Projectiles, thrown items, fireballs and primed tnt.
 
+use crate::birth::SpawnReason;
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -592,6 +593,7 @@ impl<P> Entity<P> {
     pub fn tick_thing(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.old_pos = self.pos;
         self.t().age += 1;
+        self.tick_burn();
         self.resolve_thing_owner(level);
         self.shot_event(fx);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
@@ -806,14 +808,7 @@ impl<P> Entity<P> {
         if !wet {
             return;
         }
-        if let ThingKind::Arrow { flame, .. } = &mut self.t().kind {
-            *flame = false;
-        }
-        if let Some(MetaValue::Byte(b)) = self.meta.get(0).cloned()
-            && b & 1 != 0
-        {
-            self.meta.set(0, MetaValue::Byte(b & !1));
-        }
+        self.set_burn(0);
     }
 
     // Drag and gravity after an arrow moved.
@@ -1103,6 +1098,7 @@ impl<P> Entity<P> {
                         {
                             c.apply_age(-24000);
                             c.yaw = self.yaw;
+                            c.birth.reason = SpawnReason::Egg;
                             fx.push(Effect::Spawn(Box::new(c)));
                         }
                     }

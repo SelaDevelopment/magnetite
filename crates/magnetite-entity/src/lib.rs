@@ -1,4 +1,5 @@
 mod attributes;
+pub mod birth;
 mod boat;
 mod bobber;
 mod cart;
@@ -10,12 +11,14 @@ mod effect_fx;
 pub mod enchant_fx;
 mod entity;
 pub mod entity_events;
+pub mod entity_hooks;
 mod entity_slots;
 mod ext;
 mod eye;
 mod falling;
 mod fireball;
 mod firework;
+pub mod fresh;
 pub mod gameevent;
 mod hanging;
 mod item;
@@ -72,7 +75,7 @@ pub use entity::LeashSave;
 pub use entity::{
     Body, DamageSource, Effect, Entity, Explosion, GameOp, HurtFacts, HurtHooks, Kill, Level,
     NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, SeenItem, TArg, entity_rng,
-    is_living_kind, player_type, set_hurt_hooks, spawned,
+    is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;

@@ -2,8 +2,11 @@
 
 use crate::entities::LeaseView;
 use crate::game::{Game, GameEntity, Shared};
-use magnetite_data::entity_data::sheep;
+use magnetite_data::entity_data::{cat, sheep, wolf};
 use magnetite_data::registries::ITEM;
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::entity_hooks;
+use magnetite_entity::fresh;
 use magnetite_entity::{
     Aabb, DamageSource, Effect, Pickup, Rng, ThingKind, Vec3, breed_child, entity_rng,
     finish_breeding, is_breeding_food, new_orb, player_type, sound_packet, spawned,
@@ -300,6 +303,26 @@ pub(crate) fn interact(
         let sneak = sneaking(p);
         used = crate::nautilus::click(p, e, &held, sneak, fx);
     } else if owner == Some(pid)
+        && let Some(slot) = collar_slot(name)
+        && let Some(c) = dye_color(item)
+        && (name == "wolf" || collar_color(e, slot) != c)
+    {
+        if collar_color(e, slot) == c {
+            used = false;
+        } else {
+            let Some(c) = entity_hooks::dye(e, pid, c) else {
+                crate::player_events::resync_hands(p);
+                return None;
+            };
+            e.meta.set(slot, MetaValue::Int(i32::from(c)));
+            consume(p);
+            if name == "cat"
+                && let Some(m) = e.mob_mut()
+            {
+                m.x.persistent = true;
+            }
+        }
+    } else if owner == Some(pid)
         && !matches!(name, "allay" | "camel")
         && !(is_breeding_food(name, item) && e.mob().is_some_and(|m| m.health < m.max_health))
     {
@@ -458,13 +481,15 @@ pub(crate) fn interact(
             }
         }
     } else if item.ends_with("_dye") && name == "sheep" {
-        let dye = item.trim_end_matches("_dye");
-        if let Some(c) = DYES.iter().position(|d| *d == dye)
-            && e.mob()
-                .is_some_and(|m| !m.sheared && m.sheep_color != c as u8)
+        if let Some(c) = dye_color(item)
+            && e.mob().is_some_and(|m| !m.sheared && m.sheep_color != c)
         {
+            let Some(c) = entity_hooks::dye(e, pid, c) else {
+                crate::player_events::resync_hands(p);
+                return None;
+            };
             if let Some(m) = e.mob_mut() {
-                m.sheep_color = c as u8;
+                m.sheep_color = c;
             }
             e.meta
                 .set(sheep::DATA_WOOL_ID.index, MetaValue::Byte(c as i8));
@@ -647,6 +672,29 @@ const DYES: [&str; 16] = [
     "black",
 ];
 
+// The color of a dye item without its namespace.
+fn dye_color(item: &str) -> Option<u8> {
+    let name = item.strip_suffix("_dye")?;
+    DYES.iter().position(|d| *d == name).map(|c| c as u8)
+}
+
+// Where a pet keeps the color of its collar.
+fn collar_slot(kind: &str) -> Option<u8> {
+    match kind {
+        "wolf" => Some(wolf::DATA_COLLAR_COLOR.index),
+        "cat" => Some(cat::DATA_COLLAR_COLOR.index),
+        _ => None,
+    }
+}
+
+// Collars start out red.
+fn collar_color(e: &GameEntity, slot: u8) -> u8 {
+    match e.meta.get(slot) {
+        Some(MetaValue::Int(c)) => *c as u8,
+        _ => 14,
+    }
+}
+
 impl Game {
     /// Damages any entity by id.
     pub(crate) fn hurt_entity(&mut self, target: i32, src: DamageSource, amount: f32) {
@@ -744,7 +792,7 @@ impl Game {
         }
         // Turtles have no baby.
         let turtle = ea.kind.name == "minecraft:turtle";
-        let child = match breed_child(ea, eb) {
+        let mut child = match breed_child(ea, eb) {
             Some(_) if turtle => None,
             Some(c) => Some(c),
             None => return,
@@ -759,20 +807,24 @@ impl Game {
         let mut rng = Rng::new(self.tick ^ a as u64);
         let mut xp = 1 + rng.next_int(7);
         // Paper asks the breed event before the parents rest. Egg layers skip it.
-        if let Some(c) = child.as_ref()
-            && c.kind.name != "minecraft:sniffer"
+        if child
+            .as_ref()
+            .is_some_and(|c| c.kind.name != "minecraft:sniffer")
             && magnetite_entity::life_events::listening_breed_tame()
+            && let Some(c) = child.take()
         {
             let who = |e: &GameEntity| magnetite_entity::entity_events::Who::of(e);
-            let kid = magnetite_entity::entity_events::Who {
-                id: -1,
-                kind: c.kind.name,
-                pos: c.pos.to_array(),
-            };
             let empty = magnetite_protocol::types::ItemStack::empty();
-            match magnetite_entity::life_events::breed(kid, who(ea), who(eb), feeder, &empty, xp) {
-                Some(n) => xp = n,
-                None => {
+            let asked = fresh::show(Some(ea.dim), c, |kid| {
+                let kid = magnetite_entity::entity_events::Who::named(kid);
+                magnetite_entity::life_events::breed(kid, who(ea), who(eb), feeder, &empty, xp)
+            });
+            match asked {
+                Some((c, Some(n))) => {
+                    xp = n;
+                    child = Some(c);
+                }
+                _ => {
                     for id in [a, b] {
                         if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
                             m.x.love = 0;
@@ -790,14 +842,8 @@ impl Game {
             baby: true,
             ..Default::default()
         });
-        let denied = child.as_ref().is_some_and(|c| {
-            crate::plugin_events::spawn(
-                c.kind.name,
-                c.pos.to_array(),
-                crate::plugin_events::reason::BREEDING,
-                Some(ea.dim),
-            )
-        });
+        let reason = SpawnReason::Breeding;
+        let child = child.and_then(|c| crate::plugin_events::spawn(c, reason, Some(ea.dim)));
         for id in [a, b] {
             if let Some(e) = self.entities.get_mut(id) {
                 finish_breeding(e);
@@ -825,12 +871,11 @@ impl Game {
                 args
             });
         }
-        if let Some(mut child) = child.filter(|_| !denied) {
+        if let Some(child) = child {
             // A sniffer lays an egg instead of a baby.
             if child.kind.name == "minecraft:sniffer" {
                 crate::mob_gear::lay_sniffer_egg(self, pos);
             } else {
-                child.id = self.entities.reserve_id();
                 self.add_entity(spawned(child));
             }
         }

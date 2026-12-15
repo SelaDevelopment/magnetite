@@ -2,6 +2,7 @@
 
 use crate::entities::LeaseView;
 use crate::packets::PlayerCtx;
+use magnetite_entity::fresh;
 use magnetite_entity::{
     Aabb, Effect, ThingKind, Vec3, item_info, new_bobber, player_hooks, sound_packet,
 };
@@ -101,22 +102,26 @@ pub(crate) fn use_rod(
     let luck = item_info::enchantment_level(item, "luck_of_the_sea");
     let lure = item_info::enchantment_level(item, "lure");
     let id = ctx.shared.entities.reserve_id();
+    let mut b = new_bobber(id, ctx.id, at, yaw, pitch, luck, lure);
     // Paper asks before the throw sound and the spawn.
     if player_hooks::fish_listening() {
-        let step = player_hooks::FishStep {
-            hook: id,
-            state: player_hooks::fish_state::FISHING,
-            hand: Some(hand),
-            caught: -1,
-            catch: &ItemStack::empty(),
-            exp: 0,
-            at: eye,
-        };
-        if player_hooks::fish(ctx.id, &step).cancelled {
-            return false;
+        let asked = fresh::show(None, b, |hook| {
+            let step = player_hooks::FishStep {
+                hook: hook.id,
+                state: player_hooks::fish_state::FISHING,
+                hand: Some(hand),
+                caught: -1,
+                catch: &ItemStack::empty(),
+                exp: 0,
+                at: eye,
+            };
+            player_hooks::fish(ctx.id, &step).cancelled
+        });
+        match asked {
+            Some((left, false)) => b = left,
+            _ => return false,
         }
     }
-    let b = new_bobber(id, ctx.id, at, yaw, pitch, luck, lure);
     ctx.out.effects.push(Effect::Spawn(Box::new(b)));
     sound(ctx, "minecraft:entity.fishing_bobber.throw", at);
     true

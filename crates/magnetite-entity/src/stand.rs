@@ -108,7 +108,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn stand(&self) -> Option<&StandData> {
+    pub(crate) fn stand(&self) -> Option<&StandData> {
         match self.ext()? {
             Ext::Stand(s) => Some(s),
             _ => None,

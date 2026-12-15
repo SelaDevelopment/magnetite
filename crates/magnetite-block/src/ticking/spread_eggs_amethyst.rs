@@ -8,6 +8,7 @@ use crate::state::{self, flag, int, is_air, with, with_flag, with_int};
 use crate::ticking::fluid::{fluid_at, fluid_of};
 use crate::ticking::util::{above, below, bid, in_tag, set};
 use crate::update::set_block;
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::{Compound, Tag};
 
 pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
@@ -144,7 +145,9 @@ impl Behaviour for TurtleEgg {
                     pos[1] as f64,
                     pos[2] as f64 + 0.3,
                 ];
-                level.spawn_entity("minecraft:turtle", at, baby(-24000));
+                let mut data = baby(-24000);
+                spawn_reason(&mut data, SpawnReason::Egg);
+                level.spawn_entity("minecraft:turtle", at, data);
             }
         }
     }
@@ -193,7 +196,9 @@ impl Behaviour for SnifferEgg {
             }
             play(level, pos, "block.sniffer_egg.hatch");
             crate::update::destroy_block(level, pos, false, flags::LIMIT);
-            level.spawn_entity("minecraft:sniffer", center(pos), baby(-48000));
+            let mut data = baby(-48000);
+            spawn_reason(&mut data, SpawnReason::Egg);
+            level.spawn_entity("minecraft:sniffer", center(pos), data);
         }
     }
 }
@@ -252,6 +257,7 @@ impl Behaviour for Frogspawn {
                 "Rotation".into(),
                 Tag::List(vec![Tag::Float(yaw as f32), Tag::Float(0.0)]),
             );
+            spawn_reason(&mut data, SpawnReason::Egg);
             level.spawn_entity("minecraft:tadpole", [x, pos[1] as f64 - 0.5, z], data);
         }
     }

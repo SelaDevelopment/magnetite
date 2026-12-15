@@ -1,11 +1,13 @@
 // Dropping, swapping and picking items.
 
 use super::player::{self, me, pos_of, set_slot};
+use crate::life_events::Pick;
 use crate::packets::PlayerCtx;
 use magnetite_block::Level;
 use magnetite_block::items::{blockentity, stack};
 use magnetite_data::registries::{BLOCK_ENTITY_TYPE, ITEM};
 use magnetite_data::{block_data, entities};
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{Effect, Vec3, entity_rng, new_item};
 use magnetite_inventory::menu::OFFHAND;
 use magnetite_nbt::Tag;
@@ -17,8 +19,15 @@ use std::sync::atomic::Ordering;
 
 /// Drops a stack as an item entity at the player.
 pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) {
+    if let Some(drop) = thrown(ctx, item, from_hand) {
+        ctx.out.effects.push(Effect::Spawn(Box::new(drop)));
+    }
+}
+
+// The item entity of a throw after plugins saw it. None when nothing drops.
+fn thrown(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) -> Option<Fresh> {
     if item.is_empty() {
-        return;
+        return None;
     }
     let e = &mut *ctx.player;
     let y = e.pos.y + e.eye_height() - 0.3;
@@ -42,7 +51,7 @@ pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand:
     if from_hand && let magnetite_entity::Body::Item(d) = &mut drop.body {
         d.thrower = Some(e.uuid);
     }
-    ctx.out.effects.push(Effect::Spawn(Box::new(drop)));
+    crate::plugin_events::drop_item(ctx.id, drop)
 }
 
 /// Drops one item or the whole selected stack.
@@ -60,16 +69,16 @@ pub(super) fn drop_selected(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     let take = if all { held.count } else { 1 };
     let mut dropped = held.clone();
     dropped.count = take;
-    if crate::plugin_events::drop_item(ctx.id, &dropped) {
+    let Some(drop) = thrown(ctx, dropped.clone(), true) else {
         set_slot(ctx.player, m.selected, held);
         return;
-    }
+    };
     held.count -= take;
     set_slot(ctx.player, m.selected, held);
     super::using::stop(ctx.player);
     crate::stats::item(ctx.player, crate::stats::Kind::Dropped, dropped.item, take);
     crate::stats::custom(ctx.player, "minecraft:drop", 1);
-    throw(ctx, dropped, true);
+    ctx.out.effects.push(Effect::Spawn(Box::new(drop)));
     super::place::swing_default(ctx);
 }
 
@@ -116,7 +125,8 @@ fn suitable_hotbar_slot(slots: &[ItemStack], selected: usize) -> usize {
 }
 
 // Selects or fetches a picked item.
-fn try_pick(ctx: &mut PlayerCtx<'_, '_, '_>, picked: ItemStack) {
+fn try_pick(ctx: &mut PlayerCtx<'_, '_, '_>, picked: ItemStack, what: Pick<'_>) {
+    let id = ctx.id;
     let Some(p) = ctx.player.player_mut() else {
         return;
     };
@@ -125,16 +135,21 @@ fn try_pick(ctx: &mut PlayerCtx<'_, '_, '_>, picked: ItemStack) {
         !s.is_empty() && s.item == picked.item && s.components == picked.components
     });
     let mut changed: Vec<usize> = Vec::new();
+    let target = match found {
+        Some(slot) if slot < 9 => slot,
+        _ => suitable_hotbar_slot(&p.inventory.slots, p.inventory.selected),
+    };
+    let Some((target, found)) = crate::life_events::pick(id, what, &picked, target, found) else {
+        return;
+    };
     match found {
-        Some(slot) if slot < 9 => p.inventory.selected = slot,
+        Some(slot) if slot < 9 && slot == target => p.inventory.selected = slot,
         Some(slot) => {
-            let target = suitable_hotbar_slot(&p.inventory.slots, p.inventory.selected);
             p.inventory.selected = target;
             p.inventory.slots.swap(target, slot);
             changed.extend([target, slot]);
         }
         None if p.creative => {
-            let target = suitable_hotbar_slot(&p.inventory.slots, p.inventory.selected);
             p.inventory.selected = target;
             if !p.inventory.slots[target].is_empty()
                 && let Some(free) = (0..36).find(|&i| p.inventory.slots[i].is_empty())
@@ -203,7 +218,7 @@ pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
             );
         }
     }
-    try_pick(ctx, picked);
+    try_pick(ctx, picked, Pick::Block(pos, pkt.include_data));
 }
 
 // Item that picks an entity.
@@ -250,6 +265,7 @@ pub(super) fn pick_entity(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     }
     let picked = pick_result(ctx, pkt.id, kind.name, ChunkPos::new(s.chunk_x, s.chunk_z));
     if !picked.is_empty() {
-        try_pick(ctx, picked);
+        let entity = (pkt.id, kind.name, [s.x, s.y, s.z]);
+        try_pick(ctx, picked, Pick::Entity(entity, pkt.include_data));
     }
 }

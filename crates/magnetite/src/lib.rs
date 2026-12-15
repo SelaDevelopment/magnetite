@@ -33,6 +33,7 @@ mod explosion;
 mod fireballs;
 mod fish_bucket;
 mod fishing;
+mod fresh;
 mod game;
 mod gameevents;
 mod gm_blocks;

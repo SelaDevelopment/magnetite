@@ -1,6 +1,7 @@
 // The fishing bobber, its flight, the bite timers, hooked entities and the catch.
 
 use crate::entity::{Body, Effect, Entity, Level, entity_rng};
+use crate::fresh;
 use crate::item::new_item;
 use crate::loot::{LootContext, roll_loot};
 use crate::math::{Rng, Vec3, mth};
@@ -469,21 +470,29 @@ impl<P> Entity<P> {
             let d = player - self.pos;
             for stack in roll_loot(table, &ctx, &mut self.rng) {
                 let exp = self.rng.next_int(6) + 1;
-                let (stack, exp) = if listening {
-                    let v = step(self, fish_state::CAUGHT_FISH, -1, &stack, exp);
-                    if v.cancelled {
-                        return 0;
+                let mut it = new_item(0, self.pos, stack.clone(), None, 0, entity_rng());
+                let up = d.length().sqrt() * 0.08;
+                it.vel = Vec3::new(d.x * 0.1, d.y * 0.1 + up, d.z * 0.1);
+                let mut items = vec![it];
+                let mut exp = exp;
+                if listening {
+                    let (left, v) = fresh::show_all(None, items, |names| {
+                        let id = names.first().map_or(-1, |n| n.id);
+                        step(self, fish_state::CAUGHT_FISH, id, &stack, exp)
+                    });
+                    items = left;
+                    if let Some(v) = v {
+                        if v.cancelled {
+                            return 0;
+                        }
+                        exp = v.exp;
+                        match v.caught {
+                            Some(s) => items.iter_mut().for_each(|i| i.set_item_stack(s.clone())),
+                            None => items.clear(),
+                        }
                     }
-                    (v.caught.unwrap_or_default(), v.exp)
-                } else {
-                    (stack, exp)
-                };
-                if !stack.is_empty() {
-                    let mut it = new_item(0, self.pos, stack, None, 0, entity_rng());
-                    let up = d.length().sqrt() * 0.08;
-                    it.vel = Vec3::new(d.x * 0.1, d.y * 0.1 + up, d.z * 0.1);
-                    fx.push(Effect::Spawn(Box::new(it)));
                 }
+                fx.extend(items.into_iter().map(|i| Effect::Spawn(Box::new(i))));
                 if exp > 0 {
                     let at = Vec3::new(player.x, player.y + 0.5, player.z + 0.5);
                     let orb = new_orb(0, at, Vec3::ZERO, exp, entity_rng());

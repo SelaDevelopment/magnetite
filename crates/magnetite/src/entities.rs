@@ -1046,10 +1046,22 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Ef
         let Some(mut stack) = e.item().map(|i| i.stack.clone()) else {
             return;
         };
-        let original = stack.count;
-        if crate::plugin_events::pickup(pid, &stack) {
-            continue;
+        if crate::plugin_events::listening(magnetite_jvm::events::PICKUP_ITEM) {
+            // What would stay on the ground.
+            let mut rest = stack.clone();
+            sim.inventory.clone().add(&mut rest, sim.creative);
+            let who = magnetite_entity::projectile_hooks::Named::of(e);
+            match crate::plugin_events::pickup(pid, who, &stack, rest.count.max(0)) {
+                Some(changed) => {
+                    if changed != stack {
+                        e.set_item_stack(changed.clone());
+                    }
+                    stack = changed;
+                }
+                None => continue,
+            }
         }
+        let original = stack.count;
         let thrower = e.item().and_then(|i| i.thrower);
         let changed = sim.inventory.add(&mut stack, sim.creative);
         if stack.count >= original {

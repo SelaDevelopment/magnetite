@@ -24,16 +24,18 @@ pub struct Named<'a> {
     pub pos: Vec3,
 }
 
-impl<'a> Named<'a> {
+impl Named<'static> {
     /// The facts of an entity.
-    pub fn of<P>(e: &'a Entity<P>) -> Self {
+    pub fn of<P>(e: &Entity<P>) -> Self {
         Self {
             id: if e.id > 0 { e.id } else { -1 },
             kind: e.kind.name,
             pos: e.pos,
         }
     }
+}
 
+impl Named<'_> {
     fn write(self, p: &mut hooks::Payload) {
         p.entity(self.id, self.kind, self.pos.to_array());
     }
@@ -249,6 +251,11 @@ pub fn cloud_apply(cloud: Named<'_>, affected: &[Named<'_>]) -> Option<Vec<i32>>
 /// True when a plugin listens to mob pickups and drops here.
 pub fn mob_item_listening() -> bool {
     hooks::listening(ids::MOB_ITEM)
+}
+
+/// True when a plugin listens to items joining a world here.
+pub fn item_spawn_listening() -> bool {
+    hooks::listening(ids::ITEM_SPAWN)
 }
 
 /// An item entity about to be added to the world. None when cancelled.

@@ -210,8 +210,15 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str) -> Option<Val> {
         }),
         "fire_ticks" => Val::Long(i64::from(match m {
             Some(m) => m.x.fire_ticks,
-            None => e.stand_fire()?,
+            None => e.stand_fire().or_else(|| e.burn_ticks())?,
         })),
+        "spawn_reason" => Val::Text(e.birth.reason.name().to_owned()),
+        "from_spawner" => bool_val(e.birth.from_spawner),
+        "origin" => {
+            let [x, y, z] = e.birth.origin?;
+            let dim = e.birth.origin_dim.unwrap_or(e.dim);
+            Val::Text(format!("{dim},{x},{y},{z}"))
+        }
         "freeze_ticks" => Val::Long(i64::from(meta_int(e, entity::DATA_TICKS_FROZEN.index, 0))),
         "fall_distance" => Val::Double(e.fall_distance),
         "persistent" => bool_val(m?.x.persistent),
@@ -478,7 +485,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
         }
         "fire_ticks" => {
             let t = v.int()?;
-            if !e.set_stand_fire(t) {
+            if !e.set_stand_fire(t) && !e.set_burn(t) {
                 e.mob_mut()?.x.fire_ticks = t;
                 e.set_shared_flag(0, t > 0);
             }

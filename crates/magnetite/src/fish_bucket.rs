@@ -1,6 +1,7 @@
 // Fish.
 
 use crate::game::GameEntity;
+use magnetite_entity::entity_hooks;
 use magnetite_entity::mob::fish_bucket::{fish_bucket, pickup_sound};
 use magnetite_entity::{Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
@@ -62,7 +63,8 @@ pub(crate) fn click(
             crate::advancements::Arg::Item(crate::advancements::ItemF::of(&bucket)),
         )]
     });
-    e.unleash(true, fx);
+    let drop = entity_hooks::unleash(e, "LEASHED_GONE", None, true);
+    e.unleash(drop.unwrap_or(true), fx);
     e.discard(fx);
     Some(true)
 }

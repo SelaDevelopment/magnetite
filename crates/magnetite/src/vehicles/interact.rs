@@ -5,6 +5,7 @@ use crate::entities::{LeaseView, TileOut};
 use crate::game::{GameEntity, Shared};
 use crate::packets::PlayerCtx;
 use magnetite_block::Level;
+use magnetite_entity::entity_hooks;
 use magnetite_entity::{
     Aabb, DamageSource, Effect, Ext, STEPS, Vec3, VehicleOp, entity_rng, mth, new_boat, new_frame,
     new_minecart, new_painting, pick_painting,
@@ -131,7 +132,9 @@ pub(crate) fn interact(
     match e.ext() {
         Some(Ext::Boat(_)) if e.leash == Some(id) || (name == "lead" && e.leash.is_none()) => {
             if e.leash == Some(id) {
-                e.unleash(!creative, &mut out.effects);
+                if !untie(p, e, !creative, out) {
+                    return true;
+                }
                 leash_event(
                     p,
                     e,
@@ -139,6 +142,10 @@ pub(crate) fn interact(
                     out,
                 );
             } else {
+                if !entity_hooks::may_leash(e, p, id) {
+                    crate::player_events::resync_hands(p);
+                    return true;
+                }
                 e.leash_to(id, &mut out.effects);
                 e.leash_save = Some(magnetite_entity::LeashSave::Uuid(p.uuid));
                 consume_one(p, 0);
@@ -323,8 +330,8 @@ fn knot_use(
         for &m in &ids {
             if let Some(e) = grab(shared, lease, m)
                 && e.leash == Some(knot)
+                && untie(p, e, true, out)
             {
-                e.unleash(true, &mut out.effects);
                 done = true;
             }
         }
@@ -346,6 +353,7 @@ fn knot_use(
         if let Some(e) = grab(shared, lease, m)
             && e.leash == Some(id)
             && (box_center(e.bbox()) - kc).length() <= 12.0
+            && entity_hooks::may_leash_at(e, (knot, "minecraft:leash_knot", kc), id)
         {
             e.leash_to(knot, &mut out.effects);
             e.leash_save = Some(magnetite_entity::LeashSave::Knot(fence));
@@ -357,6 +365,7 @@ fn knot_use(
             if let Some(e) = grab(shared, lease, m)
                 && e.leash == Some(knot)
                 && (box_center(e.bbox()) - pc).length() <= 12.0
+                && entity_hooks::may_leash(e, p, id)
             {
                 e.leash_to(id, &mut out.effects);
                 e.leash_save = Some(magnetite_entity::LeashSave::Uuid(p.uuid));
@@ -381,6 +390,15 @@ fn lead_sound(e: &mut GameEntity, name: &str, out: &mut TileOut) {
     }
 }
 
+// Takes the lead off for a player unless a plugin keeps it on.
+fn untie(p: &GameEntity, e: &mut GameEntity, drop: bool, out: &mut TileOut) -> bool {
+    let Some(drop) = entity_hooks::unleash(e, "PLAYER_UNLEASH", Some(p.id), drop) else {
+        return false;
+    };
+    e.unleash(drop, &mut out.effects);
+    true
+}
+
 // A lead change a player made.
 fn leash_event(
     p: &GameEntity,
@@ -399,7 +417,9 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
     let name = magnetite_entity::item_info::item_name(item.item);
     // Shears cut the lead of a leashed mob.
     if name == "shears" && e.leash.is_some() {
-        e.unleash(true, &mut out.effects);
+        if !untie(p, e, true, out) {
+            return true;
+        }
         lead_sound(e, "minecraft:item.shears.snip", out);
         leash_event(p, e, magnetite_entity::gameevent::GameEvent::Shear, out);
         if !creative {
@@ -415,7 +435,9 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
         return false;
     }
     if e.leash == Some(id) {
-        e.unleash(!creative, &mut out.effects);
+        if !untie(p, e, !creative, out) {
+            return true;
+        }
         lead_sound(e, "minecraft:item.lead.untied", out);
         leash_event(
             p,
@@ -430,6 +452,10 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
         e.leash.is_some() && matches!(e.leash_save, Some(magnetite_entity::LeashSave::Uuid(_)));
     let near = (box_center(e.bbox()) - box_center(p.bbox())).length() <= 12.0;
     if name == "lead" && !held_by_player && near && e.kind.category != "monster" {
+        if !entity_hooks::may_leash(e, p, id) {
+            crate::player_events::resync_hands(p);
+            return true;
+        }
         if e.leash.is_some() {
             e.unleash(true, &mut out.effects);
         }
@@ -499,6 +525,7 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
     for m in mobs {
         if let Some(e) = grab(ctx.shared, ctx.lease, m)
             && (box_center(e.bbox()) - knot_center).length() <= 12.0
+            && entity_hooks::may_leash_at(e, (knot_id, "minecraft:leash_knot", knot_center), me)
         {
             if fresh {
                 // The knot only exists after the commit.
@@ -510,6 +537,11 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
             e.leash_save = Some(magnetite_entity::LeashSave::Knot(fence));
             any = true;
         }
+    }
+    if !any {
+        ctx.out
+            .effects
+            .push(Effect::Vehicle(VehicleOp::KnotCheck { knot: knot_id }));
     }
     any
 }
@@ -533,6 +565,7 @@ fn transfer_leashes(
     }
     let tc = box_center(t.bbox());
     let tuuid = t.uuid;
+    let holder = (target, t.kind.name, t.pos);
     let area = Aabb::new(tc, tc).inflate(16.0, 16.0, 16.0);
     let view = LeaseView::new(lease, shared);
     let mut ids = Vec::new();
@@ -546,6 +579,7 @@ fn transfer_leashes(
             && e.leash == Some(id)
             && area.intersects(&e.bbox())
             && (box_center(e.bbox()) - tc).length() <= 12.0
+            && entity_hooks::may_leash_at(e, holder, id)
         {
             e.leash_to(target, &mut out.effects);
             e.leash_save = Some(magnetite_entity::LeashSave::Uuid(tuuid));
@@ -859,7 +893,7 @@ pub(crate) fn use_on_block(
     hand: u8,
     stack: &ItemStack,
 ) -> Option<bool> {
-    use magnetite_entity::vehicle_events::{Ref, create, hanging_place};
+    use magnetite_entity::vehicle_events::{create_fresh, hang_fresh};
     let step = STEPS[face as usize];
     let at = [
         clicked[0] + step[0],
@@ -882,9 +916,9 @@ pub(crate) fn use_on_block(
         let id = ctx.shared.entities.reserve_id();
         let e = new_minecart(id, item, pos, 0.0, entity_rng())?;
         // A cancelled create event keeps the item.
-        if create(Ref::of(&e)) {
+        let Some(e) = create_fresh(e) else {
             return Some(false);
-        }
+        };
         ctx.out.effects.push(Effect::Spawn(Box::new(e)));
         // The event sits at the rail with the rail state.
         ctx.out.effects.push(Effect::GameEvent(Box::new(
@@ -916,9 +950,9 @@ pub(crate) fn use_on_block(
             }
             let id = ctx.shared.entities.reserve_id();
             let e = new_frame(id, short == "glow_item_frame", at, face, entity_rng());
-            if hanging_place(Ref::of(&e), ctx.id, clicked, face, hand, stack) {
+            let Some(e) = hang_fresh(e, ctx.id, clicked, face, hand, stack) else {
                 return Some(false);
-            }
+            };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
             Some(true)
         }
@@ -947,9 +981,9 @@ pub(crate) fn use_on_block(
             let (vid, size) = pick_painting(&fits, &mut ctx.player.rng)?;
             let id = ctx.shared.entities.reserve_id();
             let e = new_painting(id, at, face, vid, size, entity_rng());
-            if hanging_place(Ref::of(&e), ctx.id, clicked, face, hand, stack) {
+            let Some(e) = hang_fresh(e, ctx.id, clicked, face, hand, stack) else {
                 return Some(false);
-            }
+            };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
             Some(true)
         }
@@ -1086,11 +1120,12 @@ pub(crate) fn use_boat(
         let lv = level(ctx);
         e.no_collision(&BlockAdapter(&lv), &e.bbox())
     };
-    if !free
-        || magnetite_entity::vehicle_events::create(magnetite_entity::vehicle_events::Ref::of(&e))
-    {
+    if !free {
         return Some(false);
     }
+    let Some(e) = magnetite_entity::vehicle_events::create_fresh(e) else {
+        return Some(false);
+    };
     ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     crate::gameevents::emit(
         &mut ctx.out.effects,

@@ -5,6 +5,7 @@ use crate::game::GameEntity;
 use crate::names::{display_name, renamed_item};
 use magnetite_command::GameMode;
 use magnetite_command::score::Scoreboard;
+use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::loot::{KillerGear, with_killers};
 use magnetite_entity::{DamageSource, Effect, Store, Vec3, item_info, plugin_hooks, sound_packet};
 use magnetite_inventory::stack::item_id;
@@ -526,7 +527,8 @@ pub(crate) fn hurt_blocking(
         if !src.is("minecraft:no_knockback")
             && let Some(sp) = src.source_pos
         {
-            knockback(e, 0.4, e.pos.x - sp.x, e.pos.z - sp.z, true);
+            let why = Push::damage(src.direct_entity());
+            knockback(e, 0.4, e.pos.x - sp.x, e.pos.z - sp.z, why);
         }
     }
     let dead = state(e).is_some_and(|s| s.health <= 0.0);
@@ -544,7 +546,7 @@ pub(crate) fn hurt_blocking(
 }
 
 /// Pushes a player away from a direction.
-pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, send: bool) {
+pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, why: Push) {
     let resist = state(e).map_or(0.0, |s| s.attrs.value("knockback_resistance"));
     let power = power * (1.0 - resist);
     if power <= 0.0 {
@@ -559,7 +561,7 @@ pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, send: 
         Vec3::new(xd, 0.0, zd).normalize() * power
     };
     let v = e.vel;
-    e.vel = Vec3::new(
+    let next = Vec3::new(
         v.x / 2.0 + d.x,
         if e.on_ground {
             0.4f64.min(v.y / 2.0 + power)
@@ -568,9 +570,15 @@ pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, send: 
         },
         v.z / 2.0 + d.z,
     );
-    if send {
-        crate::player_events::send_motion(e);
+    if plugin_hooks::listening(plugin_hooks::ids::KNOCKBACK) {
+        let Some(add) = entity_hooks::push(e, why, power, next - v) else {
+            return;
+        };
+        e.vel = v + add;
+    } else {
+        e.vel = next;
     }
+    crate::player_events::send_motion(e);
 }
 
 /// Game mode of a player entity.
@@ -683,11 +691,6 @@ pub(crate) fn apply_queued_hit(
 pub(crate) fn push_player(e: &mut GameEntity, v: Vec3) {
     e.vel = e.vel + v;
     crate::player_events::send_motion(e);
-}
-
-/// Knockback from a direction pointing from the attacker to the victim.
-pub(crate) fn knockback_from(e: &mut GameEntity, power: f64, dx: f64, dz: f64) {
-    knockback(e, power, dx, dz, true);
 }
 
 // A raised shield facing the source blocks the hit and wears.

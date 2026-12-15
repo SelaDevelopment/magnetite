@@ -44,10 +44,10 @@ pub(crate) fn use_in_air(
                 entity_rng(),
             );
             // A cancelled launch keeps the potion and makes no sound.
-            if crate::spawn_hooks::launch_now(&e) {
+            let Some(e) = crate::spawn_hooks::launch_now(e) else {
                 crate::player_events::resync_hands(ctx.player);
                 return Some(false);
-            }
+            };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
             let r = ctx.player.rng.next_float();
             let at = Vec3::new(eye[0], eye[1], eye[2]);
@@ -89,10 +89,10 @@ pub(crate) fn use_in_air(
                 None,
                 entity_rng(),
             );
-            if crate::spawn_hooks::launch_now(&e) {
+            let Some(e) = crate::spawn_hooks::launch_now(e) else {
                 crate::player_events::resync_hands(ctx.player);
                 return Some(false);
-            }
+            };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
             consume_one(ctx.player, hand);
             Some(true)

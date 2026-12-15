@@ -1,6 +1,7 @@
 // Vehicle and hanging entity events through the plugin hooks.
 
 use crate::entity::{DamageSource, Entity};
+use crate::fresh::{self, Fresh};
 use crate::plugin_hooks::{self as hooks, Payload, ids};
 use magnetite_protocol::types::ItemStack;
 
@@ -35,6 +36,15 @@ pub struct Ref<'a> {
 }
 
 impl Ref<'static> {
+    /// An entity plugins are asked about before it spawns.
+    pub fn named(n: crate::projectile_hooks::Named<'static>) -> Self {
+        Self {
+            id: n.id,
+            kind: n.kind,
+            pos: n.pos.to_array(),
+        }
+    }
+
     /// The reference of an entity.
     pub fn of<P>(e: &Entity<P>) -> Self {
         Self {
@@ -80,9 +90,19 @@ fn vehicle(kind: i32, v: Ref<'_>, rest: impl FnOnce(&mut Payload)) -> Option<hoo
     })
 }
 
-/// A boat or minecart about to enter the world. True when a listener cancelled it.
-pub fn create(v: Ref<'_>) -> bool {
+// A boat or minecart about to enter the world. True when a listener cancelled it.
+fn create(v: Ref<'_>) -> bool {
     vehicle(sub::CREATE, v, |_| {}).is_some_and(|a| a.cancelled())
+}
+
+/// Asks plugins about a vehicle that is about to spawn. None when it does not.
+pub fn create_fresh(mut e: Fresh) -> Option<Fresh> {
+    e.birth.asked = true;
+    if !listening() {
+        return Some(e);
+    }
+    let (e, denied) = fresh::show(None, e, |v| create(Ref::named(v)))?;
+    (!denied).then_some(e)
 }
 
 /// A vehicle about to break. True when a listener cancelled it.
@@ -223,6 +243,24 @@ pub fn hanging_place(
             .int(i32::from(hand))
             .item(item);
     })
+}
+
+/// Asks plugins about a hanging entity a player places. None when it stays an item.
+pub fn hang_fresh(
+    e: Fresh,
+    player: i32,
+    block: [i32; 3],
+    face: u8,
+    hand: u8,
+    item: &ItemStack,
+) -> Option<Fresh> {
+    if !hooks::listening(ids::HANGING) {
+        return Some(e);
+    }
+    let (e, denied) = fresh::show(None, e, |h| {
+        hanging_place(Ref::named(h), player, block, face, hand, item)
+    })?;
+    (!denied).then_some(e)
 }
 
 /// A hanging entity about to break. True when cancelled.

@@ -20,6 +20,7 @@ public final class Hooks {
 
     static {
         PlayerHooks.add();
+        LifeHooks.add();
     }
 
     private Hooks() {

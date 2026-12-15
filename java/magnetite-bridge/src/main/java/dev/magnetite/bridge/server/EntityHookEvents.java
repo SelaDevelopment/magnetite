@@ -395,28 +395,36 @@ final class EntityHookEvents {
 
     // Item entity and its stack. Result cancel and the stack after listeners.
     private static byte[] itemSpawn(EventIn e) {
-        Entity base = e.entity();
-        ItemStack stack = e.item();
-        Item item = EventIn.itemEntity(base, stack);
-        ItemSpawnEvent event = new ItemSpawnEvent(item);
+        EventItem item = e.itemEntity();
+        if (item == null) {
+            return NONE;
+        }
+        ItemSpawnEvent event = new ItemSpawnEvent(item.view());
         call(e, event);
-        return EventIn.result(event.isCancelled()).bytes(ItemCodec.encode(item.getItemStack())).toBytes();
+        return EventIn.result(event.isCancelled()).bytes(item.answer()).toBytes();
     }
 
     private static byte[] itemDespawn(EventIn e) {
-        Entity base = e.entity();
-        Item item = EventIn.itemEntity(base, e.item());
-        Location at = base == null ? new Location(e.world, 0, 0, 0) : base.getLocation();
-        ItemDespawnEvent event = new ItemDespawnEvent(item, at);
+        EventItem item = e.itemEntity();
+        if (item == null) {
+            return NONE;
+        }
+        ItemDespawnEvent event = new ItemDespawnEvent(item.view(), item.view().getLocation());
         call(e, event);
+        item.apply();
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
     private static byte[] itemMerge(EventIn e) {
-        Item item = EventIn.itemEntity(e.entity(), e.item());
-        Item target = EventIn.itemEntity(e.entity(), e.item());
-        ItemMergeEvent event = new ItemMergeEvent(item, target);
+        EventItem item = e.itemEntity();
+        EventItem target = e.itemEntity();
+        if (item == null || target == null) {
+            return NONE;
+        }
+        ItemMergeEvent event = new ItemMergeEvent(item.view(), target.view());
         call(e, event);
+        item.apply();
+        target.apply();
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
@@ -434,15 +442,15 @@ final class EntityHookEvents {
                 .toBytes();
     }
 
-    // Sub kind 0 is a mob pickup and sub kind 1 is a drop. Result cancel.
+    // Sub kind 0 is a mob pickup and sub kind 1 is a drop. Result cancel and the stack after listeners.
     private static byte[] mobItem(EventIn e) {
         int sub = e.i32();
         Entity entity = e.entity();
         if (sub == 2) {
             return barter(e, entity);
         }
-        Item item = EventIn.itemEntity(e.entity(), e.item());
-        if (entity == null) {
+        EventItem item = e.itemEntity();
+        if (entity == null || item == null) {
             return NONE;
         }
         if (sub == 0) {
@@ -450,13 +458,13 @@ final class EntityHookEvents {
             if (!(entity instanceof LivingEntity living)) {
                 return NONE;
             }
-            EntityPickupItemEvent event = new EntityPickupItemEvent(living, item, remaining);
+            EntityPickupItemEvent event = new EntityPickupItemEvent(living, item.view(), remaining);
             call(e, event);
-            return EventIn.result(event.isCancelled()).toBytes();
+            return EventIn.result(event.isCancelled()).bytes(item.answer()).toBytes();
         }
-        EntityDropItemEvent event = new EntityDropItemEvent(entity, item);
+        EntityDropItemEvent event = new EntityDropItemEvent(entity, item.view());
         call(e, event);
-        return EventIn.result(event.isCancelled()).toBytes();
+        return EventIn.result(event.isCancelled()).bytes(item.answer()).toBytes();
     }
 
     // A piglin, its gold and the goods. Result cancel and the goods to throw.

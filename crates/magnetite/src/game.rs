@@ -9,10 +9,12 @@ use magnetite_chunkgen::ChunkGen;
 use magnetite_command::{Dispatcher, GameMode, Lists, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{
     Body, Effect, Entity, Inventory, Store, Vec3, entity_rng, new_item, new_mob, player_type,
     spawned,
 };
+use magnetite_entity::{entity_hooks, plugin_hooks};
 use magnetite_jvm::{Bridge, EventKind, JvmConfig, Lending};
 use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos};
 use magnetite_net::{Burst, Join, Link, Net};
@@ -515,6 +517,7 @@ impl Game {
             Ok(b) => {
                 let _ = self.host.bridge.set(b);
                 crate::plugin_events::init(b);
+                crate::fresh::init(self.host.clone());
                 crate::pipelines::install(&self.net, b);
                 self.net
                     .set_ping_hook(Arc::new(crate::world_events::PingHook(b)));
@@ -1231,10 +1234,14 @@ impl Game {
             e.id = self.entities.reserve_id();
         }
         let id = e.id;
-        // Plugins may stop a fresh item or projectile.
-        if !crate::spawn_hooks::admit(&mut e) {
-            return id;
-        }
+        // Plugins may stop or change a fresh entity.
+        e = match crate::spawn_hooks::admit(e, self.dims.active) {
+            Some(e) => e,
+            None => return id,
+        };
+        let here = e.pos.to_array();
+        e.birth.origin.get_or_insert(here);
+        e.birth.origin_dim.get_or_insert(self.dims.active);
         if e.kind.name == "minecraft:ender_dragon" {
             // The client numbers the dragon parts after the dragon id.
             for _ in 0..8 {
@@ -1260,7 +1267,26 @@ impl Game {
             c.inner_mut().entities.push(id);
         }
         crate::dispense_entity::resume_fuse(self, id);
+        self.tell_added(id);
         id
+    }
+
+    /// Tells plugins that an entity is in the active world now.
+    pub(crate) fn tell_added(&mut self, id: i32) {
+        if plugin_hooks::listening(plugin_hooks::ids::ADD_TO_WORLD)
+            && let Some(e) = self.entities.get(id)
+        {
+            entity_hooks::added(e);
+        }
+    }
+
+    /// Tells plugins that an entity is about to leave the active world.
+    pub(crate) fn tell_removed(&mut self, id: i32) {
+        if plugin_hooks::listening(plugin_hooks::ids::REMOVE_FROM_WORLD)
+            && let Some(e) = self.entities.get(id)
+        {
+            entity_hooks::removed(e);
+        }
     }
 
     /// Removes a non player entity from the world.
@@ -1273,6 +1299,7 @@ impl Game {
         if self.entities.get(id).is_none_or(|e| e.is_player()) {
             return;
         }
+        self.tell_removed(id);
         if let Some(e) = self.entities.remove(id) {
             self.mob_spawn.removed(e.kind);
             if destroyed {
@@ -1643,6 +1670,7 @@ impl Game {
         self.views.insert(id, view);
         self.tab_adds.push(id);
         self.online.store(self.views.len(), Ordering::Relaxed);
+        self.tell_added(id);
         if self.native.is_active() {
             self.native.join_pre(id);
         }
@@ -1706,6 +1734,7 @@ impl Game {
         // The persistent data went into the save.
         self.host.pdc.lock().remove(&view.link.uuid());
         self.drop_player_links(id);
+        self.tell_removed(id);
         if let Some(e) = self.entities.remove(id)
             && let Some(c) = self.chunks.get_mut(&e.chunk)
         {
@@ -1969,8 +1998,18 @@ impl Game {
         }
     }
 
-    /// Spawns a cow, pig, sheep, chicken or item at a position with the world paused.
+    /// Spawns an entity like the summon command.
     pub(crate) fn summon(&mut self, kind: &str, pos: [f64; 3]) -> Option<i32> {
+        self.spawn_kind(kind, pos, SpawnReason::Command)
+    }
+
+    /// Spawns an entity of a type at a position with the world paused.
+    pub(crate) fn spawn_kind(
+        &mut self,
+        kind: &str,
+        pos: [f64; 3],
+        reason: SpawnReason,
+    ) -> Option<i32> {
         let info = entity_types::by_name(kind)?;
         let p = Vec3::from_array(pos);
         let in_bounds = pos.iter().all(|v| v.is_finite())
@@ -1981,7 +2020,7 @@ impl Game {
             return None;
         }
         let id = self.entities.reserve_id();
-        let e = if info.name == "minecraft:item" {
+        let mut e = if info.name == "minecraft:item" {
             // A summoned item without data is empty and vanishes on its first tick.
             new_item(id, p, ItemStack::empty(), Some(Vec3::ZERO), 0, entity_rng())
         } else {
@@ -1989,21 +2028,11 @@ impl Game {
                 magnetite_entity::nbt::entity_from_nbt(info.name, p, &Default::default(), id)
             })?
         };
-        // Items and projectiles fire their own event when they join the world.
-        if !self.summon_allowed(&e, pos)
-            || (!crate::spawn_hooks::own_event(info.name)
-                && crate::plugin_events::spawn(
-                    info.name,
-                    pos,
-                    crate::plugin_events::reason::COMMAND,
-                    Some(self.dims.active),
-                ))
-        {
-            return None;
-        }
+        e.birth.reason = reason;
         let id = self.add_entity(spawned(e));
+        self.entities.get(id)?;
         self.summoned(id, info.name, pos);
-        self.entities.get(id).is_some().then_some(id)
+        Some(id)
     }
 
     /// Kills a non player entity like the kill command.
@@ -2624,7 +2653,11 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
             }
             play::Inbound::PlayerInput(keys) => {
                 // Plugins read the keys as the current input.
-                if let Some(p) = e.player_mut() {
+                let pid = e.id;
+                if let Some(p) = e.player_mut()
+                    && p.plugin.input != keys
+                {
+                    crate::life_events::input(pid, keys);
                     p.plugin.input = keys;
                 }
                 // Forward while riding may stand a sitting camel up.

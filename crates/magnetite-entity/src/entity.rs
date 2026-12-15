@@ -1259,6 +1259,10 @@ pub struct Entity<P> {
     pub nbt_rest: Option<Box<magnetite_nbt::Compound>>,
     /// Paper and Bukkit state a plugin set.
     pub plugin: Option<Box<crate::mob::PluginState>>,
+    /// How the entity came into the world.
+    pub birth: crate::birth::Birth,
+    /// Fire ticks left of an entity that is no mob.
+    pub burn: i32,
     /// Walked and flown distances for step and flap events.
     pub walk: crate::gameevent::Walk,
     /// Kind specific state.
@@ -1292,15 +1296,26 @@ pub fn player_type() -> &'static EntityTypeInfo {
 
 /// Moves a spawned entity into the game's entity type.
 pub fn spawned<P>(e: Entity<Infallible>) -> Entity<P> {
+    let Ok(e) = retype::<_, _, Infallible>(e, |never| match never {});
+    e
+}
+
+/// Moves an entity out of the game's entity type. None for players.
+pub fn unspawned<P>(e: Entity<P>) -> Option<Entity<Infallible>> {
+    retype(e, Err).ok()
+}
+
+// Rebuilds an entity around another player type.
+fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Result<Entity<Q>, F> {
     let body = match e.body {
-        Body::Player(never) => match never {},
+        Body::Player(p) => Body::Player(player(p)?),
         Body::Item(i) => Body::Item(i),
         Body::Mob(m) => Body::Mob(m),
         Body::Orb(o) => Body::Orb(o),
         Body::Thing(t) => Body::Thing(t),
         Body::Falling(f) => Body::Falling(f),
     };
-    Entity {
+    Ok(Entity {
         id: e.id,
         kind: e.kind,
         uuid: e.uuid,
@@ -1349,9 +1364,11 @@ pub fn spawned<P>(e: Entity<Infallible>) -> Entity<P> {
         dim: e.dim,
         nbt_rest: e.nbt_rest,
         plugin: e.plugin,
+        birth: e.birth,
+        burn: e.burn,
         walk: e.walk,
         body,
-    }
+    })
 }
 
 impl<P> Entity<P> {
@@ -1406,6 +1423,8 @@ impl<P> Entity<P> {
             dim: 0,
             nbt_rest: None,
             plugin: None,
+            birth: Default::default(),
+            burn: 0,
             walk: Default::default(),
             body,
         }

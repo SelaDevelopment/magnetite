@@ -7,6 +7,7 @@ use magnetite_block::items::stack;
 use magnetite_block::{Level, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
+use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::{
     Effect, PLAYERS, Pickup, RECORDS, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info,
     mth, player_hooks, shoot_arrow, sound_packet, throw_item,
@@ -336,16 +337,31 @@ pub(super) fn on_cooldown(e: &GameEntity, item: &ItemStack, tick: u64) -> bool {
 }
 
 fn set_cooldown(e: &mut GameEntity, item: &ItemStack, tick: u64) {
-    let Some(secs) = stack::default_component(item, "minecraft:use_cooldown")
-        .and_then(|v| v["seconds"].as_f64())
-    else {
+    let Some(info) = stack::default_component(item, "minecraft:use_cooldown") else {
         return;
     };
+    let Some(secs) = info["seconds"].as_f64() else {
+        return;
+    };
+    let usual = (secs * 20.0) as i32;
+    let name = magnetite_entity::item_info::item_name(item.item);
+    let group = info["cooldown_group"]
+        .as_str()
+        .map_or_else(|| format!("minecraft:{name}"), str::to_owned);
+    let asked = crate::life_events::cooldown(e.id, &format!("minecraft:{name}"), &group, usual);
+    let ticks = asked.unwrap_or(0);
     if let Some(p) = e.player_mut() {
         p.actions.cooldowns.retain(|&(_, until)| until > tick);
-        p.actions
-            .cooldowns
-            .push((item.item, tick + (secs * 20.0) as u64));
+        if ticks > 0 {
+            p.actions.cooldowns.push((item.item, tick + ticks as u64));
+        }
+        // The client already started the usual time.
+        if ticks != usual {
+            p.link.send(&magnetite_protocol::packets::play::Cooldown {
+                group,
+                duration: ticks,
+            });
+        }
     }
 }
 
@@ -651,10 +667,10 @@ fn throw(
     // The projectile carries one of the thrown stack with its components.
     magnetite_entity::set_thrown_item(&mut e, &item);
     // A cancelled launch keeps the item and makes no sound.
-    if crate::spawn_hooks::launch_now(&e) {
+    let Some(e) = crate::spawn_hooks::launch_now(e) else {
         crate::player_events::resync_hands(ctx.player);
         return UseResult::Fail;
-    }
+    };
     ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     let r = ctx.player.rng.next_float();
     if let Some(packet) = sound_packet(
@@ -690,10 +706,10 @@ fn wind_charge(
     let feet = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
     let e =
         magnetite_entity::throw_wind_charge(id, feet, m.eye[1], m.yaw, m.pitch, m.id, entity_rng());
-    if crate::spawn_hooks::launch_now(&e) {
+    let Some(e) = crate::spawn_hooks::launch_now(e) else {
         crate::player_events::resync_hands(ctx.player);
         return UseResult::Fail;
-    }
+    };
     ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     let r = ctx.player.rng.next_float();
     if let Some(packet) = sound_packet(
@@ -940,12 +956,12 @@ fn shoot_bow_event(
     m: &Me,
     weapon: &ItemStack,
     shot: &BowShot<'_>,
-    e: &magnetite_entity::Entity<std::convert::Infallible>,
+    e: Fresh,
     consume: bool,
-) -> Option<bool> {
+) -> Option<(Fresh, bool)> {
     use magnetite_entity::projectile_hooks::{self as hooks, Named};
     if !hooks::shoot_bow_listening() {
-        return Some(consume);
+        return Some((e, consume));
     }
     let me = Named {
         id: m.id,
@@ -956,15 +972,10 @@ fn shoot_bow_event(
         count: 1,
         ..shot.ammo.clone()
     };
-    hooks::shoot_bow(
-        me,
-        weapon,
-        &ammo,
-        Named::of(e),
-        shot.hand,
-        shot.force,
-        consume,
-    )
+    let (e, consume) = fresh::show(None, e, |arrow| {
+        hooks::shoot_bow(me, weapon, &ammo, arrow, shot.hand, shot.force, consume)
+    })?;
+    Some((e, consume?))
 }
 
 // Fires an arrow or three with Multishot. The shoot bow event runs per arrow.
@@ -1015,12 +1026,14 @@ fn spawn_arrow(
         e.show_flame();
         if let Some(s) = shot {
             // A cancel stops this arrow and the ones after it.
-            let Some(consume) = shoot_bow_event(m, weapon, s, &e, s.consume && i == 0) else {
+            let Some((shot, consume)) = shoot_bow_event(m, weapon, s, e, s.consume && i == 0)
+            else {
                 if i == 0 {
                     return None;
                 }
                 break;
             };
+            e = shot;
             if i == 0 {
                 used = consume;
                 // Ammo a listener spares leaves an arrow only creative players may take.
@@ -1036,13 +1049,13 @@ fn spawn_arrow(
             }
         }
         // A cancelled launch acts like a cancelled shot and keeps the ammo.
-        if crate::spawn_hooks::launch_now(&e) {
+        let Some(e) = crate::spawn_hooks::launch_now(e) else {
             if i == 0 {
                 crate::player_events::resync_hands(ctx.player);
                 return None;
             }
             break;
-        }
+        };
         ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     }
     Some(used)
@@ -1155,12 +1168,12 @@ fn shoot_crossbow(
             entity_rng(),
         );
         // A cancelled shot or launch keeps the crossbow charged.
-        if shoot_bow_event(m, &item, &shot, &e, true).is_none()
-            || crate::spawn_hooks::launch_now(&e)
-        {
+        let shown = shoot_bow_event(m, &item, &shot, e, true)
+            .and_then(|(e, _)| crate::spawn_hooks::launch_now(e));
+        let Some(e) = shown else {
             crate::player_events::resync_hands(ctx.player);
             return UseResult::Consume;
-        }
+        };
         ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     } else {
         let ammo = match stack::patched(&item, "minecraft:charged_projectiles") {
@@ -1342,6 +1355,15 @@ fn release_trident(
     // A trident one use from breaking does nothing.
     if stack::is_damageable(&item) && stack::damage(&item) >= stack::max_damage(&item) - 1 {
         return;
+    }
+    if riptide > 0 {
+        let speed = 0.75 * f64::from(riptide + 1);
+        let look = magnetite_entity::mth::view_vector(ctx.player.yaw, ctx.player.pitch);
+        if crate::life_events::riptide_refused(ctx.id, &item, look * speed) {
+            crate::player_events::send_motion(ctx.player);
+            crate::player_events::resync_hands(ctx.player);
+            return;
+        }
     }
     if !m.creative() {
         hurt_without_breaking(ctx, &mut item);

@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
+use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::{Effect, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -241,6 +242,7 @@ impl crate::host::GameHost {
         ];
         // Saved data may follow.
         let tag = match r.bytes() {
+            Some([]) => Default::default(),
             Some(mut b) => match magnetite_nbt::read_network(&mut b) {
                 Ok(Some(magnetite_nbt::Tag::Compound(c))) => c,
                 _ => return Err(-1),
@@ -253,6 +255,13 @@ impl crate::host::GameHost {
                 .ok_or(-1)?,
         );
         e.dim = dim;
+        e.birth = Birth {
+            reason: match r.str() {
+                Some(name) => SpawnReason::by_name(name).unwrap_or_default(),
+                None => SpawnReason::Custom,
+            },
+            ..Birth::default()
+        };
         // A fresh mob rolls its gear before the plugin can change it.
         e.finalize_equipment(crate::survival::rules::difficulty());
         let rec = MobRec::of(&e);
@@ -344,9 +353,69 @@ impl crate::host::GameHost {
             }
             _ => return Err(-1),
         };
-        ops.pending.push(Pending::Mob(id, w));
+        // An entity that still waits to spawn takes the write at once.
+        let queued = ops.pending.iter_mut().find_map(|p| match p {
+            Pending::Spawn(dim, e) if e.id == id => Some((*dim, e)),
+            _ => None,
+        });
+        let w = match queued {
+            Some((dim, e)) => write_queued(e, dim, w),
+            None => Some(w),
+        };
+        if let Some(w) = w {
+            ops.pending.push(Pending::Mob(id, w));
+        }
         Ok(())
     }
+}
+
+// Writes to an entity that is in no world yet. Returns what has to wait until it is.
+fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
+    match w {
+        MobWrite::Remove => e.removed = true,
+        MobWrite::Teleport(to, pos, rot) if to == dim => {
+            e.pos = Vec3::from_array(pos);
+            e.old_pos = e.pos;
+            [e.yaw, e.pitch] = rot;
+            (e.head_yaw, e.body_yaw) = (e.yaw, e.yaw);
+        }
+        MobWrite::Age(age) => e.apply_age(age),
+        w => return write_fields(e, w),
+    }
+    None
+}
+
+// Writes that only change the entity itself. Returns the others.
+fn write_fields(e: &mut GameEntity, w: MobWrite) -> Option<MobWrite> {
+    match w {
+        MobWrite::Health(h) if h > 0.0 => e.set_health(h),
+        MobWrite::Target(t) => {
+            if let Some(m) = e.mob_mut() {
+                m.x.target = (t >= 0).then_some(t);
+                m.x.aggressive = t >= 0;
+            }
+        }
+        MobWrite::Equip(slot, stack) => e.set_equipment(slot, stack),
+        MobWrite::Name(json, visible) => {
+            let name = (!json.is_empty()).then(|| Component::from_json_str(&json));
+            e.meta
+                .set(DATA_CUSTOM_NAME, MetaValue::OptionalComponent(name));
+            e.meta
+                .set(DATA_CUSTOM_NAME_VISIBLE, MetaValue::Boolean(visible));
+        }
+        MobWrite::Ai(no_ai) => {
+            if let Some(m) = e.mob_mut() {
+                m.x.no_ai = no_ai;
+            }
+        }
+        MobWrite::Velocity(v) => {
+            e.vel = Vec3::from_array(v);
+            e.needs_sync = true;
+            e.sync_velocity = true;
+        }
+        w => return Some(w),
+    }
+    None
 }
 
 impl Game {
@@ -396,47 +465,11 @@ impl Game {
     /// Applies one queued entity write.
     pub(crate) fn apply_mob_write(&mut self, id: i32, w: MobWrite) {
         match w {
-            MobWrite::Health(h) => {
-                if h <= 0.0 {
-                    self.kill(id);
-                } else if let Some(e) = self.entities.get_mut(id) {
-                    e.set_health(h);
-                }
-            }
-            MobWrite::Target(t) => {
-                if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
-                    m.x.target = (t >= 0).then_some(t);
-                    m.x.aggressive = t >= 0;
-                }
-            }
-            MobWrite::Equip(slot, stack) => {
-                if let Some(e) = self.entities.get_mut(id) {
-                    e.set_equipment(slot, stack);
-                }
+            MobWrite::Health(h) if h <= 0.0 => {
+                self.kill(id);
             }
             MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id)]),
             MobWrite::Teleport(dim, pos, rot) => self.teleport_mob(id, dim, pos, rot),
-            MobWrite::Name(json, visible) => {
-                if let Some(e) = self.entities.get_mut(id) {
-                    let name = (!json.is_empty()).then(|| Component::from_json_str(&json));
-                    e.meta
-                        .set(DATA_CUSTOM_NAME, MetaValue::OptionalComponent(name));
-                    e.meta
-                        .set(DATA_CUSTOM_NAME_VISIBLE, MetaValue::Boolean(visible));
-                }
-            }
-            MobWrite::Ai(no_ai) => {
-                if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
-                    m.x.no_ai = no_ai;
-                }
-            }
-            MobWrite::Velocity(v) => {
-                if let Some(e) = self.entities.get_mut(id) {
-                    e.vel = Vec3::from_array(v);
-                    e.needs_sync = true;
-                    e.sync_velocity = true;
-                }
-            }
             MobWrite::Age(age) => {
                 let drops = self
                     .world
@@ -450,6 +483,11 @@ impl Game {
                     e.turtle_scute_now(drops, &mut fx);
                 }
                 self.apply_effects(fx);
+            }
+            w => {
+                if let Some(e) = self.entities.get_mut(id) {
+                    write_fields(e, w);
+                }
             }
         }
     }

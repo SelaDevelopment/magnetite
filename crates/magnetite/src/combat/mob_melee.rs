@@ -6,6 +6,7 @@ use super::weapon;
 use crate::game::Game;
 use magnetite_data::entity_data::living_entity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
+use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
 use magnetite_entity::{Aabb, DamageSource, Effect, Rng, Vec3, VehicleOp};
 use magnetite_protocol::types::ItemStack;
@@ -116,7 +117,8 @@ impl Blow {
         let Some(t) = game.entities.get_mut(self.target) else {
             return;
         };
-        attack::push_back(t, f64::from(power), yaw);
+        let why = Push::new(Some(self.attacker), "ENTITY_ATTACK");
+        attack::push_back(t, f64::from(power), yaw, why);
         if let Some(a) = game.entities.get_mut(self.attacker) {
             a.vel = a.vel.multiply(0.6, 1.0, 0.6);
         }

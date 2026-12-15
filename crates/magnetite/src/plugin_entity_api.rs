@@ -5,6 +5,7 @@ use crate::host::GameHost;
 use crate::host_ops::Pending;
 use crate::plugin_player::{act, bit, rec};
 use magnetite_data::entity_data::{entity, living_entity, mob};
+use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::{Effect, GameOp, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::Tag;
@@ -544,7 +545,9 @@ impl Game {
             }
             act::KNOCKBACK => {
                 if let Some(e) = self.entities.get_mut(id) {
-                    e.knockback(dval(arg(args, 0)), dval(arg(args, 1)), dval(arg(args, 2)));
+                    let why = Push::new(None, "UNKNOWN");
+                    let [power, x, z] = [0, 1, 2].map(|i| dval(arg(args, i)));
+                    e.knockback(power, x, z, why);
                     e.sync_velocity = true;
                 }
             }

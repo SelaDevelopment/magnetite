@@ -336,7 +336,7 @@ pub trait Level {
     fn sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32);
     /// Drops an item entity.
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack);
-    /// Spawns an entity by type name with saved data.
+    /// Spawns an entity by type name with saved data. The data may name the spawn reason.
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: magnetite_nbt::Compound);
     /// Queues an advancement trigger. A negative player id targets players near a point.
     fn trigger(

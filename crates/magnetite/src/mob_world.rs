@@ -4,6 +4,7 @@ use crate::blocks::ChunkAccess;
 use crate::game::Game;
 use crate::spawning::groups::{self, Ctx, Group, NewMob};
 use crate::spawning::rules::{Facts, Reason, SpawnLevel};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Aabb, BlockView, Effect, Rng, Vec3, mth};
 use magnetite_world::{Chunk, ChunkPos};
 
@@ -364,7 +365,7 @@ fn spawn_cat(game: &mut Game, p: [i32; 3], persistent: bool) -> bool {
         f64::from(p[1]),
         f64::from(p[2]) + 0.5,
     ];
-    let Some(id) = game.summon("minecraft:cat", at) else {
+    let Some(id) = game.spawn_kind("minecraft:cat", at, SpawnReason::Natural) else {
         return false;
     };
     if let Some(e) = game.entities.get_mut(id) {
@@ -495,7 +496,11 @@ fn siege_zombie(game: &mut Game) {
     };
     let tick = game.tick;
     let yaw = game.spawners.village.rng(tick).next_float() * 360.0;
-    let Some(id) = game.summon("minecraft:zombie", at.to_array()) else {
+    let Some(id) = game.spawn_kind(
+        "minecraft:zombie",
+        at.to_array(),
+        SpawnReason::VillageInvasion,
+    ) else {
         return;
     };
     let difficulty = crate::survival::rules::difficulty();
@@ -577,9 +582,15 @@ fn enchant_spawn_gear(
 pub(crate) const TRAP_INVULNERABLE_TICKS: i32 = 60;
 
 // One armored skeleton horseman of a trap.
-fn trap_skeleton(game: &mut Game, at: Vec3, special: f32, rng: &mut Rng) -> Option<i32> {
+fn trap_skeleton(
+    game: &mut Game,
+    at: Vec3,
+    special: f32,
+    reason: SpawnReason,
+    rng: &mut Rng,
+) -> Option<i32> {
     use magnetite_entity::mob::equip::{HEAD, MAINHAND};
-    let id = game.summon("minecraft:skeleton", at.to_array())?;
+    let id = game.spawn_kind("minecraft:skeleton", at.to_array(), reason)?;
     let base = crate::survival::rules::difficulty();
     let e = game.entities.get_mut(id)?;
     e.finalize_equipment(base);
@@ -638,12 +649,16 @@ pub(crate) fn spring_trap(game: &mut Game, horse: i32) {
     }
     spawn_visual_bolt(game, at);
     // The first horseman rides the trap horse.
-    let Some(first) = trap_skeleton(game, at, special, &mut rng) else {
+    let Some(first) = trap_skeleton(game, at, special, SpawnReason::Trap, &mut rng) else {
         return;
     };
     ride(game, first, horse);
     for _ in 0..3 {
-        let Some(id) = game.summon("minecraft:skeleton_horse", at.to_array()) else {
+        let Some(id) = game.spawn_kind(
+            "minecraft:skeleton_horse",
+            at.to_array(),
+            SpawnReason::Jockey,
+        ) else {
             continue;
         };
         if let Some(e) = game.entities.get_mut(id) {
@@ -653,7 +668,7 @@ pub(crate) fn spring_trap(game: &mut Game, horse: i32) {
             }
             tame_trap_horse(e);
         }
-        let Some(rider) = trap_skeleton(game, at, special, &mut rng) else {
+        let Some(rider) = trap_skeleton(game, at, special, SpawnReason::Jockey, &mut rng) else {
             continue;
         };
         ride(game, rider, id);
@@ -692,20 +707,14 @@ pub(crate) fn spawn_visual_bolt(game: &mut Game, at: Vec3) {
         magnetite_nbt::Tag::from(true),
     );
     // A cancelled strike only loses the flash.
-    if !game.strike_allowed(
-        id,
-        at.to_array(),
-        crate::world_events::lightning_cause::TRAP,
-    ) {
-        return;
-    }
+    bolt.birth.reason = SpawnReason::Trap;
     game.add_entity(magnetite_entity::spawned(bolt));
 }
 
 /// A trap skeleton horse at the corner of the struck block.
 pub(crate) fn spawn_trap_horse(game: &mut Game, bolt: [f64; 3]) {
     let at = [bolt[0].floor(), bolt[1].floor(), bolt[2].floor()];
-    let Some(id) = game.summon("minecraft:skeleton_horse", at) else {
+    let Some(id) = game.spawn_kind("minecraft:skeleton_horse", at, SpawnReason::Lightning) else {
         return;
     };
     if let Some(e) = game.entities.get_mut(id) {

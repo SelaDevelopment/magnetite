@@ -1,7 +1,7 @@
 // World events on the Server thread.
 
 use crate::game::Game;
-use crate::plugin_events::{cancelled, fire};
+use crate::plugin_events::{cancelled, fire, listening};
 use magnetite_jvm::events as ev;
 
 /// What the world events saw last.
@@ -10,8 +10,6 @@ pub(crate) struct WorldEvents {
     // The raining and thundering flags of the weather data.
     weather: Option<(bool, bool)>,
     spawn: Option<([i32; 3], [f32; 2])>,
-    /// Cause of the next bolt the summon path adds.
-    pub(crate) bolt_cause: Option<&'static str>,
 }
 
 /// Weather causes by their Bukkit names.
@@ -26,17 +24,8 @@ pub(crate) mod weather_cause {
     pub(crate) const PLUGIN: &str = "PLUGIN";
 }
 
-/// Lightning causes by their Bukkit names.
-pub(crate) mod lightning_cause {
-    /// A thunderstorm.
-    pub(crate) const WEATHER: &str = "WEATHER";
-    /// The summon command.
-    pub(crate) const COMMAND: &str = "COMMAND";
-    /// A channeling trident.
-    pub(crate) const ENCHANTMENT: &str = "ENCHANTMENT";
-    /// A skeleton horse trap.
-    pub(crate) const TRAP: &str = "TRAP";
-}
+/// Lightning cause of a thunderstorm by its Bukkit name.
+pub(crate) const STORM: &str = "WEATHER";
 
 /// Time skip reasons by their Bukkit names.
 pub(crate) mod skip_reason {
@@ -64,6 +53,11 @@ fn flag_cancelled(sub: i32, to: bool, cause: &str) -> bool {
     cancelled(ev::WEATHER, |w| {
         w.int(overworld()).int(sub).int(i32::from(to)).str(cause);
     })
+}
+
+/// True when some plugin listens to the weather.
+pub(crate) fn lightning_listening() -> bool {
+    listening(ev::WEATHER)
 }
 
 /// A lightning bolt about to strike. True when a listener cancelled it.
@@ -165,28 +159,6 @@ impl Game {
         !lightning(self.dims.active, id, pos, cause)
     }
 
-    /// Plugin checks of an entity the summon path adds. False when a listener cancelled it.
-    pub(crate) fn summon_allowed<P>(
-        &mut self,
-        e: &magnetite_entity::Entity<P>,
-        pos: [f64; 3],
-    ) -> bool {
-        use magnetite_entity::vehicle_events::{Ref, create};
-        if e.kind.name == "minecraft:lightning_bolt" {
-            let cause = self
-                .world_events
-                .bolt_cause
-                .take()
-                .unwrap_or(lightning_cause::COMMAND);
-            return self.strike_allowed(e.id, pos, cause);
-        }
-        let vehicle = matches!(
-            e.ext(),
-            Some(magnetite_entity::Ext::Boat(_) | magnetite_entity::Ext::Cart(_))
-        );
-        !(vehicle && create(Ref::of(e)))
-    }
-
     /// Work after the summon path added an entity.
     pub(crate) fn summoned(&mut self, id: i32, kind: &str, pos: [f64; 3]) {
         if kind == "minecraft:lightning_bolt" {
@@ -219,6 +191,6 @@ mod tests {
             assert!(!flag_cancelled(THUNDER, to, weather_cause::NATURAL));
         }
         assert_eq!(time_skip(skip_reason::COMMAND, 500), Some(500));
-        assert!(!lightning(0, 3, [0.0; 3], lightning_cause::WEATHER));
+        assert!(!lightning(0, 3, [0.0; 3], STORM));
     }
 }

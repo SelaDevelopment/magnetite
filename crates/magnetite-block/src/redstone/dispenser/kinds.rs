@@ -15,6 +15,7 @@ use crate::state::{self, default_of};
 use crate::update::set_block;
 use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_data::registries::ITEM;
+use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_entity::dispense::{Kind, Shoot, projectile_data, projectile_entity};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, VarInt};
@@ -872,7 +873,9 @@ fn spawn_mob(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outc
     if !pass(level, at.pos, at.s, me, slot, [0.0; 3]) {
         return Outcome::Success;
     }
-    level.spawn_entity(kind, bottom_center(at.target), Compound::new());
+    let mut data = Compound::new();
+    spawn_reason(&mut data, SpawnReason::DispenseEgg);
+    level.spawn_entity(kind, bottom_center(at.target), data);
     crate::game_event(level, crate::GameEvent::EntityPlace, at.pos, None, None);
     shrink(me, slot);
     Outcome::Success

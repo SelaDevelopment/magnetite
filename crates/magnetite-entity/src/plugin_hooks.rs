@@ -28,6 +28,32 @@ pub mod ids {
         SET_SPAWN = 159;
         /// A player lets go of an item in use.
         STOP_USING = 160;
+        /// An entity joins a world.
+        ADD_TO_WORLD = 161;
+        /// An entity is about to leave a world.
+        REMOVE_FROM_WORLD = 162;
+        /// An entity is pushed by damage.
+        KNOCKBACK = 163;
+        /// A player ties an entity to a holder.
+        LEASH = 164;
+        /// A lead comes off an entity.
+        UNLEASH = 165;
+        /// A player dyes an entity or its collar.
+        DYE = 166;
+        /// A player presses or releases a movement key.
+        INPUT = 167;
+        /// A player has respawned.
+        POST_RESPAWN = 168;
+        /// A block a player broke drops items.
+        BLOCK_DROPS = 169;
+        /// A player launches with a trident.
+        RIPTIDE = 170;
+        /// A player is about to attack an entity.
+        PRE_ATTACK = 171;
+        /// A player picks a block or an entity.
+        PICK = 172;
+        /// An item of a player starts to cool down.
+        COOLDOWN = 173;
     }
 
     /// A block spreads to another block.

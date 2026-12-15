@@ -1,5 +1,6 @@
 // Ranged attacks of llamas, witches and shulkers and the spells of evokers.
 
+use crate::birth::SpawnReason;
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::GameEvent;
 use crate::math::{Axis, Vec3, mth};
@@ -253,6 +254,7 @@ impl<P> Entity<P> {
                     m.x.owner = Some(self.id);
                 }
                 vex.caster().life = Some(life);
+                vex.birth.reason = SpawnReason::Spell;
                 fx.push(Effect::Spawn(Box::new(vex)));
                 self.game_event_at(GameEvent::EntityPlace, at.to_array(), None, fx);
             }

@@ -3,6 +3,8 @@
 use crate::game::Game;
 use magnetite_block::{Level, Pos};
 use magnetite_data::blocks::default_state;
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{Rng, Vec3, new_item, sound_packet};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_light::BlockChange;
@@ -152,6 +154,8 @@ pub(crate) struct BlockOut {
     pub items: Vec<([f64; 3], ItemStack)>,
     /// Other entities by type with saved data and the id reserved for them.
     pub entities: Vec<(String, [f64; 3], Compound, i32)>,
+    /// Entities plugins let spawn.
+    pub fresh: Vec<Fresh>,
     /// Features to place with the whole world.
     pub features: Vec<(String, Pos, magnetite_block::plugin::Grower)>,
     /// Bone meal uses that placed features.
@@ -663,17 +667,20 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn spawn_entity_tracked(&mut self, kind: &str, pos: [f64; 3], data: Compound) -> Option<i32> {
-        // The spawn event fires now.
-        let reason = crate::plugin_events::reason::SPAWNER;
-        if crate::plugin_events::spawn(kind, pos, reason, Some(self.info.dim)) {
-            return None;
-        }
         let Some(store) = self.entities else {
             self.out.entities.push((kind.to_owned(), pos, data, 0));
             return Some(0);
         };
         let id = store.reserve_id();
-        self.out.entities.push((kind.to_owned(), pos, data, id));
+        let at = Vec3::from_array(pos);
+        match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
+            Some(e) => {
+                // The spawn event fires now.
+                let e = crate::spawn_hooks::ask(e, self.info.dim)?;
+                self.out.fresh.push(e);
+            }
+            None => self.out.entities.push((kind.to_owned(), pos, data, id)),
+        }
         Some(id)
     }
 
@@ -1283,6 +1290,9 @@ impl Game {
         for (kind, pos, data, id) in out.entities {
             self.spawn_from_blocks(&kind, pos, data, id);
         }
+        for e in out.fresh {
+            self.add_entity(magnetite_entity::spawned(e));
+        }
         for (id, gear) in out.equips {
             self.equip_spawned(id, gear);
         }
@@ -1615,7 +1625,7 @@ impl Game {
             }
         });
         if let Some(id) = bolt_id
-            && !self.strike_allowed(id, pos, crate::world_events::lightning_cause::WEATHER)
+            && !self.strike_allowed(id, pos, crate::world_events::STORM)
         {
             return;
         }
@@ -1623,41 +1633,17 @@ impl Game {
             self.with_level(|level| magnetite_block::redstone::lightning_rod_struck(level, rod));
         }
         let at = Vec3::new(pos[0], pos[1], pos[2]);
-        let natural = matches!(
-            kind,
-            "minecraft:tnt" | "minecraft:falling_block" | "minecraft:lightning_bolt"
-        );
-        // A reserved id comes from spawn_entity_tracked.
-        if !natural
-            && reserved <= 0
-            && crate::plugin_events::spawn(
-                kind,
-                pos,
-                crate::plugin_events::reason::SPAWNER,
-                Some(self.dims.active),
-            )
-        {
-            return;
-        }
         let id = if reserved > 0 {
             reserved
         } else {
             bolt_id.unwrap_or_else(|| self.entities.reserve_id())
         };
         let id = match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
-            // A dispensed boat or minecart asks the create event.
-            Some(e)
-                if matches!(
-                    e.ext(),
-                    Some(magnetite_entity::Ext::Boat(_) | magnetite_entity::Ext::Cart(_))
-                ) && magnetite_entity::vehicle_events::create(
-                    magnetite_entity::vehicle_events::Ref::of(&e),
-                ) =>
-            {
-                return;
+            Some(mut e) => {
+                e.birth.asked = bolt;
+                self.add_entity(magnetite_entity::spawned(e))
             }
-            Some(e) => self.add_entity(magnetite_entity::spawned(e)),
-            None => match self.summon(kind, pos) {
+            None => match self.spawn_kind(kind, pos, SpawnReason::Default) {
                 Some(id) => id,
                 None => return,
             },

@@ -5,6 +5,8 @@ use crate::host::GameHost;
 use crate::packets::PlayerCtx;
 use crate::survival::{SpawnPoint, set_flag_bit, set_meta, state};
 use magnetite_data::entity_data::{entity, living_entity, player};
+use magnetite_entity::birth::{Birth, SpawnReason};
+use magnetite_entity::entity_hooks::Push;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::MetaValue;
@@ -872,6 +874,10 @@ impl GameHost {
                     .ok_or(-1)?,
                 );
                 e.dim = dim;
+                e.birth = Birth {
+                    reason: SpawnReason::ShoulderEntity,
+                    ..Birth::default()
+                };
                 let rec = crate::host_mobs::MobRec::of(&e);
                 w.str(&kind);
                 rec.write(w);
@@ -1331,7 +1337,9 @@ impl Game {
             }
             act::KNOCKBACK => {
                 if let Some(e) = self.entities.get_mut(id) {
-                    crate::survival::knockback(e, dval(arg(0)), dval(arg(1)), dval(arg(2)));
+                    let why = Push::new(None, "UNKNOWN");
+                    let [power, x, z] = [0, 1, 2].map(|i| dval(arg(i)));
+                    crate::survival::knockback(e, power, x, z, why);
                 }
             }
             act::HURT_ANIMATION => {

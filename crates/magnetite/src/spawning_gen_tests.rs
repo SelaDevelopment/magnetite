@@ -262,25 +262,3 @@ fn a_new_chunk_of_a_noise_world_gets_its_animals_by_the_rules() {
     s.game.spawn_original_mobs(pos);
     assert_eq!(mobs(&mut s), before);
 }
-
-#[test]
-fn chunk_generation_spawns_reach_plugins_as_chunk_gen() {
-    use crate::plugin_events::reason;
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../java/magnetite-bridge/src/main/java/dev/magnetite/bridge/server/GameEvents.java"
-    );
-    let java = std::fs::read_to_string(path).expect("bridge source");
-    // Each reason code the server fires maps to the Bukkit reason of the same name.
-    for (code, name) in [
-        (reason::NATURAL, "NATURAL"),
-        (reason::SPAWNER_EGG, "SPAWNER_EGG"),
-        (reason::BREEDING, "BREEDING"),
-        (reason::COMMAND, "COMMAND"),
-        (reason::SPAWNER, "SPAWNER"),
-        (reason::CHUNK_GEN, "CHUNK_GEN"),
-    ] {
-        let case = format!("case {code} -> CreatureSpawnEvent.SpawnReason.{name};");
-        assert!(java.contains(&case), "{case}");
-    }
-}

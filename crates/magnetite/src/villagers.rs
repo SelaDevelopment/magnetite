@@ -2,6 +2,7 @@
 
 use crate::advancements::{Arg, EntF};
 use crate::game::Game;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::mob::villager::GossipType;
 use magnetite_entity::{entity_rng, new_item, spawned};
 use magnetite_protocol::types::MetaValue;
@@ -43,15 +44,15 @@ impl Game {
                 .collect()
         });
         let zombie_f = EntF::of(z);
-        let Some(mut villager) = z.cured_villager() else {
+        let Some(villager) = z.cured_villager() else {
             return;
         };
         // Plugins may keep the zombie.
         let cured = magnetite_entity::life_events::reason::CURED;
-        if crate::conversions::transform_cancelled(z, cured, &villager) {
+        let Some(mut villager) = crate::conversions::transform(z, cured, villager) else {
             z.stop_curing();
             return;
-        }
+        };
         villager.dim = z.dim;
         let player = starter.and_then(|u| {
             self.views
@@ -70,7 +71,7 @@ impl Game {
             let item = new_item(0, at, stack, None, 10, entity_rng());
             self.add_entity(spawned(item));
         }
-        let vid = self.finish_conversion(zombie, villager, crate::plugin_events::reason::CURED);
+        let vid = self.finish_conversion(zombie, villager, SpawnReason::Cured);
         let villager_f = vid.and_then(|v| self.entities.get(v).map(EntF::of));
         if let (Some(pid), Some(vf)) = (player, villager_f)
             && let Some(p) = self.entities.get_mut(pid)

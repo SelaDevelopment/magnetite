@@ -1,9 +1,11 @@
 use super::encode;
 use crate::entity::{Body, DamageSource, Effect, Entity, Kill, Level};
+use crate::entity_hooks::{self, Push};
 use crate::item::new_item;
 use crate::loot::LootContext;
 use crate::math::{Aabb, Vec3, mth};
 use crate::physics::BlockView;
+use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_data::blocks;
 use magnetite_data::entity_data::{entity, living_entity};
 use magnetite_protocol::packets::play::DamageEvent;
@@ -503,7 +505,8 @@ impl<P> Entity<P> {
                     .source_pos
                     .map_or((0.0, 0.0), |p| (p.x - self.pos.x, p.z - self.pos.z));
                 if !self.sulfur_knockback(src, xd, zd, amount, fx) {
-                    self.knockback(0.4000000059604645, xd, zd);
+                    let why = Push::damage(src.direct_entity());
+                    self.knockback(0.4000000059604645, xd, zd, why);
                 }
             }
         }
@@ -542,7 +545,7 @@ impl<P> Entity<P> {
     }
 
     /// Pushes the entity away from a direction.
-    pub fn knockback(&mut self, power: f64, mut xd: f64, mut zd: f64) {
+    pub fn knockback(&mut self, power: f64, mut xd: f64, mut zd: f64, why: Push) {
         if self.kind.name == "minecraft:creaking" && !self.creaking_can_move() {
             return;
         }
@@ -553,14 +556,13 @@ impl<P> Entity<P> {
         if power <= 0.0 {
             return;
         }
-        self.needs_sync = true;
         while xd * xd + zd * zd < 9.999999747378752e-6 {
             xd = (self.rng.next_double() - self.rng.next_double()) * 0.01;
             zd = (self.rng.next_double() - self.rng.next_double()) * 0.01;
         }
         let d = Vec3::new(xd, 0.0, zd).normalize() * power;
         let v = self.vel;
-        self.vel = Vec3::new(
+        let next = Vec3::new(
             v.x / 2.0 - d.x,
             if self.on_ground {
                 0.4f64.min(v.y / 2.0 + power)
@@ -569,6 +571,15 @@ impl<P> Entity<P> {
             },
             v.z / 2.0 - d.z,
         );
+        if hooks::listening(ids::KNOCKBACK) {
+            let Some(add) = entity_hooks::push(self, why, power, next - v) else {
+                return;
+            };
+            self.vel = v + add;
+        } else {
+            self.vel = next;
+        }
+        self.needs_sync = true;
     }
 
     pub(super) fn die(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {

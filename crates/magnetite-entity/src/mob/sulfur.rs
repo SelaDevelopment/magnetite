@@ -2,6 +2,7 @@
 
 use super::equip::BODY;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
+use crate::entity_hooks::{self, Push};
 use crate::math::{Vec3, mth};
 use magnetite_data::entity_data::sulfur_cube;
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -563,10 +564,14 @@ impl<P> Entity<P> {
         let mut h = rh * mult * (1.0 - kr);
         let v = (rv * mult * (1.0 - kr)).clamp(-128.0, 128.0);
         h = (h * 0.4).clamp(-128.0, 128.0);
-        self.needs_sync = true;
         let dir = Vec3::new(nx as f64, 0.0, nz as f64).normalize() * h as f64;
-        let cur = self.vel;
-        self.vel = Vec3::new(cur.x - dir.x, cur.y + v as f64 * 1.2, cur.z - dir.z);
+        let add = Vec3::new(-dir.x, v as f64 * 1.2, -dir.z);
+        let why = Push::damage(src.direct_entity());
+        let Some(add) = entity_hooks::push(self, why, h as f64, add) else {
+            return true;
+        };
+        self.needs_sync = true;
+        self.vel = self.vel + add;
         self.sync_velocity = true;
         if !a.hit_sound.is_empty() {
             let p = self.cube_pitch();

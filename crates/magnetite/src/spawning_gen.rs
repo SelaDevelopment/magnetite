@@ -7,6 +7,7 @@ use crate::game::Game;
 use crate::worlds::Gen;
 use magnetite_data::blocks;
 use magnetite_data::entities::EntityTypeInfo;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Aabb, Effect, Rng, Vec3};
 use magnetite_world::{Chunk, ChunkPos};
 use std::collections::HashMap;
@@ -429,11 +430,10 @@ impl Game {
             )
         };
         for p in placed {
-            let mob = p.mob;
-            let reason = crate::plugin_events::reason::CHUNK_GEN;
-            if crate::plugin_events::spawn(mob.kind.name, mob.pos.to_array(), reason, Some(dim)) {
+            let reason = SpawnReason::ChunkGen;
+            let Some(mob) = crate::plugin_events::spawn(p.mob, reason, Some(dim)) else {
                 continue;
-            }
+            };
             self.add_entity(magnetite_entity::spawned(mob));
             self.apply_effects(p.extra);
         }

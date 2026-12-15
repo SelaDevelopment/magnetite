@@ -3,6 +3,7 @@
 use super::damage::Hit;
 use super::{CombatEntry, PlayerState, Striker, rules, set_flag_bit, set_meta, state};
 use crate::game::{Game, GameEntity};
+use crate::life_events::Respawning;
 use magnetite_command::GameMode;
 use magnetite_data::entity_data::entity;
 use magnetite_entity::{Attributes, Effect, GameOp, Kill, Vec3, item_info, new_item};
@@ -480,13 +481,27 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     if !e.dead {
         return;
     }
-    let (spawn, last_death, mode) = match e.player() {
-        Some(p) => (p.survival.spawn.clone(), p.survival.last_death, p.game_mode),
-        None => return,
+    let Some(spawn) = e.player().map(|p| p.survival.spawn.clone()) else {
+        return;
     };
-    let (mut pos, angle, invalid) = respawn_position(game, &spawn);
-    if let Some(moved) = crate::plugin_events::respawn(id, pos, spawn.is_some() && !invalid) {
-        pos = moved;
+    let (pos, angle, invalid) = respawn_position(game, &spawn);
+    let home = game.dims.active;
+    let block = spawn
+        .as_ref()
+        .filter(|sp| !invalid && !sp.forced)
+        .and_then(|sp| block_name(game, sp.pos));
+    let anchor = block.is_some_and(|(n, _)| n == "minecraft:respawn_anchor");
+    let mut at = Respawning {
+        dim: home,
+        pos,
+        yaw: angle,
+        pitch: 0.0,
+        bed: block.is_some() && !anchor,
+        anchor,
+        reason: "DEATH",
+    };
+    if let Some(moved) = crate::plugin_events::respawn(id, &at) {
+        at = moved;
     }
     // An anchor spends one charge when it respawns the player.
     if let Some(sp) = &spawn
@@ -498,6 +513,23 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
         let next = magnetite_block::state::with_int(st, "charges", charges - 1);
         game.set_block_with_light(sp.pos, next);
     }
+    if at.dim != home && game.worlds.contains(at.dim) {
+        game.silent_move(id, at.dim);
+    } else {
+        at.dim = home;
+    }
+    place(game, id, &at, invalid);
+    crate::life_events::respawned(id, &at);
+    game.enter(home);
+}
+
+// Puts a dead player back into the active world.
+fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
+    let pos = at.pos;
+    let (last_death, mode) = match game.entities.get(id).and_then(|e| e.player()) {
+        Some(p) => (p.survival.last_death, p.game_mode),
+        None => return,
+    };
     let keep = rules::keep_inventory();
     let target = magnetite_world::ChunkPos::of_block(pos[0], pos[2]);
     game.ensure_chunk(target);
@@ -511,9 +543,9 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     e.old_pos = e.pos;
     e.vel = Vec3::ZERO;
     e.fall_distance = 0.0;
-    e.yaw = angle;
-    e.head_yaw = angle;
-    e.pitch = 0.0;
+    e.yaw = at.yaw;
+    e.head_yaw = at.yaw;
+    e.pitch = at.pitch;
     e.on_ground = false;
     e.needs_sync = true;
     set_meta(e, entity::DATA_POSE.index, MetaValue::Pose(0));
@@ -566,8 +598,8 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
             x: pos[0],
             y: pos[1],
             z: pos[2],
-            yaw: angle,
-            pitch: 0.0,
+            yaw: at.yaw,
+            pitch: at.pitch,
             ..Default::default()
         },
         relative: 0,

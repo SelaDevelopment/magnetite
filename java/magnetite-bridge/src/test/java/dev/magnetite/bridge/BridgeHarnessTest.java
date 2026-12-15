@@ -1639,8 +1639,8 @@ class BridgeHarnessTest {
             return null;
         });
         // The harness table predates the event slot.
-        Wire.Writer base = new Wire.Writer().text("minecraft:pig").i32(4).i32(0)
-                .i64(Double.doubleToLongBits(0.5)).i64(Double.doubleToLongBits(64)).i64(Double.doubleToLongBits(0.5));
+        Wire.Writer base = new Wire.Writer().text("minecraft:pig").text("SPAWNER").i32(0)
+                .i64(Double.doubleToLongBits(0.5)).i64(Double.doubleToLongBits(64)).i64(Double.doubleToLongBits(0.5)).i32(-1);
         byte[] spawner = new Wire.Writer().raw(base.toBytes()).i32(0).i32(63).i32(0).toBytes();
         try (Arena arena = Arena.ofShared()) {
             MemorySegment out = arena.allocate(64);

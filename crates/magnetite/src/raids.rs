@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use crate::survival::effects::{self, ActiveEffect};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{NEUTRAL, Rng, Vec3, entity_rng, sound_packet};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
 use magnetite_text::Component;
@@ -719,7 +720,7 @@ fn spawn_group(game: &mut Game, idx: usize, pos: [i32; 3]) {
         };
         let mut ravagers = 0;
         for _ in 0..base + extra {
-            let Some(id) = game.summon(name, at) else {
+            let Some(id) = game.spawn_kind(name, at, SpawnReason::Raid) else {
                 break;
             };
             let can_lead = matches!(kind, 0..=2);
@@ -751,7 +752,7 @@ fn spawn_group(game: &mut Game, idx: usize, pos: [i32; 3]) {
                 };
                 ravagers += 1;
                 if let Some(rname) = rider
-                    && let Some(rid) = game.summon(rname, at)
+                    && let Some(rid) = game.spawn_kind(rname, at, SpawnReason::Raid)
                 {
                     join(game, idx, wave, rid);
                 }

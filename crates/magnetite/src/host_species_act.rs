@@ -2,6 +2,7 @@
 
 use super::Val;
 use crate::game::{Game, GameEntity};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{BlockView, Effect, NearPlayer, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer, MetaValue};
@@ -105,18 +106,13 @@ fn zombify(g: &mut Game, id: i32) -> Option<i32> {
     }
     let how = magnetite_entity::mob::convert::Conversion::Infection { zombie: -1 };
     let new = e.conversion_of(how, difficulty)?;
-    if crate::conversions::transform_cancelled(
-        e,
-        magnetite_entity::life_events::reason::INFECTION,
-        &new,
-    ) {
-        return None;
-    }
+    let reason = magnetite_entity::life_events::reason::INFECTION;
+    let new = crate::conversions::transform(e, reason, new)?;
     let at = (!e.is_silent()).then(|| {
         let p = e.pos;
         [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32]
     });
-    let made = g.finish_conversion(id, new, crate::plugin_events::reason::CUSTOM)?;
+    let made = g.finish_conversion(id, new, SpawnReason::Custom)?;
     if let Some(at) = at {
         g.entity_level_event(1026, at, 0);
     }

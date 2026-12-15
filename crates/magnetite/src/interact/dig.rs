@@ -10,7 +10,7 @@ use magnetite_block::{Dir, Level, Pos, behaviour, flags, set_block};
 use magnetite_command::GameMode;
 use magnetite_data::block_data;
 use magnetite_data::blocks::{Fluid, fluid, fluid_own_height};
-use magnetite_entity::{Effect, Vec3, sound_packet};
+use magnetite_entity::{Effect, Vec3, entity_rng, new_item, sound_packet};
 use magnetite_protocol::packets::play::{BlockDestruction, EntityEvent};
 use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack};
 
@@ -224,7 +224,7 @@ fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
         let s = level.block(pos);
         (s, restricted(m, &held, s))
     };
-    if crate::plugin_events::left_click(ctx.id, &held, pos, face, state, m.creative()) {
+    if crate::plugin_events::punched(ctx.id, &held, Some((pos, face))) {
         refuse(ctx, pos);
         return;
     }
@@ -249,6 +249,14 @@ fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
         behaviour(state).attack(&mut level, state, pos, m.id);
         let state = level.block(pos);
         progress = destroy_progress(&level, ctx.player, m, &held, state);
+        match crate::plugin_events::block_damage(ctx.id, &held, pos, face, progress >= 1.0) {
+            None => {
+                refuse(ctx, pos);
+                return;
+            }
+            Some(true) => progress = progress.max(1.0),
+            Some(false) => {}
+        }
     }
     if !is_air(state) && progress >= 1.0 {
         destroy_and_ack(ctx, pos);
@@ -362,6 +370,24 @@ fn push_break_event(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, state: Option<u32
     }
 }
 
+// Asks plugins about the items that came out of a broken block.
+fn ask_drops(ctx: &mut PlayerCtx<'_, '_, '_>, first: usize, pos: Pos, state: u32) {
+    if !crate::life_events::hears_block_drops() {
+        return;
+    }
+    let items = ctx.out.blocks.items.split_off(first);
+    let drops = items
+        .into_iter()
+        .map(|(at, item)| {
+            let id = ctx.shared.entities.reserve_id();
+            new_item(id, Vec3::from_array(at), item, None, 10, entity_rng())
+        })
+        .collect();
+    for e in crate::life_events::block_drops(ctx.id, pos, state, drops) {
+        ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    }
+}
+
 /// Breaks a block.
 pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let Some(m) = me(ctx.player) else {
@@ -372,19 +398,30 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let mut broke = false;
     let mut exhaustion = false;
     let first_sound = ctx.out.blocks.sounds.len();
+    let first_item = ctx.out.blocks.items.len();
     let mut break_event: Option<u32> = None;
     // Java BlockBreakEvent verdict.
-    let (mut plugin_drops, mut plugin_xp) = (true, -1);
+    let (mut plugin_drops, mut plugin_xp) = (true, None);
     if crate::plugin_events::listening(magnetite_jvm::events::BLOCK_BREAK) {
-        let state =
-            player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos);
+        let (state, xp) = {
+            let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+            let state = level.block(pos);
+            let pays = !m.creative() && correct_tool(&held, state);
+            let xp = if pays {
+                xp_amount(&mut level, state, &held)
+            } else {
+                0
+            };
+            (state, xp)
+        };
         if !is_air(state)
             && let Some(v) = crate::plugin_events::fire(magnetite_jvm::events::BLOCK_BREAK, |w| {
                 w.int(ctx.id)
                     .int(pos[0])
                     .int(pos[1])
                     .int(pos[2])
-                    .int(state as i32);
+                    .int(state as i32)
+                    .int(xp);
             })
         {
             if v.cancelled() {
@@ -392,7 +429,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             }
             let mut r = v.reader();
             plugin_drops = r.int().is_none_or(|d| d != 0);
-            plugin_xp = r.int().unwrap_or(-1);
+            plugin_xp = r.int();
         }
     }
     let mined_state;
@@ -446,6 +483,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         if m.creative() {
             drop(level);
             push_break_event(ctx, pos, break_event);
+            ask_drops(ctx, first_item, pos, mined_state);
             return true;
         }
         let correct = correct_tool(&held, state);
@@ -488,15 +526,19 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
                 ..Default::default()
             };
             if plugin_drops {
-                for item in drops_with(&mut level, state, pos, &params) {
+                let drops = drops_with(&mut level, state, pos, &params);
+                for item in drops {
                     magnetite_block::pop_resource(&mut level, pos, item);
                 }
                 magnetite_block::blocks::spawn_after_break(&mut level, state, pos, &held);
             }
-            let mut xp = if plugin_xp >= 0 {
-                plugin_xp
-            } else {
-                xp_amount(&mut level, state, &held)
+        }
+        if changed {
+            // The amount a plugin leaves counts for every tool.
+            let mut xp = match plugin_xp {
+                Some(xp) => xp,
+                None if correct => xp_amount(&mut level, state, &held),
+                None => 0,
             };
             let at = player::center(pos);
             while xp > 0 {
@@ -506,10 +548,13 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
                 data.insert("Value".into(), magnetite_nbt::Tag::Short(v as i16));
                 level.spawn_entity("minecraft:experience_orb", at, data);
             }
+        }
+        if changed && correct {
             magnetite_block::ticking::ice_player_destroy(&mut level, state, pos, &held);
         }
     }
     push_break_event(ctx, pos, break_event);
+    ask_drops(ctx, first_item, pos, mined_state);
     player::redirect_sounds(ctx.out, first_sound, ctx.id);
     if exhaustion {
         crate::stats::mined(ctx.player, mined_state);

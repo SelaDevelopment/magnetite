@@ -233,6 +233,10 @@ fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
     tag.insert("UUID".into(), uuid_tag(&entity.uuid));
     tag.insert("fall_distance".into(), Tag::Double(entity.fall_distance));
     tag.insert("OnGround".into(), Tag::from(entity.on_ground));
+    entity.birth.save(&mut tag);
+    if entity.burn > 0 {
+        tag.insert("Fire".into(), Tag::Short(entity.burn as i16));
+    }
     if let Some(MetaValue::Int(a)) = entity.meta.get(base::DATA_AIR_SUPPLY_ID.index) {
         tag.insert("Air".into(), Tag::Short(*a as i16));
     }
@@ -768,6 +772,10 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
         _ => None,
     };
     e.on_ground = flag(tag, "OnGround").unwrap_or(false);
+    e.birth = crate::birth::Birth::load(tag);
+    if let Some(t) = int(tag, "Fire").filter(|t| *t > 0) {
+        e.set_burn(t);
+    }
     let owner = tag.get(owner_key(e.kind.name)).and_then(uuid_from_tag);
     if let Some(t) = e.thing_mut() {
         t.owner_uuid = owner;

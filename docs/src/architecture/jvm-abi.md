@@ -142,7 +142,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 19 | Block shape | state id | count, then six doubles per collision box |
 | 20 | Block entity get | x, y, z | kind, network NBT |
 | 21 | Block entity set | x, y, z, kind, network NBT | none |
-| 22 | Mob spawn | type, x, y, z, optional network NBT | mob record of the new entity |
+| 22 | Mob spawn | type, x, y, z, network NBT or no bytes, spawn reason name | mob record of the new entity |
 | 23 | Block entity list | chunk x, chunk z | x, y, z, kind and NBT per block entity |
 | 24 | Biome get | positions, or minus one and a chunk x and z | biome ids, or the min y, the height and the block biomes of the chunk as runs of a length and a biome |
 | 25 | Biome set | one biome per block | none, queued |
@@ -243,7 +243,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 - Op 105 values are a kind then the payload: 0 none, 1 long, 2 double bits as a long, 3 string. Booleans are 0 or 1, owners UUID strings, carried blocks state ids, and poses "x,y,z" in degrees. Reads work wherever the Server thread runs plugin code and fail with minus two on other threads. Writes outside the main window are queued.
 - Op 105, 125 and 129 key and action names are in the key tables of host_species_table.rs, host_species_act.rs and plugin_thing.rs.
 - Op 105 keys:
-  - every mob: glowing, invisible, silent, gravity, invulnerable, fire_ticks, freeze_ticks, fall_distance, persistent, vehicle, passengers, leash_holder, shooter, ride, unride, eject, leave;
+  - every mob: glowing, invisible, silent, gravity, invulnerable, fire_ticks, freeze_ticks, fall_distance, spawn_reason, from_spawner, origin, persistent, vehicle, passengers, leash_holder, shooter, ride, unride, eject, leave;
   - creepers and sheep: powered, ignited, fuse_ticks, max_fuse, explosion_radius, sheared, wool_color;
   - tameable mobs: tamed, owner, sitting, collar_color, interested, angry;
   - horses: horse_variant as color plus style shifted left 8, domestication, jump_strength;
@@ -334,10 +334,10 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 
 | Id | Event | Payload | Result after the flags byte |
 |---|---|---|---|
-| 16 | BlockBreak | player, x, y, z, state | drop items int, exp int, minus one keeps vanilla |
+| 16 | BlockBreak | player, x, y, z, state, exp | drop items int, exp int |
 | 17 | BlockPlace | player, placed xyz, new state, old state, against xyz, hand, item | none |
 | 18 | PlayerInteract | player, action, hand, xyz, face, item. The action is 0 left click in the air, 1 left click on a block, 2 right click in the air and 3 right click on a block, once per click and hand | bit 2 denies the block, bit 4 denies the item |
-| 19 | DropItem | player, item | none |
+| 19 | DropItem | player, item, id and xyz of the item entity | bit 2 when changed, then the item |
 | 20 | EntityDamage | victim, hit source, damage | final damage |
 | 21 | PlayerDeath | player, hit source, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
 | 22 | InventoryClick | player, plugin flag, code, slot, button, mode, slots, clicked item, cursor | none |
@@ -346,12 +346,12 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | 25 | SignChange | player, xyz, front flag, four lines | four lines |
 | 26 | ToggleSneak | player, new state | none |
 | 27 | ToggleSprint | player, new state | none |
-| 28 | Respawn | player, x, y, z, bed flag | bit 2 when moved, then x, y, z |
+| 28 | Respawn | player, world, x, y, z, yaw, pitch, bed flag, anchor flag, reason | bit 2 when moved, then world, x, y, z, yaw, pitch |
 | 29 | ItemHeld | player, from, to | none |
 | 30 | SwapHands | player, main item, off hand item | none |
 | 31 | FoodLevel | player, level | new level |
 | 34 | Consume | player, item, hand | none |
-| 36 | BlockDamage | player, xyz, item, instant break flag | instant break int |
+| 36 | BlockDamage | player, xyz, face, item, instant break flag | instant break int |
 | 40 | WorldSave | world index | none |
 | 42 | ChunkUnload | chunk x, chunk z, new flag, world | none |
 | 44 | BlockFromTo | from xyz, to xyz | none |
@@ -359,7 +359,7 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | 46 | LeavesDecay | xyz | none |
 | 33 | Explode | world, source id, source type, xyz, power, fire flag, block positions, state of the block that blew up or minus one | yield, then the block positions to break |
 | 35 | BedEnter | player, bed xyz, problem, respawn point result, message | bit 2 to sleep in spite of a problem |
-| 38 | EntitySpawn | type, reason, world, xyz, then the spawner xyz for spawner spawns | bit 2 when the spawner event was cancelled |
+| 38 | EntitySpawn | type, reason name, world, xyz, entity id, then the spawner xyz for spawner spawns | bit 2 when the spawner event was cancelled |
 | 39 | EntityDeath | victim facts, hit source, exp, drops | exp, then the drops |
 | 41 | ChunkLoad | chunk x, chunk z, new flag, world | none |
 | 43 | BlockRedstone | xyz, old power, new power | new power |
@@ -439,7 +439,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 124, 125 | ItemSpawn, ItemDespawn | item entity, stack | stack for 124 |
 | 126 | ItemMerge | entity, stack, target entity, stack | none |
 | 127 | ExplosionPrime | entity, radius, fire flag | radius, fire flag |
-| 128 | EntityPickupItem | sub 0 a pickup and sub 1 a drop with mob, item entity, stack and remaining for sub 0; sub 2 a piglin barter with the piglin, the gold and the goods | the goods for 2 |
+| 128 | EntityPickupItem | sub 0 a pickup and sub 1 a drop with mob, item entity, stack and remaining for sub 0; sub 2 a piglin barter with the piglin, the gold and the goods | the stack for 1, the goods for 2 |
 | 129 | EntityAirChange | entity, amount | amount |
 | 130 | VillagerTrade | sub 0 acquire or 1 replenish, villager, offer as result, cost count, costs, uses, max uses, 1, exp, price multiplier, demand, special price | offer |
 | 131 | Transform | sub 0 with entity, reason, count and new entity, or id minus one; sub 1 slime split with the slime and count | count for 1 |
@@ -472,6 +472,19 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 158 | Shear | player, entity, tool, hand, count and the drops | a count and the stacks to drop |
 | 159 | SetSpawn | player, cause, 1 with a point, world, location, forced flag, 1 to tell the player | 1 with a point, world, x, y, z, yaw, forced flag, message as JSON or empty |
 | 160 | StopUsing | player, item, ticks it was in use | none |
+| 161 | AddToWorld | entity | none |
+| 162 | RemoveFromWorld | entity | none |
+| 163 | Knockback | entity, id of who pushes or minus one, cause, strength, velocity to add | the velocity to add |
+| 164 | Leash | entity, holder entity, player | none |
+| 165 | Unleash | entity, reason, player or minus one, 1 when the lead drops | 1 when the lead drops |
+| 166 | Dye | entity, player, color | color |
+| 167 | Input | player, bits of the held movement keys | none |
+| 168 | PostRespawn | player, world, x, y, z, yaw, pitch, bed flag, anchor flag, reason | none |
+| 169 | BlockDrops | player, x, y, z, state, count, then each item entity and its stack | a count, then the id and the stack of each item to spawn |
+| 170 | Riptide | player, item, velocity | none |
+| 171 | PreAttack | player, entity, 1 when the hit counts | none |
+| 172 | Pick | player, 0 with a block or 1 with an entity, item, data flag, hotbar slot, slot of the item or minus one | hotbar slot, slot of the item or minus one |
+| 173 | Cooldown | player, item, cooldown group, ticks | ticks |
 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 

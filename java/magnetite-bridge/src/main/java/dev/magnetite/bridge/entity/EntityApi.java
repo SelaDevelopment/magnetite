@@ -8,6 +8,7 @@ import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.scheduler.MagnetiteEntityScheduler;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.entity.LookAnchor;
 import io.papermc.paper.entity.RemovalReason;
@@ -637,19 +638,21 @@ final class EntityApi {
                     throw new IllegalStateException("Entity has already been spawned");
                 }
                 Location at = (Location) arg;
-                return MagnetiteMob.spawn(at, owner.type()) != null;
+                CreatureSpawnEvent.SpawnReason why = a.length > 1
+                        ? (CreatureSpawnEvent.SpawnReason) a[1] : CreatureSpawnEvent.SpawnReason.DEFAULT;
+                return MagnetiteMob.spawn(at, owner.type(), why) != null;
             }
             case "getSpawnCategory" -> {
                 return spawnCategory(facts().category());
             }
             case "getEntitySpawnReason" -> {
-                return CreatureSpawnEvent.SpawnReason.DEFAULT;
+                return MagnetiteMob.spawnReason(MobState.text(id(), "spawn_reason"));
             }
             case "fromMobSpawner" -> {
-                return false;
+                return MobState.num(id(), "from_spawner", 0) != 0;
             }
             case "getOrigin" -> {
-                return null;
+                return origin(MobState.text(id(), "origin"));
             }
             case "getRemovalReason" -> {
                 if (self(proxy).isValid()) {
@@ -928,6 +931,16 @@ final class EntityApi {
         Team mine = board.getEntryTeam(owner.uuid().toString());
         Team theirs = board.getEntryTeam(otherEntry);
         return mine != null && theirs != null && mine.getName().equals(theirs.getName());
+    }
+
+    // World index and place in one text.
+    private static @Nullable Location origin(String text) {
+        String[] parts = text.split(",");
+        if (parts.length != 4) {
+            return null;
+        }
+        return new Location(MagnetiteWorld.byRustId(Integer.parseInt(parts[0])), Double.parseDouble(parts[1]),
+                Double.parseDouble(parts[2]), Double.parseDouble(parts[3]));
     }
 
     private static Component nameComponent(Entity self) {

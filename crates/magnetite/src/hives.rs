@@ -1,6 +1,7 @@
 // Bees entering hives, honey and bees leaving again.
 
 use crate::game::Game;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{ChunkPos, local_key};
 
@@ -103,7 +104,8 @@ impl Game {
             ]),
         );
         let id = self.entities.reserve_id();
-        let e = magnetite_entity::nbt::entity_from_tag(&tag, id)?;
+        let mut e = magnetite_entity::nbt::entity_from_tag(&tag, id)?;
+        e.birth.reason = SpawnReason::Beehive;
         Some(self.add_entity(magnetite_entity::spawned(e)))
     }
 

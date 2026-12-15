@@ -127,8 +127,8 @@ final class PlayerActionEvents {
         /** Returns any entity of an id. */
         @Nullable Entity entity(int id);
 
-        /** Returns an entity that has no id yet. */
-        @Nullable Entity embryo(String type, Player near, double[] at);
+        /** Returns the entity of an id that may be new. */
+        @Nullable Entity entity(int id, String type, Player near, double[] at);
 
         /** Returns a block in the world of a player. */
         Block block(Player near, int x, int y, int z);
@@ -166,8 +166,8 @@ final class PlayerActionEvents {
             }
 
             @Override
-            public @Nullable Entity embryo(String type, Player near, double[] at) {
-                return MagnetiteMob.embryo(type, near.getWorld(), at);
+            public @Nullable Entity entity(int id, String type, Player near, double[] at) {
+                return MagnetiteMob.ref(id, type, near.getWorld(), at);
             }
 
             @Override
@@ -384,18 +384,14 @@ final class PlayerActionEvents {
         if (p == null || state < 0 || state >= FISH_STATES.length) {
             return NONE;
         }
-        Entity hook = hookId >= 0 ? env.entity(hookId) : null;
-        if (!(hook instanceof FishHook)) {
-            hook = env.embryo("minecraft:fishing_bobber", p, at);
-        }
-        if (!(hook instanceof FishHook fishHook)) {
+        if (!(env.entity(hookId, "minecraft:fishing_bobber", p, at) instanceof FishHook fishHook)) {
             return NONE;
         }
-        Item[] dropped = {null};
+        EventItem item = null;
         Entity caught = null;
         if (FISH_STATES[state] == PlayerFishEvent.State.CAUGHT_FISH && !caughtItem.getType().isAir()) {
-            dropped[0] = droppedItem(new Location(p.getWorld(), at[0], at[1], at[2]), caughtItem);
-            caught = dropped[0];
+            item = EventItem.of(env.entity(caughtId, "minecraft:item", p, at), caughtItem);
+            caught = item == null ? null : item.view();
         } else if (caughtId >= 0) {
             caught = env.entity(caughtId);
         }
@@ -405,39 +401,8 @@ final class PlayerActionEvents {
         }
         env.call(event);
         Wire.Writer w = out(event.isCancelled() ? CANCELLED : 0).i32(event.getExpToDrop());
-        w.bytes(ItemCodec.encode(dropped[0] == null ? ItemStack.empty() : dropped[0].getItemStack()));
+        w.bytes(item == null ? ItemCodec.encode(ItemStack.empty()) : item.answer());
         return w.toBytes();
-    }
-
-    /** A caught item entity for the fish event. */
-    static Item droppedItem(Location at, ItemStack first) {
-        UUID id = UUID.randomUUID();
-        ItemStack[] stack = {first};
-        Vector[] velocity = {new Vector()};
-        return (Item) Proxy.newProxyInstance(Item.class.getClassLoader(), new Class<?>[] {Item.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "getItemStack" -> stack[0];
-                    case "setItemStack" -> {
-                        stack[0] = args[0] == null ? ItemStack.empty() : (ItemStack) args[0];
-                        yield null;
-                    }
-                    case "getVelocity" -> velocity[0].clone();
-                    case "setVelocity" -> {
-                        velocity[0] = ((Vector) args[0]).clone();
-                        yield null;
-                    }
-                    case "getLocation" -> at.clone();
-                    case "getWorld" -> at.getWorld();
-                    case "getUniqueId" -> id;
-                    case "getEntityId" -> -1;
-                    case "getType" -> EntityType.ITEM;
-                    case "isValid" -> true;
-                    case "isDead" -> false;
-                    case "hashCode" -> id.hashCode();
-                    case "equals" -> proxy == args[0];
-                    case "toString" -> "CaughtItem{" + stack[0] + "}";
-                    default -> throw new UnsupportedOperationException("Item." + method.getName());
-                });
     }
 
     // Player, orb or minus one. Result the amount to give.
@@ -540,11 +505,7 @@ final class PlayerActionEvents {
         if (p == null) {
             return NONE;
         }
-        Entity orb = orbId >= 0 ? env.entity(orbId) : null;
-        if (!(orb instanceof ExperienceOrb)) {
-            orb = env.embryo("minecraft:experience_orb", p, at);
-        }
-        if (!(orb instanceof ExperienceOrb xp)) {
+        if (!(env.entity(orbId, "minecraft:experience_orb", p, at) instanceof ExperienceOrb xp)) {
             return NONE;
         }
         PlayerItemMendEvent event = new PlayerItemMendEvent(p, stack, slot, xp, repair, consumed);
@@ -924,11 +885,7 @@ final class PlayerActionEvents {
         if (p == null) {
             return NONE;
         }
-        Entity orb = orbId >= 0 ? env.entity(orbId) : null;
-        if (!(orb instanceof ExperienceOrb)) {
-            orb = env.embryo("minecraft:experience_orb", p, at);
-        }
-        if (!(orb instanceof ExperienceOrb xp)) {
+        if (!(env.entity(orbId, "minecraft:experience_orb", p, at) instanceof ExperienceOrb xp)) {
             return NONE;
         }
         PlayerPickupExperienceEvent event =

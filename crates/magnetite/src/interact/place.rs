@@ -13,6 +13,7 @@ use magnetite_block::{
 };
 use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Aabb, Vec3};
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Decode;
@@ -717,14 +718,10 @@ fn entity_item(
         e.head_yaw = e.yaw;
         e.body_yaw = e.yaw;
     }
-    if crate::plugin_events::spawn(
-        e.kind.name,
-        e.pos.to_array(),
-        crate::plugin_events::reason::SPAWNER_EGG,
-        None,
-    ) {
+    let reason = SpawnReason::SpawnerEgg;
+    let Some(e) = crate::plugin_events::spawn(e, reason, None) else {
         return UseResult::Fail;
-    }
+    };
     let stand = kind == "minecraft:armor_stand";
     let placed_at = if stand {
         e.pos.to_array()
@@ -999,7 +996,11 @@ fn spawn_egg(
     else {
         return UseResult::Fail;
     };
-    let e = egg_stack_config(e, &uctx.item, kind, op);
+    let mut e = egg_stack_config(e, &uctx.item, kind, op);
+    e.birth.reason = SpawnReason::SpawnerEgg;
+    let Some(e) = crate::spawn_hooks::ask(e, ctx.player.dim) else {
+        return UseResult::Fail;
+    };
     ctx.out
         .effects
         .push(magnetite_entity::Effect::Spawn(Box::new(e)));

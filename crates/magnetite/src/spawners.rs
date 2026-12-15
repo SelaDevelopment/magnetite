@@ -4,6 +4,7 @@ use crate::game::Game;
 use crate::stats::Kind;
 use magnetite_command::rules::id as rule;
 use magnetite_entity::Rng;
+use magnetite_entity::birth::SpawnReason;
 
 /// Timers of the world spawners.
 #[derive(Default)]
@@ -104,9 +105,10 @@ fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
         }
         let uuid = game.ent(player).map(|p| p.uuid);
         for _ in 0..1 + rng.next_int(difficulty + 1) {
-            let id = game.summon(
+            let id = game.spawn_kind(
                 "minecraft:phantom",
                 [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5],
+                SpawnReason::Natural,
             );
             // Paper remembers the player a phantom came for.
             if let (Some(u), Some(e)) = (uuid, id.and_then(|id| game.entities.get_mut(id))) {
@@ -137,13 +139,14 @@ fn spawn_patrol(game: &mut Game, rng: &mut Rng, difficulty: i32) {
     };
     let at = [x as f64 + 0.5, (y + 1) as f64, z as f64 + 0.5];
     for i in 0..difficulty + 2 {
-        let id = game.summon(
+        let id = game.spawn_kind(
             "minecraft:pillager",
             [
                 at[0] + rng.next_int(5) as f64 - 2.0,
                 at[1],
                 at[2] + rng.next_int(5) as f64 - 2.0,
             ],
+            SpawnReason::Patrol,
         );
         // The patrol walks toward a point far past the player.
         if let Some(m) = id

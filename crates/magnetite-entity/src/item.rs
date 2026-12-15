@@ -150,6 +150,7 @@ impl<P> Entity<P> {
             return false;
         }
         self.age += 1;
+        self.tick_burn();
         self.base_fluids(level);
         if let Some(i) = self.item_mut()
             && i.pickup_delay > 0
@@ -248,14 +249,33 @@ impl<P> Entity<P> {
 
     /// Spawns an item this entity drops unless a plugin cancels.
     pub fn drop_by(&self, item: Entity<Infallible>, fx: &mut Vec<Effect>) {
-        let cancelled = hooks::cancelled(ids::MOB_ITEM, |p| {
-            p.int(DROP);
-            p.entity(named_id(self), self.kind.name, self.pos.to_array());
-            write_item(p, &item);
-        });
-        if !cancelled {
+        if !hooks::listening(ids::MOB_ITEM) {
             fx.push(Effect::Spawn(Box::new(item)));
+            return;
         }
+        let Some(stack) = item.item().map(|i| i.stack.clone()) else {
+            return;
+        };
+        let asked = crate::fresh::show(None, item, |drop| {
+            hooks::fire(ids::MOB_ITEM, |p| {
+                p.int(DROP);
+                p.entity(named_id(self), self.kind.name, self.pos.to_array());
+                p.entity(drop.id, drop.kind, drop.pos.to_array());
+                p.item(&stack);
+            })
+        });
+        let Some((mut item, answer)) = asked else {
+            return;
+        };
+        if let Some(mut a) = answer {
+            if a.cancelled() {
+                return;
+            }
+            if let Some(changed) = a.item().filter(|s| *s != stack) {
+                item.set_item_stack(changed);
+            }
+        }
+        fx.push(Effect::Spawn(Box::new(item)));
     }
 
     /// A mob about to pick up an item entity. True when a listener cancelled it.
