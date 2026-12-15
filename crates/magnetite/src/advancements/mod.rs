@@ -60,6 +60,15 @@ fn slow_judge_note(started: std::time::Instant, judged: &Judged) {
     );
 }
 
+impl PlayerAdv {
+    /// Leaves a change of one inventory slot out of the inventory trigger.
+    pub(crate) fn skip_slot(&mut self, slot: usize, now: &magnetite_protocol::types::ItemStack) {
+        if let Some(last) = self.last_inv.get_mut(slot) {
+            last.clone_from(now);
+        }
+    }
+}
+
 /// Advancement state of one player.
 #[derive(Default)]
 pub(crate) struct PlayerAdv {

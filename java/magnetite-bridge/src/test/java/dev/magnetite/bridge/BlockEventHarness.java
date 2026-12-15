@@ -45,20 +45,20 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
 /** Payloads of the block events as Rust builds them. */
-final class BlockEventHarness {
+class BlockEventHarness {
 
-    private static final int STONE = 1;
+    static final int STONE = 1;
     private static final int GRASS = 3;
-    private static final int STEVE = 7;
-    private static final byte[] STONES = ItemCodec.encode(new ItemStack(Material.STONE, 3));
-    private static final byte[] GOLD = ItemCodec.encode(new ItemStack(Material.GOLD_BLOCK));
+    static final int STEVE = 7;
+    static final byte[] STONES = ItemCodec.encode(new ItemStack(Material.STONE, 3));
+    static final byte[] GOLD = ItemCodec.encode(new ItemStack(Material.GOLD_BLOCK));
 
-    private final HookEventHarness.OnServer server;
+    final HookEventHarness.OnServer server;
     private final Plugin plugin;
     private final Listener owner = new Listener() { };
-    private final List<String> seen = new ArrayList<>();
+    final List<String> seen = new ArrayList<>();
 
-    private BlockEventHarness(HookEventHarness.OnServer server, Plugin plugin) {
+    BlockEventHarness(HookEventHarness.OnServer server, Plugin plugin) {
         this.server = server;
         this.plugin = plugin;
     }
@@ -76,14 +76,19 @@ final class BlockEventHarness {
             h.dispensersAndLoot();
             h.diggingWithoutBreaking();
         } finally {
-            server.run(() -> {
-                HandlerList.unregisterAll(h.owner);
-                return null;
-            });
+            h.forget();
         }
     }
 
-    private <E extends Event> void on(Class<E> type, Consumer<E> body) throws Exception {
+    // Takes every listener of this harness off.
+    final void forget() throws Exception {
+        server.run(() -> {
+            HandlerList.unregisterAll(owner);
+            return null;
+        });
+    }
+
+    final <E extends Event> void on(Class<E> type, Consumer<E> body) throws Exception {
         server.run(() -> {
             Bukkit.getPluginManager().registerEvent(type, owner, EventPriority.NORMAL, (l, event) -> {
                 if (type.isInstance(event)) {
@@ -94,7 +99,7 @@ final class BlockEventHarness {
         });
     }
 
-    private byte[] fire(int kind, Wire.Writer payload) throws Exception {
+    final byte[] fire(int kind, Wire.Writer payload) throws Exception {
         byte[] bytes = payload.toBytes();
         try (Arena arena = Arena.ofShared()) {
             MemorySegment out = arena.allocate(512);
@@ -105,20 +110,20 @@ final class BlockEventHarness {
     }
 
     // The answer behind the flag byte.
-    private static Wire.Reader rest(byte[] bytes) {
+    static Wire.Reader rest(byte[] bytes) {
         return new Wire.Reader(Arrays.copyOfRange(bytes, 1, bytes.length));
     }
 
     // The world and a block in it.
-    private static Wire.Writer at(int x, int y, int z) {
+    static Wire.Writer at(int x, int y, int z) {
         return new Wire.Writer().i32(0).i32(x).i32(y).i32(z);
     }
 
-    private static String spot(Block b) {
+    static String spot(Block b) {
         return b.getX() + " " + b.getY() + " " + b.getZ();
     }
 
-    private void expect(String... lines) {
+    final void expect(String... lines) {
         assertEquals(List.of(lines), seen);
         seen.clear();
     }
@@ -127,7 +132,7 @@ final class BlockEventHarness {
         ((Cancellable) event).setCancelled(true);
     }
 
-    private static int amount(Wire.Reader in) {
+    static int amount(Wire.Reader in) {
         return ItemCodec.decode(in.bytes()).getAmount();
     }
 

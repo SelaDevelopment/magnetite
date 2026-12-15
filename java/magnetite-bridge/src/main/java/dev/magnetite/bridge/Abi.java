@@ -159,6 +159,8 @@ public final class Abi {
     public static final int CONTAINER_MENU = 2;
     /** Container. */
     public static final int CONTAINER_CURSOR = 3;
+    /** The result and the crafting grid of the inventory. */
+    public static final int CONTAINER_GRID = 4;
 
     /** World info field. */
     public static final int WORLD_FULL_TIME = 0;

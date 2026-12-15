@@ -5,7 +5,7 @@ use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, block_id};
 use crate::update::set_block;
 use magnetite_entity::gameevent::{
-    Emission, EventTag, GameEvent, Vibrations, center, containing, occluded, valid_vibration,
+    Emission, EventTag, GameEvent, Vibrations, center, containing, hears, occluded, valid_vibration,
 };
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{BlockPos, Particle, ParticleOptions, PositionSource};
@@ -171,10 +171,11 @@ fn shrieker_hear(level: &mut dyn Level, pos: Pos, e: &Emission, time: i64) -> bo
     if data.current.is_some() || !valid_vibration(EventTag::ShriekerCanListen, e) {
         return false;
     }
-    if state::flag(s, "shrieking") || e.source.and_then(|s| s.player).is_none() {
+    let able = !state::flag(s, "shrieking") && e.source.is_some_and(|s| s.player.is_some());
+    let dest = center(pos);
+    if !hears(dest, e, able) {
         return false;
     }
-    let dest = center(pos);
     if occluded(|p| level.block(p), e.pos, dest) {
         return false;
     }

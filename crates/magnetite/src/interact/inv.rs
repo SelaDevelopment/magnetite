@@ -17,11 +17,13 @@ use magnetite_protocol::types::{ComponentValue, ItemStack, TypedEntityData};
 use magnetite_world::ChunkPos;
 use std::sync::atomic::Ordering;
 
-/// Drops a stack as an item entity at the player.
-pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) {
-    if let Some(drop) = thrown(ctx, item, from_hand) {
-        ctx.out.effects.push(Effect::Spawn(Box::new(drop)));
-    }
+/// Drops a stack as an item entity at the player. False when nothing dropped.
+pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) -> bool {
+    let drop = thrown(ctx, item, from_hand);
+    let dropped = drop.is_some();
+    let drop = drop.map(|e| Effect::Spawn(Box::new(e)));
+    ctx.out.effects.extend(drop);
+    dropped
 }
 
 // The item entity of a throw after plugins saw it. None when nothing drops.

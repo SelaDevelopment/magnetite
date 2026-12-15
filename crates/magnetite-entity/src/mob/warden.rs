@@ -3,7 +3,7 @@
 use super::nav;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer};
 use crate::gameevent::{
-    Emission, EventTag, VibrationInfo, Vibrations, containing, occluded, valid_vibration,
+    Emission, EventTag, VibrationInfo, Vibrations, containing, hears, occluded, valid_vibration,
 };
 use crate::math::{Aabb, Vec3, mth};
 use crate::physics::BlockView;
@@ -387,13 +387,13 @@ impl<P> Entity<P> {
         let dying = self.m().is_dead_or_dying();
         let hidden = self.warden_hidden();
         let b = self.warden_brain();
-        if b.vibration_cooldown > 0 || no_ai || dying || hidden {
-            return false;
-        }
+        let able = b.vibration_cooldown <= 0
+            && !(no_ai || dying || hidden)
+            && !e.source.is_some_and(|s| s.living && !s.targetable);
         let mut v = std::mem::take(&mut self.m().x.vibrations).unwrap_or_default();
         let ok = v.current.is_none()
             && valid_vibration(EventTag::WardenCanListen, e)
-            && !e.source.is_some_and(|s| s.living && !s.targetable)
+            && hears(dest, e, able)
             && !occluded(|p| view.block(p[0], p[1], p[2]), e.pos, dest);
         if ok {
             v.schedule(e, dest, time);

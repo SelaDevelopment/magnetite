@@ -74,10 +74,16 @@ pub fn works_in(def: &Value, slot: &str) -> bool {
 
 /// True when any enchantment of a stack has an effect component.
 pub fn has_component(stack: &ItemStack, component: &str) -> bool {
+    let has = |def: &Value| {
+        let effects = def.get("effects");
+        effects.is_some_and(|e| {
+            e.get(format!("minecraft:{component}")).is_some() || e.get(component).is_some()
+        })
+    };
     !stack.is_empty()
         && item_info::enchantments(stack)
             .into_iter()
-            .any(|(n, _)| definition(&n).is_some_and(|d| !effects(&d, component).is_empty()))
+            .any(|(n, _)| definition(&n).is_some_and(|d| has(&d)))
 }
 
 /// What the conditions of an enchantment effect may read.

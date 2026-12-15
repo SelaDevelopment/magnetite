@@ -169,6 +169,18 @@ pub fn block_broken(
     (take_items(&mut a).unwrap_or(drops), xp)
 }
 
+/// A furnace gives the experience it kept. Nobody takes the items of a broken one.
+pub fn furnace_exp(pos: Pos, taker: Option<(i32, &ItemStack)>, xp: i32) -> i32 {
+    hooks::fire(ids::FURNACE_EXP, |p| {
+        p.pos(pos).int(xp).int(who(taker.map(|t| t.0)));
+        if let Some((_, taken)) = taker {
+            p.item(taken);
+        }
+    })
+    .and_then(|mut a| a.int())
+    .unwrap_or(xp)
+}
+
 /// A cauldron changes. None when cancelled.
 pub fn cauldron(pos: Pos, next: u32, by: Option<i32>, reason: &str) -> Option<u32> {
     let Some(mut a) = hooks::fire(ids::CAULDRON, |p| {
@@ -279,6 +291,30 @@ pub fn dispense_loot(
         put_items(p, &items);
     });
     list_or(answer, items)
+}
+
+/// A beacon lit up or went out.
+pub fn beacon_state(pos: Pos, on: bool) {
+    hooks::fire(ids::BEACON_STATE, |p| {
+        p.pos(pos).int(i32::from(on));
+    });
+}
+
+/// A vault is about to change its state. True when cancelled.
+pub fn vault_state(pos: Pos, player: Option<i32>, old: &str, new: &str) -> bool {
+    hooks::cancelled(ids::VAULT_STATE, |p| {
+        p.pos(pos).int(who(player)).str(old).str(new);
+    })
+}
+
+/// A vault is about to show an item. None when cancelled.
+pub fn vault_item(pos: Pos, shown: ItemStack) -> Option<ItemStack> {
+    let Some(mut a) = hooks::fire(ids::VAULT_ITEM, |p| {
+        p.pos(pos).item(&shown);
+    }) else {
+        return Some(shown);
+    };
+    (!a.cancelled()).then(|| a.item().unwrap_or(shown))
 }
 
 /// A catalyst blooms. Returns its charge. None when cancelled.

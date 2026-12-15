@@ -23,6 +23,8 @@ pub(crate) mod op {
     pub const RUN: i32 = 11;
     /// Sends the open menu to the client again.
     pub const RESEND: i32 = 12;
+    /// Sets a slot of the crafting grid in the inventory.
+    pub const GRID: i32 = 13;
 }
 
 /// Typed fields the field op sets.

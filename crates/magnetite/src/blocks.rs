@@ -194,6 +194,8 @@ pub(crate) struct BlockOut {
     pub vibes: crate::gameevents::BlockVibes,
     /// Command block work for the main thread.
     pub command_blocks: Vec<crate::command_blocks::Work>,
+    /// Commands of clicked signs with the player and the sign.
+    pub sign_commands: Vec<(i32, Pos, String)>,
     /// Structure, jigsaw and test block work and their packets.
     pub master: Vec<crate::gm_blocks::Work>,
     /// Positions neighbor updates touched while an operator watches them.
@@ -242,6 +244,7 @@ impl BlockOut {
             && self.twitches.is_empty()
             && self.vibes.is_empty()
             && self.command_blocks.is_empty()
+            && self.sign_commands.is_empty()
             && self.master.is_empty()
     }
 }
@@ -1361,6 +1364,9 @@ impl Game {
         self.run_block_events(events);
         for w in out.command_blocks {
             crate::command_blocks::apply(self, w);
+        }
+        for (player, sign, line) in out.sign_commands {
+            self.run_sign_command(player, sign, &line);
         }
         crate::gm_blocks::apply(self, out.master);
     }

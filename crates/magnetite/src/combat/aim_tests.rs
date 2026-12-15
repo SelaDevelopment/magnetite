@@ -1,11 +1,11 @@
 // In process checks of what a click points at.
 
-use super::aim::{Aim, aim};
+use super::aim::{Aim, aim, clip_with_fluids};
 use super::spear_tests::with_arena;
 use super::tests::{mob, player, ready, world};
 use crate::game::test_server::TestServer;
 use magnetite_block::Dir;
-use magnetite_entity::Vec3;
+use magnetite_entity::{Vec3, mth};
 use magnetite_protocol::types::ItemStack;
 
 // What a player looks at with the same reach for blocks and entities.
@@ -86,4 +86,28 @@ fn interaction_entities_are_hit_and_markers_are_not() {
     p.pitch = 0.0;
     p.yaw = -90.0;
     assert!(matches!(look(&mut s, id, 4.5, 4.5), Aim::Entity(..)));
+}
+
+#[test]
+fn a_ray_for_fluids_ends_exactly_on_the_ground_and_on_water() {
+    let (mut s, id, y) = stand("aim-exact");
+    s.game
+        .run_console_capture(&format!("setblock 2 {} 0 water", y as i32));
+    let seen = |s: &mut TestServer, pitch: f32| {
+        let mut hit = None;
+        with_arena(s, id, |a, p, _| {
+            let from = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
+            let to = from + mth::view_vector(-90.0, pitch) * 4.5;
+            hit = clip_with_fluids(a.blocks, from, to);
+        });
+        hit
+    };
+    for pitch in [60.0, 63.7, 71.3, 88.1] {
+        let (cell, face, at) = seen(&mut s, pitch).expect("the ground");
+        assert_eq!((cell[1], face), (y as i32 - 1, Dir::Up));
+        assert_eq!(at.y, y, "pitch {pitch}");
+    }
+    let (cell, face, at) = seen(&mut s, 22.0).expect("water");
+    assert_eq!((cell, face), ([2, y as i32, 0], Dir::Up));
+    assert!((at.y - y - 8.0 / 9.0).abs() < 1.0e-6);
 }

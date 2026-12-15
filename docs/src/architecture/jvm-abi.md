@@ -89,7 +89,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, deferred to the next player stage |
 
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
-- player_menu op 0 opens a menu record, op 1 closes the open menu with a reason and a flag that is 1 when the client already knows, and without both it is a close by a plugin, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, and op 5 sets a window property.
+- player_menu op 0 opens a menu record, op 1 closes the open menu with a reason and a flag that is 1 when the client already knows, and without both it is a close by a plugin, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, op 5 sets a window property, op 6 opens the menu of a block for a view, op 7 sets a slot of the open menu, op 8 sets a typed field of it, op 9 replaces the offers of an open merchant, op 10 names the view the next menu opens for, op 11 shows a menu that a plugin runs, op 12 sends the open menu again, and op 13 sets a slot of the crafting grid in the own inventory.
 - Built menu views use ops 6 to 10. Op 6 opens the menu of the block at x, y, z with a reach flag, a single flag that keeps one half of a double chest, and a title. Op 10 sends a view token before an open, and the next menu that opens carries it.
 - Op 11 shows a menu a plugin runs, with its window id, a flag that is 1 when the plugin looks after the items once the menu closes, and a menu record. The client got the screen from the plugin, so no open event and no open packet follow. Op 12 sends a menu to the client again.
 - Ops 7 to 9 and 12 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
@@ -340,7 +340,7 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | 19 | DropItem | player, item, id and xyz of the item entity | bit 2 when changed, then the item |
 | 20 | EntityDamage | victim, hit source, damage | final damage |
 | 21 | PlayerDeath | player, hit source, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
-| 22 | InventoryClick | player, plugin flag, code, slot, button, mode, slots, clicked item, cursor | none |
+| 22 | InventoryClick | player, plugin flag, code, slot, button, mode, action name, 1 for a crafting result, 2 for a smithing result, 3 for a map or 0, recipe key or empty, slots, clicked item, cursor | none |
 | 23 | InventoryClose | player, plugin flag, code, slots, reason 0 plugin, 1 player, 2 another menu opens, 3 out of reach or gone, 4 death or the reason a plugin gave | none |
 | 24 | InventoryOpen | player, code, title JSON, slots, the mode and place behind the menu as in host call 148 | none |
 | 25 | SignChange | player, xyz, front flag, four lines | four lines |
@@ -367,12 +367,11 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | 48 | ChangedWorld | player, from world | none |
 | 49 | Portal | player, from xyz, to world and xyz | none |
 | 50 | MobDamage | victim facts, hit source, damage | final damage |
-| 51 | CraftItem | player, menu code, slot, button, mode, result, grid items | none |
-| 52 | PrepareCraft | player, menu code, result, grid items | bit 2 with a new result item |
-| 53 | FurnaceSmelt | world, xyz, source item, result item | result item |
-| 54 | FurnaceBurn | world, xyz, fuel item, burn time | burn time |
+| 52 | PrepareCraft | player, menu code, result, grid items, recipe key or empty, 1 for a repair | bit 2 with a new result item |
+| 53 | FurnaceSmelt | world, xyz, source item, result item, recipe key | result item |
+| 54 | FurnaceBurn | world, xyz, fuel item, burn time | burn time, 1 to burn, 1 to use up the fuel |
 | 55 | MoveItem | world, source container, target container, by source flag, item | item |
-| 56 | Crafter | world, xyz, result item | result item |
+| 56 | Crafter | world, xyz, result item, recipe key | result item |
 | 57 | Teleport | player, cause, from world and location, to world and location | bit 2 with a new target, then world, x, y, z, yaw, pitch |
 | 58 | DataReload | none | none |
 | 59 | RecipeChoice | choice id, item | bit 2 when the item matches |
@@ -508,6 +507,35 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 194 | CookStart | block, item, recipe key, ticks | ticks |
 | 195 | DamageAbort | player, block, held item | none |
 | 196 | BreakProgress | entity, block, progress from 0 to 1 | none |
+| 197 | CampfireCook | block, source item, result item, recipe key | result item |
+| 198 | SmeltStart | block, item, recipe key, ticks | ticks |
+| 199 | BrewStart | block, ingredient, ticks | ticks left, ticks in total |
+| 200 | Brew | block, fuel, count and result items | count and result items |
+| 201 | BrewFuel | block, fuel item, uses | uses, 1 to use up the item |
+| 202 | FurnaceExp | block, experience, player or -1, then the taken item with a player | experience |
+| 203 | BeaconState | block, 1 when it turned on | none |
+| 204 | BeaconEffect | block, player, 1 for the primary effect, effect key, ticks, amplifier, ambient, particles, icon | the effect again from its key on |
+| 205 | EggForm | block, new state, 1 when a dragon died before | new state |
+| 206 | Heard | block, game event key, source entity or -1, 1 when the block can hear it | none |
+| 207 | VaultState | block, player or -1, old state name, new state name | none |
+| 208 | VaultItem | block, item | item |
+| 209 | LockCheck | player, block, message JSON | 0 for the key, 1 to open or 2 to refuse, 1 with another key, key item, message JSON or empty, sound key or empty, volume, pitch |
+| 210 | AnvilWear | open menu, block, next step from 1 to 3 | next step from 0 to 3 |
+| 211 | LecternPage | open menu, block, old page, new page | new page |
+| 212 | LecternTake | open menu, block | none |
+| 213 | SignOpen | player, block, 1 for the front, cause name | none |
+| 214 | SignCommand | player, block, 1 for the front, command line | command line |
+| 215 | RecipeClick | player, recipe key, 1 to make as many as possible | recipe key, 1 to make as many as possible |
+| 216 | RecipeBook | player, book from 0 to 3, 1 when open, 1 when filtering | none |
+| 217 | TradeSelect | open menu, trade | none |
+| 218 | LoomPattern | open menu, pattern key | pattern key |
+| 219 | StonecutterPick | open menu, recipe key | recipe key |
+| 220 | ItemCrafted | player, item | none |
+| 221 | CreativeSlot | open menu, slot or -999, item | item, 1 to skip the checks |
+| 222 | BundleSelect | open menu, slot, bundle, old index, old item, new index, new item, stacks in the bundle | none |
+| 223 | SlotChange | player, menu slot, old item, new item | 1 to count for advancements |
+| 224 | BeaconChoice | player, block, primary effect key or empty, secondary effect key or empty | both effect keys, 1 to use up the item |
+| 225 | EntityPlace | entity, player, block, face, hand | none |
 
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
@@ -654,7 +682,7 @@ player_scoreboard_ops applies a batch of records to one client. Each record is a
 ## Inventories
 
 - player_inventory_read writes an int slot count, then each slot as bytes with an int length in front. A slot holds vanilla item network codec bytes, and length zero is an empty slot.
-- Containers are 0 the player inventory with 41 slots in vanilla index order, 1 the ender chest with 27, 2 the open menu and 3 the cursor with one slot.
+- Containers are 0 the player inventory with 41 slots in vanilla index order, 1 the ender chest with 27, 2 the open menu, 3 the cursor with one slot and 4 the crafting grid of the inventory with the result first.
 - player_inventory_write sets one slot from codec bytes, empty clears it. It is deferred and sends SetPlayerInventory for the player inventory. Bad slots return -2.
 - The client creative inventory packet updates the Rust inventory too.
 

@@ -100,6 +100,64 @@ pub mod ids {
         DAMAGE_ABORT = 195;
         /// The cracks in a block change.
         BREAK_PROGRESS = 196;
+        /// A campfire has cooked an item.
+        CAMPFIRE_COOK = 197;
+        /// A furnace starts to smelt an item.
+        SMELT_START = 198;
+        /// A brewing stand starts to brew.
+        BREW_START = 199;
+        /// A brewing stand is about to change its bottles.
+        BREW = 200;
+        /// A brewing stand is about to take fuel.
+        BREW_FUEL = 201;
+        /// A furnace gives the experience it kept.
+        FURNACE_EXP = 202;
+        /// A beacon lights up or goes out.
+        BEACON_STATE = 203;
+        /// A beacon gives a player an effect.
+        BEACON_EFFECT = 204;
+        /// The dragon died and an egg may form.
+        EGG_FORM = 205;
+        /// A sculk block or a mob hears a game event.
+        HEARD = 206;
+        /// A vault changes its state.
+        VAULT_STATE = 207;
+        /// A vault shows another item.
+        VAULT_ITEM = 208;
+        /// A container checks whether it is locked for a player.
+        LOCK_CHECK = 209;
+        /// An anvil wears down from use.
+        ANVIL_WEAR = 210;
+        /// A player turns a page on a lectern.
+        LECTERN_PAGE = 211;
+        /// A player takes the book of a lectern.
+        LECTERN_TAKE = 212;
+        /// A sign editor is about to open.
+        SIGN_OPEN = 213;
+        /// A clicked sign is about to run a command.
+        SIGN_COMMAND = 214;
+        /// A player clicks a recipe in the recipe book.
+        RECIPE_CLICK = 215;
+        /// A player opens or filters a recipe book.
+        RECIPE_BOOK = 216;
+        /// A player picks a trade of a merchant.
+        TRADE_SELECT = 217;
+        /// A player picks a pattern of a loom.
+        LOOM_PATTERN = 218;
+        /// A player picks a recipe of a stonecutter.
+        STONECUTTER_PICK = 219;
+        /// A player made an item.
+        ITEM_CRAFTED = 220;
+        /// A creative player sets a slot or throws an item.
+        CREATIVE_SLOT = 221;
+        /// A player scrolls through a bundle.
+        BUNDLE_SELECT = 222;
+        /// A slot of a player inventory changed.
+        SLOT_CHANGE = 223;
+        /// A player picks the effects of a beacon.
+        BEACON_CHOICE = 224;
+        /// A player places an entity.
+        ENTITY_PLACE = 225;
     }
 
     /// A block spreads to another block.

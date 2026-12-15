@@ -22,6 +22,16 @@ fn pulse(id: u64, dim: u8, primary: Option<&str>, secondary: Option<&str>, level
     }
 }
 
+fn gift(effect: &str, amplifier: i32, ticks: i32) -> Gift {
+    Gift {
+        beacon: [0, 64, 0],
+        effect: effect.to_owned(),
+        amplifier,
+        ticks,
+        primary: true,
+    }
+}
+
 fn player_box(x: f64, y: f64) -> Aabb {
     Aabb {
         min: Vec3::new(x - 0.3, y, -0.3),
@@ -40,9 +50,9 @@ fn pulses_reach_only_players_of_their_own_world() {
     let here = player_box(0.5, 64.0);
     let (newest, got) = pulse_effects(&list, 0, Some(0), &here);
     assert_eq!(newest, 3, "pulses of other worlds are seen too");
-    assert_eq!(got, vec![("minecraft:speed".to_owned(), 0, 220)]);
+    assert_eq!(got, vec![gift("minecraft:speed", 0, 220)]);
     let (_, got) = pulse_effects(&list, 0, Some(7), &here);
-    assert_eq!(got, vec![("minecraft:haste".to_owned(), 0, 220)]);
+    assert_eq!(got, vec![gift("minecraft:haste", 0, 220)]);
     // Spectators are left out.
     assert_eq!(pulse_effects(&list, 0, None, &here), (3, Vec::new()));
     assert_eq!(pulse_effects(&list, 3, Some(0), &here), (3, Vec::new()));
@@ -68,10 +78,14 @@ fn pulses_reach_only_players_of_their_own_world() {
     let strong = [pulse(4, 0, speed, speed, 4)];
     assert_eq!(
         pulse_effects(&strong, 0, Some(0), &here).1,
-        vec![("minecraft:speed".to_owned(), 1, 340)]
+        vec![gift("minecraft:speed", 1, 340)]
     );
     let two = [pulse(5, 0, speed, Some("minecraft:regeneration"), 4)];
-    assert_eq!(pulse_effects(&two, 0, Some(0), &here).1.len(), 2);
+    let both = pulse_effects(&two, 0, Some(0), &here).1;
+    assert_eq!(
+        both.iter().map(|g| g.primary).collect::<Vec<_>>(),
+        [true, false]
+    );
 }
 
 // A beacon with speed over square layers of iron blocks.

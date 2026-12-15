@@ -6,6 +6,7 @@ use crate::plugin_menus::Behind;
 use magnetite_block::asks::Holder;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_entity::projectile_hooks::Named;
 use magnetite_jvm::events::Verdict;
 use magnetite_jvm::wire::WireWriter;
@@ -255,6 +256,33 @@ pub(crate) fn drop_item(player: i32, e: Fresh) -> Option<Fresh> {
     Some(e)
 }
 
+/// Asks plugins about an entity a player is about to place. None when it was cancelled.
+pub(crate) fn place_entity(
+    player: i32,
+    e: Fresh,
+    block: [i32; 3],
+    face: Dir,
+    hand: u8,
+) -> Option<Fresh> {
+    if !hooks::listening(ids::ENTITY_PLACE) {
+        return Some(e);
+    }
+    let (e, refused) = fresh::show(None, e, |who| {
+        hooks::cancelled(ids::ENTITY_PLACE, |p| {
+            p.entity(who.id, who.kind, who.pos.to_array())
+                .int(player)
+                .pos(block)
+                .int(face.id() as i32)
+                .int(i32::from(hand));
+        })
+    })?;
+    if refused {
+        crate::fresh::forget(e.id);
+        return None;
+    }
+    Some(e)
+}
+
 /// A sneak or sprint change. True when cancelled.
 pub(crate) fn toggle(kind: u16, id: i32, on: bool) -> bool {
     cancelled(kind, |w| {
@@ -262,6 +290,8 @@ pub(crate) fn toggle(kind: u16, id: i32, on: bool) -> bool {
     })
 }
 
+use magnetite_inventory::furnace::Burn;
+use magnetite_inventory::recipe::{Kind as RecipeKind, Special};
 use magnetite_inventory::{Drag, Kind, Menu};
 use magnetite_jvm::wire::WireReader;
 
@@ -344,6 +374,19 @@ fn own_items(w: &mut WireWriter, menu: &Menu) {
     }
 }
 
+// Whether a click takes the result of a crafting grid, a smithing or a cartography table.
+fn taken_result(menu: &Menu, slot: i32) -> (i32, &'static str) {
+    let filled = |i: usize| menu.own.get(i).is_some_and(|s| !s.is_empty());
+    match (menu.kind, slot) {
+        (Kind::Inventory | Kind::Crafting, 0) => {
+            magnetite_inventory::crafting_recipe(menu).map_or((0, ""), |r| (1, &r.id))
+        }
+        (Kind::Smithing, 3) if filled(3) => (2, ""),
+        (Kind::Cartography, 2) if filled(2) => (3, ""),
+        _ => (0, ""),
+    }
+}
+
 /// A click in a menu. True when a listener cancelled it.
 pub(crate) fn menu_click(
     id: i32,
@@ -360,6 +403,10 @@ pub(crate) fn menu_click(
             .int(slot)
             .int(button)
             .int(input);
+        let (kind, recipe) = taken_result(menu, slot);
+        w.str(menu.action(slot, button, input))
+            .int(kind)
+            .str(recipe);
         own_items(w, menu);
         let clicked = usize::try_from(slot)
             .ok()
@@ -1134,35 +1181,21 @@ fn grid(w: &mut WireWriter, menu: &Menu) {
     }
 }
 
-/// A player about to take the result of a crafting grid. True when cancelled.
-pub(crate) fn craft(id: i32, menu: &Menu, slot: i32, button: i32, input: i32) -> bool {
-    cancelled(ev::CRAFT_ITEM, |w| {
-        w.int(id)
-            .int(menu_code(menu.kind))
-            .int(slot)
-            .int(button)
-            .int(input);
-        item(w, menu.get(0));
-        grid(w, menu);
-    })
-}
-
 /// A crafting grid has a result. Some with the result a listener put in its place.
 pub(crate) fn prepare_craft(id: i32, menu: &Menu) -> Option<ItemStack> {
     let v = fire(ev::PREPARE_CRAFT, |w| {
         w.int(id).int(menu_code(menu.kind));
         item(w, menu.get(0));
         grid(w, menu);
+        let recipe = magnetite_inventory::crafting_recipe(menu);
+        let repair =
+            recipe.is_some_and(|r| matches!(r.kind, RecipeKind::Special(Special::RepairItem, _)));
+        w.str(recipe.map_or("", |r| &r.id)).int(i32::from(repair));
     })?;
     if !v.has(2) {
         return None;
     }
     Some(parse_item(v.reader().bytes()?))
-}
-
-/// True when a plugin listens to furnace events.
-pub(crate) fn furnace_listening() -> bool {
-    listening(ev::FURNACE_SMELT) || listening(ev::FURNACE_BURN)
 }
 
 /// A furnace finished an item. None when cancelled.
@@ -1171,11 +1204,13 @@ pub(crate) fn furnace_smelt(
     pos: [i32; 3],
     source: &ItemStack,
     result: &ItemStack,
+    recipe: &str,
 ) -> Option<ItemStack> {
     let Some(v) = fire(ev::FURNACE_SMELT, |w| {
         w.int(i32::from(dim)).int(pos[0]).int(pos[1]).int(pos[2]);
         item(w, source);
         item(w, result);
+        w.str(recipe);
     }) else {
         return Some(result.clone());
     };
@@ -1190,18 +1225,27 @@ pub(crate) fn furnace_smelt(
 }
 
 /// A furnace burns a fuel item. None when cancelled.
-pub(crate) fn furnace_burn(dim: u8, pos: [i32; 3], fuel: &ItemStack, ticks: i32) -> Option<i32> {
+pub(crate) fn furnace_burn(dim: u8, pos: [i32; 3], fuel: &ItemStack, ticks: i32) -> Option<Burn> {
     let Some(v) = fire(ev::FURNACE_BURN, |w| {
         w.int(i32::from(dim)).int(pos[0]).int(pos[1]).int(pos[2]);
         item(w, fuel);
         w.int(ticks);
     }) else {
-        return Some(ticks);
+        return Some(Burn {
+            ticks,
+            lit: true,
+            consume: true,
+        });
     };
     if v.cancelled() {
         return None;
     }
-    Some(v.reader().int().unwrap_or(ticks))
+    let mut r = v.reader();
+    Some(Burn {
+        ticks: r.int().unwrap_or(ticks),
+        lit: r.int() != Some(0),
+        consume: r.int() != Some(0),
+    })
 }
 
 /// A hopper moving an item. None when cancelled.
@@ -1257,10 +1301,16 @@ pub(crate) fn block_command(
 }
 
 /// A crafter block crafting. None when cancelled.
-pub(crate) fn crafter_craft(dim: u8, pos: [i32; 3], result: &ItemStack) -> Option<ItemStack> {
+pub(crate) fn crafter_craft(
+    dim: u8,
+    pos: [i32; 3],
+    result: &ItemStack,
+    recipe: &str,
+) -> Option<ItemStack> {
     let Some(v) = fire(ev::CRAFTER, |w| {
         w.int(i32::from(dim)).int(pos[0]).int(pos[1]).int(pos[2]);
         item(w, result);
+        w.str(recipe);
     }) else {
         return Some(result.clone());
     };

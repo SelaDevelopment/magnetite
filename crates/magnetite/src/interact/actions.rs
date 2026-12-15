@@ -11,7 +11,10 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
     for a in actions {
         match a {
             UseAction::OpenMenu { pos } => crate::containers::open_block(ctx, pos),
-            UseAction::EditSign { pos, front } => super::sign::open_editor(ctx, pos, front),
+            UseAction::EditSign { pos, front, placed } => {
+                super::sign::player_edits(ctx, pos, front, placed)
+            }
+            UseAction::ClickSign { pos, front } => super::sign::click(ctx, pos, front),
             UseAction::Sleep { pos } => crate::survival::sleep(ctx, pos, false),
             UseAction::BedTaken { pos } => ctx.out.effects.push(Effect::Game(GameOp::BedTaken {
                 player: ctx.id,

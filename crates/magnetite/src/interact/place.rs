@@ -583,6 +583,7 @@ fn place_block_item(
             uctx.actions.push(magnetite_block::UseAction::EditSign {
                 pos: at,
                 front: true,
+                placed: true,
             });
         }
     }
@@ -741,6 +742,10 @@ fn entity_item(
         e.body_yaw = e.yaw;
     }
     let reason = SpawnReason::SpawnerEgg;
+    let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, uctx.face, uctx.hand)
+    else {
+        return UseResult::Fail;
+    };
     let Some(e) = crate::plugin_events::spawn(e, reason, None) else {
         return UseResult::Fail;
     };
@@ -825,6 +830,10 @@ fn place_cushion(
     let id = ctx.shared.entities.reserve_id();
     let yaw = ((m.yaw + 45.0).rem_euclid(360.0) / 90.0).floor() * 90.0;
     let e = magnetite_entity::new_cushion(id, at, yaw, color, magnetite_entity::entity_rng());
+    let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, uctx.face, uctx.hand)
+    else {
+        return UseResult::Fail;
+    };
     ctx.out
         .effects
         .push(magnetite_entity::Effect::Spawn(Box::new(e)));

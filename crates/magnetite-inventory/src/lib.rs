@@ -1,7 +1,10 @@
 #![doc = "Menus, slots, click logic and recipes, independent of the game."]
 
+mod action;
+mod bundle;
 mod display;
 pub mod enchant;
+mod fuel;
 pub mod furnace;
 pub mod hash;
 mod hash_components;
@@ -11,13 +14,16 @@ mod layout;
 pub mod menu;
 #[cfg(test)]
 mod mount_tests;
+mod place;
 pub mod recipe;
 mod special;
 pub mod stack;
 mod workstations;
 
+pub use bundle::{Bundle, Pick};
 pub use display::display;
-pub use layout::{fuel_ticks, inventory_menu, is_fuel, new_menu};
+pub use fuel::{fuel_ticks, is_fuel};
+pub use layout::{crafting_recipe, inventory_menu, new_menu};
 pub use menu::{
     Drag, Event, Kind, Loc, Menu, MountFacts, OFFHAND, OUTSIDE, Out, Remote, Role, Slot,
     WorkstationState,
@@ -27,6 +33,6 @@ pub use recipe::{
     recipes_generation, set_pack_recipes,
 };
 pub use workstations::{
-    anvil_rename, cost_a, enchant_apply, enchant_list, merchant_active, merchant_changed,
-    merchant_select, table_offers,
+    anvil_rename, cost_a, enchant_apply, enchant_list, loom_pick, merchant_active,
+    merchant_changed, merchant_select, table_offers,
 };

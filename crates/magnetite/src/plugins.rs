@@ -1010,31 +1010,3 @@ impl Game {
         *self.host.tick_times.lock() = self.tps.recent_ns();
     }
 }
-
-/// Inventory index for a slot of the player inventory menu.
-pub(crate) fn menu_to_inventory(slot: i16) -> Option<usize> {
-    match slot {
-        5..=8 => Some((44 - slot) as usize),
-        9..=35 => Some(slot as usize),
-        36..=44 => Some((slot - 36) as usize),
-        45 => Some(40),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn menu_slots_map_to_inventory_indexes() {
-        assert_eq!(menu_to_inventory(36), Some(0));
-        assert_eq!(menu_to_inventory(44), Some(8));
-        assert_eq!(menu_to_inventory(9), Some(9));
-        assert_eq!(menu_to_inventory(5), Some(39));
-        assert_eq!(menu_to_inventory(8), Some(36));
-        assert_eq!(menu_to_inventory(45), Some(40));
-        assert_eq!(menu_to_inventory(0), None);
-        assert_eq!(menu_to_inventory(-1), None);
-    }
-}

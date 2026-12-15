@@ -1,9 +1,11 @@
 // Player actions on vehicles and fixtures.
 
 use crate::blocks::GameLevel;
+use crate::combat::{click_reach, clip_with_fluids};
 use crate::entities::{LeaseView, TileOut};
 use crate::game::{GameEntity, Shared};
 use crate::packets::PlayerCtx;
+use crate::survival::is_spectator;
 use magnetite_block::Level;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::{
@@ -915,7 +917,11 @@ pub(crate) fn use_on_block(
         );
         let id = ctx.shared.entities.reserve_id();
         let e = new_minecart(id, item, pos, 0.0, entity_rng())?;
-        // A cancelled create event keeps the item.
+        // A cancelled event keeps the item.
+        let side = magnetite_block::Dir::ALL[face as usize];
+        let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, side, hand) else {
+            return Some(false);
+        };
         let Some(e) = create_fresh(e) else {
             return Some(false);
         };
@@ -1051,49 +1057,33 @@ fn painting_variants() -> Vec<(i32, [i32; 2])> {
     .clone()
 }
 
-// First point along the view ray that is inside a block or water.
-fn water_ray(lv: &impl Level, eye: [f64; 3], yaw: f32, pitch: f32) -> Option<[f64; 3]> {
-    let (y, p) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
-    let d = [-y.sin() * p.cos(), -p.sin(), y.cos() * p.cos()];
-    let mut t = 0.0;
-    while t <= 5.0 {
-        let q = [eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t];
-        let b = [
-            q[0].floor() as i32,
-            q[1].floor() as i32,
-            q[2].floor() as i32,
-        ];
-        let s = lv.block(b);
-        let local = [q[0] - b[0] as f64, q[1] - b[1] as f64, q[2] - b[2] as f64];
-        let solid = magnetite_data::blocks::collision_boxes(s).iter().any(|c| {
-            local[0] >= c[0]
-                && local[0] <= c[3]
-                && local[1] >= c[1]
-                && local[1] <= c[4]
-                && local[2] >= c[2]
-                && local[2] <= c[5]
-        });
-        let fluid_here = magnetite_data::blocks::fluid(s) != magnetite_data::blocks::Fluid::None;
-        let capped = magnetite_data::blocks::fluid(lv.block([b[0], b[1] + 1, b[2]]))
-            != magnetite_data::blocks::Fluid::None;
-        let top = if capped {
-            1.0
-        } else {
-            f64::from(magnetite_data::blocks::fluid_own_height(s))
-        };
-        let water = fluid_here && local[1] <= top;
-        if solid || water {
-            return Some(q);
-        }
-        t += 0.02;
+// True when something a boat bumps into is inside the box.
+fn stands_in(ctx: &PlayerCtx<'_, '_, '_>, area: &Aabb) -> bool {
+    let bumps = |o: &GameEntity| {
+        let solid = matches!(o.ext(), Some(Ext::Boat(_) | Ext::Cart(_)))
+            || o.kind.is_living()
+                && o.is_alive()
+                && !is_spectator(o)
+                && !matches!(o.kind.name, "minecraft:armor_stand" | "minecraft:bat");
+        solid && o.bbox().intersects(area)
+    };
+    if bumps(ctx.player) {
+        return true;
     }
-    None
+    let view = LeaseView::new(ctx.lease, ctx.shared);
+    let mut ids = Vec::new();
+    view.ids_near(area, &mut ids);
+    ids.into_iter().filter(|&id| id != ctx.id).any(|id| {
+        // Safe because the entity sits in a chunk of this lease and nothing writes it now.
+        unsafe { ctx.shared.entities.get_shared(id) }.is_some_and(bumps)
+    })
 }
 
 /// Uses a boat item against the water or ground the player looks at.
 pub(crate) fn use_boat(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     item: &str,
+    hand: u8,
     eye: [f64; 3],
     yaw: f32,
     pitch: f32,
@@ -1106,23 +1096,29 @@ pub(crate) fn use_boat(
     {
         return None;
     }
+    let (reach, _) = click_reach(ctx.player);
+    let from = Vec3::from_array(eye);
+    let to = from + mth::view_vector(yaw, pitch) * reach;
     let hit = {
         let lv = level(ctx);
-        water_ray(&lv, eye, yaw, pitch)
+        clip_with_fluids(&BlockAdapter(&lv), from, to)
     };
-    let Some(at) = hit else {
+    let Some((cell, face, at)) = hit else {
         return Some(false);
     };
     let id = ctx.shared.entities.reserve_id();
-    let e = new_boat(id, item, Vec3::new(at[0], at[1], at[2]), yaw, entity_rng());
+    let e = new_boat(id, item, at, yaw, entity_rng());
     // Fails when the new boat would sit inside blocks.
     let free = {
         let lv = level(ctx);
         e.no_collision(&BlockAdapter(&lv), &e.bbox())
     };
-    if !free {
+    if !free || stands_in(ctx, &e.bbox()) {
         return Some(false);
     }
+    let Some(e) = crate::plugin_events::place_entity(ctx.id, e, cell, face, hand) else {
+        return Some(false);
+    };
     let Some(e) = magnetite_entity::vehicle_events::create_fresh(e) else {
         return Some(false);
     };
@@ -1130,7 +1126,7 @@ pub(crate) fn use_boat(
     crate::gameevents::emit(
         &mut ctx.out.effects,
         magnetite_entity::gameevent::GameEvent::EntityPlace,
-        at,
+        at.to_array(),
         Some(ctx.id),
     );
     Some(true)

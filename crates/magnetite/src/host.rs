@@ -84,6 +84,8 @@ pub(crate) struct HostPlayer {
     pub inbox: Arc<SegQueue<Payload>>,
     /// The open menu as typed plugin views read it.
     pub menu: Mutex<crate::plugin_menus::MenuMirror>,
+    /// The result and the crafting grid of the inventory.
+    pub grid: Mutex<Vec<ItemStack>>,
     /// Synched entity data as of the last tick that changed it.
     pub meta: Mutex<Arc<Vec<DataValue>>>,
 }
@@ -149,6 +151,7 @@ impl HostPlayer {
             labels: Mutex::new(Vec::new()),
             inbox,
             menu: Mutex::new(Default::default()),
+            grid: Mutex::new(vec![ItemStack::empty(); 5]),
             meta: Mutex::new(Default::default()),
         }
     }
@@ -653,6 +656,7 @@ impl magnetite_jvm::Host for GameHost {
             1 => p.ender.lock().clone(),
             2 => p.menu.lock().own(),
             3 => vec![p.cursor.lock().clone()],
+            4 => p.grid.lock().clone(),
             _ => return None,
         };
         let mut w = WireWriter::new();
@@ -692,6 +696,13 @@ impl magnetite_jvm::Host for GameHost {
             }
             1 if slot < 27 => p.ender.lock()[slot] = stack,
             3 if slot == 0 => *p.cursor.lock() = stack,
+            4 if slot < 5 => {
+                p.grid.lock()[slot] = stack;
+                let mut w = WireWriter::new();
+                w.int(slot as i32).bytes(item);
+                let op = crate::plugin_menus::op::GRID;
+                self.menu_ops.lock().push((id, op, w.finish()));
+            }
             _ => return -2,
         }
         0

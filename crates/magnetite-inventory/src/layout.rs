@@ -1,7 +1,8 @@
 // Menu layouts, slot rules and the per kind behaviour hooks.
 
+use crate::fuel::is_fuel;
 use crate::menu::{Event, Kind, Loc, Menu, OFFHAND, Role, Slot, WorkstationState};
-use crate::recipe::{Cook, Grid, recipes};
+use crate::recipe::{Cook, Grid, Recipe, recipes};
 use crate::stack::{self, in_tag, is};
 use crate::workstations;
 use magnetite_protocol::types::ItemStack;
@@ -228,41 +229,12 @@ fn is_shulker(s: &ItemStack) -> bool {
     stack::item_name(s.item).ends_with("shulker_box")
 }
 
-/// Burn time of a fuel item in a furnace kind in ticks.
-pub fn fuel_ticks(s: &ItemStack, kind: u8) -> i32 {
-    let Some(f) = magnetite_data::item_components::by_id(s.item, "minecraft:cooking_fuel") else {
-        return 0;
-    };
-    let Some(name) = f.get("burn_time").and_then(|v| v.as_str()) else {
-        return 0;
-    };
-    let path = format!(
-        "context_int_provider/{}.json",
-        name.trim_start_matches("minecraft:")
-    );
-    let Some(j) = magnetite_data::files::data_json(&path) else {
-        return 0;
-    };
-    let left = j.get("left").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-    if kind == 0 { left } else { left / 2 }
-}
-
-/// Speed multiplier of fuel in a furnace kind.
-pub fn fuel_speed(kind: u8) -> f32 {
-    if kind == 0 { 1.0 } else { 2.0 }
-}
-
 fn cook_of(kind: u8) -> Cook {
     match kind {
         0 => Cook::Smelting,
         1 => Cook::Blasting,
         _ => Cook::Smoking,
     }
-}
-
-/// True when the stack can be fuel.
-pub fn is_fuel(s: &ItemStack, kind: u8) -> bool {
-    fuel_ticks(s, kind) > 0 || is(s, "minecraft:bucket")
 }
 
 /// Slot rules.
@@ -281,7 +253,7 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
         },
         Role::BrewBottle => recipes().accepts_brew_input(s),
         Role::BrewIngredient => recipes().accepts_reagent(s),
-        Role::BrewFuel => is(s, "minecraft:blaze_powder"),
+        Role::BrewFuel => stack::has(s, "brewing_fuel"),
         Role::EnchantItem => true,
         Role::Lapis => is(s, "minecraft:lapis_lazuli"),
         Role::Payment => in_tag(s.item, "minecraft:beacon_payment_items"),
@@ -319,17 +291,6 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
             })
         }
     }
-}
-
-/// Click overrides such as bundles.
-pub fn click_override(
-    _m: &mut Menu,
-    _i: usize,
-    _primary: bool,
-    _clicked: &ItemStack,
-    _carried: &ItemStack,
-) -> bool {
-    false
 }
 
 /// True when pick all may take from a slot.
@@ -373,9 +334,9 @@ pub fn on_take(m: &mut Menu, i: usize, taken: &ItemStack) {
     }
     match m.kind {
         Kind::Inventory | Kind::Crafting => craft_take(m, i, taken),
-        Kind::Furnace(k) => workstations::furnace_take(m, taken, k),
-        Kind::Stonecutter => workstations::stonecutter_take(m),
-        Kind::Smithing => workstations::smithing_take(m),
+        Kind::Furnace(_) => workstations::furnace_take(m, taken),
+        Kind::Stonecutter => workstations::stonecutter_take(m, taken),
+        Kind::Smithing => workstations::smithing_take(m, taken),
         Kind::Anvil => workstations::anvil_take(m),
         Kind::Grindstone => workstations::grindstone_take(m),
         Kind::Loom => workstations::loom_take(m),
@@ -385,7 +346,7 @@ pub fn on_take(m: &mut Menu, i: usize, taken: &ItemStack) {
     }
 }
 
-fn grid_slots(m: &Menu) -> Vec<usize> {
+pub(crate) fn grid_slots(m: &Menu) -> Vec<usize> {
     m.slots
         .iter()
         .enumerate()
@@ -394,10 +355,23 @@ fn grid_slots(m: &Menu) -> Vec<usize> {
         .collect()
 }
 
-fn grid_of(m: &Menu) -> (usize, Vec<ItemStack>) {
+pub(crate) fn grid_of(m: &Menu) -> (usize, Vec<ItemStack>) {
     let slots = grid_slots(m);
     let w = if m.kind == Kind::Inventory { 2 } else { 3 };
     (w, slots.iter().map(|&i| m.get(i).clone()).collect())
+}
+
+/// The recipe the crafting grid of a menu holds.
+pub fn crafting_recipe(m: &Menu) -> Option<&'static Recipe> {
+    if !matches!(m.kind, Kind::Inventory | Kind::Crafting) {
+        return None;
+    }
+    let (w, cells) = grid_of(m);
+    recipes().craft(&Grid {
+        w,
+        h: cells.len() / w,
+        cells: &cells,
+    })
 }
 
 fn craft_take(m: &mut Menu, _i: usize, taken: &ItemStack) {
@@ -434,7 +408,8 @@ fn craft_take(m: &mut Menu, _i: usize, taken: &ItemStack) {
         }
         m.put_quiet(s, cur);
     }
-    m.events.push(Event::Crafted(id, taken.count.max(1)));
+    m.events.push(Event::Crafted(id));
+    m.events.push(Event::Made(taken.clone()));
     m.slots_changed();
 }
 

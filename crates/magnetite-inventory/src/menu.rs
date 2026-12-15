@@ -230,16 +230,20 @@ pub enum Event {
     Drop(ItemStack),
     /// Throw a stack away from the player.
     Throw(ItemStack),
-    /// Experience points for the player.
-    Xp(f32),
+    /// The player took a cooked stack and these recipes made it.
+    Smelted(ItemStack, Vec<(String, i32)>),
     /// Experience of a base amount plus a random amount below it.
     XpSpread(i32),
     /// Take experience levels.
     Levels(i32),
     /// Play a sound at the block or the player.
     Sound(&'static str, f32, f32),
-    /// The player crafted this many of a recipe.
-    Crafted(String, i32),
+    /// Play a bundle sound for everyone around the player. True varies its pitch.
+    Bundle(&'static str, bool),
+    /// The player used a crafting recipe.
+    Crafted(String),
+    /// The player made a stack in a menu.
+    Made(ItemStack),
     /// The player picked up or made this item.
     Unlock(i32),
     /// The anvil was used and may break down.
@@ -354,6 +358,8 @@ pub struct Menu {
     qc_status: i32,
     qc_type: i32,
     qc_slots: Vec<usize>,
+    /// The slot of a bundle and the place the player picked in it.
+    pub(crate) bundle_pick: Option<(usize, usize)>,
     /// Creative mode of the player.
     pub creative: bool,
     /// Experience levels of the player.
@@ -387,6 +393,7 @@ impl Menu {
             qc_status: 0,
             qc_type: 0,
             qc_slots: Vec::new(),
+            bundle_pick: None,
             creative: false,
             player_level: 0,
             spectator: false,
@@ -452,7 +459,7 @@ impl Menu {
         self.slots.is_empty()
     }
 
-    fn slot_max(&self, i: usize, s: &ItemStack) -> i32 {
+    pub(crate) fn slot_max(&self, i: usize, s: &ItemStack) -> i32 {
         let base = stack::max_stack(s);
         match self.slots[i].role {
             Role::Armor(_)
@@ -472,20 +479,22 @@ impl Menu {
         99
     }
 
-    fn may_pickup(&self, i: usize) -> bool {
+    pub(crate) fn may_pickup(&self, i: usize) -> bool {
         match self.slots[i].role {
             Role::NoTake => false,
-            Role::Armor(_) => !self.creative_binding_curse(i),
+            Role::Armor(_) => {
+                self.creative
+                    || !magnetite_entity::enchant_fx::has_component(
+                        self.get(i),
+                        "prevent_armor_change",
+                    )
+            }
             Role::Result => self.result_may_pickup(i),
             _ => true,
         }
     }
 
-    fn creative_binding_curse(&self, _i: usize) -> bool {
-        false
-    }
-
-    fn allow_modification(&self, i: usize) -> bool {
+    pub(crate) fn allow_modification(&self, i: usize) -> bool {
         self.may_pickup(i) && self.may_place(i, &self.get(i).clone())
     }
 
@@ -523,7 +532,7 @@ impl Menu {
         Some(removed)
     }
 
-    fn safe_take(&mut self, i: usize, count: i32, decrement: i32) -> ItemStack {
+    pub(crate) fn safe_take(&mut self, i: usize, count: i32, decrement: i32) -> ItemStack {
         match self.try_remove(i, count, decrement) {
             Some(r) => {
                 self.on_take(i, &r);
@@ -533,7 +542,7 @@ impl Menu {
         }
     }
 
-    fn safe_insert(&mut self, i: usize, mut s: ItemStack, amount: i32) -> ItemStack {
+    pub(crate) fn safe_insert(&mut self, i: usize, mut s: ItemStack, amount: i32) -> ItemStack {
         if s.is_empty() || !self.may_place(i, &s) {
             return s;
         }
@@ -744,7 +753,7 @@ impl Menu {
         }
         let clicked = self.get(i).clone();
         let carried = self.carried.clone();
-        if crate::layout::click_override(self, i, primary, &clicked, &carried) {
+        if crate::bundle::click(self, i, primary) {
             return;
         }
         if clicked.is_empty() {
@@ -981,7 +990,8 @@ impl Menu {
 
     // Client sync.
 
-    fn next_state(&mut self) -> i32 {
+    /// The state id of the next change the client hears of.
+    pub fn next_state(&mut self) -> i32 {
         self.state_id = (self.state_id + 1) & 32767;
         self.state_id
     }

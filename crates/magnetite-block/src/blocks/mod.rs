@@ -25,8 +25,11 @@ mod sponge;
 mod tests;
 mod trial;
 pub(crate) mod util;
+mod vault;
 
-pub use attached::{facing_front, lectern_turned, segment, sign_entity, wind_extinguish};
+pub use attached::{
+    facing_front, lectern_turned, segment, sign_clicks, sign_editable, sign_entity, wind_extinguish,
+};
 pub use bed::{blow_up_bed, break_straw_bed, is_bed, is_straw_bed};
 pub use cauldron::{is_water_potion, water_potion_stack};
 pub use command::{
@@ -111,7 +114,7 @@ static BENCH_OPPOSITE: containers::Workbench = containers::Workbench(containers:
 static BENCH_FACE: containers::Workbench = containers::Workbench(containers::Bench::FaceAttached);
 static JUKEBOX: containers::Jukebox = containers::Jukebox;
 static BEEHIVE: containers::Beehive = containers::Beehive;
-static VAULT: trial::Vault = trial::Vault;
+static VAULT: vault::Vault = vault::Vault;
 static STRUCTURE_BLOCK: game_master::StructureBlock = game_master::StructureBlock;
 static JIGSAW_BLOCK: game_master::JigsawBlock = game_master::JigsawBlock;
 static TEST_BLOCK: game_master::TestBlock = game_master::TestBlock;
@@ -211,6 +214,7 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
 }
 
 pub use trial::{TRIAL_SPAWNER, override_trial_spawner, tick_trial_spawner, trial_config};
+pub use vault::tick_vault;
 
 pub(crate) fn lookup(name: &str) -> Option<&'static dyn Behaviour> {
     let data = magnetite_data::block_data::of_name(name)?;

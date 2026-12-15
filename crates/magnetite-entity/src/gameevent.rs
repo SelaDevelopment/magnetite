@@ -2,6 +2,7 @@
 
 use crate::entity::{Body, Effect, Entity};
 use crate::math::{Vec3, mth};
+use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_nbt::{Compound, Tag};
 use std::sync::OnceLock;
 use uuid::Uuid;
@@ -292,6 +293,17 @@ pub struct Emission {
     pub source: Option<Source>,
     /// Block state it affected.
     pub state: Option<u32>,
+}
+
+/// Asks plugins whether a listener hears an event. They see it as cancelled when it can not.
+pub fn hears(at: [f64; 3], e: &Emission, able: bool) -> bool {
+    let asked = hooks::fire(ids::HEARD, |p| {
+        p.pos(at.map(|v| v.floor() as i32))
+            .str(&e.event.name())
+            .int(e.source.map_or(-1, |s| s.id))
+            .int(i32::from(able));
+    });
+    asked.map_or(able, |a| !a.cancelled())
 }
 
 impl Emission {
@@ -1306,7 +1318,7 @@ impl<P> Entity<P> {
         let mut v = std::mem::take(&mut self.m().x.vibrations).unwrap_or_default();
         if v.current.is_none()
             && valid_vibration(EventTag::AllayCanListen, e)
-            && self.allay_listens(e.block_pos())
+            && hears(at, e, self.allay_listens(e.block_pos()))
             && !occluded(|p| view.block(p[0], p[1], p[2]), e.pos, at)
         {
             v.schedule(e, at, time);

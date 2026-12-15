@@ -2066,6 +2066,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     private static final int LEAVING_LIMIT = 8;
 
     private volatile @Nullable InventoryView openView;
+    // The view of the inventory itself once something asked for it.
+    private volatile @Nullable InventoryView ownView;
     // Views another one replaced.
     private final ConcurrentLinkedDeque<InventoryView> leaving = new ConcurrentLinkedDeque<>();
     // Window id of the menu a plugin asked to close.
@@ -2180,7 +2182,12 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** Returns the view of the inventory itself. */
     public InventoryView inventoryView() {
-        return new MagnetiteInventoryView(this, getInventory(), getInventory(), Component.empty());
+        InventoryView view = ownView;
+        if (view == null) {
+            view = MenuViews.own(this);
+            ownView = view;
+        }
+        return view;
     }
 
     /** Records a built view whose menu Rust opens next. */

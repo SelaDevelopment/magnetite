@@ -3,7 +3,7 @@
 use super::attached::default_entity;
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
-use crate::level::{Dir, Level, Pos, offset};
+use crate::level::{Dir, Level, Pos, center, offset};
 use crate::state::{self, flag, int, prop, with};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
@@ -273,12 +273,18 @@ impl Behaviour for Container {
         }
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
-        if matches!(self.0, Kind::Shulker | Kind::EnderChest | Kind::Beacon) {
+        if self.0 == Kind::Beacon {
+            return beacon_removed(level, pos);
+        }
+        if matches!(self.0, Kind::Shulker | Kind::EnderChest) {
             return;
         }
         crate::container_loot::unpack(level, pos, None);
         let items = Self::items(level, pos);
         drop_items(level, pos, items);
+        if self.0 == Kind::Furnace {
+            drop_experience(level, pos);
+        }
     }
     fn use_without_item(
         &self,
@@ -309,6 +315,29 @@ impl Behaviour for Container {
     }
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
         default_entity(state)
+    }
+}
+
+// A removed beacon goes out.
+fn beacon_removed(level: &mut dyn Level, pos: Pos) {
+    let levels = level.block_entity(pos).and_then(|b| b.data.get("Levels"));
+    let on = levels.and_then(Tag::as_i64).is_some_and(|v| v > 0);
+    if on {
+        crate::asks::beacon_state(pos, false);
+    }
+    level.sound(center(pos), "minecraft:block.beacon.deactivate", 1.0, 1.0);
+}
+
+// A broken furnace gives the experience nobody took yet.
+fn drop_experience(level: &mut dyn Level, pos: Pos) {
+    use magnetite_inventory::furnace::{Furnace, experience};
+    let Some(be) = level.block_entity(pos) else {
+        return;
+    };
+    let used = Furnace::load(&be.data).used;
+    for xp in experience(&used, || level.next_float()) {
+        let xp = crate::asks::furnace_exp(pos, None, xp);
+        crate::loot::pop_xp(level, pos, xp);
     }
 }
 

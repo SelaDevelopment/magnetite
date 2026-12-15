@@ -106,6 +106,15 @@ pub enum UseAction {
         pos: Pos,
         /// Front side.
         front: bool,
+        /// The player just placed the sign.
+        placed: bool,
+    },
+    /// Runs the click actions of a sign side.
+    ClickSign {
+        /// Sign position.
+        pos: Pos,
+        /// Front side.
+        front: bool,
     },
     /// Starts sleeping in a bed.
     Sleep {

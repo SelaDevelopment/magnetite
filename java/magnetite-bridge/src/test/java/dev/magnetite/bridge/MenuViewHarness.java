@@ -405,8 +405,8 @@ final class MenuViewHarness {
     }
 
     private static Wire.Writer clicking(int slot, ItemStack first) {
-        Wire.Writer w = new Wire.Writer().i32(STEVE).i32(1).i32(1).i32(slot).i32(0).i32(0).i32(9)
-                .bytes(ItemCodec.encode(first));
+        Wire.Writer w = new Wire.Writer().i32(STEVE).i32(1).i32(1).i32(slot).i32(0).i32(0)
+                .text("PICKUP_ALL").i32(0).text("").i32(9).bytes(ItemCodec.encode(first));
         for (int i = 1; i < 9; i++) {
             w.bytes(new byte[0]);
         }
@@ -470,7 +470,7 @@ final class MenuViewHarness {
         assertEquals(InventoryCloseEvent.Reason.PLAYER, closed.getLast().getReason());
         FakeRust.MENU_VIEWS.remove(STEVE);
         server.run(() -> {
-            assertSame(steve.getInventory(), steve.getOpenInventory().getTopInventory());
+            assertEquals(InventoryType.CRAFTING, steve.getOpenInventory().getType());
             assertTrue(menus[1].getViewers().isEmpty());
             return null;
         });
@@ -491,7 +491,7 @@ final class MenuViewHarness {
         server.run(() -> {
             assertSame(menu, steve.getOpenInventory().getTopInventory());
             steve.closeInventory();
-            assertSame(steve.getInventory(), steve.getOpenInventory().getTopInventory(), "a closed menu is gone at once");
+            assertSame(steve.inventoryView(), steve.getOpenInventory(), "a closed menu is gone at once");
             return null;
         });
         List<Object[]> ops = opsSince(before);
@@ -525,7 +525,7 @@ final class MenuViewHarness {
         server.run(() -> {
             InventoryView now = steve.getOpenInventory();
             assertFalse(now instanceof EnchantmentView, "a closed menu shows the inventory");
-            assertSame(steve.getInventory(), now.getTopInventory());
+            assertSame(steve.inventoryView(), now);
             return null;
         });
     }

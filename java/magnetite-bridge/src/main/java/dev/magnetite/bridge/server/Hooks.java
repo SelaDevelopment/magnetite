@@ -22,6 +22,8 @@ public final class Hooks {
         PlayerHooks.add();
         LifeHooks.add();
         BlockHooks.add();
+        CookHooks.add();
+        MenuHooks.add();
     }
 
     private Hooks() {

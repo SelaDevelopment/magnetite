@@ -1750,6 +1750,7 @@ class BridgeHarnessTest {
     @Order(9)
     void blockEventsReadThePayloadsRustBuilds() throws Exception {
         BlockEventHarness.run(BridgeHarnessTest::onServer);
+        MenuEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test

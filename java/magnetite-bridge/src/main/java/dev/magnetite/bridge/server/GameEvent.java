@@ -84,7 +84,6 @@ import org.bukkit.event.entity.VillagerAcquireTradeEvent;
 import org.bukkit.event.entity.VillagerReplenishTradeEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
-import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.inventory.FurnaceBurnEvent;
 import org.bukkit.event.inventory.FurnaceSmeltEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -230,8 +229,6 @@ public enum GameEvent {
     /** An entity spawns. */
     ENTITY_SPAWN(38, CreatureSpawnEvent::getHandlerList,
             EntitySpawnEvent::getHandlerList),
-    /** A player takes a crafting result. */
-    CRAFT_ITEM(51, CraftItemEvent::getHandlerList),
     /** A crafting grid has a result. */
     PREPARE_CRAFT(52, PrepareItemCraftEvent::getHandlerList),
     /** A furnace finishes an item. */

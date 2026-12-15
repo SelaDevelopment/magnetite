@@ -6,16 +6,17 @@ use crate::packets::PlayerCtx;
 use crate::plugin_menus::Behind;
 use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
 use magnetite_inventory::{self as inv, Event, Kind, Menu, Out};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{
     ContainerButtonClick, ContainerClick, ContainerCloseIn, ContainerSetContent, ContainerSetData,
-    ContainerSetSlot, ContainerSlotStateChanged, EditBook, MerchantOffers, OpenScreen,
-    PlaceGhostRecipe, PlaceRecipe, RecipeBookAdd, RecipeBookChangeSettings, RecipeBookSeenRecipe,
-    RecipeBookSettings, RenameItem, SelectTrade, SetBeacon, SetCursorItem, SetPlayerInventory,
-    UpdateRecipes,
+    ContainerSetSlot, ContainerSlotStateChanged, EditBook, MerchantOffers, OpenScreen, PlaceRecipe,
+    RecipeBookAdd, RecipeBookChangeSettings, RecipeBookSeenRecipe, RecipeBookSettings, RenameItem,
+    SelectBundleItem, SelectTrade, SetBeacon, SetCreativeModeSlot, SetCursorItem,
+    SetPlayerInventory, UpdateRecipes,
 };
 use magnetite_protocol::types::recipe::{RecipeBookAddEntry, StonecutterOption};
 use magnetite_protocol::types::{
@@ -27,6 +28,8 @@ use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+mod input;
 
 /// Why a menu closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +107,10 @@ pub(crate) struct PlayerMenus {
     plugin_ops: Vec<(i32, Vec<u8>)>,
     // What a trade listener changed for the take in progress.
     trade_fix: Option<crate::menu_events::TradeFix>,
+    // What plugins last heard of the inventory.
+    told: Vec<ItemStack>,
+    // Ticks until items may be thrown from the creative inventory again.
+    thrown: i32,
     // Body and saddle stacks.
     pub(crate) worn_extra: [ItemStack; 2],
 }
@@ -177,6 +184,16 @@ fn with_level<R>(ctx: &mut PlayerCtx<'_, '_, '_>, f: impl FnOnce(&mut dyn Level)
 
 fn sim<'a>(ctx: &'a mut PlayerCtx<'_, '_, '_>) -> Option<&'a mut PlayerSim> {
     ctx.player.player_mut()
+}
+
+// Keeps the inventory menu and shows plugins its crafting grid.
+fn keep_base(s: &mut PlayerSim, menu: Menu) {
+    let mut grid = s.host.grid.lock();
+    if *grid != menu.own {
+        grid.clone_from(&menu.own);
+    }
+    drop(grid);
+    s.menus.base = Some(menu);
 }
 
 fn base_menu(menus: &mut PlayerMenus) -> &mut Menu {
@@ -423,24 +440,71 @@ fn title_of(level: &dyn Level, pos: [i32; 3], key: &str) -> Component {
     }
 }
 
-// Whether the lock of a container keeps a player out.
-fn locked_for(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) -> bool {
-    let lock = with_level(ctx, |l| {
-        l.block_entity(pos)
-            .and_then(|be| be.data.get("lock"))
-            .map(magnetite_command::util::nbt_to_json)
-    });
-    let Some(lock) = lock else { return false };
-    if crate::survival::is_spectator(ctx.player) {
-        return false;
+// The name of a container without a custom one.
+fn container_key(short: &str) -> &'static str {
+    match short {
+        "barrel" => "container.barrel",
+        "dispenser" => "container.dispenser",
+        "dropper" => "container.dropper",
+        "hopper" => "container.hopper",
+        "furnace" => "container.furnace",
+        "blast_furnace" => "container.blast_furnace",
+        "smoker" => "container.smoker",
+        "brewing_stand" => "container.brewing",
+        "beacon" => "container.beacon",
+        "crafter" => "container.crafter",
+        s if s.ends_with("shulker_box") => "container.shulkerBox",
+        _ => "container.chest",
     }
+}
+
+// Whether a block entity can have a lock.
+fn lockable(kind: &str) -> bool {
+    let short = kind.trim_start_matches("minecraft:");
+    matches!(short, "chest" | "trapped_chest") || container_key(short) != "container.chest"
+}
+
+// Whether a player may open a container. A locked one tells the player so.
+fn unlocks(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], short: &str) -> bool {
+    let lock = with_level(ctx, |l| {
+        let be = l.block_entity(pos).filter(|be| lockable(&be.kind))?;
+        Some(
+            be.data
+                .get("lock")
+                .map(magnetite_command::util::nbt_to_json),
+        )
+    });
+    let Some(lock) = lock else { return true };
+    if lock.is_none() && !hooks::listening(ids::LOCK_CHECK) {
+        return true;
+    }
+    let name = with_level(ctx, |l| title_of(l, pos, container_key(short)));
+    let says = crate::menu_asks::lock(ctx.id, pos, name);
     let held = ctx
         .player
         .player()
-        .map(|p| p.inventory.slots[p.inventory.selected].clone())
-        .filter(|s| !s.is_empty())
-        .map(|s| magnetite_entity::item_to_nbt(&s));
-    !magnetite_entity::loot::item_predicate(&lock, held.as_ref())
+        .map(|p| p.inventory.slots[p.inventory.selected].clone());
+    let fits = || {
+        let Some(lock) = &lock else { return true };
+        let key = says.key.clone().or(held).filter(|s| !s.is_empty());
+        let key = key.map(|s| magnetite_entity::item_to_nbt(&s));
+        crate::survival::is_spectator(ctx.player)
+            || magnetite_entity::loot::item_predicate(lock, key.as_ref())
+    };
+    if says.open.unwrap_or_else(fits) {
+        return true;
+    }
+    if let Some(text) = says.message
+        && let Some(p) = ctx.player.player()
+    {
+        p.link
+            .send(&magnetite_protocol::packets::play::SetActionBarText { text });
+    }
+    if let Some((sound, volume, pitch)) = says.sound {
+        let at = pos.map(|v| f64::from(v) + 0.5);
+        with_level(ctx, |l| l.sound(at, &sound, volume, pitch));
+    }
+    false
 }
 
 /// Lids plugins hold open.
@@ -686,7 +750,7 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
         crate::plugin_menus::op::RUN => plugin_run_menu(ctx, data),
-        6..=12 => plugin_view_op(ctx, op, data),
+        6..=13 => plugin_view_op(ctx, op, data),
         5 => {
             // A window property.
             let mut r = magnetite_jvm::wire::WireReader::new(data);
@@ -729,6 +793,15 @@ fn plugin_view_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         pm::op::OPEN_BLOCK => {
             if let Some(view) = pm::block_view(data) {
                 open_block_as(ctx, view.0, Some(view));
+            }
+        }
+        pm::op::GRID => {
+            let mut r = magnetite_jvm::wire::WireReader::new(data);
+            if let (Some(slot @ 0..5), Some(bytes)) = (r.int(), r.bytes())
+                && let Some(s) = sim(ctx)
+            {
+                let stack = crate::plugin_events::parse_item(bytes);
+                set_grid_slot(s, slot as usize, stack);
             }
         }
         pm::op::EXPECT => {
@@ -931,8 +1004,7 @@ fn open_block_as(
         } else {
             vec![pos]
         };
-        if halves.into_iter().any(|p| locked_for(ctx, p)) {
-            refuse_locked(ctx, pos, short);
+        if !halves.into_iter().all(|p| unlocks(ctx, p, short)) {
             return;
         }
         crate::stats::opened(ctx.player, short);
@@ -1108,34 +1180,6 @@ fn open_block_as(
 }
 
 // Tells a player that a container is locked.
-fn refuse_locked(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], short: &str) {
-    let key = match short {
-        "barrel" => "container.barrel",
-        "dispenser" => "container.dispenser",
-        "dropper" => "container.dropper",
-        "hopper" => "container.hopper",
-        "furnace" => "container.furnace",
-        "blast_furnace" => "container.blast_furnace",
-        "smoker" => "container.smoker",
-        "brewing_stand" => "container.brewing",
-        "beacon" => "container.beacon",
-        "crafter" => "container.crafter",
-        s if s.ends_with("shulker_box") => "container.shulkerBox",
-        _ => "container.chest",
-    };
-    let name = with_level(ctx, |l| title_of(l, pos, key));
-    if let Some(p) = ctx.player.player() {
-        p.link
-            .send(&magnetite_protocol::packets::play::SetActionBarText {
-                text: Component::translate("container.isLocked", vec![name]),
-            });
-    }
-    with_level(ctx, |l| {
-        let at = pos.map(|v| f64::from(v) + 0.5);
-        l.sound(at, "minecraft:block.chest.locked", 1.0, 1.0);
-    });
-}
-
 // A single chest on a jukebox opens the jukebox menu.
 fn on_jukebox(level: &dyn Level, pos: [i32; 3]) -> bool {
     level
@@ -1408,6 +1452,31 @@ fn give_stack(ctx: &mut PlayerCtx<'_, '_, '_>, mut s: ItemStack) {
     }
 }
 
+// Throws a stack out of a menu. A cancelled drop goes back into the inventory.
+fn toss(ctx: &mut PlayerCtx<'_, '_, '_>, s: ItemStack, thrown: bool) {
+    if !crate::interact::throw(ctx, s.clone(), thrown) {
+        give_stack(ctx, s);
+    }
+}
+
+// Plays a bundle sound for everyone but the player.
+fn bundle_sound(ctx: &mut PlayerCtx<'_, '_, '_>, name: &str, varied: bool) {
+    let (pos, player) = (ctx.player.pos, ctx.id);
+    let (volume, pitch) = if varied {
+        (0.8, 0.8 + ctx.player.rng.next_float() * 0.4)
+    } else {
+        (1.0, 1.0)
+    };
+    let seed = ctx.shared.tick as i64;
+    if let Some(packet) = magnetite_entity::sound_packet(name, 7, pos, volume, pitch, seed) {
+        ctx.out.effects.push(magnetite_entity::Effect::SoundExcept {
+            pos,
+            packet,
+            player,
+        });
+    }
+}
+
 fn apply_events(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     menu: &mut Menu,
@@ -1417,20 +1486,11 @@ fn apply_events(
     let events = std::mem::take(&mut menu.events);
     for ev in events {
         match ev {
-            Event::Drop(s) => drop_stack(ctx.player, s, false, &mut ctx.out.effects),
-            Event::Throw(s) => drop_stack(ctx.player, s, true, &mut ctx.out.effects),
+            Event::Drop(s) => toss(ctx, s, false),
+            Event::Throw(s) => toss(ctx, s, true),
+            Event::Bundle(name, varied) => bundle_sound(ctx, name, varied),
             Event::Give(s) => give_stack(ctx, s),
-            Event::Xp(f) => {
-                let whole = f.floor() as i32;
-                let frac = f - whole as f32;
-                let extra = i32::from(frac > 0.0 && with_level(ctx, |l| l.next_float()) < frac);
-                crate::survival::xp::give_experience_points(
-                    ctx.player,
-                    whole + extra,
-                    ctx.shared.tick,
-                    &mut ctx.out.effects,
-                );
-            }
+            Event::Smelted(taken, used) => smelted(ctx, pos, &taken, &used),
             Event::XpSpread(base) => {
                 let extra = with_level(ctx, |l| l.next_int(base.max(1)));
                 crate::survival::xp::give_experience_points(
@@ -1461,18 +1521,16 @@ fn apply_events(
                 );
                 with_level(ctx, |l| l.sound(at, name, v, p));
             }
-            Event::Crafted(id, n) => {
-                if let Some(r) = inv::recipes().get(&id) {
-                    crate::stats::item(ctx.player, crate::stats::Kind::Crafted, r.result.item, n);
-                }
-                crate::advancements::fire(ctx.player, "minecraft:recipe_crafted", || {
-                    vec![("recipe_id", crate::advancements::Arg::Str(id.clone()))]
-                });
+            Event::Crafted(id) => recipe_used(ctx.player, id),
+            Event::Made(s) => {
+                crate::menu_asks::crafted(ctx.id, &s);
+                let kind = crate::stats::Kind::Crafted;
+                crate::stats::item(ctx.player, kind, s.item, s.count.max(1));
             }
             Event::Unlock(_) => {}
             Event::AnvilUsed => {
                 if let Some(p) = pos {
-                    anvil_used(ctx, p);
+                    anvil_used(ctx, menu, p);
                 }
             }
             Event::Trade(i) => {
@@ -1512,20 +1570,7 @@ fn apply_events(
                     menu.x.seed = s.menus.enchant_seed;
                 }
             }
-            Event::Beacon(..) => {
-                if let Some(p) = pos {
-                    let levels = with_level(ctx, |l| {
-                        l.block_entity(p)
-                            .and_then(|b| b.data.get("Levels"))
-                            .and_then(Tag::as_i64)
-                            .unwrap_or(0)
-                    });
-                    crate::advancements::fire(ctx.player, "minecraft:construct_beacon", || {
-                        vec![("level", crate::advancements::Arg::Num(levels as f64))]
-                    });
-                }
-            }
-            Event::CrafterSlot => {}
+            Event::Beacon(..) | Event::CrafterSlot => {}
             Event::TradeResult(offer, result) => {
                 crate::menu_events::trade_result(ctx.id, menu, offer, &result);
             }
@@ -1546,6 +1591,44 @@ fn apply_events(
     }
 }
 
+// A player who uses a recipe learns it.
+fn recipe_used(player: &mut GameEntity, id: String) {
+    let learned = player.player().is_some_and(|p| {
+        let r = inv::recipes().get(&id);
+        r.is_none_or(|r| p.menus.known.contains(&r.display_id))
+    });
+    if !learned {
+        set_recipes(player, true, std::slice::from_ref(&id));
+    }
+    crate::advancements::fire(player, "minecraft:recipe_crafted", || {
+        vec![("recipe_id", crate::advancements::Arg::Str(id))]
+    });
+}
+
+// The player took a cooked stack and gets the experience of its recipes.
+fn smelted(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    pos: Option<[i32; 3]>,
+    taken: &ItemStack,
+    used: &[(String, i32)],
+) {
+    use magnetite_entity::{Effect, Vec3, entity_rng, new_orb, orb_value};
+    let worth = with_level(ctx, |l| inv::furnace::experience(used, || l.next_float()));
+    for xp in worth {
+        let taker = Some((ctx.id, taken));
+        let mut left = pos.map_or(xp, |p| magnetite_block::asks::furnace_exp(p, taker, xp));
+        while left > 0 {
+            let value = orb_value(left);
+            left -= value;
+            let orb = new_orb(0, ctx.player.pos, Vec3::ZERO, value, entity_rng());
+            ctx.out.effects.push(Effect::Spawn(Box::new(orb)));
+        }
+    }
+    for (id, _) in used {
+        recipe_used(ctx.player, id.clone());
+    }
+}
+
 fn with_level_seed(s: &PlayerSim) -> i32 {
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1553,30 +1636,34 @@ fn with_level_seed(s: &PlayerSim) -> i32 {
     ((t ^ i64::from(s.menus.enchant_seed).wrapping_mul(0x9E37_79B9)) >> 7) as i32
 }
 
-fn anvil_used(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
+// An anvil may wear down after each use.
+fn anvil_used(ctx: &mut PlayerCtx<'_, '_, '_>, menu: &Menu, pos: [i32; 3]) {
+    const STEPS: [&str; 3] = [
+        "minecraft:anvil",
+        "minecraft:chipped_anvil",
+        "minecraft:damaged_anvil",
+    ];
     let creative = ctx.player.player().is_some_and(|p| p.creative);
+    let state = with_level(ctx, |l| l.block(pos));
+    let step = STEPS.iter().position(|&s| s == bs::name(state));
+    let next = step
+        .filter(|_| !creative && with_level(ctx, |l| l.next_float() < 0.12))
+        .and_then(|i| crate::menu_asks::anvil_wear(ctx.id, pos, menu, i as i32 + 1));
     with_level(ctx, |l| {
-        let st = l.block(pos);
-        if !creative && bs::name(st).ends_with("anvil") && l.next_float() < 0.12 {
-            let name = bs::name(st);
-            let next = match name {
-                "minecraft:anvil" => Some("minecraft:chipped_anvil"),
-                "minecraft:chipped_anvil" => Some("minecraft:damaged_anvil"),
-                _ => None,
-            };
-            match next {
-                Some(n) => {
-                    let ns = bs::copy_props(st, bs::default_of(n));
-                    magnetite_block::set_block(l, pos, ns, flags::CLIENTS);
-                    l.level_event(1030, pos, 0);
-                }
-                None => {
-                    magnetite_block::set_block(l, pos, 0, flags::ALL);
-                    l.level_event(1029, pos, 0);
-                }
-            }
-        } else {
+        let Some(next) = next else {
             l.level_event(1030, pos, 0);
+            return;
+        };
+        match usize::try_from(next).ok().and_then(|n| STEPS.get(n)) {
+            Some(name) => {
+                let worn = bs::copy_props(state, bs::default_of(name));
+                magnetite_block::set_block(l, pos, worn, flags::CLIENTS);
+                l.level_event(1030, pos, 0);
+            }
+            None => {
+                magnetite_block::set_block(l, pos, 0, flags::ALL);
+                l.level_event(1029, pos, 0);
+            }
         }
     });
 }
@@ -1791,13 +1878,13 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
         }
         sb::CONTAINER_BUTTON_CLICK => {
             if let Ok(p) = ContainerButtonClick::decode(&mut r) {
+                use magnetite_command::GameMode;
                 let (id, pos) = (ctx.id, open_pos(ctx));
+                let builds = sim(ctx).is_some_and(|s| {
+                    matches!(s.game_mode, GameMode::Survival | GameMode::Creative)
+                });
                 interact(ctx, p.container_id, |m| {
-                    if m.kind == Kind::Enchanting && crate::player_events::enchant_listening() {
-                        crate::menu_events::enchant_click(id, pos, m, p.button_id);
-                    } else {
-                        m.button(p.button_id);
-                    }
+                    crate::menu_asks::button(id, pos, builds, m, p.button_id);
                 });
             }
         }
@@ -1816,9 +1903,14 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
         }
         sb::SELECT_TRADE => {
             if let Ok(p) = SelectTrade::decode(&mut r) {
-                let cid = open_id(ctx);
+                let (id, cid) = (ctx.id, open_id(ctx));
                 interact(ctx, cid, |m| {
-                    if m.kind == Kind::Merchant {
+                    if m.kind != Kind::Merchant {
+                        return;
+                    }
+                    if crate::menu_asks::trade_select(id, m, p.item) {
+                        m.broadcast_full();
+                    } else {
                         inv::merchant_select(m, p.item);
                     }
                 });
@@ -1831,15 +1923,26 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
         }
         sb::PLACE_RECIPE => {
             if let Ok(p) = PlaceRecipe::decode(&mut r) {
-                place_recipe(ctx, p);
+                input::place_recipe(ctx, p);
+            }
+        }
+        sb::BUNDLE_ITEM_SELECTED => {
+            if let Ok(p) = SelectBundleItem::decode(&mut r) {
+                input::pick_in_bundle(ctx, &p);
+            }
+        }
+        sb::SET_CREATIVE_MODE_SLOT => {
+            if let Ok(p) = SetCreativeModeSlot::decode(&mut r) {
+                input::creative_slot(ctx, p);
             }
         }
         sb::RECIPE_BOOK_CHANGE_SETTINGS => {
-            if let Ok(p) = RecipeBookChangeSettings::decode(&mut r)
-                && let Some(s) = sim(ctx)
-                && let Some(e) = s.menus.settings.get_mut(p.book_type.clamp(0, 3) as usize)
-            {
-                *e = (p.open, p.filtering);
+            if let Ok(p) = RecipeBookChangeSettings::decode(&mut r) {
+                let book = p.book_type.clamp(0, 3);
+                crate::menu_asks::recipe_book(ctx.id, book, p.open, p.filtering);
+                if let Some(s) = sim(ctx) {
+                    s.menus.settings[book as usize] = (p.open, p.filtering);
+                }
             }
         }
         sb::RECIPE_BOOK_SEEN_RECIPE => {
@@ -1899,7 +2002,7 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
     if let Some(s) = sim(ctx) {
         send_out(s, &mut open.menu);
         if container_id == 0 {
-            s.menus.base = Some(open.menu);
+            keep_base(s, open.menu);
         } else {
             s.menus.open = Some(open);
         }
@@ -1984,15 +2087,6 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             p.input,
         )
     };
-    if !veto && crafting && p.slot == 0 && !open.menu.get(0).is_empty() {
-        veto = crate::plugin_events::craft(
-            ctx.id,
-            &open.menu,
-            i32::from(p.slot),
-            i32::from(p.button),
-            p.input,
-        );
-    }
     // A trade listener may refuse the take or change the offer before it happens.
     let mut trade = None;
     if !veto {
@@ -2062,7 +2156,7 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
     if let Some(s) = sim(ctx) {
         send_out(s, &mut open.menu);
         if cid == 0 {
-            s.menus.base = Some(open.menu);
+            keep_base(s, open.menu);
         } else {
             s.menus.open = Some(open);
         }
@@ -2084,6 +2178,7 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
     let Some(pos) = sim(ctx).and_then(|s| s.menus.open.as_ref().and_then(|o| o.pos)) else {
         return;
     };
+    let id = ctx.id;
     interact(ctx, cid, |m| {
         if m.kind != Kind::Beacon || !stack::in_tag(m.own[0].item, "minecraft:beacon_payment_items")
         {
@@ -2112,15 +2207,22 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
         if levels < 1 || !ok_primary(a) || !ok_secondary {
             return;
         }
-        let mut pay = m.own[0].clone();
-        pay.count -= 1;
-        m.own[0] = if pay.count <= 0 {
-            ItemStack::empty()
-        } else {
-            pay
+        let effect = |v: Option<VarInt>| v.map(|v| v.0);
+        let picked = (effect(p.primary), effect(p.secondary));
+        let Some(choice) = crate::menu_asks::beacon_choice(id, pos, picked.0, picked.1) else {
+            return;
         };
-        m.x.primary = p.primary.map_or(0, |v| v.0 + 1);
-        m.x.secondary = p.secondary.map_or(0, |v| v.0 + 1);
+        if choice.pays {
+            let mut pay = m.own[0].clone();
+            pay.count -= 1;
+            m.own[0] = if pay.count <= 0 {
+                ItemStack::empty()
+            } else {
+                pay
+            };
+        }
+        m.x.primary = choice.primary.map_or(0, |v| v + 1);
+        m.x.secondary = choice.secondary.map_or(0, |v| v + 1);
         m.events.push(Event::Beacon(m.x.primary, m.x.secondary));
     });
     let effects = sim(ctx).and_then(|s| {
@@ -2153,124 +2255,6 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
         });
     }
     close_open(ctx, true, CloseReason::Player as i32);
-}
-
-fn place_recipe(ctx: &mut PlayerCtx<'_, '_, '_>, p: PlaceRecipe) {
-    let known = sim(ctx).is_some_and(|s| s.menus.known.contains(&p.recipe));
-    let Some(r) = inv::recipes().by_display(p.recipe) else {
-        return;
-    };
-    if !known
-        || !matches!(
-            r.kind,
-            inv::recipe::Kind::Shaped(_) | inv::recipe::Kind::Shapeless(_)
-        )
-    {
-        return;
-    }
-    let r = r.clone();
-    let mut missing = false;
-    interact(ctx, p.container_id, |m| {
-        if !matches!(m.kind, Kind::Inventory | Kind::Crafting) {
-            return;
-        }
-        let grid: Vec<usize> = m
-            .slots
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.role == inv::Role::Input)
-            .map(|(i, _)| i)
-            .collect();
-        let w = if m.kind == Kind::Inventory { 2 } else { 3 };
-        // Clear the grid back into the inventory first.
-        for &g in &grid {
-            let s = m.get(g).clone();
-            if !s.is_empty() {
-                m.put(g, ItemStack::empty());
-                m.events.push(Event::Give(s));
-            }
-        }
-        let wants: Vec<(usize, &inv::Ingredient)> = match &r.kind {
-            inv::recipe::Kind::Shaped(sh) => {
-                if sh.w > w || sh.h > grid.len() / w {
-                    missing = true;
-                    return;
-                }
-                (0..sh.h)
-                    .flat_map(|y| (0..sh.w).map(move |x| (x, y)))
-                    .filter_map(|(x, y)| {
-                        sh.cells[y * sh.w + x]
-                            .as_ref()
-                            .map(|i| (grid[y * w + x], i))
-                    })
-                    .collect()
-            }
-            inv::recipe::Kind::Shapeless(v) => {
-                if v.len() > grid.len() {
-                    missing = true;
-                    return;
-                }
-                v.iter()
-                    .enumerate()
-                    .map(|(i, ing)| (grid[i], ing))
-                    .collect()
-            }
-            _ => return,
-        };
-        let mut times = if p.use_max_items { 64 } else { 1 };
-        let mut pick: Vec<(usize, usize)> = Vec::new();
-        let mut taken: HashMap<usize, i32> = HashMap::new();
-        for (slot, ing) in &wants {
-            let found = (0..36usize).chain(std::iter::once(40)).find(|&k| {
-                let used = taken.get(&k).copied().unwrap_or(0);
-                ing.test(&m.inv[k]) && m.inv[k].count > used
-            });
-            match found {
-                Some(k) => {
-                    *taken.entry(k).or_insert(0) += 1;
-                    pick.push((*slot, k));
-                }
-                None => {
-                    missing = true;
-                    return;
-                }
-            }
-        }
-        if p.use_max_items {
-            for (_, k) in &pick {
-                times = times.min(m.inv[*k].count);
-            }
-            times = times.min(stack::max_stack(&m.inv[pick[0].1])).max(1);
-        }
-        let mut count_per_inv: HashMap<usize, i32> = HashMap::new();
-        for (_, k) in &pick {
-            *count_per_inv.entry(*k).or_insert(0) += 1;
-        }
-        let times = count_per_inv
-            .iter()
-            .map(|(k, n)| m.inv[*k].count / n)
-            .min()
-            .unwrap_or(1)
-            .min(times)
-            .max(1);
-        for (slot, k) in pick {
-            let one = stack::with_count(&m.inv[k], times);
-            m.inv[k].count -= times;
-            if m.inv[k].count <= 0 {
-                m.inv[k] = ItemStack::empty();
-            }
-            m.put(slot, one);
-        }
-    });
-    if missing
-        && let Some(d) = inv::display(&r)
-        && let Some(s) = sim(ctx)
-    {
-        s.link.send(&PlaceGhostRecipe {
-            container_id: p.container_id,
-            display: d.display,
-        });
-    }
 }
 
 fn edit_book(ctx: &mut PlayerCtx<'_, '_, '_>, p: EditBook) {
@@ -2382,6 +2366,7 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     if crate::survival::is_dead(ctx.player) {
         close_open(ctx, true, CloseReason::Death as i32);
     }
+    input::tell_slots(ctx);
     apply_pulses(ctx);
     let last = sim(ctx).map_or(0, |s| s.menus.last_conduit);
     let seen = crate::conduit::power_player(ctx, last);
@@ -2447,153 +2432,13 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
 }
 
-// Offers the burn and smelt of one furnace tick to plugins. True when the furnace was changed.
-fn furnace_events(f: &mut Furnace, before: &Furnace, pos: [i32; 3], dim: u8) -> bool {
-    use crate::plugin_events::{furnace_burn, furnace_smelt};
-    let mut touched = false;
-    if f.lit_time > before.lit_time {
-        let mut fuel = before.items[1].clone();
-        fuel.count = 1;
-        match furnace_burn(dim, pos, &fuel, f.lit_total) {
-            None => {
-                *f = before.clone();
-                return true;
-            }
-            Some(ticks) if ticks != f.lit_total => {
-                f.lit_time = ticks;
-                f.lit_total = ticks;
-                touched = true;
-            }
-            Some(_) => {}
-        }
-    }
-    let was = before.items[2].count.max(0);
-    if f.items[2].count > was || (was == 0 && !f.items[2].is_empty()) {
-        let mut source = before.items[0].clone();
-        source.count = 1;
-        let mut made = f.items[2].clone();
-        made.count -= was;
-        match furnace_smelt(dim, pos, &source, &made) {
-            None => {
-                f.items[0] = before.items[0].clone();
-                f.items[2] = before.items[2].clone();
-                f.cook = 0;
-                f.used = before.used.clone();
-                return true;
-            }
-            Some(result) if result != made => {
-                let mut out = result;
-                out.count += was;
-                f.items[2] = out;
-                touched = true;
-            }
-            Some(_) => {}
-        }
-    }
-    touched
-}
-
 /// Ticks a container block entity such as a furnace or brewing stand.
 pub(crate) fn tick_block_entity(level: &mut dyn Level, pos: [i32; 3], kind: &str) {
     init();
-    match kind {
-        "minecraft:furnace" | "minecraft:blast_furnace" | "minecraft:smoker" => {
-            let k = match kind {
-                "minecraft:furnace" => 0,
-                "minecraft:blast_furnace" => 1,
-                _ => 2,
-            };
-            let dim = crate::dimension::from_name(level.dimension()).unwrap_or(0);
-            let Some(be) = level.block_entity_mut(pos) else {
-                return;
-            };
-            let mut f = Furnace::load(&be.data);
-            let before = crate::plugin_events::furnace_listening().then(|| f.clone());
-            let progress = (f.lit_time, f.cook, f.cook_total);
-            let mut t = f.tick(k);
-            // The burn and cook counters live in the block entity.
-            t.changed |= progress != (f.lit_time, f.cook, f.cook_total);
-            let mut touched = false;
-            if let Some(before) = before {
-                touched = furnace_events(&mut f, &before, pos, dim);
-                if touched {
-                    t.drops.clear();
-                }
-            }
-            if t.changed || touched {
-                f.save(&mut be.data);
-            }
-            for d in t.drops {
-                level.spawn_item(
-                    [
-                        f64::from(pos[0]) + 0.5,
-                        f64::from(pos[1]) + 1.0,
-                        f64::from(pos[2]) + 0.5,
-                    ],
-                    d,
-                );
-            }
-            if let Some(lit) = t.lit {
-                let st = level.block(pos);
-                if bs::has(st, "lit") {
-                    let new = bs::with_flag(st, "lit", lit);
-                    magnetite_block::set_block(level, pos, new, flags::ALL);
-                }
-            }
-        }
-        "minecraft:brewing_stand" => {
-            let Some(be) = level.block_entity_mut(pos) else {
-                return;
-            };
-            let mut b = Brewing::load(&be.data);
-            let before = b.bottles();
-            // The ingredient being brewed is kept in the data so it survives between ticks.
-            b.ingredient = be
-                .data
-                .get("ingredient_item")
-                .and_then(Tag::as_i64)
-                .unwrap_or(0) as i32;
-            let t = b.tick();
-            if t.changed {
-                b.save(&mut be.data);
-                be.data
-                    .insert("ingredient_item".into(), Tag::Int(b.ingredient));
-            }
-            let after = b.bottles();
-            if t.finished {
-                level.level_event(1035, pos, 0);
-            }
-            if before != after || t.finished {
-                let mut st = level.block(pos);
-                for (i, on) in after.iter().enumerate() {
-                    st = bs::with_flag(st, &format!("has_bottle_{i}"), *on);
-                }
-                magnetite_block::set_block(level, pos, st, flags::CLIENTS);
-            }
-        }
-        "minecraft:campfire" | "minecraft:soul_campfire" => {
-            let lit = bs::flag(level.block(pos), "lit");
-            let Some(be) = level.block_entity_mut(pos) else {
-                return;
-            };
-            let mut fire = inv::furnace::Campfire::load(&be.data);
-            let (done, changed) = fire.tick(lit);
-            if changed || lit || fire.times.iter().any(|t| *t > 0) {
-                fire.save(&mut be.data);
-            }
-            for d in done {
-                level.spawn_item(
-                    [
-                        f64::from(pos[0]) + 0.5,
-                        f64::from(pos[1]) + 0.7,
-                        f64::from(pos[2]) + 0.5,
-                    ],
-                    d,
-                );
-            }
-        }
-        "minecraft:beacon" => tick_beacon(level, pos),
-        _ => {}
+    if kind == "minecraft:beacon" {
+        tick_beacon(level, pos);
+    } else {
+        crate::cooking::tick(level, pos, kind);
     }
 }
 
@@ -2944,7 +2789,7 @@ fn crafter_craft(level: &mut dyn Level, pos: [i32; 3], state: u32) {
     };
     let result = r.assemble(&grid);
     let dim = crate::dimension::from_name(level.dimension()).unwrap_or(0);
-    let Some(result) = crate::plugin_events::crafter_craft(dim, pos, &result) else {
+    let Some(result) = crate::plugin_events::crafter_craft(dim, pos, &result, &r.id) else {
         level.level_event(1050, pos, 0);
         return;
     };
@@ -3103,6 +2948,19 @@ fn beam_clear(level: &dyn Level, pos: [i32; 3]) -> bool {
     })
 }
 
+// A beacon lights up when its base is complete and goes out when it breaks.
+fn beacon_switched(level: &mut dyn Level, pos: [i32; 3], levels: i32) {
+    let on = levels > 0;
+    magnetite_block::asks::beacon_state(pos, on);
+    let name = if on { "activate" } else { "deactivate" };
+    let at = pos.map(|v| f64::from(v) + 0.5);
+    level.sound(at, &format!("minecraft:block.beacon.{name}"), 1.0, 1.0);
+    if on {
+        let args = vec![("level", magnetite_entity::TArg::Num(f64::from(levels)))];
+        level.trigger(-1, at, 10.0, "minecraft:construct_beacon", args);
+    }
+}
+
 fn tick_beacon(level: &mut dyn Level, pos: [i32; 3]) {
     let t = level.game_time();
     if t % 80 != 0 {
@@ -3119,10 +2977,19 @@ fn tick_beacon(level: &mut dyn Level, pos: [i32; 3]) {
     let Some(be) = level.block_entity_mut(pos) else {
         return;
     };
-    be.data.insert("Levels".into(), Tag::Int(levels));
+    let before = be.data.insert("Levels".into(), Tag::Int(levels));
+    let was_on = before.and_then(|t| t.as_i64()).is_some_and(|v| v > 0);
+    if was_on != (levels > 0) {
+        beacon_switched(level, pos, levels);
+    }
     if levels <= 0 {
         return;
     }
+    let at = pos.map(|v| f64::from(v) + 0.5);
+    level.sound(at, "minecraft:block.beacon.ambient", 1.0, 1.0);
+    let Some(be) = level.block_entity(pos) else {
+        return;
+    };
     // A plugin may set its own range.
     let range = match be.data.get("Paper.Range") {
         Some(Tag::Double(d)) if *d >= 0.0 => *d,
@@ -3147,13 +3014,23 @@ fn tick_beacon(level: &mut dyn Level, pos: [i32; 3]) {
     });
 }
 
+/// An effect a beacon gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Gift {
+    beacon: [i32; 3],
+    effect: String,
+    amplifier: i32,
+    ticks: i32,
+    primary: bool,
+}
+
 // Effects of pulses after the last one seen whose box holds a player.
 fn pulse_effects(
     list: &[Pulse],
     last: u64,
     dim: Option<u8>,
     b: &magnetite_entity::Aabb,
-) -> (u64, Vec<(String, i32, i32)>) {
+) -> (u64, Vec<Gift>) {
     let mut newest = last;
     let mut todo = Vec::new();
     for x in list.iter().filter(|x| x.id > last) {
@@ -3176,17 +3053,56 @@ fn pulse_effects(
         let Some(primary) = &x.primary else {
             continue;
         };
-        let duration = (9 + x.levels * 2) * 20;
         let same = x.primary == x.secondary;
-        todo.push((primary.clone(), i32::from(x.levels >= 4 && same), duration));
+        let gift = |effect: &String, amplifier: i32, primary: bool| Gift {
+            beacon: x.pos,
+            effect: effect.clone(),
+            amplifier,
+            ticks: (9 + x.levels * 2) * 20,
+            primary,
+        };
+        todo.push(gift(primary, i32::from(x.levels >= 4 && same), true));
         if x.levels >= 4
             && !same
-            && let Some(n) = &x.secondary
+            && let Some(secondary) = &x.secondary
         {
-            todo.push((n.clone(), 0, duration));
+            todo.push(gift(secondary, 0, false));
         }
     }
     (newest, todo)
+}
+
+// Asks plugins about an effect a beacon gives a player. None when cancelled.
+fn beacon_gift(player: i32, gift: &Gift) -> Option<crate::survival::ActiveEffect> {
+    use crate::survival::ActiveEffect;
+    use magnetite_entity::plugin_hooks::{self as hooks, ids};
+    let mut eff = ActiveEffect::named(&gift.effect, gift.amplifier, gift.ticks)?;
+    eff.ambient = true;
+    let Some(mut a) = hooks::fire(ids::BEACON_EFFECT, |p| {
+        p.pos(gift.beacon)
+            .int(player)
+            .int(i32::from(gift.primary))
+            .str(&gift.effect)
+            .int(eff.duration)
+            .int(eff.amplifier);
+        for on in [eff.ambient, eff.visible, eff.icon] {
+            p.int(i32::from(on));
+        }
+    }) else {
+        return Some(eff);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    let Some(name) = a.str() else {
+        return Some(eff);
+    };
+    let ticks = a.int()?;
+    let mut given = ActiveEffect::named(&name, a.int()?, ticks)?;
+    given.ambient = a.int()? != 0;
+    given.visible = a.int()? != 0;
+    given.icon = a.int()? != 0;
+    Some(given)
 }
 
 fn apply_pulses(ctx: &mut PlayerCtx<'_, '_, '_>) {
@@ -3200,9 +3116,8 @@ fn apply_pulses(ctx: &mut PlayerCtx<'_, '_, '_>) {
     if let Some(s) = sim(ctx) {
         s.menus.last_pulse = newest;
     }
-    for (name, amp, dur) in todo {
-        if let Some(mut eff) = crate::survival::ActiveEffect::named(&name, amp, dur) {
-            eff.ambient = true;
+    for gift in todo {
+        if let Some(eff) = beacon_gift(ctx.id, &gift) {
             use magnetite_entity::entity_events::{EffectCause, cause};
             let why = EffectCause::of(cause::BEACON);
             let tick = ctx.shared.tick;
@@ -3314,7 +3229,7 @@ pub(crate) fn set_carried(p: &mut PlayerSim, s: ItemStack) {
     base.carried = s;
     base.broadcast_changes();
     send_out(p, &mut base);
-    p.menus.base = Some(base);
+    keep_base(p, base);
 }
 
 /// Stack in the two by two crafting grid of the inventory menu.
@@ -3328,14 +3243,19 @@ pub(crate) fn craft_slot(p: &PlayerSim, i: usize) -> ItemStack {
 
 /// Puts a stack in the crafting grid of the inventory menu and updates its result.
 pub(crate) fn set_craft_slot(p: &mut PlayerSim, i: usize, s: ItemStack) {
+    set_grid_slot(p, 1 + i, s);
+}
+
+// Puts a stack in a slot of the crafting grid. Slot 0 is the result.
+fn set_grid_slot(p: &mut PlayerSim, i: usize, s: ItemStack) {
     let mut base = std::mem::replace(base_menu(&mut p.menus), inv::inventory_menu(0));
     base.inv = p.inventory.slots.clone();
-    base.put(1 + i, s);
+    base.put(i, s);
     if p.menus.open.is_none() {
         base.broadcast_changes();
         send_out(p, &mut base);
     }
-    p.menus.base = Some(base);
+    keep_base(p, base);
 }
 
 /// Body or saddle stack of a player by index.

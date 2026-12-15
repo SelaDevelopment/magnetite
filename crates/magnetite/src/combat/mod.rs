@@ -22,7 +22,7 @@ mod spear_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use aim::Aim;
+pub(crate) use aim::{Aim, clip_with_fluids};
 pub(crate) use allies::{allied, can_harm_ids, is_tame, player_hit_allowed};
 pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
 pub(crate) use effects::{apply as apply_fired, ignite};

@@ -262,9 +262,11 @@ final class EntityHookEvents {
     }
 
     private static @Nullable PotionEffect potion(EventIn e) {
-        if (!e.flag()) {
-            return null;
-        }
+        return e.flag() ? potionOf(e) : null;
+    }
+
+    // Type, ticks, amplifier and the three flags of an effect.
+    static @Nullable PotionEffect potionOf(EventIn e) {
         NamespacedKey key = NamespacedKey.fromString(e.text());
         int duration = e.i32();
         int amplifier = e.i32();

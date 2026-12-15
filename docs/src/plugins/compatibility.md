@@ -90,7 +90,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 
 ## What does not work yet
 
-- 182 of the 477 event classes of the API are never sent, so a plugin that needs one loads without an error and misses that feature. They are listed under [events that do not fire yet](missing-events.md).
+- 147 of the 477 event classes of the API are never sent, so a plugin that needs one loads without an error and misses that feature. They are listed under [events that do not fire yet](missing-events.md).
 - World editing plugins read block properties and biomes only through their own platform adapter. Selections and entity commands work, but block and biome edits need a community adapter in the adapters folder.
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins that add their own net.minecraft entities to the world stay out of reach, because the world and its entities run in Rust.

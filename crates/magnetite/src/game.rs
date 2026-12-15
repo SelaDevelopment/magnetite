@@ -2739,17 +2739,10 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
             }
             play::Inbound::SetCreativeModeSlot(c) => {
-                if let Some(p) = e.player_mut()
-                    && p.creative
-                    && let Some(slot) = crate::plugins::menu_to_inventory(c.slot)
-                {
-                    let old = std::mem::replace(&mut p.inventory.slots[slot], c.item.0.clone());
-                    p.host.inventory.lock()[slot] = c.item.0;
-                    let seed = shared.tick as i64;
-                    input
-                        .effects
-                        .extend(crate::player_equip::equip_sound(e, slot, &old, seed));
-                }
+                let mut body = Vec::new();
+                magnetite_protocol::Encode::encode(&c, &mut body);
+                let id = magnetite_data::packets::play::serverbound::SET_CREATIVE_MODE_SLOT;
+                input.packets.push((id, body));
             }
             play::Inbound::CustomPayload(c) => {
                 if shared.bridge.is_some()

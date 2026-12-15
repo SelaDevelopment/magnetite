@@ -1,5 +1,7 @@
 // Riding, vehicles, hanging entities and thrown potions on the game side.
 
+#[cfg(test)]
+mod boat_tests;
 mod carts;
 pub(crate) mod golems;
 mod interact;

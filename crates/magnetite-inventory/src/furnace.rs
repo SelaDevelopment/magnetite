@@ -1,6 +1,6 @@
 // Furnace and brewing stand ticking over plain state.
 
-use crate::layout::{fuel_speed, fuel_ticks};
+use crate::fuel::{brewing_fuel, fuel_speed, fuel_ticks};
 use crate::recipe::{Cook, recipes};
 use crate::stack::{self, is, make};
 use magnetite_entity::{item_from_nbt, item_to_nbt};
@@ -37,6 +37,81 @@ pub fn write_items(data: &mut Compound, items: &[ItemStack]) {
         })
         .collect();
     data.insert("Items".into(), Tag::List(list));
+}
+
+/// How a fuel item burns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Burn {
+    /// Ticks it burns.
+    pub ticks: i32,
+    /// False keeps the furnace from lighting.
+    pub lit: bool,
+    /// Takes the item out of the fuel slot.
+    pub consume: bool,
+}
+
+/// Watches the work of furnaces, brewing stands and campfires and may change it.
+pub trait Watch {
+    /// A fuel item is about to burn. None stops the furnace for this tick.
+    fn burn(&mut self, _fuel: &ItemStack, ticks: i32) -> Option<Burn> {
+        Some(Burn {
+            ticks,
+            lit: true,
+            consume: true,
+        })
+    }
+
+    /// A furnace starts to cook an item. Returns the ticks it takes when someone chose them.
+    fn smelt(&mut self, _source: &ItemStack, _recipe: &str, _ticks: i32) -> Option<i32> {
+        None
+    }
+
+    /// An item is cooked. None keeps the source.
+    fn cooked(
+        &mut self,
+        _source: &ItemStack,
+        _recipe: &str,
+        result: ItemStack,
+    ) -> Option<ItemStack> {
+        Some(result)
+    }
+
+    /// A fuel item is about to go into a brewing stand. Returns the brews it gives and whether the item is used up.
+    fn brewing_fuel(&mut self, _fuel: &ItemStack, uses: i32) -> Option<(i32, bool)> {
+        Some((uses, true))
+    }
+
+    /// A brew starts. Returns the ticks left and the ticks in all.
+    fn brew(&mut self, _reagent: &ItemStack, ticks: i32) -> (i32, i32) {
+        (ticks, ticks)
+    }
+
+    /// A brew is done. None keeps the bottles.
+    fn brewed(&mut self, results: Vec<ItemStack>, _fuel: i32) -> Option<Vec<ItemStack>> {
+        Some(results)
+    }
+}
+
+/// Changes nothing.
+impl Watch for () {}
+
+/// The experience of the recipes a furnace used. The rolls decide about the fractions.
+pub fn experience(used: &[(String, i32)], mut roll: impl FnMut() -> f32) -> Vec<i32> {
+    let all = recipes();
+    let worth = used.iter().filter_map(|(id, count)| {
+        let crate::recipe::Kind::Cooking { xp, .. } = &all.get(id)?.kind else {
+            return None;
+        };
+        let sum = *count as f32 * xp;
+        let rest = sum - sum.floor();
+        Some(sum.floor() as i32 + i32::from(rest > 0.0 && roll() < rest))
+    });
+    worth.collect()
+}
+
+// One item of a stack.
+fn one(s: &ItemStack) -> ItemStack {
+    stack::with_count(s, 1)
 }
 
 /// Furnace state of a furnace, blast furnace or smoker.
@@ -150,6 +225,11 @@ impl Furnace {
 
     /// One server tick.
     pub fn tick(&mut self, kind: u8) -> FurnaceTick {
+        self.tick_with(kind, &mut ())
+    }
+
+    /// One server tick that a watcher may change.
+    pub fn tick_with(&mut self, kind: u8, watch: &mut dyn Watch) -> FurnaceTick {
         let mut t = FurnaceTick::default();
         let (was_lit, mut is_lit);
         if self.lit_time > 0 {
@@ -171,30 +251,49 @@ impl Furnace {
                     if !result.is_empty() && self.can_burn(&result) {
                         if !is_lit {
                             let fuel = self.items[1].clone();
-                            let new_lit = fuel_ticks(&fuel, kind);
-                            self.lit_time = new_lit;
-                            self.lit_total = new_lit;
-                            self.speed = fuel_speed(kind);
+                            let Some(burn) = watch.burn(&one(&fuel), fuel_ticks(&fuel, kind))
+                            else {
+                                if was_lit {
+                                    t.changed = true;
+                                    t.lit = Some(false);
+                                }
+                                return t;
+                            };
+                            self.lit_time = burn.ticks;
+                            self.lit_total = burn.ticks;
+                            self.speed = fuel_speed(&fuel, kind);
                             if self.cook_total > 0 && self.cook < self.cook_total {
                                 let ratio = self.cook as f32 / self.cook_total as f32;
                                 self.cook_total = cook_time(base, self.speed);
                                 self.cook = (ratio * self.cook_total as f32).ceil() as i32;
                             }
-                            if new_lit > 0 {
-                                self.consume_fuel(&mut t);
+                            if burn.ticks > 0 && burn.lit {
+                                if burn.consume {
+                                    t.drops.extend(use_one(&mut self.items[1]));
+                                }
                                 is_lit = true;
                                 t.changed = true;
                             }
                         }
                         if is_lit {
+                            if self.cook == 0 {
+                                let source = one(&self.items[0]);
+                                let ticks = cook_time(base, self.speed);
+                                if let Some(ticks) = watch.smelt(&source, &id, ticks) {
+                                    self.cook_total = ticks;
+                                }
+                            }
                             self.cook += 1;
                             if self.cook >= self.cook_total {
                                 self.cook = 0;
                                 self.cook_total = cook_time(base, self.speed);
-                                self.burn(result);
-                                match self.used.iter_mut().find(|u| u.0 == id) {
-                                    Some(u) => u.1 += 1,
-                                    None => self.used.push((id, 1)),
+                                let source = one(&self.items[0]);
+                                let made = watch.cooked(&source, &id, result);
+                                if made.is_some_and(|result| self.burn(result)) {
+                                    match self.used.iter_mut().find(|u| u.0 == id) {
+                                        Some(u) => u.1 += 1,
+                                        None => self.used.push((id, 1)),
+                                    }
                                 }
                                 t.changed = true;
                             }
@@ -218,29 +317,14 @@ impl Furnace {
         t
     }
 
-    fn consume_fuel(&mut self, t: &mut FurnaceTick) {
-        let fuel = self.items[1].clone();
-        let rem = crate::recipe::remainder_of(&fuel);
-        let mut f = fuel;
-        f.count -= 1;
-        if f.count <= 0 {
-            self.items[1] = if rem.is_empty() {
-                ItemStack::empty()
-            } else {
-                rem
-            };
-        } else {
-            self.items[1] = f;
-            if !rem.is_empty() {
-                t.drops.push(rem);
-            }
-        }
-    }
-
-    fn burn(&mut self, result: ItemStack) {
+    // False when the result does not fit on the one that lies there.
+    fn burn(&mut self, result: ItemStack) -> bool {
         if self.items[2].is_empty() {
             self.items[2] = result;
-        } else {
+        } else if !result.is_empty() {
+            if !stack::same_stack(&self.items[2], &result) {
+                return false;
+            }
             self.items[2].count += result.count;
         }
         if is(&self.items[0], "minecraft:wet_sponge") && is(&self.items[1], "minecraft:bucket") {
@@ -250,6 +334,7 @@ impl Furnace {
         if self.items[0].count <= 0 {
             self.items[0] = ItemStack::empty();
         }
+        true
     }
 }
 
@@ -307,6 +392,8 @@ pub struct BrewTick {
     pub changed: bool,
     /// A brew finished.
     pub finished: bool,
+    /// Stacks to drop at the stand.
+    pub drops: Vec<ItemStack>,
 }
 
 impl Brewing {
@@ -356,14 +443,23 @@ impl Brewing {
 
     /// One tick.
     pub fn tick(&mut self) -> BrewTick {
+        self.tick_with(&mut ())
+    }
+
+    /// One tick that a watcher may change.
+    pub fn tick_with(&mut self, watch: &mut dyn Watch) -> BrewTick {
         let mut t = BrewTick::default();
-        if self.fuel <= 0 && is(&self.items[4], "minecraft:blaze_powder") {
-            self.fuel = FUEL_USES;
-            self.total_fuel = FUEL_USES;
-            self.speed = 1.0;
-            self.items[4].count -= 1;
-            if self.items[4].count <= 0 {
-                self.items[4] = ItemStack::empty();
+        if self.fuel <= 0
+            && let Some((uses, speed)) = brewing_fuel(&self.items[4])
+        {
+            let Some((uses, consume)) = watch.brewing_fuel(&one(&self.items[4]), uses) else {
+                return t;
+            };
+            self.fuel = uses;
+            self.total_fuel = uses;
+            self.speed = speed;
+            if uses > 0 && consume {
+                t.drops.extend(use_one(&mut self.items[4]));
             }
             t.changed = true;
         }
@@ -373,8 +469,7 @@ impl Brewing {
             self.brew_time -= 1;
             let done = self.brew_time == 0;
             if done && brewable {
-                self.finish();
-                t.finished = true;
+                t.finished = self.finish(watch, &mut t.drops);
             } else if !brewable || self.items[3].item != self.ingredient {
                 self.brew_time = 0;
             }
@@ -382,31 +477,45 @@ impl Brewing {
         } else if brewable && self.fuel > 0 {
             self.fuel -= 1;
             let speed = if self.speed > 0.0 { self.speed } else { 1.0 };
-            self.brew_time = (BREW_TICKS as f32 / speed).ceil() as i32;
-            self.total = self.brew_time;
+            let ticks = (BREW_TICKS as f32 / speed).ceil() as i32;
+            (self.brew_time, self.total) = watch.brew(&one(&self.items[3]), ticks);
             self.ingredient = self.items[3].item;
             t.changed = true;
         }
         t
     }
 
-    fn finish(&mut self) {
-        let ing = self.items[3].clone();
-        for i in 0..3 {
-            if let Some(out) = recipes().brew(&self.items[i], &ing) {
-                self.items[i] = out;
-            }
+    // False when the watcher kept the bottles.
+    fn finish(&mut self, watch: &mut dyn Watch, drops: &mut Vec<ItemStack>) -> bool {
+        let mixed = self.items[..3]
+            .iter()
+            .map(|b| {
+                recipes()
+                    .brew(b, &self.items[3])
+                    .unwrap_or_else(|| b.clone())
+            })
+            .collect();
+        let Some(results) = watch.brewed(mixed, self.fuel) else {
+            return false;
+        };
+        let mut results = results.into_iter();
+        for bottle in &mut self.items[..3] {
+            *bottle = results.next().unwrap_or_else(ItemStack::empty);
         }
-        let rem = crate::recipe::remainder_of(&ing);
-        self.items[3].count -= 1;
-        if self.items[3].count <= 0 {
-            self.items[3] = if rem.is_empty() {
-                ItemStack::empty()
-            } else {
-                rem
-            };
-        }
+        drops.extend(use_one(&mut self.items[3]));
+        true
     }
+}
+
+// Takes one item off a stack. Returns what it leaves behind when that does not fit in the slot.
+fn use_one(slot: &mut ItemStack) -> Option<ItemStack> {
+    let rest = crate::recipe::remainder_of(slot);
+    slot.count -= 1;
+    if slot.count > 0 {
+        return (!rest.is_empty()).then_some(rest);
+    }
+    *slot = rest;
+    None
 }
 
 /// Campfire cooking state of the four slots.
@@ -481,6 +590,11 @@ impl Campfire {
 
     /// One tick.
     pub fn tick(&mut self, lit: bool) -> (Vec<ItemStack>, bool) {
+        self.tick_with(lit, &mut ())
+    }
+
+    /// One tick that a watcher may change.
+    pub fn tick_with(&mut self, lit: bool, watch: &mut dyn Watch) -> (Vec<ItemStack>, bool) {
         let mut done = Vec::new();
         let mut changed = false;
         for i in 0..4 {
@@ -492,9 +606,13 @@ impl Campfire {
                     self.times[i] += 1;
                 }
                 if self.times[i] >= self.totals[i] {
-                    let out = recipes()
-                        .cook(Cook::Campfire, &self.items[i])
-                        .map_or_else(|| self.items[i].clone(), |r| r.result.clone());
+                    let (recipe, out) = match recipes().cook(Cook::Campfire, &self.items[i]) {
+                        Some(r) => (r.id.clone(), r.result.clone()),
+                        None => (String::new(), self.items[i].clone()),
+                    };
+                    let Some(out) = watch.cooked(&self.items[i], &recipe, out) else {
+                        return (done, changed);
+                    };
                     done.push(out);
                     self.items[i] = ItemStack::empty();
                     self.times[i] = 0;
@@ -596,5 +714,144 @@ mod tests {
             magnetite_data::registries::POTION.name(p as u32),
             Some("minecraft:awkward")
         );
+    }
+    /// Writes down what happens and changes it.
+    #[derive(Default)]
+    struct Boss {
+        seen: Vec<String>,
+        keep: bool,
+    }
+
+    impl Watch for Boss {
+        fn burn(&mut self, fuel: &ItemStack, ticks: i32) -> Option<Burn> {
+            self.seen.push(format!("burn {} {ticks}", fuel.count));
+            Some(Burn {
+                ticks: 30,
+                lit: true,
+                consume: false,
+            })
+        }
+        fn smelt(&mut self, _source: &ItemStack, recipe: &str, ticks: i32) -> Option<i32> {
+            self.seen.push(format!("smelt {recipe} {ticks}"));
+            Some(5)
+        }
+        fn cooked(&mut self, s: &ItemStack, _r: &str, out: ItemStack) -> Option<ItemStack> {
+            let (from, to) = (stack::item_name(s.item), stack::item_name(out.item));
+            self.seen.push(format!("cooked {from} {to}"));
+            (!self.keep).then(|| make("minecraft:gold_ingot", 2))
+        }
+        fn brewing_fuel(&mut self, _fuel: &ItemStack, uses: i32) -> Option<(i32, bool)> {
+            self.seen.push(format!("fuel {uses}"));
+            Some((7, false))
+        }
+        fn brew(&mut self, _reagent: &ItemStack, ticks: i32) -> (i32, i32) {
+            self.seen.push(format!("brew {ticks}"));
+            (3, 9)
+        }
+        fn brewed(&mut self, r: Vec<ItemStack>, fuel: i32) -> Option<Vec<ItemStack>> {
+            self.seen.push(format!("brewed {} {fuel}", r.len()));
+            (!self.keep).then(|| vec![make("minecraft:honey_bottle", 1)])
+        }
+    }
+
+    #[test]
+    fn a_watcher_changes_what_a_furnace_does() {
+        let mut f = Furnace {
+            items: vec![
+                make("minecraft:raw_iron", 2),
+                make("minecraft:coal", 1),
+                ItemStack::empty(),
+            ],
+            ..Default::default()
+        };
+        f.input_changed(0);
+        let mut boss = Boss::default();
+        for _ in 0..5 {
+            f.tick_with(0, &mut boss);
+        }
+        assert_eq!((f.items[0].count, f.items[1].count), (1, 1));
+        assert_eq!(f.items[2], make("minecraft:gold_ingot", 2));
+        assert_eq!(
+            boss.seen,
+            [
+                "burn 1 1600",
+                "smelt minecraft:iron_ingot_from_smelting_raw_iron 200",
+                "cooked minecraft:raw_iron minecraft:iron_ingot"
+            ]
+        );
+        boss.keep = true;
+        for _ in 0..5 {
+            f.tick_with(0, &mut boss);
+        }
+        assert_eq!((f.items[0].count, f.items[2].count), (1, 2));
+        assert_eq!(f.used[0].1, 1);
+    }
+
+    #[test]
+    fn a_watcher_changes_what_a_brewing_stand_does() {
+        let water = {
+            let id = magnetite_data::registries::POTION.id("minecraft:water");
+            let mut s = make("minecraft:potion", 1);
+            crate::recipe::set_potion(&mut s, id.unwrap() as i32);
+            s
+        };
+        let mut b = Brewing {
+            items: vec![
+                water.clone(),
+                water.clone(),
+                ItemStack::empty(),
+                make("minecraft:nether_wart", 2),
+                make("minecraft:blaze_powder", 1),
+            ],
+            ..Default::default()
+        };
+        let mut boss = Boss {
+            keep: true,
+            ..Default::default()
+        };
+        b.tick_with(&mut boss);
+        assert_eq!((b.brew_time, b.total, b.fuel), (3, 9, 6));
+        assert_eq!(b.items[4].count, 1);
+        for _ in 0..3 {
+            assert!(!b.tick_with(&mut boss).finished);
+        }
+        assert_eq!((&b.items[0], b.items[3].count), (&water, 2));
+        boss.keep = false;
+        for _ in 0..4 {
+            b.tick_with(&mut boss);
+        }
+        assert_eq!(b.items[0], make("minecraft:honey_bottle", 1));
+        assert!(b.items[1].is_empty());
+        assert_eq!(b.items[3].count, 1);
+        let seen = [
+            "fuel 20",
+            "brew 400",
+            "brewed 3 6",
+            "brew 400",
+            "brewed 3 5",
+        ];
+        assert_eq!(boss.seen, seen);
+    }
+
+    #[test]
+    fn a_watcher_changes_what_a_campfire_gives() {
+        let mut c = Campfire {
+            items: vec![ItemStack::empty(); 4],
+            ..Default::default()
+        };
+        c.place(&make("minecraft:beef", 1));
+        c.totals[0] = 2;
+        let mut boss = Boss {
+            keep: true,
+            ..Default::default()
+        };
+        let cooked = |c: &mut Campfire, boss: &mut Boss| -> usize {
+            (0..3).map(|_| c.tick_with(true, boss).0.len()).sum()
+        };
+        assert_eq!(cooked(&mut c, &mut boss), 0);
+        assert!(!c.items[0].is_empty());
+        boss.keep = false;
+        assert_eq!(cooked(&mut c, &mut boss), 1);
+        assert!(c.items[0].is_empty());
     }
 }

@@ -279,6 +279,46 @@ fn empty_text() -> Tag {
     Tag::Compound(t)
 }
 
+// The lines of a sign side.
+fn sign_lines(data: &Compound, front: bool) -> &[Tag] {
+    let key = if front { "front_text" } else { "back_text" };
+    let text = data.get(key).and_then(Tag::as_compound);
+    match text.and_then(|t| t.get("messages")) {
+        Some(Tag::List(lines)) => lines,
+        _ => &[],
+    }
+}
+
+/// The click events on the lines of a sign side that do something on a sign.
+pub fn sign_clicks(data: &Compound, front: bool) -> Vec<&Compound> {
+    let event = |line: &'_ Tag| -> bool {
+        let action = line
+            .as_compound()
+            .and_then(|c| c.get("click_event")?.as_compound()?.get("action")?.as_str());
+        matches!(
+            action.map(|a| a.strip_prefix("minecraft:").unwrap_or(a)),
+            Some("run_command" | "show_dialog" | "custom")
+        )
+    };
+    sign_lines(data, front)
+        .iter()
+        .filter(|line| event(line))
+        .filter_map(|line| line.as_compound()?.get("click_event")?.as_compound())
+        .collect()
+}
+
+/// True when the lines of a sign side are plain text that a player may edit.
+pub fn sign_editable(data: &Compound, front: bool) -> bool {
+    fn plain(line: &Tag) -> bool {
+        match line {
+            Tag::Compound(c) => c.get("text").is_some(),
+            Tag::List(parts) => parts.first().is_none_or(plain),
+            _ => true,
+        }
+    }
+    sign_lines(data, front).iter().all(plain)
+}
+
 /// Default block entity of a sign with blank text on both sides.
 pub fn sign_entity(state: u32) -> Option<BlockEntity> {
     let mut be = default_entity(state)?;
@@ -450,6 +490,12 @@ impl Behaviour for Sign {
             return UseResult::Pass;
         };
         let waxed = be.data.get("is_waxed").and_then(Tag::as_i64).unwrap_or(0) != 0;
+        let front = facing_front(state, pos, ctx.eye);
+        let clicked = !sign_clicks(&be.data, front).is_empty();
+        let editable = sign_editable(&be.data, front);
+        if clicked {
+            ctx.actions.push(UseAction::ClickSign { pos, front });
+        }
         if waxed {
             let hanging = short(state).contains("hanging");
             let s = if hanging {
@@ -460,8 +506,16 @@ impl Behaviour for Sign {
             play(level, pos, s, 1.0, 1.0);
             return UseResult::Success;
         }
-        let front = facing_front(state, pos, ctx.eye);
-        ctx.actions.push(UseAction::EditSign { pos, front });
+        if !clicked {
+            if !editable {
+                return UseResult::Pass;
+            }
+            ctx.actions.push(UseAction::EditSign {
+                pos,
+                front,
+                placed: false,
+            });
+        }
         UseResult::Success
     }
 }

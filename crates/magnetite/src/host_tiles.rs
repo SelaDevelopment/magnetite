@@ -436,11 +436,15 @@ impl Game {
     // Lets one player edit a sign and nobody else.
     fn set_sign_editor(&mut self, pos: Pos, who: Option<u128>) {
         let ids: Vec<i32> = self.world_views().map(|(id, _)| *id).collect();
+        let mut editor = None;
         for id in ids {
             let Some(e) = self.entities.get_mut(id) else {
                 continue;
             };
             let chosen = Some(e.uuid.as_u128()) == who;
+            if chosen {
+                editor = Some(id);
+            }
             if let Some(p) = e.player_mut() {
                 if chosen {
                     p.actions.sign = Some(pos);
@@ -449,5 +453,15 @@ impl Game {
                 }
             }
         }
+        self.with_level(|l| {
+            let Some(be) = l.block_entity_quiet(pos) else {
+                return;
+            };
+            let key = crate::interact::SIGN_EDITOR;
+            match editor {
+                Some(id) => be.data.insert(key.into(), Tag::Int(id)),
+                None => be.data.shift_remove(key),
+            };
+        });
     }
 }

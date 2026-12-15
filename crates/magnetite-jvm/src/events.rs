@@ -71,8 +71,6 @@ pub const CHANGED_WORLD: u16 = 48;
 pub const PORTAL: u16 = 49;
 /// A mob or thing takes damage.
 pub const MOB_DAMAGE: u16 = 50;
-/// A player takes a crafting result.
-pub const CRAFT_ITEM: u16 = 51;
 /// A crafting grid changed and the result was computed.
 pub const PREPARE_CRAFT: u16 = 52;
 /// A furnace finishes smelting one item.

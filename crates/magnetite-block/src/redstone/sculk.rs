@@ -7,7 +7,7 @@ use crate::sculk::{block_center, listener_ready, send_vibration_particle};
 use crate::state::{self, block_id};
 use crate::update::{set_block, update_neighbors_at};
 use magnetite_entity::gameevent::{
-    Emission, EventTag, GameEvent, Source, Vibrations, block_distance, containing, occluded,
+    Emission, EventTag, GameEvent, Source, Vibrations, block_distance, containing, hears, occluded,
     redstone_strength, valid_vibration,
 };
 use magnetite_nbt::Tag;
@@ -101,7 +101,8 @@ pub(crate) fn hear(level: &mut dyn Level, pos: Pos, e: &Emission, time: i64) -> 
         return false;
     }
     let dest = block_center(pos);
-    if !can_receive(level, pos, s, e.block_pos(), e.event) {
+    let able = can_receive(level, pos, s, e.block_pos(), e.event);
+    if !hears(dest, e, able) {
         return false;
     }
     if occluded(|p| level.block(p), e.pos, dest) {

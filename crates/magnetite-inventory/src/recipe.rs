@@ -152,7 +152,7 @@ impl Grid<'_> {
                 }
             }
         }
-        (x0 != usize::MAX).then_some((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+        (x0 != usize::MAX).then(|| (x0, y0, x1 - x0 + 1, y1 - y0 + 1))
     }
 }
 

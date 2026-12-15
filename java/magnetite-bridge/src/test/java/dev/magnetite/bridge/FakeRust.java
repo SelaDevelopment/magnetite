@@ -332,6 +332,7 @@ final class FakeRust {
             case 0 -> 41;
             case 1 -> 27;
             case 3 -> 1;
+            case 4 -> 5;
             default -> 0;
         };
         return CONTAINERS.computeIfAbsent(id + ":" + container, k -> {
@@ -344,7 +345,7 @@ final class FakeRust {
     }
 
     static int playerInventoryRead(int id, int container, MemorySegment out, int capacity) {
-        if (!PLAYERS.containsKey(id) || container < 0 || container > 3) {
+        if (!PLAYERS.containsKey(id) || container < 0 || container > 4) {
             return -1;
         }
         byte[][] slots = container(id, container);
@@ -457,6 +458,8 @@ final class FakeRust {
                 block(w, "minecraft:jukebox", 6, 4, 9, 1);
                 block(w, "minecraft:ice_crystal", 10, 12, 19, 0);
                 block(w, "minecraft:icicle", 22, 40, 49, 0);
+                block(w, "minecraft:lectern", 62, 2, 63, 1);
+                block(w, "minecraft:oak_sign", 64, 1, 64, 0);
             }
             case "minecraft:item" -> {
                 item(w, "minecraft:air", 64, 0, 0);
@@ -480,6 +483,8 @@ final class FakeRust {
                 properties(w, "minecraft:icicle", "attached", bool, "thickness",
                         new String[] {"tip_merge", "tip", "frustum", "middle", "base"}, "vertical_direction",
                         new String[] {"up", "down"}, "waterlogged", bool);
+                properties(w, "minecraft:lectern", "has_book", bool);
+                properties(w, "minecraft:oak_sign");
             }
             default -> {
                 return -1;
@@ -580,6 +585,10 @@ final class FakeRust {
         if (op == HostCall.BLOCK_ITEMS || op == HostCall.BLOCK_SLOT_SET || op == HostCall.THING_ITEMS) {
             byte[] answer = containers.apply(op, request);
             return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
+        }
+        if (op == HostCall.TABLE && request.i32() == 1) {
+            return fill(out, capacity, new Wire.Writer().i32(2).text("minecraft:lectern").text("minecraft:lectern")
+                    .text("minecraft:oak_sign").text("minecraft:sign").toBytes());
         }
         if (op == HostCall.CONFIGURING) {
             return fill(out, capacity, new Wire.Writer().i32(1).toBytes());

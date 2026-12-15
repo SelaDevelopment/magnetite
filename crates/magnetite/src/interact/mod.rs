@@ -130,7 +130,7 @@ pub(crate) fn plugin_break(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) -> bo
 
 /// Opens the editor of a sign side for a plugin.
 pub(crate) fn plugin_open_sign(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], front: bool) {
-    sign::open_editor(ctx, pos, front);
+    sign::open_editor(ctx, pos, front, "PLUGIN");
 }
 
 /// Starts using the item in a hand for a plugin.
@@ -199,6 +199,18 @@ fn player_action(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         kind::STAB => crate::combat::stab_action(ctx),
         _ => {}
     }
+}
+
+/// The key of the player who edits a sign.
+pub(crate) const SIGN_EDITOR: &str = sign::EDITOR;
+
+/// Throws a stack from a player. False when a plugin cancelled the drop.
+pub(crate) fn throw(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    item: magnetite_protocol::types::ItemStack,
+    from_hand: bool,
+) -> bool {
+    inv::throw(ctx, item, from_hand)
 }
 
 /// Per tick work of one player.

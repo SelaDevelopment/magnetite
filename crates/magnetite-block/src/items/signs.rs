@@ -1,7 +1,7 @@
 // Dyes, ink and honeycomb on signs.
 
 use super::{consume_held, stack};
-use crate::behaviour::{UseContext, UseResult};
+use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos};
 use crate::state;
 use magnetite_nbt::{Compound, Tag};
@@ -144,6 +144,10 @@ pub(super) fn apply(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContex
         Some(ctx.player),
         Some(s),
     );
+    let data = level.block_entity(pos).map(|be| &be.data);
+    if data.is_some_and(|d| !crate::blocks::sign_clicks(d, front).is_empty()) {
+        ctx.actions.push(UseAction::ClickSign { pos, front });
+    }
     consume_held(ctx, 1);
     UseResult::Success
 }

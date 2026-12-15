@@ -332,9 +332,14 @@ pub(crate) fn custom_click_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_
         p.payload.0,
         ctx.id
     );
+    custom_click(ctx.id, &p.id, p.payload.0.as_ref());
+}
+
+/// Tells plugins that a player clicked a custom action.
+pub(crate) fn custom_click(player: i32, id: &str, payload: Option<&magnetite_nbt::Tag>) {
     crate::plugin_events::fire(magnetite_jvm::events::CUSTOM_CLICK, |w| {
-        w.int(ctx.id).str(&p.id);
-        match &p.payload.0 {
+        w.int(player).str(id);
+        match payload {
             Some(tag) => {
                 let mut nbt = Vec::new();
                 magnetite_nbt::write_network(&mut nbt, Some(tag));

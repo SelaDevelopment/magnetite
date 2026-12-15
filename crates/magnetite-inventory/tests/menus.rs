@@ -98,12 +98,15 @@ fn furnace_result_gives_experience() {
     m.x.recipes_used = vec![("minecraft:iron_ingot_from_smelting_raw_iron".into(), 3)];
     m.click(2, 0, 0);
     assert_eq!(m.carried.count, 3);
-    let xp: f32 = m
-        .events
-        .iter()
-        .filter_map(|e| if let Event::Xp(x) = e { Some(*x) } else { None })
-        .sum();
-    assert!(xp > 1.0, "xp {xp}");
+    let used = m.events.iter().find_map(|e| match e {
+        Event::Smelted(taken, used) => Some((taken.count, used.clone())),
+        _ => None,
+    });
+    let (taken, used) = used.expect("the furnace event");
+    assert_eq!(taken, 3);
+    assert!(m.x.recipes_used.is_empty());
+    let worth = |roll: f32| magnetite_inventory::furnace::experience(&used, || roll);
+    assert_eq!((worth(0.0), worth(0.99)), (vec![3], vec![2]));
 }
 
 #[test]

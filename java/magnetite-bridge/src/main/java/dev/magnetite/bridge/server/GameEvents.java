@@ -21,6 +21,7 @@ import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.Worlds;
 import io.papermc.paper.block.bed.BedRuleResult;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
+import io.papermc.paper.event.player.CartographyItemEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
 import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
@@ -99,6 +100,7 @@ import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.inventory.SmithItemEvent;
 import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
 import org.bukkit.event.player.PlayerBedLeaveEvent;
@@ -119,7 +121,10 @@ import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkPopulateEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldSaveEvent;
+import org.bukkit.inventory.CartographyInventory;
+import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -127,6 +132,8 @@ import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.SmithingInventory;
 import org.bukkit.inventory.view.MerchantView;
 import org.jspecify.annotations.Nullable;
 
@@ -214,7 +221,6 @@ final class GameEvents {
                 case PISTON -> piston(in);
                 case EXPLODE -> explode(in);
                 case ENTITY_SPAWN -> spawn(in);
-                case CRAFT_ITEM -> craft(in);
                 case PREPARE_CRAFT -> prepareCraft(in);
                 case FURNACE_SMELT -> furnaceSmelt(in);
                 case FURNACE_BURN -> furnaceBurn(in);
@@ -860,27 +866,6 @@ final class GameEvents {
         return out;
     }
 
-    // Player. Result cancel.
-    private byte[] craft(Wire.Reader in) {
-        MagnetitePlayer p = player(in.i32());
-        int code = in.i32();
-        int slot = in.i32();
-        int button = in.i32();
-        int mode = in.i32();
-        ItemStack result = item(in);
-        ItemStack[] grid = grid(in);
-        if (p == null) {
-            return NONE;
-        }
-        CraftingInventory inv = CraftingView.of(code == 0, result, grid);
-        InventoryView view = new MagnetiteInventoryView(p, inv, p.getInventory(), Component.empty());
-        ClickType type = clickType(mode, button);
-        CraftItemEvent event = new CraftItemEvent(null, view,
-                InventoryType.SlotType.RESULT, slot, type, action(type, result, ItemStack.empty()));
-        server.plugins().callEvent(event);
-        return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
-    }
-
     // Player. Result bit 2 and the result item when a listener changed it.
     private byte[] prepareCraft(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
@@ -890,9 +875,9 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        CraftingInventory inv = CraftingView.of(code == 0, result, grid);
+        CraftingInventory inv = CraftingView.of(code == 0, result, grid, BlockHooks.recipe(in.text()));
         InventoryView view = new MagnetiteInventoryView(p, inv, p.getInventory(), Component.empty());
-        server.plugins().callEvent(new PrepareItemCraftEvent(inv, view, false));
+        server.plugins().callEvent(new PrepareItemCraftEvent(inv, view, in.i32() != 0));
         ItemStack now = inv.getResult();
         if (now == null) {
             now = ItemStack.empty();
@@ -909,14 +894,14 @@ final class GameEvents {
         Block furnace = block(in.i32(), in.i32(), in.i32());
         ItemStack source = item(in);
         ItemStack result = item(in);
-        FurnaceSmeltEvent event = new FurnaceSmeltEvent(furnace,
-                source, result);
+        CookingRecipe<?> recipe = BlockHooks.recipe(in.text()) instanceof CookingRecipe<?> cooking ? cooking : null;
+        FurnaceSmeltEvent event = new FurnaceSmeltEvent(furnace, source, result, recipe);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
                 .bytes(ItemCodec.encode(event.getResult())).toBytes();
     }
 
-    // World, furnace position, fuel and burn time. Result cancel and the burn time.
+    // World, furnace position, fuel and burn time. Result cancel, the burn time and two flags.
     private byte[] furnaceBurn(Wire.Reader in) {
         eventDim = in.i32();
         Block furnace = block(in.i32(), in.i32(), in.i32());
@@ -926,7 +911,7 @@ final class GameEvents {
                 fuel, ticks);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0}).i32(event.getBurnTime())
-                .toBytes();
+                .i32(event.isBurning() ? 1 : 0).i32(event.willConsumeFuel() ? 1 : 0).toBytes();
     }
 
     // World. Result cancel and the result item.
@@ -934,8 +919,10 @@ final class GameEvents {
         eventDim = in.i32();
         Block crafter = block(in.i32(), in.i32(), in.i32());
         ItemStack result = item(in);
-        CrafterCraftEvent event = new CrafterCraftEvent(crafter, null,
-                result);
+        if (!(BlockHooks.recipe(in.text()) instanceof CraftingRecipe recipe)) {
+            return NONE;
+        }
+        CrafterCraftEvent event = new CrafterCraftEvent(crafter, recipe, result);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
                 .bytes(ItemCodec.encode(event.getResult())).toBytes();
@@ -1318,55 +1305,7 @@ final class GameEvents {
 
     // Menus
 
-    private static byte[][] slots(Wire.Reader in) {
-        int n = in.i32();
-        byte[][] out = new byte[Math.max(n, 0)][];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = in.bytes();
-        }
-        return out;
-    }
-
-    private InventoryView viewOf(MagnetitePlayer p, boolean plugin, int code, byte[][] own) {
-        InventoryView open = p.shownView();
-        Inventory openTop = MenuViews.base(open.getTopInventory());
-        if (plugin && openTop instanceof MagnetiteInventory inv && inv.menu() != null) {
-            // A menu that opens again already has newer contents than the window that closes.
-            if (open == p.getOpenInventory() || !p.shows(inv)) {
-                inv.menu().receive(own);
-            }
-            return open;
-        }
-        // The typed view of the open menu.
-        if (open instanceof MenuViews.Linked linked && linked.code() == code) {
-            return linked;
-        }
-        if (code != 0 && MenuViews.menuNameOf(code) != null) {
-            return MenuViews.world(p, code, Component.empty(), own, null);
-        }
-        // A menu Rust owns shows as a plain inventory with the contents it sent.
-        InventoryType type = switch (code) {
-            case 100 -> InventoryType.DISPENSER;
-            case 101 -> InventoryType.HOPPER;
-            case 102 -> InventoryType.SHULKER_BOX;
-            case PluginMenu.JUKEBOX_CODE -> InventoryType.CHEST;
-            case 0 -> InventoryType.CRAFTING;
-            default -> InventoryType.CHEST;
-        };
-        int size = own.length == 0 ? type.getDefaultSize() : own.length;
-        MenuType menuType = code == PluginMenu.JUKEBOX_CODE ? MenuType.JUKEBOX : null;
-        Inventory top = type == InventoryType.CHEST ? server.createInventory(null, Math.max(9, size - size % 9))
-                : server.createInventory(null, type);
-        for (int i = 0; i < own.length && i < top.getSize(); i++) {
-            ItemStack stack = ItemCodec.decode(own[i]);
-            if (stack != null) {
-                top.setItem(i, stack);
-            }
-        }
-        return new MagnetiteInventoryView(p, top, p.getInventory(), Component.empty(), menuType);
-    }
-
-    // Window code, slot, button, click mode, own slots, clicked item and cursor.
+    // Window code, slot, button, click mode, action, what it takes, recipe and own slots.
     private byte[] click(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         boolean plugin = in.i32() != 0;
@@ -1374,18 +1313,28 @@ final class GameEvents {
         int slot = in.i32();
         int button = in.i32();
         int mode = in.i32();
-        byte[][] own = slots(in);
-        ItemStack clicked = item(in);
-        ItemStack cursor = item(in);
+        InventoryAction action = EventIn.named(InventoryAction.class, in.text(), InventoryAction.UNKNOWN);
+        int kind = in.i32();
+        Recipe recipe = BlockHooks.recipe(in.text());
+        byte[][] own = MenuEventViews.slots(in);
         if (p == null) {
             return NONE;
         }
-        InventoryView view = viewOf(p, plugin, code, own);
+        InventoryView view = MenuEventViews.shown(p, plugin, code, own);
         ClickType type = clickType(mode, button);
-        InventoryAction action = action(type, clicked, cursor);
         InventoryType.SlotType slotType = slot < 0 ? InventoryType.SlotType.OUTSIDE : view.getSlotType(slot);
-        InventoryClickEvent event = new InventoryClickEvent(view, slotType, slot, type, action,
-                mode == 2 ? button : -1);
+        int key = mode == 2 ? button : -1;
+        Inventory top = view.getTopInventory();
+        InventoryClickEvent event;
+        if (kind == 1 && recipe != null && top instanceof CraftingInventory) {
+            event = new CraftItemEvent(recipe, view, slotType, slot, type, action, key);
+        } else if (kind == 2 && top instanceof SmithingInventory) {
+            event = new SmithItemEvent(view, slotType, slot, type, action, key);
+        } else if (kind == 3 && top instanceof CartographyInventory) {
+            event = new CartographyItemEvent(view, slotType, slot, type, action, key);
+        } else {
+            event = new InventoryClickEvent(view, slotType, slot, type, action, key);
+        }
         server.plugins().callEvent(event);
         return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
     }
@@ -1395,7 +1344,7 @@ final class GameEvents {
         MagnetitePlayer p = player(in.i32());
         boolean plugin = in.i32() != 0;
         int code = in.i32();
-        byte[][] own = slots(in);
+        byte[][] own = MenuEventViews.slots(in);
         boolean single = in.i32() != 0;
         ItemStack before = item(in);
         ItemStack after = item(in);
@@ -1407,7 +1356,7 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        InventoryDragEvent event = new InventoryDragEvent(viewOf(p, plugin, code, own),
+        InventoryDragEvent event = new InventoryDragEvent(MenuEventViews.shown(p, plugin, code, own),
                 after.isEmpty() ? null : after.clone(), before, single, stacks);
         server.plugins().callEvent(event);
         if (event.isCancelled() || event.getResult() == Event.Result.DENY) {
@@ -1432,35 +1381,16 @@ final class GameEvents {
         };
     }
 
-    private static InventoryAction action(ClickType type, ItemStack clicked, ItemStack cursor) {
-        boolean slotEmpty = clicked.getType().isAir();
-        boolean cursorEmpty = cursor.getType().isAir();
-        return switch (type) {
-            case SHIFT_LEFT, SHIFT_RIGHT -> InventoryAction.MOVE_TO_OTHER_INVENTORY;
-            case DROP -> InventoryAction.DROP_ONE_SLOT;
-            case CONTROL_DROP -> InventoryAction.DROP_ALL_SLOT;
-            case NUMBER_KEY -> InventoryAction.HOTBAR_SWAP;
-            case DOUBLE_CLICK -> InventoryAction.COLLECT_TO_CURSOR;
-            case LEFT -> slotEmpty && cursorEmpty ? InventoryAction.NOTHING
-                    : slotEmpty ? InventoryAction.PLACE_ALL
-                    : cursorEmpty ? InventoryAction.PICKUP_ALL : InventoryAction.SWAP_WITH_CURSOR;
-            case RIGHT -> slotEmpty && cursorEmpty ? InventoryAction.NOTHING
-                    : slotEmpty ? InventoryAction.PLACE_ONE
-                    : cursorEmpty ? InventoryAction.PICKUP_HALF : InventoryAction.SWAP_WITH_CURSOR;
-            default -> InventoryAction.UNKNOWN;
-        };
-    }
-
     private byte[] close(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         boolean plugin = in.i32() != 0;
         int code = in.i32();
-        byte[][] own = slots(in);
+        byte[][] own = MenuEventViews.slots(in);
         InventoryCloseEvent.Reason reason = CloseReasons.of(in.hasMore() ? in.i32() : 0);
         if (p == null) {
             return NONE;
         }
-        InventoryView view = viewOf(p, plugin, code, own);
+        InventoryView view = MenuEventViews.shown(p, plugin, code, own);
         server.plugins().callEvent(new InventoryCloseEvent(view, reason));
         p.viewClosed(view);
         return NONE;
@@ -1471,7 +1401,7 @@ final class GameEvents {
         MagnetitePlayer p = player(in.i32());
         int code = in.i32();
         String title = in.text();
-        byte[][] own = slots(in);
+        byte[][] own = MenuEventViews.slots(in);
         int mode = in.hasMore() ? in.i32() : 0;
         int[] at = mode == 0 ? new int[3] : new int[] {in.i32(), in.i32(), in.i32()};
         if (p == null) {
@@ -1491,7 +1421,7 @@ final class GameEvents {
             made.adoptNext();
             shown = made;
         } else {
-            InventoryView view = viewOf(p, false, code, own);
+            InventoryView view = MenuEventViews.shown(p, false, code, own);
             shown = new MagnetiteInventoryView(p, view.getTopInventory(), p.getInventory(), shownTitle, view.getMenuType());
         }
         InventoryOpenEvent event = new InventoryOpenEvent(shown);

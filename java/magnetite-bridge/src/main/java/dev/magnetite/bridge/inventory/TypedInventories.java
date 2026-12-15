@@ -6,7 +6,9 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.CookingRecipe;
@@ -112,7 +114,7 @@ final class TypedInventories {
                     case "Secondary" -> 1;
                     default -> -1;
                 };
-                case WORKBENCH -> what.equals("Result") ? 0 : -1;
+                case WORKBENCH, CRAFTING -> what.equals("Result") ? 0 : -1;
                 case SMITHING -> what.equals("Result") ? 3 : -1;
                 case JUKEBOX -> what.equals("Record") ? 0 : -1;
                 default -> -1;
@@ -138,13 +140,17 @@ final class TypedInventories {
                 }
                 case "setMatrix" -> {
                     ItemStack[] m = (ItemStack[]) a[0];
-                    for (int i = 0; i < 9; i++) {
+                    int cells = Math.min(9, base.getSize() - 1);
+                    if (m.length > cells) {
+                        throw new IllegalArgumentException("The grid has only " + cells + " slots");
+                    }
+                    for (int i = 0; i < cells; i++) {
                         base.setItem(i + 1, i < m.length ? m[i] : null);
                     }
                     return null;
                 }
                 case "getRecipe" -> {
-                    return null;
+                    return recipe(base);
                 }
                 case "isFuel" -> {
                     ItemStack s = (ItemStack) a[0];
@@ -205,6 +211,17 @@ final class TypedInventories {
             }
             return name.startsWith("get") && !name.equals("getRenameText") ? 0 : null;
         }
+    }
+
+    // The recipe of the items in a crafting grid.
+    private static @Nullable Recipe recipe(Inventory grid) {
+        ItemStack[] cells = new ItemStack[9];
+        int wide = grid.getSize() > 5 ? 3 : 2;
+        for (int i = 0; i < wide * wide; i++) {
+            cells[i / wide * 3 + i % wide] = grid.getItem(i + 1);
+        }
+        List<World> worlds = Bukkit.getWorlds();
+        return worlds.isEmpty() ? null : Bukkit.getCraftingRecipe(cells, worlds.getFirst());
     }
 
     // True when a cooking recipe of the furnace kind takes the item.

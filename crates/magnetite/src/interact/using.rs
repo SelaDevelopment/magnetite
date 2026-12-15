@@ -34,6 +34,8 @@ pub(crate) enum Kind {
     Shield,
     /// Brush working on a block.
     Brush,
+    /// Bundle that drops what it holds.
+    Bundle,
     /// Anything that only plays an animation.
     Other,
     /// A spear held out in a charge.
@@ -275,6 +277,7 @@ fn use_kind(item: &ItemStack) -> Option<(Kind, i32)> {
         "CrossbowItem" => Some((Kind::Crossbow, 72000)),
         "TridentItem" => Some((Kind::Trident, 72000)),
         "SpyglassItem" => Some((Kind::Other, 1200)),
+        "BundleItem" => Some((Kind::Bundle, 200)),
         _ if stack::has_component(item, "minecraft:blocks_attacks") => Some((Kind::Shield, 72000)),
         _ if stack::has_component(item, "minecraft:kinetic_weapon") => Some((Kind::Kinetic, 72000)),
         _ => None,
@@ -285,7 +288,7 @@ fn use_kind(item: &ItemStack) -> Option<(Kind, i32)> {
 pub(crate) fn use_ticks(item: &ItemStack) -> i32 {
     let class = item_components::info(item.item).map_or("", |i| i.class.as_str());
     match class {
-        "BrushItem" | "BundleItem" => 200,
+        "BrushItem" => 200,
         "EnderEyeItem" => 0,
         "InstrumentItem" => horn_of(item).map_or(0, |h| (h.seconds * 20.0).floor() as i32),
         _ => use_kind(item).map_or(0, |(_, t)| t),
@@ -1504,6 +1507,33 @@ fn use_remainder(item: &ItemStack) -> Option<ItemStack> {
     Some(stack::stack_of(id, v["count"].as_i64().unwrap_or(1) as i32))
 }
 
+// Drops the newest stack of a bundle.
+fn spill(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, mut held: ItemStack) {
+    let Some(mut bundle) = magnetite_inventory::Bundle::open(&held) else {
+        return;
+    };
+    let Some(out) = bundle.remove(None) else {
+        return;
+    };
+    if !super::inv::throw(ctx, out, true) {
+        return;
+    }
+    let item = held.item;
+    bundle.close(&mut held);
+    set_hand(ctx.player, u.hand, held);
+    let pitch = 0.8 + ctx.player.rng.next_float() * 0.4;
+    let one = ("minecraft:item.bundle.remove_one", 7);
+    play_others(ctx, m, one, 0.8, pitch);
+    let pitch = 0.8 + ctx.player.rng.next_float() * 0.4;
+    let seed = ctx.shared.tick as i64;
+    let name = "minecraft:item.bundle.drop_contents";
+    let pos = ctx.player.pos;
+    if let Some(packet) = sound_packet(name, 7, pos, 0.8, pitch, seed) {
+        ctx.out.effects.push(Effect::Sound { pos, packet });
+    }
+    crate::stats::item(ctx.player, crate::stats::Kind::Used, item, 1);
+}
+
 /// Per tick work of the item in use.
 pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(u) = ctx.player.player().and_then(|p| p.actions.using.clone()) else {
@@ -1534,6 +1564,11 @@ pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         } else {
             brush_tick(ctx, &m, &u, elapsed, held);
         }
+        return;
+    }
+    let pours = elapsed == 0 || elapsed > 10 && elapsed % 2 == 0;
+    if u.kind == Kind::Bundle && pours && elapsed < u.duration {
+        spill(ctx, &m, &u, held);
         return;
     }
     if u.kind != Kind::Consume {

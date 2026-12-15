@@ -19,19 +19,10 @@ fn take_one(m: &mut Menu, own: usize) {
 // Furnace
 
 /// Takes from the furnace result.
-pub fn furnace_take(m: &mut Menu, _taken: &ItemStack, _kind: u8) {
+pub fn furnace_take(m: &mut Menu, taken: &ItemStack) {
     let used = std::mem::take(&mut m.x.recipes_used);
-    let mut xp = 0.0f32;
-    for (id, count) in used {
-        if let Some(r) = recipes().get(&id)
-            && let RK::Cooking { xp: x, .. } = &r.kind
-        {
-            xp += *x * count as f32;
-        }
-    }
-    if xp > 0.0 {
-        m.events.push(Event::Xp(xp));
-    }
+    m.events.push(Event::Made(taken.clone()));
+    m.events.push(Event::Smelted(taken.clone(), used));
 }
 
 // Stonecutter
@@ -82,7 +73,8 @@ pub fn stonecutter_button(m: &mut Menu, id: i32) -> bool {
 }
 
 /// Takes the stonecutter result.
-pub fn stonecutter_take(m: &mut Menu) {
+pub fn stonecutter_take(m: &mut Menu, taken: &ItemStack) {
+    m.events.push(Event::Made(taken.clone()));
     take_one(m, 0);
     m.events.push(Event::Sound(
         "minecraft:ui.stonecutter.take_result",
@@ -148,7 +140,8 @@ fn trim_result(base: &ItemStack, material: &ItemStack, pattern: &str, copy: bool
 }
 
 /// Takes the smithing result and uses the inputs.
-pub fn smithing_take(m: &mut Menu) {
+pub fn smithing_take(m: &mut Menu, taken: &ItemStack) {
+    m.events.push(Event::Made(taken.clone()));
     for i in 0..3 {
         take_one(m, i);
     }
@@ -633,6 +626,13 @@ pub fn loom_button(m: &mut Menu, id: i32) -> bool {
     }
 }
 
+/// Selects a loom pattern by its id. The result also takes patterns the list lacks.
+pub fn loom_pick(m: &mut Menu, pattern: i32) {
+    let at = m.x.patterns.iter().position(|&p| p == pattern);
+    loom_select(m, at.map_or(-1, |i| i as i32));
+    loom_result(m, pattern);
+}
+
 /// Takes the loom result.
 pub fn loom_take(m: &mut Menu) {
     take_one(m, 0);
@@ -932,7 +932,7 @@ pub fn merchant_may_take(m: &Menu) -> bool {
 }
 
 /// Takes the trade result and pays the costs.
-pub fn merchant_take(m: &mut Menu, _taken: &ItemStack) {
+pub fn merchant_take(m: &mut Menu, taken: &ItemStack) {
     let Some((i, swapped)) = active_offer(m) else {
         return;
     };
@@ -952,6 +952,7 @@ pub fn merchant_take(m: &mut Menu, _taken: &ItemStack) {
         m.x.offers[i].out_of_stock = true;
     }
     m.x.merchant_xp += o.xp;
+    m.events.push(Event::Made(taken.clone()));
     m.events.push(Event::Trade(i));
     m.events
         .push(Event::Sound("minecraft:entity.villager.yes", 1.0, 1.0));

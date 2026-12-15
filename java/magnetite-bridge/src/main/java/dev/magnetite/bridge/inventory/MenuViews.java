@@ -43,6 +43,7 @@ import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.GrindstoneInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.JukeboxInventory;
 import org.bukkit.inventory.LecternInventory;
@@ -1184,6 +1185,14 @@ public final class MenuViews {
             return BlockInventories.half(block, chest.getType() == Chest.Type.LEFT);
         }
         return all;
+    }
+
+    /** Builds the view of the inventory of a player with its crafting grid. */
+    public static InventoryView own(MagnetitePlayer p) {
+        SlotStore store = new SlotStore(5, new ContainerMirror(p.id(), Abi.CONTAINER_GRID));
+        Inventory grid = TypedInventories.narrow(new MagnetiteInventory(p, InventoryType.CRAFTING, store),
+                CraftingInventory.class, p, new TypedInventories.Ref());
+        return new MagnetiteInventoryView(p, grid, p.getInventory(), Component.translatable("container.crafting"));
     }
 
     /** Builds a view of a menu Rust holds. */

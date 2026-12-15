@@ -5,6 +5,7 @@ use crate::game::{Game, GameEntity};
 use magnetite_block::{flags, set_block};
 use magnetite_data::entity_data::end_crystal;
 use magnetite_entity::Vec3;
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
 use magnetite_protocol::types::{BlockPos, MetaValue};
@@ -177,6 +178,17 @@ fn shuffled(seed: i64) -> Vec<i32> {
         v.swap(i - 1, to);
     }
     v
+}
+
+// The block that forms on the portal of a killed dragon. Only the first one leaves an egg.
+fn egg_forms(at: [i32; 3], killed_before: bool) -> Option<u32> {
+    let egg = magnetite_block::state::default_of("minecraft:dragon_egg");
+    let Some(mut a) = hooks::fire(ids::EGG_FORM, |p| {
+        p.pos(at).int(egg as i32).int(i32::from(killed_before));
+    }) else {
+        return (!killed_before).then_some(egg);
+    };
+    (!a.cancelled()).then(|| a.int().map_or(egg, |s| s as u32))
 }
 
 fn flag(d: &Compound, k: &str, default: bool) -> bool {
@@ -692,12 +704,9 @@ impl Game {
         f.bar.visible = false;
         self.spawn_exit_portal(f, true);
         self.spawn_next_gateway(f);
-        if !f.previously_killed {
-            let y = self.motion_blocking_y(0, 0);
-            self.with_level(|level| {
-                let egg = magnetite_block::state::default_of("minecraft:dragon_egg");
-                set_block(level, [0, y, 0], egg, flags::ALL);
-            });
+        let at = [0, self.motion_blocking_y(0, 0), 0];
+        if let Some(egg) = egg_forms(at, f.previously_killed) {
+            self.with_level(|level| set_block(level, at, egg, flags::ALL));
         }
         f.previously_killed = true;
         f.dragon_killed = true;

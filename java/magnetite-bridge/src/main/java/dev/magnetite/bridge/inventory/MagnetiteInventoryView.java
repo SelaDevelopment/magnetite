@@ -3,6 +3,7 @@ package dev.magnetite.bridge.inventory;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.GameMode;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
@@ -99,7 +100,9 @@ public class MagnetiteInventoryView implements InventoryView {
 
     @Override
     public InventoryType getType() {
-        return top.getType();
+        InventoryType type = top.getType();
+        return type == InventoryType.CRAFTING && player.getGameMode() == GameMode.CREATIVE
+                ? InventoryType.CREATIVE : type;
     }
 
     @Override
@@ -142,6 +145,16 @@ public class MagnetiteInventoryView implements InventoryView {
         }
         // The bottom part lists main rows first.
         int i = rawSlot - n;
+        if (top.getType() == InventoryType.CRAFTING) {
+            // Armor comes before them and the off hand after them.
+            if (i < 4) {
+                return 39 - i;
+            }
+            if (i > 39) {
+                return i;
+            }
+            i -= 4;
+        }
         return i < 27 ? i + 9 : i - 27;
     }
 
@@ -150,10 +163,41 @@ public class MagnetiteInventoryView implements InventoryView {
         if (slot < 0) {
             return InventoryType.SlotType.OUTSIDE;
         }
+        InventoryType type = top.getType();
         if (slot < top.getSize()) {
-            return InventoryType.SlotType.CONTAINER;
+            return ownSlot(type, slot);
+        }
+        if (type == InventoryType.CRAFTING) {
+            if (slot < 9) {
+                return InventoryType.SlotType.ARMOR;
+            }
+            return slot > 35 ? InventoryType.SlotType.QUICKBAR : InventoryType.SlotType.CONTAINER;
         }
         return slot - top.getSize() >= 27 ? InventoryType.SlotType.QUICKBAR : InventoryType.SlotType.CONTAINER;
+    }
+
+    // What a slot of the top part is for.
+    private static InventoryType.SlotType ownSlot(InventoryType type, int slot) {
+        int result = switch (type) {
+            case WORKBENCH, CRAFTING -> 0;
+            case STONECUTTER -> 1;
+            case FURNACE, BLAST_FURNACE, SMOKER, ANVIL, CARTOGRAPHY, GRINDSTONE, MERCHANT -> 2;
+            case LOOM, SMITHING -> 3;
+            case BREWING, ENCHANTING, BEACON -> -1;
+            default -> -2;
+        };
+        int fuel = switch (type) {
+            case FURNACE, BLAST_FURNACE, SMOKER -> 1;
+            case BREWING -> 3;
+            default -> -1;
+        };
+        if (result == -2) {
+            return InventoryType.SlotType.CONTAINER;
+        }
+        if (slot == result) {
+            return InventoryType.SlotType.RESULT;
+        }
+        return slot == fuel ? InventoryType.SlotType.FUEL : InventoryType.SlotType.CRAFTING;
     }
 
     @Override
@@ -168,7 +212,7 @@ public class MagnetiteInventoryView implements InventoryView {
 
     @Override
     public int countSlots() {
-        return top.getSize() + 36;
+        return top.getSize() + bottom.getSize();
     }
 
     @Override

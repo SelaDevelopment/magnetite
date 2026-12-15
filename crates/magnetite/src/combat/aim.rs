@@ -4,6 +4,7 @@ use super::attack::{self, Arena};
 use super::spear::root_vehicle;
 use crate::game::GameEntity;
 use magnetite_block::{Dir, Pos};
+use magnetite_data::blocks::{Fluid, fluid, fluid_own_height};
 use magnetite_entity::{Aabb, BlockView, Vec3, clip_box, mth};
 
 /// The first thing along the look of a player.
@@ -17,15 +18,15 @@ pub(crate) enum Aim {
     Entity(i32, f64),
 }
 
-// The face of a box a ray enters through.
-fn entered_face(from: Vec3, to: Vec3, b: &Aabb) -> Dir {
+// The face of a box a ray enters through and where that face lies on its axis.
+fn entered_face(from: Vec3, to: Vec3, b: &Aabb) -> (Dir, f64) {
     let d = to - from;
     let sides = [
         (d.x, from.x, b.min.x, b.max.x, Dir::West, Dir::East),
         (d.y, from.y, b.min.y, b.max.y, Dir::Down, Dir::Up),
         (d.z, from.z, b.min.z, b.max.z, Dir::North, Dir::South),
     ];
-    let mut best = (0.0, Dir::Up);
+    let mut best = (0.0, (Dir::Up, b.max.y));
     for (d, o, min, max, low, high) in sides {
         if d.abs() < 1.0e-12 {
             continue;
@@ -33,18 +34,60 @@ fn entered_face(from: Vec3, to: Vec3, b: &Aabb) -> Dir {
         let (plane, face) = if d > 0.0 { (min, low) } else { (max, high) };
         let t = (plane - o) / d;
         if t > best.0 {
-            best = (t, face);
+            best = (t, (face, plane));
         }
     }
     best.1
 }
 
+// Where a segment meets a block.
+struct Hit {
+    cell: Pos,
+    face: Dir,
+    at: f64,
+    plane: f64,
+}
+
 /// The first block outline a segment meets.
-pub(crate) fn clip_outline(
+fn clip_outline(blocks: &dyn BlockView, from: Vec3, to: Vec3) -> Option<(Pos, Dir, f64)> {
+    clip(blocks, from, to, false).map(|h| (h.cell, h.face, h.at))
+}
+
+/// The first block outline or fluid a segment meets and the exact point.
+pub(crate) fn clip_with_fluids(
     blocks: &dyn BlockView,
     from: Vec3,
     to: Vec3,
-) -> Option<(Pos, Dir, f64)> {
+) -> Option<(Pos, Dir, Vec3)> {
+    let h = clip(blocks, from, to, true)?;
+    let mut point = from + (to - from) * h.at;
+    // The point lies on the face without a rounding error.
+    if h.at > 0.0 {
+        match h.face {
+            Dir::West | Dir::East => point.x = h.plane,
+            Dir::Down | Dir::Up => point.y = h.plane,
+            Dir::North | Dir::South => point.z = h.plane,
+        }
+    }
+    Some((h.cell, h.face, point))
+}
+
+// The box a fluid fills in its cell.
+fn fluid_box(blocks: &dyn BlockView, cell: Pos, state: u32) -> Option<[f64; 6]> {
+    let kind = fluid(state);
+    if kind == Fluid::None {
+        return None;
+    }
+    let full = fluid(blocks.block(cell[0], cell[1] + 1, cell[2])) == kind;
+    let top = if full {
+        1.0
+    } else {
+        f64::from(fluid_own_height(state))
+    };
+    Some([0.0, 0.0, 0.0, 1.0, top, 1.0])
+}
+
+fn clip(blocks: &dyn BlockView, from: Vec3, to: Vec3, fluids: bool) -> Option<Hit> {
     let (a, b) = (from.to_array(), to.to_array());
     let d: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
     let mut cell: Pos = a.map(mth::floor);
@@ -67,9 +110,11 @@ pub(crate) fn clip_outline(
     loop {
         let state = blocks.block(cell[0], cell[1], cell[2]);
         let origin = Vec3::from_array(cell.map(f64::from));
-        let mut best: Option<(Dir, f64)> = None;
+        let mut best: Option<((Dir, f64), f64)> = None;
         if !magnetite_block::state::is_air(state) {
-            for b in crate::legacy_blocks::boxes(state, 1, cell).1 {
+            let wet = fluids.then(|| fluid_box(blocks, cell, state)).flatten();
+            let outline = crate::legacy_blocks::boxes(state, 1, cell).1;
+            for b in outline.into_iter().chain(wet) {
                 let b = Aabb::new(
                     origin + Vec3::new(b[0], b[1], b[2]),
                     origin + Vec3::new(b[3], b[4], b[5]),
@@ -81,8 +126,13 @@ pub(crate) fn clip_outline(
                 }
             }
         }
-        if let Some((face, t)) = best {
-            return Some((cell, face, t));
+        if let Some(((face, plane), at)) = best {
+            return Some(Hit {
+                cell,
+                face,
+                at,
+                plane,
+            });
         }
         let axis = (0..3).min_by(|&i, &j| next[i].total_cmp(&next[j]))?;
         if next[axis] > 1.0 {

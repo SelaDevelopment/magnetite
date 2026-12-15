@@ -1,7 +1,5 @@
-// Trial spawners and vaults of trial chambers.
+// Trial spawners of trial chambers.
 
-use super::attached::default_entity;
-use crate::behaviour::{Behaviour, UseContext, UseResult};
 use crate::level::{EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, center};
 use crate::state;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
@@ -32,7 +30,7 @@ const SLOTS: [&str; 8] = [
 ];
 
 // A number of any width.
-fn num(t: Option<&Tag>) -> Option<f64> {
+pub(super) fn num(t: Option<&Tag>) -> Option<f64> {
     match t? {
         Tag::Float(f) => Some(f64::from(*f)),
         Tag::Double(d) => Some(*d),
@@ -274,31 +272,26 @@ fn pick<'a, T>(list: &'a [(T, i32)], level: &mut dyn Level) -> Option<&'a T> {
         .map(|e| &e.0)
 }
 
-fn uuid_tag(u: u128) -> Tag {
-    Tag::IntArray(vec![
-        (u >> 96) as i32,
-        (u >> 64) as i32,
-        (u >> 32) as i32,
-        u as i32,
-    ])
+pub(super) fn uuid_tag(u: u128) -> Tag {
+    Tag::IntArray([96, 64, 32, 0].map(|s| (u >> s) as i32).to_vec())
+}
+
+pub(super) fn uuid_list(tag: Option<&Tag>) -> Vec<u128> {
+    let Some(Tag::List(list)) = tag else {
+        return Vec::new();
+    };
+    let uuid = |t: &Tag| match t {
+        Tag::IntArray(a) if a.len() == 4 => Some(
+            a.iter()
+                .fold(0, |u, &part| u << 32 | u128::from(part as u32)),
+        ),
+        _ => None,
+    };
+    list.iter().filter_map(uuid).collect()
 }
 
 fn uuids(be: &BlockEntity, key: &str) -> Vec<u128> {
-    match be.data.get(key) {
-        Some(Tag::List(l)) => l
-            .iter()
-            .filter_map(|t| match t {
-                Tag::IntArray(a) if a.len() == 4 => Some(
-                    (a[0] as u32 as u128) << 96
-                        | (a[1] as u32 as u128) << 64
-                        | (a[2] as u32 as u128) << 32
-                        | a[3] as u32 as u128,
-                ),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
-    }
+    uuid_list(be.data.get(key))
 }
 
 fn json_to_nbt(v: &Value) -> Tag {
@@ -616,8 +609,14 @@ fn ray_hits_block(state: u32, cell: Pos, from: [f64; 3], d: [f64; 3]) -> bool {
         })
 }
 
-// Players a spawner detects.
-fn detect(level: &dyn Level, pos: Pos, range: f64, sight: bool) -> Vec<(i32, PlayerFacts)> {
+// Players a spawner or a vault detects.
+pub(super) fn detect(
+    level: &dyn Level,
+    pos: Pos,
+    range: f64,
+    sight: bool,
+    creative: bool,
+) -> Vec<(i32, PlayerFacts)> {
     let c = center(pos);
     let r = range + 1.0;
     level
@@ -630,7 +629,7 @@ fn detect(level: &dyn Level, pos: Pos, range: f64, sight: bool) -> Vec<(i32, Pla
         .filter_map(|e| {
             let f = level.player_facts(e.id)?;
             let ok = (block_dist_sqr(e.pos, pos) as f64) < range * range
-                && !f.creative
+                && (creative || !f.creative)
                 && !f.spectator
                 && (!sight || in_sight(level, pos, f.eye));
             ok.then_some((e.id, f))
@@ -674,7 +673,7 @@ impl Tick<'_> {
             return;
         }
         let range = f64::from(self.full.range);
-        let seen = detect(level, self.pos, range, true);
+        let seen = detect(level, self.pos, range, true, false);
         let mut became = false;
         if !self.ominous
             && let Some((player, facts)) = ominous_player(&seen)
@@ -692,7 +691,7 @@ impl Tick<'_> {
         let found = if self.data.players.is_empty() {
             seen
         } else {
-            detect(level, self.pos, range, false)
+            detect(level, self.pos, range, false, false)
         };
         let mut added = false;
         for (_, f) in found {
@@ -1118,7 +1117,7 @@ fn dispensing(level: &mut dyn Level, table: &str, pos: Pos) -> Vec<(ItemStack, i
         .collect()
 }
 
-fn roll(level: &mut dyn Level, table: &str) -> Vec<ItemStack> {
+pub(super) fn roll(level: &mut dyn Level, table: &str) -> Vec<ItemStack> {
     let seed = level.next_int(i32::MAX) as u64;
     roll_loot(table, &LootContext::default(), &mut Rng::new(seed))
 }
@@ -1158,124 +1157,6 @@ fn clip_up(level: &dyn Level, from: [f64; 3], to_y: f64) -> Pos {
         }
     }
     [x, y1, z]
-}
-
-// Players a vault remembers at most.
-const MAX_REWARDED: usize = 128;
-
-// Key and loot table of a vault.
-fn vault_config(be: &BlockEntity, ominous: bool) -> (ItemStack, String) {
-    let config = be.data.get("config").and_then(Tag::as_compound);
-    let (key, table) = if ominous {
-        (
-            "minecraft:ominous_trial_key",
-            "minecraft:chests/trial_chambers/reward_ominous",
-        )
-    } else {
-        (
-            "minecraft:trial_key",
-            "minecraft:chests/trial_chambers/reward",
-        )
-    };
-    let key = config
-        .and_then(|c| c.get("key_item"))
-        .and_then(Tag::as_compound)
-        .and_then(magnetite_entity::item_from_nbt)
-        .unwrap_or_else(|| magnetite_inventory::stack::make(key, 1));
-    let table = config
-        .and_then(|c| c.get("loot_table"))
-        .and_then(Tag::as_str)
-        .unwrap_or(table);
-    (key, table.to_owned())
-}
-
-/// Vaults give loot once per player for a trial key.
-pub struct Vault;
-
-impl Behaviour for Vault {
-    fn placement_state(
-        &self,
-        _l: &dyn Level,
-        ctx: &crate::behaviour::PlaceContext,
-        default: u32,
-    ) -> Option<u32> {
-        Some(super::util::with_dir(
-            default,
-            "facing",
-            ctx.horizontal_facing().opposite(),
-        ))
-    }
-    fn use_item_on(
-        &self,
-        level: &mut dyn Level,
-        state: u32,
-        pos: Pos,
-        ctx: &mut UseContext,
-    ) -> UseResult {
-        let ominous = state::prop(state, "ominous") == Some("true");
-        let Some(be) = level.block_entity(pos).cloned() else {
-            return UseResult::TryEmptyHand;
-        };
-        let (key, table) = vault_config(&be, ominous);
-        let fits =
-            magnetite_inventory::stack::same_stack(&ctx.item, &key) && ctx.item.count >= key.count;
-        if key.is_empty() || !fits {
-            return UseResult::TryEmptyHand;
-        }
-        let mut server = be
-            .data
-            .get("server_data")
-            .and_then(Tag::as_compound)
-            .cloned()
-            .unwrap_or_default();
-        let mut rewarded = match server.shift_remove("rewarded_players") {
-            Some(Tag::List(l)) => l,
-            _ => Vec::new(),
-        };
-        let uuid = level
-            .player_facts(ctx.player)
-            .map_or(ctx.player as u128, |f| f.uuid);
-        let who = Tag::IntArray(
-            [96, 64, 32, 0]
-                .map(|shift| (uuid >> shift) as u32 as i32)
-                .to_vec(),
-        );
-        if rewarded.contains(&who) {
-            level.sound(
-                center(pos),
-                "minecraft:block.vault.reject_rewarded_player",
-                1.0,
-                1.0,
-            );
-            return UseResult::Success;
-        }
-        let drops = roll(level, &table);
-        let asked = crate::asks::dispense_loot(pos, Some(ctx.player), &table, drops);
-        let Some(drops) = asked else {
-            return UseResult::Success;
-        };
-        rewarded.push(who);
-        if rewarded.len() > MAX_REWARDED {
-            rewarded.remove(0);
-        }
-        server.insert("rewarded_players".into(), Tag::List(rewarded));
-        if let Some(be) = level.block_entity_mut(pos) {
-            be.data.insert("server_data".into(), Tag::Compound(server));
-        }
-        if !ctx.creative {
-            ctx.item.count -= key.count;
-        }
-        let c = center(pos);
-        for stack in drops {
-            level.spawn_item([c[0], c[1] + 0.9, c[2]], stack);
-        }
-        level.sound(c, "minecraft:block.vault.eject_item", 1.0, 1.0);
-        UseResult::Success
-    }
-
-    fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
-        default_entity(state)
-    }
 }
 
 #[cfg(test)]

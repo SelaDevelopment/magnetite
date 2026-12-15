@@ -263,11 +263,14 @@ impl Cont {
     /// True when an item may be put into a slot through a side.
     pub fn can_place(&self, slot: usize, item: &ItemStack, dir: Option<Dir>) -> bool {
         let k = self.kind.strip_prefix("minecraft:").unwrap_or(&self.kind);
-        let name = item_name(item.item);
         match k {
             "furnace" | "blast_furnace" | "smoker" => match slot {
                 2 => false,
-                1 => is_fuel(&name),
+                1 => {
+                    let bucket = |s: &ItemStack| item_name(s.item) == "minecraft:bucket";
+                    magnetite_inventory::stack::has(item, "cooking_fuel")
+                        || bucket(item) && !self.items.get(slot).is_some_and(bucket)
+                }
                 _ => true,
             },
             // Plugin brewing choices count too.
@@ -403,76 +406,6 @@ pub fn item_name(id: i32) -> String {
         .name(id as u32)
         .unwrap_or("minecraft:air")
         .to_owned()
-}
-
-fn is_fuel(name: &str) -> bool {
-    let n = name.strip_prefix("minecraft:").unwrap_or(name);
-    n.ends_with("_planks")
-        || n.ends_with("_log")
-        || n.ends_with("_wood")
-        || n.ends_with("_stem")
-        || n.ends_with("_hyphae")
-        || n.ends_with("_slab")
-            && !n.contains("stone")
-            && !n.contains("brick")
-            && !n.contains("copper")
-        || n.ends_with("_stairs")
-            && !n.contains("stone")
-            && !n.contains("brick")
-            && !n.contains("copper")
-        || n.ends_with("_boat")
-        || n.ends_with("_sign")
-        || n.ends_with("_door") && !n.contains("iron") && !n.contains("copper")
-        || n.ends_with("_fence")
-        || n.ends_with("_fence_gate")
-        || n.ends_with("_pressure_plate") && !n.contains("stone") && !n.contains("weighted")
-        || n.ends_with("_button") && !n.contains("stone")
-        || n.ends_with("_trapdoor") && !n.contains("iron") && !n.contains("copper")
-        || n.ends_with("_wool")
-        || n.ends_with("_carpet")
-        || matches!(
-            n,
-            "coal"
-                | "charcoal"
-                | "stick"
-                | "blaze_rod"
-                | "lava_bucket"
-                | "coal_block"
-                | "dried_kelp_block"
-                | "bamboo"
-                | "scaffolding"
-                | "crafting_table"
-                | "chest"
-                | "trapped_chest"
-                | "barrel"
-                | "bookshelf"
-                | "jukebox"
-                | "note_block"
-                | "ladder"
-                | "bowl"
-                | "wooden_sword"
-                | "wooden_axe"
-                | "wooden_pickaxe"
-                | "wooden_shovel"
-                | "wooden_hoe"
-                | "bow"
-                | "crossbow"
-                | "fishing_rod"
-                | "daylight_detector"
-                | "lectern"
-                | "composter"
-                | "loom"
-                | "cartography_table"
-                | "fletching_table"
-                | "smithing_table"
-                | "carved_pumpkin"
-                | "mangrove_roots"
-                | "dead_bush"
-                | "azalea"
-                | "flowering_azalea"
-                | "shield"
-        )
-        || n.ends_with("_sapling")
 }
 
 /// Comparator output of the container block at a position.

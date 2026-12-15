@@ -1,0 +1,128 @@
+// Signs that open their editor or run their click actions.
+
+use super::*;
+use crate::entities::TileOut;
+use crate::game::test_server::TestServer;
+use crate::menu_asks::tests::{Fired, beside, got, hold, of, put, run, send, server};
+use magnetite_entity::plugin_hooks::{CANCELLED, fake};
+use magnetite_inventory::stack::make;
+use magnetite_protocol::packets::play::UseItemOn;
+use magnetite_protocol::types::BlockPos;
+
+// The front of a sign with one line that runs a command.
+fn command(line: &str) -> Tag {
+    let mut action = Compound::new();
+    action.insert("action".into(), Tag::String("run_command".into()));
+    action.insert("command".into(), Tag::String(line.into()));
+    let mut text = Compound::new();
+    text.insert("text".into(), Tag::String("Click".into()));
+    text.insert("click_event".into(), Tag::Compound(action));
+    let blank = || Tag::String(String::new());
+    let lines = vec![Tag::Compound(text), blank(), blank(), blank()];
+    let mut side = Compound::new();
+    side.insert("messages".into(), Tag::List(lines));
+    Tag::Compound(side)
+}
+
+fn click(
+    s: &mut TestServer,
+    id: i32,
+    at: [i32; 3],
+    answers: &(dyn Fn() + Sync),
+) -> (Fired, TileOut) {
+    let [x, y, z] = at;
+    run(s, id, answers, &|ctx| {
+        let p = UseItemOn {
+            hand: 0,
+            pos: BlockPos { x, y, z },
+            face: 3,
+            click_x: 0.5,
+            click_y: 0.5,
+            click_z: 0.5,
+            inside: false,
+            world_border: false,
+            sequence: 1,
+        };
+        send(ctx, &p);
+    })
+}
+
+fn commands(out: &TileOut) -> Vec<&str> {
+    out.blocks
+        .sign_commands
+        .iter()
+        .map(|c| c.2.as_str())
+        .collect()
+}
+
+#[test]
+fn signs_run_commands_plugins_allow() {
+    let (mut s, id) = server("sign-command");
+    let at = beside(&mut s, id);
+    let yes = Tag::Byte(1);
+    let sides = [
+        ("front_text", command("say hi")),
+        ("back_text", command("say hi")),
+        ("is_waxed", yes.clone()),
+        ("allow_op_features", yes),
+    ];
+    put(&mut s, at, "minecraft:oak_sign", &sides);
+    let (fired, out) = click(&mut s, id, at, &|| {});
+    let mut a = of(&fired, ids::SIGN_COMMAND).expect("the event");
+    assert_eq!(a.int(), Some(id));
+    assert_eq!([a.int(), a.int(), a.int()], at.map(Some));
+    a.int();
+    assert_eq!(a.str().as_deref(), Some("/say hi"));
+    assert_eq!(commands(&out), ["say hi"]);
+    assert!(of(&fired, ids::SIGN_OPEN).is_none());
+    let other = || {
+        fake::answer_with(ids::SIGN_COMMAND, 0, |p| {
+            p.str("/say bye");
+        });
+    };
+    assert_eq!(commands(&click(&mut s, id, at, &other).1), ["say bye"]);
+    let stop = || fake::answer(ids::SIGN_COMMAND, vec![CANCELLED]);
+    assert!(commands(&click(&mut s, id, at, &stop).1).is_empty());
+    // Commands stay off without the flag of the sign.
+    put(&mut s, at, "minecraft:oak_sign", &sides[..3]);
+    s.drain();
+    let (fired, out) = click(&mut s, id, at, &|| {});
+    assert!(commands(&out).is_empty() && of(&fired, ids::SIGN_COMMAND).is_none());
+    assert_eq!(got::<SystemChat>(&mut s).len(), 1);
+}
+
+#[test]
+fn plugins_keep_sign_editors_shut() {
+    let (mut s, id) = server("sign-editor");
+    let at = beside(&mut s, id);
+    put(&mut s, at, "minecraft:oak_sign", &[]);
+    let stop = || fake::answer(ids::SIGN_OPEN, vec![CANCELLED]);
+    let (fired, _) = click(&mut s, id, at, &stop);
+    let mut a = of(&fired, ids::SIGN_OPEN).expect("the event");
+    assert_eq!(a.int(), Some(id));
+    assert_eq!([a.int(), a.int(), a.int()], at.map(Some));
+    a.int();
+    assert_eq!(a.str().as_deref(), Some("INTERACT"));
+    assert!(got::<OpenSignEditor>(&mut s).is_empty());
+    click(&mut s, id, at, &|| {});
+    assert_eq!(got::<OpenSignEditor>(&mut s).len(), 1);
+    // A waxed sign has no editor.
+    put(
+        &mut s,
+        at,
+        "minecraft:oak_sign",
+        &[("is_waxed", Tag::Byte(1))],
+    );
+    let (fired, _) = click(&mut s, id, at, &|| {});
+    assert!(of(&fired, ids::SIGN_OPEN).is_none());
+}
+
+#[test]
+fn dye_colors_a_sign_without_opening_its_editor() {
+    let (mut s, id) = server("sign-dye");
+    let at = beside(&mut s, id);
+    put(&mut s, at, "minecraft:oak_sign", &[]);
+    hold(&mut s, id, make("minecraft:red_dye", 2));
+    let (fired, _) = click(&mut s, id, at, &|| {});
+    assert!(of(&fired, ids::SIGN_OPEN).is_none());
+}

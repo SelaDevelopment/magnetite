@@ -279,6 +279,22 @@ impl Game {
             return;
         };
         source.level = source.level.max(2);
+        self.run_silent(source, line);
+    }
+
+    /// Runs the command of a clicked sign as the player from the sign with level two.
+    pub(crate) fn run_sign_command(&mut self, id: i32, sign: [i32; 3], line: &str) {
+        let Some(mut source) = self.source_for(id) else {
+            return;
+        };
+        source.level = 2;
+        source.pos = sign.map(|v| f64::from(v) + 0.5);
+        source.rot = [0.0, 0.0];
+        self.run_silent(source, line);
+    }
+
+    // Runs a line without feedback.
+    fn run_silent(&mut self, source: Source, line: &str) {
         let mut exec = magnetite_command::exec::ExecSource::new(source);
         exec.env.silent = true;
         let dispatcher = self.dispatcher.clone();
@@ -307,16 +323,7 @@ impl Game {
             pos: [e.pos.x, e.pos.y, e.pos.z],
             rot: [e.yaw, e.pitch],
         };
-        let mut exec = magnetite_command::exec::ExecSource::new(source);
-        exec.env.silent = true;
-        let dispatcher = self.dispatcher.clone();
-        let mut host = Host {
-            game: self,
-            perms: Vec::new(),
-        };
-        dispatcher.run_line(&mut host, exec, line);
-        self.apply_world_changes();
-        self.flush_command_outbox();
+        self.run_silent(source, line);
     }
 
     /// Runs a command line for a command block or minecart at level two.

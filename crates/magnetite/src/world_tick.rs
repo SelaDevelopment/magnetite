@@ -16,9 +16,10 @@ use std::sync::OnceLock;
 const MAX_TICKS: usize = 65536;
 
 /// Block entity kinds the container module ticks.
-const TICKING_BLOCK_ENTITIES: [&str; 19] = [
+const TICKING_BLOCK_ENTITIES: [&str; 20] = [
     "minecraft:mob_spawner",
     "minecraft:trial_spawner",
+    "minecraft:vault",
     "minecraft:jukebox",
     "minecraft:piston",
     "minecraft:daylight_detector",
@@ -257,6 +258,8 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 );
             } else if kind == "minecraft:trial_spawner" {
                 magnetite_block::blocks::tick_trial_spawner(&mut level, pos);
+            } else if kind == "minecraft:vault" {
+                magnetite_block::blocks::tick_vault(&mut level, pos);
             } else if kind == "minecraft:jukebox" {
                 magnetite_block::blocks::tick_jukebox(&mut level, pos);
             } else if kind == "minecraft:creaking_heart" {
@@ -622,3 +625,7 @@ mod tests {
         assert!(total > 10, "flower features found: {total}");
     }
 }
+
+#[cfg(test)]
+#[path = "vault_tests.rs"]
+mod vault_tests;

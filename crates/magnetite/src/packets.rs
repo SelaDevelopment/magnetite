@@ -52,6 +52,7 @@ pub(crate) fn route(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
         | sb::SELECT_TRADE
         | sb::SET_BEACON
         | sb::BUNDLE_ITEM_SELECTED
+        | sb::SET_CREATIVE_MODE_SLOT
         | sb::EDIT_BOOK => crate::containers::packet(ctx, id, body),
         sb::MOVE_VEHICLE | sb::PADDLE_BOAT => crate::vehicles::packet(ctx, id, body),
         sb::PLAYER_COMMAND => {
