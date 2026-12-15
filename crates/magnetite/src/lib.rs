@@ -109,6 +109,7 @@ mod plugin_stats;
 mod plugin_things;
 mod plugins;
 mod poi;
+mod portal_hooks;
 mod post_process;
 mod profiler;
 mod profiles;

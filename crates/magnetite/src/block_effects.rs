@@ -16,7 +16,26 @@ struct Scan {
     step: Option<Contact>,
     land: Option<(Pos, u32, f64, EntityRef)>,
     brittle: Option<(Pos, EntityRef, Option<uuid::Uuid>)>,
+    eggs: Option<Tread>,
 }
+
+// An entity on turtle eggs.
+struct Tread {
+    pos: Pos,
+    entity: EntityRef,
+    player: Option<uuid::Uuid>,
+    landed: bool,
+    careful: bool,
+}
+
+// Zombies step on turtle eggs but never break them by falling.
+const ZOMBIES: [&str; 5] = [
+    "minecraft:zombie",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:zombie_villager",
+    "minecraft:zombified_piglin",
+];
 
 struct Contact {
     pos: Pos,
@@ -49,6 +68,7 @@ impl Game {
         // Entries are in id order.
         let old = std::mem::take(&mut *memory);
         let active = self.dims.active;
+        let griefing = self.world_info().rules.is_none_or(|r| r.mob_griefing);
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let ids = self.entities.ids();
         // Each entity reads only the world.
@@ -74,6 +94,7 @@ impl Game {
                 step: None,
                 land: None,
                 brittle: None,
+                eggs: None,
             };
             let (last, last_fall) = old
                 .binary_search_by_key(&id, |m| m.0)
@@ -128,7 +149,23 @@ impl Game {
                         careful,
                     });
                 }
-                if last_fall > 0.0 && effects::is_land_block(st) && kind.is_living() {
+                let breaks = kind.is_living() && (e.is_player() || griefing);
+                let size = s.size.width * s.size.width * s.size.height;
+                let heavy = breaks && size > 0.512;
+                if magnetite_block::state::is(st, "minecraft:turtle_egg")
+                    && breaks
+                    && !["minecraft:turtle", "minecraft:bat"].contains(&kind.name)
+                    && !crate::survival::is_spectator(e)
+                {
+                    f.eggs = Some(Tread {
+                        pos: below,
+                        entity: me(),
+                        player: e.player().map(|_| e.uuid),
+                        landed: last_fall > 0.0 && !ZOMBIES.contains(&kind.name),
+                        careful,
+                    });
+                }
+                if last_fall > 0.0 && effects::is_land_block(st) && heavy {
                     f.land = Some((below, st, last_fall, me()));
                 }
                 // Living entities crack brittle ice.
@@ -145,6 +182,7 @@ impl Game {
         let mut steps: Vec<Contact> = Vec::new();
         let mut lands: Vec<(Pos, u32, f64, EntityRef)> = Vec::new();
         let mut brittle: Vec<(Pos, EntityRef, Option<bool>)> = Vec::new();
+        let mut eggs: Vec<Tread> = Vec::new();
         memory.reserve(found.len());
         for f in found {
             memory.push(f.memory);
@@ -154,14 +192,23 @@ impl Game {
             if let Some((pos, by, uuid)) = f.brittle {
                 brittle.push((pos, by, uuid.map(|u| self.spawn_protected(u, pos))));
             }
+            if let Some(t) = f.eggs
+                && !t.player.is_some_and(|u| self.spawn_protected(u, t.pos))
+            {
+                eggs.push(t);
+            }
         }
         drop(memory);
-        if touches.is_empty() && steps.is_empty() && lands.is_empty() && brittle.is_empty() {
+        let blocks = touches.is_empty() && steps.is_empty() && lands.is_empty();
+        if blocks && brittle.is_empty() && eggs.is_empty() {
             return;
         }
         let actions = self.with_level(|level| {
             let mut out = Vec::new();
             for c in &touches {
+                if magnetite_block::plugin::inside(&c.entity, c.pos) {
+                    continue;
+                }
                 let t = Touch {
                     entity: &c.entity,
                     vel: c.vel,
@@ -186,6 +233,14 @@ impl Game {
             }
             for (pos, by, protected) in &brittle {
                 magnetite_block::ticking::brittle_ice_step_on(level, *pos, by, *protected);
+            }
+            for t in &eggs {
+                if !t.careful {
+                    magnetite_block::ticking::tread_on_eggs(level, t.pos, &t.entity, 100);
+                }
+                if t.landed {
+                    magnetite_block::ticking::tread_on_eggs(level, t.pos, &t.entity, 3);
+                }
             }
             out
         });

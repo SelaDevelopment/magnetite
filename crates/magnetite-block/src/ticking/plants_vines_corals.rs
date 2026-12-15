@@ -5,7 +5,7 @@ use super::{
     place_double, short, shuffle, up, water_at, water_full_at, water_source_at, water_tick,
 };
 use crate::behaviour::{Behaviour, PlaceContext, behaviour};
-use crate::level::{Dir, Level, Pos, flags, offset};
+use crate::level::{Dir, EntityRef, Level, Pos, flags, offset};
 use crate::plugin::kinds::{BLOCK_FADE, BLOCK_GROW};
 use crate::plugin::{set_if, spread_if};
 use crate::state::{self, default_of, flag, int, is_air, prop, with, with_flag, with_int};
@@ -922,6 +922,16 @@ fn reset_tilt(level: &mut dyn Level, st: u32, pos: Pos) {
     }
 }
 
+// True when plugins keep an entity from tilting the leaf.
+fn leaf_kept(e: &EntityRef, pos: Pos, tilted: u32) -> bool {
+    let who = crate::plugin::Who {
+        id: e.id,
+        kind: &e.kind,
+        pos: e.pos,
+    };
+    crate::plugin::entity_change_block(who, pos, tilted)
+}
+
 struct BigDripleaf;
 
 impl Behaviour for BigDripleaf {
@@ -981,6 +991,23 @@ impl Behaviour for BigDripleaf {
     fn neighbor_changed(&self, level: &mut dyn Level, st: u32, pos: Pos, _src: u32, _moved: bool) {
         if crate::redstone::has_neighbor_signal(level, pos) {
             reset_tilt(level, st, pos);
+        }
+    }
+
+    fn is_entity_sensitive(&self, st: u32) -> bool {
+        prop(st, "tilt") == Some("none")
+    }
+
+    // The leaf gives way under an entity that stands on it.
+    fn entity_inside(&self, level: &mut dyn Level, st: u32, pos: Pos, e: &EntityRef) {
+        if prop(st, "tilt") == Some("none")
+            && !e.spectator
+            && e.pos[1] > f64::from(pos[1]) + 0.6875
+            && !crate::redstone::has_neighbor_signal(level, pos)
+            && !crate::plugin::trigger(e, pos)
+            && !leaf_kept(e, pos, with(st, "tilt", "unstable"))
+        {
+            set_tilt_and_schedule(level, st, pos, "unstable", false);
         }
     }
 

@@ -3,6 +3,7 @@
 use super::{face_center, face_covers, face_rigid};
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseContext, UseResult};
 use crate::level::{Dir, EntityRef, Level, Pos, center, offset};
+use crate::plugin::kinds;
 use crate::state::{self, block_id};
 use crate::update::{set_block, update_neighbors_at};
 use magnetite_nbt::Tag;
@@ -134,7 +135,11 @@ pub fn pull_lever(level: &mut dyn Level, s: u32, pos: Pos) {
 
 // Vanilla LeverBlock pull with the entity that pulled it.
 fn pull_lever_by(level: &mut dyn Level, s: u32, pos: Pos, by: Option<i32>) {
-    let new = state::with_flag(s, "powered", !state::flag(s, "powered"));
+    let on = !state::flag(s, "powered");
+    if !crate::plugin::switches(pos, on) {
+        return;
+    }
+    let new = state::with_flag(s, "powered", on);
     set_block(level, pos, new, 3);
     attached_neighbors(level, new, pos);
     let pitch = if state::flag(new, "powered") {
@@ -202,6 +207,9 @@ static CHERRY_BUTTON: Button = Button {
 
 impl Button {
     fn press(&self, level: &mut dyn Level, s: u32, pos: Pos, by: Option<i32>) {
+        if !crate::plugin::switches(pos, true) {
+            return;
+        }
         set_block(level, pos, state::with_flag(s, "powered", true), 3);
         attached_neighbors(level, s, pos);
         level.schedule_tick(pos, block_id(s), self.ticks, 0);
@@ -220,15 +228,23 @@ impl Button {
                         pos[2] as f64 + 1.0,
                     ],
                 )
-                .iter()
+                .into_iter()
                 .find(|e| is_arrow(&e.kind))
-                .map(|e| e.id)
         } else {
             None
         };
         let pressed = arrow.is_some();
         let was = state::flag(s, "powered");
+        if !was
+            && let Some(a) = &arrow
+            && crate::plugin::trigger(a, pos)
+        {
+            return;
+        }
         if pressed != was {
+            if !crate::plugin::switches(pos, pressed) {
+                return;
+            }
             set_block(level, pos, state::with_flag(s, "powered", pressed), 3);
             attached_neighbors(level, s, pos);
             let (name, pitch) = if pressed {
@@ -237,7 +253,7 @@ impl Button {
                 (self.off, 0.5)
             };
             level.sound(center(pos), name, 0.3, pitch);
-            crate::game_event(level, activation(pressed), pos, arrow, None);
+            crate::game_event(level, activation(pressed), pos, arrow.map(|a| a.id), None);
         }
         if pressed {
             level.schedule_tick(pos, block_id(s), self.ticks, 0);
@@ -319,6 +335,17 @@ impl Behaviour for Button {
         shot: &Shot<'_>,
     ) {
         if self.arrows && is_arrow(shot.kind) && !state::flag(s, "powered") {
+            let arrow = shot.id.map(|id| EntityRef {
+                id,
+                kind: shot.kind.to_owned(),
+                pos: shot.at,
+                living: false,
+                spectator: false,
+                ignores_triggers: false,
+            });
+            if arrow.is_some_and(|a| crate::plugin::trigger(&a, pos)) {
+                return;
+            }
             self.press(level, s, pos, None);
         }
     }
@@ -413,7 +440,8 @@ impl Plate {
         if self.weighted() { 10 } else { 20 }
     }
 
-    fn strength(&self, level: &dyn Level, pos: Pos) -> i32 {
+    // Plugins decide for each entity when the plate turns on. Weighted plates always ask.
+    fn strength(&self, level: &dyn Level, pos: Pos, was: bool) -> i32 {
         let min = [
             pos[0] as f64 + 0.0625,
             pos[1] as f64,
@@ -424,12 +452,18 @@ impl Plate {
             pos[1] as f64 + 0.25,
             pos[2] as f64 + 0.9375,
         ];
-        let count = level
-            .entities_in_box(min, max)
+        let asks = (self.weighted() || !was) && crate::plugin::listening(kinds::PHYSICAL);
+        let found = level.entities_in_box(min, max);
+        let mut on = found
             .iter()
             .filter(|e| !e.spectator && !e.ignores_triggers)
             .filter(|e| self.sensitivity != Sensitivity::Mobs || e.living)
-            .count() as i32;
+            .filter(|e| !asks || !crate::plugin::trigger(e, pos));
+        let count = if self.weighted() {
+            on.count() as i32
+        } else {
+            i32::from(on.next().is_some())
+        };
         match self.sensitivity {
             Sensitivity::Weighted(max_weight) => {
                 let count = count.min(max_weight);
@@ -451,8 +485,11 @@ impl Plate {
     }
 
     fn check_pressed(&self, level: &mut dyn Level, pos: Pos, s: u32, old: i32, by: Option<i32>) {
-        let signal = self.strength(level, pos);
         let was = old > 0;
+        let mut signal = self.strength(level, pos, was);
+        if was != (signal > 0) {
+            signal = crate::plugin::current(pos, old, signal);
+        }
         let is = signal > 0;
         if old != signal {
             set_block(level, pos, self.with_signal(s, signal), 2);
@@ -627,8 +664,9 @@ fn update_daylight(level: &mut dyn Level, s: u32, pos: Pos) {
         angle += (offset - angle) * 0.2;
         target = (target as f32 * angle.cos()).round() as i32;
     }
-    let target = target.clamp(0, 15);
-    if state::int(s, "power") != target {
+    let old = state::int(s, "power");
+    let target = crate::plugin::current(pos, old, target.clamp(0, 15));
+    if old != target {
         set_block(level, pos, state::with_int(s, "power", target), 3);
     }
 }
@@ -822,6 +860,12 @@ fn tripwire_check(level: &mut dyn Level, pos: Pos, entities: &[EntityRef]) {
     }
     let was = state::flag(s, "powered");
     let should = entities.iter().any(|e| !e.ignores_triggers);
+    if should && !was {
+        let mut touching = entities.iter().filter(|e| !e.ignores_triggers);
+        if touching.all(|e| crate::plugin::trigger(e, pos)) {
+            return;
+        }
+    }
     if should != was {
         let new = state::with_flag(s, "powered", should);
         set_block(level, pos, new, 3);
@@ -1004,6 +1048,9 @@ fn hook_calculate(
     }
     attached &= receiver > 1;
     powered &= attached;
+    if powered != was_powered && !crate::plugin::switches(pos, powered) && !destroyed {
+        return;
+    }
     let new = state::with_flag(
         state::with_flag(state::default_state(s), "attached", attached),
         "powered",
@@ -1140,6 +1187,7 @@ pub fn trapped_chest_viewers_changed(level: &mut dyn Level, pos: Pos, count: i32
         be.data.insert("OpenCount".into(), Tag::Int(count));
     }
     if old != count.clamp(0, 15) {
+        crate::plugin::current(pos, old, count.clamp(0, 15));
         let id = block_id(level.block(pos));
         update_neighbors_at(level, pos, id);
         update_neighbors_at(level, offset(pos, Dir::Down), id);

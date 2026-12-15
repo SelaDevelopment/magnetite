@@ -36,7 +36,6 @@ import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.block.FluidLevelChangeEvent;
@@ -119,7 +118,6 @@ import org.bukkit.event.player.PlayerItemMendEvent;
 import org.bukkit.event.player.PlayerLevelChangeEvent;
 import org.bukkit.event.player.PlayerLocaleChangeEvent;
 import org.bukkit.event.player.PlayerPickupItemEvent;
-import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerRecipeDiscoverEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -204,8 +202,6 @@ public enum GameEvent {
     BED_ENTER(35, PlayerBedEnterEvent::getHandlerList),
     /** Player arrived in another world. */
     CHANGED_WORLD(48, PlayerChangedWorldEvent::getHandlerList),
-    /** Player about to use a portal. */
-    PORTAL(49, PlayerPortalEvent::getHandlerList),
     /** A mob takes damage. */
     MOB_DAMAGE(50, EntityDamageEvent::getHandlerList),
     /** A mob dies. */
@@ -216,8 +212,6 @@ public enum GameEvent {
     CHUNK_LOAD(41, ChunkLoadEvent::getHandlerList),
     /** Chunk unloaded. */
     CHUNK_UNLOAD(42, ChunkUnloadEvent::getHandlerList),
-    /** Redstone power changed. */
-    BLOCK_REDSTONE(43, BlockRedstoneEvent::getHandlerList),
     /** Fluid flows to another block. */
     BLOCK_FROM_TO(44, BlockFromToEvent::getHandlerList),
     /** Fire burns a block. */

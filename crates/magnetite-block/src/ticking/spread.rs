@@ -9,6 +9,7 @@ mod spread_copper;
 mod spread_drip;
 #[path = "spread_eggs_amethyst.rs"]
 mod spread_eggs_amethyst;
+pub use spread_eggs_amethyst::tread_on_eggs;
 #[path = "spread_ice.rs"]
 mod spread_ice;
 #[cfg(test)]
@@ -469,6 +470,9 @@ pub(crate) fn fall_on_farmland(
     by: Option<&crate::level::EntityRef>,
 ) -> bool {
     if state::is(level.block(pos), "farmland") && (random_roll as f64) < fall_distance - 0.5 {
+        if by.is_some_and(|e| crate::plugin::trigger(e, pos)) {
+            return false;
+        }
         // The entity must be allowed to turn the farmland into dirt.
         if let Some(e) =
             by.filter(|_| crate::plugin::listening(crate::plugin::kinds::ENTITY_CHANGE_BLOCK))

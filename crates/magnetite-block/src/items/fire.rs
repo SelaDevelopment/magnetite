@@ -64,7 +64,10 @@ pub(super) fn flint_and_steel(
     }
     level.sound(center(at), "minecraft:item.flintandsteel.use", 1.0, pitch);
     let fire = crate::ticking::fire_state(level, at);
-    crate::set_block(level, at, fire, flags::ALL_IMMEDIATE);
+    let by = ctx.player;
+    crate::plugin::lit_by(by, || {
+        crate::set_block(level, at, fire, flags::ALL_IMMEDIATE);
+    });
     crate::game_event(
         level,
         crate::GameEvent::BlockPlace,
@@ -104,7 +107,9 @@ pub(super) fn fire_charge(
             }
             level.sound(center(at), "minecraft:item.firecharge.use", 1.0, pitch);
             let fire = crate::ticking::fire_state(level, at);
-            crate::set_block(level, at, fire, flags::ALL);
+            crate::plugin::lit_by(ctx.player, || {
+                crate::set_block(level, at, fire, flags::ALL);
+            });
             crate::game_event(
                 level,
                 crate::GameEvent::BlockPlace,

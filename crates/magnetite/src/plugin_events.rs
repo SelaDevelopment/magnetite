@@ -564,6 +564,8 @@ pub(crate) mod cause {
     pub const ENDER_PEARL: i32 = 1;
     pub const CONSUMABLE_EFFECT: i32 = 2;
     pub const SPECTATE: i32 = 3;
+    pub const NETHER_PORTAL: i32 = 4;
+    pub const END_PORTAL: i32 = 5;
 }
 
 /// The teleport event. None when cancelled.
@@ -1063,16 +1065,6 @@ pub(crate) fn changed_world(id: i32, from: u8) {
     });
 }
 
-/// A player about to use a portal. True when cancelled.
-pub(crate) fn portal(id: i32, from: u8, to: u8, kind: i32, pos: [f64; 3]) -> bool {
-    cancelled(ev::PORTAL, |w| {
-        w.int(id).int(i32::from(from)).int(i32::from(to)).int(kind);
-        for c in pos {
-            w.double(c);
-        }
-    })
-}
-
 /// A piston move. True when cancelled.
 pub(crate) fn piston(
     dim: u8,
@@ -1119,18 +1111,8 @@ pub(crate) fn pickup(
     }
 }
 
-/// Block flow, burn, leaf decay and wire power events. True when cancelled.
+/// Block flow, burn and leaf decay events. True when cancelled.
 pub(crate) fn block_event(dim: u8, kind: u16, pos: [i32; 3], other: [i32; 3]) -> bool {
-    if kind == ev::BLOCK_REDSTONE {
-        let Some(v) = fire(kind, |w| {
-            w.int(i32::from(dim));
-            w.int(pos[0]).int(pos[1]).int(pos[2]);
-            w.int(other[0]).int(other[1]);
-        }) else {
-            return false;
-        };
-        return v.reader().int().is_some_and(|now| now != other[1]);
-    }
     cancelled(kind, |w| {
         w.int(i32::from(dim));
         w.int(pos[0]).int(pos[1]).int(pos[2]);

@@ -165,8 +165,8 @@ fn update_power_strength(level: &mut dyn Level, pos: Pos, state: u32) {
     if old == target {
         return;
     }
-    // Plugins may veto the change.
-    if level.plugin_event(43, pos, [old, target, 0]) {
+    let target = crate::plugin::current(pos, old, target);
+    if old == target {
         return;
     }
     if level.block(pos) == state {

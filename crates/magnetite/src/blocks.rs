@@ -946,13 +946,15 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
                 && s.z + hw >= min[2]
                 && s.z - hw <= max[2];
             if inside {
+                // Safe because entities do not change while block code runs.
+                let e = unsafe { store.get_shared(id) };
                 out.push(magnetite_block::EntityRef {
                     id,
                     kind: kind.name.to_owned(),
                     pos: [s.x, s.y, s.z],
                     living: kind.is_living(),
-                    spectator: false,
-                    ignores_triggers: false,
+                    spectator: e.is_some_and(crate::survival::is_spectator),
+                    ignores_triggers: e.is_some_and(ignores_triggers),
                 });
             }
         }
@@ -1162,11 +1164,43 @@ fn block_pos(p: Pos) -> BlockPos {
 }
 
 // What one entity found under and in it for the block hooks.
+// Entities no pressure plate or tripwire reacts to.
+fn ignores_triggers(e: &crate::game::GameEntity) -> bool {
+    matches!(
+        e.kind.name,
+        "minecraft:bat"
+            | "minecraft:marker"
+            | "minecraft:interaction"
+            | "minecraft:ominous_item_spawner"
+            | "minecraft:block_display"
+            | "minecraft:item_display"
+            | "minecraft:text_display"
+    ) || e.is_marker()
+}
+
+// Whether an entity is low or high enough to touch a tripwire. Other blocks fill their space.
+fn reaches(state: u32, pos: Pos, feet: f64, top: f64) -> bool {
+    if !magnetite_block::state::is(state, "minecraft:tripwire") {
+        return true;
+    }
+    let (lo, hi) = if magnetite_block::state::flag(state, "attached") {
+        (1.0 / 16.0, 2.5 / 16.0)
+    } else {
+        (0.0, 8.0 / 16.0)
+    };
+    let y = f64::from(pos[1]);
+    feet < y + hi && top > y + lo
+}
+
 #[derive(Default)]
 struct HookScan {
-    ore: Option<Pos>,
-    sculk: Option<(Pos, magnetite_entity::gameevent::Source, [f64; 3], bool)>,
-    hit: Option<(Pos, magnetite_block::EntityRef)>,
+    ore: Option<(Pos, magnetite_block::EntityRef)>,
+    sculk: Option<(
+        Pos,
+        magnetite_entity::gameevent::Source,
+        magnetite_block::EntityRef,
+    )>,
+    hits: Vec<(Pos, magnetite_block::EntityRef)>,
 }
 
 impl Game {
@@ -1544,67 +1578,84 @@ impl Game {
             if !s.alive {
                 return None;
             }
+            let kind = magnetite_data::entities::by_id(s.kind)?;
+            let spectator = crate::survival::is_spectator(e);
+            let me = || magnetite_block::EntityRef {
+                id,
+                kind: kind.name.to_owned(),
+                pos: [s.x, s.y, s.z],
+                living: kind.is_living(),
+                spectator,
+                ignores_triggers: ignores_triggers(e),
+            };
             let mut f = HookScan::default();
-            let pos = [
+            let below = [
                 s.x.floor() as i32,
-                (s.y + 0.001).floor() as i32,
+                (s.y - 0.001).floor() as i32,
                 s.z.floor() as i32,
             ];
-            let below = [pos[0], (s.y - 0.001).floor() as i32, pos[2]];
             if world.chunk_loaded(chunk_of(below)) {
                 let b = world.state(below);
-                if magnetite_block::state::name(b).ends_with("redstone_ore") {
-                    f.ore = Some(below);
+                let careful = e.player().is_some_and(|p| {
+                    p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
+                        & crate::host::flag::SNEAKING
+                        != 0
+                });
+                if s.on_ground
+                    && !careful
+                    && magnetite_block::state::name(b).ends_with("redstone_ore")
+                {
+                    f.ore = Some((below, me()));
                 }
                 if s.on_ground && crate::gameevents::is_step_listener(b) {
-                    let warden = e.kind.name == "minecraft:warden";
-                    f.sculk = Some((
-                        below,
-                        crate::gameevents::source_of(e),
-                        [s.x, s.y, s.z],
-                        warden,
-                    ));
+                    f.sculk = Some((below, crate::gameevents::source_of(e), me()));
                 }
             }
-            if world.chunk_loaded(chunk_of(pos)) {
-                let state = world.state(pos);
-                if magnetite_block::behaviour(state).is_entity_sensitive(state)
-                    && let Some(kind) = magnetite_data::entities::by_id(s.kind)
-                {
-                    f.hit = Some((
-                        pos,
-                        magnetite_block::EntityRef {
-                            id,
-                            kind: kind.name.to_owned(),
-                            pos: [s.x, s.y, s.z],
-                            living: kind.is_living(),
-                            spectator: false,
-                            ignores_triggers: false,
-                        },
-                    ));
+            let hw = f64::from(s.size.width) / 2.0 - 1.0e-5;
+            let low = [s.x - hw, s.y + 1.0e-5, s.z - hw].map(|v| v.floor() as i32);
+            let top = s.y + f64::from(s.size.height) - 1.0e-5;
+            let high = [s.x + hw, top, s.z + hw].map(|v| v.floor() as i32);
+            for x in low[0]..=high[0] {
+                for y in low[1]..=high[1] {
+                    for z in low[2]..=high[2] {
+                        let state = world.state([x, y, z]);
+                        if state == 0
+                            || !magnetite_block::behaviour(state).is_entity_sensitive(state)
+                        {
+                            continue;
+                        }
+                        // A leaf only gives way under what stands on it.
+                        let leaf = magnetite_block::state::is(state, "minecraft:big_dripleaf");
+                        if (s.on_ground || !leaf) && reaches(state, [x, y, z], s.y, top) {
+                            f.hits.push(([x, y, z], me()));
+                        }
+                    }
                 }
             }
-            (f.ore.is_some() || f.sculk.is_some() || f.hit.is_some()).then_some(f)
+            (f.ore.is_some() || f.sculk.is_some() || !f.hits.is_empty()).then_some(f)
         });
         let mut hits: Vec<(Pos, magnetite_block::EntityRef)> = Vec::new();
-        let mut ores: Vec<Pos> = Vec::new();
-        let mut sculk: Vec<(Pos, magnetite_entity::gameevent::Source, [f64; 3], bool)> = Vec::new();
+        let mut ores = Vec::new();
+        let mut sculk = Vec::new();
         for f in found {
             ores.extend(f.ore);
             sculk.extend(f.sculk);
-            hits.extend(f.hit);
+            hits.extend(f.hits);
         }
         if hits.is_empty() && ores.is_empty() && sculk.is_empty() {
             return;
         }
         self.with_level(|level| {
-            for p in &ores {
-                magnetite_block::redstone::step_on_ore(level, *p);
+            for (p, e) in &ores {
+                magnetite_block::redstone::step_on_ore(level, *p, e);
             }
-            for (p, src, at, warden) in &sculk {
-                crate::gameevents::step_on(level, *p, src, *at, *warden);
+            for (p, src, e) in &sculk {
+                crate::gameevents::step_on(level, *p, src, e);
             }
             for (pos, e) in &hits {
+                if magnetite_block::plugin::inside(e, *pos) {
+                    continue;
+                }
                 let s = level.block(*pos);
                 magnetite_block::behaviour(s).entity_inside(level, s, *pos, e);
             }
@@ -1938,3 +1989,7 @@ impl Game {
         crate::tick_detail::count(crate::tick_detail::Part::NearSends, n);
     }
 }
+
+#[cfg(test)]
+#[path = "block_touch_tests.rs"]
+mod touch_tests;

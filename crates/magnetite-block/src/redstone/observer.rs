@@ -35,6 +35,9 @@ impl Behaviour for Observer {
     }
 
     fn tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
+        if !crate::plugin::switches_fully(pos, !state::flag(s, "powered")) {
+            return;
+        }
         if state::flag(s, "powered") {
             set_block(level, pos, state::with_flag(s, "powered", false), 2);
         } else {

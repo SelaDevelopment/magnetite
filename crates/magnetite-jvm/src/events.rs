@@ -56,8 +56,6 @@ pub const WORLD_SAVE: u16 = 40;
 pub const CHUNK_LOAD: u16 = 41;
 /// Chunk unloaded.
 pub const CHUNK_UNLOAD: u16 = 42;
-/// Redstone power changed.
-pub const BLOCK_REDSTONE: u16 = 43;
 /// Fluid or dragon egg flows to another block.
 pub const BLOCK_FROM_TO: u16 = 44;
 /// Fire burns a block.
@@ -67,8 +65,6 @@ pub const LEAVES_DECAY: u16 = 46;
 pub const PISTON: u16 = 47;
 /// Player arrived in another world.
 pub const CHANGED_WORLD: u16 = 48;
-/// Player is about to use a portal.
-pub const PORTAL: u16 = 49;
 /// A mob or thing takes damage.
 pub const MOB_DAMAGE: u16 = 50;
 /// A crafting grid changed and the result was computed.

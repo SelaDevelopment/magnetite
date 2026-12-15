@@ -598,6 +598,25 @@ fn fire_in_an_obsidian_frame_lights_a_portal() {
 }
 
 #[test]
+fn plugins_see_a_portal_before_it_is_lit() {
+    use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
+    fake::listen();
+    fake::answer(ids::WORLD_CHANGE, vec![CANCELLED]);
+    let mut l = Mem::new();
+    obsidian_frame(&mut l);
+    crate::plugin::lit_by(9, || {
+        set_block(&mut l, [1, 2, 0], default_of("minecraft:fire"), flags::ALL);
+    });
+    fake::clear_answers();
+    assert!(!state::is(l.block([1, 3, 0]), "minecraft:nether_portal"));
+    let fired = fake::fired();
+    let portal = fired.iter().find(|f| f.0 == ids::WORLD_CHANGE);
+    let mut r = fake::read(&portal.expect("a portal event").1);
+    assert_eq!((r.int(), r.str().as_deref()), (Some(1), Some("FIRE")));
+    assert_eq!((r.int(), r.int()), (Some(9), Some(10 + 6)));
+}
+
+#[test]
 fn fire_outside_a_frame_makes_no_portal() {
     let mut l = Mem::new();
     obsidian_frame(&mut l);

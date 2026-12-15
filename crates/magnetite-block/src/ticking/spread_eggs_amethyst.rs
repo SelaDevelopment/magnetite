@@ -2,12 +2,12 @@
 
 use super::{full_face, is_water_source, remove_block};
 use crate::behaviour::{Behaviour, PlaceContext};
-use crate::level::{Dir, Level, Pos, center, flags, offset};
+use crate::level::{Dir, EntityRef, Level, Pos, center, flags, offset};
 use crate::plugin::kinds;
 use crate::state::{self, flag, int, is_air, with, with_flag, with_int};
 use crate::ticking::fluid::{fluid_at, fluid_of};
 use crate::ticking::util::{above, below, bid, in_tag, set};
-use crate::update::set_block;
+use crate::update::{destroy_block, set_block};
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::{Compound, Tag};
 
@@ -82,6 +82,24 @@ fn turtle_chance(level: &dyn Level) -> f32 {
 
 fn on_sand(level: &dyn Level, pos: Pos) -> bool {
     in_tag(level.block(below(pos)), "minecraft:sand")
+}
+
+/// An entity stands or lands on turtle eggs. One of them breaks with the odds of one in a number.
+pub fn tread_on_eggs(level: &mut dyn Level, pos: Pos, by: &EntityRef, odds: i32) {
+    let s = level.block(pos);
+    if !state::is(s, "turtle_egg") || level.next_int(odds) != 0 || crate::plugin::trigger(by, pos) {
+        return;
+    }
+    let pitch = 0.9 + level.next_float() * 0.2;
+    level.sound(center(pos), "minecraft:entity.turtle.egg_break", 0.7, pitch);
+    let eggs = int(s, "eggs");
+    if eggs <= 1 {
+        destroy_block(level, pos, false, flags::LIMIT);
+    } else {
+        set_block(level, pos, with_int(s, "eggs", eggs - 1), flags::CLIENTS);
+        crate::game_event(level, crate::GameEvent::BlockDestroy, pos, None, Some(s));
+        level.level_event(2001, pos, s as i32);
+    }
 }
 
 impl Behaviour for TurtleEgg {

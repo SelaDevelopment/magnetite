@@ -32,6 +32,8 @@ mod sculk_tests;
 pub(crate) mod testlevel;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod touch_tests;
 
 pub use consumers::{
     bell_shaking, crafter_front, crafter_signal, crafter_start_crafting, prime_tnt, ring_bell,

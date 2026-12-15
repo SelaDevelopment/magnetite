@@ -4,7 +4,7 @@ use super::data::{instrument, instrument_works_above};
 use super::has_neighbor_signal;
 use crate::asks::Primer;
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseAction, UseContext, UseResult};
-use crate::level::{Dir, Level, Pos, center, offset};
+use crate::level::{Dir, EntityRef, Level, Pos, center, offset};
 use crate::state::{self, block_id};
 use crate::update::{remove_block, set_block};
 use magnetite_nbt::{Compound, Tag};
@@ -42,14 +42,17 @@ impl Behaviour for Lamp {
         if lit != has_neighbor_signal(level, pos) {
             if lit {
                 level.schedule_tick(pos, block_id(s), 4, 0);
-            } else {
+            } else if crate::plugin::switches_fully(pos, true) {
                 set_block(level, pos, state::with_flag(s, "lit", true), 2);
             }
         }
     }
 
     fn tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
-        if state::flag(s, "lit") && !has_neighbor_signal(level, pos) {
+        if state::flag(s, "lit")
+            && !has_neighbor_signal(level, pos)
+            && crate::plugin::switches_fully(pos, false)
+        {
             set_block(level, pos, state::with_flag(s, "lit", false), 2);
         }
     }
@@ -762,9 +765,9 @@ fn light_ore(level: &mut dyn Level, s: u32, pos: Pos) {
 }
 
 /// An entity stepped on redstone ore.
-pub fn step_on_ore(level: &mut dyn Level, pos: Pos) {
+pub fn step_on_ore(level: &mut dyn Level, pos: Pos, by: &EntityRef) {
     let s = level.block(pos);
-    if state::name(s).ends_with("redstone_ore") {
+    if state::name(s).ends_with("redstone_ore") && !crate::plugin::trigger(by, pos) {
         light_ore(level, s, pos);
     }
 }

@@ -8,13 +8,9 @@ A plugin that loads without errors and still misses a feature often waits for on
 
 AsyncPlayerSendSuggestionsEvent, CommandRegisteredEvent.
 
-## com.destroystokyo.paper.event.entity
-
-EntityTeleportEndGatewayEvent.
-
 ## com.destroystokyo.paper.event.player
 
-IllegalPacketEvent, PlayerConnectionCloseEvent, PlayerHandshakeEvent, PlayerTeleportEndGatewayEvent.
+IllegalPacketEvent, PlayerConnectionCloseEvent, PlayerHandshakeEvent.
 
 ## com.destroystokyo.paper.event.profile
 
@@ -38,7 +34,7 @@ PlayerCodeOfConductSendEvent, PlayerConnectionInitialConfigureEvent, PlayerConne
 
 ## io.papermc.paper.event.entity
 
-ElderGuardianAppearanceEvent, EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityConstructEvent, EntityDamageItemEvent, EntityEffectTickEvent, EntityFertilizeEggEvent, EntityInsideBlockEvent, EntityLandEvent, EntityLungeEvent, EntityMoveEvent, EntityPortalReadyEvent, EntityPotentSulfurLaunchEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, PufferFishStateChangeEvent, ShulkerDuplicateEvent, SulfurCubeSwallowItemEvent, TameableDeathMessageEvent, WardenAngerChangeEvent, WaterBottleSplashEvent.
+ElderGuardianAppearanceEvent, EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityConstructEvent, EntityDamageItemEvent, EntityEffectTickEvent, EntityFertilizeEggEvent, EntityLandEvent, EntityLungeEvent, EntityMoveEvent, EntityPotentSulfurLaunchEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, PufferFishStateChangeEvent, ShulkerDuplicateEvent, SulfurCubeSwallowItemEvent, TameableDeathMessageEvent, WardenAngerChangeEvent, WaterBottleSplashEvent.
 
 ## io.papermc.paper.event.packet
 
@@ -74,7 +70,7 @@ UnknownCommandEvent.
 
 ## org.bukkit.event.entity
 
-ArrowBodyCountChangeEvent, BatToggleSleepEvent, EntityCreatePortalEvent, EntityInteractEvent, EntityPortalEnterEvent, EntityPortalEvent, EntityPortalExitEvent, HorseJumpEvent, StriderTemperatureChangeEvent, TrialSpawnerSpawnEvent.
+ArrowBodyCountChangeEvent, BatToggleSleepEvent, EntityCreatePortalEvent, HorseJumpEvent, StriderTemperatureChangeEvent, TrialSpawnerSpawnEvent.
 
 ## org.bukkit.event.inventory
 

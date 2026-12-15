@@ -349,7 +349,9 @@ mod tests {
         }
         let fired = fake::fired();
         assert!(!fired.is_empty(), "a roll that tramples asks plugins");
-        let mut r = fake::read(&fired[0].1);
+        assert_eq!(fired[0].0, ids::PHYSICAL);
+        assert_eq!(fired[1].0, ids::ENTITY_CHANGE_BLOCK);
+        let mut r = fake::read(&fired[1].1);
         assert_eq!(r.int(), Some(5));
         assert_eq!(r.str().as_deref(), Some("minecraft:cow"));
         r.double();

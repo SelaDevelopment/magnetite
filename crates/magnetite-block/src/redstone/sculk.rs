@@ -2,7 +2,7 @@
 
 use super::signal;
 use crate::behaviour::{Behaviour, PlaceContext};
-use crate::level::{Dir, Level, Pos, offset};
+use crate::level::{Dir, EntityRef, Level, Pos, offset};
 use crate::sculk::{block_center, listener_ready, send_vibration_particle};
 use crate::state::{self, block_id};
 use crate::update::{set_block, update_neighbors_at};
@@ -160,19 +160,19 @@ pub(crate) fn tick_listener(level: &mut dyn Level, pos: Pos) {
 }
 
 /// Forces a step vibration from an entity walking on a sensor.
-pub fn step_on(level: &mut dyn Level, pos: Pos, entity: &Source, at: [f64; 3], warden: bool) {
+pub fn step_on(level: &mut dyn Level, pos: Pos, entity: &Source, by: &EntityRef, warden: bool) {
     let s = level.block(pos);
     if is_sensor(s).is_none() || !can_activate(s) || warden {
         return;
     }
-    if !can_receive(level, pos, s, pos, GameEvent::Step) {
+    if !can_receive(level, pos, s, pos, GameEvent::Step) || crate::plugin::trigger(by, pos) {
         return;
     }
     let Some(be) = level.block_entity(pos) else {
         return;
     };
     let mut data = Vibrations::read(&be.data);
-    let e = Emission::new(GameEvent::Step, at).by(Some(*entity));
+    let e = Emission::new(GameEvent::Step, by.pos).by(Some(*entity));
     data.schedule(&e, block_center(pos), level.game_time());
     if let Some(be) = level.block_entity_quiet(pos) {
         data.write(&mut be.data);
@@ -187,6 +187,10 @@ fn activate(
     freq: i32,
     source: Option<Source>,
 ) {
+    let power = crate::plugin::current(pos, state::int(s, "power"), power);
+    if power <= 0 {
+        return;
+    }
     let cal = is_sensor(s) == Some(true);
     if let Some(be) = level.block_entity_quiet(pos) {
         be.data
@@ -263,6 +267,11 @@ impl Behaviour for Sensor {
     fn tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
         match phase(s) {
             "active" => {
+                let left = crate::plugin::current(pos, state::int(s, "power"), 0);
+                if left > 0 {
+                    set_block(level, pos, state::with_int(s, "power", left), 3);
+                    return;
+                }
                 let new =
                     state::with_int(state::with(s, "sculk_sensor_phase", "cooldown"), "power", 0);
                 set_block(level, pos, new, 3);

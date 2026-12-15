@@ -41,18 +41,42 @@ impl Shape {
     pub fn complete(&self) -> bool {
         self.valid() && self.count == self.width * self.height
     }
-    fn create(&self, level: &mut dyn Level) {
+    // The frame without its corners.
+    fn frame(&self) -> Vec<Pos> {
+        let at = |w: i32, h: i32| step(step(self.bottom_left, Dir::Up, h), self.right, w);
+        let mut out = Vec::new();
+        for w in 0..self.width {
+            out.extend([at(w, -1), at(w, self.height)]);
+        }
+        for h in 0..self.height {
+            out.extend([at(-1, h), at(self.width, h)]);
+        }
+        out
+    }
+    // False when a plugin cancelled the portal.
+    fn create(&self, level: &mut dyn Level) -> bool {
         let portal = with(
             state::default_of("minecraft:nether_portal"),
             "axis",
             self.axis,
         );
+        let mut inner = Vec::new();
         for w in 0..self.width {
             for h in 0..self.height {
-                let p = step(step(self.bottom_left, Dir::Up, h), self.right, w);
-                crate::update::set_block(level, p, portal, flags::CLIENTS | flags::KNOWN_SHAPE);
+                inner.push(step(step(self.bottom_left, Dir::Up, h), self.right, w));
             }
         }
+        if crate::plugin::listening(crate::plugin::kinds::WORLD_CHANGE) {
+            let frame = self.frame().into_iter().map(|p| (p, level.block(p)));
+            let blocks: Vec<_> = frame.chain(inner.iter().map(|p| (*p, portal))).collect();
+            if crate::plugin::portal("FIRE", crate::plugin::lighter(), &blocks) {
+                return false;
+            }
+        }
+        for p in inner {
+            crate::update::set_block(level, p, portal, flags::CLIENTS | flags::KNOWN_SHAPE);
+        }
+        true
     }
 }
 
@@ -144,8 +168,7 @@ pub fn light_portal(level: &mut dyn Level, pos: Pos) -> bool {
     for axis in ["x", "z"] {
         let s = find_any(level, pos, axis);
         if s.valid() && s.count == 0 {
-            s.create(level);
-            return true;
+            return s.create(level);
         }
     }
     false

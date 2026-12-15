@@ -1,6 +1,6 @@
 // Plugin events of block code through the hooks of magnetite-entity.
 
-use crate::level::{Level, Pos};
+use crate::level::{EntityRef, Level, Pos};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 
 pub use magnetite_entity::plugin_hooks::ids as kinds;
@@ -190,6 +190,69 @@ pub fn entity_change_block(by: Who<'_>, pos: Pos, state: u32) -> bool {
     hooks::cancelled(ids::ENTITY_CHANGE_BLOCK, |p| {
         p.entity(by.id, by.kind, by.pos).pos(pos).int(state as i32);
     })
+}
+
+/// The power of a block is about to change. Returns the power to use.
+pub fn current(pos: Pos, old: i32, new: i32) -> i32 {
+    if old == new {
+        return new;
+    }
+    hooks::fire(ids::BLOCK_REDSTONE, |p| {
+        p.pos(pos).int(old).int(new);
+    })
+    .and_then(|mut a| a.int())
+    .map_or(new, |v| v.clamp(0, 15))
+}
+
+/// Whether plugins let a block turn on or off.
+pub fn switches(pos: Pos, on: bool) -> bool {
+    let (old, new) = if on { (0, 15) } else { (15, 0) };
+    (current(pos, old, new) > 0) == on
+}
+
+/// Whether plugins let a block go to full power or to none.
+pub fn switches_fully(pos: Pos, on: bool) -> bool {
+    let (old, new) = if on { (0, 15) } else { (15, 0) };
+    current(pos, old, new) == new
+}
+
+/// An entity is about to trigger a block by touching it. True when cancelled.
+pub fn trigger(by: &EntityRef, pos: Pos) -> bool {
+    hooks::cancelled(ids::PHYSICAL, |p| {
+        p.entity(by.id, &by.kind, by.pos).pos(pos);
+    })
+}
+
+/// An entity stands in a block that does something to it. True when cancelled.
+pub fn inside(by: &EntityRef, pos: Pos) -> bool {
+    hooks::cancelled(ids::INSIDE_BLOCK, |p| {
+        p.entity(by.id, &by.kind, by.pos).pos(pos);
+    })
+}
+
+/// A portal or the end platform is about to be built. True when cancelled.
+pub fn portal(reason: &str, by: i32, blocks: &[(Pos, u32)]) -> bool {
+    let head = |p: &mut hooks::Payload| {
+        p.int(1).str(reason).int(by);
+    };
+    block_list(ids::WORLD_CHANGE, head, blocks).is_none()
+}
+
+thread_local! {
+    static LIGHTER: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+}
+
+/// The entity that lights the fire block code on this thread places right now.
+pub fn lighter() -> i32 {
+    LIGHTER.with(std::cell::Cell::get)
+}
+
+/// Runs block code for an entity that lights a fire.
+pub fn lit_by<R>(id: i32, f: impl FnOnce() -> R) -> R {
+    let old = LIGHTER.with(|c| c.replace(id));
+    let out = f();
+    LIGHTER.with(|c| c.set(old));
+    out
 }
 
 /// Who grows a feature.

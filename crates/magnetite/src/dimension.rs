@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity, run_tiles, teleport};
 use crate::life_events::Respawning;
 use crate::native_plugins::Stage;
+use crate::portal_hooks::{self, Exit};
 use crate::view::Outgoing;
 use magnetite_anvil::ChunkStorage;
 use magnetite_api::tick::Phase;
@@ -87,6 +88,13 @@ pub(crate) enum PortalKind {
     Nether,
     End,
     Gateway,
+}
+
+impl PortalKind {
+    // Number of the kind in plugin events.
+    fn code(self) -> i32 {
+        self as i32
+    }
 }
 
 /// Portal progress of one entity.
@@ -758,19 +766,26 @@ impl Game {
     }
 
     /// Builds a portal.
-    fn create_portal(&mut self, origin: [i32; 3], axis: usize) -> Option<[i32; 3]> {
+    fn create_portal(
+        &mut self,
+        id: i32,
+        origin: [i32; 3],
+        axis: usize,
+        room: i32,
+    ) -> Option<[i32; 3]> {
         use magnetite_block::{flags, set_block};
+        let mut solid: Vec<([i32; 3], u32)> = Vec::new();
         let dir = if axis == 0 { [1, 0] } else { [0, 1] };
         // Clockwise seen from above.
         let cw = if axis == 0 { [0, 1] } else { [-1, 0] };
         let (min_y, max_y) = y_range(self.dims.active);
         let max_placeable = max_y.min(min_y + logical_height(self.dims.active) - 1);
-        self.load_square([origin[0], origin[2]], 17);
+        self.load_square([origin[0], origin[2]], room + 1);
         let mut full: Option<([i32; 3], f64)> = None;
         let mut partial: Option<([i32; 3], f64)> = None;
         let dist =
             |p: [i32; 3]| -> f64 { (0..3).map(|i| ((p[i] - origin[i]) as f64).powi(2)).sum() };
-        for off in spiral(16) {
+        for off in spiral(room) {
             let (x, z) = (origin[0] + off[0], origin[2] + off[1]);
             let height = max_placeable.min(self.motion_blocking_y(x, z));
             let mut y = height;
@@ -817,21 +832,18 @@ impl Game {
                     origin[2] - dir[1],
                 ];
                 let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
-                self.with_level(|level| {
-                    for b in -1..2 {
-                        for w in 0..2 {
-                            for h in -1..3 {
-                                let at = [
-                                    p[0] + w * dir[0] + b * cw[0],
-                                    p[1] + h,
-                                    p[2] + w * dir[1] + b * cw[1],
-                                ];
-                                let st = if h < 0 { obsidian } else { 0 };
-                                set_block(level, at, st, flags::ALL);
-                            }
+                for b in -1..2 {
+                    for w in 0..2 {
+                        for h in -1..3 {
+                            let at = [
+                                p[0] + w * dir[0] + b * cw[0],
+                                p[1] + h,
+                                p[2] + w * dir[1] + b * cw[1],
+                            ];
+                            solid.push((at, if h < 0 { obsidian } else { 0 }));
                         }
                     }
-                });
+                }
                 p
             }
         };
@@ -841,37 +853,39 @@ impl Game {
             "axis",
             if axis == 0 { "x" } else { "z" },
         );
+        let at = |w: i32, h: i32| {
+            [
+                corner[0] + w * dir[0],
+                corner[1] + h,
+                corner[2] + w * dir[1],
+            ]
+        };
+        for w in -1..3 {
+            for h in -1..4 {
+                if w == -1 || w == 2 || h == -1 || h == 3 {
+                    solid.push((at(w, h), obsidian));
+                }
+            }
+        }
+        let inner = (0..2).flat_map(|w| (0..3).map(move |h| (at(w, h), portal)));
+        let inner: Vec<_> = inner.collect();
+        let whole: Vec<_> = solid.iter().chain(&inner).copied().collect();
         self.with_level(|level| {
-            for w in -1..3 {
-                for h in -1..4 {
-                    if w == -1 || w == 2 || h == -1 || h == 3 {
-                        let at = [
-                            corner[0] + w * dir[0],
-                            corner[1] + h,
-                            corner[2] + w * dir[1],
-                        ];
-                        set_block(level, at, obsidian, flags::ALL);
-                    }
-                }
+            if magnetite_block::plugin::portal("NETHER_PAIR", id, &whole) {
+                return None;
             }
-            for w in 0..2 {
-                for h in 0..3 {
-                    let at = [
-                        corner[0] + w * dir[0],
-                        corner[1] + h,
-                        corner[2] + w * dir[1],
-                    ];
-                    set_block(level, at, portal, flags::CLIENTS | flags::KNOWN_SHAPE);
-                }
+            for (p, s) in solid {
+                set_block(level, p, s, flags::ALL);
             }
-        });
-        Some(corner)
+            for (p, s) in inner {
+                set_block(level, p, s, flags::CLIENTS | flags::KNOWN_SHAPE);
+            }
+            Some(corner)
+        })
     }
 
     /// Where an entity arrives through a nether portal.
-    fn nether_arrival(&mut self, id: i32, entry: [i32; 3]) -> Option<Arrival> {
-        let from = self.dims.active;
-        let to = if from == NETHER { OVERWORLD } else { NETHER };
+    fn nether_arrival(&mut self, id: i32, entry: [i32; 3], exit: &Exit) -> Option<Arrival> {
         let e = self.ent(id)?;
         let pos = [e.pos.x, e.pos.y, e.pos.z];
         let size = e.size();
@@ -905,27 +919,21 @@ impl Game {
             }
             None => [0.5, 0.0, 0.0],
         };
-        let scale = magnetite_data::dims::type_of(from).coordinate_scale
-            / magnetite_data::dims::type_of(to).coordinate_scale;
-        const LIMIT: f64 = 29_999_872.0;
-        let approx = [
-            (pos[0] * scale).clamp(-LIMIT, LIMIT).floor() as i32,
-            pos[1].floor() as i32,
-            (pos[2] * scale).clamp(-LIMIT, LIMIT).floor() as i32,
-        ];
-        let to_nether = to == NETHER;
+        let approx = [exit.at[0], exit.at[1], exit.at[2]].map(|v| v.floor() as i32);
+        let spectator = crate::survival::is_spectator(e);
         // Everything below happens in the exit world.
-        if !self.enter(to) {
+        if !self.enter(exit.dim) {
             return None;
         }
-        let radius = if to_nether { 16 } else { 128 };
-        let found = self.find_portal(approx, radius);
+        let found = self.find_portal(approx, exit.search);
         let (corner, w, h) = if let Some(p) = found {
             let st = self.bs(p);
             let (c, w, h) = largest_rectangle(p, axis_of(st), 21, &|q| self.bs(q) == st);
             (c, w, h)
+        } else if exit.create && !spectator {
+            (self.create_portal(id, approx, entry_axis, exit.room)?, 2, 3)
         } else {
-            (self.create_portal(approx, entry_axis)?, 2, 3)
+            return None;
         };
         let bottom_state = self.bs(corner);
         let axis_here = if magnetite_block::state::has(bottom_state, "axis") {
@@ -940,7 +948,7 @@ impl Game {
         let x = corner[0] as f64 + if aligned { right } else { fwd };
         let z = corner[2] as f64 + if aligned { fwd } else { right };
         Some(Arrival {
-            dim: to,
+            dim: exit.dim,
             pos: [x, corner[1] as f64 + up, z],
             yaw: if entry_axis == axis_here { 0.0 } else { 90.0 },
             pitch: 0.0,
@@ -948,27 +956,55 @@ impl Game {
         })
     }
 
-    /// Where an entity arrives through an end portal.
-    fn end_arrival(&mut self, id: i32) -> Option<Arrival> {
-        if self.dims.active != END {
-            if !self.enter(END) {
-                return None;
-            }
-            self.make_end_platform();
-            let player = self.ent(id).is_some_and(|e| e.is_player());
-            return Some(Arrival {
-                dim: END,
-                pos: [
-                    END_SPAWN[0] as f64 + 0.5,
-                    END_SPAWN[1] as f64 - if player { 1.0 } else { 0.0 },
-                    END_SPAWN[2] as f64 + 0.5,
-                ],
-                yaw: 90.0,
-                pitch: 0.0,
-                keep: 3,
-            });
+    // Where a nether portal leads before a portal is looked for.
+    fn nether_exit(&self, e: &GameEntity, to: u8) -> Exit {
+        let from = self.dims.active;
+        let scale = magnetite_data::dims::type_of(from).coordinate_scale
+            / magnetite_data::dims::type_of(to).coordinate_scale;
+        let inside = |v: f64, lo: f64, hi: f64| v.clamp(lo, (hi - 1.0e-5).max(lo));
+        let (mut x, mut z) = (e.pos.x * scale, e.pos.z * scale);
+        if let Some(b) = self.world.cmd.border_of(name(to)) {
+            x = inside(x, b.min_x(), b.max_x());
+            z = inside(z, b.min_z(), b.max_z());
         }
-        // Leaving the end goes to the respawn point.
+        let nether = magnetite_data::dims::type_of(to).coordinate_scale > 1.0;
+        Exit {
+            dim: to,
+            at: [x.floor(), e.pos.y.floor(), z.floor(), 0.0, 0.0],
+            search: if nether { 16 } else { 128 },
+            create: true,
+            room: 16,
+        }
+    }
+
+    // Where an end portal leads. Mobs that leave the end go to the world spawn.
+    fn end_exit(&mut self, player: bool, to: u8) -> Exit {
+        let at = if to == END {
+            [
+                f64::from(END_SPAWN[0]) + 0.5,
+                f64::from(END_SPAWN[1]) - if player { 1.0 } else { 0.0 },
+                f64::from(END_SPAWN[2]) + 0.5,
+                90.0,
+                0.0,
+            ]
+        } else {
+            let here = self.dims.active;
+            let spawn = self.with_dim(to, |g| crate::survival::respawn_position(g, &None));
+            self.enter(here);
+            let (p, angle, _) = spawn.unwrap_or(([0.5, 80.0, 0.5], 0.0, false));
+            [p[0], p[1], p[2], f64::from(angle), 0.0]
+        };
+        Exit {
+            dim: to,
+            at,
+            search: 0,
+            create: true,
+            room: 0,
+        }
+    }
+
+    // A player leaves the end for its respawn point.
+    fn leave_end(&mut self, id: i32) -> Option<Arrival> {
         let (dim, pos, angle, missing) = self.respawn_target(id);
         if missing && let Some(p) = self.ent(id).and_then(|e| e.player()) {
             p.link.send(&GameEvent {
@@ -976,13 +1012,37 @@ impl Game {
                 param: 0.0,
             });
         }
-        Some(Arrival {
+        let saved = self
+            .entities
+            .get_mut(id)
+            .and_then(crate::survival::state)
+            .is_some_and(|s| s.spawn.is_some());
+        let mut at = Respawning {
             dim,
             pos,
             yaw: angle,
             pitch: 0.0,
+            bed: saved && !missing,
+            anchor: false,
+            reason: "END_PORTAL",
+        };
+        if let Some(moved) = crate::plugin_events::respawn(id, &at)
+            && self.worlds.contains(moved.dim)
+        {
+            at = moved;
+        }
+        Some(self.facing(id, at.dim, at.pos, [at.yaw, at.pitch]))
+    }
+
+    // An arrival that looks in a fixed direction.
+    fn facing(&self, id: i32, dim: u8, pos: [f64; 3], rot: [f32; 2]) -> Arrival {
+        Arrival {
+            dim,
+            pos,
+            yaw: self.ent(id).map_or(0.0, |e| rot[0] - e.yaw),
+            pitch: rot[1],
             keep: 3,
-        })
+        }
     }
 
     /// Dimension, position, angle and whether the saved point was invalid.
@@ -1016,7 +1076,7 @@ impl Game {
     }
 
     /// Obsidian platform of the end spawn.
-    pub(crate) fn make_end_platform(&mut self) {
+    pub(crate) fn make_end_platform(&mut self, id: i32) {
         use magnetite_block::{destroy_block, flags, set_block};
         let origin = [END_SPAWN[0], END_SPAWN[1] - 1, END_SPAWN[2]];
         for dx in -2..=2 {
@@ -1026,17 +1086,22 @@ impl Game {
         }
         let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
         self.with_level(|level| {
+            let mut blocks = Vec::new();
             for dz in -2..=2 {
                 for dx in -2..=2 {
                     for dy in -1..3 {
                         let p = [origin[0] + dx, origin[1] + dy, origin[2] + dz];
-                        let want = if dy == -1 { obsidian } else { 0 };
-                        if level.block(p) != want {
-                            destroy_block(level, p, true, flags::LIMIT);
-                            set_block(level, p, want, flags::ALL);
-                        }
+                        blocks.push((p, if dy == -1 { obsidian } else { 0 }));
                     }
                 }
+            }
+            blocks.retain(|(p, want)| level.block(*p) != *want);
+            if magnetite_block::plugin::portal("END_PLATFORM", id, &blocks) {
+                return;
+            }
+            for (p, want) in blocks {
+                destroy_block(level, p, true, flags::LIMIT);
+                set_block(level, p, want, flags::ALL);
             }
         });
     }
@@ -1120,6 +1185,7 @@ impl Game {
             }
             if let Some((kind, at)) = touch
                 && !won
+                && !portal_hooks::enter(e, kind.code(), at)
             {
                 if p.cooldown > 0 {
                     p.cooldown = delay;
@@ -1178,45 +1244,99 @@ impl Game {
             });
             return;
         }
-        let arrival = match kind {
-            PortalKind::Nether => self.nether_arrival(id, entry),
-            PortalKind::End => self.end_arrival(id),
-            PortalKind::Gateway => self.gateway_exit(entry).map(|pos| Arrival {
-                dim: from,
-                pos,
-                yaw: 0.0,
-                pitch: 0.0,
-                keep: 3,
-            }),
-        };
-        self.enter(from);
-        // A non player entity asks the teleport event at a gateway.
-        let arrival = match arrival {
-            Some(mut a) if kind == PortalKind::Gateway && !self.views.contains_key(&id) => {
-                let here = [a.pos[0], a.pos[1], a.pos[2], 0.0, 0.0];
-                let from_at = self.entity_location(id).unwrap_or(here);
-                let rot = [from_at[3] as f32, from_at[4] as f32];
-                match self.entity_teleport_event(id, a.dim, from_at, a.pos, rot) {
-                    Some((_, p, _)) => {
-                        a.pos = p;
-                        Some(a)
-                    }
-                    None => None,
-                }
-            }
-            other => other,
-        };
-        if let Some(a) = arrival {
-            let kind_id = match kind {
-                PortalKind::Nether => 0,
-                PortalKind::End => 1,
-                PortalKind::Gateway => 2,
-            };
-            if !crate::plugin_events::portal(id, from, a.dim, kind_id, a.pos) {
-                self.move_to(id, &a);
-            }
+        if let Some(a) = self.portal_arrival(id, kind, entry) {
+            self.enter(from);
+            self.portal_teleport(id, kind, entry, a);
         }
         self.enter(from);
+    }
+
+    // Finds the exit of a portal and asks plugins before one is built.
+    fn portal_arrival(&mut self, id: i32, kind: PortalKind, entry: [i32; 3]) -> Option<Arrival> {
+        let from = self.dims.active;
+        let code = kind.code();
+        let to = match kind {
+            PortalKind::Gateway => {
+                let pos = self.gateway_exit(entry)?;
+                self.enter(from);
+                return Some(Arrival {
+                    dim: from,
+                    pos,
+                    yaw: 0.0,
+                    pitch: self.ent(id)?.pitch,
+                    keep: 3,
+                });
+            }
+            PortalKind::Nether if from == NETHER => OVERWORLD,
+            PortalKind::Nether => NETHER,
+            PortalKind::End if from == END => OVERWORLD,
+            PortalKind::End => END,
+        };
+        let e = self.ent(id)?;
+        let player = e.is_player();
+        let to = portal_hooks::ready(e, code, to).filter(|d| self.worlds.contains(*d))?;
+        if kind == PortalKind::End && from == END && player {
+            return self.leave_end(id);
+        }
+        let first = if kind == PortalKind::Nether {
+            self.nether_exit(self.ent(id)?, to)
+        } else {
+            self.end_exit(player, to)
+        };
+        let exit = portal_hooks::travel(self.ent(id)?, code, first)
+            .filter(|x| self.worlds.contains(x.dim))?;
+        if kind == PortalKind::Nether {
+            return self.nether_arrival(id, entry, &exit);
+        }
+        let untouched = exit.create && exit.at[..3] == first.at[..3];
+        if untouched && exit.dim == END && self.enter(END) {
+            self.make_end_platform(id);
+            self.enter(from);
+        }
+        let [x, y, z, yaw, pitch] = exit.at;
+        Some(self.facing(id, exit.dim, [x, y, z], [yaw as f32, pitch as f32]))
+    }
+
+    // Tells plugins about the teleport behind a portal and moves the entity.
+    fn portal_teleport(&mut self, id: i32, kind: PortalKind, entry: [i32; 3], mut a: Arrival) {
+        use crate::plugin_events::cause;
+        let Some(e) = self.ent(id) else {
+            return;
+        };
+        let (player, speed) = (e.is_player(), e.vel.to_array());
+        let rot = [e.yaw + a.yaw, a.pitch];
+        let there = |p: [f64; 3], r: [f32; 2]| [p[0], p[1], p[2], f64::from(r[0]), f64::from(r[1])];
+        let asked = if kind == PortalKind::Gateway {
+            portal_hooks::gateway(e, entry, a.dim, there(a.pos, rot))
+        } else {
+            let why = if kind == PortalKind::Nether {
+                cause::NETHER_PORTAL
+            } else {
+                cause::END_PORTAL
+            };
+            self.teleport_event(id, why, a.dim, a.pos, Some(rot))
+                .map(|(dim, pos, r)| (dim, there(pos, r)))
+        };
+        let Some((mut dim, mut at)) = asked else {
+            return;
+        };
+        let mut after = speed;
+        if !player && let Some(e) = self.ent(id) {
+            (dim, at, after) = portal_hooks::leave(e, dim, at, speed);
+        }
+        if !self.worlds.contains(dim) {
+            return;
+        }
+        if (dim, at) != (a.dim, there(a.pos, rot)) {
+            let [x, y, z, yaw, pitch] = at;
+            a = self.facing(id, dim, [x, y, z], [yaw as f32, pitch as f32]);
+        }
+        if self.move_to(id, &a)
+            && after != speed
+            && let Some(e) = self.entities.get_mut(id)
+        {
+            e.vel = magnetite_entity::Vec3::from_array(after);
+        }
     }
 
     /// Moves an entity and its passengers to another world and tells a player about it.

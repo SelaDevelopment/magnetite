@@ -4,7 +4,7 @@ use crate::blocks::BlockOut;
 use crate::game::{Game, GameEntity};
 use crate::plugin_events::{PreSpawn, pre_spawn};
 use magnetite_block::sculk::{self, SculkCall};
-use magnetite_block::{Level, Pos};
+use magnetite_block::{EntityRef, Level, Pos};
 use magnetite_command::GameMode;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::gameevent::{
@@ -1024,14 +1024,15 @@ fn kind_name(kind: &str) -> &'static str {
 }
 
 /// A sensor or shrieker under an entity.
-pub(crate) fn step_on(level: &mut dyn Level, pos: Pos, s: &Source, at: [f64; 3], warden: bool) {
+pub(crate) fn step_on(level: &mut dyn Level, pos: Pos, s: &Source, by: &EntityRef) {
     let st = level.block(pos);
     if magnetite_block::state::is(st, "minecraft:sculk_shrieker") {
         if let Some(p) = s.player {
             level.sculk(SculkCall::Shriek { pos, player: p });
         }
     } else {
-        magnetite_block::redstone::sculk_step_on(level, pos, s, at, warden);
+        let warden = by.kind == "minecraft:warden";
+        magnetite_block::redstone::sculk_step_on(level, pos, s, by, warden);
     }
 }
 

@@ -130,7 +130,7 @@ impl Behaviour for Torch {
     fn tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
         let signal = self.has_neighbor_signal(level, s, pos);
         if state::flag(s, "lit") {
-            if signal {
+            if signal && crate::plugin::switches_fully(pos, false) {
                 set_block(level, pos, state::with_flag(s, "lit", false), 3);
                 if toggled_too_frequently(level, pos, true) {
                     level.level_event(1502, pos, 0);
@@ -138,7 +138,10 @@ impl Behaviour for Torch {
                     level.schedule_tick(pos, id, 160, 0);
                 }
             }
-        } else if !signal && !toggled_too_frequently(level, pos, false) {
+        } else if !signal
+            && !toggled_too_frequently(level, pos, false)
+            && crate::plugin::switches_fully(pos, true)
+        {
             set_block(level, pos, state::with_flag(s, "lit", true), 3);
         }
     }

@@ -70,7 +70,6 @@ import org.bukkit.event.block.BlockPistonEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
-import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.block.SignChangeEvent;
@@ -110,7 +109,6 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerPickupItemEvent;
-import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -210,11 +208,9 @@ final class GameEvents {
                 case BED_FAIL -> bedFail(in);
                 case POSE -> pose(in);
                 case CHANGED_WORLD -> changedWorld(in);
-                case PORTAL -> portal(in);
                 case WORLD_SAVE -> worldSave(in);
                 case CHUNK_LOAD -> chunk(in, true);
                 case CHUNK_UNLOAD -> chunk(in, false);
-                case BLOCK_REDSTONE -> redstone(in);
                 case BLOCK_FROM_TO -> fromTo(in);
                 case BLOCK_BURN -> burn(in);
                 case LEAVES_DECAY -> decay(in);
@@ -1028,28 +1024,6 @@ final class GameEvents {
         return NONE;
     }
 
-    // Player.
-    private byte[] portal(Wire.Reader in) {
-        MagnetitePlayer p = player(in.i32());
-        World from = server.world(in.i32());
-        World to = server.world(in.i32());
-        int kind = in.i32();
-        double x = Double.longBitsToDouble(in.i64());
-        double y = Double.longBitsToDouble(in.i64());
-        double z = Double.longBitsToDouble(in.i64());
-        if (p == null) {
-            return NONE;
-        }
-        PlayerTeleportEvent.TeleportCause cause = kind == 0
-                ? PlayerTeleportEvent.TeleportCause.NETHER_PORTAL
-                : kind == 1 ? PlayerTeleportEvent.TeleportCause.END_PORTAL
-                        : PlayerTeleportEvent.TeleportCause.END_GATEWAY;
-        PlayerPortalEvent event = new PlayerPortalEvent(p,
-                p.getLocation().clone(), new Location(to, x, y, z), cause);
-        server.plugins().callEvent(event);
-        return flags(event.isCancelled());
-    }
-
     // Player. Result bit 2 when a listener moved the target.
     private byte[] teleport(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
@@ -1064,6 +1038,8 @@ final class GameEvents {
             case 1 -> PlayerTeleportEvent.TeleportCause.ENDER_PEARL;
             case 2 -> PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT;
             case 3 -> PlayerTeleportEvent.TeleportCause.SPECTATE;
+            case 4 -> PlayerTeleportEvent.TeleportCause.NETHER_PORTAL;
+            case 5 -> PlayerTeleportEvent.TeleportCause.END_PORTAL;
             default -> PlayerTeleportEvent.TeleportCause.UNKNOWN;
         };
         PlayerTeleportEvent event = new PlayerTeleportEvent(p, from,
@@ -1156,17 +1132,6 @@ final class GameEvents {
         int id = in.i32();
         ItemStack stack = item(in);
         return new byte[] {(byte) (ServerRecipes.testPredicate(id, stack) ? 2 : 0)};
-    }
-
-    // Block, old and new power. Result the power to use.
-    private byte[] redstone(Wire.Reader in) {
-        eventDim = in.i32();
-        Block block = block(in.i32(), in.i32(), in.i32());
-        int old = in.i32();
-        int now = in.i32();
-        BlockRedstoneEvent event = new BlockRedstoneEvent(block, old, now);
-        server.plugins().callEvent(event);
-        return new Wire.Writer().raw(NONE_FLAG).i32(event.getNewCurrent()).toBytes();
     }
 
     private byte[] fromTo(Wire.Reader in) {

@@ -482,7 +482,7 @@ impl Rail {
                 let should = has_neighbor_signal(level, pos)
                     || find_powered_signal(level, pos, s, true, 0)
                     || find_powered_signal(level, pos, s, false, 0);
-                if should != powered {
+                if should != powered && crate::plugin::switches_fully(pos, should) {
                     set_block(level, pos, state::with_flag(s, "powered", should), 3);
                     let id = block_id(s);
                     update_neighbors_at(level, offset(pos, Dir::Down), id);
@@ -508,7 +508,10 @@ impl Rail {
             return;
         }
         let was = state::flag(s, "powered");
-        let should = minecart_inside(level, pos);
+        let mut should = minecart_inside(level, pos);
+        if should != was && !crate::plugin::switches(pos, should) {
+            should = was;
+        }
         let id = block_id(s);
         if should != was {
             let new = state::with_flag(s, "powered", should);

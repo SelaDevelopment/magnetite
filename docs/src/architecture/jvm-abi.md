@@ -363,10 +363,8 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | 38 | EntitySpawn | type, reason name, world, xyz, entity id, then the spawner xyz for spawner spawns | bit 2 when the spawner event was cancelled |
 | 39 | EntityDeath | victim facts, hit source, exp, drops | exp, then the drops |
 | 41 | ChunkLoad | chunk x, chunk z, new flag, world | none |
-| 43 | BlockRedstone | xyz, old power, new power | new power |
 | 47 | Piston | piston xyz, direction, extending flag, moved blocks | none |
 | 48 | ChangedWorld | player, from world | none |
-| 49 | Portal | player, from xyz, to world and xyz | none |
 | 50 | MobDamage | victim facts, hit source, damage | final damage |
 | 52 | PrepareCraft | player, menu code, result, grid items, recipe key or empty, 1 for a repair | bit 2 with a new result item |
 | 53 | FurnaceSmelt | world, xyz, source item, result item, recipe key | result item |
@@ -447,7 +445,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 133 | VehicleMove | vehicle, from location, to location | queued only |
 | 134 | Hanging | sub 0 place with player, block, face, hand and item; 1 break with cause, remover and damage type | none |
 | 135 | Weather | sub 0 weather or 1 thunder with flag and cause, 2 lightning with the bolt and cause | none |
-| 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 2 spawn change with the old spawn; 3 time skip with reason and ticks | blocks, or ticks |
+| 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 1 portal create with reason, entity and blocks; 2 spawn change with the old spawn; 3 time skip with reason and ticks | blocks, or ticks |
 | 137 | ServerListPing | address, port, host, host port, client protocol, motd JSON, online, max, version, protocol, favicon, contact, sampled players | bit 2 hides players, then the fields from motd on |
 | 138 | Raid | sub 0 trigger with player, 1 wave with leader and ids, 2 finish with winners, 3 stop with reason, after the raid record | none |
 | 139 | Batch | records as kind and bytes | none |
@@ -578,6 +576,14 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 264 | ShieldDisable | player, attacker, ticks | ticks |
 | 265 | EquipmentSwap | player, held item, slot name, worn item | none |
 | 266 | DeepSleep | player | none |
+| 267 | Physical | entity, xyz of the block it touches | none |
+| 268 | BlockRedstone | xyz, old power, new power | power to use |
+| 269 | InsideBlock | entity, xyz | none |
+| 270 | PortalEnter | entity, kind 0 nether, 1 end or 2 gateway, xyz | none |
+| 271 | PortalReady | entity, kind, target world | target world |
+| 272 | PortalTravel | entity, kind, target world, position and rotation, search radius, 1 when a portal may be built, build radius | the same values from the target world on |
+| 273 | GatewayTravel | entity, xyz of the gateway, target world, position and rotation | target world, position and rotation |
+| 274 | PortalExit | entity, target world, position and rotation, speed | target world, position and rotation, speed |
 
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.

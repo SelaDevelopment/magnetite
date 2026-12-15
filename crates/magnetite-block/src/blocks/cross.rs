@@ -3,10 +3,18 @@
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult, behaviour};
 use crate::level::{Dir, Level, Pos, flags, offset};
-use crate::redstone::has_neighbor_signal;
+use crate::redstone::{best_neighbor_signal, has_neighbor_signal};
 use crate::state::{block_id, flag, prop, with, with_flag};
 
 const SIDES: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
+
+// Whether plugins let power open or close a door like block. Doors read both halves.
+fn opens(level: &dyn Level, pos: Pos, half: Option<Pos>, on: bool) -> bool {
+    let read = |p: Pos| best_neighbor_signal(level, p);
+    let power = read(pos).max(half.map_or(0, read));
+    let old = if on { 0 } else { 15 };
+    (crate::plugin::current(pos, old, power) > 0) == on
+}
 
 fn is_gate(state: u32) -> bool {
     magnetite_data::block_data::is_a(state, "FenceGateBlock")
@@ -296,7 +304,7 @@ impl Behaviour for FenceGate {
         _moved: bool,
     ) {
         let power = has_neighbor_signal(level, pos);
-        if flag(state, "powered") != power {
+        if flag(state, "powered") != power && opens(level, pos, None, power) {
             let s = with_flag(with_flag(state, "powered", power), "open", power);
             set_quiet(level, pos, s);
             if flag(state, "open") != power {
@@ -388,7 +396,7 @@ impl Behaviour for Trapdoor {
         _moved: bool,
     ) {
         let signal = has_neighbor_signal(level, pos);
-        if signal != flag(state, "powered") {
+        if signal != flag(state, "powered") && opens(level, pos, None, signal) {
             let mut s = state;
             if flag(s, "open") != signal {
                 s = with_flag(s, "open", signal);
@@ -551,7 +559,10 @@ impl Behaviour for Door {
         };
         let signal =
             has_neighbor_signal(level, pos) || has_neighbor_signal(level, offset(pos, other));
-        if source != block_id(state) && signal != flag(state, "powered") {
+        if source != block_id(state)
+            && signal != flag(state, "powered")
+            && opens(level, pos, Some(offset(pos, other)), signal)
+        {
             if signal != flag(state, "open") {
                 play_varied(level, pos, &door_sound(state, signal));
                 crate::game_event(level, open_event(signal), pos, None, None);

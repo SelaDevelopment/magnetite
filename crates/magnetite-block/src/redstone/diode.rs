@@ -208,6 +208,9 @@ impl Diode {
         if old != out || state::prop(s, "mode") == Some("compare") {
             let source_on = self.should_turn_on(level, pos, s);
             let is_on = state::flag(s, "powered");
+            if is_on != source_on && !crate::plugin::switches_fully(pos, source_on) {
+                return;
+            }
             if is_on && !source_on {
                 set_block(level, pos, state::with_flag(s, "powered", false), 2);
             } else if !is_on && source_on {
@@ -280,6 +283,9 @@ impl Behaviour for Diode {
         }
         let on = state::flag(s, "powered");
         let turn_on = self.should_turn_on(level, pos, s);
+        if (!on || !turn_on) && !crate::plugin::switches_fully(pos, !on) {
+            return;
+        }
         if on && !turn_on {
             set_block(level, pos, state::with_flag(s, "powered", false), 2);
         } else if !on {

@@ -240,6 +240,22 @@ pub mod ids {
         EQUIPMENT_SWAP = 265;
         /// A player sleeps deeply.
         DEEP_SLEEP = 266;
+        /// An entity triggers a block by touching it.
+        PHYSICAL = 267;
+        /// The redstone power of a block changes.
+        BLOCK_REDSTONE = 268;
+        /// An entity stands in a block that does something to it.
+        INSIDE_BLOCK = 269;
+        /// An entity stands in a portal.
+        PORTAL_ENTER = 270;
+        /// An entity stood in a portal long enough.
+        PORTAL_READY = 271;
+        /// An entity goes through a portal.
+        PORTAL_TRAVEL = 272;
+        /// An entity goes through an end gateway.
+        GATEWAY_TRAVEL = 273;
+        /// An entity comes out of a portal.
+        PORTAL_EXIT = 274;
     }
 
     /// A block spreads to another block.
