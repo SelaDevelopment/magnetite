@@ -247,7 +247,7 @@ fn find_problem(
     }
     let dark = is_dark(ctx.player.dim, ctx.shared.world.sky_darken);
     if rule.spawn.holds(dark) {
-        set_spawn(ctx, pos);
+        set_spawn(ctx, pos, "BED");
     }
     if !rule.sleep.holds(dark) {
         return Some(if rule.sleep == When::Never {
@@ -345,7 +345,7 @@ pub(crate) fn wake(e: &mut GameEntity, fx: &mut Vec<Effect>) {
 }
 
 /// Sets the respawn point to a bed or anchor, telling the player when it changed.
-pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
+pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], cause: &str) {
     let dim = ctx.player.dim;
     let new = SpawnPoint {
         pos,
@@ -355,15 +355,10 @@ pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
     };
     let changed = state(ctx.player)
         .is_some_and(|s| s.spawn.as_ref().map(|p| (p.pos, p.dim)) != Some((pos, dim)));
-    if let Some(st) = state(ctx.player) {
-        st.spawn = Some(new);
-    }
-    if changed && let Some(p) = ctx.player.player() {
-        p.link.send(&SystemChat {
-            message: Component::translate("block.minecraft.set_spawn", vec![]),
-            overlay: false,
-        });
-    }
+    let Some(change) = crate::life_events::set_spawn(ctx.id, cause, Some(new), changed) else {
+        return;
+    };
+    crate::life_events::apply_spawn(ctx.player, change);
 }
 
 /// Counts sleep time.

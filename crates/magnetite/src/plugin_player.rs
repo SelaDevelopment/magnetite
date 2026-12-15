@@ -1055,8 +1055,10 @@ impl Game {
                 }
             }
             Write::Respawn(sp) => {
-                if let Some(st) = self.entities.get_mut(id).and_then(state) {
-                    st.spawn = sp;
+                if let Some(change) = crate::life_events::set_spawn(id, "PLUGIN", sp, false)
+                    && let Some(e) = self.entities.get_mut(id)
+                {
+                    crate::life_events::apply_spawn(e, change);
                 }
             }
             Write::Death(d) => {
@@ -1617,6 +1619,7 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let tick = ctx.shared.tick;
     let e = &mut *ctx.player;
+    crate::player_equip::tell(e);
     let spot = [
         e.pos.x,
         e.pos.y,

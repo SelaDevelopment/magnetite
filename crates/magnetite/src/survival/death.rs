@@ -390,35 +390,41 @@ fn stand_up(game: &Game, bed: [i32; 3]) -> [f64; 3] {
     ]
 }
 
+// Whether a player fits at a block and the one above.
+fn roomy(game: &Game, [x, y, z]: [i32; 3]) -> bool {
+    use magnetite_data::blocks::{Fluid, fluid, is_solid};
+    [y, y + 1].into_iter().all(|y| {
+        block_name(game, [x, y, z]).is_none_or(|(_, s)| !is_solid(s) && fluid(s) == Fluid::None)
+    })
+}
+
 // Where a respawning player appears and whether the saved point was invalid.
 pub(crate) fn respawn_position(
     game: &Game,
-    id: i32,
     spawn: &Option<super::SpawnPoint>,
 ) -> ([f64; 3], f32, bool) {
-    if let Some((pos, rot)) = game.respawns.get(&id) {
-        return (
-            [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5],
-            rot[0],
-            false,
-        );
-    }
     if let Some(sp) = spawn {
+        // The point lies in a world the player does not respawn in.
+        if sp.dim != game.dims.active {
+            return (game.spawn, 0.0, true);
+        }
         match block_name(game, sp.pos) {
             Some((n, _)) if n.ends_with("_bed") => {
                 return (stand_up(game, sp.pos), sp.angle, false);
             }
             Some(("minecraft:respawn_anchor", s)) => {
                 let charged = magnetite_block::state::int(s, "charges") > 0;
-                if charged {
+                if charged || sp.forced {
                     return (stand_up(game, sp.pos), sp.angle, false);
                 }
             }
             _ => {}
         }
-        if !sp.forced {
-            return (game.spawn, 0.0, true);
+        if sp.forced && roomy(game, sp.pos) {
+            let [x, y, z] = sp.pos.map(f64::from);
+            return ([x + 0.5, y + 0.1, z + 0.5], sp.angle, false);
         }
+        return (game.spawn, 0.0, true);
     }
     (game.spawn, 0.0, false)
 }
@@ -478,13 +484,13 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
         Some(p) => (p.survival.spawn.clone(), p.survival.last_death, p.game_mode),
         None => return,
     };
-    let (mut pos, angle, invalid) = respawn_position(game, id, &spawn);
+    let (mut pos, angle, invalid) = respawn_position(game, &spawn);
     if let Some(moved) = crate::plugin_events::respawn(id, pos, spawn.is_some() && !invalid) {
         pos = moved;
     }
     // An anchor spends one charge when it respawns the player.
     if let Some(sp) = &spawn
-        && !game.respawns.contains_key(&id)
+        && !sp.forced
         && !invalid
         && let Some(("minecraft:respawn_anchor", st)) = block_name(game, sp.pos)
     {
@@ -598,6 +604,9 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     }
     game.rehome(id);
     if let Some(e) = game.entities.get_mut(id) {
+        if invalid {
+            crate::life_events::lose_spawn(e);
+        }
         let state = e.pub_state();
         if let Some(p) = game.entities.published(id) {
             p.publish(&state);

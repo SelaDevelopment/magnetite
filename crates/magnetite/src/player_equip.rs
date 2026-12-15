@@ -78,7 +78,27 @@ pub(crate) fn equip_sound(
 #[derive(Default)]
 pub(crate) struct PlayerEquip {
     seen: Option<[ItemStack; 8]>,
+    /// What plugins last heard of, nothing worn before the first look.
+    told: Option<Box<[ItemStack; 8]>>,
     packet: Option<Arc<Vec<u8>>>,
+}
+
+/// Tells plugins which equipment of a player changed since the last tick.
+pub(crate) fn tell(e: &mut GameEntity) {
+    let (id, name, pos) = (e.id, e.kind.name, e.pos.to_array());
+    let Some(p) = e.player_mut() else {
+        return;
+    };
+    let now = equipped(p);
+    if let Some(told) = &p.equip.told
+        && told.iter().zip(now).all(|(a, b)| a == b)
+    {
+        return;
+    }
+    let now = now.map(ItemStack::clone);
+    let old = p.equip.told.replace(Box::new(now.clone()));
+    let old = old.map_or_else(|| std::array::from_fn(|_| ItemStack::empty()), |o| *o);
+    magnetite_entity::plugin_hooks::equipment_changed(id, name, pos, &old, &now);
 }
 
 /// The equipment packet of a player for new trackers and whether it changed since last time.

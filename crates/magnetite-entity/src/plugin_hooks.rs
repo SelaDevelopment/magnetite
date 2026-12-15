@@ -4,8 +4,32 @@ use magnetite_protocol::Encode;
 use magnetite_protocol::types::ItemStack;
 use std::sync::OnceLock;
 
+// Declares event ids together with a list of their names.
+macro_rules! hook_ids {
+    ($($(#[$doc:meta])* $name:ident = $id:literal;)*) => {
+        $($(#[$doc])* pub const $name: u16 = $id;)*
+        /// Names and ids of the events in the hook table of the bridge, in order.
+        pub const TABLE: &[(&str, u16)] = &[$((stringify!($name), $id)),*];
+    };
+}
+
 /// Event ids, the same numbers as the game events of the bridge.
 pub mod ids {
+    hook_ids! {
+        /// A player jumps.
+        PLAYER_JUMP = 155;
+        /// Stacks in equipment slots of a living entity changed.
+        EQUIPMENT = 156;
+        /// A living entity is about to die and a totem may save it.
+        RESURRECT = 157;
+        /// A player shears an entity.
+        SHEAR = 158;
+        /// The respawn point of a player changes.
+        SET_SPAWN = 159;
+        /// A player lets go of an item in use.
+        STOP_USING = 160;
+    }
+
     /// A block spreads to another block.
     pub const BLOCK_SPREAD: u16 = 100;
     /// A block forms by itself or through an entity.
@@ -90,8 +114,6 @@ pub mod ids {
     pub const LOOT_GENERATE: u16 = 144;
     /// A player puts an item in an item frame, turns it or takes it out.
     pub const ITEM_FRAME: u16 = 150;
-    /// First id after these events, past the client options and later events of the bridge.
-    pub const END: u16 = 155;
 }
 
 /// Result flag, a listener cancelled the event.
@@ -143,6 +165,37 @@ pub fn fire(kind: u16, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
 /// True when a listener cancelled the event.
 pub fn cancelled(kind: u16, build: impl FnOnce(&mut Payload)) -> bool {
     fire(kind, build).is_some_and(|a| a.cancelled())
+}
+
+/// Tells plugins which of the eight equipment slots changed.
+pub fn equipment_changed(
+    id: i32,
+    kind: &str,
+    pos: [f64; 3],
+    old: &[ItemStack; 8],
+    new: &[ItemStack; 8],
+) {
+    let changed: Vec<usize> = (0..8).filter(|&i| old[i] != new[i]).collect();
+    if changed.is_empty() {
+        return;
+    }
+    fire(ids::EQUIPMENT, |p| {
+        p.entity(id, kind, pos).int(changed.len() as i32);
+        for &i in &changed {
+            p.int(i as i32).item(&old[i]).item(&new[i]);
+        }
+    });
+}
+
+/// Asks plugins whether a living entity survives, with the hand that holds a totem.
+pub fn resurrects(id: i32, kind: &str, pos: [f64; 3], hand: Option<u8>) -> bool {
+    let asked = fire(ids::RESURRECT, |p| {
+        p.entity(id, kind, pos).int(hand.map_or(-1, i32::from));
+    });
+    match asked {
+        Some(a) if !a.is_empty() => !a.cancelled(),
+        _ => hand.is_some(),
+    }
 }
 
 /// Queues one record of a batched event. Records start with the world index.

@@ -357,13 +357,28 @@ const DYES: [&str; 16] = [
     "black",
 ];
 
-/// Shears a ready mob.
-pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
+/// Rolls what shearing a ready mob gives.
+pub(crate) fn shear_drops(e: &mut GameEntity) -> Vec<ItemStack> {
+    match mob_name(e) {
+        "sheep" => {
+            let color = e.mob().map_or(0, |m| m.sheep_color) as usize & 15;
+            loot(e, &format!("shearing/sheep/{}", DYES[color]))
+        }
+        "snow_golem" => loot(e, "shearing/snow_golem"),
+        "bogged" => loot(e, "shearing/bogged"),
+        "mooshroom" => loot(e, crate::conversions::mooshroom_table(e)),
+        "copper_golem" => vec![e.equipment(equip::SADDLE)],
+        _ => Vec::new(),
+    }
+}
+
+/// Shears a ready mob and drops the given stacks.
+pub(crate) fn shear(e: &mut GameEntity, source: i32, drops: Vec<ItemStack>, fx: &mut Vec<Effect>) {
     match mob_name(e) {
         "sheep" => {
             sound(e, "minecraft:entity.sheep.shear", source, fx);
             let color = e.mob().map_or(0, |m| m.sheep_color) as usize & 15;
-            for stack in loot(e, &format!("shearing/sheep/{}", DYES[color])) {
+            for stack in drops {
                 for _ in 0..stack.count {
                     let mut one = stack.clone();
                     one.count = 1;
@@ -400,14 +415,14 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
                 MetaValue::Byte(cur & !16),
             );
             let eye = e.eye_height();
-            for stack in loot(e, "shearing/snow_golem") {
+            for stack in drops {
                 drop_at(e, stack, eye, fx);
             }
         }
         "bogged" => {
             sound(e, "minecraft:entity.bogged.shear", source, fx);
             let h = f64::from(e.size().height);
-            for stack in loot(e, "shearing/bogged") {
+            for stack in drops {
                 drop_at(e, stack, h, fx);
             }
             e.meta
@@ -415,12 +430,16 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
         }
         "copper_golem" => {
             sound(e, "minecraft:entity.copper_golem.shear", source, fx);
-            let antenna = e.equipment(equip::SADDLE);
             e.set_equipment(equip::SADDLE, ItemStack::empty());
-            drop_at(e, antenna, 1.5, fx);
+            for stack in drops {
+                drop_at(e, stack, 1.5, fx);
+            }
         }
         "mooshroom" => {
             sound(e, "minecraft:entity.mooshroom.shear", source, fx);
+            if let Some(m) = e.mob_mut() {
+                m.x.equip.shorn = Some(drops);
+            }
             // The game turns it into a cow, which drops the mushrooms when plugins allow it.
             fx.push(Effect::Game(magnetite_entity::GameOp::Convert {
                 mob: e.id,
@@ -484,7 +503,8 @@ impl Game {
                     e.unleash(true, &mut fx);
                     sound(e, "minecraft:item.shears.snip", 4, &mut fx);
                 } else if ready_for_shearing(e) {
-                    shear(e, 4, &mut fx);
+                    let drops = shear_drops(e);
+                    shear(e, 4, drops, &mut fx);
                 }
             }
             EntityUse::Equip => {

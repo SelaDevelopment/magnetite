@@ -521,7 +521,7 @@ impl<P> Entity<P> {
         }
         self.wither_hurt();
         self.maybe_play_dead();
-        if self.m().is_dead_or_dying() {
+        if self.m().is_dead_or_dying() && !self.totem_saves(src, fx) {
             if full {
                 self.make_sound(|s| &s.death, fx);
             }

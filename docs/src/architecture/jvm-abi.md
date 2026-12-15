@@ -466,6 +466,12 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 152 | InventoryDrag | player, plugin flag, code, slots, 1 when each slot gets one item, carried item before and after, count of slots, each with its new item. No world index | bit 2 when changed, then the carried item |
 | 153 | Configure | connection, profile, client address, proxy address, virtual host, transferred flag, brand, client options. No world index | none, the client waits until it returns |
 | 154 | ConfigureAnswer | connection, then 0 with pack id and state, 1 with cookie key and data, or 2 when the phase ended. No world index | none, sent without a flag |
+| 155 | PlayerJump | player, from location, to location | the position to put the player back to when cancelled, with yaw and pitch |
+| 156 | Equipment | entity, count, then the slot, the old and the new stack of each changed slot | none |
+| 157 | Resurrect | entity, 0 or 1 for the hand with a totem or minus one, which starts out cancelled | none |
+| 158 | Shear | player, entity, tool, hand, count and the drops | a count and the stacks to drop |
+| 159 | SetSpawn | player, cause, 1 with a point, world, location, forced flag, 1 to tell the player | 1 with a point, world, x, y, z, yaw, forced flag, message as JSON or empty |
+| 160 | StopUsing | player, item, ticks it was in use | none |
 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 

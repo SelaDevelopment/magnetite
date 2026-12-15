@@ -8,14 +8,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.ClientOption;
+import com.destroystokyo.paper.event.player.PlayerArmorChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
+import com.destroystokyo.paper.event.player.PlayerJumpEvent;
+import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
+import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction;
 import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
+import io.papermc.paper.event.player.PlayerStopUsingItemEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.reflect.Field;
@@ -30,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -59,6 +65,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
@@ -68,6 +75,8 @@ import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.entity.VillagerAcquireTradeEvent;
 import org.bukkit.event.entity.VillagerReplenishTradeEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerShearEntityEvent;
+import org.bukkit.event.player.PlayerSpawnChangeEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.event.vehicle.VehicleExitEvent;
@@ -79,6 +88,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
 /** Payloads of the world hook events as Rust builds them, read by real listeners. */
+@SuppressWarnings({"deprecation", "removal"})
 final class HookEventHarness {
 
     /** Runs a task on the harness Server thread. */
@@ -116,6 +126,8 @@ final class HookEventHarness {
             h.hitsAndDoors();
             h.ridesAndFrames();
             h.drags();
+            h.jumpsAndGear();
+            h.shearsAndSpawns();
             withHostCalls(h::configuration);
         } finally {
             server.run(() -> {
@@ -166,6 +178,72 @@ final class HookEventHarness {
         fire(151, new Wire.Writer().i32(0).i32(2).i32(3).i32(0).i32(0));
         assertEquals(List.of("enter OAK_BOAT", "mount OAK_BOAT", "mount ZOMBIE", "exit true", "dismount OAK_BOAT",
                 "PLACE STONE", "REMOVE STONE", "load 2 1", "unload 3"), seen);
+        seen.clear();
+    }
+
+    private static Wire.Writer spot(Wire.Writer w, double x, double y, double z) {
+        return w.i64(Double.doubleToLongBits(x)).i64(Double.doubleToLongBits(y)).i64(Double.doubleToLongBits(z))
+                .i64(0).i64(0);
+    }
+
+    // A refused jump answers the changed place, gear changes name their slots and a plugin can stand in for a totem.
+    private void jumpsAndGear() throws Exception {
+        on(PlayerJumpEvent.class, e -> {
+            seen.add("jump " + e.getFrom().getY() + " " + e.getTo().getY());
+            e.setFrom(e.getFrom().add(1, 0, 0));
+            e.setCancelled(true);
+        });
+        on(PlayerArmorChangeEvent.class, e -> seen.add("armor " + e.getSlot() + " " + e.getNewItem().getType()));
+        on(EntityEquipmentChangedEvent.class, e -> seen.add("gear " + e.getEquipmentChanges().keySet()));
+        on(EntityResurrectEvent.class, e -> {
+            seen.add("totem " + e.getHand() + " " + e.isCancelled());
+            e.setCancelled(false);
+        });
+        Wire.Reader back = result(fire(155, spot(spot(new Wire.Writer().i32(0).i32(STEVE), 2, 64, 2), 2, 64.5, 2)));
+        assertEquals(3.0, Double.longBitsToDouble(back.i64()));
+        byte[] stone = ItemCodec.encode(new ItemStack(Material.STONE));
+        byte[] none = new byte[0];
+        Wire.Writer steve = new Wire.Writer().i32(0).i32(STEVE).text("minecraft:player").i64(0).i64(0).i64(0);
+        fire(156, steve.i32(2).i32(0).bytes(none).bytes(stone)
+                .i32(5).bytes(none).bytes(stone));
+        fire(156, zombie(new Wire.Writer().i32(0)).i32(1).i32(1).bytes(stone).bytes(none));
+        assertEquals(0, fire(157, zombie(new Wire.Writer().i32(0)).i32(-1))[0]);
+        assertEquals(List.of("jump 64.0 64.5", "armor HEAD STONE", "gear [HAND, HEAD]", "gear [OFF_HAND]",
+                "totem null true"), seen);
+        seen.clear();
+    }
+
+    private void shearsAndSpawns() throws Exception {
+        on(PlayerShearEntityEvent.class, e -> {
+            seen.add("shear " + e.getDrops().size());
+            e.setDrops(List.of(new ItemStack(Material.GOLD_BLOCK), new ItemStack(Material.STONE)));
+        });
+        on(PlayerSpawnChangeEvent.class, e -> {
+            seen.add("old " + e.getCause());
+            e.setForced(true);
+        });
+        on(PlayerSetSpawnEvent.class, e -> {
+            seen.add("new " + e.getCause() + " " + e.isForced());
+            e.setNotification(Component.text("moved"));
+        });
+        on(PlayerStopUsingItemEvent.class, e -> seen.add("stop " + e.getTicksHeldFor()));
+        byte[] stone = ItemCodec.encode(new ItemStack(Material.STONE));
+        Wire.Reader drops = result(fire(158, zombie(new Wire.Writer().i32(0).i32(STEVE)).bytes(stone).i32(0)
+                .i32(1).bytes(stone)));
+        assertEquals(2, drops.i32());
+        assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(drops.bytes()).getType());
+        Wire.Reader spawn = result(fire(159, spot(new Wire.Writer().i32(0).i32(STEVE).text("BED").i32(1).i32(0), 4, 70, 5)
+                .i32(0).i32(1)));
+        assertEquals(1, spawn.i32());
+        assertEquals(0, spawn.i32());
+        assertEquals(4.0, Double.longBitsToDouble(spawn.i64()));
+        spawn.i64();
+        spawn.i64();
+        spawn.i64();
+        assertEquals(1, spawn.i32());
+        assertTrue(spawn.text().contains("moved"));
+        fire(160, new Wire.Writer().i32(0).i32(STEVE).bytes(stone).i32(12));
+        assertEquals(List.of("shear 1", "old BED", "new BED true", "stop 12"), seen);
         seen.clear();
     }
 

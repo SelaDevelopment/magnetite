@@ -6,7 +6,8 @@ use crate::names::{display_name, renamed_item};
 use magnetite_command::GameMode;
 use magnetite_command::score::Scoreboard;
 use magnetite_entity::loot::{KillerGear, with_killers};
-use magnetite_entity::{DamageSource, Effect, Store, Vec3, item_info, sound_packet};
+use magnetite_entity::{DamageSource, Effect, Store, Vec3, item_info, plugin_hooks, sound_packet};
+use magnetite_inventory::stack::item_id;
 use magnetite_protocol::packets::play::{
     DamageEvent, EntityEvent, HurtAnimation, SetPlayerInventory,
 };
@@ -247,40 +248,49 @@ fn totem_slot(e: &GameEntity) -> Option<usize> {
     })
 }
 
-// A totem in either hand saves the player once.
-fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Effect>) -> bool {
-    if src.is("minecraft:bypasses_invulnerability") {
-        return false;
-    }
-    let Some(slot) = totem_slot(e) else {
-        return false;
-    };
-    let id = e.id;
-    let Some(p) = e.player_mut() else {
-        return false;
-    };
-    let stack = &mut p.inventory.slots[slot];
-    let item = stack.clone();
+// Takes one totem from a slot and returns what it was.
+fn spend_totem(e: &mut GameEntity, slot: usize) -> ItemStack {
+    let item = e
+        .player()
+        .map_or_else(ItemStack::empty, |p| p.inventory.slots[slot].clone());
     crate::advancements::fire(e, "minecraft:used_totem", || {
         vec![(
             "item",
             crate::advancements::Arg::Item(crate::advancements::ItemF::of(&item)),
         )]
     });
-    let Some(p) = e.player_mut() else {
-        return false;
-    };
-    let stack = &mut p.inventory.slots[slot];
-    stack.count -= 1;
-    if stack.count <= 0 {
-        *stack = ItemStack::empty();
+    if let Some(p) = e.player_mut() {
+        let stack = &mut p.inventory.slots[slot];
+        stack.count -= 1;
+        if stack.count <= 0 {
+            *stack = ItemStack::empty();
+        }
+        let now = stack.clone();
+        p.host.inventory.lock()[slot] = now.clone();
+        p.link.send(&SetPlayerInventory {
+            slot: slot as i32,
+            item: now,
+        });
     }
-    let now = stack.clone();
-    p.host.inventory.lock()[slot] = now.clone();
-    p.link.send(&SetPlayerInventory {
-        slot: slot as i32,
-        item: now,
-    });
+    item
+}
+
+// A totem in either hand saves the player once, or a plugin does.
+fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Effect>) -> bool {
+    if src.is("minecraft:bypasses_invulnerability") {
+        return false;
+    }
+    let slot = totem_slot(e);
+    let id = e.id;
+    let hand = slot.map(|s| u8::from(s == 40));
+    if !plugin_hooks::resurrects(id, e.kind.name, e.pos.to_array(), hand) {
+        return false;
+    }
+    let item = match slot {
+        Some(slot) => spend_totem(e, slot),
+        // A plugin saved a player without a totem, which works like one.
+        None => ItemStack::new(item_id("minecraft:totem_of_undying"), 1),
+    };
     if let Some(st) = state(e) {
         st.health = 1.0;
     }

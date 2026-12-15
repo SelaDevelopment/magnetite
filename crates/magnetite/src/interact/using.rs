@@ -1230,6 +1230,7 @@ pub(super) fn release(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let tick = ctx.shared.tick;
     let held = player::held(ctx.player, u.hand);
     let elapsed = tick.saturating_sub(u.start) as i32;
+    crate::life_events::stop_using(ctx.id, &u.item, elapsed);
     stop(ctx.player);
     if held.item != u.item.item {
         return;

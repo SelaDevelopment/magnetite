@@ -17,7 +17,7 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
                 player: ctx.id,
                 bed: pos,
             })),
-            UseAction::SetSpawn { pos } => crate::survival::set_spawn(ctx, pos),
+            UseAction::SetSpawn { pos } => crate::survival::set_spawn(ctx, pos, "RESPAWN_ANCHOR"),
             UseAction::Give(item) => give(ctx, item),
             UseAction::Experience(n) => {
                 let tick = ctx.shared.tick;

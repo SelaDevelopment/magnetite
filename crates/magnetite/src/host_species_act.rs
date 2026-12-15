@@ -413,7 +413,8 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     ) {
                         return None;
                     }
-                    crate::dispense_entity::shear(e, source, &mut fx);
+                    let drops = crate::dispense_entity::shear_drops(e);
+                    crate::dispense_entity::shear(e, source, drops, &mut fx);
                     Val::None
                 }
                 _ => return None,

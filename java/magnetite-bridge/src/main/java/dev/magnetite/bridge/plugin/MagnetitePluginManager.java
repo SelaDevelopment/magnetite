@@ -10,6 +10,7 @@ import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.server.GameEvent;
+import dev.magnetite.bridge.server.Hooks;
 import dev.magnetite.bridge.server.ServerRecipes;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
@@ -725,6 +726,15 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                     bits |= EventFlags.HAS_ANY;
                 }
                 flags.update(event.id(), (byte) bits);
+            }
+            for (Hooks.Hook hook : Hooks.all()) {
+                if (hook.id() < flags.kindCount()) {
+                    int bits = 0;
+                    for (var list : hook.lists()) {
+                        bits |= listenerBits(list.get());
+                    }
+                    flags.update(hook.id(), (byte) bits);
+                }
             }
         }
     }

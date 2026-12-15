@@ -3,6 +3,7 @@
 use crate::entity::Entity;
 use crate::item_info;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
+use crate::plugin_hooks as hooks;
 use magnetite_data::registries::ITEM;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
@@ -58,6 +59,10 @@ pub struct Equipment {
     /// Enchantment effects of the gear, none while nothing is enchanted.
     pub worn: Option<Box<crate::enchant_fx::MobWorn>>,
     dirty: bool,
+    /// What shearing this mob gives once it has converted.
+    pub shorn: Option<Vec<ItemStack>>,
+    /// The gear plugins last heard of, by slot.
+    told: Option<Box<[ItemStack; 8]>>,
     packet: Option<Arc<Vec<u8>>>,
 }
 
@@ -75,6 +80,8 @@ impl Default for Equipment {
             worn_changed: false,
             worn: None,
             dirty: false,
+            told: None,
+            shorn: None,
             packet: None,
         }
     }
@@ -245,6 +252,32 @@ impl<P> Entity<P> {
                 }
             })
             .unwrap_or_else(ItemStack::empty)
+    }
+
+    /// Tells plugins which equipment changed since the last call.
+    pub(super) fn tell_equipment(&mut self) {
+        if !hooks::listening(hooks::ids::EQUIPMENT) {
+            return;
+        }
+        let now: [ItemStack; 8] = std::array::from_fn(|slot| self.equipment(slot));
+        // Gear of an entity that just appeared is new, older gear is only remembered.
+        let fresh = self.age <= 1;
+        let (id, name, pos) = (self.id, self.kind.name, self.pos.to_array());
+        let Some(m) = self.mob_mut() else {
+            return;
+        };
+        let told = &mut m.x.equip.told;
+        if told.as_deref() == Some(&now) {
+            return;
+        }
+        let old = match told.take() {
+            Some(old) => Some(*old),
+            None => fresh.then(|| std::array::from_fn(|_| ItemStack::empty())),
+        };
+        if let Some(old) = old {
+            hooks::equipment_changed(id, name, pos, &old, &now);
+        }
+        *told = Some(Box::new(now));
     }
 
     /// Equipment packet for trackers and whether it changed since the last call.

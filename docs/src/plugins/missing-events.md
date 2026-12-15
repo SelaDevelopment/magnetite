@@ -18,7 +18,7 @@ CreeperIgniteEvent, EnderDragonFireballHitEvent, EnderDragonFlameEvent, EnderDra
 
 ## com.destroystokyo.paper.event.player
 
-IllegalPacketEvent, PlayerArmorChangeEvent, PlayerAttackEntityCooldownResetEvent, PlayerConnectionCloseEvent, PlayerElytraBoostEvent, PlayerHandshakeEvent, PlayerJumpEvent, PlayerLaunchProjectileEvent, PlayerPostRespawnEvent, PlayerReadyArrowEvent, PlayerRecipeBookClickEvent, PlayerSetSpawnEvent, PlayerStartSpectatingEntityEvent, PlayerStopSpectatingEntityEvent, PlayerTeleportEndGatewayEvent.
+IllegalPacketEvent, PlayerAttackEntityCooldownResetEvent, PlayerConnectionCloseEvent, PlayerElytraBoostEvent, PlayerHandshakeEvent, PlayerLaunchProjectileEvent, PlayerPostRespawnEvent, PlayerReadyArrowEvent, PlayerRecipeBookClickEvent, PlayerStartSpectatingEntityEvent, PlayerStopSpectatingEntityEvent, PlayerTeleportEndGatewayEvent.
 
 ## com.destroystokyo.paper.event.profile
 
@@ -46,7 +46,7 @@ PlayerCodeOfConductSendEvent, PlayerConnectionInitialConfigureEvent, PlayerConne
 
 ## io.papermc.paper.event.entity
 
-ElderGuardianAppearanceEvent, EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityCompostItemEvent, EntityConstructEvent, EntityDamageItemEvent, EntityDyeEvent, EntityEffectTickEvent, EntityEquipmentChangedEvent, EntityFertilizeEggEvent, EntityIgniteEvent, EntityInsideBlockEvent, EntityKnockbackEvent, EntityLandEvent, EntityLoadCrossbowEvent, EntityLungeEvent, EntityMoveEvent, EntityPortalReadyEvent, EntityPotentSulfurLaunchEvent, EntityPushedByEntityAttackEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, PufferFishStateChangeEvent, ShulkerDuplicateEvent, SulfurCubeSwallowItemEvent, TameableDeathMessageEvent, WardenAngerChangeEvent, WaterBottleSplashEvent.
+ElderGuardianAppearanceEvent, EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityCompostItemEvent, EntityConstructEvent, EntityDamageItemEvent, EntityDyeEvent, EntityEffectTickEvent, EntityFertilizeEggEvent, EntityIgniteEvent, EntityInsideBlockEvent, EntityKnockbackEvent, EntityLandEvent, EntityLoadCrossbowEvent, EntityLungeEvent, EntityMoveEvent, EntityPortalReadyEvent, EntityPotentSulfurLaunchEvent, EntityPushedByEntityAttackEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, PufferFishStateChangeEvent, ShulkerDuplicateEvent, SulfurCubeSwallowItemEvent, TameableDeathMessageEvent, WardenAngerChangeEvent, WaterBottleSplashEvent.
 
 ## io.papermc.paper.event.inventory
 
@@ -58,7 +58,7 @@ ClientTickEndEvent, PlayerChunkLoadEvent, PlayerChunkUnloadEvent, UncheckedSignC
 
 ## io.papermc.paper.event.player
 
-AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, CartographyItemEvent, PlayerChangeBeaconEffectEvent, PlayerDeepSleepEvent, PlayerFailMoveEvent, PlayerFlowerPotManipulateEvent, PlayerInsertLecternBookEvent, PlayerInventorySlotChangeEvent, PlayerItemCooldownEvent, PlayerItemGroupCooldownEvent, PlayerLecternPageChangeEvent, PlayerLoomPatternSelectEvent, PlayerMapFilledEvent, PlayerNameEntityEvent, PlayerOpenSignEvent, PlayerPickBlockEvent, PlayerPickEntityEvent, PlayerServerFullCheckEvent, PlayerShieldDisableEvent, PlayerSignCommandPreprocessEvent, PlayerStonecutterRecipeSelectEvent, PlayerStopUsingItemEvent, PlayerSwapWithEquipmentSlotEvent, PlayerToggleEntityAgeLockEvent, PlayerTrackEntityEvent, PlayerUntrackEntityEvent, PrePlayerAttackEntityEvent.
+AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, CartographyItemEvent, PlayerChangeBeaconEffectEvent, PlayerDeepSleepEvent, PlayerFailMoveEvent, PlayerFlowerPotManipulateEvent, PlayerInsertLecternBookEvent, PlayerInventorySlotChangeEvent, PlayerItemCooldownEvent, PlayerItemGroupCooldownEvent, PlayerLecternPageChangeEvent, PlayerLoomPatternSelectEvent, PlayerMapFilledEvent, PlayerNameEntityEvent, PlayerOpenSignEvent, PlayerPickBlockEvent, PlayerPickEntityEvent, PlayerServerFullCheckEvent, PlayerShieldDisableEvent, PlayerSignCommandPreprocessEvent, PlayerStonecutterRecipeSelectEvent, PlayerSwapWithEquipmentSlotEvent, PlayerToggleEntityAgeLockEvent, PlayerTrackEntityEvent, PlayerUntrackEntityEvent, PrePlayerAttackEntityEvent.
 
 ## io.papermc.paper.event.server
 
@@ -86,7 +86,7 @@ UnknownCommandEvent.
 
 ## org.bukkit.event.entity
 
-ArrowBodyCountChangeEvent, BatToggleSleepEvent, CreeperPowerEvent, EnderDragonChangePhaseEvent, EntityCreatePortalEvent, EntityEnterBlockEvent, EntityEnterLoveModeEvent, EntityExhaustionEvent, EntityInteractEvent, EntityKnockbackByEntityEvent, EntityKnockbackEvent, EntityPlaceEvent, EntityPortalEnterEvent, EntityPortalEvent, EntityPortalExitEvent, EntityResurrectEvent, EntitySpellCastEvent, EntityUnleashEvent, ExpBottleEvent, FireworkExplodeEvent, HorseJumpEvent, PigZapEvent, PigZombieAngerEvent, PlayerLeashEntityEvent, SheepDyeWoolEvent, SheepRegrowWoolEvent, StriderTemperatureChangeEvent, TrialSpawnerSpawnEvent, VillagerCareerChangeEvent.
+ArrowBodyCountChangeEvent, BatToggleSleepEvent, CreeperPowerEvent, EnderDragonChangePhaseEvent, EntityCreatePortalEvent, EntityEnterBlockEvent, EntityEnterLoveModeEvent, EntityExhaustionEvent, EntityInteractEvent, EntityKnockbackByEntityEvent, EntityKnockbackEvent, EntityPlaceEvent, EntityPortalEnterEvent, EntityPortalEvent, EntityPortalExitEvent, EntitySpellCastEvent, EntityUnleashEvent, ExpBottleEvent, FireworkExplodeEvent, HorseJumpEvent, PigZapEvent, PigZombieAngerEvent, PlayerLeashEntityEvent, SheepDyeWoolEvent, SheepRegrowWoolEvent, StriderTemperatureChangeEvent, TrialSpawnerSpawnEvent, VillagerCareerChangeEvent.
 
 ## org.bukkit.event.inventory
 
@@ -94,7 +94,7 @@ BrewEvent, BrewingStandFuelEvent, FurnaceExtractEvent, FurnaceStartSmeltEvent, H
 
 ## org.bukkit.event.player
 
-AsyncPlayerChatPreviewEvent, PlayerAttemptPickupItemEvent, PlayerChatTabCompleteEvent, PlayerEggThrowEvent, PlayerHarvestBlockEvent, PlayerHideEntityEvent, PlayerInputEvent, PlayerLinksSendEvent, PlayerPickupArrowEvent, PlayerPickupItemEvent, PlayerPreLoginEvent, PlayerRecipeBookClickEvent, PlayerRecipeBookSettingsChangeEvent, PlayerRiptideEvent, PlayerShearEntityEvent, PlayerShowEntityEvent, PlayerSignOpenEvent, PlayerSpawnChangeEvent, PlayerTakeLecternBookEvent, PlayerUnleashEntityEvent.
+AsyncPlayerChatPreviewEvent, PlayerAttemptPickupItemEvent, PlayerChatTabCompleteEvent, PlayerEggThrowEvent, PlayerHarvestBlockEvent, PlayerHideEntityEvent, PlayerInputEvent, PlayerLinksSendEvent, PlayerPickupArrowEvent, PlayerPickupItemEvent, PlayerPreLoginEvent, PlayerRecipeBookClickEvent, PlayerRecipeBookSettingsChangeEvent, PlayerRiptideEvent, PlayerShowEntityEvent, PlayerSignOpenEvent, PlayerTakeLecternBookEvent, PlayerUnleashEntityEvent.
 
 ## org.bukkit.event.server
 

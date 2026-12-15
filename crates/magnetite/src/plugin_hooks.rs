@@ -125,10 +125,25 @@ mod tests {
             (ids::BATCH, ev::BATCH),
             (ids::LOOT_GENERATE, ev::LOOT_GENERATE),
             (ids::ITEM_FRAME, ev::ITEM_FRAME),
-            (ids::END, ev::END),
         ];
         for (a, b) in pairs {
             assert_eq!(a, b);
+        }
+    }
+
+    // The bridge compares its own table with the same rows.
+    #[test]
+    fn the_hook_table_matches_the_documentation() {
+        let docs = include_str!("../../../docs/src/architecture/jvm-abi.md");
+        for (at, &(name, id)) in ids::TABLE.iter().enumerate() {
+            assert_eq!(id, ev::END + at as u16, "{name} follows the one before");
+            assert!(
+                usize::from(id) < magnetite_jvm::EVENT_KINDS,
+                "{name} has a flag"
+            );
+            let row = format!("| {id} | {} |", name.replace('_', "")).to_lowercase();
+            let listed = docs.lines().any(|l| l.to_lowercase().starts_with(&row));
+            assert!(listed, "{name} has a row");
         }
     }
 }

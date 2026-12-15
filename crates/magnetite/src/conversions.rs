@@ -64,21 +64,27 @@ fn frog_variant(game: &Game, pos: Vec3) -> &'static str {
     }
 }
 
-// What shearing a mooshroom drops, one item entity per item, with the puff of smoke.
-fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
+/// Loot table of shearing a mooshroom of this color.
+pub(crate) fn mooshroom_table(e: &GameEntity) -> &'static str {
     let brown = matches!(
         e.meta.get(mushroom_cow::DATA_TYPE.index),
         Some(MetaValue::Int(1))
     );
-    let table = if brown {
+    if brown {
         "shearing/mooshroom/brown"
     } else {
         "shearing/mooshroom/red"
-    };
+    }
+}
+
+// What shearing a mooshroom drops, one item entity per item, with the puff of smoke.
+fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    let shorn = e.mob_mut().and_then(|m| m.x.equip.shorn.take());
+    let drops = shorn.unwrap_or_else(|| crate::dispense_entity::loot(e, mooshroom_table(e)));
     let h = f64::from(e.size().height);
     let at = e.pos + Vec3::new(0.0, h * 0.5, 0.0);
     crate::dispense_entity::particle("minecraft:explosion", at, fx);
-    for stack in crate::dispense_entity::loot(e, table) {
+    for stack in drops {
         for _ in 0..stack.count {
             let mut one = stack.clone();
             one.count = 1;

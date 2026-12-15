@@ -57,6 +57,7 @@ mod item_slots;
 mod kills;
 mod legacy_blocks;
 mod libraries;
+mod life_events;
 mod light;
 mod log_queue;
 mod logs;

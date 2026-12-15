@@ -875,7 +875,20 @@ impl Server for Host<'_> {
     }
 
     fn set_spawn(&mut self, player: i32, pos: [i32; 3], rot: [f32; 2]) {
-        self.game.respawns.insert(player, (pos, rot));
+        let point = crate::survival::SpawnPoint {
+            pos,
+            angle: rot[0],
+            forced: true,
+            dim: self.game.dims.active,
+        };
+        let Some(change) = crate::life_events::set_spawn(player, "COMMAND", Some(point), false)
+        else {
+            return;
+        };
+        let Some(e) = self.game.entities.get_mut(player) else {
+            return;
+        };
+        crate::life_events::apply_spawn(e, change);
     }
 
     fn transfer(&mut self, player: i32, host: &str, port: i32) {

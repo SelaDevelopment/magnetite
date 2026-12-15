@@ -994,16 +994,14 @@ impl Game {
         let here = self.dims.active;
         let r = self.with_dim(dim, |g| {
             g.load_square_for_respawn(spawn.as_ref());
-            crate::survival::respawn_position(g, id, &spawn)
+            crate::survival::respawn_position(g, &spawn)
         });
         self.enter(here);
         match r {
             Some((pos, angle, invalid)) => (dim, pos, angle, invalid),
             None => {
                 let (pos, angle, invalid) = self
-                    .with_dim(OVERWORLD, |g| {
-                        crate::survival::respawn_position(g, id, &None)
-                    })
+                    .with_dim(OVERWORLD, |g| crate::survival::respawn_position(g, &None))
                     .unwrap_or(([0.5, 80.0, 0.5], 0.0, false));
                 (OVERWORLD, pos, angle, invalid)
             }
@@ -1724,7 +1722,7 @@ pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32) -> bool {
         let ok = game
             .with_dim(target, |g| {
                 g.ensure_chunk(chunk_of(spawn.as_ref().map_or([0; 3], |s| s.pos)));
-                !crate::survival::respawn_position(g, id, &spawn).2
+                !crate::survival::respawn_position(g, &spawn).2
             })
             .unwrap_or(false);
         if !ok {

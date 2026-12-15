@@ -189,7 +189,6 @@ pub(crate) struct Game {
     pub(crate) busy_last: usize,
     pub(crate) console: Arc<SegQueue<String>>,
     pub(crate) suggestions: SegQueue<(i32, i32, String)>,
-    pub(crate) respawns: HashMap<i32, ([i32; 3], [f32; 2])>,
     pub(crate) stopping: bool,
     /// World folder, saved data and background IO.
     pub(crate) store: crate::storage::WorldStore,
@@ -401,7 +400,6 @@ impl Game {
             busy_last: 0,
             console,
             suggestions: SegQueue::new(),
-            respawns: HashMap::new(),
             stopping: false,
             maps: Arc::new(Mutex::new({
                 let mut m = crate::maps::MapStore::new(store.root.clone());
@@ -2296,6 +2294,18 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             out.effects.append(&mut input.effects);
             attacks.extend(input.attacks.iter().map(|&t| (id, t)));
             interacts.extend(input.interacts.iter().map(|&t| (id, t)));
+            if let Some(to) = input.target
+                && let Some(back) = crate::life_events::jump(p, to)
+            {
+                // The player stays on the ground where a plugin wants it.
+                if back != p.pos.to_array() {
+                    move_player(lease, id, p, back);
+                }
+                p.on_ground = true;
+                let at = p.pos.to_array();
+                teleport(p, at);
+                continue;
+            }
             if let Some(mut to) = input.target {
                 // Native plugin move event, the Java move call is below.
                 if let Some(n) = crate::native_plugins::current() {

@@ -13,7 +13,7 @@ pub mod wire;
 pub use channels::{ChannelSink, set_channel_sink};
 pub use jvm::JvmConfig;
 pub use lending::Lending;
-pub use table::{ABI_VERSION, EventKind, Host, PLAYER_STATE_LEN, WORLD_INFO_LEN};
+pub use table::{ABI_VERSION, EVENT_KINDS, EventKind, Host, PLAYER_STATE_LEN, WORLD_INFO_LEN};
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};

@@ -51,6 +51,7 @@ pub mod steer;
 pub mod sulfur;
 pub mod sulfur_bucket;
 mod teleport;
+mod totem;
 mod trader;
 mod turtle;
 mod village_walk;
@@ -818,6 +819,7 @@ impl<P> Entity<P> {
         self.make_room(level);
         self.shed_darts();
         self.old_pos = self.pos;
+        self.tell_equipment();
         self.note_loot_world(level);
         if self.driven(tick) {
             self.update_fluids(level);

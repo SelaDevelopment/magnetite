@@ -147,12 +147,25 @@ final class GameEvents {
     // The player action events of ids 37 and 65 to 99.
     private final PlayerActionEvents.Env actions;
 
+    private byte[] hooked(Hooks.Hook hook, byte[] payload) {
+        try {
+            return hook.handler().handle(new EventIn(server, payload));
+        } catch (RuntimeException e) {
+            server.getLogger().log(Level.SEVERE, "Event " + hook.name() + " failed", e);
+            return NONE;
+        }
+    }
+
     byte[] handle(int kind, byte[] payload) {
         if (PlayerActionEvents.owns(kind)) {
             return PlayerActionEvents.handle(actions, kind, payload);
         }
         worldOwner = -1;
         eventDim = 0;
+        Hooks.Hook hook = Hooks.of(kind);
+        if (hook != null) {
+            return hooked(hook, payload);
+        }
         GameEvent event = GameEvent.of(kind);
         if (event == null) {
             return NONE;

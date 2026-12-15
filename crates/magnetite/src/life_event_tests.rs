@@ -1,0 +1,198 @@
+// Jump, gear, totem, shear, spawn point and item use events through the fake hooks.
+
+use super::*;
+use crate::game::test_server::TestServer;
+use magnetite_entity::plugin_hooks::{CANCELLED, fake};
+use magnetite_entity::{DamageSource, Effect};
+use magnetite_inventory::stack::item_id;
+use magnetite_world::ChunkPos;
+
+fn server(name: &str) -> (TestServer, i32) {
+    let mut s = TestServer::new(name);
+    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    s.join(0, 1, false);
+    s.tick();
+    let id = *s.game.views.keys().next().unwrap();
+    (s, id)
+}
+
+fn stack(name: &str) -> ItemStack {
+    ItemStack::new(item_id(name), 1)
+}
+
+// The payloads of one event among everything fired since the last call.
+fn fired(kind: u16) -> Vec<Vec<u8>> {
+    let all = fake::fired();
+    all.into_iter()
+        .filter(|f| f.0 == kind)
+        .map(|f| f.1)
+        .collect()
+}
+
+#[test]
+fn only_leaving_the_ground_upward_is_a_jump() {
+    let (mut s, id) = server("event-jump");
+    let e = s.game.entities.get_mut(id).unwrap();
+    let up = [e.pos.x, e.pos.y + 0.4, e.pos.z];
+    let down = [e.pos.x, e.pos.y - 0.4, e.pos.z];
+    e.player_mut().unwrap().survival.last_ground = true;
+    e.on_ground = false;
+    fake::listen();
+    fake::answer_with(ids::PLAYER_JUMP, CANCELLED, |p| {
+        p.vec([1.0, 2.0, 3.0]);
+    });
+    assert_eq!(jump(e, up), Some([1.0, 2.0, 3.0]));
+    let mut r = fake::read(&fired(ids::PLAYER_JUMP)[0]);
+    assert_eq!(r.int(), Some(id));
+    assert_eq!(r.double(), Some(e.pos.x));
+    // Walking off an edge, walking and moving in the air are no jumps.
+    assert_eq!(jump(e, down), None);
+    e.on_ground = true;
+    assert_eq!(jump(e, up), None);
+    e.on_ground = false;
+    e.player_mut().unwrap().survival.last_ground = false;
+    assert_eq!(jump(e, up), None);
+    assert!(fired(ids::PLAYER_JUMP).is_empty());
+    fake::clear_answers();
+}
+
+#[test]
+fn gear_changes_name_the_changed_slots_once() {
+    let (mut s, id) = server("event-gear");
+    let e = s.game.entities.get_mut(id).unwrap();
+    crate::player_equip::tell(e);
+    fake::listen();
+    fake::fired();
+    e.player_mut().unwrap().inventory.slots[39] = stack("minecraft:diamond_helmet");
+    crate::player_equip::tell(e);
+    crate::player_equip::tell(e);
+    let seen = fired(ids::EQUIPMENT);
+    assert_eq!(seen.len(), 1);
+    let mut r = fake::read(&seen[0]);
+    assert_eq!(r.int(), Some(id));
+    assert_eq!(r.str().as_deref(), Some("minecraft:player"));
+    r.double();
+    r.double();
+    r.double();
+    assert_eq!((r.int(), r.int()), (Some(1), Some(5)));
+    assert!(r.item().unwrap().is_empty());
+    assert_eq!(r.item().unwrap().item, item_id("minecraft:diamond_helmet"));
+}
+
+fn kill(s: &mut TestServer, id: i32) -> Vec<Effect> {
+    let tick = s.game.tick;
+    let mut rng = magnetite_entity::Rng::new(1);
+    let board = magnetite_command::score::Scoreboard::default();
+    crate::survival::damage::apply_queued(
+        (&mut s.game.entities, &board),
+        id,
+        DamageSource::named("generic"),
+        1000.0,
+        tick + 100,
+        &mut rng,
+    )
+}
+
+#[test]
+fn plugins_save_players_and_take_totems_away() {
+    let (mut s, id) = server("event-totem");
+    fake::listen();
+    fake::answer(ids::RESURRECT, vec![0]);
+    kill(&mut s, id);
+    let e = s.game.entities.get_mut(id).unwrap();
+    assert!(!e.dead, "a plugin saved a player without a totem");
+    let mut r = fake::read(&fired(ids::RESURRECT)[0]);
+    r.int();
+    r.str();
+    r.double();
+    r.double();
+    r.double();
+    assert_eq!(r.int(), Some(-1));
+    let st = crate::survival::state(e).unwrap();
+    assert_eq!(st.health, 1.0);
+    st.invul = 0;
+    let p = e.player_mut().unwrap();
+    p.inventory.slots[40] = stack("minecraft:totem_of_undying");
+    fake::answer(ids::RESURRECT, vec![CANCELLED]);
+    s.game.tick += 200;
+    kill(&mut s, id);
+    let e = s.game.entities.get_mut(id).unwrap();
+    assert!(e.dead, "a cancelled event lets the player die");
+    assert!(!fired(ids::RESURRECT).is_empty());
+    fake::clear_answers();
+}
+
+#[test]
+fn plugins_change_and_refuse_sheared_drops() {
+    let (mut s, id) = server("event-shear");
+    let cow = s.game.summon("minecraft:sheep", [2.5, 100.0, 2.5]).unwrap();
+    let e = s.game.entities.get_mut(cow).unwrap();
+    let drops = crate::dispense_entity::shear_drops(e);
+    assert!(!drops.is_empty() && drops.iter().all(|d| !d.is_empty()));
+    fake::listen();
+    let tool = stack("minecraft:shears");
+    let gold = stack("minecraft:gold_ingot");
+    fake::answer_with(ids::SHEAR, 0, |p| {
+        p.int(1).item(&gold);
+    });
+    assert_eq!(shear(id, e, &tool, drops.clone()), Some(vec![gold]));
+    fake::answer(ids::SHEAR, vec![CANCELLED]);
+    assert_eq!(shear(id, e, &tool, drops), None);
+    assert_eq!(fired(ids::SHEAR).len(), 2);
+    fake::clear_answers();
+}
+
+#[test]
+fn forced_spawn_points_last_and_plugins_move_them() {
+    let (mut s, id) = server("event-spawn");
+    let point = |pos| SpawnPoint {
+        pos,
+        angle: 90.0,
+        forced: true,
+        dim: 0,
+    };
+    let free = Some(point([3, 120, 4]));
+    let (at, angle, invalid) = crate::survival::respawn_position(&s.game, &free);
+    assert_eq!((at, angle, invalid), ([3.5, 120.1, 4.5], 90.0, false));
+    fake::listen();
+    fake::answer_with(ids::SET_SPAWN, 0, |p| {
+        p.int(1)
+            .int(0)
+            .vec([7.0, 80.0, 9.0])
+            .double(45.0)
+            .int(1)
+            .str("");
+    });
+    let change = set_spawn(id, "COMMAND", free.clone(), false).unwrap();
+    assert_eq!(change.point.unwrap().pos, [7, 80, 9]);
+    assert!(change.notice.is_none());
+    fake::answer(ids::SET_SPAWN, vec![CANCELLED]);
+    assert!(set_spawn(id, "BED", free, true).is_none());
+    fake::clear_answers();
+    // A point in another world or without its bed is lost on respawn, unless a plugin keeps it.
+    let mut far = point([3, 120, 4]);
+    far.dim = 1;
+    assert!(crate::survival::respawn_position(&s.game, &Some(far)).2);
+    let mut bed = point([3, 120, 4]);
+    bed.forced = false;
+    assert!(crate::survival::respawn_position(&s.game, &Some(bed.clone())).2);
+    let e = s.game.entities.get_mut(id).unwrap();
+    crate::survival::state(e).unwrap().spawn = Some(bed);
+    fake::answer(ids::SET_SPAWN, vec![CANCELLED]);
+    lose_spawn(e);
+    assert!(crate::survival::state(e).unwrap().spawn.is_some());
+    fake::clear_answers();
+    lose_spawn(e);
+    assert!(crate::survival::state(e).unwrap().spawn.is_none());
+}
+
+#[test]
+fn letting_go_of_an_item_tells_its_ticks() {
+    fake::listen();
+    fake::fired();
+    stop_using(7, &stack("minecraft:bow"), 15);
+    let mut r = fake::read(&fired(ids::STOP_USING)[0]);
+    assert_eq!(r.int(), Some(7));
+    assert_eq!(r.item().unwrap().item, item_id("minecraft:bow"));
+    assert_eq!(r.int(), Some(15));
+}
