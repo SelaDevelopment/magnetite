@@ -89,6 +89,8 @@ jobs:
         run: cargo xtask roundtrip
 
       - name: Unit tests
+        env:
+          MAGNETITE_REGISTRY_PAYLOADS_OUT: ${{ github.workspace }}/generated/oracle/registry-payloads.bin
         run: >
           cargo test --workspace
           --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
@@ -97,7 +99,7 @@ jobs:
         run: cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
 
       - name: Java bridge tests
-        run: gradle -p java :magnetite-bridge:test --console=plain
+        run: gradle -p java :magnetite-bridge:test :magnetite-bridge:testVanilla --console=plain
 
   docs:
     name: Book

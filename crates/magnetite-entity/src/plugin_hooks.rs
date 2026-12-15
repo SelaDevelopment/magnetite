@@ -7,91 +7,91 @@ use std::sync::OnceLock;
 /// Event ids, the same numbers as the game events of the bridge.
 pub mod ids {
     /// A block spreads to another block.
-    pub const BLOCK_SPREAD: u8 = 100;
+    pub const BLOCK_SPREAD: u16 = 100;
     /// A block forms by itself or through an entity.
-    pub const BLOCK_FORM: u8 = 101;
+    pub const BLOCK_FORM: u16 = 101;
     /// A block grows.
-    pub const BLOCK_GROW: u8 = 102;
+    pub const BLOCK_GROW: u16 = 102;
     /// A block fades, melts or dies.
-    pub const BLOCK_FADE: u8 = 103;
+    pub const BLOCK_FADE: u16 = 103;
     /// A block catches fire.
-    pub const BLOCK_IGNITE: u8 = 104;
+    pub const BLOCK_IGNITE: u16 = 104;
     /// A block gets a neighbour update.
-    pub const BLOCK_PHYSICS: u8 = 105;
+    pub const BLOCK_PHYSICS: u16 = 105;
     /// A dispenser or dropper dispenses an item.
-    pub const BLOCK_DISPENSE: u8 = 106;
+    pub const BLOCK_DISPENSE: u16 = 106;
     /// Bone meal grows a block.
-    pub const BLOCK_FERTILIZE: u8 = 107;
+    pub const BLOCK_FERTILIZE: u16 = 107;
     /// A player may place a block here.
-    pub const BLOCK_CAN_BUILD: u8 = 108;
+    pub const BLOCK_CAN_BUILD: u16 = 108;
     /// A fluid changes its level.
-    pub const FLUID_LEVEL: u8 = 109;
+    pub const FLUID_LEVEL: u16 = 109;
     /// A sponge soaks up water.
-    pub const SPONGE_ABSORB: u8 = 110;
+    pub const SPONGE_ABSORB: u16 = 110;
     /// Farmland changes its moisture.
-    pub const MOISTURE_CHANGE: u8 = 111;
+    pub const MOISTURE_CHANGE: u16 = 111;
     /// A note block plays.
-    pub const NOTE_PLAY: u8 = 112;
+    pub const NOTE_PLAY: u16 = 112;
     /// A mob picks or drops its target.
-    pub const ENTITY_TARGET: u8 = 113;
+    pub const ENTITY_TARGET: u16 = 113;
     /// An entity changes a block.
-    pub const ENTITY_CHANGE_BLOCK: u8 = 114;
+    pub const ENTITY_CHANGE_BLOCK: u16 = 114;
     /// An entity regains health.
-    pub const REGAIN_HEALTH: u8 = 115;
+    pub const REGAIN_HEALTH: u16 = 115;
     /// An entity shoots a bow or crossbow.
-    pub const SHOOT_BOW: u8 = 116;
+    pub const SHOOT_BOW: u16 = 116;
     /// A projectile is launched.
-    pub const PROJECTILE_LAUNCH: u8 = 117;
+    pub const PROJECTILE_LAUNCH: u16 = 117;
     /// A projectile hits a block or an entity.
-    pub const PROJECTILE_HIT: u8 = 118;
+    pub const PROJECTILE_HIT: u16 = 118;
     /// A non player entity teleports.
-    pub const ENTITY_TELEPORT: u8 = 119;
+    pub const ENTITY_TELEPORT: u16 = 119;
     /// An entity catches fire.
-    pub const COMBUST: u8 = 120;
+    pub const COMBUST: u16 = 120;
     /// A potion effect is added, changed or removed.
-    pub const POTION_EFFECT: u8 = 121;
+    pub const POTION_EFFECT: u16 = 121;
     /// A splash or lingering potion breaks, or a cloud applies its effects.
-    pub const POTION_SPLASH: u8 = 122;
+    pub const POTION_SPLASH: u16 = 122;
     /// Two animals breed or an animal is tamed.
-    pub const BREED_TAME: u8 = 123;
+    pub const BREED_TAME: u16 = 123;
     /// An item entity spawns.
-    pub const ITEM_SPAWN: u8 = 124;
+    pub const ITEM_SPAWN: u16 = 124;
     /// An item entity despawns of age.
-    pub const ITEM_DESPAWN: u8 = 125;
+    pub const ITEM_DESPAWN: u16 = 125;
     /// Two item entities merge.
-    pub const ITEM_MERGE: u8 = 126;
+    pub const ITEM_MERGE: u16 = 126;
     /// An explosive is about to explode.
-    pub const EXPLOSION_PRIME: u8 = 127;
+    pub const EXPLOSION_PRIME: u16 = 127;
     /// A mob picks up or drops an item.
-    pub const MOB_ITEM: u8 = 128;
+    pub const MOB_ITEM: u16 = 128;
     /// An entity air supply changes.
-    pub const AIR_CHANGE: u8 = 129;
+    pub const AIR_CHANGE: u16 = 129;
     /// A villager gets or restocks a trade.
-    pub const VILLAGER_TRADE: u8 = 130;
+    pub const VILLAGER_TRADE: u16 = 130;
     /// An entity transforms or a slime splits.
-    pub const TRANSFORM: u8 = 131;
+    pub const TRANSFORM: u16 = 131;
     /// A vehicle is created, destroyed, damaged, entered, left or collides.
-    pub const VEHICLE: u8 = 132;
+    pub const VEHICLE: u16 = 132;
     /// Vehicles moved, a batch per tick.
-    pub const VEHICLE_MOVE: u8 = 133;
+    pub const VEHICLE_MOVE: u16 = 133;
     /// A hanging entity is placed or breaks.
-    pub const HANGING: u8 = 134;
+    pub const HANGING: u16 = 134;
     /// Weather, thunder or a lightning strike.
-    pub const WEATHER: u8 = 135;
+    pub const WEATHER: u16 = 135;
     /// A structure grows, a portal forms, the spawn moves or time skips.
-    pub const WORLD_CHANGE: u8 = 136;
+    pub const WORLD_CHANGE: u16 = 136;
     /// A client pings the server list.
-    pub const SERVER_PING: u8 = 137;
+    pub const SERVER_PING: u16 = 137;
     /// A raid starts, spawns a wave, ends or stops.
-    pub const RAID: u8 = 138;
+    pub const RAID: u16 = 138;
     /// Queued records of batched events.
-    pub const BATCH: u8 = 139;
+    pub const BATCH: u16 = 139;
     /// A container is about to get its loot.
-    pub const LOOT_GENERATE: u8 = 144;
+    pub const LOOT_GENERATE: u16 = 144;
     /// A player puts an item in an item frame, turns it or takes it out.
-    pub const ITEM_FRAME: u8 = 150;
+    pub const ITEM_FRAME: u16 = 150;
     /// First id after these events, past the client options and later events of the bridge.
-    pub const END: u8 = 155;
+    pub const END: u16 = 155;
 }
 
 /// Result flag, a listener cancelled the event.
@@ -100,13 +100,13 @@ pub const CANCELLED: u8 = 1;
 /// The host side of the hooks.
 pub struct PluginHooks {
     /// True when a plugin listens to the event and this thread may fire it.
-    pub listening: fn(u8) -> bool,
+    pub listening: fn(u16) -> bool,
     /// True when some listener may change the result, so the event must wait for Java.
-    pub needs_result: fn(u8) -> bool,
+    pub needs_result: fn(u16) -> bool,
     /// Fires one event and returns the result bytes, flags first.
-    pub fire: fn(u8, Vec<u8>) -> Option<Vec<u8>>,
+    pub fire: fn(u16, Vec<u8>) -> Option<Vec<u8>>,
     /// Queues one record of a batched event, sent once per tick.
-    pub queue: fn(u8, Vec<u8>),
+    pub queue: fn(u16, Vec<u8>),
     /// World index of the code running on this thread.
     pub dim: fn() -> u8,
 }
@@ -119,17 +119,17 @@ pub fn set_plugin_hooks(hooks: PluginHooks) {
 }
 
 /// True when a plugin listens to the event here. Costs one load when no plugin runs.
-pub fn listening(kind: u8) -> bool {
+pub fn listening(kind: u16) -> bool {
     HOOKS.get().is_some_and(|h| (h.listening)(kind))
 }
 
 /// True when a listener of the event may cancel or change it.
-pub fn needs_result(kind: u8) -> bool {
+pub fn needs_result(kind: u16) -> bool {
     HOOKS.get().is_some_and(|h| (h.needs_result)(kind))
 }
 
 /// Fires an event, the payload starts with the world index. None when nobody listens.
-pub fn fire(kind: u8, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
+pub fn fire(kind: u16, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
     let hooks = HOOKS.get()?;
     if !(hooks.listening)(kind) {
         return None;
@@ -141,12 +141,12 @@ pub fn fire(kind: u8, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
 }
 
 /// True when a listener cancelled the event.
-pub fn cancelled(kind: u8, build: impl FnOnce(&mut Payload)) -> bool {
+pub fn cancelled(kind: u16, build: impl FnOnce(&mut Payload)) -> bool {
     fire(kind, build).is_some_and(|a| a.cancelled())
 }
 
 /// Queues one record of a batched event. Records start with the world index.
-pub fn queue(kind: u8, build: impl FnOnce(&mut Payload)) {
+pub fn queue(kind: u16, build: impl FnOnce(&mut Payload)) {
     let Some(hooks) = HOOKS.get() else {
         return;
     };
@@ -310,7 +310,7 @@ pub mod fake {
     use super::{Answer, PluginHooks, set_plugin_hooks};
     use std::cell::{Cell, RefCell};
 
-    type Records = RefCell<Vec<(u8, Vec<u8>)>>;
+    type Records = RefCell<Vec<(u16, Vec<u8>)>>;
 
     thread_local! {
         static ON: Cell<bool> = const { Cell::new(false) };
@@ -320,7 +320,7 @@ pub mod fake {
         static ANSWERS: Records = const { RefCell::new(Vec::new()) };
     }
 
-    fn fire(kind: u8, payload: Vec<u8>) -> Option<Vec<u8>> {
+    fn fire(kind: u16, payload: Vec<u8>) -> Option<Vec<u8>> {
         FIRED.with(|f| f.borrow_mut().push((kind, payload)));
         let answer = ANSWERS.with(|a| {
             a.borrow()
@@ -332,7 +332,7 @@ pub mod fake {
         Some(answer.unwrap_or_default())
     }
 
-    fn queue(kind: u8, record: Vec<u8>) {
+    fn queue(kind: u16, record: Vec<u8>) {
         QUEUED.with(|q| q.borrow_mut().push((kind, record)));
     }
 
@@ -354,12 +354,12 @@ pub mod fake {
     }
 
     /// Answers later events of a kind with these result bytes, the flag byte first.
-    pub fn answer(kind: u8, bytes: Vec<u8>) {
+    pub fn answer(kind: u16, bytes: Vec<u8>) {
         ANSWERS.with(|a| a.borrow_mut().push((kind, bytes)));
     }
 
     /// Answers later events of a kind with a flag byte and the fields a builder writes.
-    pub fn answer_with(kind: u8, flags: u8, build: impl FnOnce(&mut super::Payload)) {
+    pub fn answer_with(kind: u16, flags: u8, build: impl FnOnce(&mut super::Payload)) {
         let mut p = super::Payload::default();
         build(&mut p);
         let mut bytes = vec![flags];
@@ -373,12 +373,12 @@ pub mod fake {
     }
 
     /// Takes the payloads fired on this thread, each with the world index first.
-    pub fn fired() -> Vec<(u8, Vec<u8>)> {
+    pub fn fired() -> Vec<(u16, Vec<u8>)> {
         FIRED.with(|f| std::mem::take(&mut *f.borrow_mut()))
     }
 
     /// Takes the records queued on this thread.
-    pub fn queued() -> Vec<(u8, Vec<u8>)> {
+    pub fn queued() -> Vec<(u16, Vec<u8>)> {
         QUEUED.with(|q| std::mem::take(&mut *q.borrow_mut()))
     }
 

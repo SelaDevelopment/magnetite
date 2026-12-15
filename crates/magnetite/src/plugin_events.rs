@@ -59,12 +59,12 @@ pub(crate) fn enter(shared: &Shared<'_>, lease: &TileLease<'_>) -> Option<StageG
 }
 
 /// True when a plugin listens to the event and this thread may fire it.
-pub(crate) fn listening(id: u8) -> bool {
+pub(crate) fn listening(id: u16) -> bool {
     BRIDGE.get().is_some_and(|b| b.listening(id)) && CTX.with(|c| !matches!(c.get(), Ctx::None))
 }
 
 /// Fires an event and returns the verdict, or None when nobody listens or it cannot run here.
-pub(crate) fn fire(id: u8, build: impl FnOnce(&mut WireWriter)) -> Option<Verdict> {
+pub(crate) fn fire(id: u16, build: impl FnOnce(&mut WireWriter)) -> Option<Verdict> {
     let bridge = *BRIDGE.get()?;
     if !bridge.listening(id) {
         return None;
@@ -75,7 +75,7 @@ pub(crate) fn fire(id: u8, build: impl FnOnce(&mut WireWriter)) -> Option<Verdic
 }
 
 /// Sends a built payload on the Server thread, lending the lease from a tile worker.
-pub(crate) fn fire_payload(id: u8, payload: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn fire_payload(id: u16, payload: &[u8]) -> Option<Vec<u8>> {
     let bridge = *BRIDGE.get()?;
     match CTX.with(Cell::get) {
         Ctx::None => None,
@@ -91,7 +91,7 @@ pub(crate) fn fire_payload(id: u8, payload: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The flag byte of an event, zero without the bridge.
-pub(crate) fn flags(id: u8) -> u8 {
+pub(crate) fn flags(id: u16) -> u8 {
     BRIDGE.get().map_or(0, |b| b.flags(id))
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn on_main() -> bool {
 }
 
 /// True when the event was cancelled.
-pub(crate) fn cancelled(id: u8, build: impl FnOnce(&mut WireWriter)) -> bool {
+pub(crate) fn cancelled(id: u16, build: impl FnOnce(&mut WireWriter)) -> bool {
     fire(id, build).is_some_and(|v| v.cancelled())
 }
 
@@ -221,7 +221,7 @@ pub(crate) fn drop_item(id: i32, stack: &ItemStack) -> bool {
 }
 
 /// A sneak or sprint change. True when cancelled.
-pub(crate) fn toggle(kind: u8, id: i32, on: bool) -> bool {
+pub(crate) fn toggle(kind: u16, id: i32, on: bool) -> bool {
     cancelled(kind, |w| {
         w.int(id).int(i32::from(on));
     })
@@ -977,7 +977,7 @@ pub(crate) fn pickup(player: i32, stack: &ItemStack) -> bool {
 }
 
 /// Block flow, burn, leaf decay and wire power events. True when cancelled.
-pub(crate) fn block_event(dim: u8, kind: u8, pos: [i32; 3], other: [i32; 3]) -> bool {
+pub(crate) fn block_event(dim: u8, kind: u16, pos: [i32; 3], other: [i32; 3]) -> bool {
     if kind == ev::BLOCK_REDSTONE {
         let Some(v) = fire(kind, |w| {
             w.int(i32::from(dim));
@@ -998,7 +998,7 @@ pub(crate) fn block_event(dim: u8, kind: u8, pos: [i32; 3], other: [i32; 3]) -> 
 }
 
 /// A chunk unload in a world, not cancellable.
-pub(crate) fn chunk(kind: u8, dim: u8, x: i32, z: i32) {
+pub(crate) fn chunk(kind: u16, dim: u8, x: i32, z: i32) {
     fire(kind, |w| {
         w.int(x).int(z).int(0).int(i32::from(dim));
     });

@@ -94,7 +94,7 @@ impl Bridge {
 
     /// True when some plugin listens to the event kind.
     pub fn has(&self, kind: EventKind) -> bool {
-        self.listening(kind as u8)
+        self.listening(kind as u16)
     }
 
     /// Runs sync plugin tasks for the main window.
@@ -198,17 +198,17 @@ impl Bridge {
     }
 
     /// True when some plugin listens to a game event, by its flag index from the events module.
-    pub fn listening(&self, id: u8) -> bool {
+    pub fn listening(&self, id: u16) -> bool {
         self.flags[id as usize].load(Ordering::Relaxed) & HAS_ANY != 0
     }
 
     /// The flag byte of a game event, bit 4 when a listener may change the result.
-    pub fn flags(&self, id: u8) -> u8 {
+    pub fn flags(&self, id: u16) -> u8 {
         self.flags[id as usize].load(Ordering::Relaxed)
     }
 
     /// Fires a game event kind with its payload. Returns result bytes, None if Java cannot answer.
-    pub fn event(&self, id: u8, payload: &[u8]) -> Option<Vec<u8>> {
+    pub fn event(&self, id: u16, payload: &[u8]) -> Option<Vec<u8>> {
         let f = leaf::gate(self.table.up_event)?;
         buffered(|out, cap| {
             f(

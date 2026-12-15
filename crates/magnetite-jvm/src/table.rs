@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 pub const ABI_VERSION: u32 = 5;
 
 /// Number of event flag bytes, one for every u8 event id.
-pub const EVENT_KINDS: usize = 256;
+pub const EVENT_KINDS: usize = 512;
 
 /// Longs in a player state record.
 pub const PLAYER_STATE_LEN: usize = 16;

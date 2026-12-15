@@ -8,17 +8,17 @@ use magnetite_protocol::types::ItemStack;
 /// Event ids, the same numbers as the player events of the bridge.
 pub mod ids {
     /// A player empties a bucket.
-    pub const BUCKET_EMPTY: u8 = 66;
+    pub const BUCKET_EMPTY: u16 = 66;
     /// A player fills a bucket from a block or a mob.
-    pub const BUCKET_FILL: u8 = 67;
+    pub const BUCKET_FILL: u16 = 67;
     /// A player scoops a mob into a bucket.
-    pub const BUCKET_ENTITY: u8 = 68;
+    pub const BUCKET_ENTITY: u16 = 68;
     /// A fishing step.
-    pub const FISH: u8 = 69;
+    pub const FISH: u16 = 69;
     /// An item of a player takes durability damage.
-    pub const ITEM_DAMAGE: u8 = 75;
+    pub const ITEM_DAMAGE: u16 = 75;
     /// An item of a player breaks.
-    pub const ITEM_BREAK: u8 = 76;
+    pub const ITEM_BREAK: u16 = 76;
 }
 
 /// Where a bucket event happens, the block that changes, the one clicked and the face id.

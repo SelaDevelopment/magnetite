@@ -21,7 +21,7 @@ fn light(lvl: &mut TestLevel, pos: Pos) {
 }
 
 // Ignite payloads of one cause, each the block, the source flag and source block.
-fn ignites(fired: &[(u8, Vec<u8>)], want: i32) -> Vec<(Pos, Option<Pos>)> {
+fn ignites(fired: &[(u16, Vec<u8>)], want: i32) -> Vec<(Pos, Option<Pos>)> {
     let mut out = Vec::new();
     for (k, p) in fired {
         if *k != kinds::BLOCK_IGNITE {

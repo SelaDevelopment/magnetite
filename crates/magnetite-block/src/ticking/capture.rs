@@ -144,7 +144,7 @@ impl Level for Capture<'_> {
         true
     }
 
-    fn plugin_event(&mut self, kind: u8, pos: Pos, other: Pos) -> bool {
+    fn plugin_event(&mut self, kind: u16, pos: Pos, other: Pos) -> bool {
         self.inner.plugin_event(kind, pos, other)
     }
 

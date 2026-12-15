@@ -4,7 +4,7 @@ use magnetite_entity::plugin_hooks::{self as hooks, PluginHooks};
 use parking_lot::Mutex;
 
 // Records of batched events, sent once per tick in the main window.
-static BATCH: Mutex<Vec<(u8, Vec<u8>)>> = Mutex::new(Vec::new());
+static BATCH: Mutex<Vec<(u16, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// Connects the hooks of block and entity code to the bridge.
 pub(crate) fn install() {
@@ -17,15 +17,15 @@ pub(crate) fn install() {
     });
 }
 
-fn needs_result(kind: u8) -> bool {
+fn needs_result(kind: u16) -> bool {
     crate::plugin_events::flags(kind) & 4 != 0
 }
 
-fn fire(kind: u8, payload: Vec<u8>) -> Option<Vec<u8>> {
+fn fire(kind: u16, payload: Vec<u8>) -> Option<Vec<u8>> {
     crate::plugin_events::fire_payload(kind, &payload)
 }
 
-fn queue(kind: u8, record: Vec<u8>) {
+fn queue(kind: u16, record: Vec<u8>) {
     BATCH.lock().push((kind, record));
 }
 

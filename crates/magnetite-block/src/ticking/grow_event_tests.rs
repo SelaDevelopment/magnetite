@@ -22,7 +22,7 @@ fn start() {
 }
 
 // Payloads of one kind fired on this thread.
-fn fired(kind: u8) -> Vec<Vec<u8>> {
+fn fired(kind: u16) -> Vec<Vec<u8>> {
     fake::fired()
         .into_iter()
         .filter(|(k, _)| *k == kind)

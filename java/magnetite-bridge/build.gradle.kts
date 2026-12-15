@@ -1,3 +1,4 @@
+import java.util.concurrent.atomic.AtomicInteger
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 description = "Magnetite's implementation of the Bukkit/Paper API, backed by the Rust server via FFM."
@@ -98,6 +99,8 @@ dependencies {
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    testCompileOnly(files(vanillaServer))
+    testCompileOnly(fileTree(vanillaLibraries) { include("**/datafixerupper-*.jar") })
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
@@ -288,6 +291,12 @@ val testVanilla by tasks.registering(Test::class) {
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "-Dmagnetite.vanilla=true",
         "-Dmagnetite.test.registry-payloads=" + payloads.absolutePath)
+    // A run without any test fails.
+    val ran = AtomicInteger()
+    afterTest(KotlinClosure2<TestDescriptor, TestResult, Any>({ _, _ -> ran.incrementAndGet() }))
+    doLast {
+        check(ran.get() > 0) { "No test is tagged vanilla" }
+    }
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = true

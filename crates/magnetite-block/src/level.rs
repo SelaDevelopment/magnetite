@@ -360,7 +360,7 @@ pub trait Level {
         Err(grown)
     }
     /// Asks plugins about a block event, 44 flow, 45 burn, 46 leaves decay, true when cancelled.
-    fn plugin_event(&mut self, _kind: u8, _pos: Pos, _other: Pos) -> bool {
+    fn plugin_event(&mut self, _kind: u16, _pos: Pos, _other: Pos) -> bool {
         false
     }
     /// Asks plugins about an item a hopper moves, None when cancelled, else the item to move.

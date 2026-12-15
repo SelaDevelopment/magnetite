@@ -35,12 +35,12 @@ pub struct Who<'a> {
 }
 
 /// True when a plugin listens to the event here.
-pub fn listening(kind: u8) -> bool {
+pub fn listening(kind: u16) -> bool {
     hooks::listening(kind)
 }
 
 /// Asks plugins about a block that changes by itself. None when cancelled, else the state to set.
-pub fn change(kind: u8, pos: Pos, state: u32) -> Option<u32> {
+pub fn change(kind: u16, pos: Pos, state: u32) -> Option<u32> {
     answer_state(
         hooks::fire(kind, |p| {
             p.pos(pos).int(state as i32);
@@ -70,7 +70,7 @@ fn answer_state(a: Option<hooks::Answer>, state: u32) -> Option<u32> {
 }
 
 /// Sets a block that changes by itself when plugins allow it.
-pub fn set_if(level: &mut dyn Level, kind: u8, pos: Pos, state: u32, flags: u32) -> bool {
+pub fn set_if(level: &mut dyn Level, kind: u16, pos: Pos, state: u32, flags: u32) -> bool {
     match change(kind, pos, state) {
         Some(s) => crate::update::set_block(level, pos, s, flags),
         None => false,
@@ -140,7 +140,7 @@ pub fn dispense(
 
 /// Offers a list of changed blocks to plugins. None when cancelled, else the blocks listeners kept.
 pub fn block_list(
-    kind: u8,
+    kind: u16,
     head: impl FnOnce(&mut hooks::Payload),
     blocks: &[(Pos, u32)],
 ) -> Option<Vec<(Pos, u32)>> {

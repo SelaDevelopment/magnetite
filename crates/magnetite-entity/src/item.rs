@@ -237,7 +237,7 @@ impl<P> Entity<P> {
     }
 
     // Fires an item event with this item and the other if given. True when cancelled.
-    fn item_event<Q>(&self, kind: u8, other: Option<&Entity<Q>>) -> bool {
+    fn item_event<Q>(&self, kind: u16, other: Option<&Entity<Q>>) -> bool {
         hooks::cancelled(kind, |p| {
             write_item(p, self);
             if let Some(o) = other {
