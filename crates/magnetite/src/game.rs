@@ -983,7 +983,7 @@ impl Game {
     }
 
     // Tells plugins which entities loaded with a chunk or leave with it.
-    fn chunk_entities_event(&mut self, pos: ChunkPos, loaded: bool) {
+    pub(crate) fn chunk_entities_event(&mut self, pos: ChunkPos, loaded: bool) {
         if !crate::plugin_events::listening(magnetite_jvm::events::CHUNK_ENTITIES) {
             return;
         }
@@ -1258,10 +1258,7 @@ impl Game {
             })
             .collect();
         for pos in gone {
-            let dim = self.dims.active;
-            crate::plugin_events::chunk(magnetite_jvm::events::CHUNK_UNLOAD, dim, pos.x, pos.z);
-            self.chunk_entities_event(pos, false);
-            self.unload_chunk(pos);
+            self.drop_chunk(pos, true);
         }
         if let Some(cg) = &self.chunkgen {
             let near = crate::area::Near::new(centers, vd + 2);

@@ -6,8 +6,11 @@ use crate::menu_asks::tests::{Fired, of, run, send, server};
 use crate::packets::PlayerCtx;
 use magnetite_entity::Effect;
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
+use magnetite_jvm::events as ev;
+use magnetite_jvm::wire::WireWriter;
 use magnetite_protocol::packets::play::{EntityHand, PlayerAction, UseItem, player_action_kind};
 use magnetite_protocol::types::{BlockPos, ItemStack};
+use magnetite_protocol::{Decode as _, Packet as _};
 use parking_lot::Mutex;
 
 fn hold(s: &mut TestServer, item: &str) {
@@ -230,4 +233,76 @@ fn a_player_kept_awake_never_skips_the_night() {
     assert_eq!(asked.count(), 1);
     assert!(crate::survival::state(e).expect("state").sleep_ticks < 0);
     fake::clear_answers();
+}
+
+#[test]
+fn plugins_decide_whether_an_item_flies_to_a_player() {
+    use magnetite_protocol::packets::play::TakeItemEntity;
+    let (mut s, id) = server("deeds-fly");
+    let mut touch = |answer: Option<u8>| {
+        s.game
+            .run_console_capture("execute at @p run summon item ~ ~0.1 ~ {Item:{id:clay,count:3}}");
+        let ids = s.game.entities.ids();
+        let item = ids.into_iter().find(|id| {
+            let e = s.game.entities.get(*id);
+            e.is_some_and(|e| e.item().is_some())
+        });
+        let item = item.expect("the item");
+        let got = Mutex::new(Vec::new());
+        on_tile(&mut s, id, &|lease, shared| {
+            if let Some(a) = answer {
+                crate::plugin_events::fake::answer(ev::PICKUP_ITEM, move |_| vec![a]);
+            }
+            let view = LeaseView::new(lease, shared);
+            // Safe because the test runs this one tile alone.
+            let e = unsafe { shared.entities.get_unchecked(item) }.expect("the item");
+            let mut fx = Vec::new();
+            crate::entities::pickup(&view, item, e, &mut fx);
+            crate::plugin_events::fake::forget();
+            let flights = fx.iter().filter_map(|f| match f {
+                Effect::Tracking { packet, .. } => {
+                    let mut r = packet.as_slice();
+                    let kind = magnetite_protocol::read_varint(&mut r).ok()?;
+                    (kind == TakeItemEntity::ID).then(|| TakeItemEntity::decode(&mut r).ok())?
+                }
+                _ => None,
+            });
+            *got.lock() = flights.map(|t| (t.collector_id, t.amount)).collect();
+        });
+        s.game.run_console_capture("kill @e[type=item]");
+        s.tick();
+        let taken = (0..36).any(|i| held(&mut s, id, i).0 == "clay");
+        s.game.run_console_capture("clear @a clay");
+        (got.into_inner(), taken)
+    };
+    assert_eq!(touch(None), (vec![(id, 3)], true));
+    assert_eq!(touch(Some(4)), (vec![(id, 3)], true));
+    assert_eq!(touch(Some(0)), (vec![], true), "taken in silence");
+    assert_eq!(touch(Some(5)), (vec![(id, 3)], false), "only the flight");
+    assert_eq!(touch(Some(1)), (vec![], false));
+}
+
+#[test]
+fn another_projectile_takes_the_place_of_a_bolt() {
+    let (mut s, id) = server("deeds-bolt");
+    let mut shoot = |answer: Vec<u8>| {
+        hold(&mut s, "crossbow[charged_projectiles=[{id:arrow}]]");
+        let loaded = slot(&mut s, id, 0);
+        let (fired, spawned) = using(&mut s, id, &|| {
+            fake::answer(ids::SHOOT_BOW, answer.clone());
+        });
+        assert!(of(&fired, ids::SHOOT_BOW).is_some());
+        let launched = of(&fired, ids::PROJECTILE_LAUNCH).is_some();
+        (spawned, launched, slot(&mut s, id, 0) == loaded)
+    };
+    let answer = |flies: i32| {
+        let mut w = WireWriter::new();
+        w.int(1).int(flies);
+        let mut out = vec![0];
+        out.extend(w.finish());
+        out
+    };
+    assert_eq!(shoot(answer(1)), (vec!["arrow"], true, false));
+    assert_eq!(shoot(answer(0)), (vec![], false, false), "replaced");
+    assert_eq!(shoot(vec![CANCELLED]), (vec![], false, true));
 }

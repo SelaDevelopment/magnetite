@@ -70,11 +70,15 @@ import org.bukkit.event.player.PlayerStatisticIncrementEvent;
 import org.bukkit.event.player.PlayerToggleFlightEvent;
 import org.bukkit.event.player.PlayerVelocityEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.meta.BookMeta;
+import org.bukkit.inventory.view.AnvilView;
+import org.bukkit.inventory.view.EnchantmentView;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -113,6 +117,12 @@ final class PlayerActionEvents {
     static final int PREPARE_RESULT = 87;
     static final int TRADE = 88;
     static final int PICKUP_EXP = 89;
+
+    // Menu codes of the stations with an own event.
+    private static final int ANVIL = 114;
+    private static final int ENCHANTING = 115;
+    private static final int GRINDSTONE = 118;
+    private static final int SMITHING = 121;
 
     /** What the events need from the server. */
     interface Env {
@@ -698,13 +708,21 @@ final class PlayerActionEvents {
         return e == null ? "" : e.getKey().toString();
     }
 
-    // Player. Result cancel and adds.
+    // The enchanting table a player has open.
+    private static @Nullable EnchantmentView enchanting(@Nullable Player p, byte[][] own) {
+        return p instanceof MagnetitePlayer player
+                && MenuEventViews.shown(player, false, ENCHANTING, own) instanceof EnchantmentView view ? view : null;
+    }
+
+    private static ItemStack slot(Inventory inventory, int index) {
+        return Objects.requireNonNullElseGet(inventory.getItem(index), ItemStack::empty);
+    }
+
+    // Player, table, slots, cost, hint, button and enchantments. Result cancel and adds.
     private static byte[] enchantItem(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int[] at = {in.i32(), in.i32(), in.i32()};
-        ItemStack stack = item(in);
-        ItemStack lapis = item(in);
-        int seed = in.i32();
+        EnchantmentView view = enchanting(p, MenuEventViews.slots(in));
         int cost = in.i32();
         Enchantment hint = enchantment(in.text());
         int hintLevel = in.i32();
@@ -718,15 +736,19 @@ final class PlayerActionEvents {
                 enchants.put(e, level);
             }
         }
-        if (p == null || enchants.isEmpty()) {
+        if (p == null || view == null || enchants.isEmpty()) {
             return NONE;
         }
         if (hint == null) {
             hint = enchants.keySet().iterator().next();
         }
-        EnchantItemEvent event = new EnchantItemEvent(p, MenuEventViews.enchanting(p, stack, lapis, seed),
-                env.block(p, at[0], at[1], at[2]), stack, cost, enchants, hint, hintLevel, button);
+        ItemStack stack = slot(view.getTopInventory(), 0);
+        EnchantItemEvent event = new EnchantItemEvent(p, view, env.block(p, at[0], at[1], at[2]), stack, cost,
+                enchants, hint, hintLevel, button);
         env.call(event);
+        if (!event.isCancelled() && event.getItem() != stack) {
+            view.getTopInventory().setItem(event.getItem());
+        }
         Wire.Writer w = out(event.isCancelled() ? CANCELLED : 0).i32(event.getExpLevelCost());
         Map<Enchantment, Integer> add = event.getEnchantsToAdd();
         w.i32(add.size());
@@ -736,13 +758,11 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player, table, item, lapis, seed, bonus, preset cancel flag and three offers. Result cancel.
+    // Player, table, slots, bonus, preset cancel flag and three offers. Result cancel.
     private static byte[] prepareEnchant(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int[] at = {in.i32(), in.i32(), in.i32()};
-        ItemStack stack = item(in);
-        ItemStack lapis = item(in);
-        int seed = in.i32();
+        EnchantmentView view = enchanting(p, MenuEventViews.slots(in));
         int bonus = in.i32();
         boolean preset = in.i32() != 0;
         EnchantmentOffer[] offers = new EnchantmentOffer[3];
@@ -752,11 +772,11 @@ final class PlayerActionEvents {
             int cost = in.i32();
             offers[i] = e == null ? null : new EnchantmentOffer(e, level, cost);
         }
-        if (p == null) {
+        if (p == null || view == null) {
             return NONE;
         }
-        PrepareItemEnchantEvent event = new PrepareItemEnchantEvent(p, MenuEventViews.enchanting(p, stack, lapis, seed),
-                env.block(p, at[0], at[1], at[2]), stack, offers, bonus);
+        PrepareItemEnchantEvent event = new PrepareItemEnchantEvent(p, view, env.block(p, at[0], at[1], at[2]),
+                slot(view.getTopInventory(), 0), offers, bonus);
         event.setCancelled(preset);
         env.call(event);
         Wire.Writer w = out(event.isCancelled() ? CANCELLED : 0);
@@ -770,53 +790,34 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player and the kind of station. Result bits 2 changed and 4 resend, the item and costs.
+    // Player, the code of the menu, slots and the name in an anvil. Result bits 2 changed and 4 resend.
     private static byte[] prepareResult(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
-        int kind = in.i32();
-        int n = in.i32();
-        byte[][] sent = new byte[Math.max(0, n)][];
-        ItemStack[] slots = new ItemStack[sent.length];
-        for (int i = 0; i < slots.length; i++) {
-            sent[i] = in.bytes();
-            slots[i] = Objects.requireNonNullElseGet(ItemCodec.decode(sent[i]), ItemStack::empty);
-        }
-        MenuEventViews.AnvilState state = new MenuEventViews.AnvilState();
-        if (kind == 0) {
-            state.repairCost = in.i32();
-            state.repairItemCount = in.i32();
-            String rename = in.text();
-            state.rename = rename.isEmpty() ? null : rename;
-            state.maxRepairCost = in.i32();
-            state.bypassLimit = in.i32() != 0;
-        }
-        if (p == null || slots.length == 0) {
+        int code = in.i32();
+        byte[][] own = MenuEventViews.slots(in);
+        String rename = in.text();
+        if (!(p instanceof MagnetitePlayer player) || own.length == 0) {
             return NONE;
         }
+        InventoryView view = MenuEventViews.shown(player, false, code, own);
         // A menu a plugin runs works out the result without an event.
-        if (kind == 0 && p instanceof MagnetitePlayer player && player.shownView() instanceof MenuViews.Linked run
-                && run.backing() != null && run.backing().prepare(sent, state.rename) instanceof MenuBacking.Result own) {
-            return out(own.resend() ? CHANGED | RESEND : CHANGED).bytes(own.item()).i32(own.cost())
-                    .i32(state.repairItemCount).i32(state.maxRepairCost).i32(state.bypassLimit ? 1 : 0).toBytes();
+        if (code == ANVIL && view instanceof MenuViews.Linked run && run.backing() != null
+                && run.backing().prepare(own, rename.isEmpty() ? null : rename) instanceof MenuBacking.Result made) {
+            return out(made.resend() ? CHANGED | RESEND : CHANGED).bytes(made.item()).i32(made.cost()).toBytes();
         }
-        ItemStack result = slots[slots.length - 1];
-        ItemStack given = result.getType().isAir() ? null : result;
-        PrepareResultEvent event = switch (kind) {
-            case 0 -> new PrepareAnvilEvent(MenuEventViews.anvil(p, slots, state), given);
-            case 1 -> new PrepareSmithingEvent(MenuEventViews.smithing(p, slots), given);
-            case 2 -> new PrepareGrindstoneEvent(MenuEventViews.grindstone(p, slots), given);
-            default -> new PrepareResultEvent(MenuEventViews.station(p, kind, slots), given);
+        Inventory top = view.getTopInventory();
+        int last = own.length - 1;
+        ItemStack result = top.getItem(last);
+        ItemStack given = result == null || result.isEmpty() ? null : result;
+        PrepareResultEvent event = switch (code) {
+            case ANVIL -> new PrepareAnvilEvent((AnvilView) view, given);
+            case SMITHING -> new PrepareSmithingEvent(view, given);
+            case GRINDSTONE -> new PrepareGrindstoneEvent(view, given);
+            default -> new PrepareResultEvent(view, given);
         };
         env.call(event);
-        ItemStack now = event.getResult();
-        if (now == null) {
-            now = ItemStack.empty();
-        }
-        Wire.Writer w = out(now.equals(result) ? 0 : CHANGED).bytes(ItemCodec.encode(now));
-        if (kind == 0) {
-            w.i32(state.repairCost).i32(state.repairItemCount).i32(state.maxRepairCost).i32(state.bypassLimit ? 1 : 0);
-        }
-        return w.toBytes();
+        ItemStack now = Objects.requireNonNullElseGet(event.getResult(), ItemStack::empty);
+        return out(now.equals(slot(top, last)) ? 0 : CHANGED).bytes(ItemCodec.encode(now)).toBytes();
     }
 
     // Player. Result cancel, flags and result.

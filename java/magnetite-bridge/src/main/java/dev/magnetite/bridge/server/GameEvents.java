@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -143,6 +144,8 @@ final class GameEvents {
     private static final byte CANCELLED = 1;
     // The pre spawner event asked to skip the other spawn attempts.
     private static final byte ABORT_SPAWN = 2;
+    // An item flies to the player who touches it.
+    private static final byte FLIES = 4;
     private static final byte[] NONE = new byte[0];
     private static final byte[] NONE_FLAG = {0};
 
@@ -444,9 +447,13 @@ final class GameEvents {
     }
 
     private static byte[] changed(boolean cancelled, EventItem item) {
+        return changed(cancelled, item, 0);
+    }
+
+    private static byte[] changed(boolean cancelled, EventItem item, int bits) {
         boolean other = item.changed();
         byte[] stack = item.answer();
-        Wire.Writer out = EventIn.result(cancelled, other ? 2 : 0);
+        Wire.Writer out = EventIn.result(cancelled, other ? bits | 2 : bits);
         return other ? out.bytes(stack).toBytes() : out.toBytes();
     }
 
@@ -554,12 +561,15 @@ final class GameEvents {
                 .i32(event.getInstaBreak() ? 1 : 0).toBytes();
     }
 
-    // Sign lines in and out as four plain strings.
+    // Sign lines in and out as four components.
     private byte[] sign(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         Block block = block(in.i32(), in.i32(), in.i32());
         boolean front = in.i32() != 0;
-        String[] lines = {in.text(), in.text(), in.text(), in.text()};
+        List<Component> lines = new ArrayList<>(4);
+        for (int i = 0; i < 4; i++) {
+            lines.add(Text.fromJson(in.text()));
+        }
         if (p == null) {
             return NONE;
         }
@@ -567,47 +577,45 @@ final class GameEvents {
         server.plugins().callEvent(event);
         Wire.Writer out = new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0});
         for (int i = 0; i < 4; i++) {
-            String line = event.getLine(i);
-            out.text(line == null ? "" : line);
+            out.text(Text.toJson(Objects.requireNonNullElseGet(event.line(i), Component::empty)));
         }
         return out.toBytes();
     }
 
-    // Player, item entity and the count that does not fit. Result cancel and the changed stack.
+    // Player, item entity and the count that does not fit. Result bits 2 changed and 4 flies with the changed stack.
     private byte[] pickup(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         EventItem item = itemEntity(p, in);
         int left = in.i32();
         if (p == null || item == null) {
-            return NONE;
+            return EventIn.result(false, FLIES).toBytes();
         }
         PlayerAttemptPickupItemEvent attempt = new PlayerAttemptPickupItemEvent(p, item.view(), left);
         server.plugins().callEvent(attempt);
         ItemStack whole = item.stack();
         int fits = whole.getAmount() - left;
         if (attempt.isCancelled() || fits <= 0) {
-            return changed(attempt.isCancelled(), item);
+            return changed(attempt.isCancelled(), item, attempt.getFlyAtPlayer() ? FLIES : 0);
         }
         // These events show only what fits.
         ItemStack part = whole.asQuantity(fits);
         item.put(part.clone());
-        boolean cancelled = refused(p, item, left);
-        if (item.stack().equals(part)) {
-            item.put(whole);
-        }
-        return changed(cancelled, item);
-    }
-
-    private boolean refused(MagnetitePlayer p, EventItem item, int left) {
         PlayerPickupItemEvent old = new PlayerPickupItemEvent(p, item.view(), left);
         old.setCancelled(!p.getCanPickupItems());
         server.plugins().callEvent(old);
-        if (old.isCancelled()) {
-            return true;
+        boolean cancelled = old.isCancelled();
+        boolean flies = old.getFlyAtPlayer();
+        if (!cancelled) {
+            EntityPickupItemEvent event = new EntityPickupItemEvent(p, item.view(), left);
+            event.setCancelled(!p.getCanPickupItems());
+            server.plugins().callEvent(event);
+            cancelled = event.isCancelled();
+            flies &= !cancelled;
         }
-        EntityPickupItemEvent event = new EntityPickupItemEvent(p, item.view(), left);
-        server.plugins().callEvent(event);
-        return event.isCancelled();
+        if (item.stack().equals(part)) {
+            item.put(whole);
+        }
+        return changed(cancelled, item, flies ? FLIES : 0);
     }
 
     // The mob snapshot at the start of a mob event.
@@ -1102,7 +1110,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // Chunk x and z.
+    // Chunk x and z. Result cancel when an unloaded chunk stays unsaved.
     private byte[] chunk(Wire.Reader in, boolean load) {
         int x = in.i32();
         int z = in.i32();
@@ -1110,10 +1118,11 @@ final class GameEvents {
         Chunk chunk = server.world(in.hasMore() ? in.i32() : 0).getChunkAt(x, z);
         if (load) {
             server.plugins().callEvent(new ChunkLoadEvent(chunk, fresh));
-        } else {
-            server.plugins().callEvent(new ChunkUnloadEvent(chunk));
+            return NONE;
         }
-        return NONE;
+        ChunkUnloadEvent event = new ChunkUnloadEvent(chunk, true);
+        server.plugins().callEvent(event);
+        return flags(!event.isSaveChunk());
     }
 
     // A chunk generated just now runs the old block populators.

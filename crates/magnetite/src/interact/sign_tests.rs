@@ -3,6 +3,7 @@
 use super::*;
 use crate::entities::TileOut;
 use crate::game::test_server::TestServer;
+use crate::host_ops::Pending;
 use crate::menu_asks::tests::{Fired, beside, got, hold, of, put, run, send, server};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake};
 use magnetite_inventory::stack::make;
@@ -125,4 +126,86 @@ fn dye_colors_a_sign_without_opening_its_editor() {
     hold(&mut s, id, make("minecraft:red_dye", 2));
     let (fired, _) = click(&mut s, id, at, &|| {});
     assert!(of(&fired, ids::SIGN_OPEN).is_none());
+}
+
+#[test]
+fn typed_lines_take_the_old_style_and_the_text_of_plugins() {
+    use crate::plugin_events::fake as events;
+    use magnetite_jvm::events as ev;
+    use magnetite_jvm::wire::{WireReader, WireWriter};
+    let (mut s, id) = server("sign-lines");
+    let at = beside(&mut s, id);
+    let [x, y, z] = at;
+    let host = s.game.host.clone();
+    let mut waxes = Vec::new();
+    let mut write = |data: &[(&str, Tag)], answer: &(dyn Fn() + Sync)| -> Vec<Component> {
+        put(&mut s, at, "minecraft:oak_sign", data);
+        run(&mut s, id, answer, &|ctx| {
+            ctx.player.player_mut().expect("player").actions.sign = Some(at);
+            let p = SignUpdate {
+                pos: BlockPos { x, y, z },
+                lines: ["Hi", "", "", ""].map(String::from),
+                side: 1,
+            };
+            send(ctx, &p);
+            events::forget();
+        });
+        let sign = s
+            .game
+            .with_level(|l| l.block_entity(at).map(|be| be.data.clone()));
+        let sign = sign.expect("the sign");
+        waxes.push(super::waxed(&sign));
+        let lines = lines_of(&sign, "front_text");
+        lines.iter().map(Component::from_nbt).collect()
+    };
+    let styled = [("front_text", command("say hi"))];
+    let lines = write(&styled, &|| {});
+    let old: Compound = [("front_text".to_owned(), command("say hi"))]
+        .into_iter()
+        .collect();
+    let hi = line(lines_of(&old, "front_text").first(), "Hi");
+    assert!(hi.style.click.is_some());
+    assert_eq!(lines[0], hi);
+    let host = host.clone();
+    let told = write(&styled, &|| {
+        let host = host.clone();
+        events::answer(ev::SIGN_CHANGE, move |payload| {
+            let mut be = magnetite_world::BlockEntity::new("minecraft:sign");
+            be.data.insert("is_waxed".into(), Tag::Byte(1));
+            be.data.insert("front_text".into(), command("say lost"));
+            let queued = Pending::BlockEntity {
+                dim: 0,
+                pos: at,
+                be,
+            };
+            host.ops.lock().pending.push(queued);
+            let mut r = WireReader::new(payload);
+            for _ in 0..5 {
+                r.int();
+            }
+            let typed = r.str().expect("line").to_owned();
+            assert!(typed.contains("say hi") && typed.contains("Hi"));
+            let mut w = WireWriter::new();
+            w.str("{\"text\":\"Red\",\"color\":\"red\"}");
+            w.str(&typed).str("\"\"").str("\"\"");
+            let mut out = vec![0];
+            out.extend(w.finish());
+            out
+        });
+    });
+    assert_eq!(told[0], Component::text("Red").color(NamedColor::Red));
+    assert_eq!(told[1], hi);
+    // A cancelled edit and a waxed sign keep the old text.
+    let kept = write(&styled, &|| {
+        events::answer(ev::SIGN_CHANGE, |_| vec![CANCELLED])
+    });
+    assert_eq!(kept[0].style, hi.style);
+    assert_ne!(kept[0], hi);
+    let waxed = [styled[0].clone(), ("is_waxed", Tag::Byte(1))];
+    assert_eq!(write(&waxed, &|| {}), kept);
+    assert_eq!(
+        waxes,
+        [false, true, false, true],
+        "the wax of a plugin stays"
+    );
 }

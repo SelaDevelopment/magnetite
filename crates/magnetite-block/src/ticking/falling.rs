@@ -288,6 +288,7 @@ impl Falling {
             if is_air(level.block(test))
                 && !is_air(level.block(offset(test, Dir::Down)))
                 && level.is_loaded(test)
+                && level.in_border(test)
             {
                 // The egg asks the block from to event before it moves.
                 if level.plugin_event(44, pos, test) {
@@ -484,6 +485,25 @@ mod tests {
         assert!(is_air(l.block(pos)));
         assert_eq!(l.spawned.len(), 1);
         assert_eq!(l.spawned[0].0, FALLING_BLOCK);
+    }
+
+    #[test]
+    fn a_dragon_egg_stays_inside_the_world_border() {
+        let egg = default_of("minecraft:dragon_egg");
+        let pos = [0, 1, 0];
+        for reach in [2, 0] {
+            let mut l = TestLevel::new();
+            l.border = Some(reach);
+            l.put(pos, "minecraft:dragon_egg");
+            for _ in 0..20 {
+                let at = *l.blocks.iter().find(|b| *b.1 == egg).expect("the egg").0;
+                Falling(Kind::DragonEgg).teleport(&mut l, egg, at);
+            }
+            let mut eggs = l.blocks.iter().filter(|b| *b.1 == egg).map(|b| *b.0);
+            let at = eggs.next().expect("the egg");
+            assert!(at[0].abs() <= reach && at[2].abs() <= reach);
+            assert!(eggs.next().is_none(), "only one egg");
+        }
     }
 
     #[test]

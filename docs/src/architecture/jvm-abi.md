@@ -350,7 +350,7 @@ Hit damage is the damage before anything reduced it, a critical flag and the fla
 | 22 | InventoryClick | player, plugin flag, code, slot, button, mode, action name, 1 for a crafting result, 2 for a smithing result, 3 for a map or 0, recipe key or empty, slots, clicked item, cursor | none |
 | 23 | InventoryClose | player, plugin flag, code, slots, reason 0 plugin, 1 player, 2 another menu opens, 3 out of reach or gone, 4 death, 5 disconnect, 6 teleport, 7 unloaded or the reason a plugin gave | none |
 | 24 | InventoryOpen | player, code, title JSON, slots, the mode and place behind the menu as in host call 148 | none |
-| 25 | SignChange | player, xyz, front flag, four lines | four lines |
+| 25 | SignChange | player, xyz, front flag, four lines as JSON | four lines as JSON |
 | 26 | ToggleSneak | player, new state | none |
 | 27 | ToggleSprint | player, new state | none |
 | 28 | Respawn | player, world, x, y, z, yaw, pitch, bed flag, anchor flag, reason | bit 2 when moved, then world, x, y, z, yaw, pitch |
@@ -360,10 +360,11 @@ Hit damage is the damage before anything reduced it, a critical flag and the fla
 | 34 | Consume | player, item, hand | none |
 | 36 | BlockDamage | player, xyz, face, item, instant break flag | instant break int |
 | 40 | WorldSave | world index | none |
-| 42 | ChunkUnload | chunk x, chunk z, new flag, world | none |
+| 42 | ChunkUnload | chunk x, chunk z, new flag, world | cancel to leave the blocks unsaved |
 | 44 | BlockFromTo | from xyz, to xyz | none |
 | 45 | BlockBurn | from xyz, to xyz | none |
 | 46 | LeavesDecay | xyz | none |
+| 32 | PickupItem | player, item, id and xyz of the item entity, items that stay behind | bit 2 when changed, then the item, and bit 4 when it flies to the player |
 | 33 | Explode | world, source id, source type, xyz, power, fire flag, the odds of a drop, block positions, state of the block that blew up or minus one | yield, then the block positions to break |
 | 35 | BedEnter | player, bed xyz, problem, respawn point result, message | bit 2 to sleep in spite of a problem |
 | 37 | InteractEntity | player, entity, hand, hit xyz | none |
@@ -410,9 +411,9 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 82 | RecipeDiscover | player, key, notify flag | bit 2 hides the toast |
 | 83 | ChangedMainHand | player, hand | none |
 | 84 | LocaleChange | player, locale | none |
-| 85 | EnchantItem | player, xyz, item, lapis, seed, cost, hint key, hint level, button, enchantments as key and level | cost, enchantments |
-| 86 | PrepareItemEnchant | player, xyz, item, lapis, seed, bonus, preset cancel flag, three offers as key, level and cost | three offers |
-| 87 | PrepareResult | player, menu kind, slots with the result last, then for anvils cost, repair count, rename text, maximum cost and bypass flag | bit 4 to send the whole menu again, bit 2 with a new item, then for anvils cost, count, maximum cost and bypass flag |
+| 85 | EnchantItem | player, xyz, slots, cost, hint key, hint level, button, enchantments as key and level | cost, enchantments |
+| 86 | PrepareItemEnchant | player, xyz, slots, bonus, preset cancel flag, three offers as key, level and cost | three offers |
+| 87 | PrepareResult | player, menu code, slots with the result last, rename text | bit 2 with a new item, bit 4 to send the whole menu again, then the cost of an anvil a plugin worked out |
 | 88 | Trade | player, merchant, result, cost a, cost b, uses, max uses, 1, exp, price multiplier bits, demand, special price, 1 | reward flag, price increase, result, max uses, exp |
 | 89 | PickupExperience | player, orb, orb xyz, value | none |
 
@@ -433,13 +434,13 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 113 | EntityTarget | entity, target entity, reason | target id or minus one |
 | 114 | EntityChangeBlock | entity, block, state, then optional flags for pre-cancelled and for a door a mob breaks, which fires EntityBreakDoorEvent | none |
 | 115 | EntityRegainHealth | entity, amount, reason, fast flag | amount |
-| 116 | EntityShootBow | shooter, bow, ammo, projectile, hand, force, consume flag | consume flag |
+| 116 | EntityShootBow | shooter, bow, ammo, projectile, hand, force, consume flag | consume flag, 1 when the projectile itself flies |
 | 117 | ProjectileLaunch | projectile, shooter id | none |
 | 118 | ProjectileHit | projectile, victim id, a flag with block and face, then the shooter id | none |
 | 119 | EntityTeleport | entity, from location, to location, then optional from and to world indexes | bit 2 with a new target location and, after world indexes, the target world |
 | 120 | EntityCombust | entity, seconds, then 0, 1 with a block or 2 with an entity | seconds |
 | 121 | EntityPotionEffect | entity, action, cause, source id, old effect, new effect, override flag | override flag |
-| 122 | PotionSplash | sub 0 splash with potion, item, hit id, block and face, and the affected entities with intensity; sub 1 the same with the cloud; sub 2 a cloud applying to entities | the affected entities, or cancel |
+| 122 | PotionSplash | sub 0 splash with potion, item, hit id, block and face, and the affected entities with intensity; sub 1 the same with the cloud; sub 2 a cloud applying to entities | the affected entities, for sub 1 a flag that keeps a cloud without effects, or cancel |
 | 123 | BreedTame | sub 0 breed with child, mother and father entities, breeder or minus one, item, exp; sub 1 tame with the animal and the owner | exp for 0 |
 | 124, 125 | ItemSpawn, ItemDespawn | item entity, stack | stack for 124 |
 | 126 | ItemMerge | entity, stack, target entity, stack | none |

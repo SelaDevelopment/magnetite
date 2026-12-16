@@ -986,8 +986,11 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn player_menu(&self, id: i32, op: i32, data: &[u8]) -> i32 {
-        if self.player(id).is_none() {
+        let Some(player) = self.player(id) else {
             return -1;
+        };
+        if crate::plugin_menus::write_live(&player, op, data) {
+            return 0;
         }
         self.menu_ops.lock().push((id, op, data.to_vec()));
         self.settle();

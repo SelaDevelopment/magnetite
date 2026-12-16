@@ -1079,7 +1079,7 @@ fn land_block(level: &mut dyn magnetite_block::Level, w: &BlockWrite) {
     }
 }
 
-/// Lands what plugins made of one block while an event about it ran.
+/// Lands the states plugins gave one block while an event about it ran.
 pub(crate) fn adopt_writes(
     host: &GameHost,
     dim: u8,
@@ -1091,11 +1091,14 @@ pub(crate) fn adopt_writes(
     }
 }
 
-/// Lands what plugins made of a block a player works on. False when it is gone.
+/// Lands what plugins made of a block a player works on and of its data. False when it is gone.
 pub(crate) fn adopt_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) -> bool {
     let shared = ctx.shared;
     let mut level = crate::interact::level_of(ctx);
     adopt_writes(shared.host, shared.world.dim, &mut level, pos);
+    for p in shared.host.written_tiles(shared.world.dim, pos) {
+        crate::host_tiles::land_in(&mut level, p);
+    }
     !magnetite_block::state::is_air(magnetite_block::Level::block(&level, pos))
 }
 
@@ -1104,7 +1107,7 @@ pub(crate) fn adopt(ctx: &mut PlayerCtx<'_, '_, '_>) {
     adopt_player(ctx.shared.host, ctx.player);
 }
 
-/// Takes what plugins wrote for a player while an event about a hit ran.
+/// Takes what plugins wrote for a player while an event about an entity ran.
 pub(crate) fn adopt_hit(e: &mut GameEntity) {
     match crate::fresh::host() {
         Some(host) => adopt_player(host, e),

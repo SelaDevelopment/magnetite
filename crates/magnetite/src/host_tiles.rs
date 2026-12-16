@@ -218,6 +218,69 @@ impl GameHost {
     }
 }
 
+fn has_bees(p: &Pending) -> bool {
+    matches!(p, Pending::BlockEntity { be, .. }
+        if be.kind == "minecraft:beehive" && !crate::hives::bees_of(be).is_empty())
+}
+
+/// Puts one queued slot or block entity write into a level. True when it landed.
+pub(crate) fn land_in(level: &mut dyn Level, p: Pending) -> bool {
+    match p {
+        Pending::Slot {
+            pos, slot, item, ..
+        } => {
+            let kind = level.block_entity(pos).map(|be| be.kind.clone());
+            // The small holders take one stack with the effects of their setItem.
+            if kind.is_some_and(|k| container_size(&k).is_none()) {
+                blocks::set_container_slot(level, pos, slot, item);
+                return true;
+            }
+            let Some(mut cont) = magnetite_block::container_loot::opened_at(level, pos, slot)
+                .filter(|c| slot < c.size())
+            else {
+                return false;
+            };
+            cont.items[slot] = item;
+            cont.touch();
+            cont.store(level);
+            true
+        }
+        Pending::BlockEntity { pos, be, .. } => {
+            // Data lands only on a block of the matching type.
+            let state = level.block(pos);
+            if magnetite_data::block_data::block_entity(state) != Some(be.kind.as_str()) {
+                return false;
+            }
+            let holds = item_container_size(&be.kind).is_some();
+            level.set_block_entity(pos, be);
+            if holds {
+                magnetite_block::update_neighbour_for_output_signal(level, pos, block_id(state));
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+impl GameHost {
+    /// Takes what plugins queued for the data of one block. Hives wait for the server.
+    pub(crate) fn written_tiles(&self, dim: u8, pos: [i32; 3]) -> Vec<Pending> {
+        let mine = |p: &mut Pending| {
+            let (Pending::Slot {
+                dim: d, pos: at, ..
+            }
+            | Pending::BlockEntity {
+                dim: d, pos: at, ..
+            }) = &*p
+            else {
+                return false;
+            };
+            *d == dim && *at == pos && !has_bees(p)
+        };
+        self.ops.lock().pending.extract_if(.., mine).collect()
+    }
+}
+
 impl Game {
     // Puts the block changes plugins queued so far into the world.
     fn land_tiles(&mut self) {
@@ -235,63 +298,18 @@ impl Game {
         }
     }
 
-    /// Puts one queued slot, break or block entity write into the world.
+    /// Puts one queued slot or block entity write into the world.
     pub(crate) fn land_tile(&mut self, p: Pending) {
-        match p {
-            Pending::Slot {
-                dim,
-                pos,
-                slot,
-                item,
-            } => {
-                self.with_dim(dim, |g| {
-                    g.ensure_chunk(crate::dimension::chunk_of(pos));
-                    g.with_level(|level| {
-                        let kind = level.block_entity(pos).map(|be| be.kind.clone());
-                        // The small holders take one stack with the effects of their setItem.
-                        if kind.is_some_and(|k| container_size(&k).is_none()) {
-                            blocks::set_container_slot(level, pos, slot, item);
-                        } else if let Some(mut cont) =
-                            magnetite_block::container_loot::opened_at(level, pos, slot)
-                            && slot < cont.size()
-                        {
-                            cont.items[slot] = item;
-                            cont.touch();
-                            cont.store(level);
-                        }
-                    });
-                });
+        let (Pending::Slot { dim, pos, .. } | Pending::BlockEntity { dim, pos, .. }) = p else {
+            return;
+        };
+        let bees = has_bees(&p);
+        self.with_dim(dim, |g| {
+            g.ensure_chunk(crate::dimension::chunk_of(pos));
+            if g.with_level(|level| land_in(level, p)) && bees {
+                g.spawners.hives.entry(pos).or_insert(0);
             }
-            Pending::BlockEntity { dim, pos, be } => {
-                self.with_dim(dim, |g| {
-                    g.ensure_chunk(crate::dimension::chunk_of(pos));
-                    let bees =
-                        be.kind == "minecraft:beehive" && !crate::hives::bees_of(&be).is_empty();
-                    let landed = g.with_level(|level| {
-                        // Data lands only on a block of the matching type.
-                        let state = level.block(pos);
-                        let fits = magnetite_data::block_data::block_entity(state)
-                            == Some(be.kind.as_str());
-                        if fits {
-                            let holds = item_container_size(&be.kind).is_some();
-                            level.set_block_entity(pos, be);
-                            if holds {
-                                magnetite_block::update_neighbour_for_output_signal(
-                                    level,
-                                    pos,
-                                    block_id(state),
-                                );
-                            }
-                        }
-                        fits
-                    });
-                    if landed && bees {
-                        g.spawners.hives.entry(pos).or_insert(0);
-                    }
-                });
-            }
-            _ => {}
-        }
+        });
     }
 
     /// Runs a block entity action plugins queued outside the main window.

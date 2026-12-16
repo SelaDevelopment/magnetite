@@ -8,7 +8,8 @@ use magnetite_block::{Level, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
 use magnetite_entity::enchant_fx;
-use magnetite_entity::fresh::{self, Fresh};
+use magnetite_entity::fresh::Fresh;
+use magnetite_entity::projectile_hooks::{self as hooks, Loosed, Named};
 use magnetite_entity::{
     Effect, PLAYERS, Pickup, RECORDS, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info,
     mth, player_hooks, shoot_arrow, sound_packet, throw_item,
@@ -1006,11 +1007,14 @@ fn shoot_bow_event(
     shot: &BowShot<'_>,
     e: Fresh,
     consume: bool,
-) -> Option<(Fresh, bool)> {
-    use magnetite_entity::projectile_hooks::{self as hooks, Named};
+) -> Option<Loosed> {
     if !hooks::shoot_bow_listening() {
-        return Some((e, consume));
+        return Some(Loosed {
+            projectile: Some(e),
+            consume,
+        });
     }
+    let id = e.id;
     let me = Named {
         id: m.id,
         kind: "minecraft:player",
@@ -1020,10 +1024,19 @@ fn shoot_bow_event(
         count: 1,
         ..shot.ammo.clone()
     };
-    let (e, consume) = fresh::show(None, e, |arrow| {
-        hooks::shoot_bow(me, weapon, &ammo, arrow, shot.hand, shot.force, consume)
-    })?;
-    Some((e, consume?))
+    let shot = hooks::Shot {
+        shooter: me,
+        bow: weapon,
+        ammo: &ammo,
+        hand: shot.hand,
+        force: shot.force,
+        consume,
+    };
+    let loosed = hooks::shoot_bow(&shot, e);
+    if loosed.as_ref().is_none_or(|l| l.projectile.is_none()) {
+        crate::fresh::forget(id);
+    }
+    loosed
 }
 
 // Fires an arrow or three with Multishot. The shoot bow event runs per arrow.
@@ -1074,16 +1087,25 @@ fn spawn_arrow(
         e.show_flame();
         if let Some(s) = shot {
             // A cancel stops this arrow and the ones after it.
-            let Some((shot, consume)) = shoot_bow_event(m, weapon, s, e, s.consume && i == 0)
+            let Some(Loosed {
+                projectile,
+                consume,
+            }) = shoot_bow_event(m, weapon, s, e, s.consume && i == 0)
             else {
                 if i == 0 {
                     return None;
                 }
                 break;
             };
-            e = shot;
             if i == 0 {
                 used = consume;
+            }
+            // Another projectile took the place of this one.
+            let Some(shot) = projectile else {
+                continue;
+            };
+            e = shot;
+            if i == 0 {
                 // Ammo a listener spares leaves an arrow only creative players may take.
                 if !consume
                     && let Some(Thing {
@@ -1224,13 +1246,17 @@ fn shoot_crossbow(
             entity_rng(),
         );
         // A cancelled shot or launch keeps the crossbow charged.
-        let shown = shoot_bow_event(m, &item, &shot, e, true)
-            .and_then(|(e, _)| crate::spawn_hooks::launch_now(e));
-        let Some(e) = shown else {
+        let shown = shoot_bow_event(m, &item, &shot, e, true).and_then(|l| match l.projectile {
+            Some(e) => crate::spawn_hooks::launch_now(e).map(Some),
+            None => Some(None),
+        });
+        let Some(flying) = shown else {
             crate::player_events::resync_hands(ctx.player);
             return UseResult::Consume;
         };
-        ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+        if let Some(e) = flying {
+            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+        }
     } else {
         let ammo = match stack::patched(&item, "minecraft:charged_projectiles") {
             Some(ComponentValue::TemplateList(l)) => l.first().map(|t| ItemStack {

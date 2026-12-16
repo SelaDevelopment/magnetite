@@ -1,6 +1,6 @@
 // Typed menu views of plugins.
 
-use crate::host::HostPlayer;
+use crate::host::{GameHost, HostPlayer};
 use crate::plugin_events::{menu_code, parse_item, parse_menu};
 use magnetite_inventory::{Kind, Menu};
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -97,6 +97,8 @@ pub(crate) struct MenuMirror {
     ints: Vec<i32>,
     strs: Vec<String>,
     own: Vec<ItemStack>,
+    /// The menu while an event about it runs.
+    live: Option<Menu>,
 }
 
 impl MenuMirror {
@@ -104,11 +106,59 @@ impl MenuMirror {
     pub(crate) fn own(&self) -> Vec<ItemStack> {
         self.own.clone()
     }
+
+    // Takes the values of a menu.
+    fn fill(&mut self, menu: &Menu) {
+        (self.ints, self.strs) = typed_state(menu);
+        if self.data != menu.data {
+            self.data.clone_from(&menu.data);
+        }
+        if self.own != menu.own {
+            self.own.clone_from(&menu.own);
+        }
+    }
+}
+
+/// Runs an event about an open menu. Plugins see the menu as it is now and their changes land in it.
+pub(crate) fn live<R>(
+    host: &GameHost,
+    id: i32,
+    menu: &mut Menu,
+    ask: impl FnOnce(&Menu) -> R,
+) -> R {
+    let shown = |p: &HostPlayer| menu.id != 0 && p.menu.lock().window == menu.id;
+    let Some(player) = host.player(id).filter(|p| shown(p)) else {
+        return ask(menu);
+    };
+    {
+        let mut m = player.menu.lock();
+        m.fill(menu);
+        m.live = Some(menu.clone());
+    }
+    let r = ask(menu);
+    if let Some(now) = player.menu.lock().live.take() {
+        *menu = now;
+    }
+    r
+}
+
+/// Lands a plugin change in the menu an event is about. False when no event about it runs.
+pub(crate) fn write_live(host: &HostPlayer, op: i32, data: &[u8]) -> bool {
+    if !matches!(op, op::SLOT | op::FIELD | op::RESEND) || target(host, data).is_none() {
+        return false;
+    }
+    let mut m = host.menu.lock();
+    let Some(mut menu) = m.live.take() else {
+        return false;
+    };
+    write(&mut menu, op, data);
+    m.fill(&menu);
+    m.live = Some(menu);
+    true
 }
 
 /// Records the open menu for plugin reads.
 pub(crate) fn publish(host: &HostPlayer, menu: &Menu, behind: Behind, merchant: i32) {
-    let (ints, strs) = typed_state(menu);
     let mut m = host.menu.lock();
     if m.window != menu.id {
         m.window = menu.id;
@@ -118,14 +168,7 @@ pub(crate) fn publish(host: &HostPlayer, menu: &Menu, behind: Behind, merchant: 
     m.code = menu_code(menu.kind);
     m.behind = behind;
     m.merchant = merchant;
-    if m.data != menu.data {
-        m.data.clone_from(&menu.data);
-    }
-    m.ints = ints;
-    m.strs = strs;
-    if m.own != menu.own {
-        m.own.clone_from(&menu.own);
-    }
+    m.fill(menu);
 }
 
 /// Records that no menu is open.

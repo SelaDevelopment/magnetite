@@ -696,6 +696,10 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.items.push((pos, item));
     }
 
+    fn in_border(&self, pos: Pos) -> bool {
+        !self.info.outside_border(pos)
+    }
+
     fn plugin_event(&mut self, kind: u16, pos: Pos, other: Pos) -> bool {
         crate::plugin_events::block_event(self.info.dim, kind, pos, other)
     }

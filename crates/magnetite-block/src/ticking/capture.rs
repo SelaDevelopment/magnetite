@@ -144,6 +144,10 @@ impl Level for Capture<'_> {
         true
     }
 
+    fn in_border(&self, pos: Pos) -> bool {
+        self.inner.in_border(pos)
+    }
+
     fn plugin_event(&mut self, kind: u16, pos: Pos, other: Pos) -> bool {
         self.inner.plugin_event(kind, pos, other)
     }

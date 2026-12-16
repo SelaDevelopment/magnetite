@@ -808,3 +808,34 @@ fn commands_see_entities_by_the_name_they_show() {
     let (_, out) = run("kill @e[name=\"Old Cow\"]");
     assert_eq!(out.trim(), "Killed Old Cow");
 }
+
+#[test]
+fn plugins_leave_an_unloaded_chunk_unsaved() {
+    use super::chunk::{LOAD, UNLOAD};
+    use crate::plugin_events::fake;
+    let (mut s, _, at) = world("host-level-unsaved");
+    let far = [(at[0] >> 4) + 30, (at[2] >> 4) + 30];
+    let pos = [far[0] << 4, 100, far[1] << 4];
+    let chunk = |s: &mut TestServer, kind: i32| {
+        let out = call(s, super::op::CHUNK, true, |w| {
+            w.int(kind).int(far[0]).int(far[1]).int(1);
+        });
+        int(&out.expect("chunk call"))
+    };
+    let gold = magnetite_data::blocks::default_state("minecraft:gold_block").expect("gold");
+    let mut left = |answer: u8| {
+        assert_eq!(chunk(&mut s, LOAD), 1);
+        let [x, y, z] = pos;
+        s.game
+            .run_console_capture(&format!("setblock {x} {y} {z} gold_block"));
+        fake::answer(magnetite_jvm::events::CHUNK_UNLOAD, move |_| vec![answer]);
+        assert_eq!(chunk(&mut s, UNLOAD), 1);
+        fake::forget();
+        assert_eq!(chunk(&mut s, LOAD), 1);
+        let found = s.game.with_level(|l| magnetite_block::Level::block(l, pos)) == gold;
+        assert_eq!(chunk(&mut s, UNLOAD), 1);
+        found
+    };
+    assert!(!left(1), "the block was never saved");
+    assert!(left(0));
+}

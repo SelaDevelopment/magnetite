@@ -157,7 +157,7 @@ final class EntityHookEvents {
         return EventIn.dbl(EventIn.result(event.isCancelled()), event.getAmount()).toBytes();
     }
 
-    // Shooter. Result cancel and the consume flag.
+    // Shooter. Result cancel, the consume flag and whether the projectile itself flies.
     private static byte[] shootBow(EventIn e) {
         Entity shooter = e.entity();
         ItemStack bow = e.item();
@@ -172,7 +172,12 @@ final class EntityHookEvents {
         EntityShootBowEvent event = new EntityShootBowEvent(living, bow.getType().isAir() ? null : bow,
                 consumable.getType().isAir() ? null : consumable, projectile, hand, force, consume);
         call(e, event);
-        return EventIn.result(event.isCancelled()).i32(event.shouldConsumeItem() ? 1 : 0).toBytes();
+        boolean flies = projectile.equals(event.getProjectile());
+        if (event.isCancelled() && !flies) {
+            event.getProjectile().remove();
+        }
+        return EventIn.result(event.isCancelled()).i32(event.shouldConsumeItem() ? 1 : 0).i32(flies ? 1 : 0)
+                .toBytes();
     }
 
     // Projectile. Result cancel.
@@ -375,7 +380,7 @@ final class EntityHookEvents {
             }
             LingeringPotionSplashEvent event = new LingeringPotionSplashEvent(thrown, hitEntity, block, face, c);
             call(e, event);
-            return EventIn.result(event.isCancelled()).toBytes();
+            return EventIn.result(event.isCancelled()).i32(event.allowsEmptyCreation() ? 1 : 0).toBytes();
         }
         int n = e.i32();
         Map<LivingEntity, Double> affected = new HashMap<>();

@@ -1,6 +1,8 @@
 // Paper events of the enchanting table, the stations with a result slot and the merchant menu.
 
-use crate::player_events::{self as pe, AnvilFacts, Offer, ResultMenu, Table};
+use crate::host::GameHost;
+use crate::player_events::{self as pe, Offer};
+use crate::plugin_menus::live;
 use magnetite_inventory::{self as inv, Kind, Menu};
 use magnetite_protocol::types::{EnchantmentLevel, ItemStack};
 
@@ -43,7 +45,12 @@ pub(crate) fn inputs(menu: &Menu) -> Option<Inputs> {
 }
 
 /// Fires the prepare event of a menu whose inputs changed.
-pub(crate) fn prepare(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, before: Option<Inputs>) {
+pub(crate) fn prepare(
+    host: &GameHost,
+    (id, pos): (i32, Option<[i32; 3]>),
+    menu: &mut Menu,
+    before: Option<Inputs>,
+) {
     let Some(before) = before else {
         return;
     };
@@ -51,15 +58,10 @@ pub(crate) fn prepare(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, before: O
     if menu.own.get(..n) == Some(&before.own[..]) && menu.x.text == before.text {
         return;
     }
-    match menu.kind {
-        Kind::Enchanting => prepare_enchant(id, pos.unwrap_or_default(), menu),
-        Kind::Anvil => prepare_result(id, ResultMenu::Anvil, menu, 2),
-        Kind::Smithing => prepare_result(id, ResultMenu::Smithing, menu, 3),
-        Kind::Grindstone => prepare_result(id, ResultMenu::Grindstone, menu, 2),
-        Kind::Cartography => prepare_result(id, ResultMenu::Cartography, menu, 2),
-        Kind::Loom => prepare_result(id, ResultMenu::Loom, menu, 3),
-        Kind::Stonecutter => prepare_result(id, ResultMenu::Stonecutter, menu, 1),
-        _ => {}
+    if menu.kind == Kind::Enchanting {
+        prepare_enchant(host, (id, pos.unwrap_or_default()), menu);
+    } else {
+        prepare_result(host, id, menu);
     }
 }
 
@@ -89,7 +91,7 @@ fn set_offers(menu: &mut Menu, offers: &[Offer; 3]) {
 }
 
 // The offers of an enchanting table item. A bad item comes cancelled.
-fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
+fn prepare_enchant(host: &GameHost, (id, pos): (i32, [i32; 3]), menu: &mut Menu) {
     let item = menu.own[0].clone();
     if item.is_empty() {
         return;
@@ -106,14 +108,10 @@ fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
             )
         }
     });
-    let lapis = menu.own[1].clone();
-    let table = Table {
-        pos,
-        item: &item,
-        lapis: &lapis,
-        seed: menu.x.seed,
-    };
-    match pe::prepare_enchant(id, &table, menu.x.levels, !enchantable, &offers) {
+    let asked = live(host, id, menu, |m| {
+        pe::prepare_enchant(id, pos, m, !enchantable, &offers)
+    });
+    match asked {
         Some(now) => set_offers(menu, &now),
         None => {
             let none = (String::new(), -1, 0);
@@ -123,33 +121,22 @@ fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
 }
 
 // The result of a station.
-fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
-    let Some(slots) = menu.own.get(..=result).map(<[ItemStack]>::to_vec) else {
+fn prepare_result(host: &GameHost, id: i32, menu: &mut Menu) {
+    let Some(now) = live(host, id, menu, |m| pe::prepare_result(id, m)) else {
         return;
     };
-    let facts = AnvilFacts {
-        cost: menu.x.cost,
-        repair_count: menu.x.repair_count,
-        rename: menu.x.text.clone().unwrap_or_default(),
-        max_cost: menu.x.max_cost.unwrap_or(40),
-        bypass: menu.x.bypass_levels,
-    };
-    let Some((stack, now, resend)) = pe::prepare_result(id, kind, &slots, &facts) else {
-        return;
-    };
-    menu.own[result] = stack;
-    if kind == ResultMenu::Anvil {
-        menu.x.cost = now.cost;
-        menu.x.repair_count = now.repair_count;
-        if now.max_cost != facts.max_cost {
-            menu.x.max_cost = Some(now.max_cost);
-        }
-        menu.x.bypass_levels = now.bypass;
+    if let Some(stack) = now.result
+        && let Some(slot) = menu.own.last_mut()
+    {
+        *slot = stack;
+    }
+    if let Some(cost) = now.cost {
+        menu.x.cost = cost;
         if let Some(d) = menu.data.get_mut(0) {
-            *d = now.cost;
+            *d = cost;
         }
     }
-    if resend {
+    if now.resend {
         menu.broadcast_full();
     }
 }
@@ -163,7 +150,12 @@ pub(crate) fn trade_result(id: i32, menu: &Menu, offer: Option<usize>, result: &
 }
 
 /// A click on an enchanting row with the Paper enchant event.
-pub(crate) fn enchant_click(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, row: i32) {
+pub(crate) fn enchant_click(
+    host: &GameHost,
+    (id, pos): (i32, Option<[i32; 3]>),
+    menu: &mut Menu,
+    row: i32,
+) {
     let Some(list) = inv::enchant_list(menu, row) else {
         return;
     };
@@ -173,14 +165,12 @@ pub(crate) fn enchant_click(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, row
         .iter()
         .map(|e| (enchant_key(e.enchantment), e.level))
         .collect();
-    let (item, lapis) = (menu.own[0].clone(), menu.own[1].clone());
-    let table = Table {
-        pos: pos.unwrap_or_default(),
-        item: &item,
-        lapis: &lapis,
-        seed: menu.x.seed,
-    };
-    let Some((cost, add)) = pe::enchant_item(id, &table, menu.x.costs[r], hint, row, found) else {
+    let who = (id, pos.unwrap_or_default());
+    let cost = menu.x.costs[r];
+    let asked = live(host, id, menu, |m| {
+        pe::enchant_item(who, m, cost, hint, row, found)
+    });
+    let Some((cost, add)) = asked else {
         return;
     };
     if (cost > menu.player_level && !menu.creative) || add.is_empty() {

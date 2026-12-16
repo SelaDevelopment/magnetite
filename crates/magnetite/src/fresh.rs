@@ -104,4 +104,4 @@ pub(crate) fn forget(id: i32) {
 
 #[cfg(test)]
 #[path = "fresh_tests.rs"]
-mod fresh_tests;
+pub(crate) mod fresh_tests;

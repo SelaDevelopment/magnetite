@@ -35,24 +35,64 @@ fn plugins_change_the_result_of_every_station() {
         out
     });
     let stations = [
-        (Kind::Smithing, 1, 3),
-        (Kind::Grindstone, 2, 2),
-        (Kind::Cartography, 3, 2),
-        (Kind::Loom, 4, 3),
-        (Kind::Stonecutter, 5, 1),
+        (Kind::Smithing, 121, 3),
+        (Kind::Grindstone, 118, 2),
+        (Kind::Cartography, 120, 2),
+        (Kind::Loom, 119, 3),
+        (Kind::Stonecutter, 122, 1),
     ];
+    let host = crate::fresh::fresh_tests::host("stations");
     for (kind, code, result) in stations {
         let mut menu = new_menu(3, kind, Component::text("station"));
         let before = inputs(&menu);
-        prepare(7, None, &mut menu, before);
+        prepare(&host, (7, None), &mut menu, before);
         assert!(asked.borrow().is_empty(), "nothing changed in {code}");
         let before = inputs(&menu);
         menu.own[0] = stack("stone", 4);
-        prepare(7, None, &mut menu, before);
+        prepare(&host, (7, None), &mut menu, before);
         let mut slots = vec![0; result + 1];
         slots[0] = 4;
         assert_eq!(asked.take(), [(code, slots)]);
         assert_eq!(menu.own[result], stack("diamond", 9));
     }
     fake::forget();
+}
+
+#[test]
+fn plugin_writes_land_in_the_menu_an_event_is_about() {
+    use crate::game::test_server::TestServer;
+    use crate::plugin_menus::{Behind, op, publish};
+    use magnetite_jvm::Host as _;
+    let mut s = TestServer::new("menu-live");
+    s.join(0, 1, false);
+    s.tick();
+    let host = s.game.host.clone();
+    let id = *s.game.views.keys().next().expect("a player");
+    let player = host.player(id).expect("the player");
+    let mut menu = new_menu(3, Kind::Anvil, Component::text("station"));
+    publish(&player, &menu, Behind::Nothing, -1);
+    let told = host.clone();
+    fake::answer(ev::PREPARE_RESULT, move |_| {
+        let mut slot = WireWriter::new();
+        slot.int(3).int(1);
+        item(&mut slot, &stack("clay", 2));
+        assert_eq!(told.player_menu(id, op::SLOT, &slot.finish()), 0);
+        let mut cost = WireWriter::new();
+        cost.int(3).int(2).int(17);
+        assert_eq!(told.player_menu(id, op::FIELD, &cost.finish()), 0);
+        let mut w = WireWriter::new();
+        item(&mut w, &stack("diamond", 9));
+        let mut out = vec![2];
+        out.extend(w.finish());
+        out
+    });
+    let before = inputs(&menu);
+    menu.own[0] = stack("stone", 4);
+    prepare(&host, (id, None), &mut menu, before);
+    fake::forget();
+    assert_eq!(menu.own[0], stack("stone", 4));
+    assert_eq!(menu.own[1], stack("clay", 2));
+    assert_eq!(menu.own[2], stack("diamond", 9));
+    assert_eq!((menu.x.cost, menu.data[0]), (17, 17));
+    assert!(host.menu_ops.lock().is_empty(), "nothing waits");
 }

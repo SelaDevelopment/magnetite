@@ -1966,11 +1966,12 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
             if let Ok(p) = ContainerButtonClick::decode(&mut r) {
                 use magnetite_command::GameMode;
                 let (id, pos) = (ctx.id, open_pos(ctx));
+                let host = ctx.shared.host;
                 let builds = sim(ctx).is_some_and(|s| {
                     matches!(s.game_mode, GameMode::Survival | GameMode::Creative)
                 });
                 interact(ctx, p.container_id, |m| {
-                    crate::menu_asks::button(id, pos, builds, m, p.button_id);
+                    crate::menu_asks::button(host, (id, pos), builds, m, p.button_id);
                 });
             }
         }
@@ -2081,7 +2082,8 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
     sync_in(ctx, &mut open);
     let inputs = crate::menu_events::inputs(&open.menu);
     f(&mut open.menu);
-    crate::menu_events::prepare(ctx.id, open.pos, &mut open.menu, inputs);
+    let who = (ctx.id, open.pos);
+    crate::menu_events::prepare(ctx.shared.host, who, &mut open.menu, inputs);
     if let Some(maps) = sim(ctx).map(|s| s.maps.clone()) {
         crate::maps::post_process_menu(&maps, &mut open.menu, [ctx.player.pos.x, ctx.player.pos.z]);
     }
@@ -2173,9 +2175,15 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
     let plugin = cid != 0 && sim(ctx).is_some_and(|s| s.menus.plugin == Some(cid));
     let crafting = matches!(open.menu.kind, Kind::Inventory | Kind::Crafting);
     let mut dragged = None;
+    let (host, id) = (ctx.shared.host, ctx.id);
     let mut veto = if p.input == DRAG {
         let drag = open.menu.ending_drag(i32::from(p.button));
-        match drag.map(|d| crate::plugin_events::menu_drag(ctx.id, plugin, &open.menu, &d)) {
+        let asked = drag.map(|d| {
+            crate::plugin_menus::live(host, id, &mut open.menu, |m| {
+                crate::plugin_events::menu_drag(id, plugin, m, &d)
+            })
+        });
+        match asked {
             Some(Ok(carried)) => {
                 dragged = carried;
                 false
@@ -2186,15 +2194,13 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             }
             None => false,
         }
+    } else if crate::plugin_events::listening(magnetite_jvm::events::INVENTORY_CLICK) {
+        let (slot, button) = (i32::from(p.slot), i32::from(p.button));
+        crate::plugin_menus::live(host, id, &mut open.menu, |m| {
+            crate::plugin_events::menu_click(id, plugin, m, slot, button, p.input)
+        })
     } else {
-        crate::plugin_events::menu_click(
-            ctx.id,
-            plugin,
-            &open.menu,
-            i32::from(p.slot),
-            i32::from(p.button),
-            p.input,
-        )
+        false
     };
     full |= take_plugin_writes(ctx, &mut open);
     // A trade listener may refuse the take or change the offer before it happens.
@@ -2246,7 +2252,8 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
         {
             s.menus.trade_fix = Some(fix);
         }
-        crate::menu_events::prepare(ctx.id, open.pos, &mut open.menu, inputs);
+        let who = (ctx.id, open.pos);
+        crate::menu_events::prepare(ctx.shared.host, who, &mut open.menu, inputs);
     }
     open.menu.set_remote(&p.changed_slots, &p.carried);
     if let Some(maps) = sim(ctx).map(|s| s.maps.clone()) {

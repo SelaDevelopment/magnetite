@@ -1674,11 +1674,7 @@ impl Game {
             if g.chunk_held(at) {
                 return false;
             }
-            crate::plugin_events::chunk(magnetite_jvm::events::CHUNK_UNLOAD, dim, at.x, at.z);
-            if !save && let Some(c) = g.chunks.get_mut(&at) {
-                c.inner_mut().unsaved = false;
-            }
-            g.unload_chunk(at);
+            g.drop_chunk(at, save);
             let gone = !g.chunks.contains_key(&at);
             g.mirror_loaded(dim, at, !gone);
             gone

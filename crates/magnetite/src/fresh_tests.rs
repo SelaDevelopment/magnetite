@@ -9,7 +9,7 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use parking_lot::Mutex;
 use std::sync::atomic::AtomicI32;
 
-fn host(name: &str) -> GameHost {
+pub(crate) fn host(name: &str) -> GameHost {
     let dir = std::env::temp_dir().join(format!("magnetite-fresh-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

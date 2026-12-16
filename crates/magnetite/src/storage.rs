@@ -1977,6 +1977,18 @@ impl Game {
         }
     }
 
+    /// Unloads a chunk after telling plugins. They may leave its blocks unsaved.
+    pub(crate) fn drop_chunk(&mut self, pos: ChunkPos, save: bool) {
+        self.chunk_entities_event(pos, false);
+        let kept = crate::plugin_events::chunk_unload(self.dims.active, pos.x, pos.z);
+        if !(save && kept)
+            && let Some(c) = self.chunks.get_mut(&pos)
+        {
+            c.inner_mut().unsaved = false;
+        }
+        self.unload_chunk(pos);
+    }
+
     /// Saves and drops a chunk that left the view of every player.
     pub(crate) fn unload_chunk(&mut self, pos: ChunkPos) {
         self.flush_light();

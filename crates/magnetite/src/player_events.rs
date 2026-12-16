@@ -1,7 +1,8 @@
 // Fires the player action events of ids 37 and 65 to 99 into the Java bridge.
 
-use crate::plugin_events::{fire, item, listening, parse_item};
+use crate::plugin_events::{fire, item, listening, menu_code, own_items, parse_item};
 use magnetite_entity::Vec3;
+use magnetite_inventory::Menu;
 use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::WireWriter;
 use magnetite_protocol::types::ItemStack;
@@ -434,15 +435,6 @@ pub(crate) fn client_info(
     }
 }
 
-/// The enchanting table a menu event happens at.
-#[derive(Debug, Clone)]
-pub(crate) struct Table<'a> {
-    pub pos: [i32; 3],
-    pub item: &'a ItemStack,
-    pub lapis: &'a ItemStack,
-    pub seed: i32,
-}
-
 /// An enchantment as its registry key and level.
 pub(crate) type Ench = (String, i32);
 
@@ -453,21 +445,17 @@ pub(crate) fn enchant_listening() -> bool {
 
 /// A player about to enchant with a row. None when cancelled.
 pub(crate) fn enchant_item(
-    id: i32,
-    table: &Table<'_>,
+    (id, pos): (i32, [i32; 3]),
+    menu: &Menu,
     cost: i32,
     hint: Ench,
     button: i32,
     list: Vec<Ench>,
 ) -> Option<(i32, Vec<Ench>)> {
     let Some(v) = fire(ev::ENCHANT_ITEM, |w| {
-        w.int(id)
-            .int(table.pos[0])
-            .int(table.pos[1])
-            .int(table.pos[2]);
-        item(w, table.item);
-        item(w, table.lapis);
-        w.int(table.seed).int(cost);
+        w.int(id).int(pos[0]).int(pos[1]).int(pos[2]);
+        own_items(w, menu);
+        w.int(cost);
         w.str(&hint.0).int(hint.1).int(button);
         w.int(list.len() as i32);
         for (k, l) in &list {
@@ -504,19 +492,15 @@ pub(crate) fn prepare_enchant_listening() -> bool {
 /// Enchanting table offers were computed. None when cancelled.
 pub(crate) fn prepare_enchant(
     id: i32,
-    table: &Table<'_>,
-    bonus: i32,
+    pos: [i32; 3],
+    menu: &Menu,
     preset_cancel: bool,
     offers: &[Offer; 3],
 ) -> Option<[Offer; 3]> {
     let Some(v) = fire(ev::PREPARE_ENCHANT, |w| {
-        w.int(id)
-            .int(table.pos[0])
-            .int(table.pos[1])
-            .int(table.pos[2]);
-        item(w, table.item);
-        item(w, table.lapis);
-        w.int(table.seed).int(bonus).int(i32::from(preset_cancel));
+        w.int(id).int(pos[0]).int(pos[1]).int(pos[2]);
+        own_items(w, menu);
+        w.int(menu.x.levels).int(i32::from(preset_cancel));
         for (k, l, c) in offers {
             w.str(k).int(*l).int(*c);
         }
@@ -537,27 +521,14 @@ pub(crate) fn prepare_enchant(
     Some(out)
 }
 
-/// Menus with a prepare result event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ResultMenu {
-    Anvil = 0,
-    Smithing = 1,
-    Grindstone = 2,
-    Cartography = 3,
-    Loom = 4,
-    Stonecutter = 5,
-}
-
-/// The anvil values of a prepare event.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct AnvilFacts {
-    pub cost: i32,
-    pub repair_count: i32,
-    pub rename: String,
-    /// Cost that is too expensive.
-    pub max_cost: i32,
-    /// Enchantments may go past their maximum level.
-    pub bypass: bool,
+/// What listeners made of the result of a station.
+pub(crate) struct Prepared {
+    /// Another result.
+    pub result: Option<ItemStack>,
+    /// The cost a plugin worked out for an anvil.
+    pub cost: Option<i32>,
+    /// Sends the whole menu again.
+    pub resend: bool,
 }
 
 /// True when a plugin listens to the results of stations.
@@ -565,35 +536,20 @@ pub(crate) fn prepare_result_listening() -> bool {
     listening(ev::PREPARE_RESULT)
 }
 
-/// The result a listener gave a station.
-pub(crate) fn prepare_result(
-    id: i32,
-    menu: ResultMenu,
-    slots: &[ItemStack],
-    anvil: &AnvilFacts,
-) -> Option<(ItemStack, AnvilFacts, bool)> {
+/// Asks plugins about the result of a station.
+pub(crate) fn prepare_result(id: i32, menu: &Menu) -> Option<Prepared> {
     let v = fire(ev::PREPARE_RESULT, |w| {
-        w.int(id).int(menu as i32).int(slots.len() as i32);
-        for s in slots {
-            item(w, s);
-        }
-        if menu == ResultMenu::Anvil {
-            w.int(anvil.cost).int(anvil.repair_count).str(&anvil.rename);
-            w.int(anvil.max_cost).int(i32::from(anvil.bypass));
-        }
+        w.int(id).int(menu_code(menu.kind));
+        own_items(w, menu);
+        w.str(menu.x.text.as_deref().unwrap_or_default());
     })?;
     let mut r = v.reader();
-    let result = parse_item(r.bytes()?);
-    let mut facts = anvil.clone();
-    if menu == ResultMenu::Anvil {
-        facts.cost = r.int().unwrap_or(anvil.cost);
-        facts.repair_count = r.int().unwrap_or(anvil.repair_count);
-        facts.max_cost = r.int().unwrap_or(anvil.max_cost);
-        facts.bypass = r.int().map_or(anvil.bypass, |b| b != 0);
-    }
-    let resend = v.has(4);
-    let changed = v.has(2) || resend || facts != *anvil;
-    changed.then_some((result, facts, resend))
+    let result = r.bytes().map(parse_item);
+    Some(Prepared {
+        result: result.filter(|_| v.has(2)),
+        cost: r.int(),
+        resend: v.has(4),
+    })
 }
 
 /// What trade listeners decided.

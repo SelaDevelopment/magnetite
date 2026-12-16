@@ -19,6 +19,8 @@ pub struct TestLevel {
     pub blocks: HashMap<Pos, u32>,
     /// Highest ground block.
     pub ground: i32,
+    /// How far from the center the world border lies.
+    pub border: Option<i32>,
     /// Game time.
     pub time: i64,
     /// Block entities.
@@ -56,6 +58,7 @@ impl TestLevel {
         Self {
             blocks: HashMap::new(),
             ground: 0,
+            border: None,
             time: 100,
             entities: HashMap::new(),
             block_ticks: Vec::new(),
@@ -165,6 +168,11 @@ impl Level for TestLevel {
         let old = self.block(pos);
         self.blocks.insert(pos, state);
         Some(old)
+    }
+
+    fn in_border(&self, pos: Pos) -> bool {
+        let inside = |reach: i32| pos[0].abs() <= reach && pos[2].abs() <= reach;
+        self.border.is_none_or(inside)
     }
 
     fn is_loaded(&self, pos: Pos) -> bool {

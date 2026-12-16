@@ -359,6 +359,10 @@ pub trait Level {
     ) -> Result<(), Fertilize> {
         Err(grown)
     }
+    /// True when a block is inside the world border.
+    fn in_border(&self, _pos: Pos) -> bool {
+        true
+    }
     /// Asks plugins about a block event.
     fn plugin_event(&mut self, _kind: u16, _pos: Pos, _other: Pos) -> bool {
         false

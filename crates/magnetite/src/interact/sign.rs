@@ -113,13 +113,7 @@ pub(super) fn open_editor(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, front: bool
     }
     {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-        let waxed = level
-            .block_entity(pos)
-            .and_then(|be| be.data.get("is_waxed"))
-            .and_then(Tag::as_i64)
-            .unwrap_or(0)
-            != 0;
-        if waxed {
+        if level.block_entity(pos).is_some_and(|be| waxed(&be.data)) {
             return;
         }
         if let Some(be) = level.block_entity_quiet(pos) {
@@ -137,15 +131,27 @@ pub(super) fn open_editor(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, front: bool
     });
 }
 
-// Message tag keeping the style of the old line when it had one.
-fn line_tag(old: Option<&Tag>, text: &str) -> Tag {
-    if let Some(Tag::Compound(c)) = old {
-        let mut n: Compound = c.clone();
-        n.shift_remove("extra");
-        n.insert("text".into(), Tag::String(text.to_owned()));
-        return Tag::Compound(n);
+// A typed line in the style of the line it replaces.
+fn line(old: Option<&Tag>, text: &str) -> Component {
+    Component {
+        style: old.map(Component::from_nbt).unwrap_or_default().style,
+        ..Component::text(text)
     }
-    Tag::String(text.to_owned())
+}
+
+fn waxed(data: &Compound) -> bool {
+    data.get("is_waxed").and_then(Tag::as_i64).unwrap_or(0) != 0
+}
+
+// The lines on a side of a sign.
+fn lines_of(data: &Compound, side: &str) -> Vec<Tag> {
+    match data.get(side) {
+        Some(Tag::Compound(text)) => match text.get("messages") {
+            Some(Tag::List(l)) => l.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    }
 }
 
 /// Applies the lines a player typed into a sign they were editing.
@@ -157,7 +163,7 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(m) = me(ctx.player) else {
         return;
     };
-    let mut typed: Vec<String> = pkt.lines.iter().map(|l| strip_formatting(l)).collect();
+    let typed: Vec<String> = pkt.lines.iter().map(|l| strip_formatting(l)).collect();
     let refused = hooks::cancelled(ids::UNCHECKED_SIGN, |p| {
         p.int(ctx.id).pos(pos).int(i32::from(pkt.side == 1));
         for line in &typed {
@@ -174,32 +180,44 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     if let Some(p) = ctx.player.player_mut() {
         p.actions.sign = None;
     }
-    let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-    let state = level.block(pos);
-    if !block_data::is_a(state, "SignBlock") {
-        return;
-    }
-    if let Some(be) = level.block_entity_quiet(pos) {
-        be.data.shift_remove(EDITOR);
-    }
-    match crate::plugin_events::sign_change(ctx.id, pos, pkt.side == 1, &typed) {
-        Err(()) => {
-            player::send_block(ctx.player, &level, pos);
-            return;
-        }
-        Ok(Some(lines)) => typed = lines,
-        Ok(None) => {}
-    }
-    let Some(be) = level.block_entity_mut(pos) else {
-        return;
-    };
-    if be.data.get("is_waxed").and_then(Tag::as_i64).unwrap_or(0) != 0 {
-        return;
-    }
     let key = if pkt.side == 1 {
         "front_text"
     } else {
         "back_text"
+    };
+    let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    if !block_data::is_a(level.block(pos), "SignBlock") {
+        return;
+    }
+    let Some(be) = level.block_entity_quiet(pos) else {
+        return;
+    };
+    be.data.shift_remove(EDITOR);
+    if waxed(&be.data) {
+        return;
+    }
+    let old = lines_of(&be.data, key);
+    let mut lines: Vec<Component> = typed
+        .iter()
+        .enumerate()
+        .map(|(i, text)| line(old.get(i), text))
+        .collect();
+    match crate::plugin_events::sign_change(ctx.id, pos, pkt.side == 1, &lines) {
+        Err(()) => {
+            player::send_block(ctx.player, &level, pos);
+            return;
+        }
+        Ok(Some(told)) => lines = told,
+        Ok(None) => {}
+    }
+    // Changes plugins made to the sign come before its new lines.
+    crate::plugins::adopt_block(ctx, pos);
+    let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    if !block_data::is_a(level.block(pos), "SignBlock") {
+        return;
+    }
+    let Some(be) = level.block_entity_mut(pos) else {
+        return;
     };
     let entry = be.data.entry(key.to_owned()).or_insert_with(|| {
         let mut c = Compound::new();
@@ -210,15 +228,8 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Tag::Compound(text) = entry else {
         return;
     };
-    let old: Vec<Tag> = match text.get("messages") {
-        Some(Tag::List(l)) => l.clone(),
-        _ => Vec::new(),
-    };
-    let lines: Vec<Tag> = typed
-        .iter()
-        .enumerate()
-        .map(|(i, clean)| line_tag(old.get(i), clean))
-        .collect();
+    text.shift_remove("filtered_messages");
+    let lines = lines.iter().map(Component::to_nbt).collect();
     text.insert("messages".into(), Tag::List(lines));
     player::send_block(ctx.player, &level, pos);
 }

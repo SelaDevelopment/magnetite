@@ -15,6 +15,7 @@ use magnetite_jvm::{Bridge, Lending};
 use magnetite_lattice::{LeaseChunks, TileLease};
 use magnetite_protocol::Encode;
 use magnetite_protocol::types::ItemStack;
+use magnetite_text::Component;
 use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
@@ -436,7 +437,7 @@ pub(crate) fn parse_item(bytes: &[u8]) -> ItemStack {
     ItemStack::decode(&mut b).unwrap_or_else(|_| ItemStack::empty())
 }
 
-fn own_items(w: &mut WireWriter, menu: &Menu) {
+pub(crate) fn own_items(w: &mut WireWriter, menu: &Menu) {
     w.int(menu.own.len() as i32);
     for s in &menu.own {
         item(w, s);
@@ -546,13 +547,13 @@ pub(crate) fn sign_change(
     id: i32,
     pos: [i32; 3],
     front: bool,
-    lines: &[String],
-) -> Result<Option<Vec<String>>, ()> {
+    lines: &[Component],
+) -> Result<Option<Vec<Component>>, ()> {
     let Some(v) = fire(ev::SIGN_CHANGE, |w| {
         w.int(id).int(pos[0]).int(pos[1]).int(pos[2]);
         w.int(i32::from(front));
-        for i in 0..4 {
-            w.str(lines.get(i).map_or("", String::as_str));
+        for line in lines {
+            w.str(&line.to_json().to_string());
         }
     }) else {
         return Ok(None);
@@ -562,8 +563,9 @@ pub(crate) fn sign_change(
     }
     let mut r = v.reader();
     Ok(Some(
-        (0..4)
-            .map(|_| r.str().unwrap_or_default().to_owned())
+        lines
+            .iter()
+            .map(|_| r.str().map(Component::from_json_str).unwrap_or_default())
             .collect(),
     ))
 }
@@ -1062,7 +1064,7 @@ pub(crate) struct BedTry<'a> {
     pub problem: i32,
     /// Whether the bed sets the respawn point.
     pub spawn: i32,
-    pub message: Option<&'a magnetite_text::Component>,
+    pub message: Option<&'a Component>,
 }
 
 impl BedTry<'_> {
@@ -1089,7 +1091,7 @@ pub(crate) fn bed_enter(t: &BedTry<'_>) -> BedAnswer {
 /// What happens after a player could not sleep.
 pub(crate) struct BedFail {
     pub explode: bool,
-    pub message: Option<magnetite_text::Component>,
+    pub message: Option<Component>,
 }
 
 /// A player could not fall asleep. None when a plugin keeps the bed and the player quiet.
@@ -1107,7 +1109,7 @@ pub(crate) fn bed_fail(t: &BedTry<'_>, explode: bool) -> Option<BedFail> {
     let text = r.str().unwrap_or_default();
     (!v.cancelled()).then(|| BedFail {
         explode: v.has(2),
-        message: (!text.is_empty()).then(|| magnetite_text::Component::from_json_str(text)),
+        message: (!text.is_empty()).then(|| Component::from_json_str(text)),
     })
 }
 
@@ -1144,13 +1146,16 @@ pub(crate) fn piston(
     })
 }
 
-/// Asks plugins about an item entity a player touches. Returns the stack to pick up.
-pub(crate) fn pickup(
-    player: i32,
-    entity: Named<'_>,
-    stack: &ItemStack,
-    left: i32,
-) -> Option<ItemStack> {
+/// What plugins made of an item a player touches.
+pub(crate) struct Pickup {
+    /// The stack to pick up. None when it stays.
+    pub stack: Option<ItemStack>,
+    /// The item flies to the player.
+    pub flies: bool,
+}
+
+/// Asks plugins about an item entity a player touches.
+pub(crate) fn pickup(player: i32, entity: Named<'_>, stack: &ItemStack, left: i32) -> Pickup {
     let Some(v) = fire(ev::PICKUP_ITEM, |w| {
         w.int(player);
         item(w, stack);
@@ -1160,14 +1165,19 @@ pub(crate) fn pickup(
         }
         w.int(left);
     }) else {
-        return Some(stack.clone());
+        return Pickup {
+            stack: Some(stack.clone()),
+            flies: true,
+        };
     };
+    let flies = v.has(4);
     if v.cancelled() {
-        return None;
+        return Pickup { stack: None, flies };
     }
-    match v.reader().bytes() {
-        Some(changed) if v.has(2) => Some(parse_item(changed)),
-        _ => Some(stack.clone()),
+    let changed = v.reader().bytes().filter(|_| v.has(2)).map(parse_item);
+    Pickup {
+        stack: Some(changed.unwrap_or_else(|| stack.clone())),
+        flies,
     }
 }
 
@@ -1182,11 +1192,11 @@ pub(crate) fn block_event(dim: u8, kind: u16, pos: [i32; 3], other: [i32; 3]) ->
     })
 }
 
-/// A chunk unload in a world.
-pub(crate) fn chunk(kind: u16, dim: u8, x: i32, z: i32) {
-    fire(kind, |w| {
+/// A chunk unload in a world. False when a plugin leaves its blocks unsaved.
+pub(crate) fn chunk_unload(dim: u8, x: i32, z: i32) -> bool {
+    !cancelled(ev::CHUNK_UNLOAD, |w| {
         w.int(x).int(z).int(0).int(i32::from(dim));
-    });
+    })
 }
 
 /// A chunk loaded in a world. A new one runs the old populators.

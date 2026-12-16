@@ -1,6 +1,7 @@
 // Plugin events of projectiles and potions.
 
 use crate::entity::Entity;
+use crate::fresh::Fresh;
 use crate::math::Vec3;
 use crate::physics::BlockView;
 use crate::plugin_hooks::{self as hooks, ids};
@@ -73,30 +74,49 @@ pub fn shoot_bow_listening() -> bool {
     hooks::listening(ids::SHOOT_BOW)
 }
 
-/// A shooter about to fire from a bow or crossbow. None when cancelled.
-pub fn shoot_bow(
-    shooter: Named<'_>,
-    bow: &ItemStack,
-    ammo: &ItemStack,
-    projectile: Named<'_>,
-    hand: u8,
-    force: f32,
-    consume: bool,
-) -> Option<bool> {
-    let Some(mut a) = hooks::fire(ids::SHOOT_BOW, |p| {
-        shooter.write(p);
-        p.item(bow).item(ammo);
-        projectile.write(p);
-        p.int(i32::from(hand))
-            .double(f64::from(force))
-            .int(i32::from(consume));
-    }) else {
-        return Some(consume);
-    };
-    if a.cancelled() {
+/// A shot from a bow or crossbow.
+#[derive(Debug, Clone, Copy)]
+pub struct Shot<'a> {
+    pub shooter: Named<'a>,
+    pub bow: &'a ItemStack,
+    pub ammo: &'a ItemStack,
+    /// 1 for the off hand.
+    pub hand: u8,
+    pub force: f32,
+    /// The shot uses up its ammo.
+    pub consume: bool,
+}
+
+/// A shot plugins let go on.
+pub struct Loosed {
+    /// None when a plugin put another projectile in its place.
+    pub projectile: Option<Fresh>,
+    pub consume: bool,
+}
+
+/// Asks plugins about a shot while they can change its projectile. None when cancelled.
+pub fn shoot_bow(shot: &Shot<'_>, projectile: Fresh) -> Option<Loosed> {
+    let (mut left, asked) = crate::fresh::show_all(None, vec![projectile], |names| {
+        let mut a = hooks::fire(ids::SHOOT_BOW, |p| {
+            shot.shooter.write(p);
+            p.item(shot.bow).item(shot.ammo);
+            names[0].write(p);
+            p.int(i32::from(shot.hand))
+                .double(f64::from(shot.force))
+                .int(i32::from(shot.consume));
+        })?;
+        let consume = a.int().map_or(shot.consume, |c| c != 0);
+        Some((a.cancelled(), consume, a.int().is_none_or(|f| f != 0)))
+    });
+    let (cancelled, consume, flies) = asked.flatten().unwrap_or((false, shot.consume, true));
+    if cancelled {
         return None;
     }
-    Some(a.int().map_or(consume, |c| c != 0))
+    let projectile = if flies { Some(left.pop()?) } else { None };
+    Some(Loosed {
+        projectile,
+        consume,
+    })
 }
 
 /// True when a plugin listens to the launch event here.
@@ -269,21 +289,24 @@ pub fn water_splash(
     })
 }
 
-/// A lingering potion broke and is about to leave its cloud. True when cancelled.
+/// A lingering potion broke and is about to leave its cloud. Returns whether a cloud without effects may stay. None when cancelled.
 pub fn lingering(
     potion: Named<'_>,
     item: &ItemStack,
     victim: Option<i32>,
     block: Option<([i32; 3], i32)>,
     cloud: Named<'_>,
-) -> bool {
-    hooks::cancelled(ids::POTION_SPLASH, |p| {
+) -> Option<bool> {
+    let Some(mut a) = hooks::fire(ids::POTION_SPLASH, |p| {
         p.int(LINGERING);
         potion.write(p);
         p.item(item);
         write_hit(p, victim, block);
         cloud.write(p);
-    })
+    }) else {
+        return Some(false);
+    };
+    (!a.cancelled()).then(|| a.int().is_some_and(|e| e != 0))
 }
 
 /// An area effect cloud about to apply its effects. None when cancelled.
@@ -395,18 +418,36 @@ mod tests {
     fn shoot_bow_answers_cancel_and_the_consume_flag() {
         fake::listen();
         let bow = ItemStack::empty();
-        fake::answer_with(ids::SHOOT_BOW, 0, |p| {
-            p.int(0);
-        });
-        assert_eq!(
-            shoot_bow(named(1), &bow, &bow, named(-1), 0, 1.0, true),
-            Some(false)
-        );
+        let shot = Shot {
+            shooter: named(1),
+            bow: &bow,
+            ammo: &bow,
+            hand: 0,
+            force: 1.0,
+            consume: true,
+        };
+        let shoot = || {
+            let bolt = crate::new_firework(
+                9,
+                ItemStack::empty(),
+                Vec3::ZERO,
+                None,
+                true,
+                None,
+                None,
+                crate::entity_rng(),
+            );
+            shoot_bow(&shot, bolt).map(|l| (l.projectile.map(|e| e.id), l.consume))
+        };
+        assert_eq!(shoot(), Some((Some(9), true)));
+        for (flies, left) in [(1, Some(9)), (0, None)] {
+            fake::answer_with(ids::SHOOT_BOW, 0, move |p| {
+                p.int(0).int(flies);
+            });
+            assert_eq!(shoot(), Some((left, false)));
+        }
         fake::answer(ids::SHOOT_BOW, vec![CANCELLED]);
-        assert_eq!(
-            shoot_bow(named(1), &bow, &bow, named(-1), 0, 1.0, true),
-            None
-        );
+        assert!(shoot().is_none());
         fake::answer(ids::PROJECTILE_LAUNCH, vec![CANCELLED]);
         assert!(launch(named(3), Some(1)));
         let fired = fake::fired();

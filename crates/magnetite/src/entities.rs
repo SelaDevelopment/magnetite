@@ -1056,8 +1056,21 @@ fn merge_neighbours(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &
     }
 }
 
+// Shows an item flying to the player who takes it.
+fn flight(item_id: i32, collector_id: i32, amount: i32) -> Effect {
+    let packet = TakeItemEntity {
+        item_id,
+        collector_id,
+        amount,
+    };
+    Effect::Tracking {
+        id: item_id,
+        packet: Arc::new(packet.to_bytes()),
+    }
+}
+
 // Players collect items inside their grown box.
-fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Effect>) {
+pub(crate) fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let Some(item) = e.item() else {
         return;
     };
@@ -1098,21 +1111,29 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Ef
         let Some(mut stack) = e.item().map(|i| i.stack.clone()) else {
             return;
         };
+        let mut flies = true;
         if crate::plugin_events::listening(magnetite_jvm::events::PICKUP_ITEM) {
             // What would stay on the ground.
             let mut rest = stack.clone();
             sim.inventory.clone().add(&mut rest, sim.creative);
             let who = magnetite_entity::projectile_hooks::Named::of(e);
-            match crate::plugin_events::pickup(pid, who, &stack, rest.count.max(0)) {
-                Some(changed) => {
-                    if changed != stack {
-                        e.set_item_stack(changed.clone());
-                    }
-                    stack = changed;
+            let asked = crate::plugin_events::pickup(pid, who, &stack, rest.count.max(0));
+            flies = asked.flies;
+            crate::plugins::adopt_hit(p);
+            let Some(changed) = asked.stack else {
+                if flies {
+                    fx.push(flight(id, pid, stack.count));
                 }
-                None => continue,
+                continue;
+            };
+            if changed != stack {
+                e.set_item_stack(changed.clone());
             }
+            stack = changed;
         }
+        let Some(sim) = p.player_mut() else {
+            continue;
+        };
         let original = stack.count;
         let thrower = e.item().and_then(|i| i.thrower);
         let changed = sim.inventory.add(&mut stack, sim.creative);
@@ -1137,17 +1158,9 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Ef
             stack.item,
             original - stack.count,
         );
-        fx.push(Effect::Tracking {
-            id,
-            packet: Arc::new(
-                TakeItemEntity {
-                    item_id: id,
-                    collector_id: pid,
-                    amount: original,
-                }
-                .to_bytes(),
-            ),
-        });
+        if flies {
+            fx.push(flight(id, pid, original));
+        }
         let mut mirror = sim.host.inventory.lock();
         for slot in changed {
             mirror[slot] = sim.inventory.slots[slot].clone();

@@ -399,10 +399,10 @@ final class HookEventHarness {
         Wire.Reader dropped = result(fire(19, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1)));
         assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(dropped.bytes()).getType());
         byte[] same = fire(32, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1).i32(3));
-        assertArrayEquals(new byte[] {0}, same);
+        assertArrayEquals(new byte[] {4}, same);
         change[0] = true;
         byte[] fewer = fire(32, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1).i32(3));
-        assertEquals(2, fewer[0]);
+        assertEquals(6, fewer[0]);
         assertEquals(1, ItemCodec.decode(result(fewer).bytes()).getAmount());
         fire(32, dbl(new Wire.Writer().i32(STEVE).bytes(eight).i32(301), 1, 64, 1).i32(8));
         Wire.Reader joins = result(fire(124, item(new Wire.Writer().i32(0), 301).bytes(eight)));

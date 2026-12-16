@@ -1742,6 +1742,7 @@ class BridgeHarnessTest {
         RoamEventHarness.run(BridgeHarnessTest::onServer);
         LoginEventHarness.run(BridgeHarnessTest::onServer);
         ServerEventHarness.run(BridgeHarnessTest::onServer);
+        ValueEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test

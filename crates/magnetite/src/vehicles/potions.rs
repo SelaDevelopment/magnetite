@@ -5,10 +5,11 @@ use crate::survival::consume::potion_effects;
 use crate::survival::effects;
 use crate::view::Outgoing;
 use magnetite_data::registries::{MOB_EFFECT, PARTICLE_TYPE, POTION};
+use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::projectile_hooks::{self as hooks, Named};
 use magnetite_entity::{
-    Aabb, CloudData, DamageSource, Effect, EffectApply, EffectSpec, SplashHit, Vec3, effect_color,
-    entity_rng, item_info, new_cloud, spawned,
+    Aabb, CloudData, DamageSource, Effect, EffectApply, EffectSpec, Ext, SplashHit, Vec3,
+    effect_color, entity_rng, item_info, new_cloud, spawned,
 };
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelEvent;
@@ -91,6 +92,10 @@ fn is_instant(spec: &EffectSpec) -> Option<bool> {
 }
 
 // The thrown potion of a splash.
+fn has_effects(cloud: &Fresh) -> bool {
+    matches!(cloud.ext(), Some(Ext::Cloud(c)) if !c.effects.is_empty())
+}
+
 pub(super) fn potion_named(hit: &SplashHit) -> Named<'static> {
     Named {
         id: if hit.potion > 0 { hit.potion } else { -1 },
@@ -159,21 +164,30 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
             particle,
         };
         let id = game.entities.reserve_id();
-        let e = new_cloud(id, hit.pos, data, entity_rng());
-        // A cancelled lingering splash leaves no cloud and no particles.
+        let mut cloud = Some(new_cloud(id, hit.pos, data, entity_rng()));
+        let mut keep = !harmless;
         if hooks::splash_listening()
-            && hooks::lingering(
-                potion_named(&hit),
-                &hit.item,
-                hit.hit,
-                hit.block,
-                Named::of(&e),
-            )
+            && let Some(e) = cloud.take()
         {
-            return;
+            let dim = Some(game.dims.active);
+            let (mut left, asked) = fresh::show_all(dim, vec![e], |names| {
+                hooks::lingering(potion_named(&hit), &hit.item, hit.hit, hit.block, names[0])
+            });
+            cloud = left.pop();
+            match asked.flatten() {
+                Some(empty) => keep |= empty || cloud.as_ref().is_some_and(has_effects),
+                // A cancelled splash leaves no cloud and no particles.
+                None => {
+                    crate::fresh::forget(id);
+                    return;
+                }
+            }
         }
-        if !harmless {
-            game.add_entity(spawned(e));
+        match cloud.filter(|_| keep) {
+            Some(e) => {
+                game.add_entity(spawned(e));
+            }
+            None => crate::fresh::forget(id),
         }
     } else if !specs.is_empty() || hooks::splash_listening() {
         let bottle = Aabb::new(hit.pos, hit.pos).inflate(0.125, 0.0, 0.125);

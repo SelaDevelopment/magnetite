@@ -297,18 +297,25 @@ impl<P> Entity<P> {
         }
         arrow.show_flame();
         // A cancelled shot takes the arrow away and makes no sound.
-        if crate::projectile_hooks::shoot_bow_listening() {
-            let me = crate::projectile_hooks::Named::of(self);
-            let force = if crossbow { 1.0 } else { 0.8 };
-            let asked = crate::fresh::show(None, arrow, |shot| {
-                crate::projectile_hooks::shoot_bow(me, &bow, &ammo, shot, 0, force, true)
-            });
-            let Some((changed, Some(_))) = asked else {
+        let flying = if crate::projectile_hooks::shoot_bow_listening() {
+            let shot = crate::projectile_hooks::Shot {
+                shooter: crate::projectile_hooks::Named::of(self),
+                bow: &bow,
+                ammo: &ammo,
+                hand: 0,
+                force: if crossbow { 1.0 } else { 0.8 },
+                consume: true,
+            };
+            let Some(loosed) = crate::projectile_hooks::shoot_bow(&shot, arrow) else {
                 return;
             };
-            arrow = changed;
+            loosed.projectile
+        } else {
+            Some(arrow)
+        };
+        if let Some(arrow) = flying {
+            fx.push(Effect::Spawn(Box::new(arrow)));
         }
-        fx.push(Effect::Spawn(Box::new(arrow)));
         let name = format!("minecraft:entity.{}.shoot", self.m().x.name);
         let pitch = 1.0 / (self.rng.next_float() * 0.4 + 0.8);
         self.play_sound(&name, 1.0, pitch, fx);

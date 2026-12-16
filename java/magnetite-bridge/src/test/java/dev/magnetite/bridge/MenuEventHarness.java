@@ -145,13 +145,14 @@ final class MenuEventHarness extends BlockEventHarness {
             seen.add(top.getType() + " " + top.getSize() + " " + top.getItem(0).getAmount() + " " + e.getResult());
             e.setResult(new ItemStack(Material.GOLD_BLOCK, 5));
         });
-        for (int kind = 3; kind < 6; kind++) {
-            int slots = new int[] {3, 4, 2}[kind - 3];
-            Wire.Writer w = new Wire.Writer().i32(STEVE).i32(kind).i32(slots).bytes(STONES);
+        int[][] stations = {{120, 3}, {119, 4}, {122, 2}};
+        for (int[] station : stations) {
+            int slots = station[1];
+            Wire.Writer w = new Wire.Writer().i32(STEVE).i32(station[0]).i32(slots).bytes(STONES);
             for (int i = 1; i < slots; i++) {
                 w.i32(0);
             }
-            byte[] answer = fire(87, w);
+            byte[] answer = fire(87, w.text(""));
             assertEquals(2, answer[0]);
             assertEquals(5, amount(rest(answer)));
         }
