@@ -14,12 +14,13 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.magnetite.bridge.inventory.ItemMetaHandler;
 import dev.magnetite.bridge.inventory.ProfileComponent;
 import dev.magnetite.bridge.nbt.Nbt;
-import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.bukkit.Material;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.inventory.CraftMetaSkull;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.junit.jupiter.api.Test;
@@ -66,8 +67,8 @@ class AuthlibAbsentTest {
 
     @Test
     void skullMetaKeepsTexturesThroughThePaperApi() {
-        ItemMeta meta = ItemMetaHandler.create(SkullMeta.class);
-        assertTrue(Proxy.isProxyClass(meta.getClass()), meta.getClass().getName());
+        ItemMeta meta = ItemMetaHandler.create(Material.PLAYER_HEAD);
+        assertFalse(meta instanceof CraftMetaSkull, meta.getClass().getName());
         SkullMeta skull = (SkullMeta) meta;
         PlayerProfile profile = MagnetitePlayerProfile.of(STEVE, null);
         profile.setProperty(new ProfileProperty("textures", TEXTURES, "signed"));

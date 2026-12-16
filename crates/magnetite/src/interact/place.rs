@@ -363,7 +363,12 @@ fn use_item_on(
     }
     // Adventure players only place on and use items on blocks the item lists.
     if m.mode == GameMode::Adventure
-        && !super::dig::listed(&uctx.item, "minecraft:can_place_on", state)
+        && !super::adventure::listed(
+            &uctx.item,
+            "minecraft:can_place_on",
+            state,
+            level.block_entity(pos),
+        )
     {
         return UseResult::Pass;
     }

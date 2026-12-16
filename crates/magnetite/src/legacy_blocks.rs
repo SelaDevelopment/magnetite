@@ -174,6 +174,14 @@ mod tests {
                 .iter()
                 .any(|(id, data, n)| *id == 351 && *data == 4 && n == "minecraft:lapis_lazuli")
         );
+        for (id, data, name) in [
+            (425, 1, "minecraft:red_banner"),
+            (442, 0, "minecraft:shield"),
+            (453, 0, "minecraft:knowledge_book"),
+        ] {
+            let held = t.items.iter().find(|i| (i.0, i.1) == (id, data));
+            assert_eq!(held.map(|i| i.2.as_str()), Some(name));
+        }
     }
 
     #[test]

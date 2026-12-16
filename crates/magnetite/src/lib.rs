@@ -141,6 +141,7 @@ mod survival;
 mod tablist;
 mod textsave;
 mod tick_detail;
+mod tile_defaults;
 mod traders;
 mod ui;
 mod vanilla;

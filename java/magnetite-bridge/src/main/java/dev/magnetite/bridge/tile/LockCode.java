@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.tile;
 
+import dev.magnetite.bridge.inventory.MetaText;
 import dev.magnetite.bridge.inventory.TileInventories;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
@@ -31,7 +32,7 @@ final class LockCode implements TileCode {
                     return null;
                 }
                 Map<String, Object> components = Nbt.compound();
-                components.put(CUSTOM_NAME, ComponentTags.toTag(Text.fromLegacy(key)));
+                components.put(CUSTOM_NAME, ComponentTags.toTag(MetaText.parse(key)));
                 Map<String, Object> lock = Nbt.compound();
                 lock.put(COMPONENTS, components);
                 t.put(LOCK, lock);

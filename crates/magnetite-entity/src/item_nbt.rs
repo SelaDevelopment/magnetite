@@ -13,6 +13,7 @@ use magnetite_protocol::types::{
 };
 use magnetite_protocol::{Decode, Encode};
 use magnetite_text::Component;
+use std::sync::OnceLock;
 
 const DYES: &[&str] = &[
     "white",
@@ -136,16 +137,51 @@ pub fn item_from_nbt(tag: &Compound) -> Option<ItemStack> {
     if item == 0 || count <= 0 {
         return None;
     }
-    let components = tag
+    let mut components = tag
         .get("components")
         .and_then(Tag::as_compound)
         .map(patch_from_nbt)
         .unwrap_or_default();
+    drop_repeated(item, &mut components);
     Some(ItemStack {
         count,
         item,
         components,
     })
+}
+
+type Defaults = Vec<(i32, V)>;
+
+/// Default components of an item with their type ids.
+pub fn default_components(item: i32) -> &'static [(i32, V)] {
+    static ITEMS: OnceLock<Vec<OnceLock<Defaults>>> = OnceLock::new();
+    let items = ITEMS.get_or_init(|| (0..ITEM.len()).map(|_| OnceLock::new()).collect());
+    let Some(slot) = usize::try_from(item).ok().and_then(|i| items.get(i)) else {
+        return &[];
+    };
+    slot.get_or_init(|| {
+        let name = ITEM.name(item as u32).unwrap_or_default();
+        let all = magnetite_data::item_components::of(name).and_then(|v| v.as_object());
+        all.into_iter()
+            .flatten()
+            .filter_map(|(k, v)| {
+                let id = DATA_COMPONENT_TYPE.id(k)? as i32;
+                Some((id, component_from_nbt(k, &crate::item_fn::json_to_nbt(v))?))
+            })
+            .collect()
+    })
+}
+
+// Drops changes that only repeat what the item has anyway.
+fn drop_repeated(item: i32, p: &mut ComponentPatch) {
+    if p.added.is_empty() && p.removed.is_empty() {
+        return;
+    }
+    let defaults = default_components(item);
+    let has = |kind: i32| defaults.iter().find(|(k, _)| *k == kind);
+    p.added
+        .retain(|c| has(c.kind).is_none_or(|(_, value)| *value != c.value));
+    p.removed.retain(|&kind| has(kind).is_some());
 }
 
 fn template_to_nbt(t: &ItemStackTemplate) -> Compound {
@@ -213,6 +249,15 @@ fn patch_from_nbt(c: &Compound) -> ComponentPatch {
     p
 }
 
+/// Takes out the fields that hold their default value.
+pub(crate) fn drop_defaults(c: &mut Compound, defaults: &[(&str, Tag)]) {
+    c.retain(|k, v| {
+        !defaults
+            .iter()
+            .any(|(key, default)| key == k && default == v)
+    });
+}
+
 fn short(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
@@ -221,7 +266,8 @@ pub fn text_from_tag(t: &Tag) -> Component {
     Component::from_nbt(t)
 }
 
-pub(crate) fn tag_to_json(t: &Tag) -> serde_json::Value {
+/// Saved data as JSON.
+pub fn tag_to_json(t: &Tag) -> serde_json::Value {
     use serde_json::Value;
     match t {
         Tag::String(s) => Value::String(s.clone()),
@@ -313,6 +359,15 @@ fn details_to_nbt(d: &EffectDetails, c: &mut Compound) {
     c.insert("ambient".into(), Tag::from(d.ambient));
     c.insert("show_particles".into(), Tag::from(d.show_particles));
     c.insert("show_icon".into(), Tag::from(d.show_icon));
+    drop_defaults(
+        c,
+        &[
+            ("amplifier", Tag::Byte(0)),
+            ("duration", Tag::Int(0)),
+            ("ambient", Tag::from(false)),
+            ("show_particles", Tag::from(true)),
+        ],
+    );
     if let Some(h) = &d.hidden {
         let mut hc = Compound::new();
         details_to_nbt(h, &mut hc);
@@ -446,17 +501,12 @@ fn global_pos_from_nbt(t: &Tag) -> Option<GlobalPos> {
 }
 
 fn filterable_to_nbt<T: Encode + Decode>(f: &Filterable<T>, enc: impl Fn(&T) -> Tag) -> Tag {
-    match &f.filtered {
-        None => enc(&f.raw),
-        Some(filtered) => Tag::Compound(
-            [
-                ("raw".to_owned(), enc(&f.raw)),
-                ("filtered".to_owned(), enc(filtered)),
-            ]
-            .into_iter()
-            .collect(),
-        ),
+    let mut c = Compound::new();
+    c.insert("raw".into(), enc(&f.raw));
+    if let Some(filtered) = &f.filtered {
+        c.insert("filtered".into(), enc(filtered));
     }
+    Tag::Compound(c)
 }
 
 fn filterable_from_nbt<T: Encode + Decode>(t: &Tag, dec: impl Fn(&Tag) -> T) -> Filterable<T> {
@@ -479,7 +529,7 @@ fn str_of(t: &Tag) -> String {
 }
 
 /// Saved NBT of one component value.
-fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
+pub fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
     let n = short(full);
     let compound = |pairs: Vec<(&str, Tag)>| {
         Tag::Compound(pairs.into_iter().map(|(k, t)| (k.to_owned(), t)).collect())
@@ -519,6 +569,7 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
         V::Ident(s) => Tag::String(s.clone()),
         V::Nbt(t) if RAW.contains(&n) => t.clone(),
         V::Nbt(_) => return None,
+        V::AdventurePredicate(list) => crate::block_predicate::to_nbt(list)?,
         V::Lore(l) => list_of(l.iter().map(Component::to_nbt)),
         V::Enchantments(es) => {
             let mut c = Compound::new();
@@ -539,7 +590,9 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
                 c.insert("id".into(), Tag::String(a.id.clone()));
                 c.insert("amount".into(), Tag::Double(a.amount));
                 c.insert("operation".into(), name_of(OPERATIONS, a.operation)?);
-                c.insert("slot".into(), name_of(SLOTS, a.slot)?);
+                if a.slot != 0 {
+                    c.insert("slot".into(), name_of(SLOTS, a.slot)?);
+                }
                 match &a.display {
                     AttributeDisplay::Default => {}
                     AttributeDisplay::Hidden => {
@@ -604,11 +657,15 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
             }
             Tag::Compound(c)
         }
-        V::Food(f) => compound(vec![
-            ("nutrition", Tag::Int(f.nutrition)),
-            ("saturation", Tag::Float(f.saturation)),
-            ("can_always_eat", Tag::from(f.can_always_eat)),
-        ]),
+        V::Food(f) => {
+            let mut c = Compound::new();
+            c.insert("nutrition".into(), Tag::Int(f.nutrition));
+            c.insert("saturation".into(), Tag::Float(f.saturation));
+            if f.can_always_eat {
+                c.insert("can_always_eat".into(), Tag::from(true));
+            }
+            Tag::Compound(c)
+        }
         V::ItemTemplate(t) => Tag::Compound(template_to_nbt(t)),
         V::UseCooldown(u) => {
             let mut c = Compound::new();
@@ -642,10 +699,14 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
             Tag::Compound(c)
         }
         V::StewEffects(l) => list_of(l.iter().filter_map(|e| {
-            Some(compound(vec![
-                ("id", Tag::String(MOB_EFFECT.name(e.effect as u32)?.into())),
-                ("duration", Tag::Int(e.duration)),
-            ]))
+            let mut c = Compound::new();
+            c.insert(
+                "id".into(),
+                Tag::String(MOB_EFFECT.name(e.effect as u32)?.into()),
+            );
+            c.insert("duration".into(), Tag::Int(e.duration));
+            drop_defaults(&mut c, &[("duration", Tag::Int(160))]);
+            Some(Tag::Compound(c))
         })),
         V::WritableBook(pages) => {
             let mut c = Compound::new();
@@ -717,7 +778,9 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
             if let Some(t) = &l.target {
                 c.insert("target".into(), global_pos_to_nbt(t));
             }
-            c.insert("tracked".into(), Tag::from(l.tracked));
+            if !l.tracked {
+                c.insert("tracked".into(), Tag::from(false));
+            }
             Tag::Compound(c)
         }
         V::FireworkExplosion(e) => explosion_to_nbt(e)?,
@@ -727,6 +790,13 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
             c.insert(
                 "explosions".into(),
                 list_of(f.explosions.iter().filter_map(explosion_to_nbt)),
+            );
+            drop_defaults(
+                &mut c,
+                &[
+                    ("flight_duration", Tag::Byte(0)),
+                    ("explosions", Tag::List(Vec::new())),
+                ],
             );
             Tag::Compound(c)
         }
@@ -875,7 +945,7 @@ fn flag_of(c: &Compound, k: &str) -> bool {
 }
 
 /// Component value from its saved NBT.
-pub(crate) fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
+pub fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
     let n = short(full);
     if UNITS.contains(&n) {
         return Some(V::Unit);
@@ -914,6 +984,7 @@ pub(crate) fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
         "enchantment_glint_override" => V::Bool(t.as_i64()? != 0),
         "custom_name" | "item_name" => V::Text(text_from_tag(t)),
         "item_model" | "tooltip_style" | "note_block_sound" => V::Ident(t.as_str()?.to_owned()),
+        "can_break" | "can_place_on" => V::AdventurePredicate(crate::block_predicate::from_nbt(t)?),
         "lore" => V::Lore(as_list(t)?.iter().map(text_from_tag).collect()),
         "enchantments" | "stored_enchantments" => V::Enchantments(
             c?.iter()
@@ -1287,6 +1358,25 @@ mod tests {
         let s = ItemStack::new(ITEM.id("minecraft:stone").unwrap() as i32, 7);
         let back = item_from_nbt(&item_to_nbt(&s)).unwrap();
         assert_eq!(back, s);
+    }
+
+    #[test]
+    fn changes_that_repeat_the_item_are_dropped() {
+        let read = |components: Compound| {
+            let mut tag = Compound::new();
+            tag.insert("id".into(), Tag::from("minecraft:stone"));
+            tag.insert("components".into(), Tag::Compound(components));
+            item_from_nbt(&tag).unwrap().components
+        };
+        let mut same = Compound::new();
+        same.insert("minecraft:max_stack_size".into(), Tag::Int(64));
+        same.insert("!minecraft:food".into(), Tag::Compound(Compound::new()));
+        assert_eq!(read(same), ComponentPatch::default());
+        let mut other = Compound::new();
+        other.insert("minecraft:max_stack_size".into(), Tag::Int(16));
+        other.insert("!minecraft:rarity".into(), Tag::Compound(Compound::new()));
+        let kept = read(other);
+        assert_eq!((kept.added.len(), kept.removed.len()), (1, 1));
     }
 
     #[test]

@@ -372,7 +372,7 @@ final class ComponentAdapters {
     }
 
     static Object stackNbt(ItemStack stack) {
-        Object nbt = ComponentStore.toNbt(List.of(stack)).getFirst();
+        Object nbt = ComponentStore.templates(List.of(stack)).getFirst();
         if (nbt == null) {
             throw new IllegalArgumentException("Item stack cannot be empty");
         }
@@ -381,7 +381,7 @@ final class ComponentAdapters {
 
     static List<Object> stacksNbt(List<ItemStack> stacks) {
         List<Object> out = new ArrayList<>();
-        for (Object nbt : ComponentStore.toNbt(stacks)) {
+        for (Object nbt : ComponentStore.templates(stacks)) {
             if (nbt != null) {
                 out.add(nbt);
             }
@@ -1609,7 +1609,7 @@ final class ComponentAdapters {
             @Override
             public Object write(ItemContainerContents value) {
                 List<ItemStack> contents = value.contents();
-                List<Object> nbt = ComponentStore.toNbt(contents);
+                List<Object> nbt = ComponentStore.templates(contents);
                 List<Object> out = new ArrayList<>();
                 for (int n = 0; n < nbt.size(); n++) {
                     if (nbt.get(n) != null) {

@@ -140,6 +140,17 @@ final class ComponentStore {
     }
 
     /** The saved forms of stacks. */
+    static List<@Nullable Object> templates(List<? extends @Nullable ItemStack> stacks) {
+        List<@Nullable Object> out = toNbt(stacks);
+        for (Object item : out) {
+            if (item instanceof Map<?, ?> held) {
+                held.remove("count", 1);
+            }
+        }
+        return out;
+    }
+
+    /** Writes stacks in the form of a saved inventory. */
     static List<@Nullable Object> toNbt(List<? extends @Nullable ItemStack> stacks) {
         List<@Nullable Object> out = new ArrayList<>(stacks.size());
         if (stacks.isEmpty()) {

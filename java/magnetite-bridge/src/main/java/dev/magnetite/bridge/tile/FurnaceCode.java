@@ -16,7 +16,7 @@ final class FurnaceCode implements TileCode {
     private static final String BURN = "lit_time_remaining";
     private static final String COOK = "cooking_time_spent";
     private static final String TOTAL = "cooking_total_time";
-    private static final String SPEED = "speed_multiplier";
+    private static final String SPEED = "Paper.CookSpeedMultiplier";
     private static final String USED = "RecipesUsed";
     private static final double MOST_SPEED = 200;
 
@@ -91,7 +91,7 @@ final class FurnaceCode implements TileCode {
         Preconditions.checkArgument(speed <= MOST_SPEED, "Furnace speed multiplier cannot more than 200");
         double before = t.number(SPEED, 1.0);
         int total = t.number(TOTAL, 0);
-        t.put(SPEED, (float) speed);
+        t.put(SPEED, speed);
         if (total > 0 && speed > 0 && before > 0) {
             t.put(TOTAL, (int) Math.ceil(total * before / speed));
         }

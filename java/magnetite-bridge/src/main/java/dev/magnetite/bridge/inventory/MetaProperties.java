@@ -12,7 +12,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -55,7 +54,8 @@ final class MetaProperties {
     private static final Set<String> ADDITIONAL = Set.of("minecraft:banner_patterns", "minecraft:bees",
             "minecraft:block_entity_data", "minecraft:block_state", "minecraft:bundle_contents",
             "minecraft:charged_projectiles", "minecraft:container", "minecraft:container_loot",
-            "minecraft:firework_explosion", "minecraft:fireworks", "minecraft:instrument", "minecraft:map_id",
+            "minecraft:firework_explosion", "minecraft:fireworks", "minecraft:instrument",
+            "minecraft:jukebox_playable", "minecraft:map_id",
             "minecraft:painting/variant", "minecraft:pot_decorations", "minecraft:potion_contents",
             "minecraft:tropical_fish/pattern", "minecraft:written_book_content");
 
@@ -79,17 +79,18 @@ final class MetaProperties {
             case "hasCustomModelData" -> !modelData(raw).getFloats().isEmpty();
             case "getCustomModelData" -> {
                 List<Float> floats = modelData(raw).getFloats();
-                Preconditions.checkState(!floats.isEmpty(), "No custom_model_data is set");
+                Preconditions.checkState(!floats.isEmpty(),
+                        "We don't have CustomModelData! Check hasCustomModelData first!");
                 yield floats.getFirst().intValue();
             }
             case "getCustomModelDataComponent" -> modelData(raw);
             case "getEnchantable" -> ComponentAdapters.i(
-                    ComponentAdapters.map(required(raw, "enchantable")).get("value"), 1);
+                    ComponentAdapters.map(required(raw, "enchantable", "Enchantable")).get("value"), 1);
             case "isHideTooltip" -> ComponentAdapters.b(display(raw).get("hide_tooltip"), false);
             case "getTooltipStyle" -> MetaComponents.key(raw.get("tooltip_style"));
             case "getItemModel" -> MetaComponents.key(raw.get("item_model"));
             case "getEnchantmentGlintOverride" -> ComponentAdapters.b(
-                    required(raw, "enchantment_glint_override"), false);
+                    required(raw, "enchantment_glint_override", "enchantment_glint_override"), false);
             case "isFireResistant" -> FIRE.equals(resistantTypes(raw));
             case "getDamageResistant" -> {
                 NamespacedKey tag = resistantTypes(raw) instanceof String types && types.startsWith("#")
@@ -97,10 +98,10 @@ final class MetaProperties {
                 yield tag == null ? null : Bukkit.getTag(DamageTypeTags.REGISTRY_DAMAGE_TYPES, tag, DamageType.class);
             }
             case "getDamageResistantTypes" -> ComponentAdapters.keySet(RegistryKey.DAMAGE_TYPE, resistantTypes(raw));
-            case "getMaxStackSize" -> ComponentAdapters.i(required(raw, "max_stack_size"), 1);
-            case "getMaxDamage" -> ComponentAdapters.i(required(raw, "max_damage"), 1);
+            case "getMaxStackSize" -> ComponentAdapters.i(required(raw, "max_stack_size", "max_stack_size"), 1);
+            case "getMaxDamage" -> ComponentAdapters.i(required(raw, "max_damage", "max_damage"), 1);
             case "getRarity" -> {
-                ItemRarity rarity = ComponentAdapters.byName(ItemRarity.class, required(raw, "rarity"));
+                ItemRarity rarity = ComponentAdapters.byName(ItemRarity.class, required(raw, "rarity", "rarity"));
                 yield rarity == null ? ItemRarity.COMMON : rarity;
             }
             case "getUseRemainder" -> raw.containsKey("use_remainder")
@@ -130,37 +131,41 @@ final class MetaProperties {
             }
             case "setCustomModelDataComponent" -> putView(raw, "custom_model_data", value);
             case "setEnchantable" -> {
-                Preconditions.checkArgument(!(value instanceof Integer v) || v > 0, "Enchantability must be above 0");
-                put(raw, "enchantable", value == null ? null : single("value", value));
+                Preconditions.checkArgument(!(value instanceof Integer v) || v > 0,
+                        "argument enchantable must be positive: %s", value);
+                MetaComponents.put(raw, "enchantable", value == null ? null : single("value", value));
             }
             case "setHideTooltip" -> {
                 Map<String, Object> display = display(raw);
-                put(display, "hide_tooltip", Boolean.TRUE.equals(value) ? ComponentAdapters.flag(true) : null);
+                MetaComponents.put(display, "hide_tooltip",
+                        Boolean.TRUE.equals(value) ? ComponentAdapters.flag(true) : null);
                 saveDisplay(raw, display);
             }
-            case "setTooltipStyle" -> put(raw, "tooltip_style", value == null ? null : value.toString());
-            case "setItemModel" -> put(raw, "item_model", value == null ? null : value.toString());
-            case "setEnchantmentGlintOverride" -> put(raw, "enchantment_glint_override",
+            case "setTooltipStyle" -> MetaComponents.put(raw, "tooltip_style", value == null ? null : value.toString());
+            case "setItemModel" -> MetaComponents.put(raw, "item_model", value == null ? null : value.toString());
+            case "setEnchantmentGlintOverride" -> MetaComponents.put(raw, "enchantment_glint_override",
                     value == null ? null : ComponentAdapters.flag((Boolean) value));
-            case "setGlider" -> put(raw, "glider", Boolean.TRUE.equals(value) ? Nbt.compound() : null);
-            case "setFireResistant" -> put(raw, "damage_resistant",
+            case "setGlider" -> MetaComponents.put(raw, "glider", Boolean.TRUE.equals(value) ? Nbt.compound() : null);
+            case "setFireResistant" -> MetaComponents.put(raw, "damage_resistant",
                     Boolean.TRUE.equals(value) ? single("types", FIRE) : null);
-            case "setDamageResistant" -> put(raw, "damage_resistant",
+            case "setDamageResistant" -> MetaComponents.put(raw, "damage_resistant",
                     value == null ? null : single("types", "#" + ((Tag<?>) value).getKey()));
-            case "setDamageResistantTypes" -> put(raw, "damage_resistant",
+            case "setDamageResistantTypes" -> MetaComponents.put(raw, "damage_resistant",
                     value == null ? null : single("types", ComponentAdapters.keySetNbt((RegistryKeySet<?>) value)));
             case "setMaxStackSize" -> {
                 Preconditions.checkArgument(!(value instanceof Integer v) || v > 0 && v <= MAX_STACK,
-                        "Max stack size must be from 1 to %s", MAX_STACK);
-                put(raw, "max_stack_size", value);
+                        "argument max must be in [1, %s]: %s", MAX_STACK, value);
+                MetaComponents.put(raw, "max_stack_size", value);
             }
             case "setMaxDamage" -> {
-                Preconditions.checkArgument(!(value instanceof Integer v) || v > 0, "Max damage must be above 0");
-                put(raw, "max_damage", value);
+                Preconditions.checkArgument(!(value instanceof Integer v) || v > 0,
+                        "argument maxDamage must be positive: %s", value);
+                MetaComponents.put(raw, "max_damage", value);
             }
-            case "setRarity" -> put(raw, "rarity", value == null ? null : ComponentAdapters.lower((ItemRarity) value));
-            case "setUseRemainder" -> put(raw, "use_remainder", value instanceof ItemStack stack && !stack.isEmpty()
-                    ? ComponentAdapters.stackNbt(stack) : null);
+            case "setRarity" -> MetaComponents.put(raw, "rarity",
+                    value == null ? null : ComponentAdapters.lower((ItemRarity) value));
+            case "setUseRemainder" -> MetaComponents.put(raw, "use_remainder",
+                    value instanceof ItemStack stack && !stack.isEmpty() ? ComponentAdapters.stackNbt(stack) : null);
             case "setUseCooldown" -> putView(raw, "use_cooldown", value);
             case "setFood" -> putView(raw, "food", value);
             case "setTool" -> putView(raw, "tool", value);
@@ -176,10 +181,19 @@ final class MetaProperties {
     }
 
     // Returns a component the API only reads when it is set.
-    private static Object required(Map<String, Object> raw, String component) {
+    private static Object required(Map<String, Object> raw, String component, String label) {
         Object value = raw.get(component);
-        Preconditions.checkState(value != null, "No %s is set", component);
+        Preconditions.checkState(value != null, "We don't have %s! Check %s first!", label, checks(component));
         return value;
+    }
+
+    // The method that tells whether a component is set.
+    private static String checks(String component) {
+        StringBuilder out = new StringBuilder("has");
+        for (String word : component.split("_")) {
+            out.append(Character.toUpperCase(word.charAt(0))).append(word, 1, word.length());
+        }
+        return out.toString();
     }
 
     private static MetaViews.CustomModelDataView modelData(Map<String, Object> raw) {
@@ -190,16 +204,8 @@ final class MetaProperties {
         return ComponentAdapters.map(raw.get("damage_resistant")).get("types");
     }
 
-    private static void put(Map<String, Object> raw, String component, @Nullable Object value) {
-        if (value == null) {
-            raw.remove(component);
-        } else {
-            raw.put(component, value);
-        }
-    }
-
     private static void putView(Map<String, Object> raw, String component, @Nullable Object view) {
-        put(raw, component, view == null ? null : MetaViews.saved(view));
+        MetaComponents.put(raw, component, view == null ? null : MetaViews.saved(view));
     }
 
     private static Map<String, Object> single(String field, Object value) {
@@ -241,7 +247,8 @@ final class MetaProperties {
                 predicates.add(single("blocks", name));
             }
         }
-        put(raw, component, predicates.isEmpty() ? null : predicates);
+        MetaComponents.put(raw, component,
+                predicates.isEmpty() ? null : predicates.size() == 1 ? predicates.getFirst() : predicates);
     }
 
     // Item flags.
@@ -265,11 +272,12 @@ final class MetaProperties {
     }
 
     private static void saveDisplay(Map<String, Object> raw, Map<String, Object> display) {
-        put(raw, "tooltip_display", display.isEmpty() ? null : display);
+        MetaComponents.put(raw, "tooltip_display", display.isEmpty() ? null : display);
     }
 
-    private static Set<String> hiddenNames(Map<String, Object> raw) {
-        Set<String> names = new TreeSet<>();
+    /** Returns the components whose lines are hidden. */
+    static Set<String> hiddenNames(Map<String, Object> raw) {
+        Set<String> names = new LinkedHashSet<>();
         ComponentAdapters.list(display(raw).get("hidden_components")).forEach(name -> names.add(String.valueOf(name)));
         return names;
     }
@@ -297,7 +305,7 @@ final class MetaProperties {
             }
         }
         Map<String, Object> display = display(raw);
-        put(display, "hidden_components", names.isEmpty() ? null : new ArrayList<Object>(names));
+        MetaComponents.put(display, "hidden_components", names.isEmpty() ? null : new ArrayList<Object>(names));
         saveDisplay(raw, display);
     }
 }

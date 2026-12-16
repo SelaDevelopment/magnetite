@@ -2,12 +2,14 @@
 
 use crate::host::GameHost;
 use crate::plugin_events::{item, parse_item};
-use magnetite_data::registries::DATA_COMPONENT_TYPE;
+use magnetite_block::items::blockentity;
+use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
 use magnetite_inventory::enchant;
 use magnetite_inventory::stack;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, TypedComponent};
+use magnetite_world::BlockEntity;
 use serde_json::{Map, Number, Value};
 
 /// Sub operations of the item host call.
@@ -31,6 +33,9 @@ pub(crate) mod sub {
     pub const USE_TICKS: i32 = 16;
     pub const SNBT_TO_JSON: i32 = 18;
     pub const ENCHANT_OFFERS: i32 = 17;
+    pub const TILE_OF_ITEM: i32 = 19;
+    pub const ITEM_OF_TILE: i32 = 20;
+    pub const PARSE_SNBT: i32 = 21;
 }
 
 /// Kinds of one change in a component patch call.
@@ -78,14 +83,15 @@ pub(crate) fn value_from_nbt(name: &str, tag: &Tag) -> Option<ComponentValue> {
             t => t.as_i64().map(|v| ComponentValue::VarInt(v as i32)),
         };
     }
-    let mut comps = Compound::new();
-    comps.insert(format!("minecraft:{name}"), tag.clone());
-    let mut saved = Compound::new();
-    saved.insert("id".into(), Tag::String("minecraft:stone".into()));
-    saved.insert("count".into(), Tag::Int(1));
-    saved.insert("components".into(), Tag::Compound(comps));
-    let s = magnetite_entity::item_from_nbt(&saved)?;
-    s.components.added.into_iter().next().map(|c| c.value)
+    magnetite_entity::component_from_nbt(name, tag)
+}
+
+/// True for a component that is never saved.
+pub(crate) fn is_transient(kind: i32) -> bool {
+    u32::try_from(kind)
+        .ok()
+        .and_then(|k| DATA_COMPONENT_TYPE.name(k))
+        .is_some_and(|name| TRANSIENT.contains(&short(name)))
 }
 
 /// The saved form of one component value.
@@ -97,19 +103,21 @@ pub(crate) fn value_to_nbt(kind: i32, value: &ComponentValue) -> Option<Tag> {
             _ => Tag::Compound(Compound::new()),
         });
     }
-    let mut s = stack::make("minecraft:stone", 1);
-    s.components.added.push(TypedComponent {
-        kind,
-        value: value.clone(),
-    });
-    let saved = magnetite_entity::item_to_nbt(&s);
-    saved.get("components")?.as_compound()?.get(name).cloned()
+    magnetite_entity::component_to_nbt(name, value)
 }
 
 // The default value of a component on an item.
-fn prototype_value(item: i32, name: &str) -> Option<ComponentValue> {
-    let json = magnetite_data::item_components::by_id(item, &format!("minecraft:{}", short(name)))?;
-    value_from_nbt(name, &json_to_nbt(json))
+fn prototype_value(item: i32, kind: i32) -> Option<&'static ComponentValue> {
+    let mut defaults = magnetite_entity::default_components(item).iter();
+    defaults.find(|(k, _)| *k == kind).map(|(_, v)| v)
+}
+
+// True when an item has the component anyway.
+fn is_default(item: i32, name: &str, saved: &Tag) -> bool {
+    DATA_COMPONENT_TYPE.id(name).is_some_and(|kind| {
+        let usual = prototype_value(item, kind as i32);
+        usual.is_some() && usual == magnetite_entity::component_from_nbt(name, saved).as_ref()
+    })
 }
 
 /// Default components of an item in their saved form.
@@ -128,19 +136,13 @@ pub(crate) fn prototype(item: i32) -> Defaults {
     {
         return hit.clone();
     }
-    let mut out = Vec::new();
-    if let Some(Value::Object(all)) = magnetite_data::item_components::of(stack::item_name(item)) {
-        for (k, v) in all {
-            let Some(kind) = DATA_COMPONENT_TYPE.id(k) else {
-                continue;
-            };
-            let raw = json_to_nbt(v);
-            let tag = value_from_nbt(k, &raw)
-                .and_then(|val| value_to_nbt(kind as i32, &val))
-                .unwrap_or(raw);
-            out.push((format!("minecraft:{}", short(k)), tag));
-        }
-    }
+    let out: Vec<(String, Tag)> = magnetite_entity::default_components(item)
+        .iter()
+        .filter_map(|(kind, value)| {
+            let name = DATA_COMPONENT_TYPE.name(*kind as u32)?;
+            Some((name.to_owned(), value_to_nbt(*kind, value)?))
+        })
+        .collect();
     let out = Arc::new(out);
     cache
         .lock()
@@ -202,19 +204,15 @@ fn patch_components(s: &mut ItemStack, r: &mut WireReader<'_>) -> Result<(), i32
                 let tag = read_tag(r)?;
                 let value = value_from_nbt(name, &tag).ok_or(-1)?;
                 // A value equal to the item default only clears the patch entry.
-                if prototype_value(s.item, name).as_ref() == Some(&value) {
-                    reset_component(s, kind);
-                } else {
-                    reset_component(s, kind);
+                let repeats = prototype_value(s.item, kind) == Some(&value);
+                reset_component(s, kind);
+                if !repeats {
                     s.components.added.push(TypedComponent { kind, value });
                 }
             }
             change::UNSET => {
                 s.components.added.retain(|c| c.kind != kind);
-                let has_default =
-                    magnetite_data::item_components::by_id(s.item, &format!("minecraft:{name}"))
-                        .is_some();
-                if has_default {
+                if prototype_value(s.item, kind).is_some() {
                     if !s.components.removed.contains(&kind) {
                         s.components.removed.push(kind);
                     }
@@ -446,7 +444,7 @@ impl GameHost {
                 let comps = comps.unwrap_or(&none);
                 w.int(comps.len() as i32);
                 for (key, value) in comps {
-                    w.str(key).str(&value.to_string());
+                    w.str(key).bytes(&network(value));
                 }
             }
             sub::ENCHANT_OFFERS => {
@@ -461,6 +459,39 @@ impl GameHost {
                     let name = enchant::get(clue[i]).map_or("", |e| e.name.as_str());
                     w.int(costs[i]).str(name).int(level[i]);
                 }
+            }
+            sub::TILE_OF_ITEM => {
+                // The saved fields of the block entity that components describe.
+                let mut be = BlockEntity::new(&text(r)?);
+                let mut comps = Compound::new();
+                for _ in 0..r.int().ok_or(-1)? {
+                    let name = text(r)?;
+                    comps.insert(name, read_tag(r)?);
+                }
+                if let Some(Tag::Compound(data)) = comps.get("block_entity_data") {
+                    blockentity::apply_data(&mut be, data);
+                }
+                blockentity::apply_components(&mut be, &comps);
+                crate::tile_defaults::fill(&mut be);
+                w.bytes(&network(&Tag::Compound(be.data)));
+            }
+            sub::ITEM_OF_TILE => {
+                // The components an item needs and the fields they leave out.
+                let item = ITEM.id(r.str().ok_or(-1)?).ok_or(-1)? as i32;
+                let mut be = BlockEntity::new(&text(r)?);
+                let Tag::Compound(data) = read_tag(r)? else {
+                    return Err(-1);
+                };
+                be.data = data;
+                crate::tile_defaults::fill(&mut be);
+                let mut held = blockentity::components(&be);
+                held.retain(|name, saved| !is_default(item, name, saved));
+                w.bytes(&network(&Tag::Compound(held)));
+                w.bytes(&network(&Tag::Compound(blockentity::uncovered(&be))));
+            }
+            sub::PARSE_SNBT => {
+                let tag = magnetite_command::snbt::parse(r.str().ok_or(-1)?).map_err(|_| -1)?;
+                w.bytes(&network(&tag));
             }
             sub::SNBT_TO_JSON => {
                 let tag = magnetite_command::snbt::parse(r.str().ok_or(-1)?).map_err(|_| -1)?;
@@ -631,6 +662,33 @@ mod tests {
         assert_eq!(again, sword);
     }
 
+    // The components and the rest of the fields that an item needs for a block entity.
+    fn held(item: &str, kind: &str, data: Compound) -> (Compound, Compound) {
+        let out = call(sub::ITEM_OF_TILE, |w| {
+            w.str(item).str(kind).bytes(&network(&Tag::Compound(data)));
+        });
+        let mut r = WireReader::new(&out);
+        let mut next = || match read_tag(&mut r) {
+            Ok(Tag::Compound(c)) => c,
+            other => panic!("no compound but {other:?}"),
+        };
+        (next(), next())
+    }
+
+    #[test]
+    fn items_hold_every_field_of_a_block_entity() {
+        let sign = held("minecraft:oak_sign", "minecraft:sign", Compound::new());
+        assert_eq!(sign, (Compound::new(), Compound::new()));
+        let (components, rest) = held(
+            "minecraft:spawner",
+            "minecraft:mob_spawner",
+            magnetite_command::snbt::parse_compound("{Delay:33s}").unwrap(),
+        );
+        assert!(components.is_empty());
+        assert_eq!(rest.get("Delay"), Some(&Tag::Short(33)));
+        assert_eq!(rest.get("MaxSpawnDelay"), Some(&Tag::Short(800)));
+    }
+
     #[test]
     fn items_survive_the_configuration_form() {
         let kit = modify(
@@ -649,7 +707,11 @@ mod tests {
         let n = r.int().expect("components");
         assert_eq!((id.as_str(), count, n), ("minecraft:paper", 2, 5));
         let saved: Vec<(String, String)> = (0..n)
-            .map(|_| (r.str().unwrap().to_owned(), r.str().unwrap().to_owned()))
+            .map(|_| {
+                let name = r.str().unwrap().to_owned();
+                let value = magnetite_nbt::read_network(&mut r.bytes().unwrap());
+                (name, value.unwrap().unwrap().to_string())
+            })
             .collect();
         assert!(
             saved.iter().any(|(_, v)| v.contains("gold")),

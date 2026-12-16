@@ -31,6 +31,7 @@ import dev.magnetite.bridge.entity.Statistics;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.inventory.PluginMenu;
+import dev.magnetite.bridge.inventory.SavedMetaHarness;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.server.Dispatcher;
 import dev.magnetite.bridge.server.MagnetiteServer;
@@ -1762,6 +1763,15 @@ class BridgeHarnessTest {
     @Order(9)
     void containerReadsRollLootLikePaper() throws Exception {
         ContainerHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void itemMetasSurviveConfigurationFiles() throws Exception {
+        onServer(() -> {
+            SavedMetaHarness.run();
+            return null;
+        });
     }
 
     @Test

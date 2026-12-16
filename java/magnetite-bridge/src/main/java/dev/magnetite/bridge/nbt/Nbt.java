@@ -2,7 +2,6 @@ package dev.magnetite.bridge.nbt;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -57,14 +56,32 @@ public final class Nbt {
         return decode(bytes) instanceof Map<?, ?> m ? (Map<String, Object>) m : compound();
     }
 
+    /** Writes a compound as a file with an empty root name. */
+    public static byte[] encodeFile(Map<String, Object> tag) {
+        byte[] plain = encode(tag);
+        byte[] out = new byte[plain.length + Short.BYTES];
+        out[0] = plain[0];
+        System.arraycopy(plain, 1, out, 1 + Short.BYTES, plain.length - 1);
+        return out;
+    }
+
+    /** Reads a compound from a file with a root name. */
+    public static Map<String, Object> decodeFile(byte[] data) {
+        ByteBuffer in = ByteBuffer.wrap(data);
+        byte id = in.get();
+        int name = Short.toUnsignedInt(in.getShort());
+        in.position(in.position() + name);
+        byte[] plain = new byte[in.remaining() + 1];
+        plain[0] = id;
+        in.get(plain, 1, plain.length - 1);
+        return decodeCompound(plain);
+    }
+
     /** Writes a compound as a gzip file with an empty root name. */
     public static byte[] compress(Map<String, Object> tag) {
-        byte[] plain = encode(tag);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
-            out.writeByte(plain[0]);
-            out.writeShort(0);
-            out.write(plain, 1, plain.length - 1);
+        try (GZIPOutputStream out = new GZIPOutputStream(bytes)) {
+            out.write(encodeFile(tag));
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
@@ -73,14 +90,8 @@ public final class Nbt {
 
     /** Reads a compound from a gzip file. */
     public static Map<String, Object> decompress(byte[] data) {
-        try (DataInputStream in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(data)))) {
-            int id = in.readUnsignedByte();
-            in.skipNBytes(in.readUnsignedShort());
-            byte[] body = in.readAllBytes();
-            byte[] plain = new byte[body.length + 1];
-            plain[0] = (byte) id;
-            System.arraycopy(body, 0, plain, 1, body.length);
-            return decodeCompound(plain);
+        try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(data))) {
+            return decodeFile(in.readAllBytes());
         } catch (IOException e) {
             throw new IllegalArgumentException("The data is not compressed NBT", e);
         }
@@ -167,10 +178,10 @@ public final class Nbt {
                 }
             }
             case List<?> list -> {
-                int id = list.isEmpty() ? 0 : idOf(list.get(0));
-                out.writeByte(id);
-                out.writeInt(list.size());
-                for (Object e : list) {
+                List<?> held = oneKind(list);
+                out.writeByte(held.isEmpty() ? 0 : idOf(held.get(0)));
+                out.writeInt(held.size());
+                for (Object e : held) {
                     write(out, e);
                 }
             }
@@ -187,6 +198,18 @@ public final class Nbt {
             }
             default -> throw new IllegalArgumentException("Not an NBT value " + v);
         }
+    }
+
+    // A list of several types holds compounds with one unnamed entry.
+    private static List<?> oneKind(List<?> list) {
+        if (list.stream().mapToInt(Nbt::idOf).distinct().count() <= 1 && list.stream().noneMatch(Nbt::isWrapper)) {
+            return list;
+        }
+        return list.stream().map(v -> v instanceof Map<?, ?> && !isWrapper(v) ? v : Map.of("", v)).toList();
+    }
+
+    private static boolean isWrapper(Object value) {
+        return value instanceof Map<?, ?> map && map.size() == 1 && map.containsKey("");
     }
 
     private static void writeString(DataOutputStream out, String s) throws IOException {
@@ -227,7 +250,8 @@ public final class Nbt {
                 int n = in.getInt();
                 List<Object> list = new ArrayList<>();
                 for (int i = 0; i < n; i++) {
-                    list.add(read(in, type));
+                    Object element = read(in, type);
+                    list.add(isWrapper(element) ? ((Map<?, ?>) element).get("") : element);
                 }
                 return list;
             }

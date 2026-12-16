@@ -1,11 +1,13 @@
 package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.base.AbstractItemFactory;
+import dev.magnetite.bridge.server.Translations;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.set.RegistryKeySet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.UnaryOperator;
@@ -42,7 +44,7 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
         if (material.isAir()) {
             return null;
         }
-        return ItemMetaHandler.create(MagnetiteItemStack.metaTypeOf(material));
+        return ItemMetaHandler.create(material);
     }
 
     @Override
@@ -56,7 +58,7 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
             return false;
         }
         ItemMetaHandler handler = ItemMetaHandler.of(meta);
-        return handler == null || handler.metaType().isAssignableFrom(MagnetiteItemStack.metaTypeOf(material));
+        return handler == null || handler.kind().fits(MetaKind.of(material));
     }
 
     @Override
@@ -82,7 +84,7 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
         if (material.isAir()) {
             return null;
         }
-        return ItemMetaHandler.copy(meta);
+        return ItemMetaHandler.copyFor(meta, material);
     }
 
     @Override
@@ -189,17 +191,25 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
 
     @Override
     public ItemStack ensureServerConversions(ItemStack item) {
-        return item;
+        return item.clone();
     }
 
     @Override
     public Component displayName(ItemStack itemStack) {
-        return itemStack.effectiveName();
+        if (!(ItemCodec.unwrap(itemStack) instanceof MagnetiteItemStack stack)) {
+            return itemStack.effectiveName();
+        }
+        Component shown = Component.translatable("chat.square_brackets", stack.styledName());
+        return stack.isEmpty() ? shown : shown.color(stack.nameColor()).hoverEvent(stack.asHoverEvent());
     }
 
     @Override
-    public String getI18NDisplayName(@Nullable ItemStack item) {
-        return item == null ? "" : item.getType().getKey().getKey();
+    public @Nullable String getI18NDisplayName(@Nullable ItemStack item) {
+        if (item == null) {
+            return null;
+        }
+        String key = item.translationKey();
+        return Objects.requireNonNullElse(Translations.english(key), key);
     }
 
     @Override

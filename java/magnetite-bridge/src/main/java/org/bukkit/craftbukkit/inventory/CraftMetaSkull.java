@@ -7,11 +7,13 @@ import dev.magnetite.bridge.base.ForwardingSkullMeta;
 import dev.magnetite.bridge.entity.AuthlibProfiles;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import org.bukkit.configuration.serialization.DelegateDeserialization;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.jspecify.annotations.Nullable;
 
 /** Skull meta as a real class. */
 @SuppressWarnings({"deprecation", "removal"})
+@DelegateDeserialization(SerializableMeta.class)
 public final class CraftMetaSkull extends ForwardingSkullMeta implements Forwarding {
 
     private static final Method GET_PROFILE = Forwarding.method(SkullMeta.class, "getPlayerProfile");

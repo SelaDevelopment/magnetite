@@ -88,6 +88,7 @@ pub fn upgrade_chunk(tag: &mut Compound, overworld: bool) {
         blending_data(tag, overworld);
     }
     rename_fluids(tag);
+    rename_blocks(tag, version);
     tag.insert(
         "DataVersion".into(),
         Tag::Int(magnetite_data::version::DATA_VERSION),
@@ -299,6 +300,39 @@ fn rename_fluids(tag: &mut Compound) {
     }
 }
 
+// Blocks that got another name since the version.
+fn rename_blocks(tag: &mut Compound, version: i32) {
+    let rename = |c: &mut Compound, key: &str| {
+        let Some(name) = str_of(c, key) else { return };
+        let now = magnetite_data::facts::renamed("minecraft:block", &name, version);
+        if now != name {
+            c.insert(key.into(), Tag::from(now));
+        }
+    };
+    if let Some(Tag::List(sections)) = tag.get_mut("sections") {
+        for s in sections {
+            let Tag::Compound(section) = s else { continue };
+            let Some(Tag::Compound(states)) = section.get_mut("block_states") else {
+                continue;
+            };
+            if let Some(Tag::List(palette)) = states.get_mut("palette") {
+                for entry in palette {
+                    if let Tag::Compound(c) = entry {
+                        rename(c, "Name");
+                    }
+                }
+            }
+        }
+    }
+    if let Some(Tag::List(ticks)) = tag.get_mut("block_ticks") {
+        for t in ticks {
+            if let Tag::Compound(c) = t {
+                rename(c, "i");
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,6 +404,50 @@ mod tests {
         assert_eq!(
             tag.get("DataVersion"),
             Some(&Tag::Int(magnetite_data::version::DATA_VERSION))
+        );
+    }
+
+    #[test]
+    fn blocks_get_their_current_names() {
+        let palette = |names: &[&str]| {
+            let entry = |n: &&str| {
+                let mut c = Compound::new();
+                c.insert("Name".into(), Tag::from(*n));
+                Tag::Compound(c)
+            };
+            let mut states = Compound::new();
+            states.insert(
+                "palette".into(),
+                Tag::List(names.iter().map(entry).collect()),
+            );
+            let mut section = Compound::new();
+            section.insert("block_states".into(), Tag::Compound(states));
+            Tag::List(vec![Tag::Compound(section)])
+        };
+        let mut tag = chunk(3465, "full");
+        tag.insert(
+            "sections".into(),
+            palette(&["minecraft:grass", "minecraft:chain", "minecraft:stone"]),
+        );
+        upgrade_chunk(&mut tag, true);
+        let Some(Tag::List(sections)) = tag.get("sections") else {
+            panic!("sections");
+        };
+        let states = sections[0].as_compound().unwrap();
+        let Some(Tag::List(names)) = get(states, &["block_states", "palette"]) else {
+            panic!("palette");
+        };
+        let names: Vec<_> = names
+            .iter()
+            .filter_map(|e| e.as_compound()?.get("Name")?.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "minecraft:short_grass",
+                "minecraft:iron_chain",
+                "minecraft:stone"
+            ]
         );
     }
 

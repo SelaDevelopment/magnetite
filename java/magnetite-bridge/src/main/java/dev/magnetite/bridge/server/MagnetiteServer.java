@@ -36,6 +36,7 @@ import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteItemFactory;
+import dev.magnetite.bridge.inventory.MetaViews;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.logging.NativeLogHandler;
 import dev.magnetite.bridge.map.MagnetiteMapView;
@@ -145,6 +146,7 @@ import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.craftbukkit.inventory.SerializableMeta;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityFactory;
@@ -326,6 +328,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         MapColors.install();
         Bukkit.setServer(server);
         ConfigurationSerialization.registerClass(MagnetitePlayerProfile.class);
+        ConfigurationSerialization.registerClass(SerializableMeta.class);
+        MetaViews.register();
         server.loadCommandsConfig();
         // Warns once at start when Mojang authlib is missing.
         Authlib.present();

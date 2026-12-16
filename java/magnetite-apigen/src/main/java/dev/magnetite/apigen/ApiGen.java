@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
-/** Writes one abstract base class per API interface. */
+/** Writes the abstract base classes of API interfaces. */
 public final class ApiGen {
 
     // A base whose methods hand every call to one abstract forward method.
@@ -17,7 +19,7 @@ public final class ApiGen {
     /** Runs the generator. */
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            throw new IllegalArgumentException("usage ApiGen outDir package iface=Name...");
+            throw new IllegalArgumentException("usage ApiGen outDir package iface+iface=Name...");
         }
         Path packageDir = Path.of(args[0]).resolve(args[1].replace('.', '/'));
         Files.createDirectories(packageDir);
@@ -28,13 +30,16 @@ public final class ApiGen {
             if (eq <= 0 || eq == spec.length() - 1) {
                 throw new IllegalArgumentException("bad spec " + spec);
             }
-            Class<?> iface = Class.forName(spec.substring(0, eq), false, loader);
+            List<Class<?>> ifaces = new ArrayList<>();
+            for (String name : spec.substring(0, eq).split("\\+")) {
+                ifaces.add(Class.forName(name, false, loader));
+            }
             String simpleName = spec.substring(eq + 1);
             boolean forward = simpleName.endsWith(FORWARD_SUFFIX);
             if (forward) {
                 simpleName = simpleName.substring(0, simpleName.length() - FORWARD_SUFFIX.length());
             }
-            BaseWriter writer = new BaseWriter(args[1], simpleName, iface, forward);
+            BaseWriter writer = new BaseWriter(args[1], simpleName, ifaces, forward);
             write(packageDir.resolve(simpleName + ".java"), writer.write());
             System.out.println("apigen " + simpleName + " " + writer.methodCount() + " methods");
         }

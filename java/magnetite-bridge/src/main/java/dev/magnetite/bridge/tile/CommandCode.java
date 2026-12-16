@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.tile;
 
+import dev.magnetite.bridge.inventory.MetaText;
 import dev.magnetite.bridge.server.Text;
 import net.kyori.adventure.text.Component;
 import org.jspecify.annotations.Nullable;
@@ -27,7 +28,7 @@ final class CommandCode implements TileCode {
                 return Text.toLegacy(nameOf(t));
             }
             case "setName" -> {
-                t.put(NAME, ComponentTags.toTag(Text.fromLegacy(a[0] == null ? DEFAULT_NAME : (String) a[0])));
+                t.put(NAME, ComponentTags.toTag(MetaText.parse(a[0] == null ? DEFAULT_NAME : (String) a[0])));
                 return null;
             }
             case "name" -> {

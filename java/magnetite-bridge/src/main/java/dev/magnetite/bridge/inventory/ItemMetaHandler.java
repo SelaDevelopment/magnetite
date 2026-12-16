@@ -1,121 +1,198 @@
 package dev.magnetite.bridge.inventory;
 
-import com.google.common.collect.HashMultimap;
-import com.google.common.collect.LinkedHashMultimap;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.Multimap;
 import dev.magnetite.bridge.Forwarding;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.entity.Authlib;
-import dev.magnetite.bridge.entity.AuthlibProfiles;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.nbt.Snbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.Unimplemented;
-import dev.magnetite.bridge.server.BungeeText;
 import dev.magnetite.bridge.server.Text;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Proxy;
-import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
+import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
 import net.md_5.bungee.api.chat.BaseComponent;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.BlockState;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemFlag;
-import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.inventory.meta.SkullMeta;
 import org.jspecify.annotations.Nullable;
 
-/** Item meta held in Java as a property bag behind a dynamic proxy. Not thread safe. */
-@SuppressWarnings("deprecation")
+/** The data behind an item meta. Not thread safe. */
+@SuppressWarnings({"deprecation", "removal"})
 public final class ItemMetaHandler implements InvocationHandler {
 
-    private static final Set<String> TEXT = Set.of("itemName", "customName");
-    private static final Set<String> TEXT_LISTS = Set.of("lore");
+    private static final String REMOVED = "!minecraft:";
+    private static final String SCALES = "map_post_processing";
+    private static final Object[] NO_ARGS = {};
 
-    private final Class<? extends ItemMeta> metaType;
-    private final Map<String, Object> props = new LinkedHashMap<>();
-    private final Map<Enchantment, Integer> enchants = new LinkedHashMap<>();
+    private final MetaKind kind;
+    // The block whose state the item holds.
+    private final @Nullable Material block;
+    private @Nullable Component customName;
+    private @Nullable Component itemName;
+    private @Nullable List<Component> lore;
+    private final Map<Enchantment, Integer> enchants = MetaKinds.sorted();
+    private boolean unbreakable;
+    private @Nullable Integer damage;
+    private int repairCost;
+    // Only the meta knows whether a map scales.
+    private boolean scaling;
+    private final MetaAttributes attributes = new MetaAttributes();
     private final MagnetitePersistentDataContainer pdc;
-    // Components kept as NBT.
+    // The other components as NBT.
     private final Map<String, Object> raw = new LinkedHashMap<>();
-    private final Multimap<Attribute, AttributeModifier> attributes = LinkedHashMultimap.create();
 
-    private ItemMetaHandler(Class<? extends ItemMeta> metaType, MagnetitePersistentDataContainer pdc) {
-        this.metaType = metaType;
+    private ItemMetaHandler(MetaKind kind, @Nullable Material block, MagnetitePersistentDataContainer pdc) {
+        this.kind = kind;
+        this.block = block;
         this.pdc = pdc;
     }
 
-    /** Creates an empty meta of a meta interface. */
-    public static ItemMeta create(Class<? extends ItemMeta> metaType) {
-        return proxy(new ItemMetaHandler(metaType, new MagnetitePersistentDataContainer()));
+    private static ItemMetaHandler empty(MetaKind kind, @Nullable Material material) {
+        return new ItemMetaHandler(kind, kind == MetaKind.TILE_ENTITY ? material : null,
+                new MagnetitePersistentDataContainer());
     }
 
-    private static ItemMeta proxy(ItemMetaHandler handler) {
-        // Skull meta is the CraftBukkit shaped class plugins reflect on with Mojang authlib.
-        if (handler.metaType == SkullMeta.class
-                && Authlib.present()) {
-            return AuthlibProfiles.skullMeta(handler);
-        }
-        Set<Class<?>> interfaces = new LinkedHashSet<>();
-        // Meta interfaces each narrow clone.
-        interfaces.add(handler.metaType == ItemMeta.class ? Damageable.class : handler.metaType);
-        return (ItemMeta) Proxy.newProxyInstance(ItemMetaHandler.class.getClassLoader(),
-                interfaces.toArray(new Class<?>[0]), handler);
+    /** Creates an empty meta for an item. */
+    public static ItemMeta create(@Nullable Material material) {
+        return create(MetaKind.of(material), material);
+    }
+
+    /** Creates an empty meta of a kind. */
+    static ItemMeta create(MetaKind kind, @Nullable Material material) {
+        return kind.make(empty(kind, material));
     }
 
     /** Returns the handler behind a meta made here. */
     public static @Nullable ItemMetaHandler of(@Nullable ItemMeta meta) {
-        if (meta instanceof Forwarding forwarding
-                && forwarding.backing() instanceof ItemMetaHandler handler) {
-            return handler;
-        }
-        if (meta != null && Proxy.isProxyClass(meta.getClass())
-                && Proxy.getInvocationHandler(meta) instanceof ItemMetaHandler handler) {
-            return handler;
-        }
-        return null;
+        return meta instanceof Forwarding forwarding && forwarding.backing() instanceof ItemMetaHandler handler
+                ? handler : null;
     }
 
     /** Copies a meta. */
     public static ItemMeta copy(ItemMeta meta) {
         ItemMetaHandler source = of(meta);
+        return source == null ? meta.clone() : source.kind.make(source.copyTo(source.kind, source.block));
+    }
+
+    /** Copies a meta for another item. */
+    static ItemMeta copyFor(ItemMeta meta, Material material) {
+        ItemMetaHandler source = of(meta);
         if (source == null) {
             return meta.clone();
         }
-        return proxy(source.copyHandler());
+        MetaKind target = MetaKind.of(material);
+        return target.make(source.copyTo(target, target == MetaKind.TILE_ENTITY ? material : null));
     }
 
-    /** Returns the meta interface. */
-    public Class<? extends ItemMeta> metaType() {
-        return metaType;
+    private ItemMetaHandler copyTo(MetaKind target, @Nullable Material of) {
+        ItemMetaHandler copy = new ItemMetaHandler(target, of, pdc.copy());
+        copy.customName = customName;
+        copy.itemName = itemName;
+        copy.lore = lore == null ? null : new ArrayList<>(lore);
+        copy.enchants.putAll(enchants);
+        copy.unbreakable = unbreakable;
+        copy.damage = damage;
+        copy.repairCost = repairCost;
+        copy.scaling = scaling && target == MetaKind.MAP;
+        copy.attributes.copy(attributes);
+        copy.raw.putAll(copyCompound(raw));
+        if (target != kind) {
+            // Components only this kind shows stay behind.
+            for (String component : kind.components()) {
+                if (!target.components().contains(component)) {
+                    copy.raw.remove(component);
+                }
+            }
+        }
+        return copy;
+    }
+
+    /** Returns the kind of the meta. */
+    MetaKind kind() {
+        return kind;
+    }
+
+    /** Returns the block whose state the item holds. */
+    @Nullable Material block() {
+        return block;
+    }
+
+    /** Returns the components kept as NBT. */
+    Map<String, Object> raw() {
+        return raw;
+    }
+
+    /** Returns the attribute modifiers. */
+    MetaAttributes attributes() {
+        return attributes;
+    }
+
+    /** Returns the custom name. */
+    @Nullable Component customName() {
+        return customName;
+    }
+
+    /** Sets the custom name. */
+    void customName(@Nullable Component name) {
+        customName = name;
+    }
+
+    /** Returns the name of the item. */
+    @Nullable Component itemName() {
+        return itemName;
+    }
+
+    /** Returns the lore. */
+    List<Component> lore() {
+        return lore == null ? List.of() : lore;
+    }
+
+    /** Returns the enchantments. */
+    Map<Enchantment, Integer> enchants() {
+        return enchants;
+    }
+
+    /** Returns the repair cost. */
+    int repairCost() {
+        return repairCost;
+    }
+
+    /** Returns the damage. */
+    @Nullable Integer damage() {
+        return damage;
+    }
+
+    /** Tells whether the map scales. */
+    boolean scaling() {
+        return scaling;
+    }
+
+    /** Tells whether the item never breaks. */
+    boolean unbreakable() {
+        return unbreakable;
     }
 
     /** Tells whether nothing is set. */
     public boolean isEmpty() {
-        return props.isEmpty() && enchants.isEmpty() && pdc.isEmpty() && raw.isEmpty()
-                && attributes.isEmpty();
-    }
-
-    /** Returns a mutable copy of the enchantments in insertion order. */
-    public Map<Enchantment, Integer> enchantments() {
-        return new LinkedHashMap<>(enchants);
+        return customName == null && itemName == null && lore == null && enchants.isEmpty() && !unbreakable
+                && damage == null && repairCost <= 0 && !scaling && !attributes.set() && pdc.isEmpty() && raw.isEmpty();
     }
 
     /** Returns the live persistent data container of the item. */
@@ -123,38 +200,44 @@ public final class ItemMetaHandler implements InvocationHandler {
         return pdc;
     }
 
-    private static String json(@Nullable Object value) {
-        return value instanceof Component component ? Text.toJson(component) : "";
+    // The record that crosses to Rust.
+
+    private static String json(@Nullable Component text) {
+        return text == null ? "" : Text.toJson(text);
+    }
+
+    // The NBT components with plugin data and attributes.
+    private Map<String, Object> merged() {
+        Map<String, Object> out = new LinkedHashMap<>(raw);
+        if (!pdc.isEmpty()) {
+            Map<String, Object> data = copyCompound(ComponentAdapters.map(out.get("custom_data")));
+            data.put(SavedMeta.PLUGIN_DATA, pdc.toNbt());
+            out.put("custom_data", data);
+        }
+        if (attributes.set()) {
+            out.put("attribute_modifiers", attributes.toNbt());
+        }
+        return out;
     }
 
     /** Writes the meta record Rust applies to an item. */
     public byte[] toRecord() {
         Wire.Writer w = new Wire.Writer();
-        w.text(json(props.get("customName"))).text(json(props.get("itemName")));
-        List<?> lore = props.get("lore") instanceof List<?> l ? l : List.of();
-        w.i32(lore.size());
-        lore.forEach(line -> w.text(json(line)));
+        w.text(json(customName)).text(json(itemName));
+        w.i32(lore().size());
+        lore().forEach(line -> w.text(json(line)));
         w.i32(enchants.size());
         enchants.forEach((enchantment, level) -> w.text(enchantment.getKey().toString()).i32(level));
-        w.i32(Boolean.TRUE.equals(props.get("unbreakable")) ? 1 : 0);
-        w.i32(props.get("damage") instanceof Integer d ? d : -1);
-        w.i32(props.get("repairCost") instanceof Integer c ? c : -1);
-        Map<String, Object> out = new LinkedHashMap<>(raw);
-        Map<String, Object> data = out.get("custom_data") instanceof Map<?, ?> m ? copyCompound(m) : Nbt.compound();
-        if (pdc.isEmpty()) {
-            data.remove("PublicBukkitValues");
-        } else {
-            data.put("PublicBukkitValues", pdc.toNbt());
-        }
-        if (data.isEmpty()) {
-            out.remove("custom_data");
-        } else {
-            out.put("custom_data", data);
-        }
-        if (attributes.isEmpty()) {
+        w.i32(unbreakable ? 1 : 0);
+        w.i32(damage == null ? -1 : damage);
+        w.i32(repairCost > 0 ? repairCost : -1);
+        Map<String, Object> out = merged();
+        // An item keeps no empty list of modifiers.
+        if (attributes.all().isEmpty()) {
             out.remove("attribute_modifiers");
-        } else {
-            out.put("attribute_modifiers", attributeList());
+        }
+        if (scaling) {
+            out.put(SCALES, 1);
         }
         w.i32(out.size());
         out.forEach((key, value) -> w.text(key).bytes(Nbt.encode(value)));
@@ -162,27 +245,26 @@ public final class ItemMetaHandler implements InvocationHandler {
     }
 
     /** Reads a meta record from Rust. */
-    @SuppressWarnings({"deprecation", "removal"})
-    public static ItemMeta fromRecord(Class<? extends ItemMeta> metaType, Wire.Reader in) {
-        ItemMetaHandler h = new ItemMetaHandler(metaType, new MagnetitePersistentDataContainer());
+    public static ItemMeta fromRecord(@Nullable Material material, Wire.Reader in) {
+        return fromRecord(MetaKind.of(material), material, in);
+    }
+
+    /** Reads a meta record from Rust into a kind. */
+    static ItemMeta fromRecord(MetaKind kind, @Nullable Material material, Wire.Reader in) {
+        ItemMetaHandler h = empty(kind, material);
         String name = in.text();
-        if (!name.isEmpty()) {
-            h.props.put("customName", Text.fromJson(name));
-        }
+        h.customName = name.isEmpty() ? null : Text.fromJson(name);
         String itemName = in.text();
-        if (!itemName.isEmpty()) {
-            h.props.put("itemName", Text.fromJson(itemName));
-        }
+        h.itemName = itemName.isEmpty() ? null : Text.fromJson(itemName);
         int lines = in.i32();
-        List<Component> lore = new ArrayList<>();
-        for (int i = 0; i < lines; i++) {
-            lore.add(Text.fromJson(in.text()));
+        if (lines > 0) {
+            List<Component> lore = new ArrayList<>(lines);
+            for (int i = 0; i < lines; i++) {
+                lore.add(Text.fromJson(in.text()));
+            }
+            h.lore = lore;
         }
-        if (!lore.isEmpty()) {
-            h.props.put("lore", lore);
-        }
-        int count = in.i32();
-        for (int i = 0; i < count; i++) {
+        for (int count = in.i32(); count > 0; count--) {
             NamespacedKey key = NamespacedKey.fromString(in.text());
             int level = in.i32();
             Enchantment enchantment = key == null ? null : Registry.ENCHANTMENT.get(key);
@@ -190,37 +272,38 @@ public final class ItemMetaHandler implements InvocationHandler {
                 h.enchants.put(enchantment, level);
             }
         }
-        if (in.i32() != 0) {
-            h.props.put("unbreakable", true);
-        }
+        h.unbreakable = in.i32() != 0;
         int damage = in.i32();
-        if (damage >= 0) {
-            h.props.put("damage", damage);
-        }
-        int repair = in.i32();
-        if (repair >= 0) {
-            h.props.put("repairCost", repair);
-        }
+        h.damage = damage < 0 ? null : damage;
+        h.repairCost = Math.max(in.i32(), 0);
         if (in.hasMore()) {
-            int raws = in.i32();
-            for (int i = 0; i < raws; i++) {
+            for (int count = in.i32(); count > 0; count--) {
                 String key = in.text();
-                h.raw.put(key, Nbt.decode(in.bytes()));
-            }
-            if (h.raw.remove("custom_data") instanceof Map<?, ?> data) {
-                Map<String, Object> rest = copyCompound(data);
-                if (rest.remove("PublicBukkitValues") instanceof Map<?, ?> values) {
-                    h.pdc.copyFrom(MagnetitePersistentDataContainer.fromNbt(copyCompound(values)));
-                }
-                if (!rest.isEmpty()) {
-                    h.raw.put("custom_data", rest);
-                }
-            }
-            if (h.raw.remove("attribute_modifiers") instanceof List<?> list) {
-                h.readAttributes(list);
+                h.put(key, Nbt.decode(in.bytes()));
             }
         }
-        return proxy(h);
+        return kind.make(h);
+    }
+
+    /** Takes over one saved component. */
+    void put(String component, Object value) {
+        if (component.equals(SCALES)) {
+            scaling = Integer.valueOf(1).equals(value);
+            return;
+        }
+        if (component.equals("custom_data") && value instanceof Map<?, ?> data) {
+            Map<String, Object> rest = copyCompound(data);
+            if (rest.remove(SavedMeta.PLUGIN_DATA) instanceof Map<?, ?> values) {
+                pdc.copyFrom(MagnetitePersistentDataContainer.fromNbt(copyCompound(values)));
+            }
+            if (!rest.isEmpty()) {
+                raw.put(component, rest);
+            }
+        } else if (component.equals("attribute_modifiers") && value instanceof List<?> list) {
+            attributes.fromNbt(list);
+        } else {
+            raw.put(component, value);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -228,390 +311,348 @@ public final class ItemMetaHandler implements InvocationHandler {
         return (Map<String, Object>) Nbt.decode(Nbt.encode(source));
     }
 
-    private List<Object> attributeList() {
-        List<Object> list = new ArrayList<>();
-        for (Map.Entry<Attribute, AttributeModifier> entry : attributes.entries()) {
-            AttributeModifier m = entry.getValue();
-            Map<String, Object> tag = Nbt.compound();
-            tag.put("type", entry.getKey().getKey().toString());
-            tag.put("id", m.getKey().toString());
-            tag.put("amount", m.getAmount());
-            tag.put("operation", switch (m.getOperation()) {
-                case ADD_NUMBER -> "add_value";
-                case ADD_SCALAR -> "add_multiplied_base";
-                case MULTIPLY_SCALAR_1 -> "add_multiplied_total";
-            });
-            tag.put("slot", m.getSlotGroup().toString());
-            list.add(tag);
-        }
-        return list;
+    // Comparison and text forms.
+
+    private boolean sameData(ItemMetaHandler other) {
+        return Objects.equals(customName, other.customName) && Objects.equals(itemName, other.itemName)
+                && lore().equals(other.lore()) && enchants.equals(other.enchants) && unbreakable == other.unbreakable
+                && Objects.equals(damage, other.damage) && Math.max(repairCost, 0) == Math.max(other.repairCost, 0)
+                && scaling == other.scaling && attributes.equals(other.attributes) && pdc.equals(other.pdc)
+                && Nbt.same(compared(), other.compared());
     }
 
-    private void readAttributes(List<?> list) {
-        for (Object o : list) {
-            if (!(o instanceof Map<?, ?> tag)) {
-                continue;
-            }
-            NamespacedKey type = NamespacedKey.fromString(String.valueOf(tag.get("type")));
-            NamespacedKey id = NamespacedKey.fromString(String.valueOf(tag.get("id")));
-            Attribute attribute = type == null ? null : Registry.ATTRIBUTE.get(type);
-            if (attribute == null || id == null || !(tag.get("amount") instanceof Number amount)) {
-                continue;
-            }
-            AttributeModifier.Operation op = switch (String.valueOf(tag.get("operation"))) {
-                case "add_multiplied_base" -> AttributeModifier.Operation.ADD_SCALAR;
-                case "add_multiplied_total" -> AttributeModifier.Operation.MULTIPLY_SCALAR_1;
-                default -> AttributeModifier.Operation.ADD_NUMBER;
-            };
-            EquipmentSlotGroup slot = tag.get("slot") == null ? EquipmentSlotGroup.ANY
-                    : EquipmentSlotGroup.getByName(String.valueOf(tag.get("slot")));
-            attributes.put(attribute, new AttributeModifier(id, amount.doubleValue(), op,
-                    slot == null ? EquipmentSlotGroup.ANY : slot));
+    // The order of hidden components does not matter.
+    private Map<String, Object> compared() {
+        Map<String, Object> display = ComponentAdapters.map(raw.get("tooltip_display"));
+        if (!(display.get("hidden_components") instanceof List<?> hidden)) {
+            return raw;
         }
+        Map<String, Object> shown = new LinkedHashMap<>(display);
+        shown.put("hidden_components", hidden.stream().map(String::valueOf).sorted().toList());
+        Map<String, Object> out = new LinkedHashMap<>(raw);
+        out.put("tooltip_display", shown);
+        return out;
     }
 
-    private ItemMetaHandler copyHandler() {
-        ItemMetaHandler copy = new ItemMetaHandler(metaType, pdc.copy());
-        copy.raw.putAll(copyCompound(raw));
-        copy.attributes.putAll(attributes);
-        for (Map.Entry<String, Object> entry : props.entrySet()) {
-            Object value = entry.getValue();
-            copy.props.put(entry.getKey(), value instanceof List<?> list ? new ArrayList<>(list) : value);
-        }
-        copy.enchants.putAll(enchants);
-        return copy;
+    private int dataHash() {
+        return Objects.hash(customName, itemName, lore(), enchants, unbreakable, damage, Math.max(repairCost, 0),
+                attributes, pdc.getSize(), Nbt.hash(compared()));
     }
 
-    private boolean sameState(ItemMetaHandler other) {
-        return metaType == other.metaType && props.equals(other.props) && enchants.equals(other.enchants)
-                && pdc.equals(other.pdc) && attributes.equals(other.attributes)
-                && Arrays.equals(Nbt.encode(raw), Nbt.encode(other.raw));
+    // Every component under its full name in the order of the fields.
+    private Map<String, Object> components() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (customName != null) {
+            out.put("custom_name", MetaComponents.componentToNbt(customName));
+        }
+        if (itemName != null) {
+            out.put("item_name", MetaComponents.componentToNbt(itemName));
+        }
+        if (lore != null) {
+            out.put("lore", lore.stream().map(MetaComponents::componentToNbt).toList());
+        }
+        if (!enchants.isEmpty()) {
+            out.put("enchantments", MetaKinds.enchantmentNbt(enchants));
+        }
+        if (repairCost > 0) {
+            out.put("repair_cost", repairCost);
+        }
+        if (unbreakable) {
+            out.put("unbreakable", Nbt.compound());
+        }
+        if (damage != null) {
+            out.put("damage", damage);
+        }
+        out.putAll(merged());
+        Map<String, Object> full = new LinkedHashMap<>();
+        out.forEach((name, value) -> full.put(name.contains(":") ? name : "minecraft:" + name, value));
+        return full;
     }
+
+    private String componentString() {
+        return components().entrySet().stream()
+                .map(e -> e.getKey().startsWith("!") ? e.getKey() : e.getKey() + "=" + Snbt.spaced(e.getValue()))
+                .collect(Collectors.joining(",", "[", "]"));
+    }
+
+    // Calls.
 
     @Override
-    public @Nullable Object invoke(Object proxy, Method method, Object @Nullable [] args) throws Throwable {
+    public @Nullable Object invoke(Object self, Method method, Object @Nullable [] args) {
+        Object[] a = args == null ? NO_ARGS : args;
         String name = method.getName();
-        int count = args == null ? 0 : args.length;
-        Object first = count > 0 && args != null ? args[0] : null;
-        switch (name) {
+        Object out = common(self, name, a);
+        if (out == MetaComponents.UNHANDLED) {
+            out = names(name, a);
+        }
+        if (out == MetaComponents.UNHANDLED) {
+            out = settings(name, a);
+        }
+        if (out == MetaComponents.UNHANDLED && name.contains("BlockState")) {
+            out = blockState(name, a);
+        }
+        if (out == MetaComponents.UNHANDLED) {
+            out = MetaComponents.handle(self, raw, kind, name, a);
+        }
+        if (out == MetaComponents.UNHANDLED) {
+            out = MetaProperties.handle(raw, name, a);
+        }
+        if (out == MetaComponents.UNHANDLED) {
+            throw Unimplemented.of(kind.shape().getSimpleName() + "." + name);
+        }
+        // A set component is no longer a removed one.
+        raw.keySet().removeIf(key -> key.startsWith(REMOVED) && raw.containsKey(key.substring(REMOVED.length())));
+        return out;
+    }
+
+    private @Nullable Object common(Object self, String name, Object[] a) {
+        return switch (name) {
             case "equals" -> {
-                ItemMetaHandler other = first instanceof ItemMeta meta ? of(meta) : null;
-                return other != null && (other == this || sameState(other));
+                ItemMetaHandler other = a[0] instanceof ItemMeta meta ? of(meta) : null;
+                yield other != null && (other == this || sameData(other));
             }
-            case "hashCode" -> {
-                return Objects.hash(metaType, props, enchants);
+            case "hashCode" -> dataHash();
+            case "toString" -> kind.name() + "_META:" + SavedMeta.write(this);
+            case "clone" -> kind.make(copyTo(kind, block));
+            case "serialize" -> Collections.unmodifiableMap(SavedMeta.write(this));
+            case "getAsString" -> Snbt.compact(components());
+            case "getAsComponentString" -> componentString();
+            case "getPersistentDataContainer" -> pdc;
+            case "getCustomTagContainer" -> new OldTagContainer(pdc);
+            case "setVersion" -> null;
+            case "getBlockData" -> MetaBlocks.data((Material) a[0], raw.get("block_state"));
+            case "hasBlockData" -> raw.containsKey("block_state");
+            case "isScaling" -> scaling;
+            case "setScaling" -> {
+                scaling = (Boolean) a[0];
+                yield null;
             }
-            case "toString" -> {
-                return "MagnetiteItemMeta{type=" + metaType.getSimpleName() + ", props=" + props + "}";
+            case "setBlockData" -> {
+                MetaComponents.put(raw, "block_state", a[0] == null ? null : MetaBlocks.saved(a[0]));
+                yield null;
             }
-            case "clone" -> {
-                return proxy(copyHandler());
+            default -> MetaComponents.UNHANDLED;
+        };
+    }
+
+    // The custom name with its older names then the item name and the lore.
+    private @Nullable Object names(String name, Object[] a) {
+        switch (name) {
+            case "hasCustomName" -> {
+                return customName != null;
             }
-            case "getPersistentDataContainer" -> {
-                return pdc;
-            }
-            case "hasEnchants" -> {
-                return !enchants.isEmpty();
-            }
-            case "hasEnchant" -> {
-                return enchants.containsKey((Enchantment) first);
-            }
-            case "getEnchantLevel" -> {
-                return enchants.getOrDefault((Enchantment) first, 0);
-            }
-            case "getEnchants" -> {
-                return Map.copyOf(enchants);
-            }
-            case "addEnchant" -> {
-                if (args == null) {
-                    break;
+            case "customName" -> {
+                if (a.length == 0) {
+                    return customName;
                 }
-                Integer previous = enchants.put((Enchantment) first, (Integer) args[1]);
-                return previous == null || previous != (int) (Integer) args[1];
+                customName = (Component) a[0];
             }
-            case "removeEnchant" -> {
-                return enchants.remove((Enchantment) first) != null;
+            case "getDisplayName" -> {
+                return MetaText.legacy(customName);
             }
-            case "removeEnchantments" -> {
-                enchants.clear();
-                return null;
+            case "getDisplayNameComponent" -> {
+                return MetaText.bungee(customName);
             }
-            case "hasConflictingEnchant" -> {
-                return false;
+            case "setDisplayName" -> customName = a[0] == null || a[0].equals("") ? null
+                    : MetaText.parse((String) a[0]);
+            case "setDisplayNameComponent" -> customName = a[0] == null ? null
+                    : MetaText.adventure((BaseComponent[]) a[0]);
+            case "hasItemName" -> {
+                return itemName != null;
             }
-            case "addItemFlags" -> {
-                MetaProperties.setFlags(raw, (ItemFlag[]) Objects.requireNonNull(first), true);
-                return null;
-            }
-            case "removeItemFlags" -> {
-                MetaProperties.setFlags(raw, (ItemFlag[]) Objects.requireNonNull(first), false);
-                return null;
-            }
-            case "getItemFlags" -> {
-                return Set.copyOf(MetaProperties.flags(raw));
-            }
-            case "hasItemFlag" -> {
-                return MetaProperties.flags(raw).contains((ItemFlag) first);
-            }
-            case "hasAttributeModifiers" -> {
-                return !attributes.isEmpty();
-            }
-            case "getAttributeModifiers" -> {
-                if (count == 0) {
-                    return attributes.isEmpty() ? null : LinkedHashMultimap.create(attributes);
+            case "itemName" -> {
+                if (a.length == 0) {
+                    return itemName == null ? Component.empty() : itemName;
                 }
-                if (first instanceof Attribute a) {
-                    return attributes.containsKey(a) ? List.copyOf(attributes.get(a)) : null;
-                }
-                Multimap<Attribute, AttributeModifier> slotted = HashMultimap.create();
-                for (Map.Entry<Attribute, AttributeModifier> e : attributes.entries()) {
-                    if (e.getValue().getSlotGroup().test((EquipmentSlot) first)) {
-                        slotted.put(e.getKey(), e.getValue());
-                    }
-                }
-                return slotted;
-            }
-            case "addAttributeModifier" -> {
-                return attributes.put((Attribute) first, (AttributeModifier) args[1]);
-            }
-            case "setAttributeModifiers" -> {
-                attributes.clear();
-                if (first instanceof Multimap<?, ?> m) {
-                    for (Map.Entry<?, ?> e : m.entries()) {
-                        attributes.put((Attribute) e.getKey(), (AttributeModifier) e.getValue());
-                    }
-                }
-                return null;
-            }
-            case "removeAttributeModifier" -> {
-                if (count == 2) {
-                    return attributes.remove((Attribute) first, args[1]);
-                }
-                if (first instanceof Attribute a) {
-                    return !attributes.removeAll(a).isEmpty();
-                }
-                return attributes.entries().removeIf(
-                        e -> e.getValue().getSlotGroup().test((EquipmentSlot) first));
-            }
-            // The older names of the custom name.
-            case "getDisplayName", "getLocalizedName" -> {
-                return legacy(props.get("customName"));
+                itemName = (Component) a[0];
             }
             case "getItemName" -> {
-                return legacy(props.get("itemName"));
+                return MetaText.legacy(itemName);
             }
-            case "setDisplayName" -> {
-                store("customName", first);
-                return null;
-            }
+            case "setItemName" -> itemName = a[0] == null ? null : MetaText.parse((String) a[0]);
             case "hasLocalizedName" -> {
                 return false;
+            }
+            case "getLocalizedName" -> {
+                return MetaText.legacy(customName);
             }
             case "setLocalizedName" -> {
                 return null;
             }
-            case "getDisplayNameComponent" -> {
-                return props.get("customName") instanceof Component c ? bungee(c) : new BaseComponent[0];
+            case "hasLore" -> {
+                return lore != null;
             }
-            case "setDisplayNameComponent" -> {
-                store("customName", first == null ? null : adventure((BaseComponent[]) first));
-                return null;
+            case "lore" -> {
+                if (a.length == 0) {
+                    return lore == null ? null : new ArrayList<>(lore);
+                }
+                setLore(texts(a[0]));
+            }
+            case "getLore" -> {
+                return lore == null ? null
+                        : lore.stream().map(MetaText::legacy).collect(Collectors.toCollection(ArrayList::new));
             }
             case "getLoreComponents" -> {
-                List<BaseComponent[]> lines = new ArrayList<>();
-                if (props.get("lore") instanceof List<?> lore) {
-                    lore.forEach(line -> lines.add(bungee((Component) line)));
-                }
-                return lines;
+                return lore == null ? null
+                        : lore.stream().map(MetaText::bungee).collect(Collectors.toCollection(ArrayList::new));
             }
+            case "setLore" -> setLore(a[0] == null ? List.of() : MetaText.parse((List<?>) a[0]));
             case "setLoreComponents" -> {
                 List<Component> lines = new ArrayList<>();
-                if (first instanceof List<?> lore) {
-                    lore.forEach(line -> lines.add(adventure((BaseComponent[]) line)));
+                if (a[0] instanceof List<?> given) {
+                    given.forEach(line -> lines.add(line == null ? Component.empty()
+                            : MetaText.adventure((BaseComponent[]) line)));
                 }
-                store("lore", lines.isEmpty() ? null : lines);
-                return null;
-            }
-            case "hasDamage" -> {
-                return props.get("damage") instanceof Integer damage && damage > 0;
-            }
-            case "hasDamageValue" -> {
-                return props.containsKey("damage");
-            }
-            case "resetDamage" -> {
-                props.remove("damage");
-                return null;
-            }
-            case "serialize" -> {
-                return serialize();
-            }
-            case "getAsString", "getAsComponentString" -> {
-                return "[]";
+                setLore(lines);
             }
             default -> {
-                // Generic property access below.
+                return MetaComponents.UNHANDLED;
             }
-        }
-        Object shared = MetaProperties.handle(raw, name, args == null ? new Object[0] : args);
-        if (shared != MetaComponents.UNHANDLED) {
-            return shared;
-        }
-        if (metaType != ItemMeta.class && method.getDeclaringClass() != ItemMeta.class
-                && method.getDeclaringClass() != Damageable.class) {
-            Object typed = MetaComponents.handle(proxy, raw, metaType, method, args == null ? new Object[0] : args);
-            if (typed != MetaComponents.UNHANDLED) {
-                return typed;
-            }
-        }
-        if (method.isDefault()) {
-            return InvocationHandler.invokeDefault(proxy, method, args);
-        }
-        if (count == 0) {
-            if (name.startsWith("has") && name.length() > 3) {
-                Object value = props.get(property(name, 3));
-                return value != null && !(value instanceof Collection<?> c && c.isEmpty());
-            }
-            if (name.startsWith("get") && name.length() > 3) {
-                return convert(props.get(property(name, 3)), method);
-            }
-            if (name.startsWith("is") && name.length() > 2) {
-                return convert(props.get(property(name, 2)), method);
-            }
-            if (method.getReturnType() != void.class) {
-                return convert(props.get(name), method);
-            }
-        } else if (count == 1) {
-            if (name.startsWith("set") && name.length() > 3) {
-                store(property(name, 3), first);
-                return method.getReturnType() == boolean.class ? Boolean.TRUE : null;
-            }
-            if (method.getReturnType() == void.class) {
-                store(name, first);
-                return null;
-            }
-        }
-        throw Unimplemented.of(metaType.getSimpleName() + "." + name);
-    }
-
-    private static BaseComponent[] bungee(Component text) {
-        return BungeeText.fromJson(Text.toJson(text));
-    }
-
-    private static Component adventure(BaseComponent[] text) {
-        return Text.fromJson(BungeeText.toJson(text));
-    }
-
-    private static String legacy(@Nullable Object text) {
-        return text instanceof Component component ? Text.toLegacy(component) : "";
-    }
-
-    private static String property(String name, int prefix) {
-        String rest = name.substring(prefix);
-        return Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
-    }
-
-    private void store(String property, @Nullable Object value) {
-        if (value == null) {
-            props.remove(property);
-            return;
-        }
-        if (TEXT.contains(property) && value instanceof String legacy) {
-            props.put(property, Text.fromLegacy(legacy));
-        } else if (TEXT_LISTS.contains(property) && value instanceof List<?> list) {
-            List<Component> lines = new ArrayList<>();
-            for (Object line : list) {
-                lines.add(line instanceof Component component ? component : Text.fromLegacy(String.valueOf(line)));
-            }
-            props.put(property, lines);
-        } else if (value instanceof List<?> list) {
-            props.put(property, new ArrayList<>(list));
-        } else {
-            props.put(property, value);
-        }
-    }
-
-    private static @Nullable Object convert(@Nullable Object value, Method method) {
-        Class<?> type = method.getReturnType();
-        if (value == null) {
-            return defaultValue(type);
-        }
-        if (type == String.class && value instanceof Component component) {
-            return Text.toLegacy(component);
-        }
-        if (type == Component.class && value instanceof String legacy) {
-            return Text.fromLegacy(legacy);
-        }
-        if (value instanceof List<?> list && List.class.isAssignableFrom(type)) {
-            boolean wantsStrings = elementType(method.getGenericReturnType()) == String.class;
-            List<Object> out = new ArrayList<>();
-            for (Object element : list) {
-                out.add(wantsStrings && element instanceof Component component ? Text.toLegacy(component) : element);
-            }
-            return out;
-        }
-        if (type.isPrimitive() || wrapperOf(type) != null) {
-            return value;
-        }
-        return type.isInstance(value) ? value : defaultValue(type);
-    }
-
-    private static @Nullable Type elementType(Type type) {
-        if (type instanceof ParameterizedType parameterized && parameterized.getActualTypeArguments().length == 1) {
-            return parameterized.getActualTypeArguments()[0];
         }
         return null;
     }
 
-    private static @Nullable Class<?> wrapperOf(Class<?> type) {
-        return type == Integer.class || type == Boolean.class || type == Double.class || type == Float.class
-                || type == Long.class || type == Short.class || type == Byte.class ? type : null;
-    }
-
-    private static @Nullable Object defaultValue(Class<?> type) {
-        if (type == boolean.class) {
-            return false;
-        }
-        if (type == int.class || type == short.class || type == byte.class || type == long.class) {
-            return type == long.class ? (Object) 0L : type == short.class ? (Object) (short) 0
-                    : type == byte.class ? (Object) (byte) 0 : (Object) 0;
-        }
-        if (type == float.class) {
-            return 0f;
-        }
-        if (type == double.class) {
-            return 0d;
-        }
-        return null;
-    }
-
-    private Map<String, Object> serialize() {
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("meta-type", metaType.getSimpleName().toUpperCase(Locale.ROOT));
-        for (Map.Entry<String, Object> entry : props.entrySet()) {
-            Object value = entry.getValue();
-            if (value instanceof Component component) {
-                out.put(entry.getKey(), Text.toJson(component));
-            } else if (value instanceof List<?> list) {
-                List<Object> plain = new ArrayList<>();
-                for (Object element : list) {
-                    plain.add(element instanceof Component component ? Text.toJson(component) : element);
-                }
-                out.put(entry.getKey(), plain);
-            } else if (value instanceof String || value instanceof Number || value instanceof Boolean) {
-                out.put(entry.getKey(), value);
-            }
-        }
-        if (!enchants.isEmpty()) {
-            Map<String, Integer> plain = new LinkedHashMap<>();
-            enchants.forEach((enchantment, level) -> plain.put(enchantment.getKey().toString(), level));
-            out.put("enchants", plain);
-        }
-        Set<ItemFlag> flags = MetaProperties.flags(raw);
-        if (!flags.isEmpty()) {
-            List<String> plain = new ArrayList<>();
-            flags.forEach(flag -> plain.add(flag.name()));
-            out.put("ItemFlags", plain);
+    private static List<Component> texts(@Nullable Object lines) {
+        List<Component> out = new ArrayList<>();
+        if (lines instanceof List<?> given) {
+            given.forEach(line -> out.add(line instanceof Component text ? text : Component.empty()));
         }
         return out;
+    }
+
+    private void setLore(List<Component> lines) {
+        lore = lines.isEmpty() ? null : lines;
+    }
+
+    private static Enchantment enchantment(@Nullable Object given) {
+        Preconditions.checkArgument(given != null, "Enchantment cannot be null");
+        return (Enchantment) given;
+    }
+
+    // Enchantments with damage and repairs then flags and attributes.
+    @SuppressWarnings("unchecked")
+    private @Nullable Object settings(String name, Object[] a) {
+        switch (name) {
+            case "hasEnchants" -> {
+                return !enchants.isEmpty();
+            }
+            case "hasEnchant" -> {
+                return enchants.containsKey(enchantment(a[0]));
+            }
+            case "getEnchantLevel" -> {
+                return enchants.getOrDefault(enchantment(a[0]), 0);
+            }
+            case "getEnchants" -> {
+                return Collections.unmodifiableMap(sortedCopy(enchants));
+            }
+            case "addEnchant" -> {
+                enchantment(a[0]);
+                return MetaKinds.add(enchants, a);
+            }
+            case "removeEnchant" -> {
+                return enchants.remove(enchantment(a[0])) != null;
+            }
+            case "removeEnchantments" -> enchants.clear();
+            case "hasConflictingEnchant" -> {
+                return a[0] != null && MetaKinds.conflicts(enchants, (Enchantment) a[0]);
+            }
+            case "isUnbreakable" -> {
+                return unbreakable;
+            }
+            case "setUnbreakable" -> unbreakable = (Boolean) a[0];
+            case "hasDamage" -> {
+                return damage != null && damage > 0;
+            }
+            case "hasDamageValue" -> {
+                return damage != null;
+            }
+            case "getDamage" -> {
+                return damage == null ? 0 : damage;
+            }
+            case "setDamage" -> {
+                int value = (Integer) a[0];
+                Preconditions.checkArgument(value >= 0, "argument damage must be non-negative: %s", value);
+                Preconditions.checkArgument(!(raw.get("max_damage") instanceof Number most) || value <= most.intValue(),
+                        "Damage cannot exceed max damage");
+                damage = value;
+            }
+            case "resetDamage" -> damage = null;
+            case "hasRepairCost" -> {
+                return repairCost > 0;
+            }
+            case "getRepairCost" -> {
+                return repairCost;
+            }
+            case "setRepairCost" -> repairCost = (Integer) a[0];
+            case "addItemFlags" -> MetaProperties.setFlags(raw, (ItemFlag[]) a[0], true);
+            case "removeItemFlags" -> MetaProperties.setFlags(raw, (ItemFlag[]) a[0], false);
+            case "getItemFlags" -> {
+                return MetaProperties.flags(raw);
+            }
+            case "hasItemFlag" -> {
+                return MetaProperties.flags(raw).contains((ItemFlag) a[0]);
+            }
+            case "hasAttributeModifiers" -> {
+                return !attributes.all().isEmpty();
+            }
+            case "getAttributeModifiers" -> {
+                return a.length == 0 ? attributes.view() : a[0] instanceof EquipmentSlot slot ? attributes.of(slot)
+                        : attributes.of((Attribute) a[0]);
+            }
+            case "addAttributeModifier" -> {
+                return attributes.add((Attribute) a[0], (AttributeModifier) a[1]);
+            }
+            case "setAttributeModifiers" -> attributes.replace((Multimap<Attribute, AttributeModifier>) a[0]);
+            case "removeAttributeModifier" -> {
+                return a.length == 2 ? attributes.remove((Attribute) a[0], (AttributeModifier) a[1])
+                        : a[0] instanceof EquipmentSlot slot ? attributes.remove(slot)
+                        : attributes.remove((Attribute) a[0]);
+            }
+            default -> {
+                return MetaComponents.UNHANDLED;
+            }
+        }
+        return null;
+    }
+
+    private static Map<Enchantment, Integer> sortedCopy(Map<Enchantment, Integer> from) {
+        Map<Enchantment, Integer> out = MetaKinds.sorted();
+        out.putAll(from);
+        return out;
+    }
+
+    // The block state a block item places.
+    private @Nullable Object blockState(String name, Object[] a) {
+        Material of = kind == MetaKind.SHIELD ? MetaBlocks.banner(raw.get("base_color")) : block;
+        List<String> owned = kind == MetaKind.SHIELD ? List.of("base_color", "banner_patterns") : kind.components();
+        switch (name) {
+            case "hasBlockState" -> {
+                return owned.stream().anyMatch(raw::containsKey);
+            }
+            case "clearBlockState" -> owned.forEach(raw::remove);
+            case "getBlockState" -> {
+                return MetaBlocks.state(of, raw, customName, kind == MetaKind.SHIELD);
+            }
+            case "setBlockState" -> {
+                Preconditions.checkArgument(a[0] != null, "blockState must not be null");
+                BlockState state = (BlockState) a[0];
+                Map<String, Object> held = MetaBlocks.components(state, of, kind == MetaKind.SHIELD);
+                owned.forEach(raw::remove);
+                Object named = held.remove("custom_name");
+                if (named != null) {
+                    customName = MetaComponents.nbtToComponent(named);
+                }
+                raw.putAll(held);
+            }
+            default -> {
+                return MetaComponents.UNHANDLED;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public String toString() {
+        return "ItemMetaHandler" + Arrays.toString(new Object[] {kind, components()});
     }
 }

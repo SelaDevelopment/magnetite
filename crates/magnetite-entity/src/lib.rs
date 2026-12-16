@@ -1,5 +1,6 @@
 mod attributes;
 pub mod birth;
+mod block_predicate;
 mod boat;
 mod bobber;
 pub mod body_hooks;
@@ -88,6 +89,7 @@ pub use ext::Ext;
 pub use eye::{EyeData, new_eye};
 pub use fireball::hittable as fireball_hittable;
 pub mod explore;
+pub use block_predicate::partial_name;
 pub use falling::{FallStep, FallingData, new_falling};
 pub use firework::{FireworkData, new_firework};
 pub use hanging::{
@@ -96,7 +98,10 @@ pub use hanging::{
 };
 pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
 pub use item_info::Json;
-pub use item_nbt::{item_from_nbt, item_to_nbt, text_from_tag};
+pub use item_nbt::{
+    component_from_nbt, component_to_nbt, default_components, item_from_nbt, item_to_nbt,
+    tag_to_json, text_from_tag,
+};
 pub use landing::{Landing, landing};
 pub use leash::{Holder, link_packet, quad_leash_holder};
 pub use loot::{

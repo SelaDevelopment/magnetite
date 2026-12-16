@@ -1,6 +1,7 @@
 // The loot context of a plugin as a roll environment.
 
 use crate::game::Game;
+use magnetite_block::items::blockentity;
 use magnetite_entity::item_fn::json_to_nbt;
 use magnetite_entity::loot::{LootEntity, LootEnv, LootSlots, block_matches, item_predicate};
 use magnetite_entity::slot_source::{SlotOwner, SlotStore};
@@ -312,8 +313,9 @@ impl PluginEnv<'_> {
             .and_then(|c| c.as_object().cloned())
             .is_none_or(|want| {
                 be.is_some_and(|(b, _)| {
+                    let held = blockentity::components(b);
                     want.iter()
-                        .all(|(k, v)| block_component(b, k) == Some(json_to_nbt(v)))
+                        .all(|(k, v)| blockentity::component(&held, k) == Some(&json_to_nbt(v)))
                 })
             })
     }
@@ -392,7 +394,7 @@ impl PluginEnv<'_> {
     fn copy_components(&self, f: &Value, s: &mut ItemStack) {
         let held = match text(f, "source").unwrap_or("") {
             "block_entity" => match &self.facts.block_entity {
-                Some((be, _)) => block_components(be),
+                Some((be, _)) => blockentity::components(be),
                 None => return,
             },
             "tool" => match &self.facts.tool {
@@ -540,41 +542,6 @@ fn full_data(be: &BlockEntity, at: [i32; 3]) -> Compound {
     out.insert("id".into(), Tag::String(be.kind.clone()));
     for (k, v) in ["x", "y", "z"].into_iter().zip(at) {
         out.insert(k.into(), Tag::Int(v));
-    }
-    out
-}
-
-// Components block entities keep in their own data fields.
-const IMPLICIT: [&str; 9] = [
-    "custom_name",
-    "lock",
-    "container",
-    "container_loot",
-    "bees",
-    "banner_patterns",
-    "pot_decorations",
-    "profile",
-    "note_block_sound",
-];
-
-// One component of a block entity.
-fn block_component(be: &BlockEntity, name: &str) -> Option<Tag> {
-    magnetite_block::loot::saved_component(be, name).or_else(|| match be.data.get("components") {
-        Some(Tag::Compound(c)) => c.get(&format!("minecraft:{}", short(name))).cloned(),
-        _ => None,
-    })
-}
-
-// Every component of a block entity.
-fn block_components(be: &BlockEntity) -> Compound {
-    let mut out = match be.data.get("components") {
-        Some(Tag::Compound(c)) => c.clone(),
-        _ => Compound::new(),
-    };
-    for name in IMPLICIT {
-        if let Some(t) = magnetite_block::loot::saved_component(be, name) {
-            out.insert(format!("minecraft:{name}"), t);
-        }
     }
     out
 }

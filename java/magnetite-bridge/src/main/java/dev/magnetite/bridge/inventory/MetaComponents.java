@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.inventory;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.google.common.base.Preconditions;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -9,7 +10,6 @@ import com.google.gson.JsonPrimitive;
 import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -30,20 +30,8 @@ import org.bukkit.World;
 import org.bukkit.block.banner.Pattern;
 import org.bukkit.block.banner.PatternType;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.BannerMeta;
-import org.bukkit.inventory.meta.BookMeta;
-import org.bukkit.inventory.meta.BundleMeta;
-import org.bukkit.inventory.meta.CompassMeta;
-import org.bukkit.inventory.meta.CrossbowMeta;
-import org.bukkit.inventory.meta.FireworkEffectMeta;
-import org.bukkit.inventory.meta.FireworkMeta;
-import org.bukkit.inventory.meta.ItemMeta;
-import org.bukkit.inventory.meta.LeatherArmorMeta;
-import org.bukkit.inventory.meta.MapMeta;
-import org.bukkit.inventory.meta.PotionMeta;
-import org.bukkit.inventory.meta.SkullMeta;
-import org.bukkit.inventory.meta.WritableBookMeta;
 import org.bukkit.map.MapView;
+import org.bukkit.potion.PotionData;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
@@ -59,46 +47,36 @@ final class MetaComponents {
 
     private static final int DEFAULT_LEATHER = 0xA06540;
     private static final int WATER_COLOR = 0x385DC6;
-    private static final BookMeta.Generation[] GENERATIONS = BookMeta.Generation.values();
 
     private MetaComponents() {
     }
 
     /** Handles one call of a typed meta. */
-    static @Nullable Object handle(Map<String, Object> raw, Class<? extends ItemMeta> metaType, Method method,
-            Object[] args) {
-        return handle(null, raw, metaType, method, args);
-    }
-
-    /** Handles one call of a typed meta. */
-    static @Nullable Object handle(@Nullable Object self, Map<String, Object> raw,
-            Class<? extends ItemMeta> metaType, Method method, Object[] args) {
-        String n = method.getName();
-        if (SkullMeta.class.isAssignableFrom(metaType)) {
-            return skull(raw, n, args);
-        } else if (LeatherArmorMeta.class.isAssignableFrom(metaType)) {
-            return leather(raw, n, args);
-        } else if (PotionMeta.class.isAssignableFrom(metaType)) {
-            return potion(raw, n, args);
-        } else if (WritableBookMeta.class.isAssignableFrom(metaType)) {
-            return book(self, raw, n, args);
-        } else if (BannerMeta.class.isAssignableFrom(metaType)) {
-            return banner(raw, n, args);
-        } else if (FireworkMeta.class.isAssignableFrom(metaType)) {
-            return firework(raw, n, args);
-        } else if (FireworkEffectMeta.class.isAssignableFrom(metaType)) {
-            return fireworkEffect(raw, n, args);
-        } else if (MapMeta.class.isAssignableFrom(metaType)) {
-            return map(raw, n, args);
-        } else if (CompassMeta.class.isAssignableFrom(metaType)) {
-            return compass(raw, n, args);
-        } else if (BundleMeta.class.isAssignableFrom(metaType)) {
-            return itemList(raw, "bundle_contents", n, args, "hasItems", "getItems", "setItems", "addItem");
-        } else if (CrossbowMeta.class.isAssignableFrom(metaType)) {
-            return itemList(raw, "charged_projectiles", n, args, "hasChargedProjectiles",
+    static @Nullable Object handle(Object self, Map<String, Object> raw, MetaKind kind, String n, Object[] args) {
+        return switch (kind) {
+            case SKULL -> skull(raw, n, args);
+            case LEATHER_ARMOR -> leather(raw, n, args);
+            case COLORABLE_ARMOR -> {
+                Object out = leather(raw, n, args);
+                yield out == UNHANDLED ? MetaKinds.trim(raw, n, args) : out;
+            }
+            case POTION -> potion(raw, n, args);
+            case BOOK -> MetaBooks.handle(self, raw, false, n, args);
+            case BOOK_SIGNED -> MetaBooks.handle(self, raw, true, n, args);
+            case BANNER -> banner(raw, n, args);
+            case SHIELD -> {
+                Object out = banner(raw, n, args);
+                yield out == UNHANDLED ? MetaKinds.shield(raw, n, args) : out;
+            }
+            case FIREWORK -> firework(raw, n, args);
+            case FIREWORK_EFFECT -> fireworkEffect(raw, n, args);
+            case MAP -> map(raw, n, args);
+            case COMPASS -> compass(raw, n, args);
+            case BUNDLE -> itemList(raw, "bundle_contents", n, args, "hasItems", "getItems", "setItems", "addItem");
+            case CROSSBOW -> itemList(raw, "charged_projectiles", n, args, "hasChargedProjectiles",
                     "getChargedProjectiles", "setChargedProjectiles", "addChargedProjectile");
-        }
-        return UNHANDLED;
+            default -> MetaKinds.handle(raw, kind, n, args);
+        };
     }
 
     // Small NBT helpers.
@@ -119,7 +97,12 @@ final class MetaComponents {
 
     // Stores a compound.
     private static void save(Map<String, Object> raw, String key, Map<String, Object> value) {
-        if (value.isEmpty()) {
+        put(raw, key, value.isEmpty() ? null : value);
+    }
+
+    /** Sets or removes one field. */
+    static void put(Map<String, Object> raw, String key, @Nullable Object value) {
+        if (value == null) {
             raw.remove(key);
         } else {
             raw.put(key, value);
@@ -177,18 +160,6 @@ final class MetaComponents {
         if (e instanceof JsonArray a) {
             List<Object> out = new ArrayList<>();
             a.forEach(item -> out.add(jsonToNbt(item)));
-            // An NBT list holds one tag type.
-            boolean mixed = out.stream().map(Object::getClass).distinct().count() > 1;
-            if (mixed) {
-                out.replaceAll(v -> {
-                    if (v instanceof Map<?, ?>) {
-                        return v;
-                    }
-                    Map<String, Object> text = Nbt.compound();
-                    text.put("text", v instanceof Byte b ? String.valueOf(b != 0) : String.valueOf(v));
-                    return text;
-                });
-            }
             return out;
         }
         if (e instanceof JsonPrimitive p) {
@@ -364,10 +335,18 @@ final class MetaComponents {
     static Object writeEffect(PotionEffect effect) {
         Map<String, Object> c = Nbt.compound();
         c.put("id", effect.getType().getKey().toString());
-        c.put("amplifier", (byte) effect.getAmplifier());
-        c.put("duration", effect.getDuration());
-        c.put("ambient", flag(effect.isAmbient()));
-        c.put("show_particles", flag(effect.hasParticles()));
+        if (effect.getAmplifier() != 0) {
+            c.put("amplifier", (byte) effect.getAmplifier());
+        }
+        if (effect.getDuration() != 0) {
+            c.put("duration", effect.getDuration());
+        }
+        if (effect.isAmbient()) {
+            c.put("ambient", flag(true));
+        }
+        if (!effect.hasParticles()) {
+            c.put("show_particles", flag(false));
+        }
         c.put("show_icon", flag(effect.hasIcon()));
         return c;
     }
@@ -462,6 +441,14 @@ final class MetaComponents {
             case "getBasePotionType" -> {
                 return basePotion(raw);
             }
+            case "getBasePotionData" -> {
+                PotionType type = basePotion(raw);
+                return type == null ? null : PotionLevels.data(type);
+            }
+            case "setBasePotionData" -> {
+                return potion(raw, "setBasePotionType",
+                        new Object[] {a[0] == null ? null : PotionLevels.type((PotionData) a[0])});
+            }
             case "hasBasePotionType" -> {
                 return basePotion(raw) != null;
             }
@@ -540,15 +527,15 @@ final class MetaComponents {
             case "computeEffectiveColor" -> {
                 return effectiveColor(raw);
             }
-            case "hasCustomPotionName", "hasCustomName" -> {
+            case "hasCustomPotionName" -> {
                 Map<String, Object> c = compound(raw, "potion_contents");
                 return c != null && c.get("custom_name") instanceof String;
             }
-            case "getCustomPotionName", "getCustomName" -> {
+            case "getCustomPotionName" -> {
                 Map<String, Object> c = compound(raw, "potion_contents");
                 return c != null && c.get("custom_name") instanceof String s ? s : null;
             }
-            case "setCustomPotionName", "setCustomName" -> {
+            case "setCustomPotionName" -> {
                 Map<String, Object> c = edit(raw, "potion_contents");
                 String name = (String) a[0];
                 if (name == null) {
@@ -563,262 +550,6 @@ final class MetaComponents {
                 return UNHANDLED;
             }
         }
-    }
-
-    // Books. A written book holds text components.
-
-    private static boolean written(Map<String, Object> raw) {
-        return raw.containsKey("written_book_content");
-    }
-
-    private static String contentKey(Map<String, Object> raw) {
-        return written(raw) ? "written_book_content" : "writable_book_content";
-    }
-
-    private static Object unwrap(@Nullable Object filterable) {
-        return filterable instanceof Map<?, ?> m ? m.get("raw") : filterable;
-    }
-
-    private static Map<String, Object> wrap(Object value) {
-        Map<String, Object> c = Nbt.compound();
-        c.put("raw", value);
-        return c;
-    }
-
-    private static List<Component> pageComponents(Map<String, Object> raw) {
-        Map<String, Object> c = compound(raw, contentKey(raw));
-        List<Component> out = new ArrayList<>();
-        if (c != null) {
-            boolean written = written(raw);
-            for (Object o : listOf(c.get("pages"))) {
-                Object page = unwrap(o);
-                out.add(written ? nbtToComponent(page) : Component.text(page instanceof String s ? s : ""));
-            }
-        }
-        return out;
-    }
-
-    private static List<String> pageStrings(Map<String, Object> raw) {
-        Map<String, Object> c = compound(raw, contentKey(raw));
-        List<String> out = new ArrayList<>();
-        if (c != null) {
-            boolean written = written(raw);
-            for (Object o : listOf(c.get("pages"))) {
-                Object page = unwrap(o);
-                out.add(written ? Text.toLegacy(nbtToComponent(page)) : page instanceof String s ? s : "");
-            }
-        }
-        return out;
-    }
-
-    private static void writePages(Map<String, Object> raw, List<Component> pages, boolean legacyPlain) {
-        String key = contentKey(raw);
-        Map<String, Object> c = edit(raw, key);
-        List<Object> list = new ArrayList<>();
-        for (Component page : pages) {
-            list.add(wrap(written(raw) ? componentToNbt(page) : legacyPlain ? Text.toLegacy(page) : Text.toPlain(page)));
-        }
-        if (list.isEmpty()) {
-            c.remove("pages");
-        } else {
-            c.put("pages", list);
-        }
-        raw.put(key, c);
-        if (!written(raw) && list.isEmpty()) {
-            raw.remove(key);
-        }
-    }
-
-    private static void setPageStrings(Map<String, Object> raw, List<String> pages) {
-        List<Component> list = new ArrayList<>();
-        for (String page : pages) {
-            list.add(written(raw) ? Text.fromLegacy(page) : Component.text(page));
-        }
-        writePages(raw, list, true);
-    }
-
-    // Moves the pages to a written book content so a title or author can be kept.
-    private static Map<String, Object> toWritten(Map<String, Object> raw) {
-        if (!written(raw)) {
-            List<String> pages = pageStrings(raw);
-            raw.remove("writable_book_content");
-            Map<String, Object> c = Nbt.compound();
-            c.put("title", wrap(""));
-            c.put("author", "");
-            raw.put("written_book_content", c);
-            List<Component> converted = new ArrayList<>();
-            pages.forEach(p -> converted.add(Component.text(p)));
-            writePages(raw, converted, true);
-        }
-        return edit(raw, "written_book_content");
-    }
-
-    private static String title(Map<String, Object> raw) {
-        Map<String, Object> c = compound(raw, "written_book_content");
-        return c != null && unwrap(c.get("title")) instanceof String s ? s : "";
-    }
-
-    private static String author(Map<String, Object> raw) {
-        Map<String, Object> c = compound(raw, "written_book_content");
-        return c != null && c.get("author") instanceof String s ? s : "";
-    }
-
-    private static int checkedPage(Map<String, Object> raw, Object[] a) {
-        int page = (Integer) a[0];
-        if (page <= 0 || page > pageStrings(raw).size()) {
-            throw new IllegalArgumentException("Invalid page number " + page);
-        }
-        return page - 1;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<Component> componentList(Object value) {
-        return value instanceof Component[] array ? List.of(array) : (List<Component>) value;
-    }
-
-    private static @Nullable Object book(@Nullable Object self, Map<String, Object> raw, String n, Object[] a) {
-        switch (n) {
-            case "hasPages" -> {
-                return !pageStrings(raw).isEmpty();
-            }
-            case "getPageCount" -> {
-                return pageStrings(raw).size();
-            }
-            case "getPage" -> {
-                return pageStrings(raw).get(checkedPage(raw, a));
-            }
-            case "setPage" -> {
-                List<String> pages = pageStrings(raw);
-                pages.set(checkedPage(raw, a), (String) a[1]);
-                setPageStrings(raw, pages);
-                return null;
-            }
-            case "getPages" -> {
-                return pageStrings(raw);
-            }
-            case "setPages" -> {
-                List<String> pages = a[0] instanceof String[] array ? new ArrayList<>(List.of(array))
-                        : new ArrayList<>(castStrings(a[0]));
-                setPageStrings(raw, pages);
-                return null;
-            }
-            case "addPage" -> {
-                List<String> pages = pageStrings(raw);
-                pages.addAll(List.of((String[]) a[0]));
-                setPageStrings(raw, pages);
-                return null;
-            }
-            case "page" -> {
-                if (a.length == 1) {
-                    return pageComponents(raw).get(checkedPage(raw, a));
-                }
-                List<Component> pages = pageComponents(raw);
-                pages.set(checkedPage(raw, a), (Component) a[1]);
-                writePages(raw, pages, false);
-                return null;
-            }
-            case "pages" -> {
-                if (a.length == 0) {
-                    return pageComponents(raw);
-                }
-                writePages(raw, new ArrayList<>(componentList(a[0])), false);
-                return self;
-            }
-            case "addPages" -> {
-                List<Component> pages = pageComponents(raw);
-                pages.addAll(componentList(a[0]));
-                writePages(raw, pages, false);
-                return null;
-            }
-            case "hasTitle" -> {
-                return !title(raw).isEmpty();
-            }
-            case "getTitle" -> {
-                String t = title(raw);
-                return t.isEmpty() ? null : t;
-            }
-            case "setTitle" -> {
-                String t = (String) a[0];
-                if (t != null && t.length() > 32) {
-                    return false;
-                }
-                if (t != null || written(raw)) {
-                    Map<String, Object> c = toWritten(raw);
-                    c.put("title", wrap(t == null ? "" : t));
-                    raw.put("written_book_content", c);
-                }
-                return true;
-            }
-            case "title" -> {
-                if (a.length == 0) {
-                    String t = title(raw);
-                    return t.isEmpty() ? null : Text.fromLegacy(t);
-                }
-                book(self, raw, "setTitle", new Object[] {a[0] == null ? null : Text.toLegacy((Component) a[0])});
-                return self;
-            }
-            case "hasAuthor" -> {
-                return !author(raw).isEmpty();
-            }
-            case "getAuthor" -> {
-                String t = author(raw);
-                return t.isEmpty() ? null : t;
-            }
-            case "setAuthor" -> {
-                setAuthor(raw, (String) a[0]);
-                return null;
-            }
-            case "author" -> {
-                if (a.length == 0) {
-                    String t = author(raw);
-                    return t.isEmpty() ? null : Text.fromLegacy(t);
-                }
-                setAuthor(raw, a[0] == null ? null : Text.toLegacy((Component) a[0]));
-                return self;
-            }
-            case "hasGeneration" -> {
-                Map<String, Object> c = compound(raw, "written_book_content");
-                return c != null && c.get("generation") instanceof Number;
-            }
-            case "getGeneration" -> {
-                Map<String, Object> c = compound(raw, "written_book_content");
-                if (c != null && c.get("generation") instanceof Number num) {
-                    return GENERATIONS[Math.max(0, Math.min(GENERATIONS.length - 1, num.intValue()))];
-                }
-                return null;
-            }
-            case "setGeneration" -> {
-                BookMeta.Generation g = (BookMeta.Generation) a[0];
-                if (g == null && !written(raw)) {
-                    return null;
-                }
-                Map<String, Object> c = toWritten(raw);
-                if (g == null) {
-                    c.remove("generation");
-                } else {
-                    c.put("generation", g.ordinal());
-                }
-                raw.put("written_book_content", c);
-                return null;
-            }
-            default -> {
-                return UNHANDLED;
-            }
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<String> castStrings(Object value) {
-        return (List<String>) value;
-    }
-
-    private static void setAuthor(Map<String, Object> raw, @Nullable String author) {
-        if (author == null && !written(raw)) {
-            return;
-        }
-        Map<String, Object> c = toWritten(raw);
-        c.put("author", author == null ? "" : author);
-        raw.put("written_book_content", c);
     }
 
     // Banner.
@@ -903,23 +634,15 @@ final class MetaComponents {
 
     // Fireworks.
 
-    private static final String[] SHAPES = {"small_ball", "large_ball", "star", "creeper", "burst"};
-
     static @Nullable FireworkEffect readExplosion(@Nullable Object value) {
         if (!(value instanceof Map<?, ?> m)) {
             return null;
         }
-        int shape = 0;
-        for (int i = 0; i < SHAPES.length; i++) {
-            if (SHAPES[i].equals(m.get("shape"))) {
-                shape = i;
-            }
-        }
-        FireworkEffect.Type type = switch (shape) {
-            case 1 -> FireworkEffect.Type.BALL_LARGE;
-            case 2 -> FireworkEffect.Type.STAR;
-            case 3 -> FireworkEffect.Type.CREEPER;
-            case 4 -> FireworkEffect.Type.BURST;
+        FireworkEffect.Type type = switch (String.valueOf(m.get("shape"))) {
+            case "large_ball" -> FireworkEffect.Type.BALL_LARGE;
+            case "star" -> FireworkEffect.Type.STAR;
+            case "creeper" -> FireworkEffect.Type.CREEPER;
+            case "burst" -> FireworkEffect.Type.BURST;
             default -> FireworkEffect.Type.BALL;
         };
         List<Color> colors = colors(m.get("colors"));
@@ -955,11 +678,23 @@ final class MetaComponents {
 
     static Object writeExplosion(FireworkEffect effect) {
         Map<String, Object> c = Nbt.compound();
-        c.put("shape", SHAPES[effect.getType().ordinal()]);
+        c.put("shape", switch (effect.getType()) {
+            case BALL -> "small_ball";
+            case BALL_LARGE -> "large_ball";
+            case STAR -> "star";
+            case CREEPER -> "creeper";
+            case BURST -> "burst";
+        });
         c.put("colors", rgbs(effect.getColors()));
-        c.put("fade_colors", rgbs(effect.getFadeColors()));
-        c.put("has_trail", flag(effect.hasTrail()));
-        c.put("has_twinkle", flag(effect.hasFlicker()));
+        if (!effect.getFadeColors().isEmpty()) {
+            c.put("fade_colors", rgbs(effect.getFadeColors()));
+        }
+        if (effect.hasTrail()) {
+            c.put("has_trail", flag(true));
+        }
+        if (effect.hasFlicker()) {
+            c.put("has_twinkle", flag(true));
+        }
         return c;
     }
 
@@ -977,21 +712,28 @@ final class MetaComponents {
         return out;
     }
 
-    private static int power(Map<String, Object> raw) {
+    // Fireworks without stars or a duration name a duration of zero.
+    private static @Nullable Integer power(Map<String, Object> raw) {
         Map<String, Object> c = compound(raw, "fireworks");
-        return c == null ? 0 : number(c.get("flight_duration"), 0);
+        if (c == null) {
+            return null;
+        }
+        return c.get("flight_duration") instanceof Number power ? (Integer) (power.intValue() & 0xFF)
+                : c.containsKey("explosions") ? null : (Integer) 0;
     }
 
-    private static void writeFireworks(Map<String, Object> raw, int power, List<FireworkEffect> effects) {
-        if (power == 0 && effects.isEmpty()) {
+    private static void writeFireworks(Map<String, Object> raw, @Nullable Integer power, List<FireworkEffect> effects) {
+        if (power == null && effects.isEmpty()) {
             raw.remove("fireworks");
             return;
         }
         Map<String, Object> c = Nbt.compound();
-        c.put("flight_duration", (byte) power);
-        List<Object> list = new ArrayList<>();
-        effects.forEach(e -> list.add(writeExplosion(e)));
-        c.put("explosions", list);
+        if (power != null && power != 0) {
+            c.put("flight_duration", power.byteValue());
+        }
+        if (!effects.isEmpty()) {
+            c.put("explosions", new ArrayList<Object>(effects.stream().map(MetaComponents::writeExplosion).toList()));
+        }
         raw.put("fireworks", c);
     }
 
@@ -1039,16 +781,15 @@ final class MetaComponents {
                 return null;
             }
             case "hasPower" -> {
-                return power(raw) != 0;
+                return power(raw) != null;
             }
             case "getPower" -> {
-                return power(raw);
+                return number(power(raw), 0);
             }
             case "setPower" -> {
                 int power = (Integer) a[0];
-                if (power < 0 || power > 255) {
-                    throw new IllegalArgumentException("Power cannot be outside the range 0 to 255");
-                }
+                Preconditions.checkArgument(power >= 0, "power cannot be less than zero: %s", power);
+                Preconditions.checkArgument(power <= 255, "power cannot be more than 255: %s", power);
                 writeFireworks(raw, power, explosions(raw));
                 return null;
             }
@@ -1084,11 +825,13 @@ final class MetaComponents {
     // Map.
 
     private static @Nullable Object map(Map<String, Object> raw, String n, Object[] a) {
+        boolean known = raw.get("map_id") instanceof Number;
         switch (n) {
             case "hasMapId", "hasMapView" -> {
-                return raw.get("map_id") instanceof Number;
+                return known;
             }
             case "getMapId" -> {
+                Preconditions.checkState(known, "Item does not have map associated - check hasMapId() first!");
                 return number(raw.get("map_id"), 0);
             }
             case "setMapId" -> {
@@ -1096,30 +839,11 @@ final class MetaComponents {
                 return null;
             }
             case "getMapView" -> {
-                return raw.get("map_id") instanceof Number id ? Bukkit.getMap(id.intValue()) : null;
+                Preconditions.checkState(known, "Item does not have map associated - check hasMapView() first!");
+                return Bukkit.getMap(number(raw.get("map_id"), 0));
             }
             case "setMapView" -> {
-                MapView view = (MapView) a[0];
-                if (view == null) {
-                    raw.remove("map_id");
-                } else {
-                    raw.put("map_id", view.getId());
-                }
-                return null;
-            }
-            case "hasColor" -> {
-                return raw.get("map_color") instanceof Number;
-            }
-            case "getColor" -> {
-                return raw.get("map_color") instanceof Number num ? color(num.intValue()) : null;
-            }
-            case "setColor" -> {
-                Color c = (Color) a[0];
-                if (c == null) {
-                    raw.remove("map_color");
-                } else {
-                    raw.put("map_color", c.asRGB());
-                }
+                put(raw, "map_id", a[0] == null ? null : ((MapView) a[0]).getId());
                 return null;
             }
             default -> {
@@ -1152,9 +876,7 @@ final class MetaComponents {
                     out.remove("target");
                 } else {
                     World world = location.getWorld();
-                    if (world == null) {
-                        throw new IllegalArgumentException("Location needs a world");
-                    }
+                    Preconditions.checkArgument(world != null, "world is null");
                     Map<String, Object> t = Nbt.compound();
                     t.put("pos", new int[] {location.getBlockX(), location.getBlockY(), location.getBlockZ()});
                     t.put("dimension", world.getKey().toString());
@@ -1164,11 +886,11 @@ final class MetaComponents {
                 return null;
             }
             case "isLodestoneTracked" -> {
-                return c == null || bool(c.get("tracked"), true);
+                return c != null && bool(c.get("tracked"), true);
             }
             case "setLodestoneTracked" -> {
                 Map<String, Object> out = edit(raw, "lodestone_tracker");
-                out.put("tracked", flag((Boolean) a[0]));
+                put(out, "tracked", (Boolean) a[0] ? null : flag(false));
                 raw.put("lodestone_tracker", out);
                 return null;
             }
@@ -1192,7 +914,7 @@ final class MetaComponents {
         if (stack == null || stack.getType().isAir() || stack.getAmount() <= 0) {
             return null;
         }
-        if (ComponentStore.available() && ComponentStore.toNbt(List.of(stack)).getFirst() instanceof Map<?, ?> full) {
+        if (ComponentStore.available() && ComponentStore.templates(List.of(stack)).getFirst() instanceof Map<?, ?> full) {
             return (Map<String, Object>) full;
         }
         Map<String, Object> c = Nbt.compound();
@@ -1248,9 +970,7 @@ final class MetaComponents {
             return null;
         } else if (n.equals(add)) {
             Map<String, Object> c = itemToNbt((ItemStack) a[0]);
-            if (c == null) {
-                throw new IllegalArgumentException("Cannot add an empty item");
-            }
+            Preconditions.checkArgument(c != null, "item is null or empty");
             List<Object> list = listOf(raw.get(key));
             list.add(c);
             raw.put(key, list);

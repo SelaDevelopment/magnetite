@@ -294,7 +294,7 @@ fn items_of(tags: &[Tag]) -> Vec<&Compound> {
 }
 
 /// Whether a stack passes a component predicate.
-pub(crate) fn test(kind: &str, v: &Value, item: &Compound) -> bool {
+pub fn test(kind: &str, v: &Value, item: &Compound) -> bool {
     // Missing custom data reads as an empty compound.
     if kind == "custom_data" {
         let have = component(item, kind).unwrap_or_else(|| Tag::Compound(Compound::new()));

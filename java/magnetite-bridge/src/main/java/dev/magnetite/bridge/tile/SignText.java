@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.tile;
 
+import dev.magnetite.bridge.inventory.MetaText;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
 import java.util.ArrayList;
@@ -86,7 +87,7 @@ final class SignText implements SignSide {
 
     @Override
     public void setLine(int index, @Nullable String line) {
-        line(index, line == null ? null : Text.fromLegacy(line));
+        line(index, line == null ? null : MetaText.parse(line));
     }
 
     @Override

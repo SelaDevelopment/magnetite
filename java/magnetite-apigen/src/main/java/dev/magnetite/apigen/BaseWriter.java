@@ -15,14 +15,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 
-/** Emits the abstract base for one interface. */
+/** Emits the abstract base of one or more interfaces. */
 final class BaseWriter {
 
     private static final Set<String> OBJECT_METHODS = Set.of("equals(java.lang.Object)", "hashCode()", "toString()");
 
     private final String packageName;
     private final String simpleName;
-    private final Class<?> iface;
+    private final List<Class<?>> ifaces;
     private final boolean forward;
     private final Map<Class<?>, Map<TypeVariable<?>, ResolvedType>> visited = new LinkedHashMap<>();
     private final Map<String, List<Declaration>> bySignature = new HashMap<>();
@@ -44,19 +44,21 @@ final class BaseWriter {
     }
 
     /** The declaration to implement and every most specific declaration it must satisfy. */
-    private record Pick(Declaration decl, List<Declaration> specific) {
+    private record Pick(Declaration decl, List<Declaration> specific, boolean returnsSelf) {
     }
 
-    BaseWriter(String packageName, String simpleName, Class<?> iface, boolean forward) {
-        if (!iface.isInterface()) {
-            throw new IllegalArgumentException(iface + " is not an interface");
-        }
-        if (iface.getTypeParameters().length != 0) {
-            throw new IllegalArgumentException(iface + " is generic, bases need a concrete interface");
+    BaseWriter(String packageName, String simpleName, List<Class<?>> ifaces, boolean forward) {
+        for (Class<?> iface : ifaces) {
+            if (!iface.isInterface()) {
+                throw new IllegalArgumentException(iface + " is not an interface");
+            }
+            if (iface.getTypeParameters().length != 0) {
+                throw new IllegalArgumentException(iface + " is generic, bases need a concrete interface");
+            }
         }
         this.packageName = packageName;
         this.simpleName = simpleName;
-        this.iface = iface;
+        this.ifaces = ifaces;
         this.forward = forward;
     }
 
@@ -65,7 +67,7 @@ final class BaseWriter {
     }
 
     String write() {
-        collect(iface, Map.of());
+        ifaces.forEach(iface -> collect(iface, Map.of()));
         List<Pick> chosen = new ArrayList<>();
         for (Map.Entry<String, List<Declaration>> entry : bySignature.entrySet()) {
             if (OBJECT_METHODS.contains(entry.getKey())) {
@@ -80,7 +82,7 @@ final class BaseWriter {
                 .thenComparing(p -> signature(p.decl())));
         methodCount = chosen.size();
 
-        String typeName = iface.getSimpleName();
+        String typeName = ifaces.getFirst().getSimpleName();
         StringBuilder out = new StringBuilder();
         out.append("package ").append(packageName).append(";\n\n");
         out.append("/**\n");
@@ -93,7 +95,7 @@ final class BaseWriter {
         out.append(" */\n");
         out.append("@SuppressWarnings({\"deprecation\", \"removal\", \"rawtypes\", \"unchecked\"})\n");
         out.append("public abstract class ").append(simpleName).append(" implements ")
-                .append(iface.getCanonicalName()).append(" {\n\n");
+                .append(String.join(", ", ifaces.stream().map(Class::getCanonicalName).toList())).append(" {\n\n");
         if (forward) {
             writeForwardTable(out, chosen);
         }
@@ -206,7 +208,7 @@ final class BaseWriter {
             return null;
         }
         if (!anyAbstract) {
-            System.out.println("apigen warning " + iface.getSimpleName() + " inherits unrelated defaults for "
+            System.out.println("apigen warning " + simpleName + " inherits unrelated defaults for "
                     + signature + ", generating a throwing override");
         }
         for (Declaration candidate : specific) {
@@ -219,8 +221,12 @@ final class BaseWriter {
                 }
             }
             if (mostSpecific) {
-                return new Pick(candidate, specific);
+                return new Pick(candidate, specific, false);
             }
+        }
+        // The base itself is every one of its interfaces.
+        if (specific.stream().allMatch(d -> ifaces.contains(d.returnType().erasure()))) {
+            return new Pick(specific.getFirst(), specific, true);
         }
         throw new IllegalStateException("no return type substitutable for all of " + signature);
     }
@@ -245,7 +251,7 @@ final class BaseWriter {
         return true;
     }
 
-    private static void writeMethod(StringBuilder out, String typeName, Pick pick, int forwardIndex) {
+    private void writeMethod(StringBuilder out, String typeName, Pick pick, int forwardIndex) {
         Declaration d = pick.decl();
         Method m = d.method();
         out.append("    @Override\n");
@@ -273,7 +279,8 @@ final class BaseWriter {
             }
             out.append(tp);
         }
-        out.append(d.returnType().render()).append(' ').append(m.getName()).append('(');
+        String returns = pick.returnsSelf() ? simpleName : d.returnType().render();
+        out.append(returns).append(' ').append(m.getName()).append('(');
         List<ResolvedType> params = d.parameterTypes();
         Parameter[] reflected = m.getParameters();
         for (int i = 0; i < params.size(); i++) {
@@ -301,7 +308,7 @@ final class BaseWriter {
         }
         out.append(" {\n");
         if (forwardIndex >= 0) {
-            writeForwardBody(out, d, reflected, forwardIndex);
+            writeForwardBody(out, d, returns, reflected, forwardIndex);
         } else {
             out.append("        throw new UnsupportedOperationException(\"Magnetite does not implement ")
                     .append(typeName).append('.').append(m.getName()).append(" yet\");\n");
@@ -309,7 +316,8 @@ final class BaseWriter {
         out.append("    }\n");
     }
 
-    private static void writeForwardBody(StringBuilder out, Declaration d, Parameter[] reflected, int index) {
+    private static void writeForwardBody(StringBuilder out, Declaration d, String returns, Parameter[] reflected,
+            int index) {
         StringJoiner args = new StringJoiner(", ", "new Object[] {", "}");
         for (int i = 0; i < reflected.length; i++) {
             args.add(reflected[i].isNamePresent() ? reflected[i].getName() : "arg" + i);
@@ -323,7 +331,7 @@ final class BaseWriter {
         } else if (erased == Object.class && ret instanceof ResolvedType.Plain) {
             out.append("        return ").append(call).append(";\n");
         } else {
-            out.append("        return (").append(ret.render()).append(") ").append(call).append(";\n");
+            out.append("        return (").append(returns).append(") ").append(call).append(";\n");
         }
     }
 }

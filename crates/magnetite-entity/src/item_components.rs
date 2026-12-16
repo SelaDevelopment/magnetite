@@ -1,6 +1,6 @@
 // Saved forms of the item components that need registries, sounds or nested records.
 
-use crate::item_nbt::text_from_tag;
+use crate::item_nbt::{drop_defaults, text_from_tag};
 use magnetite_data::registries::{BLOCK, ENTITY_TYPE, ITEM, MOB_EFFECT, SOUND_EVENT};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{
@@ -80,7 +80,7 @@ const DYES: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-enum Reg {
+pub(crate) enum Reg {
     Block,
     Item,
     Entity,
@@ -118,7 +118,7 @@ fn id_in(r: Reg, name: &str) -> Option<i32> {
     .map(|v| v as i32)
 }
 
-fn set_to_nbt(s: &HolderIdSet, r: Reg) -> Option<Tag> {
+pub(crate) fn set_to_nbt(s: &HolderIdSet, r: Reg) -> Option<Tag> {
     Some(match s {
         HolderIdSet::Tag(t) => Tag::String(format!("#{}", t.trim_start_matches('#'))),
         HolderIdSet::Ids(ids) => {
@@ -133,7 +133,7 @@ fn set_to_nbt(s: &HolderIdSet, r: Reg) -> Option<Tag> {
     })
 }
 
-fn set_from_nbt(t: &Tag, r: Reg) -> Option<HolderIdSet> {
+pub(crate) fn set_from_nbt(t: &Tag, r: Reg) -> Option<HolderIdSet> {
     match t {
         Tag::String(s) => match s.strip_prefix('#') {
             Some(tag) => Some(HolderIdSet::Tag(tag.to_owned())),
@@ -272,6 +272,14 @@ fn consume_to_nbt(e: &ConsumeEffect) -> Option<Tag> {
             c.insert("sound".into(), sound_to_nbt(s)?);
         }
     }
+    drop_defaults(
+        &mut c,
+        &[
+            ("probability", Tag::Float(1.0)),
+            ("diameter", Tag::Float(16.0)),
+            ("directional_particles", Tag::from(true)),
+        ],
+    );
     Some(Tag::Compound(c))
 }
 
@@ -313,14 +321,17 @@ fn consumes_from_nbt(t: Option<&Tag>) -> Vec<ConsumeEffect> {
 
 fn condition_to_nbt(k: &Option<KineticCondition>, key: &str, c: &mut Compound) {
     if let Some(k) = k {
-        c.insert(
-            key.into(),
-            Tag::Compound(pairs(vec![
-                ("max_duration_ticks", Tag::Int(k.max_duration_ticks)),
-                ("min_speed", Tag::Float(k.min_speed)),
-                ("min_relative_speed", Tag::Float(k.min_relative_speed)),
-            ])),
+        let mut fields = pairs(vec![
+            ("max_duration_ticks", Tag::Int(k.max_duration_ticks)),
+            ("min_speed", Tag::Float(k.min_speed)),
+            ("min_relative_speed", Tag::Float(k.min_relative_speed)),
+        ]);
+        let still = Tag::Float(0.0);
+        drop_defaults(
+            &mut fields,
+            &[("min_speed", still.clone()), ("min_relative_speed", still)],
         );
+        c.insert(key.into(), Tag::Compound(fields));
     }
 }
 
@@ -384,6 +395,78 @@ pub(crate) fn int_from_nbt(n: &str, t: &Tag) -> Option<V> {
         }
         _ => return None,
     }))
+}
+
+// The fields each component leaves out when they hold these values.
+fn defaults(n: &str) -> Vec<(&'static str, Tag)> {
+    let (yes, no, zero) = (Tag::from(true), Tag::from(false), Tag::Float(0.0));
+    let none = Tag::List(Vec::new());
+    match n {
+        "tool" => vec![
+            ("default_mining_speed", Tag::Float(1.0)),
+            ("damage_per_block", Tag::Int(1)),
+            ("can_destroy_blocks_in_creative", yes),
+        ],
+        "weapon" => vec![
+            ("item_damage_per_attack", Tag::Int(1)),
+            ("disable_blocking_for_seconds", zero),
+        ],
+        "attack_range" => vec![
+            ("min_reach", zero.clone()),
+            ("max_reach", Tag::Float(3.0)),
+            ("min_creative_reach", zero),
+            ("max_creative_reach", Tag::Float(5.0)),
+            ("hitbox_margin", Tag::Float(0.3)),
+            ("mob_factor", Tag::Float(1.0)),
+        ],
+        "equippable" => vec![
+            ("dispensable", yes.clone()),
+            ("swappable", yes.clone()),
+            ("damage_on_hurt", yes),
+            ("equip_on_interact", no.clone()),
+            ("can_be_sheared", no),
+        ],
+        "consumable" => vec![
+            ("consume_seconds", Tag::Float(1.6)),
+            ("animation", Tag::from("eat")),
+            ("has_consume_particles", yes),
+            ("on_consume_effects", none),
+        ],
+        "death_protection" => vec![("death_effects", none)],
+        "blocks_attacks" => vec![
+            ("block_delay_seconds", zero.clone()),
+            ("disable_cooldown_scale", Tag::Float(1.0)),
+            (
+                "damage_reductions",
+                Tag::List(vec![Tag::Compound(pairs(vec![
+                    ("base", zero.clone()),
+                    ("factor", Tag::Float(1.0)),
+                ]))]),
+            ),
+            (
+                "item_damage",
+                Tag::Compound(pairs(vec![
+                    ("threshold", Tag::Float(1.0)),
+                    ("base", zero),
+                    ("factor", Tag::Float(1.0)),
+                ])),
+            ),
+        ],
+        "piercing_weapon" => vec![("deals_knockback", yes), ("dismounts", no)],
+        "kinetic_weapon" => vec![
+            ("contact_cooldown_ticks", Tag::Int(10)),
+            ("delay_ticks", Tag::Int(0)),
+            ("forward_movement", zero),
+            ("damage_multiplier", Tag::Float(1.0)),
+        ],
+        "swing_animation" => vec![("type", Tag::from("whack")), ("duration", Tag::Int(6))],
+        "use_effects" => vec![
+            ("can_sprint", no),
+            ("interact_vibrations", yes),
+            ("speed_multiplier", Tag::Float(0.2)),
+        ],
+        _ => Vec::new(),
+    }
 }
 
 /// Saved form of the remaining component values.
@@ -489,10 +572,12 @@ pub(crate) fn to_nbt(n: &str, v: &V) -> Option<Tag> {
                 .iter()
                 .map(|d| {
                     let mut dc = Compound::new();
-                    dc.insert(
-                        "horizontal_blocking_angle".into(),
-                        Tag::Float(d.horizontal_blocking_angle),
-                    );
+                    if d.horizontal_blocking_angle != 90.0 {
+                        dc.insert(
+                            "horizontal_blocking_angle".into(),
+                            Tag::Float(d.horizontal_blocking_angle),
+                        );
+                    }
                     opt_set(
                         &mut dc,
                         "type",
@@ -611,6 +696,7 @@ pub(crate) fn to_nbt(n: &str, v: &V) -> Option<Tag> {
         }
         _ => return None,
     }
+    drop_defaults(&mut c, &defaults(n));
     Some(Tag::Compound(c))
 }
 

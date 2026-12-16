@@ -207,9 +207,12 @@ pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         return;
     }
     if include && let Some(be) = be {
-        let mut data = blockentity::to_item_data(&be);
-        data.insert("id".into(), Tag::String(be.kind.clone()));
-        if let Some(kind) = BLOCK_ENTITY_TYPE.id(&be.kind) {
+        magnetite_block::loot::apply_components(&mut picked, blockentity::components(&be));
+        let mut data = blockentity::uncovered(&be);
+        if !data.is_empty()
+            && let Some(kind) = BLOCK_ENTITY_TYPE.id(&be.kind)
+        {
+            data.insert("id".into(), Tag::String(be.kind.clone()));
             stack::set_component(
                 &mut picked,
                 "minecraft:block_entity_data",

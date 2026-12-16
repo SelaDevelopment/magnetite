@@ -3,6 +3,7 @@ package dev.magnetite.bridge.entity;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.PotionLevels;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.StateBlockData;
@@ -565,10 +566,11 @@ final class ThingState {
             }
             case "getBasePotionData" -> {
                 PotionType t = potionType(text(id, "arrow_potion"));
-                return t == null ? null : new PotionData(t);
+                return t == null ? null : PotionLevels.data(t);
             }
             case "setBasePotionData" -> {
-                return put(id, "arrow_potion", arg == null ? "" : ((PotionData) arg).getType().getKey().toString());
+                return put(id, "arrow_potion", arg == null ? ""
+                        : PotionLevels.type((PotionData) arg).getKey().toString());
             }
             case "getColor" -> {
                 long c = num(id, "arrow_color", -1);

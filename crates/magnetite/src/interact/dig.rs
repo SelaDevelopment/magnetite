@@ -1,5 +1,6 @@
 // Digging, break progress, timing, drops and tool wear.
 
+use super::adventure::listed;
 use super::player::{self, Me, bpos, me, set_hand, tracking};
 use crate::deeds::Tired;
 use crate::game::GameEntity;
@@ -13,7 +14,8 @@ use magnetite_data::block_data;
 use magnetite_data::blocks::{Fluid, fluid, fluid_own_height};
 use magnetite_entity::{Effect, Vec3, entity_rng, new_item, sound_packet};
 use magnetite_protocol::packets::play::{BlockDestruction, EntityEvent};
-use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack};
+use magnetite_protocol::types::ItemStack;
+use magnetite_world::BlockEntity;
 
 /// Break progress of one player.
 #[derive(Debug)]
@@ -49,24 +51,16 @@ fn dig(e: &mut GameEntity) -> Option<&mut Dig> {
     e.player_mut().map(|p| &mut p.actions.dig)
 }
 
-// True when an adventure predicate component of the stack lists the block.
-pub(super) fn listed(held: &ItemStack, component: &str, state: u32) -> bool {
-    let Some(ComponentValue::AdventurePredicate(list)) = stack::patched(held, component) else {
-        return false;
-    };
-    let id = block_id(state);
-    list.iter().any(|p| match &p.blocks {
-        None => true,
-        Some(HolderIdSet::Ids(ids)) => ids.contains(&(id as i32)),
-        Some(HolderIdSet::Tag(t)) => stack::block_in_tag(t, id),
-    })
-}
-
 /// True when the game mode forbids changing the block.
-pub(super) fn restricted(me: &Me, held: &ItemStack, state: u32) -> bool {
+pub(super) fn restricted(
+    me: &Me,
+    held: &ItemStack,
+    state: u32,
+    data: Option<&BlockEntity>,
+) -> bool {
     match me.mode {
         GameMode::Spectator => true,
-        GameMode::Adventure => !listed(held, "minecraft:can_break", state),
+        GameMode::Adventure => !listed(held, "minecraft:can_break", state, data),
         _ => false,
     }
 }
@@ -256,7 +250,7 @@ fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
     let (state, restricted_now) = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         let s = level.block(pos);
-        (s, restricted(m, &held, s))
+        (s, restricted(m, &held, s, level.block_entity(pos)))
     };
     if crate::plugin_events::punched(ctx.id, &held, Some((pos, face))) {
         refuse(ctx, pos);
@@ -471,7 +465,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         if crate::gm_blocks::denied(ctx.shared, ctx.player, state) {
             return false;
         }
-        if restricted(&m, &held, state) {
+        if restricted(&m, &held, state, level.block_entity(pos)) {
             return false;
         }
         // Native plugin event first.

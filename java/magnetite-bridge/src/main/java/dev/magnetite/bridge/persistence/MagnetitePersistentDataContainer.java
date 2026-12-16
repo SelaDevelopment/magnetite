@@ -1,11 +1,8 @@
 package dev.magnetite.bridge.persistence;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import com.google.common.base.Preconditions;
+import dev.magnetite.bridge.nbt.Nbt;
 import java.io.IOException;
-import java.io.ObjectInputStream;
-import java.io.ObjectOutputStream;
-import java.io.Serializable;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -73,6 +70,20 @@ public final class MagnetitePersistentDataContainer implements PersistentDataCon
         return value != null && type.getPrimitiveType().isInstance(coerce(value, type.getPrimitiveType()));
     }
 
+    // The name Minecraft gives the tag of a value.
+    private static String tagName(Object value) {
+        return switch (value) {
+            case Integer i -> "IntTag";
+            case byte[] b -> "ByteArrayTag";
+            case int[] i -> "IntArrayTag";
+            case long[] l -> "LongArrayTag";
+            case PersistentDataContainer c -> "CompoundTag";
+            case List<?> l -> "ListTag";
+            case PersistentDataContainer[] c -> "ListTag";
+            default -> value.getClass().getSimpleName() + "Tag";
+        };
+    }
+
     // Lists of containers read from NBT are arrays.
     private static Object coerce(Object value, Class<?> primitive) {
         if (primitive == List.class && value instanceof PersistentDataContainer[] array) {
@@ -96,9 +107,11 @@ public final class MagnetitePersistentDataContainer implements PersistentDataCon
         if (value != null) {
             value = coerce(value, type.getPrimitiveType());
         }
-        if (value == null || !type.getPrimitiveType().isInstance(value)) {
+        if (value == null) {
             return null;
         }
+        Preconditions.checkArgument(type.getPrimitiveType().isInstance(value),
+                "The found tag instance (%s) cannot store %s", tagName(value), type.getPrimitiveType().getSimpleName());
         return type.fromPrimitive(type.getPrimitiveType().cast(copy(value)), this);
     }
 
@@ -163,83 +176,23 @@ public final class MagnetitePersistentDataContainer implements PersistentDataCon
     }
 
     @Override
-    public synchronized byte[] serializeToBytes() throws IOException {
-        Map<String, Serializable> plain = new LinkedHashMap<>();
-        for (Map.Entry<NamespacedKey, Object> entry : values.entrySet()) {
-            plain.put(entry.getKey().toString(), toSerializable(entry.getValue()));
-        }
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
-            out.writeObject(plain);
-        }
-        return bytes.toByteArray();
+    public byte[] serializeToBytes() {
+        return Nbt.encodeFile(toNbt());
     }
 
     @Override
-    public synchronized void readFromBytes(byte[] bytes, boolean clear) throws IOException {
+    public void readFromBytes(byte[] bytes, boolean clear) throws IOException {
+        MagnetitePersistentDataContainer read;
+        try {
+            read = fromNbt(Nbt.decodeFile(bytes));
+        } catch (RuntimeException e) {
+            throw new IOException("The bytes hold no persistent data", e);
+        }
         if (clear) {
-            values.clear();
-            types.clear();
+            copyFrom(read);
+        } else {
+            read.copyTo(this, true);
         }
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
-            if (in.readObject() instanceof Map<?, ?> plain) {
-                for (Map.Entry<?, ?> entry : plain.entrySet()) {
-                    NamespacedKey key = NamespacedKey.fromString(String.valueOf(entry.getKey()));
-                    if (key != null && entry.getValue() != null) {
-                        values.put(key, fromSerializable(entry.getValue()));
-                    }
-                }
-            }
-        } catch (ClassNotFoundException e) {
-            throw new IOException("Unknown value in persistent data bytes", e);
-        }
-        changed();
-    }
-
-    private static Serializable toSerializable(Object value) {
-        if (value instanceof MagnetitePersistentDataContainer nested) {
-            Map<String, Serializable> plain = new LinkedHashMap<>();
-            for (Map.Entry<NamespacedKey, Object> entry : nested.snapshot().entrySet()) {
-                plain.put(entry.getKey().toString(), toSerializable(entry.getValue()));
-            }
-            return new NestedMarker(plain);
-        }
-        if (value instanceof PersistentDataContainer[] array) {
-            Serializable[] out = new Serializable[array.length];
-            for (int i = 0; i < array.length; i++) {
-                out[i] = toSerializable(array[i]);
-            }
-            return out;
-        }
-        if (value instanceof List<?> list) {
-            ArrayList<Serializable> out = new ArrayList<>();
-            for (Object element : list) {
-                out.add(toSerializable(element));
-            }
-            return out;
-        }
-        if (value instanceof Serializable serializable) {
-            return serializable;
-        }
-        throw new IllegalArgumentException("Cannot store " + value.getClass().getName());
-    }
-
-    private static Object fromSerializable(Object value) {
-        if (value instanceof NestedMarker(Map<String, Serializable> plain)) {
-            MagnetitePersistentDataContainer nested = new MagnetitePersistentDataContainer();
-            for (Map.Entry<String, Serializable> entry : plain.entrySet()) {
-                NamespacedKey key = NamespacedKey.fromString(entry.getKey());
-                if (key != null) {
-                    nested.values.put(key, fromSerializable(entry.getValue()));
-                }
-            }
-            return nested;
-        }
-        return value;
-    }
-
-    /** Serialized form of a nested container. */
-    private record NestedMarker(Map<String, Serializable> values) implements Serializable {
     }
 
     private static PersistentDataType<?, ?> primitiveOf(PersistentDataType<?, ?> type) {

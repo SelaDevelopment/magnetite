@@ -23,6 +23,9 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.Tag;
+import org.bukkit.configuration.serialization.ConfigurationSerializable;
+import org.bukkit.configuration.serialization.ConfigurationSerialization;
+import org.bukkit.configuration.serialization.SerializableAs;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.meta.components.CustomModelDataComponent;
@@ -34,11 +37,46 @@ import org.bukkit.inventory.meta.components.UseCooldownComponent;
 import org.jspecify.annotations.Nullable;
 
 /** The editable item components of the item meta API. */
-final class MetaViews {
+public final class MetaViews {
 
     private static final String DEFAULT_SONG = "minecraft:13";
 
     private MetaViews() {
+    }
+
+    /** Lets configuration files name the components. */
+    public static void register() {
+        for (Class<? extends ConfigurationSerializable> type : List.of(CustomModelDataView.class, FoodView.class,
+                UseCooldownView.class, JukeboxView.class, EquippableView.class, ToolView.class, RuleView.class)) {
+            ConfigurationSerialization.registerClass(type);
+        }
+    }
+
+    // A list of a configuration map.
+    private static List<?> list(Map<String, Object> saved, String field) {
+        return saved.get(field) instanceof List<?> list ? list : List.of();
+    }
+
+    // Copies a named value of a configuration map.
+    private static void read(Map<String, Object> saved, String from, Map<String, Object> nbt, String to) {
+        if (saved.get(from) != null) {
+            nbt.put(to, saved.get(from) instanceof Boolean flag ? ComponentAdapters.flag(flag) : saved.get(from));
+        }
+    }
+
+    // Registered names of a configuration map.
+    private static void readNames(Map<String, Object> saved, String from, Map<String, Object> nbt, String to) {
+        Object names = saved.get(from);
+        if (names instanceof List<?> list) {
+            nbt.put(to, list.size() == 1 ? list.getFirst() : new ArrayList<Object>(list));
+        } else if (names != null) {
+            nbt.put(to, names.toString());
+        }
+    }
+
+    // Registered names as configuration files hold them.
+    private static @Nullable Object writeNames(@Nullable Object saved) {
+        return saved instanceof String name && !name.startsWith("#") ? List.of(name) : saved;
     }
 
     /** Copies a saved value. */
@@ -100,7 +138,7 @@ final class MetaViews {
     }
 
     /** The saved form a component edits. */
-    abstract static class View {
+    abstract static class View implements ConfigurationSerializable {
 
         final Map<String, Object> nbt;
 
@@ -113,19 +151,21 @@ final class MetaViews {
             return copy(nbt);
         }
 
-        /** Lists the saved fields. */
-        public Map<String, Object> serialize() {
-            return copy(nbt);
+        /** Leaves out a field that says nothing new. */
+        static void omit(Map<String, Object> out, String field, Object usual) {
+            if (usual.equals(out.get(field))) {
+                out.remove(field);
+            }
         }
 
         @Override
         public boolean equals(@Nullable Object other) {
-            return other instanceof View view && view.getClass() == getClass() && view.nbt.equals(nbt);
+            return other instanceof View view && view.getClass() == getClass() && view.saved().equals(saved());
         }
 
         @Override
         public int hashCode() {
-            return nbt.hashCode();
+            return saved().hashCode();
         }
 
         @Override
@@ -135,10 +175,32 @@ final class MetaViews {
     }
 
     /** Custom model data. */
-    static final class CustomModelDataView extends View implements CustomModelDataComponent {
+    @SerializableAs("CustomModelData")
+    public static final class CustomModelDataView extends View implements CustomModelDataComponent {
 
         CustomModelDataView(@Nullable Object saved) {
             super(copy(saved));
+        }
+
+        /** Reads the component of a configuration file. */
+        @SuppressWarnings("unchecked")
+        public static CustomModelDataView deserialize(Map<String, Object> saved) {
+            CustomModelDataView out = new CustomModelDataView(null);
+            out.setFloats(list(saved, "floats").stream().map(v -> ((Number) v).floatValue()).toList());
+            out.setFlags((List<Boolean>) list(saved, "flags"));
+            out.setStrings((List<String>) list(saved, "strings"));
+            out.setColors((List<Color>) list(saved, "colors"));
+            return out;
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("floats", getFloats());
+            out.put("flags", getFlags());
+            out.put("strings", getStrings());
+            out.put("colors", getColors());
+            return out;
         }
 
         private <T> List<T> read(String field, Function<Object, @Nullable T> reader) {
@@ -200,12 +262,38 @@ final class MetaViews {
     }
 
     /** Food values. */
-    static final class FoodView extends View implements FoodComponent {
+    @SerializableAs("Food")
+    public static final class FoodView extends View implements FoodComponent {
 
         FoodView(@Nullable Object saved) {
             super(copy(saved));
             nbt.putIfAbsent("nutrition", 0);
             nbt.putIfAbsent("saturation", 0F);
+        }
+
+        /** Reads the component of a configuration file. */
+        public static FoodView deserialize(Map<String, Object> saved) {
+            FoodView out = new FoodView(null);
+            out.setNutrition(ComponentAdapters.i(saved.get("nutrition"), 0));
+            out.setSaturation(ComponentAdapters.f(saved.get("saturation"), 0));
+            out.setCanAlwaysEat(Boolean.TRUE.equals(saved.get("can-always-eat")));
+            return out;
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("nutrition", getNutrition());
+            out.put("saturation", getSaturation());
+            out.put("can-always-eat", canAlwaysEat());
+            return out;
+        }
+
+        @Override
+        Object saved() {
+            Map<String, Object> out = copy(nbt);
+            omit(out, "can_always_eat", ComponentAdapters.flag(false));
+            return out;
         }
 
         @Override
@@ -241,11 +329,28 @@ final class MetaViews {
     }
 
     /** The cooldown an item starts when used. */
-    static final class UseCooldownView extends View implements UseCooldownComponent {
+    @SerializableAs("UseCooldown")
+    public static final class UseCooldownView extends View implements UseCooldownComponent {
 
         UseCooldownView(@Nullable Object saved) {
             super(copy(saved));
             nbt.putIfAbsent("seconds", 1F);
+        }
+
+        /** Reads the component of a configuration file. */
+        public static UseCooldownView deserialize(Map<String, Object> saved) {
+            UseCooldownView out = new UseCooldownView(null);
+            out.setCooldownSeconds(ComponentAdapters.f(saved.get("seconds"), 1));
+            read(saved, "cooldown-group", out.nbt, "cooldown_group");
+            return out;
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("seconds", getCooldownSeconds());
+            MetaViews.put(out, "cooldown-group", nbt.get("cooldown_group"));
+            return out;
         }
 
         @Override
@@ -271,10 +376,21 @@ final class MetaViews {
     }
 
     /** The song a jukebox plays for an item. */
-    static final class JukeboxView extends View implements JukeboxPlayableComponent {
+    @SerializableAs("JukeboxPlayable")
+    public static final class JukeboxView extends View implements JukeboxPlayableComponent {
 
         JukeboxView(@Nullable Object saved) {
             super(new LinkedHashMap<>(Map.of("song", saved instanceof String name ? name : DEFAULT_SONG)));
+        }
+
+        /** Reads the component of a configuration file. */
+        public static JukeboxView deserialize(Map<String, Object> saved) {
+            return new JukeboxView(saved.get("song"));
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            return new LinkedHashMap<>(Map.of("song", getSongKey().toString()));
         }
 
         @Override
@@ -305,11 +421,60 @@ final class MetaViews {
     }
 
     /** Where an item is worn and how it behaves there. */
-    static final class EquippableView extends View implements EquippableComponent {
+    @SerializableAs("Equippable")
+    public static final class EquippableView extends View implements EquippableComponent {
 
         EquippableView(@Nullable Object saved) {
             super(copy(saved));
             nbt.putIfAbsent("slot", "head");
+            nbt.putIfAbsent("equip_sound", "minecraft:item.armor.equip_generic");
+            nbt.putIfAbsent("shearing_sound", "minecraft:item.shears.snip");
+        }
+
+        /** Reads the component of a configuration file. */
+        public static EquippableView deserialize(Map<String, Object> saved) {
+            EquippableView out = new EquippableView(null);
+            out.setSlot(EquipmentSlot.valueOf(String.valueOf(saved.getOrDefault("slot", "HEAD"))));
+            read(saved, "equip-sound", out.nbt, "equip_sound");
+            read(saved, "model", out.nbt, "asset_id");
+            read(saved, "camera-overlay", out.nbt, "camera_overlay");
+            readNames(saved, "allowed-entities", out.nbt, "allowed_entities");
+            read(saved, "dispensable", out.nbt, "dispensable");
+            read(saved, "swappable", out.nbt, "swappable");
+            read(saved, "damage-on-hurt", out.nbt, "damage_on_hurt");
+            read(saved, "equip-on-interact", out.nbt, "equip_on_interact");
+            read(saved, "can-be-sheared", out.nbt, "can_be_sheared");
+            read(saved, "shearing-sound", out.nbt, "shearing_sound");
+            return out;
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("slot", getSlot().name());
+            MetaViews.put(out, "equip-sound", nbt.get("equip_sound"));
+            MetaViews.put(out, "model", nbt.get("asset_id"));
+            MetaViews.put(out, "camera-overlay", nbt.get("camera_overlay"));
+            MetaViews.put(out, "allowed-entities", writeNames(nbt.get("allowed_entities")));
+            out.put("dispensable", isDispensable());
+            out.put("swappable", isSwappable());
+            out.put("damage-on-hurt", isDamageOnHurt());
+            out.put("equip-on-interact", isEquipOnInteract());
+            out.put("can-be-sheared", canBeSheared());
+            MetaViews.put(out, "shearing-sound", nbt.get("shearing_sound"));
+            return out;
+        }
+
+        @Override
+        Object saved() {
+            Map<String, Object> out = copy(nbt);
+            for (String field : List.of("dispensable", "swappable", "damage_on_hurt")) {
+                omit(out, field, ComponentAdapters.flag(true));
+            }
+            for (String field : List.of("equip_on_interact", "can_be_sheared")) {
+                omit(out, field, ComponentAdapters.flag(false));
+            }
+            return out;
         }
 
         private boolean flag(String field, boolean fallback) {
@@ -455,7 +620,8 @@ final class MetaViews {
     }
 
     /** How an item mines. */
-    static final class ToolView extends View implements ToolComponent {
+    @SerializableAs("Tool")
+    public static final class ToolView extends View implements ToolComponent {
 
         private final List<Object> rules = new ArrayList<>();
 
@@ -463,6 +629,36 @@ final class MetaViews {
             super(copy(saved));
             ComponentAdapters.list(nbt.get("rules")).forEach(rule -> rules.add(copy(rule)));
             nbt.put("rules", rules);
+            if (saved == null) {
+                nbt.put("damage_per_block", 0);
+            }
+        }
+
+        /** Reads the component of a configuration file. */
+        @SuppressWarnings("unchecked")
+        public static ToolView deserialize(Map<String, Object> saved) {
+            ToolView out = new ToolView(null);
+            out.setDefaultMiningSpeed(ComponentAdapters.f(saved.get("default-mining-speed"), 1));
+            out.setDamagePerBlock(ComponentAdapters.i(saved.get("damage-per-block"), 1));
+            out.setRules((List<ToolRule>) list(saved, "rules"));
+            return out;
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("default-mining-speed", getDefaultMiningSpeed());
+            out.put("damage-per-block", getDamagePerBlock());
+            out.put("rules", getRules());
+            return out;
+        }
+
+        @Override
+        Object saved() {
+            Map<String, Object> out = copy(nbt);
+            omit(out, "default_mining_speed", 1F);
+            omit(out, "damage_per_block", 1);
+            return out;
         }
 
         @Override
@@ -533,10 +729,29 @@ final class MetaViews {
     }
 
     /** One mining rule. */
-    static final class RuleView extends View implements ToolComponent.ToolRule {
+    @SerializableAs("ToolRule")
+    public static final class RuleView extends View implements ToolComponent.ToolRule {
 
         RuleView(Map<String, Object> nbt) {
             super(nbt);
+        }
+
+        /** Reads the rule of a configuration file. */
+        public static RuleView deserialize(Map<String, Object> saved) {
+            RuleView out = new RuleView(new LinkedHashMap<>());
+            readNames(saved, "blocks", out.nbt, "blocks");
+            out.setSpeed(saved.get("speed") instanceof Number speed ? (Float) speed.floatValue() : null);
+            out.setCorrectForDrops((Boolean) saved.get("correct-for-drops"));
+            return out;
+        }
+
+        @Override
+        public Map<String, Object> serialize() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            MetaViews.put(out, "blocks", writeNames(nbt.get("blocks")));
+            MetaViews.put(out, "speed", getSpeed());
+            MetaViews.put(out, "correct-for-drops", isCorrectForDrops());
+            return out;
         }
 
         @Override

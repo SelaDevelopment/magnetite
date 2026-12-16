@@ -9,8 +9,6 @@ import io.papermc.paper.registry.set.RegistryKeySet;
 import io.papermc.paper.registry.tag.TagKey;
 import java.util.Collections;
 import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -32,17 +30,6 @@ final class KeyedEnchantment extends Enchantment {
 
     private static final String NO_SIMPLE_DAMAGE = "Enchantments are based on complex effect maps since 1.21, "
             + "cannot compute a simple damage increase";
-    private static final Map<String, String> LEGACY_NAMES = Map.ofEntries(
-            Map.entry("protection", "PROTECTION_ENVIRONMENTAL"), Map.entry("fire_protection", "PROTECTION_FIRE"),
-            Map.entry("feather_falling", "PROTECTION_FALL"), Map.entry("blast_protection", "PROTECTION_EXPLOSIONS"),
-            Map.entry("projectile_protection", "PROTECTION_PROJECTILE"), Map.entry("respiration", "OXYGEN"),
-            Map.entry("aqua_affinity", "WATER_WORKER"), Map.entry("sharpness", "DAMAGE_ALL"),
-            Map.entry("smite", "DAMAGE_UNDEAD"), Map.entry("bane_of_arthropods", "DAMAGE_ARTHROPODS"),
-            Map.entry("looting", "LOOT_BONUS_MOBS"), Map.entry("efficiency", "DIG_SPEED"),
-            Map.entry("unbreaking", "DURABILITY"), Map.entry("fortune", "LOOT_BONUS_BLOCKS"),
-            Map.entry("power", "ARROW_DAMAGE"), Map.entry("punch", "ARROW_KNOCKBACK"),
-            Map.entry("flame", "ARROW_FIRE"), Map.entry("infinity", "ARROW_INFINITE"),
-            Map.entry("luck_of_the_sea", "LUCK"));
 
     private final NamespacedKey key;
 
@@ -112,7 +99,7 @@ final class KeyedEnchantment extends Enchantment {
     public String getName() {
         String path = key.getKey();
         return key.getNamespace().equals(NamespacedKey.MINECRAFT)
-                ? LEGACY_NAMES.getOrDefault(path, path.toUpperCase(Locale.ROOT)) : key.toString();
+                ? OldNames.ofEnchantment(path) : key.toString();
     }
 
     @Override

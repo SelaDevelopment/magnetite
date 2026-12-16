@@ -15,6 +15,7 @@ import static dev.magnetite.bridge.entity.ThingState.set;
 import static dev.magnetite.bridge.entity.ThingState.text;
 
 import com.destroystokyo.paper.loottable.LootableInventory;
+import dev.magnetite.bridge.inventory.PotionLevels;
 import dev.magnetite.bridge.inventory.ThingInventories;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
@@ -823,10 +824,11 @@ final class ThingFixtures {
             }
             case "getBasePotionData" -> {
                 PotionType t = ThingState.potionType(text(id, "base_potion"));
-                return t == null ? null : new PotionData(t);
+                return t == null ? null : PotionLevels.data(t);
             }
             case "setBasePotionData" -> {
-                return put(id, "base_potion", arg == null ? "" : ((PotionData) arg).getType().getKey().toString());
+                return put(id, "base_potion", arg == null ? ""
+                        : PotionLevels.type((PotionData) arg).getKey().toString());
             }
             case "getColor" -> {
                 return Color.fromRGB((int) num(id, "color", 0) & 0xffffff);

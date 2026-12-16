@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -19,6 +20,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FireBlock;
 import net.minecraft.world.level.block.SupportType;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.vibrations.VibrationSystem;
@@ -31,7 +35,7 @@ public final class ApiFactsExtractor {
     private ApiFactsExtractor() {}
 
     /** Writes api_facts.json. */
-    public static void write(Path out) throws Exception {
+    public static void write(Path out, VanillaContext ctx) throws Exception {
         JsonObject root = new JsonObject();
         root.add("mob_effect", effects());
         root.add("attribute", attributes());
@@ -39,7 +43,30 @@ public final class ApiFactsExtractor {
         root.add("item", items());
         root.add("block", blocks());
         root.add("states", states());
+        root.add("renames", RenamesExtractor.renames());
+        root.add("block_entity", blockEntities(ctx.registries().compositeAccess()));
         Json.write(out.resolve("api_facts.json"), root);
+    }
+
+    // What a new block entity saves by type.
+    private static JsonObject blockEntities(HolderLookup.Provider registries) {
+        JsonObject all = new JsonObject();
+        for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) {
+            // A moving block only exists while a piston pushes it.
+            if (type == BlockEntityTypes.PISTON) {
+                continue;
+            }
+            for (Block block : BuiltInRegistries.BLOCK) {
+                if (type.isValid(block.defaultBlockState())) {
+                    BlockEntity made = type.create(BlockPos.ZERO, block.defaultBlockState());
+                    JsonObject o = new JsonObject();
+                    o.addProperty("saved", made.saveCustomOnly(registries).toString());
+                    all.add(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type).toString(), o);
+                    break;
+                }
+            }
+        }
+        return all;
     }
 
     private static JsonObject effects() {
@@ -119,9 +146,7 @@ public final class ApiFactsExtractor {
             o.addProperty("flammable", block.defaultBlockState().ignitedByLava());
             o.addProperty("ignite", ignite.getInt(block));
             o.addProperty("burn", burn.getInt(block));
-            o.addProperty("interactable", interactable(block.getClass())
-                    || block.getClass().getSuperclass() != BlockBehaviour.class
-                            && interactable(block.getClass().getSuperclass()));
+            o.addProperty("interactable", interactable(block.getClass()));
             all.add(BuiltInRegistries.BLOCK.getKey(block).toString(), o);
         }
         return all;
@@ -134,7 +159,12 @@ public final class ApiFactsExtractor {
     }
 
     private static boolean interactable(Class<?> type) {
-        return Arrays.stream(type.getDeclaredMethods()).anyMatch(m -> INTERACTIONS.contains(m.getName()));
+        for (Class<?> c = type; c != BlockBehaviour.class; c = c.getSuperclass()) {
+            if (Arrays.stream(c.getDeclaredMethods()).anyMatch(m -> INTERACTIONS.contains(m.getName()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Three support bits for each face and the occlusion bit.

@@ -1,6 +1,7 @@
 // Digging, placing, using items and blocks.
 
 mod actions;
+mod adventure;
 mod click;
 mod dig;
 mod inv;

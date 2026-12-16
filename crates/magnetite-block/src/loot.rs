@@ -1,6 +1,6 @@
 // Block drops from loot tables.
 
-use crate::items::stack;
+use crate::items::{blockentity, stack};
 use crate::level::{Level, Pos};
 use magnetite_data::files;
 use magnetite_entity::Rng;
@@ -373,7 +373,9 @@ pub(crate) fn cached(path: &str) -> Option<Arc<Value>> {
 pub fn dynamic_items(be: &BlockEntity, name: &str, out: &mut Vec<ItemStack>) {
     match name {
         "minecraft:sherds" => {
-            let Some(Tag::Compound(sides)) = be.data.get("sherds").map(sherds_component) else {
+            let Some(Tag::Compound(sides)) =
+                be.data.get("sherds").map(blockentity::sherds_component)
+            else {
                 return;
             };
             for key in ["left", "back", "front", "right"] {
@@ -404,12 +406,11 @@ fn copy_components(cx: &mut Cx<'_, '_>, f: &Value, s: &mut ItemStack) {
     let Some(be) = cx.params.be else {
         return;
     };
-    let include: Vec<&str> = f["include"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
+    let held = blockentity::components(be);
+    let include: Vec<&str> = match f["include"].as_array() {
+        Some(names) => names.iter().filter_map(Value::as_str).collect(),
+        None => held.keys().map(String::as_str).collect(),
+    };
     let exclude: Vec<&str> = f["exclude"]
         .as_array()
         .into_iter()
@@ -421,34 +422,11 @@ fn copy_components(cx: &mut Cx<'_, '_>, f: &Value, s: &mut ItemStack) {
         if exclude.contains(&name) {
             continue;
         }
-        if let Some(t) = saved_component(be, name) {
-            comps.insert(name.to_owned(), t);
+        if let Some(t) = blockentity::component(&held, name) {
+            comps.insert(name.to_owned(), t.clone());
         }
     }
     apply_components(s, comps);
-}
-
-/// A data component kept in the saved data of a block entity.
-pub fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
-    match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "custom_name" => be.data.get("CustomName").cloned(),
-        "lock" => be.data.get("lock").cloned(),
-        "container" => be.data.get("Items").map(container_from_items),
-        "container_loot" => be.data.get("LootTable").map(|t| {
-            let mut c = Compound::new();
-            c.insert("loot_table".into(), t.clone());
-            if let Some(seed) = be.data.get("LootTableSeed") {
-                c.insert("seed".into(), seed.clone());
-            }
-            Tag::Compound(c)
-        }),
-        "bees" => be.data.get("bees").cloned(),
-        "banner_patterns" => be.data.get("patterns").cloned(),
-        "pot_decorations" => be.data.get("sherds").map(sherds_component),
-        "profile" => be.data.get("profile").cloned(),
-        "note_block_sound" => be.data.get("note_block_sound").cloned(),
-        _ => None,
-    }
 }
 
 /// Puts saved components on a stack.
@@ -473,47 +451,6 @@ pub fn apply_components(s: &mut ItemStack, comps: Compound) {
                 s.components.removed.push(r);
             }
         }
-    }
-}
-
-// Saved container Items with Slot to the component slot and item list.
-fn container_from_items(items: &Tag) -> Tag {
-    let Tag::List(list) = items else {
-        return Tag::List(Vec::new());
-    };
-    Tag::List(
-        list.iter()
-            .filter_map(|t| {
-                let c = t.as_compound()?;
-                let mut item = c.clone();
-                let slot = item
-                    .shift_remove("Slot")
-                    .or_else(|| item.shift_remove("slot"))?;
-                let mut e = Compound::new();
-                e.insert("slot".into(), Tag::Int(slot.as_i64()? as i32));
-                e.insert("item".into(), Tag::Compound(item));
-                Some(Tag::Compound(e))
-            })
-            .collect(),
-    )
-}
-
-// Saved sherds list to the back left right front compound.
-fn sherds_component(t: &Tag) -> Tag {
-    match t {
-        Tag::List(l) => {
-            let mut c = Compound::new();
-            for (i, key) in ["back", "left", "right", "front"].iter().enumerate() {
-                if let Some(Tag::String(id)) = l.get(i) {
-                    let mut item = Compound::new();
-                    item.insert("id".into(), Tag::String(id.clone()));
-                    item.insert("count".into(), Tag::Int(1));
-                    c.insert((*key).into(), Tag::Compound(item));
-                }
-            }
-            Tag::Compound(c)
-        }
-        other => other.clone(),
     }
 }
 

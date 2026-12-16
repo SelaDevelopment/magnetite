@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.server;
 
+import com.google.common.base.Preconditions;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.magnetite.bridge.HostCall;
@@ -11,6 +12,8 @@ import dev.magnetite.bridge.inventory.HoverComponents;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
+import dev.magnetite.bridge.registry.OldNames;
+import dev.magnetite.bridge.world.LegacyData;
 import io.papermc.paper.entity.EntitySerializationFlag;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
@@ -21,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.event.DataComponentValue;
 import net.kyori.adventure.text.event.HoverEvent;
@@ -31,8 +35,10 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.advancement.Advancement;
+import org.bukkit.attribute.Attribute;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
@@ -46,6 +52,8 @@ import org.jspecify.annotations.Nullable;
 /** Unsafe values behind Bukkit getUnsafe. */
 @SuppressWarnings({"deprecation", "removal"})
 public class MagnetiteUnsafe extends AbstractUnsafeValues {
+
+    private static final Pattern API_VERSION = Pattern.compile("\\d+\\.\\d+(\\.\\d+)?");
 
     /** World data version of the Minecraft release this build speaks. */
     public static final int DATA_VERSION = MinecraftVersion.DATA;
@@ -83,15 +91,25 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
 
     @Override
     public boolean isSupportedApiVersion(String apiVersion) {
-        return apiVersion != null && apiOrder(apiVersion) <= apiOrder(MagnetiteBuildInfo.MINECRAFT_VERSION);
+        if (apiVersion == null) {
+            return false;
+        }
+        Preconditions.checkArgument(API_VERSION.matcher(apiVersion).matches(), "API version string should be of format "
+                + "\"major.minor.patch\" or \"major.minor\", where \"major\", \"minor\" and \"patch\" are numbers. "
+                + "For example \"1.18.2\" or \"1.13\", but found '%s'", apiVersion);
+        return known(apiVersion);
     }
 
     @Override
     public void checkSupported(PluginDescriptionFile pdf) throws InvalidPluginException {
         String api = pdf.getAPIVersion();
-        if (api != null && !isSupportedApiVersion(api)) {
+        if (api != null && !known(api)) {
             throw new InvalidPluginException("Unsupported API version " + api);
         }
+    }
+
+    private static boolean known(String api) {
+        return apiOrder(api) <= apiOrder(MagnetiteBuildInfo.MINECRAFT_VERSION);
     }
 
     // Orders versions like 1.13, 1.21.4 and 26.3 so that newer sorts higher.
@@ -122,8 +140,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         if (material == null || material.isLegacy()) {
             return material;
         }
-        Material legacy = Material.getMaterial(Material.LEGACY_PREFIX + material.name());
-        return legacy != null ? legacy : material;
+        return LegacyData.legacyOf(material);
     }
 
     @Override
@@ -131,28 +148,31 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         if (material == null || !material.isLegacy()) {
             return material;
         }
-        Material modern = Material.getMaterial(material.name().substring(Material.LEGACY_PREFIX.length()));
-        return modern != null ? modern : Material.AIR;
+        return fromLegacy(new MaterialData(material));
     }
 
     @Override
     public Material fromLegacy(MaterialData material) {
-        return fromLegacy(material.getItemType());
+        return fromLegacy(material, false);
     }
 
     @Override
     public Material fromLegacy(MaterialData material, boolean itemPriority) {
-        return fromLegacy(material.getItemType());
+        return material.getItemType().isLegacy() ? LegacyData.modern(material, itemPriority) : material.getItemType();
     }
 
     @Override
     public @Nullable Material getMaterial(String material, int version) {
-        return Material.getMaterial(material.toUpperCase(Locale.ROOT));
+        Preconditions.checkArgument(version <= DATA_VERSION,
+                "Newer version! Server downgrades are not supported!");
+        String key = "minecraft:" + material.toLowerCase(Locale.ROOT);
+        return Material.matchMaterial(OldNames.item(key, version));
     }
 
     @Override
-    public String get(Class<?> aClass, String value) {
-        return value;
+    public String get(Class<?> type, String name) {
+        return type == Enchantment.class ? OldNames.enchantment(name)
+                : type == Attribute.class ? OldNames.attribute(name) : name;
     }
 
     @Override
@@ -258,7 +278,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
                 int duration = in.i32();
                 PotionEffectType type = effect == null ? null : Registry.EFFECT.get(effect);
                 if (type != null) {
-                    effects.add(new PotionEffect(type, duration, amplifier));
+                    effects.add(new PotionEffect(type, duration, amplifier, false));
                 }
             }
             upgradeable = in.i32() != 0;

@@ -32,7 +32,8 @@ val apiBases = linkedMapOf(
     "org.bukkit.block.Block" to "AbstractBlock",
     "org.bukkit.generator.LimitedRegion" to "AbstractLimitedRegion",
     // Forwarding bases hand every call to one method.
-    "org.bukkit.inventory.meta.SkullMeta" to "ForwardingSkullMeta:forward",
+    listOf("SkullMeta", "Damageable", "Repairable", "BlockDataMeta")
+        .joinToString("+") { "org.bukkit.inventory.meta.$it" } to "ForwardingSkullMeta:forward",
     "org.bukkit.block.Skull" to "ForwardingSkull:forward",
 )
 val apiBasePackage = "dev.magnetite.bridge.base"

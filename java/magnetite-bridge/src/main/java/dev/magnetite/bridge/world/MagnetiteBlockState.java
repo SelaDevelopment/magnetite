@@ -11,7 +11,6 @@ import dev.magnetite.bridge.tile.TileTypes;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.ArrayList;
 import java.util.Map;
 import java.util.Objects;
 import org.bukkit.Location;
@@ -26,6 +25,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
 import org.bukkit.metadata.MetadataValue;
+import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
 /** A snapshot of a block. */
@@ -249,6 +249,7 @@ final class MagnetiteBlockState implements InvocationHandler {
         Object[] a = args == null ? new Object[0] : args;
         switch (method.getName()) {
             case "getBlock" -> {
+                requirePlaced();
                 return block;
             }
             case "getBlockData" -> {
@@ -290,9 +291,11 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return block.getZ();
             }
             case "getWorld" -> {
+                requirePlaced();
                 return block.getWorld();
             }
             case "getChunk" -> {
+                requirePlaced();
                 return block.getChunk();
             }
             case "getLocation" -> {
@@ -340,16 +343,28 @@ final class MagnetiteBlockState implements InvocationHandler {
                         + block.getZ() + "}";
             }
             case "hasMetadata" -> {
-                return false;
+                requirePlaced();
+                return block.hasMetadata((String) a[0]);
             }
             case "getMetadata" -> {
                 // A structure block has a text of the same name without a key.
-                return a.length == 0 ? TileTypes.call(access, "getMetadata", a) : new ArrayList<MetadataValue>();
+                if (a.length == 0) {
+                    return TileTypes.call(access, "getMetadata", a);
+                }
+                requirePlaced();
+                return block.getMetadata((String) a[0]);
             }
             case "setMetadata" -> {
-                return a.length == 1 ? TileTypes.call(access, "setMetadata", a) : null;
+                if (a.length == 1) {
+                    return TileTypes.call(access, "setMetadata", a);
+                }
+                requirePlaced();
+                block.setMetadata((String) a[0], (MetadataValue) a[1]);
+                return null;
             }
             case "removeMetadata" -> {
+                requirePlaced();
+                block.removeMetadata((String) a[0], (Plugin) a[1]);
                 return null;
             }
             case "getDrops" -> {

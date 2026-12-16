@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.Style;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -35,13 +37,13 @@ import org.junit.jupiter.api.Test;
 class ItemMetaTest {
 
     private static ItemMeta empty() {
-        return ItemMetaHandler.create(ItemMeta.class);
+        return ItemMetaHandler.create(null);
     }
 
     private static ItemMeta crossed(ItemMeta meta) {
         ItemMetaHandler handler = ItemMetaHandler.of(meta);
         assertNotNull(handler);
-        return ItemMetaHandler.fromRecord(ItemMeta.class, new Wire.Reader(handler.toRecord()));
+        return ItemMetaHandler.fromRecord(null, new Wire.Reader(handler.toRecord()));
     }
 
     @Test
@@ -52,7 +54,8 @@ class ItemMetaTest {
         assertFalse(meta.hasDisplayName());
         meta.setDisplayName("\u00a7aGreen");
         assertTrue(meta.hasDisplayName() && meta.hasCustomName());
-        assertEquals(Component.text("Green", NamedTextColor.GREEN), meta.customName());
+        Style green = Style.style(NamedTextColor.GREEN).decorations(Set.of(TextDecoration.values()), false);
+        assertEquals(Component.empty().append(Component.text("Green", green)), meta.customName());
         ItemMeta back = crossed(meta);
         assertEquals("\u00a7aGreen", back.getDisplayName());
         assertEquals(meta, back);

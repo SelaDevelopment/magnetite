@@ -129,6 +129,8 @@ pub struct Furnace {
     pub cook_total: i32,
     /// Speed of the current fuel.
     pub speed: f32,
+    /// Cooking speed that plugins set.
+    pub own_speed: Option<f64>,
     /// Recipes used since the experience was taken.
     pub used: Vec<(String, i32)>,
 }
@@ -170,6 +172,10 @@ impl Furnace {
             lit_total: int(data, "lit_total_time"),
             cook: int(data, "cooking_time_spent"),
             cook_total: int(data, "cooking_total_time"),
+            own_speed: match data.get("Paper.CookSpeedMultiplier") {
+                Some(Tag::Double(v)) => Some(*v),
+                _ => None,
+            },
             speed: match data.get("speed_multiplier") {
                 Some(Tag::Float(f)) => *f,
                 Some(Tag::Double(f)) => *f as f32,
@@ -195,11 +201,23 @@ impl Furnace {
         data.insert("RecipesUsed".into(), Tag::Compound(used));
     }
 
+    // Ticks of a recipe at the speed of the fuel and the furnace.
+    fn ticks(&self, base: i32) -> i32 {
+        match self.own_speed {
+            None => cook_time(base, self.speed),
+            Some(own) if own <= 0.0 => i32::MAX,
+            Some(own) => {
+                let fuel = if self.speed > 0.0 { self.speed } else { 1.0 };
+                (f64::from(base) / (f64::from(fuel) * own)).ceil() as i32
+            }
+        }
+    }
+
     fn total_time(&self, kind: u8) -> i32 {
         let station = station(kind);
         match recipes().cook(station, &self.items[0]) {
             Some(r) => match &r.kind {
-                crate::recipe::Kind::Cooking { time, .. } => cook_time(*time, self.speed),
+                crate::recipe::Kind::Cooking { time, .. } => self.ticks(*time),
                 _ => 200,
             },
             None => 200,
@@ -264,7 +282,7 @@ impl Furnace {
                             self.speed = fuel_speed(&fuel, kind);
                             if self.cook_total > 0 && self.cook < self.cook_total {
                                 let ratio = self.cook as f32 / self.cook_total as f32;
-                                self.cook_total = cook_time(base, self.speed);
+                                self.cook_total = self.ticks(base);
                                 self.cook = (ratio * self.cook_total as f32).ceil() as i32;
                             }
                             if burn.ticks > 0 && burn.lit {
@@ -278,7 +296,7 @@ impl Furnace {
                         if is_lit {
                             if self.cook == 0 {
                                 let source = one(&self.items[0]);
-                                let ticks = cook_time(base, self.speed);
+                                let ticks = self.ticks(base);
                                 if let Some(ticks) = watch.smelt(&source, &id, ticks) {
                                     self.cook_total = ticks;
                                 }
@@ -286,7 +304,7 @@ impl Furnace {
                             self.cook += 1;
                             if self.cook >= self.cook_total {
                                 self.cook = 0;
-                                self.cook_total = cook_time(base, self.speed);
+                                self.cook_total = self.ticks(base);
                                 let source = one(&self.items[0]);
                                 let made = watch.cooked(&source, &id, result);
                                 if made.is_some_and(|result| self.burn(result)) {
@@ -665,6 +683,28 @@ mod tests {
             out.extend(c.tick(true).0);
         }
         assert_eq!(stack::item_name(out[0].item), "minecraft:cooked_beef");
+    }
+
+    #[test]
+    fn plugins_change_the_cooking_speed() {
+        let time = |own_speed| {
+            let mut f = Furnace {
+                items: vec![
+                    make("minecraft:raw_iron", 1),
+                    ItemStack::empty(),
+                    ItemStack::empty(),
+                ],
+                speed: 1.0,
+                own_speed,
+                ..Default::default()
+            };
+            f.input_changed(0);
+            f.cook_total
+        };
+        assert_eq!(time(None), 200);
+        assert_eq!(time(Some(1.0)), 200);
+        assert_eq!(time(Some(4.0)), 50);
+        assert_eq!(time(Some(0.0)), i32::MAX);
     }
 
     #[test]

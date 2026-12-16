@@ -29,7 +29,7 @@ const LIBRARIES: [&str; 5] = [
 // The folder below the libraries folder.
 const DIR: &str = "minecraft";
 const STAMP: &str = ".magnetite-vanilla";
-const SCAN_CACHE: &str = ".magnetite-plugin-scan";
+const SCAN_CACHE: &str = ".magnetite-plugin-scan-2";
 const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 
 static JARS: OnceLock<Vec<PathBuf>> = OnceLock::new();
@@ -192,12 +192,15 @@ fn names_minecraft(jar: &Path) -> Result<bool> {
         }
         buf.clear();
         entry.read_to_end(&mut buf)?;
-        if contains(&buf, b"net/minecraft/") || contains(&buf, b"net.minecraft.") {
+        if NEEDS.iter().any(|needle| contains(&buf, needle)) {
             return Ok(true);
         }
     }
     Ok(false)
 }
+
+// The last one is an API method that Minecraft's classes answer.
+const NEEDS: [&[u8]; 3] = [b"net/minecraft/", b"net.minecraft.", b"computeTooltipLines"];
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)

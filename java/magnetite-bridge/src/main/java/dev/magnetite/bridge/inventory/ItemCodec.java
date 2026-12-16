@@ -117,7 +117,7 @@ public final class ItemCodec {
         return -1;
     }
 
-    private static void writeVarInt(ByteArrayOutputStream out, int value) {
+    static void writeVarInt(ByteArrayOutputStream out, int value) {
         int rest = value;
         while ((rest & ~0x7F) != 0) {
             out.write((rest & 0x7F) | 0x80);

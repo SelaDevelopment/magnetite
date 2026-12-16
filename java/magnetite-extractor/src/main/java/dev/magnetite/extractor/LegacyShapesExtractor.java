@@ -31,6 +31,17 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Dumps the upgraded legacy block and item tables and the shapes of every block state. */
 public final class LegacyShapesExtractor {
+    // Item names by number from 409 on.
+    private static final int NEWER_FROM = 409;
+    private static final List<String> NEWER = List.of("prismarine_shard", "prismarine_crystals", "rabbit",
+            "cooked_rabbit", "rabbit_stew", "rabbit_foot", "rabbit_hide", "armor_stand", "iron_horse_armor",
+            "golden_horse_armor", "diamond_horse_armor", "lead", "name_tag", "command_block_minecart", "mutton",
+            "cooked_mutton", "banner", "end_crystal", "spruce_door", "birch_door", "jungle_door", "acacia_door",
+            "dark_oak_door", "chorus_fruit", "chorus_fruit_popped", "beetroot", "beetroot_seeds", "beetroot_soup",
+            "dragon_breath", "splash_potion", "spectral_arrow", "tipped_arrow", "lingering_potion", "shield", "elytra",
+            "spruce_boat", "birch_boat", "jungle_boat", "acacia_boat", "dark_oak_boat", "totem_of_undying",
+            "shulker_shell", "", "iron_nugget", "knowledge_book");
+
     private LegacyShapesExtractor() {}
 
     /** Entry point for a run of only these tables. */
@@ -78,7 +89,7 @@ public final class LegacyShapesExtractor {
         }
         JsonArray items = new JsonArray();
         for (int id = 0; id < 2268; id++) {
-            String name = ItemIdFix.getItem(id);
+            String name = oldName(id);
             if (name == null || name.equals("minecraft:air") && id != 0) {
                 continue;
             }
@@ -104,6 +115,14 @@ public final class LegacyShapesExtractor {
         root.add("blocks", blocks);
         root.add("items", items);
         Json.write(out.resolve("legacy_blocks.json"), root);
+    }
+
+    private static String oldName(int id) {
+        int newer = id - NEWER_FROM;
+        if (newer < 0 || newer >= NEWER.size()) {
+            return ItemIdFix.getItem(id);
+        }
+        return NEWER.get(newer).isEmpty() ? null : "minecraft:" + NEWER.get(newer);
     }
 
     /** Outline and visual shapes per state without offset. */

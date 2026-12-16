@@ -3,11 +3,13 @@ package dev.magnetite.bridge.inventory;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.nbt.Snbt;
 import dev.magnetite.bridge.server.MagnetiteUnsafe;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +28,9 @@ public final class ItemOps {
     private static final int TO_SAVED = 15;
     private static final int USE_TICKS = 16;
     private static final int SNBT_TO_JSON = 18;
+    private static final int TILE_OF_ITEM = 19;
+    private static final int ITEM_OF_TILE = 20;
+    private static final int PARSE_SNBT = 21;
 
     private ItemOps() {
     }
@@ -76,6 +81,38 @@ public final class ItemOps {
         return r.reader().text();
     }
 
+    /** NBT text as a value. */
+    static Object parseSnbt(String text) {
+        HostCall.Result r = call(new Wire.Writer().i32(PARSE_SNBT).text(text));
+        if (!r.ok()) {
+            throw new IllegalArgumentException("Not NBT text, " + text);
+        }
+        return Nbt.decode(r.reader().bytes());
+    }
+
+    /** What an item holds of a block entity. */
+    record HeldTile(Map<String, Object> components, Map<String, Object> data) {
+    }
+
+    /** The saved fields of the block entity that components describe. */
+    static byte[] tile(String kind, Map<String, Object> components) {
+        Wire.Writer w = new Wire.Writer().i32(TILE_OF_ITEM).text(kind).i32(components.size());
+        components.forEach((name, value) -> w.text(name).bytes(Nbt.encode(value)));
+        HostCall.Result r = call(w);
+        return r.ok() ? r.reader().bytes() : Nbt.encode(Nbt.compound());
+    }
+
+    /** The components an item needs to hold a block entity and the fields they leave out. */
+    static HeldTile held(Material item, String kind, byte[] fields) {
+        HostCall.Result r = call(new Wire.Writer().i32(ITEM_OF_TILE).text(item.getKey().toString()).text(kind)
+                .bytes(fields));
+        if (!r.ok()) {
+            return new HeldTile(Nbt.compound(), Nbt.compound());
+        }
+        Wire.Reader in = r.reader();
+        return new HeldTile(Nbt.decodeCompound(in.bytes()), Nbt.decodeCompound(in.bytes()));
+    }
+
     /** A stack from its JSON form. */
     public static @Nullable ItemStack fromJson(String json) {
         HostCall.Result r = call(new Wire.Writer().i32(FROM_JSON).text(json));
@@ -85,6 +122,7 @@ public final class ItemOps {
     /** A stack as a map for configuration files. */
     static Map<String, Object> toSaved(ItemStack stack) {
         Map<String, Object> out = new LinkedHashMap<>();
+        out.put("DataVersion", MagnetiteUnsafe.DATA_VERSION);
         if (stack.isEmpty()) {
             out.put("id", "minecraft:air");
         } else {
@@ -97,13 +135,12 @@ public final class ItemOps {
             out.put("count", in.i32());
             Map<String, Object> components = new LinkedHashMap<>();
             for (int n = in.i32(); n > 0; n--) {
-                components.put(in.text(), in.text());
+                components.put(in.text(), Snbt.compact(Nbt.decode(in.bytes())));
             }
             if (!components.isEmpty()) {
                 out.put("components", components);
             }
         }
-        out.put("DataVersion", MagnetiteUnsafe.DATA_VERSION);
         out.put("schema_version", 1);
         return out;
     }

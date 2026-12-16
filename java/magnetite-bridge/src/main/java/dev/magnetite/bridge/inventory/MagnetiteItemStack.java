@@ -6,7 +6,9 @@ import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
+import dev.magnetite.bridge.registry.GameData;
 import dev.magnetite.bridge.vanilla.Items;
+import dev.magnetite.bridge.world.LegacyData;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Repairable;
@@ -29,11 +31,15 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.configuration.serialization.DelegateDeserialization;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemRarity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.Damageable;
@@ -62,11 +68,13 @@ public final class MagnetiteItemStack extends ItemStack {
     private ComponentStore.@Nullable Snapshot snapshot;
     private byte @Nullable [] snapshotWire;
     private @Nullable Material snapshotType;
+    // The legacy data a plugin gave the stack.
+    private @Nullable MaterialData data;
 
     /** Creates a stack. */
     public MagnetiteItemStack(Material type, int amount) {
         this.type = Objects.requireNonNull(type, "type");
-        this.amount = amount;
+        this.amount = type.isAir() ? 0 : amount;
     }
 
     /** Keeps the codec bytes Rust sent for this stack. */
@@ -100,34 +108,54 @@ public final class MagnetiteItemStack extends ItemStack {
         return tail == null ? NO_COMPONENTS : Arrays.copyOfRange(tail, wireIdLength, tail.length);
     }
 
-    /** Returns the meta interface used for a material. */
-    public static Class<? extends ItemMeta> metaTypeOf(Material material) {
-        if (material.isLegacy() || material.isAir()) {
-            return ItemMeta.class;
-        }
-        ItemType itemType = material.asItemType();
-        return itemType == null ? ItemMeta.class : itemType.getItemMetaClass();
-    }
-
     // Meta
 
     @Override
-    public ItemMeta getItemMeta() {
+    public @Nullable ItemMeta getItemMeta() {
+        if (isEmpty()) {
+            return null;
+        }
+        // Components that only repeat the defaults of the item go away.
+        settle();
         return ItemMetaHandler.copy(meta());
     }
 
     @Override
     public boolean hasItemMeta() {
-        ItemMeta current = meta();
-        ItemMetaHandler handler = ItemMetaHandler.of(current);
+        if (isEmpty()) {
+            return false;
+        }
+        settle();
+        if (!metaDirty() && wireTail() != null) {
+            return components().length > NO_COMPONENTS.length;
+        }
+        ItemMetaHandler handler = ItemMetaHandler.of(meta());
         return handler == null || !handler.isEmpty();
     }
 
     @Override
     public boolean setItemMeta(@Nullable ItemMeta itemMeta) {
-        meta = itemMeta == null ? null : ItemMetaHandler.copy(itemMeta);
+        if (isEmpty()) {
+            return false;
+        }
+        if (itemMeta == null) {
+            clearData();
+            return true;
+        }
+        if (!MagnetiteItemFactory.INSTANCE.isApplicable(itemMeta, type)) {
+            return false;
+        }
+        meta = ItemMetaHandler.copyFor(itemMeta, type);
         dirty = true;
         return true;
+    }
+
+    // Forgets every component.
+    private void clearData() {
+        meta = null;
+        dirty = false;
+        wire = null;
+        snapshot = null;
     }
 
     // The meta.
@@ -140,11 +168,11 @@ public final class MagnetiteItemStack extends ItemStack {
                         HostCall.ITEM_META_GET, 0,
                         new Wire.Writer().bytes(fullBytes(tail)).toBytes());
                 if (r.ok()) {
-                    current = ItemMetaHandler.fromRecord(metaTypeOf(type), r.reader());
+                    current = ItemMetaHandler.fromRecord(type, r.reader());
                 }
             }
             if (current == null) {
-                current = ItemMetaHandler.create(metaTypeOf(type));
+                current = ItemMetaHandler.create(type);
             }
             meta = current;
         }
@@ -189,6 +217,7 @@ public final class MagnetiteItemStack extends ItemStack {
             wire = decoded.wire;
             wireIdLength = decoded.wireIdLength;
             wireType = type;
+            meta = null;
             dirty = false;
         }
         return out;
@@ -198,18 +227,59 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public Material getType() {
-        return type;
+        return amount <= 0 ? Material.AIR : type;
     }
 
     @Override
-    public void setType(Material type) {
-        this.type = Objects.requireNonNull(type, "type");
+    public void setType(Material given) {
+        Preconditions.checkArgument(given != null, "Material cannot be null");
+        Material next = itemOf(given);
+        if (next == type) {
+            return;
+        }
+        if (type.isAir() || next.isAir()) {
+            type = next;
+            amount = next.isAir() ? 0 : 1;
+            clearData();
+            return;
+        }
+        // Components that only the old item shows stay behind.
+        ItemMeta old = hasItemMeta() ? meta() : null;
+        type = next;
+        clearData();
+        if (old != null) {
+            meta = ItemMetaHandler.copyFor(old, next);
+            dirty = true;
+        }
+    }
+
+    // The item of a material. Blocks without an item have none.
+    private static Material itemOf(Material material) {
+        Material modern = material.isLegacy()
+                ? Bukkit.getUnsafe().fromLegacy(new MaterialData(material), true) : material;
+        return modern.isItem() ? modern : Material.AIR;
     }
 
     @Override
-    public ItemStack withType(Material type) {
+    public ItemStack withType(Material given) {
+        Preconditions.checkArgument(given != null, "Material cannot be null");
         MagnetiteItemStack copy = (MagnetiteItemStack) clone();
-        copy.type = Objects.requireNonNull(type, "type");
+        Material next = itemOf(given);
+        int id = next.isAir() ? -1 : GameData.get().itemId(next);
+        copy.settle();
+        if (id < 0 || copy.isEmpty()) {
+            copy.setType(next);
+            return copy;
+        }
+        // Every component moves to the new item.
+        byte[] components = copy.components();
+        ByteArrayOutputStream tail = new ByteArrayOutputStream();
+        ItemCodec.writeVarInt(tail, id);
+        int idLength = tail.size();
+        tail.write(components, 0, components.length);
+        copy.type = next;
+        copy.clearData();
+        copy.wire(tail.toByteArray(), idLength);
         return copy;
     }
 
@@ -220,7 +290,9 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public void setAmount(int amount) {
-        this.amount = amount;
+        if (!type.isAir()) {
+            this.amount = amount;
+        }
     }
 
     @Override
@@ -239,27 +311,40 @@ public final class MagnetiteItemStack extends ItemStack {
         return type.isAir() || amount <= 0;
     }
 
+    // The damage that breaks the item.
+    private int maxDamage() {
+        return ComponentStore.available() && components0().shown().get("minecraft:max_damage") instanceof Number most
+                ? most.intValue() : type.getMaxDurability();
+    }
+
     @Override
     public short getDurability() {
-        return meta() instanceof Damageable damageable ? (short) damageable.getDamage() : 0;
+        if (isEmpty()) {
+            return -1;
+        }
+        return meta() instanceof Damageable worn ? (short) Math.clamp(worn.getDamage(), 0, maxDamage()) : 0;
     }
 
     @Override
     public void setDurability(short durability) {
-        if (meta() instanceof Damageable damageable) {
-            damageable.setDamage(durability);
-            dirty = true;
+        if (!isEmpty()) {
+            int damage = Math.clamp(durability, 0, maxDamage());
+            if (meta() instanceof Damageable worn) {
+                worn.setDamage(damage);
+                dirty = true;
+            }
         }
     }
 
     @Override
-    public @Nullable MaterialData getData() {
-        return null;
+    public MaterialData getData() {
+        MaterialData given = data;
+        return given != null ? given : LegacyData.itemData(getType());
     }
 
     @Override
     public void setData(@Nullable MaterialData data) {
-        // Legacy material data has no meaning on modern stacks.
+        this.data = data;
     }
 
     // Enchantments
@@ -281,15 +366,19 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public void addUnsafeEnchantment(Enchantment ench, int level) {
-        meta().addEnchant(ench, level, true);
-        dirty = true;
+        if (!isEmpty()) {
+            meta().addEnchant(ench, level, true);
+            dirty = true;
+        }
     }
 
     @Override
     public int removeEnchantment(Enchantment ench) {
         int level = meta().getEnchantLevel(ench);
-        meta().removeEnchant(ench);
-        dirty = true;
+        if (level != 0) {
+            meta().removeEnchant(ench);
+            dirty = true;
+        }
         return level;
     }
 
@@ -309,7 +398,7 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public boolean editPersistentDataContainer(Consumer<PersistentDataContainer> consumer) {
-        ItemMetaHandler handler = ItemMetaHandler.of(meta());
+        ItemMetaHandler handler = isEmpty() ? null : ItemMetaHandler.of(meta());
         if (handler == null) {
             return false;
         }
@@ -328,7 +417,7 @@ public final class MagnetiteItemStack extends ItemStack {
         if (stack == this) {
             return true;
         }
-        if (stack.getType() != type) {
+        if (stack.getType() != getType()) {
             return false;
         }
         ItemStack raw = ItemCodec.unwrap(stack);
@@ -347,7 +436,7 @@ public final class MagnetiteItemStack extends ItemStack {
         if (mine != raw.hasItemMeta()) {
             return false;
         }
-        return !mine || Objects.equals(meta, raw.getItemMeta());
+        return !mine || Objects.equals(meta(), raw.getItemMeta());
     }
 
     // Writes changed meta into the codec bytes.
@@ -365,7 +454,7 @@ public final class MagnetiteItemStack extends ItemStack {
     @Override
     public int hashCode() {
         if (!ComponentStore.available()) {
-            return Objects.hash(type, amount, hasItemMeta() ? meta : null);
+            return Objects.hash(getType(), amount, hasItemMeta() ? meta() : null);
         }
         settle();
         int data = 0;
@@ -376,7 +465,7 @@ public final class MagnetiteItemStack extends ItemStack {
             }
             data += held.removed().hashCode();
         }
-        return Objects.hash(type, amount, data);
+        return Objects.hash(getType(), amount, data);
     }
 
     @Override
@@ -388,6 +477,7 @@ public final class MagnetiteItemStack extends ItemStack {
         copy.wireIdLength = wireIdLength;
         copy.wireType = wireType;
         copy.dirty = dirty;
+        copy.data = data == null ? null : data.clone();
         copy.snapshot = snapshot;
         copy.snapshotWire = snapshotWire;
         copy.snapshotType = snapshotType;
@@ -398,23 +488,55 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public String translationKey() {
-        String prefix = type.isItem() || !type.isBlock() ? "item" : "block";
-        return prefix + "." + type.getKey().getNamespace() + "." + type.getKey().getKey();
+        ItemType item = Objects.requireNonNull(getType().asItemType(), "an item");
+        return item.translationKey();
     }
 
     @Override
     public Component effectiveName() {
+        if (isEmpty()) {
+            return Component.empty();
+        }
+        return styledName().color(nameColor());
+    }
+
+    /** Returns the name with slanted letters when it is a custom one. */
+    Component styledName() {
+        Component name = Component.empty().append(plainName());
+        return customName() == null ? name : name.decorate(TextDecoration.ITALIC);
+    }
+
+    private @Nullable Component customName() {
+        return isEmpty() || !ComponentStore.available() ? null : getData(DataComponentTypes.CUSTOM_NAME);
+    }
+
+    /** Returns the color of the name. Enchantments make an item rarer. */
+    TextColor nameColor() {
+        ItemRarity rarity = ComponentStore.available() ? getData(DataComponentTypes.RARITY) : null;
+        if (rarity == null) {
+            rarity = ItemRarity.COMMON;
+        }
+        if (!meta().hasEnchants()) {
+            return rarity.color();
+        }
+        return (rarity == ItemRarity.RARE || rarity == ItemRarity.EPIC ? ItemRarity.EPIC : ItemRarity.RARE).color();
+    }
+
+    private Component plainName() {
         if (isEmpty() || !ComponentStore.available()) {
             return Component.translatable(translationKey());
         }
-        // A custom name.
-        Component custom = getData(DataComponentTypes.CUSTOM_NAME);
+        Component custom = customName();
         if (custom != null) {
             return custom;
         }
         WrittenBookContent book = getData(DataComponentTypes.WRITTEN_BOOK_CONTENT);
         if (book != null && !book.title().raw().isBlank()) {
             return Component.text(book.title().raw());
+        }
+        Component held = ItemNames.of(type.getKey().getKey(), translationKey(), components0().shown());
+        if (held != null) {
+            return held;
         }
         Component name = getData(DataComponentTypes.ITEM_NAME);
         return name == null ? Component.translatable(translationKey()) : name;
