@@ -1,7 +1,7 @@
 package dev.magnetite.bridge.world;
 
+import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
-import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,7 +10,7 @@ import org.bukkit.Raid;
 /** Which Rust world each player is in. Answers are cached for one tick. */
 public final class Worlds {
 
-    private record Entry(long tick, int world) {
+    private record Entry(long readAt, int world) {
     }
 
     private static final Map<Integer, Entry> CACHE = new ConcurrentHashMap<>();
@@ -28,14 +28,14 @@ public final class Worlds {
         if (!HostCall.available()) {
             return 0;
         }
-        long tick = Native.currentTick();
+        long now = Epoch.now();
         Entry known = CACHE.get(player);
-        if (known != null && known.tick() == tick) {
+        if (known != null && known.readAt() == now) {
             return known.world();
         }
         HostCall.Result r = HostCall.call(HostCall.PLAYER_WORLD, 0, new Wire.Writer().i32(player).toBytes());
         int world = r.ok() ? r.reader().i32() : 0;
-        CACHE.put(player, new Entry(tick, world));
+        CACHE.put(player, new Entry(now, world));
         return world;
     }
 

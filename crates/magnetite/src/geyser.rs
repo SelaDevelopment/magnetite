@@ -146,6 +146,7 @@ fn leak<A: ChunkAccess>(level: &GameLevel<'_, A>, mouth: Pos, fx: &mut Vec<Effec
                     ambient: true,
                     visible: true,
                     icon: true,
+                    hidden: None,
                 },
                 scale: 1.0,
                 source: None,

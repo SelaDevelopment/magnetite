@@ -146,8 +146,8 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
     }
 
     // The saved respawn point and death spot.
-    private @Nullable Location[] spots() {
-        Location[] out = new Location[2];
+    private @Nullable RespawnSpot[] spots() {
+        RespawnSpot[] out = new RespawnSpot[2];
         HostCall.Result r = HostCall.call(
                 HostCall.OFFLINE_PLAYER, 0, request(2).toBytes());
         if (!r.ok()) {
@@ -159,16 +159,10 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
                 continue;
             }
             World w = server.getWorld(NamespacedKey.fromString(in.text()));
-            int x = in.i32();
-            int y = in.i32();
-            int z = in.i32();
-            float yaw = 0;
-            if (i == 0) {
-                yaw = (float) Double.longBitsToDouble(in.i64());
-                in.i32();
-            }
+            RespawnSpot at = i == 0 ? RespawnSpot.read(in, w)
+                    : new RespawnSpot(new Location(w, in.i32(), in.i32(), in.i32()), false);
             if (w != null) {
-                out[i] = new Location(w, x, y, z, yaw, 0);
+                out[i] = at;
             }
         }
         return out;
@@ -185,14 +179,18 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         if (online != null) {
             return online.getRespawnLocation(loadLocationAndValidate);
         }
-        Location at = spots()[0];
-        return at == null ? null : at.add(0.5, 0.1, 0.5);
+        RespawnSpot at = spots()[0];
+        return at == null ? null : at.at(loadLocationAndValidate);
     }
 
     @Override
     public @Nullable Location getLastDeathLocation() {
         Player online = getPlayer();
-        return online != null ? online.getLastDeathLocation() : spots()[1];
+        if (online != null) {
+            return online.getLastDeathLocation();
+        }
+        RespawnSpot at = spots()[1];
+        return at == null ? null : at.block();
     }
 
     @Override

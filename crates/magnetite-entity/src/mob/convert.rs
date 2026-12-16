@@ -191,6 +191,7 @@ fn effect(name: &str, duration: i32) -> Option<EffectSpec> {
         ambient: false,
         visible: true,
         icon: true,
+        hidden: None,
     })
 }
 
@@ -537,8 +538,8 @@ impl<P> Entity<P> {
 
     /// A villager the zombie did not infect after all drops its loot.
     pub fn uninfected(&mut self, fx: &mut Vec<Effect>) {
-        if let Some((src, _)) = self.mob().and_then(|m| m.last_damage) {
-            self.drop_loot(&src, fx);
+        if let Some(estate) = self.m().estate.take() {
+            self.hand_down(*estate, fx);
         }
     }
 

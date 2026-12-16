@@ -951,8 +951,10 @@ impl<P> Entity<P> {
             fx.push(Effect::Spawn(Box::new(drop)));
         }
         let mut items = std::mem::take(&mut data.items);
-        self.unpack_items(&mut items, None, None);
-        self.drop_items(&items, fx);
+        if drops {
+            self.unpack_items(&mut items, None, None);
+            self.drop_items(&items, fx);
+        }
         data.items = vec![ItemStack::empty(); items.len()];
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
         self.discard(fx);

@@ -243,7 +243,7 @@ impl Game {
         }
         let mut keep_chance = if decay { 1.0 / radius } else { 1.0 };
         if ex.breaks_blocks
-            && let Some(v) = self.explode_event(&ex, &blocks_out)
+            && let Some(v) = self.explode_event(&ex, &blocks_out, keep_chance)
         {
             if v.cancelled() {
                 return false;
@@ -384,6 +384,7 @@ impl Game {
         &self,
         ex: &Explosion,
         blocks: &[[i32; 3]],
+        keep_chance: f32,
     ) -> Option<magnetite_jvm::events::Verdict> {
         crate::plugin_events::fire(magnetite_jvm::events::EXPLODE, |w| {
             let kind = ex
@@ -396,7 +397,8 @@ impl Game {
                 w.double(c);
             }
             w.double(f64::from(ex.power));
-            w.int(i32::from(ex.fire)).int(blocks.len() as i32);
+            w.int(i32::from(ex.fire)).double(f64::from(keep_chance));
+            w.int(blocks.len() as i32);
             for p in blocks {
                 w.int(p[0]).int(p[1]).int(p[2]);
             }

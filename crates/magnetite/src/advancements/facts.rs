@@ -77,7 +77,7 @@ impl EntF {
                 .iter()
                 .filter_map(|x| {
                     magnetite_data::registries::MOB_EFFECT
-                        .name(x.id as u32)
+                        .name(x.effect as u32)
                         .map(|n| (n.to_owned(), x.amplifier, x.duration))
                 })
                 .collect();

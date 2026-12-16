@@ -20,6 +20,10 @@ thread_local! {
     static GAME: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
     // The game for the whole tick.
     static TICKING: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
+    // True while plugin code runs that no game code waits for.
+    static FREE: Cell<bool> = const { Cell::new(false) };
+    // Plugin calls that keep their changes together.
+    static HELD: Cell<u32> = const { Cell::new(0) };
     // What holds the tile workers back while a stage runs.
     static STAGE: Cell<*const Lending> = const { Cell::new(std::ptr::null()) };
     static VIEW: Cell<View> = const { Cell::new(View::Closed) };
@@ -54,6 +58,52 @@ pub(crate) fn open(map: &ChunkMap) {
 /// Lets this thread read the nether and the end through the game until unbind.
 pub(crate) fn bind(game: &Game) {
     GAME.with(|g| g.set(game));
+}
+
+// Puts the marks of this thread back when dropped.
+struct Marks {
+    game: *const Game,
+    free: bool,
+    held: u32,
+}
+
+impl Marks {
+    fn set(game: *const Game, free: bool) -> Self {
+        Self {
+            game: GAME.with(|g| g.replace(game)),
+            free: FREE.with(|f| f.replace(free)),
+            held: HELD.with(|h| h.replace(0)),
+        }
+    }
+}
+
+impl Drop for Marks {
+    fn drop(&mut self) {
+        GAME.with(|g| g.set(self.game));
+        FREE.with(|f| f.set(self.free));
+        HELD.with(|h| h.set(self.held));
+    }
+}
+
+/// Runs plugin code that no game code waits for. Its changes land at once.
+pub(crate) fn plugin_code<R>(game: &Game, f: impl FnOnce() -> R) -> R {
+    let _marks = Marks::set(game, true);
+    f()
+}
+
+/// True while plugin changes may land at once.
+pub(crate) fn free() -> bool {
+    FREE.with(Cell::get) && HELD.with(Cell::get) == 0 && in_main_window()
+}
+
+/// Keeps plugin changes together until the matching release.
+pub(crate) fn hold() {
+    HELD.with(|h| h.set(h.get() + 1));
+}
+
+/// Ends one hold.
+pub(crate) fn release() {
+    HELD.with(|h| h.set(h.get().saturating_sub(1)));
 }
 
 /// Lets events on this thread read the game until the tick ends.
@@ -106,6 +156,13 @@ pub(crate) fn entity<R>(
     id: i32,
     f: impl FnOnce(&Game, &crate::game::GameEntity) -> R,
 ) -> Option<Option<R>> {
+    // An entity an event is about answers first.
+    let mut f = Some(f);
+    let lent = crate::lent::with(id, |e| game(|g| f.take().map(|f| f(g, e)))).flatten();
+    if let Some(r) = lent {
+        return Some(r);
+    }
+    let f = f?;
     let ticking = TICKING.with(Cell::get);
     if let (false, View::Lease(lease)) = (ticking.is_null(), VIEW.with(Cell::get)) {
         // Safe because the tick keeps the game in place and entity lookups are shared by all tiles.
@@ -131,6 +188,8 @@ pub(crate) fn game_mut<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     if game.is_null() {
         return None;
     }
+    // Plugin code the closure causes may not change what the closure works on.
+    let _marks = Marks::set(game, false);
     // Safe because plugin code runs on the Server thread in the main window that bound the game.
     Some(f(unsafe { &mut *game.cast_mut() }))
 }
@@ -264,11 +323,12 @@ fn roll_drops<A: crate::blocks::ChunkAccess>(
     pos: [i32; 3],
     tool: &magnetite_protocol::types::ItemStack,
     entity: Option<i32>,
+    shown: Option<u32>,
 ) -> Vec<magnetite_protocol::types::ItemStack> {
     use magnetite_block::Level;
     use magnetite_block::loot::{LootParams, drops_with};
-    let state = level.block(pos);
-    let be = level.block_entity(pos).cloned();
+    let state = shown.unwrap_or_else(|| level.block(pos));
+    let be = level.block_entity(pos).filter(|_| shown.is_none()).cloned();
     let params = LootParams {
         tool: (!tool.is_empty()).then_some(tool),
         entity,
@@ -278,12 +338,13 @@ fn roll_drops<A: crate::blocks::ChunkAccess>(
     drops_with(level, state, pos, &params)
 }
 
-/// Rolls the drops of a block for a tool and the entity that breaks it. Outside the main window every write is discarded.
+/// Rolls the drops of a block for a tool and the entity that breaks it. A shown state replaces the one in the world. Outside the main window every write is discarded.
 pub(crate) fn drops(
     dim: u8,
     pos: [i32; 3],
     tool: &magnetite_protocol::types::ItemStack,
     entity: Option<i32>,
+    shown: Option<u32>,
 ) -> Option<Vec<magnetite_protocol::types::ItemStack>> {
     let game = GAME.with(Cell::get);
     if game.is_null() {
@@ -292,13 +353,14 @@ pub(crate) fn drops(
         with_chunk(dim, [pos[0] >> 4, pos[2] >> 4], |_| ()).ok()?;
         let mut out = crate::blocks::BlockOut::default();
         let mut level = crate::blocks::GameLevel::new(&mut chunks, info, 0x5eed, &mut out);
-        return Some(roll_drops(&mut level, pos, tool, entity));
+        return Some(roll_drops(&mut level, pos, tool, entity, shown));
     }
     // Safe because plugin code runs on the Server thread in the main window that bound the game.
+    let _marks = Marks::set(game, false);
     let game = unsafe { &mut *game.cast_mut() };
     game.with_dim(dim, |g| {
         g.ensure_chunk(ChunkPos::new(pos[0] >> 4, pos[2] >> 4));
-        g.with_level(|level| roll_drops(level, pos, tool, entity))
+        g.with_level(|level| roll_drops(level, pos, tool, entity, shown))
     })
 }
 

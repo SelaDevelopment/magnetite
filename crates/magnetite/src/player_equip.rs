@@ -114,6 +114,10 @@ pub(crate) fn packet(e: &mut GameEntity) -> (Option<Arc<Vec<u8>>>, bool) {
         return (p.equip.packet.clone(), false);
     }
     let now = now.map(ItemStack::clone);
+    p.host
+        .worn_extra
+        .lock()
+        .clone_from_slice(&p.menus.worn_extra);
     let changed = p.equip.seen.is_some();
     // A player with nothing on needs no packet until that changes.
     p.equip.packet = (changed || now.iter().any(|s| !s.is_empty())).then(|| {

@@ -1447,12 +1447,16 @@ class BridgeHarnessTest {
     @SuppressWarnings({"deprecation", "removal"})
     void worldInfoComesFromRust() throws Exception {
         World world = Bukkit.getWorlds().getFirst();
-        assertEquals(24_000, world.getFullTime());
+        assertEquals(24_000, world.getGameTime());
+        assertEquals(6_000, world.getFullTime());
         assertEquals(6_000, world.getTime());
         assertEquals(12345, world.getSeed());
         assertEquals(Difficulty.NORMAL, world.getDifficulty());
         assertEquals(64, world.getSpawnLocation().getBlockY());
-        world.setTime(13_000);
+        onServer(() -> {
+            world.setTime(13_000);
+            return null;
+        });
         assertEquals(13_000, FakeRust.WORLD[Abi.WORLD_DAY_TIME]);
         assertEquals(13_000, world.getTime());
         world.setStorm(true);
@@ -1474,7 +1478,10 @@ class BridgeHarnessTest {
         assertTrue(world.isChunkLoaded(2, -2));
         assertFalse(world.isChunkLoaded(3, 0));
 
-        world.setTime(6_000);
+        onServer(() -> {
+            world.setTime(6_000);
+            return null;
+        });
         world.setDifficulty(Difficulty.NORMAL);
         world.setSpawnLocation(new Location(world, 0, 64, 0));
         world.setWeatherDuration(0);

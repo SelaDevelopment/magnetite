@@ -122,6 +122,33 @@ pub fn is_solid(state: u32) -> bool {
     flags(state) & SOLID != 0
 }
 
+/// True when the collision shape fills one face completely. Faces count down, up, north, south, west and east.
+pub fn face_full(state: u32, face: u8) -> bool {
+    let boxes = collision_boxes(state);
+    let (depth, across, along) = match face {
+        0 | 1 => (1, 0, 2),
+        2 | 3 => (2, 0, 1),
+        _ => (0, 2, 1),
+    };
+    let far = face % 2 == 1;
+    (0..256).all(|i| {
+        let (u, v) = (
+            (f64::from(i % 16) + 0.5) / 16.0,
+            (f64::from(i / 16) + 0.5) / 16.0,
+        );
+        boxes.iter().any(|b| {
+            let touches = if far {
+                b[depth + 3] >= 1.0
+            } else {
+                b[depth] <= 0.0
+            };
+            touches
+                && (b[across]..=b[across + 3]).contains(&u)
+                && (b[along]..=b[along + 3]).contains(&v)
+        })
+    })
+}
+
 /// True if the state renders as a full opaque cube.
 pub fn is_solid_render(state: u32) -> bool {
     flags(state) & SOLID_RENDER != 0

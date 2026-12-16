@@ -7,7 +7,7 @@ use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
 use crossbeam::queue::SegQueue;
 use magnetite_chunkgen::ChunkGen;
-use magnetite_command::{Dispatcher, GameMode, Lists, WorldState};
+use magnetite_command::{Dispatcher, GameMode, Lists, ModeChange, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
 use magnetite_entity::birth::SpawnReason;
@@ -23,9 +23,9 @@ use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos};
 use magnetite_net::{Burst, Join, Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
-    self, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition, SetChunkCacheCenter,
-    SetChunkCacheRadius, SetDefaultSpawnPosition, SetEntityData, SetSimulationDistance, SpawnInfo,
-    SystemChat,
+    self, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition, PlayerRotation,
+    SetChunkCacheCenter, SetChunkCacheRadius, SetDefaultSpawnPosition, SetEntityData,
+    SetSimulationDistance, SpawnInfo, SystemChat,
 };
 use magnetite_protocol::types::{BlockPos, DataValue, GlobalPos, ItemStack, MetaValue, PosMoveRot};
 use magnetite_text::{Component, NamedColor};
@@ -94,6 +94,11 @@ pub(crate) type GameEntity = Entity<PlayerSim>;
 
 /// Moves a player and tells its client.
 pub(crate) fn teleport(e: &mut GameEntity, to: [f64; 3]) {
+    teleport_keeping(e, to, 0);
+}
+
+/// Moves a player while the client keeps what the relative flags name.
+pub(crate) fn teleport_keeping(e: &mut GameEntity, to: [f64; 3], relative: i32) {
     e.pos = Vec3::from_array(to);
     let (yaw, pitch) = (e.yaw, e.pitch);
     let Some(p) = e.player_mut() else {
@@ -111,7 +116,7 @@ pub(crate) fn teleport(e: &mut GameEntity, to: [f64; 3]) {
             pitch,
             ..Default::default()
         },
-        relative: 0,
+        relative,
     });
 }
 
@@ -138,6 +143,8 @@ pub(crate) struct Shared<'a> {
     pub pois: &'a crate::poi::PoiIndex,
     /// Teams of the scoreboard.
     pub scoreboard: &'a magnetite_command::score::Scoreboard,
+    /// State plugins share with the game.
+    pub host: &'a GameHost,
 }
 
 pub(crate) struct Game {
@@ -168,6 +175,8 @@ pub(crate) struct Game {
     // Views by area for chunk packets.
     pub(crate) view_grid: parking_lot::Mutex<Option<crate::area::ViewGrid>>,
     pub(crate) tab_removes: Vec<(i32, uuid::Uuid)>,
+    /// Block changes of plugins that still need light and packets.
+    pub(crate) gathered: crate::settle::Gathered,
     // Encoded tab list entries of the online players.
     pub(crate) tab: crate::tablist::TabCache,
     pub(crate) load_requests: Mutex<HashSet<ChunkPos>>,
@@ -392,6 +401,7 @@ impl Game {
             tab_adds: Vec::new(),
             view_grid: parking_lot::Mutex::new(None),
             tab_removes: Vec::new(),
+            gathered: Default::default(),
             tab: Default::default(),
             load_requests: Mutex::new(HashSet::new()),
             tile_out: Mutex::new(Vec::new()),
@@ -524,7 +534,9 @@ impl Game {
             .host
             .command_roots
             .set(self.dispatcher.roots().to_vec());
-        let started = Bridge::start(&config, self.host.clone());
+        let host = self.host.clone();
+        let started = crate::world_access::plugin_code(self, || Bridge::start(&config, host));
+        self.send_gathered();
         crate::world_access::unbind();
         match started {
             Ok(b) => {
@@ -679,9 +691,10 @@ impl Game {
             std::thread::sleep(STEP);
             if crate::plugin_packets::take_waiting() {
                 crate::world_access::bind(self);
-                if let Some(b) = &self.bridge {
+                if let Some(b) = self.bridge {
                     crate::plugin_hooks::flush();
-                    b.run_tasks(-1);
+                    crate::world_access::plugin_code(self, || b.run_tasks(-1));
+                    self.send_gathered();
                 }
                 crate::world_access::unbind();
             }
@@ -709,6 +722,7 @@ impl Game {
             .tick
             .store(self.plugin_tick() as i64, Ordering::Relaxed);
         self.plugin_tasks();
+        self.send_gathered();
         crate::world_access::unbind();
     }
 
@@ -719,9 +733,10 @@ impl Game {
 
     /// Runs the plugin scheduler for one tick.
     fn plugin_tasks(&mut self) {
-        if let Some(b) = &self.bridge {
+        if let Some(b) = self.bridge {
             crate::plugin_hooks::flush();
-            b.run_tasks(self.plugin_tick() as i64);
+            let tick = self.plugin_tick() as i64;
+            crate::world_access::plugin_code(self, || b.run_tasks(tick));
         }
     }
 
@@ -764,6 +779,7 @@ impl Game {
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
                 scoreboard: &self.world.cmd.scoreboard,
+                host: &self.host,
             };
             let native = self.native.clone();
             let stage = |lease: &mut TileLease<'_>| {
@@ -796,6 +812,7 @@ impl Game {
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
                 scoreboard: &self.world.cmd.scoreboard,
+                host: &self.host,
             };
             if self.world.cmd.tick.runs {
                 let native = self.native.clone();
@@ -832,6 +849,7 @@ impl Game {
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
                 scoreboard: &self.world.cmd.scoreboard,
+                host: &self.host,
             };
             if self.world.cmd.tick.runs {
                 let native = self.native.clone();
@@ -1280,6 +1298,7 @@ impl Game {
         let chunk = e.chunk;
         self.ensure_chunk(chunk);
         crate::villagers::finalize_type(self, &mut e);
+        self.view_blocks(|v| e.place_boat(v));
         if e.kind.name == "minecraft:ender_pearl" {
             self.store.pearls.insert(id);
         }
@@ -1326,6 +1345,13 @@ impl Game {
     pub(crate) fn remove_entity_as(&mut self, id: i32, destroyed: bool) {
         if self.entities.get(id).is_none_or(|e| e.is_player()) {
             return;
+        }
+        if destroyed {
+            let mut fx = Vec::new();
+            if let Some(e) = self.entities.get_mut(id) {
+                e.spill_chest(&mut fx);
+            }
+            self.apply_effects(fx);
         }
         self.tell_removed(id);
         self.host.sight.forget(id);
@@ -1398,6 +1424,7 @@ impl Game {
                 Effect::Spawn(e) => {
                     self.add_entity(spawned(*e));
                 }
+                Effect::Toss { player, item } => self.toss(player, *item),
                 Effect::Remove(id) => self.remove_entity(id),
                 Effect::Hurt {
                     target,
@@ -1430,7 +1457,9 @@ impl Game {
                 } => self.adv_trigger(player, trigger, args),
                 Effect::Ignite { target, seconds } => crate::combat::ignite(self, target, seconds),
                 Effect::Vehicle(op) => crate::vehicles::apply(self, op),
-                Effect::MobEffect(e) => crate::vehicles::potions::apply_effect(self, e),
+                Effect::MobEffect(e) => {
+                    crate::vehicles::potions::apply_effect(self, e);
+                }
                 Effect::Splash(h) => crate::vehicles::potions::splash(self, *h),
                 Effect::Tracking { id, packet } => self.outbox.push(Outgoing::Tracking(id, packet)),
                 Effect::Sound { pos, packet } => self.outbox.push(Outgoing::Sound(pos, packet)),
@@ -1489,12 +1518,11 @@ impl Game {
         let saved = self.store.read_player(link.uuid());
         self.host.load_pdc(link.uuid(), saved.as_ref());
         // A forced game mode wins over the saved one.
-        let mode = self.forced_game_mode().unwrap_or_else(|| {
-            saved
-                .as_ref()
-                .and_then(crate::storage::saved_game_mode)
-                .unwrap_or(self.world.default_game_mode)
-        });
+        let usual_mode = saved
+            .as_ref()
+            .and_then(crate::storage::saved_game_mode)
+            .unwrap_or(self.world.default_game_mode);
+        let mut mode = self.forced_game_mode().unwrap_or(usual_mode);
         let usual = self.saved_place(saved.as_ref());
         let mut place = place.unwrap_or(usual);
         let start = place.pos;
@@ -1517,8 +1545,14 @@ impl Game {
             self.closed(&link.profile, link.addr);
             return;
         }
+        if mode != usual_mode
+            && crate::life_events::game_mode(id, mode, "DEFAULT_GAMEMODE") != ModeChange::Done
+        {
+            mode = usual_mode;
+            hp.change_mode(mode);
+        }
         place = self.join_place(id, place);
-        let moved = place != usual;
+        let moved = saved.is_none() || place != usual;
         let start = place.pos;
         let dim = u8::try_from(place.world)
             .ok()
@@ -1714,8 +1748,8 @@ impl Game {
         if self.native.is_active() {
             self.native.join_pre(id);
         }
-        if java_owns_message && let Some(b) = &self.bridge {
-            b.player_join(id);
+        if java_owns_message && let Some(b) = self.bridge {
+            crate::world_access::plugin_code(self, || b.player_join(id));
         }
         if self.native.is_active() {
             self.native.join_post(id);
@@ -1734,8 +1768,8 @@ impl Game {
             crate::containers::quit_event(id, e);
         }
         let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Quit));
-        if java_owns_message && let Some(b) = &self.bridge {
-            b.player_quit(id);
+        if java_owns_message && let Some(b) = self.bridge {
+            crate::world_access::plugin_code(self, || b.player_quit(id));
         }
         self.host.players.write().remove(&id);
         self.host.positions.write().remove(&id);
@@ -1920,11 +1954,10 @@ impl Game {
                 continue;
             }
             self.begin_signed(id, &cmd);
-            if self
-                .bridge
-                .as_ref()
-                .is_some_and(|b| b.player_command(id, &cmd))
-            {
+            let ran = self.bridge.is_some_and(|b| {
+                crate::world_access::plugin_code(self, || b.player_command(id, &cmd))
+            });
+            if ran {
                 continue;
             }
             if cmd == "jvmbench" && self.is_owner(id) {
@@ -2076,6 +2109,24 @@ impl Game {
         true
     }
 
+    /// Ends the life of a mob whose health a plugin took away.
+    pub(crate) fn die(&mut self, id: i32) {
+        let Some(e) = self.entities.get_mut(id).filter(|e| e.mob().is_some()) else {
+            self.kill(id);
+            return;
+        };
+        if !e.is_alive() {
+            return;
+        }
+        let mut fx = Vec::new();
+        e.die_at_once(&mut fx);
+        let state = e.pub_state();
+        if let Some(p) = self.entities.published(id) {
+            p.publish(&state);
+        }
+        self.apply_effects(fx);
+    }
+
     /// Feet position, yaw and pitch of a player or any other entity.
     pub(crate) fn entity_location(&self, id: i32) -> Option<[f64; 5]> {
         let s = self.entities.published(id)?.read();
@@ -2085,7 +2136,16 @@ impl Game {
     // Applies teleports requested by plugins. Runs in P5 with the world paused.
     pub(crate) fn apply_teleports(&mut self) {
         let pending = std::mem::take(&mut *self.host.pending.lock());
-        for (id, pos) in pending {
+        for (id, pos, keep) in pending {
+            let to = Vec3::new(pos[0], pos[1], pos[2]);
+            let turned = self
+                .entities
+                .get(id)
+                .filter(|e| e.vehicle.is_some())
+                .map(|e| e.pos == to);
+            if turned == Some(false) {
+                crate::vehicles::unseat(self, id);
+            }
             let target = ChunkPos::of_block(pos[0], pos[2]);
             self.ensure_chunk(target);
             let Some(e) = self.entities.get_mut(id) else {
@@ -2096,7 +2156,20 @@ impl Game {
             e.yaw = pos[3] as f32;
             e.pitch = pos[4] as f32;
             e.head_yaw = e.yaw;
-            teleport(e, [pos[0], pos[1], pos[2]]);
+            if turned == Some(true) {
+                // A rider keeps its seat when it only turns.
+                let (yaw, pitch) = (e.yaw, e.pitch);
+                if let Some(p) = e.player_mut() {
+                    p.link.send(&PlayerRotation {
+                        yaw,
+                        relative_yaw: false,
+                        pitch,
+                        relative_pitch: false,
+                    });
+                }
+            } else {
+                teleport_keeping(e, to.to_array(), keep);
+            }
             let state = e.pub_state();
             if let Some(p) = self.entities.published(id) {
                 p.publish(&state);
@@ -2149,6 +2222,13 @@ impl Game {
                         } else {
                             e.equipment_packet()
                         };
+                        let (attributes, changed) = match e.player_mut() {
+                            Some(p) => p
+                                .survival
+                                .attrs
+                                .watched(id, magnetite_entity::player_default),
+                            None => e.attribute_packets(),
+                        };
                         let stand = e.stand_slots(false);
                         if !stand.is_empty() {
                             let packet = magnetite_protocol::packets::play::SetEquipment {
@@ -2186,10 +2266,14 @@ impl Game {
                             vehicle: e.vehicle,
                             pairing: tracker.pairing(),
                             updates: Burst::new(),
+                            attributes,
                             equip: equip.0,
                         };
                         let mut updates = Burst::new();
                         tracker.send_changes(&snap, &mut updates);
+                        if let Some(b) = &changed {
+                            updates.push_shared(b);
+                        }
                         if equip.1
                             && let Some(b) = &snap.equip
                         {
@@ -2478,6 +2562,11 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     }
     for (id, (target, hand, at)) in interacts {
         let known = crate::bosses::part_owner(shared, target);
+        if let Some(p) = unsafe { shared.entities.get_shared(id) }
+            && !crate::player_events::may_click(shared, p, known)
+        {
+            continue;
+        }
         if shared.entities.published(known).is_none() {
             crate::player_events::use_unknown(id, target, hand, Some(at));
             continue;
@@ -2489,16 +2578,14 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         {
             continue;
         }
-        let stand = crate::player_events::is_armor_stand(shared, target);
-        let mode = if stand {
-            crate::player_events::UseMode::At
-        } else {
-            crate::player_events::UseMode::Both
-        };
-        if crate::player_events::interact_entity(id, target, hand, at, mode) {
-            if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
+        let refused = crate::player_events::interact_entity(id, target, hand, at);
+        if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
+            crate::plugins::adopt_player(shared.host, p);
+            if refused {
                 crate::player_events::resync_hands(p);
             }
+        }
+        if refused {
             continue;
         }
         if hand != 0 {
@@ -2536,28 +2623,11 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 note(p);
                 continue;
             }
-            if !stand && crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
+            if crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
                 note(p);
                 continue;
             }
             if crate::vehicles::interact(lease, shared, id, p, target, &mut out) {
-                note(p);
-                continue;
-            }
-            // A stand that passed gets the plain event before the item use.
-            if stand
-                && crate::player_events::interact_entity(
-                    id,
-                    target,
-                    0,
-                    at,
-                    crate::player_events::UseMode::Plain,
-                )
-            {
-                crate::player_events::resync_hands(p);
-                continue;
-            }
-            if stand && crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
                 note(p);
                 continue;
             }
@@ -2693,7 +2763,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 let mode = GameMode::from_id(c.mode as u8).unwrap_or(GameMode::Survival);
                 shared
                     .commands
-                    .push((id, format!("gamemode {}", mode.name())));
+                    .push((id, format!("\u{1}gamemode {}", mode.name())));
             }
             play::Inbound::PlayerCommand { action, data } if crate::player_events::ready(e) => {
                 // Riding jumps and the mount inventory go to the vehicle in the players stage.
@@ -2707,21 +2777,14 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     ));
                 }
                 // Vanilla action ids one and two start and stop sprinting.
-                if let Some(p) = e.player_mut() {
-                    let veto = matches!(action, 1 | 2)
-                        && crate::plugin_events::toggle(
-                            magnetite_jvm::events::TOGGLE_SPRINT,
-                            id,
-                            action == 1,
-                        );
-                    if !veto {
-                        match action {
-                            1 => p.sprinting = true,
-                            2 => p.sprinting = false,
-                            _ => {}
-                        }
-                        p.host.set_flag(flag::SPRINTING, p.sprinting);
-                    }
+                if matches!(action, 1 | 2)
+                    && !crate::plugin_events::toggle(
+                        magnetite_jvm::events::TOGGLE_SPRINT,
+                        id,
+                        action == 1,
+                    )
+                {
+                    crate::survival::set_sprinting(e, action == 1);
                 }
                 if action == 6 {
                     // Start fall flying when a glider allows it.

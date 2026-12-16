@@ -199,22 +199,22 @@ public final class MagnetiteBlock extends AbstractBlock {
 
     @Override
     public boolean breakNaturally() {
-        return breakNaturally(null, true, true, true);
+        return breakNaturally(null, false, false, false);
     }
 
     @Override
     public boolean breakNaturally(ItemStack tool) {
-        return breakNaturally(tool, true, true, true);
+        return breakNaturally(tool, false, false, false);
     }
 
     @Override
     public boolean breakNaturally(boolean triggerEffect, boolean dropExperience) {
-        return breakNaturally(null, triggerEffect, dropExperience, true);
+        return breakNaturally(null, triggerEffect, dropExperience, false);
     }
 
     @Override
     public boolean breakNaturally(ItemStack tool, boolean triggerEffect, boolean dropExperience) {
-        return breakNaturally(tool, triggerEffect, dropExperience, true);
+        return breakNaturally(tool, triggerEffect, dropExperience, false);
     }
 
     @Override
@@ -223,9 +223,10 @@ public final class MagnetiteBlock extends AbstractBlock {
         if (isEmpty()) {
             return false;
         }
-        byte[] item = ItemCodec.encode(tool);
-        return HostCall.call(HostCall.BLOCK_BREAK, world.rustId(),
-                new Wire.Writer().i32(x).i32(y).i32(z).bytes(item).i32(1).toBytes()).ok();
+        int how = (triggerEffect ? 1 : 0) | (dropExperience ? 2 : 0) | (forceEffect ? 4 : 0) | (tool != null ? 8 : 0);
+        HostCall.Result r = HostCall.call(HostCall.BLOCK_BREAK, world.rustId(),
+                new Wire.Writer().i32(x).i32(y).i32(z).bytes(ItemCodec.encode(tool)).i32(how).toBytes());
+        return r.ok() && r.reader().i32() != 0;
     }
 
     @Override

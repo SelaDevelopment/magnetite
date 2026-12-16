@@ -2,15 +2,17 @@ use super::encode;
 use super::voice::Voice;
 use crate::entity::{Body, DamageSource, Effect, Entity, Kill, Level};
 use crate::entity_hooks::{self, Push};
+use crate::hit::{HitMath, Plating};
 use crate::item::new_item;
 use crate::loot::LootContext;
 use crate::math::{Aabb, Vec3, mth};
+use crate::passing::{DeathCry, Estate, Passing, thorns_sound};
 use crate::physics::BlockView;
 use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_data::blocks;
 use magnetite_data::entity_data::{entity, living_entity};
 use magnetite_protocol::packets::play::DamageEvent;
-use magnetite_protocol::types::MetaValue;
+use magnetite_protocol::types::{ItemStack, MetaValue};
 
 // Clamped friction with a modifier.
 fn modified_friction(friction: f32, modifier: f32) -> f32 {
@@ -290,25 +292,31 @@ impl<P> Entity<P> {
         let Some(hooks) = hooks else {
             return self.hurt_inner(src, amount, tick, fx);
         };
-        if self.mob().is_some() && self.ignores_hit(src, amount) {
-            return false;
+        let facts = self.hurt_facts();
+        let mut amount = amount;
+        // A mob asks once it knows what stands between the hit and its health.
+        if self.mob().is_none() {
+            match crate::lend(self, || (hooks.damage)(&facts, src, amount, None)) {
+                Some(parts) => amount = parts.dealt(),
+                None => return false,
+            }
         }
-        let facts = crate::entity::HurtFacts {
-            id: self.id,
-            uuid: self.uuid,
-            kind: self.kind.name,
-            pos: self.pos,
-            health: self.mob().map_or(0.0, |m| m.health),
-        };
-        let Some(amount) = (hooks.damage)(&facts, src, amount) else {
-            return false;
-        };
         let was_alive = self.is_alive();
         let hit = self.hurt_inner(src, amount, tick, fx);
         if was_alive && !self.is_alive() {
             (hooks.death)(&facts, src);
         }
         hit
+    }
+
+    pub(crate) fn hurt_facts(&self) -> crate::entity::HurtFacts {
+        crate::entity::HurtFacts {
+            id: self.id,
+            uuid: self.uuid,
+            kind: self.kind.name,
+            pos: self.pos,
+            health: self.mob().map_or(0.0, |m| m.health),
+        }
     }
 
     fn hurt_inner(
@@ -378,15 +386,14 @@ impl<P> Entity<P> {
             .set(living_entity::DATA_HEALTH_ID.index, MetaValue::Float(h));
     }
 
-    // The size of a hit before armor.
-    fn hit_size(&mut self, src: &DamageSource, amount: f32) -> f32 {
+    // Damage of a hit before anything else counts.
+    fn raw_damage(&mut self, amount: f32) -> f32 {
         let amount = self.armadillo_damage(amount);
         let amount = if amount.is_finite() {
             amount.max(0.0)
         } else {
             f32::MAX
         };
-        let amount = amount * super::frost::freeze_damage_scale(self.kind.id, src);
         if self.is_dragon() {
             self.dragon_damage(amount)
         } else {
@@ -394,27 +401,66 @@ impl<P> Entity<P> {
         }
     }
 
-    // True while the last hit protects the mob from one of this size.
-    fn still_safe(&mut self, src: &DamageSource, size: f32) -> bool {
+    // What stands between a hit and the health of this mob.
+    fn hit_math(&mut self, src: &DamageSource) -> HitMath {
         let immunity = self.max_no_damage_ticks();
         let m = self.m();
-        m.damage_cooldown as f32 > immunity as f32 / 2.0
-            && !src.bypasses_cooldown
-            && size <= m.last_hurt
+        let fresh = m.damage_cooldown as f32 > immunity as f32 / 2.0;
+        let last = (fresh && !src.bypasses_cooldown).then_some(m.last_hurt);
+        let helmet = if self.equipment(super::equip::HEAD).is_empty() {
+            1.0
+        } else {
+            0.75
+        };
+        let armored = !src.is("minecraft:bypasses_armor") && !self.is_dragon();
+        let plating = armored.then(|| {
+            let (armor, toughness) = self.armor_stats();
+            let (scale, shift) = self.weapon_armor(src);
+            Plating {
+                armor,
+                toughness,
+                scale,
+                shift,
+            }
+        });
+        let magical = !src.is("minecraft:bypasses_effects");
+        let resists = magical && !src.is("minecraft:bypasses_resistance");
+        let enchanted = magical && !src.is("minecraft:bypasses_enchantments");
+        HitMath {
+            last,
+            freezing: src
+                .is("minecraft:is_freezing")
+                .then(|| super::frost::freeze_damage_scale(self.kind.id, src)),
+            helmet: src.is("minecraft:damages_helmet").then_some(helmet),
+            block: None,
+            plating,
+            resistance: if resists {
+                self.mob_effect_level("resistance")
+            } else {
+                0
+            },
+            protection: if enchanted {
+                self.enchant_protection(src)
+            } else {
+                0.0
+            },
+            magic: self.magic_share(src),
+            absorption: self.absorption(),
+        }
     }
 
-    /// True for a hit that does nothing. Plugins never hear of it.
-    pub(crate) fn ignores_hit(&mut self, src: &DamageSource, amount: f32) -> bool {
-        if self.removed || self.m().is_dead_or_dying() {
-            return true;
+    // Witches shrug off most magic and all of their own.
+    fn magic_share(&self, src: &DamageSource) -> f32 {
+        if self.kind.name != "minecraft:witch" {
+            return 1.0;
         }
-        let m = self.m();
-        let safe = m.invulnerable || m.invulnerable_time > 0;
-        if safe && !src.is("minecraft:bypasses_invulnerability") && !src.creative {
-            return true;
+        if src.attacker == Some(self.id) {
+            0.0
+        } else if src.is("minecraft:witch_resistant_to") {
+            0.15
+        } else {
+            1.0
         }
-        let size = self.hit_size(src, amount);
-        self.enchant_immune(src) || self.still_safe(src, size)
     }
 
     fn hurt_mob(
@@ -444,6 +490,9 @@ impl<P> Entity<P> {
         if self.enchant_immune(src) {
             return false;
         }
+        if src.is("minecraft:is_fire") && self.has_mob_effect("fire_resistance") {
+            return false;
+        }
         if self.kind.name == "minecraft:warden" && self.warden_hurt_note(src) {
             return false;
         }
@@ -454,7 +503,6 @@ impl<P> Entity<P> {
             self.silverfish_hurt_note(src);
         }
         self.wake_bat();
-        self.stand_when_hurt();
         if self.kind.name == "minecraft:creaking"
             && let Some(r) = self.creaking_hurt(src, fx)
         {
@@ -469,55 +517,39 @@ impl<P> Entity<P> {
             return false;
         }
         self.m().no_action_time = 0;
-        let size = self.hit_size(src, amount);
-        if self.still_safe(src, size) {
+        let raw = self.raw_damage(amount);
+        let math = self.hit_math(src);
+        if math.safe(raw) {
             return false;
         }
-        let immunity = self.max_no_damage_ticks();
-        let (full, amount) = {
-            let m = self.m();
-            let last = std::mem::replace(&mut m.last_hurt, size);
-            if m.damage_cooldown as f32 > immunity as f32 / 2.0 && !src.bypasses_cooldown {
-                (false, size - last)
-            } else {
-                m.damage_cooldown = immunity;
-                m.hurt_time = 10;
-                (true, size)
+        let parts = match crate::entity::hurt_hooks() {
+            Some(hooks) => {
+                let facts = self.hurt_facts();
+                let asked = crate::lend(self, || (hooks.damage)(&facts, src, raw, Some(&math)));
+                let Some(parts) = asked else {
+                    return false;
+                };
+                parts
             }
+            None => math.parts(raw),
         };
+        self.stand_when_hurt();
+        let (size, full) = (parts.size(), math.last.is_none());
+        let immunity = self.max_no_damage_ticks();
+        let m = self.m();
+        m.last_hurt = size;
+        if full {
+            m.damage_cooldown = immunity;
+            m.hurt_time = 10;
+        }
         // Wolf armor takes the whole hit before any armor math.
         let absorbed = self.wolf_armor_absorbs(src);
-        let amount = if absorbed || src.is("minecraft:bypasses_armor") || self.is_dragon() {
-            amount
-        } else {
-            let (armor, tough) = self.armor_stats();
-            let a = (armor / 5.0)
-                .max(armor - amount / (2.0 + tough / 4.0))
-                .clamp(0.0, 20.0);
-            amount * (1.0 - self.weapon_armor(src, a / 25.0))
-        };
-        // Protection enchantments on worn gear.
-        let dealt = if absorbed
-            || amount <= 0.0
-            || src.is("minecraft:bypasses_effects")
-            || src.is("minecraft:bypasses_enchantments")
-        {
-            amount
-        } else {
-            let points = self.enchant_protection(src);
-            if points > 0.0 {
-                amount * (1.0 - points.clamp(0.0, 20.0) / 25.0)
-            } else {
-                amount
-            }
-        };
         let hp_before = self.m().health;
         if absorbed {
-            self.wolf_armor_hurt(dealt, fx);
+            self.wolf_armor_hurt(parts.on_armor(), fx);
         } else {
-            // Absorption takes the hit first.
-            let dealt = self.absorb_damage(dealt);
-            let h = self.m().health - dealt;
+            self.lose_absorption(parts.absorbed());
+            let h = self.m().health - parts.dealt();
             self.set_health(h);
         }
         self.armadillo_hurt(src, fx);
@@ -571,10 +603,7 @@ impl<P> Entity<P> {
         self.wither_hurt();
         self.maybe_play_dead();
         if self.m().is_dead_or_dying() && !self.totem_saves(src, fx) {
-            if full {
-                self.cry(Voice::Death, fx);
-            }
-            self.die(src, fx);
+            self.die(src, full, fx);
         } else if full {
             self.m().ambient_sound_time = -self.ambient_interval();
             if absorbed {
@@ -583,6 +612,7 @@ impl<P> Entity<P> {
             } else {
                 self.cry(Voice::Hurt, fx);
             }
+            self.pricked(src, fx);
         }
         true
     }
@@ -625,9 +655,24 @@ impl<P> Entity<P> {
         self.needs_sync = true;
     }
 
-    pub(super) fn die(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
-        if self.removed || self.m().dead {
+    // The extra sound of thorns.
+    fn pricked(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
+        const HOSTILE: i32 = 5;
+        if self.is_silent() {
             return;
+        }
+        if let Some(packet) = thorns_sound(src, HOSTILE, self.pos, 0) {
+            fx.push(Effect::Sound {
+                pos: self.pos,
+                packet,
+            });
+        }
+    }
+
+    /// Ends a life. A loud death plays its sound. False when a listener saved the mob.
+    pub(super) fn die(&mut self, src: &DamageSource, loud: bool, fx: &mut Vec<Effect>) -> bool {
+        if self.removed || self.m().dead {
+            return true;
         }
         let mut kill = Kill {
             victim: self.id,
@@ -638,23 +683,33 @@ impl<P> Entity<P> {
             message: None,
         };
         if self.is_dragon() {
+            if loud {
+                self.cry(Voice::Death, fx);
+            }
             fx.push(Effect::Killed(Box::new(kill)));
             self.dragon_dies();
-            return;
+            return true;
         }
         self.m().dead = true;
+        let Some(estate) = self.last_will(src, loud, fx) else {
+            self.m().dead = false;
+            return false;
+        };
         self.sniffer_died();
         self.villager_died(fx);
         // A zombie may infect a villager.
         let at = fx.len();
-        let drops = !self.zombie_kill(src, fx);
-        kill.drops = drops;
+        kill.drops = !self.zombie_kill(src, fx);
+        let drops = kill.drops;
         fx.insert(at, Effect::Killed(Box::new(kill)));
         if drops {
-            self.drop_loot(src, fx);
+            self.hand_down(estate, fx);
+        } else {
+            self.m().estate = Some(Box::new(estate));
         }
         self.broadcast_event(3, fx);
         self.meta.set(entity::DATA_POSE.index, MetaValue::Pose(7));
+        true
     }
 
     // Who takes the credit for a death.
@@ -670,7 +725,13 @@ impl<P> Entity<P> {
             .map(|(id, _)| id)
     }
 
-    pub(super) fn drop_loot(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
+    // Rolls the drops and asks plugins about the death. None when a listener saved the mob.
+    fn last_will(
+        &mut self,
+        src: &DamageSource,
+        loud: bool,
+        fx: &mut Vec<Effect>,
+    ) -> Option<Estate> {
         let (name, by_player, no_drops) = {
             let m = self.m();
             (
@@ -690,7 +751,7 @@ impl<P> Entity<P> {
         // The killer brings itself.
         let gear = src.attacker.and_then(crate::loot::killer_gear);
         // The last player that hurt it.
-        let noted = self.m().last_player.take();
+        let noted = self.m().last_player.clone();
         let last = self.killer().filter(|_| by_player).and_then(|p| {
             crate::loot::killer_gear(p).or_else(|| Some(*noted.filter(|g| g.entity.id == p)?))
         });
@@ -720,6 +781,7 @@ impl<P> Entity<P> {
             .death_loot_table()
             .unwrap_or_else(|| format!("entities/{name}"));
         let mut drops = Vec::new();
+        let mut worn = Vec::new();
         if loot {
             drops = crate::loot::roll_kill_loot(&table, &ctx, &extra, &attack, &mut self.rng);
             if name == "wither"
@@ -727,36 +789,75 @@ impl<P> Entity<P> {
             {
                 drops.push(magnetite_protocol::types::ItemStack::new(star as i32, 1));
             }
-            self.drop_equipment(by_player, &mut drops);
+            worn = self.drop_equipment(by_player, &mut drops);
             self.enderman_death_drop(&mut drops);
-            self.drop_carried(&mut drops);
+            self.carried_loot(&mut drops);
         }
         // A chest and its items always drop.
-        self.drop_mount_items(&mut drops);
-        let mut xp = if by_player && gives_xp && !no_drops {
+        self.mount_loot(&mut drops);
+        let xp = if by_player && gives_xp && !no_drops {
             worth
         } else {
             0
         };
+        let mut end = Passing {
+            drops,
+            xp,
+            cry: DeathCry {
+                wanted: loud && !self.is_silent(),
+                sound: self.voice(Voice::Death).map(str::to_owned),
+                source: magnetite_data::entity_facts::of(self.kind.id).source,
+                volume: self.voice_volume(),
+                pitch: self.voice_pitch(),
+            },
+            revive: f64::from(self.m().max_health),
+            saved: false,
+        };
         if let Some(hooks) = crate::entity::hurt_hooks() {
             let facts = crate::entity::HurtFacts {
-                id: self.id,
-                uuid: self.uuid,
-                kind: self.kind.name,
-                pos: self.pos,
                 health: 0.0,
+                ..self.hurt_facts()
             };
-            (hooks.loot)(&facts, src, &mut drops, &mut xp);
+            crate::lend(self, || (hooks.loot)(&facts, src, &mut end));
         }
-        for stack in drops {
+        if end.saved {
+            self.set_health(end.revive as f32);
+            return None;
+        }
+        let seed = self.rng.next_long();
+        if let Some(packet) = end.cry.packet(self.pos, seed) {
+            fx.push(Effect::Sound {
+                pos: self.pos,
+                packet,
+            });
+            self.pricked(src, fx);
+        }
+        Some(Estate {
+            drops: end.drops,
+            gear: worn,
+            xp: end.xp.max(0),
+            worth: if gives_xp { worth } else { 0 },
+        })
+    }
+
+    /// Drops what a dead mob leaves behind.
+    pub(super) fn hand_down(&mut self, estate: Estate, fx: &mut Vec<Effect>) {
+        for slot in estate.gear {
+            self.set_equipment(slot, ItemStack::empty());
+        }
+        if !self.m().world_facts.no_mob_drops {
+            self.lose_carried();
+        }
+        self.lose_mount_items();
+        for stack in estate.drops {
             let item = new_item(0, self.pos, stack, None, 10, crate::entity::entity_rng());
             fx.push(Effect::Spawn(Box::new(item)));
         }
         self.split_cube(fx);
         // The death event carries the experience.
         let mut source = self.game_source();
-        source.xp_reward = if gives_xp { worth } else { 0 };
-        source.xp_drop = xp.max(0);
+        source.xp_reward = estate.worth;
+        source.xp_drop = estate.xp;
         fx.push(Effect::GameEvent(Box::new(crate::gameevent::Emission {
             event: crate::gameevent::GameEvent::EntityDie,
             pos: self.pos.to_array(),
@@ -771,8 +872,19 @@ impl<P> Entity<P> {
             Body::Mob(_) => {
                 self.hurt(&DamageSource::generic_kill(), f32::MAX, tick, fx);
             }
+            Body::Thing(_) if self.stand().is_some() => {
+                self.kill_stand(&DamageSource::generic_kill(), fx);
+            }
             Body::Item(_) | Body::Orb(_) | Body::Thing(_) | Body::Falling(_) => self.remove(fx),
             Body::Player(_) => {}
+        }
+    }
+
+    /// Ends the life of a mob without hurting it first.
+    pub fn die_at_once(&mut self, fx: &mut Vec<Effect>) {
+        if self.mob().is_some() {
+            self.set_health(0.0);
+            self.die(&DamageSource::plain("minecraft:generic"), true, fx);
         }
     }
 

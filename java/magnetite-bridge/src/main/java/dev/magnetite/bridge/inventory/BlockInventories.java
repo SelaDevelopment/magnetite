@@ -4,6 +4,7 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.BiFunction;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -21,6 +22,11 @@ public final class BlockInventories {
 
     /** Reads and writes one container block through the host call. */
     private record Mirror(int world, int x, int y, int z) implements SlotStore.Mirror {
+
+        @Override
+        public MenuPlace place() {
+            return MenuPlace.block(world, x, y, z, false);
+        }
 
         @Override
         public byte @Nullable [][] read() {
@@ -60,6 +66,11 @@ public final class BlockInventories {
     private record Half(Mirror all, boolean left) implements SlotStore.Mirror {
 
         private static final int SIZE = 27;
+
+        @Override
+        public MenuPlace place() {
+            return MenuPlace.block(all.world(), all.x(), all.y(), all.z(), true);
+        }
 
         private byte @Nullable [][] own(byte @Nullable [][] slots) {
             if (slots == null || slots.length <= SIZE) {
@@ -124,6 +135,14 @@ public final class BlockInventories {
         };
         Block other = block.getRelative(left ? side : side.getOppositeFace());
         return left ? new Block[] {other, block} : new Block[] {block, other};
+    }
+
+    /** Returns the positions of the blocks that share the items of a container. */
+    static List<int[]> parts(MenuPlace place) {
+        Block[] both = MagnetiteWorld.byRustId(place.world()) instanceof MagnetiteWorld w
+                ? blocks(w.getBlockAt(place.x(), place.y(), place.z())) : null;
+        return both == null ? List.of(new int[] {place.x(), place.y(), place.z()})
+                : Arrays.stream(both).map(b -> new int[] {b.getX(), b.getY(), b.getZ()}).toList();
     }
 
     /** Opens the inventory of one chest block. */

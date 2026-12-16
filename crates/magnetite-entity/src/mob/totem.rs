@@ -27,6 +27,7 @@ fn spec(v: &Value) -> Option<EffectSpec> {
         ambient: flag("ambient", false),
         visible,
         icon: flag("show_icon", visible),
+        hidden: None,
     })
 }
 

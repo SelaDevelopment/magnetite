@@ -3,12 +3,12 @@
 use super::player::{self, me, pos_of, set_slot};
 use crate::life_events::Pick;
 use crate::packets::PlayerCtx;
+use crate::plugin_events::Dropped;
 use magnetite_block::Level;
 use magnetite_block::items::{blockentity, stack};
 use magnetite_data::registries::{BLOCK_ENTITY_TYPE, ITEM};
 use magnetite_data::{block_data, entities};
-use magnetite_entity::fresh::Fresh;
-use magnetite_entity::{Effect, Vec3, entity_rng, new_item};
+use magnetite_entity::{Effect, Vec3};
 use magnetite_inventory::menu::OFFHAND;
 use magnetite_nbt::Tag;
 use magnetite_protocol::Decode;
@@ -17,43 +17,28 @@ use magnetite_protocol::types::{ComponentValue, ItemStack, TypedEntityData};
 use magnetite_world::ChunkPos;
 use std::sync::atomic::Ordering;
 
-/// Drops a stack as an item entity at the player. False when nothing dropped.
+/// Drops a stack as an item entity at the player. False when a listener cancelled it.
 pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) -> bool {
-    let drop = thrown(ctx, item, from_hand);
-    let dropped = drop.is_some();
-    let drop = drop.map(|e| Effect::Spawn(Box::new(e)));
-    ctx.out.effects.extend(drop);
-    dropped
-}
-
-// The item entity of a throw after plugins saw it. None when nothing drops.
-fn thrown(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) -> Option<Fresh> {
     if item.is_empty() {
-        return None;
+        return false;
     }
-    let e = &mut *ctx.player;
-    let y = e.pos.y + e.eye_height() - 0.3;
-    let pos = Vec3::new(e.pos.x, y, e.pos.z);
-    let (x_rot, y_rot) = (e.pitch * 0.017_453_292, e.yaw * 0.017_453_292);
-    let vel = if from_hand {
-        let dir = e.rng.next_float() * 6.283_185_5;
-        let pow = 0.02 * e.rng.next_float();
-        Vec3::new(
-            (-y_rot.sin() * x_rot.cos() * 0.3) as f64 + (dir.cos() * pow) as f64,
-            (-x_rot.sin() * 0.3 + 0.1 + (e.rng.next_float() - e.rng.next_float()) * 0.1) as f64,
-            (y_rot.cos() * x_rot.cos() * 0.3) as f64 + (dir.sin() * pow) as f64,
-        )
-    } else {
-        let pow = e.rng.next_float() * 0.5;
-        let dir = e.rng.next_float() * 6.283_185_5;
-        Vec3::new((-dir.sin() * pow) as f64, 0.2, (dir.cos() * pow) as f64)
-    };
     let id = ctx.shared.entities.reserve_id();
-    let mut drop = new_item(id, pos, item, Some(vel), 40, entity_rng());
-    if from_hand && let magnetite_entity::Body::Item(d) = &mut drop.body {
-        d.thrower = Some(e.uuid);
+    let drop = crate::containers::let_go(ctx.player, id, item, from_hand);
+    let dropped = crate::plugin_events::drop_item(ctx.id, drop);
+    crate::plugins::adopt(ctx);
+    match dropped {
+        Dropped::Falls(e) => ctx.out.effects.push(Effect::Spawn(e)),
+        Dropped::Gone => {}
+        Dropped::Kept(stack) => {
+            if from_hand && player::held(ctx.player, 0).is_empty() {
+                player::set_hand(ctx.player, 0, stack);
+            } else {
+                crate::containers::give(ctx.player, stack);
+            }
+            return false;
+        }
     }
-    crate::plugin_events::drop_item(ctx.id, drop)
+    true
 }
 
 /// Drops one item or the whole selected stack.
@@ -71,16 +56,16 @@ pub(super) fn drop_selected(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     let take = if all { held.count } else { 1 };
     let mut dropped = held.clone();
     dropped.count = take;
-    let Some(drop) = thrown(ctx, dropped.clone(), true) else {
-        set_slot(ctx.player, m.selected, held);
-        return;
-    };
+    let kind = dropped.item;
+    // The stack leaves the hand before plugins hear of it.
     held.count -= take;
     set_slot(ctx.player, m.selected, held);
+    if !throw(ctx, dropped, true) {
+        return;
+    }
     super::using::stop(ctx.player);
-    crate::stats::item(ctx.player, crate::stats::Kind::Dropped, dropped.item, take);
+    crate::stats::item(ctx.player, crate::stats::Kind::Dropped, kind, take);
     crate::stats::custom(ctx.player, "minecraft:drop", 1);
-    ctx.out.effects.push(Effect::Spawn(Box::new(drop)));
     super::place::swing_default(ctx);
 }
 
@@ -94,7 +79,9 @@ pub(super) fn swap_hands(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
     let main = player::held(ctx.player, 0);
     let off = player::held(ctx.player, 1);
-    let Some((to_main, to_off)) = crate::plugin_events::swap_hands(ctx.id, &main, &off) else {
+    let swapped = crate::plugin_events::swap_hands(ctx.id, &main, &off);
+    crate::plugins::adopt(ctx);
+    let Some((to_main, to_off)) = swapped else {
         return;
     };
     set_slot(ctx.player, OFFHAND, to_off);

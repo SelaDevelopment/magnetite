@@ -1,9 +1,7 @@
 // Weapon components of a held item.
 
 use crate::game::GameEntity;
-use magnetite_entity::{
-    DamageSource, Effect, Rng, Vec3, body_hooks, enchant_fx, item_info, sound_packet,
-};
+use magnetite_entity::{DamageSource, Effect, Rng, Vec3, body_hooks, enchant_fx, item_info};
 use magnetite_protocol::packets::play::EntityEvent;
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
@@ -251,81 +249,6 @@ pub(crate) fn wear_slot(
             id: e.id,
             packet: crate::survival::encode(&event),
         });
-    }
-}
-
-// The stack a player raises to block.
-fn blocking_item(e: &GameEntity) -> Option<ItemStack> {
-    let p = e.player()?;
-    let hand = p.actions.using_hand()?;
-    let slot = if hand == 0 { p.inventory.selected } else { 40 };
-    Some(p.inventory.slots[slot].clone()).filter(|s| !s.is_empty())
-}
-
-/// Disables a raised shield for the seconds of a weapon.
-pub(crate) fn disable_blocking(
-    victim: &mut GameEntity,
-    attacker: i32,
-    seconds: f32,
-    tick: u64,
-    rng: &mut Rng,
-    fx: &mut Vec<Effect>,
-) {
-    let Some(item) = blocking_item(victim) else {
-        return;
-    };
-    let (scale, sound) = match item_info::patched(&item, "blocks_attacks") {
-        Some(ComponentValue::BlocksAttacks(b)) => (
-            b.disable_cooldown_scale,
-            b.disable_sound.as_ref().and_then(|s| match s {
-                magnetite_protocol::types::Holder::Reference(id) => {
-                    magnetite_data::registries::SOUND_EVENT
-                        .name(*id as u32)
-                        .map(str::to_owned)
-                }
-                magnetite_protocol::types::Holder::Direct(d) => Some(d.id.clone()),
-            }),
-        ),
-        _ => {
-            let v = item_info::default_component(&item, "blocks_attacks");
-            let scale = v
-                .and_then(|v| v.get("disable_cooldown_scale"))
-                .and_then(Value::as_f64)
-                .unwrap_or(1.0) as f32;
-            let sound = v
-                .and_then(|v| v.get("disabled_sound"))
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            (scale, sound)
-        }
-    };
-    let secs = seconds * scale;
-    if secs <= 0.0 {
-        return;
-    }
-    let ticks = crate::combat::effects::java_round(secs * 20.0);
-    if ticks <= 0 {
-        return;
-    }
-    let Some(ticks) = crate::deeds::shield_disable(victim.id, attacker, ticks) else {
-        return;
-    };
-    crate::interact::disable_shield(victim, tick, ticks);
-    if let Some(sound) = sound {
-        let pitch = 0.8 + rng.next_float() * 0.4;
-        if let Some(packet) = sound_packet(
-            &sound,
-            magnetite_entity::PLAYERS,
-            victim.pos,
-            0.8,
-            pitch,
-            rng.next_long(),
-        ) {
-            fx.push(Effect::Sound {
-                pos: victim.pos,
-                packet,
-            });
-        }
     }
 }
 

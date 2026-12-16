@@ -224,6 +224,7 @@ impl<P> Entity<P> {
 
     /// One tick of a falling block.
     pub fn tick_falling(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> FallStep {
+        self.age += 1;
         let Body::Falling(f) = &mut self.body else {
             return FallStep::Falling;
         };

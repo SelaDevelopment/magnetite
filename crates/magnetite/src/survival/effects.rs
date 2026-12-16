@@ -10,55 +10,10 @@ use magnetite_entity::entity_events::{
 use magnetite_entity::{
     ADD_MULTIPLIED_TOTAL, ADD_VALUE, DamageSource, Effect, Modifier, hit_cause,
 };
-use magnetite_protocol::packets::play::{RemoveMobEffect, UpdateMobEffect};
+use magnetite_protocol::packets::play::RemoveMobEffect;
 
 /// One running effect on a player.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ActiveEffect {
-    /// Mob effect registry id.
-    pub id: i32,
-    /// Level minus one.
-    pub amplifier: i32,
-    /// Ticks left.
-    pub duration: i32,
-    /// From a beacon or conduit.
-    pub ambient: bool,
-    /// Shows particles.
-    pub visible: bool,
-    /// Shows the icon.
-    pub icon: bool,
-}
-
-impl ActiveEffect {
-    /// New visible effect by name.
-    pub fn named(name: &str, amplifier: i32, duration: i32) -> Option<Self> {
-        Some(Self {
-            id: MOB_EFFECT.id(name)? as i32,
-            amplifier: amplifier.clamp(0, 255),
-            duration,
-            ambient: false,
-            visible: true,
-            icon: true,
-        })
-    }
-
-    /// Registry name without namespace.
-    pub fn name(&self) -> &'static str {
-        let n = MOB_EFFECT.name(self.id as u32).unwrap_or("minecraft:speed");
-        n.strip_prefix("minecraft:").unwrap_or(n)
-    }
-
-    /// Update packet for the owner.
-    pub fn packet(&self, entity: i32) -> UpdateMobEffect {
-        UpdateMobEffect {
-            entity_id: entity,
-            effect: self.id,
-            amplifier: self.amplifier,
-            duration: self.duration,
-            flags: u8::from(self.ambient) | u8::from(self.visible) << 1 | u8::from(self.icon) << 2,
-        }
-    }
-}
+pub(crate) type ActiveEffect = magnetite_entity::EffectSpec;
 
 /// Attribute modifiers of an effect per level.
 fn modifiers(name: &str) -> &'static [(&'static str, f64, u8)] {
@@ -94,8 +49,9 @@ fn sync_particles(e: &mut GameEntity) {
         );
         return;
     }
-    let (list, ambient) =
-        magnetite_entity::effect_particles(st.effects.iter().map(|f| (f.id, f.ambient, f.visible)));
+    let (list, ambient) = magnetite_entity::effect_particles(
+        st.effects.iter().map(|f| (f.effect, f.ambient, f.visible)),
+    );
     super::set_meta(
         e,
         le::DATA_EFFECT_PARTICLES.index,
@@ -161,7 +117,7 @@ pub(crate) fn has_effect(e: &GameEntity, name: &str) -> bool {
 /// The running effect by name.
 pub(crate) fn effect_of<'a>(e: &'a GameEntity, name: &str) -> Option<&'a ActiveEffect> {
     let id = MOB_EFFECT.id(name)? as i32;
-    e.player()?.survival.effects.iter().find(|f| f.id == id)
+    e.player()?.survival.effects.iter().find(|f| f.effect == id)
 }
 
 /// Level of an effect.
@@ -199,7 +155,7 @@ pub(crate) fn sync_flags(e: &mut GameEntity) {
         let n = |name: &str| {
             MOB_EFFECT
                 .id(name)
-                .is_some_and(|i| st.effects.iter().any(|f| f.id == i as i32))
+                .is_some_and(|i| st.effects.iter().any(|f| f.effect == i as i32))
         };
         (n("invisibility"), n("glowing"))
     };
@@ -211,26 +167,13 @@ pub(crate) fn sync_flags(e: &mut GameEntity) {
 // The facts of a player effect for the potion event.
 fn facts(f: &ActiveEffect) -> EffectFacts {
     EffectFacts {
-        effect: f.id,
+        effect: f.effect,
         duration: f.duration,
         amplifier: f.amplifier,
         ambient: f.ambient,
         particles: f.visible,
         icon: f.icon,
     }
-}
-
-// Combines a new effect into a running one of the same type.
-fn merge(old: &mut ActiveEffect, new: &ActiveEffect) {
-    if new.amplifier > old.amplifier {
-        old.amplifier = new.amplifier;
-        old.duration = new.duration;
-    } else if new.amplifier == old.amplifier && new.duration > old.duration {
-        old.duration = new.duration;
-    }
-    old.visible = new.visible;
-    old.ambient = new.ambient;
-    old.icon = new.icon;
 }
 
 // The potion event before an effect is added. False when cancelled.
@@ -240,13 +183,9 @@ fn may_add(e: &GameEntity, new: &ActiveEffect, why: EffectCause) -> bool {
     }
     let old = e
         .player()
-        .and_then(|p| p.survival.effects.iter().find(|f| f.id == new.id))
+        .and_then(|p| p.survival.effects.iter().find(|f| f.effect == new.effect))
         .cloned();
-    let overrides = old.as_ref().is_some_and(|o| {
-        let mut c = o.clone();
-        merge(&mut c, new);
-        c != *o
-    });
+    let overrides = old.as_ref().is_some_and(|o| o.clone().update(new));
     let how = if old.is_some() {
         action::CHANGED
     } else {
@@ -274,12 +213,35 @@ fn may_remove(e: &GameEntity, id: i32, how: &str, why: EffectCause) -> bool {
     }
     let Some(f) = e
         .player()
-        .and_then(|p| p.survival.effects.iter().find(|f| f.id == id))
+        .and_then(|p| p.survival.effects.iter().find(|f| f.effect == id))
         .map(facts)
     else {
         return true;
     };
     potion_effect(Who::of(e), how, why, Some(&f), None, false).is_some()
+}
+
+// Heals or harms by an instant effect.
+fn act_instantly(e: &mut GameEntity, name: &str, amp: i32, tick: u64, fx: &mut Vec<Effect>) {
+    let heal = name == "instant_health";
+    let base = if heal { 4i64 } else { 6 };
+    damage::heal_or_harm(e, (base << amp.min(30)) as f32, heal, tick, fx);
+}
+
+/// Adds an effect of something eaten or drunk. Instant ones act at once.
+pub(crate) fn consume_effect(
+    e: &mut GameEntity,
+    new: ActiveEffect,
+    why: EffectCause,
+    tick: u64,
+    fx: &mut Vec<Effect>,
+) {
+    let name = new.name();
+    if !instant(name) {
+        add_effect(e, new, why, tick, fx);
+    } else if !magnetite_entity::body_hooks::effect(e, name, new.amplifier) {
+        act_instantly(e, name, new.amplifier, tick, fx);
+    }
 }
 
 /// Adds or combines an effect. Returns false when nothing changed.
@@ -290,23 +252,8 @@ pub(crate) fn add_effect(
     tick: u64,
     fx: &mut Vec<Effect>,
 ) -> bool {
-    let name = new.name();
-    if instant(name) {
-        let amp = new.amplifier;
-        if magnetite_entity::body_hooks::effect(e, name, amp) {
-            return false;
-        }
-        if name == "instant_health" {
-            let amount = (4i64 << amp.min(30)) as f32;
-            damage::heal_or_harm(e, amount, true, tick, fx);
-        } else {
-            let amount = (6i64 << amp.min(30)) as f32;
-            damage::heal_or_harm(e, amount, false, tick, fx);
-        }
-        return true;
-    }
     // Players shrug off effects by the immunity tags too.
-    if state(e).is_none() || !e.can_be_affected(new.id) || !may_add(e, &new, why) {
+    if state(e).is_none() || !e.can_be_affected(new.effect) || !may_add(e, &new, why) {
         return false;
     }
     let id = e.id;
@@ -315,11 +262,9 @@ pub(crate) fn add_effect(
     };
     let mut changed = true;
     let mut added = false;
-    let applied = match st.effects.iter_mut().find(|f| f.id == new.id) {
+    let applied = match st.effects.iter_mut().find(|f| f.effect == new.effect) {
         Some(old) => {
-            let before = old.clone();
-            merge(old, &new);
-            changed = *old != before;
+            changed = old.update(&new);
             old.clone()
         }
         None => {
@@ -342,6 +287,29 @@ pub(crate) fn add_effect(
     sync_flags(e);
     crate::advancements::effect_changed(e, applied.name(), true, tick);
     true
+}
+
+// Tells the player about a running effect and renews its modifiers when its level changed.
+fn show(e: &mut GameEntity, f: &ActiveEffect, level: bool) {
+    let id = e.id;
+    if let Some(p) = e.player() {
+        p.link.send(&f.packet(id));
+    }
+    if level {
+        remove_modifiers(e, f.name());
+        apply_modifiers(e, f);
+        cap_health(e);
+        sync_flags(e);
+    }
+}
+
+// Health and absorption never stay above their limits.
+fn cap_health(e: &mut GameEntity) {
+    if let Some(st) = state(e) {
+        let (max, maxa) = (st.max_health(), st.max_absorption());
+        st.health = st.health.min(max);
+        st.absorption = st.absorption.min(maxa);
+    }
 }
 
 // Effects with a start action.
@@ -373,7 +341,7 @@ fn take_effect(e: &mut GameEntity, id: i32) -> bool {
     let Some(st) = state(e) else {
         return false;
     };
-    let Some(pos) = st.effects.iter().position(|f| f.id == id) else {
+    let Some(pos) = st.effects.iter().position(|f| f.effect == id) else {
         return false;
     };
     let fx = st.effects.remove(pos);
@@ -384,11 +352,7 @@ fn take_effect(e: &mut GameEntity, id: i32) -> bool {
         });
     }
     remove_modifiers(e, fx.name());
-    if let Some(st) = state(e) {
-        let (max, maxa) = (st.max_health(), st.max_absorption());
-        st.health = st.health.min(max);
-        st.absorption = st.absorption.min(maxa);
-    }
+    cap_health(e);
     sync_flags(e);
     crate::advancements::effect_changed(e, fx.name(), false, 0);
     true
@@ -397,7 +361,7 @@ fn take_effect(e: &mut GameEntity, id: i32) -> bool {
 /// Removes every effect listeners let go.
 pub(crate) fn clear_effects(e: &mut GameEntity, why: EffectCause) -> usize {
     let ids: Vec<i32> =
-        state(e).map_or_else(Vec::new, |s| s.effects.iter().map(|f| f.id).collect());
+        state(e).map_or_else(Vec::new, |s| s.effects.iter().map(|f| f.effect).collect());
     let mut gone = 0;
     for id in ids {
         if may_remove(e, id, action::CLEARED, why) && take_effect(e, id) {
@@ -442,9 +406,10 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
             "hunger" => food::add_exhaustion(e, 0.005 * (amp + 1) as f32, Tired::Hunger),
             "saturation" => food::eat(e, amp + 1, 1.0),
             "absorption" if state(e).is_some_and(|s| s.absorption <= 0.0) => {
-                expired.push(f.id);
+                expired.push(f.effect);
                 continue;
             }
+            name if instant(name) => act_instantly(e, name, amp, tick, fx),
             _ => {}
         }
         if is_dead_now(e) {
@@ -452,14 +417,16 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
         }
         // Infinite effects count no ticks. One a listener kept past its end asks again.
         if f.duration == 0 {
-            expired.push(f.id);
-        } else if f.duration > 0
-            && let Some(st) = state(e)
-            && let Some(cur) = st.effects.iter_mut().find(|c| c.id == f.id)
+            expired.push(f.effect);
+        } else if let Some(st) = state(e)
+            && let Some(cur) = st.effects.iter_mut().find(|c| c.effect == f.effect)
         {
-            cur.duration -= 1;
-            if cur.duration <= 0 {
-                expired.push(cur.id);
+            let weaker = cur.tick_down();
+            if cur.duration == 0 {
+                expired.push(cur.effect);
+            } else if weaker || cur.duration % 600 == 0 {
+                let now = cur.clone();
+                show(e, &now, weaker);
             }
         }
     }

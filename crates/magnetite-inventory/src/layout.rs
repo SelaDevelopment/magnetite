@@ -484,6 +484,11 @@ pub fn removed(m: &mut Menu) {
             m.events.push(Event::Give(st));
         }
     }
+    // A beacon throws the payment out.
+    if m.kind == Kind::Beacon && !m.own[0].is_empty() {
+        let payment = std::mem::take(&mut m.own[0]);
+        m.events.push(Event::Drop(payment));
+    }
 }
 
 fn finish_move(

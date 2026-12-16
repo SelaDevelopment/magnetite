@@ -147,10 +147,13 @@ class BlockEventHarness {
         });
         Wire.Writer one = new Wire.Writer().i32(STEVE).i32(1).i32(64).i32(1).i32(STONE).i32(GRASS);
         one.i32(1).i32(63).i32(1).i32(0).bytes(STONES);
+        // The host shows the placed block while the event runs.
+        FakeRust.BLOCKS.put(FakeRust.blockKey(1, 64, 1), STONE);
         fire(17, one);
         expect("STONE over " + name(GRASS) + " now STONE");
         fire(17, one.i32(1).i32(65).i32(1).i32(STONE).i32(GRASS));
         expect("STONE over " + name(GRASS) + " now STONE", "and 1 65 1 " + name(GRASS));
+        FakeRust.BLOCKS.remove(FakeRust.blockKey(1, 64, 1));
     }
 
     private String name(int state) throws Exception {

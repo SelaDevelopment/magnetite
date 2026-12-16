@@ -236,6 +236,7 @@ final class MenuViewHarness {
                 body(ops.get(0)).i32());
         assertEquals(0, op(ops.get(1)), "a detached furnace opens as a plugin menu");
         Wire.Reader open = body(ops.get(1));
+        assertEquals(0, open.i64(), "nothing is shared here");
         assertEquals(110, open.i32());
         assertTrue(open.text().contains("Oven"));
         assertEquals(3, open.i32());

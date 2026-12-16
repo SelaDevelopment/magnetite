@@ -274,6 +274,25 @@ impl Lattice {
         }
     }
 
+    /// Gives the calling thread one tile while no stage runs.
+    pub fn alone<R>(
+        &self,
+        chunks: &mut ChunkMap,
+        tile: TilePos,
+        f: impl FnOnce(&mut TileLease<'_>) -> R,
+    ) -> R {
+        let mut lease = TileLease {
+            tile,
+            chunks,
+            escapes: Vec::new(),
+        };
+        let r = f(&mut lease);
+        if !lease.escapes.is_empty() {
+            self.escapes.lock().push((tile, lease.escapes));
+        }
+        r
+    }
+
     /// Runs a stage on a worker while the calling thread serves other work until it ends.
     pub fn run_stage_serving<F, S, W>(
         &self,

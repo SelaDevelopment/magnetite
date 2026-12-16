@@ -406,15 +406,26 @@ impl<P> Entity<P> {
 
     /// Drops the inventory of a piglin on death.
     pub(crate) fn drop_carried(&mut self, out: &mut Vec<ItemStack>) {
+        self.carried_loot(out);
+        self.lose_carried();
+    }
+
+    /// What a piglin would drop of the things it carries.
+    pub(crate) fn carried_loot(&self, out: &mut Vec<ItemStack>) {
         if self.kind.name != "minecraft:piglin" {
             return;
         }
-        if let Some(m) = self.mob_mut() {
-            out.extend(
-                std::mem::take(&mut m.x.carried)
-                    .into_iter()
-                    .filter(|s| !s.is_empty()),
-            );
+        if let Some(m) = self.mob() {
+            out.extend(m.x.carried.iter().filter(|s| !s.is_empty()).cloned());
+        }
+    }
+
+    /// Empties the pockets of a piglin.
+    pub(crate) fn lose_carried(&mut self) {
+        if self.kind.name == "minecraft:piglin"
+            && let Some(m) = self.mob_mut()
+        {
+            m.x.carried.clear();
         }
     }
 }

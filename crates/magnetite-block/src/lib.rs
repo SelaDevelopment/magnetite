@@ -17,6 +17,7 @@ mod registry;
 pub mod sculk;
 pub use magnetite_entity::gameevent::GameEvent;
 pub use sculk::{game_event, game_event_at};
+mod breaking;
 pub mod state;
 pub mod ticking;
 mod update;
@@ -24,13 +25,14 @@ mod update;
 pub use behaviour::{
     Behaviour, PlaceContext, Plain, Shot, UseAction, UseContext, UseResult, behaviour,
 };
+pub use breaking::{Breaking, break_naturally};
 pub use level::{
     Dir, EntityRef, EntityUse, Fertilize, Gear, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
     default_rule, flags, offset,
 };
 pub use registry::{drops, pop_resource};
 pub use update::{
-    command_set_block, destroy_block, destroy_block_by, neighbor_changed, set_block,
-    set_block_limited, update_neighbors_at, update_neighbors_except,
+    command_set_block, destroy_block, destroy_block_by, fluid_remainder, neighbor_changed,
+    set_block, set_block_limited, update_neighbors_at, update_neighbors_except,
     update_neighbour_for_output_signal, update_neighbour_shapes, update_or_destroy,
 };

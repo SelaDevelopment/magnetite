@@ -50,14 +50,23 @@ fn show_on(
             // Plugins see the gear a mob spawns with.
             e.finalize_equipment(crate::survival::rules::difficulty());
             names.push(Named::of(&e));
-            ops.mobs.insert(e.id, MobRec::of(&e));
+            ops.asking.push(e.id);
+            let rec = MobRec {
+                joining: true,
+                ..MobRec::of(&e)
+            };
+            ops.mobs.insert(e.id, rec);
             ops.pending.push(Pending::Spawn(dim, Box::new(e)));
         }
     }
     ask(&names);
     let mut ops = host.ops.lock();
     let mut left = Vec::with_capacity(names.len());
+    ops.asking.retain(|id| !names.iter().any(|n| n.id == *id));
     for n in &names {
+        if let Some(rec) = ops.mobs.get_mut(n.id) {
+            rec.joining = false;
+        }
         let at = ops
             .pending
             .iter()
@@ -72,6 +81,11 @@ fn show_on(
         }
     }
     left
+}
+
+/// The host plugin calls go through.
+pub(crate) fn host() -> Option<&'static GameHost> {
+    HOST.get().map(|h| &**h)
 }
 
 /// Forgets an entity that does not spawn.

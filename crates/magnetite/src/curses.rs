@@ -35,6 +35,7 @@ fn effect(name: &str, (ticks, level): (i32, i32), from: i32, target: i32) -> Opt
             ambient: false,
             visible: true,
             icon: true,
+            hidden: None,
         },
         scale: 1.0,
         source: Some(from),

@@ -17,9 +17,9 @@ use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
 
-pub(crate) use using::{disable_shield, in_water_or_rain, is_blocking, use_ticks};
+pub(crate) use using::{disable_shield, in_water_or_rain, use_ticks};
 #[cfg(test)]
-pub(crate) use using::{hold_use, raise_shield};
+pub(crate) use using::{hold_use, is_blocking, raise_shield};
 
 /// Break progress per tick a player makes on a block state with its main hand.
 pub(crate) fn break_speed(
@@ -216,16 +216,23 @@ fn player_action(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     }
 }
 
+/// The blocks a player may change.
+pub(crate) fn level_of<'a, 'l>(
+    ctx: &'a mut crate::packets::PlayerCtx<'_, 'l, '_>,
+) -> crate::blocks::GameLevel<'a, magnetite_lattice::TileLease<'l>> {
+    player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+}
+
 /// The key of the player who edits a sign.
 pub(crate) const SIGN_EDITOR: &str = sign::EDITOR;
 
-/// Throws a stack from a player. False when a plugin cancelled the drop.
+/// Throws a stack from a player. A cancelled drop goes back to the player.
 pub(crate) fn throw(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     item: magnetite_protocol::types::ItemStack,
     from_hand: bool,
-) -> bool {
-    inv::throw(ctx, item, from_hand)
+) {
+    inv::throw(ctx, item, from_hand);
 }
 
 /// Per tick work of one player.

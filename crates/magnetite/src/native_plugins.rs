@@ -1109,11 +1109,7 @@ impl NativeHost {
             me: me.clone(),
             dim: AtomicU8::new(0),
         });
-        magnetite_entity::set_hurt_hooks(magnetite_entity::HurtHooks {
-            damage: crate::plugin_events::hook_damage,
-            death: crate::plugin_events::hook_death,
-            loot: crate::plugin_events::hook_loot,
-        });
+        crate::plugin_events::hook_hurts();
         let _ = server.packets.server.set(Arc::downgrade(&server));
         let weak = Arc::downgrade(&server);
         rt.cmds

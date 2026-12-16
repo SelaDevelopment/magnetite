@@ -96,6 +96,7 @@ impl Game {
                     ambient: false,
                     visible: true,
                     icon: true,
+                    hidden: None,
                 };
                 e.add_mob_effect_by(glow, EffectCause::of(cause::UNKNOWN));
             }

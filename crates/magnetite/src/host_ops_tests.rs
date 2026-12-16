@@ -91,7 +91,7 @@ fn drops_know_the_entity_a_plugin_gave() {
     // A tile worker reads no entities.
     crate::world_access::open(&s.game.chunks);
     let empty = ItemStack::empty();
-    let read = |who| crate::world_access::drops(0, at, &empty, who).map(|d| d.len());
+    let read = |who| crate::world_access::drops(0, at, &empty, who, None).map(|d| d.len());
     assert_eq!((read(None), read(Some(cow))), (Some(0), Some(1)));
 }
 

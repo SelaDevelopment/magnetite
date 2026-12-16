@@ -8,7 +8,7 @@ fn missing(path: &Path) -> ! {
     )
 }
 
-// Embeds the vanilla command trees and the English command messages.
+// Embeds the vanilla command trees and the English texts.
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let generated = env::var("MAGNETITE_GENERATED_DIR")
@@ -27,24 +27,5 @@ fn main() {
     }
     let text = fs::read_to_string(&lang).unwrap_or_else(|_| missing(&lang));
     let all: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&text).unwrap();
-    let keep = [
-        "commands.",
-        "command.",
-        "argument.",
-        "arguments.",
-        "gameMode.",
-        "chat.",
-        "multiplayer.",
-        "permissions.",
-        "parsing.",
-        "options.difficulty.",
-        "entity.minecraft.",
-        "item.minecraft.",
-        "block.minecraft.",
-    ];
-    let kept: serde_json::Map<String, serde_json::Value> = all
-        .into_iter()
-        .filter(|(k, _)| keep.iter().any(|p| k.starts_with(p)))
-        .collect();
-    fs::write(out.join("lang.json"), serde_json::to_vec(&kept).unwrap()).unwrap();
+    fs::write(out.join("lang.json"), serde_json::to_vec(&all).unwrap()).unwrap();
 }

@@ -60,16 +60,16 @@ pub(crate) struct Using {
 }
 
 /// True when the player has a raised shield past its block delay.
+#[cfg(test)]
 pub(crate) fn is_blocking(e: &GameEntity, tick: u64) -> bool {
-    let Some(u) = e.player().and_then(|p| p.actions.using.as_ref()) else {
-        return false;
-    };
-    u.kind == Kind::Shield && tick.saturating_sub(u.start) >= 5
+    crate::combat::Guard::raised(e, tick).is_some()
 }
 
-/// Raises a shield in the main hand as if use started at a tick.
+/// Raises a new shield in the main hand as if use started at a tick.
 #[cfg(test)]
 pub(crate) fn raise_shield(e: &mut GameEntity, tick: u64) {
+    let shield = magnetite_data::registries::ITEM.id("minecraft:shield");
+    set_hand(e, 0, ItemStack::new(shield.expect("shield") as i32, 1));
     if let Some(p) = e.player_mut() {
         p.actions.using = Some(Using {
             hand: 0,
@@ -391,7 +391,10 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         m.pitch = ctx.player.pitch;
     }
     // Plugins hear of the click even when the item still rests.
-    if super::click::use_denied(ctx, hand, &item) {
+    let denied = super::click::use_denied(ctx, hand, &item);
+    crate::plugins::adopt(ctx);
+    let item = player::held(ctx.player, hand);
+    if denied || item.is_empty() {
         return;
     }
     let tick = ctx.shared.tick;
@@ -1580,12 +1583,10 @@ fn spill(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, mut held: ItemStack
     let Some(out) = bundle.remove(None) else {
         return;
     };
-    if !super::inv::throw(ctx, out, true) {
-        return;
-    }
     let item = held.item;
     bundle.close(&mut held);
     set_hand(ctx.player, u.hand, held);
+    super::inv::throw(ctx, out, true);
     let pitch = 0.8 + ctx.player.rng.next_float() * 0.4;
     let one = ("minecraft:item.bundle.remove_one", 7);
     play_others(ctx, m, one, 0.8, pitch);

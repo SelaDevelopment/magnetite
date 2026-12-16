@@ -1,3 +1,4 @@
+use crate::settle::CURSOR;
 use crate::ui;
 use crate::world_access::{self, Read};
 use crossbeam::queue::SegQueue;
@@ -16,7 +17,7 @@ use magnetite_text::Component;
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
@@ -60,6 +61,8 @@ pub(crate) struct HostPlayer {
     pub link: Arc<Link>,
     /// State record, flags and held slot live in their atomics.
     pub state: Mutex<[i64; PLAYER_STATE_LEN]>,
+    /// Fields plugins wrote that the player has not taken yet.
+    pub written: AtomicU64,
     /// State flag bits.
     pub flags: AtomicI64,
     /// Selected hotbar slot.
@@ -72,6 +75,8 @@ pub(crate) struct HostPlayer {
     pub inventory: Mutex<Vec<ItemStack>>,
     /// Ender chest.
     pub ender: Mutex<Vec<ItemStack>>,
+    /// Body and saddle slots.
+    pub worn_extra: Mutex<[ItemStack; 2]>,
     /// Stack on the cursor as plugins set it.
     pub cursor: Mutex<ItemStack>,
     /// Tab list header and footer.
@@ -145,6 +150,7 @@ impl HostPlayer {
             options: Mutex::new(None),
             inventory: Mutex::new(vec![ItemStack::empty(); 41]),
             ender: Mutex::new(vec![ItemStack::empty(); 27]),
+            worn_extra: Mutex::default(),
             cursor: Mutex::new(ItemStack::empty()),
             tab: Mutex::new((Component::text(""), Component::text(""))),
             list_name: Mutex::new(None),
@@ -153,6 +159,7 @@ impl HostPlayer {
             menu: Mutex::new(Default::default()),
             grid: Mutex::new(vec![ItemStack::empty(); 5]),
             meta: Mutex::new(Default::default()),
+            written: AtomicU64::new(0),
         }
     }
 
@@ -171,6 +178,12 @@ impl HostPlayer {
         } else {
             self.flags.fetch_and(!bits, Ordering::Relaxed);
         }
+    }
+
+    // Stores a field and marks it as written by a plugin.
+    fn write(&self, f: usize, value: i64) {
+        self.state.lock()[f] = value;
+        self.written.fetch_or(1 << f, Ordering::Relaxed);
     }
 
     /// Records a game mode change.
@@ -214,14 +227,28 @@ impl HostPlayer {
     }
 }
 
+/// A block a plugin changed.
+#[derive(Clone, Debug)]
+pub(crate) struct BlockWrite {
+    pub dim: u8,
+    pub pos: [i32; 3],
+    pub state: u32,
+    /// True when the blocks around hear of it.
+    pub updates: bool,
+    /// How it breaks when it is not just set.
+    pub breaking: Option<Box<magnetite_block::Breaking>>,
+}
+
 /// Game state shared with the Java bridge. Every method is safe from any thread.
 pub(crate) struct GameHost {
     pub tick: AtomicI64,
     pub players: RwLock<HashMap<i32, Arc<HostPlayer>>>,
     /// Last published position and rotation per player.
     pub positions: RwLock<HashMap<i32, [f64; 5]>>,
+    /// Plugin inventories somebody looked at.
+    pub shared_menus: crate::shared_slots::SharedMenus,
     /// Teleports waiting for the commit phase.
-    pub pending: Mutex<Vec<(i32, [f64; 5])>>,
+    pub pending: Mutex<Vec<(i32, [f64; 5], i32)>>,
     /// Pending destinations.
     pub overlay: Mutex<HashMap<i32, [f64; 5]>>,
     /// Plugin log lines at error level.
@@ -250,18 +277,14 @@ pub(crate) struct GameHost {
     pub world: Mutex<[i64; WORLD_INFO_LEN]>,
     /// World info writes for the commit phase.
     pub world_writes: Mutex<Vec<(usize, i64)>>,
-    /// Block writes in worlds other than the overworld.
-    pub dim_writes: Mutex<Vec<(u8, [i32; 3], u32)>>,
     /// Dimensions whose world is loaded right now.
     pub worlds_loaded: crate::worlds::DimSet,
     /// Every world of the server.
     pub world_list: RwLock<Arc<Vec<crate::worlds::HostWorld>>>,
     /// Spawn changes plugins made to worlds with their own spawn.
     pub spawn_writes: Mutex<Vec<(u8, [i32; 3], f32)>>,
-    /// Block writes for the commit phase.
-    pub block_writes: Mutex<Vec<([i32; 3], u32)>>,
-    /// Block writes that run vanilla neighbour updates.
-    pub physics_writes: Mutex<Vec<([i32; 3], u32)>>,
+    /// Blocks plugins changed in every world in order.
+    pub block_writes: Mutex<Vec<BlockWrite>>,
     /// Pending block states by dimension id.
     pub block_overlay: crate::worlds::PerDim<Mutex<HashMap<[i32; 3], u32>>>,
     /// Loaded chunk keys.
@@ -328,6 +351,7 @@ impl GameHost {
             tick: AtomicI64::new(0),
             players: RwLock::default(),
             positions: RwLock::default(),
+            shared_menus: Default::default(),
             pending: Mutex::default(),
             overlay: Mutex::default(),
             errors: AtomicUsize::new(0),
@@ -343,12 +367,10 @@ impl GameHost {
             inbox: Arc::new(SegQueue::new()),
             world: Mutex::new([0; WORLD_INFO_LEN]),
             world_writes: Mutex::default(),
-            dim_writes: Mutex::default(),
             worlds_loaded: crate::worlds::DimSet::overworld(),
             world_list: RwLock::default(),
             spawn_writes: Mutex::default(),
             block_writes: Mutex::default(),
-            physics_writes: Mutex::default(),
             block_overlay: Default::default(),
             loaded: RwLock::default(),
             tick_times: Mutex::default(),
@@ -466,7 +488,16 @@ impl magnetite_jvm::Host for GameHost {
         if let Some(p) = self.overlay.lock().get(&id) {
             return Some(*p);
         }
-        self.positions.read().get(&id).copied()
+        let live = world_access::in_main_window()
+            .then(|| {
+                world_access::entity(id, |_, e| {
+                    let [x, y, z] = e.pos.to_array();
+                    [x, y, z, f64::from(e.yaw), f64::from(e.pitch)]
+                })
+            })
+            .flatten();
+        live.flatten()
+            .or_else(|| self.positions.read().get(&id).copied())
     }
 
     fn send_message(&self, id: i32, json: &str) -> bool {
@@ -492,8 +523,9 @@ impl magnetite_jvm::Host for GameHost {
         if !self.players.read().contains_key(&id) || pos.iter().any(|v| !v.is_finite()) {
             return false;
         }
-        self.pending.lock().push((id, pos));
+        self.pending.lock().push((id, pos, 0));
         self.overlay.lock().insert(id, pos);
+        self.settle();
         true
     }
 
@@ -533,7 +565,15 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn player_state(&self, id: i32) -> Option<[i64; PLAYER_STATE_LEN]> {
-        self.player(id).map(|p| p.record())
+        let p = self.player(id)?;
+        let mut rec = p.record();
+        if world_access::in_main_window() {
+            let waits = p.written.load(Ordering::Relaxed);
+            world_access::entity(id, |_, e| {
+                crate::survival::live_record(e, waits, &mut rec);
+            });
+        }
+        Some(rec)
     }
 
     fn set_player_state(&self, id: i32, f: i32, value: i64) -> i32 {
@@ -575,14 +615,15 @@ impl magnetite_jvm::Host for GameHost {
                 if !finite(value) {
                     return -2;
                 }
-                p.state.lock()[f] = value;
+                p.write(f, value);
             }
             field::FOOD | field::LEVEL | field::TOTAL_EXP => {
-                p.state.lock()[f] = value.clamp(0, i32::MAX as i64);
+                p.write(f, value.clamp(0, i32::MAX as i64));
             }
             _ => return -2,
         }
         self.state_writes.lock().push((id, f));
+        self.settle();
         0
     }
 
@@ -669,10 +710,17 @@ impl magnetite_jvm::Host for GameHost {
     fn inventory_read(&self, id: i32, container: i32) -> Option<Vec<u8>> {
         let p = self.player(id)?;
         let slots = match container {
-            0 => p.inventory.lock().clone(),
+            0 => self.live_slots(id).unwrap_or_else(|| {
+                let mut all = p.inventory.lock().clone();
+                all.extend(p.worn_extra.lock().iter().cloned());
+                all
+            }),
             1 => p.ender.lock().clone(),
             2 => p.menu.lock().own(),
-            3 => vec![p.cursor.lock().clone()],
+            3 => vec![
+                self.live_cursor(id)
+                    .unwrap_or_else(|| p.cursor.lock().clone()),
+            ],
             4 => p.grid.lock().clone(),
             _ => return None,
         };
@@ -712,7 +760,14 @@ impl magnetite_jvm::Host for GameHost {
                 self.inventory_writes.lock().push((id, slot, stack));
             }
             1 if slot < 27 => p.ender.lock()[slot] = stack,
-            3 if slot == 0 => *p.cursor.lock() = stack,
+            0 if slot < CURSOR => {
+                p.worn_extra.lock()[slot - 41] = stack.clone();
+                self.inventory_writes.lock().push((id, slot, stack));
+            }
+            3 if slot == 0 => {
+                p.cursor.lock().clone_from(&stack);
+                self.inventory_writes.lock().push((id, CURSOR, stack));
+            }
             4 if slot < 5 => {
                 p.grid.lock()[slot] = stack;
                 let mut w = WireWriter::new();
@@ -722,6 +777,7 @@ impl magnetite_jvm::Host for GameHost {
             }
             _ => return -2,
         }
+        self.settle();
         0
     }
 
@@ -760,36 +816,30 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn set_blocks(&self, world: i32, records: &[i32], flags: i32) -> i32 {
-        if world != 0
-            && let Some(dim) = self.world_dim(world)
-        {
-            let mut writes = self.dim_writes.lock();
-            let mut overlay = self.block_overlay[dim].lock();
-            for r in records.chunks_exact(4) {
-                if r[3] >= 0 && magnetite_data::blocks::block_of_state(r[3] as u32).is_some() {
-                    writes.push((dim, [r[0], r[1], r[2]], r[3] as u32));
-                    overlay.insert([r[0], r[1], r[2]], r[3] as u32);
-                }
-            }
-            return 0;
-        }
-        if world != 0 {
+        let Some(dim) = self.world_dim(world) else {
             return -1;
-        }
+        };
+        let updates = flags & 1 != 0;
         let mut writes = self.block_writes.lock();
-        let mut physics = self.physics_writes.lock();
-        let mut overlay = self.block_overlay[0].lock();
+        let mut overlay = self.block_overlay[dim].lock();
         for r in records.chunks_exact(4) {
-            let (pos, state) = ([r[0], r[1], r[2]], r[3]);
-            if state < 0 || magnetite_data::blocks::block_of_state(state as u32).is_none() {
+            let (pos, state) = ([r[0], r[1], r[2]], r[3] as u32);
+            if r[3] < 0 || magnetite_data::blocks::block_of_state(state).is_none() {
                 continue;
             }
-            if flags & 1 != 0 {
-                physics.push((pos, state as u32));
-            } else {
-                writes.push((pos, state as u32));
-            }
-            overlay.insert(pos, state as u32);
+            writes.push(BlockWrite {
+                dim,
+                pos,
+                state,
+                updates,
+                breaking: None,
+            });
+            overlay.insert(pos, state);
+        }
+        drop((writes, overlay));
+        // Writes without updates stay together until something else looks.
+        if updates {
+            self.settle();
         }
         0
     }
@@ -839,6 +889,7 @@ impl magnetite_jvm::Host for GameHost {
         }
         self.world.lock()[f] = value;
         self.world_writes.lock().push((f, value));
+        self.settle();
         0
     }
 
@@ -910,7 +961,12 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn call(&self, op: i32, world: i32, input: &[u8]) -> Result<Vec<u8>, i32> {
-        self.host_call(op, world, input)
+        if op != crate::host_ops::op::ITEM {
+            self.settle_blocks();
+        }
+        let out = self.host_call(op, world, input);
+        self.settle();
+        out
     }
 
     fn player_menu(&self, id: i32, op: i32, data: &[u8]) -> i32 {
@@ -918,6 +974,7 @@ impl magnetite_jvm::Host for GameHost {
             return -1;
         }
         self.menu_ops.lock().push((id, op, data.to_vec()));
+        self.settle();
         0
     }
 

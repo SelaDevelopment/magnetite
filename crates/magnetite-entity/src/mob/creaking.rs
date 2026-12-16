@@ -368,7 +368,9 @@ impl<P> Entity<P> {
             self.m().hurt_by_player_time = 100;
             self.m().last_hurt_by_player = src.attacker;
         }
-        self.die(src, fx);
+        if !self.die(src, false, fx) {
+            return false;
+        }
         self.creaking_sound("minecraft:entity.creaking.twitch", fx);
         self.meta
             .set(creaking::IS_TEARING_DOWN.index, MetaValue::Boolean(true));

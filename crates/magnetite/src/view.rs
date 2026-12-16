@@ -65,6 +65,8 @@ pub(crate) struct Snapshot {
     pub pairing: Pairing,
     /// Packets every tracker receives this tick.
     pub updates: Burst,
+    /// Attribute packet for new trackers.
+    pub attributes: Option<Bytes>,
     /// Equipment packet for new trackers.
     pub equip: Option<Bytes>,
 }
@@ -979,6 +981,9 @@ impl View {
                 id: s.id,
                 values: s.meta.to_vec(),
             });
+        }
+        if let Some(b) = &s.attributes {
+            out.push_shared(b);
         }
         if let Some(b) = &s.equip {
             out.push_shared(b);

@@ -148,6 +148,10 @@ public final class HostCall {
     public static final int TEMPLATE = 138;
     /** Entity bytes, combat trackers and post effects. */
     public static final int ENTITY_STATE = 139;
+    /** Reads the record of any entity. */
+    public static final int ENTITY_READ = 121;
+    /** Answers a question about any entity. */
+    public static final int ENTITY_QUERY = 124;
     /** Runs a species action of a non player entity in the main window. */
     public static final int MOB_ACTION = 125;
     /** Reads or replaces the trade offers of a villager or wandering trader. */
@@ -216,12 +220,40 @@ public final class HostCall {
         return NativeTable.current().downcallOrNull(Slot.HOST_CALL);
     }
 
+    // Operations that change nothing another read answers.
+    private static boolean reads(int op) {
+        return switch (op) {
+            case RULE_GET, RULE_LIST, BORDER_GET, BLOCK_ITEMS, BLOCK_DROPS, WORLD_LIST, PLAYER_WORLD, ITEM_META_GET,
+                    ITEM_META_SET, MOB_LIST, MOB_GET, BLOCK_SOUND, BLOCK_SHAPE, BLOCK_ENTITY_GET, BLOCK_ENTITY_LIST,
+                    BIOME_GET, TABLE, MOB_DATA, LIGHT_GET, PLAYER_CHANNEL, SOUND, PARTICLE, BLOCK_CHANGE, PLAYER_CLIENT,
+                    ITEM, BLOCK_FACTS, BLOCK_QUERY, LOCATE, ENTITY_READ, ENTITY_QUERY -> true;
+            default -> false;
+        };
+    }
+
     /** Makes one call. */
     public static Result call(int op, int world, byte[] input) {
         MethodHandle h = handle();
         if (h == null) {
             return new Result(Abi.UNSUPPORTED, new byte[0]);
         }
+        if (!reads(op)) {
+            try {
+                return invoke(h, op, world, input);
+            } finally {
+                Epoch.advance();
+            }
+        }
+        return invoke(h, op, world, input);
+    }
+
+    /** Makes one call that changes nothing. */
+    public static Result ask(int op, int world, byte[] input) {
+        MethodHandle h = handle();
+        return h == null ? new Result(Abi.UNSUPPORTED, new byte[0]) : invoke(h, op, world, input);
+    }
+
+    private static Result invoke(MethodHandle h, int op, int world, byte[] input) {
         int capacity = FIRST_CAPACITY;
         for (int attempt = 0; attempt < 3; attempt++) {
             try (Scratch arena = Scratch.open()) {

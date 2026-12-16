@@ -546,7 +546,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean isDead() {
-        return !isOnline() || has(PlayerHost.DEAD);
+        return !isOnline() || has(PlayerHost.DEAD) || getHealth() <= 0;
     }
 
     @Override
@@ -1471,7 +1471,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     // Respawn, bed and death spots
 
-    private @Nullable Location spot(int op) {
+    private @Nullable RespawnSpot spot(int op) {
         if (!isOnline()) {
             return null;
         }
@@ -1484,55 +1484,24 @@ public abstract class PlayerBase extends AbstractPlayer {
             return null;
         }
         World w = Bukkit.getWorld(NamespacedKey.fromString(in.text()));
-        int x = in.i32();
-        int y = in.i32();
-        int z = in.i32();
         if (w == null) {
             return null;
         }
-        Location at = new Location(w, x, y, z);
         if (op == PlayerHost.RESPAWN_GET) {
-            at.setYaw((float) PlayerHost.dbl(in.i64()));
+            return RespawnSpot.read(in, w);
         }
-        return at;
-    }
-
-    /** Whether the respawn point was set by a command or plugin and holds without a bed. */
-    protected final boolean respawnForced() {
-        if (!isOnline()) {
-            return false;
-        }
-        HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.RESPAWN_GET));
-        if (!r.ok()) {
-            return false;
-        }
-        Wire.Reader in = r.reader();
-        if (in.i32() == 0) {
-            return false;
-        }
-        in.text();
-        in.i32();
-        in.i32();
-        in.i32();
-        in.i64();
-        return in.i32() != 0;
+        return new RespawnSpot(new Location(w, in.i32(), in.i32(), in.i32()), false);
     }
 
     @Override
     public @Nullable Location getPotentialRespawnLocation() {
-        return spot(PlayerHost.RESPAWN_GET);
+        return getRespawnLocation(false);
     }
 
     @Override
     public @Nullable Location getRespawnLocation(boolean loadLocationAndValidate) {
-        Location at = spot(PlayerHost.RESPAWN_GET);
-        if (at == null || !loadLocationAndValidate || respawnForced()) {
-            return at == null ? null : at.add(0.5, 0.1, 0.5);
-        }
-        // A bed or anchor must still be there.
-        Material type = at.getBlock().getType();
-        boolean valid = Tag.BEDS.isTagged(type) || type == Material.RESPAWN_ANCHOR;
-        return valid ? at.add(0.5, 0.5625, 0.5) : null;
+        RespawnSpot at = spot(PlayerHost.RESPAWN_GET);
+        return at == null ? null : at.at(loadLocationAndValidate);
     }
 
     @Override
@@ -1546,14 +1515,16 @@ public abstract class PlayerBase extends AbstractPlayer {
         } else {
             w.i32(1).text(location.getWorld().getKey().toString()).i32(location.getBlockX())
                     .i32(location.getBlockY()).i32(location.getBlockZ())
-                    .i64(PlayerHost.bits(location.getYaw())).i32(force ? 1 : 0);
+                    .i64(PlayerHost.bits(Location.normalizeYaw(location.getYaw())))
+                    .i64(PlayerHost.bits(Location.normalizePitch(location.getPitch()))).i32(force ? 1 : 0);
         }
         PlayerHost.call(w);
     }
 
     @Override
     public @Nullable Location getLastDeathLocation() {
-        return spot(PlayerHost.DEATH_GET);
+        RespawnSpot at = spot(PlayerHost.DEATH_GET);
+        return at == null ? null : at.block();
     }
 
     @Override

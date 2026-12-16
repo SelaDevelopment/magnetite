@@ -197,8 +197,7 @@ final class Upcalls {
             KeptEvent kept = KEPT_EVENT.get();
             KEPT_EVENT.remove();
             byte[] bytes = kept != null && kept.kind() == kind && Arrays.equals(kept.payload(), payload)
-                    ? kept.result() : handler("up_event", NETWORK_EVENTS.contains(kind) || Hooks.onNetwork(kind))
-                            .event(kind, payload);
+                    ? kept.result() : run(kind, payload);
             int n = Math.min(bytes.length, Math.max(capacity, 0));
             if (n > 0) {
                 MemorySegment.copy(bytes, 0, out.reinterpret(capacity), JAVA_BYTE, 0, n);
@@ -210,6 +209,16 @@ final class Upcalls {
         } catch (Throwable t) {
             report("up_event", t);
             return 0;
+        }
+    }
+
+    private static byte[] run(int kind, byte[] payload) {
+        UpcallHandler h = handler("up_event", NETWORK_EVENTS.contains(kind) || Hooks.onNetwork(kind));
+        long outer = Epoch.enter();
+        try {
+            return h.event(kind, payload);
+        } finally {
+            Epoch.leave(outer);
         }
     }
 
@@ -259,6 +268,9 @@ final class Upcalls {
         UpcallHandler h = handler;
         if (h == null) {
             throw new IllegalStateException(name + " called before the bridge finished init");
+        }
+        if (!anyThread) {
+            Epoch.advance();
         }
         return h;
     }

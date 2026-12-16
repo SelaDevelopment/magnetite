@@ -169,16 +169,11 @@ impl<P> Entity<P> {
         self.set_kept(ABSORPTION, (v > 0.0).then_some(Tag::Float(v)));
     }
 
-    /// Takes damage from the absorption first and returns what is left for health.
-    pub(crate) fn absorb_damage(&mut self, amount: f32) -> f32 {
-        let have = self.absorption();
-        if have <= 0.0 {
-            return amount;
+    /// Takes some of the absorption away.
+    pub(crate) fn lose_absorption(&mut self, amount: f32) {
+        if amount > 0.0 {
+            self.set_plugin_absorption(self.absorption() - amount);
         }
-        let left = (amount - have).max(0.0);
-        let v = (have - (amount - left)).max(0.0);
-        self.set_kept(ABSORPTION, (v > 0.0).then_some(Tag::Float(v)));
-        left
     }
 
     /// The death loot table a plugin or the save set.

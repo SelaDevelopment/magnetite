@@ -598,6 +598,7 @@ impl<P> Entity<P> {
     /// One tick of a projectile or primed tnt.
     pub fn tick_thing(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.old_pos = self.pos;
+        self.age += 1;
         self.t().age += 1;
         self.tick_burn();
         self.resolve_thing_owner(level);
@@ -1065,9 +1066,10 @@ impl<P> Entity<P> {
         match what {
             Throwable::Snowball | Throwable::IceBall => {
                 if let Some(n) = entity {
-                    let src =
+                    let mut src =
                         DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
                             .dealt_by(self.id);
+                    src.note.pushes = what == Throwable::Snowball;
                     let amount = ball_damage(what, &n, self.vel);
                     // A hurting ball runs the enchantments of its own item.
                     if amount > 0.0 {

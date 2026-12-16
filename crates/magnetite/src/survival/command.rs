@@ -40,6 +40,26 @@ pub(crate) fn kill_player(game: &mut Game, id: i32) -> bool {
     true
 }
 
+/// Ends the life of a player whose health a plugin took.
+pub(crate) fn end_life(game: &mut Game, id: i32) {
+    let tick = game.tick;
+    let Some(e) = game.entities.get_mut(id) else {
+        return;
+    };
+    if !e.is_player() || e.dead {
+        return;
+    }
+    let hit = Hit {
+        src: DamageSource::plain("minecraft:generic"),
+        amount: 0.0,
+        attacker: None,
+        tick,
+    };
+    let mut fx = Vec::new();
+    super::death::die(e, &hit, true, &mut fx);
+    game.apply_effects(fx);
+}
+
 /// Carries out one request.
 pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> {
     let tick = game.tick;
@@ -63,8 +83,9 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
                     ambient: false,
                     visible: !hide,
                     icon: true,
+                    hidden: None,
                 };
-                crate::vehicles::potions::apply_effect(
+                let given = crate::vehicles::potions::apply_effect(
                     game,
                     magnetite_entity::EffectApply {
                         target,
@@ -75,7 +96,7 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
                         cause: magnetite_entity::entity_events::cause::COMMAND,
                     },
                 );
-                return Ok(1.0);
+                return Ok(f64::from(given));
             }
             let Some(e) = game
                 .entities

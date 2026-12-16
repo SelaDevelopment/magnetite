@@ -15,7 +15,7 @@ mod brain_show;
 mod brain_work;
 mod breeze;
 mod camel;
-mod control;
+pub(crate) mod control;
 pub mod convert;
 pub mod copper_golem;
 mod creaking;
@@ -196,6 +196,8 @@ pub struct Mob {
     pub(crate) world_facts: crate::loot_entity::WorldFacts,
     /// The player that hurt it last as seen on the last tick.
     pub(crate) last_player: Option<Box<crate::loot::KillerGear>>,
+    /// Drops of a villager that a zombie may still infect.
+    pub(crate) estate: Option<Box<crate::passing::Estate>>,
 }
 
 impl Mob {
@@ -429,6 +431,7 @@ pub fn new_mob(
         attrs: None,
         world_facts: Default::default(),
         last_player: None,
+        estate: None,
     };
     m.x.attack = attr("attack_damage", 2.0) as f32;
     m.x.behaviour = kinds::Behaviour::new(short, pos, &mut rng);
@@ -781,6 +784,7 @@ impl<P> Entity<P> {
         self.make_room(level);
         self.shed_darts();
         self.old_pos = self.pos;
+        self.sync_gear();
         self.tell_equipment();
         self.note_loot_world(level);
         if self.driven(tick) {
@@ -918,6 +922,12 @@ impl<P> Entity<P> {
         if self.is_dragon() {
             return;
         }
+        if self.stands_still() {
+            if self.m().species == Species::Chicken {
+                self.lay_egg(fx);
+            }
+            return;
+        }
         if self.is_happy_ghast() {
             self.happy_ghast_travel(level, tick, fx);
             return;
@@ -948,6 +958,11 @@ impl<P> Entity<P> {
             }
             self.lay_egg(fx);
         }
+    }
+
+    // True when a mob without a mind of its own stays where it was put.
+    fn stands_still(&self) -> bool {
+        self.kind.name != "minecraft:mannequin" && self.mob().is_some_and(|m| m.x.no_ai)
     }
 
     /// Ticks until a chicken lays its next egg.

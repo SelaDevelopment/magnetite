@@ -4,6 +4,7 @@ mod aim;
 mod allies;
 mod attack;
 mod effects;
+mod guard;
 mod item_hit;
 mod mob_melee;
 mod spear;
@@ -30,13 +31,14 @@ pub(crate) use allies::{
 };
 pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
 pub(crate) use effects::{apply as apply_fired, ignite};
+pub(crate) use guard::{Guard, disable_blocking};
 pub(crate) use item_hit::item_hit;
 pub(crate) use magnetite_entity::item_info::swing_packet;
 pub(crate) use mob_melee::{hurt_player, melee as mob_melee};
 pub(crate) use spear::mob_charge;
 pub(crate) use strike::{strike, tint_arrow};
-pub(crate) use weapon::{creative, disable_blocking, mob_disables_blocking, pierces, wear_slot};
-pub(crate) use worn::{armor_fraction, immune, mob_tick, player_tick, protection, sync_worn};
+pub(crate) use weapon::{creative, mob_disables_blocking, pierces, wear_slot};
+pub(crate) use worn::{armor_scale, immune, mob_tick, player_tick, protection, sync_worn};
 
 use crate::game::GameEntity;
 use magnetite_command::GameMode;

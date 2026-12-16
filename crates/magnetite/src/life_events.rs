@@ -2,6 +2,7 @@
 
 use crate::game::GameEntity;
 use crate::survival::SpawnPoint;
+use magnetite_command::{GameMode, ModeChange};
 use magnetite_entity::Vec3;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
@@ -61,6 +62,21 @@ pub(crate) struct SpawnChange {
     pub notice: Option<Component>,
 }
 
+/// Asks plugins about a game mode change.
+pub(crate) fn game_mode(player: i32, mode: GameMode, cause: &str) -> ModeChange {
+    let asked = hooks::fire(ids::GAME_MODE, |p| {
+        p.int(player).int(i32::from(mode.id())).str(cause);
+    });
+    match asked {
+        Some(mut a) if a.cancelled() => ModeChange::Refused(
+            a.str()
+                .filter(|s| !s.is_empty())
+                .map(|s| Component::from_json_str(&s)),
+        ),
+        _ => ModeChange::Done,
+    }
+}
+
 /// Asks plugins about a new respawn point. None when one refuses the change.
 pub(crate) fn set_spawn(
     player: i32,
@@ -74,7 +90,7 @@ pub(crate) fn set_spawn(
         p.int(point.as_ref().map_or(0, |s| i32::from(s.dim)))
             .vec(at.map(f64::from))
             .double(point.as_ref().map_or(0.0, |s| f64::from(s.angle)))
-            .double(0.0);
+            .double(point.as_ref().map_or(0.0, |s| f64::from(s.pitch)));
         p.int(i32::from(point.as_ref().is_some_and(|s| s.forced)))
             .int(i32::from(notify));
     });
@@ -89,12 +105,14 @@ pub(crate) fn set_spawn(
     let dim = u8::try_from(a.int()?).ok()?;
     let pos = [a.double()?, a.double()?, a.double()?].map(|v| v.floor() as i32);
     let angle = a.double()? as f32;
+    let pitch = a.double()? as f32;
     let forced = a.int()? != 0;
     let notice = a.str().filter(|s| !s.is_empty());
     Some(SpawnChange {
         point: has.then_some(SpawnPoint {
             pos,
             angle,
+            pitch,
             forced,
             dim,
         }),

@@ -1323,7 +1323,7 @@ impl crate::game::Game {
             tracing::info!("{} unloads without saving", name_of(self, dim));
         }
         self.host.block_overlay[dim].lock().clear();
-        self.host.dim_writes.lock().retain(|w| w.0 != dim);
+        self.host.block_writes.lock().retain(|w| w.dim != dim);
         let removed = self.worlds.remove(dim);
         crate::host_world_queries::reset_world(dim);
         if removed.is_some_and(|d| d.source == Source::Plugin) {

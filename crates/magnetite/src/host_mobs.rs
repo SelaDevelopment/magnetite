@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
+use crate::world_access;
 use magnetite_entity::{Effect, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -43,6 +44,8 @@ pub(crate) struct MobRec {
     /// A plugin or the world took it away.
     pub gone: bool,
     pub living: bool,
+    /// Its spawn event still runs.
+    pub joining: bool,
     pub no_ai: bool,
     pub name: String,
     pub name_visible: bool,
@@ -74,6 +77,7 @@ impl MobRec {
             alive: e.is_alive(),
             gone: e.removed,
             living: mob.is_some(),
+            joining: false,
             no_ai: mob.is_some_and(|m| m.x.no_ai),
             name,
             name_visible: matches!(
@@ -121,7 +125,8 @@ impl MobRec {
             | i32::from(self.name_visible) << 2
             | i32::from(self.baby) << 3
             | i32::from(self.on_ground) << 4
-            | i32::from(self.living) << 5;
+            | i32::from(self.living) << 5
+            | i32::from(self.joining) << 6;
         w.int(flags).int(self.target).int(self.age).int(self.fire);
         w.str(&self.name);
         w.int(self.equip.len() as i32);
@@ -187,39 +192,146 @@ pub(crate) enum MobWrite {
     Age(i32),
 }
 
+impl MobWrite {
+    // Shows a change that still waits in what plugins read.
+    fn show(&self, rec: &mut MobRec) {
+        match self {
+            Self::Health(h) => {
+                rec.health = h.clamp(0.0, rec.max_health);
+                rec.alive = rec.health > 0.0;
+            }
+            Self::Target(t) => rec.target = *t,
+            Self::Equip(slot, stack) => {
+                if let Some(s) = rec.equip.get_mut(*slot) {
+                    s.clone_from(stack);
+                }
+            }
+            Self::Remove => (rec.alive, rec.gone) = (false, true),
+            Self::Teleport(dim, pos, rot) => (rec.dim, rec.pos, rec.rot) = (*dim, *pos, *rot),
+            Self::Name(json, visible) => {
+                rec.name.clone_from(json);
+                rec.name_visible = *visible;
+            }
+            Self::Ai(no_ai) => rec.no_ai = *no_ai,
+            Self::Velocity(v) => rec.vel = *v,
+            Self::Age(age) => (rec.age, rec.baby) = (*age, *age < 0),
+        }
+    }
+}
+
 impl crate::host::GameHost {
-    // Rebuilds the mirror when the main window may read the game and it is older than this tick.
+    // Rebuilds the mirror in the main window when entities joined since it was made.
     fn refresh_mobs(&self) {
-        let stale = {
+        let made = {
             let mut ops = self.ops.lock();
             ops.mobs_queried = true;
-            ops.mobs_tick
+            ops.mobs_joined
         };
         // The list of the last tick is good enough for events.
-        if !crate::world_access::in_main_window() {
+        if !world_access::in_main_window() {
             return;
         }
-        let fresh = crate::world_access::game(|g| {
-            (stale != g.tick + 1).then(|| (g.tick + 1, g.mob_records()))
+        let fresh = world_access::game(|g| {
+            let joined = Some(g.entities.joined());
+            (made != joined).then(|| (joined, g.mob_records(None)))
         });
-        if let Some(Some((tick, mut mobs))) = fresh {
+        if let Some(Some((joined, mut mobs))) = fresh {
             let mut ops = self.ops.lock();
-            // Entities spawned this tick are still queued.
+            // Entities whose spawn event runs are still queued.
             for p in &ops.pending {
                 if let Pending::Spawn(_, e) = p {
                     mobs.insert(e.id, MobRec::of(e));
                 }
             }
             ops.mobs = mobs.into();
-            ops.mobs_tick = tick;
+            ops.mobs_joined = joined;
+        }
+    }
+
+    // The record of an entity as it is now. None outside the main window.
+    fn live_mob(&self, id: i32) -> Option<Option<MobRec>> {
+        if let Some(rec) = crate::lent::with(id, |e| MobRec::of(e)) {
+            return Some(Some(self.with_writes(rec)));
+        }
+        if !world_access::in_main_window() {
+            return None;
+        }
+        let queued = || {
+            let ops = self.ops.lock();
+            ops.pending.iter().find_map(|p| match p {
+                Pending::Spawn(_, e) if e.id == id => Some(MobRec {
+                    joining: ops.asking.contains(&id),
+                    ..MobRec::of(e)
+                }),
+                _ => None,
+            })
+        };
+        let there = world_access::entity(id, |_, e| {
+            (!e.is_player() && !e.removed).then(|| MobRec::of(e))
+        })?;
+        let there = there.flatten().map(|rec| self.with_writes(rec));
+        Some(there.or_else(queued))
+    }
+
+    // A record with the changes that wait until a running event ends.
+    fn with_writes(&self, mut rec: MobRec) -> MobRec {
+        for p in &self.ops.lock().pending {
+            if let Pending::Mob(id, w) = p
+                && *id == rec.id
+            {
+                w.show(&mut rec);
+            }
+        }
+        rec
+    }
+
+    // Puts the record of an entity as it is now into the mirror.
+    fn relearn(&self, id: i32) {
+        match self.live_mob(id) {
+            Some(Some(rec)) => self.ops.lock().mobs.insert(id, rec),
+            Some(None) => {
+                if let Some(rec) = self.ops.lock().mobs.get_mut(id) {
+                    (rec.alive, rec.gone) = (false, true);
+                }
+            }
+            None => {}
         }
     }
 
     /// Lists the non player entities of a world.
     pub(crate) fn mob_list(&self, dim: u8, w: &mut WireWriter) {
-        self.refresh_mobs();
+        self.ops.lock().mobs_queried = true;
+        let live = world_access::in_main_window()
+            .then(|| world_access::game(|g| g.mob_records(Some(dim))))
+            .flatten();
+        if let Some(mut mobs) = live {
+            let ops = self.ops.lock();
+            for p in &ops.pending {
+                match p {
+                    Pending::Spawn(d, e)
+                        if *d == dim && !e.removed && !ops.asking.contains(&e.id) =>
+                    {
+                        mobs.insert(e.id, MobRec::of(e));
+                    }
+                    Pending::Mob(id, w) => {
+                        if let Some(rec) = mobs.get_mut(id) {
+                            w.show(rec);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            drop(ops);
+            let mut recs: Vec<MobRec> = mobs.into_values().filter(|m| !m.gone).collect();
+            recs.sort_by_key(|m| m.id);
+            w.int(recs.len() as i32);
+            for m in recs {
+                m.write(w);
+            }
+            return;
+        }
         let ops = self.ops.lock();
-        let here = |m: &&MobRec| m.dim == dim && !m.gone;
+        let here = |m: &&MobRec| m.dim == dim && !m.gone && !ops.asking.contains(&m.id);
         let mut recs: Vec<&MobRec> = ops.mobs.recs.values().filter(here).collect();
         recs.sort_by_key(|m| m.id);
         w.int(recs.len() as i32);
@@ -235,13 +347,23 @@ impl crate::host::GameHost {
             Some((hi, lo)) if id < 0 => Some(Uuid::from_u64_pair(hi as u64, lo as u64)),
             _ => None,
         };
-        self.refresh_mobs();
-        let mut ops = self.ops.lock();
-        let rec = match uuid {
-            Some(uuid) => ops.mobs.find(uuid),
-            None => ops.mobs.get(id),
+        self.ops.lock().mobs_queried = true;
+        let id = match uuid {
+            None => id,
+            Some(uuid) => {
+                let known = self.ops.lock().mobs.find(uuid).map(|r| r.id);
+                let known = known.or_else(|| {
+                    self.refresh_mobs();
+                    self.ops.lock().mobs.find(uuid).map(|r| r.id)
+                });
+                known.ok_or(-1)?
+            }
         };
-        rec.ok_or(-1)?.write(w);
+        if let Some(live) = self.live_mob(id) {
+            live.ok_or(-1)?.write(w);
+            return Ok(());
+        }
+        self.ops.lock().mobs.get(id).ok_or(-1)?.write(w);
         Ok(())
     }
 
@@ -249,70 +371,40 @@ impl crate::host::GameHost {
     pub(crate) fn mob_write(&self, world: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let kind = r.int().ok_or(-1)?;
-        let mut ops = self.ops.lock();
-        let rec = ops.mobs.recs.get_mut(&id).ok_or(-1)?;
         let w = match kind {
-            write::HEALTH => {
-                let h = r.double().ok_or(-1)? as f32;
-                rec.health = h.clamp(0.0, rec.max_health);
-                rec.alive = rec.health > 0.0;
-                MobWrite::Health(h)
-            }
-            write::TARGET => {
-                rec.target = r.int().ok_or(-1)?;
-                MobWrite::Target(rec.target)
-            }
+            write::HEALTH => MobWrite::Health(r.double().ok_or(-1)? as f32),
+            write::TARGET => MobWrite::Target(r.int().ok_or(-1)?),
             write::EQUIP => {
                 let slot = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
-                let stack = parse_item(r.bytes().ok_or(-1)?);
-                if let Some(s) = rec.equip.get_mut(slot) {
-                    *s = stack.clone();
-                }
-                MobWrite::Equip(slot, stack)
+                MobWrite::Equip(slot, parse_item(r.bytes().ok_or(-1)?))
             }
-            write::REMOVE => {
-                rec.alive = false;
-                rec.gone = true;
-                MobWrite::Remove
-            }
+            write::REMOVE => MobWrite::Remove,
             write::TELEPORT => {
-                let pos = [
-                    r.double().ok_or(-1)?,
-                    r.double().ok_or(-1)?,
-                    r.double().ok_or(-1)?,
-                ];
-                let rot = [r.double().ok_or(-1)? as f32, r.double().ok_or(-1)? as f32];
-                rec.pos = pos;
-                rec.rot = rot;
-                rec.dim = world;
-                MobWrite::Teleport(world, pos, rot)
+                let mut at = [0.0; 5];
+                for v in &mut at {
+                    *v = r.double().ok_or(-1)?;
+                }
+                let [x, y, z, yaw, pitch] = at;
+                MobWrite::Teleport(world, [x, y, z], [yaw as f32, pitch as f32])
             }
             write::NAME => {
                 let json = r.str().ok_or(-1)?.to_owned();
-                rec.name.clone_from(&json);
-                rec.name_visible = r.int().ok_or(-1)? != 0;
-                MobWrite::Name(json, rec.name_visible)
+                MobWrite::Name(json, r.int().ok_or(-1)? != 0)
             }
-            write::AI => {
-                rec.no_ai = r.int().ok_or(-1)? == 0;
-                MobWrite::Ai(rec.no_ai)
-            }
+            write::AI => MobWrite::Ai(r.int().ok_or(-1)? == 0),
             write::VELOCITY => {
-                let v = [
-                    r.double().ok_or(-1)?,
-                    r.double().ok_or(-1)?,
-                    r.double().ok_or(-1)?,
-                ];
-                rec.vel = v;
+                let mut v = [0.0; 3];
+                for c in &mut v {
+                    *c = r.double().ok_or(-1)?;
+                }
                 MobWrite::Velocity(v)
             }
-            write::AGE => {
-                rec.age = r.int().ok_or(-1)?;
-                rec.baby = rec.age < 0;
-                MobWrite::Age(rec.age)
-            }
+            write::AGE => MobWrite::Age(r.int().ok_or(-1)?),
             _ => return Err(-1),
         };
+        self.relearn(id);
+        let mut ops = self.ops.lock();
+        w.show(ops.mobs.recs.get_mut(&id).ok_or(-1)?);
         // An entity that still waits to spawn takes the write at once.
         let queued = ops.pending.iter_mut().find_map(|p| match p {
             Pending::Spawn(dim, e) if e.id == id => Some((*dim, e)),
@@ -322,8 +414,15 @@ impl crate::host::GameHost {
             Some((dim, e)) => write_queued(e, dim, w),
             None => Some(w),
         };
+        drop(ops);
+        let Some(w) = w else {
+            return Ok(());
+        };
+        // So does one the running event is about.
+        let mut w = Some(w);
+        crate::lent::with(id, |e| w = w.take().and_then(|w| write_fields(e, w)));
         if let Some(w) = w {
-            ops.pending.push(Pending::Mob(id, w));
+            self.ops.lock().pending.push(Pending::Mob(id, w));
         }
         Ok(())
     }
@@ -395,15 +494,15 @@ impl Game {
         }
     }
 
-    /// Records of every non player entity.
-    pub(crate) fn mob_records(&self) -> HashMap<i32, MobRec> {
+    /// Records of the non player entities of one world or of all.
+    pub(crate) fn mob_records(&self, dim: Option<u8>) -> HashMap<i32, MobRec> {
         let mut out = HashMap::new();
         for id in self.entities.ids() {
             // Safe because the callers run in the commit and main phases with no stage running.
             let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
                 continue;
             };
-            if e.is_player() || e.removed {
+            if e.is_player() || e.removed || dim.is_some_and(|d| d != e.dim) {
                 continue;
             }
             out.insert(id, MobRec::of(e));
@@ -416,18 +515,16 @@ impl Game {
         if !self.host.ops.lock().mobs_queried {
             return;
         }
-        let mobs = self.mob_records();
+        let mobs = self.mob_records(None);
         let mut ops = self.host.ops.lock();
         ops.mobs = mobs.into();
-        ops.mobs_tick = self.tick + 1;
+        ops.mobs_joined = Some(self.entities.joined());
     }
 
     /// Applies one queued entity write.
     pub(crate) fn apply_mob_write(&mut self, id: i32, w: MobWrite) {
         match w {
-            MobWrite::Health(h) if h <= 0.0 => {
-                self.kill(id);
-            }
+            MobWrite::Health(h) if h <= 0.0 => self.die(id),
             MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id)]),
             MobWrite::Equip(slot, stack)
                 if self
@@ -466,10 +563,14 @@ impl Game {
 
     fn teleport_mob(&mut self, id: i32, dim: u8, pos: [f64; 3], rot: [f32; 2]) {
         let from = self.dim_of(id);
+        if let Some(e) = self.entities.get_mut(id) {
+            e.vel = Vec3::ZERO;
+        }
         if from == dim {
             self.with_dim(dim, |g| g.move_entity(id, pos, Some(rot)));
             return;
         }
+        crate::vehicles::unseat(self, id);
         let yaw = self.ent(id).map_or(0.0, |e| rot[0] - e.yaw);
         let arrival = crate::dimension::Arrival {
             dim,

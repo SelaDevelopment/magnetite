@@ -2,6 +2,7 @@
 
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::math::{Rng, Vec3, mth};
+use crate::standing::Standing;
 use magnetite_data::entity_data::{entity as base, living_entity, villager};
 use magnetite_data::registries::{ITEM, VILLAGER_PROFESSION};
 use magnetite_nbt::{Compound, Tag};
@@ -974,7 +975,13 @@ impl<P> Entity<P> {
                 occupied: false,
             }));
             let facing = crate::ext::prop(state, "facing").unwrap_or("north");
-            let stand = bed_exit(level, bed, facing, self.yaw).unwrap_or(Vec3::new(
+            let stand = Standing {
+                view: level,
+                kind: self.kind,
+                inside: &|_| true,
+            }
+            .beside_bed(bed, facing, self.yaw)
+            .unwrap_or(Vec3::new(
                 bed[0] as f64 + 0.5,
                 bed[1] as f64 + 1.1,
                 bed[2] as f64 + 0.5,
@@ -1152,80 +1159,6 @@ impl<P> Entity<P> {
             );
         }
     }
-}
-
-/// Where a sleeper gets up beside a bed.
-pub fn bed_exit(
-    level: &impl crate::physics::BlockView,
-    bed: [i32; 3],
-    facing: &str,
-    yaw: f32,
-) -> Option<Vec3> {
-    let f = step(facing);
-    let right = [-f[1], f[0]];
-    let right_yaw = mth::wrap_degrees(
-        (f64::from(right[1]).atan2(f64::from(right[0])) * 57.2957763671875 - 90.0) as f32,
-    );
-    let side = if mth::degrees_difference(yaw, right_yaw).abs() < 90.0 {
-        [-right[0], -right[1]]
-    } else {
-        right
-    };
-    let offsets = [
-        [side[0], side[1]],
-        [side[0] - f[0], side[1] - f[1]],
-        [side[0] - f[0] * 2, side[1] - f[1] * 2],
-        [-f[0] * 2, -f[1] * 2],
-        [-side[0] - f[0] * 2, -side[1] - f[1] * 2],
-        [-side[0] - f[0], -side[1] - f[1]],
-        [-side[0], -side[1]],
-        [-side[0] + f[0], -side[1] + f[1]],
-        [f[0], f[1]],
-        [side[0] + f[0], side[1] + f[1]],
-        [0, 0],
-        [-f[0], -f[1]],
-    ];
-    for safe in [true, false] {
-        for o in offsets {
-            let p = [bed[0] + o[0], bed[1], bed[2] + o[1]];
-            if let Some(v) = dismount_spot(level, p, safe) {
-                return Some(v);
-            }
-        }
-    }
-    None
-}
-
-// A floor to stand on with room for a villager.
-fn dismount_spot(level: &impl crate::physics::BlockView, p: [i32; 3], safe: bool) -> Option<Vec3> {
-    for y in [p[1], p[1] + 1, p[1] - 1] {
-        let below = level.block(p[0], y - 1, p[2]);
-        let floor_top = magnetite_data::blocks::collision_boxes(below)
-            .iter()
-            .map(|c| c[4])
-            .fold(f64::MIN, f64::max);
-        let here = level.block(p[0], y, p[2]);
-        let here_top = magnetite_data::blocks::collision_boxes(here)
-            .iter()
-            .map(|c| c[4])
-            .fold(f64::MIN, f64::max);
-        let (base_y, feet) = if here_top > f64::MIN && here_top <= 0.5 {
-            (y as f64 + here_top, y)
-        } else if here_top == f64::MIN && floor_top > f64::MIN {
-            (y as f64 - 1.0 + floor_top, y - 1)
-        } else {
-            continue;
-        };
-        let room = (1..=2).all(|dy| {
-            magnetite_data::blocks::collision_boxes(level.block(p[0], feet + dy, p[2])).is_empty()
-        });
-        let danger = magnetite_data::blocks::fluid(here) == magnetite_data::blocks::Fluid::Lava
-            || magnetite_data::blocks::fluid(below) == magnetite_data::blocks::Fluid::Lava;
-        if room && (!safe || !danger) {
-            return Some(Vec3::new(p[0] as f64 + 0.5, base_y, p[2] as f64 + 0.5));
-        }
-    }
-    None
 }
 
 #[cfg(test)]

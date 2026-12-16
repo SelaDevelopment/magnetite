@@ -2,6 +2,8 @@
 
 use crate::game::Game;
 use crate::host::GameHost;
+use crate::plugin_events::{item, parse_item};
+use crate::survival::SpawnPoint;
 use magnetite_command::rules::{RULES, Value as RuleValue, index_of};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use std::collections::BTreeMap;
@@ -29,6 +31,9 @@ pub(crate) mod sub {
     pub const ENTRY: i32 = 17;
     pub const TEXT: i32 = 18;
     pub const STATES: i32 = 19;
+    pub const HOLD: i32 = 20;
+    pub const SHARED: i32 = 21;
+    pub const RESPAWN_SPOT: i32 = 22;
 }
 
 /// Server settings of a settings write.
@@ -78,6 +83,13 @@ pub(crate) struct ServerOps {
     last_tick: Option<[i64; 5]>,
     /// The map store.
     maps: Option<crate::maps::Maps>,
+}
+
+impl ServerOps {
+    /// True when changes wait for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.ticks.is_empty() || !self.settings.is_empty() || self.resources
+    }
 }
 
 fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
@@ -471,6 +483,18 @@ impl GameHost {
                 w.str(json.as_deref().unwrap_or_default());
             }
             sub::STATES => state_facts(w),
+            sub::HOLD => match r.int().ok_or(-1)? {
+                1 => crate::world_access::hold(),
+                _ => {
+                    // A spawn that failed half way never reaches the world.
+                    if let Some(id) = r.int() {
+                        self.drop_spawn(id);
+                    }
+                    crate::world_access::release();
+                }
+            },
+            sub::SHARED => shared_slots(&self.shared_menus, r, w)?,
+            sub::RESPAWN_SPOT => respawn_spot(r, w)?,
             sub::TEXT => {
                 let text = magnetite_command::lang::english(&text(r)?);
                 w.int(i32::from(text.is_some()))
@@ -711,4 +735,69 @@ impl Game {
             }
         }
     }
+}
+
+// Where the respawn point of a player leads now.
+fn respawn_spot(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+    let dim = crate::dimension::from_name(&text(r)?).ok_or(-1)?;
+    let mut int = || r.int().ok_or(-1);
+    let pos = [int()?, int()?, int()?];
+    let mut float = || Ok::<_, i32>(f64::from_bits(r.long().ok_or(-1)? as u64) as f32);
+    let (angle, pitch) = (float()?, float()?);
+    let point = SpawnPoint {
+        pos,
+        angle,
+        pitch,
+        forced: r.int().ok_or(-1)? != 0,
+        dim,
+    };
+    let spot = crate::world_access::game_mut(|g| g.with_dim(dim, |g| g.own_spot(&point)).flatten())
+        .ok_or(-2)?;
+    let Some(spot) = spot else {
+        w.int(0);
+        return Ok(());
+    };
+    w.int(1);
+    for v in spot.pos {
+        w.double(v);
+    }
+    w.double(f64::from(spot.yaw)).double(f64::from(spot.pitch));
+    Ok(())
+}
+
+// Shares, reads, sets and forgets the slots of a plugin inventory.
+fn shared_slots(
+    all: &crate::shared_slots::SharedMenus,
+    r: &mut WireReader<'_>,
+    w: &mut WireWriter,
+) -> Result<(), i32> {
+    let op = r.int().ok_or(-1)?;
+    if op == 0 {
+        let n = r.int().ok_or(-1)?.clamp(0, 256);
+        let mut slots = Vec::new();
+        for _ in 0..n {
+            slots.push(parse_item(r.bytes().ok_or(-1)?));
+        }
+        w.long(all.add(slots));
+        return Ok(());
+    }
+    let key = r.long().ok_or(-1)?;
+    let slots = all.get(key).ok_or(-1)?;
+    match op {
+        1 => {
+            let (version, slots) = slots.read(r.long().ok_or(-1)?);
+            w.long(version);
+            w.int(slots.as_ref().map_or(-1, |s| s.len() as i32));
+            for s in slots.iter().flatten() {
+                item(w, s);
+            }
+        }
+        2 => {
+            let slot = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+            let stack = parse_item(r.bytes().ok_or(-1)?);
+            w.long(slots.write(slot, stack).ok_or(-1)?);
+        }
+        _ => all.remove(key),
+    }
+    Ok(())
 }

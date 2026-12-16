@@ -1,22 +1,26 @@
 package dev.magnetite.bridge.inventory;
 
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.base.AbstractPlayerInventory;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.ListIterator;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** A live mirror of the Rust player container whose slot order matches Bukkit. */
 @SuppressWarnings({"deprecation", "removal"})
-public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
+public final class MagnetitePlayerInventory extends AbstractPlayerInventory implements EntityEquipment, MenuTop {
 
     private static final int STORAGE = 36;
     private static final int BOOTS = 36;
@@ -24,19 +28,55 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     private static final int CHESTPLATE = 38;
     private static final int HELMET = 39;
     private static final int OFF_HAND = 40;
-    private static final int SIZE = 41;
+    private static final int BODY = 41;
+    private static final int SADDLE = 42;
+    private static final int SIZE = 43;
 
     private final SlotStore store;
     private final HumanEntity holder;
     private final int player;
     // Version 1 fallback for the selected hotbar slot.
     private volatile int heldSlot;
+    // The menu other players look through.
+    private volatile @Nullable PluginMenu menu;
 
     /** Creates the inventory of a player. */
     public MagnetitePlayerInventory(HumanEntity holder, int player) {
         this.holder = holder;
         this.player = player;
         this.store = new SlotStore(SIZE, new ContainerMirror(player, Abi.CONTAINER_PLAYER));
+    }
+
+    @Override
+    public @Nullable PluginMenu menu() {
+        return menu;
+    }
+
+    @Override
+    public Component title() {
+        return InventoryType.PLAYER.defaultTitle();
+    }
+
+    @Override
+    public void openFor(int id, String titleJson, int code) {
+        PluginMenu m = menu;
+        if (m == null || !m.live()) {
+            m = new PluginMenu(store, PluginMenu.shownSlots(code, STORAGE));
+            menu = m;
+        } else {
+            m.sync();
+        }
+        m.open(id, code, titleJson);
+    }
+
+    private static UnsupportedOperationException noDropChance() {
+        return new UnsupportedOperationException("Cannot set drop chance for PlayerInventory");
+    }
+
+    private void setSlots(@Nullable ItemStack[] items, int from, int length) {
+        ItemStack[] given = items != null ? items : new ItemStack[length];
+        Preconditions.checkArgument(given.length <= length, "items.length must be <= %s", length);
+        store.setContents(from, from + length, given);
     }
 
     private static ItemStack orAir(@Nullable ItemStack stack) {
@@ -65,6 +105,9 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public void setItem(int index, @Nullable ItemStack item) {
+        if (index < 0 || index >= SIZE) {
+            throw new ArrayIndexOutOfBoundsException("Index must be between 0 and 42");
+        }
         store.set(index, item);
     }
 
@@ -90,6 +133,8 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public void setContents(@Nullable ItemStack[] items) {
+        Preconditions.checkArgument(items.length <= SIZE, "Invalid inventory size (%s); expected %s or less",
+                items.length, SIZE);
         store.setContents(0, SIZE, items);
     }
 
@@ -100,7 +145,7 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public void setStorageContents(@Nullable ItemStack[] items) {
-        store.setContents(0, STORAGE, items);
+        setSlots(items, 0, STORAGE);
     }
 
     @Override
@@ -110,7 +155,7 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public void setArmorContents(@Nullable ItemStack[] items) {
-        store.setContents(BOOTS, HELMET + 1, items);
+        setSlots(items, BOOTS, HELMET + 1 - BOOTS);
     }
 
     @Override
@@ -120,12 +165,12 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public void setExtraContents(@Nullable ItemStack[] items) {
-        store.setContents(OFF_HAND, SIZE, items);
+        setSlots(items, OFF_HAND, SIZE - OFF_HAND);
     }
 
     @Override
-    public @Nullable ItemStack getHelmet() {
-        return store.get(HELMET);
+    public ItemStack getHelmet() {
+        return orAir(store.get(HELMET));
     }
 
     @Override
@@ -134,8 +179,13 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     }
 
     @Override
-    public @Nullable ItemStack getChestplate() {
-        return store.get(CHESTPLATE);
+    public void setHelmet(@Nullable ItemStack item, boolean silent) {
+        setHelmet(item);
+    }
+
+    @Override
+    public ItemStack getChestplate() {
+        return orAir(store.get(CHESTPLATE));
     }
 
     @Override
@@ -144,8 +194,13 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     }
 
     @Override
-    public @Nullable ItemStack getLeggings() {
-        return store.get(LEGGINGS);
+    public void setChestplate(@Nullable ItemStack item, boolean silent) {
+        setChestplate(item);
+    }
+
+    @Override
+    public ItemStack getLeggings() {
+        return orAir(store.get(LEGGINGS));
     }
 
     @Override
@@ -154,13 +209,23 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     }
 
     @Override
-    public @Nullable ItemStack getBoots() {
-        return store.get(BOOTS);
+    public void setLeggings(@Nullable ItemStack item, boolean silent) {
+        setLeggings(item);
+    }
+
+    @Override
+    public ItemStack getBoots() {
+        return orAir(store.get(BOOTS));
     }
 
     @Override
     public void setBoots(@Nullable ItemStack item) {
         store.set(BOOTS, item);
+    }
+
+    @Override
+    public void setBoots(@Nullable ItemStack item, boolean silent) {
+        setBoots(item);
     }
 
     @Override
@@ -174,6 +239,11 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     }
 
     @Override
+    public void setItemInMainHand(@Nullable ItemStack item, boolean silent) {
+        setItemInMainHand(item);
+    }
+
+    @Override
     public ItemStack getItemInOffHand() {
         return orAir(store.get(OFF_HAND));
     }
@@ -181,6 +251,11 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     @Override
     public void setItemInOffHand(@Nullable ItemStack item) {
         store.set(OFF_HAND, item);
+    }
+
+    @Override
+    public void setItemInOffHand(@Nullable ItemStack item, boolean silent) {
+        setItemInOffHand(item);
     }
 
     @Override
@@ -207,14 +282,13 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public void setHeldItemSlot(int slot) {
-        if (slot < 0 || slot > 8) {
-            throw new IllegalArgumentException("Slot is not between 0 and 8 inclusive");
-        }
+        Preconditions.checkArgument(slot >= 0 && slot <= 8, "Slot (%s) is not between 0 and %s inclusive", slot, 8);
         heldSlot = slot;
         Native.setPlayerState(player, Abi.STATE_HELD_SLOT, slot);
     }
 
     private int slotOf(EquipmentSlot slot) {
+        Preconditions.checkArgument(slot != null, "slot must not be null");
         return switch (slot) {
             case HAND -> getHeldItemSlot();
             case OFF_HAND -> OFF_HAND;
@@ -222,7 +296,8 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
             case LEGS -> LEGGINGS;
             case CHEST -> CHESTPLATE;
             case HEAD -> HELMET;
-            default -> throw new IllegalArgumentException("Players have no " + slot + " slot");
+            case BODY -> BODY;
+            case SADDLE -> SADDLE;
         };
     }
 
@@ -234,6 +309,11 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     @Override
     public void setItem(EquipmentSlot slot, @Nullable ItemStack item) {
         store.set(slotOf(slot), item);
+    }
+
+    @Override
+    public void setItem(EquipmentSlot slot, @Nullable ItemStack item, boolean silent) {
+        setItem(slot, item);
     }
 
     @Override
@@ -318,7 +398,13 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
 
     @Override
     public List<HumanEntity> getViewers() {
-        return List.of();
+        PluginMenu m = menu;
+        List<HumanEntity> out = new ArrayList<>();
+        out.add(holder);
+        if (m != null) {
+            m.people().stream().filter(p -> !p.equals(holder)).forEach(out::add);
+        }
+        return out;
     }
 
     @Override
@@ -349,5 +435,85 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory {
     @Override
     public Location getLocation() {
         return holder.getLocation();
+    }
+
+    @Override
+    public float getItemInHandDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setItemInHandDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getItemInMainHandDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setItemInMainHandDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getItemInOffHandDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setItemInOffHandDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getHelmetDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setHelmetDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getChestplateDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setChestplateDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getLeggingsDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setLeggingsDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getBootsDropChance() {
+        return 1.0F;
+    }
+
+    @Override
+    public void setBootsDropChance(float chance) {
+        throw noDropChance();
+    }
+
+    @Override
+    public float getDropChance(EquipmentSlot slot) {
+        return 1.0F;
+    }
+
+    @Override
+    public void setDropChance(EquipmentSlot slot, float chance) {
+        throw noDropChance();
     }
 }

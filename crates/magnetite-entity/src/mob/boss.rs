@@ -429,6 +429,7 @@ impl<P> Entity<P> {
                 ambient: false,
                 visible: true,
                 icon: true,
+                hidden: None,
             }],
             potion: None,
             base: 0,

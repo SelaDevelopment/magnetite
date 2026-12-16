@@ -145,11 +145,6 @@ final class MagnetiteBlockState implements InvocationHandler {
         }
 
         @Override
-        protected void changed() {
-            tile.changed();
-        }
-
-        @Override
         protected BlockData block() {
             return data.clone();
         }
@@ -203,7 +198,7 @@ final class MagnetiteBlockState implements InvocationHandler {
             }
             String kind = tile.kind();
             if (saved == null && kind != null) {
-                saved = TileInventories.saved(kind, this::data, this::changed, holder);
+                saved = TileInventories.saved(kind, this::data, holder);
             }
             return saved;
         }
@@ -219,7 +214,7 @@ final class MagnetiteBlockState implements InvocationHandler {
             return false;
         }
         block.setBlockData(data, physics);
-        tile.flush(TileKinds.of(data.getMaterial()), other);
+        tile.flush(TileKinds.of(data.getMaterial()));
         if (tile.kind() != null) {
             TileTypes.updated(access);
         }
@@ -314,7 +309,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                             : (MagnetiteWorld) block.getWorld();
                     MagnetiteBlock at = new MagnetiteBlock(w, to.getBlockX(), to.getBlockY(), to.getBlockZ());
                     BlockState moved = create(at, data.clone(), to.getWorld() != null);
-                    tile.copyMoved(handler(moved).tile);
+                    tile.copyInto(handler(moved).tile);
                     access.copyNotes(handler(moved).access);
                     return ready(moved);
                 }

@@ -32,6 +32,7 @@ fn effect(name: &str, duration: i32) -> EffectSpec {
         ambient: false,
         visible: true,
         icon: true,
+        hidden: None,
     }
 }
 

@@ -129,7 +129,15 @@ fn currents_carry_mobs_items_and_boats() {
             ))
         }),
     ];
+    let swims = |mut e: Entity<()>| {
+        // Mobs without intelligence stay where they are.
+        if let Some(m) = e.mob_mut() {
+            m.x.no_ai = false;
+        }
+        e
+    };
     for (name, make) in make {
+        let make = || swims(make());
         let flowing = drift(&mut make(), &river(1, true));
         let still = drift(&mut make(), &river(1, false));
         assert!(flowing - still > 0.2, "{name} {flowing} {still}");

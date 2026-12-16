@@ -2,7 +2,7 @@ use crate::args::{self, GameMode};
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{render, text, tr};
 use crate::lists::{Ban, now};
-use crate::server::{Difficulty, Server, TitleKind, Weather, changed};
+use crate::server::{Difficulty, ModeChange, Server, TitleKind, Weather, changed};
 use crate::util::num;
 use magnetite_text::{Component, NamedColor};
 
@@ -629,7 +629,12 @@ fn gamemode(c: &mut Ctx) -> Result<i32, CommandError> {
         if t.game_mode == Some(mode) {
             continue;
         }
-        c.server.set_game_mode(t.id, mode);
+        if let ModeChange::Refused(message) = c.server.set_game_mode(t.id, mode) {
+            if let Some(message) = message {
+                c.ok(message, true);
+            }
+            continue;
+        }
         n += 1;
         if Some(t.id) == c.source.player {
             c.ok(

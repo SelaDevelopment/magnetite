@@ -54,17 +54,13 @@ pub fn give(c: &mut Ctx) -> Result<i32, CommandError> {
     }
     let raw = c.arg("item").unwrap_or("").to_owned();
     for p in &players {
-        if raw.contains('[') {
-            let mut left = count;
-            while left > 0 {
-                let n = left.min(max.max(1));
-                left -= n;
-                if let Ok(stack) = crate::item_cmd::parse_item(&raw, n) {
-                    c.server.give_stack(p.id, &stack);
-                }
+        let mut left = count;
+        while left > 0 {
+            let n = left.min(max.max(1));
+            left -= n;
+            if let Ok(stack) = crate::item_cmd::parse_item(&raw, n) {
+                c.server.give_item(p.id, &stack);
             }
-        } else {
-            c.server.give_item(p.id, &id, count);
         }
     }
     let msg = if players.len() == 1 {

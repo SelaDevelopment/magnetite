@@ -7,10 +7,10 @@ import org.jspecify.annotations.Nullable;
 /** The common entity host calls 121 to 124. */
 final class EntityHost {
 
-    static final int READ = 121;
+    static final int READ = HostCall.ENTITY_READ;
     static final int WRITE = 122;
     static final int ACT = 123;
-    static final int QUERY = 124;
+    static final int QUERY = HostCall.ENTITY_QUERY;
 
     // Record fields past the shared player fields.
     static final int HEAD_YAW = 44;

@@ -131,7 +131,6 @@ final class VaultCode implements TileCode {
         } else {
             t.child(part).put(key, value);
         }
-        t.changed();
         return true;
     }
 }

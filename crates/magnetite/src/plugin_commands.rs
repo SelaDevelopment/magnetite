@@ -132,6 +132,13 @@ pub(crate) struct SignedStore {
     out: Vec<SignedOut>,
 }
 
+impl SignedStore {
+    /// True when sends wait for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.out.is_empty()
+    }
+}
+
 // Index of a chat type in the registry the clients got.
 fn chat_type_index(key: &str) -> Option<i32> {
     magnetite_data::network::registries()

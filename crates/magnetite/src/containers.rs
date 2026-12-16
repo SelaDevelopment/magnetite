@@ -4,8 +4,11 @@ use crate::blocks::GameLevel;
 use crate::game::{GameEntity, PlayerSim};
 use crate::packets::PlayerCtx;
 use crate::plugin_menus::Behind;
+use crate::shared_slots::{SharedSlots, Viewing};
 use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
+use magnetite_entity::Vec3;
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
@@ -26,8 +29,8 @@ use magnetite_protocol::{Decode, Packet};
 use magnetite_text::Component;
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 mod input;
 
@@ -40,6 +43,7 @@ pub(crate) enum CloseReason {
     CantUse = 3,
     Death = 4,
     Disconnect = 5,
+    Unloaded = 7,
 }
 
 /// Where an open menu keeps its items.
@@ -55,6 +59,28 @@ enum Backing {
     Ender,
     /// Chest of a boat or minecart.
     Entity(i32),
+    /// Plugin inventory.
+    Shared(Box<Viewing>),
+}
+
+impl Backing {
+    // The slots other viewers may change too.
+    fn shared(&self) -> Option<Arc<SharedSlots>> {
+        match self {
+            Self::Shared(v) => Some(v.slots.clone()),
+            _ => None,
+        }
+    }
+
+    // The blocks behind the menu.
+    fn blocks(&self) -> &[[i32; 3]] {
+        match self {
+            Self::Chest(parts) => parts,
+            Self::Furnace(p, _) | Self::Brewing(p) | Self::Crafter(p) => std::slice::from_ref(p),
+            Self::Lectern(p) | Self::Beacon(p) => std::slice::from_ref(p),
+            _ => &[],
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -200,7 +226,16 @@ fn base_menu(menus: &mut PlayerMenus) -> &mut Menu {
     menus.base.get_or_insert_with(|| inv::inventory_menu(0))
 }
 
+// Lets plugins read what the cursor holds.
+fn show_cursor(sim: &PlayerSim, stack: &ItemStack) {
+    let mut shown = sim.host.cursor.lock();
+    if *shown != *stack {
+        shown.clone_from(stack);
+    }
+}
+
 fn send_out(sim: &PlayerSim, menu: &mut Menu) {
+    show_cursor(sim, &menu.carried);
     for o in std::mem::take(&mut menu.out) {
         match o {
             Out::Slot { slot, state, item } => sim.link.send(&ContainerSetSlot {
@@ -323,7 +358,7 @@ fn load_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
             menu.x.secondary = effect("secondary_effect");
             menu.data = vec![menu.x.levels, menu.x.primary, menu.x.secondary];
         }
-        Backing::Ender | Backing::Entity(_) | Backing::None => {}
+        Backing::Ender | Backing::Entity(_) | Backing::Shared(_) | Backing::None => {}
     }
 }
 
@@ -423,7 +458,11 @@ fn store_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
                 level.level_event(1043, *pos, 0);
             }
         }
-        Backing::Beacon(_) | Backing::Ender | Backing::Entity(_) | Backing::None => {}
+        Backing::Beacon(_)
+        | Backing::Ender
+        | Backing::Entity(_)
+        | Backing::Shared(_)
+        | Backing::None => {}
     }
 }
 
@@ -717,7 +756,9 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
 fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
     match op {
         0 => {
-            let Some((kind, title, items)) = crate::plugin_events::parse_menu(data) else {
+            let key = magnetite_jvm::wire::WireReader::new(data).long();
+            let record = data.get(8..).and_then(crate::plugin_events::parse_menu);
+            let Some((kind, title, items)) = record else {
                 return;
             };
             let mut menu = inv::new_menu(0, kind, Component::from_json_str(&title));
@@ -727,11 +768,16 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
             if let Some(s) = sim(ctx) {
                 s.menus.plugin_pending = true;
             }
+            let slots = key.and_then(|k| ctx.shared.host.shared_menus.get(k));
+            let backing = match slots {
+                Some(slots) => Backing::Shared(Box::new(Viewing::start(slots, &mut menu))),
+                None => Backing::None,
+            };
             finish_open(
                 ctx,
                 Open {
                     menu,
-                    backing: Backing::None,
+                    backing,
                     pos: None,
                     merchant: 0,
                     dim: String::new(),
@@ -750,7 +796,7 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
         crate::plugin_menus::op::RUN => plugin_run_menu(ctx, data),
-        6..=13 => plugin_view_op(ctx, op, data),
+        6..=14 => plugin_view_op(ctx, op, data),
         5 => {
             // A window property.
             let mut r = magnetite_jvm::wire::WireReader::new(data);
@@ -793,6 +839,11 @@ fn plugin_view_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         pm::op::OPEN_BLOCK => {
             if let Some(view) = pm::block_view(data) {
                 open_block_as(ctx, view.0, Some(view));
+            }
+        }
+        pm::op::OPEN_ENTITY => {
+            if let Some(id) = magnetite_jvm::wire::WireReader::new(data).int() {
+                crate::vehicles::open_container(ctx, id);
             }
         }
         pm::op::GRID => {
@@ -840,6 +891,7 @@ fn behind(open: &Open) -> Behind {
         Backing::Lectern(p) | Backing::Beacon(p) => Behind::Block(*p),
         Backing::Ender => open.pos.map_or(Behind::Nothing, Behind::EnderChest),
         Backing::Entity(id) => Behind::Entity(*id),
+        Backing::Shared(_) => Behind::Nothing,
         Backing::None if open.merchant > 0 => Behind::Entity(open.merchant),
         Backing::None => open.pos.map_or(Behind::Nothing, Behind::Station),
     }
@@ -1293,6 +1345,8 @@ fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool, reason: i32) {
         return;
     };
     let plugin = sim(ctx).is_some_and(|s| s.menus.plugin.take() == Some(open.menu.id));
+    let shared = open.backing.shared();
+    let _turn = shared.as_ref().map(|s| s.turn.lock());
     sync_in(ctx, &mut open);
     crate::plugin_events::menu_close(ctx.id, plugin, &open.menu, reason);
     if sim(ctx).is_some_and(|s| s.menus.keeps.take() == Some(open.menu.id)) {
@@ -1302,6 +1356,7 @@ fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool, reason: i32) {
     sync_out(ctx, &mut open);
     if let Some(s) = sim(ctx) {
         crate::plugin_menus::closed(&s.host);
+        show_cursor(s, &carried(s));
         if notify {
             s.link
                 .send(&magnetite_protocol::packets::play::ContainerClose {
@@ -1363,7 +1418,9 @@ fn sync_in(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
         s.survival.xp_level
     };
     open.menu.player_level = level;
-    if let Backing::Entity(eid) = open.backing {
+    if let Backing::Shared(view) = &mut open.backing {
+        view.pull(&mut open.menu);
+    } else if let Backing::Entity(eid) = open.backing {
         if let Some(items) = crate::vehicles::chest_read(ctx, eid)
             && items != open.menu.own
         {
@@ -1379,7 +1436,9 @@ fn sync_in(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
 
 fn sync_out(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
     write_inv(ctx, &mut open.menu);
-    if let Backing::Entity(eid) = open.backing {
+    if let Backing::Shared(view) = &mut open.backing {
+        view.push(&open.menu);
+    } else if let Backing::Entity(eid) = open.backing {
         crate::vehicles::chest_write(ctx, eid, &open.menu.own);
     } else if !matches!(open.backing, Backing::None | Backing::Ender) {
         let backing = open.backing.clone();
@@ -1401,39 +1460,47 @@ fn write_inv(ctx: &mut PlayerCtx<'_, '_, '_>, menu: &mut Menu) {
     }
 }
 
-/// Spawns a dropped item.
-fn drop_stack(
-    e: &GameEntity,
-    stack: ItemStack,
-    thrown: bool,
-    fx: &mut Vec<magnetite_entity::Effect>,
-) {
-    use magnetite_entity::Vec3;
+/// The item entity of a stack that leaves a player.
+pub(crate) fn let_go(e: &GameEntity, id: i32, stack: ItemStack, from_hand: bool) -> Fresh {
     let mut rng = magnetite_entity::entity_rng();
-    let vel = if thrown {
-        let (yaw, pitch) = (e.yaw * 0.017_453_292, e.pitch * 0.017_453_292);
-        let (sy, cy, sp, cp) = (yaw.sin(), yaw.cos(), pitch.sin(), pitch.cos());
-        let angle = rng.next_float() * std::f32::consts::TAU;
-        let power = 0.02 * rng.next_float();
-        Vec3::new(
-            f64::from(-sy * cp * 0.3 + angle.cos() * power),
-            f64::from(-sp * 0.3 + 0.1 + (rng.next_float() - rng.next_float()) * 0.1),
-            f64::from(cy * cp * 0.3 + angle.sin() * power),
-        )
-    } else {
-        let f = rng.next_float() * 0.5;
-        let angle = rng.next_float() * std::f32::consts::TAU;
-        Vec3::new(-f64::from(angle.sin() * f), 0.2, f64::from(angle.cos() * f))
-    };
+    let (yaw, pitch) = (e.yaw * 0.017_453_292, e.pitch * 0.017_453_292);
+    let (sy, cy, sp, cp) = (yaw.sin(), yaw.cos(), pitch.sin(), pitch.cos());
+    let angle = rng.next_float() * std::f32::consts::TAU;
+    let power = 0.02 * rng.next_float();
+    let vel = Vec3::new(
+        f64::from(-sy * cp * 0.3) + f64::from(angle.cos() * power),
+        f64::from(-sp * 0.3 + 0.1 + (rng.next_float() - rng.next_float()) * 0.1),
+        f64::from(cy * cp * 0.3) + f64::from(angle.sin() * power),
+    );
     let pos = Vec3::new(e.pos.x, e.pos.y + e.eye_height() - 0.3, e.pos.z);
-    let mut item = magnetite_entity::new_item(0, pos, stack, Some(vel), 40, rng);
-    if thrown && let magnetite_entity::Body::Item(d) = &mut item.body {
+    let mut item = magnetite_entity::new_item(id, pos, stack, Some(vel), 40, rng);
+    if from_hand && let magnetite_entity::Body::Item(d) = &mut item.body {
         d.thrower = Some(e.uuid);
     }
-    fx.push(magnetite_entity::Effect::Spawn(Box::new(item)));
+    item
+}
+
+/// Gives a stack to a player who lets go of what does not fit.
+pub(crate) fn give_or_toss(
+    e: &mut GameEntity,
+    stack: ItemStack,
+    fx: &mut Vec<magnetite_entity::Effect>,
+) {
+    let rest = give(e, stack);
+    if !rest.is_empty() {
+        fx.push(magnetite_entity::Effect::Toss {
+            player: e.id,
+            item: Box::new(let_go(e, 0, rest, false)),
+        });
+    }
 }
 
 fn give_stack(ctx: &mut PlayerCtx<'_, '_, '_>, mut s: ItemStack) {
+    // The inventory of a dead player is gone already.
+    if crate::survival::is_dead(ctx.player) {
+        crate::interact::throw(ctx, s, false);
+        return;
+    }
     let Some(p) = ctx.player.player_mut() else {
         return;
     };
@@ -1448,14 +1515,7 @@ fn give_stack(ctx: &mut PlayerCtx<'_, '_, '_>, mut s: ItemStack) {
     }
     drop(mirror);
     if !s.is_empty() {
-        drop_stack(ctx.player, s, false, &mut ctx.out.effects);
-    }
-}
-
-// Throws a stack out of a menu. A cancelled drop goes back into the inventory.
-fn toss(ctx: &mut PlayerCtx<'_, '_, '_>, s: ItemStack, thrown: bool) {
-    if !crate::interact::throw(ctx, s.clone(), thrown) {
-        give_stack(ctx, s);
+        crate::interact::throw(ctx, s, false);
     }
 }
 
@@ -1486,8 +1546,8 @@ fn apply_events(
     let events = std::mem::take(&mut menu.events);
     for ev in events {
         match ev {
-            Event::Drop(s) => toss(ctx, s, false),
-            Event::Throw(s) => toss(ctx, s, true),
+            Event::Drop(s) => crate::interact::throw(ctx, s, false),
+            Event::Throw(s) => crate::interact::throw(ctx, s, true),
             Event::Bundle(name, varied) => bundle_sound(ctx, name, varied),
             Event::Give(s) => give_stack(ctx, s),
             Event::Smelted(taken, used) => smelted(ctx, pos, &taken, &used),
@@ -1990,6 +2050,8 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
     } else {
         return;
     };
+    let shared = open.backing.shared();
+    let _turn = shared.as_ref().map(|s| s.turn.lock());
     sync_in(ctx, &mut open);
     let inputs = crate::menu_events::inputs(&open.menu);
     f(&mut open.menu);
@@ -2040,6 +2102,25 @@ fn click(ctx: &mut PlayerCtx<'_, '_, '_>, p: ContainerClick) {
     interact_click(ctx, cid, p);
 }
 
+// Takes what plugins wrote while a menu event ran. True when there was something.
+fn take_plugin_writes(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) -> bool {
+    crate::survival::adopt_plugin_writes(ctx.player);
+    let written = ctx.shared.host.written_slots(ctx.id);
+    let stale = matches!(&open.backing, Backing::Shared(view) if view.stale());
+    let any = stale || !written.is_empty();
+    for (slot, stack) in written {
+        if slot == crate::settle::CURSOR {
+            open.menu.carried = stack;
+        } else if let Some(p) = ctx.player.player_mut() {
+            crate::plugins::put_slot(p, slot, stack);
+        }
+    }
+    if any {
+        sync_in(ctx, open);
+    }
+    any
+}
+
 /// Click input of a drag over slots.
 const DRAG: i32 = 5;
 
@@ -2057,6 +2138,8 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
     } else {
         s.menus.open.take().expect("checked")
     };
+    let shared = open.backing.shared();
+    let _turn = shared.as_ref().map(|s| s.turn.lock());
     sync_in(ctx, &mut open);
     // Only the inventory menu has the worn slots.
     let worn = (cid == 0).then(|| crate::player_equip::worn(ctx.player));
@@ -2087,6 +2170,7 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             p.input,
         )
     };
+    full |= take_plugin_writes(ctx, &mut open);
     // A trade listener may refuse the take or change the offer before it happens.
     let mut trade = None;
     if !veto {
@@ -2165,11 +2249,21 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
 
 fn close(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32) {
     if cid == 0 {
+        crate::plugin_events::own_menu_close(ctx.id, CloseReason::Player as i32);
         interact(ctx, 0, |m| m.removed());
         return;
     }
     if sim(ctx).is_some_and(|s| s.menus.open.as_ref().is_some_and(|o| o.menu.id == cid)) {
         close_open(ctx, false, CloseReason::Player as i32);
+    }
+}
+
+/// Closes what a player looks at before it leaves its world.
+pub(crate) fn leave_world(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    if sim(ctx).is_some_and(|s| s.menus.open.is_some()) {
+        close_open(ctx, true, CloseReason::Unloaded as i32);
+    } else {
+        crate::plugin_events::own_menu_close(ctx.id, CloseReason::Unloaded as i32);
     }
 }
 
@@ -2350,16 +2444,29 @@ fn edit_book(ctx: &mut PlayerCtx<'_, '_, '_>, p: EditBook) {
     });
 }
 
-/// Per tick work for one player.
-pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
+/// Runs the menu records plugins sent.
+pub(crate) fn run_plugin_ops(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(s) = sim(ctx) else { return };
-    s.menus.ticks += 1;
-    let ticks = s.menus.ticks;
     let ops = std::mem::take(&mut s.menus.plugin_ops);
+    if ops.is_empty() {
+        return;
+    }
     for (op, data) in ops {
         plugin_op(ctx, op, &data);
     }
+    if let Some(s) = sim(ctx)
+        && let Some(open) = &s.menus.open
+    {
+        crate::plugin_menus::publish(&s.host, &open.menu, behind(open), open.merchant);
+    }
+}
+
+/// Per tick work for one player.
+pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    run_plugin_ops(ctx);
     let Some(s) = sim(ctx) else { return };
+    s.menus.ticks += 1;
+    let ticks = s.menus.ticks;
     if !s.menus.sent_init {
         send_init(ctx);
     }
@@ -2399,23 +2506,38 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
         });
         keep = d2 <= 64.0 && alive;
     }
-    if let (Kind::Mount(cols), Backing::Entity(eid)) = (open.menu.kind, &open.backing) {
-        keep = crate::mount_menu::still_valid(ctx, *eid, cols);
+    if let Backing::Entity(eid) = open.backing {
+        keep = match open.menu.kind {
+            Kind::Mount(cols) => crate::mount_menu::still_valid(ctx, eid, cols),
+            _ => crate::mount_menu::in_reach(ctx, eid).is_some(),
+        };
     }
     if open.menu.kind == Kind::Merchant && open.merchant != 0 {
         keep = crate::villager_life::still_trading(ctx, open.merchant);
     }
-    if !keep {
+    // A container that a plugin opened from afar closes with its chunk.
+    let far = open.pos.is_none();
+    let unloaded = far
+        && with_level(ctx, |l| {
+            open.backing.blocks().iter().any(|&p| !l.is_loaded(p))
+        });
+    if !keep || unloaded {
         if let Some(s) = sim(ctx) {
             s.menus.open = Some(open);
         }
-        close_open(ctx, true, CloseReason::CantUse as i32);
+        let why = if unloaded {
+            CloseReason::Unloaded
+        } else {
+            CloseReason::CantUse
+        };
+        close_open(ctx, true, why as i32);
         return;
     }
     let reload = match open.backing {
         // The jukebox menu follows the playlist every tick like its data slot.
         Backing::Chest(_) => ticks % 10 == 0 || open.menu.kind == Kind::Jukebox,
         Backing::None | Backing::Ender | Backing::Beacon(_) => false,
+        Backing::Shared(ref view) => view.stale(),
         Backing::Entity(_) => ticks % 4 == 0,
         _ => true,
     };
@@ -3221,6 +3343,7 @@ pub(crate) fn carried(p: &PlayerSim) -> ItemStack {
 pub(crate) fn set_carried(p: &mut PlayerSim, s: ItemStack) {
     if let Some(open) = &mut p.menus.open {
         // The open menu sends the cursor with its next broadcast.
+        p.host.cursor.lock().clone_from(&s);
         open.menu.carried = s;
         return;
     }

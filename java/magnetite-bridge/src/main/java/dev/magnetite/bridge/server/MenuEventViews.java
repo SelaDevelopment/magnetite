@@ -5,6 +5,7 @@ import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
+import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import java.lang.reflect.InvocationTargetException;
@@ -111,11 +112,8 @@ final class MenuEventViews {
     static InventoryView shown(MagnetitePlayer p, boolean plugin, int code, byte[][] own) {
         InventoryView open = p.shownView();
         Inventory openTop = MenuViews.base(open.getTopInventory());
-        if (plugin && openTop instanceof MagnetiteInventory inv && inv.menu() != null) {
-            // A menu that opens again already has newer contents than the window that closes.
-            if (open == p.getOpenInventory() || !p.shows(inv)) {
-                inv.menu().receive(own);
-            }
+        if (plugin && openTop instanceof MenuTop top && top.menu() != null) {
+            top.menu().sync();
             return open;
         }
         // The typed view of the open menu.

@@ -70,6 +70,8 @@ public final class MagnetiteItemStack extends ItemStack {
     private @Nullable Material snapshotType;
     // The legacy data a plugin gave the stack.
     private @Nullable MaterialData data;
+    // Hears of every change of a stack that shows a slot.
+    private @Nullable Runnable keeper;
 
     /** Creates a stack. */
     public MagnetiteItemStack(Material type, int amount) {
@@ -84,6 +86,18 @@ public final class MagnetiteItemStack extends ItemStack {
         wireType = type;
     }
 
+    /** Makes someone hear of every change of this stack. */
+    public void keptBy(Runnable keeper) {
+        this.keeper = keeper;
+    }
+
+    private void changed() {
+        Runnable hears = keeper;
+        if (hears != null) {
+            hears.run();
+        }
+    }
+
     /** Takes over the whole state of another stack. */
     public void adopt(MagnetiteItemStack other) {
         type = other.type;
@@ -94,6 +108,7 @@ public final class MagnetiteItemStack extends ItemStack {
         wireIdLength = other.wireIdLength;
         wireType = other.wireType;
         snapshot = null;
+        changed();
     }
 
     /** Returns the codec bytes after the count while the stack is unchanged. */
@@ -140,6 +155,7 @@ public final class MagnetiteItemStack extends ItemStack {
         }
         if (itemMeta == null) {
             clearData();
+            changed();
             return true;
         }
         if (!MagnetiteItemFactory.INSTANCE.isApplicable(itemMeta, type)) {
@@ -147,6 +163,7 @@ public final class MagnetiteItemStack extends ItemStack {
         }
         meta = ItemMetaHandler.copyFor(itemMeta, type);
         dirty = true;
+        changed();
         return true;
     }
 
@@ -241,6 +258,7 @@ public final class MagnetiteItemStack extends ItemStack {
             type = next;
             amount = next.isAir() ? 0 : 1;
             clearData();
+            changed();
             return;
         }
         // Components that only the old item shows stay behind.
@@ -251,6 +269,7 @@ public final class MagnetiteItemStack extends ItemStack {
             meta = ItemMetaHandler.copyFor(old, next);
             dirty = true;
         }
+        changed();
     }
 
     // The item of a material. Blocks without an item have none.
@@ -292,6 +311,7 @@ public final class MagnetiteItemStack extends ItemStack {
     public void setAmount(int amount) {
         if (!type.isAir()) {
             this.amount = amount;
+            changed();
         }
     }
 
@@ -332,6 +352,7 @@ public final class MagnetiteItemStack extends ItemStack {
             if (meta() instanceof Damageable worn) {
                 worn.setDamage(damage);
                 dirty = true;
+                changed();
             }
         }
     }
@@ -369,6 +390,7 @@ public final class MagnetiteItemStack extends ItemStack {
         if (!isEmpty()) {
             meta().addEnchant(ench, level, true);
             dirty = true;
+            changed();
         }
     }
 
@@ -378,6 +400,7 @@ public final class MagnetiteItemStack extends ItemStack {
         if (level != 0) {
             meta().removeEnchant(ench);
             dirty = true;
+            changed();
         }
         return level;
     }
@@ -386,6 +409,7 @@ public final class MagnetiteItemStack extends ItemStack {
     public void removeEnchantments() {
         meta().removeEnchantments();
         dirty = true;
+        changed();
     }
 
     // Persistent data
@@ -404,6 +428,7 @@ public final class MagnetiteItemStack extends ItemStack {
         }
         consumer.accept(handler.persistentData());
         dirty = true;
+        changed();
         return true;
     }
 
@@ -602,6 +627,7 @@ public final class MagnetiteItemStack extends ItemStack {
         meta = null;
         dirty = false;
         snapshot = null;
+        changed();
     }
 
     private void patch(int kind, DataComponentType type, @Nullable Object nbt) {

@@ -33,6 +33,11 @@ public final class MobInventories {
     private record Mirror(int id) implements SlotStore.Mirror {
 
         @Override
+        public MenuPlace place() {
+            return MenuPlace.entity(id);
+        }
+
+        @Override
         public byte @Nullable [][] read() {
             HostCall.Result r = HostCall.call(HostCall.MOB_ITEMS, 0, new Wire.Writer().i32(id).i32(0).toBytes());
             if (!r.ok()) {
@@ -78,6 +83,12 @@ public final class MobInventories {
         }
         return (Inventory) Proxy.newProxyInstance(MobInventories.class.getClassLoader(), new Class<?>[] {shape},
                 new Mount(plain));
+    }
+
+    /** Returns the plain inventory behind the typed one of a mount. */
+    static Inventory plain(Inventory inventory) {
+        return Proxy.isProxyClass(inventory.getClass())
+                && Proxy.getInvocationHandler(inventory) instanceof Mount mount ? mount.plain() : inventory;
     }
 
     /** Makes a sulfur cube swallow a stack. */

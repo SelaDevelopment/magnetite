@@ -3,13 +3,16 @@
 use crate::attributes::Attributes;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
+use crate::gameevent::GameEvent;
+use crate::item_info::enchantment_level;
 use crate::math::{Rng, Vec3};
+use crate::passing::{DeathCry, Passing};
 use magnetite_data::blocks;
 use magnetite_data::entity_data::{armor_stand, entity as base};
 use magnetite_nbt::Tag;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::SetEquipment;
-use magnetite_protocol::types::{ItemStack, MetaValue};
+use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue, TypedComponent};
 use std::convert::Infallible;
 
 const FLAGS: u8 = 15;
@@ -114,6 +117,13 @@ impl<P> Entity<P> {
 
     pub(crate) fn stand(&self) -> Option<&StandData> {
         match self.ext()? {
+            Ext::Stand(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn stand_mut(&mut self) -> Option<&mut StandData> {
+        match self.ext_mut()? {
             Ext::Stand(s) => Some(s),
             _ => None,
         }
@@ -240,18 +250,13 @@ impl<P> Entity<P> {
     }
 
     /// Damage to a stand.
-    pub(crate) fn hurt_stand(
-        &mut self,
-        s: &mut StandData,
-        src: &DamageSource,
-        fx: &mut Vec<Effect>,
-    ) -> bool {
+    pub(crate) fn hurt_stand(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) -> bool {
         let invisible = matches!(self.meta.get(0), Some(MetaValue::Byte(b)) if *b & 0x20 != 0);
         if self.removed {
             return false;
         }
         if src.is("minecraft:bypasses_invulnerability") {
-            self.discard(fx);
+            self.kill_stand(src, fx);
             return false;
         }
         // An invulnerable stand only breaks for creative players.
@@ -265,19 +270,23 @@ impl<P> Entity<P> {
             return false;
         }
         if src.is("minecraft:is_explosion") {
-            self.break_stand(s, false, fx);
+            self.break_stand(false, src, fx);
             return false;
         }
+        let Some((fire, health, last_hit)) = self.stand().map(|s| (s.fire, s.health, s.last_hit))
+        else {
+            return false;
+        };
         if src.is("minecraft:ignites_armor_stands") {
-            if s.fire > 0 {
-                self.stand_damage(s, 0.15, fx);
+            if fire > 0 {
+                self.stand_damage(health - 0.15, src, fx);
             } else {
-                self.ignite_stand(s, 100);
+                self.stand_ignite(100);
             }
             return false;
         }
-        if src.is("minecraft:burns_armor_stands") && s.health > 0.5 {
-            self.stand_damage(s, 4.0, fx);
+        if src.is("minecraft:burns_armor_stands") && health > 0.5 {
+            self.stand_damage(health - 4.0, src, fx);
             return false;
         }
         let always = src.is("minecraft:always_kills_armor_stands");
@@ -285,41 +294,37 @@ impl<P> Entity<P> {
             return false;
         }
         let time = self.thing().map_or(0, |t| t.age);
-        if time - s.last_hit > 5 && !always {
+        if time - last_hit > 5 && !always {
             self.broadcast_event(32, fx);
-            s.last_hit = time;
+            self.game_event(GameEvent::EntityDamage, fx);
+            if let Some(s) = self.stand_mut() {
+                s.last_hit = time;
+            }
         } else {
-            self.break_stand(s, true, fx);
+            self.break_stand(true, src, fx);
         }
         true
     }
 
-    // Burns or hurts a stand.
-    fn stand_damage(&mut self, s: &mut StandData, amount: f32, fx: &mut Vec<Effect>) {
-        s.health -= amount;
-        if s.health <= 0.5 {
-            self.break_stand(s, false, fx);
+    // Leaves a hurt stand with some health or breaks it.
+    fn stand_damage(&mut self, left: f32, src: &DamageSource, fx: &mut Vec<Effect>) {
+        if left <= 0.5 {
+            self.break_stand(false, src, fx);
+            return;
         }
-    }
-
-    // Sets a stand on fire for some ticks.
-    fn ignite_stand(&mut self, s: &mut StandData, ticks: i32) {
-        if s.fire < ticks {
-            s.fire = ticks;
-        }
-        self.set_shared_flag(0, s.fire > 0);
+        self.set_stand_health(left);
+        self.game_event(GameEvent::EntityDamage, fx);
     }
 
     /// Sets a stand on fire for some ticks. False for other entities.
     pub fn stand_ignite(&mut self, ticks: i32) -> bool {
-        self.with_ext(|e, x| match x {
-            Ext::Stand(s) => {
-                e.ignite_stand(s, ticks);
-                true
-            }
-            _ => false,
-        })
-        .unwrap_or(false)
+        let Some(s) = self.stand_mut() else {
+            return false;
+        };
+        s.fire = s.fire.max(ticks);
+        let burning = s.fire > 0;
+        self.set_shared_flag(0, burning);
+        true
     }
 
     /// Fire ticks left of a stand.
@@ -380,19 +385,96 @@ impl<P> Entity<P> {
         }
     }
 
-    // Drops the stand item when asked and all it wears.
-    fn break_stand(&mut self, s: &mut StandData, with_stand: bool, fx: &mut Vec<Effect>) {
-        self.play_sound("minecraft:entity.armor_stand.break", 1.0, 1.0, fx);
+    // Drops the stand item when asked and all it wears unless a listener saves the stand.
+    fn break_stand(&mut self, with_stand: bool, src: &DamageSource, fx: &mut Vec<Effect>) {
+        let mut drops = Vec::new();
         if with_stand && let Some(id) = magnetite_data::registries::ITEM.id("armor_stand") {
-            let stack = ItemStack::new(id as i32, 1);
-            let drop =
-                crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 21));
-            fx.push(Effect::Spawn(Box::new(drop)));
+            let mut stack = ItemStack::new(id as i32, 1);
+            if let Some(MetaValue::OptionalComponent(Some(name))) =
+                self.meta.get(base::DATA_CUSTOM_NAME.index)
+            {
+                stack.components.added.push(TypedComponent::named(
+                    "minecraft:custom_name",
+                    ComponentValue::Text(name.clone()),
+                ));
+            }
+            drops.push(stack);
         }
-        let items: Vec<ItemStack> = s.equipment.to_vec();
-        self.drop_items(&items, fx);
-        s.equipment = Default::default();
+        let own = drops.len();
+        let stays = |i: &ItemStack| i.is_empty() || enchantment_level(i, "vanishing_curse") > 0;
+        if let Some(s) = self.stand() {
+            drops.extend(s.equipment.iter().filter(|i| !stays(i)).cloned());
+        }
+        let Some(drops) = self.stand_dies(drops, true, src, fx) else {
+            return;
+        };
+        if let Some(s) = self.stand_mut() {
+            s.equipment = Default::default();
+        }
+        // What it wore drops a block higher.
+        let at = self.pos.to_array().map(f64::floor);
+        for (i, stack) in drops.into_iter().enumerate() {
+            let above = if i < own { 0.0 } else { 1.0 };
+            let mut rng = crate::entity::entity_rng();
+            let mut near = || f64::from(rng.next_float()) * 0.5 + 0.25;
+            let pos = Vec3::new(
+                at[0] + near(),
+                at[1] + above + near() - 0.125,
+                at[2] + near(),
+            );
+            let item = crate::item::new_item(0, pos, stack, None, 10, rng);
+            fx.push(Effect::Spawn(Box::new(item)));
+        }
+    }
+
+    // Asks plugins about the end of a stand. The drops or none when a listener saves it.
+    fn stand_dies(
+        &mut self,
+        drops: Vec<ItemStack>,
+        loud: bool,
+        src: &DamageSource,
+        fx: &mut Vec<Effect>,
+    ) -> Option<Vec<ItemStack>> {
+        const BREAK: &str = "minecraft:entity.armor_stand.break";
+        let mut end = Passing {
+            drops,
+            xp: 0,
+            cry: DeathCry {
+                wanted: loud,
+                sound: Some(BREAK.to_owned()),
+                source: magnetite_data::entity_facts::of(self.kind.id).source,
+                volume: 1.0,
+                pitch: 1.0,
+            },
+            revive: f64::from(self.stand_max_health().unwrap_or(20.0)),
+            saved: false,
+        };
+        if let Some(hooks) = crate::entity::hurt_hooks() {
+            let facts = self.hurt_facts();
+            crate::lend(self, || (hooks.loot)(&facts, src, &mut end));
+        }
+        if end.saved {
+            if loud {
+                self.play_sound(BREAK, 1.0, 1.0, fx);
+            }
+            return None;
+        }
+        if let Some(packet) = end.cry.packet(self.pos, self.rng.next_long()) {
+            fx.push(Effect::Sound {
+                pos: self.pos,
+                packet,
+            });
+        }
         self.discard(fx);
+        self.game_event(GameEvent::EntityDie, fx);
+        Some(end.drops)
+    }
+
+    /// Ends a stand without its own drops unless a listener saves it.
+    pub(crate) fn kill_stand(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
+        if let Some(drops) = self.stand_dies(Vec::new(), false, src, fx) {
+            self.drop_items(&drops, fx);
+        }
     }
 
     /// Sets the stand items from saved data.

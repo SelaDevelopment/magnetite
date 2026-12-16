@@ -98,7 +98,7 @@ public final class TileInventories {
     }
 
     /** Opens an inventory over the saved data of a container. */
-    public static @Nullable Inventory saved(String kind, Supplier<Map<String, Object>> data, Runnable changed,
+    public static @Nullable Inventory saved(String kind, Supplier<Map<String, Object>> data,
             @Nullable InventoryHolder holder) {
         InventoryType type = BlockInventories.typeOf(kind);
         if (type == null) {
@@ -111,7 +111,7 @@ public final class TileInventories {
             default -> null;
         };
         int size = sizeOf(type);
-        SlotStore store = new SlotStore(size, new Saved(data, changed, single, size));
+        SlotStore store = new SlotStore(size, new Saved(data, single, size));
         return typed(new MagnetiteInventory(holder, type, store), holder);
     }
 
@@ -134,16 +134,14 @@ public final class TileInventories {
     private static final class Saved implements SlotStore.Mirror {
 
         private final Supplier<Map<String, Object>> data;
-        private final Runnable changed;
         private final @Nullable String single;
         private final int size;
         // What the slots were last made from.
         private byte[] seen = new byte[0];
         private byte[][] slots = new byte[0][];
 
-        Saved(Supplier<Map<String, Object>> data, Runnable changed, @Nullable String single, int size) {
+        Saved(Supplier<Map<String, Object>> data, @Nullable String single, int size) {
             this.data = data;
-            this.changed = changed;
             this.single = single;
             this.size = size;
         }
@@ -183,7 +181,6 @@ public final class TileInventories {
                     data.get().put(single, tag);
                 }
             }
-            changed.run();
         }
     }
 }

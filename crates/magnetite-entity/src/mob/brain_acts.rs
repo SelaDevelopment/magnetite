@@ -1334,7 +1334,7 @@ impl<P> Entity<P> {
                 b.harvest_next = now + 40;
             }
             Some((Child::Bonemeal { .. }, _)) => {
-                self.m().x.equip.slots[0] = ItemStack::empty();
+                self.set_equipment(0, ItemStack::empty());
                 b.bonemeal_last = self.age;
             }
             _ => {}

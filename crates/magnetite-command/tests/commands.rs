@@ -101,12 +101,13 @@ impl Server for Mock {
     fn ping(&self, player: i32) -> Option<i32> {
         Some(40 + player)
     }
-    fn set_game_mode(&mut self, player: i32, mode: GameMode) {
+    fn set_game_mode(&mut self, player: i32, mode: GameMode) -> ModeChange {
         self.players
             .iter_mut()
             .find(|p| p.id == player)
             .unwrap()
             .game_mode = Some(mode);
+        ModeChange::Done
     }
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
         if let Some(p) = self.players.iter_mut().find(|p| p.id == id) {

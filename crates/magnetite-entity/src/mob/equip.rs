@@ -1,5 +1,6 @@
 // Mob equipment, spawn gear by difficulty, armor, drops and picking up items.
 
+use crate::attributes::Modifier;
 use crate::entity::Entity;
 use crate::item_info;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
@@ -32,6 +33,16 @@ pub const BODY: usize = 6;
 pub const SADDLE: usize = 7;
 const NAMES: [&str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
 const DEFAULT_DROP: f32 = 0.085;
+
+// Name of an equipment slot in item components.
+fn slot_name(slot: usize) -> &'static str {
+    match slot {
+        BODY => "body",
+        SADDLE => "saddle",
+        _ => NAMES.get(slot).copied().unwrap_or(""),
+    }
+}
+
 /// Rarity id of uncommon items.
 const UNCOMMON: i32 = 1;
 
@@ -56,6 +67,10 @@ pub struct Equipment {
     pub done: bool,
     /// A slot changed since the enchantment effects last looked.
     pub worn_changed: bool,
+    /// A slot changed since the attributes last followed the gear.
+    stale: bool,
+    /// Attribute modifiers of the gear.
+    mods: Vec<(String, Modifier)>,
     /// Enchantment effects of the gear.
     pub worn: Option<Box<crate::enchant_fx::MobWorn>>,
     dirty: bool,
@@ -78,6 +93,8 @@ impl Default for Equipment {
             pickup: false,
             done: false,
             worn_changed: false,
+            stale: false,
+            mods: Vec::new(),
             worn: None,
             dirty: false,
             told: None,
@@ -213,14 +230,6 @@ fn armor_item(slot: usize, kind: i32) -> Option<ItemStack> {
     Some(stack(&format!("{mat}_{piece}")))
 }
 
-fn attack_bonus(s: &ItemStack) -> f64 {
-    item_info::attribute_modifiers(s)
-        .iter()
-        .filter(|m| m.attribute == "attack_damage" && m.op == 0)
-        .map(|m| m.amount)
-        .sum()
-}
-
 impl<P> Entity<P> {
     /// Sets an equipment slot and marks it for the trackers.
     pub fn set_equipment(&mut self, slot: usize, item: ItemStack) {
@@ -236,6 +245,7 @@ impl<P> Entity<P> {
             }
             m.x.equip.dirty = true;
             m.x.equip.worn_changed = true;
+            m.x.equip.stale = true;
         }
     }
 
@@ -444,56 +454,51 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Armor and toughness of the worn gear and the base values.
-    pub fn armor_stats(&self) -> (f32, f32) {
-        let Some(m) = self.mob() else {
-            return (0.0, 0.0);
+    /// Brings the attributes in step with what the mob wears and holds.
+    pub fn sync_gear(&mut self) {
+        let Some(m) = self.mob_mut() else {
+            return;
         };
-        let mut armor = self.kind.attribute("armor").unwrap_or(0.0) as f32;
-        let mut tough = self.kind.attribute("armor_toughness").unwrap_or(0.0) as f32;
-        for slot in [FEET, LEGS, CHEST, HEAD] {
-            let s = &m.x.equip.slots[slot];
-            if s.is_empty() {
-                continue;
-            }
-            for md in item_info::attribute_modifiers(s) {
-                if !item_info::slot_matches(&md.slot, NAMES[slot]) {
-                    continue;
-                }
-                match md.attribute.as_str() {
-                    "armor" => armor += md.amount as f32,
-                    "armor_toughness" => tough += md.amount as f32,
-                    _ => {}
+        if !std::mem::take(&mut m.x.equip.stale) {
+            return;
+        }
+        let old = std::mem::take(&mut m.x.equip.mods);
+        let mut now = Vec::new();
+        for slot in 0..=SADDLE {
+            let stack = self.equipment(slot);
+            let name = slot_name(slot);
+            for md in item_info::attribute_modifiers(&stack) {
+                if item_info::slot_matches(&md.slot, name)
+                    && self.kind.attribute(&md.attribute).is_some()
+                {
+                    let (id, amount, op) = (md.id, md.amount, md.op);
+                    now.push((md.attribute, Modifier { id, amount, op }));
                 }
             }
         }
-        // Animal armor counts in the body slot.
-        for md in item_info::attribute_modifiers(&m.x.equip.body) {
-            if item_info::slot_matches(&md.slot, "body") {
-                match md.attribute.as_str() {
-                    "armor" => armor += md.amount as f32,
-                    "armor_toughness" => tough += md.amount as f32,
-                    _ => {}
-                }
-            }
+        for (attribute, m) in old.iter().filter(|m| !now.contains(m)) {
+            self.remove_mob_modifier(attribute, &m.id);
         }
-        (armor, tough)
+        for (attribute, m) in now.iter().filter(|m| !old.contains(m)) {
+            self.add_mob_modifier(attribute, m.clone());
+        }
+        self.m().x.equip.mods = now;
     }
 
-    /// Melee damage the held weapon adds.
-    pub fn weapon_bonus(&self) -> f32 {
-        let Some(m) = self.mob() else {
-            return 0.0;
-        };
-        let s = &m.x.equip.slots[MAINHAND];
-        if s.is_empty() {
-            return 0.0;
-        }
-        attack_bonus(s) as f32
+    /// Armor and toughness with the worn gear.
+    pub fn armor_stats(&mut self) -> (f32, f32) {
+        self.sync_gear();
+        let value = |name| self.mob_attribute(name).map_or(0.0, |(_, v)| v as f32);
+        (value("armor").floor(), value("armor_toughness"))
     }
 
     /// Drops worn gear on death with the vanilla chance when a player killed the mob.
-    pub(crate) fn drop_equipment(&mut self, by_player: bool, out: &mut Vec<ItemStack>) {
+    pub(crate) fn drop_equipment(
+        &mut self,
+        by_player: bool,
+        out: &mut Vec<ItemStack>,
+    ) -> Vec<usize> {
+        let mut gone = Vec::new();
         for slot in 0..6 {
             let (stack, chance) = {
                 let m = self.m();
@@ -507,20 +512,17 @@ impl<P> Entity<P> {
                 continue;
             }
             out.push(stack);
-            self.set_equipment(slot, ItemStack::empty());
+            gone.push(slot);
         }
-        // A saddle always drops.
-        let saddle = self.equipment(SADDLE);
-        if !saddle.is_empty() {
-            out.push(saddle);
-            self.set_equipment(SADDLE, ItemStack::empty());
+        // A saddle and the animal armor someone put on always drop.
+        for slot in [SADDLE, BODY] {
+            let stack = self.equipment(slot);
+            if !stack.is_empty() {
+                out.push(stack);
+                gone.push(slot);
+            }
         }
-        // Animal armor given by a player or a dispenser always drops too.
-        let body = self.equipment(BODY);
-        if !body.is_empty() {
-            out.push(body);
-            self.set_equipment(BODY, ItemStack::empty());
-        }
+        gone
     }
 }
 
@@ -583,6 +585,7 @@ impl super::Mob {
         eq.pickup |= self.x.name == "pillager";
         eq.dirty = true;
         eq.worn_changed = true;
+        eq.stale = true;
         eq.done = tag.contains_key("Health") || tag.contains_key("equipment");
     }
 }

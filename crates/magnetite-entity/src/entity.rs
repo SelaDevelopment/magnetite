@@ -1,3 +1,4 @@
+use crate::hit::{HitMath, HitParts};
 use crate::item::ItemData;
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::meta::Meta;
@@ -457,6 +458,13 @@ pub enum Effect {
     },
     /// New entity added in the commit phase.
     Spawn(Box<Entity<Infallible>>),
+    /// An item a player lets go of.
+    Toss {
+        /// The player.
+        player: i32,
+        /// The item entity.
+        item: Box<Entity<Infallible>>,
+    },
     /// Entity removed in the commit phase.
     Remove(i32),
     /// Damage dealt to a player.
@@ -1042,13 +1050,12 @@ pub struct HurtFacts {
 
 /// Hooks the host installs so plugins see damage and deaths of mobs and things.
 pub struct HurtHooks {
-    /// Runs before damage. Returns the amount to use.
-    pub damage: fn(&HurtFacts, &DamageSource, f32) -> Option<f32>,
+    /// Runs before damage. Returns the parts to use.
+    pub damage: fn(&HurtFacts, &DamageSource, f32, Option<&HitMath>) -> Option<HitParts>,
     /// Runs once when the hit killed the entity.
     pub death: fn(&HurtFacts, &DamageSource),
-    /// Runs when a mob dies. Listeners may change both.
-    pub loot:
-        fn(&HurtFacts, &DamageSource, &mut Vec<magnetite_protocol::types::ItemStack>, &mut i32),
+    /// Runs when a mob dies. Listeners may change what it leaves or save it.
+    pub loot: fn(&HurtFacts, &DamageSource, &mut crate::passing::Passing),
 }
 
 static HURT_HOOKS: std::sync::OnceLock<HurtHooks> = std::sync::OnceLock::new();
@@ -1076,6 +1083,12 @@ fn damage_tag(tag: &str) -> &'static [i32] {
 }
 
 impl DamageSource {
+    /// True for damage by the thorns of worn armor.
+    pub(crate) fn by_thorns(&self) -> bool {
+        static T: OnceLock<i32> = OnceLock::new();
+        self.kind == *T.get_or_init(|| damage_type("minecraft:thorns"))
+    }
+
     /// A melee hit by a player.
     pub fn player_attack(attacker: i32, pos: Vec3) -> Self {
         static T: OnceLock<i32> = OnceLock::new();

@@ -4,6 +4,7 @@ use crate::game::{Game, GameEntity, run_tiles, teleport};
 use crate::life_events::Respawning;
 use crate::native_plugins::Stage;
 use crate::portal_hooks::{self, Exit};
+use crate::survival::Spot;
 use crate::view::Outgoing;
 use magnetite_anvil::ChunkStorage;
 use magnetite_api::tick::Phase;
@@ -989,10 +990,12 @@ impl Game {
             ]
         } else {
             let here = self.dims.active;
-            let spawn = self.with_dim(to, |g| crate::survival::respawn_position(g, &None));
+            let p = self
+                .with_dim(to, Game::mob_spot)
+                .unwrap_or([0.5, 80.0, 0.5]);
             self.enter(here);
-            let (p, angle, _) = spawn.unwrap_or(([0.5, 80.0, 0.5], 0.0, false));
-            [p[0], p[1], p[2], f64::from(angle), 0.0]
+            let [yaw, pitch] = self.world.spawn_rot.map(f64::from);
+            [p[0], p[1], p[2], yaw, pitch]
         };
         Exit {
             dim: to,
@@ -1005,7 +1008,7 @@ impl Game {
 
     // A player leaves the end for its respawn point.
     fn leave_end(&mut self, id: i32) -> Option<Arrival> {
-        let (dim, pos, angle, missing) = self.respawn_target(id);
+        let (dim, spot, missing) = self.respawn_target(id);
         if missing && let Some(p) = self.ent(id).and_then(|e| e.player()) {
             p.link.send(&GameEvent {
                 event: 0,
@@ -1019,9 +1022,9 @@ impl Game {
             .is_some_and(|s| s.spawn.is_some());
         let mut at = Respawning {
             dim,
-            pos,
-            yaw: angle,
-            pitch: 0.0,
+            pos: spot.pos,
+            yaw: spot.yaw,
+            pitch: spot.pitch,
             bed: saved && !missing,
             anchor: false,
             reason: "END_PORTAL",
@@ -1045,34 +1048,27 @@ impl Game {
         }
     }
 
-    /// Dimension, position, angle and whether the saved point was invalid.
-    pub(crate) fn respawn_target(&mut self, id: i32) -> (u8, [f64; 3], f32, bool) {
+    /// Dimension and place of a respawn and whether the saved point was lost.
+    pub(crate) fn respawn_target(&mut self, id: i32) -> (u8, Spot, bool) {
         let spawn = self
             .entities
             .get_mut(id)
             .and_then(|e| crate::survival::state(e).and_then(|s| s.spawn.clone()));
-        let dim = spawn.as_ref().map_or(OVERWORLD, |s| s.dim);
         let here = self.dims.active;
-        let r = self.with_dim(dim, |g| {
-            g.load_square_for_respawn(spawn.as_ref());
-            crate::survival::respawn_position(g, &spawn)
+        let own = spawn.as_ref().and_then(|s| {
+            let spot = self.with_dim(s.dim, |g| g.own_spot(s)).flatten()?;
+            Some((s.dim, spot, false))
+        });
+        let r = own.unwrap_or_else(|| {
+            let spot = self.with_dim(OVERWORLD, Game::world_spot).unwrap_or(Spot {
+                pos: [0.5, 80.0, 0.5],
+                yaw: 0.0,
+                pitch: 0.0,
+            });
+            (OVERWORLD, spot, spawn.is_some())
         });
         self.enter(here);
-        match r {
-            Some((pos, angle, invalid)) => (dim, pos, angle, invalid),
-            None => {
-                let (pos, angle, invalid) = self
-                    .with_dim(OVERWORLD, |g| crate::survival::respawn_position(g, &None))
-                    .unwrap_or(([0.5, 80.0, 0.5], 0.0, false));
-                (OVERWORLD, pos, angle, invalid)
-            }
-        }
-    }
-
-    fn load_square_for_respawn(&mut self, sp: Option<&crate::survival::SpawnPoint>) {
-        if let Some(sp) = sp {
-            self.ensure_chunk(chunk_of(sp.pos));
-        }
+        r
     }
 
     /// Obsidian platform of the end spawn.
@@ -1357,6 +1353,16 @@ impl Game {
         if !self.enter(from) || !self.enter(a.dim) {
             return false;
         }
+        if from != a.dim {
+            for &g in &group {
+                if self
+                    .ent(g)
+                    .is_some_and(|e| e.is_player() && !crate::survival::is_dead(e))
+                {
+                    self.as_player(g, crate::containers::leave_world);
+                }
+            }
+        }
         // Detach in the old world.
         self.enter(from);
         for &g in &group {
@@ -1573,7 +1579,16 @@ impl Game {
         if !ok {
             return;
         }
-        let (dim, pos, angle, invalid) = self.respawn_target(id);
+        let (dim, spot, invalid) = self.respawn_target(id);
+        if invalid && let Some(e) = self.entities.get_mut(id) {
+            if let Some(p) = e.player() {
+                p.link.send(&GameEvent {
+                    event: 0,
+                    param: 0.0,
+                });
+            }
+            crate::life_events::lose_spawn(e);
+        }
         let saved = self
             .entities
             .get_mut(id)
@@ -1581,9 +1596,9 @@ impl Game {
             .is_some_and(|s| s.spawn.is_some());
         let mut at = Respawning {
             dim,
-            pos,
-            yaw: angle,
-            pitch: 0.0,
+            pos: spot.pos,
+            yaw: spot.yaw,
+            pitch: spot.pitch,
             bed: saved && !invalid,
             anchor: false,
             reason: "END_PORTAL",
@@ -1738,6 +1753,7 @@ impl Game {
                     sim: &self.sim_set,
                     pois: &self.dims.cur.pois,
                     scoreboard: &self.world.cmd.scoreboard,
+                    host: &self.host,
                 };
                 // Native plugins see this world in their tile context, events and tasks.
                 let native = self.native.clone();
@@ -1765,6 +1781,7 @@ impl Game {
                     sim: &self.sim_set,
                     pois: &self.dims.cur.pois,
                     scoreboard: &self.world.cmd.scoreboard,
+                    host: &self.host,
                 };
                 let native = self.native.clone();
                 let serve = self.bridge.is_some().then_some(&self.lending);
@@ -1832,6 +1849,7 @@ impl Game {
             return false;
         };
         let here = self.dims.active;
+        crate::vehicles::unseat(self, id);
         let r = rot.unwrap_or_else(|| self.ent(id).map_or([0.0; 2], |e| [e.yaw, e.pitch]));
         if self.dim_of(id) == d {
             self.move_entity(id, pos, rot);
@@ -1863,18 +1881,13 @@ pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32) -> bool {
         .entities
         .get_mut(id)
         .and_then(|e| crate::survival::state(e).and_then(|s| s.spawn.clone()));
-    let mut target = spawn.as_ref().map_or(OVERWORLD, |s| s.dim);
-    if target != OVERWORLD {
-        let ok = game
-            .with_dim(target, |g| {
-                g.ensure_chunk(chunk_of(spawn.as_ref().map_or([0; 3], |s| s.pos)));
-                !crate::survival::respawn_position(g, &spawn).2
-            })
-            .unwrap_or(false);
-        if !ok {
-            target = OVERWORLD;
+    let target = match &spawn {
+        Some(s) if s.dim != OVERWORLD => {
+            let found = game.with_dim(s.dim, |g| g.own_spot(s)).flatten();
+            found.map_or(OVERWORLD, |_| s.dim)
         }
-    }
+        _ => OVERWORLD,
+    };
     if target == cur {
         return false;
     }
@@ -1913,31 +1926,11 @@ impl Game {
             .map(|s| &s.chunks)
     }
 
-    /// Publishes which worlds are loaded and applies block writes plugins queued for them.
+    /// Publishes which worlds are loaded and lands the blocks plugins changed.
     pub(crate) fn plugin_worlds(&mut self) {
         let loaded = self.loaded_dims();
         self.host.worlds_loaded.set(&loaded);
         self.publish_worlds();
-        let writes = std::mem::take(&mut *self.host.dim_writes.lock());
-        let mut by_dim: std::collections::BTreeMap<u8, Vec<([i32; 3], u32)>> = Default::default();
-        for (d, pos, state) in writes {
-            by_dim.entry(d).or_default().push((pos, state));
-        }
-        // One batch per world.
-        for (d, list) in by_dim {
-            self.with_dim(d, |g| {
-                for (pos, _) in &list {
-                    g.ensure_chunk(chunk_of(*pos));
-                }
-                g.apply_bulk_blocks(&list);
-            });
-            // A newer pending write for the same block keeps its overlay entry.
-            let mut overlay = self.host.block_overlay[d].lock();
-            for (pos, state) in list {
-                if overlay.get(&pos) == Some(&state) {
-                    overlay.remove(&pos);
-                }
-            }
-        }
+        self.apply_block_writes();
     }
 }

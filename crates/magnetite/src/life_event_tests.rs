@@ -150,23 +150,26 @@ fn forced_spawn_points_last_and_plugins_move_them() {
     let point = |pos| SpawnPoint {
         pos,
         angle: 90.0,
+        pitch: 5.0,
         forced: true,
         dim: 0,
     };
     let free = Some(point([3, 120, 4]));
-    let (at, angle, invalid) = crate::survival::respawn_position(&s.game, &free);
-    assert_eq!((at, angle, invalid), ([3.5, 120.1, 4.5], 90.0, false));
+    let spot = s.game.own_spot(free.as_ref().unwrap()).unwrap();
+    assert_eq!((spot.pos, spot.yaw), ([3.5, 120.1, 4.5], 90.0));
     fake::listen();
     fake::answer_with(ids::SET_SPAWN, 0, |p| {
         p.int(1)
             .int(0)
             .vec([7.0, 80.0, 9.0])
             .double(45.0)
+            .double(-20.0)
             .int(1)
             .str("");
     });
     let change = set_spawn(id, "COMMAND", free.clone(), false).unwrap();
-    assert_eq!(change.point.unwrap().pos, [7, 80, 9]);
+    let point_now = change.point.unwrap();
+    assert_eq!((point_now.pos, point_now.pitch), ([7, 80, 9], -20.0));
     assert!(change.notice.is_none());
     fake::answer(ids::SET_SPAWN, vec![CANCELLED]);
     assert!(set_spawn(id, "BED", free, true).is_none());
@@ -174,10 +177,10 @@ fn forced_spawn_points_last_and_plugins_move_them() {
     // A point in another world or without its bed is lost on respawn.
     let mut far = point([3, 120, 4]);
     far.dim = 1;
-    assert!(crate::survival::respawn_position(&s.game, &Some(far)).2);
+    assert!(s.game.own_spot(&far).is_none());
     let mut bed = point([3, 120, 4]);
     bed.forced = false;
-    assert!(crate::survival::respawn_position(&s.game, &Some(bed.clone())).2);
+    assert!(s.game.own_spot(&bed).is_none());
     let e = s.game.entities.get_mut(id).unwrap();
     crate::survival::state(e).unwrap().spawn = Some(bed);
     fake::answer(ids::SET_SPAWN, vec![CANCELLED]);
@@ -369,4 +372,43 @@ fn flint_and_steel_and_fire_charges_light_creepers() {
     use_on(&mut s, id, creeper, ids::CREEPER_IGNITE, &[]);
     assert!(lit(&mut s));
     assert_eq!(magnetite_entity::item_info::damage(&held(&mut s, id)), 1);
+}
+
+#[test]
+fn every_game_mode_change_asks_with_its_cause() {
+    let (mut s, id) = server("event-mode");
+    let mode = |s: &mut TestServer| {
+        let e = s.game.entities.get(id).unwrap();
+        e.player().unwrap().game_mode
+    };
+    fake::listen();
+    fake::fired();
+    s.game.run_command(Some(id), "gamemode creative @s");
+    s.game.run_command(None, "gamemode creative @a");
+    s.game.enforce_game_mode(Some(GameMode::Adventure));
+    let asked: Vec<(Option<i32>, Option<i32>, Option<String>)> = fired(ids::GAME_MODE)
+        .iter()
+        .map(|p| {
+            let mut r = fake::read(p);
+            (r.int(), r.int(), r.str())
+        })
+        .collect();
+    let ask = |mode: GameMode, cause: &str| {
+        let mode = i32::from(mode.id());
+        (Some(id), Some(mode), Some(cause.to_owned()))
+    };
+    let last = asked.last();
+    assert_eq!(last, Some(&ask(GameMode::Adventure, "DEFAULT_GAMEMODE")));
+    assert!(asked.contains(&ask(GameMode::Creative, "COMMAND")));
+    assert_eq!(mode(&mut s), GameMode::Adventure);
+    fake::answer_with(ids::GAME_MODE, CANCELLED, |p| {
+        p.str("\"not now\"");
+    });
+    let refused = s.game.change_game_mode(id, GameMode::Creative, "PLUGIN");
+    assert_eq!(
+        refused,
+        ModeChange::Refused(Some(Component::text("not now")))
+    );
+    assert_eq!(mode(&mut s), GameMode::Adventure);
+    fake::clear_answers();
 }

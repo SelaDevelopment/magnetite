@@ -146,21 +146,23 @@ public final class Launcher {
             // The arrow may be picked up again.
             nbt.put("pickup", (byte) 1);
         }
-        Entity spawned = MagnetiteMob.spawn(at, launch.key(), Nbt.encode(nbt));
-        if (spawned == null) {
-            throw new IllegalStateException("Could not launch " + projectile.getSimpleName());
-        }
-        T out = (T) spawned;
-        if (out instanceof Projectile p) {
-            p.setShooter(self);
-        }
-        if (velocity != null) {
-            out.setVelocity(velocity);
-        }
-        if (function != null) {
-            function.accept(out);
-        }
-        return out;
+        return HeldSpawn.spawn(() -> {
+            Entity spawned = MagnetiteMob.spawn(at, launch.key(), Nbt.encode(nbt));
+            if (spawned == null) {
+                throw new IllegalStateException("Could not launch " + projectile.getSimpleName());
+            }
+            return (T) spawned;
+        }, out -> {
+            if (out instanceof Projectile p) {
+                p.setShooter(self);
+            }
+            if (velocity != null) {
+                out.setVelocity(velocity);
+            }
+            if (function != null) {
+                function.accept(out);
+            }
+        });
     }
 
     // An item in its saved form.

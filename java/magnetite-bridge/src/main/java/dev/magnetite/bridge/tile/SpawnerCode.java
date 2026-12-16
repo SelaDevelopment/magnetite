@@ -86,7 +86,6 @@ final class SpawnerCode implements TileCode {
                     Map<String, Object> reset = Nbt.decodeCompound(r.reader().bytes());
                     t.data().clear();
                     t.data().putAll(reset);
-                    t.changed();
                 }
                 return null;
             }
@@ -135,7 +134,6 @@ final class SpawnerCode implements TileCode {
         }
         entity.put("id", String.valueOf(Preconditions.checkNotNull(
                 SpawnerEntries.entity(SpawnerEntries.bare(type))).get("id")));
-        t.changed();
     }
 
     // Potentials go first so a new delay never replaces the entry.

@@ -148,6 +148,15 @@ impl<P> Entity<P> {
             .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32))
     }
 
+    /// Level of a running effect of a mob.
+    pub fn mob_effect_level(&self, name: &str) -> i32 {
+        let Some(id) = MOB_EFFECT.id(name) else {
+            return 0;
+        };
+        let running = self.mob_effects.iter().find(|f| f.effect == id as i32);
+        running.map_or(0, |f| f.amplifier + 1)
+    }
+
     /// Removes a running mob effect by name.
     pub fn remove_mob_effect(&mut self, name: &str) -> bool {
         let Some(id) = MOB_EFFECT.id(name) else {

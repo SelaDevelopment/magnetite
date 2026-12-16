@@ -186,7 +186,7 @@ public final class MagnetiteChunk extends AbstractChunk {
         List<Entity> out = new ArrayList<>();
         for (Entity entity : world.getEntities()) {
             Location at = entity.getLocation();
-            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z) {
+            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z && !(entity instanceof Player)) {
                 out.add(entity);
             }
         }

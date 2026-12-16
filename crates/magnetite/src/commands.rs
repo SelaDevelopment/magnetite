@@ -3,7 +3,9 @@ use crate::game::{Game, GameEntity};
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::lang::{render, tr};
 use magnetite_command::server::{SlotHolder, TitleKind, changed};
-use magnetite_command::{Difficulty, GameMode, Server, Source, Target, TpsReport, WorldState};
+use magnetite_command::{
+    Difficulty, GameMode, ModeChange, Server, Source, Target, TpsReport, WorldState,
+};
 use magnetite_data::entities as entity_types;
 use magnetite_data::network;
 use magnetite_entity::Vec3;
@@ -533,6 +535,15 @@ impl Game {
     }
 
     /// Changes a player game mode and tells every client.
+    pub(crate) fn change_game_mode(&mut self, id: i32, mode: GameMode, cause: &str) -> ModeChange {
+        let answer = crate::life_events::game_mode(id, mode, cause);
+        if answer == ModeChange::Done {
+            self.set_game_mode(id, mode);
+        }
+        answer
+    }
+
+    /// Changes a game mode without asking plugins.
     pub(crate) fn set_game_mode(&mut self, id: i32, mode: GameMode) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -565,21 +576,36 @@ impl Game {
 
     /// Moves any entity with the world paused.
     pub(crate) fn move_entity(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
+        self.move_entity_keeping(id, pos, rot, 0);
+    }
+
+    /// Moves an entity while its client keeps what the relative flags name.
+    pub(crate) fn move_entity_keeping(
+        &mut self,
+        id: i32,
+        pos: [f64; 3],
+        rot: Option<[f32; 2]>,
+        keep: i32,
+    ) {
         if self.views.contains_key(&id) {
             let r = rot.unwrap_or_else(|| {
                 self.entity_location(id)
                     .map_or([0.0; 2], |l| [l[3] as f32, l[4] as f32])
             });
-            self.host
-                .pending
-                .lock()
-                .push((id, [pos[0], pos[1], pos[2], r[0] as f64, r[1] as f64]));
+            self.host.pending.lock().push((
+                id,
+                [pos[0], pos[1], pos[2], r[0] as f64, r[1] as f64],
+                keep,
+            ));
             self.apply_teleports();
             return;
         }
+        crate::vehicles::unseat(self, id);
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
+        let by = Vec3::from_array(pos) - e.pos;
+        let mut riders = e.passengers.clone();
         e.pos = Vec3::from_array(pos);
         if let Some([yaw, pitch]) = rot {
             e.yaw = yaw;
@@ -593,6 +619,19 @@ impl Game {
             self.entities.published(id),
         ) {
             p.publish(&state);
+        }
+        // The riders come along.
+        while let Some(rider) = riders.pop() {
+            let Some(e) = self.entities.get_mut(rider) else {
+                continue;
+            };
+            e.pos = e.pos + by;
+            riders.extend(e.passengers.iter().copied());
+            let state = e.pub_state();
+            self.rehome(rider);
+            if let Some(p) = self.entities.published(rider) {
+                p.publish(&state);
+            }
         }
     }
 }
@@ -797,8 +836,13 @@ impl Server for Host<'_> {
         }
     }
 
-    fn set_game_mode(&mut self, player: i32, mode: GameMode) {
-        self.game.set_game_mode(player, mode);
+    fn set_game_mode(&mut self, player: i32, mode: GameMode) -> ModeChange {
+        let cause = if self.game.admin.switching {
+            "GAMEMODE_SWITCHER"
+        } else {
+            "COMMAND"
+        };
+        self.game.change_game_mode(player, mode, cause)
     }
 
     fn dimensions(&self) -> Vec<String> {
@@ -875,7 +919,8 @@ impl Server for Host<'_> {
     fn set_spawn(&mut self, player: i32, pos: [i32; 3], rot: [f32; 2]) {
         let point = crate::survival::SpawnPoint {
             pos,
-            angle: rot[0],
+            angle: magnetite_entity::mth::wrap_degrees(rot[0]),
+            pitch: rot[1].clamp(-90.0, 90.0),
             forced: true,
             dim: self.game.dims.active,
         };
@@ -1236,33 +1281,9 @@ impl Server for Host<'_> {
             .unwrap_or_default()
     }
 
-    fn give_item(&mut self, player: i32, item: &str, count: i32) {
-        let Some(id) = magnetite_data::registries::ITEM.id(item) else {
-            return;
-        };
-        let max = magnetite_data::items::max_stack_size(id as i32).max(1);
-        let mut left = count;
-        while left > 0 {
-            let n = left.min(max);
-            left -= n;
-            let stack = magnetite_protocol::types::ItemStack::new(id as i32, n);
-            let Some(e) = self.game.entities.get_mut(player) else {
-                return;
-            };
-            let pos = e.pos;
-            let rest = crate::containers::give(e, stack);
-            if !rest.is_empty() {
-                let eid = self.game.entities.reserve_id();
-                let it = magnetite_entity::new_item(
-                    eid,
-                    magnetite_entity::Vec3::new(pos.x, pos.y + 1.3, pos.z),
-                    rest,
-                    None,
-                    10,
-                    magnetite_entity::entity_rng(),
-                );
-                self.game.add_entity(magnetite_entity::spawned(it));
-            }
+    fn give_item(&mut self, player: i32, item: &magnetite_nbt::Compound) {
+        if let Some(stack) = magnetite_entity::item_from_nbt(item) {
+            self.game.hand_over(player, stack, true);
         }
     }
 

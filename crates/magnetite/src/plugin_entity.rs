@@ -2,8 +2,9 @@
 
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
+use crate::world_access;
 use magnetite_data::registries::MOB_EFFECT;
-use magnetite_entity::{DamageSource, Modifier, Vec3};
+use magnetite_entity::{DamageSource, EffectSpec, Modifier, Vec3};
 use magnetite_inventory::PluginRecipe;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -105,6 +106,33 @@ struct EffectRec {
     flags: i32,
 }
 
+impl EffectRec {
+    fn of(f: &EffectSpec) -> Self {
+        Self {
+            id: f.effect,
+            amplifier: f.amplifier,
+            duration: f.duration,
+            flags: effect_flags(f.ambient, f.visible, f.icon),
+        }
+    }
+
+    // Combines a new effect into this one. False when nothing showed.
+    fn take(&mut self, new: &EffectSpec) -> bool {
+        let mut spec = EffectSpec {
+            effect: self.id,
+            amplifier: self.amplifier,
+            duration: self.duration,
+            ambient: self.flags & 1 != 0,
+            visible: self.flags & 2 != 0,
+            icon: self.flags & 4 != 0,
+            hidden: None,
+        };
+        let changed = spec.update(new);
+        *self = Self::of(&spec);
+        changed
+    }
+}
+
 /// What a plugin may read about an entity.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntityMirror {
@@ -122,12 +150,21 @@ pub(crate) struct EntityOps {
     wanted: HashMap<i32, u64>,
     writes: Vec<(i32, EntityWrite)>,
     player: Vec<(i32, PlayerWrite)>,
+    /// Whether the last effect a plugin gave changed anything.
+    took: Option<bool>,
+}
+
+impl EntityOps {
+    /// True when changes wait for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.writes.is_empty() || !self.player.is_empty()
+    }
 }
 
 /// One queued entity change.
 #[derive(Debug)]
 enum EntityWrite {
-    EffectAdd(magnetite_entity::EffectSpec),
+    EffectAdd(EffectSpec),
     EffectRemove(String),
     Base(String, f64),
     /// Attribute, modifier and whether it is transient.
@@ -194,27 +231,8 @@ fn mirror_of(g: Option<&Game>, e: &GameEntity, want: Want<'_>) -> EntityMirror {
     }
     if matches!(want, Want::All | Want::Effects) {
         m.effects = match e.player() {
-            Some(p) => p
-                .survival
-                .effects
-                .iter()
-                .map(|f| EffectRec {
-                    id: f.id,
-                    amplifier: f.amplifier,
-                    duration: f.duration,
-                    flags: effect_flags(f.ambient, f.visible, f.icon),
-                })
-                .collect(),
-            None => e
-                .mob_effects
-                .iter()
-                .map(|f| EffectRec {
-                    id: f.effect,
-                    amplifier: f.amplifier,
-                    duration: f.duration,
-                    flags: effect_flags(f.ambient, f.visible, f.icon),
-                })
-                .collect(),
+            Some(p) => p.survival.effects.iter().map(EffectRec::of).collect(),
+            None => e.mob_effects.iter().map(EffectRec::of).collect(),
         };
     }
     let one = match want {
@@ -257,30 +275,11 @@ fn overlay(m: &mut EntityMirror, id: i32, writes: &[(i32, EntityWrite)]) {
     for (_, w) in writes.iter().filter(|(e, _)| *e == id) {
         match w {
             EntityWrite::EffectAdd(spec) => {
-                // Instant effects act once and never run.
-                let instant = MOB_EFFECT.name(spec.effect as u32).is_some_and(|n| {
-                    n == "minecraft:instant_health" || n == "minecraft:instant_damage"
-                });
-                if instant {
-                    continue;
-                }
-                let rec = EffectRec {
-                    id: spec.effect,
-                    amplifier: spec.amplifier,
-                    duration: spec.duration,
-                    flags: effect_flags(spec.ambient, spec.visible, spec.icon),
-                };
                 match m.effects.iter_mut().find(|f| f.id == spec.effect) {
                     Some(old) => {
-                        let longer = old.duration >= 0
-                            && (spec.duration < 0 || spec.duration > old.duration);
-                        if spec.amplifier > old.amplifier
-                            || spec.amplifier == old.amplifier && longer
-                        {
-                            *old = rec;
-                        }
+                        old.take(spec);
                     }
-                    None => m.effects.push(rec),
+                    None => m.effects.push(EffectRec::of(spec)),
                 }
             }
             EntityWrite::EffectRemove(name) if name.is_empty() => m.effects.clear(),
@@ -387,14 +386,19 @@ impl GameHost {
                 let amplifier = r.int().ok_or(-1)?;
                 let duration = r.int().ok_or(-1)?;
                 let flags = r.int().ok_or(-1)?;
-                EntityWrite::EffectAdd(magnetite_entity::EffectSpec {
-                    effect,
-                    amplifier: amplifier.clamp(0, 255),
-                    duration,
-                    ambient: flags & 1 != 0,
-                    visible: flags & 2 != 0,
-                    icon: flags & 4 != 0,
-                })
+                return self.add_effect(
+                    id,
+                    w,
+                    EffectSpec {
+                        effect,
+                        amplifier: amplifier.clamp(0, 255),
+                        duration,
+                        ambient: flags & 1 != 0,
+                        visible: flags & 2 != 0,
+                        icon: flags & 4 != 0,
+                        hidden: None,
+                    },
+                );
             }
             sub::EFFECT_REMOVE => EntityWrite::EffectRemove(text(r)?),
             sub::ATTRIBUTE_BASE => EntityWrite::Base(text(r)?, r.double().ok_or(-1)?),
@@ -444,6 +448,26 @@ impl GameHost {
         if health {
             self.show_max_health(id);
         }
+        Ok(())
+    }
+
+    // Gives an effect and answers whether it changed anything.
+    fn add_effect(&self, id: i32, w: &mut WireWriter, spec: EffectSpec) -> Result<(), i32> {
+        let may = world_access::entity(id, |_, e| e.can_be_affected(spec.effect));
+        let mut changed = may.flatten() != Some(false);
+        if let Ok(m) = self.shown_entity(id, Want::Effects)
+            && let Some(old) = m.effects.iter().find(|f| f.id == spec.effect)
+        {
+            changed &= old.clone().take(&spec);
+        }
+        {
+            let mut ops = self.entity_ops.lock();
+            ops.took = None;
+            ops.writes.push((id, EntityWrite::EffectAdd(spec)));
+        }
+        self.settle();
+        let took = self.entity_ops.lock().took.take();
+        w.int(i32::from(took.unwrap_or(changed)));
         Ok(())
     }
 
@@ -770,7 +794,7 @@ impl Game {
         let mut fx = Vec::new();
         match w {
             EntityWrite::EffectAdd(spec) => {
-                crate::vehicles::potions::apply_effect(
+                let took = crate::vehicles::potions::apply_effect(
                     self,
                     magnetite_entity::EffectApply {
                         target: id,
@@ -781,6 +805,7 @@ impl Game {
                         cause: magnetite_entity::entity_events::cause::PLUGIN,
                     },
                 );
+                self.host.entity_ops.lock().took = Some(took);
             }
             EntityWrite::EffectRemove(name) => {
                 let Some(e) = self.entities.get_mut(id) else {

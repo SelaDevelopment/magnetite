@@ -12,14 +12,14 @@ import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.inventory.BlockInventories;
 import dev.magnetite.bridge.inventory.ItemCodec;
-import dev.magnetite.bridge.inventory.MagnetiteInventory;
+import dev.magnetite.bridge.inventory.LiveStack;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
+import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.Worlds;
-import io.papermc.paper.block.bed.BedRuleResult;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
 import io.papermc.paper.event.player.CartographyItemEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
@@ -54,7 +54,6 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.FallingBlock;
-import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.Projectile;
@@ -130,7 +129,6 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.SmithingInventory;
@@ -373,9 +371,10 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
+        held = LiveStack.held(p, hand == 1, held);
         MagnetiteWorld world = server.world(Worlds.playerWorld(p.getEntityId()));
-        MagnetiteBlock placed = MagnetiteBlock.pending(world, x, y, z, state);
-        BlockState before = placed.lostState(old);
+        Block placed = world.getBlockAt(x, y, z);
+        BlockState before = MagnetiteBlock.pending(world, x, y, z, state).lostState(old);
         BlockPlaceEvent event;
         // The other half of a door, bed or tall plant.
         if (in.hasMore()) {
@@ -399,6 +398,7 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
+        held = LiveStack.held(p, hand == 1, held);
         Action a = switch (action) {
             case 0 -> Action.LEFT_CLICK_AIR;
             case 1 -> Action.LEFT_CLICK_BLOCK;
@@ -547,7 +547,7 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        BlockDamageEvent event = new BlockDamageEvent(p, block, face, stack, insta);
+        BlockDamageEvent event = new BlockDamageEvent(p, block, face, LiveStack.held(p, false, stack), insta);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
                 .i32(event.getInstaBreak() ? 1 : 0).toBytes();
@@ -647,17 +647,20 @@ final class GameEvents {
         }
 
         // A lost block only shows as the snapshot it left.
-        EntityDamageEvent event(Entity victim, double amount) {
+        EntityDamageEvent event(Entity victim, HitMath math) {
+            HitMath.Parts parts = math.parts();
             if (damager != null) {
                 return new EntityDamageByEntityEvent(damager, victim,
-                        cause != null ? cause : DamageCauses.byEntity(type(), damager), source, amount);
+                        cause != null ? cause : DamageCauses.byEntity(type(), damager), source,
+                        parts.values(), parts.rules(), math.critical());
             }
             if (block != null || DamageCauses.alwaysBlock(type())) {
                 return new EntityDamageByBlockEvent(lost == null ? block : null, lost, victim,
-                        cause != null ? cause : DamageCauses.byBlock(type()), source, amount);
+                        cause != null ? cause : DamageCauses.byBlock(type()), source,
+                        parts.values(), parts.rules());
             }
             return new EntityDamageEvent(victim, cause != null ? cause : DamageCauses.alone(type()),
-                    source, amount);
+                    source, parts.values(), parts.rules());
         }
     }
 
@@ -697,48 +700,36 @@ final class GameEvents {
         }
     }
 
-    // Mob. Result cancel then the final damage.
+    // Mob. Result cancel then the parts of the damage.
     private byte[] mobDamage(Wire.Reader in) {
         LivingEntity victim = mob(in, false);
         Hit hit = hit(in);
-        double amount = Double.longBitsToDouble(in.i64());
+        HitMath math = HitMath.read(in);
         if (victim == null) {
             return NONE;
         }
-        EntityDamageEvent event = hit.event(victim, amount);
+        EntityDamageEvent event = hit.event(victim, math);
         callHit(event, hit);
         // A hit that goes through becomes the last damage cause.
         if (!event.isCancelled()) {
             victim.setLastDamageCause(event);
         }
-        return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
-                .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
+        return HitMath.answer(event, event.isCancelled() ? CANCELLED : 0);
     }
 
-    // Mob. Result the experience and drops to use.
+    // Mob or stand and the hit that killed it. Result what it leaves.
     private byte[] mobDeath(Wire.Reader in) {
         LivingEntity victim = mob(in, true);
         Hit hit = hit(in);
-        int exp = in.i32();
-        int n = in.i32();
-        List<ItemStack> drops = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            ItemStack stack = item(in);
-            if (!stack.getType().isAir()) {
-                drops.add(stack);
-            }
-        }
+        Deaths body = Deaths.read(in);
         if (victim == null) {
             return NONE;
         }
         EntityDeathEvent event =
-                new EntityDeathEvent(victim, hit.source(), drops, exp);
+                new EntityDeathEvent(victim, hit.source(), body.drops(), body.exp());
+        body.fill(event);
         callHit(event, hit);
-        Wire.Writer out = new Wire.Writer().raw(NONE_FLAG).i32(event.getDroppedExp()).i32(event.getDrops().size());
-        for (ItemStack stack : event.getDrops()) {
-            out.bytes(ItemCodec.encode(stack));
-        }
-        return out.toBytes();
+        return Deaths.answer(event);
     }
 
     // World, source entity id or minus one.
@@ -749,8 +740,10 @@ final class GameEvents {
         double x = Double.longBitsToDouble(in.i64());
         double y = Double.longBitsToDouble(in.i64());
         double z = Double.longBitsToDouble(in.i64());
-        double power = Double.longBitsToDouble(in.i64());
+        in.i64();
         in.i32();
+        float yield = (float) Double.longBitsToDouble(in.i64());
+        ExplosionResult result = yield < 1 ? ExplosionResult.DESTROY_WITH_DECAY : ExplosionResult.DESTROY;
         int n = in.i32();
         eventDim = dim;
         List<Block> blocks = new ArrayList<>();
@@ -765,11 +758,10 @@ final class GameEvents {
             source = sourceType.equals("minecraft:player") ? server.players().getOrCreate(sourceId)
                     : MagnetiteMob.byId(sourceId);
         }
-        float yield = 1.0f / (float) power;
         boolean cancelled;
         if (source != null) {
             EntityExplodeEvent event = new EntityExplodeEvent(source,
-                    at, blocks, yield, ExplosionResult.DESTROY);
+                    at, blocks, yield, result);
             server.plugins().callEvent(event);
             cancelled = event.isCancelled();
             yield = event.getYield();
@@ -777,7 +769,7 @@ final class GameEvents {
         } else {
             MagnetiteBlock origin = block((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
             BlockExplodeEvent event = new BlockExplodeEvent(origin,
-                    lost < 0 ? origin.getState() : origin.lostState(lost), blocks, yield, ExplosionResult.DESTROY);
+                    lost < 0 ? origin.getState() : origin.lostState(lost), blocks, yield, result);
             server.plugins().callEvent(event);
             cancelled = event.isCancelled();
             yield = event.getYield();
@@ -1021,6 +1013,8 @@ final class GameEvents {
         World from = server.world(in.i32());
         if (p != null) {
             Worlds.changed(p.getEntityId());
+            // Windows other players have open on this player end.
+            PluginMenu.leave((MenuTop) p.getInventory());
             server.plugins().callEvent(new PlayerChangedWorldEvent(p, from));
         }
         return NONE;
@@ -1042,6 +1036,7 @@ final class GameEvents {
             case 3 -> PlayerTeleportEvent.TeleportCause.SPECTATE;
             case 4 -> PlayerTeleportEvent.TeleportCause.NETHER_PORTAL;
             case 5 -> PlayerTeleportEvent.TeleportCause.END_PORTAL;
+            case 6 -> PlayerTeleportEvent.TeleportCause.DISMOUNT;
             default -> PlayerTeleportEvent.TeleportCause.UNKNOWN;
         };
         PlayerTeleportEvent event = new PlayerTeleportEvent(p, from,
@@ -1184,61 +1179,37 @@ final class GameEvents {
     private byte[] entityDamage(Wire.Reader in) {
         MagnetitePlayer victim = player(in.i32());
         Hit hit = hit(in);
-        double amount = Double.longBitsToDouble(in.i64());
+        HitMath math = HitMath.read(in);
         if (victim == null) {
             return NONE;
         }
-        EntityDamageEvent event = hit.event(victim, amount);
+        EntityDamageEvent event = hit.event(victim, math);
         callHit(event, hit);
         if (!event.isCancelled()) {
             victim.setLastDamageCause(event);
         }
-        return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
-                .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
+        return HitMath.answer(event, event.isCancelled() ? CANCELLED : 0);
     }
 
-    // Player, hit source, message, experience, keep flag and drops. Result bits keep inventory and level.
+    // Player, the deadly hit, the message and the rules. Result all of it after the listeners.
     private byte[] death(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         Hit hit = hit(in);
+        Deaths body = Deaths.read(in);
         String message = in.text();
-        int exp = in.i32();
         boolean keep = in.i32() != 0;
-        int n = in.i32();
-        List<ItemStack> drops = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            ItemStack stack = item(in);
-            if (!stack.getType().isAir()) {
-                drops.add(stack);
-            }
-        }
+        boolean show = in.i32() != 0;
         if (p == null) {
             return NONE;
         }
-        Component msg = message.isEmpty() ? null : Text.fromJson(message);
-        PlayerDeathEvent event = new PlayerDeathEvent(p, hit.source(), drops, exp, msg, keep);
+        Component text = message.isEmpty() ? null : Text.fromJson(message);
+        PlayerDeathEvent event = new PlayerDeathEvent(p, hit.source(), body.drops(), body.exp(), 0,
+                text, show);
+        event.setKeepInventory(keep);
+        event.setKeepLevel(keep);
+        body.fill(event);
         callHit(event, hit);
-        int bits = 0;
-        if (event.getKeepInventory()) {
-            bits |= 2;
-        }
-        if (event.getKeepLevel()) {
-            bits |= 4;
-        }
-        Component result = event.deathMessage();
-        Wire.Writer out = new Wire.Writer().raw(new byte[] {(byte) bits}).i32(event.getDroppedExp())
-                .text(result == null ? "" : Text.toJson(result));
-        List<ItemStack> finalDrops = new ArrayList<>();
-        for (ItemStack stack : event.getDrops()) {
-            if (stack != null && !stack.getType().isAir()) {
-                finalDrops.add(stack);
-            }
-        }
-        out.i32(finalDrops.size());
-        for (ItemStack stack : finalDrops) {
-            out.bytes(ItemCodec.encode(stack));
-        }
-        return out.toBytes();
+        return Deaths.answer(event);
     }
 
     // Result bit 2 when a listener moved the respawn point.
@@ -1359,7 +1330,9 @@ final class GameEvents {
         }
         InventoryView view = MenuEventViews.shown(p, plugin, code, own);
         server.plugins().callEvent(new InventoryCloseEvent(view, reason));
-        p.viewClosed(view);
+        if (code != 0) {
+            p.viewClosed(view);
+        }
         return NONE;
     }
 
@@ -1397,6 +1370,9 @@ final class GameEvents {
             p.lidClosed(shown);
             if (pending != null) {
                 p.viewChanged(null);
+                if (pending instanceof MenuViews.Linked linked) {
+                    linked.refuse();
+                }
             }
             return flags(true);
         }

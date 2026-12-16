@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use crate::packets::PlayerCtx;
+use crate::shown_rides::Ride;
 use crate::survival::{SpawnPoint, set_flag_bit, set_meta, state};
 use magnetite_data::entity_data::{entity, living_entity, player};
 use magnetite_entity::birth::{Birth, SpawnReason};
@@ -143,6 +144,7 @@ pub(crate) mod act {
     pub const SAVE: i32 = 20;
     pub const LOAD: i32 = 21;
     pub const RESET_FLY: i32 = 22;
+    pub const RESPAWN: i32 = 23;
 }
 
 /// Plugin facing player state that vanilla keeps outside the save or that Paper adds.
@@ -239,6 +241,26 @@ enum Write {
     Profile,
 }
 
+impl PlayerOps {
+    /// The riding changes that wait.
+    pub(crate) fn rides(&self) -> Vec<Ride> {
+        let arg = |args: &[i64], i: usize| args.get(i).map_or(-1, |v| *v as i32);
+        self.writes
+            .iter()
+            .filter_map(|(_, w)| match w {
+                Write::Act(act::MOUNT, args, _) => Some(Ride::Mount {
+                    rider: arg(args, 0),
+                    vehicle: arg(args, 1),
+                }),
+                Write::Act(act::DISMOUNT, args, _) => Some(Ride::Leave {
+                    rider: arg(args, 0),
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 /// Mirrors and queued writes of the player host call.
 #[derive(Default)]
 pub(crate) struct PlayerOps {
@@ -261,6 +283,11 @@ pub(crate) struct PlayerOps {
 }
 
 impl PlayerOps {
+    /// True when changes wait for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.writes.is_empty() || !self.stats.is_empty()
+    }
+
     /// Sets the profile properties of a player and queues showing them again.
     pub(crate) fn set_profile(
         &mut self,
@@ -626,6 +653,7 @@ fn write_spawn(w: &mut WireWriter, sp: Option<&SpawnPoint>) {
                 .int(s.pos[1])
                 .int(s.pos[2])
                 .long(dbits(f64::from(s.angle)))
+                .long(dbits(f64::from(s.pitch)))
                 .int(i32::from(s.forced));
         }
         None => {
@@ -669,6 +697,9 @@ impl GameHost {
                 if let Some(o) = ops.orders.get(&id) {
                     rec[rec::LIST_ORDER as usize] = i64::from(*o);
                 }
+                drop(ops);
+                let on = &mut rec[rec::VEHICLE as usize];
+                *on = i64::from(self.vehicle_shown(id, *on as i32));
                 for v in rec {
                     w.long(v);
                 }
@@ -793,10 +824,12 @@ impl GameHost {
                     let dim = crate::dimension::from_name(&text(r)?).ok_or(-1)?;
                     let pos = read_pos(r)?;
                     let angle = dval(r.long().ok_or(-1)?) as f32;
+                    let pitch = dval(r.long().ok_or(-1)?) as f32;
                     let forced = r.int().ok_or(-1)? != 0;
                     Write::Respawn(Some(SpawnPoint {
                         pos,
                         angle,
+                        pitch,
                         forced,
                         dim,
                     }))
@@ -949,10 +982,12 @@ impl GameHost {
                 self.player_ops.lock().writes.push((id, write));
             }
             sub::PASSENGERS | sub::TRACKERS | sub::SENT_CHUNKS => {
-                let ids = crate::world_access::game(|g| match op {
-                    sub::PASSENGERS => g.ent(id).map_or_else(Vec::new, |e| {
-                        e.passengers.iter().map(|p| i64::from(*p)).collect()
-                    }),
+                let ids: Vec<i64> = crate::world_access::game(|g| match op {
+                    sub::PASSENGERS => {
+                        let now = g.ent(id).map_or_else(Vec::new, |e| e.passengers.clone());
+                        let shown = self.riders_shown(id, now);
+                        shown.into_iter().map(i64::from).collect()
+                    }
                     sub::TRACKERS => g
                         .views
                         .iter()
@@ -1405,6 +1440,7 @@ impl Game {
                     p.flying = Default::default();
                 }
             }
+            act::RESPAWN => crate::survival::respawn_for(self, id, "PLUGIN"),
             act::SAVE => self.save_player(id),
             act::LOAD => self.plugin_load_player(id),
             act::DISMOUNT => {
@@ -1432,6 +1468,9 @@ impl Game {
                 };
                 if let Some(p) = self.entities.get_mut(id).and_then(plugin_mut) {
                     p.actions.push(a);
+                    if self.gathered.on {
+                        self.gathered.players.push(id);
+                    }
                 }
             }
             _ => {}
@@ -1606,11 +1645,7 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
             set_flag_bit(e, 1, on);
         }
         bit::SPRINTING => {
-            if let Some(p) = e.player_mut() {
-                p.sprinting = on;
-                p.host.set_flag(crate::host::flag::SPRINTING, on);
-            }
-            set_flag_bit(e, 3, on);
+            crate::survival::set_sprinting(e, on);
         }
         bit::WON_GAME => {
             if let Some(p) = e.player_mut() {
@@ -1646,7 +1681,6 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         p.last_spot = spot;
         p.idle_since = tick;
     }
-    let actions = std::mem::take(&mut p.actions);
     let mut arrows_next = None;
     let mut stingers_next = None;
     // One arrow falls out after twenty times thirty minus the count.
@@ -1683,7 +1717,15 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
             MetaValue::Int(n),
         );
     }
-    for a in actions {
+    run_actions(ctx);
+}
+
+/// Runs the actions plugins gave a player.
+pub(crate) fn run_actions(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let Some(p) = plugin_mut(ctx.player) else {
+        return;
+    };
+    for a in std::mem::take(&mut p.actions) {
         match a {
             Action::Drop(all) => crate::interact::plugin_drop(ctx, all),
             Action::Break(pos) => {

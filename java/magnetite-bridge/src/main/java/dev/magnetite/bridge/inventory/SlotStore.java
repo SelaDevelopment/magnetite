@@ -54,6 +54,11 @@ final class SlotStore {
 
         /** Writes one slot. */
         void write(int slot, byte[] item);
+
+        /** Returns the block or entity with an own menu for these slots. */
+        default @Nullable MenuPlace place() {
+            return null;
+        }
     }
 
     private final @Nullable ItemStack[] slots;
@@ -85,7 +90,7 @@ final class SlotStore {
         if (now != null) {
             for (int i = 0; i < slots.length && i < now.length; i++) {
                 if (!Arrays.equals(now[i], wire[i])) {
-                    slots[i] = ItemCodec.decode(now[i]);
+                    keep(i, ItemCodec.decode(now[i]));
                     wire[i] = now[i];
                     touched[i] = false;
                 }
@@ -114,8 +119,51 @@ final class SlotStore {
     }
 
     private void put(int index, @Nullable ItemStack stack) {
-        slots[index] = stack;
+        keep(index, stack);
         touched[index] = true;
+    }
+
+    // Edits of a stack in a slot reach Rust at once.
+    private void keep(int index, @Nullable ItemStack stack) {
+        slots[index] = stack;
+        if (mirror != null && stack instanceof MagnetiteItemStack kept) {
+            kept.keptBy(() -> edited(index, kept));
+        }
+    }
+
+    private synchronized void edited(int index, MagnetiteItemStack stack) {
+        // A stack that left its slot no longer changes it.
+        if (slots[index] == stack) {
+            pull(Reach.CONTENTS, index);
+        }
+    }
+
+    @Nullable MenuPlace place() {
+        Mirror m = mirror;
+        return m == null ? null : m.place();
+    }
+
+    /** Returns every slot encoded. Null when the container is gone. */
+    synchronized byte @Nullable [][] encoded() {
+        Mirror m = mirror;
+        if (m != null) {
+            if (m.read() == null) {
+                return null;
+            }
+            pull(Reach.CONTENTS, 0);
+        }
+        byte[][] out = new byte[slots.length][];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = m != null && slots[i] == null ? wire[i] : ItemCodec.encode(slots[i]);
+        }
+        return out;
+    }
+
+    /** Puts an encoded stack into a slot. */
+    synchronized void take(int index, byte[] item) {
+        pull(Reach.SLOT, index);
+        put(index, ItemCodec.decode(item));
+        push();
     }
 
     synchronized int size() {

@@ -4,8 +4,8 @@ use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_data::entity_data::ageable_mob;
 use magnetite_data::registries::ITEM;
+use magnetite_entity::Effect;
 use magnetite_entity::mob::nautilus::nautilus_bucket_food;
-use magnetite_entity::{Effect, Vec3, entity_rng, new_item};
 use magnetite_protocol::read_varint;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_world::ChunkPos;
@@ -16,22 +16,6 @@ const START_RIDING_JUMP: i32 = 3;
 fn selected(p: &GameEntity) -> (usize, bool) {
     p.player()
         .map_or((0, false), |s| (s.inventory.selected, s.creative))
-}
-
-// Gives a stack to a player and drops what does not fit.
-fn give_or_drop(p: &mut GameEntity, stack: ItemStack, fx: &mut Vec<Effect>) {
-    let left = crate::containers::give(p, stack);
-    if !left.is_empty() {
-        let at = Vec3::new(p.pos.x, p.pos.y + p.eye_height() - 0.3, p.pos.z);
-        fx.push(Effect::Spawn(Box::new(new_item(
-            0,
-            at,
-            left,
-            None,
-            40,
-            entity_rng(),
-        ))));
-    }
 }
 
 // Eats one of the held food.
@@ -65,7 +49,7 @@ fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
         crate::mobs::set_slot(p, slot, water);
     } else {
         crate::mobs::set_slot(p, slot, left);
-        give_or_drop(p, water, fx);
+        crate::containers::give_or_toss(p, water, fx);
     }
 }
 

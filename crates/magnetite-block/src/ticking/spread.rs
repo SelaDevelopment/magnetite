@@ -10,7 +10,7 @@ pub use spread_copper::lightning_cleans;
 mod spread_drip;
 #[path = "spread_eggs_amethyst.rs"]
 mod spread_eggs_amethyst;
-pub use spread_eggs_amethyst::tread_on_eggs;
+pub use spread_eggs_amethyst::{fewer_eggs, tread_on_eggs};
 #[path = "spread_ice.rs"]
 mod spread_ice;
 #[cfg(test)]

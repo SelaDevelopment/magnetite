@@ -8,20 +8,7 @@ use crate::host::flag;
 use magnetite_block::state as bstate;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
-use magnetite_entity::{BlockView, DamageSource, Effect, mth, sound_packet};
-
-fn play(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
-    if let Some(packet) = sound_packet(
-        name,
-        magnetite_entity::PLAYERS,
-        e.pos,
-        1.0,
-        1.0,
-        e.id as i64 ^ 77,
-    ) {
-        fx.push(Effect::Sound { pos: e.pos, packet });
-    }
-}
+use magnetite_entity::{BlockView, DamageSource, Effect, mth};
 
 /// Fall damage for a landing.
 fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
@@ -65,7 +52,7 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
         } else {
             "minecraft:entity.generic.small_fall"
         };
-        play(e, sound, fx);
+        super::play(e, sound, 1.0, fx);
         hurt_simple(e, &fall.source(p), dmg as f32, tick, fx);
     }
 }

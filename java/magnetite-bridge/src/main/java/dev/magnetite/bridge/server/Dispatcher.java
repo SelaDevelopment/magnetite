@@ -30,6 +30,8 @@ import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.NameCache;
 import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.inventory.MenuTop;
+import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.map.MapPusher;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.vanilla.PacketSender;
@@ -117,6 +119,7 @@ public final class Dispatcher implements UpcallHandler {
             // Validators of built menu views run each tick.
             player.tickMenu();
         }
+        PluginMenu.tick();
         EntityApis.tickSchedulers(tick);
         // Maps with plugin renderers draw for the players holding them.
         MapPusher.tick(tick, server.players().online());
@@ -235,6 +238,8 @@ public final class Dispatcher implements UpcallHandler {
         if (player == null) {
             return;
         }
+        // Windows other players have open on this player end first.
+        PluginMenu.leave((MenuTop) player.getInventory(), (MenuTop) player.getEnderChest());
         Component kicked = player.takeKickLeaveMessage();
         Component message = kicked != null ? kicked
                 : Component.text(player.getName() + " left the game", NamedTextColor.YELLOW);

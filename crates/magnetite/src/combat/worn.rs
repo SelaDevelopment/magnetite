@@ -262,10 +262,10 @@ pub(crate) fn immune(e: &GameEntity, src: &DamageSource) -> bool {
     enchant_fx::immune(&who.equipment, ctx, &mut Rng::new(e.age as u64))
 }
 
-/// The armor share a hit keeps after the attacker's weapon.
-pub(crate) fn armor_fraction(e: &GameEntity, src: &DamageSource, fraction: f32) -> f32 {
+/// How the weapon of an attacker scales and shifts the armor share of a hit.
+pub(crate) fn armor_scale(e: &GameEntity, src: &DamageSource) -> (f32, f32) {
     let mut rng = Rng::new(e.age as u64 ^ 0x5eed);
-    enchant_fx::weapon_armor_fraction(src, &|| super::loot_of(e), e.pos, fraction, &mut rng)
+    enchant_fx::weapon_armor(src, &|| super::loot_of(e), e.pos, &mut rng)
 }
 
 // Applies location results to a mob's attributes and the effects list.

@@ -1300,25 +1300,37 @@ impl Game {
         r
     }
 
+    /// Lights changed blocks and sends them to the players near them.
+    pub(crate) fn show_block_changes(&mut self, changes: &[BlockChange]) {
+        if changes.is_empty() {
+            return;
+        }
+        // Light of chunks far enough apart updates in parallel on the tile pool.
+        let chunks = &mut self.chunks;
+        let changed = self
+            .lattice
+            .pool()
+            .install(|| magnetite_light::blocks_changed(chunks, changes));
+        self.send_light(&changed);
+        self.send_block_changes(changes);
+    }
+
     /// Applies block effects from a stage.
     pub(crate) fn apply_block_out(&mut self, out: BlockOut) {
         if out.is_empty() {
             return;
         }
-        // Light of chunks far enough apart updates in parallel on the tile pool.
-        let chunks = &mut self.chunks;
-        let changed = if out.changes.is_empty() {
-            Vec::new()
-        } else {
-            self.lattice
-                .pool()
-                .install(|| magnetite_light::blocks_changed(chunks, &out.changes))
-        };
         self.note_portal_writes(&out.changes);
-        self.send_light(&changed);
-        self.send_block_changes(&out.changes);
-        crate::vehicles::golems::scan(self, &out.changes);
-        self.send_block_entities(&out.block_entities);
+        if self.gathered.on {
+            let unsent = self.gathered.worlds.entry(self.dims.active).or_default();
+            unsent.changes.extend(&out.changes);
+            unsent.tiles.extend(&out.block_entities);
+            crate::vehicles::golems::scan(self, &out.changes);
+        } else {
+            self.show_block_changes(&out.changes);
+            crate::vehicles::golems::scan(self, &out.changes);
+            self.send_block_entities(&out.block_entities);
+        }
         self.debug_neighbor_updates(&out.neighbor_updates);
         self.apply_entity_edits(&out);
         for t in out.triggers {
@@ -1952,7 +1964,7 @@ impl Game {
     }
 
     // Sends client data of changed block entities.
-    fn send_block_entities(&self, list: &[Pos]) {
+    pub(crate) fn send_block_entities(&self, list: &[Pos]) {
         let mut seen: Vec<Pos> = Vec::new();
         for &p in list {
             if seen.contains(&p) {

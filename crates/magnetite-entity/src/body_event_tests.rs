@@ -125,6 +125,7 @@ fn plugins_stop_the_tick_of_an_effect() {
             ambient: false,
             visible: true,
             icon: true,
+            hidden: None,
         };
         cow.add_mob_effect(spec);
         for t in 0..80 {

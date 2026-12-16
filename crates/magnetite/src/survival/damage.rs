@@ -1,6 +1,7 @@
 // Damage to players, armor math, absorption, totems and knockback.
 
 use super::{CombatEntry, effects, food, info, is_dead, is_invulnerable_mode, rules, state};
+use crate::combat::Guard;
 use crate::deeds::Tired;
 use crate::game::GameEntity;
 use crate::names::{display_name, renamed_item};
@@ -8,7 +9,10 @@ use magnetite_command::GameMode;
 use magnetite_command::score::Scoreboard;
 use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::loot::{KillerGear, with_killers};
-use magnetite_entity::{DamageSource, Effect, Store, Vec3, item_info, plugin_hooks, sound_packet};
+use magnetite_entity::{
+    DamageSource, Effect, HitMath, HitParts, Plating, Store, Vec3, item_info, plugin_hooks,
+    thorns_sound,
+};
 use magnetite_inventory::stack::item_id;
 use magnetite_protocol::packets::play::{
     DamageEvent, EntityEvent, HurtAnimation, SetPlayerInventory,
@@ -18,6 +22,7 @@ use magnetite_text::Component;
 use parking_lot::RwLock;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::OnceLock;
 
 /// One hit on a player.
@@ -155,32 +160,27 @@ pub(crate) fn tick_cooldowns(e: &mut GameEntity) {
     }
 }
 
-/// Protection points of worn enchantments against a source.
-fn enchantment_protection(e: &GameEntity, src: &DamageSource) -> f32 {
-    crate::combat::protection(e, src).clamp(0.0, 20.0)
-}
-
-// Armor worn out by a hit.
-fn hurt_armor(e: &mut GameEntity, amount: f32) {
-    let wear = ((amount / 4.0).floor() as i32).max(1);
-    let pid = e.id;
-    let Some(p) = e.player_mut() else {
+// Wears worn items by the damage of a hit.
+fn hurt_armor(e: &mut GameEntity, src: &DamageSource, amount: f32, slots: Range<usize>) {
+    if amount <= 0.0 {
         return;
-    };
-    let mut seed = (p.survival.invul as u64).wrapping_mul(0x9e37_79b9) ^ amount.to_bits() as u64;
-    for slot in 36..40 {
-        let stack = &mut p.inventory.slots[slot];
-        if stack.is_empty() || item_info::max_damage(stack) <= 0 {
+    }
+    let wear = ((amount / 4.0) as i32).max(1);
+    let id = e.id;
+    for slot in slots {
+        let Some(stack) = e.player().map(|p| p.inventory.slots[slot].clone()) else {
+            return;
+        };
+        if item_info::max_damage(&stack) <= 0 || !item_info::worn_by(&stack, src) {
             continue;
         }
-        let mut roll = |n: i32| {
-            seed = seed
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            ((seed >> 33) % n.max(1) as u64) as i32
+        let mut now = stack;
+        let rng = &mut e.rng;
+        magnetite_entity::player_hooks::hurt(id, &mut now, wear, &mut |n| rng.next_int(n));
+        let Some(p) = e.player_mut() else {
+            return;
         };
-        magnetite_entity::player_hooks::hurt(pid, stack, wear, &mut roll);
-        let now: ItemStack = stack.clone();
+        p.inventory.slots[slot] = now.clone();
         p.host.inventory.lock()[slot] = now.clone();
         p.link.send(&SetPlayerInventory {
             slot: slot as i32,
@@ -189,57 +189,82 @@ fn hurt_armor(e: &mut GameEntity, amount: f32) {
     }
 }
 
-fn magic_absorb(e: &GameEntity, src: &DamageSource, mut damage: f32) -> f32 {
-    if src.is("minecraft:bypasses_effects") {
-        return damage;
+// What stands between a hit and the health of a player.
+fn hit_math(e: &mut GameEntity, src: &DamageSource, guard: Option<&Guard>) -> HitMath {
+    let immunity = crate::plugin_player::max_no_damage(e);
+    let block = guard.map_or_else(Vec::new, |g| g.shares(e, src));
+    let magical = !src.is("minecraft:bypasses_effects");
+    let resists = magical && !src.is("minecraft:bypasses_resistance");
+    let enchanted = magical && !src.is("minecraft:bypasses_enchantments");
+    let resistance = effects::level_of(e, "resistance");
+    let protection = if enchanted {
+        crate::combat::protection(e, src)
+    } else {
+        0.0
+    };
+    let armored = !src.is("minecraft:bypasses_armor");
+    let scale = armored.then(|| crate::combat::armor_scale(e, src));
+    let bare = e.player().is_none_or(|p| p.inventory.slots[39].is_empty());
+    let mut math = HitMath {
+        freezing: src.is("minecraft:is_freezing").then_some(1.0),
+        helmet: src
+            .is("minecraft:damages_helmet")
+            .then_some(if bare { 1.0 } else { 0.75 }),
+        block: Some(block),
+        resistance: if resists { resistance } else { 0 },
+        protection,
+        magic: 1.0,
+        ..HitMath::default()
+    };
+    if let Some(st) = state(e) {
+        // Half the immunity blocks weaker hits.
+        let fresh = st.invul as f32 > immunity as f32 / 2.0;
+        math.last = (fresh && !src.is("minecraft:bypasses_cooldown")).then_some(st.last_hurt);
+        math.absorption = st.absorption;
+        math.plating = scale.map(|(scale, shift)| Plating {
+            armor: (st.attrs.value("armor") as f32).floor(),
+            toughness: st.attrs.value("armor_toughness") as f32,
+            scale,
+            shift,
+        });
     }
-    let res = effects::level_of(e, "resistance");
-    if res > 0 && !src.is("minecraft:bypasses_resistance") {
-        let absorb = 25 - res * 5;
-        damage = (damage * absorb as f32 / 25.0).max(0.0);
-    }
-    if damage <= 0.0 {
-        return 0.0;
-    }
-    if src.is("minecraft:bypasses_enchantments") {
-        return damage;
-    }
-    let ench = enchantment_protection(e, src);
-    if ench > 0.0 {
-        damage *= 1.0 - ench.clamp(0.0, 20.0) / 25.0;
-    }
-    damage
+    math
 }
 
-fn actually_hurt(e: &mut GameEntity, hit: &Hit, mut dmg: f32) -> f32 {
-    let src = &hit.src;
-    if !src.is("minecraft:bypasses_armor") {
-        hurt_armor(e, dmg);
-        let (armor, tough) = state(e).map_or((0.0, 0.0), |s| {
-            (
-                s.attrs.value("armor") as f32,
-                s.attrs.value("armor_toughness") as f32,
-            )
-        });
-        let toughness = 2.0 + tough / 4.0;
-        let real = (armor - dmg / toughness).clamp(armor * 0.2, 20.0);
-        // A weapon with breach lowers how much the armor counts.
-        let fraction = crate::combat::armor_fraction(e, &hit.src, real / 25.0);
-        dmg *= 1.0 - fraction;
+// Takes the parts of a hit from a player and returns the health it lost.
+fn take(e: &mut GameEntity, src: &DamageSource, parts: &HitParts, guard: Option<&Guard>) -> f32 {
+    if src.is("minecraft:damages_helmet") {
+        hurt_armor(e, src, parts.on_helmet(), 39..40);
     }
-    dmg = magic_absorb(e, src, dmg);
+    if !src.is("minecraft:bypasses_armor") {
+        hurt_armor(e, src, parts.on_armor(), 36..40);
+    }
+    let blocked = parts.blocked();
+    if blocked > 0.0 {
+        if let Some(g) = guard {
+            g.wear(e, blocked);
+        }
+        crate::stats::damage(e, "minecraft:damage_blocked_by_shield", blocked);
+    }
+    let resisted = (-parts.resistance) as f32;
+    if resisted > 0.0 {
+        crate::stats::damage(e, "minecraft:damage_resisted", resisted);
+    }
+    let absorbed = parts.absorbed();
+    if absorbed > 0.0 {
+        crate::stats::damage(e, "minecraft:damage_absorbed", absorbed);
+    }
+    let dealt = parts.dealt().max(0.0);
     let exhaustion = info::damage_info(src.kind).exhaustion;
     let Some(st) = state(e) else {
         return 0.0;
     };
-    let original = dmg;
-    dmg = (dmg - st.absorption).max(0.0);
-    st.absorption -= original - dmg;
-    if dmg != 0.0 {
-        st.health -= dmg;
+    st.absorption = (st.absorption - absorbed).max(0.0);
+    if dealt > 0.0 {
+        st.health = (st.health - dealt).max(0.0);
         food::add_exhaustion(e, exhaustion, Tired::Damaged);
     }
-    dmg
+    dealt
 }
 
 fn totem_slot(e: &GameEntity) -> Option<usize> {
@@ -328,15 +353,12 @@ fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Eff
     true
 }
 
-fn play(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
-    if let Some(packet) = sound_packet(
-        name,
-        magnetite_entity::PLAYERS,
-        e.pos,
-        1.0,
-        1.0,
-        e.id as i64,
-    ) {
+/// The extra sound of thorns.
+pub(super) fn pricked(e: &GameEntity, src: &DamageSource, fx: &mut Vec<Effect>) {
+    if super::is_silent(e) {
+        return;
+    }
+    if let Some(packet) = thorns_sound(src, magnetite_entity::PLAYERS, e.pos, e.id.into()) {
         fx.push(Effect::Sound { pos: e.pos, packet });
     }
 }
@@ -407,57 +429,52 @@ pub(crate) fn hurt_blocking(
             _ => damage,
         };
     }
-    if damage == 0.0 {
+    if damage == 0.0 && !src.note.pushes {
         return false;
     }
-    if shield_blocks(e, &src, damage, hit.tick) {
-        *blocked = true;
-        return false;
-    }
-    let helmet = src.is("minecraft:damages_helmet")
-        && e.player()
-            .is_some_and(|p| !p.inventory.slots[39].is_empty());
-    let helmet = if helmet { 0.75 } else { 1.0 };
-    // Half the immunity blocks weaker hits. Plugins never hear of them.
-    let immunity = crate::plugin_player::max_no_damage(e);
-    let (cool, last) = state(e).map_or((0, 0.0), |s| (s.invul, s.last_hurt));
-    let safe = cool as f32 > immunity as f32 / 2.0 && !src.is("minecraft:bypasses_cooldown");
-    if safe && damage * helmet <= last {
-        return false;
-    }
-    match crate::plugin_events::damage(e.id, &src, damage) {
-        None => return false,
-        Some(d) => damage = d,
-    }
-    // Native plugin event first.
-    if let Some(n) = crate::native_plugins::current() {
-        let name = info::damage_info(src.kind).name;
-        if n.damage(e.id, &name, src.attacker, &mut damage).cancelled {
-            return false;
+    let original = damage;
+    let guard = Guard::raised(e, hit.tick);
+    let math = hit_math(e, &src, guard.as_ref());
+    let stopped = math.blocks(if damage > 0.0 { damage } else { 1.0 }) > 0.0;
+    // Plugins never hear of a hit the last one protects from.
+    if math.safe(damage) {
+        if stopped && let Some(g) = &guard {
+            g.wear(e, math.blocks(damage));
+            *blocked = true;
         }
+        return false;
     }
     // Sleeping players wake up when hurt.
     super::sleep::wake(e, fx);
-    damage *= helmet;
-    let mut full = true;
-    let dealt;
-    if safe {
-        if damage <= last {
+    let asked = crate::plugin_events::damage(e.id, &src, damage, &math);
+    crate::plugins::adopt_hit(e);
+    let Some(mut parts) = asked else {
+        return false;
+    };
+    // Native plugin event first.
+    if let Some(n) = crate::native_plugins::current() {
+        let name = info::damage_info(src.kind).name;
+        let mut raw = parts.base as f32;
+        if n.damage(e.id, &name, src.attacker, &mut raw).cancelled {
             return false;
         }
-        dealt = actually_hurt(e, &hit, damage - last);
-        if let Some(st) = state(e) {
-            st.last_hurt = damage;
+        if raw != parts.base as f32 {
+            parts = math.parts(raw);
         }
-        full = false;
-    } else {
-        if let Some(st) = state(e) {
-            st.last_hurt = damage;
+    }
+    *blocked = stopped && (parts.blocked() > 0.0 || parts.base == 0.0);
+    damage = parts.size();
+    let full = math.last.is_none();
+    let dealt = take(e, &src, &parts, guard.as_ref());
+    let immunity = crate::plugin_player::max_no_damage(e);
+    if let Some(st) = state(e) {
+        st.last_hurt = damage;
+        if full {
             st.invul = immunity;
             st.hurt_time = 10;
         }
-        dealt = actually_hurt(e, &hit, damage);
     }
+    let through = !*blocked || damage > 0.0;
     let fall = e.fall_distance as f32;
     let id = e.id;
     if dealt > 0.0 {
@@ -475,9 +492,9 @@ pub(crate) fn hurt_blocking(
         vec![(
             "damage",
             crate::advancements::Arg::Dmg(crate::advancements::DmgF {
-                dealt: f64::from(damage),
-                taken: f64::from(dealt),
-                blocked: false,
+                dealt: f64::from(original),
+                taken: f64::from(damage),
+                blocked: *blocked,
                 kind,
                 source: src.attacker,
                 direct: src.attacker,
@@ -509,7 +526,11 @@ pub(crate) fn hurt_blocking(
             t.end = age;
         }
     }
-    if full {
+    if full && *blocked {
+        if let Some(g) = &guard {
+            g.sound(e, fx);
+        }
+    } else if full {
         let ev = DamageEvent {
             entity_id: id,
             source_type: src.kind,
@@ -526,25 +547,26 @@ pub(crate) fn hurt_blocking(
             let dir = (sp.z - e.pos.z).atan2(sp.x - e.pos.x).to_degrees() as f32 - e.yaw;
             super::send_self(e, &HurtAnimation { id, yaw: dir });
         }
-        if !src.is("minecraft:no_knockback")
-            && let Some(sp) = src.source_pos
-        {
-            let why = Push::damage(src.direct_entity());
-            knockback(e, 0.4, e.pos.x - sp.x, e.pos.z - sp.z, why);
-        }
+    }
+    if full
+        && through
+        && !src.is("minecraft:no_knockback")
+        && let Some(sp) = src.source_pos
+    {
+        let why = Push::damage(src.direct_entity());
+        knockback(e, 0.4, e.pos.x - sp.x, e.pos.z - sp.z, why);
     }
     let dead = state(e).is_some_and(|s| s.health <= 0.0);
     if dead {
         if !try_totem(e, &src, hit.tick, fx) {
-            if full {
-                play(e, "minecraft:entity.player.death", fx);
-            }
-            super::death::die(e, &hit, fx);
+            super::death::die(e, &hit, full, fx);
         }
     } else if full {
-        play(e, hurt_sound(&dinfo), fx);
+        let pitch = super::voice_pitch(e);
+        super::play(e, hurt_sound(&dinfo), pitch, fx);
+        pricked(e, &src, fx);
     }
-    true
+    through
 }
 
 /// Pushes a player away from a direction.
@@ -665,7 +687,7 @@ pub(crate) fn apply_queued_hit(
         if secs > 0.0
             && let Some(e) = entities.get_mut(id)
         {
-            crate::combat::disable_blocking(e, at, secs, tick, level_rng, &mut fx);
+            crate::combat::disable_blocking(e, at, secs, tick, &mut fx);
         }
     }
     // A blocked bite tells the attacker.
@@ -693,42 +715,4 @@ pub(crate) fn apply_queued_hit(
 pub(crate) fn push_player(e: &mut GameEntity, v: Vec3) {
     e.vel = e.vel + v;
     crate::player_events::send_motion(e);
-}
-
-// A raised shield facing the source blocks the hit and wears.
-fn shield_blocks(e: &mut GameEntity, src: &DamageSource, damage: f32, tick: u64) -> bool {
-    if src.is("minecraft:bypasses_shield") || !crate::interact::is_blocking(e, tick) {
-        return false;
-    }
-    let Some(sp) = src.source_pos else {
-        return false;
-    };
-    let view = magnetite_entity::mth::view_vector(e.yaw, e.pitch);
-    let (dx, dz) = (e.pos.x - sp.x, e.pos.z - sp.z);
-    let len = (dx * dx + dz * dz).sqrt();
-    if len < 1.0e-6 || (dx / len) * view.x + (dz / len) * view.z >= 0.0 {
-        return false;
-    }
-    if damage >= 3.0 {
-        let wear = 1 + damage.floor() as i32;
-        let pid = e.id;
-        if let Some(p) = e.player_mut() {
-            let slots = [p.inventory.selected, 40];
-            for slot in slots {
-                let st = &mut p.inventory.slots[slot];
-                if !st.is_empty() && item_info::default_component(st, "blocks_attacks").is_some() {
-                    magnetite_entity::player_hooks::hurt(pid, st, wear, &mut |_| 1);
-                    let now = st.clone();
-                    p.host.inventory.lock()[slot] = now.clone();
-                    p.link.send(&SetPlayerInventory {
-                        slot: slot as i32,
-                        item: now,
-                    });
-                    break;
-                }
-            }
-        }
-    }
-    crate::stats::damage(e, "minecraft:damage_blocked_by_shield", damage);
-    true
 }

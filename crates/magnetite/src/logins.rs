@@ -538,19 +538,30 @@ impl Game {
     }
 
     /// Where a player enters and whether it played here before.
-    pub(crate) fn entry_place(&self, player: Uuid) -> (Place, bool) {
+    pub(crate) fn entry_place(&mut self, player: Uuid) -> (Place, bool) {
         let saved = self.store.peek_player(player);
         let place = self.saved_place(saved.as_ref());
         (place, saved.is_some())
     }
 
-    /// The place saved with a player. New players start at the world spawn.
-    pub(crate) fn saved_place(&self, saved: Option<&magnetite_nbt::Compound>) -> Place {
+    /// The place saved with a player. New players start around the world spawn.
+    pub(crate) fn saved_place(&mut self, saved: Option<&magnetite_nbt::Compound>) -> Place {
         let pos = saved.and_then(crate::storage::saved_pos);
+        let Some(pos) = pos else {
+            let here = self.dims.active;
+            self.enter(crate::dimension::OVERWORLD);
+            let spot = self.world_spot();
+            self.enter(here);
+            return Place {
+                world: i32::from(crate::dimension::OVERWORLD),
+                pos: spot.pos,
+                turn: [spot.yaw, spot.pitch],
+            };
+        };
         let world = saved.and_then(crate::storage::saved_dimension);
         Place {
             world: i32::from(world.unwrap_or(crate::dimension::OVERWORLD)),
-            pos: pos.unwrap_or(self.spawn),
+            pos,
             turn: saved
                 .and_then(crate::storage::saved_turn)
                 .unwrap_or_default(),

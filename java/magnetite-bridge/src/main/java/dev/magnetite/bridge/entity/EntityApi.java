@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.entity;
 
 import com.destroystokyo.paper.block.TargetBlockInfo;
+import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
@@ -13,6 +14,7 @@ import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.entity.LookAnchor;
 import io.papermc.paper.entity.RemovalReason;
+import io.papermc.paper.entity.TeleportFlag;
 import io.papermc.paper.math.Angle;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -75,6 +77,7 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
@@ -146,7 +149,7 @@ final class EntityApi {
 
     private final MagnetiteMob owner;
     private long[] rec = DEFAULTS;
-    private long readTick = Long.MIN_VALUE;
+    private long readAt = Long.MIN_VALUE;
     private @Nullable MagnetitePersistentDataContainer pdc;
     private @Nullable MobPathfinder pathfinder;
 
@@ -213,19 +216,19 @@ final class EntityApi {
         if (id < 0) {
             return rec;
         }
-        long tick = Native.currentTick();
-        if (tick != readTick) {
+        long now = Epoch.now();
+        if (now != readAt) {
             long[] r = EntityHost.read(id);
             if (r != null) {
                 rec = r;
             }
-            readTick = tick;
+            readAt = now;
         }
         return rec;
     }
 
     private void dirty() {
-        readTick = Long.MIN_VALUE;
+        readAt = Long.MIN_VALUE;
         owner.dirty();
     }
 
@@ -713,7 +716,9 @@ final class EntityApi {
             }
             case "teleportAsync" -> {
                 Location to = (Location) arg;
-                return CompletableFuture.completedFuture(self(proxy).teleport(to));
+                TeleportCause cause = a.length > 1 ? (TeleportCause) a[1] : TeleportCause.PLUGIN;
+                TeleportFlag[] flags = a.length > 2 ? (TeleportFlag[]) a[2] : new TeleportFlag[0];
+                return CompletableFuture.completedFuture(self(proxy).teleport(to, cause, flags));
             }
             case "getLastDamageCause" -> {
                 return LAST_CAUSE.get(id());

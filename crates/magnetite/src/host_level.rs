@@ -239,6 +239,13 @@ pub(crate) struct LevelOps {
     weather: [i32; 3],
 }
 
+impl LevelOps {
+    /// True when work waits for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.work.is_empty()
+    }
+}
+
 /// Chunks plugin tickets keep loaded.
 pub(crate) fn ticket_area(tickets: &BTreeMap<ChunkPos, BTreeSet<String>>) -> HashSet<ChunkPos> {
     let mut out = HashSet::new();

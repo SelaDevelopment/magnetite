@@ -30,7 +30,7 @@ impl<P> Entity<P> {
             return;
         };
         let gone = owner.is_none_or(|o| level.kind_of(o).is_none());
-        if !gone || !age.is_multiple_of(RETRY) {
+        if !gone || (age > 1 && !age.is_multiple_of(RETRY)) {
             return;
         }
         if let Some(id) = level.find_uuid(pos, u) {

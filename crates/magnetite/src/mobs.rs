@@ -731,14 +731,14 @@ fn filled_result(
     creative: bool,
     fx: &mut Vec<Effect>,
 ) {
-    let rest = if creative {
+    if creative {
         let has = p
             .player()
             .is_some_and(|s| s.inventory.slots.iter().any(|i| i.item == filled.item));
         if has {
             return;
         }
-        crate::containers::give(p, filled)
+        crate::containers::give(p, filled);
     } else {
         let mut left = held.clone();
         left.count -= 1;
@@ -747,12 +747,7 @@ fn filled_result(
             return;
         }
         set_slot(p, selected, left);
-        crate::containers::give(p, filled)
-    };
-    if !rest.is_empty() {
-        let at = Vec3::new(p.pos.x, p.pos.y + p.eye_height() - 0.3, p.pos.z);
-        let it = magnetite_entity::new_item(0, at, rest, None, 40, magnetite_entity::entity_rng());
-        fx.push(Effect::Spawn(Box::new(it)));
+        crate::containers::give_or_toss(p, filled, fx);
     }
 }
 
@@ -1040,7 +1035,7 @@ impl Game {
         self.host
             .pending
             .lock()
-            .push((target, [pos.x, pos.y, pos.z, yaw, pitch]));
+            .push((target, [pos.x, pos.y, pos.z, yaw, pitch], 0));
     }
 }
 

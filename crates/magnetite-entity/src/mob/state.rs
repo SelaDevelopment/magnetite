@@ -540,6 +540,7 @@ impl<P> Entity<P> {
                             ambient: false,
                             visible: true,
                             icon: true,
+                            hidden: None,
                         },
                         scale: 1.0,
                         source: Some(self.id),
@@ -601,6 +602,7 @@ impl<P> Entity<P> {
                     ambient: false,
                     visible: true,
                     icon: true,
+                    hidden: None,
                 },
                 scale: 1.0,
                 source: Some(self.id),
@@ -982,19 +984,21 @@ impl<P> Entity<P> {
             return true;
         }
         self.m().goals.add_follow_owner();
-        self.m().health =
-            self.m()
-                .max_health
-                .max(20.0)
-                .min(if name == "wolf" { 40.0 } else { 20.0 });
-        self.m().max_health = self.m().health;
-        let h = self.m().health;
-        self.meta.set(
-            magnetite_data::entity_data::living_entity::DATA_HEALTH_ID.index,
-            MetaValue::Float(h),
-        );
-        self.set_tamable_flag(4, true);
+        self.set_tame(true);
         true
+    }
+
+    /// Marks a mob as tame or wild. A wolf turns stronger when tamed.
+    pub fn set_tame(&mut self, on: bool) {
+        self.set_tamable_flag(4, on);
+        if self.m().x.name != "wolf" {
+            return;
+        }
+        let health = if on { 40.0 } else { 8.0 };
+        self.set_mob_attribute_base("max_health", health);
+        if on {
+            self.set_health(health as f32);
+        }
     }
 
     /// Sets a bit of the tamable animal flags.

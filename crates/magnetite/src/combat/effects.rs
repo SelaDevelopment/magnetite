@@ -170,6 +170,7 @@ fn mob_effect(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
                 ambient: false,
                 visible: true,
                 icon: true,
+                hidden: None,
             },
             scale: 1.0,
             source: f.owner,

@@ -1,6 +1,7 @@
 // Species and riding state of non player entities by property name.
 
 use crate::game::{Game, GameEntity};
+use crate::shown_rides::Ride;
 use magnetite_data::entity_data::{
     abstract_horse, armor_stand, cat, creeper, enderman, entity, horse, iron_golem, sheep,
     tamable_animal, villager, wolf, zombie_villager,
@@ -223,13 +224,7 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str) -> Option<Val> {
         "fall_distance" => Val::Double(e.fall_distance),
         "persistent" => bool_val(m?.x.persistent),
         "vehicle" => Val::Long(i64::from(e.vehicle.unwrap_or(-1))),
-        "passengers" => Val::Text(
-            e.passengers
-                .iter()
-                .map(i32::to_string)
-                .collect::<Vec<_>>()
-                .join(","),
-        ),
+        "passengers" => Val::Text(id_list(&e.passengers)),
         "leash_holder" => Val::Long(i64::from(e.leash.unwrap_or(-1))),
         "shooter" => Val::Long(i64::from(e.thing()?.owner.unwrap_or(-1))),
         "powered" if name == "creeper" => bool_val(m?.x.powered),
@@ -426,6 +421,28 @@ pub(crate) fn riding(key: &str) -> bool {
     matches!(key, "ride" | "unride" | "eject" | "leave")
 }
 
+/// The riding change a write asks for.
+pub(crate) fn ride_of(id: i32, key: &str, v: &Val) -> Option<Ride> {
+    Some(match key {
+        "ride" => Ride::Mount {
+            rider: v.int()?,
+            vehicle: id,
+        },
+        "unride" => Ride::Drop {
+            rider: v.int()?,
+            vehicle: id,
+        },
+        "eject" => Ride::Empty { vehicle: id },
+        "leave" => Ride::Leave { rider: id },
+        _ => return None,
+    })
+}
+
+// The ids of a list as text.
+fn id_list(ids: &[i32]) -> String {
+    ids.iter().map(i32::to_string).collect::<Vec<_>>().join(",")
+}
+
 /// Writes one property of an entity.
 pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
     if riding(key) {
@@ -554,7 +571,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
                     MetaValue::OptionalLivingEntity(None),
                 );
             }
-            e.set_tamable_flag(4, on);
+            e.set_tame(on);
         }
         "owner" if horse_like(e) => {
             let owner = uuid_of(v)?;
@@ -568,6 +585,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
         "owner" if tamable(e) => match uuid_of(v)? {
             Some(u) => {
                 e.set_owner_uuid(u);
+                e.set_tame(true);
                 e.mob_mut()?.x.owner = players.iter().find(|p| p.0 == u).map(|p| p.1);
             }
             None => {
@@ -576,7 +594,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
                     tamable_animal::DATA_OWNERUUID_ID.index,
                     MetaValue::OptionalLivingEntity(None),
                 );
-                e.set_tamable_flag(4, false);
+                e.set_tame(false);
             }
         },
         "sitting" if tamable(e) => {
@@ -705,6 +723,18 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
 }
 
 impl crate::host::GameHost {
+    // A value with the riding changes that wait until a running event ends.
+    fn with_rides(&self, id: i32, key: &str, v: Val) -> Val {
+        match (key, v) {
+            ("vehicle", Val::Long(now)) => Val::Long(i64::from(self.vehicle_shown(id, now as i32))),
+            ("passengers", Val::Text(now)) => {
+                let now = now.split(',').filter_map(|i| i.parse().ok()).collect();
+                Val::Text(id_list(&self.riders_shown(id, now)))
+            }
+            (_, v) => v,
+        }
+    }
+
     /// Reads or writes one property.
     pub(crate) fn mob_state(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         use crate::host_ops::Pending;
@@ -724,11 +754,18 @@ impl crate::host::GameHost {
                 .ok_or(-2)?,
             }
             .ok_or(-1)?;
-            v.write(w);
+            self.with_rides(id, &key, v).write(w);
             return Ok(());
         }
         let v = Val::read(r).ok_or(-1)?;
         let ctx = crate::world_access::game(Ctx::of);
+        // So does the entity a running event is about.
+        if let (false, Some(ctx)) = (riding(&key), &ctx)
+            && let Some(done) = crate::lent::with(id, |e| apply_to(e, &key, &v, ctx))
+        {
+            FX.with(|f| f.borrow_mut().clear());
+            return done.ok_or(-1);
+        }
         {
             let mut ops = self.ops.lock();
             let queued = |p: &Pending, x: i32| matches!(p, Pending::Spawn(_, e) if e.id == x);

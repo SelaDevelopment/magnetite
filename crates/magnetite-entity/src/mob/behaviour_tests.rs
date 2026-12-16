@@ -588,7 +588,7 @@ fn hoglin_bites_roll_their_damage_and_babies_bite_softly() {
 // Items spawned and experience given when a player kills the mob.
 fn death_drops(e: &mut Entity<()>) -> (usize, i32) {
     let mut fx = Vec::new();
-    e.drop_loot(&DamageSource::player_attack(99, e.pos), &mut fx);
+    e.die(&DamageSource::player_attack(99, e.pos), true, &mut fx);
     let items = fx.iter().filter(|f| matches!(f, Effect::Spawn(_))).count();
     let xp = fx
         .iter()

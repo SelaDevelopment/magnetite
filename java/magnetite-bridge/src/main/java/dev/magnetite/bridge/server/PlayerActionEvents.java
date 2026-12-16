@@ -14,18 +14,15 @@ import dev.magnetite.bridge.world.Worlds;
 import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -42,7 +39,6 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Fish;
 import org.bukkit.entity.FishHook;
-import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.enchantment.EnchantItemEvent;
@@ -64,7 +60,6 @@ import org.bukkit.event.player.PlayerExpChangeEvent;
 import org.bukkit.event.player.PlayerExpCooldownChangeEvent;
 import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
-import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerItemBreakEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.event.player.PlayerItemMendEvent;
@@ -278,33 +273,19 @@ final class PlayerActionEvents {
         };
     }
 
-    // Player, target, hand, hit position and mode. Each event guards its own step.
+    // Player, target, hand and hit position. Plain listeners hear the same event.
     private static byte[] interactEntity(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int target = in.i32();
         EquipmentSlot hand = hand(in.i32());
         Vector at = new Vector(dbl(in), dbl(in), dbl(in));
-        int mode = in.i32();
         Entity e = env.entity(target);
         if (p == null || e == null) {
             return NONE;
         }
-        int bits = 0;
-        if (mode != 2) {
-            PlayerInteractAtEntityEvent event = new PlayerInteractAtEntityEvent(p, e, at, hand);
-            env.call(event);
-            if (event.isCancelled()) {
-                bits |= mode == 1 ? CANCELLED : CHANGED;
-            }
-        }
-        if (mode != 1) {
-            PlayerInteractEntityEvent event = new PlayerInteractEntityEvent(p, e, hand);
-            env.call(event);
-            if (event.isCancelled()) {
-                bits |= CANCELLED;
-            }
-        }
-        return bits == 0 ? NONE : new byte[] {(byte) bits};
+        PlayerInteractAtEntityEvent event = new PlayerInteractAtEntityEvent(p, e, at, hand);
+        env.call(event);
+        return flags(event.isCancelled());
     }
 
     // Player, stand, player item, stand item, slot index and hand. Result cancel.
@@ -477,9 +458,12 @@ final class PlayerActionEvents {
         if (p == null) {
             return NONE;
         }
+        ItemStack before = stack.clone();
         PlayerItemDamageEvent event = new PlayerItemDamageEvent(p, stack, damage, original);
         env.call(event);
-        return out(event.isCancelled() ? CANCELLED : 0).i32(event.getDamage()).toBytes();
+        Wire.Writer out = out(event.isCancelled() ? CANCELLED : 0).i32(event.getDamage());
+        // Edits of the item stay.
+        return (stack.equals(before) ? out.i32(0) : out.i32(1).bytes(ItemCodec.encode(stack))).toBytes();
     }
 
     // World, player and the item.

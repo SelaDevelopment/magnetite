@@ -155,14 +155,11 @@ impl Game {
     // A zombie killed a villager.
     fn infect(&mut self, villager: i32, zombie: i32) {
         let difficulty = self.world.difficulty as u8;
-        let (gear, zombie_at) = match self.entities.get_mut(zombie) {
-            Some(z) => {
-                let infects = difficulty == 3 || difficulty == 2 && !z.rng.next_bool();
-                let at = (!z.is_silent()).then(|| block_of(z.pos));
-                (Some(crate::cmd_host::killer_gear(z)), Some((infects, at)))
-            }
-            None => (None, None),
-        };
+        let zombie_at = self.entities.get_mut(zombie).map(|z| {
+            let infects = difficulty == 3 || difficulty == 2 && !z.rng.next_bool();
+            let at = (!z.is_silent()).then(|| block_of(z.pos));
+            (infects, at)
+        });
         let (infects, at) = zombie_at.unwrap_or((difficulty == 3, None));
         let Some(v) = self.entities.get_mut(villager) else {
             return;
@@ -174,10 +171,7 @@ impl Game {
             .and_then(|n| transform(v, reason::INFECTION, n));
         let Some(new) = new else {
             let mut fx = Vec::new();
-            match gear {
-                Some(g) => magnetite_entity::loot::with_killer_gear(g, || v.uninfected(&mut fx)),
-                None => v.uninfected(&mut fx),
-            }
+            v.uninfected(&mut fx);
             self.apply_effects(fx);
             return;
         };

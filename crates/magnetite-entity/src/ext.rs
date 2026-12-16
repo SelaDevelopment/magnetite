@@ -180,13 +180,16 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) -> bool {
+        // A stand keeps its data in place for plugins.
+        if self.stand().is_some() {
+            return self.hurt_stand(src, fx);
+        }
         self.with_ext(|e, x| match x {
             Ext::Boat(b) => e.hurt_boat(b, src, amount, fx),
             Ext::Cart(c) => e.hurt_cart(c, src, amount, tick, fx),
             Ext::Frame(f) => e.hurt_frame(f, src, fx),
             Ext::Painting(_) | Ext::Knot => e.hurt_hanging(src, fx),
-            Ext::Stand(s) => e.hurt_stand(s, src, fx),
-            Ext::Cloud(_) | Ext::Taken => false,
+            Ext::Stand(_) | Ext::Cloud(_) | Ext::Taken => false,
             Ext::Missile(m) => e.hurt_missile(m, src, fx),
             Ext::Potion(_) | Ext::Firework(_) | Ext::Eye(_) | Ext::ItemSpawner(_) => false,
         })
@@ -577,6 +580,7 @@ pub(crate) fn load(
                             ambient: g("ambient").is_some_and(|v| v != 0),
                             visible: g("show_particles").is_none_or(|v| v != 0),
                             icon: g("show_icon").is_none_or(|v| v != 0),
+                            hidden: None,
                         });
                     }
                 }

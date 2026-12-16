@@ -97,10 +97,13 @@ impl<P> Entity<P> {
             "minecraft:arrow"
         };
         let (owner, by_player) = (t.owner, t.owner_is_player);
+        let mut src = DamageSource::projectile(name, owner, by_player, self.pos).dealt_by(self.id);
+        src.note.crit = *crit;
+        src.note.pierces = *pierce > 0;
         let mut strike = Strike {
             arrow: self.id,
             target: n.id,
-            src: DamageSource::projectile(name, owner, by_player, self.pos).dealt_by(self.id),
+            src,
             base: *base_damage,
             speed: if *trident { 1.0 } else { self.vel.length() },
             crit: *crit,
@@ -362,6 +365,7 @@ fn spec(effect: i32, duration: i32) -> EffectSpec {
         ambient: false,
         visible: true,
         icon: true,
+        hidden: None,
     }
 }
 

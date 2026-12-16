@@ -224,6 +224,13 @@ pub(crate) struct WorldQueries {
     server_sim: i32,
 }
 
+impl WorldQueries {
+    /// True when changes wait for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.distances.is_empty()
+    }
+}
+
 impl Default for WorldQueries {
     fn default() -> Self {
         Self {

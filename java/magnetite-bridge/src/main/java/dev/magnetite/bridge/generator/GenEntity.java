@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import dev.magnetite.bridge.entity.EntityTypeFacts;
+import dev.magnetite.bridge.entity.HeldSpawn;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
@@ -682,11 +683,12 @@ public final class GenEntity implements InvocationHandler {
         at.setWorld(world);
         Map<String, Object> data = new LinkedHashMap<>(saved.data);
         data.remove("id");
-        Entity e = MagnetiteMob.spawn(at, type.getKey().toString(),
-                Nbt.encode(data));
-        if (e == null) {
-            return null;
-        }
+        live = HeldSpawn.spawn(() -> MagnetiteMob.spawn(at, type.getKey().toString(), Nbt.encode(data)), this::dress);
+        return live;
+    }
+
+    // Puts the saved equipment on the entity.
+    private void dress(Entity e) {
         if (e instanceof LivingEntity le && le.getEquipment() != null) {
             EquipmentSlot[] slots = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.FEET,
                 EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
@@ -694,7 +696,5 @@ public final class GenEntity implements InvocationHandler {
                 le.getEquipment().setItem(slots[slot.getKey()], slot.getValue());
             }
         }
-        live = e;
-        return e;
     }
 }

@@ -252,10 +252,14 @@ fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
         let s = level.block(pos);
         (s, restricted(m, &held, s, level.block_entity(pos)))
     };
-    if crate::plugin_events::punched(ctx.id, &held, Some((pos, face))) {
+    let denied = crate::plugin_events::punched(ctx.id, &held, Some((pos, face)));
+    crate::plugins::adopt(ctx);
+    if !crate::plugins::adopt_block(ctx, pos) && !is_air(state) || denied {
         refuse(ctx, pos);
         return;
     }
+    let held = player::held(ctx.player, 0);
+    let state = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos);
     if magnetite_block::state::name(state) == "minecraft:note_block" && !restricted_now {
         crate::stats::custom(ctx.player, "minecraft:play_noteblock", 1);
     }
@@ -408,7 +412,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let Some(m) = me(ctx.player) else {
         return false;
     };
-    let held = player::held(ctx.player, 0);
+    let mut held = player::held(ctx.player, 0);
     let mut tool_after = held.clone();
     let mut broke = false;
     let mut exhaustion = false;
@@ -445,6 +449,12 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             let mut r = v.reader();
             plugin_drops = r.int().is_none_or(|d| d != 0);
             plugin_xp = r.int();
+            crate::plugins::adopt(ctx);
+            if !crate::plugins::adopt_block(ctx, pos) {
+                return false;
+            }
+            held = player::held(ctx.player, 0);
+            tool_after.clone_from(&held);
         }
     }
     let mined_state;
@@ -559,6 +569,9 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         }
         if changed && correct {
             magnetite_block::ticking::ice_player_destroy(&mut level, state, pos, &held);
+        }
+        if changed {
+            magnetite_block::ticking::fewer_eggs(&mut level, pos, state);
         }
     }
     push_break_event(ctx, pos, break_event);

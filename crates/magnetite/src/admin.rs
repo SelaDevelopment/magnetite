@@ -5,7 +5,7 @@ use crate::game::Game;
 use crate::world_events::QueryHook;
 use magnetite_command::events::difficulty_change;
 use magnetite_command::server::changed;
-use magnetite_command::{Difficulty, GameMode};
+use magnetite_command::{Difficulty, GameMode, ModeChange};
 use magnetite_net::{Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{PlayerInfoEntry, PlayerInfoUpdate, info_action};
@@ -36,6 +36,8 @@ pub(crate) struct Admin {
     pub debug: std::collections::HashMap<i32, Vec<i32>>,
     /// Chunk debug values subscribed operators got.
     pub chunk_values: debug_values::ChunkValues,
+    /// The running command comes from the game mode switcher.
+    pub switching: bool,
     /// Subscriptions any operator wants.
     pub debug_bits: u32,
     /// Block, entity and point of interest debug values subscribed operators got.
@@ -705,6 +707,22 @@ impl Game {
                 }
                 true
             }
+            "gamemode" => {
+                let Some(v) = self.views.get(&id) else {
+                    return true;
+                };
+                if self.lists.lock().level(v.link.uuid()) < 2 {
+                    let name = &v.link.profile.name;
+                    tracing::warn!(
+                        "Player {name} tried to change game mode to {arg} without required permissions"
+                    );
+                    return true;
+                }
+                self.admin.switching = true;
+                self.run_command(Some(id), line);
+                self.admin.switching = false;
+                true
+            }
             "debug" => {
                 let ids: Vec<i32> = arg
                     .split_whitespace()
@@ -811,8 +829,10 @@ impl Game {
     pub(crate) fn rcon_command(&mut self, line: &str, peer: std::net::SocketAddr) -> String {
         let line = crate::plugins::console_text(line);
         // Java runs plugin commands with a remote console sender whose messages come back here.
-        let java = match &self.bridge {
-            Some(b) => with_rcon(peer, || b.console_command(line)),
+        let java = match self.bridge {
+            Some(b) => with_rcon(peer, || {
+                crate::world_access::plugin_code(self, || b.console_command(line))
+            }),
             None => RconSaid {
                 handled: false,
                 said: String::new(),
@@ -927,8 +947,9 @@ impl Game {
                 .get(id)
                 .and_then(|e| e.player())
                 .map(|p| p.game_mode);
-            if current.is_some_and(|m| m != mode) {
-                self.set_game_mode(id, mode);
+            if current.is_some_and(|m| m != mode)
+                && self.change_game_mode(id, mode, "DEFAULT_GAMEMODE") == ModeChange::Done
+            {
                 n += 1;
             }
         }

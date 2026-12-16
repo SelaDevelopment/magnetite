@@ -31,6 +31,15 @@ impl Difficulty {
     }
 }
 
+/// What became of a game mode change.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModeChange {
+    /// The player has the new mode.
+    Done,
+    /// A plugin refused it and may leave a message.
+    Refused(Option<Component>),
+}
+
 /// Weather state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Weather {
@@ -304,8 +313,8 @@ pub trait Server {
     }
     /// Disconnects a player for a cause of the kick event.
     fn kick(&mut self, player: i32, reason: Component, cause: &str);
-    /// Changes a player game mode.
-    fn set_game_mode(&mut self, player: i32, mode: GameMode);
+    /// Changes a player game mode unless a plugin refuses it.
+    fn set_game_mode(&mut self, player: i32, mode: GameMode) -> ModeChange;
     /// Moves an entity.
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>);
     /// Spawns an entity.
@@ -390,7 +399,7 @@ pub trait Server {
         MemoryReport::default()
     }
     /// Gives items to a player.
-    fn give_item(&mut self, _player: i32, _item: &str, _count: i32) {}
+    fn give_item(&mut self, _player: i32, _item: &magnetite_nbt::Compound) {}
     /// Counts or removes items by id or tag.
     fn clear_items(&mut self, _player: i32, _item: Option<&str>, _max: i32) -> i32 {
         0

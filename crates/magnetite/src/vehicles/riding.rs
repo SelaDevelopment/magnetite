@@ -259,13 +259,46 @@ fn dismount_pos(
     Some(found.unwrap_or(top))
 }
 
-// Takes a rider off its vehicle.
+/// Takes a rider off its vehicle and leaves it where it is. False when a plugin keeps it there.
+pub(crate) fn unseat(game: &mut Game, passenger: i32) -> bool {
+    take_off(game, passenger).is_some()
+}
+
+// Takes a rider off its vehicle and puts it beside the vehicle.
 fn dismount(game: &mut Game, passenger: i32) -> bool {
-    let Some(p) = peek(game, passenger) else {
+    let Some(at) = take_off(game, passenger) else {
         return false;
     };
-    let Some(vehicle) = p.vehicle else {
+    let Some(at) = at else {
         return true;
+    };
+    let cause = crate::plugin_events::cause::DISMOUNT;
+    let dim = game.dim_of(passenger);
+    if !game.views.contains_key(&passenger) {
+        if let Some(p) = game.entities.get_mut(passenger) {
+            p.pos = at;
+        }
+    } else if let Some((to, at, rot)) =
+        game.teleport_event(passenger, cause, dim, at.to_array(), None)
+    {
+        if to != dim {
+            let name = crate::dimension::name(to);
+            return game.teleport_dimension(passenger, name, at, Some(rot));
+        }
+        if let Some(p) = game.entities.get_mut(passenger) {
+            crate::game::teleport(p, at);
+        }
+    }
+    game.rehome(passenger);
+    publish(game, passenger);
+    true
+}
+
+// Takes a rider off its vehicle. The place beside the vehicle or None when a plugin keeps it there.
+fn take_off(game: &mut Game, passenger: i32) -> Option<Option<Vec3>> {
+    let p = peek(game, passenger)?;
+    let Some(vehicle) = p.vehicle else {
+        return Some(None);
     };
     let size = p.size();
     let size = (size.width, size.height, p.yaw);
@@ -274,7 +307,7 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     if let Some(v) = peek(game, vehicle)
         && vehicle_events::exit(Ref::of(v), Ref::of(p), !v.removed)
     {
-        return false;
+        return None;
     }
     ride_event(
         game,
@@ -299,18 +332,9 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     }
     if let Some(p) = game.entities.get_mut(passenger) {
         p.vehicle = None;
-        p.boarding_cooldown = 60;
-        if let Some(at) = at {
-            if p.is_player() {
-                crate::game::teleport(p, at.to_array());
-            } else {
-                p.pos = at;
-            }
-        }
+        p.boarding_cooldown = if p.is_player() { 0 } else { 60 };
     }
-    game.rehome(passenger);
-    publish(game, passenger);
-    true
+    Some(at)
 }
 
 fn publish(game: &mut Game, id: i32) {

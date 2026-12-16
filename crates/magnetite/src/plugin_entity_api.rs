@@ -88,6 +88,13 @@ pub(crate) struct ApiOps {
     queued: Vec<(i32, Op)>,
 }
 
+impl ApiOps {
+    /// True when changes wait for the main window.
+    pub(crate) fn waits(&self) -> bool {
+        !self.queued.is_empty()
+    }
+}
+
 enum Op {
     Field(i32, i64),
     Act(i32, Vec<i64>, Vec<u8>),
@@ -761,12 +768,18 @@ impl GameHost {
         .ok_or(-1)
     }
 
-    // Changes an entity a plugin spawned this tick with its world.
+    // Changes an entity a plugin spawned this tick or one an event is about.
     pub(crate) fn edit_queued<R>(
         &self,
         id: i32,
         f: impl FnOnce(u8, &mut GameEntity) -> R,
     ) -> Option<R> {
+        let mut f = Some(f);
+        let lent = crate::lent::with(id, |e| f.take().map(|f| f(e.dim, e)));
+        if let Some(r) = lent {
+            return r;
+        }
+        let f = f?;
         let mut ops = self.ops.lock();
         ops.pending
             .iter_mut()

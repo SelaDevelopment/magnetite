@@ -3,7 +3,7 @@ use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{block_id, default_of, is_air};
 
 // Fluid block left behind when a block holding fluid is removed.
-pub(crate) fn fluid_remainder(state: u32) -> u32 {
+pub fn fluid_remainder(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     match fluid(state) {
         Fluid::Water if crate::state::is(state, "minecraft:water") => state,

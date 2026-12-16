@@ -3,6 +3,7 @@
 use super::{Count, biome_tagged, block_tagged};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities::EntityTypeInfo;
+use magnetite_entity::standing::dangerous;
 use magnetite_entity::{Aabb, Rng, Vec3, mth};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -239,38 +240,6 @@ pub(crate) fn valid_spawn(state: u32, kind: &EntityTypeInfo) -> bool {
                 && blocks::light_emission(state) < 14
         }
     }
-}
-
-// Blocks that burn whatever stands in them.
-fn burning(state: u32) -> bool {
-    let n = block_name(state);
-    matches!(
-        n,
-        "fire" | "soul_fire" | "lava" | "magma_block" | "lava_cauldron"
-    ) || (n.ends_with("campfire") && blocks::light_emission(state) > 0)
-}
-
-// Blocks that hurt a type standing in them.
-fn dangerous(state: u32, kind: &EntityTypeInfo) -> bool {
-    let immune = match short(kind) {
-        "fox" => Some("minecraft:fox_immune_to"),
-        "polar_bear" => Some("minecraft:polar_bear_immune_to"),
-        "snow_golem" => Some("minecraft:snow_golem_immune_to"),
-        "stray" => Some("minecraft:stray_immune_to"),
-        "wither" => Some("minecraft:wither_immune_to"),
-        "wither_skeleton" => Some("minecraft:wither_skeleton_immune_to"),
-        _ => None,
-    };
-    if immune.is_some_and(|t| block_tagged(state, t)) {
-        return false;
-    }
-    if !kind.fire_immune && burning(state) {
-        return true;
-    }
-    matches!(
-        block_name(state),
-        "wither_rose" | "sweet_berry_bush" | "cactus" | "powder_snow"
-    )
 }
 
 /// A block a mob may stand in.

@@ -10,9 +10,11 @@ import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.command.SignedArguments;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.LiveStack;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.inventory.MagnetitePlayerInventory;
+import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.map.MapPusher;
@@ -256,15 +258,19 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** Queues a teleport without firing events. */
     public boolean teleportDirect(Location to) {
+        return teleportDirect(to, 0);
+    }
+
+    private boolean teleportDirect(Location to, int keep) {
         if (online && to.getWorld() instanceof MagnetiteWorld target
-                && target.rustId() != Worlds.playerWorld(id)
+                && (keep != 0 || target.rustId() != Worlds.playerWorld(id))
                 && HostCall.available()) {
             Wire.Writer w = new Wire.Writer().i32(id);
             for (double v : new double[] {to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch()}) {
                 w.i64(Double.doubleToLongBits(v));
             }
             boolean ok = HostCall.call(HostCall.PLAYER_TRAVEL,
-                    target.rustId(), w.toBytes()).ok();
+                    target.rustId(), w.i32(keep).toBytes()).ok();
             Worlds.changed(id);
             return ok;
         }
@@ -332,7 +338,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public boolean isValid() {
-        return online;
+        return online && !isDead();
     }
 
     @Override
@@ -503,7 +509,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public EntityEquipment getEquipment() {
-        return new PlayerEquipment(this, getInventory());
+        return (EntityEquipment) getInventory();
     }
 
     @Override
@@ -1072,16 +1078,24 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (!online) {
             return false;
         }
+        Preconditions.checkArgument(location.getWorld() != null, "Target world cannot be null");
+        location.checkFinite();
+        // A ridden player stays in its world.
+        if (location.getWorld() != getWorld() && !isEmpty()) {
+            return false;
+        }
         Location to = location;
+        Set<TeleportFlag.Relative> relative = Teleports.relative(flags);
         if (PlayerTeleportEvent.getHandlerList().getRegisteredListeners().length > 0) {
-            PlayerTeleportEvent event = new PlayerTeleportEvent(this, getLocation(), location.clone(), cause, Set.of());
+            Location from = getLocation();
+            PlayerTeleportEvent event = new PlayerTeleportEvent(this, from, location.clone(), cause, relative);
             server.getPluginManager().callEvent(event);
             if (event.isCancelled()) {
                 return false;
             }
             to = event.getTo();
         }
-        return teleportDirect(to);
+        return teleportDirect(to, Teleports.bits(relative));
     }
 
     @Override
@@ -1937,7 +1951,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     public void setFlying(boolean value) {
         boolean allowed = getAllowFlight();
         if (value && !allowed) {
-            throw new IllegalArgumentException("Cannot make player fly if getAllowFlight() is false");
+            throw new IllegalArgumentException("Player is not allowed to fly (check #getAllowFlight())");
         }
         flying = value;
         writeState(Abi.STATE_FLAGS, (allowed ? Abi.FLAG_ALLOW_FLIGHT : 0) | (value ? Abi.FLAG_FLYING : 0));
@@ -1945,7 +1959,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     private static void checkSpeed(float value) {
         if (value < -1 || value > 1) {
-            throw new IllegalArgumentException(value + " is not between -1 and 1");
+            throw new IllegalArgumentException("Speed value (" + value + ") need to be between -1 and 1");
         }
     }
 
@@ -2050,6 +2064,10 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public ItemStack getItemOnCursor() {
+        return LiveStack.tie(cursor(), this::cursor, this::setItemOnCursor);
+    }
+
+    private ItemStack cursor() {
         byte[] buffer = Native.inventoryRead(id, Abi.CONTAINER_CURSOR);
         if (buffer == null) {
             return ItemStack.empty();
@@ -2094,13 +2112,13 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     // Takes this player off the viewers of a plugin menu.
     private void stopViewing(InventoryView view) {
-        if (MenuViews.base(view.getTopInventory()) instanceof MagnetiteInventory inv && inv.menu() != null && !shows(inv)) {
+        if (MenuViews.base(view.getTopInventory()) instanceof MenuTop inv && inv.menu() != null && !shows(inv)) {
             inv.menu().closed(id);
         }
     }
 
     /** Tells whether the newest view of this player shows an inventory. */
-    public boolean shows(MagnetiteInventory inventory) {
+    public boolean shows(Inventory inventory) {
         InventoryView view = openView;
         return view != null && MenuViews.base(view.getTopInventory()) == inventory;
     }
@@ -2221,12 +2239,15 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public @Nullable InventoryView openInventory(Inventory inventory) {
-        if (!(MenuViews.base(inventory) instanceof MagnetiteInventory plugin)
-                || plugin.menu() == null) {
-            throw new UnsupportedOperationException("Only plugin made inventories can be opened");
+        MenuViews.Linked placed = MenuViews.placed(this, inventory);
+        if (placed != null) {
+            placed.openFor(this);
+            return placed.refused() ? null : placed;
         }
-        MagnetiteInventoryView view = new MagnetiteInventoryView(this, inventory, getInventory(), plugin.title());
-        return open(view, plugin);
+        if (!(MenuViews.base(inventory) instanceof MenuTop top)) {
+            throw new UnsupportedOperationException("Inventories of " + inventory.getClass().getName() + " cannot be opened");
+        }
+        return open(new MagnetiteInventoryView(this, inventory, getInventory(), top.title()), top);
     }
 
     @Override
@@ -2234,26 +2255,30 @@ public final class MagnetitePlayer extends CraftPlayer {
         Preconditions.checkArgument(this.equals(view.getPlayer()),
                 "InventoryView must belong to the opening player");
         if (view instanceof MenuViews.Linked linked) {
-            if (!linked.built()) {
-                throw new IllegalArgumentException("Only built views and plugin made inventories can be opened");
+            if (linked.built()) {
+                linked.openFor(this);
+                return;
             }
-            linked.openFor(this);
+        }
+        if (MenuViews.base(view.getTopInventory()) instanceof MenuTop top) {
+            open(view, top);
             return;
         }
-        if (view.getTopInventory() instanceof MagnetiteInventory plugin && plugin.menu() != null) {
-            open(view, plugin);
-            return;
-        }
-        throw new UnsupportedOperationException("Only plugin made inventories can be opened");
+        throw new UnsupportedOperationException("This view has no inventory that can be opened");
     }
 
-    private @Nullable InventoryView open(InventoryView view, MagnetiteInventory plugin) {
-        int code = PluginMenu.code(plugin.getType(), plugin.getSize());
-        return openPluginView(view, plugin, code) ? view : null;
+    private @Nullable InventoryView open(InventoryView view, MenuTop top) {
+        int code = PluginMenu.windowCode(top.getType(), top.getSize());
+        return openPluginView(view, top, code) ? view : null;
     }
 
     /** Opens a view over a plugin menu as a menu code after the open event. */
-    public boolean openPluginView(InventoryView view, MagnetiteInventory plugin, int code) {
+    public boolean openPluginView(InventoryView view, MenuTop plugin, int code) {
+        // The menu the player looks at closes before the next one asks.
+        MenuViews.State shown = online ? MenuViews.state(id) : null;
+        if (shown != null && shown.window() != 0) {
+            closeInventory(InventoryCloseEvent.Reason.OPEN_NEW, false);
+        }
         InventoryOpenEvent event = new InventoryOpenEvent(view);
         server.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
@@ -2478,7 +2503,9 @@ public final class MagnetitePlayer extends CraftPlayer {
 
         @Override
         public void respawn() {
-            // Rust owns respawning.
+            if (online && getHealth() <= 0) {
+                PlayerHost.action(id, PlayerHost.ACT_RESPAWN, new byte[0]);
+            }
         }
 
         @Override
@@ -2715,6 +2742,6 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public String toString() {
-        return "MagnetitePlayer{name=" + name + "}";
+        return "CraftPlayer{name=" + name + ", uuid=" + getUniqueId() + "}";
     }
 }

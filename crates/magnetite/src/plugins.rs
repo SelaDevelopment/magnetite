@@ -1,18 +1,16 @@
 // Game side of the ABI 2 slots. Commands, login, plugin messages and deferred plugin writes.
 
-use crate::game::Game;
-use crate::host::field;
+use crate::game::{Game, GameEntity, PlayerSim};
+use crate::host::{BlockWrite, GameHost, field};
+use crate::packets::PlayerCtx;
 use magnetite_command::complete::{Found, Suggestion};
 use magnetite_command::server::changed;
 use magnetite_command::{Difficulty, GameMode};
-use magnetite_data::entity_data::living_entity;
 use magnetite_jvm::EventKind;
 use magnetite_net::Link;
 use magnetite_protocol::Packet;
-use magnetite_protocol::packets::play::{
-    SetExperience, SetHealth, SetHeldSlot, SetPlayerInventory,
-};
-use magnetite_protocol::types::MetaValue;
+use magnetite_protocol::packets::play::{SetExperience, SetHeldSlot, SetPlayerInventory};
+use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 use std::sync::Arc;
 
@@ -589,14 +587,12 @@ impl Game {
         if line.is_empty() {
             return;
         }
-        if self
+        let ran = self
             .bridge
-            .as_ref()
-            .is_some_and(|b| b.console_command(line))
-        {
-            return;
+            .is_some_and(|b| crate::world_access::plugin_code(self, || b.console_command(line)));
+        if !ran {
+            self.run_command(None, line);
         }
-        self.run_command(None, line);
     }
 
     /// Fires the async tab complete event first. Some when a plugin handled it.
@@ -766,7 +762,7 @@ impl Game {
                 && data.len() <= MAX_PAYLOAD
                 && self.views.contains_key(&id)
             {
-                b.plugin_message(id, &channel, &data);
+                crate::world_access::plugin_code(self, || b.plugin_message(id, &channel, &data));
             }
         }
     }
@@ -777,48 +773,80 @@ impl Game {
         if self.bridge.is_none() && !self.native.is_active() {
             return;
         }
-        self.apply_state_writes();
-        self.apply_inventory_writes();
-        self.apply_block_writes();
-        // Writes to the other worlds land before the block entity data queued after them.
+        self.land_changes();
         self.plugin_worlds();
-        self.apply_menu_ops();
-        self.apply_host_ops();
-        self.apply_entity_writes();
-        self.apply_player_ops();
-        self.apply_server_ops();
         self.deliver_plugin_chat();
-        self.deliver_signed();
-        let world = std::mem::take(&mut *self.host.world_writes.lock());
-        if !world.is_empty() {
-            self.apply_world_writes(world);
-        }
+        self.send_gathered();
         if commit {
             self.publish_for_plugins();
             return;
         }
         self.resend_recipes();
-        let commands = std::mem::take(&mut *self.host.plugin_commands.lock());
-        for (sender, line) in commands {
-            if sender.is_none_or(|id| self.views.contains_key(&id)) {
-                self.run_command(sender, &line);
-            }
-        }
-        let mut refresh = std::mem::take(&mut *self.host.refresh.lock());
-        // Permission changes ask once per player and tick.
-        refresh.sort_unstable();
-        refresh.dedup();
-        for id in refresh {
-            if let Some(link) = self.views.get(&id).map(|v| v.link.clone()) {
-                self.send_permissions(id, &link);
-            }
-        }
+        self.land_commands();
+        self.refresh_permissions(None);
         if let Some(msg) = self.host.shutdown.lock().take() {
             let reason = Component::from_json_str(&msg);
             for v in self.views.values() {
                 v.link.disconnect(reason.clone());
             }
             self.stopping = true;
+        }
+    }
+
+    /// Lands the changes plugins queued.
+    pub(crate) fn land_changes(&mut self) {
+        self.apply_state_writes();
+        self.apply_inventory_writes();
+        self.apply_block_writes();
+        self.apply_menu_ops();
+        self.apply_host_ops();
+        self.apply_entity_writes();
+        self.apply_player_ops();
+        self.apply_server_ops();
+        self.deliver_signed();
+        let world = std::mem::take(&mut *self.host.world_writes.lock());
+        if !world.is_empty() {
+            self.apply_world_writes(world);
+        }
+    }
+
+    // Sends new command trees to one player or to all whose permissions changed.
+    fn refresh_permissions(&mut self, only: Option<i32>) {
+        let mut ids: Vec<i32> = {
+            let mut list = self.host.refresh.lock();
+            let all = std::mem::take(&mut *list);
+            let (now, later) = all
+                .into_iter()
+                .partition(|&id| only.is_none_or(|o| o == id));
+            *list = later;
+            now
+        };
+        // Permission changes ask once per player and tick.
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            if let Some(link) = self.views.get(&id).map(|v| v.link.clone()) {
+                self.send_permissions(id, &link);
+            }
+        }
+    }
+
+    /// Runs the vanilla command lines plugins dispatched.
+    pub(crate) fn land_commands(&mut self) {
+        let commands = std::mem::take(&mut *self.host.plugin_commands.lock());
+        for (sender, line) in commands {
+            match sender {
+                Some(id) if !self.views.contains_key(&id) => {}
+                Some(id) => {
+                    self.refresh_permissions(Some(id));
+                    let dim = self.dim_of(id);
+                    self.with_dim(dim, |g| {
+                        g.world.cmd.forceloaded = g.dims.cur.forced.clone();
+                        g.run_command(Some(id), &line);
+                    });
+                }
+                None => self.run_command(None, &line),
+            }
         }
     }
 
@@ -836,26 +864,42 @@ impl Game {
                     }
                 }
                 field::HEALTH | field::FOOD | field::SATURATION => {
-                    let health = float(s[field::HEALTH]);
+                    let mut gone = false;
                     if let Some(e) = self.entities.get_mut(id) {
-                        e.meta.set(
-                            living_entity::DATA_HEALTH_ID.index,
-                            MetaValue::Float(health),
-                        );
+                        crate::survival::adopt_plugin_writes(e);
+                        gone = crate::survival::state(e).is_some_and(|st| st.health <= 0.0);
                     }
-                    hp.link.send(&SetHealth {
-                        health,
-                        food: s[field::FOOD] as i32,
-                        saturation: float(s[field::SATURATION]),
-                    });
+                    if gone {
+                        crate::survival::command::end_life(self, id);
+                    }
+                    if let Some(e) = self.entities.get_mut(id) {
+                        crate::survival::send_health(e);
+                    }
                 }
-                field::LEVEL | field::EXP | field::TOTAL_EXP => hp.link.send(&SetExperience {
-                    progress: float(s[field::EXP]).clamp(0.0, 1.0),
-                    level: s[field::LEVEL] as i32,
-                    total: s[field::TOTAL_EXP] as i32,
-                }),
+                field::LEVEL | field::EXP | field::TOTAL_EXP => {
+                    if let Some(e) = self.entities.get_mut(id) {
+                        crate::survival::adopt_plugin_writes(e);
+                    }
+                    hp.link.send(&SetExperience {
+                        progress: float(s[field::EXP]).clamp(0.0, 1.0),
+                        level: s[field::LEVEL] as i32,
+                        total: s[field::TOTAL_EXP] as i32,
+                    })
+                }
+                field::EXHAUSTION => {
+                    if let Some(e) = self.entities.get_mut(id) {
+                        crate::survival::adopt_plugin_writes(e);
+                    }
+                }
                 field::FLAGS | field::WALK_SPEED | field::FLY_SPEED => {
-                    hp.link.send(&hp.abilities())
+                    hp.link.send(&hp.abilities());
+                    // The walk speed is also the base of the speed attribute.
+                    if f == field::WALK_SPEED
+                        && let Some(p) = self.entities.get_mut(id).and_then(|e| e.player_mut())
+                    {
+                        let base = hp.abilities().walk_speed;
+                        p.survival.attrs.set_base("movement_speed", f64::from(base));
+                    }
                 }
                 field::HELD_SLOT => {
                     let slot = s[field::HELD_SLOT] as i32;
@@ -875,11 +919,7 @@ impl Game {
             let Some(p) = self.entities.get_mut(id).and_then(|e| e.player_mut()) else {
                 continue;
             };
-            p.inventory.slots[slot] = stack.clone();
-            p.link.send(&SetPlayerInventory {
-                slot: slot as i32,
-                item: stack,
-            });
+            put_slot(p, slot, stack);
         }
     }
 
@@ -888,57 +928,51 @@ impl Game {
         for (id, op, data) in ops {
             if let Some(p) = self.entities.get_mut(id).and_then(|e| e.player_mut()) {
                 p.menus.queue_plugin(op, data);
+                if self.gathered.on {
+                    self.gathered.players.push(id);
+                }
             }
         }
     }
 
+    /// Lands the blocks plugins changed in every world in order.
     pub(crate) fn apply_block_writes(&mut self) {
-        let physics = std::mem::take(&mut *self.host.physics_writes.lock());
-        for (pos, _) in &physics {
-            self.ensure_chunk(magnetite_world::ChunkPos::new(pos[0] >> 4, pos[2] >> 4));
-        }
-        if !physics.is_empty() {
-            self.with_level(|level| {
-                for (pos, state) in &physics {
-                    // A changed block loses its block entity first so nothing spills.
-                    let old = magnetite_block::Level::block(level, *pos);
-                    if magnetite_block::state::block_id(old)
-                        != magnetite_block::state::block_id(*state)
-                        && magnetite_block::Level::block_entity(level, *pos).is_some()
-                    {
-                        magnetite_block::Level::remove_block_entity(level, *pos);
+        let writes = std::mem::take(&mut *self.host.block_writes.lock());
+        for run in writes.chunk_by(|a, b| a.dim == b.dim && a.updates == b.updates) {
+            let (dim, updates) = (run[0].dim, run[0].updates);
+            self.with_dim(dim, |g| {
+                let mut last = None;
+                for w in run {
+                    let c = crate::dimension::chunk_of(w.pos);
+                    if last != Some(c) {
+                        g.ensure_chunk(c);
+                        last = Some(c);
                     }
-                    magnetite_block::set_block(level, *pos, *state, magnetite_block::flags::ALL);
+                }
+                if updates {
+                    g.place_blocks(run);
+                } else {
+                    let list: Vec<_> = run.iter().map(|w| (w.pos, w.state)).collect();
+                    g.apply_bulk_blocks(&list);
                 }
             });
-            let mut overlay = self.host.block_overlay[0].lock();
-            for (pos, state) in physics {
-                if overlay.get(&pos) == Some(&state) {
-                    overlay.remove(&pos);
+            // A newer pending write for the same block keeps its overlay entry.
+            let mut overlay = self.host.block_overlay[dim].lock();
+            for w in run {
+                if overlay.get(&w.pos) == Some(&w.state) {
+                    overlay.remove(&w.pos);
                 }
             }
         }
-        let writes = std::mem::take(&mut *self.host.block_writes.lock());
-        if writes.is_empty() {
-            return;
-        }
-        let mut last = None;
-        for (pos, _) in &writes {
-            let c = magnetite_world::ChunkPos::new(pos[0] >> 4, pos[2] >> 4);
-            if last != Some(c) {
-                self.ensure_chunk(c);
-                last = Some(c);
+    }
+
+    // Sets blocks one by one with every neighbour update.
+    fn place_blocks(&mut self, run: &[BlockWrite]) {
+        self.with_level(|level| {
+            for w in run {
+                land_block(level, w);
             }
-        }
-        // One batch.
-        self.apply_bulk_blocks(&writes);
-        // A newer pending write for the same block keeps its overlay entry.
-        let mut overlay = self.host.block_overlay[0].lock();
-        for (pos, state) in writes {
-            if overlay.get(&pos) == Some(&state) {
-                overlay.remove(&pos);
-            }
-        }
+        });
     }
 
     fn apply_world_writes(&mut self, writes: Vec<(usize, i64)>) {
@@ -972,7 +1006,7 @@ impl Game {
         self.publish_world();
     }
 
-    fn publish_world(&self) {
+    pub(crate) fn publish_world(&self) {
         let w = &self.world;
         let weather = i64::from(w.weather.raining) | i64::from(w.weather.thundering) << 1;
         let mut r = [0i64; magnetite_jvm::WORLD_INFO_LEN];
@@ -1008,5 +1042,84 @@ impl Game {
             *self.host.loaded.write() = Arc::new(keys);
         }
         *self.host.tick_times.lock() = self.tps.recent_ns();
+    }
+}
+
+/// Puts a stack a plugin wrote into its slot and tells the client.
+pub(crate) fn put_slot(p: &mut PlayerSim, slot: usize, stack: ItemStack) {
+    if slot == crate::settle::CURSOR {
+        crate::containers::set_carried(p, stack);
+        return;
+    }
+    let Some(old) = p.inventory.slots.get_mut(slot) else {
+        if let Some(worn) = slot
+            .checked_sub(41)
+            .and_then(|i| p.menus.worn_extra.get_mut(i))
+        {
+            *worn = stack;
+        }
+        return;
+    };
+    old.clone_from(&stack);
+    p.link.send(&SetPlayerInventory {
+        slot: slot as i32,
+        item: stack,
+    });
+}
+
+// Puts one block a plugin changed into a level.
+fn land_block(level: &mut dyn magnetite_block::Level, w: &BlockWrite) {
+    if let Some(how) = &w.breaking {
+        magnetite_block::break_naturally(level, w.pos, how);
+    } else {
+        magnetite_block::set_block(level, w.pos, w.state, magnetite_block::flags::ALL);
+    }
+}
+
+/// Lands what plugins made of one block while an event about it ran.
+pub(crate) fn adopt_writes(
+    host: &GameHost,
+    dim: u8,
+    level: &mut dyn magnetite_block::Level,
+    pos: [i32; 3],
+) {
+    for w in host.written_blocks(dim, pos) {
+        land_block(level, &w);
+    }
+}
+
+/// Lands what plugins made of a block a player works on. False when it is gone.
+pub(crate) fn adopt_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) -> bool {
+    let shared = ctx.shared;
+    let mut level = crate::interact::level_of(ctx);
+    adopt_writes(shared.host, shared.world.dim, &mut level, pos);
+    !magnetite_block::state::is_air(magnetite_block::Level::block(&level, pos))
+}
+
+/// Takes what plugins wrote for a player while an event ran.
+pub(crate) fn adopt(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    adopt_player(ctx.shared.host, ctx.player);
+}
+
+/// Takes what plugins wrote for a player while an event about a hit ran.
+pub(crate) fn adopt_hit(e: &mut GameEntity) {
+    match crate::fresh::host() {
+        Some(host) => adopt_player(host, e),
+        None if e.is_player() => crate::survival::adopt_plugin_writes(e),
+        None => {}
+    }
+}
+
+/// Takes what plugins wrote for a player entity while an event ran.
+pub(crate) fn adopt_player(host: &GameHost, e: &mut GameEntity) {
+    if !e.is_player() {
+        return;
+    }
+    crate::survival::adopt_plugin_writes(e);
+    let written = host.written_slots(e.id);
+    if let Some(p) = e.player_mut() {
+        for (slot, stack) in written {
+            put_slot(p, slot, stack);
+        }
     }
 }

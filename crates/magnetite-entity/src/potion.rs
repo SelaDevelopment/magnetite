@@ -6,7 +6,9 @@ use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::clip_box;
 use magnetite_data::entities;
-use magnetite_protocol::types::{ItemStack, MetaValue, Particle, ParticleOptions};
+use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::packets::play::UpdateMobEffect;
+use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, Particle, ParticleOptions};
 use std::convert::Infallible;
 
 const CLOUD_RADIUS: u8 = 8;
@@ -29,6 +31,142 @@ pub struct EffectSpec {
     pub visible: bool,
     /// Shows the icon.
     pub icon: bool,
+    /// A weaker effect of the same kind that lasts longer.
+    pub hidden: Option<Box<EffectSpec>>,
+}
+
+impl EffectSpec {
+    /// New visible effect by name.
+    pub fn named(name: &str, amplifier: i32, duration: i32) -> Option<Self> {
+        Some(Self {
+            effect: magnetite_data::registries::MOB_EFFECT.id(name)? as i32,
+            amplifier: amplifier.clamp(0, 255),
+            duration,
+            ambient: false,
+            visible: true,
+            icon: true,
+            hidden: None,
+        })
+    }
+
+    /// An effect of an item or a save with everything it hides.
+    pub fn of_details(effect: i32, d: &EffectDetails) -> Self {
+        Self {
+            effect,
+            amplifier: d.amplifier.clamp(0, 255),
+            duration: d.duration,
+            ambient: d.ambient,
+            visible: d.show_particles,
+            icon: d.show_icon,
+            hidden: d
+                .hidden
+                .as_deref()
+                .map(|h| Box::new(Self::of_details(effect, h))),
+        }
+    }
+
+    /// The saved form.
+    pub fn to_nbt(&self) -> Compound {
+        let mut c = self.details_nbt();
+        c.insert(
+            "id".into(),
+            Tag::String(format!("minecraft:{}", self.name())),
+        );
+        c
+    }
+
+    fn details_nbt(&self) -> Compound {
+        let mut c = Compound::new();
+        c.insert("amplifier".into(), Tag::Byte(self.amplifier as i8));
+        c.insert("duration".into(), Tag::Int(self.duration));
+        c.insert("ambient".into(), Tag::from(self.ambient));
+        c.insert("show_particles".into(), Tag::from(self.visible));
+        c.insert("show_icon".into(), Tag::from(self.icon));
+        if let Some(h) = &self.hidden {
+            c.insert("hidden_effect".into(), Tag::Compound(h.details_nbt()));
+        }
+        c
+    }
+
+    /// Update packet for the player that has the effect.
+    pub fn packet(&self, entity: i32) -> UpdateMobEffect {
+        UpdateMobEffect {
+            entity_id: entity,
+            effect: self.effect,
+            amplifier: self.amplifier,
+            duration: self.duration,
+            flags: u8::from(self.ambient) | u8::from(self.visible) << 1 | u8::from(self.icon) << 2,
+        }
+    }
+
+    /// Registry name without namespace.
+    pub fn name(&self) -> &'static str {
+        let n = magnetite_data::registries::MOB_EFFECT
+            .name(self.effect as u32)
+            .unwrap_or("minecraft:speed");
+        n.strip_prefix("minecraft:").unwrap_or(n)
+    }
+
+    fn shorter_than(&self, other: &Self) -> bool {
+        self.duration != -1 && (self.duration < other.duration || other.duration == -1)
+    }
+
+    /// Combines a new effect of the same kind into this one. False when nothing showed.
+    pub fn update(&mut self, new: &Self) -> bool {
+        let mut changed = false;
+        if new.amplifier > self.amplifier {
+            if new.shorter_than(self) {
+                self.hidden = Some(Box::new(self.clone()));
+            }
+            self.amplifier = new.amplifier;
+            self.duration = new.duration;
+            changed = true;
+        } else if self.shorter_than(new) {
+            if new.amplifier == self.amplifier {
+                self.duration = new.duration;
+                changed = true;
+            } else if let Some(h) = &mut self.hidden {
+                h.update(new);
+            } else {
+                self.hidden = Some(Box::new(Self {
+                    hidden: None,
+                    ..new.clone()
+                }));
+            }
+        }
+        if !new.ambient && self.ambient || changed {
+            self.ambient = new.ambient;
+            changed = true;
+        }
+        if new.visible != self.visible {
+            self.visible = new.visible;
+            changed = true;
+        }
+        if new.icon != self.icon {
+            self.icon = new.icon;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Counts one tick down. True when the weaker effect took over.
+    pub fn tick_down(&mut self) -> bool {
+        let mut next = Some(&mut *self);
+        while let Some(f) = next {
+            if f.duration > 0 {
+                f.duration -= 1;
+            }
+            next = f.hidden.as_deref_mut();
+        }
+        if self.duration != 0 {
+            return false;
+        }
+        let Some(h) = self.hidden.take() else {
+            return false;
+        };
+        *self = *h;
+        true
+    }
 }
 
 /// An effect to put on an entity in the commit phase.
@@ -257,22 +395,20 @@ pub fn new_cloud(id: i32, pos: Vec3, data: CloudData, rng: Rng) -> Entity<Infall
 
 impl<P> Entity<P> {
     /// Adds a mob effect or combines it with a running one.
-    pub fn add_mob_effect(&mut self, new: EffectSpec) {
+    pub fn add_mob_effect(&mut self, new: EffectSpec) -> bool {
         if !self.can_be_affected(new.effect) {
-            return;
+            return false;
         }
-        match self.mob_effects.iter_mut().find(|e| e.effect == new.effect) {
-            Some(old) => {
-                if new.amplifier > old.amplifier
-                    || (new.amplifier == old.amplifier && new.duration > old.duration)
-                {
-                    *old = new;
-                }
+        let changed = match self.mob_effects.iter_mut().find(|e| e.effect == new.effect) {
+            Some(old) => old.update(&new),
+            None => {
+                self.mob_effects.push(new);
+                true
             }
-            None => self.mob_effects.push(new),
-        }
+        };
         self.apply_speed_effects();
         self.sync_mob_effects();
+        changed
     }
 
     /// False for an effect the type shrugs off by its immunity tag.
@@ -336,18 +472,32 @@ impl<P> Entity<P> {
                     let src = DamageSource::named("wither");
                     self.hurt(&src, 1.0, tick, fx);
                 }
+                "minecraft:instant_health" | "minecraft:instant_damage" => {
+                    let heal = name == "minecraft:instant_health";
+                    self.heal_or_harm(heal, f.amplifier, tick, fx);
+                }
                 _ => {}
             }
         }
         for f in &mut self.mob_effects {
-            if f.duration > 0 {
-                f.duration -= 1;
-            }
+            f.tick_down();
         }
         if self.expire_mob_effects() {
             self.sync_mob_effects();
         }
         self.apply_speed_effects();
+    }
+
+    // Heals or harms a mob by a tick of an instant effect. Undead swap the two.
+    fn heal_or_harm(&mut self, heal: bool, amplifier: i32, tick: u64, fx: &mut Vec<Effect>) {
+        let inverted =
+            crate::ext::in_entity_tag(self.kind.id, "minecraft:inverted_healing_and_harm");
+        let base = if heal != inverted { 4i64 } else { 6 } << amplifier.clamp(0, 30);
+        if heal != inverted {
+            self.heal_mob(base as f32, crate::entity_events::regain::MAGIC);
+        } else {
+            self.hurt(&DamageSource::named("magic"), base as f32, tick, fx);
+        }
     }
 
     /// Restores mob health up to its maximum.

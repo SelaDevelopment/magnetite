@@ -71,10 +71,11 @@ impl Server for Mock {
         self.out.push(line);
     }
     fn kick(&mut self, _: i32, _: Component, _: &str) {}
-    fn set_game_mode(&mut self, player: i32, mode: GameMode) {
+    fn set_game_mode(&mut self, player: i32, mode: GameMode) -> ModeChange {
         if let Some(p) = self.players.iter_mut().find(|p| p.id == player) {
             p.game_mode = Some(mode);
         }
+        ModeChange::Done
     }
     fn teleport(&mut self, _: i32, _: [f64; 3], _: Option<[f32; 2]>) {}
     fn summon(

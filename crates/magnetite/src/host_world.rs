@@ -220,8 +220,8 @@ pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(),
     Ok(())
 }
 
-// Heightmap bits per state.
-fn heightmap_flags() -> &'static [u8] {
+/// Heightmap bits per state.
+pub(crate) fn heightmap_flags() -> &'static [u8] {
     static F: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
         use magnetite_worldgen::feature::block_states::tag;
@@ -506,6 +506,26 @@ impl Game {
                 .world
                 .light
                 .extend(by_chunk.into_values().map(|c| (d, c)));
+        }
+        // Replaced containers drop what they hold.
+        let gone: Vec<([i32; 3], u32)> = writes
+            .iter()
+            .zip(&olds)
+            .filter_map(|(&(pos, state), old)| Some((pos, state, (*old)?)))
+            .filter(|&(_, state, old)| {
+                block_id(old) != block_id(state)
+                    && magnetite_data::block_data::block_entity(old).is_some()
+            })
+            .map(|(pos, _, old)| (pos, old))
+            .collect();
+        if !gone.is_empty() {
+            self.with_level(|level| {
+                for (pos, old) in gone {
+                    if magnetite_block::Level::block_entity(level, pos).is_some() {
+                        magnetite_block::behaviour(old).pre_remove(level, old, pos);
+                    }
+                }
+            });
         }
         let mut notes = Vec::new();
         let mut sections: BTreeMap<(i32, i32, i32), Vec<[i32; 3]>> = BTreeMap::new();

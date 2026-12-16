@@ -1132,13 +1132,7 @@ impl Game {
             magnetite_block::loot::roll_path(l, &path, 0, ipos, &Default::default())
         });
         for s in stacks {
-            let Some(e) = self.entities.get_mut(id) else {
-                return;
-            };
-            let rest = crate::containers::give(e, s);
-            if !rest.is_empty() {
-                self.drop_stack([pos.x, pos.y + 1.3, pos.z], rest);
-            }
+            self.hand_over(id, s, false);
         }
     }
 

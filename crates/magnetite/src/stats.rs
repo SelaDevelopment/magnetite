@@ -276,6 +276,10 @@ pub(crate) fn rested(e: &mut GameEntity) {
 
 /// Counts damage in tenths of a heart.
 pub(crate) fn damage(e: &mut GameEntity, name: &str, amount: f32) {
+    // Endless damage would fill the counter.
+    if amount >= f32::MAX / 10.0 {
+        return;
+    }
     custom(e, name, (amount * 10.0).round() as i32);
 }
 

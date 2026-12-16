@@ -26,7 +26,6 @@ final class CampfireCode implements TileCode {
             }
             case "setItem" -> {
                 TileInventories.savedItem(t.data(), Objects.checkIndex((Integer) a[0], SIZE), (ItemStack) a[1]);
-                t.changed();
                 return null;
             }
             case "getCookTime" -> {

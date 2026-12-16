@@ -1,6 +1,6 @@
 package dev.magnetite.bridge.entity;
 
-import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.Wire;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -48,14 +48,14 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
     private final int id;
     private final Attribute attribute;
     private State state;
-    private long readTick;
+    private long readAt;
     private int readWrites;
 
     MagnetiteAttributeInstance(int id, Attribute attribute, State first) {
         this.id = id;
         this.attribute = attribute;
         this.state = first;
-        this.readTick = Native.currentTick();
+        this.readAt = Epoch.now();
         this.readWrites = WRITES.get();
     }
 
@@ -78,14 +78,14 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
     }
 
     private synchronized State state() {
-        long tick = Native.currentTick();
+        long now = Epoch.now();
         int writes = WRITES.get();
-        if (tick != readTick || writes != readWrites) {
+        if (now != readAt || writes != readWrites) {
             State fresh = EntityState.attributeState(id, attribute);
             if (fresh != null) {
                 state = fresh;
             }
-            readTick = tick;
+            readAt = now;
             readWrites = writes;
         }
         return state;

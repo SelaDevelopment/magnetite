@@ -138,10 +138,6 @@ final class GenBlockState implements InvocationHandler {
         }
 
         @Override
-        protected void changed() {
-        }
-
-        @Override
         protected BlockData block() {
             return region.blocks().data(state);
         }
@@ -188,7 +184,7 @@ final class GenBlockState implements InvocationHandler {
             String kind = region.blocks().tileKind(state);
             if (saved == null && kind != null) {
                 saved = slotted(kind) ? slots(kind, holder)
-                        : TileInventories.saved(kind, this::data, this::changed, holder);
+                        : TileInventories.saved(kind, this::data, holder);
             }
             return saved;
         }

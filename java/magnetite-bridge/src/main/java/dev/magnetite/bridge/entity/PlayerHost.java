@@ -222,6 +222,8 @@ public final class PlayerHost {
     public static final int ACT_LOAD = 21;
     /** Reset the floating ticks of the flying kick. */
     public static final int ACT_RESET_FLY = 22;
+    /** Player action. */
+    public static final int ACT_RESPAWN = 23;
 
     static final int C_SIGN = 0;
     static final int C_BLOCK_DAMAGE = 1;

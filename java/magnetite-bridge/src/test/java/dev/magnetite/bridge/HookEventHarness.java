@@ -266,6 +266,7 @@ final class HookEventHarness {
         spawn.i64();
         spawn.i64();
         spawn.i64();
+        spawn.i64();
         assertEquals(1, spawn.i32());
         assertTrue(spawn.text().contains("moved"));
         fire(160, new Wire.Writer().i32(0).i32(STEVE).bytes(stone).i32(12));
@@ -788,6 +789,11 @@ final class HookEventHarness {
         return known(w, -1, "").text("").i32(0).i32(0).i32(0);
     }
 
+    // The damage of a hit on something that only loses what it takes.
+    private static Wire.Writer bare(Wire.Writer w, double raw) {
+        return dbl(w, raw).i32(0).i32(0);
+    }
+
     // A hit names the entity that dealt it and who is behind it.
     private void hitsAndDoors() throws Exception {
         on(EntityDamageEvent.class, e -> {
@@ -811,18 +817,18 @@ final class HookEventHarness {
         Wire.Writer shot = known(known(new Wire.Writer().i32(STEVE), 900, "minecraft:skeleton"), 901,
                 "minecraft:arrow").text("minecraft:arrow");
         plain(shot);
-        assertEquals(3.0, Double.longBitsToDouble(result(fire(20, dbl(shot, 4))).i64()));
+        assertEquals(3.0, Double.longBitsToDouble(result(fire(20, bare(shot, 4))).i64()));
         Wire.Writer bite = known(known(new Wire.Writer().i32(STEVE), 902, "minecraft:zombie"), 902,
                 "minecraft:zombie").text("minecraft:mob_attack");
-        fire(20, dbl(plain(bite), 4));
+        fire(20, bare(plain(bite), 4));
         assertTrue(Bukkit.getPlayer("Steve").getLastDamageCause() instanceof EntityDamageByEntityEvent);
         Wire.Writer blast = known(known(new Wire.Writer().i32(STEVE), -1, ""), 903, "minecraft:creeper")
                 .text("minecraft:explosion");
-        fire(20, dbl(plain(blast), 4));
+        fire(20, bare(plain(blast), 4));
         Wire.Writer bed = known(known(new Wire.Writer().i32(STEVE), -1, ""), -1, "")
                 .text("minecraft:bad_respawn_point");
         known(bed, -1, "").text("").i32(1).i32(0).i32(1).i32(64).i32(1).i32(1);
-        fire(20, dbl(dbl(dbl(dbl(bed, 1.5), 64.5), 1.5), 4));
+        fire(20, bare(dbl(dbl(dbl(bed, 1.5), 64.5), 1.5), 4));
         byte[] door = fire(114, at(zombie(new Wire.Writer().i32(0)), 1, 64, 1).i32(0).i32(0).i32(1));
         assertEquals(1, door[0] & 1, "a cancelled door");
         assertEquals(List.of("shot SNOWBALL by Steve", "hurt PROJECTILE by ARROW behind SKELETON true",

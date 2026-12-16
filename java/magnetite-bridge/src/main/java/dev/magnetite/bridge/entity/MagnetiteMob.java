@@ -1,12 +1,17 @@
 package dev.magnetite.bridge.entity;
 
+import com.google.common.base.Preconditions;
+import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
-import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.LiveStack;
 import dev.magnetite.bridge.registry.Unimplemented;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.MagnetiteWorld;
+import io.papermc.paper.entity.TeleportFlag;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -14,7 +19,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -51,6 +58,7 @@ public final class MagnetiteMob implements InvocationHandler {
     private static final int FLAG_BABY = 8;
     private static final int FLAG_GROUND = 16;
     private static final int FLAG_LIVING = 32;
+    private static final int FLAG_JOINING = 64;
 
     private static final int W_HEALTH = 0;
     private static final int W_TARGET = 1;
@@ -106,16 +114,35 @@ public final class MagnetiteMob implements InvocationHandler {
     private final EntityType type;
     private @Nullable EntityApi api;
     private Rec rec;
-    private long readTick;
+    private long readAt;
     private final boolean snapshot;
     private boolean gone;
+    // What the running event says about the entity.
+    private @Nullable Rec told;
+    private long toldIn;
+
+    // The object of each live entity.
+    private static final Map<Integer, Known> LIVE = new ConcurrentHashMap<>();
+    private static final ReferenceQueue<Entity> DROPPED = new ReferenceQueue<>();
+
+    private static final class Known extends WeakReference<Entity> {
+
+        private final int id;
+        private final MagnetiteMob handler;
+
+        Known(Entity entity, MagnetiteMob handler) {
+            super(entity, DROPPED);
+            this.id = handler.id;
+            this.handler = handler;
+        }
+    }
 
     private MagnetiteMob(int id, EntityType type, Rec rec, boolean snapshot) {
         this.id = id;
         this.type = type;
         this.rec = rec;
         this.snapshot = snapshot;
-        this.readTick = Native.currentTick();
+        this.readAt = Epoch.now();
     }
 
     private static @Nullable EntityType typeOf(String typeKey) {
@@ -129,8 +156,40 @@ public final class MagnetiteMob implements InvocationHandler {
         if (type == null || shape == null) {
             return null;
         }
+        if (!snapshot) {
+            Known known = LIVE.get(rec.id());
+            Entity same = known == null ? null : known.get();
+            if (same != null && known.handler.type == type && known.handler.rec.uuid().equals(rec.uuid())) {
+                known.handler.learn(rec);
+                return same;
+            }
+        }
         MagnetiteMob handler = new MagnetiteMob(rec.id(), type, rec, snapshot);
-        return (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
+        Entity made = (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
+        if (!snapshot) {
+            while (DROPPED.poll() instanceof Known old) {
+                LIVE.remove(old.id, old);
+            }
+            LIVE.put(rec.id(), new Known(made, handler));
+        }
+        return made;
+    }
+
+    private void learn(Rec fresh) {
+        rec = fresh;
+        gone = false;
+        readAt = Epoch.now();
+    }
+
+    // The live object of an entity that tells what an event says until the event ends.
+    private static @Nullable Entity tell(Rec rec) {
+        Entity e = make(rec, false);
+        Known known = LIVE.get(rec.id());
+        if (known != null && known.get() == e) {
+            known.handler.told = rec;
+            known.handler.toldIn = Epoch.event();
+        }
+        return e;
     }
 
     /** Creates the entity of a record Rust sent with an event. */
@@ -146,7 +205,7 @@ public final class MagnetiteMob implements InvocationHandler {
                     Math.max(health, live.maxHealth()), (live.flags() & ~FLAG_ALIVE) | (flags & FLAG_ALIVE),
                     live.target(), live.age(), live.fire(), live.name(), live.equip());
         }
-        return make(rec, true) instanceof LivingEntity living ? living : null;
+        return tell(rec) instanceof LivingEntity living ? living : null;
     }
 
     /** Creates a mob that is about to spawn and has no id yet. */
@@ -284,7 +343,7 @@ public final class MagnetiteMob implements InvocationHandler {
 
     /** Makes the next read ask Rust again. */
     void dirty() {
-        readTick = Long.MIN_VALUE;
+        readAt = Long.MIN_VALUE;
     }
 
     private EntityApi api() {
@@ -296,20 +355,24 @@ public final class MagnetiteMob implements InvocationHandler {
         return a;
     }
 
-    // Rereads the record once per tick.
+    // Rereads the record once something may have changed it.
     private Rec rec() {
+        Rec event = told;
+        if (event != null && toldIn == Epoch.event()) {
+            return event;
+        }
         if (snapshot || gone || id < 0) {
             return rec;
         }
-        long tick = Native.currentTick();
-        if (tick != readTick) {
+        long now = Epoch.now();
+        if (now != readAt) {
             HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
             if (r.ok()) {
                 rec = Rec.read(r.reader());
             } else if (r.code() == -1) {
                 gone = true;
             }
-            readTick = tick;
+            readAt = now;
         }
         return rec;
     }
@@ -320,7 +383,8 @@ public final class MagnetiteMob implements InvocationHandler {
         }
         Wire.Writer w = new Wire.Writer().i32(id).i32(kind).raw(body.toBytes());
         HostCall.call(HostCall.MOB_WRITE, world, w.toBytes());
-        readTick = Long.MIN_VALUE;
+        readAt = Long.MIN_VALUE;
+        told = null;
     }
 
     private World world() {
@@ -364,7 +428,8 @@ public final class MagnetiteMob implements InvocationHandler {
 
     private ItemStack equipment(int slot) {
         List<ItemStack> list = rec().equip();
-        return slot >= 0 && slot < list.size() ? list.get(slot).clone() : ItemStack.empty();
+        ItemStack worn = slot >= 0 && slot < list.size() ? list.get(slot).clone() : ItemStack.empty();
+        return LiveStack.tie(worn, () -> rec().equip().get(slot), stack -> setEquipment(slot, stack));
     }
 
     private void setEquipment(int slot, @Nullable ItemStack stack) {
@@ -529,7 +594,7 @@ public final class MagnetiteMob implements InvocationHandler {
     private @Nullable Object species(Object proxy, Method method, Object[] a) {
         Object state = MobState.invoke(id, proxy, method, a);
         if (state != MobState.SKIP) {
-            readTick = Long.MIN_VALUE;
+            readAt = Long.MIN_VALUE;
         }
         return state;
     }
@@ -542,7 +607,7 @@ public final class MagnetiteMob implements InvocationHandler {
         if (id >= 0 && !rec.has(FLAG_LIVING)) {
             Object thing = ThingState.invoke(id, proxy, method, a);
             if (thing != ThingState.SKIP) {
-                readTick = Long.MIN_VALUE;
+                readAt = Long.MIN_VALUE;
                 return thing;
             }
         }
@@ -595,11 +660,25 @@ public final class MagnetiteMob implements InvocationHandler {
                 if (count == 0) {
                     return species(proxy, method, a);
                 }
-                Location to = a[0] instanceof Entity e ? e.getLocation() : (Location) a[0];
-                World w = to.getWorld() == null ? world() : to.getWorld();
+                Location target = a[0] instanceof Entity e ? e.getLocation() : (Location) a[0];
+                Preconditions.checkArgument(target != null, "location cannot be null");
+                Preconditions.checkArgument(target.getWorld() != null, "Target world cannot be null");
+                target.checkFinite();
+                Entity self = (Entity) proxy;
+                if (self.isDead()) {
+                    return false;
+                }
+                Location to = Teleports.ask(self, target);
+                if (to == null) {
+                    return false;
+                }
+                Vector keep = Teleports.velocity(self, a[count - 1] instanceof TeleportFlag[] f ? f : null);
                 Wire.Writer body = new Wire.Writer();
                 dbl(dbl(dbl(dbl(dbl(body, to.getX()), to.getY()), to.getZ()), to.getYaw()), to.getPitch());
-                write(W_TELEPORT, dimOf(w), body);
+                write(W_TELEPORT, dimOf(to.getWorld()), body);
+                if (keep != null) {
+                    self.setVelocity(keep);
+                }
                 return true;
             }
             case "getHealth" -> {
@@ -623,7 +702,7 @@ public final class MagnetiteMob implements InvocationHandler {
                     } else {
                         EntityState.damage(id, amount, count == 2 ? (Entity) a[1] : null);
                     }
-                    readTick = Long.MIN_VALUE;
+                    readAt = Long.MIN_VALUE;
                 }
                 return null;
             }
@@ -667,10 +746,10 @@ public final class MagnetiteMob implements InvocationHandler {
                 return id >= 0 && EntityState.removeTag(id, (String) a[0]);
             }
             case "isDead" -> {
-                return !rec().has(FLAG_ALIVE);
+                return !rec().has(FLAG_ALIVE) || gone;
             }
             case "isValid" -> {
-                return rec().has(FLAG_ALIVE) && !gone;
+                return rec().has(FLAG_ALIVE) && !rec().has(FLAG_JOINING) && !gone;
             }
             case "remove" -> {
                 write(W_REMOVE, 0, new Wire.Writer());
@@ -789,7 +868,7 @@ public final class MagnetiteMob implements InvocationHandler {
             default -> {
                 Object state = MobState.invoke(id, proxy, method, a);
                 if (state != MobState.SKIP) {
-                    readTick = Long.MIN_VALUE;
+                    readAt = Long.MIN_VALUE;
                     return state;
                 }
                 Object common = api().invoke(proxy, method, a);

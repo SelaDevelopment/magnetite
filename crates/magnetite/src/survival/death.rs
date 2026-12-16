@@ -2,11 +2,14 @@
 
 use super::damage::Hit;
 use super::{CombatEntry, PlayerState, Striker, rules, set_flag_bit, set_meta, state};
+use crate::death_events::PlayerEnd;
 use crate::game::{Game, GameEntity};
 use crate::life_events::Respawning;
 use magnetite_command::GameMode;
 use magnetite_data::entity_data::{entity, living_entity};
-use magnetite_entity::{Attributes, Effect, GameOp, Kill, Vec3, item_info, new_item};
+use magnetite_entity::{
+    Attributes, DeathCry, Effect, GameOp, Kill, PLAYERS, Passing, Vec3, item_info, new_item,
+};
 use magnetite_protocol::packets::play::{
     EntityEvent, GameEvent, PlayerCombatKill, PlayerPosition, Respawn, SetChunkCacheRadius,
     SetDefaultSpawnPosition, SetPlayerInventory, SetSimulationDistance, SpawnInfo, SystemChat,
@@ -132,6 +135,17 @@ pub(crate) fn death_message(victim: &Component, entries: &[CombatEntry], tick: u
     }
 }
 
+/// Experience a listener of the death event chose for the next life.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct NextLife {
+    /// Level and progress stay.
+    pub keep: bool,
+    /// Points to start with.
+    pub points: i32,
+    pub level: i32,
+    pub total: i32,
+}
+
 fn drop_stack(e: &GameEntity, stack: ItemStack, fx: &mut Vec<Effect>) {
     let mut rng = magnetite_entity::entity_rng();
     let f = rng.next_float() * 0.5;
@@ -166,22 +180,9 @@ fn table_drops(e: &mut GameEntity, hit: &Hit, player: i32) -> Vec<ItemStack> {
     magnetite_entity::loot::roll_kill_loot(PLAYER_TABLE, &ctx, &extra, &attack, &mut e.rng)
 }
 
-/// Kills the player, sends the death screen and drops loot.
-pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
+/// Kills the player unless a listener saves it. A loud death plays its sound.
+pub(crate) fn die(e: &mut GameEntity, hit: &Hit, loud: bool, fx: &mut Vec<Effect>) {
     let id = e.id;
-    crate::stats::died(e);
-    fx.push(Effect::Game(GameOp::PlayerDied {
-        uuid: e.uuid,
-        pos: e.pos,
-    }));
-    // Native plugin event first.
-    if let Some(n) = crate::native_plugins::current() {
-        n.death(
-            id,
-            &super::info::damage_info(hit.src.kind).name,
-            hit.src.attacker,
-        );
-    }
     let mode = e.player().map_or(GameMode::Survival, |p| p.game_mode);
     let victim = crate::names::display_name(None, e);
     let player = crate::plugin_player::killer(e, hit.tick);
@@ -192,55 +193,99 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
         .then_some(player)
         .or_else(|| credited(&entries, hit.tick)?.src.attacker);
     let message = death_message(&victim, &entries, hit.tick);
-    // The dead player leaves combat and forgets its hits.
-    let age = e.age;
-    if let Some(st) = state(e) {
-        super::recheck_combat(st, age, false);
-    }
-    let show = rules::show_death_messages();
-    let vanilla_exp = if mode == GameMode::Spectator || rules::keep_inventory() {
+    let keep = mode == GameMode::Spectator || rules::keep_inventory();
+    let vanilla_exp = if keep {
         0
     } else {
         state(e).map_or(0, |s| (s.xp_level * 7).min(100))
     };
     // The event gets the items vanilla would drop and decides the final list.
-    let mut vanilla_drops: Vec<ItemStack> =
-        if mode != GameMode::Spectator && !rules::keep_inventory() {
-            e.player().map_or_else(Vec::new, |p| {
-                p.inventory
-                    .slots
-                    .iter()
-                    .chain(&p.menus.worn_extra)
-                    .filter(|s| {
-                        !s.is_empty() && item_info::enchantment_level(s, "vanishing_curse") == 0
-                    })
-                    .cloned()
-                    .collect()
-            })
-        } else {
-            Vec::new()
-        };
+    let mut drops: Vec<ItemStack> = match e.player() {
+        Some(p) if !keep => p
+            .inventory
+            .slots
+            .iter()
+            .chain(&p.menus.worn_extra)
+            .filter(|s| !s.is_empty() && item_info::enchantment_level(s, "vanishing_curse") == 0)
+            .cloned()
+            .collect(),
+        _ => Vec::new(),
+    };
     if mode != GameMode::Spectator {
-        vanilla_drops.extend(table_drops(e, hit, player));
+        drops.extend(table_drops(e, hit, player));
     }
-    let verdict = crate::plugin_events::death(
+    let quiet = super::is_silent(e);
+    let body = Passing {
+        drops,
+        xp: vanilla_exp,
+        cry: DeathCry {
+            wanted: loud && !quiet,
+            sound: Some("minecraft:entity.player.death".to_owned()),
+            source: PLAYERS,
+            volume: 1.0,
+            pitch: super::voice_pitch(e),
+        },
+        revive: state(e).map_or(20.0, |st| f64::from(st.max_health())),
+        saved: false,
+    };
+    let end = crate::death_events::player(
         id,
         &hit.src,
-        &message,
-        vanilla_exp,
-        rules::keep_inventory(),
-        vanilla_drops,
+        PlayerEnd {
+            body,
+            keep_inventory: keep,
+            show: rules::show_death_messages(),
+            drop_exp: true,
+            message: Some(message),
+            screen: None,
+            after: None,
+            kept: Vec::new(),
+            extra: Vec::new(),
+        },
     );
-    let show = show && verdict.message.is_some();
-    let message = verdict.message.clone().unwrap_or(message);
+    if end.body.saved {
+        if let Some(st) = state(e)
+            && st.health <= 0.0
+        {
+            st.health = (end.body.revive as f32).clamp(0.0, st.max_health());
+        }
+        return;
+    }
+    let seed = e.rng.next_long();
+    if let Some(packet) = end.body.cry.packet(e.pos, seed) {
+        fx.push(Effect::SoundExcept {
+            pos: e.pos,
+            packet,
+            player: id,
+        });
+        super::damage::pricked(e, &hit.src, fx);
+    }
+    crate::stats::died(e);
+    fx.push(Effect::Game(GameOp::PlayerDied {
+        uuid: e.uuid,
+        pos: e.pos,
+    }));
+    if let Some(n) = crate::native_plugins::current() {
+        n.death(
+            id,
+            &super::info::damage_info(hit.src.kind).name,
+            hit.src.attacker,
+        );
+    }
+    // The dead player leaves combat and forgets its hits.
+    let age = e.age;
+    if let Some(st) = state(e) {
+        super::recheck_combat(st, age, false);
+        st.next_life = end.after;
+    }
     if let Some(p) = e.player() {
+        let screen = end.screen.as_ref().or(end.message.as_ref());
         p.link.send(&PlayerCombatKill {
             player_id: id,
-            message: if show {
-                message.clone()
-            } else {
-                Component::text("")
-            },
+            message: screen
+                .filter(|_| end.show)
+                .cloned()
+                .unwrap_or_else(|| Component::text("")),
         });
         // The game event tells the client to skip the death screen wait.
         p.link.send(&GameEvent {
@@ -250,7 +295,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
     }
     let pos = e.pos;
     // The game shows the message to whom the team allows and credits the killer.
-    let message = show.then(|| {
+    let message = end.message.filter(|_| end.show).map(|message| {
         tracing::info!("{}", magnetite_command::lang::render(&message));
         super::encode(&SystemChat {
             message,
@@ -265,28 +310,34 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
         drops: true,
         message,
     })));
-    let keep = verdict.keep_inventory;
-    let mut reward = 0;
-    if mode != GameMode::Spectator && !keep {
+    if !end.keep_inventory {
         if let Some(p) = e.player_mut() {
+            let goes = |i: usize| !end.kept.contains(&i);
+            let slots = p.inventory.slots.len();
             for (i, slot) in p.inventory.slots.iter_mut().enumerate() {
-                if !slot.is_empty() {
+                if !slot.is_empty() && goes(i) {
                     *slot = ItemStack::empty();
                     p.host.inventory.lock()[i] = ItemStack::empty();
                 }
             }
-            p.menus.worn_extra = Default::default();
+            for (i, worn) in p.menus.worn_extra.iter_mut().enumerate() {
+                if goes(slots + i) {
+                    *worn = ItemStack::empty();
+                }
+            }
         }
-        reward = verdict.exp;
+        for stack in end.extra {
+            crate::containers::give(e, stack);
+        }
     }
-    for stack in verdict.drops {
+    for stack in end.body.drops {
         drop_stack(e, stack, fx);
     }
     // The death event carries the experience.
     let mut source = crate::gameevents::source_of(e);
     source.living = true;
     source.xp_reward = vanilla_exp;
-    source.xp_drop = reward;
+    source.xp_drop = if end.drop_exp { end.body.xp } else { 0 };
     fx.push(Effect::GameEvent(Box::new(
         magnetite_entity::gameevent::Emission::new(
             magnetite_entity::gameevent::GameEvent::EntityDie,
@@ -355,94 +406,21 @@ fn block_name(game: &Game, pos: [i32; 3]) -> Option<(&'static str, u32)> {
     Some((magnetite_data::blocks::block_of_state(s)?.name, s))
 }
 
-// Position to stand on near a bed.
-fn stand_up(game: &Game, bed: [i32; 3]) -> [f64; 3] {
-    let free = |x: i32, y: i32, z: i32| {
-        let solid = |p: [i32; 3]| {
-            block_name(game, p).is_some_and(|(_, s)| magnetite_data::blocks::is_solid(s))
-        };
-        let air = |p: [i32; 3]| {
-            block_name(game, p).is_some_and(|(_, s)| !magnetite_data::blocks::is_solid(s))
-        };
-        solid([x, y - 1, z]) && air([x, y, z]) && air([x, y + 1, z])
-    };
-    for (dx, dz) in [
-        (0, 1),
-        (0, -1),
-        (1, 0),
-        (-1, 0),
-        (1, 1),
-        (1, -1),
-        (-1, 1),
-        (-1, -1),
-    ] {
-        if free(bed[0] + dx, bed[1], bed[2] + dz) {
-            return [
-                (bed[0] + dx) as f64 + 0.5,
-                bed[1] as f64,
-                (bed[2] + dz) as f64 + 0.5,
-            ];
-        }
-    }
-    [
-        bed[0] as f64 + 0.5,
-        bed[1] as f64 + 0.6,
-        bed[2] as f64 + 0.5,
-    ]
-}
-
-// Whether a player fits at a block and the one above.
-fn roomy(game: &Game, [x, y, z]: [i32; 3]) -> bool {
-    use magnetite_data::blocks::{Fluid, fluid, is_solid};
-    [y, y + 1].into_iter().all(|y| {
-        block_name(game, [x, y, z]).is_none_or(|(_, s)| !is_solid(s) && fluid(s) == Fluid::None)
-    })
-}
-
-// Where a respawning player appears and whether the saved point was invalid.
-pub(crate) fn respawn_position(
-    game: &Game,
-    spawn: &Option<super::SpawnPoint>,
-) -> ([f64; 3], f32, bool) {
-    if let Some(sp) = spawn {
-        // The point lies in a world the player does not respawn in.
-        if sp.dim != game.dims.active {
-            return (game.spawn, 0.0, true);
-        }
-        match block_name(game, sp.pos) {
-            Some((n, _)) if n.ends_with("_bed") => {
-                return (stand_up(game, sp.pos), sp.angle, false);
-            }
-            Some(("minecraft:respawn_anchor", s)) => {
-                let charged = magnetite_block::state::int(s, "charges") > 0;
-                if charged || sp.forced {
-                    return (stand_up(game, sp.pos), sp.angle, false);
-                }
-            }
-            _ => {}
-        }
-        if sp.forced && roomy(game, sp.pos) {
-            let [x, y, z] = sp.pos.map(f64::from);
-            return ([x + 0.5, y + 0.1, z + 0.5], sp.angle, false);
-        }
-        return (game.spawn, 0.0, true);
-    }
-    (game.spawn, 0.0, false)
-}
-
-fn reset_state(st: &mut PlayerState, keep: bool) {
-    let fresh = PlayerState::default();
-    let (level, progress, total, score) = (st.xp_level, st.xp_progress, st.xp_total, st.score);
-    st.health = fresh.health;
+// Starts the next life and returns the points the player begins with.
+fn reset_state(st: &mut PlayerState, keep: bool) -> i32 {
+    let next = st.next_life.take();
     st.absorption = 0.0;
     st.food = 20;
     st.saturation = 5.0;
     st.exhaustion = 0.0;
     st.food_timer = 0;
-    if keep {
-        (st.xp_level, st.xp_progress, st.xp_total, st.score) = (level, progress, total, score);
-    } else {
-        (st.xp_level, st.xp_progress, st.xp_total, st.score) = (0, 0.0, 0, 0);
+    if !keep {
+        st.score = 0;
+    }
+    if !next.map_or(keep, |n| n.keep) {
+        st.xp_level = next.map_or(0, |n| n.level);
+        st.xp_total = next.map_or(0, |n| n.total);
+        st.xp_progress = 0.0;
     }
     st.effects.clear();
     // Bases survive death.
@@ -450,6 +428,7 @@ fn reset_state(st: &mut PlayerState, keep: bool) {
     for a in old.all() {
         st.attrs.set_base(a.name, a.base);
     }
+    st.health = st.attrs.value("max_health") as f32;
     st.air = 300;
     st.fire_ticks = 0;
     st.frozen_ticks = 0;
@@ -468,10 +447,16 @@ fn reset_state(st: &mut PlayerState, keep: bool) {
     st.equip_sig = [-1; 8];
     st.equip_mods.clear();
     st.mirror = [0; 8];
+    next.filter(|n| !n.keep).map_or(0, |n| n.points)
 }
 
 /// Respawns a dead player. Nothing happens for living players.
 pub(crate) fn respawn_player(game: &mut Game, id: i32) {
+    respawn_for(game, id, "DEATH");
+}
+
+/// Brings a dead player back and tells plugins the reason.
+pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
     if crate::dimension::respawn_elsewhere(game, id) {
         return;
     }
@@ -484,8 +469,10 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     let Some(spawn) = e.player().map(|p| p.survival.spawn.clone()) else {
         return;
     };
-    let (pos, angle, invalid) = respawn_position(game, &spawn);
     let home = game.dims.active;
+    let own = spawn.as_ref().and_then(|sp| game.own_spot(sp));
+    let invalid = spawn.is_some() && own.is_none();
+    let spot = own.unwrap_or_else(|| game.world_spot());
     let block = spawn
         .as_ref()
         .filter(|sp| !invalid && !sp.forced)
@@ -493,12 +480,12 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     let anchor = block.is_some_and(|(n, _)| n == "minecraft:respawn_anchor");
     let mut at = Respawning {
         dim: home,
-        pos,
-        yaw: angle,
-        pitch: 0.0,
+        pos: spot.pos,
+        yaw: spot.yaw,
+        pitch: spot.pitch,
         bed: block.is_some() && !anchor,
         anchor,
-        reason: "DEATH",
+        reason,
     };
     if let Some(moved) = crate::plugin_events::respawn(id, &at) {
         at = moved;
@@ -544,11 +531,12 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
         Some(p) => (p.survival.last_death, p.game_mode),
         None => return,
     };
-    let keep = rules::keep_inventory();
+    let keep = rules::keep_inventory() || mode == magnetite_command::GameMode::Spectator;
     let target = magnetite_world::ChunkPos::of_block(pos[0], pos[2]);
     game.ensure_chunk(target);
     let info = spawn_info(game, mode, last_death);
     let world_spawn = game.spawn;
+    let tick = game.tick;
     let Some(e) = game.entities.get_mut(id) else {
         return;
     };
@@ -566,8 +554,16 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     set_flag_bit(e, 0, false);
     set_flag_bit(e, 5, false);
     set_flag_bit(e, 6, false);
+    super::set_sprinting(e, false);
+    let mut health = 20.0;
+    let mut points = 0;
     if let Some(st) = state(e) {
-        reset_state(st, keep);
+        points = reset_state(st, keep);
+        health = f64::from(st.health);
+    }
+    let mut fx = Vec::new();
+    if points != 0 {
+        super::give_experience_points(e, points, tick, &mut fx);
     }
     // The respawned client entity starts from default data.
     super::resend_self_meta(e);
@@ -577,7 +573,6 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     p.next_teleport += 1;
     p.awaiting_teleport = Some(p.next_teleport);
     p.loading = crate::player_events::LOADING_TICKS;
-    p.sprinting = false;
     drop_arrows(e);
     let Some(p) = e.player_mut() else {
         return;
@@ -589,7 +584,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     let host = p.host.clone();
     let teleport_id = p.next_teleport;
     let inventory = p.inventory.slots.clone();
-    host.state.lock()[crate::host::field::HEALTH] = 20f64.to_bits() as i64;
+    host.state.lock()[crate::host::field::HEALTH] = health.to_bits() as i64;
     link.send(&Respawn {
         spawn: info,
         data_to_keep: 0,
@@ -662,8 +657,9 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
             p.publish(&state);
         }
     }
+    game.apply_effects(fx);
     if game.config.hardcore {
-        game.set_game_mode(id, GameMode::Spectator);
+        game.change_game_mode(id, GameMode::Spectator, "HARDCORE_DEATH");
     }
 }
 

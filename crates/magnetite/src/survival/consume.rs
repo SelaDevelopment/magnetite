@@ -77,7 +77,7 @@ enum Fx {
 fn effect_json(v: &Value) -> Option<ActiveEffect> {
     let id = MOB_EFFECT.id(v.get("id")?.as_str()?)? as i32;
     Some(ActiveEffect {
-        id,
+        effect: id,
         amplifier: v.get("amplifier").and_then(Value::as_i64).unwrap_or(0) as i32,
         duration: v.get("duration").and_then(Value::as_i64).unwrap_or(600) as i32,
         ambient: v.get("ambient").and_then(Value::as_bool).unwrap_or(false),
@@ -86,6 +86,7 @@ fn effect_json(v: &Value) -> Option<ActiveEffect> {
             .and_then(Value::as_bool)
             .unwrap_or(true),
         icon: v.get("show_icon").and_then(Value::as_bool).unwrap_or(true),
+        hidden: None,
     })
 }
 
@@ -133,14 +134,7 @@ fn from_typed(c: &ConsumeEffect) -> Option<Fx> {
         } => Some(Fx::Apply(
             effects
                 .iter()
-                .map(|s| ActiveEffect {
-                    id: s.effect,
-                    amplifier: s.details.amplifier,
-                    duration: s.details.duration,
-                    ambient: s.details.ambient,
-                    visible: s.details.show_particles,
-                    icon: s.details.show_icon,
-                })
+                .map(|s| ActiveEffect::of_details(s.effect, &s.details))
                 .collect(),
             *probability,
         )),
@@ -183,7 +177,7 @@ fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Ef
         Fx::Apply(list, probability) => {
             if probability >= 1.0 || e.rng.next_float() < probability {
                 for a in list {
-                    effects::add_effect(e, a, why, tick, fx);
+                    effects::consume_effect(e, a, why, tick, fx);
                 }
             }
         }
@@ -356,7 +350,7 @@ pub(crate) fn consume(ctx: &mut PlayerCtx<'_, '_, '_>, item: &ItemStack) {
         if let Some(mut a) = ActiveEffect::named("bad_omen", amp, 120_000) {
             a.visible = false;
             let food = EffectCause::of(cause::FOOD);
-            effects::add_effect(ctx.player, a, food, tick, &mut ctx.out.effects);
+            effects::consume_effect(ctx.player, a, food, tick, &mut ctx.out.effects);
         }
     }
 }
@@ -369,20 +363,13 @@ fn potion_and_stew(e: &mut GameEntity, item: &ItemStack, tick: u64, fx: &mut Vec
             let name = name.strip_prefix("minecraft:").unwrap_or(name);
             for &(eff, amp, dur) in potion_effects(name) {
                 if let Some(a) = ActiveEffect::named(eff, amp, dur) {
-                    effects::add_effect(e, a, drink, tick, fx);
+                    effects::consume_effect(e, a, drink, tick, fx);
                 }
             }
         }
         for s in &pc.custom_effects {
-            let a = ActiveEffect {
-                id: s.effect,
-                amplifier: s.details.amplifier,
-                duration: s.details.duration,
-                ambient: s.details.ambient,
-                visible: s.details.show_particles,
-                icon: s.details.show_icon,
-            };
-            effects::add_effect(e, a, drink, tick, fx);
+            let a = ActiveEffect::of_details(s.effect, &s.details);
+            effects::consume_effect(e, a, drink, tick, fx);
         }
     }
     if let Some(ComponentValue::StewEffects(list)) =
@@ -390,14 +377,15 @@ fn potion_and_stew(e: &mut GameEntity, item: &ItemStack, tick: u64, fx: &mut Vec
     {
         for s in list {
             let a = ActiveEffect {
-                id: s.effect,
+                effect: s.effect,
                 amplifier: 0,
                 duration: s.duration,
                 ambient: false,
                 visible: true,
                 icon: true,
+                hidden: None,
             };
-            effects::add_effect(e, a, EffectCause::of(cause::FOOD), tick, fx);
+            effects::consume_effect(e, a, EffectCause::of(cause::FOOD), tick, fx);
         }
     }
 }

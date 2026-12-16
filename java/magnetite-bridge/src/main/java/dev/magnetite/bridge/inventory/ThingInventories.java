@@ -17,6 +17,11 @@ public final class ThingInventories {
     private record Mirror(int id) implements SlotStore.Mirror {
 
         @Override
+        public MenuPlace place() {
+            return MenuPlace.entity(id);
+        }
+
+        @Override
         public byte @Nullable [][] read() {
             return read(SlotStore.Reach.CONTENTS, 0);
         }

@@ -1,29 +1,45 @@
 // Fires the player action events of ids 37 and 65 to 99 into the Java bridge.
 
 use crate::plugin_events::{fire, item, listening, parse_item};
+use magnetite_entity::Vec3;
 use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::WireWriter;
 use magnetite_protocol::types::ItemStack;
+use magnetite_text::Component;
 
-/// Which entity use events fire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UseMode {
-    /// The at event and then the plain event.
-    Both = 0,
-    /// The at event only.
-    At = 1,
-    /// The plain event only.
-    Plain = 2,
+/// How much farther than its reach a client may click an entity.
+const LENIENCY: f64 = 3.0;
+
+/// True when a player reaches an entity it clicked. A click on itself kicks it.
+pub(crate) fn may_click(
+    shared: &crate::game::Shared<'_>,
+    p: &crate::game::GameEntity,
+    target: i32,
+) -> bool {
+    if target == p.id {
+        if let Some(s) = p.player()
+            && !crate::survival::is_spectator(p)
+        {
+            let reason = Component::text("Cannot interact with self!");
+            crate::logins::kick(p.id, &s.link, reason, "SELF_INTERACTION");
+        }
+        return false;
+    }
+    let reach = crate::combat::click_reach(p).1 + LENIENCY;
+    let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
+    shared
+        .entities
+        .published(target)
+        .is_none_or(|s| s.read().bbox().distance_sqr(eye) < reach * reach)
 }
 
 /// A player used an entity with a hand at a hit position. True when cancelled.
-pub(crate) fn interact_entity(id: i32, target: i32, hand: u8, at: [f64; 3], mode: UseMode) -> bool {
+pub(crate) fn interact_entity(id: i32, target: i32, hand: u8, at: [f64; 3]) -> bool {
     fire(ev::INTERACT_ENTITY, |w| {
         w.int(id).int(target).int(i32::from(hand));
         for c in at {
             w.double(c);
         }
-        w.int(mode as i32);
     })
     .is_some_and(|v| v.cancelled())
 }
@@ -633,20 +649,6 @@ pub(crate) fn trade(
         max_uses: r.int().unwrap_or(vanilla.max_uses),
         xp: r.int().unwrap_or(vanilla.xp),
     })
-}
-
-/// True when a plugin listens to entity use and the target is an armor stand.
-pub(crate) fn is_armor_stand(shared: &crate::game::Shared<'_>, target: i32) -> bool {
-    if !listening(ev::INTERACT_ENTITY) {
-        return false;
-    }
-    let Some(kind) = magnetite_data::entities::by_name("minecraft:armor_stand") else {
-        return false;
-    };
-    shared
-        .entities
-        .published(target)
-        .is_some_and(|s| s.read().kind == kind.id)
 }
 
 /// Sends both hand slots again after a cancelled use the client may have predicted.

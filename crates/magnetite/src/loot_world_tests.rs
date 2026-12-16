@@ -123,6 +123,7 @@ fn tile_workers_judge_by_their_own_world() {
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,
         scoreboard: &g.world.cmd.scoreboard,
+        host: &g.host,
     };
     let tile = TilePos::of_chunk(ChunkPos::new(jungle[0] >> 4, jungle[2] >> 4));
     let colored = g.lattice.colorize([tile]);

@@ -7,6 +7,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use super::{Game, Shared};
 use crate::Config;
+use magnetite_command::rules::{Value, id};
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_net::{Join, Link, Out};
 use magnetite_protocol::packets::config::ClientInformation;
@@ -90,7 +91,13 @@ impl TestServer {
             ..Default::default()
         };
         edit(&mut config);
-        let p = crate::prepare(config).expect("game");
+        let mut p = crate::prepare(config).expect("game");
+        // Players appear on the spawn block itself.
+        p.game
+            .world
+            .cmd
+            .rules
+            .set(id::RESPAWN_RADIUS, Value::Int(0));
         Self {
             game: p.game,
             rx: Vec::new(),
@@ -209,6 +216,7 @@ pub(crate) fn on_tile(
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,
         scoreboard: &g.world.cmd.scoreboard,
+        host: &g.host,
     };
     let tiles = g.lattice.colorize([tile]);
     g.lattice

@@ -90,6 +90,14 @@ pub fn tread_on_eggs(level: &mut dyn Level, pos: Pos, by: &EntityRef, odds: i32)
     if !state::is(s, "turtle_egg") || level.next_int(odds) != 0 || crate::plugin::trigger(by, pos) {
         return;
     }
+    fewer_eggs(level, pos, s);
+}
+
+/// One egg of a mined or trampled clutch breaks.
+pub fn fewer_eggs(level: &mut dyn Level, pos: Pos, s: u32) {
+    if !state::is(s, "turtle_egg") {
+        return;
+    }
     let pitch = 0.9 + level.next_float() * 0.2;
     level.sound(center(pos), "minecraft:entity.turtle.egg_break", 0.7, pitch);
     let eggs = int(s, "eggs");

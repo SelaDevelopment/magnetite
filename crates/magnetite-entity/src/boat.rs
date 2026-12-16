@@ -380,6 +380,16 @@ impl<P> Entity<P> {
         self.meta.set(BUBBLE_TIME, MetaValue::Int(data.bubble_time));
     }
 
+    /// Finds out what a fresh boat floats or stands on.
+    pub fn place_boat(&mut self, view: &impl BlockView) {
+        self.with_ext(|e, x| {
+            if let Ext::Boat(b) = x {
+                b.status = e.boat_status(view, b);
+                b.old_status = b.status;
+            }
+        });
+    }
+
     /// One tick of a boat on the server.
     pub(crate) fn tick_boat(
         &mut self,
@@ -524,7 +534,7 @@ impl<P> Entity<P> {
     }
 
     /// Breaks a boat into its item and the chest contents.
-    pub fn destroy_boat(&mut self, data: &BoatData, with_item: bool, fx: &mut Vec<Effect>) {
+    pub fn destroy_boat(&mut self, data: &mut BoatData, with_item: bool, fx: &mut Vec<Effect>) {
         let name = self
             .kind
             .name
@@ -537,9 +547,10 @@ impl<P> Entity<P> {
             fx.push(Effect::Spawn(Box::new(drop)));
         }
         if drops {
-            let mut items = data.items.clone();
+            let mut items = std::mem::take(&mut data.items);
             self.unpack_items(&mut items, None, None);
             self.drop_items(&items, fx);
+            data.items = vec![ItemStack::empty(); items.len()];
         }
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
         self.discard(fx);

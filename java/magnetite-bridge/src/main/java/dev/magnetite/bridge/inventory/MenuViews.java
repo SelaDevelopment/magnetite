@@ -19,9 +19,11 @@ import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Nameable;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.block.Block;
+import org.bukkit.block.DoubleChest;
 import org.bukkit.block.banner.PatternType;
 import org.bukkit.block.data.type.Chest;
 import org.bukkit.craftbukkit.inventory.view.CraftAnvilView;
@@ -29,6 +31,8 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.AnvilInventory;
@@ -84,6 +88,7 @@ public final class MenuViews {
     static final int OP_EXPECT = 10;
     static final int OP_RUN = 11;
     static final int OP_RESEND = 12;
+    static final int OP_OPEN_ENTITY = 14;
 
     static final int F_REPAIR_ITEM_COUNT = 1;
     static final int F_REPAIR_COST = 2;
@@ -100,6 +105,8 @@ public final class MenuViews {
     /** Menu code of the trading menu. */
     public static final int MERCHANT_CODE = 126;
     private static final int CRAFTING_CODE = 113;
+    private static final int MOUNT_CODE = 200;
+    private static final double NEAR_ENTITY = 6;
 
     /** The menu of a container block with its items. */
     public static final int BLOCK_ITEMS = 1;
@@ -133,6 +140,8 @@ public final class MenuViews {
         STATION,
         /** The menu of a block in the world. */
         BLOCK,
+        /** The menu of a vehicle or mount. */
+        ENTITY,
         /** A trading menu. */
         MERCHANT,
         /** A menu whose slots and rules a plugin keeps. */
@@ -188,6 +197,33 @@ public final class MenuViews {
             strs[i] = in.text();
         }
         return new State(window, token, code, title, mode, x, y, z, merchant, data, ints, strs);
+    }
+
+    /** Returns the players that have the own menu of a container open. */
+    static List<HumanEntity> viewersOf(MenuPlace place) {
+        List<HumanEntity> out = new ArrayList<>();
+        if (!HostCall.available()) {
+            return out;
+        }
+        List<int[]> blocks = place.entity() < 0 ? BlockInventories.parts(place) : List.of();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            boolean here = place.entity() >= 0
+                    || p.getWorld() instanceof MagnetiteWorld w && w.rustId() == place.world();
+            State s = here ? state(p.getEntityId()) : null;
+            if (s == null || s.window() == 0) {
+                continue;
+            }
+            boolean shows = switch (s.blockMode()) {
+                case ENTITY -> s.x() == place.entity();
+                case BLOCK_ITEMS, BLOCK_STATE -> blocks.stream()
+                        .anyMatch(b -> b[0] == s.x() && b[1] == s.y() && b[2] == s.z());
+                default -> false;
+            };
+            if (shows) {
+                out.add(p);
+            }
+        }
+        return out;
     }
 
     private static int[] ints(Wire.Reader in) {
@@ -294,7 +330,7 @@ public final class MenuViews {
 
     /** The plain inventory behind a narrowed menu inventory. */
     public static Inventory base(Inventory inv) {
-        return TypedInventories.base(inv);
+        return MobInventories.plain(TypedInventories.base(inv));
     }
 
     static @Nullable MenuType menuType(int code) {
@@ -331,6 +367,8 @@ public final class MenuViews {
         @Nullable Location location;
         boolean reach;
         boolean single;
+        boolean ownTitle;
+        int entity;
         @Nullable Merchant merchant;
         @Nullable Predicate<? super HumanEntity> validator;
         @Nullable MenuBacking backing;
@@ -374,6 +412,7 @@ public final class MenuViews {
         // Field writes made before the menu opened.
         private final Map<Integer, byte[]> drafts = new LinkedHashMap<>();
         private volatile boolean adopt;
+        private volatile boolean refused;
 
         Linked(HumanEntity player, Inventory top, Component title, int code, Plan plan) {
             super(player, top, player.getInventory(), title, menuType(code));
@@ -384,6 +423,16 @@ public final class MenuViews {
         /** Returns the menu code of this view. */
         public int code() {
             return code;
+        }
+
+        /** Records that a listener stopped the open of this view. */
+        public void refuse() {
+            refused = true;
+        }
+
+        /** Tells whether a listener stopped the open of this view. */
+        public boolean refused() {
+            return refused;
         }
 
         /** Makes this view take the next menu Rust opens without a token. */
@@ -513,7 +562,7 @@ public final class MenuViews {
             queued = -1;
             switch (plan.route) {
                 case RECORD -> {
-                    if (unwrap(getTopInventory()) instanceof MagnetiteInventory inv && p.openPluginView(this, inv, code)) {
+                    if (base(getTopInventory()) instanceof MenuTop inv && p.openPluginView(this, inv, code)) {
                         replay();
                     }
                 }
@@ -526,9 +575,10 @@ public final class MenuViews {
                 case BLOCK -> {
                     Location at = Objects.requireNonNull(plan.location);
                     Wire.Writer w = new Wire.Writer().i32(at.getBlockX()).i32(at.getBlockY()).i32(at.getBlockZ())
-                            .i32(plan.reach ? 1 : 0).i32(plan.single ? 1 : 0).text(titleJson());
+                            .i32(plan.reach ? 1 : 0).i32(plan.single ? 1 : 0).text(plan.ownTitle ? "" : titleJson());
                     handOver(p, OP_OPEN_BLOCK, w);
                 }
+                case ENTITY -> handOver(p, OP_OPEN_ENTITY, new Wire.Writer().i32(plan.entity));
                 case MERCHANT -> {
                     Merchant m = Objects.requireNonNull(plan.merchant);
                     handOver(p, OP_MERCHANT, merchantRecord(Text.toJson(title()), m));
@@ -1168,6 +1218,59 @@ public final class MenuViews {
         return new MagnetiteInventory((InventoryHolder) null, typeOf(code), new SlotStore(sizeOf(code), slots));
     }
 
+    /** Builds the view of the own menu of a container close to a player. Null when it has none there. */
+    public static @Nullable Linked placed(MagnetitePlayer p, Inventory inventory) {
+        Inventory plain = base(inventory);
+        MenuPlace place = plain instanceof MagnetiteInventory inv ? inv.place() : null;
+        if (place == null) {
+            return null;
+        }
+        Plan plan = new Plan();
+        Location at = p.getLocation();
+        InventoryHolder holder = plain.getHolder();
+        int code;
+        if (place.entity() >= 0) {
+            if (!(holder instanceof Entity entity) || entity.getWorld() != p.getWorld()
+                    || entity.getLocation().distanceSquared(at) > NEAR_ENTITY * NEAR_ENTITY) {
+                return null;
+            }
+            plan.route = Route.ENTITY;
+            plan.entity = place.entity();
+            code = holder instanceof Mob ? MOUNT_CODE : PluginMenu.windowCode(plain.getType(), plain.getSize());
+        } else {
+            if (!(p.getWorld() instanceof MagnetiteWorld world) || world.rustId() != place.world()
+                    || Math.abs((place.x() >> 4) - (at.getBlockX() >> 4)) > 1
+                    || Math.abs((place.z() >> 4) - (at.getBlockZ() >> 4)) > 1
+                    || hasNoMenu(plain.getType())) {
+                return null;
+            }
+            plan.route = Route.BLOCK;
+            plan.location = new Location(world, place.x(), place.y(), place.z());
+            plan.single = place.half();
+            code = PluginMenu.windowCode(plain.getType(), plain.getSize());
+        }
+        plan.ownTitle = true;
+        return typed(p, code, plain, holder, titleOf(plain, holder), null, plan);
+    }
+
+    /** Returns the title the window of a container gets. */
+    static Component titleOf(Inventory inventory, @Nullable InventoryHolder holder) {
+        if (holder instanceof DoubleChest chest) {
+            Component left = nameOf(chest.getLeftSide());
+            Component right = left != null ? left : nameOf(chest.getRightSide());
+            return right != null ? right : Component.translatable("container.chestDouble");
+        }
+        Component name = nameOf(holder);
+        if (name != null) {
+            return name;
+        }
+        return holder instanceof Mob mob ? mob.name() : inventory.getType().defaultTitle();
+    }
+
+    private static @Nullable Component nameOf(@Nullable InventoryHolder holder) {
+        return holder instanceof Nameable named ? named.customName() : null;
+    }
+
     /** Tells whether the menu of an open event gets a typed view. */
     public static boolean viewable(int code, int mode) {
         return menuName(code) != null || mode == ENTITY;
@@ -1243,5 +1346,13 @@ public final class MenuViews {
         Linked view = typed(p, code, plain, holder, title, null, plan, ref);
         slots.view = view;
         return view;
+    }
+
+    // Containers without an own menu.
+    private static boolean hasNoMenu(InventoryType type) {
+        return switch (type) {
+            case CHISELED_BOOKSHELF, SHELF, DECORATED_POT, JUKEBOX -> true;
+            default -> false;
+        };
     }
 }

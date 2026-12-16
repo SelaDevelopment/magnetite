@@ -112,7 +112,6 @@ final class FurnaceCode implements TileCode {
         } else {
             t.child(USED).remove(recipe);
         }
-        t.changed();
     }
 
     private static Map<CookingRecipe<?>, Integer> used(TileAccess t) {

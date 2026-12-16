@@ -8,6 +8,7 @@ use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_entity::projectile_hooks::Named;
+use magnetite_entity::{HitMath, HitParts, Plating};
 use magnetite_jvm::events::Verdict;
 use magnetite_jvm::wire::WireWriter;
 use magnetite_jvm::{Bridge, Lending};
@@ -67,11 +68,54 @@ pub(crate) fn enter(shared: &Shared<'_>, lease: &TileLease<'_>) -> Option<StageG
 
 /// True when a plugin listens to the event and this thread may fire it.
 pub(crate) fn listening(id: u16) -> bool {
+    #[cfg(test)]
+    if fake::listens(id) {
+        return true;
+    }
     BRIDGE.get().is_some_and(|b| b.listening(id)) && CTX.with(|c| !matches!(c.get(), Ctx::None))
+}
+
+/// Listeners of a test on its own thread.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::{RefCell, Verdict};
+
+    type Listener = Box<dyn Fn(&[u8]) -> Vec<u8>>;
+
+    thread_local! {
+        static LISTENERS: RefCell<Vec<(u16, Listener)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Answers one event with a flag byte and the fields after it.
+    pub(crate) fn answer(id: u16, with: impl Fn(&[u8]) -> Vec<u8> + 'static) {
+        LISTENERS.with_borrow_mut(|l| l.push((id, Box::new(with))));
+    }
+
+    /// Forgets every answer of this thread.
+    pub(crate) fn forget() {
+        LISTENERS.with_borrow_mut(Vec::clear);
+    }
+
+    pub(super) fn listens(id: u16) -> bool {
+        LISTENERS.with_borrow(|l| l.iter().any(|f| f.0 == id))
+    }
+
+    pub(super) fn ask(id: u16, payload: &[u8]) -> Option<Verdict> {
+        LISTENERS.with_borrow(|l| {
+            let (_, with) = l.iter().find(|f| f.0 == id)?;
+            Some(Verdict::parse(with(payload)))
+        })
+    }
 }
 
 /// Fires an event and returns the verdict.
 pub(crate) fn fire(id: u16, build: impl FnOnce(&mut WireWriter)) -> Option<Verdict> {
+    #[cfg(test)]
+    if fake::listens(id) {
+        let mut w = WireWriter::new();
+        build(&mut w);
+        return fake::ask(id, &w.finish());
+    }
     let bridge = *BRIDGE.get()?;
     if !bridge.listening(id) {
         return None;
@@ -90,9 +134,15 @@ pub(crate) fn fire_payload(id: u16, payload: &[u8]) -> Option<Vec<u8>> {
         Ctx::Stage(lending, view) => {
             // Safe because the stage guard outlives every call and the pool joins before the lending ends.
             let lending = unsafe { &*lending };
-            lending
-                .lend(|| crate::world_access::with_lease(view, || bridge.event(id, payload)))
-                .flatten()
+            // The Server thread may change what this one lent.
+            let mut lent = crate::lent::take();
+            let fired = lending.lend(|| {
+                crate::lent::carry(&mut lent, || {
+                    crate::world_access::with_lease(view, || bridge.event(id, payload))
+                })
+            });
+            crate::lent::restore(lent);
+            fired.flatten()
         }
     }
 }
@@ -226,13 +276,24 @@ pub(crate) fn block_place(
     })
 }
 
-/// Asks plugins about an item a player is about to drop. None when it stays.
-pub(crate) fn drop_item(player: i32, e: Fresh) -> Option<Fresh> {
+/// What became of an item a player let go of.
+pub(crate) enum Dropped {
+    Falls(Box<Fresh>),
+    /// A listener cancelled the drop. The stack goes back.
+    Kept(ItemStack),
+    /// A listener took the item away.
+    Gone,
+}
+
+/// Asks plugins about an item that just left a player.
+pub(crate) fn drop_item(player: i32, e: Fresh) -> Dropped {
     if !listening(ev::DROP_ITEM) {
-        return Some(e);
+        return Dropped::Falls(Box::new(e));
     }
-    let stack = e.item()?.stack.clone();
-    let (mut e, answer) = fresh::show(None, e, |who| {
+    let mut stack = e.item().map(|i| i.stack.clone()).unwrap_or_default();
+    let id = e.id;
+    let (mut left, answer) = fresh::show_all(None, vec![e], |who| {
+        let who = who.first()?;
         fire(ev::DROP_ITEM, |w| {
             w.int(player);
             item(w, &stack);
@@ -241,19 +302,27 @@ pub(crate) fn drop_item(player: i32, e: Fresh) -> Option<Fresh> {
                 w.double(c);
             }
         })
-    })?;
-    if let Some(v) = answer {
-        if v.cancelled() {
-            crate::fresh::forget(e.id);
-            return None;
-        }
-        if v.has(2)
-            && let Some(stack) = v.reader().bytes()
-        {
-            e.set_item_stack(parse_item(stack));
-        }
+    });
+    let answer = answer.flatten();
+    let left = left.pop();
+    if let Some(i) = left.as_ref().and_then(|e| e.item()) {
+        stack.clone_from(&i.stack);
     }
-    Some(e)
+    if let Some(v) = &answer
+        && v.has(2)
+        && let Some(now) = v.reader().bytes()
+    {
+        stack = parse_item(now);
+    }
+    if answer.is_some_and(|v| v.cancelled()) {
+        crate::fresh::forget(id);
+        return Dropped::Kept(stack);
+    }
+    let Some(mut e) = left else {
+        return Dropped::Gone;
+    };
+    e.set_item_stack(stack);
+    Dropped::Falls(Box::new(e))
 }
 
 /// Asks plugins about an entity a player is about to place. None when it was cancelled.
@@ -455,6 +524,13 @@ pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu, reason: i32) {
     });
 }
 
+/// A player leaving the own inventory.
+pub(crate) fn own_menu_close(id: i32, reason: i32) {
+    fire(ev::INVENTORY_CLOSE, |w| {
+        w.int(id).int(0).int(0).int(0).int(reason);
+    });
+}
+
 /// A menu about to open for a player. True when cancelled.
 pub(crate) fn menu_open(id: i32, menu: &Menu, behind: Behind) -> bool {
     cancelled(ev::INVENTORY_OPEN, |w| {
@@ -503,61 +579,6 @@ pub(crate) fn food_level(id: i32, level: i32) -> Option<i32> {
     }
 }
 
-/// What listeners decided about a player death.
-pub(crate) struct DeathVerdict {
-    pub keep_inventory: bool,
-    pub exp: i32,
-    /// None when listeners removed the message.
-    pub message: Option<magnetite_text::Component>,
-    /// The items to drop.
-    pub drops: Vec<ItemStack>,
-}
-
-/// Fires the death event with vanilla defaults. Listeners may change the drops.
-pub(crate) fn death(
-    id: i32,
-    src: &magnetite_entity::DamageSource,
-    message: &magnetite_text::Component,
-    exp: i32,
-    keep: bool,
-    drops: Vec<ItemStack>,
-) -> DeathVerdict {
-    let Some(v) = fire(ev::PLAYER_DEATH, |w| {
-        w.int(id);
-        hit_source(w, src);
-        w.str(&message.to_json().to_string()).int(exp);
-        w.int(i32::from(keep));
-        w.int(drops.len() as i32);
-        for d in &drops {
-            item(w, d);
-        }
-    }) else {
-        return DeathVerdict {
-            keep_inventory: keep,
-            exp,
-            message: Some(message.clone()),
-            drops,
-        };
-    };
-    let mut r = v.reader();
-    let exp = r.int().unwrap_or(exp);
-    let text = r.str().unwrap_or_default();
-    let mut out = Vec::new();
-    for _ in 0..r.int().unwrap_or(0).max(0) {
-        match r.bytes() {
-            Some(b) if !b.is_empty() => out.push(parse_item(b)),
-            Some(_) => {}
-            None => break,
-        }
-    }
-    DeathVerdict {
-        keep_inventory: v.has(2),
-        exp,
-        message: (!text.is_empty()).then(|| magnetite_text::Component::from_json_str(text)),
-        drops: out,
-    }
-}
-
 /// Causes of a player teleport.
 pub(crate) mod cause {
     pub const COMMAND: i32 = 0;
@@ -566,6 +587,7 @@ pub(crate) mod cause {
     pub const SPECTATE: i32 = 3;
     pub const NETHER_PORTAL: i32 = 4;
     pub const END_PORTAL: i32 = 5;
+    pub const DISMOUNT: i32 = 6;
 }
 
 /// The teleport event. None when cancelled.
@@ -713,7 +735,7 @@ fn dealer(w: &mut WireWriter, id: Option<i32>) {
 }
 
 // Writes who is behind a hit.
-fn hit_source(w: &mut WireWriter, src: &magnetite_entity::DamageSource) {
+pub(crate) fn hit_source(w: &mut WireWriter, src: &magnetite_entity::DamageSource) {
     dealer(w, src.attacker);
     dealer(w, src.direct_entity());
     w.str(&crate::survival::info::damage_info(src.kind).name);
@@ -755,26 +777,81 @@ pub(crate) fn damage(
     victim: i32,
     src: &magnetite_entity::DamageSource,
     amount: f32,
-) -> Option<f32> {
-    let Some(v) = fire(ev::ENTITY_DAMAGE, |w| {
+    math: &HitMath,
+) -> Option<HitParts> {
+    let v = fire(ev::ENTITY_DAMAGE, |w| {
         w.int(victim);
         hit_source(w, src);
-        w.double(f64::from(amount));
-    }) else {
-        return Some(amount);
-    };
-    if v.cancelled() {
-        return None;
+        hit_math(w, src, amount, Some(math));
+    });
+    match v {
+        Some(v) if v.cancelled() => None,
+        Some(v) => hit_parts(&v).or_else(|| Some(math.parts(amount))),
+        None => Some(math.parts(amount)),
     }
-    Some(
-        v.reader()
-            .long()
-            .map_or(amount, |b| f64::from_bits(b as u64) as f32),
-    )
+}
+
+// Writes the damage of a hit and what stands between it and the health of the victim.
+fn hit_math(
+    w: &mut WireWriter,
+    src: &magnetite_entity::DamageSource,
+    amount: f32,
+    math: Option<&HitMath>,
+) {
+    w.double(f64::from(amount)).int(i32::from(src.note.crit));
+    let Some(m) = math else {
+        w.int(0);
+        return;
+    };
+    let bits = [
+        true,
+        m.last.is_some(),
+        m.freezing.is_some(),
+        m.helmet.is_some(),
+        m.block.is_some(),
+        m.plating.is_some(),
+    ];
+    let flags = bits.iter().rev().fold(0, |f, &b| f << 1 | i32::from(b));
+    let plating = m.plating.unwrap_or(Plating {
+        armor: 0.0,
+        toughness: 0.0,
+        scale: 1.0,
+        shift: 0.0,
+    });
+    w.int(flags).int(m.resistance);
+    for v in [
+        m.last.unwrap_or(0.0),
+        m.freezing.unwrap_or(1.0),
+        m.helmet.unwrap_or(1.0),
+        plating.armor,
+        plating.toughness,
+        plating.scale,
+        plating.shift,
+        m.protection,
+        m.magic,
+        m.absorption,
+    ] {
+        w.double(f64::from(v));
+    }
+    let shares = m.block.as_deref().unwrap_or(&[]);
+    w.int(shares.len() as i32);
+    for s in shares {
+        w.double(f64::from(s.base)).double(f64::from(s.factor));
+    }
+}
+
+// The parts of a hit as the listeners left them.
+fn hit_parts(v: &Verdict) -> Option<HitParts> {
+    let mut r = v.reader();
+    let mut parts = [0.0; 9];
+    for part in &mut parts {
+        *part = f64::from_bits(r.long()? as u64);
+    }
+    Some(HitParts::of(parts))
 }
 
 // Writes the facts of a mob.
-fn mob_facts(w: &mut WireWriter, f: &magnetite_entity::HurtFacts) {
+pub(crate) fn mob_facts(w: &mut WireWriter, f: &magnetite_entity::HurtFacts) {
     let (hi, lo) = f.uuid.as_u64_pair();
     w.int(f.id).str(f.kind).long(hi as i64).long(lo as i64);
     w.double(f.pos.x);
@@ -788,21 +865,22 @@ pub(crate) fn hook_damage(
     f: &magnetite_entity::HurtFacts,
     src: &magnetite_entity::DamageSource,
     amount: f32,
-) -> Option<f32> {
-    let mut amount = amount;
-    if let Some(v) = fire(ev::MOB_DAMAGE, |w| {
+    math: Option<&HitMath>,
+) -> Option<HitParts> {
+    let split = |amount| math.map_or_else(|| HitParts::whole(amount), |m| m.parts(amount));
+    let v = fire(ev::MOB_DAMAGE, |w| {
         mob_facts(w, f);
         hit_source(w, src);
-        w.double(f64::from(amount));
-    }) {
-        if v.cancelled() {
-            return None;
-        }
-        if let Some(bits) = v.reader().long() {
-            amount = f64::from_bits(bits as u64) as f32;
-        }
-    }
-    crate::native_plugins::hurt_damage(f, src, amount)
+        hit_math(w, src, amount, math);
+    });
+    let parts = match v {
+        Some(v) if v.cancelled() => return None,
+        Some(v) => hit_parts(&v).unwrap_or_else(|| split(amount)),
+        None => split(amount),
+    };
+    let raw = parts.base as f32;
+    let now = crate::native_plugins::hurt_damage(f, src, raw)?;
+    Some(if now == raw { parts } else { split(now) })
 }
 
 /// The hurt hook for the death of a mob.
@@ -810,42 +888,14 @@ pub(crate) fn hook_death(f: &magnetite_entity::HurtFacts, src: &magnetite_entity
     crate::native_plugins::hurt_death(f, src);
 }
 
-/// The loot hook for a dying mob. Listeners of the death event may change the drops and experience.
-pub(crate) fn hook_loot(
-    f: &magnetite_entity::HurtFacts,
-    src: &magnetite_entity::DamageSource,
-    drops: &mut Vec<ItemStack>,
-    xp: &mut i32,
-) {
-    let Some(v) = fire(ev::ENTITY_DEATH, |w| {
-        mob_facts(w, f);
-        hit_source(w, src);
-        w.int(*xp).int(drops.len() as i32);
-        for d in drops.iter() {
-            item(w, d);
-        }
-    }) else {
-        return;
-    };
-    let mut r = v.reader();
-    let Some(exp) = r.int() else {
-        return;
-    };
-    *xp = exp.max(0);
-    let Some(n) = r.int() else {
-        return;
-    };
-    let mut out = Vec::new();
-    for _ in 0..n.clamp(0, 4096) {
-        let Some(b) = r.bytes() else {
-            return;
-        };
-        let s = parse_item(b);
-        if !s.is_empty() {
-            out.push(s);
-        }
-    }
-    *drops = out;
+/// Lets plugins see hits and deaths of mobs and things.
+pub(crate) fn hook_hurts() {
+    crate::lent::init();
+    magnetite_entity::set_hurt_hooks(magnetite_entity::HurtHooks {
+        damage: hook_damage,
+        death: hook_death,
+        loot: crate::death_events::mob,
+    });
 }
 
 /// True when some plugin listens to spawns.
@@ -1346,3 +1396,7 @@ pub(crate) fn crafter_craft(
             .map_or_else(|| result.clone(), parse_item),
     )
 }
+
+#[cfg(test)]
+#[path = "handler_tests.rs"]
+mod handler_tests;

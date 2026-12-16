@@ -90,7 +90,9 @@ impl Server for W {
         self.out.push(line);
     }
     fn kick(&mut self, _: i32, _: Component, _: &str) {}
-    fn set_game_mode(&mut self, _: i32, _: GameMode) {}
+    fn set_game_mode(&mut self, _: i32, _: GameMode) -> ModeChange {
+        ModeChange::Done
+    }
     fn teleport(&mut self, _: i32, _: [f64; 3], _: Option<[f32; 2]>) {}
     fn summon(
         &mut self,

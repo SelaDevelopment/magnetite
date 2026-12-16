@@ -108,6 +108,12 @@ fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
 }
 
 impl ItemData {
+    /// Makes an item that nobody can take and that goes away at once.
+    pub fn only_show(&mut self) {
+        self.pickup_delay = NEVER_PICKUP;
+        self.age = LIFETIME - 1;
+    }
+
     /// True if this item may merge with others now.
     pub fn mergeable(&self) -> bool {
         self.pickup_delay != NEVER_PICKUP

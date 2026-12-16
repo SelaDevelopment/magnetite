@@ -181,10 +181,7 @@ pub(super) fn extra_knockback(p: &mut GameEntity, victim: &mut GameEntity, k: f3
         }
     }
     p.vel = p.vel.multiply(0.6, 1.0, 0.6);
-    if let Some(s) = p.player_mut() {
-        s.sprinting = false;
-    }
-    crate::survival::set_flag_bit(p, 3, false);
+    crate::survival::set_sprinting(p, false);
 }
 
 // True on a ladder, vine or a ladder topped by an open trapdoor.
@@ -263,7 +260,7 @@ pub(crate) fn player_attack(
             "mainhand",
         ),
     };
-    let src = weapon::damage_source(&weapon, p);
+    let mut src = weapon::damage_source(&weapon, p);
     let me = super::loot_of(p);
     let them = super::loot_of(victim);
     let attack = super::melee_attack(&src, &me);
@@ -321,6 +318,7 @@ pub(crate) fn player_attack(
         if crit {
             base *= 1.5;
         }
+        src.note.crit = crit;
         let total = base + magic;
         let sweep = swing.full && !crit && !knock_attack && swing.ground && sweeps(p, &weapon);
         let old_health = health_of(victim);
@@ -333,12 +331,14 @@ pub(crate) fn player_attack(
         } else {
             hurt_victim((a.entities, a.tick), (p, &me), victim, src, total, fx)
         };
+        // A listener may have changed the weapon.
+        crate::plugins::adopt_hit(p);
         // Only the weapon in the active hand disables.
         let active = p.player().is_none_or(|s| s.actions.using_hand().is_none());
         if blocked && active {
             let secs = weapon::weapon(&weapon).map_or(0.0, |w| w.disable_seconds);
             if secs > 0.0 {
-                weapon::disable_blocking(victim, p.id, secs, a.tick, &mut rng, fx);
+                super::disable_blocking(victim, p.id, secs, a.tick, fx);
             }
         }
         if hurt {

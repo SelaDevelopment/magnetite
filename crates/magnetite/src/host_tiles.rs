@@ -221,18 +221,12 @@ impl GameHost {
 impl Game {
     // Puts the block changes plugins queued so far into the world.
     fn land_tiles(&mut self) {
-        self.with_dim(0, Game::apply_block_writes);
-        if !self.host.dim_writes.lock().is_empty() {
-            self.plugin_worlds();
-        }
+        self.apply_block_writes();
         let mine: Vec<Pending> = {
             let mut ops = self.host.ops.lock();
-            let (mine, rest) = std::mem::take(&mut ops.pending).into_iter().partition(|p| {
-                matches!(
-                    p,
-                    Pending::Slot { .. } | Pending::Break { .. } | Pending::BlockEntity { .. }
-                )
-            });
+            let (mine, rest) = std::mem::take(&mut ops.pending)
+                .into_iter()
+                .partition(|p| matches!(p, Pending::Slot { .. } | Pending::BlockEntity { .. }));
             ops.pending = rest;
             mine
         };
@@ -265,13 +259,6 @@ impl Game {
                             cont.touch();
                             cont.store(level);
                         }
-                    });
-                });
-            }
-            Pending::Break { dim, pos, drop } => {
-                self.with_dim(dim, |g| {
-                    g.with_level(|level| {
-                        magnetite_block::destroy_block(level, pos, drop, 512);
                     });
                 });
             }

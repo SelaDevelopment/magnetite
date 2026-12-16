@@ -826,7 +826,7 @@ impl Game {
                     });
                     let has = e.player().is_some_and(|p| {
                         p.survival.effects.iter().any(|f| {
-                            f.id == darkness as i32
+                            f.effect == darkness as i32
                                 && f.amplifier >= 0
                                 && (f.duration < 0 || f.duration > 199)
                         })
@@ -847,6 +847,7 @@ impl Game {
                         ambient: false,
                         visible: false,
                         icon: false,
+                        hidden: None,
                     },
                     scale: 1.0,
                     source,

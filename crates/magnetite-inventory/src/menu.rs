@@ -981,11 +981,11 @@ impl Menu {
 
     /// Stacks to return and drop when the menu closes.
     pub fn removed(&mut self) {
-        crate::layout::removed(self);
         if !self.carried.is_empty() {
             let c = std::mem::take(&mut self.carried);
-            self.events.push(Event::Drop(c));
+            self.events.push(Event::Give(c));
         }
+        crate::layout::removed(self);
     }
 
     // Client sync.
@@ -1210,14 +1210,14 @@ mod tests {
     }
 
     #[test]
-    fn throw_and_close_drop() {
+    fn a_throw_drops_and_a_close_gives_back() {
         let mut m = inv_menu();
         m.click(36, 0, 4);
         assert!(matches!(m.events.last(), Some(Event::Throw(s)) if s.count == 1));
         assert_eq!(m.inv[0].count, 9);
         m.click(36, 0, 0);
         m.removed();
-        assert!(matches!(m.events.last(), Some(Event::Drop(s)) if s.count == 9));
+        assert!(matches!(m.events.last(), Some(Event::Give(s)) if s.count == 9));
     }
 
     #[test]

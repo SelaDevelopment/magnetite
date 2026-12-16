@@ -181,6 +181,8 @@ public final class Native {
             return code >= 0;
         } catch (Throwable t) {
             throw failure(Slot.PLAYER_TELEPORT, t);
+        } finally {
+            Epoch.advance();
         }
     }
 
@@ -239,6 +241,8 @@ public final class Native {
             return (int) h.invokeExact(id, level);
         } catch (Throwable t) {
             throw failure(Slot.PLAYER_SET_OP_LEVEL, t);
+        } finally {
+            Epoch.advance();
         }
     }
 
@@ -267,6 +271,8 @@ public final class Native {
             return (int) h.invokeExact(id, field, value);
         } catch (Throwable t) {
             throw failure(Slot.PLAYER_SET_STATE, t);
+        } finally {
+            Epoch.advance();
         }
     }
 
@@ -354,6 +360,8 @@ public final class Native {
             return (int) h.invokeExact(id, container, slot, segment(arena, item), item.length);
         } catch (Throwable t) {
             throw failure(Slot.PLAYER_INVENTORY_WRITE, t);
+        } finally {
+            Epoch.advance();
         }
     }
 
@@ -368,6 +376,8 @@ public final class Native {
             return (int) h.invokeExact(id, op, segment(arena, data), data.length);
         } catch (Throwable t) {
             throw failure(Slot.PLAYER_MENU, t);
+        } finally {
+            Epoch.advance();
         }
     }
 
@@ -401,6 +411,8 @@ public final class Native {
             return (int) h.invokeExact(world, arena.allocateFrom(JAVA_INT, records), records.length / 4, flags);
         } catch (Throwable t) {
             throw failure(Slot.WORLD_SET_BLOCKS, t);
+        } finally {
+            Epoch.advance();
         }
     }
 
@@ -429,6 +441,8 @@ public final class Native {
             return (int) h.invokeExact(world, field, value);
         } catch (Throwable t) {
             throw failure(Slot.WORLD_SET_INFO, t);
+        } finally {
+            Epoch.advance();
         }
     }
 

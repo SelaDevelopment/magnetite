@@ -56,6 +56,7 @@ fn effect(name: &str, amplifier: i32, duration: i32) -> Option<EffectSpec> {
         ambient: false,
         visible: true,
         icon: true,
+        hidden: None,
     })
 }
 

@@ -1,7 +1,7 @@
 // Attributes of a mob for plugins.
 
 use crate::attributes::{
-    ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Modifier,
+    ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Bytes, Modifier,
 };
 use crate::entity::Entity;
 use crate::ext::Ext;
@@ -153,6 +153,15 @@ impl<P> Entity<P> {
             "fall_damage_multiplier" => m.fall_multiplier = v,
             "follow_range" => m.follow_range = v,
             _ => {}
+        }
+    }
+
+    /// Attribute packet for clients that start to watch and the changes for those that do.
+    pub fn attribute_packets(&mut self) -> (Option<Bytes>, Option<Bytes>) {
+        let (id, kind) = (self.id, self.kind);
+        match self.attrs_slot().and_then(|slot| slot.as_deref_mut()) {
+            Some(a) => a.watched(id, |name| kind.attribute(name)),
+            None => (None, None),
         }
     }
 

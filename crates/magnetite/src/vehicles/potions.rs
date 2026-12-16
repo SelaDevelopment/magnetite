@@ -2,7 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use crate::survival::consume::potion_effects;
-use crate::survival::effects::{self, ActiveEffect};
+use crate::survival::effects;
 use crate::view::Outgoing;
 use magnetite_data::registries::{MOB_EFFECT, PARTICLE_TYPE, POTION};
 use magnetite_entity::projectile_hooks::{self as hooks, Named};
@@ -57,19 +57,13 @@ pub(crate) fn effects_of(item: &ItemStack) -> Vec<EffectSpec> {
                         ambient: false,
                         visible: true,
                         icon: true,
+                        hidden: None,
                     });
                 }
             }
         }
         for s in &pc.custom_effects {
-            out.push(EffectSpec {
-                effect: s.effect,
-                amplifier: s.details.amplifier,
-                duration: s.details.duration,
-                ambient: s.details.ambient,
-                visible: s.details.show_particles,
-                icon: s.details.show_icon,
-            });
+            out.push(EffectSpec::of_details(s.effect, &s.details));
         }
     }
     out
@@ -288,21 +282,25 @@ pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
 }
 
 /// Puts an effect on an entity.
-pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
+pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) -> bool {
+    use magnetite_entity::entity_events::cause;
     let tick = game.tick;
     let mut fx = Vec::new();
     let src = harm_source(game, &a);
     let Some(e) = game.entities.get_mut(a.target) else {
-        return;
+        return false;
     };
-    if let Some(heal) = is_instant(&a.spec) {
+    let mut changed = true;
+    // An instant effect a command or plugin gives acts on the next tick.
+    let runs = matches!(a.cause, cause::PLUGIN | cause::COMMAND);
+    if let Some(heal) = is_instant(&a.spec).filter(|_| !runs) {
         let name = if heal {
             "instant_health"
         } else {
             "instant_damage"
         };
         if magnetite_entity::body_hooks::effect(e, &format!("minecraft:{name}"), a.spec.amplifier) {
-            return;
+            return false;
         }
         // Undead swap healing and harming.
         let inverted = magnetite_block::items::stack::in_tag(
@@ -318,22 +316,18 @@ pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
         let why = magnetite_entity::entity_events::EffectCause::by(a.cause, a.source);
         let effect = a.spec.effect;
         let had = e.mob_effects.iter().any(|f| f.effect == effect);
-        if e.add_mob_effect_by(a.spec, why) && !had {
+        changed = e.add_mob_effect_by(a.spec, why);
+        if changed && !had {
             e.play_effect_added(effect, &mut fx);
         }
     } else if e.is_player() {
-        let eff = ActiveEffect {
-            id: a.spec.effect,
-            amplifier: a.spec.amplifier,
-            duration: a.spec.duration,
-            ambient: a.spec.ambient,
-            visible: a.spec.visible,
-            icon: a.spec.icon,
-        };
         let why = magnetite_entity::entity_events::EffectCause::by(a.cause, a.source);
-        effects::add_effect(e, eff, why, tick, &mut fx);
+        changed = effects::add_effect(e, a.spec, why, tick, &mut fx);
+    } else {
+        changed = false;
     }
     game.apply_effects(fx);
+    changed
 }
 
 // Damage of an instant harming effect.

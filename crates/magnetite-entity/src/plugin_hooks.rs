@@ -390,6 +390,8 @@ pub mod ids {
         BEFORE_FILL = 340;
         /// The properties of a profile were fetched.
         FILLED = 341;
+        /// The game mode of a player is about to change.
+        GAME_MODE = 342;
     }
 
     /// A block spreads to another block.

@@ -107,11 +107,6 @@ pub(crate) enum Pending {
         slot: usize,
         item: ItemStack,
     },
-    Break {
-        dim: u8,
-        pos: [i32; 3],
-        drop: bool,
-    },
     Mob(i32, crate::host_mobs::MobWrite),
     Spawn(u8, Box<crate::game::GameEntity>),
     /// Saved passengers to load onto an entity spawned just before.
@@ -136,6 +131,8 @@ pub(crate) enum Pending {
         dim: u8,
         pos: [f64; 3],
         rot: [f32; 2],
+        /// Relative flags of the position packet.
+        keep: i32,
     },
     /// A plugin restarted a spawner timer.
     SpawnerDelay {
@@ -156,10 +153,12 @@ pub(crate) struct Ops {
     /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks.
     pub border: std::collections::HashMap<u8, [f64; 9]>,
     pub pending: Vec<Pending>,
+    /// Entities whose spawn event runs.
+    pub asking: Vec<i32>,
     /// Non player entities as of the last refresh.
     pub mobs: crate::host_mobs::Mirror,
-    /// Tick plus one when the mirror was last built.
-    pub mobs_tick: u64,
+    /// How many entities had joined when the mirror was built.
+    pub mobs_joined: Option<u64>,
     /// A plugin asked for entities.
     pub mobs_queried: bool,
     /// Biome and relight writes.
@@ -274,7 +273,8 @@ impl GameHost {
                 let pos = pos3(&mut r).ok_or(-1)?;
                 let tool = parse_item(r.bytes().ok_or(-1)?);
                 let entity = r.int().filter(|&e| e >= 0);
-                let drops = world_access::drops(dim, pos, &tool, entity).ok_or(NOT_NOW)?;
+                let shown = self.shown_block(dim, pos);
+                let drops = world_access::drops(dim, pos, &tool, entity, shown).ok_or(NOT_NOW)?;
                 w.int(drops.len() as i32);
                 for d in &drops {
                     item(&mut w, d);
@@ -283,12 +283,15 @@ impl GameHost {
             op::BLOCK_BREAK => {
                 let dim = self.world_dim(world).ok_or(-1)?;
                 let pos = pos3(&mut r).ok_or(-1)?;
-                let _tool = r.bytes().ok_or(-1)?;
-                let drop = r.int().ok_or(-1)? != 0;
-                self.ops
-                    .lock()
-                    .pending
-                    .push(Pending::Break { dim, pos, drop });
+                let tool = r.bytes().ok_or(-1)?;
+                let how = r.int().ok_or(-1)?;
+                let breaking = magnetite_block::Breaking {
+                    tool: (how & 8 != 0).then(|| crate::plugin_events::parse_item(tool)),
+                    effect: how & 1 != 0,
+                    xp: how & 2 != 0,
+                    force: how & 4 != 0,
+                };
+                w.int(i32::from(self.break_block(dim, pos, breaking)?));
             }
             op::WORLD_LIST => {
                 for rec in self.world_list.read().iter() {
@@ -323,7 +326,13 @@ impl GameHost {
             }
             op::PLAYER_WORLD => {
                 let id = r.int().ok_or(-1)?;
-                let dim = self.player_dims.read().get(&id).copied().ok_or(-1)?;
+                let live = world_access::in_main_window()
+                    .then(|| world_access::entity(id, |_, e| e.dim).flatten())
+                    .flatten();
+                let dim = match live {
+                    Some(dim) => dim,
+                    None => self.player_dims.read().get(&id).copied().ok_or(-1)?,
+                };
                 w.int(i32::from(dim));
             }
             op::PLAYER_TRAVEL => {
@@ -335,13 +344,18 @@ impl GameHost {
                     r.double().ok_or(-1)?,
                 ];
                 let rot = [r.double().ok_or(-1)? as f32, r.double().ok_or(-1)? as f32];
+                let keep = r.int().unwrap_or(0);
                 if self.player(id).is_none() {
                     return Err(-1);
                 }
-                self.ops
-                    .lock()
-                    .pending
-                    .push(Pending::Travel { id, dim, pos, rot });
+                let to = Pending::Travel {
+                    id,
+                    dim,
+                    pos,
+                    rot,
+                    keep,
+                };
+                self.ops.lock().pending.push(to);
             }
             op::ITEM_META_GET => {
                 let stack = parse_item(r.bytes().ok_or(-1)?);
@@ -628,10 +642,7 @@ impl Game {
                     crate::survival::rules::set_rule(RULES[i].id, &v.text());
                 }
                 Pending::Border(dim, field, a, b) => self.apply_border(dim, field, a, b),
-                p
-                @ (Pending::Slot { .. } | Pending::Break { .. } | Pending::BlockEntity { .. }) => {
-                    self.land_tile(p)
-                }
+                p @ (Pending::Slot { .. } | Pending::BlockEntity { .. }) => self.land_tile(p),
                 Pending::Mob(id, w) => self.apply_mob_write(id, w),
                 Pending::Spawn(dim, e) => self.spawn_pending(dim, e),
                 Pending::Riders { dim, vehicle, tags } => {
@@ -653,8 +664,18 @@ impl Game {
                         }
                     });
                 }
-                Pending::Travel { id, dim, pos, rot } => {
-                    self.teleport_dimension(id, crate::dimension::name(dim), pos, Some(rot));
+                Pending::Travel {
+                    id,
+                    dim,
+                    pos,
+                    rot,
+                    keep,
+                } => {
+                    if self.dim_of(id) == dim {
+                        self.with_dim(dim, |g| g.move_entity_keeping(id, pos, Some(rot), keep));
+                    } else {
+                        self.teleport_dimension(id, crate::dimension::name(dim), pos, Some(rot));
+                    }
                 }
                 Pending::SpawnerDelay { dim, pos } => {
                     self.with_dim(dim, |g| {

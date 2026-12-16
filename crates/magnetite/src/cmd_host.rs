@@ -1,9 +1,11 @@
 // Game side of the command Server trait that reads and writes world data as methods on Game.
 
 use crate::game::{Game, GameEntity};
+use crate::plugin_events::Dropped;
 use magnetite_command::server::SlotHolder;
 use magnetite_entity::birth::{Birth, SpawnReason};
-use magnetite_entity::{Vec3, spawned};
+use magnetite_entity::fresh::Fresh;
+use magnetite_entity::{Body, Vec3, spawned};
 use magnetite_entity::{item_from_nbt, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
@@ -38,19 +40,15 @@ impl Game {
         // Safe because commands run in the main window while no stage holds chunks.
         let chunk = unsafe { cell.get() };
         let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-        let hit = |state: u32| {
-            use magnetite_data::blocks::{Fluid, fluid, is_air_state, is_solid};
-            let name = || magnetite_block::state::name(state);
-            match map {
-                "world_surface" | "world_surface_wg" => !is_air_state(state),
-                "ocean_floor" | "ocean_floor_wg" => is_solid(state),
-                "motion_blocking" => is_solid(state) || fluid(state) != Fluid::None,
-                "motion_blocking_no_leaves" => {
-                    (is_solid(state) || fluid(state) != Fluid::None) && !name().ends_with("_leaves")
-                }
-                _ => false,
-            }
+        let bit: u8 = match map {
+            "world_surface" | "world_surface_wg" => 1,
+            "ocean_floor" | "ocean_floor_wg" => 2,
+            "motion_blocking" => 4,
+            "motion_blocking_no_leaves" => 8,
+            _ => 0,
         };
+        let flags = crate::host_world::heightmap_flags();
+        let hit = |state: u32| flags[state as usize] & bit != 0;
         let bottom = chunk.min_y();
         for (si, s) in chunk.sections.iter().enumerate().rev() {
             if s.is_empty() {
@@ -225,18 +223,64 @@ impl Game {
 
     /// Gives a stack to a player and drops what does not fit.
     pub(crate) fn cmd_give_stack(&mut self, player: i32, item: &Compound) -> bool {
-        let Some(stack) = item_from_nbt(item) else {
+        let (Some(stack), Some(e)) = (item_from_nbt(item), self.entities.get_mut(player)) else {
             return false;
         };
+        let count = stack.count;
+        // What does not fit is lost.
+        crate::containers::give(e, stack).count < count
+    }
+
+    /// Gives a stack and leaves what does not fit at the feet of the player.
+    pub(crate) fn hand_over(&mut self, player: i32, stack: ItemStack, command: bool) {
+        let mut one = stack.clone();
+        one.count = 1;
         let Some(e) = self.entities.get_mut(player) else {
-            return false;
+            return;
         };
-        let pos = e.pos;
         let rest = crate::containers::give(e, stack);
-        if !rest.is_empty() {
-            self.drop_stack([pos.x, pos.y + 1.3, pos.z], rest);
+        if rest.is_empty() {
+            let pitch = ((e.rng.next_float() - e.rng.next_float()) * 0.7 + 1.0) * 2.0;
+            let at = e.pos;
+            if command {
+                let mut shown = crate::containers::let_go(e, 0, one, false);
+                if let Body::Item(d) = &mut shown.body {
+                    d.only_show();
+                }
+                self.add_entity(spawned(shown));
+            }
+            let sound = "minecraft:entity.item.pickup";
+            crate::mob_gear::sound_at(self, sound, 7, at, 0.2, pitch);
+            return;
         }
-        true
+        let mut left = crate::containers::let_go(e, 0, rest, false);
+        if let Body::Item(d) = &mut left.body {
+            d.pickup_delay = 0;
+            d.owner = Some(e.uuid);
+        }
+        if command {
+            self.add_entity(spawned(left));
+        } else {
+            self.toss(player, left);
+        }
+    }
+
+    /// Adds an item a player lets go of unless a plugin keeps it.
+    pub(crate) fn toss(&mut self, player: i32, mut item: Fresh) {
+        if item.id <= 0 {
+            item.id = self.entities.reserve_id();
+        }
+        match crate::plugin_events::drop_item(player, item) {
+            Dropped::Falls(e) => {
+                self.add_entity(spawned(*e));
+            }
+            Dropped::Kept(stack) => {
+                if let Some(e) = self.entities.get_mut(player) {
+                    crate::containers::give(e, stack);
+                }
+            }
+            Dropped::Gone => {}
+        }
     }
 
     /// Drops a stack as an item entity.

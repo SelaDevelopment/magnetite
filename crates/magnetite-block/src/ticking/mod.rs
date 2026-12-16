@@ -31,7 +31,8 @@ pub use fire::{
 };
 pub use fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of, place_liquid};
 pub use spread::{
-    brittle_ice_step_on, ice_player_destroy, is_brittle_ice, lightning_cleans, tread_on_eggs,
+    brittle_ice_step_on, fewer_eggs, ice_player_destroy, is_brittle_ice, lightning_cleans,
+    tread_on_eggs,
 };
 pub use util::{face_center_sturdy, face_rigid_sturdy, face_sturdy, in_tag};
 pub use weather::{

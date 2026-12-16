@@ -3,6 +3,7 @@ package dev.magnetite.bridge.entity;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.LiveStack;
 import dev.magnetite.bridge.inventory.PotionLevels;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
@@ -384,7 +385,7 @@ final class ThingState {
 
     private static @Nullable Object item(int id, String n, @Nullable Object arg) {
         return switch (n) {
-            case "getItemStack" -> item(id, "stack");
+            case "getItemStack" -> LiveStack.tie(item(id, "stack"), () -> item(id, "stack"), s -> put(id, "stack", s));
             case "setItemStack" -> {
                 check(arg != null, "ItemStack cannot be null");
                 yield put(id, "stack", arg);

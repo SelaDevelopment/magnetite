@@ -226,6 +226,7 @@ pub(crate) fn potion_table(name: &str) -> Vec<EffectSpec> {
                 ambient: false,
                 visible: true,
                 icon: true,
+                hidden: None,
             })
         })
         .collect()
@@ -249,14 +250,7 @@ pub(crate) fn potion_of(item: &ItemStack) -> Option<String> {
 pub(crate) fn custom_effects(pc: &magnetite_protocol::types::PotionContents) -> Vec<EffectSpec> {
     pc.custom_effects
         .iter()
-        .map(|s| EffectSpec {
-            effect: s.effect,
-            amplifier: s.details.amplifier,
-            duration: s.details.duration,
-            ambient: s.details.ambient,
-            visible: s.details.show_particles,
-            icon: s.details.show_icon,
-        })
+        .map(|s| EffectSpec::of_details(s.effect, &s.details))
         .collect()
 }
 
@@ -293,6 +287,7 @@ fn effect_of(s: &str) -> Option<EffectSpec> {
         ambient: *ambient == "1",
         visible: *visible == "1",
         icon: *icon == "1",
+        hidden: None,
     })
 }
 

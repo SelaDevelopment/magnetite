@@ -2,9 +2,14 @@
 
 use magnetite_data::registries::ATTRIBUTE;
 use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
     AttributeModifierEntry, AttributeSnapshot, ModifierOperation, UpdateAttributes,
 };
+use std::sync::Arc;
+
+/// An encoded packet many clients share.
+pub type Bytes = Arc<Vec<u8>>;
 
 /// Modifier operations in vanilla order.
 pub const ADD_VALUE: u8 = 0;
@@ -74,27 +79,44 @@ fn range(name: &str) -> (f64, f64) {
     match name {
         "max_health" => (1.0, 1024.0),
         "armor" => (0.0, 30.0),
-        "armor_toughness" => (0.0, 20.0),
-        "attack_damage" | "max_absorption" => (0.0, 2048.0),
-        "attack_speed" | "movement_speed" | "flying_speed" | "knockback_resistance" => {
-            if name == "knockback_resistance" {
-                (0.0, 1.0)
-            } else {
-                (0.0, 1024.0)
-            }
-        }
+        "armor_toughness" | "submerged_mining_speed" => (0.0, 20.0),
+        "attack_damage" | "max_absorption" | "air_drag_modifier" | "follow_range"
+        | "friction_modifier" | "tempt_range" => (0.0, 2048.0),
+        "attack_knockback" => (0.0, 5.0),
+        "knockback_resistance" => (-2.0, 1.0),
         "luck" | "safe_fall_distance" => (-1024.0, 1024.0),
         "fall_damage_multiplier" => (0.0, 100.0),
         "gravity" => (-1.0, 1.0),
-        "jump_strength" => (0.0, 32.0),
+        "jump_strength" | "camera_distance" => (0.0, 32.0),
         "step_height" => (0.0, 10.0),
         "scale" => (0.0625, 16.0),
         "block_interaction_range" | "entity_interaction_range" => (0.0, 64.0),
-        "burning_time" | "explosion_knockback_resistance" => (0.0, 1024.0),
-        "oxygen_bonus" | "submerged_mining_speed" | "block_break_speed" => (0.0, 1024.0),
-        "mining_efficiency" | "sweeping_damage_ratio" | "sneaking_speed" => (0.0, 1.0e6),
-        _ => (-1.0e6, 1.0e6),
+        "below_name_distance" | "name_tag_distance" => (0.0, 512.0),
+        "waypoint_transmit_range" | "waypoint_receive_range" => (0.0, 6.0e7),
+        "bounciness"
+        | "explosion_knockback_resistance"
+        | "movement_efficiency"
+        | "sneaking_speed"
+        | "spawn_reinforcements"
+        | "sweeping_damage_ratio"
+        | "water_movement_efficiency" => (0.0, 1.0),
+        _ => (0.0, 1024.0),
     }
+}
+
+// True for an attribute that clients hear of.
+fn synced(name: &str) -> bool {
+    !matches!(
+        name,
+        "attack_damage"
+            | "attack_knockback"
+            | "follow_range"
+            | "knockback_resistance"
+            | "spawn_reinforcements"
+            | "tempt_range"
+            | "waypoint_transmit_range"
+            | "waypoint_receive_range"
+    )
 }
 
 /// Registry id of an attribute name with or without namespace.
@@ -106,7 +128,12 @@ pub fn attribute_id(name: &str) -> Option<i32> {
 #[derive(Debug, Clone, Default)]
 pub struct Attributes {
     list: Vec<Attribute>,
+    /// Changes the own client has not heard of.
     dirty: Vec<&'static str>,
+    /// Changes the watching clients have not heard of.
+    unseen: Vec<&'static str>,
+    /// Packet for a client that starts to watch.
+    shown: Option<Arc<Vec<u8>>>,
     /// Attribute and modifier id of each modifier the save keeps.
     permanent: Vec<(&'static str, String)>,
 }
@@ -114,14 +141,14 @@ pub struct Attributes {
 const PLAYER: &[(&str, f64)] = &[
     ("max_health", 20.0),
     ("knockback_resistance", 0.0),
-    ("movement_speed", 0.1),
+    ("movement_speed", 0.1_f32 as f64),
     ("armor", 0.0),
     ("armor_toughness", 0.0),
     ("max_absorption", 0.0),
     ("step_height", 0.6),
     ("scale", 1.0),
     ("gravity", 0.08),
-    ("jump_strength", 0.42),
+    ("jump_strength", 0.42_f32 as f64),
     ("safe_fall_distance", 3.0),
     ("fall_damage_multiplier", 1.0),
     ("burning_time", 1.0),
@@ -142,7 +169,18 @@ const PLAYER: &[(&str, f64)] = &[
     ("camera_distance", 4.0),
     ("waypoint_transmit_range", 6.0e7),
     ("waypoint_receive_range", 6.0e7),
+    ("attack_knockback", 0.0),
+    ("bounciness", 0.0),
+    ("air_drag_modifier", 1.0),
+    ("friction_modifier", 1.0),
+    ("name_tag_distance", 64.0),
+    ("below_name_distance", 10.0),
 ];
+
+/// Base value a fresh player has of an attribute.
+pub fn player_default(name: &str) -> Option<f64> {
+    PLAYER.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)
+}
 
 fn interned(name: &str) -> Option<&'static str> {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -166,8 +204,7 @@ impl Attributes {
                     })
                 })
                 .collect(),
-            dirty: Vec::new(),
-            permanent: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -184,8 +221,7 @@ impl Attributes {
                     })
                 })
                 .collect(),
-            dirty: Vec::new(),
-            permanent: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -235,8 +271,13 @@ impl Attributes {
     }
 
     fn mark(&mut self, name: &'static str) {
-        if !self.dirty.contains(&name) {
-            self.dirty.push(name);
+        if !synced(name) {
+            return;
+        }
+        for list in [&mut self.dirty, &mut self.unseen] {
+            if !list.contains(&name) {
+                list.push(name);
+            }
         }
     }
 
@@ -343,7 +384,12 @@ impl Attributes {
     pub fn full_packet(&self, entity_id: i32) -> UpdateAttributes {
         UpdateAttributes {
             entity_id,
-            attributes: self.list.iter().filter_map(Self::snapshot).collect(),
+            attributes: self
+                .list
+                .iter()
+                .filter(|a| synced(a.name))
+                .filter_map(Self::snapshot)
+                .collect(),
         }
     }
 
@@ -353,15 +399,40 @@ impl Attributes {
             return None;
         }
         let names = std::mem::take(&mut self.dirty);
-        let attributes: Vec<_> = names
-            .into_iter()
-            .filter_map(|n| self.list.iter().find(|a| a.name == n))
-            .filter_map(Self::snapshot)
-            .collect();
-        Some(UpdateAttributes {
+        Some(self.packet_of(entity_id, &names))
+    }
+
+    fn packet_of(&self, entity_id: i32, names: &[&'static str]) -> UpdateAttributes {
+        let named = names
+            .iter()
+            .filter_map(|n| self.list.iter().find(|a| a.name == *n));
+        UpdateAttributes {
             entity_id,
-            attributes,
-        })
+            attributes: named.filter_map(Self::snapshot).collect(),
+        }
+    }
+
+    /// Packet for clients that start to watch and the changes for those that do.
+    pub fn watched(
+        &mut self,
+        entity_id: i32,
+        default: impl Fn(&str) -> Option<f64>,
+    ) -> (Option<Bytes>, Option<Bytes>) {
+        if self.unseen.is_empty() {
+            return (self.shown.clone(), None);
+        }
+        let names = std::mem::take(&mut self.unseen);
+        let news = Arc::new(self.packet_of(entity_id, &names).to_bytes());
+        let special: Vec<&'static str> = self
+            .list
+            .iter()
+            .filter(|a| synced(a.name))
+            .filter(|a| !a.modifiers.is_empty() || default(a.name) != Some(a.base))
+            .map(|a| a.name)
+            .collect();
+        self.shown =
+            (!special.is_empty()).then(|| Arc::new(self.packet_of(entity_id, &special).to_bytes()));
+        (self.shown.clone(), Some(news))
     }
 }
 
@@ -372,7 +443,7 @@ mod tests {
     #[test]
     fn modifiers_follow_vanilla_order() {
         let mut a = Attributes::player();
-        assert_eq!(a.value("movement_speed"), 0.1);
+        assert_eq!(a.value("movement_speed"), f64::from(0.1_f32));
         a.add_modifier(
             "movement_speed",
             Modifier {
@@ -381,12 +452,28 @@ mod tests {
                 op: ADD_MULTIPLIED_TOTAL,
             },
         );
-        assert!((a.value("minecraft:movement_speed") - 0.14).abs() < 1e-9);
+        assert!((a.value("minecraft:movement_speed") - 0.14).abs() < 1e-8);
         let p = a.dirty_packet(1).unwrap();
         assert_eq!(p.attributes.len(), 1);
         assert!(a.dirty_packet(1).is_none());
         assert!(a.remove_modifier("movement_speed", "minecraft:effect.speed"));
-        assert_eq!(a.value("movement_speed"), 0.1);
+        assert_eq!(a.value("movement_speed"), f64::from(0.1_f32));
+    }
+
+    #[test]
+    fn watchers_hear_of_changes_and_later_ones_of_what_differs() {
+        let mut a = Attributes::player();
+        let default = |name: &str| Some(Attributes::player().base(name));
+        assert_eq!(a.watched(1, default), (None, None));
+        a.set_base("scale", 2.0);
+        let (shown, news) = a.watched(1, default);
+        assert!(shown.is_some() && shown == news);
+        assert_eq!(a.watched(1, default), (shown, None));
+        a.set_base("scale", 1.0);
+        let (shown, news) = a.watched(1, default);
+        assert!(shown.is_none() && news.is_some());
+        a.set_base("attack_damage", 9.0);
+        assert_eq!(a.watched(1, default), (None, None), "clients never know it");
     }
 
     #[test]

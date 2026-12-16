@@ -99,36 +99,12 @@ impl Portal<'_> {
         }
         let d = Direction::HORIZONTAL[r.next_int_bound(4) as usize];
         let n = (p.0 + d.step_x(), p.1, p.2 + d.step_z());
-        if states::is_air(level.get(n.0, n.1, n.2)) && face_full(s, d) {
+        if states::is_air(level.get(n.0, n.1, n.2)) && magnetite_data::blocks::face_full(s, d as u8)
+        {
             let v = states::state_with("minecraft:vine", &[(d.opposite().name(), "true")]);
             level.set(n.0, n.1, n.2, v);
         }
     }
-}
-
-// True when the collision shape of a state fills one face completely.
-fn face_full(state: u32, d: Direction) -> bool {
-    use Direction as D;
-    let boxes = magnetite_data::blocks::collision_boxes(state);
-    for i in 0..16 {
-        for j in 0..16 {
-            let (u, v) = ((f64::from(i) + 0.5) / 16.0, (f64::from(j) + 0.5) / 16.0);
-            let hit = boxes.iter().any(|b| {
-                let (lo, hi, a, c) = match d {
-                    D::Up | D::Down => (b[1], b[4], (b[0], b[3]), (b[2], b[5])),
-                    D::North | D::South => (b[2], b[5], (b[0], b[3]), (b[1], b[4])),
-                    _ => (b[0], b[3], (b[2], b[5]), (b[1], b[4])),
-                };
-                let up = matches!(d, D::Up | D::South | D::East);
-                let touches = if up { hi >= 1.0 } else { lo <= 0.0 };
-                touches && u >= a.0 && u <= a.1 && v >= c.0 && v <= c.1
-            });
-            if !hit {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 /// Places a ruined portal when its center lies in the chunk box.

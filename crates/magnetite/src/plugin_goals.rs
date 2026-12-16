@@ -208,6 +208,12 @@ const MOST: i32 = 65_536;
 impl GameHost {
     // Runs on the goal selector of a mob.
     fn with_mob<R>(&self, id: i32, f: impl FnOnce(&mut Mob) -> R) -> Result<R, i32> {
+        let mut f = Some(f);
+        let lent = crate::lent::with(id, |e| Some(f.take()?(e.mob_mut()?)));
+        if let Some(r) = lent {
+            return r.ok_or(-1);
+        }
+        let f = f.ok_or(-1)?;
         let live = crate::world_access::game_mut(|g| {
             g.entities
                 .get_mut(id)

@@ -267,6 +267,7 @@ impl<P> Entity<P> {
                         ambient: true,
                         visible: true,
                         icon: true,
+                        hidden: None,
                     },
                     scale: 1.0,
                     source: Some(self.id),

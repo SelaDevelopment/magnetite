@@ -171,6 +171,19 @@ impl<P> Entity<P> {
         table
     }
 
+    /// Drops what a removed chest vehicle still holds.
+    pub fn spill_chest(&mut self, fx: &mut Vec<crate::Effect>) {
+        if !crate::drop_rules::entity_drops() || self.chest_items().is_none() {
+            return;
+        }
+        self.unpack_chest(None, None);
+        let Some(list) = self.chest_items_mut() else {
+            return;
+        };
+        let items: Vec<ItemStack> = list.iter_mut().map(std::mem::take).collect();
+        self.drop_items(&items, fx);
+    }
+
     /// Rolls the loot table of this vehicle into its items while they are lent out.
     pub(crate) fn unpack_items(
         &mut self,

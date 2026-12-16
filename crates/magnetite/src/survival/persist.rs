@@ -3,7 +3,6 @@
 use super::effects::{self, ActiveEffect};
 use super::{SpawnPoint, state};
 use crate::game::GameEntity;
-use magnetite_data::registries::MOB_EFFECT;
 use magnetite_nbt::{Compound, Tag};
 
 fn float(tag: &Compound, key: &str) -> Option<f32> {
@@ -52,16 +51,7 @@ pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
     let list: Vec<Tag> = st
         .effects
         .iter()
-        .map(|f| {
-            let mut c = Compound::new();
-            c.insert("id".into(), Tag::String(format!("minecraft:{}", f.name())));
-            c.insert("amplifier".into(), Tag::Byte(f.amplifier as i8));
-            c.insert("duration".into(), Tag::Int(f.duration));
-            c.insert("ambient".into(), Tag::Byte(f.ambient as i8));
-            c.insert("show_particles".into(), Tag::Byte(f.visible as i8));
-            c.insert("show_icon".into(), Tag::Byte(f.icon as i8));
-            Tag::Compound(c)
-        })
+        .map(|f| Tag::Compound(f.to_nbt()))
         .collect();
     if !list.is_empty() {
         tag.insert("active_effects".into(), Tag::List(list));
@@ -101,7 +91,8 @@ pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
             "dimension".into(),
             Tag::String(crate::dimension::name(sp.dim).into()),
         );
-        c.insert("angle".into(), Tag::Float(sp.angle));
+        c.insert("yaw".into(), Tag::Float(sp.angle));
+        c.insert("pitch".into(), Tag::Float(sp.pitch));
         c.insert("forced".into(), Tag::Byte(sp.forced as i8));
         tag.insert("respawn".into(), Tag::Compound(c));
     }
@@ -145,26 +136,9 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
             }
         }
     }
-    let mut loaded = Vec::new();
+    let mut loaded: Vec<ActiveEffect> = Vec::new();
     if let Some(Tag::List(list)) = tag.get("active_effects") {
-        for c in list.iter().filter_map(Tag::as_compound) {
-            let Some(id) = c
-                .get("id")
-                .and_then(Tag::as_str)
-                .and_then(|n| MOB_EFFECT.id(n))
-            else {
-                continue;
-            };
-            let flag = |k: &str, d: bool| c.get(k).and_then(Tag::as_i64).map_or(d, |v| v != 0);
-            loaded.push(ActiveEffect {
-                id: id as i32,
-                amplifier: int(c, "amplifier").unwrap_or(0).clamp(0, 255),
-                duration: int(c, "duration").unwrap_or(0),
-                ambient: flag("ambient", false),
-                visible: flag("show_particles", true),
-                icon: flag("show_icon", true),
-            });
-        }
+        loaded.extend(list.iter().filter_map(magnetite_entity::saved_effect));
     }
     st.effects = loaded.clone();
     for f in &loaded {
@@ -198,7 +172,9 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
                 .and_then(crate::dimension::from_name)
                 .unwrap_or(0),
             pos: pos_of(c, "pos")?,
-            angle: float(c, "angle").unwrap_or(0.0),
+            // Worlds from before 1.21.9 only have an angle.
+            angle: float(c, "yaw").or_else(|| float(c, "angle")).unwrap_or(0.0),
+            pitch: float(c, "pitch").unwrap_or(0.0),
             forced: c
                 .get("forced")
                 .and_then(Tag::as_i64)

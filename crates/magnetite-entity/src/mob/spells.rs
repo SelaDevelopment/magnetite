@@ -60,6 +60,7 @@ fn effect(name: &str, duration: i32) -> Option<EffectSpec> {
         ambient: false,
         visible: true,
         icon: true,
+        hidden: None,
     })
 }
 

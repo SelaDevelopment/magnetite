@@ -803,26 +803,26 @@ pub fn stop_location(w: Wearer<'_>, active: &mut Vec<ActiveEffect>, out: &mut Ve
     }
 }
 
-/// The armor share a hit keeps after the attacker weapon. Projectiles have none.
-pub fn weapon_armor_fraction(
+/// How the weapon of an attacker scales and shifts the armor share of a hit.
+pub fn weapon_armor(
     src: &crate::entity::DamageSource,
     victim: &dyn Fn() -> LootEntity,
     pos: Vec3,
-    fraction: f32,
     rng: &mut Rng,
-) -> f32 {
+) -> (f32, f32) {
+    const SAME: (f32, f32) = (1.0, 0.0);
     if src.is("minecraft:is_projectile") {
-        return fraction;
+        return SAME;
     }
     let Some(gear) = src.attacker.and_then(loot::killer_gear) else {
-        return fraction;
+        return SAME;
     };
     let mut held = gear.entity.equipment.iter();
     let Some((_, weapon)) = held.find(|(s, i)| *s == "mainhand" && !i.is_empty()) else {
-        return fraction;
+        return SAME;
     };
     if !has_component(weapon, "armor_effectiveness") {
-        return fraction;
+        return SAME;
     }
     let them = victim();
     let attack = loot::kill_attack(src, Some(&gear));
@@ -832,7 +832,9 @@ pub fn weapon_armor_fraction(
         origin: Some(pos.to_array()),
         ..Default::default()
     };
-    modify_value("armor_effectiveness", weapon, ctx, fraction, rng).clamp(0.0, 1.0)
+    let none = modify_value("armor_effectiveness", weapon, ctx, 0.0, rng);
+    let whole = modify_value("armor_effectiveness", weapon, ctx, 1.0, rng);
+    (whole - none, none)
 }
 
 impl<P> crate::entity::Entity<P> {
@@ -877,14 +879,14 @@ impl<P> crate::entity::Entity<P> {
         immune(&who.equipment, ctx, &mut self.rng)
     }
 
-    /// The armor share a hit on this entity keeps after the attacker's weapon.
-    pub fn weapon_armor(&mut self, src: &crate::entity::DamageSource, fraction: f32) -> f32 {
+    /// How the weapon of an attacker changes the armor share of a hit on this entity.
+    pub fn weapon_armor(&mut self, src: &crate::entity::DamageSource) -> (f32, f32) {
         if src.attacker.is_none() {
-            return fraction;
+            return (1.0, 0.0);
         }
         let pos = self.pos;
         let mut rng = Rng::new(self.rng.next_long() as u64);
-        weapon_armor_fraction(src, &|| self.loot_entity(), pos, fraction, &mut rng)
+        weapon_armor(src, &|| self.loot_entity(), pos, &mut rng)
     }
 }
 

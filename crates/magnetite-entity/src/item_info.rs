@@ -1,7 +1,9 @@
 // Item facts read from the vanilla default components.
 
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
-use magnetite_protocol::types::{ComponentValue, ItemStack, PotionContents, TypedComponent};
+use magnetite_protocol::types::{
+    ComponentValue, HolderIdSet, ItemStack, PotionContents, TypedComponent,
+};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -52,6 +54,33 @@ pub fn patched<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValu
         .iter()
         .find(|c| c.kind == id)
         .map(|c| &c.value)
+}
+
+/// Component value of a stack with the defaults of its item.
+pub fn component<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValue> {
+    if let Some(value) = patched(stack, name) {
+        return Some(value);
+    }
+    if stack.is_empty() || removed(stack, name) {
+        return None;
+    }
+    let id = component_id(name)?;
+    let defaults = crate::item_nbt::default_components(stack.item).iter();
+    defaults.into_iter().find(|(k, _)| *k == id).map(|(_, v)| v)
+}
+
+/// True when a hit on its wearer wears a stack.
+pub fn worn_by(stack: &ItemStack, src: &crate::entity::DamageSource) -> bool {
+    let worn = matches!(
+        component(stack, "equippable"),
+        Some(ComponentValue::Equippable(e)) if e.damage_on_hurt
+    );
+    let resists = match component(stack, "damage_resistant") {
+        Some(ComponentValue::HolderSet(HolderIdSet::Tag(tag))) => src.is(tag),
+        Some(ComponentValue::HolderSet(HolderIdSet::Ids(ids))) => ids.contains(&src.kind),
+        _ => false,
+    };
+    worn && !resists
 }
 
 /// The potion contents an item carries.

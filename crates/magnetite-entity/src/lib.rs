@@ -24,6 +24,7 @@ mod firework;
 pub mod fresh;
 pub mod gameevent;
 mod hanging;
+mod hit;
 mod item;
 mod item_components;
 pub mod item_fn;
@@ -45,6 +46,7 @@ pub mod mob_hooks;
 pub mod nbt;
 mod orb;
 mod owner;
+mod passing;
 mod physics;
 pub mod player_hooks;
 pub mod plugin_hooks;
@@ -59,6 +61,7 @@ pub mod size;
 pub mod slot_source;
 mod sound;
 mod stand;
+pub mod standing;
 mod strike;
 mod thing;
 pub mod vehicle_events;
@@ -68,7 +71,7 @@ pub mod work_hooks;
 
 pub use attributes::{
     ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Modifier,
-    attribute_id,
+    attribute_id, player_default,
 };
 pub use boat::{BoatApi, BoatData, BoatStatus, new_boat};
 pub use bobber::{BobberData, BobberState, FishingApi, new_bobber};
@@ -89,7 +92,11 @@ pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
 pub use eye::{EyeData, new_eye};
 pub use fireball::hittable as fireball_hittable;
+pub use hit::{HitMath, HitParts, Plating, Share};
+pub use loan::{Loan, lend, set_lender};
+pub use passing::{DeathCry, Passing, thorns_sound};
 pub mod explore;
+mod loan;
 pub use block_predicate::partial_name;
 pub use falling::state_tag as falling_state_tag;
 pub use falling::{FallStep, FallingData, new_falling};
@@ -118,6 +125,7 @@ pub use missile::{
     new_fangs, new_llama_spit, new_shulker_bullet, new_wind_charge, shoot_velocity,
     throw_wind_charge,
 };
+pub use mob::nbt::saved_effect;
 pub use mob::villager::Trading;
 pub use mob::{Mob, Species, breed_child, finish_breeding, is_breeding_food, new_mob};
 pub use orb::{ORB_LIFETIME, OrbData, new_orb, orb_value};
@@ -201,6 +209,8 @@ pub struct Store<T> {
     free: Vec<u32>,
     index: IdMap,
     next_id: Arc<AtomicI32>,
+    // Counts the entities that joined.
+    joined: u64,
 }
 
 // Safe because slot data is only touched under the entity chunk lease and state is atomic.
@@ -213,6 +223,7 @@ impl<T> Default for Store<T> {
             free: Vec::new(),
             index: IdMap::default(),
             next_id: Arc::new(AtomicI32::new(1)),
+            joined: 0,
         }
     }
 }
@@ -252,6 +263,12 @@ impl<T> Store<T> {
         *s.data.get_mut() = Some(value);
         s.published.publish(&state);
         self.index.insert(id, slot);
+        self.joined += 1;
+    }
+
+    /// How many entities joined so far.
+    pub fn joined(&self) -> u64 {
+        self.joined
     }
 
     /// Removes an entity.

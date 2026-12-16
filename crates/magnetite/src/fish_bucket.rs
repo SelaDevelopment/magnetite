@@ -1,9 +1,9 @@
 // Fish.
 
 use crate::game::GameEntity;
+use magnetite_entity::Effect;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::mob::fish_bucket::{fish_bucket, pickup_sound};
-use magnetite_entity::{Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
 
 /// A player uses a water bucket on a mob. None leaves the click to others.
@@ -49,13 +49,7 @@ pub(crate) fn click(
         crate::mobs::set_slot(p, selected, bucket.clone());
     } else {
         crate::mobs::set_slot(p, selected, left);
-        let rest = crate::containers::give(p, bucket.clone());
-        if !rest.is_empty() {
-            let at = Vec3::new(p.pos.x, p.pos.y + p.eye_height() - 0.3, p.pos.z);
-            let it =
-                magnetite_entity::new_item(0, at, rest, None, 40, magnetite_entity::entity_rng());
-            fx.push(Effect::Spawn(Box::new(it)));
-        }
+        crate::containers::give_or_toss(p, bucket.clone(), fx);
     }
     crate::advancements::fire(p, "minecraft:filled_bucket", || {
         vec![(

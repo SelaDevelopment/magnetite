@@ -581,10 +581,7 @@ impl<P> Entity<P> {
                 .iter()
                 .find(|f| f.effect == new.effect)
                 .cloned();
-            let overrides = old.as_ref().is_some_and(|o| {
-                new.amplifier > o.amplifier
-                    || (new.amplifier == o.amplifier && new.duration > o.duration)
-            });
+            let overrides = old.as_ref().is_some_and(|o| o.clone().update(&new));
             let how = if old.is_some() {
                 action::CHANGED
             } else {
@@ -605,8 +602,7 @@ impl<P> Entity<P> {
                 Some(_) => {}
             }
         }
-        self.add_mob_effect(new);
-        true
+        self.add_mob_effect(new)
     }
 
     /// Removes a running mob effect by name through the potion event.
@@ -843,6 +839,7 @@ mod tests {
             ambient: false,
             visible: true,
             icon: true,
+            hidden: None,
         };
         let why = EffectCause::by(cause::POTION_SPLASH, Some(12));
         fake::answer(ids::POTION_EFFECT, vec![CANCELLED]);

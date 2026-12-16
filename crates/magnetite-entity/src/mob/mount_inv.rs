@@ -107,14 +107,21 @@ impl<P> Entity<P> {
         self.set_mount_items(items);
     }
 
-    /// Drops the chest and its items on death.
-    pub(crate) fn drop_mount_items(&mut self, out: &mut Vec<ItemStack>) {
+    /// The chest of a mount and what is inside.
+    pub(crate) fn mount_loot(&self, out: &mut Vec<ItemStack>) {
         if !self.has_chest() {
             return;
         }
         out.extend(self.mount_items().into_iter().filter(|s| !s.is_empty()));
         if let Some(id) = magnetite_data::registries::ITEM.id("chest") {
             out.push(ItemStack::new(id as i32, 1));
+        }
+    }
+
+    /// Takes the chest off a mount.
+    pub(crate) fn lose_mount_items(&mut self) {
+        if !self.has_chest() {
+            return;
         }
         self.meta.set(
             abstract_chested_horse::DATA_ID_CHEST.index,
@@ -160,7 +167,8 @@ mod tests {
         back.load_mount_items(&tag);
         assert_eq!(back.mount_items()[7].count, 4);
         let mut out = Vec::new();
-        back.drop_mount_items(&mut out);
+        back.mount_loot(&mut out);
+        back.lose_mount_items();
         assert_eq!(out.len(), 2, "the apples and the chest drop");
         assert!(!back.has_chest());
         assert!(matches!(tag.get("Items"), Some(Tag::List(l)) if l.len() == 1));

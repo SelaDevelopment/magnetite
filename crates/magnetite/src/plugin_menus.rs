@@ -25,6 +25,8 @@ pub(crate) mod op {
     pub const RESEND: i32 = 12;
     /// Sets a slot of the crafting grid in the inventory.
     pub const GRID: i32 = 13;
+    /// Opens the menu of a vehicle or mount.
+    pub const OPEN_ENTITY: i32 = 14;
 }
 
 /// Typed fields the field op sets.

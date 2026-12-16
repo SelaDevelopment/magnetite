@@ -1078,6 +1078,7 @@ fn spider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
                     ambient: false,
                     visible: true,
                     icon: true,
+                    hidden: None,
                 },
                 scale: 1.0,
                 source: None,

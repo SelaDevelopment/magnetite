@@ -104,18 +104,19 @@ public final class EntityState {
         return null;
     }
 
-    /** Adds an effect. */
+    /** Adds an effect. Returns false when it changed nothing. */
     public static boolean addEffect(int id, PotionEffect effect) {
-        call(writeEffect(request(id, EFFECT_ADD), effect));
-        return true;
+        HostCall.Result r = call(writeEffect(request(id, EFFECT_ADD), effect));
+        return r.ok() && r.reader().i32() != 0;
     }
 
-    /** Adds several effects and returns true. */
+    /** Adds several effects. Returns false when one of them changed nothing. */
     public static boolean addEffects(int id, Collection<PotionEffect> effects) {
+        boolean all = true;
         for (PotionEffect e : effects) {
-            addEffect(id, e);
+            all &= addEffect(id, e);
         }
-        return true;
+        return all;
     }
 
     /** Removes an effect. */

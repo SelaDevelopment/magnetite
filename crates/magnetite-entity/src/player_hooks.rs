@@ -176,16 +176,21 @@ pub fn wear_listening() -> bool {
 }
 
 // The item damage event. None when cancelled.
-fn damage_event(player: i32, stack: &ItemStack, damage: i32, original: i32) -> Option<i32> {
+fn damage_event(player: i32, stack: &mut ItemStack, damage: i32, original: i32) -> Option<i32> {
     let Some(mut a) = hooks::fire(ids::ITEM_DAMAGE, |p| {
         p.int(player).item(stack).int(damage).int(original);
     }) else {
         return Some(damage);
     };
-    if a.cancelled() {
-        return None;
+    let cancelled = a.cancelled();
+    let wear = a.int().unwrap_or(damage);
+    // Edits a plugin made on the item stay.
+    if a.int() == Some(1)
+        && let Some(edited) = a.item()
+    {
+        *stack = edited;
     }
-    Some(a.int().unwrap_or(damage))
+    (!cancelled).then_some(wear)
 }
 
 // Applies wear. True when it broke.

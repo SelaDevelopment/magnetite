@@ -7,28 +7,27 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.ListIterator;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
-import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** An inventory held in Java. */
-public sealed class MagnetiteInventory extends AbstractInventory permits DoubleChestSlots {
+public sealed class MagnetiteInventory extends AbstractInventory implements MenuTop permits DoubleChestSlots {
 
     private final SlotStore store;
     private final InventoryType type;
     private final @Nullable InventoryHolder holder;
     // The container block of an inventory without a holder.
     private final @Nullable Block block;
-    private final @Nullable PluginMenu menu;
+    private final boolean custom;
+    private volatile @Nullable PluginMenu menu;
     // The block an ender chest is open from.
     private volatile @Nullable Block lid;
     private Component title = Component.empty();
@@ -41,14 +40,14 @@ public sealed class MagnetiteInventory extends AbstractInventory permits DoubleC
     /** Creates a plugin menu that clients can view. */
     public MagnetiteInventory(@Nullable InventoryHolder holder, InventoryType type, int size,
             @Nullable Component title) {
-        this.menu = new PluginMenu(size);
-        this.store = new SlotStore(size, menu);
+        PluginMenu own = new PluginMenu(size);
+        this.custom = true;
+        this.menu = own;
+        this.store = new SlotStore(size, own);
         this.type = type;
         this.holder = holder;
         this.block = null;
-        if (title != null) {
-            this.title = title;
-        }
+        this.title = title != null ? title : type.defaultTitle();
     }
 
     MagnetiteInventory(@Nullable InventoryHolder holder, InventoryType type, SlotStore store) {
@@ -56,7 +55,7 @@ public sealed class MagnetiteInventory extends AbstractInventory permits DoubleC
         this.type = type;
         this.holder = holder;
         this.block = null;
-        this.menu = null;
+        this.custom = false;
     }
 
     /** Creates the inventory of a block whose state is only read when asked for. */
@@ -65,37 +64,36 @@ public sealed class MagnetiteInventory extends AbstractInventory permits DoubleC
         this.type = type;
         this.holder = null;
         this.block = block;
-        this.menu = null;
+        this.custom = false;
     }
 
-    /** Returns the viewer link of a plugin menu. */
+    @Override
     public @Nullable PluginMenu menu() {
         return menu;
     }
 
-    /** Returns the window title. */
+    @Override
     public Component title() {
-        return title;
+        return custom ? title : type.defaultTitle();
     }
 
-    /** Sends this plugin menu to a player. */
-    public void openFor(int player, String titleJson) {
-        openFor(player, titleJson, PluginMenu.code(type, store.size()));
-    }
-
-    /** Sends this plugin menu to a player as the menu of a code. */
+    @Override
     public void openFor(int player, String titleJson, int code) {
         PluginMenu m = menu;
-        if (m == null) {
-            throw new UnsupportedOperationException("Only plugin made inventories can be opened");
+        if (m == null || !m.live()) {
+            m = new PluginMenu(store, PluginMenu.shownSlots(code, store.size()));
+            menu = m;
+        } else {
+            // Edits of stacks plugins hold go out first.
+            store.encoded();
+            m.sync();
         }
-        int size = store.size();
-        byte[][] contents = new byte[size][];
-        ItemStack[] items = store.contents(0, size);
-        for (int i = 0; i < size; i++) {
-            contents[i] = ItemCodec.encode(items[i]);
-        }
-        m.open(player, code, titleJson, contents);
+        m.open(player, code, titleJson);
+    }
+
+    /** Returns the block or entity with an own menu for this inventory. */
+    @Nullable MenuPlace place() {
+        return store.place();
     }
 
     /** Creates the ender chest of a player. */
@@ -241,28 +239,25 @@ public sealed class MagnetiteInventory extends AbstractInventory permits DoubleC
 
     @Override
     public int close() {
+        List<HumanEntity> all = getViewers();
         PluginMenu m = menu;
-        if (m == null) {
-            return 0;
+        for (HumanEntity viewer : all) {
+            if (m != null && m.viewers().contains(viewer.getEntityId())) {
+                m.close(viewer.getEntityId());
+            } else {
+                viewer.closeInventory();
+            }
         }
-        int n = m.viewers().size();
-        for (int viewer : List.copyOf(m.viewers())) {
-            m.close(viewer);
-        }
-        return n;
+        return all.size();
     }
 
     @Override
     public List<HumanEntity> getViewers() {
         PluginMenu m = menu;
-        if (m == null || m.viewers().isEmpty()) {
-            return List.of();
-        }
-        List<HumanEntity> out = new ArrayList<>();
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            if (m.viewers().contains(p.getEntityId())) {
-                out.add(p);
-            }
+        List<HumanEntity> out = m == null ? new ArrayList<>() : m.people();
+        MenuPlace place = place();
+        if (place != null) {
+            out.addAll(MenuViews.viewersOf(place));
         }
         return out;
     }

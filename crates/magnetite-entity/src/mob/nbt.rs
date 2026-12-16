@@ -8,7 +8,7 @@ use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{
     abstract_cube_mob, ageable_mob, creeper, mob, pufferfish, sheep, tamable_animal,
 };
-use magnetite_data::registries::{MOB_EFFECT, VILLAGER_PROFESSION, VILLAGER_TYPE};
+use magnetite_data::registries::{VILLAGER_PROFESSION, VILLAGER_TYPE};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{
     BlockPos, ComponentPatch, ItemCost, ItemStack, MerchantOffer, MetaValue, VillagerData,
@@ -461,27 +461,10 @@ fn slots_of(name: &str) -> impl Iterator<Item = &'static Slot> + '_ {
     SLOTS.iter().filter(move |sl| sl.kinds.contains(&s))
 }
 
-fn effect_tag(e: &EffectSpec) -> Option<Tag> {
-    let mut t = Compound::new();
-    t.insert("id".into(), Tag::from(MOB_EFFECT.name(e.effect as u32)?));
-    t.insert("amplifier".into(), Tag::Byte(e.amplifier as i8));
-    t.insert("duration".into(), Tag::Int(e.duration));
-    t.insert("ambient".into(), Tag::from(e.ambient));
-    t.insert("show_particles".into(), Tag::from(e.visible));
-    t.insert("show_icon".into(), Tag::from(e.icon));
-    Some(Tag::Compound(t))
-}
-
-fn effect_of(t: &Tag) -> Option<EffectSpec> {
+/// A running effect from its saved form.
+pub fn saved_effect(t: &Tag) -> Option<EffectSpec> {
     let e = crate::item_nbt::effect_from_nbt(t)?;
-    Some(EffectSpec {
-        effect: e.effect,
-        amplifier: e.details.amplifier,
-        duration: e.details.duration,
-        ambient: e.details.ambient,
-        visible: e.details.show_particles,
-        icon: e.details.show_icon,
-    })
+    Some(EffectSpec::of_details(e.effect, &e.details))
 }
 
 fn cost_tag(c: &ItemCost) -> Tag {
@@ -609,7 +592,11 @@ impl<P> Entity<P> {
             tag.insert("invulnerable_time".into(), Tag::Int(m.invulnerable_time));
         }
         tag.insert("Invulnerable".into(), Tag::from(m.invulnerable));
-        let effects: Vec<Tag> = self.mob_effects.iter().filter_map(effect_tag).collect();
+        let effects: Vec<Tag> = self
+            .mob_effects
+            .iter()
+            .map(|e| Tag::Compound(e.to_nbt()))
+            .collect();
         if !effects.is_empty() {
             tag.insert("active_effects".into(), Tag::List(effects));
         }
@@ -829,7 +816,7 @@ impl<P> Entity<P> {
             _ => {}
         }
         if let Some(Tag::List(list)) = tag.get("active_effects") {
-            for e in list.iter().filter_map(effect_of) {
+            for e in list.iter().filter_map(saved_effect) {
                 self.add_mob_effect(e);
             }
         }

@@ -98,13 +98,15 @@ pub(crate) fn write(e: &mut GameEntity, items: &[ItemStack], fx: &mut Vec<Effect
 
 /// Opens the horse inventory of a tamed mount.
 pub(crate) fn open(ctx: &mut PlayerCtx<'_, '_, '_>, mount: &GameEntity) -> bool {
+    let ridden_by_other = !mount.passengers.is_empty() && !mount.passengers.contains(&ctx.id);
+    !ridden_by_other && tamed(mount) && show(ctx, mount)
+}
+
+/// Opens the inventory of a mount without asking whether the player may.
+pub(crate) fn show(ctx: &mut PlayerCtx<'_, '_, '_>, mount: &GameEntity) -> bool {
     let Some(cols) = mount.mount_columns() else {
         return false;
     };
-    let ridden_by_other = !mount.passengers.is_empty() && !mount.passengers.contains(&ctx.id);
-    if ridden_by_other || !tamed(mount) {
-        return false;
-    }
     let Some(items) = read(mount) else {
         return false;
     };
@@ -165,25 +167,26 @@ pub(crate) fn interact(
 
 /// True while a mount menu may stay open.
 pub(crate) fn still_valid(ctx: &mut PlayerCtx<'_, '_, '_>, mount: i32, cols: usize) -> bool {
-    let Some(s) = ctx.shared.entities.published(mount).map(|p| p.read()) else {
-        return false;
-    };
+    in_reach(ctx, mount).is_some_and(|e| e.mount_columns() == Some(cols))
+}
+
+/// The living entity behind an open menu while the player can reach it.
+pub(crate) fn in_reach<'a>(ctx: &mut PlayerCtx<'_, '_, 'a>, target: i32) -> Option<&'a GameEntity> {
+    let s = ctx.shared.entities.published(target)?.read();
     if !s.alive || !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
-        return false;
+        return None;
     }
-    // Safe because the mount sits in a chunk of this lease and is not the player.
-    let Some(e) = (unsafe { ctx.shared.entities.get_unchecked(mount) }) else {
-        return false;
-    };
-    if e.removed || !e.is_alive() || e.mount_columns() != Some(cols) {
-        return false;
+    // Safe because the entity sits in a chunk of this lease and is not the player.
+    let e = unsafe { ctx.shared.entities.get_unchecked(target) }?;
+    if e.removed || !e.is_alive() {
+        return None;
     }
     // The entity interaction range plus four.
     let range = crate::survival::state(ctx.player)
         .map_or(3.0, |st| st.attrs.value("entity_interaction_range"))
         + 4.0;
     let eye = ctx.player.pos + magnetite_entity::Vec3::new(0.0, ctx.player.eye_height(), 0.0);
-    e.bbox().distance_sqr(eye) < range * range
+    (e.bbox().distance_sqr(eye) < range * range).then_some(&*e)
 }
 
 /// The open inventory key while riding a mount.

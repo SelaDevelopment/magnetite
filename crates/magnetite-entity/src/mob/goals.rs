@@ -2674,7 +2674,8 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             *next_attack = (*next_attack - 1).max(0);
             if *next_attack <= 0 && sees && within_reach(e, &t) {
                 *next_attack = *interval;
-                let dmg = e.m().x.attack + e.weapon_bonus();
+                e.sync_gear();
+                let dmg = e.m().x.attack;
                 swing_for_attack(e, fx);
                 let dmg = attack_animation(e, level, t.id, dmg, fx);
                 // The game deals the hit with the held weapon and its enchantments.

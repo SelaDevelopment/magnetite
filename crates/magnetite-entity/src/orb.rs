@@ -93,6 +93,7 @@ impl<P> Entity<P> {
 
     /// One orb tick, movement and aging. Merging and pickup are done by the game.
     pub fn tick_orb(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.age += 1;
         self.base_fluids(level);
         self.old_pos = self.pos;
         let b = self.bbox();

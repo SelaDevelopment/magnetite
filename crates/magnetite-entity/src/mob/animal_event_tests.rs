@@ -228,7 +228,8 @@ fn a_strider_shivers_away_from_lava() {
 fn only_mounts_with_chests_drop_them() {
     let chests = |e: &mut Entity<()>| {
         let mut out = Vec::new();
-        e.drop_mount_items(&mut out);
+        e.mount_loot(&mut out);
+        e.lose_mount_items();
         out.len()
     };
     let mut strider = mob("strider");
@@ -248,16 +249,15 @@ fn a_second_hit_only_counts_for_what_it_adds() {
     let mut pig = mob("pig");
     let hit = DamageSource::mob_attack(PLAYER, Vec3::ZERO);
     let mut strike = |size: f32| {
-        let ignored = pig.ignores_hit(&hit, size);
         let before = pig.mob().unwrap().health;
-        pig.hurt(&hit, size, 1, &mut Vec::new());
-        (ignored, before - pig.mob().unwrap().health)
+        let counted = pig.hurt(&hit, size, 1, &mut Vec::new());
+        (counted, before - pig.mob().unwrap().health)
     };
-    assert_eq!(strike(3.0), (false, 3.0));
-    assert_eq!(strike(3.0), (true, 0.0));
-    assert_eq!(strike(5.0), (false, 2.0));
-    assert_eq!(strike(90.0), (false, 5.0));
-    assert_eq!(strike(90.0), (true, 0.0), "it is dead");
+    assert_eq!(strike(3.0), (true, 3.0));
+    assert_eq!(strike(3.0), (false, 0.0));
+    assert_eq!(strike(5.0), (true, 2.0));
+    assert_eq!(strike(90.0), (true, 5.0));
+    assert_eq!(strike(90.0), (false, 0.0), "it is dead");
 }
 
 #[test]

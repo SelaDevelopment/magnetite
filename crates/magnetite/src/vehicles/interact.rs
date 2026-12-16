@@ -157,7 +157,14 @@ pub(crate) fn interact(
         Some(Ext::Boat(b)) => {
             let full = e.passengers.len() >= e.max_passengers();
             if b.chest && (sneaking || full) {
-                open_chest(lease, shared, id, p, target, out);
+                let mut ctx = PlayerCtx {
+                    lease,
+                    shared,
+                    id,
+                    player: p,
+                    out,
+                };
+                open_chest(&mut ctx, target);
             } else if ride_ok && b.out_of_control < 60.0 {
                 mount(out, id, target);
             }
@@ -169,7 +176,16 @@ pub(crate) fn interact(
             match kind {
                 Rideable if ride_ok && !e.is_vehicle() => mount(out, id, target),
                 Furnace => fuel_cart(e, p, name),
-                Chest | Hopper => open_chest(lease, shared, id, p, target, out),
+                Chest | Hopper => {
+                    let mut ctx = PlayerCtx {
+                        lease,
+                        shared,
+                        id,
+                        player: p,
+                        out,
+                    };
+                    open_chest(&mut ctx, target);
+                }
                 _ => {}
             }
             true
@@ -612,18 +628,30 @@ fn mount(out: &mut TileOut, passenger: i32, vehicle: i32) {
     }));
 }
 
-fn open_chest(
-    lease: &mut TileLease<'_>,
-    shared: &Shared<'_>,
-    id: i32,
-    p: &mut GameEntity,
-    target: i32,
-    out: &mut TileOut,
-) {
-    let Some(e) = grab(shared, lease, target) else {
+/// Opens the container of a vehicle or mount for a plugin.
+pub(crate) fn open_container(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
+    let Some(at) = ctx.shared.entities.published(target).map(|p| p.read()) else {
         return;
     };
-    crate::plugin_entity_ext::unpack(e, Some(p));
+    if !ctx.lease.covers(ChunkPos::new(at.chunk_x, at.chunk_z)) || target == ctx.id {
+        return;
+    }
+    // Safe because the entity sits in a chunk of this lease and is not the player.
+    let Some(e) = (unsafe { ctx.shared.entities.get_unchecked(target) }) else {
+        return;
+    };
+    if e.mount_columns().is_some() {
+        crate::mount_menu::show(ctx, e);
+    } else {
+        open_chest(ctx, target);
+    }
+}
+
+fn open_chest(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
+    let Some(e) = grab(ctx.shared, ctx.lease, target) else {
+        return;
+    };
+    crate::plugin_entity_ext::unpack(e, Some(ctx.player));
     let Some(items) = e.chest_items().cloned() else {
         return;
     };
@@ -639,14 +667,7 @@ fn open_chest(
         },
         Vec::new(),
     );
-    let mut ctx = PlayerCtx {
-        lease,
-        shared,
-        id,
-        player: p,
-        out,
-    };
-    crate::containers::open_entity_chest(&mut ctx, target, kind, title, items);
+    crate::containers::open_entity_chest(ctx, target, kind, title, items);
 }
 
 /// Items of a chest vehicle for an open menu.

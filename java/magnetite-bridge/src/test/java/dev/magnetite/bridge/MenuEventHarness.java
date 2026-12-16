@@ -283,7 +283,7 @@ final class MenuEventHarness extends BlockEventHarness {
             InventoryView view = steve.getOpenInventory();
             assertEquals(InventoryType.CRAFTING, view.getType());
             assertEquals(steve, view.getTopInventory().getHolder());
-            assertEquals(46, view.countSlots());
+            assertEquals(48, view.countSlots());
             steve.getInventory().setItem(39, new ItemStack(Material.STONE, 2));
             steve.getInventory().setItem(0, new ItemStack(Material.STONE, 3));
             steve.getInventory().setItem(40, new ItemStack(Material.STONE, 4));

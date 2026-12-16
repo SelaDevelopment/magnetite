@@ -1,12 +1,10 @@
 package dev.magnetite.bridge.tile;
 
 import dev.magnetite.bridge.inventory.MetaText;
-import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import net.kyori.adventure.text.Component;
 import org.bukkit.DyeColor;
 import org.bukkit.block.sign.Side;
@@ -36,7 +34,6 @@ final class SignText implements SignSide {
 
     private void set(String key, Object value) {
         tile.child(key()).put(key, value);
-        tile.changed();
     }
 
     private static void check(int index) {

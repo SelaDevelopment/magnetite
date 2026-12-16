@@ -212,11 +212,12 @@ fn write_spot(w: &mut WireWriter, c: Option<&Compound>, respawn: bool) {
         .unwrap_or("minecraft:overworld");
     w.int(1).str(dim).int(pos[0]).int(pos[1]).int(pos[2]);
     if respawn {
-        let angle = match c.get("angle") {
-            Some(Tag::Float(f)) => f64::from(*f),
-            _ => 0.0,
+        let turn = |key: &str| match c.get(key) {
+            Some(Tag::Float(f)) => Some(f64::from(*f)),
+            _ => None,
         };
-        w.double(angle);
+        w.double(turn("yaw").or_else(|| turn("angle")).unwrap_or(0.0));
+        w.double(turn("pitch").unwrap_or(0.0));
         w.int(i32::from(c.get("forced").and_then(Tag::as_i64) == Some(1)));
     }
 }

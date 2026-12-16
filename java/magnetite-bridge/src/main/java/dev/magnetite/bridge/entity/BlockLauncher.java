@@ -72,17 +72,19 @@ public record BlockLauncher(Block block) implements BlockProjectileSource {
                 nbt.put("Item", item);
             }
         }
-        Entity spawned = MagnetiteMob.spawn(at, launch.key(), Nbt.encode(nbt));
-        if (spawned == null) {
-            throw new IllegalStateException("Could not launch " + projectile.getSimpleName());
-        }
-        T out = (T) spawned;
-        if (velocity != null) {
-            out.setVelocity(velocity);
-        }
-        if (function != null) {
-            function.accept(out);
-        }
-        return out;
+        return HeldSpawn.spawn(() -> {
+            Entity spawned = MagnetiteMob.spawn(at, launch.key(), Nbt.encode(nbt));
+            if (spawned == null) {
+                throw new IllegalStateException("Could not launch " + projectile.getSimpleName());
+            }
+            return (T) spawned;
+        }, out -> {
+            if (velocity != null) {
+                out.setVelocity(velocity);
+            }
+            if (function != null) {
+                function.accept(out);
+            }
+        });
     }
 }

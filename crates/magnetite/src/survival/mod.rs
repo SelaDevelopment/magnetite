@@ -11,6 +11,7 @@ pub(crate) mod info;
 pub(crate) mod persist;
 pub(crate) mod rules;
 pub(crate) mod sleep;
+mod spot;
 pub(crate) mod xp;
 
 pub(crate) mod command;
@@ -18,18 +19,19 @@ pub(crate) mod orb;
 
 pub(crate) use consume::consume;
 pub(crate) use damage::{Hit, Striker, apply_queued as hurt_queued, hurt, knockback};
-pub(crate) use death::{respawn_player, respawn_position};
+pub(crate) use death::{NextLife, respawn_for, respawn_player};
 pub(crate) use effects::{ActiveEffect, add_effect, dig_speed_factor};
 pub(crate) use equip::attack_damage;
 pub(crate) use food::add_exhaustion;
 pub(crate) use persist::{load, save};
 pub(crate) use sleep::{SleepStatus, global_tick, set_spawn, sleep, wake, wake_up};
+pub(crate) use spot::Spot;
 pub(crate) use xp::give_experience_points;
 
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_command::GameMode;
-use magnetite_entity::{Attributes, Effect, Vec3};
+use magnetite_entity::{ADD_MULTIPLIED_TOTAL, Attributes, Effect, Modifier, Vec3};
 use magnetite_protocol::packets::play::{SetEntityData, SetExperience, SetHealth};
 use magnetite_protocol::types::{DataValue, MetaValue};
 use std::sync::Arc;
@@ -39,8 +41,10 @@ use std::sync::Arc;
 pub(crate) struct SpawnPoint {
     /// Block position of the bed or anchor.
     pub pos: [i32; 3],
-    /// Angle the player faces on respawn.
+    /// Yaw of the player on respawn.
     pub angle: f32,
+    /// Pitch of the player on respawn.
+    pub pitch: f32,
     /// Set by a command.
     pub forced: bool,
     /// Dimension index of the block.
@@ -129,6 +133,8 @@ pub(crate) struct PlayerState {
     pub sleep_ticks: i32,
     /// Block and world of the last death.
     pub last_death: Option<([i32; 3], u8)>,
+    /// Experience a listener chose for the next life.
+    pub next_life: Option<NextLife>,
     pub combat: Vec<CombatEntry>,
     /// Whether the player is in combat and since when.
     pub tracker: CombatStatus,
@@ -184,6 +190,7 @@ impl Default for PlayerState {
             sleeping: None,
             sleep_ticks: 0,
             last_death: None,
+            next_life: None,
             combat: Vec::new(),
             tracker: CombatStatus::default(),
             sent: Sent::default(),
@@ -259,6 +266,28 @@ pub(crate) fn resend_self_meta(e: &mut GameEntity) {
     if let Some(st) = state(e) {
         st.self_meta = all;
     }
+}
+
+/// Starts or stops the sprint of a player with its speed.
+pub(crate) fn set_sprinting(e: &mut GameEntity, on: bool) {
+    const SPEED: &str = "movement_speed";
+    const ID: &str = "minecraft:sprinting";
+    if let Some(p) = e.player_mut() {
+        p.sprinting = on;
+        p.host.set_flag(crate::host::flag::SPRINTING, on);
+        let attrs = &mut p.survival.attrs;
+        if on {
+            let faster = Modifier {
+                id: ID.into(),
+                amount: f64::from(0.3_f32),
+                op: ADD_MULTIPLIED_TOTAL,
+            };
+            attrs.add_modifier(SPEED, faster);
+        } else {
+            attrs.remove_modifier(SPEED, ID);
+        }
+    }
+    set_flag_bit(e, 3, on);
 }
 
 /// Sets or clears bits of the shared entity flags byte.
@@ -443,52 +472,127 @@ fn start(e: &mut GameEntity) {
     st.sent.xp.1 = -1;
 }
 
-// Plugins write health, food and experience in the shared record.
-fn adopt_plugin_writes(e: &mut GameEntity) {
+// Record fields the survival state keeps.
+const KEPT: [usize; 7] = {
     use crate::host::field;
+    [
+        field::HEALTH,
+        field::FOOD,
+        field::SATURATION,
+        field::EXHAUSTION,
+        field::LEVEL,
+        field::EXP,
+        field::TOTAL_EXP,
+    ]
+};
+
+// The kept fields as the record holds them.
+fn kept(st: &PlayerState) -> [i64; 7] {
+    let g = |v: f32| f64::from(v).to_bits() as i64;
+    [
+        g(st.health),
+        i64::from(st.food),
+        g(st.saturation),
+        g(st.exhaustion),
+        i64::from(st.xp_level),
+        g(st.xp_progress),
+        i64::from(st.xp_total),
+    ]
+}
+
+/// Fills a record with the values the player has now except those plugins wrote.
+pub(crate) fn live_record(e: &GameEntity, waits: u64, rec: &mut [i64]) {
+    let Some(st) = e.player().map(|p| &p.survival) else {
+        return;
+    };
+    for (f, v) in KEPT.into_iter().zip(kept(st)) {
+        if waits & 1 << f == 0 {
+            rec[f] = v;
+        }
+    }
+    rec[crate::host::field::MAX_HEALTH] = f64::from(st.max_health()).to_bits() as i64;
+}
+
+/// Takes the health, food and experience plugins wrote in the shared record.
+pub(crate) fn adopt_plugin_writes(e: &mut GameEntity) {
+    use crate::host::field;
+    use std::sync::atomic::Ordering;
     let Some(p) = e.player_mut() else {
         return;
     };
-    let rec = p.host.state.lock();
+    let written = p.host.written.swap(0, Ordering::Relaxed);
+    if written == 0 {
+        return;
+    }
+    let mut rec = p.host.state.lock();
     let st = &mut p.survival;
     let f = |v: i64| f64::from_bits(v as u64) as f32;
-    let cur = [
-        rec[field::HEALTH],
-        rec[field::FOOD],
-        rec[field::SATURATION],
-        rec[field::EXHAUSTION],
-        rec[field::LEVEL],
-        rec[field::EXP],
-        rec[field::TOTAL_EXP],
-    ];
-    if st.mirror[..7] == cur {
+    let wrote = |field: usize| written & 1 << field != 0;
+    if wrote(field::HEALTH) {
+        st.health = f(rec[field::HEALTH]).clamp(0.0, st.max_health());
+    }
+    if wrote(field::FOOD) {
+        st.food = rec[field::FOOD] as i32;
+    }
+    if wrote(field::SATURATION) {
+        st.saturation = f(rec[field::SATURATION]);
+    }
+    if wrote(field::EXHAUSTION) {
+        st.exhaustion = f(rec[field::EXHAUSTION]);
+    }
+    if wrote(field::LEVEL) {
+        st.xp_level = rec[field::LEVEL] as i32;
+    }
+    if wrote(field::EXP) {
+        st.xp_progress = f(rec[field::EXP]);
+    }
+    if wrote(field::TOTAL_EXP) {
+        st.xp_total = rec[field::TOTAL_EXP] as i32;
+    }
+    for (i, (field, v)) in KEPT.into_iter().zip(kept(st)).enumerate() {
+        if wrote(field) {
+            rec[field] = v;
+            st.mirror[i] = v;
+        }
+    }
+}
+
+/// Sends the health again even when it stayed the same. New experience waits for the tick.
+pub(crate) fn send_health(e: &mut GameEntity) {
+    let Some(st) = state(e) else {
         return;
+    };
+    let old = st.sent.xp;
+    st.sent.health = -1.0;
+    st.sent.xp = (st.xp_progress, st.xp_level, st.xp_total);
+    sync(e);
+    if let Some(st) = state(e) {
+        st.sent.xp = old;
     }
-    // Zero everywhere means the mirror was never written.
-    if st.mirror == [0; 8] {
-        st.mirror[..7].copy_from_slice(&cur);
-        return;
-    }
-    if st.mirror[0] != cur[0] {
-        st.health = f(cur[0]).clamp(0.0, st.max_health());
-    }
-    if st.mirror[1] != cur[1] {
-        st.food = cur[1].clamp(0, 20) as i32;
-    }
-    if st.mirror[2] != cur[2] {
-        st.saturation = f(cur[2]).max(0.0);
-    }
-    if st.mirror[3] != cur[3] {
-        st.exhaustion = f(cur[3]).max(0.0);
-    }
-    if st.mirror[4] != cur[4] {
-        st.xp_level = cur[4] as i32;
-    }
-    if st.mirror[5] != cur[5] {
-        st.xp_progress = f(cur[5]).clamp(0.0, 1.0);
-    }
-    if st.mirror[6] != cur[6] {
-        st.xp_total = cur[6] as i32;
+}
+
+/// True for an entity that makes no sounds.
+pub(crate) fn is_silent(e: &GameEntity) -> bool {
+    let slot = magnetite_data::entity_data::entity::DATA_SILENT.index;
+    matches!(e.meta.get(slot), Some(MetaValue::Boolean(true)))
+}
+
+/// A random pitch around the usual voice of a player.
+pub(crate) fn voice_pitch(e: &mut GameEntity) -> f32 {
+    (e.rng.next_float() - e.rng.next_float()) * 0.2 + 1.0
+}
+
+// A sound of a player for everyone else. Its own client plays it too.
+fn play(e: &GameEntity, name: &str, pitch: f32, fx: &mut Vec<Effect>) {
+    let seed = i64::from(e.id);
+    if let Some(packet) =
+        magnetite_entity::sound_packet(name, magnetite_entity::PLAYERS, e.pos, 1.0, pitch, seed)
+    {
+        fx.push(Effect::SoundExcept {
+            pos: e.pos,
+            packet,
+            player: e.id,
+        });
     }
 }
 
@@ -553,29 +657,20 @@ pub(crate) fn sync(e: &mut GameEntity) {
     let level_change = (st.started && st.sent.xp.1 >= 0 && st.sent.xp.1 != now.xp.1)
         .then_some((st.sent.xp.1, now.xp.1));
     st.sent = now;
-    let g = |v: f32| (v as f64).to_bits() as i64;
-    let rec = [
-        g(st.health),
-        st.food as i64,
-        g(st.saturation),
-        g(st.exhaustion),
-        st.xp_level as i64,
-        g(st.xp_progress),
-        st.xp_total as i64,
-    ];
-    let max = st.max_health();
-    if st.mirror[..7] != rec || st.mirror[7] != g(max) {
+    let rec = kept(st);
+    let max = f64::from(st.max_health()).to_bits() as i64;
+    if st.mirror[..7] != rec || st.mirror[7] != max {
         st.mirror[..7].copy_from_slice(&rec);
-        st.mirror[7] = g(max);
+        st.mirror[7] = max;
         let mut r = p.host.state.lock();
-        r[field::HEALTH] = rec[0];
-        r[field::MAX_HEALTH] = g(max);
-        r[field::FOOD] = rec[1];
-        r[field::SATURATION] = rec[2];
-        r[field::EXHAUSTION] = rec[3];
-        r[field::LEVEL] = rec[4];
-        r[field::EXP] = rec[5];
-        r[field::TOTAL_EXP] = rec[6];
+        r[field::MAX_HEALTH] = max;
+        let waits = p.host.written.load(std::sync::atomic::Ordering::Relaxed);
+        for (f, v) in KEPT.into_iter().zip(rec) {
+            // A value a plugin just wrote stays for the player to take.
+            if waits & 1 << f == 0 {
+                r[f] = v;
+            }
+        }
     }
     flush_self_meta(e);
     // Fired once the record holds the new level.

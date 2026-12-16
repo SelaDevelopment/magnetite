@@ -74,6 +74,9 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         let used = player::held(ctx.player, hand).item;
         let held = player::held(ctx.player, hand);
         let denied = crate::plugin_events::right_click(ctx.id, hand, &held, Some((pos, face)));
+        crate::plugins::adopt(ctx);
+        crate::plugins::adopt_block(ctx, pos);
+        let held = player::held(ctx.player, hand);
         super::click::told(ctx.player, pos, hand, &held, denied.item);
         let block = {
             let lvl = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
@@ -558,12 +561,26 @@ fn place_block_item(
         old: level.block(at),
     });
     let (hand, held) = (uctx.hand, &uctx.item);
-    if crate::plugin_events::block_place(m.id, &block, other.as_ref(), clicked, hand, held) {
+    let (host, dim) = (shared.host, shared.world.dim);
+    let shown: Vec<_> = [Some(&block), other.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|b| (b.at, b.new))
+        .collect();
+    let refused = host.show_blocks(dim, &shown, || {
+        crate::plugin_events::block_place(m.id, &block, other.as_ref(), clicked, hand, held)
+    });
+    if refused {
+        // The old blocks come back whatever a listener made of them.
+        for (pos, _) in shown {
+            host.written_blocks(dim, pos);
+        }
         return UseResult::Fail;
     }
     if !set_block(level, at, state, flags::ALL_IMMEDIATE) {
         return UseResult::Fail;
     }
+    crate::plugins::adopt_writes(host, dim, level, at);
     let mut placed = level.block(at);
     if block_id(placed) == block_id(state) {
         if let Some(ComponentValue::BlockState(props)) =

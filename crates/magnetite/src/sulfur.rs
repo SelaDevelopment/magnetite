@@ -152,13 +152,7 @@ fn bucket_pickup(
         crate::mobs::set_slot(p, selected, bucket.clone());
     } else {
         crate::mobs::set_slot(p, selected, left);
-        let rest = crate::containers::give(p, bucket.clone());
-        if !rest.is_empty() {
-            let at = Vec3::new(p.pos.x, p.pos.y + p.eye_height() - 0.3, p.pos.z);
-            let it =
-                magnetite_entity::new_item(0, at, rest, None, 40, magnetite_entity::entity_rng());
-            fx.push(Effect::Spawn(Box::new(it)));
-        }
+        crate::containers::give_or_toss(p, bucket.clone(), fx);
     }
     crate::advancements::fire(p, "minecraft:filled_bucket", || {
         vec![(

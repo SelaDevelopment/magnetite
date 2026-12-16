@@ -45,6 +45,7 @@ pub fn melee_freeze(attacker: i32, target: i32) -> Option<Effect> {
             ambient: false,
             visible: true,
             icon: true,
+            hidden: None,
         },
         scale: 1.0,
         source: Some(attacker),

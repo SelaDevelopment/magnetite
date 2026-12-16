@@ -177,7 +177,7 @@ final class PlayerHooks {
         Location spot = to == null ? at : to;
         out.i32(spot.getWorld() instanceof MagnetiteWorld w ? w.rustId() : 0);
         EventIn.dbl(EventIn.dbl(EventIn.dbl(out, spot.getX()), spot.getY()), spot.getZ());
-        EventIn.dbl(out, spot.getYaw()).i32(event.isForced() ? 1 : 0);
+        EventIn.dbl(EventIn.dbl(out, spot.getYaw()), spot.getPitch()).i32(event.isForced() ? 1 : 0);
         return out.text(text == null ? "" : Text.toJson(text)).toBytes();
     }
 

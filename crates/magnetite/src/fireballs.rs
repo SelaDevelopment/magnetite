@@ -141,6 +141,7 @@ impl Game {
                 ambient: false,
                 visible: true,
                 icon: true,
+                hidden: None,
             },
             scale: 1.0,
             source: owner.or(Some(hit.skull)),

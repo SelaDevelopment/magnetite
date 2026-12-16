@@ -39,9 +39,6 @@ public abstract class TileAccess {
     /** Returns the block entity data of the state. */
     protected abstract Map<String, Object> data();
 
-    /** Marks the data changed. */
-    protected abstract void changed();
-
     /** Returns the block data of the state. */
     protected abstract BlockData block();
 
@@ -116,7 +113,6 @@ public abstract class TileAccess {
         } else {
             data().put(key, value);
         }
-        changed();
     }
 
     final int number(String key, int fallback) {

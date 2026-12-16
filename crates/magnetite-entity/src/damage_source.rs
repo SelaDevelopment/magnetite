@@ -18,6 +18,12 @@ pub struct HitNote {
     pub tamer: Option<i32>,
     /// A shulker bullet dealt the hit.
     pub bullet: bool,
+    /// A critical hit.
+    pub crit: bool,
+    /// No raised item stops the hit.
+    pub pierces: bool,
+    /// The hit pushes players even without damage.
+    pub pushes: bool,
 }
 
 /// Bukkit causes that a damage type alone does not tell.

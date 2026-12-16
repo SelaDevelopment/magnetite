@@ -9,8 +9,7 @@ use magnetite_block::blocks::{blow_up_bed, is_bed, is_straw_bed};
 use magnetite_command::GameMode;
 use magnetite_command::server::changed;
 use magnetite_data::entity_data::living_entity;
-use magnetite_entity::mob::brain::bed_exit;
-use magnetite_entity::{Aabb, BlockView, Effect, GameOp, Vec3, mth};
+use magnetite_entity::{Aabb, BlockView, Effect, GameOp, Vec3, mth, player_type};
 use magnetite_protocol::packets::play::{Animate, SystemChat};
 use magnetite_protocol::types::{BlockPos, MetaValue};
 use magnetite_text::Component;
@@ -152,6 +151,11 @@ impl BedRule {
         };
         Some(Component::translate(key, vec![]))
     }
+}
+
+/// Whether a bed in a dimension still works as a respawn point.
+pub(crate) fn keeps_spawn(dim: u8, bed: u32, sky_darken: i32) -> bool {
+    BedRule::of(dim, bed).spawn.holds(is_dark(dim, sky_darken))
 }
 
 fn is_dark(dim: u8, sky_darken: i32) -> bool {
@@ -347,9 +351,11 @@ pub(crate) fn wake(e: &mut GameEntity, fx: &mut Vec<Effect>) {
 /// Sets the respawn point to a bed or anchor.
 pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], cause: &str) {
     let dim = ctx.player.dim;
+    let bed = cause == "BED";
     let new = SpawnPoint {
         pos,
-        angle: ctx.player.yaw,
+        angle: if bed { ctx.player.yaw } else { 0.0 },
+        pitch: if bed { ctx.player.pitch } else { 0.0 },
         forced: false,
         dim,
     };
@@ -553,7 +559,7 @@ impl Game {
             }
             let facing = magnetite_block::state::prop(s, "facing").unwrap_or("north");
             let at = self
-                .view_blocks(|v| bed_exit(v, bed, facing, yaw))
+                .find_standing(player_type(), |s| s.beside_bed(bed, facing, yaw))
                 .unwrap_or_else(|| {
                     Vec3::new(
                         f64::from(bed[0]) + 0.5,

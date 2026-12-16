@@ -1,10 +1,12 @@
 package dev.magnetite.bridge.world;
 
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.HeldSpawn;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.SpawnTypes;
 import dev.magnetite.bridge.generator.GenEntity;
@@ -104,6 +106,8 @@ import org.bukkit.entity.SpawnCategory;
 import org.bukkit.entity.SpectralArrow;
 import org.bukkit.entity.Trident;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.world.ClockTimeSkipEvent;
+import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
@@ -468,11 +472,8 @@ public final class MagnetiteWorld extends CraftWorld {
 
     private <T extends Entity> T spawnAs(Location location, Class<T> cls,
             CreatureSpawnEvent.SpawnReason reason, boolean randomizeData, @Nullable Consumer<? super T> function) {
-        T entity = cls.cast(spawnEntity(location, SpawnTypes.of(cls), reason, randomizeData));
-        if (function != null) {
-            function.accept(entity);
-        }
-        return entity;
+        Supplier<T> make = () -> cls.cast(spawnEntity(location, SpawnTypes.of(cls), reason, randomizeData));
+        return function == null ? make.get() : HeldSpawn.spawn(make, function);
     }
 
     @Override
@@ -717,15 +718,18 @@ public final class MagnetiteWorld extends CraftWorld {
         tag.put("Motion", List.of(r.nextDouble() * 0.2 - 0.1, 0.2, r.nextDouble() * 0.2 - 0.1));
         Location at = location.clone();
         at.setWorld(this);
-        if (!(MagnetiteMob.spawn(at, "minecraft:item",
-                Nbt.encode(tag)) instanceof Item dropped)) {
-            throw new IllegalArgumentException("Cannot drop " + item);
-        }
-        dropped.setItemStack(item);
-        if (function != null) {
-            function.accept(dropped);
-        }
-        return dropped;
+        return HeldSpawn.spawn(() -> {
+            if (!(MagnetiteMob.spawn(at, "minecraft:item",
+                    Nbt.encode(tag)) instanceof Item dropped)) {
+                throw new IllegalArgumentException("Cannot drop " + item);
+            }
+            return dropped;
+        }, dropped -> {
+            dropped.setItemStack(item);
+            if (function != null) {
+                function.accept(dropped);
+            }
+        });
     }
 
     // Natural drops land at a random spot within a quarter block of the center.
@@ -1136,13 +1140,17 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public Chunk getChunkAt(int x, int z) {
-        SyncLoadFinder.check(this, x, z);
+        if (ServerThread.isCurrent()) {
+            loadChunk(x, z, true);
+        } else {
+            SyncLoadFinder.check(this, x, z);
+        }
         return new MagnetiteChunk(this, x, z);
     }
 
     @Override
     public Chunk getChunkAt(int x, int z, boolean generate) {
-        return getChunkAt(x, z);
+        return generate ? getChunkAt(x, z) : new MagnetiteChunk(this, x, z);
     }
 
     @Override
@@ -1207,7 +1215,7 @@ public final class MagnetiteWorld extends CraftWorld {
         List<Chunk> out = new ArrayList<>();
         if (r.ok()) {
             for (int[] c : LevelCalls.pairs(r.reader())) {
-                out.add(getChunkAt(c[0], c[1]));
+                out.add(new MagnetiteChunk(this, c[0], c[1]));
             }
         }
         return out;
@@ -1491,43 +1499,44 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public long getFullTime() {
+        if (getDefaultClock() == null) {
+            return 0;
+        }
         long[] info = info();
-        return info != null ? info[Abi.WORLD_FULL_TIME] : ticks.getAsLong() + timeOffset;
+        return info != null ? info[Abi.WORLD_DAY_TIME] : ticks.getAsLong() + timeOffset;
     }
 
     @Override
     public void setFullTime(long time) {
-        timeOffset = time - ticks.getAsLong();
-        setInfo(Abi.WORLD_FULL_TIME, time);
+        WorldClock clock = getDefaultClock();
+        if (clock == null) {
+            throw new IllegalArgumentException("Cannot set time in world without world clock");
+        }
+        setFullTime(clock, time);
     }
 
     @Override
     public long getGameTime() {
-        return getFullTime();
+        long[] info = info();
+        return info != null ? info[Abi.WORLD_FULL_TIME] : ticks.getAsLong();
     }
 
     @Override
     public long getTime() {
-        long[] info = info();
-        return Math.floorMod(info != null ? info[Abi.WORLD_DAY_TIME] : getFullTime(), 24000L);
+        return Math.floorMod(getFullTime(), 24000L);
     }
 
     @Override
     public void setTime(long time) {
-        long[] info = info();
-        if (info != null) {
-            long day = info[Abi.WORLD_DAY_TIME];
-            setInfo(Abi.WORLD_DAY_TIME, day - Math.floorMod(day, 24000L) + time);
-            return;
-        }
         long full = getFullTime();
-        setFullTime(full - Math.floorMod(full, 24000L) + time);
+        setFullTime(full + Math.floorMod(time - full, 24000L));
     }
 
     @Override
     public boolean isDayTime() {
         long time = getTime();
-        return time < 12300 || time > 23850;
+        return environment != Environment.NETHER && environment != Environment.THE_END
+                && (time < 12300 || time > 23850);
     }
 
     // 1 rain and 2 thunder.
@@ -2388,14 +2397,23 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public long getFullTime(WorldClock clock) {
         ownClock(clock);
-        long[] info = info();
-        return info != null ? info[Abi.WORLD_DAY_TIME] : getFullTime();
+        return getFullTime();
     }
 
     @Override
     public void setFullTime(WorldClock clock, long time) {
         ownClock(clock);
-        setInfo(Abi.WORLD_DAY_TIME, time);
+        Preconditions.checkArgument(time >= 0, "time cannot be negative, was %s", time);
+        long now = getFullTime();
+        TimeSkipEvent event = new TimeSkipEvent(this, clock, ClockTimeSkipEvent.SkipReason.CUSTOM, time - now);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return;
+        }
+        long next = Math.max(0, now + event.getSkipAmount());
+        timeOffset = next - ticks.getAsLong();
+        // Every world shares this clock.
+        Native.setWorldInfo(0, Abi.WORLD_DAY_TIME, next);
     }
 
     @Override
