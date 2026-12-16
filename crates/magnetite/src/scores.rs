@@ -2,7 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use crate::names::Look;
-use magnetite_command::score::Scoreboard;
+use magnetite_command::score::{Change, Scoreboard};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -25,13 +25,6 @@ pub(crate) struct Following {
     /// What they follow.
     pub watch: Option<Arc<Watch>>,
     teams: u64,
-}
-
-// A change an objective has to see.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Change {
-    Add(i32),
-    Set(i32),
 }
 
 // The values of a player as of its last tick.
@@ -142,6 +135,7 @@ impl Game {
     pub(crate) fn settle_scores(&mut self) {
         let board = &self.world.cmd.scoreboard;
         let follows = board.objectives.values().map(|o| o.criteria.as_str());
+        let follows = follows.chain(board.followed.iter().map(String::as_str));
         let follows = follows.filter(|c| !matches!(*c, "dummy" | "trigger"));
         if !follows.clone().eq(self.following.criteria.iter()) {
             self.following.criteria = follows.map(str::to_owned).collect();
@@ -171,14 +165,11 @@ impl Game {
             let board = &mut self.world.cmd.scoreboard;
             for (key, change) in tally.stats.drain(..) {
                 if let Some(criteria) = watch.stats.get(&key) {
-                    board.for_criteria(criteria, name, |old| match change {
-                        Change::Add(n) => old.wrapping_add(n),
-                        Change::Set(n) => n,
-                    });
+                    board.for_criteria(criteria, name, change);
                 }
             }
             for (i, value) in tally.values.drain(..) {
-                board.for_criteria(VALUES[i], name, |_| value);
+                board.for_criteria(VALUES[i], name, Change::Set(value));
             }
         }
     }
@@ -213,5 +204,5 @@ fn look_of(board: &Scoreboard, name: &str) -> Option<Arc<Look>> {
 
 /// Adds one to the score of a holder in every objective with a criteria.
 pub(crate) fn count(board: &mut Scoreboard, criteria: &str, holder: &str) {
-    board.for_criteria(criteria, holder, |old| old.wrapping_add(1));
+    board.for_criteria(criteria, holder, Change::Add(1));
 }

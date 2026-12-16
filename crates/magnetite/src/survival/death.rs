@@ -574,10 +574,12 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     p.awaiting_teleport = Some(p.next_teleport);
     p.loading = crate::player_events::LOADING_TICKS;
     drop_arrows(e);
+    // A vanilla respawn makes a new player entity.
+    e.age = 0;
+    e.birth.lived = 0;
     let Some(p) = e.player_mut() else {
         return;
     };
-    // A vanilla respawn makes a new player entity.
     p.stats.tally.renew();
     p.plugin = crate::plugin_player::respawned(&p.plugin);
     let link = p.link.clone();

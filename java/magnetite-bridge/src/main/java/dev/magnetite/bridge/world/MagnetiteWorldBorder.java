@@ -19,7 +19,7 @@ public final class MagnetiteWorldBorder extends AbstractWorldBorder {
     private double size = MAX_SIZE;
     private double damageBuffer = 5;
     private double damageAmount = 0.2;
-    private int warningTime = 15;
+    private int warningTicks = 300;
     private int warningDistance = 5;
     private final boolean remote;
 
@@ -52,7 +52,7 @@ public final class MagnetiteWorldBorder extends AbstractWorldBorder {
         damageAmount = d(in);
         damageBuffer = d(in);
         warningDistance = (int) d(in);
-        warningTime = (int) d(in) / 20;
+        warningTicks = (int) d(in);
     }
 
     private static double d(Wire.Reader in) {
@@ -156,12 +156,12 @@ public final class MagnetiteWorldBorder extends AbstractWorldBorder {
     @Override
     public synchronized int getWarningTimeTicks() {
         pull();
-        return warningTime * 20;
+        return warningTicks;
     }
 
     @Override
     public synchronized void setWarningTimeTicks(int ticks) {
-        warningTime = ticks / 20;
+        warningTicks = ticks;
         push(6, ticks, 0);
     }
 

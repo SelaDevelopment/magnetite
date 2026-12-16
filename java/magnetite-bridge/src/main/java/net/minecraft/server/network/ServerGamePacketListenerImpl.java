@@ -30,6 +30,11 @@ public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl
         player.getBukkitEntity().kick(PaperAdventure.asAdventure(reason));
     }
 
+    /** Takes the player out of the game and back to the configuration phase. */
+    public void switchToConfig() {
+        player.getBukkitEntity().getConnection().reenterConfiguration();
+    }
+
     @Override
     protected GameProfile playerProfile() {
         return player.getGameProfile();

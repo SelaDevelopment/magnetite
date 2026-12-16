@@ -16,6 +16,7 @@ pub(crate) mod sub {
 /// Pack sources in the order of the Paper DatapackSource constants.
 mod source {
     pub const BUILT_IN: i32 = 1;
+    pub const FEATURE: i32 = 2;
     pub const WORLD: i32 = 3;
 }
 
@@ -31,6 +32,12 @@ const GAME_FORMAT: (i32, i32) = magnetite_data::version::DATA_PACK_FORMAT;
 /// The last data pack format without minor versions.
 const LAST_PRE_MINOR: i32 = 81;
 const VANILLA: &str = "vanilla";
+/// The experiments of the game. Magnetite cannot turn them on.
+const EXPERIMENTS: [&str; 3] = [
+    "minecart_improvements",
+    "redstone_experiments",
+    "trade_rebalance",
+];
 
 fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
     r.str().map(str::to_owned).ok_or(-1)
@@ -184,6 +191,15 @@ fn write_pack(g: &Game, id: &str, on: bool, w: &mut WireWriter) {
             .int(compat::COMPATIBLE)
             .int(1)
             .str("minecraft:vanilla");
+    } else if EXPERIMENTS.contains(&id) {
+        let text = |part: &str| serde_json::json!({ "translate": format!("dataPack.{id}.{part}") });
+        w.str(&text("name").to_string())
+            .str(&text("description").to_string())
+            .int(source::FEATURE)
+            .int(0)
+            .int(compat::COMPATIBLE)
+            .int(1)
+            .str(&format!("minecraft:{id}"));
     } else {
         let meta = magnetite_command::datapack::read_meta(&g.store.root.join("datapacks"), id);
         let name = id.strip_prefix("file/").unwrap_or(id);
@@ -223,6 +239,7 @@ impl GameHost {
                 let on = enabled(g);
                 let mut all = available(g);
                 all.push(VANILLA.to_owned());
+                all.extend(EXPERIMENTS.map(str::to_owned));
                 // The repository lists its packs by id.
                 all.sort();
                 w.int(all.len() as i32);
@@ -366,7 +383,7 @@ mod tests {
         call(sub::REFRESH, &|_| {});
         let out = call(sub::LIST, &|_| {});
         let mut r = WireReader::new(&out);
-        assert_eq!(r.int(), Some(2));
+        assert_eq!(r.int(), Some(5));
         assert_eq!(r.str(), Some("file/demo"));
         assert_eq!(r.str(), Some(r#"{"text":"demo"}"#));
         assert!(r.str().unwrap().contains("Demo"));

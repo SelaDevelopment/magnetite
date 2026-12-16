@@ -127,10 +127,28 @@ pub fn added<P>(e: &Entity<P>) {
     });
 }
 
+/// Tells plugins why an entity goes away.
+pub fn gone<P>(e: &mut Entity<P>, why: crate::Gone) {
+    if let Some(cause) = why.cause().filter(|_| hooks::listening(ids::ENTITY_REMOVE)) {
+        // The entity still counts as valid while plugins hear about it.
+        let removed = std::mem::take(&mut e.removed);
+        let (id, kind, pos) = (e.id, e.kind.name, e.pos.to_array());
+        crate::lend(e, || {
+            hooks::fire(ids::ENTITY_REMOVE, |p| {
+                p.entity(id, kind, pos).str(cause);
+            })
+        });
+        e.removed = removed;
+    }
+}
+
 /// Tells plugins that an entity is about to leave the world of this thread.
-pub fn removed<P>(e: &Entity<P>) {
-    hooks::fire(ids::REMOVE_FROM_WORLD, |p| {
-        p.who(e);
+pub fn removed<P>(e: &mut Entity<P>) {
+    let (id, kind, pos) = (e.id, e.kind.name, e.pos.to_array());
+    crate::lend(e, || {
+        hooks::fire(ids::REMOVE_FROM_WORLD, |p| {
+            p.entity(id, kind, pos);
+        })
     });
 }
 

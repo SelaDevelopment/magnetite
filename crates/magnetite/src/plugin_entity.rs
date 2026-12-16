@@ -930,6 +930,9 @@ pub(crate) mod recipe {
 /// Marks a predicate choice in recipe descriptions.
 const PREDICATE: i32 = i32::MIN;
 
+/// Marks a choice of an item tag in recipe descriptions.
+const TAG: i32 = i32::MIN + 1;
+
 /// Tests a stack against a plugin predicate recipe choice.
 pub(crate) fn predicate_choice(id: i32, s: &magnetite_protocol::types::ItemStack) -> bool {
     crate::plugin_events::fire(magnetite_jvm::events::RECIPE_CHOICE, |w| {
@@ -958,15 +961,18 @@ pub(crate) fn ingredient(w: &mut WireWriter, i: &magnetite_inventory::Ingredient
         }
         return;
     }
-    w.int(i.ids.len() as i32);
-    for id in &i.ids {
+    if let Some(tag) = &i.tag {
+        w.int(TAG).str(tag);
+    }
+    w.int(i.listed.len() as i32);
+    for id in &i.listed {
         w.int(*id);
     }
 }
 
 // Describes a recipe, its kind, result, group and category.
 fn describe(r: &magnetite_inventory::Recipe, w: &mut WireWriter) {
-    use magnetite_inventory::recipe::Kind;
+    use magnetite_inventory::recipe::{Kind, Special};
     let kind = match &r.kind {
         Kind::Shaped(_) => 0,
         Kind::Shapeless(_) => 1,
@@ -978,7 +984,16 @@ fn describe(r: &magnetite_inventory::Recipe, w: &mut WireWriter) {
         Kind::Special(..) => 7,
     };
     w.int(kind);
-    crate::plugin_events::item(w, &r.result);
+    // Most special recipes make their result from the grid.
+    let made = match &r.kind {
+        Kind::Special(s, _) => !matches!(s, Special::Dye | Special::Imbue),
+        _ => false,
+    };
+    if made {
+        crate::plugin_events::item(w, &magnetite_protocol::types::ItemStack::empty());
+    } else {
+        crate::plugin_events::item(w, &r.result);
+    }
     w.str(&r.group).str(&r.category);
     match &r.kind {
         Kind::Shaped(s) => {

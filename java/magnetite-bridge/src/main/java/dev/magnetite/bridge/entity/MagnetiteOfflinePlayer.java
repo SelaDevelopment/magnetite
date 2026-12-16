@@ -53,7 +53,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
             return online.getName();
         }
         OfflinePlayerStore.Known known = store.known(uuid);
-        return known == null ? null : known.name;
+        return known == null ? PlayTimes.of(uuid).name() : known.name;
     }
 
     @Override
@@ -73,35 +73,27 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
 
     @Override
     public boolean hasPlayedBefore() {
-        OfflinePlayerStore.Known known = store.known(uuid);
-        return known != null && known.played;
+        return PlayTimes.of(uuid).returning();
     }
 
     @Override
     public long getFirstPlayed() {
-        OfflinePlayerStore.Known known = store.known(uuid);
-        return known == null ? 0 : known.firstPlayed;
+        return PlayTimes.of(uuid).first();
     }
 
     @Override
     public long getLastPlayed() {
-        OfflinePlayerStore.Known known = store.known(uuid);
-        return known == null ? 0 : known.lastPlayed;
+        return PlayTimes.of(uuid).last();
     }
 
     @Override
     public long getLastLogin() {
-        OfflinePlayerStore.Known known = store.known(uuid);
-        return known == null ? 0 : known.lastLogin;
+        return PlayTimes.of(uuid).login();
     }
 
     @Override
     public long getLastSeen() {
-        if (isOnline()) {
-            return System.currentTimeMillis();
-        }
-        OfflinePlayerStore.Known known = store.known(uuid);
-        return known == null ? 0 : known.lastSeen;
+        return PlayTimes.of(uuid).seen();
     }
 
     @Override
@@ -142,7 +134,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
     @Override
     public @Nullable Location getLocation() {
         Player online = server.getPlayer(uuid);
-        return online == null ? null : online.getLocation();
+        return online == null ? PlayTimes.of(uuid).place() : online.getLocation();
     }
 
     // The saved respawn point and death spot.
@@ -228,12 +220,12 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
 
     @Override
     public int getStatistic(Statistic statistic, Material material) {
-        return Statistics.get(target(), statistic, material, null);
+        return Statistics.get(target(), statistic, Statistics.given(material), null);
     }
 
     @Override
     public int getStatistic(Statistic statistic, EntityType entityType) {
-        return Statistics.get(target(), statistic, null, entityType);
+        return Statistics.get(target(), statistic, null, Statistics.given(entityType));
     }
 
     @Override
@@ -243,12 +235,12 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
 
     @Override
     public void setStatistic(Statistic statistic, Material material, int newValue) {
-        Statistics.set(target(), statistic, material, null, newValue);
+        Statistics.set(target(), statistic, Statistics.given(material), null, newValue);
     }
 
     @Override
     public void setStatistic(Statistic statistic, EntityType entityType, int newValue) {
-        Statistics.set(target(), statistic, null, entityType, newValue);
+        Statistics.set(target(), statistic, null, Statistics.given(entityType), newValue);
     }
 
     @Override
@@ -263,23 +255,23 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
 
     @Override
     public void incrementStatistic(Statistic statistic, Material material) {
-        Statistics.add(target(), statistic, material, null, 1);
+        Statistics.add(target(), statistic, Statistics.given(material), null, 1);
     }
 
     @Override
     public void incrementStatistic(Statistic statistic, Material material, int amount) {
-        Statistics.add(target(), statistic, material, null, amount);
+        Statistics.add(target(), statistic, Statistics.given(material), null, amount);
     }
 
     @Override
     public void incrementStatistic(Statistic statistic, EntityType entityType) {
-        Statistics.add(target(), statistic, null, entityType, 1);
+        Statistics.add(target(), statistic, null, Statistics.given(entityType), 1);
     }
 
     @Override
     public void incrementStatistic(Statistic statistic, EntityType entityType,
             int amount) {
-        Statistics.add(target(), statistic, null, entityType, amount);
+        Statistics.add(target(), statistic, null, Statistics.given(entityType), amount);
     }
 
     @Override

@@ -20,7 +20,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -61,12 +60,6 @@ public final class OfflinePlayerStore {
     static final class Known {
         final UUID uuid;
         volatile String name;
-        volatile long firstPlayed;
-        volatile long lastPlayed;
-        volatile long lastLogin;
-        volatile long lastSeen;
-        volatile boolean played;
-        volatile boolean returning;
 
         Known(UUID uuid, String name) {
             this.uuid = uuid;
@@ -91,14 +84,14 @@ public final class OfflinePlayerStore {
             // The most recent entry comes last.
             for (int i = cached.size() - 1; i >= 0; i--) {
                 NameCache.Account account = cached.get(i);
-                remember(account.id(), account.name()).played = true;
+                remember(account.id(), account.name());
             }
         } else {
             for (JsonObject entry : read(new File(folder, "usercache.json"), logger)) {
                 UUID uuid = uuid(entry);
                 String name = string(entry, "name");
                 if (uuid != null && name != null) {
-                    remember(uuid, name).played = true;
+                    remember(uuid, name);
                 }
             }
         }
@@ -171,25 +164,7 @@ public final class OfflinePlayerStore {
 
     /** Records a join. */
     public void join(UUID uuid, String name) {
-        long now = System.currentTimeMillis();
-        Known known = remember(uuid, name);
-        known.returning = known.played;
-        known.played = true;
-        if (known.firstPlayed == 0) {
-            known.firstPlayed = now;
-        }
-        known.lastLogin = now;
-        known.lastSeen = now;
-    }
-
-    /** Records a quit. */
-    public void quit(UUID uuid) {
-        Known known = byUuid.get(uuid);
-        if (known != null) {
-            long now = System.currentTimeMillis();
-            known.lastPlayed = now;
-            known.lastSeen = now;
-        }
+        remember(uuid, name);
     }
 
     @Nullable Known known(UUID uuid) {
@@ -242,15 +217,9 @@ public final class OfflinePlayerStore {
         return wrappers.computeIfAbsent(uuid, id -> new MagnetiteOfflinePlayer(server, this, id));
     }
 
-    /** Returns every account that played on this server. */
-    public Collection<MagnetiteOfflinePlayer> all() {
-        List<MagnetiteOfflinePlayer> out = new ArrayList<>();
-        for (Known known : byUuid.values()) {
-            if (known.played) {
-                out.add(get(known.uuid, null));
-            }
-        }
-        return out;
+    /** Returns every account with a save. */
+    public List<UUID> saved() {
+        return PlayTimes.saved();
     }
 
     // Account lists

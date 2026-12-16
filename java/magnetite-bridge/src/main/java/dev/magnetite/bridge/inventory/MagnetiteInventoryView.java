@@ -1,5 +1,11 @@
 package dev.magnetite.bridge.inventory;
 
+import com.google.common.base.Preconditions;
+import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.server.Text;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -17,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 public class MagnetiteInventoryView implements InventoryView {
 
     private static final AtomicInteger TOKENS = new AtomicInteger();
+    private static final int OP_TITLE = 15;
 
     private final HumanEntity player;
     private final Inventory top;
@@ -110,13 +117,31 @@ public class MagnetiteInventoryView implements InventoryView {
         Inventory inv = getInventory(slot);
         if (inv != null) {
             inv.setItem(convertSlot(slot), item);
+        } else if (item != null && !item.isEmpty()) {
+            player.dropItem(item, false, null);
         }
     }
 
     @Override
     public @Nullable ItemStack getItem(int slot) {
         Inventory inv = getInventory(slot);
-        return inv == null ? null : inv.getItem(convertSlot(slot));
+        if (inv == null) {
+            return null;
+        }
+        int shown = shownSlots();
+        if (slot >= shown) {
+            throw new IndexOutOfBoundsException("Index " + slot + " out of bounds for length " + shown);
+        }
+        return Objects.requireNonNullElseGet(inv.getItem(convertSlot(slot)), ItemStack::empty);
+    }
+
+    // Slots of the window with the ones of the player.
+    private int shownSlots() {
+        return switch (top.getType()) {
+            case LECTERN -> 1;
+            case CRAFTING -> top.getSize() + 41;
+            default -> top.getSize() + 36;
+        };
     }
 
     @Override
@@ -217,7 +242,7 @@ public class MagnetiteInventoryView implements InventoryView {
 
     @Override
     public boolean setProperty(Property prop, int value) {
-        return false;
+        return player.setWindowProperty(prop, value);
     }
 
     @Override
@@ -237,7 +262,14 @@ public class MagnetiteInventoryView implements InventoryView {
 
     @Override
     public void setTitle(String title) {
+        Preconditions.checkArgument(title != null, "Title cannot be null");
+        Preconditions.checkArgument(top.getType().isCreatable(),
+                "Only creatable inventories can have their title changed");
         this.title = LegacyComponentSerializer.legacySection().deserialize(title);
+        if (player instanceof MagnetitePlayer p && p.isOnline() && (window != 0 || queued >= 0)) {
+            Native.playerMenu(p.id(), OP_TITLE, new Wire.Writer().i32(window != 0 ? window : -token)
+                    .text(Text.toJson(this.title)).toBytes());
+        }
     }
 
     @Override

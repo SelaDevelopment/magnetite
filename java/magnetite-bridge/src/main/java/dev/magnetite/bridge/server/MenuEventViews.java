@@ -19,13 +19,16 @@ import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.AnvilInventory;
+import org.bukkit.inventory.CartographyInventory;
 import org.bukkit.inventory.EnchantingInventory;
 import org.bukkit.inventory.GrindstoneInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.LoomInventory;
 import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.SmithingInventory;
+import org.bukkit.inventory.StonecutterInventory;
 import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.inventory.view.EnchantmentView;
 import org.jspecify.annotations.Nullable;
@@ -148,7 +151,7 @@ final class MenuEventViews {
     }
 
     private static MagnetiteInventory plain(InventoryType type, ItemStack[] items) {
-        MagnetiteInventory inv = new MagnetiteInventory(null, type, items.length);
+        MagnetiteInventory inv = MagnetiteInventory.menu(type, items.length);
         for (int i = 0; i < items.length; i++) {
             inv.setItem(i, items[i]);
         }
@@ -248,6 +251,34 @@ final class MenuEventViews {
         inv.put("getInputMineral/0", a -> base.getItem(2));
         SmithingInventory top = proxy(SmithingInventory.class, base, inv);
         return new MagnetiteInventoryView(player, top, player.getInventory(), Component.translatable("container.upgrade"));
+    }
+
+    /** The view of a cartography table, loom or stonecutter over its inputs and the result. */
+    static InventoryView station(HumanEntity player, int kind, ItemStack[] items) {
+        InventoryType type = switch (kind) {
+            case 3 -> InventoryType.CARTOGRAPHY;
+            case 4 -> InventoryType.LOOM;
+            default -> InventoryType.STONECUTTER;
+        };
+        MagnetiteInventory base = plain(type, items);
+        int last = items.length - 1;
+        Map<String, Function<Object[], @Nullable Object>> inv = new HashMap<>();
+        inv.put("getInputItem/0", a -> base.getItem(0));
+        inv.put("setInputItem/1", a -> {
+            base.setItem(0, (ItemStack) a[0]);
+            return null;
+        });
+        inv.put("getResult/0", a -> base.getItem(last));
+        inv.put("setResult/1", a -> {
+            base.setItem(last, (ItemStack) a[0]);
+            return null;
+        });
+        Inventory top = switch (kind) {
+            case 3 -> proxy(CartographyInventory.class, base, inv);
+            case 4 -> proxy(LoomInventory.class, base, inv);
+            default -> proxy(StonecutterInventory.class, base, inv);
+        };
+        return new MagnetiteInventoryView(player, top, player.getInventory(), type.defaultTitle());
     }
 
     /** A grindstone view over the two inputs and the result. */

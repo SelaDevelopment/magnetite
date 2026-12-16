@@ -224,7 +224,7 @@ impl Game {
             let Some(center) = v.center() else {
                 continue;
             };
-            let r = v.view_distance() + 1;
+            let r = crate::view::chunk_reach(v.view_distance());
             let mut list = Vec::new();
             for dx in -r..=r {
                 for dz in -r..=r {

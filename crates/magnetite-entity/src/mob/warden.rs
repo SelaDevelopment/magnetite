@@ -1,6 +1,7 @@
 // The warden brain, its vibration listener, anger management, sniffing, digging and emerging.
 
 use super::nav;
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer};
 use crate::gameevent::{
     Emission, EventTag, VibrationInfo, Vibrations, containing, hears, occluded, valid_vibration,
@@ -634,7 +635,7 @@ impl<P> Entity<P> {
                     self.play_sound("minecraft:entity.warden.dig", 5.0, 1.0, fx);
                 } else if self.in_water || self.in_lava {
                     self.play_sound("minecraft:entity.warden.agitated", 5.0, 1.0, fx);
-                    self.remove(fx);
+                    self.remove(Gone::Despawn, fx);
                 }
             }
         } else if let Some(t) = b.roar_target {
@@ -716,7 +717,7 @@ impl<P> Entity<P> {
         if b.dig_left > 0 {
             b.dig_left -= 1;
             if b.dig_left == 0 {
-                self.remove(fx);
+                self.remove(Gone::Despawn, fx);
                 return;
             }
         }

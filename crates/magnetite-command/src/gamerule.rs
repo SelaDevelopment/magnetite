@@ -8,7 +8,9 @@ pub fn gamerule(c: &mut Ctx) -> R {
     use crate::rules::{GameRules, RULES, index_of};
     let lits = c.lits();
     let name = lits.get(1).copied().unwrap_or("");
-    let i = index_of(name).ok_or_else(|| err("command.unknown.command"))?;
+    let i = index_of(name)
+        .filter(|&i| RULES[i].enabled())
+        .ok_or_else(|| err("command.unknown.command"))?;
     let id = RULES[i].id;
     match c.arg("value") {
         None => {

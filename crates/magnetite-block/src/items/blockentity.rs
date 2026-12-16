@@ -1,5 +1,6 @@
 // Block entity data carried by items.
 
+use magnetite_entity::loot_refill::sealed;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use magnetite_world::BlockEntity;
@@ -131,6 +132,12 @@ pub fn apply_components(be: &mut BlockEntity, comps: &Compound) {
 
 /// Copies the components of an item stack into the saved data of its block entity.
 pub fn apply_item(be: &mut BlockEntity, stack: &ItemStack) {
+    if short(&be.kind) == "decorated_pot"
+        && let Some(sides) = magnetite_entity::item_info::component(stack, "pot_decorations")
+        && let Some(sides) = magnetite_entity::component_to_nbt("minecraft:pot_decorations", sides)
+    {
+        put(be, "pot_decorations", &sides);
+    }
     let saved = magnetite_entity::item_to_nbt(stack);
     if let Some(Tag::Compound(comps)) = saved.get("components") {
         apply_components(be, comps);
@@ -172,6 +179,7 @@ fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
             Tag::List(vec![Tag::Compound(c)])
         }),
         "container" => be.data.get("Items").map(container_from_items),
+        "container_loot" if !sealed(&be.data) => None,
         "container_loot" => be.data.get("LootTable").map(|t| {
             let mut c = Compound::new();
             c.insert("loot_table".into(), t.clone());
@@ -182,7 +190,11 @@ fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
         }),
         "bees" => be.data.get("bees").cloned(),
         "banner_patterns" => be.data.get("patterns").cloned(),
-        "pot_decorations" => be.data.get("sherds").map(sherds_component),
+        "pot_decorations" => Some(
+            be.data
+                .get("sherds")
+                .map_or_else(|| Tag::Compound(Compound::new()), sherds_component),
+        ),
         "profile" => be.data.get("profile").cloned(),
         "note_block_sound" => be.data.get("note_block_sound").cloned(),
         "sign_text_front" => be.data.get("front_text").cloned(),

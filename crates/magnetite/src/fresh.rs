@@ -5,7 +5,7 @@ use crate::host_mobs::MobRec;
 use crate::host_ops::Pending;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::projectile_hooks::Named;
-use magnetite_entity::{spawned, unspawned};
+use magnetite_entity::{Gone, entity_hooks, spawned, unspawned};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
@@ -62,6 +62,7 @@ fn show_on(
     ask(&names);
     let mut ops = host.ops.lock();
     let mut left = Vec::with_capacity(names.len());
+    let mut gone = Vec::new();
     ops.asking.retain(|id| !names.iter().any(|n| n.id == *id));
     for n in &names {
         if let Some(rec) = ops.mobs.get_mut(n.id) {
@@ -76,9 +77,15 @@ fn show_on(
         };
         if e.removed {
             ops.mobs.remove(n.id);
+            gone.push(e);
         } else {
             left.extend(unspawned(*e));
         }
+    }
+    drop(ops);
+    for mut e in gone {
+        host.departures.lock().note(&e, Gone::Plugin);
+        entity_hooks::gone(&mut e, Gone::Plugin);
     }
     left
 }

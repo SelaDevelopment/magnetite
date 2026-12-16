@@ -7,6 +7,7 @@ use crate::game::{GameEntity, Shared};
 use crate::packets::PlayerCtx;
 use crate::survival::is_spectator;
 use magnetite_block::Level;
+use magnetite_entity::Gone;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::{
     Aabb, DamageSource, Effect, Ext, STEPS, Vec3, VehicleOp, entity_rng, mth, new_boat, new_frame,
@@ -629,7 +630,11 @@ fn mount(out: &mut TileOut, passenger: i32, vehicle: i32) {
 }
 
 /// Opens the container of a vehicle or mount for a plugin.
-pub(crate) fn open_container(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
+pub(crate) fn open_container(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    target: i32,
+    title: Option<Component>,
+) {
     let Some(at) = ctx.shared.entities.published(target).map(|p| p.read()) else {
         return;
     };
@@ -642,6 +647,10 @@ pub(crate) fn open_container(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
     };
     if e.mount_columns().is_some() {
         crate::mount_menu::show(ctx, e);
+    } else if let Some(mut m) = crate::mobs::trades(e, ctx.player) {
+        m.title = title.unwrap_or(m.title);
+        e.set_trading_player(Some(ctx.id));
+        crate::containers::show_trades(ctx, m);
     } else {
         open_chest(ctx, target);
     }
@@ -655,18 +664,11 @@ fn open_chest(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
     let Some(items) = e.chest_items().cloned() else {
         return;
     };
-    let (kind, key) = match items.len() {
-        5 => (Kind::Hopper, "container.minecartHopper"),
-        _ => (Kind::Generic(3), "container.chest"),
+    let kind = match items.len() {
+        5 => Kind::Hopper,
+        _ => Kind::Generic(3),
     };
-    let title = Component::translate(
-        if e.kind.name.ends_with("chest_boat") || e.kind.name.ends_with("chest_raft") {
-            "container.chest"
-        } else {
-            key
-        },
-        Vec::new(),
-    );
+    let title = crate::names::display_name(None, e);
     crate::containers::open_entity_chest(ctx, target, kind, title, items);
 }
 
@@ -724,12 +726,12 @@ pub(crate) fn attack(
         return false;
     }
     if creative && !matches!(victim.ext(), Some(Ext::Frame(_) | Ext::Cart(_))) {
-        victim.discard(fx);
+        victim.discard(Gone::Death, fx);
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: victim.id }));
         return true;
     }
     if creative && matches!(victim.ext(), Some(Ext::Cart(_))) {
-        victim.discard(fx);
+        victim.discard(Gone::Death, fx);
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: victim.id }));
         return true;
     }

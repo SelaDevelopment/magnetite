@@ -2,7 +2,6 @@ package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.nbt.Snbt;
-import dev.magnetite.bridge.server.Text;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;

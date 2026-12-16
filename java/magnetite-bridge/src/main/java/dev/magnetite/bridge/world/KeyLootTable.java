@@ -39,6 +39,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
     static final int PLACE = 1;
     static final int KEYS = 2;
     static final int DRAW = 3;
+    static final int KNOWN = 4;
 
     // Status of the keys sub operation when the build lacks the extracted sets.
     private static final int NO_DATA = -3;
@@ -228,6 +229,13 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         if (e != null) {
             w.text(e.getType().getKey().toString());
         }
+    }
+
+    /** Returns the table unless the server has no such table. */
+    public static @Nullable LootTable find(NamespacedKey key) {
+        HostCall.Result r = HostCall.call(HostCall.LOOT, 0,
+                new Wire.Writer().text(key.toString()).i32(KNOWN).toBytes());
+        return r.ok() && r.reader().i32() == 0 ? null : new KeyLootTable(key);
     }
 
     private ParamSet paramSet() {

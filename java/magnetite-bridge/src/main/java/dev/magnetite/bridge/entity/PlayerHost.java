@@ -77,8 +77,8 @@ public final class PlayerHost {
     public static final int FLYING_FALL = 33;
     /** The spectator camera. */
     public static final int CAMERA = 34;
-    /** Ticks since the last action. */
-    public static final int IDLE_TICKS = 35;
+    /** Milliseconds since the last action. */
+    public static final int IDLE = 35;
     /** Pose id. */
     public static final int POSE = 36;
     /** Tab list order. */

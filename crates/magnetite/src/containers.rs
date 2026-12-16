@@ -9,6 +9,7 @@ use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::Vec3;
 use magnetite_entity::fresh::Fresh;
+use magnetite_entity::loot_refill::{Due, due};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
@@ -734,7 +735,11 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
             title: open.menu.title.clone(),
         }),
     }
-    open.menu.slots_changed();
+    // An empty recipe picker keeps its first choice until an item goes in.
+    let picker = matches!(open.menu.kind, Kind::Stonecutter | Kind::Loom);
+    if !picker || open.menu.own.iter().any(|i| !i.is_empty()) {
+        open.menu.slots_changed();
+    }
     open.menu.broadcast_full();
     send_out(s, &mut open.menu);
     if open.menu.kind == Kind::Merchant {
@@ -796,7 +801,7 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
         crate::plugin_menus::op::RUN => plugin_run_menu(ctx, data),
-        6..=14 => plugin_view_op(ctx, op, data),
+        6..=15 => plugin_view_op(ctx, op, data),
         5 => {
             // A window property.
             let mut r = magnetite_jvm::wire::WireReader::new(data);
@@ -842,8 +847,30 @@ fn plugin_view_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
             }
         }
         pm::op::OPEN_ENTITY => {
-            if let Some(id) = magnetite_jvm::wire::WireReader::new(data).int() {
-                crate::vehicles::open_container(ctx, id);
+            let mut r = magnetite_jvm::wire::WireReader::new(data);
+            if let (Some(id), Some(title)) = (r.int(), r.str()) {
+                let title = (!title.is_empty()).then(|| Component::from_json_str(title));
+                crate::vehicles::open_container(ctx, id, title);
+            }
+        }
+        pm::op::TITLE => {
+            let Some(s) = sim(ctx) else { return };
+            let (Some(cid), Some(title)) = (pm::target(&s.host, data), pm::title(data)) else {
+                return;
+            };
+            if let Some(mut o) = s.menus.open.take() {
+                if o.menu.id == cid && !matches!(o.menu.kind, Kind::Mount(_)) {
+                    o.menu.title = title;
+                    s.link.send(&OpenScreen {
+                        container_id: cid,
+                        menu: o.menu.kind.menu_id(),
+                        title: o.menu.title.clone(),
+                    });
+                    o.menu.broadcast_full();
+                    send_out(s, &mut o.menu);
+                    pm::retitled(&s.host, &o.menu);
+                }
+                s.menus.open = Some(o);
             }
         }
         pm::op::GRID => {
@@ -1170,7 +1197,8 @@ fn open_block_as(
     let mut generated = Vec::new();
     if let Backing::Chest(list) = &backing {
         // Only unopened loot containers need the player as a loot party.
-        let unrolled = |b: &magnetite_world::BlockEntity| b.data.contains_key("LootTable");
+        let by = ctx.player.uuid;
+        let unrolled = |b: &magnetite_world::BlockEntity| due(&b.data, Some(by)) != Due::Nothing;
         if with_level(ctx, |l| {
             list.iter()
                 .any(|&p| l.block_entity(p).is_some_and(unrolled))
@@ -1313,19 +1341,17 @@ pub(crate) fn open_mount(
 }
 
 /// Opens a merchant trading menu with the offers of a villager.
-pub(crate) fn open_merchant(
-    ctx: &mut PlayerCtx<'_, '_, '_>,
-    merchant: i32,
-    title: Component,
-    offers: Vec<MerchantOffer>,
-    level: i32,
-    xp: i32,
-) {
+pub(crate) fn open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merchant) {
     crate::stats::custom(ctx.player, "minecraft:talked_to_villager", 1);
-    let mut menu = inv::new_menu(0, Kind::Merchant, title);
-    menu.x.offers = offers;
-    menu.x.merchant_level = level;
-    menu.x.merchant_xp = xp;
+    show_trades(ctx, m);
+}
+
+/// Shows the trades of a villager.
+pub(crate) fn show_trades(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merchant) {
+    let mut menu = inv::new_menu(0, Kind::Merchant, m.title);
+    menu.x.offers = m.offers;
+    menu.x.merchant_level = m.level;
+    menu.x.merchant_xp = m.xp;
     menu.x.trade = 0;
     finish_open(
         ctx,
@@ -1333,7 +1359,7 @@ pub(crate) fn open_merchant(
             menu,
             backing: Backing::None,
             pos: None,
-            merchant,
+            merchant: m.id,
             dim: String::new(),
         },
     );
@@ -2461,6 +2487,34 @@ pub(crate) fn run_plugin_ops(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
 }
 
+// True while a block can still run the menu of a work station.
+fn station_stands(kind: Kind, name: &str) -> bool {
+    match kind {
+        Kind::Crafting => name == "minecraft:crafting_table",
+        Kind::Anvil => name.ends_with("anvil"),
+        Kind::Enchanting => name == "minecraft:enchanting_table",
+        Kind::Grindstone => name == "minecraft:grindstone",
+        Kind::Loom => name == "minecraft:loom",
+        Kind::Cartography => name == "minecraft:cartography_table",
+        Kind::Smithing => name == "minecraft:smithing_table",
+        Kind::Stonecutter => name == "minecraft:stonecutter",
+        _ => true,
+    }
+}
+
+// True while a block is at most four blocks past the reach of a player.
+fn within_reach(player: &GameEntity, block: [i32; 3]) -> bool {
+    let range = player
+        .player()
+        .map_or(4.5, |p| p.survival.attrs.value("block_interaction_range"))
+        + 4.0;
+    let eye = player.pos + Vec3::new(0.0, player.eye_height(), 0.0);
+    let gap = |v: f64, low: i32| (f64::from(low) - v).max(v - f64::from(low) - 1.0).max(0.0);
+    let [x, y, z] = block;
+    let d2 = gap(eye.x, x).powi(2) + gap(eye.y, y).powi(2) + gap(eye.z, z).powi(2);
+    d2 < range * range
+}
+
 /// Per tick work for one player.
 pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     run_plugin_ops(ctx);
@@ -2483,28 +2537,16 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
         return;
     };
     // Close when too far away or when the block is gone.
-    let pos = ctx.player.pos;
     let mut keep = true;
     if let Some(p) = open.pos {
-        let d2 = (pos.x - f64::from(p[0]) - 0.5).powi(2)
-            + (pos.y - f64::from(p[1]) - 0.5).powi(2)
-            + (pos.z - f64::from(p[2]) - 0.5).powi(2);
-        let alive = with_level(ctx, |l| {
-            if matches!(open.backing, Backing::Lectern(_)) {
-                return l
-                    .block_entity(p)
-                    .is_some_and(|be| be.data.contains_key("Book"));
-            }
-            l.block_entity(p).is_some()
-                || !matches!(
-                    open.backing,
-                    Backing::Chest(_)
-                        | Backing::Furnace(..)
-                        | Backing::Brewing(_)
-                        | Backing::Crafter(_)
-                )
+        let alive = with_level(ctx, |l| match open.backing {
+            Backing::None => station_stands(open.menu.kind, bs::name(l.block(p))),
+            Backing::Lectern(_) => l
+                .block_entity(p)
+                .is_some_and(|be| be.data.contains_key("Book")),
+            _ => l.block_entity(p).is_some(),
         });
-        keep = d2 <= 64.0 && alive;
+        keep = alive && within_reach(ctx.player, p);
     }
     if let Backing::Entity(eid) = open.backing {
         keep = match open.menu.kind {

@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.scoreboard;
 
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractTeam;
@@ -55,9 +56,8 @@ public final class MagnetiteTeam extends AbstractTeam {
     }
 
     private void check() {
-        if (!registered) {
-            throw new IllegalStateException("Unregistered scoreboard component");
-        }
+        board.sync();
+        Preconditions.checkState(registered, "Unregistered scoreboard component");
     }
 
     String name() {
@@ -71,14 +71,49 @@ public final class MagnetiteTeam extends AbstractTeam {
         writeEntries(ops, entries);
     }
 
-    // Display, prefix, suffix, name tag visibility, collision, color and option bits.
+    /** Takes over the fields and members the server has. Caller holds the board lock. */
+    void read(Wire.Reader in) {
+        displayName = Text.fromJson(in.text());
+        prefix = Text.fromJson(in.text());
+        suffix = Text.fromJson(in.text());
+        options.put(Option.NAME_TAG_VISIBILITY, status(in.i32()));
+        options.put(Option.COLLISION_RULE, status(in.i32()));
+        int format = in.i32();
+        color = format < 0 ? null : FORMATS.get(format);
+        int flags = in.i32();
+        friendlyFire = (flags & 1) != 0;
+        seeInvisibles = (flags & 2) != 0;
+        options.put(Option.DEATH_MESSAGE_VISIBILITY, status(in.i32()));
+        for (String entry : entries) {
+            board.entryTeams.remove(entry, this);
+        }
+        entries.clear();
+        for (int left = in.i32(); left > 0; left--) {
+            String entry = in.text();
+            entries.add(entry);
+            board.entryTeams.put(entry, this);
+        }
+    }
+
+    // The status of a vanilla id.
+    private static OptionStatus status(int id) {
+        return switch (id) {
+            case 1 -> OptionStatus.NEVER;
+            case 2 -> OptionStatus.FOR_OTHER_TEAMS;
+            case 3 -> OptionStatus.FOR_OWN_TEAM;
+            default -> OptionStatus.ALWAYS;
+        };
+    }
+
+    // Display, prefix, suffix, name tags, collision, color, option bits and death messages.
     private void writeFields(Wire.Writer ops) {
         NamedTextColor current = color;
         ops.text(Text.toJson(displayName)).text(Text.toJson(prefix)).text(Text.toJson(suffix))
                 .i32(statusId(options.getOrDefault(Option.NAME_TAG_VISIBILITY, OptionStatus.ALWAYS)))
                 .i32(statusId(options.getOrDefault(Option.COLLISION_RULE, OptionStatus.ALWAYS)))
                 .i32(current == null ? -1 : FORMATS.indexOf(current))
-                .i32((friendlyFire ? 1 : 0) | (seeInvisibles ? 2 : 0));
+                .i32((friendlyFire ? 1 : 0) | (seeInvisibles ? 2 : 0))
+                .i32(statusId(options.getOrDefault(Option.DEATH_MESSAGE_VISIBILITY, OptionStatus.ALWAYS)));
     }
 
     private static void writeEntries(Wire.Writer ops, Collection<String> list) {
@@ -227,7 +262,7 @@ public final class MagnetiteTeam extends AbstractTeam {
         synchronized (board.lock) {
             check();
             if (color == null) {
-                throw new IllegalStateException("Team colors must have hex values");
+                throw new IllegalStateException("Team does not have a color!");
             }
             return color;
         }
@@ -261,7 +296,8 @@ public final class MagnetiteTeam extends AbstractTeam {
 
     @Override
     public void setColor(ChatColor color) {
-        Objects.requireNonNull(color, "Color cannot be null");
+        Preconditions.checkArgument(color != null, "Color cannot be null");
+        Preconditions.checkArgument(!color.isFormat(), "Color must be a color not a format");
         if (!color.isColor()) {
             color(null);
             return;
@@ -372,7 +408,7 @@ public final class MagnetiteTeam extends AbstractTeam {
 
     @Override
     public void addEntry(String entry) {
-        Objects.requireNonNull(entry, "Entry cannot be null");
+        Preconditions.checkArgument(entry != null, "Entry cannot be null");
         synchronized (board.lock) {
             check();
             MagnetiteTeam previous = board.entryTeams.put(entry, this);

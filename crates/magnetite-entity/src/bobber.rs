@@ -1,5 +1,6 @@
 // The fishing bobber, its flight, the bite timers, hooked entities and the catch.
 
+use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level, entity_rng};
 use crate::fresh;
 use crate::item::new_item;
@@ -184,7 +185,7 @@ impl<P> Entity<P> {
             .bobber()
             .map_or(32.0, |b| f64::from(b.api.max_distance));
         if me.is_none_or(|p| p.pos.distance_sqr(self.pos) > reach * reach) {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         let state = self.bobber().map_or(BobberState::Flying, |b| b.state);
@@ -518,7 +519,7 @@ impl<P> Entity<P> {
         if wear == 0 && listening && step(self, fish_state::REEL_IN, -1, &none, 0).cancelled {
             return 0;
         }
-        self.remove(fx);
+        self.remove(Gone::Despawn, fx);
         wear
     }
 

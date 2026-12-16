@@ -9,7 +9,11 @@ import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.registry.GameData;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.set.RegistrySet;
 import io.papermc.paper.registry.tag.Tag;
+import io.papermc.paper.registry.tag.TagKey;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HexFormat;
@@ -25,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
@@ -33,10 +38,12 @@ import org.bukkit.Registry;
 import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.BrewingRecipe;
 import org.bukkit.inventory.CampfireRecipe;
+import org.bukkit.inventory.ComplexRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.CraftingRecipe;
 import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapedRecipe;
@@ -69,6 +76,7 @@ public final class ServerRecipes {
     private static final int SMITH_TRANSFORM = 4;
     private static final int TRANSMUTE = 5;
     private static final int SMITH_TRIM = 6;
+    private static final int SPECIAL = 7;
     private static final int BREWING = 8;
 
     /** Key of the ingredient object that lists exact stacks. */
@@ -77,6 +85,12 @@ public final class ServerRecipes {
     static final String PREDICATE = "magnetite:predicate";
     /** Key of the recipe flag that turns off copying the smithing base components. */
     static final String COPY = "magnetite:copy_components";
+
+    // Field that names a special recipe Rust knows.
+    private static final String KNOWN = "magnetite:known";
+
+    // Ingredient count that marks a choice of an item tag in recipe descriptions.
+    private static final int TAG_MARK = Integer.MIN_VALUE + 1;
 
     // Ingredient count that marks a predicate choice in recipe descriptions.
     private static final int PREDICATE_MARK = Integer.MIN_VALUE;
@@ -413,6 +427,7 @@ public final class ServerRecipes {
                 o.add("reagent", reagent);
                 o.add("output", result(b.getResult()));
             }
+            case Special s -> o.addProperty(KNOWN, s.known.toString());
             default -> {
                 return null;
             }
@@ -439,6 +454,11 @@ public final class ServerRecipes {
             }
             return example == null || example.isEmpty() ? null : RecipeChoice.exactChoice(example);
         }
+        String tag = null;
+        if (n == TAG_MARK) {
+            tag = in.text();
+            n = in.i32();
+        }
         if (n < 0) {
             List<ItemStack> stacks = new ArrayList<>(-n);
             for (int i = 0; i < -n; i++) {
@@ -449,21 +469,47 @@ public final class ServerRecipes {
             }
             return stacks.isEmpty() ? null : RecipeChoice.exactChoice(stacks);
         }
-        List<Material> items = new ArrayList<>(n);
+        List<TypedKey<ItemType>> items = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             Material m = GameData.get().itemMaterial(in.i32());
             if (m != null && !m.isAir()) {
-                items.add(m);
+                items.add(TypedKey.create(RegistryKey.ITEM, m.key()));
             }
         }
         if (items.isEmpty()) {
             return null;
         }
-        try {
-            return new RecipeChoice.MaterialChoice(items);
-        } catch (IllegalArgumentException e) {
-            return null;
+        if (tag != null) {
+            TagKey<ItemType> key = TagKey.create(RegistryKey.ITEM, Key.key(tag));
+            if (Registry.ITEM.hasTag(key)) {
+                return RecipeChoice.itemType(Registry.ITEM.getTag(key));
+            }
         }
+        return RecipeChoice.itemType(RegistrySet.keySet(RegistryKey.ITEM, items));
+    }
+
+    /** A special crafting recipe whose result depends on the grid. */
+    private static final class Special extends CraftingRecipe implements ComplexRecipe {
+
+        private final NamespacedKey known;
+
+        private Special(NamespacedKey key, ItemStack result) {
+            super(key, result);
+            this.known = key;
+        }
+    }
+
+    // The first item a choice takes.
+    private static Material firstOf(RecipeChoice choice) {
+        if (choice instanceof RecipeChoice.ItemTypeChoice types) {
+            for (TypedKey<ItemType> item : types.itemTypes()) {
+                Material m = Material.matchMaterial(item.key().asString());
+                if (m != null) {
+                    return m;
+                }
+            }
+        }
+        return Material.STONE;
     }
 
     private static RecipeChoice need(@Nullable RecipeChoice c) {
@@ -489,13 +535,12 @@ public final class ServerRecipes {
                     StringBuilder row = new StringBuilder();
                     for (int x = 0; x < w; x++) {
                         RecipeChoice c = choice(in);
-                        if (c == null) {
-                            row.append(' ');
-                        } else {
-                            row.append(next);
+                        // An empty cell has a letter without an ingredient.
+                        row.append(next);
+                        if (c != null) {
                             keys.put(next, c);
-                            next++;
                         }
+                        next++;
                     }
                     rows[y] = row.toString();
                 }
@@ -578,10 +623,14 @@ public final class ServerRecipes {
             case TRANSMUTE -> {
                 RecipeChoice input = need(choice(in));
                 RecipeChoice material = need(choice(in));
-                Material out = result.getType().isAir() ? Material.STONE : result.getType();
+                // A recipe without a result keeps the item of its input.
+                Material out = result.getType().isAir() ? firstOf(input) : result.getType();
                 TransmuteRecipe r = new TransmuteRecipe(key, out, input, material);
                 craftingInfo(r, group, category);
                 return r;
+            }
+            case SPECIAL -> {
+                return new Special(key, result);
             }
             default -> {
                 return null;

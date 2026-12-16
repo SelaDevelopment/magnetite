@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.destroystokyo.paper.event.block.AnvilDamagedEvent;
 import com.destroystokyo.paper.event.block.BeaconEffectEvent;
+import com.destroystokyo.paper.event.inventory.PrepareResultEvent;
 import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent;
 import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.event.block.BeaconActivatedEvent;
@@ -43,6 +44,7 @@ import org.bukkit.event.player.PlayerRecipeBookSettingsChangeEvent;
 import org.bukkit.event.player.PlayerSignOpenEvent;
 import org.bukkit.event.player.PlayerTakeLecternBookEvent;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
@@ -65,6 +67,7 @@ final class MenuEventHarness extends BlockEventHarness {
         MenuEventHarness h = new MenuEventHarness(server, Bukkit.getPluginManager().getPlugin("AdapterBase"));
         try {
             h.cookingBlocks();
+            h.stationResults();
             h.beaconsAndVaults();
             h.locksAndAnvils();
             h.lecternsAndSigns();
@@ -134,6 +137,25 @@ final class MenuEventHarness extends BlockEventHarness {
         assertEquals(0, burn.i32());
         assertEquals(0, burn.i32());
         expect("cook STONE null", "brew 3 400", "fuel 20", "exp nobody 4", "exp Steve STONE 3 4", "burn 1600");
+    }
+
+    private void stationResults() throws Exception {
+        on(PrepareResultEvent.class, e -> {
+            Inventory top = e.getInventory();
+            seen.add(top.getType() + " " + top.getSize() + " " + top.getItem(0).getAmount() + " " + e.getResult());
+            e.setResult(new ItemStack(Material.GOLD_BLOCK, 5));
+        });
+        for (int kind = 3; kind < 6; kind++) {
+            int slots = new int[] {3, 4, 2}[kind - 3];
+            Wire.Writer w = new Wire.Writer().i32(STEVE).i32(kind).i32(slots).bytes(STONES);
+            for (int i = 1; i < slots; i++) {
+                w.i32(0);
+            }
+            byte[] answer = fire(87, w);
+            assertEquals(2, answer[0]);
+            assertEquals(5, amount(rest(answer)));
+        }
+        expect("CARTOGRAPHY 3 3 null", "LOOM 4 3 null", "STONECUTTER 2 3 null");
     }
 
     private void beaconsAndVaults() throws Exception {

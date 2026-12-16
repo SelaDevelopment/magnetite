@@ -2,12 +2,14 @@ package dev.magnetite.bridge.inventory;
 
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.ListIterator;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import org.bukkit.Material;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
@@ -59,6 +61,11 @@ final class SlotStore {
         default @Nullable MenuPlace place() {
             return null;
         }
+
+        /** Returns the people looking at slots that only one menu shows. */
+        default List<HumanEntity> watchers() {
+            return List.of();
+        }
     }
 
     private final @Nullable ItemStack[] slots;
@@ -67,6 +74,8 @@ final class SlotStore {
     private final byte[][] wire;
     private final boolean[] touched;
     private int maxStack = 99;
+    // Slots the bulk methods look at.
+    private int counted;
 
     SlotStore(int size) {
         this(size, null);
@@ -74,6 +83,7 @@ final class SlotStore {
 
     SlotStore(int size, @Nullable Mirror mirror) {
         this.slots = new ItemStack[size];
+        this.counted = size;
         this.mirror = mirror;
         this.wire = new byte[size][];
         Arrays.fill(wire, new byte[0]);
@@ -170,6 +180,20 @@ final class SlotStore {
         return slots.length;
     }
 
+    synchronized int counted() {
+        return counted;
+    }
+
+    /** Leaves the slots from this one on out of the bulk methods. */
+    synchronized void counted(int slots) {
+        counted = slots;
+    }
+
+    List<HumanEntity> watchers() {
+        Mirror m = mirror;
+        return m == null ? List.of() : m.watchers();
+    }
+
     synchronized int maxStack() {
         return maxStack;
     }
@@ -178,23 +202,33 @@ final class SlotStore {
         maxStack = size;
     }
 
+    private List<@Nullable ItemStack> counting() {
+        return Arrays.asList(slots).subList(0, counted);
+    }
+
     private static boolean empty(@Nullable ItemStack stack) {
         return stack == null || stack.getType().isAir() || stack.getAmount() <= 0;
     }
 
     private @Nullable ItemStack slot(int index) {
-        ItemStack stack = slots[Objects.checkIndex(index, slots.length)];
+        ItemStack stack = slots[index];
         return empty(stack) ? null : stack;
     }
 
+    private void check(int index) {
+        if (index < 0 || index >= slots.length) {
+            throw new ArrayIndexOutOfBoundsException("Index " + index + " out of bounds for length " + slots.length);
+        }
+    }
+
     synchronized @Nullable ItemStack get(int index) {
-        Objects.checkIndex(index, slots.length);
+        check(index);
         pull(Reach.SLOT, index);
         return slot(index);
     }
 
     synchronized void set(int index, @Nullable ItemStack stack) {
-        Objects.checkIndex(index, slots.length);
+        check(index);
         pull(Reach.SLOT, index);
         put(index, empty(stack) ? null : Objects.requireNonNull(stack).clone());
         push();
@@ -231,7 +265,7 @@ final class SlotStore {
 
     synchronized boolean isEmpty() {
         pull(Reach.EMPTY, 0);
-        for (ItemStack stack : slots) {
+        for (ItemStack stack : counting()) {
             if (!empty(stack)) {
                 return false;
             }
@@ -246,7 +280,7 @@ final class SlotStore {
 
     synchronized int first(Material material) {
         pull(Reach.CONTENTS, 0);
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < counted; i++) {
             ItemStack stack = slots[i];
             if (!empty(stack) && Objects.requireNonNull(stack).getType() == material) {
                 return i;
@@ -257,7 +291,7 @@ final class SlotStore {
 
     synchronized int first(ItemStack item, boolean withAmount) {
         pull(Reach.CONTENTS, 0);
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < counted; i++) {
             ItemStack stack = slots[i];
             if (!empty(stack) && (withAmount ? item.equals(stack) : item.isSimilar(stack))) {
                 return i;
@@ -269,7 +303,7 @@ final class SlotStore {
     synchronized boolean contains(Material material, int amount) {
         pull(Reach.CONTENTS, 0);
         int found = 0;
-        for (ItemStack stack : slots) {
+        for (ItemStack stack : counting()) {
             if (!empty(stack) && Objects.requireNonNull(stack).getType() == material) {
                 found += stack.getAmount();
             }
@@ -280,7 +314,7 @@ final class SlotStore {
     synchronized boolean containsSimilar(ItemStack item, int amount) {
         pull(Reach.CONTENTS, 0);
         int found = 0;
-        for (ItemStack stack : slots) {
+        for (ItemStack stack : counting()) {
             if (!empty(stack) && item.isSimilar(stack)) {
                 found += Objects.requireNonNull(stack).getAmount();
             }
@@ -291,7 +325,7 @@ final class SlotStore {
     synchronized int countEqual(ItemStack item) {
         pull(Reach.CONTENTS, 0);
         int found = 0;
-        for (ItemStack stack : slots) {
+        for (ItemStack stack : counting()) {
             if (!empty(stack) && item.equals(stack)) {
                 found++;
             }
@@ -302,7 +336,7 @@ final class SlotStore {
     synchronized HashMap<Integer, ItemStack> all(Material material) {
         pull(Reach.CONTENTS, 0);
         HashMap<Integer, ItemStack> out = new HashMap<>();
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < counted; i++) {
             ItemStack stack = slots[i];
             if (!empty(stack) && Objects.requireNonNull(stack).getType() == material) {
                 out.put(i, stack);
@@ -317,7 +351,7 @@ final class SlotStore {
             return out;
         }
         pull(Reach.CONTENTS, 0);
-        for (int i = 0; i < slots.length; i++) {
+        for (int i = 0; i < counted; i++) {
             ItemStack stack = slots[i];
             if (!empty(stack) && item.equals(stack)) {
                 out.put(i, Objects.requireNonNull(stack));
@@ -338,7 +372,7 @@ final class SlotStore {
 
     // Empties the stacks that match as stored.
     private void drop(Predicate<ItemStack> test) {
-        int[] hits = IntStream.range(0, slots.length)
+        int[] hits = IntStream.range(0, counted)
                 .filter(i -> !empty(slots[i]) && test.test(Objects.requireNonNull(slots[i]))).toArray();
         boolean sealed = lootable();
         for (int i : hits) {
@@ -427,7 +461,7 @@ final class SlotStore {
             ItemStack item = Objects.requireNonNull(items[index], "Item cannot be null");
             int remaining = item.getAmount();
             while (remaining > 0) {
-                int slot = similar(item, slots.length, Integer.MAX_VALUE);
+                int slot = similar(item, counted, Integer.MAX_VALUE);
                 if (slot < 0) {
                     break;
                 }

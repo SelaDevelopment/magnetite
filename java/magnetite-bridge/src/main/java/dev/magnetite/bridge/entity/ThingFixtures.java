@@ -18,6 +18,7 @@ import com.destroystokyo.paper.loottable.LootableInventory;
 import dev.magnetite.bridge.inventory.PotionLevels;
 import dev.magnetite.bridge.inventory.ThingInventories;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.server.LootRules;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.StateBlockData;
@@ -1059,8 +1060,7 @@ final class ThingFixtures {
                 return proxy;
             }
             case "isRefillEnabled" -> {
-                // Paper refills loot only with auto replenish on.
-                return false;
+                return LootRules.current().refill();
             }
             case "hasBeenFilled" -> {
                 return lootLong(id, "lastFill", -1) != -1;
@@ -1069,17 +1069,17 @@ final class ThingFixtures {
                 return lootLong(id, "lastFill", -1);
             }
             case "getNextRefill" -> {
-                return lootLong(id, "nextFill", -1);
+                return lootLong(id, "nextRefill", -1);
             }
             case "setNextRefill" -> {
                 Map<String, Object> data = compound(id, "lootable");
-                long old = data.get("nextFill") instanceof Number v ? v.longValue() : -1;
-                data.put("nextFill", arg);
+                long old = data.get("nextRefill") instanceof Number v ? v.longValue() : -1;
+                data.put("nextRefill", arg);
                 set(id, "lootable", Nbt.encode(data));
                 return old;
             }
             case "hasPendingRefill" -> {
-                long next = lootLong(id, "nextFill", -1);
+                long next = lootLong(id, "nextRefill", -1);
                 return next != -1 && next > lootLong(id, "lastFill", -1);
             }
             case "hasPlayerLooted" -> {
@@ -1089,8 +1089,7 @@ final class ThingFixtures {
                 return looted(id, uuidOf(arg));
             }
             case "canPlayerLoot" -> {
-                // Paper restricts a second loot by default with no time limit.
-                return looted(id, uuidOf(arg)) == null;
+                return LootRules.current().allows(looted(id, uuidOf(arg)));
             }
             case "setHasPlayerLooted" -> {
                 return setLooted(id, uuidOf(arg), (Boolean) a[1]);

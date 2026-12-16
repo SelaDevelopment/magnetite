@@ -90,6 +90,9 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public Class<ItemMeta> getItemMetaClass() {
+        if (key.getKey().equals("air")) {
+            throw new UnsupportedOperationException("Air does not have ItemMeta");
+        }
         return (Class<ItemMeta>) metaClass;
     }
 

@@ -153,8 +153,8 @@ public final class MagnetiteAdvancement implements Advancement {
         @Override
         public Component displayName() {
             Component hover = title.color(frame.color()).append(Component.newline()).append(description);
-            return Component.text("[").append(title).append(Component.text("]")).color(frame.color())
-                    .hoverEvent(HoverEvent.showText(hover));
+            return Component.translatable("chat.square_brackets", frame.color(),
+                    title.hoverEvent(HoverEvent.showText(hover)));
         }
     }
 

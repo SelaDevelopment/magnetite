@@ -26,6 +26,8 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 
+pub mod spawn;
+
 // Cheap hash for chunk positions.
 #[derive(Default)]
 struct Fx(u64);
@@ -766,65 +768,24 @@ impl ChunkGen {
         self.inner.generator.random_state().settings().sea_level
     }
 
-    /// Feet position on dry land near the origin.
-    pub fn spawn_point(&self) -> [f64; 3] {
-        let [x, y, z] = self.find_spawn();
-        let chunk = self.generate_now(ChunkPos::new(x >> 4, z >> 4));
-        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-        let g = self.inner.generator;
-        let top = g.min_y() + g.height() - 1;
-        // Plugin terrain may sit at any height.
-        let low = if self
-            .inner
-            .stages
-            .as_ref()
-            .is_some_and(|s| !s.populate_only())
-        {
-            g.min_y()
-        } else {
-            y - 8
-        };
-        // Stand on the highest block with a collision shape.
-        let feet = (low..=top)
-            .rev()
-            .find(|&yy| {
-                !magnetite_data::blocks::collision_boxes(chunk.block(lx, yy, lz)).is_empty()
-            })
-            .map_or(y, |yy| yy + 1);
-        self.store(chunk);
-        [x as f64 + 0.5, feet as f64, z as f64 + 0.5]
+    /// Where a new world looks for its spawn.
+    pub fn spawn_site(&self, ceiling: bool) -> spawn::Site {
+        spawn::Site {
+            origin: magnetite_worldgen::origin::origin(self.inner.generator.random_state()),
+            height: 64,
+            ceiling,
+        }
     }
 
-    /// A dry column near the origin and its terrain height.
-    pub fn find_spawn(&self) -> [i32; 3] {
-        let g = self.inner.generator;
-        let sea = self.sea_level();
-        // A plugin generator may give its own base height.
-        let height = |x: i32, z: i32, kind: HeightmapKind| {
-            self.inner
-                .stages
-                .as_ref()
-                .and_then(|s| s.base_height(x, z, kind))
-                .unwrap_or_else(|| g.base_height(x, z, kind))
-        };
-        for ring in 0..16 {
-            for c in square(ChunkPos::new(0, 0), ring) {
-                if (c.x.abs().max(c.z.abs())) != ring {
-                    continue;
-                }
-                let (x, z) = (c.x * 16 + 8, c.z * 16 + 8);
-                let top = height(x, z, HeightmapKind::WorldSurfaceWg);
-                let floor = height(x, z, HeightmapKind::OceanFloorWg);
-                if top == floor && top > sea {
-                    return [x, top, z];
-                }
-            }
-        }
-        [
-            8,
-            height(8, 8, HeightmapKind::WorldSurfaceWg).max(sea + 1),
-            8,
-        ]
+    /// The block players of a new world spawn at.
+    pub fn spawn_point(&self, ceiling: bool) -> [i32; 3] {
+        let site = self.spawn_site(ceiling);
+        spawn::find(&site, |pos| {
+            let chunk = self.generate_now(pos);
+            let found = spawn::in_chunk(&chunk, &site);
+            self.store(chunk);
+            found
+        })
     }
 
     /// Asks for a finished chunk.
@@ -2292,9 +2253,9 @@ mod tests {
     #[test]
     fn spawn_is_dry_land() {
         let g = ChunkGen::new(Dimension::Overworld, 0, 2).unwrap();
-        let [x, y, z] = g.spawn_point();
-        assert!(y > g.sea_level() as f64, "spawn {x} {y} {z}");
-        let pos = ChunkPos::new((x as i32) >> 4, (z as i32) >> 4);
+        let [x, y, z] = g.spawn_point(false);
+        assert!(y > g.sea_level(), "spawn {x} {y} {z}");
+        let pos = ChunkPos::new(x >> 4, z >> 4);
         // The spawn chunk was handed back.
         g.request(pos);
         let c = g
@@ -2302,13 +2263,13 @@ mod tests {
             .into_iter()
             .find(|c| c.pos == pos)
             .expect("stored spawn chunk");
-        let (lx, lz) = ((x as i32 & 15) as usize, (z as i32 & 15) as usize);
-        let below = c.block(lx, y as i32 - 1, lz);
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        let below = c.block(lx, y - 1, lz);
         assert!(
             !magnetite_data::blocks::collision_boxes(below).is_empty(),
             "solid ground"
         );
-        assert!(magnetite_data::blocks::collision_boxes(c.block(lx, y as i32, lz)).is_empty());
+        assert!(magnetite_data::blocks::collision_boxes(c.block(lx, y, lz)).is_empty());
     }
 
     use magnetite_worldgen::generator::steps;
@@ -2421,8 +2382,7 @@ mod tests {
                 .all(|&(_, s)| s == steps::NOISE | steps::SURFACE | steps::CAVES)
         );
         assert!(stages.populated.load(Ordering::Relaxed) >= 9);
-        // The spawn stands on the populator block.
-        assert_eq!(g.spawn_point()[1], -53.0);
+        assert_eq!(g.spawn_point(false), [0, -60, 0]);
     }
 
     // Keeps vanilla noise and surface.

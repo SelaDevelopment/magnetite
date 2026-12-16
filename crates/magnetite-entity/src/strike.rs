@@ -1,5 +1,6 @@
 // Arrows and tridents that hit an entity.
 
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity};
 use crate::item_info::{self, enchantment_level, item_name};
 use crate::math::Vec3;
@@ -179,7 +180,7 @@ impl<P> Entity<P> {
         } else if *pierce > 0 {
             *pierce -= 1;
         } else {
-            self.remove(fx);
+            self.remove(Gone::Hit, fx);
         }
         if !self.removed {
             self.arrow_inertia();

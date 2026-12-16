@@ -1,3 +1,4 @@
+use crate::play_times::PlayTimes;
 use crate::settle::CURSOR;
 use crate::ui;
 use crate::world_access::{self, Read};
@@ -93,6 +94,8 @@ pub(crate) struct HostPlayer {
     pub grid: Mutex<Vec<ItemStack>>,
     /// Synched entity data as of the last tick that changed it.
     pub meta: Mutex<Arc<Vec<DataValue>>>,
+    /// When the player first and last played.
+    pub times: Mutex<PlayTimes>,
 }
 
 // A client option as text by its info kind.
@@ -159,6 +162,7 @@ impl HostPlayer {
             menu: Mutex::new(Default::default()),
             grid: Mutex::new(vec![ItemStack::empty(); 5]),
             meta: Mutex::new(Default::default()),
+            times: Mutex::new(PlayTimes::join(None)),
             written: AtomicU64::new(0),
         }
     }
@@ -247,6 +251,10 @@ pub(crate) struct GameHost {
     pub positions: RwLock<HashMap<i32, [f64; 5]>>,
     /// Plugin inventories somebody looked at.
     pub shared_menus: crate::shared_slots::SharedMenus,
+    /// The saves of players.
+    pub saves: OnceLock<crate::storage::SavedPlayers>,
+    /// The last scoreboard changes plugins asked for with their number.
+    pub board_news: Mutex<(i32, Vec<u8>)>,
     /// Teleports waiting for the commit phase.
     pub pending: Mutex<Vec<(i32, [f64; 5], i32)>>,
     /// Pending destinations.
@@ -337,6 +345,8 @@ pub(crate) struct GameHost {
     pub tab_dirty: Mutex<Vec<i32>>,
     /// What plugins hid from players.
     pub sight: crate::sight::Sight,
+    /// Entities that left the world a short time ago.
+    pub departures: Mutex<crate::departures::Departures>,
     /// Top level vanilla commands with how each is allowed.
     pub command_roots: OnceLock<Vec<magnetite_command::RootCommand>>,
     /// What the Java side last said it holds.
@@ -352,6 +362,8 @@ impl GameHost {
             players: RwLock::default(),
             positions: RwLock::default(),
             shared_menus: Default::default(),
+            saves: OnceLock::new(),
+            board_news: Default::default(),
             pending: Mutex::default(),
             overlay: Mutex::default(),
             errors: AtomicUsize::new(0),
@@ -397,6 +409,7 @@ impl GameHost {
             signed: Mutex::default(),
             tab_dirty: Mutex::default(),
             sight: Default::default(),
+            departures: Default::default(),
             command_roots: OnceLock::new(),
             java_memory: Mutex::default(),
             kept_frames: Mutex::default(),
@@ -701,6 +714,9 @@ impl magnetite_jvm::Host for GameHost {
         let Some(link) = self.link(id) else {
             return false;
         };
+        if self.board_waits(id, ops) {
+            return true;
+        }
         for bytes in ui::scoreboard_packets(ops) {
             link.send_raw(Arc::new(bytes));
         }

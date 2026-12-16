@@ -4,7 +4,7 @@ use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::redstone::has_neighbor_signal;
-use crate::state::{self, flag, prop, with, with_flag, with_int};
+use crate::state::{self, flag, with, with_flag, with_int};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
 
@@ -147,51 +147,16 @@ impl Behaviour for Ladder {
     }
 }
 
-/// Buttons, levers and grindstones attach to a floor.
-pub struct FaceAttached;
-
-fn connected_dir(state: u32) -> Dir {
-    match prop(state, "face") {
-        Some("ceiling") => Dir::Down,
-        Some("floor") => Dir::Up,
-        _ => facing(state),
+/// The state of a grindstone that needs no support.
+pub fn face_attached(ctx: &PlaceContext, default: u32) -> Option<u32> {
+    let d = ctx.nearest_looking_directions().into_iter().next()?;
+    if d.is_horizontal() {
+        let wall = with(default, "face", "wall");
+        return Some(with_dir(wall, "facing", d.opposite()));
     }
-}
-
-impl Behaviour for FaceAttached {
-    fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
-        for d in ctx.nearest_looking_directions() {
-            let s = if !d.is_horizontal() {
-                let f = if d == Dir::Up { "ceiling" } else { "floor" };
-                with_dir(with(default, "face", f), "facing", ctx.horizontal_facing())
-            } else {
-                with_dir(with(default, "face", "wall"), "facing", d.opposite())
-            };
-            if self.can_survive(level, s, ctx.pos) {
-                return Some(s);
-            }
-        }
-        None
-    }
-    fn can_survive(&self, level: &dyn Level, state: u32, pos: Pos) -> bool {
-        let d = connected_dir(state).opposite();
-        sturdy_at(level, offset(pos, d), d.opposite())
-    }
-    fn update_shape(
-        &self,
-        level: &mut dyn Level,
-        state: u32,
-        pos: Pos,
-        dir: Dir,
-        _npos: Pos,
-        _n: u32,
-    ) -> u32 {
-        if connected_dir(state).opposite() == dir && !self.can_survive(level, state, pos) {
-            0
-        } else {
-            state
-        }
-    }
+    let face = if d == Dir::Up { "ceiling" } else { "floor" };
+    let s = with(default, "face", face);
+    Some(with_dir(s, "facing", ctx.horizontal_facing()))
 }
 
 /// Lanterns hang from or stand on a block.
@@ -379,9 +344,8 @@ impl Behaviour for Sign {
                 if d.is_horizontal() && d.axis() != ctx.face.axis() {
                     let s = with_dir(default, "facing", d.opposite());
                     let f = d.opposite();
-                    let ok = self.can_survive(level, s, ctx.pos)
-                        && (hanging_attach(level, s, offset(ctx.pos, clockwise(f)), ccw(f))
-                            || hanging_attach(level, s, offset(ctx.pos, ccw(f)), clockwise(f)));
+                    let ok = hanging_attach(level, s, offset(ctx.pos, clockwise(f)), ccw(f))
+                        || hanging_attach(level, s, offset(ctx.pos, ccw(f)), clockwise(f));
                     if ok {
                         return Some(waterlog_from(level, ctx.pos, s));
                     }
@@ -427,18 +391,7 @@ impl Behaviour for Sign {
     fn can_survive(&self, level: &dyn Level, state: u32, pos: Pos) -> bool {
         let n = short(state);
         if n.ends_with("_wall_hanging_sign") {
-            let f = facing(state);
-            let side = f.clockwise();
-            let ok = |d: Dir| {
-                let p = offset(pos, d);
-                let s = level.block(p);
-                if in_tag(s, "minecraft:wall_hanging_signs") {
-                    facing(s).axis() == f.axis()
-                } else {
-                    face_sturdy(s, d.opposite())
-                }
-            };
-            return ok(side) || ok(side.opposite());
+            return true;
         }
         if n.ends_with("_hanging_sign") {
             return face_center_sturdy(level.block(offset(pos, Dir::Up)), Dir::Down);
@@ -462,7 +415,7 @@ impl Behaviour for Sign {
         keep_water(level, state, pos);
         let n = short(state);
         let broken = if n.ends_with("_wall_hanging_sign") {
-            dir.axis() == facing(state).clockwise().axis()
+            false
         } else if n.ends_with("_hanging_sign") {
             dir == Dir::Up
         } else if n.ends_with("_wall_sign") {

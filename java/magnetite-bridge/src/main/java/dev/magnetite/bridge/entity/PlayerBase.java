@@ -48,6 +48,7 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityCategory;
 import org.bukkit.entity.EntitySnapshot;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -84,6 +85,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     private volatile float hurtDirection;
     private volatile int noActionTicks;
     private volatile TriState friction = TriState.NOT_SET;
+    private volatile @Nullable Jump jump;
     private volatile double lastScale = 20;
     private final Map<Key, Predicate<Entity>> alliedRules = new ConcurrentHashMap<>();
     private final Set<UUID> collidableExemptions = ConcurrentHashMap.newKeySet();
@@ -182,7 +184,9 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public int getFireTicks() {
-        return intField(PlayerHost.FIRE);
+        int fire = intField(PlayerHost.FIRE);
+        // A player who does not burn counts up from its immunity.
+        return fire == 0 ? -getMaxFireTicks() : fire;
     }
 
     @Override
@@ -693,7 +697,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public int getTicksLived() {
-        return Math.max(1, intField(PlayerHost.TICKS_LIVED));
+        return intField(PlayerHost.TICKS_LIVED);
     }
 
     @Override
@@ -1005,6 +1009,9 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean isAlliedTo(Entity other) {
+        if (other.getUniqueId().equals(getUniqueId())) {
+            return true;
+        }
         for (Predicate<Entity> rule : alliedRules.values()) {
             if (rule.test(other)) {
                 return true;
@@ -1163,7 +1170,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public @Nullable String getAsString() {
-        return null;
+        return isOnline() ? MagnetiteEntitySnapshot.text(id(), EntityType.PLAYER) : null;
     }
 
     @Override
@@ -1238,6 +1245,10 @@ public abstract class PlayerBase extends AbstractPlayer {
     public void setActiveItemRemainingTime(int ticks) {
         if (ticks < 0) {
             throw new IllegalArgumentException("ticks must be >= 0");
+        }
+        ItemStack used = getActiveItem();
+        if (ticks > (used.isEmpty() ? 0 : used.getMaxItemUseDuration(this))) {
+            throw new IllegalArgumentException("ticks must be <= item use duration");
         }
         write(PlayerHost.USE_LEFT, ticks);
     }
@@ -1721,12 +1732,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     /** Time since the player last moved. */
     public Duration getIdleDuration() {
-        return Duration.ofMillis(field(PlayerHost.IDLE_TICKS) * 50L);
+        return Duration.ofMillis(field(PlayerHost.IDLE));
     }
 
     /** Counts the player as active now. */
     public void resetIdleDuration() {
-        write(PlayerHost.IDLE_TICKS, 0);
+        write(PlayerHost.IDLE, 0);
     }
 
     /** The keys of the last input packet. */
@@ -1735,14 +1746,21 @@ public abstract class PlayerBase extends AbstractPlayer {
         return new KeyInput(keys);
     }
 
+    // A jump choice of a plugin and the keys at that time.
+    private record Jump(boolean on, int keys) {
+    }
+
     @Override
     public boolean isJumping() {
-        return (intField(PlayerHost.INPUT) & 16) != 0;
+        int keys = intField(PlayerHost.INPUT);
+        Jump set = jump;
+        return set != null && set.keys == keys ? set.on : (keys & 16) != 0;
     }
 
     @Override
     public void setJumping(boolean jumping) {
-        // The client drives the jump of its player.
+        // The next input of the client takes over again.
+        jump = new Jump(jumping, intField(PlayerHost.INPUT));
     }
 
     @Override

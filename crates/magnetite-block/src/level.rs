@@ -441,7 +441,7 @@ pub trait Level {
         0
     }
     /// Removes an entity without drops.
-    fn discard_entity(&mut self, _id: i32) {}
+    fn discard_entity(&mut self, _id: i32, _why: magnetite_entity::Gone) {}
     /// Makes the creaking of a broken heart twitch to death.
     fn creaking_twitch(&mut self, _id: i32, _cause: Option<i32>, _explosion: bool) {}
     /// True when a container entity still has to roll its loot.

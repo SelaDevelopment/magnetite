@@ -1,5 +1,6 @@
 // Allays fetch the item they hold, dance to jukebox music and duplicate with an amethyst shard.
 
+use crate::Gone;
 use crate::birth::SpawnReason;
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Aabb, Vec3};
@@ -247,7 +248,7 @@ impl<P> Entity<P> {
                     return;
                 }
                 self.m().x.carry += 1;
-                fx.push(Effect::Remove(id));
+                fx.push(Effect::Remove(id, Gone::Pickup));
             } else {
                 self.m().x.fly_to = Some(at);
             }

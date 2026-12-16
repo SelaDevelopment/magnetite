@@ -470,7 +470,7 @@ fn structure_horses_differ_and_saved_ones_do_not_change() {
     let ids = placed(&mut s, &horse, 20);
     assert!(health(&mut s, &ids).len() > 3);
     for id in ids {
-        s.game.remove_entity(id);
+        s.game.remove_entity(id, magnetite_entity::Gone::Discard);
     }
     horse.fresh = false;
     let ids = placed(&mut s, &horse, 20);

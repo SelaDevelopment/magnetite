@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
 pub struct Ingredient {
     /// Sorted item ids.
     pub ids: Vec<i32>,
+    /// Item ids in the order the recipe lists them.
+    pub listed: Vec<i32>,
     /// Tag name when the ingredient is one tag.
     pub tag: Option<String>,
     /// Stacks of a plugin exact choice.
@@ -25,6 +27,9 @@ pub struct Ingredient {
 pub const EXACT_KEY: &str = "magnetite:exact";
 /// Key of the JSON object that holds the Java id of a plugin predicate choice.
 pub const PREDICATE_KEY: &str = "magnetite:predicate";
+
+/// Key of the id of a special recipe plugins add back.
+pub const KNOWN_KEY: &str = "magnetite:known";
 
 /// Tests a stack against a plugin predicate choice by its id.
 pub type PredicateTest = fn(i32, &ItemStack) -> bool;
@@ -64,7 +69,7 @@ impl Ingredient {
         let mut predicate = None;
         let mut add = |s: &str| {
             if let Some(t) = s.strip_prefix('#') {
-                ids.extend_from_slice(stack::tag_ids(t));
+                ids.extend_from_slice(stack::tag_items(t));
                 tag = Some(t.to_owned());
             } else {
                 ids.push(item_id(s));
@@ -91,10 +96,12 @@ impl Ingredient {
         if matches!(v, Value::Array(_)) {
             tag = None;
         }
+        let listed = ids.clone();
         ids.sort_unstable();
         ids.dedup();
         Ingredient {
             ids,
+            listed,
             tag,
             exact,
             predicate,
@@ -345,6 +352,7 @@ impl Brew {
         }
         Ingredient {
             ids: self.input.ids.clone(),
+            listed: self.input.listed.clone(),
             tag: None,
             exact,
             predicate: None,
@@ -442,7 +450,16 @@ pub fn change_plugin_recipes(change: PluginRecipe) {
             }
             (id, v)
         }
-        PluginRecipe::Set(id, v) => (id, v),
+        PluginRecipe::Set(id, v) => {
+            // A special recipe comes back by the id it had.
+            let known = v.get(KNOWN_KEY).and_then(Value::as_str);
+            let found = known.and_then(|known| {
+                let vanilla = vanilla_entries();
+                let mut all = layers.pack.iter().rev().chain(&vanilla);
+                all.find(|(i, _)| i == known).map(|(_, v)| v.clone())
+            });
+            (id, found.unwrap_or(v))
+        }
         PluginRecipe::Remove(id) => (id, Value::Null),
         PluginRecipe::Clear | PluginRecipe::Reset => {
             layers.plugin.clear();
@@ -768,16 +785,27 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
 fn parse_shaped(v: &Value) -> Option<Kind> {
     let pattern = v.get("pattern")?.as_array()?;
     let key = v.get("key")?.as_object()?;
-    let h = pattern.len();
-    let w = pattern
+    let rows: Vec<Vec<char>> = pattern
         .iter()
-        .filter_map(|r| r.as_str())
-        .map(|r| r.chars().count())
+        .map(|r| r.as_str().map(|r| r.chars().collect()))
+        .collect::<Option<_>>()?;
+    // Empty rows and columns around the pattern don't count.
+    let used = |row: &Vec<char>| row.iter().any(|c| *c != ' ');
+    let top = rows.iter().position(used)?;
+    let bottom = rows.iter().rposition(used)?;
+    let left = rows
+        .iter()
+        .filter_map(|r| r.iter().position(|c| *c != ' '))
+        .min()?;
+    let right = rows
+        .iter()
+        .filter_map(|r| r.iter().rposition(|c| *c != ' '))
         .max()?;
+    let (w, h) = (right - left + 1, bottom - top + 1);
     let mut cells = vec![None; w * h];
-    for (y, row) in pattern.iter().enumerate() {
-        for (x, c) in row.as_str()?.chars().enumerate() {
-            if c != ' ' {
+    for (y, row) in rows[top..=bottom].iter().enumerate() {
+        for (x, c) in row.iter().skip(left).take(w).enumerate() {
+            if *c != ' ' {
                 cells[y * w + x] = Some(Ingredient::parse(key.get(&c.to_string())?));
             }
         }
@@ -1162,6 +1190,34 @@ mod tests {
         assert_eq!(stack::item_name(r.result.item), "minecraft:crafting_table");
     }
 
+    #[test]
+    fn every_recipe_of_the_game_can_be_crafted() {
+        let first = |i: &Ingredient| ItemStack::new(i.ids[0], 1);
+        for r in &recipes().all {
+            let mut cells = vec![ItemStack::empty(); 9];
+            match &r.kind {
+                Kind::Shaped(s) => {
+                    // The corner far from the start shows that the place doesn't matter.
+                    for (i, cell) in s.cells.iter().enumerate() {
+                        if let Some(want) = cell {
+                            let (x, y) = (3 - s.w + i % s.w, 3 - s.h + i / s.w);
+                            cells[y * 3 + x] = first(want);
+                        }
+                    }
+                }
+                Kind::Shapeless(list) => {
+                    for (cell, want) in cells.iter_mut().zip(list) {
+                        *cell = first(want);
+                    }
+                }
+                _ => continue,
+            }
+            let made = recipes().craft(&grid(&cells, 3, 3));
+            let made = made.map(|m| m.result.item);
+            assert_eq!(made, Some(r.result.item), "{}", r.id);
+        }
+    }
+
     fn named(item: &str, count: i32, name: &str) -> ItemStack {
         let mut s = make(item, count);
         stack::set_component(
@@ -1477,6 +1533,34 @@ mod tests {
             "only the result components"
         );
         change_plugin_recipes(PluginRecipe::Remove("magnetite_test:plain_smith".into()));
+    }
+
+    #[test]
+    fn choices_keep_the_order_they_were_listed_in() {
+        let list = serde_json::json!(["minecraft:stick", "minecraft:apple", "minecraft:bone"]);
+        let choice = Ingredient::parse(&list);
+        let names =
+            |ids: &[i32]| -> Vec<&str> { ids.iter().map(|&i| stack::item_name(i)).collect() };
+        assert_eq!(
+            names(&choice.listed),
+            ["minecraft:stick", "minecraft:apple", "minecraft:bone"]
+        );
+        assert!(choice.ids.is_sorted());
+        let planks = Ingredient::parse(&Value::from("#minecraft:planks"));
+        assert_eq!(names(&planks.listed)[0], "minecraft:oak_planks");
+        assert_eq!(planks.tag.as_deref(), Some("minecraft:planks"));
+    }
+
+    #[test]
+    fn a_special_recipe_comes_back_by_its_id() {
+        let id = "minecraft:repair_item";
+        assert!(recipes().contains(id));
+        change_plugin_recipes(PluginRecipe::Remove(id.into()));
+        assert!(!recipes().contains(id));
+        let known = serde_json::json!({ KNOWN_KEY: id });
+        change_plugin_recipes(PluginRecipe::Set(id.into(), known));
+        let back = recipes().get(id).expect("recipe");
+        assert!(matches!(back.kind, Kind::Special(..)));
     }
 
     #[test]

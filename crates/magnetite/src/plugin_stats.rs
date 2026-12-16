@@ -1,8 +1,9 @@
-// Statistics and saved data plugins read and change. Offline players need the main window.
+// Statistics and saved data plugins read and change.
 
 use crate::game::Game;
 use crate::host::GameHost;
 use crate::stats::Kind;
+use magnetite_command::score::Change;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 
@@ -17,6 +18,8 @@ pub(crate) mod offline {
     pub const PDC_GET: i32 = 0;
     pub const PDC_SET: i32 = 1;
     pub const SPOTS: i32 = 2;
+    pub const TIMES: i32 = 3;
+    pub const SAVED: i32 = 4;
 }
 
 /// A queued statistic write of an online player.
@@ -139,7 +142,9 @@ impl GameHost {
         let op = r.int().ok_or(-1)?;
         let uuid = uuid_of(r)?;
         // An online player answers from what the server holds now.
-        let online = self.online_id(uuid).is_some();
+        let id = self.online_id(uuid);
+        let online = id.is_some();
+        let saves = self.saves.get().ok_or(-2)?;
         match op {
             offline::PDC_GET => {
                 if online {
@@ -147,7 +152,7 @@ impl GameHost {
                     w.bytes(pdc.get(&uuid).map_or(&[][..], Vec::as_slice));
                     return Ok(());
                 }
-                let saved = crate::world_access::game(|g| g.store.read_player(uuid)).ok_or(-2)?;
+                let saved = saves.read(uuid);
                 let mut bytes = Vec::new();
                 if let Some(Tag::Compound(c)) = saved.as_ref().and_then(|t| t.get("BukkitValues")) {
                     magnetite_nbt::write_network(&mut bytes, Some(&Tag::Compound(c.clone())));
@@ -164,25 +169,18 @@ impl GameHost {
                     self.pdc.lock().insert(uuid, bytes.to_vec());
                     return Ok(());
                 }
-                crate::world_access::game(|g| {
-                    // An offline container only saves into an existing player file.
-                    let Some(mut tag) = g.store.read_player(uuid) else {
-                        return Err(-1);
-                    };
-                    if c.is_empty() {
-                        tag.shift_remove("BukkitValues");
-                    } else {
-                        tag.insert("BukkitValues".into(), Tag::Compound(c));
-                    }
-                    g.store.write_player(uuid, tag);
-                    Ok(())
-                })
-                .ok_or(-2)??;
+                // An offline container only saves into an existing player file.
+                let mut tag = saves.read(uuid).ok_or(-1)?;
+                if c.is_empty() {
+                    tag.shift_remove("BukkitValues");
+                } else {
+                    tag.insert("BukkitValues".into(), Tag::Compound(c));
+                }
+                saves.write(uuid, tag);
             }
             offline::SPOTS => {
                 // The saved respawn point and last death spot.
-                let saved = crate::world_access::game(|g| g.store.read_player(uuid)).ok_or(-2)?;
-                let tag = saved.unwrap_or_default();
+                let tag = saves.read(uuid).unwrap_or_default();
                 write_spot(w, tag.get("respawn").and_then(Tag::as_compound), true);
                 write_spot(
                     w,
@@ -190,6 +188,8 @@ impl GameHost {
                     false,
                 );
             }
+            offline::TIMES => self.play_times(saves, uuid, id, w),
+            offline::SAVED => crate::play_times::saved_players(saves, w),
             _ => return Err(-1),
         }
         Ok(())
@@ -239,7 +239,7 @@ impl Game {
                 self.world
                     .cmd
                     .scoreboard
-                    .for_criteria(&s.criteria, &name, |_| s.amount);
+                    .for_criteria(&s.criteria, &name, Change::Set(s.amount));
             }
         }
     }

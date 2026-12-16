@@ -249,7 +249,7 @@ fn trial_spawner_tracks_its_mobs_anywhere_in_the_world() {
     let next = data.get("next_mob_spawns_at").and_then(Tag::as_i64);
     assert_eq!(next, Some(s.game.world.game_time + 20));
     // An unloaded mob stops counting too.
-    s.game.remove_entity_as(b, false);
+    s.game.remove_entity(b, magnetite_entity::Gone::Unload);
     spawner_tick(&mut s, at);
     assert!(mobs_of(&spawner_data(&mut s, at)).is_empty());
 }

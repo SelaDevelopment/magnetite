@@ -7,6 +7,7 @@ use super::{
 use crate::game::Game;
 use magnetite_block::Pos;
 use magnetite_block::blocks::TEST_MODES;
+use magnetite_entity::Gone;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{
@@ -518,7 +519,7 @@ fn clear_space(game: &mut Game, lo: Pos, hi: Pos) {
     let found = game.with_level(|level| magnetite_block::Level::entities_in_box(level, min, max));
     for r in found {
         if game.ent(r.id).is_some_and(|e| !e.is_player()) {
-            game.remove_entity(r.id);
+            game.remove_entity(r.id, Gone::Discard);
         }
     }
 }

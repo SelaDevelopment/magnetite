@@ -35,9 +35,15 @@ final class PotCode implements TileCode {
                 Material sherd = a[1] == null ? Material.BRICK : (Material) a[1];
                 Preconditions.checkArgument(sherd == Material.BRICK || Tag.ITEMS_DECORATED_POT_SHERDS.isTagged(sherd),
                         "sherd is not a valid sherd material: %s", sherd);
-                Map<Side, Material> all = sherds(t);
-                all.put((Side) a[0], sherd);
-                write(t, all);
+                Map<String, Object> saved = t.peek(SHERDS);
+                Map<String, Object> out = Nbt.compound();
+                for (Side side : Side.values()) {
+                    Object item = side != a[0] ? saved.get(key(side)) : a[1] == null ? null : stack(sherd);
+                    if (item != null) {
+                        out.put(key(side), item);
+                    }
+                }
+                t.put(SHERDS, out.isEmpty() ? null : out);
                 return null;
             }
             case "startWobble" -> {
@@ -56,17 +62,22 @@ final class PotCode implements TileCode {
         Map<Side, Material> out = new EnumMap<>(Side.class);
         Map<String, Object> saved = t.peek(SHERDS);
         for (Side side : Side.values()) {
-            Material m = saved.get(side.name().toLowerCase(Locale.ROOT)) instanceof String id
-                    ? Material.matchMaterial(id) : null;
+            Object item = saved.get(key(side));
+            // An item is saved by its id or with its count and components.
+            Object id = item instanceof Map<?, ?> stack ? stack.get("id") : item;
+            Material m = id instanceof String name ? Material.matchMaterial(name) : null;
             out.put(side, m == null ? Material.BRICK : m);
         }
         return out;
     }
 
-    private static void write(TileAccess t, Map<Side, Material> sherds) {
+    private static Map<String, Object> stack(Material sherd) {
         Map<String, Object> out = Nbt.compound();
-        sherds.forEach((side, m) -> out.put(side.name().toLowerCase(Locale.ROOT), m.getKey().toString()));
-        boolean plain = sherds.values().stream().allMatch(m -> m == Material.BRICK);
-        t.put(SHERDS, plain ? null : out);
+        out.put("id", sherd.getKey().toString());
+        return out;
+    }
+
+    private static String key(Side side) {
+        return side.name().toLowerCase(Locale.ROOT);
     }
 }

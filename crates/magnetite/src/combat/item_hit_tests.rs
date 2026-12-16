@@ -23,7 +23,7 @@ fn cow_burns(s: &mut TestServer, y: f64, owner: Option<i32>, enchantment: &str) 
     let e = s.game.entities.get(cow).expect("cow");
     let burns = e.mob().is_some_and(|m| m.x.fire_ticks > 0);
     // The next ball must not land on this cow.
-    s.game.remove_entity(cow);
+    s.game.remove_entity(cow, magnetite_entity::Gone::Discard);
     burns
 }
 

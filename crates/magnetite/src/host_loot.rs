@@ -22,6 +22,8 @@ mod mode {
     pub const KEYS: i32 = 2;
     /// Draws from the random of a running loot event or of the table.
     pub const DRAW: i32 = 3;
+    /// Answers whether the server has the table.
+    pub const KNOWN: i32 = 4;
 }
 
 /// Error answer for data that was not extracted.
@@ -49,6 +51,10 @@ pub(crate) fn call(dim: Option<u8>, r: &mut WireReader, w: &mut WireWriter) -> R
         mode::PLACE => place(&table, r, w).ok_or(-1),
         mode::KEYS => keys(&table, w),
         mode::DRAW => draw(&table, r, w),
+        mode::KNOWN => {
+            w.int(i32::from(loot_table(&table).is_some()));
+            Ok(())
+        }
         _ => Err(-1),
     }
 }

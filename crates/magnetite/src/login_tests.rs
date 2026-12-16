@@ -132,6 +132,30 @@ fn ended_connections_are_reported() {
 }
 
 #[test]
+fn a_player_who_goes_back_to_configuration_quits_and_keeps_the_connection() {
+    let mut s = TestServer::new("login-back");
+    s.join(0, 1, false);
+    s.tick();
+    fake::listen();
+    let (&id, view) = s.game.views.iter().next().expect("player");
+    let link = view.link.clone();
+    let mut w = WireWriter::new();
+    w.int(id).int(5);
+    let mut out = WireWriter::new();
+    let call = w.finish();
+    let host = s.game.host.clone();
+    host.plugin_connection(&mut WireReader::new(&call), &mut out)
+        .expect("the call works");
+    assert_eq!(WireReader::new(&out.finish()).int(), Some(1));
+    assert!(link.is_leaving());
+    s.tick();
+    assert!(s.game.views.is_empty());
+    let closes = fake::fired().iter().any(|f| f.0 == ids::CONNECTION_CLOSE);
+    assert!(!closes, "the connection stays open");
+    assert_eq!(link.quit_reason(), Link::QUIT_DISCONNECTED);
+}
+
+#[test]
 fn players_enter_where_plugins_want_them() {
     let mut s = TestServer::new("login-place");
     fake::listen();

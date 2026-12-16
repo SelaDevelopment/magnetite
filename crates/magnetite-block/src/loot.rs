@@ -440,11 +440,7 @@ pub fn apply_components(s: &mut ItemStack, comps: Compound) {
     c.insert("components".into(), Tag::Compound(comps));
     if let Some(parsed) = magnetite_entity::item_from_nbt(&c) {
         for added in parsed.components.added {
-            s.components.removed.retain(|&r| r != added.kind);
-            match s.components.added.iter_mut().find(|x| x.kind == added.kind) {
-                Some(x) => x.value = added.value,
-                None => s.components.added.push(added),
-            }
+            magnetite_entity::put_component(s, added.kind, added.value);
         }
         for r in parsed.components.removed {
             if !s.components.removed.contains(&r) {

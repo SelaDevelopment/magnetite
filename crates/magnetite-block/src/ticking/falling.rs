@@ -202,6 +202,8 @@ pub enum Landing {
     Placed,
     /// Broke and maybe dropped an item.
     Broke,
+    /// Broke for nothing.
+    Gone,
     /// A piston is moving there.
     Wait,
 }
@@ -233,7 +235,7 @@ pub fn land(
     };
     if cancel_drop {
         falling_block_broke(level, pos, state);
-        return Landing::Broke;
+        return Landing::Gone;
     }
     let may_replace = state::is_replaceable(current) || is_air(current);
     let below = level.block(offset(pos, Dir::Down));
@@ -247,7 +249,7 @@ pub fn land(
         // A forbidden landing breaks the block without a drop.
         if !by.kind.is_empty() && crate::plugin::entity_change_block(by, pos, placed) {
             falling_block_broke(level, pos, state);
-            return Landing::Broke;
+            return Landing::Gone;
         }
         if crate::update::set_block(level, pos, placed, flags::ALL) {
             falling_block_landed(level, pos, placed, current);

@@ -464,3 +464,137 @@ fn a_block_update_sends_the_snapshot_update_tag() {
     assert!(tag.contains_key("front_text"));
     assert!(!tag.contains_key("PublicBukkitValues"));
 }
+
+// The window and title of the last screen that opened.
+fn screen(s: &mut TestServer) -> Option<(i32, String)> {
+    let shown = sent::<OpenScreen>(s, 0).pop()?;
+    Some((shown.container_id, shown.title.to_json().to_string()))
+}
+
+#[test]
+fn a_plugin_renames_the_open_menu() {
+    let mut s = TestServer::new("link-title");
+    s.join(0, 1, false);
+    for _ in 0..3 {
+        s.tick();
+    }
+    let id = ids(&s)[0];
+    let mut w = WireWriter::new();
+    w.int(200).str(r#"{"text":"Before"}"#);
+    w.int(0).int(0).int(0).int(0);
+    s.drain();
+    queue(&mut s, id, 3, w.finish());
+    s.tick();
+    let (window, title) = screen(&mut s).expect("a menu");
+    assert!(title.contains("Before"));
+    let mut w = WireWriter::new();
+    w.int(window).str(r#"{"text":"After"}"#);
+    s.drain();
+    queue(&mut s, id, crate::plugin_menus::op::TITLE, w.finish());
+    s.tick();
+    let all = s.packets(0);
+    let of = |id: i32| {
+        all.iter()
+            .position(|p| magnetite_protocol::read_varint(&mut p.as_slice()).ok() == Some(id))
+    };
+    let opened = of(OpenScreen::ID).expect("the same menu");
+    assert!(
+        Some(opened) < of(play::ContainerSetContent::ID),
+        "the items follow"
+    );
+    let mut r = all[opened].as_slice();
+    magnetite_protocol::read_varint(&mut r).expect("an id");
+    let again = OpenScreen::decode(&mut r).expect("a screen");
+    assert_eq!(again.container_id, window);
+    assert!(again.title.to_json().to_string().contains("After"));
+    // An old window is left alone.
+    let mut w = WireWriter::new();
+    w.int(window + 1).str(r#"{"text":"Late"}"#);
+    s.drain();
+    queue(&mut s, id, crate::plugin_menus::op::TITLE, w.finish());
+    s.tick();
+    assert!(screen(&mut s).is_none());
+}
+
+#[test]
+fn a_plugin_opens_the_trades_of_a_villager() {
+    let mut s = TestServer::new("link-villager");
+    s.join(0, 1, false);
+    for _ in 0..3 {
+        s.tick();
+    }
+    let id = ids(&s)[0];
+    let at = s.game.entities.get(id).expect("player").pos;
+    let spot = [at.x + 2.0, at.y, at.z];
+    let villager = s.game.summon("minecraft:villager", spot).expect("villager");
+    let e = s.game.entities.get_mut(villager).expect("villager");
+    e.set_profession("farmer");
+    s.drain();
+    let mut w = WireWriter::new();
+    w.int(villager).str("");
+    queue(&mut s, id, crate::plugin_menus::op::OPEN_ENTITY, w.finish());
+    s.tick();
+    let (_, title) = screen(&mut s).expect("a menu");
+    assert!(
+        title.contains("entity.minecraft.villager.farmer"),
+        "{title}"
+    );
+    let trader = s
+        .game
+        .entities
+        .get(villager)
+        .and_then(|e| e.trading_player());
+    assert_eq!(trader, Some(id));
+}
+
+#[test]
+fn a_work_station_closes_once_its_block_is_gone() {
+    let mut s = TestServer::new("link-station");
+    s.join(0, 1, false);
+    for _ in 0..3 {
+        s.tick();
+    }
+    let id = ids(&s)[0];
+    let at = s.game.entities.get(id).expect("player").pos;
+    let pos = [at.x as i32 + 1, at.y as i32, at.z as i32];
+    let table = magnetite_data::blocks::default_state("crafting_table").expect("table");
+    s.game.set_block_with_light(pos, table);
+    let mut w = WireWriter::new();
+    w.int(200)
+        .str("")
+        .int(pos[0])
+        .int(pos[1])
+        .int(pos[2])
+        .int(1);
+    queue(&mut s, id, 3, w.finish());
+    s.drain();
+    s.tick();
+    assert!(screen(&mut s).is_some());
+    s.drain();
+    s.tick();
+    let closed = play::ContainerClose::ID;
+    assert!(raw(&mut s, 0, closed).is_empty(), "the table still stands");
+    s.game.set_block_with_light(pos, 0);
+    s.drain();
+    s.tick();
+    assert_eq!(raw(&mut s, 0, closed).len(), 1);
+}
+
+#[test]
+fn players_count_the_ticks_they_lived() {
+    let mut s = TestServer::new("link-lived");
+    s.join(0, 1, false);
+    s.tick();
+    let id = ids(&s)[0];
+    let before = s.game.entities.get(id).expect("player").lived();
+    s.tick();
+    s.tick();
+    let e = s.game.entities.get_mut(id).expect("player");
+    assert_eq!(e.lived(), before + 2);
+    e.set_lived(5000);
+    let mut tag = Compound::new();
+    crate::plugin_player::save(e, &mut tag);
+    e.set_lived(1);
+    crate::plugin_player::load(e, &tag);
+    assert_eq!(e.lived(), 5000);
+}

@@ -3,8 +3,10 @@
 use crate::blocks::{BlockOut, ChunkAccess, GameLevel};
 use crate::entities::TileOut;
 use crate::game::{GameEntity, Shared};
+use magnetite_block::ticking::Landing;
 use magnetite_block::{Level, Pos, behaviour};
 use magnetite_entity::FallStep;
+use magnetite_entity::Gone;
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
@@ -365,7 +367,7 @@ pub(crate) fn finish_falling(
             if drop && let Some(item) = block_item(state) {
                 out.blocks.items.push((at, item));
             }
-            e.remove(&mut out.effects);
+            e.remove(Gone::Drop, &mut out.effects);
         }
         FallStep::Landed {
             pos,
@@ -427,7 +429,7 @@ pub(crate) fn finish_falling(
                     cancel,
                     drop_item,
                 );
-                if r == magnetite_block::ticking::Landing::Placed
+                if r == Landing::Placed
                     && let Some(data) = &block_data
                     && let Some(be) = level.block_entity_mut(pos)
                 {
@@ -437,9 +439,12 @@ pub(crate) fn finish_falling(
                 }
                 r
             };
-            if landing != magnetite_block::ticking::Landing::Wait {
-                e.remove(&mut out.effects);
-            }
+            let why = match landing {
+                Landing::Wait => return,
+                Landing::Placed | Landing::Gone => Gone::Despawn,
+                Landing::Broke => Gone::Drop,
+            };
+            e.remove(why, &mut out.effects);
         }
     }
 }

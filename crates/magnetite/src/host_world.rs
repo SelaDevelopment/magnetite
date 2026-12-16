@@ -209,9 +209,14 @@ pub(crate) fn table(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i3
 /// The saved data of a non player entity.
 pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let id = r.int().ok_or(-1)?;
+    let any = r.int() == Some(1);
     let (kind, tag) = world_access::game_mut(|g| {
         // An entity spawned this tick goes into the world first.
         g.land_spawns(&[id]);
+        if any {
+            let kind = g.ent(id)?.kind.name.to_owned();
+            return Some((kind, g.entity_any_nbt(id)?));
+        }
         g.entity_data(id)
     })
     .ok_or(-2)?
@@ -381,7 +386,7 @@ impl Game {
     pub(crate) fn entity_data(&self, id: i32) -> Option<(String, Compound)> {
         // Safe because the callers run in the main window with no stage running.
         let e = unsafe { self.entities.get_shared(id) }?;
-        if e.is_player() || e.vehicle.is_some() {
+        if e.is_player() {
             return None;
         }
         Some((e.kind.name.to_owned(), self.entity_tree_nbt(id)?))

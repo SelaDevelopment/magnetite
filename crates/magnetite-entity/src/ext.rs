@@ -1,5 +1,6 @@
 // Vehicles, hanging entities, potions and fireworks.
 
+use crate::Gone;
 use crate::boat::BoatData;
 use crate::cart::CartData;
 use crate::entity::{Body, DamageSource, Effect, Entity, Level};
@@ -197,10 +198,10 @@ impl<P> Entity<P> {
     }
 
     /// Removes a vehicle or fixture without drops.
-    pub fn discard(&mut self, fx: &mut Vec<Effect>) {
+    pub fn discard(&mut self, why: Gone, fx: &mut Vec<Effect>) {
         if !self.removed {
             self.removed = true;
-            fx.push(Effect::Remove(self.id));
+            fx.push(Effect::Remove(self.id, why));
         }
     }
 }

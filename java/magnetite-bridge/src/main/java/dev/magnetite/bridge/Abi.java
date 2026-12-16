@@ -150,6 +150,8 @@ public final class Abi {
     public static final int SB_TEAM_JOIN = 9;
     /** Team leave. */
     public static final int SB_TEAM_LEAVE = 10;
+    /** Value of a followed criteria. */
+    public static final int SB_CRITERIA = 11;
 
     /** Container. */
     public static final int CONTAINER_PLAYER = 0;

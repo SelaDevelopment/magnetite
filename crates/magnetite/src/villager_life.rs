@@ -435,7 +435,6 @@ mod tests {
     use crate::entities::{LeaseView, TileOut};
     use crate::game::test_server::{TestServer, on_tile};
     use magnetite_entity::{Level, Vec3};
-    use magnetite_text::Component;
     use magnetite_world::ChunkPos;
     use std::sync::Mutex;
 
@@ -454,8 +453,7 @@ mod tests {
                     player: p,
                     out: &mut out,
                 };
-                let title = Component::text(m.title);
-                crate::containers::open_merchant(&mut ctx, m.id, title, m.offers, m.level, m.xp);
+                crate::containers::open_merchant(&mut ctx, m);
                 *opened.lock().unwrap() = true;
             }
         });

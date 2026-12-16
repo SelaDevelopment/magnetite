@@ -2,6 +2,7 @@
 
 use crate::level::{EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, center};
 use crate::state;
+use magnetite_entity::Gone;
 use magnetite_entity::birth::{SpawnReason, spawn_reason, trial_spawner};
 use magnetite_entity::loot::roll_equipment;
 use magnetite_entity::{LootContext, Rng, roll_loot, roll_loot_seeded};
@@ -718,7 +719,7 @@ impl Tick<'_> {
         for e in &self.mobs {
             level.level_event(3012, e.pos.map(|v| v.floor() as i32), 0);
             level.drop_preserved_equipment(e.id);
-            level.discard_entity(e.id);
+            level.discard_entity(e.id, Gone::Despawn);
         }
         self.data.updated = true;
         if !self.full.ominous.potentials.is_empty() {

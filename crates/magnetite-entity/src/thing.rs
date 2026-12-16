@@ -1,5 +1,6 @@
 // Projectiles, thrown items, fireballs and primed tnt.
 
+use crate::Gone;
 use crate::birth::SpawnReason;
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
 use crate::gameevent::GameEvent;
@@ -604,7 +605,7 @@ impl<P> Entity<P> {
         self.resolve_thing_owner(level);
         self.shot_event(fx);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
-            self.remove(fx);
+            self.remove(Gone::OutOfWorld, fx);
             return;
         }
         if matches!(self.thing().map(|t| &t.kind), Some(ThingKind::Ext(_))) {
@@ -645,7 +646,7 @@ impl<P> Entity<P> {
             let incendiary = self.thing().and_then(|t| t.api.incendiary) == Some(true);
             let Some((power, fire)) = crate::life_events::prime_entity(self, power, incendiary)
             else {
-                self.remove(fx);
+                self.remove(Gone::Explode, fx);
                 return;
             };
             let t = self.thing().map(|t| (t.owner, t.owner_is_player));
@@ -662,7 +663,7 @@ impl<P> Entity<P> {
                 interaction: crate::entity::ExplosionInteraction::Tnt,
                 block: None,
             }));
-            self.remove(fx);
+            self.remove(Gone::Explode, fx);
         } else {
             self.base_fluids(level);
             self.needs_sync = self.needs_sync || self.vel.length_sqr() > 0.0001;
@@ -725,7 +726,7 @@ impl<P> Entity<P> {
             } else {
                 let life = life + 1;
                 if life >= ARROW_LIFE {
-                    self.remove(fx);
+                    self.remove(Gone::Despawn, fx);
                 } else if let ThingKind::Arrow { life: l, .. } = &mut self.t().kind {
                     *l = life;
                 }
@@ -873,7 +874,7 @@ impl<P> Entity<P> {
             let drop = crate::item::new_item(0, at, stack, None, 10, crate::entity::entity_rng());
             fx.push(Effect::Spawn(Box::new(drop)));
         }
-        self.remove(fx);
+        self.remove(Gone::Hit, fx);
     }
 
     // A loyal trident that hit flies back to its owner and lands at their feet to be picked up.
@@ -1151,7 +1152,7 @@ impl<P> Entity<P> {
                 self.award_xp_toward(amount, way, fx);
             }
         }
-        self.remove(fx);
+        self.remove(Gone::Hit, fx);
     }
 }
 
@@ -1410,7 +1411,7 @@ impl<P> Entity<P> {
                 bolt: self.id,
                 pos: self.pos,
             }));
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
         }
     }
 
@@ -1431,7 +1432,7 @@ impl<P> Entity<P> {
         match self.thing().map(|t| &t.kind) {
             Some(ThingKind::Crystal) if src.is("minecraft:is_explosion") => {
                 // An explosion only breaks a crystal.
-                self.remove(fx);
+                self.remove(Gone::Death, fx);
                 true
             }
             Some(ThingKind::Crystal) => {
@@ -1451,7 +1452,7 @@ impl<P> Entity<P> {
                     interaction: crate::entity::ExplosionInteraction::Block,
                     block: None,
                 }));
-                self.remove(fx);
+                self.remove(Gone::Explode, fx);
                 true
             }
             Some(ThingKind::Static) => {
@@ -1480,7 +1481,7 @@ impl<P> Entity<P> {
                     );
                     fx.push(Effect::Spawn(Box::new(drop)));
                 }
-                self.remove(fx);
+                self.remove(Gone::Death, fx);
                 true
             }
             _ => false,

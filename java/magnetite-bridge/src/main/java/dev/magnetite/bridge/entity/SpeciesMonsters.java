@@ -184,7 +184,7 @@ final class SpeciesMonsters {
 
     private static int conversion(int id, String key) {
         if (!converting(id, key)) {
-            throw new IllegalStateException("Entity is not converting");
+            throw new IllegalStateException("Entity not converting");
         }
         return (int) num(id, key, -1);
     }
@@ -299,7 +299,7 @@ final class SpeciesMonsters {
             on(c, "isConverting", 0, (id, s, a) -> zombifying(id, s));
             on(c, "getConversionTime", 0, (id, s, a) -> {
                 if (!zombifying(id, s)) {
-                    throw new IllegalStateException("Entity is not converting");
+                    throw new IllegalStateException("Entity not converting");
                 }
                 return num(id, "time_in_overworld", 0);
             });
@@ -464,7 +464,7 @@ final class SpeciesMonsters {
         // A negative time takes the limit away.
         on(v, "setLifeTicks", 1, (id, s, a) -> put(id, "life_ticks", Math.max(-1, (Integer) a[0])));
         on(v, "getOwner", 0, (id, s, a) -> MobState.entity(num(id, "summoner", -1))
-                instanceof Mob m ? m : null);
+                instanceof LivingEntity owner ? owner : null);
         on(v, "setOwner", 1, (id, s, a) -> put(id, "summoner", a[0] == null ? -1 : ((Entity) a[0]).getEntityId()));
         bool(Ghast.class, "isCharging", "setCharging", "charging");
         on(Ghast.class, "getExplosionPower", 0, (id, s, a) -> num(id, "explosion_power", 1));

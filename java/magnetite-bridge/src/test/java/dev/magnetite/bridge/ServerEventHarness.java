@@ -16,6 +16,7 @@ import com.destroystokyo.paper.event.profile.PreLookupProfileEvent;
 import com.destroystokyo.paper.event.server.GS4QueryEvent;
 import com.destroystokyo.paper.event.server.ServerExceptionEvent;
 import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
+import com.destroystokyo.paper.loottable.LootableInventoryReplenishEvent;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.StringRange;
@@ -23,12 +24,14 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import dev.magnetite.bridge.entity.PlayerProfiles;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.event.packet.ClientTickEndEvent;
 import io.papermc.paper.event.packet.UncheckedSignChangeEvent;
 import io.papermc.paper.event.player.AsyncChatCommandDecorateEvent;
+import io.papermc.paper.event.server.AsyncServerDataFixerRemoveBlockEntityEvent;
 import io.papermc.paper.event.server.WhitelistStateUpdateEvent;
 import io.papermc.paper.event.world.StructuresLocateEvent;
 import io.papermc.paper.event.world.WorldDifficultyChangeEvent;
@@ -56,11 +59,14 @@ import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.command.UnknownCommandEvent;
+import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.world.AsyncStructureGenerateEvent;
 import org.bukkit.event.world.AsyncStructureSpawnEvent;
 import org.bukkit.generator.structure.Structure;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.util.StructureSearchResult;
 
@@ -83,6 +89,9 @@ final class ServerEventHarness extends BodyEventHarness {
             h.settings();
             h.borders();
             h.structures();
+            h.lostBlockEntities();
+            h.lootRefills();
+            h.removedEntities();
             h.transformers();
             h.profiles();
             h.texts();
@@ -299,6 +308,44 @@ final class ServerEventHarness extends BodyEventHarness {
         assertEquals(0, new Wire.Reader(onWorker(336, site().i32(0))).i32(), "nothing to transform");
         assertEquals(0, new Wire.Reader(fire(336, site().i32(1))).i32());
         expect("igloo 2 70.0 true", "WORLD_GENERATION 3", "COMMAND 3");
+    }
+
+    private void lostBlockEntities() throws Exception {
+        NamespacedKey owner = new NamespacedKey("harness", "owner");
+        on(AsyncServerDataFixerRemoveBlockEntityEvent.class, e -> seen.add(e.getWorldKey() + " "
+                + e.getBlockEntityType() + " " + e.getBlockPosition().blockY() + " " + e.isAsynchronous() + " "
+                + e.getPersistentDataContainerView().get(owner, PersistentDataType.STRING)));
+        MagnetitePersistentDataContainer held = new MagnetitePersistentDataContainer();
+        held.set(owner, PersistentDataType.STRING, "Steve");
+        Wire.Writer lost = world().text("minecraft:overworld").text("minecraft:bed").i32(1).i32(-60).i32(3)
+                .bytes(Nbt.encode(held.toNbt()));
+        assertEquals(0, onWorker(343, lost).length);
+        expect("minecraft:overworld minecraft:bed -60 true Steve");
+    }
+
+    private void lootRefills() throws Exception {
+        on(LootableInventoryReplenishEvent.class, e -> {
+            seen.add(e.getPlayer().getName() + " " + e.isCancelled() + " "
+                    + (e.getInventory() instanceof StorageMinecart) + " " + e.getInventory().isRefillEnabled());
+            e.setCancelled(!e.isCancelled());
+        });
+        assertEquals(0, fire(344, cart(1))[0], "a plugin lets a player loot again");
+        assertEquals(1, fire(344, cart(0))[0]);
+        expect("Steve true true false", "Steve false true false");
+    }
+
+    private void removedEntities() throws Exception {
+        on(EntityRemoveEvent.class, e -> seen.add(e.getEntity().getType() + " " + e.getCause()));
+        for (EntityRemoveEvent.Cause cause : EntityRemoveEvent.Cause.values()) {
+            Wire.Writer w = new Wire.Writer().i32(0).i32(901).text("minecraft:chest_minecart");
+            fire(346, w.i64(0).i64(0).i64(0).text(cause.name()));
+            expect("CHEST_MINECART " + cause);
+        }
+    }
+
+    private static Wire.Writer cart(int refused) {
+        Wire.Writer w = world().i32(STEVE).i32(1).i32(901).text("minecraft:chest_minecart");
+        return w.i64(0).i64(0).i64(0).i32(refused);
     }
 
     private void transformers() throws Exception {

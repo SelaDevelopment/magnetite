@@ -1,5 +1,6 @@
 // Boats, chest boats and rafts.
 
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, in_entity_tag, make, prop};
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -548,12 +549,12 @@ impl<P> Entity<P> {
         }
         if drops {
             let mut items = std::mem::take(&mut data.items);
-            self.unpack_items(&mut items, None, None);
+            self.unpack_items(&mut items);
             self.drop_items(&items, fx);
             data.items = vec![ItemStack::empty(); items.len()];
         }
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
-        self.discard(fx);
+        self.discard(Gone::Death, fx);
     }
 
     /// Spawns item entities for a list of stacks at this entity.

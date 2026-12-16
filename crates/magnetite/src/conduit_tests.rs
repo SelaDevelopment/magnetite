@@ -129,7 +129,8 @@ fn a_full_frame_hunts_hostile_mobs_in_the_water() {
     assert_eq!(saved, Some(uuid));
     assert!(health(&s, drowned) < before.0);
     assert_eq!(health(&s, cod), before.1, "fish are left alone");
-    s.game.remove_entity(drowned);
+    s.game
+        .remove_entity(drowned, magnetite_entity::Gone::Discard);
     run_check(&mut s, id, dry);
     let target = s.game.with_level(|l| {
         let be = l.block_entity(pos).expect("conduit");

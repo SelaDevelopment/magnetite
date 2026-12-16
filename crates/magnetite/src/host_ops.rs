@@ -7,6 +7,7 @@ use crate::world_access;
 use magnetite_block::blocks::{plugin_slot, slot_count};
 use magnetite_block::redstone::container::{container_size, read_items};
 use magnetite_command::rules::{self, GameRules, Kind, RULES, Value};
+use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -143,6 +144,14 @@ pub(crate) enum Pending {
     MobState(i32, String, crate::host_species::Val),
     /// A property of a non living entity a plugin set outside the main window.
     Thing(i32, String, crate::plugin_things::Prop),
+    /// Records for the scoreboard of the server.
+    Board(Vec<u8>),
+    /// The criteria that objectives of plugins follow.
+    Follow(Vec<String>),
+    /// Whether a player sees the scoreboard of the server.
+    BoardView(i32, bool),
+    /// Scoreboard records for one player.
+    BoardPackets(i32, Vec<u8>),
 }
 
 /// Mirrors plugins read and the writes they queue.
@@ -212,7 +221,7 @@ impl GameHost {
                 ops.pending.push(Pending::Rule(i, v));
             }
             op::RULE_LIST => {
-                for rule in RULES.iter() {
+                for rule in RULES.iter().filter(|r| r.enabled()) {
                     w.str(rule.id)
                         .int(i32::from(matches!(rule.kind, Kind::Int { .. })));
                 }
@@ -546,7 +555,7 @@ impl GameHost {
             let sealed = world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
                 let key = magnetite_world::local_key(p[0], p[1], p[2]);
                 let be = c.block_entities.get(&key);
-                be.is_some_and(|be| be.data.contains_key("LootTable"))
+                be.is_some_and(|be| magnetite_entity::loot_refill::sealed(&be.data))
             });
             // The loot event may call back into the queue.
             if sealed == Ok(true) {
@@ -642,6 +651,12 @@ impl Game {
                     crate::survival::rules::set_rule(RULES[i].id, &v.text());
                 }
                 Pending::Border(dim, field, a, b) => self.apply_border(dim, field, a, b),
+                Pending::Board(records) => self.apply_board(&records),
+                Pending::Follow(names) => self.follow_criteria(names),
+                Pending::BoardView(id, shown) => self.show_board(id, shown),
+                Pending::BoardPackets(id, records) => {
+                    self.host.scoreboard_ops(id, &records);
+                }
                 p @ (Pending::Slot { .. } | Pending::BlockEntity { .. }) => self.land_tile(p),
                 Pending::Mob(id, w) => self.apply_mob_write(id, w),
                 Pending::Spawn(dim, e) => self.spawn_pending(dim, e),

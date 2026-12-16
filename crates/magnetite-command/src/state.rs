@@ -352,11 +352,10 @@ impl CommandState {
         v
     }
 
-    /// Takes every queued packet from all parts for the game to send.
+    /// Takes every queued packet but those of borders and the scoreboard.
     pub fn drain_outbox(&mut self) -> Outbox {
         let mut all = Outbox::default();
         all.absorb(&mut self.out);
-        all.absorb(&mut self.scoreboard.out);
         all.absorb(&mut self.bossbars.out);
         all.absorb(&mut self.tick.out);
         all
@@ -365,13 +364,11 @@ impl CommandState {
     /// Packets that bring a joining player up to date.
     pub fn join_packets(&self) -> Vec<Vec<u8>> {
         use magnetite_protocol::Packet;
-        let mut v = vec![
+        vec![
             self.border.init_packet().to_bytes(),
             self.tick.state_packet().to_bytes(),
             self.tick.step_packet().to_bytes(),
-        ];
-        v.extend(self.scoreboard.join_packets());
-        v
+        ]
     }
 }
 

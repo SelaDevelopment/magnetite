@@ -428,12 +428,15 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public Collection<Entity> getNearbyEntities(Location location, double x, double y, double z,
             @Nullable Predicate<? super Entity> filter) {
+        Preconditions.checkArgument(location != null, "Location cannot be null");
+        Preconditions.checkArgument(equals(location.getWorld()), "Location cannot be in a different world");
         BoundingBox box = BoundingBox.of(location, x, y, z);
         return getNearbyEntities(box, filter);
     }
 
     @Override
     public Collection<Entity> getNearbyEntities(BoundingBox box, @Nullable Predicate<? super Entity> filter) {
+        Preconditions.checkArgument(box != null, "BoundingBox cannot be null");
         List<Entity> out = new ArrayList<>();
         for (Entity entity : everyone()) {
             if (box.overlaps(entity.getBoundingBox()) && (filter == null || filter.test(entity))) {
@@ -748,11 +751,10 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public Collection<Player> getPlayersSeeingChunk(int x, int z) {
+        long key = Chunk.getChunkKey(x, z);
         List<Player> out = new ArrayList<>();
-        int view = getViewDistance();
         for (Player p : getPlayers()) {
-            Location l = p.getLocation();
-            if (Math.abs((l.getBlockX() >> 4) - x) <= view && Math.abs((l.getBlockZ() >> 4) - z) <= view) {
+            if (p.isChunkSent(key)) {
                 out.add(p);
             }
         }
@@ -1296,7 +1298,7 @@ public final class MagnetiteWorld extends CraftWorld {
     // A chunk is in use while a player sees it.
     @Override
     public boolean isChunkInUse(int x, int z) {
-        return isChunkLoaded(x, z) && !getPlayersSeeingChunk(x, z).isEmpty();
+        return isChunkLoaded(x, z);
     }
 
     @Override
@@ -1734,8 +1736,9 @@ public final class MagnetiteWorld extends CraftWorld {
         if (text != null) {
             return text;
         }
-        GameRule<?> gameRule = Registry.GAME_RULE.get(NamespacedKey.minecraft(rule));
-        return gameRule == null ? null : String.valueOf(getGameRuleValue(gameRule));
+        GameRule<?> gameRule = GameRule.getByName(rule);
+        Preconditions.checkArgument(gameRule != null, "Unknown gamerule: %s", rule);
+        return String.valueOf(getGameRuleValue(gameRule));
     }
 
     @Override
@@ -1768,7 +1771,9 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public boolean isGameRule(String rule) {
-        return ruleText(rule) != null || Registry.GAME_RULE.get(NamespacedKey.minecraft(rule)) != null;
+        Preconditions.checkArgument(rule != null, "String rule cannot be null");
+        Preconditions.checkArgument(!rule.isEmpty(), "String rule cannot be empty");
+        return GameRule.getByName(rule) != null;
     }
 
     // Lightning, explosions and falling blocks.

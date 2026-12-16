@@ -227,7 +227,7 @@ fn withers_show_their_bar_to_trackers_and_take_plugin_changes() {
     assert!(bars(&mut s).contains(&BossEventOp::Remove));
     assert!(set(&mut s, w, "bar_add", Val::Long(i64::from(pid))));
     assert!(!bars(&mut s).is_empty());
-    s.game.remove_entity(w);
+    s.game.remove_entity(w, magnetite_entity::Gone::Discard);
     s.tick();
     assert!(bars(&mut s).contains(&BossEventOp::Remove));
     let cow = spawn(&mut s, "cow", 2.5, y);

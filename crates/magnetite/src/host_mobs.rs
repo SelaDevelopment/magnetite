@@ -4,6 +4,7 @@ use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
+use magnetite_entity::Gone;
 use magnetite_entity::{Effect, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -74,7 +75,7 @@ impl MobRec {
             rot: [e.yaw, e.pitch],
             health: mob.map_or_else(|| e.stand_health().unwrap_or(0.0), |m| m.health),
             max_health: mob.map_or_else(|| e.stand_max_health().unwrap_or(0.0), |m| m.max_health),
-            alive: e.is_alive(),
+            alive: e.is_alive() && !e.removed,
             gone: e.removed,
             living: mob.is_some(),
             joining: false,
@@ -431,7 +432,11 @@ impl crate::host::GameHost {
 // Writes to an entity that is in no world yet. Returns what has to wait until it is.
 fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
     match w {
-        MobWrite::Remove => e.removed = true,
+        MobWrite::Remove => {
+            // It leaves right after it joined.
+            e.removed = true;
+            return Some(w);
+        }
         MobWrite::Teleport(to, pos, rot) if to == dim => {
             e.pos = Vec3::from_array(pos);
             e.old_pos = e.pos;
@@ -525,7 +530,7 @@ impl Game {
     pub(crate) fn apply_mob_write(&mut self, id: i32, w: MobWrite) {
         match w {
             MobWrite::Health(h) if h <= 0.0 => self.die(id),
-            MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id)]),
+            MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id, Gone::Plugin)]),
             MobWrite::Equip(slot, stack)
                 if self
                     .entities

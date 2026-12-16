@@ -10,6 +10,8 @@ use magnetite_data::entity_data::{
     cushion, eye_of_ender, firework_rocket_entity as fw, ominous_item_spawner as spawner_item,
     throwable_item_projectile as thrown,
 };
+use magnetite_entity::Gone;
+use magnetite_entity::loot_refill::{self, Due};
 use magnetite_entity::{
     BlockView, BoatStatus, CartKind, Effect, Ext, GameOp, Missile, SplashHit, ThingKind,
     collect_boxes, mth,
@@ -89,12 +91,14 @@ fn read_loot(e: &GameEntity, key: &str) -> Option<Prop> {
 /// True while a chest vehicle holds a loot table that was not rolled yet.
 pub(crate) fn sealed(e: &GameEntity) -> bool {
     let held = e.nbt_rest.as_ref();
-    held.is_some_and(|r| r.contains_key("LootTable"))
+    held.is_some_and(|r| loot_refill::sealed(r))
 }
 
 /// Rolls the loot a chest vehicle still holds back.
 pub(crate) fn unpack(e: &mut GameEntity, opener: Option<&mut GameEntity>) {
-    if !sealed(e) {
+    let by = opener.as_deref().filter(|o| o.is_player()).map(|o| o.uuid);
+    let held = e.nbt_rest.as_ref();
+    if held.is_none_or(|r| loot_refill::due(r, by) == Due::Nothing) {
         return;
     }
     let who = opener.as_deref().map(crate::cmd_host::killer_gear);
@@ -869,7 +873,7 @@ pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Optio
         "item_health" if v.int().is_some_and(|h| h <= 0) => {
             // A destroyed item vanishes.
             game.ent(id)?.item()?;
-            game.apply_effects(vec![Effect::Remove(id)]);
+            game.apply_effects(vec![Effect::Remove(id, Gone::Plugin)]);
             Some(Prop::None)
         }
         "splash" => splash(game, id),
@@ -895,7 +899,7 @@ pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Optio
                 by_player: t.owner_is_player,
                 breeze: w.breeze,
             });
-            game.apply_effects(vec![burst, Effect::Remove(id)]);
+            game.apply_effects(vec![burst, Effect::Remove(id, Gone::Explode)]);
             Some(Prop::None)
         }
         "cart_prime" | "cart_explode" => {
@@ -937,7 +941,10 @@ fn splash(game: &mut Game, id: i32) -> Option<Prop> {
     if let Some(e) = game.entities.get_mut(id) {
         e.removed = true;
     }
-    game.apply_effects(vec![Effect::Splash(Box::new(hit)), Effect::Remove(id)]);
+    game.apply_effects(vec![
+        Effect::Splash(Box::new(hit)),
+        Effect::Remove(id, Gone::Hit),
+    ]);
     Some(Prop::None)
 }
 

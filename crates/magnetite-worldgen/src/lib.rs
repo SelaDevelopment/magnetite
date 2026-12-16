@@ -16,6 +16,8 @@ mod grid;
 mod math;
 /// Gradient, simplex and fractal noise.
 pub mod noise;
+/// Finds the chunk a world puts its spawn near.
+pub mod origin;
 /// Compact terrain chunk storage.
 pub mod packed;
 /// Reusable state buffers.

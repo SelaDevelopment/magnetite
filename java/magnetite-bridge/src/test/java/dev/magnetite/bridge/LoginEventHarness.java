@@ -14,6 +14,7 @@ import io.papermc.paper.connection.PlayerLoginConnection;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
 import io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
+import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
 import java.lang.foreign.Arena;
@@ -220,6 +221,13 @@ final class LoginEventHarness extends BodyEventHarness {
         assertEquals("Be kind", out.text());
         assertEquals(0, whole(fire(316, configuring().i32(1).text("Rules"))).i32());
         expect("begin vanilla true", "links 1", "conduct null", "conduct Rules");
+
+        on(PlayerConnectionReconfigureEvent.class, e -> {
+            seen.add("back " + e.getConnection().getProfile().getName() + " " + e.isAsynchronous());
+            e.getConnection().completeReconfiguration();
+        });
+        fire(345, configuring());
+        expect("back Mallory false");
     }
 
     private void places() throws Exception {

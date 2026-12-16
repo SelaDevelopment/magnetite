@@ -1,5 +1,6 @@
 // Thrown potions and area effect clouds.
 
+use crate::Gone;
 use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
@@ -528,7 +529,7 @@ impl<P> Entity<P> {
     ) {
         self.old_pos = self.pos;
         if crate::void_damage::below_world(self.dim, self.pos.y) {
-            self.remove(fx);
+            self.remove(Gone::OutOfWorld, fx);
             return;
         }
         self.thrown_inertia(0.05);
@@ -634,7 +635,7 @@ impl<P> Entity<P> {
             potion: self.id,
             block,
         })));
-        self.remove(fx);
+        self.remove(Gone::Hit, fx);
     }
 
     /// One tick of an area effect cloud on the server.
@@ -647,7 +648,7 @@ impl<P> Entity<P> {
         self.old_pos = self.pos;
         let age = self.thing().map_or(0, |t| t.age);
         if c.duration != -1 && age - c.wait_time >= c.duration {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         let waiting = age < c.wait_time;
@@ -659,7 +660,7 @@ impl<P> Entity<P> {
         if c.radius_per_tick != 0.0 {
             radius += c.radius_per_tick;
             if radius < 0.5 {
-                self.remove(fx);
+                self.remove(Gone::Despawn, fx);
                 return;
             }
             c.radius = radius;
@@ -727,7 +728,7 @@ impl<P> Entity<P> {
             if c.radius_on_use != 0.0 {
                 radius += c.radius_on_use;
                 if radius < 0.5 {
-                    self.remove(fx);
+                    self.remove(Gone::Despawn, fx);
                     return;
                 }
                 c.radius = radius;
@@ -736,7 +737,7 @@ impl<P> Entity<P> {
             if c.duration_on_use != 0 && c.duration != -1 {
                 c.duration += c.duration_on_use;
                 if c.duration <= 0 {
-                    self.remove(fx);
+                    self.remove(Gone::Despawn, fx);
                     return;
                 }
             }

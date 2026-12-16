@@ -1,5 +1,6 @@
 // Bees, pollinating flowers and carrying nectar to a hive.
 
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::potion::{EffectApply, EffectSpec};
@@ -188,7 +189,7 @@ impl<P> Entity<P> {
                             nectar: true,
                             data: Box::new(tag),
                         });
-                        self.remove(fx);
+                        self.remove(Gone::EnterBlock, fx);
                     }
                 } else {
                     self.m().x.fly_to = Some(at);

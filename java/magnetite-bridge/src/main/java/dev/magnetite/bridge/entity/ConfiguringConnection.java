@@ -24,6 +24,7 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
     private static final int STORE_COOKIE = 2;
     private static final int MESSAGE = 5;
     private static final int RESET_CHAT = 6;
+    private static final int RETURN = 7;
 
     private static final int MAX_COOKIE = 5120;
 
@@ -73,9 +74,10 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
         order(RESET_CHAT, new Wire.Writer());
     }
 
-    /** Does nothing. */
+    /** Lets a player who came back from the game join again. Does nothing before the first join. */
     @Override
     public void completeReconfiguration() {
+        order(RETURN, new Wire.Writer());
     }
 
     @Override

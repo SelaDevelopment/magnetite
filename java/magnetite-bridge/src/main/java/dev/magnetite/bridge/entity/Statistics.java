@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.entity;
 
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import java.util.Locale;
@@ -77,23 +78,25 @@ public final class Statistics {
     private static String[] key(Statistic stat, @Nullable Material material, @Nullable EntityType entity) {
         switch (stat.getType()) {
             case UNTYPED -> {
-                if (material != null || entity != null) {
-                    throw new IllegalArgumentException("Must not supply a qualifier for " + stat);
-                }
+                noMaterial(material);
+                noEntity(entity);
                 return new String[] {"minecraft:custom", customId(stat)};
             }
             case ENTITY -> {
+                noMaterial(material);
                 if (entity == null) {
-                    throw new IllegalArgumentException("EntityType cannot be null");
+                    throw new IllegalArgumentException("Must supply additional parameter for this statistic");
                 }
                 if (!entity.isAlive() && entity != EntityType.PLAYER) {
-                    throw new IllegalArgumentException("The supplied EntityType " + entity + " is not alive");
+                    throw new IllegalArgumentException("The supplied EntityType " + entity
+                            + " does not have a corresponding statistic");
                 }
                 return new String[] {TYPES.get(stat), entity.getKey().toString()};
             }
             case BLOCK -> {
+                noEntity(entity);
                 if (material == null) {
-                    throw new IllegalArgumentException("Material cannot be null");
+                    throw new IllegalArgumentException("Must supply additional parameter for this statistic");
                 }
                 if (!material.isBlock()) {
                     throw new IllegalArgumentException("Material " + material + " must be a block");
@@ -101,14 +104,39 @@ public final class Statistics {
                 return new String[] {TYPES.get(stat), material.getKey().toString()};
             }
             default -> {
+                noEntity(entity);
                 if (material == null) {
-                    throw new IllegalArgumentException("Material cannot be null");
+                    throw new IllegalArgumentException("Must supply additional parameter for this statistic");
                 }
                 if (!material.isItem()) {
                     throw new IllegalArgumentException("Material " + material + " must be an item");
                 }
                 return new String[] {TYPES.get(stat), material.getKey().toString()};
             }
+        }
+    }
+
+    /** A material a plugin has to give. */
+    public static Material given(@Nullable Material material) {
+        Preconditions.checkArgument(material != null, "Material cannot be null");
+        return material;
+    }
+
+    /** An entity type a plugin has to give. */
+    public static EntityType given(@Nullable EntityType entity) {
+        Preconditions.checkArgument(entity != null, "EntityType cannot be null");
+        return entity;
+    }
+
+    private static void noMaterial(@Nullable Material material) {
+        if (material != null) {
+            throw new IllegalArgumentException("This statistic does not take a Material parameter");
+        }
+    }
+
+    private static void noEntity(@Nullable EntityType entity) {
+        if (entity != null) {
+            throw new IllegalArgumentException("This statistic does not take an EntityType parameter");
         }
     }
 

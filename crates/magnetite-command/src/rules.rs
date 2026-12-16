@@ -54,6 +54,13 @@ pub struct Rule {
     pub default: Value,
 }
 
+impl Rule {
+    /// False for a rule of an experiment that is off.
+    pub fn enabled(&self) -> bool {
+        self.id != "max_minecart_speed"
+    }
+}
+
 const fn b(id: &'static str, category: &'static str, d: bool) -> Rule {
     Rule {
         id,

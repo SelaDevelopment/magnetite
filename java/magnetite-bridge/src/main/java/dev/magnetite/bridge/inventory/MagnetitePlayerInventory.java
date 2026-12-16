@@ -100,7 +100,7 @@ public final class MagnetitePlayerInventory extends AbstractPlayerInventory impl
 
     @Override
     public @Nullable ItemStack getItem(int index) {
-        return store.get(index);
+        return index >= SIZE ? null : store.get(index);
     }
 
     @Override

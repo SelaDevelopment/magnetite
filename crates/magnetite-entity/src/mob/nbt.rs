@@ -605,6 +605,9 @@ impl<P> Entity<P> {
         self.save_carried(tag);
         self.save_mob_attrs(tag);
         tag.insert("PersistenceRequired".into(), Tag::from(m.x.persistent));
+        if let Some(burns) = m.x.sun_sensitive {
+            tag.insert("Paper.ShouldBurnInDay".into(), Tag::from(burns));
+        }
         let mob_flags = match self.meta.get(mob::DATA_MOB_FLAGS_ID.index) {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,
@@ -738,6 +741,7 @@ impl<P> Entity<P> {
         if let Some(p) = flag(tag, "PersistenceRequired") {
             m.x.persistent = p;
         }
+        m.x.sun_sensitive = flag(tag, "Paper.ShouldBurnInDay");
         m.load_equipment(tag);
         if short(name) == "bee" {
             let pos = |k: &str| match tag.get(k) {

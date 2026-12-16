@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.tile;
 
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.server.LootRules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,7 @@ final class LootCode implements TileCode {
                 return null;
             }
             case "isRefillEnabled" -> {
-                return false;
+                return LootRules.current().refill();
             }
             case "hasBeenFilled" -> {
                 return time(t, LAST_FILL) != -1;
@@ -60,7 +61,7 @@ final class LootCode implements TileCode {
                 return next != -1 && next > time(t, LAST_FILL);
             }
             case "canPlayerLoot" -> {
-                return lastLooted(t, (UUID) a[0]) == null;
+                return LootRules.current().allows(lastLooted(t, (UUID) a[0]));
             }
             case "hasPlayerLooted" -> {
                 return lastLooted(t, (UUID) a[0]) != null;

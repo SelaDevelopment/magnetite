@@ -4,13 +4,14 @@ import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.block.TargetBlockInfo;
 import com.destroystokyo.paper.entity.TargetEntityInfo;
 import com.destroystokyo.paper.profile.PlayerProfile;
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.dialog.DialogNbt;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ItemOps;
-import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
+import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.map.MagnetiteMapView;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.registry.GameData;
@@ -80,21 +81,21 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.memory.MemoryKey;
-import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
+import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.Merchant;
-import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.inventory.view.builder.LocationInventoryViewBuilder;
 import org.bukkit.map.MapView;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
@@ -106,8 +107,6 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public abstract class PlayerApi extends PlayerBase {
 
-    private static final int MENU_STATION = 3;
-    private static final int MENU_MERCHANT = 4;
     private static final int MENU_DATA = 5;
 
     private final LinkedList<Conversation> conversations = new LinkedList<>();
@@ -518,9 +517,9 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public long getPlayerTime() {
-        long world = getWorld().getTime();
-        // Relative time adds to the world clock and fixed time stands alone.
-        return !ownTime ? world : playerTimeRelative ? world + playerTime : playerTime;
+        long world = getWorld().getFullTime();
+        // Fixed time keeps the day of the world.
+        return !ownTime ? world : (playerTimeRelative ? world : world - world % 24000) + playerTime;
     }
 
     @Override
@@ -552,21 +551,22 @@ public abstract class PlayerApi extends PlayerBase {
 
     // Menus
 
-    private @Nullable InventoryView station(@Nullable Location location, boolean force, int code, Material block,
-            InventoryType type) {
+    private @Nullable InventoryView station(@Nullable Location location, boolean force,
+            MenuType.Typed<?, ? extends LocationInventoryViewBuilder<?>> type, Material block) {
         Location at = location == null ? getLocation() : location;
         if (!force && at.getBlock().getType() != block) {
             return null;
         }
+        return shown(type.builder().location(at).checkReachable(!force).build((Player) this));
+    }
+
+    // Opens a view and returns it unless a listener stopped it.
+    private @Nullable InventoryView shown(InventoryView view) {
         if (!isOnline()) {
             return null;
         }
-        Wire.Writer w = new Wire.Writer().i32(code).text("");
-        pos(w, at).i32(force ? 0 : 1);
-        Native.playerMenu(id(), MENU_STATION, w.toBytes());
-        // The menu opens on the next tick.
-        Inventory top = Bukkit.createInventory(null, type);
-        return new MagnetiteInventoryView((Player) this, top, getInventory(), type.defaultTitle());
+        openInventory(view);
+        return view instanceof MenuViews.Linked linked && linked.refused() ? null : view;
     }
 
     private static boolean anvil(Material m) {
@@ -575,73 +575,59 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public @Nullable InventoryView openWorkbench(@Nullable Location location, boolean force) {
-        return station(location, force, 200, Material.CRAFTING_TABLE, InventoryType.WORKBENCH);
+        return station(location, force, MenuType.CRAFTING, Material.CRAFTING_TABLE);
     }
 
     @Override
     public @Nullable InventoryView openAnvil(@Nullable Location location, boolean force) {
         Location at = location == null ? getLocation() : location;
         Material block = anvil(at.getBlock().getType()) ? at.getBlock().getType() : Material.ANVIL;
-        return station(at, force, 201, block, InventoryType.ANVIL);
+        return station(at, force, MenuType.ANVIL, block);
     }
 
     @Override
     public @Nullable InventoryView openEnchanting(@Nullable Location location, boolean force) {
-        return station(location, force, 202, Material.ENCHANTING_TABLE, InventoryType.ENCHANTING);
+        return station(location, force, MenuType.ENCHANTMENT, Material.ENCHANTING_TABLE);
     }
 
     @Override
     public @Nullable InventoryView openGrindstone(@Nullable Location location, boolean force) {
-        return station(location, force, 203, Material.GRINDSTONE, InventoryType.GRINDSTONE);
+        return station(location, force, MenuType.GRINDSTONE, Material.GRINDSTONE);
     }
 
     @Override
     public @Nullable InventoryView openLoom(@Nullable Location location, boolean force) {
-        return station(location, force, 204, Material.LOOM, InventoryType.LOOM);
+        return station(location, force, MenuType.LOOM, Material.LOOM);
     }
 
     @Override
     public @Nullable InventoryView openCartographyTable(@Nullable Location location, boolean force) {
-        return station(location, force, 205, Material.CARTOGRAPHY_TABLE, InventoryType.CARTOGRAPHY);
+        return station(location, force, MenuType.CARTOGRAPHY_TABLE, Material.CARTOGRAPHY_TABLE);
     }
 
     @Override
     public @Nullable InventoryView openSmithingTable(@Nullable Location location, boolean force) {
-        return station(location, force, 206, Material.SMITHING_TABLE, InventoryType.SMITHING);
+        return station(location, force, MenuType.SMITHING, Material.SMITHING_TABLE);
     }
 
     @Override
     public @Nullable InventoryView openStonecutter(@Nullable Location location, boolean force) {
-        return station(location, force, 207, Material.STONECUTTER, InventoryType.STONECUTTER);
+        return station(location, force, MenuType.STONECUTTER, Material.STONECUTTER);
     }
 
     @Override
     public @Nullable InventoryView openMerchant(Merchant merchant, boolean force) {
-        if (!isOnline()) {
-            return null;
+        Preconditions.checkNotNull(merchant, "merchant cannot be null");
+        if (merchant.isTrading()) {
+            if (!force) {
+                return null;
+            }
+            HumanEntity before = merchant.getTrader();
+            if (before != null) {
+                before.closeInventory();
+            }
         }
-        if (merchant.isTrading() && !force) {
-            return null;
-        }
-        Component title = merchant instanceof PluginMerchant pm ? pm.title() : Component.translatable("entity.minecraft.villager");
-        Wire.Writer w = new Wire.Writer().text(Text.toJson(title)).i32(0).i32(0);
-        List<MerchantRecipe> recipes = merchant.getRecipes();
-        w.i32(recipes.size());
-        for (MerchantRecipe r : recipes) {
-            List<ItemStack> in = r.getIngredients();
-            w.bytes(ItemCodec.encode(in.isEmpty() ? null : in.get(0)));
-            w.bytes(ItemCodec.encode(in.size() < 2 ? null : in.get(1)));
-            w.bytes(ItemCodec.encode(r.getResult()));
-            w.i32(r.getUses()).i32(r.getMaxUses()).i32(r.getVillagerExperience()).i32(r.getSpecialPrice())
-                    .i32(r.getDemand());
-            w.i64(Double.doubleToLongBits(r.getPriceMultiplier()));
-        }
-        Native.playerMenu(id(), MENU_MERCHANT, w.toBytes());
-        if (merchant instanceof PluginMerchant pm) {
-            pm.trader((Player) this);
-        }
-        Inventory top = Bukkit.createInventory(null, InventoryType.MERCHANT);
-        return new MagnetiteInventoryView((Player) this, top, getInventory(), title);
+        return shown(MenuType.MERCHANT.builder().merchant(merchant).build((Player) this));
     }
 
     @Override
@@ -666,12 +652,12 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public int getStatistic(Statistic statistic, Material material) {
-        return Statistics.get(target(), statistic, material, null);
+        return Statistics.get(target(), statistic, Statistics.given(material), null);
     }
 
     @Override
     public int getStatistic(Statistic statistic, EntityType entityType) {
-        return Statistics.get(target(), statistic, null, entityType);
+        return Statistics.get(target(), statistic, null, Statistics.given(entityType));
     }
 
     @Override
@@ -681,12 +667,12 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void setStatistic(Statistic statistic, Material material, int newValue) {
-        Statistics.set(target(), statistic, material, null, newValue);
+        Statistics.set(target(), statistic, Statistics.given(material), null, newValue);
     }
 
     @Override
     public void setStatistic(Statistic statistic, EntityType entityType, int newValue) {
-        Statistics.set(target(), statistic, null, entityType, newValue);
+        Statistics.set(target(), statistic, null, Statistics.given(entityType), newValue);
     }
 
     @Override
@@ -701,22 +687,22 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void incrementStatistic(Statistic statistic, Material material) {
-        Statistics.add(target(), statistic, material, null, 1);
+        Statistics.add(target(), statistic, Statistics.given(material), null, 1);
     }
 
     @Override
     public void incrementStatistic(Statistic statistic, Material material, int amount) {
-        Statistics.add(target(), statistic, material, null, amount);
+        Statistics.add(target(), statistic, Statistics.given(material), null, amount);
     }
 
     @Override
     public void incrementStatistic(Statistic statistic, EntityType entityType) {
-        Statistics.add(target(), statistic, null, entityType, 1);
+        Statistics.add(target(), statistic, null, Statistics.given(entityType), 1);
     }
 
     @Override
     public void incrementStatistic(Statistic statistic, EntityType entityType, int amount) {
-        Statistics.add(target(), statistic, null, entityType, amount);
+        Statistics.add(target(), statistic, null, Statistics.given(entityType), amount);
     }
 
     @Override
@@ -1058,10 +1044,8 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public @Nullable Firework fireworkBoost(ItemStack fireworkItemStack) {
-        if (fireworkItemStack.getType() != Material.FIREWORK_ROCKET) {
-            throw new IllegalArgumentException("Item must be a firework rocket");
-        }
-        if (!isGliding() || !isOnline()) {
+        Preconditions.checkArgument(fireworkItemStack != null, "boosterItem cannot be null");
+        if (!isOnline()) {
             return null;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.FIREWORK)
@@ -1303,7 +1287,8 @@ public abstract class PlayerApi extends PlayerBase {
         byte[] data = new byte[0];
         if (entity != null) {
             if (entity instanceof Player) {
-                throw new IllegalArgumentException("Players cannot sit on shoulders");
+                throw new IllegalArgumentException("Cannot set entity of type " + entity.getType().getKey()
+                        + " as a shoulder entity");
             }
             HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0, new Wire.Writer().i32(entity.getEntityId()).toBytes());
             if (!r.ok()) {

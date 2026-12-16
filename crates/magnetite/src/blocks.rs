@@ -3,6 +3,7 @@
 use crate::game::Game;
 use magnetite_block::{Level, Pos};
 use magnetite_data::blocks::default_state;
+use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{Rng, Vec3, new_item, sound_packet};
@@ -189,7 +190,7 @@ pub(crate) struct BlockOut {
     /// Players whose bad omen a trial spawner turned into trial omen.
     pub omens: Vec<i32>,
     /// Entities block code discarded.
-    pub discards: Vec<i32>,
+    pub discards: Vec<(i32, Gone)>,
     /// Gear for mobs this stage spawned.
     pub equips: Vec<(i32, magnetite_block::Gear)>,
     /// Mobs that drop the gear they keep on death before a discard.
@@ -924,9 +925,9 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.twitches.push((id, player, explosion));
     }
 
-    fn discard_entity(&mut self, id: i32) {
-        if !self.out.discards.contains(&id) {
-            self.out.discards.push(id);
+    fn discard_entity(&mut self, id: i32, why: Gone) {
+        if !self.out.discards.iter().any(|d| d.0 == id) {
+            self.out.discards.push((id, why));
         }
     }
 
@@ -1006,7 +1007,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         // Safe because entities do not change while block code runs.
         let e = self.entities.and_then(|s| unsafe { s.get_shared(id) });
         let held = e.and_then(|e| e.nbt_rest.as_ref());
-        let due = held.is_some_and(|r| r.contains_key("LootTable"));
+        let due = held.is_some_and(|r| magnetite_entity::loot_refill::sealed(r));
         if due {
             self.out.container_unpacks.push(id);
         }
@@ -1342,8 +1343,8 @@ impl Game {
         for id in out.preserved_drops {
             self.drop_preserved(id);
         }
-        for id in out.discards {
-            self.remove_entity(id);
+        for (id, why) in out.discards {
+            self.remove_entity(id, why);
         }
         for (id, player, explosion) in out.twitches {
             self.creaking_twitch(id, player, explosion);
@@ -1445,7 +1446,7 @@ impl Game {
                         e.set_item_stack(s.clone());
                     }
                 }
-                None => self.remove_entity(*id),
+                None => self.remove_entity(*id, Gone::Pickup),
             }
         }
         for push in &out.pushes {

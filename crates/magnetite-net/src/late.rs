@@ -178,7 +178,9 @@ pub(crate) fn pump(
                 let mut batch = Vec::new();
                 let close = matches!(m, crate::Out::Close(_));
                 match &m {
-                    crate::Out::Packet(p) | crate::Out::Close(p) => pipe::pack(&mut batch, p),
+                    crate::Out::Packet(p) | crate::Out::Close(p) | crate::Out::Leave(p) => {
+                        pipe::pack(&mut batch, p);
+                    }
                     crate::Out::Batch(b) => b.iter().for_each(|p| pipe::pack(&mut batch, p)),
                     crate::Out::Burst(b) => b.for_each(|p, _| pipe::pack(&mut batch, p)),
                 }
@@ -359,7 +361,7 @@ mod tests {
     fn next(rx: &mut mpsc::UnboundedReceiver<Out>) -> Vec<u8> {
         for _ in 0..500 {
             match rx.try_recv() {
-                Ok(Out::Packet(p) | Out::Close(p)) => return p.to_vec(),
+                Ok(Out::Packet(p) | Out::Close(p) | Out::Leave(p)) => return p.to_vec(),
                 Ok(Out::Batch(b)) => return b[0].to_vec(),
                 Ok(Out::Burst(b)) => return b.to_packets()[0].to_vec(),
                 Err(_) => std::thread::sleep(Duration::from_millis(10)),

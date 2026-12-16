@@ -4,9 +4,9 @@ use crate::loot::{
     KillerGear, LootContext, LootExtra, LootWorld, fill_loot, loot_table, mob_env, place_in_slots,
     roll_table_raw, roll_with_sequence, split_stacks,
 };
+use crate::loot_refill::{self, Due};
 use crate::plugin_hooks::{self as hooks, ids};
 use crate::{Entity, Rng};
-use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -147,14 +147,6 @@ fn ask(
     Some(changed().unwrap_or(rolled))
 }
 
-/// Takes the loot table and its seed out of saved data.
-pub fn take_table(data: &mut Compound) -> Option<(String, i64)> {
-    let table = data.get("LootTable").and_then(Tag::as_str)?.to_owned();
-    data.shift_remove("LootTable");
-    let seed = data.shift_remove("LootTableSeed");
-    Some((table, seed.as_ref().and_then(Tag::as_i64).unwrap_or(0)))
-}
-
 impl<P> Entity<P> {
     /// Fills a chest vehicle whose loot table was not rolled yet and names the table.
     pub fn unpack_chest(
@@ -162,9 +154,11 @@ impl<P> Entity<P> {
         who: Option<&KillerGear>,
         world: Option<&dyn LootWorld>,
     ) -> Option<String> {
-        self.nbt_rest.as_ref()?.get("LootTable")?;
+        if !self.may_roll(who) {
+            return None;
+        }
         let mut items = std::mem::take(self.chest_items_mut()?);
-        let table = self.unpack_items(&mut items, who, world);
+        let table = self.roll_items(&mut items, who, world);
         if let Some(list) = self.chest_items_mut() {
             *list = items;
         }
@@ -184,14 +178,37 @@ impl<P> Entity<P> {
         self.drop_items(&items, fx);
     }
 
-    /// Rolls the loot table of this vehicle into its items while they are lent out.
-    pub(crate) fn unpack_items(
+    // True when opening this vehicle rolls its loot table.
+    fn may_roll(&mut self, who: Option<&KillerGear>) -> bool {
+        let Some(saved) = self.nbt_rest.as_ref() else {
+            return false;
+        };
+        match (loot_refill::due(saved, who.and_then(|w| w.player)), who) {
+            (Due::First, _) => true,
+            (Due::Again { refused }, Some(who)) => {
+                let (id, kind, at) = (self.id, self.kind.name, self.pos.to_array());
+                let holder = Holder::Entity(id, kind);
+                crate::lend(self, || loot_refill::allowed(who, holder, at, refused))
+            }
+            _ => false,
+        }
+    }
+
+    /// Rolls the loot nobody has seen yet into items that are lent out.
+    pub(crate) fn unpack_items(&mut self, items: &mut [ItemStack]) {
+        if self.may_roll(None) {
+            self.roll_items(items, None, None);
+        }
+    }
+
+    fn roll_items(
         &mut self,
         items: &mut [ItemStack],
         who: Option<&KillerGear>,
         world: Option<&dyn LootWorld>,
     ) -> Option<String> {
-        let (table, seed) = take_table(self.nbt_rest.as_deref_mut()?)?;
+        let player = who.and_then(|w| w.player);
+        let (table, seed) = loot_refill::take_table(self.nbt_rest.as_deref_mut()?, player)?;
         let ctx = LootContext {
             this: who.map(|w| &w.entity),
             origin: Some([self.pos.x, self.pos.y, self.pos.z]),

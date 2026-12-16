@@ -1918,6 +1918,8 @@ pub struct KillerGear {
     pub luck: f32,
     /// Its numbered slots.
     pub slots: Option<Arc<crate::SlotSnapshot>>,
+    /// The account of a player.
+    pub player: Option<uuid::Uuid>,
 }
 
 impl KillerGear {

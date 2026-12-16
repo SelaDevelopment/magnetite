@@ -7,39 +7,15 @@ use crate::view::Outgoing;
 use magnetite_data::registries::{MOB_EFFECT, PARTICLE_TYPE, POTION};
 use magnetite_entity::projectile_hooks::{self as hooks, Named};
 use magnetite_entity::{
-    Aabb, CloudData, DamageSource, Effect, EffectApply, EffectSpec, SplashHit, Vec3, entity_rng,
-    item_info, new_cloud, spawned,
+    Aabb, CloudData, DamageSource, Effect, EffectApply, EffectSpec, SplashHit, Vec3, effect_color,
+    entity_rng, item_info, new_cloud, spawned,
 };
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelEvent;
 use magnetite_protocol::types::{BlockPos, ComponentValue, ItemStack};
 use std::sync::Arc;
 
-const WATER_COLOR: i32 = 0x385dc6;
-
-fn effect_color(name: &str) -> i32 {
-    match name {
-        "speed" => 0x33ebff,
-        "slowness" => 0x8bafe0,
-        "strength" => 0xffc700,
-        "instant_health" => 0xf82423,
-        "instant_damage" => 0xa9656a,
-        "jump_boost" => 0xfdff84,
-        "regeneration" => 0xcd5cab,
-        "resistance" => 0x99453a,
-        "fire_resistance" => 0xff9900,
-        "water_breathing" => 0x98dac0,
-        "invisibility" => 0xf6f6f6,
-        "night_vision" => 0xc2ff66,
-        "weakness" => 0x484d48,
-        "poison" => 0x87a363,
-        "slow_falling" => 0xf3cfb9,
-        "luck" => 0x59c106,
-        "wither" => 0x736156,
-        "levitation" => 0xceffff,
-        _ => 0x385dc6,
-    }
-}
+const WATER_COLOR: i32 = 0xff38_5dc6_u32 as i32;
 
 /// The effects a potion item carries.
 pub(crate) fn effects_of(item: &ItemStack) -> Vec<EffectSpec> {
@@ -73,13 +49,10 @@ pub(crate) fn color_of(item: &ItemStack, specs: &[EffectSpec]) -> i32 {
     if let Some(ComponentValue::PotionContents(pc)) = item_info::patched(item, "potion_contents")
         && let Some(c) = pc.custom_color
     {
-        return c & 0xffffff;
-    }
-    if specs.is_empty() {
-        return WATER_COLOR;
+        return c;
     }
     let (mut r, mut g, mut b, mut n) = (0i64, 0i64, 0i64, 0i64);
-    for s in specs {
+    for s in specs.iter().filter(|s| s.visible) {
         let name = MOB_EFFECT.name(s.effect as u32).unwrap_or("");
         let c = effect_color(name.strip_prefix("minecraft:").unwrap_or(name));
         let w = (s.amplifier + 1) as i64;
@@ -88,7 +61,10 @@ pub(crate) fn color_of(item: &ItemStack, specs: &[EffectSpec]) -> i32 {
         b += w * (c & 255) as i64;
         n += w;
     }
-    ((r / n) << 16 | (g / n) << 8 | (b / n)) as i32
+    if n == 0 {
+        return WATER_COLOR;
+    }
+    (0xff00_0000 | (r / n) << 16 | (g / n) << 8 | (b / n)) as i32
 }
 
 fn level_event(game: &mut Game, kind: i32, at: Vec3, data: i32) {
@@ -384,4 +360,56 @@ fn box_distance_sqr(a: &Aabb, b: &Aabb) -> f64 {
         gap(a.min.z, a.max.z, b.min.z, b.max.z),
     );
     x * x + y * y + z * z
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magnetite_inventory::stack;
+    use magnetite_protocol::types::{EffectDetails, PotionContents, StatusEffectInstance};
+
+    fn potion(color: Option<i32>, effects: &[(&str, i32, bool)]) -> ItemStack {
+        let custom_effects = effects.iter().map(|&(name, amplifier, show)| {
+            let details = EffectDetails {
+                amplifier,
+                duration: 200,
+                ambient: false,
+                show_particles: show,
+                show_icon: show,
+                hidden: None,
+            };
+            StatusEffectInstance {
+                effect: MOB_EFFECT.id(name).expect("effect") as i32,
+                details,
+            }
+        });
+        let contents = PotionContents {
+            custom_color: color,
+            custom_effects: custom_effects.collect(),
+            potion: None,
+            custom_name: None,
+        };
+        let mut item = stack::make("minecraft:potion", 1);
+        stack::set_component(
+            &mut item,
+            "potion_contents",
+            ComponentValue::PotionContents(contents),
+        );
+        item
+    }
+
+    fn color(item: &ItemStack) -> u32 {
+        color_of(item, &effects_of(item)) as u32
+    }
+
+    #[test]
+    fn potion_colors_mix_what_shows() {
+        assert_eq!(color(&potion(None, &[])), 0xff38_5dc6, "water");
+        assert_eq!(color(&potion(Some(0x2a0a_141e), &[])), 0x2a0a_141e);
+        let haste = ("haste", 0, true);
+        assert_eq!(color(&potion(None, &[haste])), 0xffd9_c043);
+        let hidden = ("wither", 3, false);
+        assert_eq!(color(&potion(None, &[haste, hidden])), 0xffd9_c043);
+        assert_eq!(color(&potion(None, &[hidden])), 0xff38_5dc6);
+    }
 }

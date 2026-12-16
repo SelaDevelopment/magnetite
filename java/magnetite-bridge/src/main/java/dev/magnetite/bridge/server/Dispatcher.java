@@ -24,6 +24,7 @@ import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
+import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
 import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
@@ -105,6 +106,7 @@ public final class Dispatcher implements UpcallHandler {
             return;
         }
         long start = System.nanoTime();
+        server.scoreboards().tick();
         server.runInternalTasks();
         if (ServerTickStartEvent.getHandlerList().getRegisteredListeners().length > 0) {
             server.plugins().callEvent(new ServerTickStartEvent((int) tick));
@@ -355,7 +357,7 @@ public final class Dispatcher implements UpcallHandler {
         String trimmed = text.stripLeading();
         int space = trimmed.indexOf(' ');
         String label = (space < 0 ? trimmed : trimmed.substring(0, space)).toLowerCase(Locale.ROOT);
-        return !label.isEmpty() && server.getCommandMap().getCommand(label) != null;
+        return !label.isEmpty() && VanillaCommand.notVanilla(server.getCommandMap().getCommand(label)) != null;
     }
 
     @Override
@@ -392,7 +394,8 @@ public final class Dispatcher implements UpcallHandler {
         Map<String, Command> known = server.getCommandMap().getKnownCommands();
         Set<String> labels = new TreeSet<>();
         for (Map.Entry<String, Command> entry : known.entrySet()) {
-            if (entry.getValue().testPermissionSilent(player) && !server.commands().hides(entry.getKey())) {
+            if (VanillaCommand.notVanilla(entry.getValue()) != null && entry.getValue().testPermissionSilent(player)
+                    && !server.commands().hides(entry.getKey())) {
                 labels.add(entry.getKey());
             }
         }
@@ -401,7 +404,7 @@ public final class Dispatcher implements UpcallHandler {
         if (!roots.isEmpty()) {
             int level = opLevel(player);
             for (VanillaCommands.Root root : roots) {
-                if (!known.containsKey(root.label()) && root.allowed(player, level)) {
+                if (known.get(root.label()) instanceof VanillaCommand && root.allowed(player, level)) {
                     usable.add(root.label());
                 }
             }
@@ -456,7 +459,7 @@ public final class Dispatcher implements UpcallHandler {
                 continue;
             }
             CommandNode<CommandSourceStack> original = placed.get(label);
-            Command command = known.get(label);
+            Command command = VanillaCommand.notVanilla(known.get(label));
             if (child == original && usable.contains(label)) {
                 seen.add(VISIBLE + label);
                 continue;
@@ -479,7 +482,7 @@ public final class Dispatcher implements UpcallHandler {
         CommandSender console = server.getConsoleSender();
         Set<String> labels = new TreeSet<>();
         for (Map.Entry<String, Command> entry : server.getCommandMap().getKnownCommands().entrySet()) {
-            if (entry.getValue().testPermissionSilent(console)) {
+            if (VanillaCommand.notVanilla(entry.getValue()) != null && entry.getValue().testPermissionSilent(console)) {
                 labels.add(entry.getKey());
             }
         }
@@ -552,7 +555,7 @@ public final class Dispatcher implements UpcallHandler {
             return List.of(DECIDED);
         }
         String label = line.substring(0, space).toLowerCase(Locale.ROOT);
-        Command target = server.getCommandMap().getCommand(label);
+        Command target = VanillaCommand.notVanilla(server.getCommandMap().getCommand(label));
         if (target == null) {
             return List.of(DECIDED);
         }

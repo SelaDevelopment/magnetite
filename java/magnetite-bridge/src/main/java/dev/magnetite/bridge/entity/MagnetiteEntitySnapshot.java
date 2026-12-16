@@ -45,6 +45,20 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         return new MagnetiteEntitySnapshot(type, kind, data);
     }
 
+    /** Returns the data of any live entity as text. */
+    static @Nullable String text(int entityId, EntityType type) {
+        HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0, new Wire.Writer().i32(entityId).i32(1).toBytes());
+        if (!r.ok()) {
+            return null;
+        }
+        Wire.Reader in = r.reader();
+        String kind = in.text();
+        Map<String, Object> data = Nbt.decodeCompound(in.bytes());
+        forget(data);
+        data.remove("Pos");
+        return new MagnetiteEntitySnapshot(type, kind, data).getAsString();
+    }
+
     /** Wraps saved entity data that names its type. */
     public static @Nullable MagnetiteEntitySnapshot fromTag(Map<String, Object> tag) {
         if (!(tag.get("id") instanceof String id)) {

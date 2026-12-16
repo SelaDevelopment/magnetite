@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use magnetite_block::Level as _;
+use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Effect, Vec3};
 
@@ -386,7 +387,7 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
         1.0,
         1.0,
     );
-    game.remove_entity(golem);
+    game.remove_entity(golem, Gone::Quiet);
 }
 
 // Oxidation stage and wax of a copper block.

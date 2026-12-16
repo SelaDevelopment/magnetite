@@ -1,11 +1,14 @@
 // Fixes for chunks saved by older versions.
 
 use magnetite_nbt::{Compound, Tag};
+use std::sync::OnceLock;
 
 // Data version that dropped the liquid carvers and heightmaps statuses.
 const FEWER_STATUSES_VERSION: i32 = 3450;
 // Last data version that threw away saved light because the light engine changed.
 const RELIGHT_VERSION: i32 = 4537;
+// Data version that removed the block entity of beds.
+const PLAIN_BEDS_VERSION: i32 = 4885;
 // Data version that merged the noise, surface and carvers statuses into one terrain status.
 const TERRAIN_STATUS_VERSION: i32 = 5013;
 /// Data version that moved section biomes to noise biomes.
@@ -87,12 +90,50 @@ pub fn upgrade_chunk(tag: &mut Compound, overworld: bool) {
     if version < BLENDING_VERSION {
         blending_data(tag, overworld);
     }
+    if let Some(Tag::List(list)) = tag.get_mut("block_entities") {
+        list.retain(|b| !is_dropped(b, version));
+    }
     rename_fluids(tag);
     rename_blocks(tag, version);
     tag.insert(
         "DataVersion".into(),
         Tag::Int(magnetite_data::version::DATA_VERSION),
     );
+}
+
+// True for a block entity of a type that went away after the version.
+fn is_dropped(tag: &Tag, version: i32) -> bool {
+    version < PLAIN_BEDS_VERSION
+        && tag
+            .as_compound()
+            .and_then(|c| str_of(c, "id"))
+            .is_some_and(|id| id.trim_start_matches("minecraft:") == "bed")
+}
+
+/// Hears the world and the block entities that an old chunk loses on load.
+pub type DropListener = fn(u8, &[&Compound]);
+
+static DROPS: OnceLock<DropListener> = OnceLock::new();
+
+/// Sets the listener for block entities that old chunks lose.
+pub fn on_dropped(listener: DropListener) {
+    let _ = DROPS.set(listener);
+}
+
+/// Tells the listener what a chunk loses on load.
+pub(crate) fn tell_dropped(tag: &Compound, dim: u8) {
+    let (Some(tell), Some(Tag::List(list))) = (DROPS.get(), tag.get("block_entities")) else {
+        return;
+    };
+    let version = data_version(tag);
+    let lost: Vec<&Compound> = list
+        .iter()
+        .filter(|b| is_dropped(b, version))
+        .filter_map(Tag::as_compound)
+        .collect();
+    if !lost.is_empty() {
+        tell(dim, &lost);
+    }
 }
 
 /// Brings the status and retrogen data of a chunk to the current layout with the sections they decide about.
@@ -595,6 +636,31 @@ mod tests {
             get(&tag, &["blending_data", "max_section"]),
             Some(&Tag::Int(16))
         );
+    }
+
+    #[test]
+    fn old_beds_lose_their_block_entity() {
+        let with_tiles = |version: i32| {
+            let mut tag = chunk(version, "minecraft:full");
+            let tile = |id: &str| {
+                let mut c = Compound::new();
+                c.insert("id".into(), Tag::from(id));
+                Tag::Compound(c)
+            };
+            let tiles = vec![tile("minecraft:bed"), tile("minecraft:chest")];
+            tag.insert("block_entities".into(), Tag::List(tiles));
+            tag
+        };
+        let left = |tag: &Compound| match tag.get("block_entities") {
+            Some(Tag::List(l)) => l.len(),
+            _ => 0,
+        };
+        let mut old = with_tiles(PLAIN_BEDS_VERSION - 1);
+        upgrade_chunk(&mut old, true);
+        assert_eq!(left(&old), 1);
+        let mut newer = with_tiles(PLAIN_BEDS_VERSION);
+        upgrade_chunk(&mut newer, true);
+        assert_eq!(left(&newer), 2);
     }
 
     #[test]

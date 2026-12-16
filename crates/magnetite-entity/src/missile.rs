@@ -1,5 +1,6 @@
 // Wind charges, llama spit, shulker bullets, evoker fangs and cushions.
 
+use crate::Gone;
 use crate::body_hooks::{BreakCause, breaks};
 use crate::drop_rules::{entity_drops, mob_griefing};
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
@@ -609,7 +610,7 @@ impl<P> Entity<P> {
             fx,
         );
         particles("minecraft:crit", self.pos, 15, 0.2, 0.0, fx);
-        self.destroy_bullet(fx);
+        self.destroy_bullet(Gone::Death, fx);
         true
     }
 
@@ -653,7 +654,7 @@ impl<P> Entity<P> {
         let top = magnetite_data::dims::y_range(self.dim).1;
         if mth::floor(self.pos.y) > top + 30 {
             self.wind_burst(self.pos, w.breeze, fx);
-            self.remove(fx);
+            self.remove(Gone::OutOfWorld, fx);
             return;
         }
         self.base_fluids(level);
@@ -662,7 +663,7 @@ impl<P> Entity<P> {
         }
         let (owner, _) = self.owner_info();
         if owner.is_some_and(|o| level.kind_of(o).is_none()) {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         self.check_left_owner(level, &mut w.shot);
@@ -705,7 +706,7 @@ impl<P> Entity<P> {
                     self.wind_burst(at + normal * 0.25, w.breeze, fx);
                 }
             }
-            self.remove(fx);
+            self.remove(Gone::Hit, fx);
         }
         if w.no_deflect > 0 {
             w.no_deflect -= 1;
@@ -736,7 +737,7 @@ impl<P> Entity<P> {
             }
             Some(Hit::Block { at, cell, .. }) => {
                 self.missile_block_event(level, at, cell, fx);
-                self.remove(fx);
+                self.remove(Gone::Hit, fx);
             }
             None => {}
         }
@@ -754,7 +755,7 @@ impl<P> Entity<P> {
             }
         }
         if !any_air || self.in_water {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         self.vel = movement * 0.99f32 as f64;
@@ -873,14 +874,14 @@ impl<P> Entity<P> {
         b.steps = 10 + self.rng.next_int(5) * 10;
     }
 
-    fn destroy_bullet(&mut self, fx: &mut Vec<Effect>) {
-        self.remove(fx);
+    fn destroy_bullet(&mut self, why: Gone, fx: &mut Vec<Effect>) {
+        self.remove(why, fx);
         self.game_event(GameEvent::EntityDamage, fx);
     }
 
     fn tick_bullet(&mut self, level: &impl Level, b: &mut BulletData, fx: &mut Vec<Effect>) {
         if level.difficulty() == 0 {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         self.base_fluids(level);
@@ -952,7 +953,7 @@ impl<P> Entity<P> {
                     );
                 }
             }
-            self.destroy_bullet(fx);
+            self.destroy_bullet(Gone::Hit, fx);
             return;
         }
         self.rotate_towards_movement(0.5);
@@ -1056,7 +1057,7 @@ impl<P> Entity<P> {
         }
         f.life -= 1;
         if f.life < 0 {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
         }
     }
 }
@@ -1295,7 +1296,7 @@ impl<P> Entity<P> {
             BreakCause::Obstruction
         };
         if !breaks(self, cause, None) {
-            self.break_cushion(color, entity_drops(), fx);
+            self.break_cushion(color, entity_drops(), Gone::Drop, fx);
         }
     }
 
@@ -1316,7 +1317,7 @@ impl<P> Entity<P> {
             pos: r.pos,
         });
         if !breaks(self, cause, by.map(|w| (w, src.type_name()))) {
-            self.break_cushion(color, entity_drops() && !src.creative, fx);
+            self.break_cushion(color, entity_drops() && !src.creative, Gone::Death, fx);
         }
         true
     }
@@ -1329,7 +1330,7 @@ impl<P> Entity<P> {
                 return false;
             };
             if !e.removed && !breaks(e, BreakCause::Physics, None) {
-                e.break_cushion(color, entity_drops(), fx);
+                e.break_cushion(color, entity_drops(), Gone::Death, fx);
             }
             true
         })
@@ -1370,7 +1371,7 @@ impl<P> Entity<P> {
     }
 
     // Breaks with a puff of wool and may drop its item.
-    fn break_cushion(&mut self, color: u8, drops: bool, fx: &mut Vec<Effect>) {
+    fn break_cushion(&mut self, color: u8, drops: bool, why: Gone, fx: &mut Vec<Effect>) {
         self.missile_sound(
             "minecraft:entity.cushion.break",
             crate::sound::NEUTRAL,
@@ -1385,7 +1386,7 @@ impl<P> Entity<P> {
                 crate::item::new_item(0, self.pos, item, None, 10, crate::entity::entity_rng());
             fx.push(Effect::Spawn(Box::new(it)));
         }
-        self.remove(fx);
+        self.remove(why, fx);
     }
 }
 

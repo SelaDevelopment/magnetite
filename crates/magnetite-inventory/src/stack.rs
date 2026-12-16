@@ -5,6 +5,8 @@ use magnetite_protocol::types::{
     ComponentValue, EnchantmentLevel, HashedStack, ItemStack, TypedComponent,
 };
 use magnetite_text::Component;
+use std::collections::HashMap;
+use std::sync::{PoisonError, RwLock};
 
 /// Registry id of an item by name.
 pub fn item_id(name: &str) -> i32 {
@@ -31,22 +33,38 @@ pub fn in_tag(item: i32, tag: &str) -> bool {
     tag_ids(tag).binary_search(&item).is_ok()
 }
 
+/// Item ids of an item tag in the order the tag lists them.
+pub fn tag_items(tag: &str) -> &'static [i32] {
+    let key = tag.strip_prefix('#').unwrap_or(tag);
+    let items = magnetite_data::network::tags().get("minecraft:item");
+    items
+        .and_then(|all| all.get(key))
+        .map_or(&[], Vec::as_slice)
+}
+
+type Sorted = &'static HashMap<String, Vec<i32>>;
+
 /// Sorted item ids of an item tag.
 pub fn tag_ids(tag: &str) -> &'static [i32] {
-    use std::collections::HashMap;
-    use std::sync::OnceLock;
-    static SORTED: OnceLock<HashMap<String, Vec<i32>>> = OnceLock::new();
-    let map = SORTED.get_or_init(|| {
-        let mut out = HashMap::new();
-        if let Some(items) = magnetite_data::network::tags().get("minecraft:item") {
-            for (k, v) in items {
+    static SORTED: RwLock<Option<(u64, Sorted)>> = RwLock::new(None);
+    let now = magnetite_data::network::tags_generation();
+    let known = *SORTED.read().unwrap_or_else(PoisonError::into_inner);
+    let map = match known {
+        Some((made, map)) if made == now => map,
+        _ => {
+            let mut out = HashMap::new();
+            let items = magnetite_data::network::tags().get("minecraft:item");
+            for (k, v) in items.into_iter().flatten() {
                 let mut ids = v.clone();
                 ids.sort_unstable();
                 out.insert(k.clone(), ids);
             }
+            // Data pack reloads are rare so the old map stays.
+            let map: Sorted = Box::leak(Box::new(out));
+            *SORTED.write().unwrap_or_else(PoisonError::into_inner) = Some((now, map));
+            map
         }
-        out
-    });
+    };
     let key = tag.strip_prefix('#').unwrap_or(tag);
     map.get(key).map_or(&[], |v| v.as_slice())
 }
@@ -95,12 +113,7 @@ pub fn set_component(stack: &mut ItemStack, name: &str, value: ComponentValue) {
     if k < 0 {
         return;
     }
-    stack.components.removed.retain(|&r| r != k);
-    stack.components.added.retain(|c| c.kind != k);
-    stack
-        .components
-        .added
-        .push(TypedComponent { kind: k, value });
+    magnetite_entity::put_component(stack, k, value);
 }
 
 /// Removes a patch component.
@@ -331,5 +344,15 @@ mod tests {
         assert_eq!(equip_slot(item_id("minecraft:diamond_helmet")), Some(3));
         assert_eq!(equip_slot(item_id("minecraft:elytra")), Some(2));
         assert_eq!(equip_slot(item_id("minecraft:stone")), None);
+    }
+
+    #[test]
+    fn a_component_equal_to_the_default_is_no_change() {
+        let plain = make("minecraft:diamond_sword", 1);
+        let mut sword = plain.clone();
+        set_component(&mut sword, "damage", ComponentValue::VarInt(5));
+        assert_ne!(sword, plain);
+        set_component(&mut sword, "damage", ComponentValue::VarInt(0));
+        assert_eq!(sword, plain, "a mended sword is like a new one");
     }
 }

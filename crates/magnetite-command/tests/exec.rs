@@ -250,7 +250,7 @@ fn teams_and_selectors() {
     );
     assert_eq!(m.cmd().scoreboard.value("Steve", "s"), 1);
     assert_eq!(m.cmd().scoreboard.value("Alex", "s"), 2);
-    assert!(!m.cmd_mut().drain_outbox().all.is_empty());
+    assert!(!m.cmd_mut().scoreboard.out.all.is_empty());
 }
 
 #[test]

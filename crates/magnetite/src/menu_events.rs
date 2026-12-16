@@ -1,4 +1,4 @@
-// Paper events of the enchanting table, anvil, smithing table, grindstone and merchant menus.
+// Paper events of the enchanting table, the stations with a result slot and the merchant menu.
 
 use crate::player_events::{self as pe, AnvilFacts, Offer, ResultMenu, Table};
 use magnetite_inventory::{self as inv, Kind, Menu};
@@ -31,8 +31,9 @@ pub(crate) struct Inputs {
 pub(crate) fn inputs(menu: &Menu) -> Option<Inputs> {
     let n = match menu.kind {
         Kind::Enchanting if pe::prepare_enchant_listening() => 2,
-        Kind::Anvil | Kind::Grindstone if pe::prepare_result_listening() => 2,
-        Kind::Smithing if pe::prepare_result_listening() => 3,
+        Kind::Stonecutter if pe::prepare_result_listening() => 1,
+        Kind::Anvil | Kind::Grindstone | Kind::Cartography if pe::prepare_result_listening() => 2,
+        Kind::Smithing | Kind::Loom if pe::prepare_result_listening() => 3,
         _ => return None,
     };
     Some(Inputs {
@@ -55,6 +56,9 @@ pub(crate) fn prepare(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, before: O
         Kind::Anvil => prepare_result(id, ResultMenu::Anvil, menu, 2),
         Kind::Smithing => prepare_result(id, ResultMenu::Smithing, menu, 3),
         Kind::Grindstone => prepare_result(id, ResultMenu::Grindstone, menu, 2),
+        Kind::Cartography => prepare_result(id, ResultMenu::Cartography, menu, 2),
+        Kind::Loom => prepare_result(id, ResultMenu::Loom, menu, 3),
+        Kind::Stonecutter => prepare_result(id, ResultMenu::Stonecutter, menu, 1),
         _ => {}
     }
 }
@@ -118,7 +122,7 @@ fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
     }
 }
 
-// The result of an anvil.
+// The result of a station.
 fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
     let Some(slots) = menu.own.get(..=result).map(<[ItemStack]>::to_vec) else {
         return;
@@ -262,3 +266,7 @@ pub(crate) fn trade_taken(menu: &mut Menu, fix: &TradeFix) -> bool {
     menu.slots_changed();
     true
 }
+
+#[cfg(test)]
+#[path = "menu_events_tests.rs"]
+mod menu_events_tests;

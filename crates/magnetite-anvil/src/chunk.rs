@@ -1,7 +1,8 @@
 // Chunk data in the vanilla saved format.
 
 use crate::upgrade::{
-    ALL_STATUSES, NOISE_BIOMES_VERSION, data_version, fix_status, is_old, namespaced, upgrade_chunk,
+    ALL_STATUSES, NOISE_BIOMES_VERSION, data_version, fix_status, is_old, namespaced, tell_dropped,
+    upgrade_chunk,
 };
 use magnetite_data::blocks::{self, BlockInfo};
 use magnetite_data::registries::{BLOCK, FLUID};
@@ -1084,6 +1085,9 @@ pub fn read_chunk_in(
     upgrade: &BiomeUpgrade,
 ) -> Result<Chunk, ChunkError> {
     let was_old = is_old(tag);
+    if was_old {
+        tell_dropped(tag, dim);
+    }
     let tag = &*upgraded(tag, dim);
     let at = |k: &str| tag.get(k).and_then(Tag::as_i64);
     if let (Some(x), Some(z)) = (at("xPos"), at("zPos"))
@@ -1508,6 +1512,9 @@ pub fn read_proto(
     height: i32,
     upgrade: &BiomeUpgrade,
 ) -> Result<ProtoData, ChunkError> {
+    if is_old(tag) {
+        tell_dropped(tag, dim);
+    }
     let tag = &*upgraded(tag, dim);
     let stage = stage_of(tag).ok_or_else(|| ChunkError("status too early".into()))?;
     let Some(Tag::List(sections)) = tag.get("sections") else {

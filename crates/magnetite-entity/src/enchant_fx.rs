@@ -4,7 +4,7 @@ use crate::entity::Entity;
 use crate::item_info;
 use crate::loot::{self, LootAttack, LootContext, LootEntity, LootEnv, LootWorld};
 use crate::math::{Rng, Vec3};
-use magnetite_protocol::types::{ComponentValue, ItemStack, TypedComponent};
+use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -384,12 +384,7 @@ pub fn set_damage(item: &mut ItemStack, damage: i32) {
     let Some(id) = magnetite_data::registries::DATA_COMPONENT_TYPE.id("minecraft:damage") else {
         return;
     };
-    let id = id as i32;
-    item.components.added.retain(|c| c.kind != id);
-    item.components.added.push(TypedComponent {
-        kind: id,
-        value: ComponentValue::VarInt(damage),
-    });
+    crate::item_nbt::put_component(item, id as i32, ComponentValue::VarInt(damage));
 }
 
 /// Who an entity effect of a hit lands on.

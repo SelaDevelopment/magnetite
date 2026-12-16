@@ -33,6 +33,8 @@ mod sub {
     pub const MESSAGE: i32 = 5;
     /// Clears the chat of the client.
     pub const RESET_CHAT: i32 = 6;
+    /// Lets a player who came back from the game join again.
+    pub const RETURN: i32 = 7;
 }
 
 // The configuration copy of a UI packet.
@@ -82,6 +84,7 @@ fn order(r: &mut WireReader<'_>) -> Option<Order> {
             .to_bytes(),
         ),
         sub::RESET_CHAT => Order::Send(ResetChat.to_bytes()),
+        sub::RETURN => Order::Return,
         _ => return None,
     })
 }

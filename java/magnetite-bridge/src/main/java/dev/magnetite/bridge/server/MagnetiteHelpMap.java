@@ -1,10 +1,8 @@
 package dev.magnetite.bridge.server;
 
 import com.google.common.collect.Collections2;
-import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.base.AbstractHelpMap;
-import dev.magnetite.bridge.command.VanillaCommands;
-import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.command.VanillaCommand;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -250,7 +248,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
             return plugin == null ? null : plugin.getName();
         }
         if (command instanceof VanillaCommand vanilla) {
-            return vanilla.root.gate() == VanillaCommands.GATE_VANILLA ? "Minecraft" : null;
+            return vanilla.mojang() ? "Minecraft" : null;
         }
         if (command instanceof BukkitCommand) {
             return "Bukkit";
@@ -259,7 +257,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
     }
 
     private static boolean inIgnoredPlugin(Command command, Set<String> ignored) {
-        if (command instanceof BukkitCommand && ignored.contains("Bukkit")) {
+        if (command instanceof BukkitCommand && !(command instanceof VanillaCommand) && ignored.contains("Bukkit")) {
             return true;
         }
         if (command instanceof PluginIdentifiableCommand owned) {
@@ -269,63 +267,15 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return false;
     }
 
-    /** Stand ins for the vanilla commands Rust runs. */
+    /** The commands Rust runs. */
     static List<Command> vanillaCommands(CommandMap map) {
         List<Command> out = new ArrayList<>();
-        for (VanillaCommands.Root root : VanillaCommands.roots()) {
-            if (root.label().indexOf(':') < 0 && map.getCommand(root.label()) == null) {
-                VanillaCommand command = new VanillaCommand(root);
-                command.register(map);
+        map.getKnownCommands().forEach((label, command) -> {
+            if (command instanceof VanillaCommand && label.indexOf(':') < 0) {
                 out.add(command);
             }
-        }
+        });
         return out;
-    }
-
-    // The operator level of a sender.
-    private static int opLevel(CommandSender sender) {
-        if (sender instanceof MagnetitePlayer player) {
-            int level = Native.opLevel(player.getEntityId());
-            if (level >= 0) {
-                return level;
-            }
-        }
-        return sender.isOp() ? 4 : 0;
-    }
-
-    // A vanilla command as help sees it.
-    private static final class VanillaCommand extends Command {
-
-        private final VanillaCommands.Root root;
-
-        VanillaCommand(VanillaCommands.Root root) {
-            super(root.label(), description(root), usage(root), List.of());
-            this.root = root;
-            if (!root.permission().isEmpty()) {
-                setPermission(root.permission());
-            }
-        }
-
-        private static String description(VanillaCommands.Root root) {
-            if (root.gate() == VanillaCommands.GATE_VANILLA) {
-                return "A Mojang provided command.";
-            }
-            return root.label().equals("tps") ? "Gets the current ticks per second for the server" : "";
-        }
-
-        private static String usage(VanillaCommands.Root root) {
-            return root.gate() == VanillaCommands.GATE_VANILLA ? root.label() : "/" + root.label();
-        }
-
-        @Override
-        public boolean execute(CommandSender sender, String commandLabel, String[] args) {
-            return false;
-        }
-
-        @Override
-        public boolean testPermissionSilent(CommandSender target) {
-            return root.allowed(target, opLevel(target));
-        }
     }
 
     // An alias that shows the topic of its command.

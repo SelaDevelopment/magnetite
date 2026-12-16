@@ -543,6 +543,9 @@ pub(crate) enum ResultMenu {
     Anvil = 0,
     Smithing = 1,
     Grindstone = 2,
+    Cartography = 3,
+    Loom = 4,
+    Stonecutter = 5,
 }
 
 /// The anvil values of a prepare event.
@@ -557,12 +560,12 @@ pub(crate) struct AnvilFacts {
     pub bypass: bool,
 }
 
-/// True when a plugin listens to the anvil.
+/// True when a plugin listens to the results of stations.
 pub(crate) fn prepare_result_listening() -> bool {
     listening(ev::PREPARE_RESULT)
 }
 
-/// The result a listener gave an anvil.
+/// The result a listener gave a station.
 pub(crate) fn prepare_result(
     id: i32,
     menu: ResultMenu,

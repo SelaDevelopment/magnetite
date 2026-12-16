@@ -23,7 +23,10 @@ fn a_raider_walks_to_the_banner_and_puts_it_on() {
     p.pos = Vec3::new(5.8, 0.0, 0.5);
     g.tick(&mut p, &w, &mut fx);
     assert!(p.wears_banner());
-    assert!(fx.iter().any(|f| matches!(f, Effect::Remove(50))));
+    assert!(
+        fx.iter()
+            .any(|f| matches!(f, Effect::Remove(50, crate::Gone::Pickup)))
+    );
     let leads = |f: &Effect| matches!(f, Effect::Game(GameOp::RaidLeader { mob: 1 }));
     assert!(fx.iter().any(leads));
     assert!(!g.can_continue(&mut p, &w));

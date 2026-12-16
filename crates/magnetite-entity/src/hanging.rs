@@ -1,5 +1,6 @@
 // Item frames, paintings and leash knots.
 
+use crate::Gone;
 use crate::drop_rules::{entity_drops, mob_griefing};
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
@@ -336,7 +337,7 @@ impl<P> Entity<P> {
             && (!self.hanging_survives_frame(view, f) || crowded)
             && !self.kept_by_plugins(view, f.block)
         {
-            self.break_frame(f, entity_drops(), fx);
+            self.break_frame(f, entity_drops(), Gone::Drop, fx);
         }
     }
 
@@ -384,7 +385,7 @@ impl<P> Entity<P> {
         );
         let ok = Self::can_hang(view, p.block, p.dir, Some([p.width, p.height])) && !crowded;
         if !ok && !self.kept_by_plugins(view, p.block) {
-            self.break_painting(entity_drops(), fx);
+            self.break_painting(entity_drops(), Gone::Drop, fx);
         }
     }
 
@@ -407,19 +408,19 @@ impl<P> Entity<P> {
         let holds =
             name.ends_with("_fence") || name.ends_with("_wall") || name.ends_with("fence_gate");
         if !holds && !self.kept_by_plugins(view, at) {
-            self.discard(fx);
+            self.discard(Gone::Drop, fx);
         }
     }
 
     // Removes a painting.
-    fn break_painting(&mut self, drops: bool, fx: &mut Vec<Effect>) {
+    fn break_painting(&mut self, drops: bool, why: Gone, fx: &mut Vec<Effect>) {
         if drops {
             self.drop_at_face("painting", None, fx);
         }
         if entity_drops() {
             self.play_hanging_sound("minecraft:entity.painting.break", fx);
         }
-        self.discard(fx);
+        self.discard(why, fx);
     }
 
     /// Breaks a fixture that something moves. True for a fixture.
@@ -442,9 +443,9 @@ impl<P> Entity<P> {
                 return;
             }
             match x {
-                Ext::Frame(f) => e.break_frame(f, entity_drops(), fx),
-                Ext::Painting(_) => e.break_painting(entity_drops(), fx),
-                _ => e.discard(fx),
+                Ext::Frame(f) => e.break_frame(f, entity_drops(), Gone::Death, fx),
+                Ext::Painting(_) => e.break_painting(entity_drops(), Gone::Death, fx),
+                _ => e.discard(Gone::Death, fx),
             }
         });
         true
@@ -456,7 +457,7 @@ impl<P> Entity<P> {
     }
 
     // Removes the frame.
-    fn break_frame(&mut self, f: &mut FrameData, drops: bool, fx: &mut Vec<Effect>) {
+    fn break_frame(&mut self, f: &mut FrameData, drops: bool, why: Gone, fx: &mut Vec<Effect>) {
         let item = std::mem::replace(&mut f.item, ItemStack::empty());
         if drops {
             let name = if f.glow {
@@ -470,7 +471,7 @@ impl<P> Entity<P> {
             self.drop_at_face("", Some(item), fx);
         }
         self.play_hanging_sound("minecraft:entity.item_frame.break", fx);
-        self.discard(fx);
+        self.discard(why, fx);
     }
 
     fn play_hanging_sound(&mut self, name: &str, fx: &mut Vec<Effect>) {
@@ -515,7 +516,7 @@ impl<P> Entity<P> {
         if crate::vehicle_events::hanging_hurt(Ref::of(self), src) {
             return true;
         }
-        self.break_frame(f, drops, fx);
+        self.break_frame(f, drops, Gone::Death, fx);
         true
     }
 
@@ -527,9 +528,9 @@ impl<P> Entity<P> {
             return true;
         }
         if matches!(self.ext(), Some(Ext::Painting(_))) {
-            self.break_painting(entity_drops() && !src.creative, fx);
+            self.break_painting(entity_drops() && !src.creative, Gone::Death, fx);
         } else {
-            self.discard(fx);
+            self.discard(Gone::Death, fx);
         }
         true
     }

@@ -59,6 +59,11 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         return create(id, name);
     }
 
+    /** Creates a profile that may have no id and no name. */
+    public static MagnetitePlayerProfile loose(@Nullable UUID id, @Nullable String name) {
+        return create(id, name);
+    }
+
     /** Creates a profile from saved data such as a head profile. */
     public static @Nullable MagnetitePlayerProfile ofData(@Nullable UUID id, @Nullable String name,
             Collection<ProfileProperty> properties) {

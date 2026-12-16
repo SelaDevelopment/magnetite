@@ -23,6 +23,7 @@ mod fireball;
 mod firework;
 pub mod fresh;
 pub mod gameevent;
+mod gone;
 mod hanging;
 mod hit;
 mod item;
@@ -38,6 +39,7 @@ pub mod life_events;
 pub mod loot;
 mod loot_entity;
 pub mod loot_fill;
+pub mod loot_refill;
 mod math;
 mod meta;
 mod missile;
@@ -101,6 +103,7 @@ pub use block_predicate::partial_name;
 pub use falling::state_tag as falling_state_tag;
 pub use falling::{FallStep, FallingData, new_falling};
 pub use firework::{FireworkData, new_firework};
+pub use gone::Gone;
 pub use hanging::{
     FrameData, PaintingData, STEPS, frame_box, hangs_on, new_frame, new_knot, new_painting,
     painting_box, pick_painting,
@@ -109,7 +112,7 @@ pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
 pub use item_info::Json;
 pub use item_nbt::{
     component_from_nbt, component_to_nbt, default_components, item_from_nbt, item_to_nbt,
-    tag_to_json, text_from_tag,
+    put_component, tag_to_json, text_from_tag,
 };
 pub use landing::{Landing, landing};
 pub use leash::{Holder, link_packet, quad_leash_holder};
@@ -127,7 +130,10 @@ pub use missile::{
 };
 pub use mob::nbt::saved_effect;
 pub use mob::villager::Trading;
-pub use mob::{Mob, Species, breed_child, finish_breeding, is_breeding_food, new_mob};
+pub use mob::{
+    Mob, Species, breed_child, finish_breeding, is_breeding_food, load_visual_fire, new_mob,
+    save_visual_fire,
+};
 pub use orb::{ORB_LIFETIME, OrbData, new_orb, orb_value};
 pub use physics::{
     BlockView, MoveResult, Shaper, clip_blocks, clip_blocks_for, clip_box, collect_boxes,

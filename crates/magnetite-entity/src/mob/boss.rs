@@ -1,5 +1,6 @@
 // The ender dragon and the wither.
 
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::math::{Aabb, Vec3, mth};
 use crate::mob_hooks;
@@ -502,7 +503,7 @@ impl<P> Entity<P> {
         }
         if death >= DEATH_TICKS {
             fx.push(Effect::Game(GameOp::DragonKilled(self.pos)));
-            self.remove(fx);
+            self.remove(Gone::Death, fx);
         }
     }
 

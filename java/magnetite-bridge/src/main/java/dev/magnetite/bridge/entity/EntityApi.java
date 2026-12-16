@@ -60,7 +60,6 @@ import org.bukkit.entity.Ageable;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
@@ -113,7 +112,6 @@ final class EntityApi {
     private static final Map<Integer, MobCombat> COMBAT = bounded();
     private static final Map<UUID, Map<Key, Predicate<Entity>>> ALLIED = new ConcurrentHashMap<>();
     private static final Map<UUID, Set<UUID>> EXEMPTIONS = new ConcurrentHashMap<>();
-    private static final Map<UUID, TriState> FRICTION = new ConcurrentHashMap<>();
     private static final Map<Integer, MagnetiteEntityScheduler> SCHEDULERS = new ConcurrentHashMap<>();
     // The tick the entity schedulers last ran.
     private static volatile long ranTick = Long.MIN_VALUE;
@@ -166,6 +164,14 @@ final class EntityApi {
         });
     }
 
+    private static TriState choice(long v) {
+        return v < 0 ? TriState.NOT_SET : TriState.byBoolean(v == 1);
+    }
+
+    private static int number(TriState state) {
+        return state == TriState.NOT_SET ? -1 : state == TriState.TRUE ? 1 : 0;
+    }
+
     private static long[] defaults() {
         long[] d = new long[EntityHost.LEN];
         d[PlayerHost.AIR] = 300;
@@ -177,6 +183,7 @@ final class EntityApi {
         d[PlayerHost.USE_HAND] = -1;
         d[PlayerHost.VEHICLE] = -1;
         d[EntityHost.PEACEFUL] = -1;
+        d[EntityHost.FRICTION] = -1;
         d[EntityHost.MOB_FLAGS] = EntityHost.AWARE | EntityHost.PERSIST;
         return d;
     }
@@ -520,12 +527,11 @@ final class EntityApi {
                 return field(PlayerHost.VISUAL_FIRE) == 1;
             }
             case "getVisualFire" -> {
-                long v = field(PlayerHost.VISUAL_FIRE);
-                return v < 0 ? TriState.NOT_SET : TriState.byBoolean(v == 1);
+                return choice(field(PlayerHost.VISUAL_FIRE));
             }
             case "setVisualFire" -> {
                 TriState t = arg instanceof TriState s ? s : TriState.byBoolean((Boolean) arg);
-                write(PlayerHost.VISUAL_FIRE, t == TriState.NOT_SET ? -1 : t == TriState.TRUE ? 1 : 0);
+                write(PlayerHost.VISUAL_FIRE, number(t));
                 return null;
             }
             case "getInvulnerableTime" -> {
@@ -667,14 +673,24 @@ final class EntityApi {
                 if (self(proxy).isValid()) {
                     return null;
                 }
-                return self(proxy).isDead() ? RemovalReason.KILLED
-                        : RemovalReason.DISCARDED;
+                HostCall.Result left = EntityHost.ask(EntityHost.query(id(), EntityHost.Q_DEPARTURE));
+                if (!left.ok()) {
+                    return self(proxy).isDead() ? RemovalReason.KILLED : RemovalReason.DISCARDED;
+                }
+                return RemovalReason.values()[left.reader().i32()];
             }
             case "getRemoveEventCause" -> {
                 if (self(proxy).isValid()) {
                     return null;
                 }
-                return self(proxy).isDead() ? EntityRemoveEvent.Cause.DEATH : EntityRemoveEvent.Cause.PLUGIN;
+                HostCall.Result left = EntityHost.ask(EntityHost.query(id(), EntityHost.Q_DEPARTURE));
+                if (!left.ok()) {
+                    return self(proxy).isDead() ? EntityRemoveEvent.Cause.DEATH : EntityRemoveEvent.Cause.PLUGIN;
+                }
+                Wire.Reader in = left.reader();
+                in.i32();
+                String cause = in.text();
+                return cause.isEmpty() ? null : EntityRemoveEvent.Cause.valueOf(cause);
             }
             case "getPickItemStack" -> {
                 return pickItem(proxy);
@@ -689,8 +705,7 @@ final class EntityApi {
                         ? l.getEquipment().getItemInMainHand() : null;
             }
             case "getAsString" -> {
-                EntitySnapshot snap = self(proxy).createSnapshot();
-                return snap == null ? null : snap.getAsString();
+                return MagnetiteEntitySnapshot.text(id(), self(proxy).getType());
             }
             case "collidesAt" -> {
                 Location to = (Location) arg;
@@ -741,10 +756,10 @@ final class EntityApi {
                 return pdc();
             }
             case "getFrictionState" -> {
-                return FRICTION.getOrDefault(owner.uuid(), TriState.NOT_SET);
+                return choice(field(EntityHost.FRICTION));
             }
             case "setFrictionState" -> {
-                FRICTION.put(owner.uuid(), (TriState) arg);
+                write(EntityHost.FRICTION, number((TriState) arg));
                 return null;
             }
             case "hasMetadata" -> {

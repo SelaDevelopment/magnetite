@@ -4,6 +4,7 @@ use super::equip::MAINHAND;
 use super::goals::{LOOK, MOVE, reduced};
 use super::nav;
 use super::sulfur::item_in_tag;
+use crate::Gone;
 use crate::entity::{Effect, Entity, Level, SeenItem};
 use crate::item_info;
 use crate::math::{Vec3, mth};
@@ -329,7 +330,7 @@ fn take_banner<P>(e: &mut Entity<P>, level: &impl Level, id: i32, fx: &mut Vec<E
         id,
         packet: Arc::new(take.to_bytes()),
     });
-    fx.push(Effect::Remove(id));
+    fx.push(Effect::Remove(id, Gone::Pickup));
 }
 
 impl<P> Entity<P> {

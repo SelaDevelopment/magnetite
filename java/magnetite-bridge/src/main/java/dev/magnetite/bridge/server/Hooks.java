@@ -44,7 +44,7 @@ public final class Hooks {
     /** Tells whether an event runs on network or world generation threads. */
     public static boolean onNetwork(int id) {
         return LoginHooks.NETWORK.contains(id) || ServerHooks.NETWORK.contains(id) || WorldHooks.NETWORK.contains(id)
-                || ProfileHooks.NETWORK.contains(id);
+                || ProfileHooks.NETWORK.contains(id) || StateHooks.NETWORK.contains(id);
     }
 
     /** Builds one event from its payload, calls it and returns the result bytes. */

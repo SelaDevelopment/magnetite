@@ -1,5 +1,6 @@
 // Fireballs, small fireballs, dragon fireballs and wither skulls.
 
+use crate::Gone;
 use crate::entity::{
     DamageSource, Effect, Entity, Explosion, ExplosionInteraction, GameOp, Level, NearEntity,
 };
@@ -146,7 +147,7 @@ impl<P> Entity<P> {
         };
         self.fireball_inertia(accel, skull);
         if !level.has_chunk_at(mth::floor(self.pos.x), mth::floor(self.pos.z)) {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         let from = self.pos;
@@ -233,7 +234,7 @@ impl<P> Entity<P> {
                 return;
             }
             self.dragon_breath_cloud(level, owner, fx);
-            self.remove(fx);
+            self.remove(Gone::Hit, fx);
             return;
         }
         if let Hit::Entity(_, n) = hit {
@@ -295,7 +296,7 @@ impl<P> Entity<P> {
                 block: None,
             }));
         }
-        self.remove(fx);
+        self.remove(Gone::Hit, fx);
     }
 
     // A small fireball sets fire before the hit face unless a mob owner may not grief.

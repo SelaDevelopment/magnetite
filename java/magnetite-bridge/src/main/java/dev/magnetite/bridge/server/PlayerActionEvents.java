@@ -770,7 +770,7 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player, kind 0 anvil, 1 smithing or 2 grindstone. Result bits 2 changed and 4 resend, the item and costs.
+    // Player and the kind of station. Result bits 2 changed and 4 resend, the item and costs.
     private static byte[] prepareResult(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int kind = in.i32();
@@ -804,7 +804,8 @@ final class PlayerActionEvents {
         PrepareResultEvent event = switch (kind) {
             case 0 -> new PrepareAnvilEvent(MenuEventViews.anvil(p, slots, state), given);
             case 1 -> new PrepareSmithingEvent(MenuEventViews.smithing(p, slots), given);
-            default -> new PrepareGrindstoneEvent(MenuEventViews.grindstone(p, slots), given);
+            case 2 -> new PrepareGrindstoneEvent(MenuEventViews.grindstone(p, slots), given);
+            default -> new PrepareResultEvent(MenuEventViews.station(p, kind, slots), given);
         };
         env.call(event);
         ItemStack now = event.getResult();

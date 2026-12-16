@@ -127,7 +127,6 @@ public final class PlayerRegistry {
         byId.remove(player.id(), player);
         byUuid.remove(player.getUniqueId(), player);
         ordered.remove(player);
-        accounts.quit(player.getUniqueId());
         player.invalidate();
     }
 

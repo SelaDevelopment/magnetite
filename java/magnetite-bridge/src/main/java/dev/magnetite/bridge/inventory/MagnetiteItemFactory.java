@@ -1,19 +1,18 @@
 package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.base.AbstractItemFactory;
-import dev.magnetite.bridge.server.Translations;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.set.RegistryKeySet;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.Random;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ItemTag;
 import net.md_5.bungee.api.chat.TextComponent;
@@ -208,8 +207,7 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
         if (item == null) {
             return null;
         }
-        String key = item.translationKey();
-        return Objects.requireNonNullElse(Translations.english(key), key);
+        return PlainTextComponentSerializer.plainText().serialize(ItemNames.of(item));
     }
 
     @Override

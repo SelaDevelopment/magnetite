@@ -5,6 +5,7 @@ use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, offset};
 use crate::state::{self, flag, int, prop, with};
+use magnetite_entity::loot_refill::{forget_table, sealed};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -270,6 +271,12 @@ impl Behaviour for Container {
         if self.0 == Kind::Shulker {
             let who = level.loot_party(player);
             crate::container_loot::unpack(level, pos, who.as_ref());
+            // The dropped box never fills again.
+            if let Some(be) = level.block_entity_mut(pos)
+                && !sealed(&be.data)
+            {
+                forget_table(&mut be.data);
+            }
         }
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
@@ -368,12 +375,12 @@ pub enum Bench {
     Plain,
     /// Facing opposite of the look direction.
     Opposite,
-    /// Face attached like a grindstone.
+    /// On a floor, a wall or a ceiling.
     FaceAttached,
 }
 
 impl Behaviour for Workbench {
-    fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
+    fn placement_state(&self, _level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         match self.0 {
             Bench::Plain => Some(default),
             Bench::Opposite => Some(with_dir(
@@ -381,31 +388,7 @@ impl Behaviour for Workbench {
                 "facing",
                 ctx.horizontal_facing().opposite(),
             )),
-            Bench::FaceAttached => {
-                super::attached::FaceAttached.placement_state(level, ctx, default)
-            }
-        }
-    }
-    fn can_survive(&self, level: &dyn Level, state: u32, pos: Pos) -> bool {
-        match self.0 {
-            Bench::FaceAttached => super::attached::FaceAttached.can_survive(level, state, pos),
-            _ => true,
-        }
-    }
-    fn update_shape(
-        &self,
-        level: &mut dyn Level,
-        state: u32,
-        pos: Pos,
-        dir: Dir,
-        npos: Pos,
-        n: u32,
-    ) -> u32 {
-        match self.0 {
-            Bench::FaceAttached => {
-                super::attached::FaceAttached.update_shape(level, state, pos, dir, npos, n)
-            }
-            _ => state,
+            Bench::FaceAttached => super::attached::face_attached(ctx, default),
         }
     }
     fn use_without_item(

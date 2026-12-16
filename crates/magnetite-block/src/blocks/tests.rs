@@ -550,6 +550,26 @@ fn basic_calls_on_every_block_do_not_panic() {
 }
 
 #[test]
+fn hanging_wall_signs_and_grindstones_need_no_support() {
+    for name in ["minecraft:oak_wall_hanging_sign", "minecraft:grindstone"] {
+        let mut l = Mem::new();
+        l.put([0, 5, 0], name);
+        let s = l.block([0, 5, 0]);
+        let beh = behaviour(s);
+        assert!(beh.can_survive(&l, s, [0, 5, 0]), "{name}");
+        for d in Dir::ALL {
+            let n = crate::level::offset([0, 5, 0], d);
+            let after = beh.update_shape(&mut l, s, [0, 5, 0], d, n, 0);
+            assert_eq!(after, s, "{name}");
+        }
+    }
+    let mut l = Mem::new();
+    l.put([0, 5, 0], "minecraft:lever");
+    let lever = l.block([0, 5, 0]);
+    assert!(!behaviour(lever).can_survive(&l, lever, [0, 5, 0]));
+}
+
+#[test]
 fn block_entities_exist_for_entity_blocks() {
     for name in [
         "minecraft:chest",

@@ -276,6 +276,36 @@ impl Team {
     }
 }
 
+/// What happened to the value a criteria follows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Change {
+    Add(i32),
+    Set(i32),
+}
+
+impl Change {
+    /// The value after the change.
+    pub fn apply(self, old: i32) -> i32 {
+        match self {
+            Self::Add(n) => old.wrapping_add(n),
+            Self::Set(n) => n,
+        }
+    }
+}
+
+/// What a plugin copy of the scoreboard has not seen yet.
+#[derive(Debug, Default, Clone)]
+pub struct Unseen {
+    /// Names of changed and removed objectives.
+    pub objectives: BTreeSet<String>,
+    /// Holders and objectives of changed and removed scores.
+    pub scores: BTreeSet<(String, String)>,
+    /// One bit for every changed display slot.
+    pub slots: u32,
+    /// Names of changed and removed teams.
+    pub teams: BTreeSet<String>,
+}
+
 /// Objectives, scores, display slots and teams.
 #[derive(Debug, Default, Clone)]
 pub struct Scoreboard {
@@ -290,6 +320,11 @@ pub struct Scoreboard {
     team_of: HashMap<String, String>,
     teams_version: u64,
     tracked: BTreeSet<String>,
+    unseen: Option<Unseen>,
+    /// Criteria that objectives of plugins follow.
+    pub followed: BTreeSet<String>,
+    /// Criteria changes for the objectives of plugins with the holder.
+    pub crossed: Vec<(String, String, Change)>,
     /// Packets to send.
     pub out: Outbox,
 }
@@ -308,12 +343,59 @@ impl Scoreboard {
         self.objectives.get(name)
     }
 
+    /// Takes what changed since the last call. The first call returns everything.
+    pub fn take_unseen(&mut self) -> Unseen {
+        match &mut self.unseen {
+            Some(u) => std::mem::take(u),
+            None => {
+                self.unseen = Some(Unseen::default());
+                let names = |h: &String, s: &BTreeMap<String, Score>| {
+                    s.keys().map(|o| (h.clone(), o.clone())).collect::<Vec<_>>()
+                };
+                Unseen {
+                    objectives: self.objectives.keys().cloned().collect(),
+                    scores: self.scores.iter().flat_map(|(h, s)| names(h, s)).collect(),
+                    slots: (1 << SLOTS.len()) - 1,
+                    teams: self.teams.keys().cloned().collect(),
+                }
+            }
+        }
+    }
+
+    /// Makes changes that the plugin copy already has.
+    pub fn known<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let kept = self.unseen.take();
+        let r = f(self);
+        self.unseen = kept;
+        r
+    }
+
+    fn note_objective(&mut self, name: &str) {
+        if let Some(u) = &mut self.unseen {
+            u.objectives.insert(name.to_owned());
+        }
+    }
+
+    fn note_score(&mut self, holder: &str, objective: &str) {
+        if let Some(u) = &mut self.unseen {
+            u.scores.insert((holder.to_owned(), objective.to_owned()));
+        }
+    }
+
+    fn note_team(&mut self, name: &str) {
+        if let Some(u) = &mut self.unseen {
+            u.teams.insert(name.to_owned());
+        }
+    }
+
     /// Adds an objective.
     pub fn add_objective(&mut self, o: Objective) {
+        self.note_objective(&o.name);
         self.objectives.insert(o.name.clone(), o);
     }
 
     fn changed(&mut self, name: &str) {
+        self.note_objective(name);
         if self.tracked.contains(name)
             && let Some(o) = self.objectives.get(name)
         {
@@ -361,6 +443,12 @@ impl Scoreboard {
         if self.objectives.remove(name).is_none() {
             return;
         }
+        self.note_objective(name);
+        if let Some(u) = &mut self.unseen {
+            let had = self.scores.iter().filter(|(_, s)| s.contains_key(name));
+            u.scores
+                .extend(had.map(|(h, _)| (h.clone(), name.to_owned())));
+        }
         for slot in 0..SLOTS.len() {
             if self.display[slot].as_deref() == Some(name) {
                 self.set_display(slot, None);
@@ -390,6 +478,7 @@ impl Scoreboard {
     }
 
     fn send_score(&mut self, holder: &str, objective: &str) {
+        self.note_score(holder, objective);
         let Some(s) = self.get(holder, objective).cloned() else {
             return;
         };
@@ -467,6 +556,14 @@ impl Scoreboard {
         self.send_score(holder, objective);
     }
 
+    /// Replaces a whole score.
+    pub fn put_score(&mut self, holder: &str, objective: &str, score: Score) {
+        if self.get(holder, objective) != Some(&score) {
+            *self.entry(holder, objective) = score;
+            self.send_score(holder, objective);
+        }
+    }
+
     /// Locks or unlocks a trigger score.
     pub fn set_locked(&mut self, holder: &str, objective: &str, locked: bool) {
         let new = !self
@@ -474,6 +571,7 @@ impl Scoreboard {
             .get(holder)
             .is_some_and(|s| s.contains_key(objective));
         self.entry(holder, objective).locked = locked;
+        self.note_score(holder, objective);
         if new {
             self.send_score(holder, objective);
         }
@@ -481,7 +579,13 @@ impl Scoreboard {
 
     /// Removes every score of a holder.
     pub fn reset_all(&mut self, holder: &str) {
-        if self.scores.remove(holder).is_some() && !self.tracked.is_empty() {
+        let Some(gone) = self.scores.remove(holder) else {
+            return;
+        };
+        for objective in gone.keys() {
+            self.note_score(holder, objective);
+        }
+        if !self.tracked.is_empty() {
             self.out.broadcast(&ResetScore {
                 owner: holder.to_owned(),
                 objective: None,
@@ -495,7 +599,9 @@ impl Scoreboard {
             return;
         };
         let removed = s.remove(objective).is_some();
-        if s.is_empty() {
+        let empty = s.is_empty();
+        self.note_score(holder, objective);
+        if empty {
             self.scores.remove(holder);
             if !self.tracked.is_empty() {
                 self.out.broadcast(&ResetScore {
@@ -524,8 +630,12 @@ impl Scoreboard {
             .collect()
     }
 
-    /// Adds to every objective with this criteria for a holder.
-    pub fn for_criteria(&mut self, criteria: &str, holder: &str, f: impl Fn(i32) -> i32) {
+    /// Changes every objective with this criteria for a holder.
+    pub fn for_criteria(&mut self, criteria: &str, holder: &str, change: Change) {
+        if self.followed.contains(criteria) {
+            self.crossed
+                .push((criteria.to_owned(), holder.to_owned(), change));
+        }
         let names: Vec<String> = self
             .objectives
             .values()
@@ -534,7 +644,7 @@ impl Scoreboard {
             .collect();
         for n in names {
             let cur = self.value(holder, &n);
-            self.set_score(holder, &n, f(cur), None);
+            self.set_score(holder, &n, change.apply(cur), None);
         }
     }
 
@@ -608,6 +718,9 @@ impl Scoreboard {
 
     /// Shows an objective in a slot or clears the slot.
     pub fn set_display(&mut self, slot: usize, objective: Option<&str>) {
+        if let Some(u) = &mut self.unseen {
+            u.slots |= 1 << slot;
+        }
         let old = self.display[slot].take();
         self.display[slot] = objective.map(str::to_owned);
         if old.as_deref() != objective
@@ -639,6 +752,7 @@ impl Scoreboard {
         if self.teams.contains_key(name) {
             return false;
         }
+        self.note_team(name);
         let t = Team::new(name);
         self.out.broadcast(&SetPlayerTeam {
             name: name.to_owned(),
@@ -651,6 +765,7 @@ impl Scoreboard {
     /// Applies a change to a team and sends it to everyone.
     pub fn modify_team(&mut self, name: &str, f: impl FnOnce(&mut Team)) {
         self.teams_version += 1;
+        self.note_team(name);
         if let Some(t) = self.teams.get_mut(name) {
             f(t);
             let p = t.params();
@@ -664,6 +779,7 @@ impl Scoreboard {
     /// Removes a team and frees its members.
     pub fn remove_team(&mut self, name: &str) {
         self.teams_version += 1;
+        self.note_team(name);
         if let Some(t) = self.teams.remove(name) {
             for p in &t.players {
                 self.team_of.remove(p);
@@ -694,6 +810,7 @@ impl Scoreboard {
             self.leave_team(holder);
         }
         self.teams_version += 1;
+        self.note_team(team);
         self.team_of.insert(holder.to_owned(), team.to_owned());
         let added = self
             .teams
@@ -714,6 +831,7 @@ impl Scoreboard {
             return false;
         };
         self.teams_version += 1;
+        self.note_team(&team);
         if let Some(t) = self.teams.get_mut(&team) {
             t.players.remove(holder);
         }
@@ -741,6 +859,26 @@ impl Scoreboard {
             v.extend(self.start_packets(name));
         }
         v
+    }
+
+    /// Packets that take the scoreboard away from a player.
+    pub fn leave_packets(&self) -> Vec<Vec<u8>> {
+        use magnetite_protocol::Packet;
+        let objectives = self.tracked.iter().map(|name| {
+            SetObjective {
+                name: name.clone(),
+                method: ObjectiveMethod::Remove,
+            }
+            .to_bytes()
+        });
+        let teams = self.teams.keys().map(|name| {
+            SetPlayerTeam {
+                name: name.clone(),
+                method: TeamMethod::Remove,
+            }
+            .to_bytes()
+        });
+        objectives.chain(teams).collect()
     }
 
     /// Saved form in the vanilla scoreboard data layout.

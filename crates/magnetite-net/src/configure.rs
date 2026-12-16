@@ -72,6 +72,8 @@ pub enum Order {
     AskCookie(String),
     /// Ends the connection with a reason.
     Kick(Component),
+    /// Lets a player who came back from the game join again.
+    Return,
 }
 
 /// The handshake of a login.
@@ -125,6 +127,12 @@ pub trait ConnectionHook: Send + Sync {
     fn holds(&self) -> bool;
     /// Runs the listeners that hold a connection. Returns where its player enters.
     fn hold(&self, connection: &Configuring) -> Option<Place>;
+    /// A player came back to configuration from the game.
+    fn came_back(&self, connection: &Configuring);
+    /// True when a plugin settles where players enter.
+    fn places(&self) -> bool;
+    /// Settles where a player who came back enters.
+    fn place(&self, connection: &Configuring) -> Option<Place>;
     /// Passes an answer of the client on.
     fn answer(&self, connection: i32, answer: Answer);
 }
@@ -177,6 +185,16 @@ impl Talk {
         };
         let connection = make();
         self.hold = Hold::Running(spawn_blocking(move || hook.hold(&connection)));
+        true
+    }
+
+    /// Asks plugins where a player who came back enters. False when none cares.
+    pub(crate) fn place(&mut self, net: &Net, make: impl FnOnce() -> Configuring) -> bool {
+        let Some(hook) = net.connections.get().filter(|h| h.places()).cloned() else {
+            return false;
+        };
+        let connection = make();
+        self.hold = Hold::Running(spawn_blocking(move || hook.place(&connection)));
         true
     }
 

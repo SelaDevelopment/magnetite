@@ -7,9 +7,13 @@ import java.io.IOException;
 import java.util.Base64;
 import javax.imageio.ImageIO;
 import org.bukkit.util.CachedServerIcon;
+import org.jspecify.annotations.Nullable;
 
 /** A server list icon. */
-public record MagnetiteServerIcon(String data) implements CachedServerIcon {
+public record MagnetiteServerIcon(@Nullable String data) implements CachedServerIcon {
+
+    /** The icon of a server without one. */
+    public static final MagnetiteServerIcon NONE = new MagnetiteServerIcon(null);
 
     /** Encodes a 64 by 64 image. */
     public static MagnetiteServerIcon of(BufferedImage image) throws IOException {
@@ -34,7 +38,7 @@ public record MagnetiteServerIcon(String data) implements CachedServerIcon {
     }
 
     @Override
-    public String getData() {
+    public @Nullable String getData() {
         return data;
     }
 }

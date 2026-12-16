@@ -1,6 +1,7 @@
 // Villager professions and trade offers built from the vanilla trade data.
 
 use super::trades::level_offers;
+use crate::Gone;
 use crate::entity::Entity;
 use crate::math::Rng;
 use magnetite_data::files::list;
@@ -360,7 +361,7 @@ impl<P> Entity<P> {
         if t.despawn_delay > 0 && !trading {
             t.despawn_delay -= 1;
             if t.despawn_delay == 0 {
-                self.remove(fx);
+                self.remove(Gone::Despawn, fx);
             }
         }
     }

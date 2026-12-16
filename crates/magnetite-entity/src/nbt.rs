@@ -115,12 +115,26 @@ pub fn entity_to_nbt<P>(entity: &Entity<P>) -> Option<Compound> {
     if !entity.persists() {
         return None;
     }
-    let mut tag = save_core(entity)?;
+    let tag = save_core(entity)?;
+    Some(finish(entity, tag))
+}
+
+/// Data of a non player entity that may never be saved.
+pub fn entity_state_nbt<P>(entity: &Entity<P>) -> Compound {
+    let mut tag = Compound::new();
+    // A kind that is never saved still has the shared fields.
+    let _ = save_kind(entity, &mut tag);
+    save_shared(entity, &mut tag);
+    finish(entity, tag)
+}
+
+// Adds the kept fields and the ones every save has.
+fn finish<P>(entity: &Entity<P>, mut tag: Compound) -> Compound {
     if let Some(rest) = &entity.nbt_rest {
         merge_rest(&mut tag, rest);
     }
     defaults(entity, &mut tag);
-    Some(tag)
+    tag
 }
 
 // Adds the kept fields under the ones the server wrote.
@@ -217,6 +231,12 @@ fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
     }
     let mut tag = Compound::new();
     save_kind(entity, &mut tag)?;
+    save_shared(entity, &mut tag);
+    Some(tag)
+}
+
+// The fields of every entity.
+fn save_shared<P>(entity: &Entity<P>, tag: &mut Compound) {
     if let Some(u) = entity.thing().and_then(|t| t.owner_uuid) {
         tag.insert(owner_key(entity.kind.name).into(), uuid_tag(&u));
     }
@@ -233,7 +253,11 @@ fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
     tag.insert("UUID".into(), uuid_tag(&entity.uuid));
     tag.insert("fall_distance".into(), Tag::Double(entity.fall_distance));
     tag.insert("OnGround".into(), Tag::from(entity.on_ground));
-    entity.birth.save(&mut tag);
+    entity.birth.save(tag, entity.dim);
+    crate::birth::save_lived(tag, entity.lived());
+    if let Some(state) = entity.plugin_state() {
+        state.save(tag);
+    }
     if entity.burn > 0 {
         tag.insert("Fire".into(), Tag::Short(entity.burn as i16));
     }
@@ -274,7 +298,6 @@ fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
             tag.insert("CustomNameVisible".into(), Tag::from(true));
         }
     }
-    Some(tag)
 }
 
 // Kind specific fields.
@@ -773,6 +796,7 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     };
     e.on_ground = flag(tag, "OnGround").unwrap_or(false);
     e.birth = crate::birth::Birth::load(tag);
+    e.load_plugin_state(tag);
     if let Some(t) = int(tag, "Fire").filter(|t| *t > 0) {
         e.set_burn(t);
     }
@@ -903,6 +927,63 @@ mod tests {
         assert!(out.get("Tags").is_none(), "tags belong to the game");
         let eq = out.get("equipment").and_then(Tag::as_compound).unwrap();
         assert_eq!(eq.get("saddle"), Some(&Tag::Compound(saddle)));
+    }
+
+    #[test]
+    fn choices_of_plugins_outlive_a_restart() {
+        let mut zombie = parse(&[], "minecraft:zombie");
+        let plain = entity_to_nbt(&zombie).unwrap();
+        for key in [
+            "Paper.FireOverride",
+            "Paper.FrictionState",
+            "Bukkit.invisible",
+        ] {
+            assert!(!plain.contains_key(key), "{key} is only saved once set");
+        }
+        let state = zombie.plugin_state_mut();
+        state.visual_fire = 0;
+        state.friction = 0;
+        state.freeze_locked = true;
+        state.invisible = true;
+        zombie.mob_mut().unwrap().x.sun_sensitive = Some(false);
+        let tag = entity_to_nbt(&zombie).unwrap();
+        assert_eq!(tag.get("Paper.FireOverride"), Some(&Tag::from("FALSE")));
+        let back = entity_from_tag(&tag, 2).unwrap();
+        let state = back.plugin_state().expect("state");
+        assert_eq!((state.visual_fire, state.friction), (0, 0));
+        assert!(state.freeze_locked && state.invisible);
+        assert_eq!(back.mob().unwrap().x.sun_sensitive, Some(false));
+        let shown = back.meta.get(base::DATA_SHARED_FLAGS_ID.index);
+        assert_eq!(shown, Some(&MetaValue::Byte(32)), "still invisible");
+        assert!(!back.burns_in_daylight());
+        assert!(back.discards_friction());
+    }
+
+    #[test]
+    fn a_falling_block_remembers_that_it_never_expires() {
+        let sand = magnetite_data::blocks::default_state("sand").expect("block");
+        let mut e = crate::falling::new_falling(1, Vec3::new(0.5, 70.0, 0.5), sand, entity_rng());
+        let expires = |e: &Entity<Infallible>| {
+            let back = entity_from_tag(&entity_to_nbt(e).unwrap(), 2).unwrap();
+            back.falling().expect("falling").auto_expire
+        };
+        assert!(expires(&e));
+        let Body::Falling(f) = &mut e.body else {
+            panic!("not falling");
+        };
+        f.auto_expire = false;
+        assert!(!expires(&e));
+    }
+
+    #[test]
+    fn an_entity_that_is_never_saved_still_has_data() {
+        let knot = crate::new_knot(1, [4, 70, -2], entity_rng());
+        assert!(entity_to_nbt(&knot).is_none());
+        let data = entity_state_nbt(&knot);
+        assert_eq!(data.get("id"), Some(&Tag::from("minecraft:leash_knot")));
+        assert!(data.contains_key("Motion") && data.contains_key("Air"));
+        let cow = parse(&[], "minecraft:cow");
+        assert_eq!(Some(entity_state_nbt(&cow)), entity_to_nbt(&cow));
     }
 
     // Parses saved data written the way a summon command would give it.

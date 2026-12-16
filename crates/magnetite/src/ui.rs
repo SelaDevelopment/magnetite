@@ -1,11 +1,12 @@
 // Turns plugin UI and scoreboard records into packets.
 
+use magnetite_command::util::parse_style;
 use magnetite_jvm::wire::WireReader;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
     BossEvent, BossEventOp, ClearTitles, ObjectiveInfo, ObjectiveMethod, ResetScore,
-    SetActionBarText, SetDisplayObjective, SetObjective, SetPlayerTeam, SetScore, SetSubtitleText,
-    SetTitleText, SetTitlesAnimation, TeamMethod, TeamParams,
+    ScoreNumberFormat, SetActionBarText, SetDisplayObjective, SetObjective, SetPlayerTeam,
+    SetScore, SetSubtitleText, SetTitleText, SetTitlesAnimation, TeamMethod, TeamParams,
 };
 use magnetite_protocol::packets::play::{
     CustomReportDetailsPlay, ResourcePackPopPlay, ResourcePackPushPlay, ServerLinksPlay,
@@ -156,7 +157,8 @@ fn boss_bar(data: &[u8]) -> Option<BossEvent> {
     })
 }
 
-fn team_params(r: &mut WireReader<'_>) -> Option<TeamParams> {
+/// Team fields of a record without the death message rule.
+pub(crate) fn team_params(r: &mut WireReader<'_>) -> Option<TeamParams> {
     let display_name = json(r.bytes()?);
     let prefix = json(r.bytes()?);
     let suffix = json(r.bytes()?);
@@ -175,17 +177,38 @@ fn team_params(r: &mut WireReader<'_>) -> Option<TeamParams> {
     })
 }
 
-fn names(r: &mut WireReader<'_>) -> Option<Vec<String>> {
+/// Counted names of a record.
+pub(crate) fn names(r: &mut WireReader<'_>) -> Option<Vec<String>> {
     let n = r.int()?;
     (0..n).map(|_| r.str().map(str::to_owned)).collect()
 }
 
-fn objective_info(r: &mut WireReader<'_>) -> Option<ObjectiveInfo> {
+/// Objective fields of a record that clients get.
+pub(crate) fn objective_info(r: &mut WireReader<'_>) -> Option<ObjectiveInfo> {
     Some(ObjectiveInfo {
         display_name: json(r.bytes()?),
         render_type: r.int()?,
-        number_format: None,
+        number_format: number_format(r)?,
     })
+}
+
+// A number format from its kind and its text.
+fn number_format(r: &mut WireReader<'_>) -> Option<Option<ScoreNumberFormat>> {
+    let (kind, text) = (r.int()?, r.str()?);
+    Some(match kind {
+        1 => Some(ScoreNumberFormat::Blank),
+        2 => Some(ScoreNumberFormat::Fixed(json(text.as_bytes()))),
+        3 => parse_style(text).map(ScoreNumberFormat::Styled),
+        _ => None,
+    })
+}
+
+/// The own name and number format of a score record.
+pub(crate) fn score_look(
+    r: &mut WireReader<'_>,
+) -> Option<(Option<Component>, Option<ScoreNumberFormat>)> {
+    let name = r.bytes()?;
+    Some(((!name.is_empty()).then(|| json(name)), number_format(r)?))
 }
 
 /// Encoded packets for a batch of scoreboard records. Stops at the first bad record.
@@ -207,6 +230,8 @@ fn scoreboard_op(r: &mut WireReader<'_>) -> Option<Vec<u8>> {
         0 | 2 => {
             let name = r.str()?.to_owned();
             let info = objective_info(r)?;
+            // Clients know neither the criteria nor the update flag.
+            let _ = (r.str()?, r.int()?);
             let method = if op == 0 {
                 ObjectiveMethod::Add(info)
             } else {
@@ -224,14 +249,21 @@ fn scoreboard_op(r: &mut WireReader<'_>) -> Option<Vec<u8>> {
             objective: r.str()?.to_owned(),
         }
         .to_bytes(),
-        4 => SetScore {
-            owner: r.str()?.to_owned(),
-            objective: r.str()?.to_owned(),
-            score: r.int()?,
-            display: None,
-            number_format: None,
+        4 => {
+            let owner = r.str()?.to_owned();
+            let (objective, score) = (r.str()?.to_owned(), r.int()?);
+            let (display, number_format) = score_look(r)?;
+            // Clients do not know locked triggers.
+            let _ = r.int()?;
+            SetScore {
+                owner,
+                objective,
+                score,
+                display,
+                number_format,
+            }
+            .to_bytes()
         }
-        .to_bytes(),
         5 => {
             let owner = r.str()?.to_owned();
             let objective = r.str()?;
@@ -244,6 +276,7 @@ fn scoreboard_op(r: &mut WireReader<'_>) -> Option<Vec<u8>> {
         6 => {
             let name = r.str()?.to_owned();
             let params = team_params(r)?;
+            let _ = r.int()?;
             let players = names(r)?;
             SetPlayerTeam {
                 name,
@@ -258,9 +291,11 @@ fn scoreboard_op(r: &mut WireReader<'_>) -> Option<Vec<u8>> {
         .to_bytes(),
         8 => {
             let name = r.str()?.to_owned();
+            let params = team_params(r)?;
+            let _ = r.int()?;
             SetPlayerTeam {
                 name,
-                method: TeamMethod::Change(team_params(r)?),
+                method: TeamMethod::Change(params),
             }
             .to_bytes()
         }
@@ -316,10 +351,16 @@ mod tests {
     fn scoreboard_records_decode() {
         let mut w = WireWriter::new();
         w.int(0).str("kills").str(r#"{"text":"Kills"}"#).int(0);
+        w.int(1).str("").str("dummy").int(1);
         w.int(3).int(1).str("kills");
         w.int(4).str("Steve").str("kills").int(3);
+        w.str(r#"{"text":"S"}"#)
+            .int(3)
+            .str(r#"{"color":"red"}"#)
+            .int(1);
         w.int(9).str("red").int(2).str("Steve").str("Alex");
         let packets = scoreboard_packets(&w.finish());
+        let red = parse_style(r#"{"color":"red"}"#).map(ScoreNumberFormat::Styled);
         assert_eq!(packets.len(), 4);
         assert_eq!(
             packets[2],
@@ -327,8 +368,8 @@ mod tests {
                 owner: "Steve".into(),
                 objective: "kills".into(),
                 score: 3,
-                display: None,
-                number_format: None
+                display: Some(Component::text("S")),
+                number_format: red
             }
             .to_bytes()
         );

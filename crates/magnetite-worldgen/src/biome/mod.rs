@@ -1,4 +1,4 @@
-mod climate;
+pub(crate) mod climate;
 mod info;
 mod zoom;
 

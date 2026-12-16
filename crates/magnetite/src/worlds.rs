@@ -1,7 +1,11 @@
 // The worlds of a server.
 
+use crate::blocks::ChunkAccess as _;
+use magnetite_chunkgen::spawn;
 use magnetite_data::dims;
+use magnetite_entity::Gone;
 use magnetite_nbt::{Compound, Tag};
+use magnetite_world::FlatGenerator;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -960,6 +964,37 @@ fn spawn_of(o: &Compound) -> Option<([i32; 3], f32)> {
     Some((p, yaw))
 }
 
+/// Spawn of a debug world.
+const DEBUG_SPAWN: [i32; 3] = [0, 80, 0];
+
+fn flat_site(generator: &FlatGenerator, ceiling: bool) -> spawn::Site {
+    spawn::Site {
+        origin: magnetite_world::ChunkPos::new(0, 0),
+        height: generator.surface_y(),
+        ceiling,
+    }
+}
+
+/// The spawn of a new flat or debug world.
+pub(crate) fn flat_spawn(generator: &FlatGenerator) -> [i32; 3] {
+    if generator.is_debug() {
+        return DEBUG_SPAWN;
+    }
+    let site = flat_site(generator, false);
+    spawn::find(&site, |pos| {
+        spawn::in_chunk(&generator.generate(pos), &site)
+    })
+}
+
+/// The middle of the bottom of a block.
+pub(crate) fn middle(p: [i32; 3]) -> [f64; 3] {
+    [
+        f64::from(p[0]) + 0.5,
+        f64::from(p[1]),
+        f64::from(p[2]) + 0.5,
+    ]
+}
+
 /// The own spawn a world saved in its Paper level overrides.
 pub(crate) fn saved_spawn(
     root: &Path,
@@ -1184,32 +1219,19 @@ impl crate::game::Game {
 
     // Spawn of a new world.
     pub(crate) fn find_world_spawn(&mut self) -> ([i32; 3], f32) {
-        if self.dims.active == dims::END {
-            return ([100, 49, 0], 0.0);
+        let ceiling = dims::type_of(self.dims.active).has_ceiling;
+        if self.chunkgen.is_none() && self.generator.is_debug() {
+            return (DEBUG_SPAWN, 0.0);
         }
-        let ty = dims::type_of(self.dims.active);
-        if ty.has_skylight
-            && !ty.has_ceiling
-            && let Some(cg) = &self.chunkgen
-        {
-            let p = cg.spawn_point();
-            return ([p[0].floor() as i32, p[1] as i32, p[2].floor() as i32], 0.0);
-        }
-        let (min, max) = dims::y_range(self.dims.active);
-        let top = max.min(min + ty.logical_height - 1);
-        self.ensure_chunk(magnetite_world::ChunkPos::new(0, 0));
-        let free = |g: &Self, y: i32| {
-            !magnetite_data::blocks::is_solid(g.bs([0, y, 0]))
-                && !magnetite_data::blocks::is_solid(g.bs([0, y + 1, 0]))
-                && magnetite_data::blocks::fluid(g.bs([0, y, 0]))
-                    == magnetite_data::blocks::Fluid::None
+        let site = match &self.chunkgen {
+            Some(cg) => cg.spawn_site(ceiling),
+            None => flat_site(&self.generator, ceiling),
         };
-        let start = self.generator.surface_y().clamp(min + 1, top - 1);
-        let y = (start..top)
-            .chain((min + 1..start).rev())
-            .find(|&y| magnetite_data::blocks::is_solid(self.bs([0, y - 1, 0])) && free(self, y))
-            .unwrap_or(start);
-        ([0, y, 0], 0.0)
+        let found = spawn::find(&site, |pos| {
+            self.ensure_chunk(pos);
+            spawn::in_chunk(self.chunks.chunk(pos)?, &site)
+        });
+        (found, 0.0)
     }
 
     /// Creates or loads a plugin world. Errors with a host call code.
@@ -1349,7 +1371,7 @@ impl crate::game::Game {
                 None => continue,
             };
             for id in ids {
-                self.remove_entity_as(id, false);
+                self.remove_entity(id, Gone::Unload);
             }
         }
         self.store.forget_kept(dim);

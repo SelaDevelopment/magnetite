@@ -1,5 +1,6 @@
 use super::encode;
 use super::voice::Voice;
+use crate::Gone;
 use crate::entity::{Body, DamageSource, Effect, Entity, Kill, Level};
 use crate::entity_hooks::{self, Push};
 use crate::hit::{HitMath, Plating};
@@ -138,7 +139,7 @@ impl<P> Entity<P> {
         self.living_move(level, tick, fx);
         let m = self.vel;
         let my = m.y - self.m().gravity;
-        if self.breeze_discards_friction() {
+        if self.discards_friction() {
             self.vel = Vec3::new(m.x, my, m.z);
             return;
         }
@@ -351,7 +352,7 @@ impl<P> Entity<P> {
                     .by(src.attacker.map(crate::gameevent::Source::by_id)),
                 )));
                 if gone {
-                    self.remove(fx);
+                    self.remove(Gone::Death, fx);
                 }
                 true
             }
@@ -364,7 +365,7 @@ impl<P> Entity<P> {
                 }
                 o.health -= amount as i32;
                 if o.health <= 0 {
-                    self.remove(fx);
+                    self.remove(Gone::Death, fx);
                 }
                 true
             }
@@ -875,7 +876,9 @@ impl<P> Entity<P> {
             Body::Thing(_) if self.stand().is_some() => {
                 self.kill_stand(&DamageSource::generic_kill(), fx);
             }
-            Body::Item(_) | Body::Orb(_) | Body::Thing(_) | Body::Falling(_) => self.remove(fx),
+            Body::Item(_) | Body::Orb(_) | Body::Thing(_) | Body::Falling(_) => {
+                self.remove(Gone::Death, fx)
+            }
             Body::Player(_) => {}
         }
     }
@@ -989,6 +992,9 @@ mod tests {
             e.tick_mob(&w, &mut fx);
         }
         assert!(e.removed);
-        assert!(fx.iter().any(|f| matches!(f, Effect::Remove(1))));
+        assert!(
+            fx.iter()
+                .any(|f| matches!(f, Effect::Remove(1, Gone::Death)))
+        );
     }
 }

@@ -4,7 +4,7 @@ use super::state;
 use crate::game::GameEntity;
 use magnetite_entity::{Effect, item_info, sound_packet};
 use magnetite_protocol::packets::play::SetPlayerInventory;
-use magnetite_protocol::types::{ComponentValue, TypedComponent};
+use magnetite_protocol::types::ComponentValue;
 
 /// Points needed to finish a level.
 pub(crate) fn needed(level: i32) -> i32 {
@@ -150,11 +150,7 @@ pub(crate) fn repair_with_xp(e: &mut GameEntity, mut amount: i32, orb: (i32, [f6
         }
         let left = (item_info::damage(stack) - repair).max(0);
         if let Some(id) = magnetite_data::registries::DATA_COMPONENT_TYPE.id("damage") {
-            stack.components.added.retain(|c| c.kind != id as i32);
-            stack.components.added.push(TypedComponent {
-                kind: id as i32,
-                value: ComponentValue::VarInt(left),
-            });
+            magnetite_entity::put_component(stack, id as i32, ComponentValue::VarInt(left));
         }
         let now = stack.clone();
         p.host.inventory.lock()[pick] = now.clone();

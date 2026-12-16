@@ -235,8 +235,12 @@ public final class MagnetitePlayer extends CraftPlayer {
     public synchronized void joined() {
         joined = true;
         markOrigin(getLocation());
-        if (online && getScoreboard() instanceof MagnetiteScoreboard board) {
-            board.show(id);
+        // Rust already showed the scoreboard of the server.
+        if (online && scoreboard instanceof MagnetiteScoreboard own
+                && server.getScoreboardManager().getMainScoreboard() instanceof MagnetiteScoreboard main
+                && own != main) {
+            main.hide(id, true);
+            own.show(id);
         }
     }
 
@@ -453,6 +457,13 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
+    /** Takes the player out of the game and back to the configuration phase. */
+    void reenterConfiguration() {
+        if (online) {
+            connection(5, new Wire.Writer());
+        }
+    }
+
     @Override
     public void storeCookie(NamespacedKey key, byte[] value) {
         if (value.length > 5120) {
@@ -555,31 +566,27 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public boolean hasPlayedBefore() {
-        OfflinePlayerStore.Known known = accounts.known(uuid);
-        return known != null && known.returning;
+        return PlayTimes.of(uuid).returning();
     }
 
     @Override
     public long getFirstPlayed() {
-        OfflinePlayerStore.Known known = accounts.known(uuid);
-        return known == null ? 0 : known.firstPlayed;
+        return PlayTimes.of(uuid).first();
     }
 
     @Override
     public long getLastPlayed() {
-        OfflinePlayerStore.Known known = accounts.known(uuid);
-        return known == null ? 0 : known.lastPlayed;
+        return PlayTimes.of(uuid).last();
     }
 
     @Override
     public long getLastLogin() {
-        OfflinePlayerStore.Known known = accounts.known(uuid);
-        return known == null ? 0 : known.lastLogin;
+        return PlayTimes.of(uuid).login();
     }
 
     @Override
     public long getLastSeen() {
-        return online ? System.currentTimeMillis() : getLastPlayed();
+        return PlayTimes.of(uuid).seen();
     }
 
     @Override
@@ -775,12 +782,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public @Nullable Entity getTargetEntity(int maxDistance, boolean ignoreBlocks) {
-        Location eye = getEyeLocation();
-        RayTraceResult hit = ignoreBlocks
-                ? getWorld().rayTraceEntities(eye, eye.getDirection(), maxDistance, 0, e -> e != this)
-                : getWorld().rayTrace(eye, eye.getDirection(), maxDistance, FluidCollisionMode.NEVER, true, 0,
-                        e -> e != this);
-        return hit == null ? null : hit.getHitEntity();
+        return Sight.targetEntity(this, maxDistance, ignoreBlocks);
     }
 
     @Override

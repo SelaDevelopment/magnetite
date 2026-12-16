@@ -1,5 +1,6 @@
 // Ominous item spawners that drop or shoot an item above a trial.
 
+use crate::Gone;
 use crate::dispense;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::ext::{Ext, make};
@@ -94,7 +95,7 @@ impl<P> Entity<P> {
             }));
             d.item = ItemStack::empty();
         }
-        self.remove(fx);
+        self.remove(Gone::Death, fx);
     }
 
     // Shoots a projectile item straight down with its first shot or drops any other item.

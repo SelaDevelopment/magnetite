@@ -6,7 +6,8 @@ use magnetite_anvil::{
     snapshot_owned, stage_of,
 };
 use magnetite_command::{Difficulty, GameMode, WorldState};
-use magnetite_entity::nbt::{entity_from_tag, entity_to_nbt};
+use magnetite_entity::Gone;
+use magnetite_entity::nbt::{entity_from_tag, entity_state_nbt, entity_to_nbt};
 use magnetite_entity::{Vec3, item_from_nbt, item_to_nbt, spawned};
 use magnetite_nbt::{Compound, Tag, read_named, write_named};
 use magnetite_world::ChunkPos;
@@ -199,6 +200,56 @@ impl FileWriter {
     }
 }
 
+/// The saves of players for reads of any thread.
+pub(crate) struct SavedPlayers {
+    folder: PathBuf,
+    files: Arc<FileWriter>,
+}
+
+impl SavedPlayers {
+    /// The file of a player.
+    pub(crate) fn path(&self, uuid: uuid::Uuid) -> PathBuf {
+        self.folder.join(format!("{uuid}.dat"))
+    }
+
+    /// The save of a player.
+    pub(crate) fn read(&self, uuid: uuid::Uuid) -> Option<Compound> {
+        self.files.read(&self.path(uuid))
+    }
+
+    /// Every player with a save.
+    pub(crate) fn all(&self) -> BTreeSet<uuid::Uuid> {
+        let waiting: Vec<PathBuf> = self
+            .files
+            .shared
+            .state
+            .lock()
+            .jobs
+            .keys()
+            .cloned()
+            .collect();
+        let written = std::fs::read_dir(&self.folder).into_iter().flatten();
+        written
+            .flatten()
+            .map(|file| file.path())
+            .chain(waiting)
+            .filter(|path| path.parent() == Some(&*self.folder))
+            .filter_map(|path| {
+                path.file_name()?
+                    .to_str()?
+                    .strip_suffix(".dat")?
+                    .parse()
+                    .ok()
+            })
+            .collect()
+    }
+
+    /// Queues the save of a player.
+    pub(crate) fn write(&self, uuid: uuid::Uuid, tag: Compound) {
+        self.files.write(self.path(uuid), tag, true);
+    }
+}
+
 /// Player files read ahead during login.
 #[derive(Clone, Default)]
 pub(crate) struct Prefetch {
@@ -249,7 +300,7 @@ pub(crate) struct WorldStore {
     pub root: PathBuf,
     pub chunks: Arc<ChunkStorage>,
     pub time: Arc<AtomicI64>,
-    pub files: FileWriter,
+    pub files: Arc<FileWriter>,
     /// Player files read ahead during login.
     pub prefetch: Prefetch,
     lock: Option<File>,
@@ -468,7 +519,7 @@ impl WorldStore {
             root,
             chunks,
             time: Arc::new(AtomicI64::new(0)),
-            files: FileWriter::new(),
+            files: Arc::new(FileWriter::new()),
             prefetch: Prefetch::default(),
             level_name: config.level_name.clone(),
             flat: config.level_type.trim_start_matches("minecraft:") == "flat",
@@ -837,6 +888,14 @@ impl WorldStore {
         saved
     }
 
+    /// The player saves for reads of any thread.
+    pub(crate) fn saved_players(&self) -> SavedPlayers {
+        SavedPlayers {
+            folder: self.root.join("players/data"),
+            files: self.files.clone(),
+        }
+    }
+
     /// Queues the saved data of a player.
     pub(crate) fn write_player(&self, uuid: uuid::Uuid, tag: Compound) {
         self.files.write(self.player_path(uuid), tag, true);
@@ -1005,7 +1064,7 @@ pub(crate) fn resolve_cloud_potion(
             s.duration = (s.duration as f32 * scale) as i32;
         }
     }
-    let color = crate::vehicles::potions::color_of(&stack, &specs) | 0xff00_0000u32 as i32;
+    let color = crate::vehicles::potions::color_of(&stack, &specs);
     let particle = match e.ext_mut() {
         Some(magnetite_entity::Ext::Cloud(c)) => {
             c.effects = specs;
@@ -1412,7 +1471,21 @@ impl Game {
     pub(crate) fn entity_save_nbt(&self, id: i32) -> Option<Compound> {
         // Safe because saving and commands run where no stage touches entities.
         let e = unsafe { self.entities.get_shared(id) }?;
-        let mut tag = entity_to_nbt(e)?;
+        Some(self.finish_save(e, entity_to_nbt(e)?))
+    }
+
+    /// Data of any entity with its tags, owner and raid.
+    pub(crate) fn entity_any_nbt(&self, id: i32) -> Option<Compound> {
+        // Safe because the callers run in the main window with no stage running.
+        let e = unsafe { self.entities.get_shared(id) }?;
+        if e.is_player() {
+            return self.command_nbt(id);
+        }
+        Some(self.finish_save(e, entity_state_nbt(e)))
+    }
+
+    // Adds the tags, owner and raid of an entity.
+    fn finish_save(&self, e: &GameEntity, mut tag: Compound) -> Compound {
         put_tags(&mut tag, self.world.cmd.tags_of(&e.uuid));
         if let Some(o) = e.thing().and_then(|t| t.owner)
             && let Some(u) = self.uuid_of(o)
@@ -1432,7 +1505,7 @@ impl Game {
                 tag.insert("Owner".into(), uuid_tag(&u));
             }
             if is_raider(e.kind.name)
-                && let Some((raid, wave, leader)) = self.raids.membership(id)
+                && let Some((raid, wave, leader)) = self.raids.membership(e.id)
             {
                 tag.insert("RaidId".into(), Tag::Int(raid));
                 tag.insert("Wave".into(), Tag::Int(wave));
@@ -1442,7 +1515,7 @@ impl Game {
                 }
             }
         }
-        Some(tag)
+        tag
     }
 
     // Shared read of an entity.
@@ -1648,7 +1721,7 @@ impl Game {
                 self.remove_stack(r);
             }
         }
-        self.remove_entity_as(root, false);
+        self.remove_entity(root, Gone::PlayerQuit);
     }
 
     /// Puts back the mount and the flying ender pearls saved with a joining player.
@@ -1745,7 +1818,7 @@ impl Game {
             .collect();
         for p in mine {
             let dim = self.dim_holding(p);
-            self.with_dim(dim, |g| g.remove_entity_as(p, false));
+            self.with_dim(dim, |g| g.remove_entity(p, Gone::PlayerQuit));
             self.store.pearls.remove(&p);
         }
         self.prune_pearls();
@@ -1920,7 +1993,7 @@ impl Game {
         self.save_chunk_entities(pos, true);
         self.store.opaque.remove(&(self.dims.active, pos));
         for id in ids {
-            self.remove_entity_as(id, false);
+            self.remove_entity(id, Gone::Unload);
         }
         self.keep_blend_heights(pos);
         let Some(mut cell) = self.chunks.remove(&pos) else {

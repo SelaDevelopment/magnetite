@@ -166,7 +166,8 @@ fn create_pack(c: &mut Ctx) -> R {
         return Err(failed("commands.datapack.create.already_exists", text(&id)));
     }
     let desc = crate::util::component(c.arg("description").unwrap_or(""));
-    let meta = serde_json::json!({"pack": {"description": desc.to_json(), "min_format": 101, "max_format": 101}});
+    let format = magnetite_data::version::DATA_PACK_FORMAT.0;
+    let meta = serde_json::json!({"pack": {"description": desc.to_json(), "min_format": format, "max_format": format}});
     let ok = std::fs::create_dir_all(pack.join("data")).is_ok()
         && std::fs::write(
             pack.join("pack.mcmeta"),

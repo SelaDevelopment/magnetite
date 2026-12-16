@@ -76,9 +76,10 @@ pub use bee::BeeState;
 pub use boss::{Boss, BossBar, Phase};
 pub use mount::{HORSES, MountUse, is_mount};
 pub use mount_inv::MOUNTS;
-pub use plugin_api::PluginState;
+pub use plugin_api::{PluginState, load_visual_fire, save_visual_fire};
 pub use state::{breed_child, finish_breeding, is_breeding_food};
 
+use crate::Gone;
 use crate::entity::{Body, DamageSource, Effect, Entity, Level};
 use crate::item::new_item;
 use crate::math::{Rng, Vec3, mth};
@@ -631,14 +632,14 @@ impl<P> Entity<P> {
             block: None,
         }));
         self.m().dead = true;
-        self.remove(fx);
+        self.remove(Gone::Explode, fx);
     }
 
     // Monsters far from every player vanish.
     fn check_despawn(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         // Peaceful removes the types kept out of it at once.
         if level.difficulty() == 0 && self.despawns_in_peaceful() {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         let m = self.m();
@@ -650,7 +651,7 @@ impl<P> Entity<P> {
             return;
         }
         if level.nearest_player(self.pos, 32.0).is_none() && self.rng.next_int(800) == 0 {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
         }
     }
 
@@ -881,7 +882,7 @@ impl<P> Entity<P> {
         m.death_time += 1;
         if m.death_time >= 20 && !self.removed {
             self.broadcast_event(60, fx);
-            self.remove(fx);
+            self.remove(Gone::Death, fx);
         }
     }
 

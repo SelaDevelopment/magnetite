@@ -51,7 +51,7 @@ pub(crate) mod rec {
     pub const STARVATION: i32 = 32;
     pub const FLYING_FALL: i32 = 33;
     pub const CAMERA: i32 = 34;
-    pub const IDLE_TICKS: i32 = 35;
+    pub const IDLE: i32 = 35;
     pub const POSE: i32 = 36;
     pub const LIST_ORDER: i32 = 37;
     pub const HEALTH_SCALE: i32 = 38;
@@ -176,8 +176,6 @@ pub(crate) struct PluginPlayer {
     pub input: u8,
     /// Saved data of the entities on the left and right shoulder.
     pub shoulders: [Option<Compound>; 2],
-    pub idle_since: u64,
-    last_spot: [f64; 5],
     /// Actions that run in the next player tick.
     pub actions: Vec<Action>,
     /// Trades of a plugin merchant menu.
@@ -206,8 +204,6 @@ impl Default for PluginPlayer {
             sim_distance: None,
             input: 0,
             shoulders: [None, None],
-            idle_since: 0,
-            last_spot: [f64::NAN; 5],
             actions: Vec::new(),
             merchant_trades: Vec::new(),
         }
@@ -549,7 +545,7 @@ fn record_of(g: &Game, e: &GameEntity) -> Option<[i64; rec::LEN]> {
     flags |= environment(g, e);
     set(&mut r, rec::FLAGS, flags);
     set(&mut r, rec::VISUAL_FIRE, i64::from(pl.visual_fire));
-    set(&mut r, rec::TICKS_LIVED, i64::from(e.age));
+    set(&mut r, rec::TICKS_LIVED, i64::from(e.lived()));
     set(
         &mut r,
         rec::PORTAL_COOLDOWN,
@@ -594,11 +590,7 @@ fn record_of(g: &Game, e: &GameEntity) -> Option<[i64; rec::LEN]> {
     set(&mut r, rec::STARVATION, i64::from(pl.regen[2]));
     set(&mut r, rec::FLYING_FALL, i64::from(pl.flying_fall_damage));
     set(&mut r, rec::CAMERA, i64::from(p.camera.unwrap_or(-1)));
-    set(
-        &mut r,
-        rec::IDLE_TICKS,
-        tick.saturating_sub(pl.idle_since) as i64,
-    );
+    set(&mut r, rec::IDLE, p.link.idle().as_millis() as i64);
     let pose = match e.meta.get(entity::DATA_POSE.index) {
         Some(MetaValue::Pose(v)) => *v,
         _ => 0,
@@ -1250,7 +1242,7 @@ impl Game {
                 let shown = shows_fire(e, burning);
                 set_flag_bit(e, 0, shown);
             }
-            rec::TICKS_LIVED => e.age = int.max(1) as u32,
+            rec::TICKS_LIVED => e.set_lived(int),
             rec::ARROWS => set_meta(
                 e,
                 living_entity::DATA_ARROW_COUNT_ID.index,
@@ -1333,9 +1325,9 @@ impl Game {
                     p.flying_fall_damage = v.clamp(-1, 1) as i8;
                 }
             }
-            rec::IDLE_TICKS => {
-                if let Some(p) = plugin_mut(e) {
-                    p.idle_since = tick;
+            rec::IDLE => {
+                if let Some(p) = e.player() {
+                    p.link.acted();
                 }
             }
             rec::HEALTH_SCALE => {
@@ -1658,29 +1650,16 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
 
 /// Per tick plugin player work.
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
-    let tick = ctx.shared.tick;
     let e = &mut *ctx.player;
     let asleep = e.player().is_some_and(|p| p.survival.sleeping.is_some());
     let free = asleep || crate::survival::is_spectator(e);
     e.touchless = free || plugin_mut(e).is_some_and(|p| !p.collidable);
     crate::player_equip::tell(e);
-    let spot = [
-        e.pos.x,
-        e.pos.y,
-        e.pos.z,
-        f64::from(e.yaw),
-        f64::from(e.pitch),
-    ];
     let arrows = meta_int(e, living_entity::DATA_ARROW_COUNT_ID.index);
     let stingers = meta_int(e, living_entity::DATA_STINGER_COUNT_ID.index);
     let Some(p) = plugin_mut(e) else {
         return;
     };
-    // Moving or turning counts as an action.
-    if p.last_spot != spot {
-        p.last_spot = spot;
-        p.idle_since = tick;
-    }
     let mut arrows_next = None;
     let mut stingers_next = None;
     // One arrow falls out after twenty times thirty minus the count.
@@ -1800,6 +1779,8 @@ impl Game {
 
 /// Writes the plugin state of a player into its save.
 pub(crate) fn save(e: &GameEntity, tag: &mut Compound) {
+    crate::play_times::save(e, tag);
+    magnetite_entity::birth::save_lived(tag, e.lived());
     let Some(p) = plugin(e) else {
         return;
     };
@@ -1816,9 +1797,7 @@ pub(crate) fn save(e: &GameEntity, tag: &mut Compound) {
     if e.no_gravity {
         tag.insert("NoGravity".into(), Tag::Byte(1));
     }
-    if p.visual_fire == 1 {
-        tag.insert("HasVisualFire".into(), Tag::Byte(1));
-    }
+    magnetite_entity::save_visual_fire(tag, p.visual_fire);
     if let Some(MetaValue::OptionalComponent(Some(c))) = e.meta.get(entity::DATA_CUSTOM_NAME.index)
     {
         tag.insert("CustomName".into(), c.to_nbt());
@@ -1834,9 +1813,6 @@ pub(crate) fn save(e: &GameEntity, tag: &mut Compound) {
     }
     if p.freeze_locked {
         tag.insert("Paper.FreezeLock".into(), Tag::Byte(1));
-    }
-    if p.visual_fire == 0 {
-        tag.insert("Paper.VisualFire".into(), Tag::Byte(0));
     }
     for (key, side) in [("ShoulderEntityLeft", 0), ("ShoulderEntityRight", 1)] {
         if let Some(c) = &p.shoulders[side] {
@@ -1854,6 +1830,7 @@ pub(crate) fn save(e: &GameEntity, tag: &mut Compound) {
 /// Reads the plugin state of a player from its save.
 pub(crate) fn load(e: &mut GameEntity, tag: &Compound) {
     let on = |k: &str| tag.get(k).and_then(Tag::as_i64) == Some(1);
+    e.set_lived(magnetite_entity::birth::lived(tag));
     let silent = on("Silent");
     let no_gravity = on("NoGravity");
     let name_visible = on("CustomNameVisible");
@@ -1867,13 +1844,7 @@ pub(crate) fn load(e: &mut GameEntity, tag: &Compound) {
             .and_then(Tag::as_i64)
             .map_or(300, |v| v as i32);
         p.freeze_locked = on("Paper.FreezeLock");
-        p.visual_fire = if on("HasVisualFire") {
-            1
-        } else if tag.get("Paper.VisualFire").and_then(Tag::as_i64) == Some(0) {
-            0
-        } else {
-            -1
-        };
+        p.visual_fire = magnetite_entity::load_visual_fire(tag);
         p.flying_fall_damage = tag
             .get("Paper.FlyingFallDamage")
             .and_then(Tag::as_i64)

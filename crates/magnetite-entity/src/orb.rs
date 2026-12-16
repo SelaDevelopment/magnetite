@@ -1,5 +1,6 @@
 // Experience orbs.
 
+use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
 use magnetite_data::entities::{self, EntityTypeInfo};
@@ -158,8 +159,10 @@ impl<P> Entity<P> {
             }
             None => false,
         };
-        if expired || crate::void_damage::below_world(self.dim, self.pos.y) {
-            self.remove(fx);
+        if crate::void_damage::below_world(self.dim, self.pos.y) {
+            self.remove(Gone::OutOfWorld, fx);
+        } else if expired {
+            self.remove(Gone::Despawn, fx);
         }
     }
 

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -70,6 +71,7 @@ import org.bukkit.inventory.view.JukeboxView;
 import org.bukkit.inventory.view.LecternView;
 import org.bukkit.inventory.view.LoomView;
 import org.bukkit.inventory.view.MerchantView;
+import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.inventory.view.StonecutterView;
 import org.bukkit.potion.PotionEffectType;
 import org.jspecify.annotations.Nullable;
@@ -104,7 +106,9 @@ public final class MenuViews {
 
     /** Menu code of the trading menu. */
     public static final int MERCHANT_CODE = 126;
-    private static final int CRAFTING_CODE = 113;
+    static final int CRAFTING_CODE = 113;
+    static final int BEACON_CODE = 117;
+    static final int CRAFTER_CODE = 124;
     private static final int MOUNT_CODE = 200;
     private static final double NEAR_ENTITY = 6;
 
@@ -257,7 +261,6 @@ public final class MenuViews {
             case 122 -> InventoryType.STONECUTTER;
             case 123 -> InventoryType.LECTERN;
             case 124 -> InventoryType.CRAFTER;
-            case 125 -> InventoryType.JUKEBOX;
             case MERCHANT_CODE -> InventoryType.MERCHANT;
             default -> InventoryType.CHEST;
         };
@@ -381,9 +384,28 @@ public final class MenuViews {
     static final class MenuSlots implements SlotStore.Mirror {
 
         private @Nullable Linked view;
+        private @Nullable MenuPlace place;
 
         void view(Linked view) {
             this.view = view;
+        }
+
+        /** Makes every player at the menu of a block a viewer. */
+        void sharedBy(Block block) {
+            if (block.getWorld() instanceof MagnetiteWorld w) {
+                place = MenuPlace.block(w.rustId(), block.getX(), block.getY(), block.getZ(), false);
+            }
+        }
+
+        @Override
+        public @Nullable MenuPlace place() {
+            return place;
+        }
+
+        @Override
+        public List<HumanEntity> watchers() {
+            Linked v = view;
+            return place != null || v == null || v.live() == null ? List.of() : List.of(v.getPlayer());
         }
 
         @Override
@@ -578,7 +600,8 @@ public final class MenuViews {
                             .i32(plan.reach ? 1 : 0).i32(plan.single ? 1 : 0).text(plan.ownTitle ? "" : titleJson());
                     handOver(p, OP_OPEN_BLOCK, w);
                 }
-                case ENTITY -> handOver(p, OP_OPEN_ENTITY, new Wire.Writer().i32(plan.entity));
+                case ENTITY -> handOver(p, OP_OPEN_ENTITY, new Wire.Writer().i32(plan.entity)
+                        .text(plan.ownTitle ? "" : titleJson()));
                 case MERCHANT -> {
                     Merchant m = Objects.requireNonNull(plan.merchant);
                     handOver(p, OP_MERCHANT, merchantRecord(Text.toJson(title()), m));
@@ -727,6 +750,8 @@ public final class MenuViews {
 
     /** Beacon view. */
     public static final class Beacon extends Linked implements BeaconView {
+        private static final Set<String> EFFECTS = Set.of("speed", "haste", "resistance", "jump_boost", "strength",
+                "regeneration");
         private int primary;
         private int secondary;
 
@@ -759,14 +784,19 @@ public final class MenuViews {
 
         @Override
         public void setPrimaryEffect(@Nullable PotionEffectType effect) {
-            primary = effect == null ? 0 : effect.getId();
+            primary = allowed(effect);
             field(F_PRIMARY, F_PRIMARY, new Wire.Writer().i32(primary));
         }
 
         @Override
         public void setSecondaryEffect(@Nullable PotionEffectType effect) {
-            secondary = effect == null ? 0 : effect.getId();
+            secondary = allowed(effect);
             field(F_SECONDARY, F_SECONDARY, new Wire.Writer().i32(secondary));
+        }
+
+        // A beacon only gives some effects.
+        private static int allowed(@Nullable PotionEffectType effect) {
+            return effect != null && EFFECTS.contains(effect.getKey().getKey()) ? effect.getId() : 0;
         }
 
         // Beacon menus send an effect as its id plus one.
@@ -1040,8 +1070,10 @@ public final class MenuViews {
         @Override
         public void setPage(int page) {
             Preconditions.checkArgument(page >= 0, "The minimum page is 0");
-            this.page = page;
-            field(F_PAGE, F_PAGE, new Wire.Writer().i32(page));
+            ItemStack book = getTopInventory().getItem(0);
+            int pages = book != null && book.getItemMeta() instanceof BookMeta meta ? meta.getPageCount() : 0;
+            this.page = Math.max(0, Math.min(page, pages - 1));
+            field(F_PAGE, F_PAGE, new Wire.Writer().i32(this.page));
         }
     }
 
@@ -1076,7 +1108,7 @@ public final class MenuViews {
         @Override
         public int getSelectedPatternIndex() {
             State s = live();
-            return s == null ? -1 : s.value(0, -1);
+            return s == null ? 0 : s.value(0, 0);
         }
     }
 
@@ -1140,7 +1172,7 @@ public final class MenuViews {
         @Override
         public int getSelectedRecipeIndex() {
             State s = live();
-            return s == null ? -1 : s.value(0, -1);
+            return s == null ? 0 : s.value(0, 0);
         }
 
         @Override
@@ -1172,7 +1204,7 @@ public final class MenuViews {
         return typed(player, code, plain, holder, title, merchant, plan, new TypedInventories.Ref());
     }
 
-    private static Linked typed(HumanEntity player, int code, Inventory plain, @Nullable InventoryHolder holder,
+    static Linked typed(HumanEntity player, int code, Inventory plain, @Nullable InventoryHolder holder,
             Component title, @Nullable Merchant merchant, Plan plan, TypedInventories.Ref ref) {
         Inventory top = TypedInventories.narrow(plain, inventoryClass(code), holder, ref);
         Linked view = switch (code) {
@@ -1216,6 +1248,11 @@ public final class MenuViews {
     /** A store of menu slots kept elsewhere. */
     static MagnetiteInventory menuSlots(int code, SlotStore.Mirror slots) {
         return new MagnetiteInventory((InventoryHolder) null, typeOf(code), new SlotStore(sizeOf(code), slots));
+    }
+
+    /** A store of the slots of a menu at a block. */
+    static MagnetiteInventory menuSlots(int code, SlotStore.Mirror slots, Block block) {
+        return new MagnetiteInventory(block, typeOf(code), new SlotStore(sizeOf(code), slots));
     }
 
     /** Builds the view of the own menu of a container close to a player. Null when it has none there. */
@@ -1264,7 +1301,7 @@ public final class MenuViews {
         if (name != null) {
             return name;
         }
-        return holder instanceof Mob mob ? mob.name() : inventory.getType().defaultTitle();
+        return holder instanceof Entity entity ? entity.name() : inventory.getType().defaultTitle();
     }
 
     private static @Nullable Component nameOf(@Nullable InventoryHolder holder) {
@@ -1290,9 +1327,28 @@ public final class MenuViews {
         return all;
     }
 
+    /** The crafting grid in the inventory of a player. */
+    private record Grid(ContainerMirror slots, HumanEntity owner) implements SlotStore.Mirror {
+
+        @Override
+        public byte @Nullable [][] read() {
+            return slots.read();
+        }
+
+        @Override
+        public void write(int slot, byte[] item) {
+            slots.write(slot, item);
+        }
+
+        @Override
+        public List<HumanEntity> watchers() {
+            return List.of(owner);
+        }
+    }
+
     /** Builds the view of the inventory of a player with its crafting grid. */
     public static InventoryView own(MagnetitePlayer p) {
-        SlotStore store = new SlotStore(5, new ContainerMirror(p.id(), Abi.CONTAINER_GRID));
+        SlotStore store = new SlotStore(5, new Grid(new ContainerMirror(p.id(), Abi.CONTAINER_GRID), p));
         Inventory grid = TypedInventories.narrow(new MagnetiteInventory(p, InventoryType.CRAFTING, store),
                 CraftingInventory.class, p, new TypedInventories.Ref());
         return new MagnetiteInventoryView(p, grid, p.getInventory(), Component.translatable("container.crafting"));
@@ -1310,7 +1366,8 @@ public final class MenuViews {
         switch (mode) {
             case BLOCK_ITEMS -> {
                 block = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
-                plain = p.getWorld() instanceof MagnetiteWorld w ? itemsOf(w, block, code) : null;
+                // The menu of a crafter has a result slot that the block lacks.
+                plain = p.getWorld() instanceof MagnetiteWorld w && code != CRAFTER_CODE ? itemsOf(w, block, code) : null;
                 holder = plain == null ? stateOf(block) : plain.getHolder();
             }
             case BLOCK_STATE -> {
@@ -1332,6 +1389,9 @@ public final class MenuViews {
         }
         MenuSlots slots = new MenuSlots();
         if (plain == null) {
+            if (code == CRAFTER_CODE && block != null) {
+                slots.sharedBy(block);
+            }
             SlotStore store = new SlotStore(sizeOf(code), slots);
             MagnetiteInventory inv = block != null ? new MagnetiteInventory(block, typeOf(code), store)
                     : new MagnetiteInventory(holder, typeOf(code), store);

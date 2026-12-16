@@ -1444,6 +1444,7 @@ impl Game {
     /// Sends the packets that commands queued.
     pub(crate) fn flush_command_outbox(&mut self) {
         self.flush_border_packets();
+        self.flush_board();
         let out = self.world.cmd.drain_outbox();
         for b in out.all {
             let bytes = Arc::new(b);

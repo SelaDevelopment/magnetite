@@ -1,6 +1,7 @@
 // The creaking.
 
 use super::nav;
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::GameEvent;
 use crate::math::{Vec3, mth};
@@ -344,7 +345,7 @@ impl<P> Entity<P> {
             .unwrap_or(0);
         crumble(heart, center, spread, 10, fx);
         self.creaking_sound("minecraft:entity.creaking.death", fx);
-        self.remove(fx);
+        self.remove(Gone::Quiet, fx);
     }
 
     /// True while a heart bound creaking twitches to death.

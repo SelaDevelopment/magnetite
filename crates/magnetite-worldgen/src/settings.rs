@@ -53,6 +53,18 @@ pub struct NoiseGeneratorSettings {
     pub router: RouterJson,
     /// Aquifer definitions when enabled.
     pub aquifers: Option<AquiferJson>,
+    /// Climates a world likes to have at its spawn.
+    pub spawn_target: Vec<crate::origin::Target>,
+}
+
+// The bounds of one climate of a spawn target.
+fn bounds(v: &Value) -> Option<[f32; 2]> {
+    let one = |v: &Value| v.as_f64().map(|f| f as f32);
+    match v {
+        Value::Array(a) if a.len() == 2 => Some([one(&a[0])?, one(&a[1])?]),
+        Value::Object(o) => Some([one(o.get("min")?)?, one(o.get("max")?)?]),
+        v => one(v).map(|f| [f, f]),
+    }
 }
 
 pub(crate) fn block_state(v: &Value) -> Res<u32> {
@@ -198,6 +210,18 @@ impl NoiseGeneratorSettings {
                 final_density: get(r, "final_density")?,
             },
             aquifers,
+            spawn_target: o
+                .get("spawn_target")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_object)
+                .map(|t| {
+                    t.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), bounds(v)?)))
+                        .collect()
+                })
+                .collect(),
         })
     }
 }

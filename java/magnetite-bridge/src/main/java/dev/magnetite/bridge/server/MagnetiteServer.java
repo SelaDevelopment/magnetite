@@ -3,6 +3,7 @@ package dev.magnetite.bridge.server;
 import com.destroystokyo.paper.entity.ai.MobGoals;
 import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
 import com.destroystokyo.paper.profile.PlayerProfile;
+import com.google.common.base.Preconditions;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.magnetite.bridge.Abi;
@@ -16,6 +17,7 @@ import dev.magnetite.bridge.base.AbstractServer;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.Selector;
 import dev.magnetite.bridge.command.SourceStack;
+import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
 import dev.magnetite.bridge.entity.Authlib;
 import dev.magnetite.bridge.entity.EntityApis;
@@ -37,6 +39,7 @@ import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteItemFactory;
 import dev.magnetite.bridge.inventory.MetaViews;
+import dev.magnetite.bridge.inventory.TileInventories;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.logging.NativeLogHandler;
 import dev.magnetite.bridge.map.MagnetiteMapView;
@@ -713,8 +716,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         }
     }
 
-    // Vanilla commands run in Rust at the end of the main window. Sender minus two is RCON.
-    private boolean dispatchVanilla(CommandSender sender, String line) {
+    /** Runs a vanilla command in Rust. Sender minus two is RCON. */
+    public boolean dispatchVanilla(CommandSender sender, String line) {
         if (!HostCall.available() || line.isBlank()) {
             return false;
         }
@@ -1218,10 +1221,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return created;
     }
 
-    // Loot tables are known by key.
     @Override
-    public LootTable getLootTable(NamespacedKey key) {
-        return new KeyLootTable(key);
+    public @Nullable LootTable getLootTable(NamespacedKey key) {
+        return KeyLootTable.find(key);
     }
 
     @Override
@@ -1258,28 +1260,15 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return true;
     }
 
-    // Vanilla spawn caps and intervals per category.
+    // The first world answers for the server.
     @Override
     public int getSpawnLimit(SpawnCategory category) {
-        return switch (category) {
-            case MONSTER -> 70;
-            case ANIMAL -> 10;
-            case WATER_ANIMAL -> 5;
-            case WATER_AMBIENT -> 20;
-            case WATER_UNDERGROUND_CREATURE -> 5;
-            case AXOLOTL -> 5;
-            case AMBIENT -> 15;
-            default -> -1;
-        };
+        return getWorlds().getFirst().getSpawnLimit(category);
     }
 
     @Override
     public int getTicksPerSpawns(SpawnCategory category) {
-        return switch (category) {
-            case ANIMAL -> 400;
-            case MISC -> -1;
-            default -> 1;
-        };
+        return (int) getWorlds().getFirst().getTicksPerSpawns(category);
     }
 
     @Override
@@ -1291,6 +1280,11 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public ScoreboardManager getScoreboardManager() {
+        return scoreboards;
+    }
+
+    /** Returns the keeper of every scoreboard. */
+    MagnetiteScoreboardManager scoreboards() {
         return scoreboards;
     }
 
@@ -1306,17 +1300,26 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public Inventory createInventory(@Nullable InventoryHolder owner, InventoryType type) {
-        return new MagnetiteInventory(owner, type, type.getDefaultSize(), null);
+        return made(owner, type, null);
     }
 
     @Override
     public Inventory createInventory(@Nullable InventoryHolder owner, InventoryType type, String title) {
-        return new MagnetiteInventory(owner, type, type.getDefaultSize(), Text.fromLegacy(title));
+        return made(owner, type, Text.fromLegacy(title));
     }
 
     @Override
     public Inventory createInventory(@Nullable InventoryHolder owner, InventoryType type, Component title) {
-        return new MagnetiteInventory(owner, type, type.getDefaultSize(), title);
+        return made(owner, type, title);
+    }
+
+    private static Inventory made(@Nullable InventoryHolder owner, InventoryType type, @Nullable Component title) {
+        Preconditions.checkArgument(type.isCreatable(), "InventoryType.%s cannot be used to create a inventory", type);
+        Inventory plain = new MagnetiteInventory(owner, type, type.getDefaultSize(), title);
+        return switch (type) {
+            case FURNACE, BLAST_FURNACE, SMOKER, BREWING -> TileInventories.typed(plain, owner);
+            default -> plain;
+        };
     }
 
     @Override
@@ -1406,7 +1409,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public boolean isEnforcingSecureProfiles() {
-        return config.bool("enforce-secure-profile", true);
+        return config.bool("enforce-secure-profile", true) && getOnlineMode();
     }
 
     @Override
@@ -1456,7 +1459,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public long getConnectionThrottle() {
-        return 4000;
+        // Joins are never slowed down.
+        return -1;
     }
 
     @Override
@@ -1553,7 +1557,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public Component shutdownMessage() {
-        return Component.text("Server closed");
+        return Component.translatable("multiplayer.disconnect.server_shutdown");
     }
 
     @Override
@@ -1563,7 +1567,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public Component permissionMessage() {
-        return Component.text("You do not have permission to use this command.", NamedTextColor.RED);
+        return Component.text("I'm sorry, but you do not have permission to perform this command. "
+                + "Please contact the server administrators if you believe that this is in error.", NamedTextColor.RED);
     }
 
     @Override
@@ -1573,12 +1578,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public List<String> getInitialEnabledPacks() {
-        return List.of("vanilla");
+        return List.of(config.string("initial-enabled-packs", "vanilla").split(","));
     }
 
     @Override
     public List<String> getInitialDisabledPacks() {
-        return List.of();
+        return List.of(config.string("initial-disabled-packs", "").split(","));
     }
 
     @Override
@@ -1678,7 +1683,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public OfflinePlayer[] getOfflinePlayers() {
-        return accounts.all().toArray(new OfflinePlayer[0]);
+        Set<OfflinePlayer> out = new HashSet<>();
+        for (UUID id : accounts.saved()) {
+            out.add(getOfflinePlayer(id));
+        }
+        out.addAll(getOnlinePlayers());
+        return out.toArray(new OfflinePlayer[0]);
     }
 
     @Override
@@ -2213,7 +2223,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private volatile boolean iconRead;
 
     @Override
-    public @Nullable CachedServerIcon getServerIcon() {
+    public CachedServerIcon getServerIcon() {
         if (!iconRead) {
             File file = new File(worldContainer, "server-icon.png");
             if (file.isFile()) {
@@ -2225,7 +2235,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
             iconRead = true;
         }
-        return icon;
+        MagnetiteServerIcon known = icon;
+        return known == null ? MagnetiteServerIcon.NONE : known;
     }
 
     @Override
@@ -2344,7 +2355,11 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             int space = line.indexOf(' ');
             String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
             // Brigadier commands get the raw line.
-            String literal = commands.literal(label, commandMap.getCommand(label));
+            Command target = commandMap.getCommand(label);
+            if (target instanceof VanillaCommand) {
+                return dispatchVanilla(sender, line);
+            }
+            String literal = commands.literal(label, target);
             if (literal != null) {
                 commands.run(sender, space < 0 ? literal : literal + line.substring(space));
                 return true;

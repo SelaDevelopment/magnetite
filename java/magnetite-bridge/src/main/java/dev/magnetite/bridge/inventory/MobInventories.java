@@ -69,20 +69,19 @@ public final class MobInventories {
             return null;
         }
         Inventory plain = new MagnetiteInventory(holder, InventoryType.CHEST, new SlotStore(slots.length, mirror));
-        Class<?> shape;
+        Class<?>[] shape;
         if (holder instanceof Horse) {
-            shape = HorseInventory.class;
+            shape = new Class<?>[] {HorseInventory.class, SaddledHorseInventory.class};
         } else if (holder instanceof Llama) {
-            shape = LlamaInventory.class;
+            shape = new Class<?>[] {LlamaInventory.class};
         } else if (holder instanceof AbstractHorse) {
-            shape = SaddledHorseInventory.class;
+            shape = new Class<?>[] {SaddledHorseInventory.class};
         } else if (holder instanceof AbstractNautilus) {
-            shape = ArmoredSaddledMountInventory.class;
+            shape = new Class<?>[] {ArmoredSaddledMountInventory.class};
         } else {
             return plain;
         }
-        return (Inventory) Proxy.newProxyInstance(MobInventories.class.getClassLoader(), new Class<?>[] {shape},
-                new Mount(plain));
+        return (Inventory) Proxy.newProxyInstance(MobInventories.class.getClassLoader(), shape, new Mount(plain));
     }
 
     /** Returns the plain inventory behind the typed one of a mount. */

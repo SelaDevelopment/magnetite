@@ -85,14 +85,14 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 
 | Slot | Name | Signature | Thread |
 |---|---|---|---|
-| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a worker for kinds 137, 153, 154, 310, 311, 314, 317, 321 and 335 to 341 |
+| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a worker for kinds 137, 153, 154, 310, 311, 314, 317, 321, 335 to 341 and 343 |
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, done when it returns in the main window and else in the next player stage |
 
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
-- player_menu op 0 opens a menu record, op 1 closes the open menu with a reason and a flag that is 1 when the client already knows, and without both it is a close by a plugin, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, op 5 sets a window property, op 6 opens the menu of a block for a view, op 7 sets a slot of the open menu, op 8 sets a typed field of it, op 9 replaces the offers of an open merchant, op 10 names the view the next menu opens for, op 11 shows a menu that a plugin runs, op 12 sends the open menu again, op 13 sets a slot of the crafting grid in the own inventory, and op 14 opens the menu of a vehicle or mount by its entity id. The record of op 0 starts with the long key of shared slots or 0 for slots that belong to this menu only.
+- player_menu op 0 opens a menu record, op 1 closes the open menu with a reason and a flag that is 1 when the client already knows, and without both it is a close by a plugin, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, op 5 sets a window property, op 6 opens the menu of a block for a view, op 7 sets a slot of the open menu, op 8 sets a typed field of it, op 9 replaces the offers of an open merchant, op 10 names the view the next menu opens for, op 11 shows a menu that a plugin runs, op 12 sends the open menu again, op 13 sets a slot of the crafting grid in the own inventory, op 14 opens the menu of a vehicle, mount or trader by its entity id with a title or empty text for its own title, and op 15 gives the open menu a new title. The record of op 0 starts with the long key of shared slots or 0 for slots that belong to this menu only.
 - Built menu views use ops 6 to 10. Op 6 opens the menu of the block at x, y, z with a reach flag, a single flag that keeps one half of a double chest, and a title. Op 10 sends a view token before an open, and the next menu that opens carries it.
 - Op 11 shows a menu a plugin runs, with its window id, a flag that is 1 when the plugin looks after the items once the menu closes, and a menu record. The client got the screen from the plugin, so no open event and no open packet follow. Op 12 sends a menu to the client again.
-- Ops 7 to 9 and 12 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
+- Ops 7 to 9, 12 and 15 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
 - Op 8 fields are 1 repair item count, 2 repair cost, 3 maximum repair cost, 4 bypass of the enchantment level limit, 5 and 6 beacon primary and secondary effect, 7 a data slot with its index, 8 a crafter slot with its disabled flag, 9 the enchanting seed, 10 the three enchanting offers as key, level and cost, and 11 the lectern page.
 - The exact field order of every sub op is in the kind constants next to its handler, in host_level.rs, plugin_player.rs, plugin_client.rs, plugin_stats.rs, plugin_items.rs and plugin_server.rs.
 
@@ -147,7 +147,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 24 | Biome get | positions, or minus one and a chunk x and z | biome ids, or the min y, the height and the block biomes of the chunk as runs of a length and a biome |
 | 25 | Biome set | one biome per block | none, queued |
 | 26 | Table | 0 biomes or 1 block entity blocks | biome names in network order, or blocks with their block entity type |
-| 27 | Mob data | entity id | saved NBT with riders nested, main window only |
+| 27 | Mob data | entity id, optional 1 for players and entities that are never saved | type and saved NBT with riders nested, main window only |
 | 28 | Light get | chunk x, chunk z, optional mode 1, or mode 2 with block positions | sky and block light nibbles, with 1 the four heightmaps, with 2 the sky darkening then sky and block light per block |
 | 30 | Player channel | entity id | pipeline id, 0 when nothing hooked the connection |
 | 31 | World create | name, environment, seed, world type, generator settings, structures, hardcore, flags 1 chunk generator, 2 biome provider, 4 provider reads climate | world record and 1 when Java must set the spawn, minus 4 when it cannot be created |
@@ -159,7 +159,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 43 | Sound | sound, position or entity, volume, pitch | none |
 | 44 | Particle | particle, position, counts | none |
 | 45 | Fake blocks | player, positions and states | none |
-| 46 | Connection | player, sub op | transferred flag, transfer, store or request cookie, poll answers |
+| 46 | Connection | player, sub op | transferred flag, transfer, store or request cookie, poll answers, back to configuration |
 | 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity and scoreboard tags. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
 | 48 | Player data | player, sub op | persistent data, recipe discovery, advancement progress |
 | 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes |
@@ -172,9 +172,9 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots with yaw and pitch, 10 action where 23 respawns a dead player, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
 | 72 | Player client | player, sub op 0 to 20 | none, sent at once from any thread |
 | 73 | Statistic | sub op, 0 with an entity id or 1 with a UUID, type key, value key, amount | the value |
-| 74 | Offline player | sub op, UUID | persistent data and saved spots with yaw and pitch. Offline reads need the main window |
+| 74 | Offline player | sub op, UUID | 0 and 1 read and write persistent data, 2 saved spots with yaw and pitch, 3 the first join and the last time seen, and 4 every player with saved data. Reads work from any thread |
 | 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components, 15 the saved form of a stack with each component as NBT, 16 the ticks it can be used for, 18 NBT text as JSON, 19 the saved fields of a block entity that item components describe, 20 the components an item needs to hold a block entity and the fields they leave out, 21 NBT from its text, 17 enchanting table offers from an item, a seed, a bookshelf count and a row count | for each row the cost, the enchantment name and the level, a row without an offer has cost 0 and an empty name |
-| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name, 14 map get that also shares the map, 15 sync of shared maps with the map id, flags 1 for pixels the server must send and 2 to save, and the changed rectangle of each, 16 settings with a field and a value, where the field is -1 to only read, 0 player limit, 1 whitelist, 2 enforced whitelist and 3 whitelist reload, 17 the data of a registry entry from the registry and the key, 18 the English text of a translation key, 19 the facts of every block state, 20 keeps block changes together with 1 and lets them go with 0 and an entity id to forget or minus one, 21 shared slots of a plugin inventory, 22 the place beside a respawn point from the world name, the block, yaw, pitch and the forced flag | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion, sub op 15 answers for each map a found flag, the scale, the locked flag, the colors when the server drew, and the viewers when they changed, sub op 16 answers the player limit, the whitelist flag and the enforced whitelist flag, sub op 17 answers JSON or an empty text, sub op 18 answers a found flag and the text, sub op 19 answers 64 map colors, the state count and an int for each state with the support of each face for full, center and rigid in bits 0 to 17, occlusion in bit 18, random ticks in bit 19, light in bits 20 to 23 and the map color from bit 24, sub op 22 answers 0 or 1 with x, y, z, yaw and pitch |
+| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name, 14 map get that also shares the map, 15 sync of shared maps with the map id, flags 1 for pixels the server must send and 2 to save, and the changed rectangle of each, 16 settings with a field and a value, where the field is -1 to only read, 0 player limit, 1 whitelist, 2 enforced whitelist and 3 whitelist reload, 17 the data of a registry entry from the registry and the key, 18 the English text of a translation key, 19 the facts of every block state, 20 keeps block changes together with 1 and lets them go with 0 and an entity id to forget or minus one, 21 shared slots of a plugin inventory, 22 the place beside a respawn point from the world name, the block, yaw, pitch and the forced flag, 23 the scoreboard of the server with the modes described under Scoreboards, 24 the rules of loot containers that fill again | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion, sub op 15 answers for each map a found flag, the scale, the locked flag, the colors when the server drew, and the viewers when they changed, sub op 16 answers the player limit, the whitelist flag and the enforced whitelist flag, sub op 17 answers JSON or an empty text, sub op 18 answers a found flag and the text, sub op 19 answers 64 map colors, the state count and an int for each state with the support of each face for full, center and rigid in bits 0 to 17, occlusion in bit 18, random ticks in bit 19, light in bits 20 to 23 and the map color from bit 24, sub op 22 answers 0 or 1 with x, y, z, yaw and pitch, sub op 24 answers the refill flag, the once per player flag and the milliseconds until a player may loot again or -1 |
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction, instrument, item key and translation key. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
 | 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool from a state, an item and a flag that counts enchantments, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid | the answer, for a tool whether it gets drops and its speed, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
@@ -184,10 +184,10 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 and 5 clock rate, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks | the answer, for 6 the clear, rain and thunder timers |
 | 100 | Paper info | sub op 0 mob caps, 1 chunk info, 2 fixlight with player and radius | counts per category, chunk counts, or relit chunks |
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
-| 121 | Entity read | entity id | a record of 59 longs, the first 44 laid out like the op 71 player record |
+| 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
 | 122 | Entity write | entity id, field, value | none, queued outside the main window |
 | 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 32 for entities | the answer |
-| 124 | Entity query | entity id, kinds 0 to 8 | the answer |
+| 124 | Entity query | entity id, kinds 0 to 9 | the answer |
 | 125 | Mob action | entity id, action name, arguments | the answer |
 | 126 | Mob offers | entity id, sub op get or set, merchant recipes | the recipes |
 | 127 | Mob items | entity id, sub op get or set, container slots | the slots |
@@ -207,7 +207,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
 | 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick |
 | 160 | Send frames | player, a key or 0, count, then each packet as its id and body, at most 4098. Count minus one sends the frames kept under the key | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration, minus four when no frames are kept under the key |
-| 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat | 1 when the connection was still there |
+| 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat, 7 join again after coming back from the game | 1 when the connection was still there |
 | 166 | Forget frames | none | none, drops the frames kept by op 160, called once per tick |
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
@@ -259,7 +259,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 - World indexes are 0 for the overworld, 1 for the Nether and 2 for the End. Data pack and plugin worlds get higher indexes. Border calls use the world argument, since each dimension has its own border.
 - Entity reads see queued writes and mobs spawned this tick. Player persistent data is saved as BukkitValues in the player file.
 - Plugin recipes survive data pack reloads, and player recipe books keep them.
-- A plugin recipe ingredient may be {"magnetite:exact": [hex item stacks]}, which matches the full item without its count, or {"magnetite:predicate": id, "magnetite:exact": [example]}, which Java decides through event 59. In recipe descriptions, an ingredient count of minus n is followed by n item byte arrays, and i32 MIN marks a predicate followed by its id and example item.
+- A plugin recipe ingredient may be {"magnetite:exact": [hex item stacks]}, which matches the full item without its count, or {"magnetite:predicate": id, "magnetite:exact": [example]}, which Java decides through event 59. In recipe descriptions, an ingredient count of minus n is followed by n item byte arrays, and i32 MIN marks a predicate followed by its id and example item. The next number after it marks an item tag followed by its name, the count and the items in tag order. Kind 7 is a special recipe that Rust finds by its id, which {"magnetite:known": id} adds back.
 - Smithing recipes may set "magnetite:copy_components": false, and their descriptions end with the copy flag.
 - Players save only permanent attribute modifiers, with changed bases, under attributes. Bases survive death and modifiers do not.
 - Block entity set only applies data whose type matches the block, like vanilla.
@@ -659,10 +659,14 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 340 | BeforeFill | player id, name | name, properties |
 | 341 | Filled | player id, name, properties | properties |
 | 342 | GameMode | player, game mode, cause | message for the source of the command |
+| 343 | BlockEntityLost | world key, block entity type, x, y, z, plugin data | none |
+| 344 | LootReplenish | player, 0 with a block position or 1 with an entity, refused flag | |
+| 345 | Reconfigure | connection | none |
+| 346 | EntityRemove | entity, cause | none |
 
 - A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host and transferred flag. A configuring connection adds the brand and the client options.
 - An address is 0 when it is missing, or 1 with the IP as text and the port. An optional text is 0 or 1 and the text. An empty reason means that there is none.
-- The events 310, 311, 314, 317, 321 and 338 to 341 run on network workers. The events 335 to 337 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
+- The events 310, 311, 314, 317, 321 and 338 to 341 run on network workers. The events 335 to 337 and 343 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
@@ -790,21 +794,25 @@ player_scoreboard_ops applies a batch of records to one client. Each record is a
 
 | Op | Fields |
 |---|---|
-| 0 objective add | text name, text display, int render type, 0 integer and 1 hearts |
+| 0 objective add | text name, objective fields |
 | 1 objective remove | text name |
-| 2 objective update | text name, text display, int render type |
+| 2 objective update | text name, objective fields |
 | 3 display slot | int slot, text objective, empty clears |
-| 4 score set | text owner, text objective, int value |
+| 4 score set | text owner, text objective, int value, text own name or empty, number format, int locked |
 | 5 score reset | text owner, text objective, empty resets every objective |
 | 6 team add | text name, team fields, int count, count texts |
 | 7 team remove | text name |
 | 8 team update | text name, team fields |
 | 9 team join | text name, int count, count texts |
 | 10 team leave | text name, int count, count texts |
+| 11 criteria | text criteria, text owner, int 1 for a new value or 0 for a difference, int number |
 
-- Team fields are text display, text prefix, text suffix, int name tag visibility, int collision rule, int color and int options.
+- Objective fields are text display, int render type with 0 integer and 1 hearts, number format, text criteria and int update flag.
+- A number format is an int kind with 0 none, 1 blank, 2 fixed and 3 styled, and a text with the component or the style.
+- Team fields are text display, text prefix, text suffix, int name tag visibility, int collision rule, int color, int options and int death message visibility.
 - Visibility and collision use the vanilla ids 0 always, 1 never, 2 other teams, 3 own team. Color is the vanilla format id or minus one for none. Option bit 1 is friendly fire and bit 2 sees friendly invisibles.
 - Display slots are 0 list, 1 sidebar, 2 below name, then 3 to 18 for the team color sidebars.
+- The main scoreboard of plugins is the one the server saves and commands change. Java keeps a copy and the Server host op 23 keeps both equal. Mode 0 takes the number of the last answer and returns the next number with every change since, mode 1 applies records, mode 2 sets the criteria that objectives of plugins follow, and mode 3 takes an entity id and shows or hides the scoreboard of the server.
 
 ## Inventories
 

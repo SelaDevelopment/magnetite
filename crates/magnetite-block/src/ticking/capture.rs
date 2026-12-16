@@ -231,8 +231,8 @@ impl Level for Capture<'_> {
         self.inner.world_seed()
     }
 
-    fn discard_entity(&mut self, id: i32) {
-        self.inner.discard_entity(id);
+    fn discard_entity(&mut self, id: i32, why: magnetite_entity::Gone) {
+        self.inner.discard_entity(id, why);
     }
 
     fn creaking_twitch(&mut self, id: i32, cause: Option<i32>, explosion: bool) {

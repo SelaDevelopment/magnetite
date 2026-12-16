@@ -8,14 +8,31 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Cushion;
+import org.bukkit.entity.EnderCrystal;
+import org.bukkit.entity.EnderDragon;
+import org.bukkit.entity.EnderDragonPart;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Hanging;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.ShulkerBullet;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Vehicle;
 import org.bukkit.util.BlockIterator;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
 /** What a living entity sees through world ray traces from its eyes. */
@@ -102,17 +119,36 @@ public final class Sight {
 
     /** The entity along the view. */
     public static @Nullable Entity targetEntity(LivingEntity self, int maxDistance, boolean ignoreBlocks) {
-        Preconditions.checkArgument(maxDistance >= 1 && maxDistance <= 120, "maxDistance must be between 1-120");
         RayTraceResult hit = rayTraceEntities(self, maxDistance, ignoreBlocks);
         return hit == null ? null : hit.getHitEntity();
     }
 
-    /** Traces the entities along the view. */
+    /** Traces the entities along the view that a crosshair can point at. */
     public static @Nullable RayTraceResult rayTraceEntities(LivingEntity self, int maxDistance, boolean ignoreBlocks) {
+        Preconditions.checkArgument(maxDistance >= 1 && maxDistance <= 120, "maxDistance must be between 1-120");
         Location eye = self.getEyeLocation();
+        Vector start = eye.toVector();
+        Vector look = eye.getDirection();
         int id = self.getEntityId();
-        RayTraceResult hit = self.getWorld().rayTraceEntities(eye, eye.getDirection(), maxDistance, 0,
-                e -> e != self && e.getEntityId() != id);
+        RayTraceResult hit = null;
+        double best = 0;
+        BoundingBox reach = self.getBoundingBox().expandDirectional(look.clone().multiply(maxDistance)).expand(1);
+        for (Entity e : self.getWorld().getNearbyEntities(reach, e -> e.getEntityId() != id && pickable(e))) {
+            BoundingBox box = e.getBoundingBox();
+            if (e instanceof Projectile) {
+                box.expand(1);
+            }
+            // A box around the eyes is never hit.
+            RayTraceResult at = box.contains(start) ? null : box.rayTrace(start, look, maxDistance);
+            if (at == null) {
+                continue;
+            }
+            double distance = start.distanceSquared(at.getHitPosition());
+            if (hit == null || distance < best) {
+                hit = new RayTraceResult(at.getHitPosition(), e);
+                best = distance;
+            }
+        }
         if (hit == null || ignoreBlocks) {
             return hit;
         }
@@ -124,10 +160,23 @@ public final class Sight {
         return hit;
     }
 
+    // True for entities a crosshair can point at.
+    private static boolean pickable(Entity e) {
+        return switch (e) {
+            case EnderDragon _ -> false;
+            case ArmorStand stand -> !stand.isMarker();
+            case Player player -> player.getGameMode() != GameMode.SPECTATOR;
+            case ShulkerBullet _ -> true;
+            case Projectile _ -> Tag.ENTITY_TYPES_REDIRECTABLE_PROJECTILE.isTagged(e.getType());
+            case LivingEntity _, EnderDragonPart _, EnderCrystal _, Hanging _, Cushion _, Interaction _, FallingBlock _,
+                    TNTPrimed _, Vehicle _ -> true;
+            default -> false;
+        };
+    }
+
     /** The entity and the point hit along the view. */
     public static @Nullable TargetEntityInfo targetEntityInfo(LivingEntity self,
             int maxDistance, boolean ignoreBlocks) {
-        Preconditions.checkArgument(maxDistance >= 1 && maxDistance <= 120, "maxDistance must be between 1-120");
         RayTraceResult hit = rayTraceEntities(self, maxDistance, ignoreBlocks);
         if (hit == null || hit.getHitEntity() == null) {
             return null;

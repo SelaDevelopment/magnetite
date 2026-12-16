@@ -1,6 +1,7 @@
 package dev.magnetite.bridge;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -45,6 +46,9 @@ import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.AnvilInventory;
+import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.BrewerInventory;
+import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
@@ -53,14 +57,20 @@ import org.bukkit.inventory.MenuType;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantInventory;
 import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.inventory.SmithingInventory;
+import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.view.AnvilView;
+import org.bukkit.inventory.view.BeaconView;
+import org.bukkit.inventory.view.CrafterView;
 import org.bukkit.inventory.view.EnchantmentView;
 import org.bukkit.inventory.view.FurnaceView;
 import org.bukkit.inventory.view.JukeboxView;
+import org.bukkit.inventory.view.LecternView;
 import org.bukkit.inventory.view.MerchantView;
 import org.bukkit.inventory.view.builder.LocationInventoryViewBuilder;
 import org.bukkit.inventory.view.builder.MerchantInventoryViewBuilder;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffectType;
 
 /** Menu type builders. */
 @SuppressWarnings({"deprecation", "removal"})
@@ -93,6 +103,10 @@ final class MenuViewHarness {
             h.registryAndBuilders();
             h.detachedFurnace();
             h.anvilStation();
+            h.slotsOfMenus();
+            h.titles();
+            h.stationMethods();
+            h.madeInventories();
             h.merchantAndTradeResult();
             h.validatorCloses();
             h.menuOverMenu();
@@ -205,7 +219,7 @@ final class MenuViewHarness {
             assertThrows(IllegalArgumentException.class, () -> MenuType.ANVIL.typed(FurnaceView.class));
             assertEquals(125, ((MagnetiteMenuType) (Object) MenuType.JUKEBOX).code());
             JukeboxView jukebox = MenuType.JUKEBOX.create(steve, Component.text("Discs"));
-            assertEquals(InventoryType.JUKEBOX, jukebox.getTopInventory().getType());
+            assertEquals(InventoryType.CHEST, jukebox.getTopInventory().getType());
             assertEquals("Discs", plain(jukebox.title()));
             InventoryView chest = MenuType.GENERIC_9X2.create(steve, (Component) null);
             assertEquals(18, chest.getTopInventory().getSize());
@@ -322,6 +336,136 @@ final class MenuViewHarness {
         assertEquals(6, bypass.i32());
         assertEquals(4, bypass.i32());
         assertEquals(1, bypass.i32());
+    }
+
+    private void slotsOfMenus() throws Exception {
+        FakeRust.MENU_VIEWS.remove(STEVE);
+        Location at = new Location(Bukkit.getWorlds().getFirst(), 1, 64, 1);
+        server.run(() -> {
+            InventoryView chest = MenuType.GENERIC_9X2.create(steve, (Component) null);
+            assertTrue(chest.getItem(0).isEmpty(), "an empty slot of a view is air");
+            assertNull(chest.getTopInventory().getItem(0), "and nothing in the inventory");
+            assertNull(chest.getItem(InventoryView.OUTSIDE));
+            assertThrows(IndexOutOfBoundsException.class, () -> chest.getItem(54));
+            AnvilView anvil = MenuType.ANVIL.builder().location(at).build(steve);
+            Inventory top = anvil.getTopInventory();
+            assertEquals(3, top.getSize());
+            assertEquals(2, top.getContents().length, "the result is not part of the contents");
+            assertNull(top.getItem(9));
+            assertEquals(at, top.getLocation());
+            BlockInventoryHolder holder = assertInstanceOf(BlockInventoryHolder.class, top.getHolder());
+            assertEquals(at.getBlock(), holder.getBlock());
+            InventoryView table = MenuType.CRAFTING.builder().location(at).build(steve);
+            assertSame(steve, table.getTopInventory().getHolder());
+            assertTrue(table.getTopInventory().getContents()[0].isEmpty());
+            CrafterView crafter = MenuType.CRAFTER_3X3.builder().location(at).build(steve);
+            assertEquals(10, crafter.getTopInventory().getSize(), "nine inputs and one result");
+            assertSame(crafter.getTopInventory(), crafter.getInventory(8));
+            assertSame(crafter.getTopInventory(), crafter.getInventory(45));
+            assertSame(crafter.getBottomInventory(), crafter.getInventory(9));
+            BeaconView beacon = MenuType.BEACON.builder().location(at).build(steve);
+            assertEquals(1, beacon.getTopInventory().getMaxStackSize());
+            beacon.setPrimaryEffect(PotionEffectType.POISON);
+            assertNull(beacon.getPrimaryEffect(), "beacons never give poison");
+            beacon.setPrimaryEffect(PotionEffectType.SPEED);
+            assertEquals(PotionEffectType.SPEED, beacon.getPrimaryEffect());
+            LecternView lectern = MenuType.LECTERN.builder().location(at).build(steve);
+            lectern.setPage(4);
+            assertEquals(0, lectern.getPage(), "a lectern without a book has one page");
+            smithing(MenuType.SMITHING.builder().location(at).build(steve).getTopInventory());
+            assertEquals(List.of(steve), steve.inventoryView().getTopInventory().getViewers());
+            return null;
+        });
+    }
+
+    private void titles() throws Exception {
+        FakeRust.MENU_VIEWS.remove(STEVE);
+        int mark = FakeRust.MENU_OPS.size();
+        int token = server.run(() -> {
+            InventoryView view = MenuType.GENERIC_9X1.create(steve, Component.text("One"));
+            view.setTitle("Early");
+            assertEquals(mark, FakeRust.MENU_OPS.size(), "a closed view tells nobody");
+            steve.openInventory(view);
+            view.setTitle("§cLate");
+            assertEquals("§cLate", view.getTitle());
+            assertEquals("One", view.getOriginalTitle());
+            assertThrows(IllegalArgumentException.class, () -> view.setTitle(null));
+            assertThrows(IllegalArgumentException.class, () -> steve.inventoryView().setTitle("Mine"));
+            return ((MagnetiteInventoryView) view).token();
+        }) instanceof Integer i ? i : 0;
+        List<Object[]> ops = opsSince(mark);
+        Object[] last = ops.getLast();
+        assertEquals(15, op(last));
+        Wire.Reader body = body(last);
+        assertEquals(-token, body.i32());
+        assertTrue(body.text().contains("Late"));
+    }
+
+    private void stationMethods() throws Exception {
+        FakeRust.MENU_VIEWS.remove(STEVE);
+        Location at = new Location(Bukkit.getWorlds().getFirst(), 3, 64, 3);
+        int mark = FakeRust.MENU_OPS.size();
+        server.run(() -> {
+            assertNull(steve.openWorkbench(at, false), "no crafting table stands there");
+            InventoryView table = steve.openWorkbench(at, true);
+            assertNotNull(table);
+            assertSame(table, steve.getOpenInventory());
+            assertEquals(InventoryType.WORKBENCH, table.getType());
+            assertInstanceOf(AnvilView.class, steve.openAnvil(at, true));
+            return null;
+        });
+        List<Object[]> stations = opsSince(mark).stream().filter(o -> op(o) == 3).toList();
+        assertEquals(2, stations.size());
+        Wire.Reader first = body(stations.getFirst());
+        assertEquals(200, first.i32());
+        first.text();
+        assertEquals(3, first.i32());
+        assertEquals(64, first.i32());
+        assertEquals(3, first.i32());
+        assertEquals(0, first.i32(), "a forced menu checks no reach");
+    }
+
+    private static void smithing(Inventory made) {
+        Wire.Writer list = new Wire.Writer().i32(1).text("magnetite_test:gilded").i32(4)
+                .bytes(new byte[] {1, 4, 0, 0}).text("").text("");
+        FakeRust.recipes = list.i32(1).i32(1).i32(1).i32(1).i32(1).i32(1).i32(1).toBytes();
+        try {
+            SmithingInventory table = assertInstanceOf(SmithingInventory.class, made);
+            for (int slot = 0; slot < 3; slot++) {
+                table.setItem(slot, new ItemStack(Material.STONE));
+            }
+            assertNull(table.getRecipe(), "no result yet");
+            table.setResult(new ItemStack(Material.GOLD_BLOCK));
+            assertInstanceOf(SmithingTransformRecipe.class, table.getRecipe());
+            table.setItem(2, null);
+            assertNull(table.getRecipe());
+        } finally {
+            FakeRust.recipes = new Wire.Writer().i32(0).toBytes();
+        }
+    }
+
+    private void madeInventories() throws Exception {
+        server.run(() -> {
+            CraftingInventory grid = assertInstanceOf(CraftingInventory.class,
+                    MenuType.CRAFTING.create(steve, Component.text("Grid")).getTopInventory());
+            assertArrayEquals(new ItemStack[9], grid.getMatrix(), "empty cells are null");
+            grid.setItem(5, new ItemStack(Material.STONE));
+            assertEquals(Material.STONE, grid.getMatrix()[4].getType());
+            Inventory crafter = MenuType.CRAFTER_3X3.create(steve, Component.text("Crafter")).getTopInventory();
+            assertEquals(10, crafter.getSize());
+            assertEquals(9, crafter.getContents().length, "the result isn't part of the contents");
+            Inventory furnace = Bukkit.createInventory(null, InventoryType.FURNACE);
+            assertInstanceOf(FurnaceInventory.class, furnace).setFuel(new ItemStack(Material.STONE));
+            assertEquals(Material.STONE, furnace.getItem(1).getType());
+            assertInstanceOf(BrewerInventory.class, Bukkit.createInventory(null, InventoryType.BREWING));
+            assertThrows(IllegalArgumentException.class,
+                    () -> Bukkit.createInventory(null, InventoryType.CRAFTING));
+            assertEquals(1, Bukkit.createInventory(null, InventoryType.LECTERN).getMaxStackSize());
+            Inventory chest = Bukkit.createInventory(null, 9);
+            assertThrows(ArrayIndexOutOfBoundsException.class, () -> chest.getItem(9));
+            assertNull(steve.getInventory().getItem(50));
+            return null;
+        });
     }
 
     private void merchantAndTradeResult() throws Exception {

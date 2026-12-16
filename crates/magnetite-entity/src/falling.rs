@@ -1,5 +1,6 @@
 // The falling block entity.
 
+use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
 use magnetite_data::blocks::{self, Fluid};
@@ -171,6 +172,7 @@ pub fn from_nbt(id: i32, pos: Vec3, tag: &Compound, rng: Rng) -> Option<Entity<I
     f.time = int("Time").unwrap_or(0) as i32;
     f.drop_item = int("DropItem").is_none_or(|v| v != 0);
     f.cancel_drop = int("CancelDrop").is_some_and(|v| v != 0);
+    f.auto_expire = int("Paper.AutoExpire").is_none_or(|v| v != 0);
     f.hurt_entities = int("HurtEntities").map_or(is_anvil(state), |v| v != 0);
     f.damage_per_distance = tag.get("FallHurtAmount").and_then(float_of).unwrap_or(0.0);
     f.damage_max = int("FallHurtMax").unwrap_or(40) as i32;
@@ -193,6 +195,9 @@ impl FallingData {
         );
         tag.insert("FallHurtMax".into(), Tag::Int(self.damage_max));
         tag.insert("CancelDrop".into(), Tag::Byte(self.cancel_drop as i8));
+        if !self.auto_expire {
+            tag.insert("Paper.AutoExpire".into(), Tag::from(false));
+        }
         if let Some(d) = &self.block_data {
             tag.insert("TileEntityData".into(), Tag::Compound(d.clone()));
         }
@@ -229,7 +234,7 @@ impl<P> Entity<P> {
             return FallStep::Falling;
         };
         if blocks::is_air_state(f.state) {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return FallStep::Falling;
         }
         f.time += 1;

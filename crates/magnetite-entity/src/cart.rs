@@ -1,5 +1,6 @@
 // Minecarts on rails with the old movement rules.
 
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, Explosion, Level};
 use crate::ext::{Ext, make, prop};
 use crate::math::{Rng, Vec3, mth};
@@ -591,7 +592,7 @@ impl<P> Entity<P> {
         }
         self.cart_hurt_meta(data);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
-            self.remove(fx);
+            self.remove(Gone::OutOfWorld, fx);
             return;
         }
         self.update_fluids(view);
@@ -858,7 +859,7 @@ impl<P> Entity<P> {
             block: None,
         }));
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
-        self.discard(fx);
+        self.discard(Gone::Explode, fx);
     }
 
     // The game runs the spawner shared with spawner blocks once a player may be near.
@@ -952,12 +953,12 @@ impl<P> Entity<P> {
         }
         let mut items = std::mem::take(&mut data.items);
         if drops {
-            self.unpack_items(&mut items, None, None);
+            self.unpack_items(&mut items);
             self.drop_items(&items, fx);
         }
         data.items = vec![ItemStack::empty(); items.len()];
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
-        self.discard(fx);
+        self.discard(Gone::Death, fx);
     }
 
     fn play_sound_at(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {

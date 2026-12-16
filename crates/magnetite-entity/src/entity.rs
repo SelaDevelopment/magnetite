@@ -1,3 +1,4 @@
+use crate::Gone;
 use crate::hit::{HitMath, HitParts};
 use crate::item::ItemData;
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -466,7 +467,7 @@ pub enum Effect {
         item: Box<Entity<Infallible>>,
     },
     /// Entity removed in the commit phase.
-    Remove(i32),
+    Remove(i32, Gone),
     /// Damage dealt to a player.
     HurtPlayer {
         /// Player entity id.
@@ -1524,6 +1525,16 @@ impl<P> Entity<P> {
             Body::Player(p) => Some(p),
             _ => None,
         }
+    }
+
+    /// Ticks lived with the time before the last load.
+    pub fn lived(&self) -> i32 {
+        self.birth.lived.wrapping_add(self.age as i32)
+    }
+
+    /// Sets the ticks lived.
+    pub fn set_lived(&mut self, ticks: i32) {
+        self.birth.lived = ticks.wrapping_sub(self.age as i32);
     }
 
     /// True unless dead.

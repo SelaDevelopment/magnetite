@@ -4,6 +4,7 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
@@ -18,6 +19,10 @@ public final class VanillaCommands {
     public static final int GATE_PERMISSION = 1;
     /** Gate of a command everyone may use. */
     public static final int GATE_OPEN = 2;
+
+    // Commands every player may use.
+    private static final Set<String> FOR_EVERYONE = Set.of("minecraft.command.help", "minecraft.command.me",
+            "minecraft.command.msg", "minecraft.command.teammsg", "minecraft.command.trigger");
 
     private static volatile List<Root> roots;
 
@@ -78,11 +83,13 @@ public final class VanillaCommands {
         Permission commands = DefaultPermissions.registerPermission("minecraft.command",
                 "Gives the user the ability to use all vanilla minecraft commands", parent);
         for (Root root : roots()) {
-            if (root.gate() == GATE_VANILLA && root.level() == 0 && commands.getChildren().get(root.permission()) == null) {
+            if (root.gate() == GATE_VANILLA && commands.getChildren().get(root.permission()) == null) {
                 DefaultPermissions.registerPermission(root.permission(), "Allows the user to use /" + root.label(),
-                        PermissionDefault.TRUE, commands);
+                        FOR_EVERYONE.contains(root.permission()) ? PermissionDefault.TRUE : PermissionDefault.OP, commands);
             }
         }
+        DefaultPermissions.registerPermission("minecraft.command.selector", "Allows the user to use entity selectors",
+                PermissionDefault.OP, commands);
         DefaultPermissions.registerPermission("minecraft.nbt.place",
                 "Gives the user the ability to place restricted blocks with NBT in creative", PermissionDefault.OP, parent);
         DefaultPermissions.registerPermission("minecraft.nbt.copy",

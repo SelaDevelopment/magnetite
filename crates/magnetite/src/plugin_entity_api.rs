@@ -24,7 +24,8 @@ pub(crate) mod field {
     pub const PEACEFUL: i32 = 56;
     pub const MOB_FLAGS: i32 = 57;
     pub const PATH_LEFT: i32 = 58;
-    pub const LEN: usize = 59;
+    pub const FRICTION: i32 = 59;
+    pub const LEN: usize = 60;
 }
 
 /// Bits of the mob flags field.
@@ -69,6 +70,7 @@ pub(crate) mod query {
     pub const DROP_CHANCES: i32 = 6;
     pub const WAYPOINT: i32 = 7;
     pub const DAYLIGHT: i32 = 8;
+    pub const DEPARTURE: i32 = 9;
 }
 
 /// The host op numbers.
@@ -251,7 +253,7 @@ fn record_of(g: &Game, e: &GameEntity) -> [i64; field::LEN] {
         rec::VISUAL_FIRE,
         i64::from(pl.map_or(-1, |p| p.visual_fire)),
     );
-    set(&mut r, rec::TICKS_LIVED, i64::from(e.age));
+    set(&mut r, rec::TICKS_LIVED, i64::from(e.lived()));
     set(
         &mut r,
         rec::PORTAL_COOLDOWN,
@@ -332,6 +334,8 @@ fn record_of(g: &Game, e: &GameEntity) -> [i64; field::LEN] {
         .plugin_path()
         .map_or(0, |(p, next)| (p.len() - next) as i64);
     set(&mut r, field::PATH_LEFT, left);
+    let friction = i64::from(pl.map_or(-1, |p| p.friction));
+    set(&mut r, field::FRICTION, friction);
     r
 }
 
@@ -440,7 +444,7 @@ fn write_field(e: &mut GameEntity, f: i32, v: i64) -> bool {
             let shown = e.fire_shown(burning);
             e.set_shared_flag(0, shown);
         }
-        rec::TICKS_LIVED => e.age = int.max(1) as u32,
+        rec::TICKS_LIVED => e.set_lived(int),
         rec::ARROWS => e.meta.set(
             living_entity::DATA_ARROW_COUNT_ID.index,
             MetaValue::Int(int.max(0)),
@@ -474,6 +478,7 @@ fn write_field(e: &mut GameEntity, f: i32, v: i64) -> bool {
             e.set_kept(PEACEFUL_KEY, (t >= 0).then_some(Tag::Byte(t as i8)));
         }
         field::MOB_FLAGS => apply_mob_flag(e, v >> 1, v & 1 != 0),
+        field::FRICTION => e.plugin_state_mut().friction = int.clamp(-1, 1) as i8,
         _ => return false,
     }
     true
@@ -991,6 +996,10 @@ impl GameHost {
             query::DAYLIGHT => {
                 let v = self.read_entity(id, in_daylight)?;
                 w.int(i32::from(v));
+            }
+            query::DEPARTURE => {
+                let (why, reason) = self.departures.lock().of(id).ok_or(-2)?;
+                w.int(reason).str(why.cause().unwrap_or(""));
             }
             query::WAYPOINT => {
                 let (color, style) = crate::world_access::game(|g| {

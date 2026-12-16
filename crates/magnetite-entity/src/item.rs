@@ -1,3 +1,4 @@
+use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::plugin_hooks::{self as hooks, ids};
@@ -152,7 +153,7 @@ impl<P> Entity<P> {
     pub fn tick_item(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         let empty = self.item().is_none_or(|i| i.stack.is_empty());
         if empty {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return false;
         }
         self.age += 1;
@@ -194,7 +195,9 @@ impl<P> Entity<P> {
             self.splash_events(fx);
             let drag = 0.98f32;
             let mut ground = drag;
-            if self.on_ground {
+            if self.discards_friction() {
+                ground = 1.0;
+            } else if self.on_ground {
                 let p = self.on_pos(0.999999);
                 ground *= magnetite_data::blocks::movement(level.block(p[0], p[1], p[2])).friction;
             }
@@ -227,7 +230,7 @@ impl<P> Entity<P> {
             self.needs_sync = true;
         }
         if crate::void_damage::below_world(self.dim, self.pos.y) {
-            self.remove(fx);
+            self.remove(Gone::OutOfWorld, fx);
             return false;
         }
         if expired {
@@ -237,7 +240,7 @@ impl<P> Entity<P> {
                     i.age = 0;
                 }
             } else {
-                self.remove(fx);
+                self.remove(Gone::Despawn, fx);
             }
             return false;
         }
@@ -354,10 +357,10 @@ impl<P> Entity<P> {
     }
 
     /// Marks the entity removed and queues its removal.
-    pub fn remove(&mut self, fx: &mut Vec<Effect>) {
+    pub fn remove(&mut self, why: Gone, fx: &mut Vec<Effect>) {
         if !self.removed {
             self.removed = true;
-            fx.push(Effect::Remove(self.id));
+            fx.push(Effect::Remove(self.id, why));
         }
     }
 }
@@ -401,7 +404,7 @@ fn merge_into<P>(to: &mut Entity<P>, from: &mut Entity<P>, fx: &mut Vec<Effect>)
     let empty = from_stack.count <= 0;
     from.set_item_stack(from_stack);
     if empty {
-        from.remove(fx);
+        from.remove(Gone::Merge, fx);
     }
 }
 
@@ -515,7 +518,7 @@ mod tests {
         assert_eq!(b.item().unwrap().stack.count, 8);
         assert!(a.removed);
         assert_eq!(b.item().unwrap().pickup_delay, 10);
-        assert!(matches!(fx.as_slice(), [Effect::Remove(1)]));
+        assert!(matches!(fx.as_slice(), [Effect::Remove(1, Gone::Merge)]));
         let mut c: Entity<()> =
             crate::entity::spawned(new_item(3, Vec3::ZERO, beef(60), None, 0, Rng::new(3)));
         assert!(!try_merge(&mut b, &mut c, &mut fx), "would exceed a stack");
@@ -547,6 +550,26 @@ mod tests {
         assert!(e.on_ground);
         assert_eq!(e.item().unwrap().pickup_delay, 0);
         assert!(fx.is_empty());
+    }
+
+    #[test]
+    fn an_item_without_friction_keeps_sliding() {
+        let w = TestWorld::default();
+        let mut fx = Vec::new();
+        let mut slide = |friction: i8| {
+            let at = Vec3::new(0.5, 0.0, 0.5);
+            let push = Vec3::new(0.2, 0.0, 0.0);
+            let mut e: Entity<()> =
+                crate::entity::spawned(new_item(1, at, beef(1), Some(push), 10, Rng::new(1)));
+            e.plugin_state_mut().friction = friction;
+            for _ in 0..20 {
+                e.tick_item(&w, &mut fx);
+            }
+            e.vel.x
+        };
+        assert!(slide(-1) < 0.01);
+        assert!((slide(0) - 0.2).abs() < 1e-9);
+        assert_eq!(slide(1), slide(-1));
     }
 
     #[test]

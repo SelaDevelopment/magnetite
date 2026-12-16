@@ -1039,8 +1039,8 @@ pub fn crafter_changed(m: &mut Menu) {
 
 // Lectern
 
-// Pages of a lectern book.
-fn page_count(book: &ItemStack) -> i32 {
+/// Pages of a lectern book.
+pub fn page_count(book: &ItemStack) -> i32 {
     match (
         stack::component(book, "written_book_content"),
         stack::component(book, "writable_book_content"),

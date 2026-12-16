@@ -8,6 +8,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -190,6 +191,9 @@ final class FakeRust {
     static final List<Payload> PAYLOADS = new CopyOnWriteArrayList<>();
     static final List<byte[]> SCOREBOARD_OPS = new CopyOnWriteArrayList<>();
     static final List<Ops> SCOREBOARD_SENT = new CopyOnWriteArrayList<>();
+    // Scoreboard work of the server by mode and what it tells plugins.
+    static final List<Ops> BOARD_WORK = new CopyOnWriteArrayList<>();
+    static final List<byte[]> BOARD_NEWS = new CopyOnWriteArrayList<>();
     static final Map<String, byte[][]> CONTAINERS = new ConcurrentHashMap<>();
     static final Map<Long, Integer> BLOCKS = new ConcurrentHashMap<>();
     static final long[] WORLD = new long[16];
@@ -579,10 +583,16 @@ final class FakeRust {
     }
 
     // The host call stub.
+    /** The answer to a recipe list call. */
+    static volatile byte[] recipes = new Wire.Writer().i32(0).toBytes();
+
     static int hostCall(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
         Wire.Reader request = new Wire.Reader(bytes(in, length));
         if (op == HostCall.PLAYER_DATA && request.i32() == -1 && request.i32() == 8) {
             return fill(out, capacity, new Wire.Writer().i64(1).i32(1).text("minecraft:story/root").toBytes());
+        }
+        if (op == HostCall.RECIPE && request.i32() == 3) {
+            return fill(out, capacity, recipes);
         }
         if (op == HostCall.LOOT) {
             byte[] answer = loot.apply(bytes(in, length));
@@ -597,9 +607,8 @@ final class FakeRust {
                     .text("minecraft:oak_sign").text("minecraft:sign")
                     .text("minecraft:trial_spawner").text("minecraft:trial_spawner").toBytes());
         }
-        if (op == HostCall.SERVER && request.i32() == 17) {
-            return fill(out, capacity, new Wire.Writer().text(ENTRIES.getOrDefault(request.text() + " " + request.text(),
-                    "")).toBytes());
+        if (op == HostCall.SERVER) {
+            return server(bytes(in, length), out, capacity);
         }
         if (op == HostCall.CONFIGURING) {
             return fill(out, capacity, new Wire.Writer().i32(1).toBytes());
@@ -610,6 +619,27 @@ final class FakeRust {
         int id = new Wire.Reader(bytes(in, length)).i32();
         byte[] closed = new Wire.Writer().i32(0).i32(0).i32(0).text("").i32(0).i32(0).i32(0).i32(0).i32(0).toBytes();
         return fill(out, capacity, MENU_VIEWS.getOrDefault(id, closed));
+    }
+
+    // Registry entries and the scoreboard of the server.
+    private static int server(byte[] all, MemorySegment out, int capacity) {
+        Wire.Reader request = new Wire.Reader(all);
+        int sub = request.i32();
+        if (sub == 17) {
+            return fill(out, capacity, new Wire.Writer().text(ENTRIES.getOrDefault(request.text() + " " + request.text(),
+                    "")).toBytes());
+        }
+        if (sub != 23) {
+            return Abi.UNSUPPORTED;
+        }
+        int mode = request.i32();
+        if (mode == 0) {
+            int seen = request.i32();
+            byte[] news = seen < BOARD_NEWS.size() ? BOARD_NEWS.get(seen) : null;
+            return news == null ? 0 : fill(out, capacity, new Wire.Writer().i32(seen + 1).raw(news).toBytes());
+        }
+        BOARD_WORK.add(new Ops(mode, Arrays.copyOfRange(all, 8, all.length)));
+        return 0;
     }
 
     static int accountListEdit(int list, int op, MemorySegment record, int length) {

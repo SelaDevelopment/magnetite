@@ -15,6 +15,7 @@ import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent;
 import io.papermc.paper.event.connection.configuration.PlayerCodeOfConductSendEvent;
 import io.papermc.paper.event.connection.configuration.PlayerConnectionInitialConfigureEvent;
+import io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent;
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import io.papermc.paper.event.player.PlayerServerFullCheckEvent;
 import java.net.InetAddress;
@@ -46,6 +47,7 @@ final class LoginHooks {
     static final int JOIN_PLACE = 318;
     static final int CONNECTION_CLOSE = 319;
     static final int KICK = 320;
+    static final int RECONFIGURE = 345;
 
     // Events that run on network threads.
     static final Set<Integer> NETWORK = Set.of(HANDSHAKE, PRE_LOGIN, BEGIN_CONFIGURE, ENTRY_PLACE);
@@ -195,6 +197,12 @@ final class LoginHooks {
     // Connection.
     private static byte[] beginConfigure(EventIn in) {
         Hooks.call(in, new PlayerConnectionInitialConfigureEvent(ConfiguringConnection.open(in.in)));
+        return Hooks.NONE;
+    }
+
+    /** A player came back to configuration from the game. */
+    static byte[] reconfigure(EventIn in) {
+        Hooks.call(in, new PlayerConnectionReconfigureEvent(ConfiguringConnection.open(in.in)));
         return Hooks.NONE;
     }
 

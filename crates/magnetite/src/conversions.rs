@@ -2,6 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use magnetite_data::entity_data::mushroom_cow;
+use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_events::{self, Burner, Who};
 use magnetite_entity::fresh::{self, Fresh};
@@ -294,7 +295,7 @@ impl Game {
             }
             self.apply_effects(fx);
         }
-        self.remove_entity(old);
+        self.remove_entity(old, Gone::Transformation);
         id
     }
 

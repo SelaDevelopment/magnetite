@@ -2,6 +2,7 @@ use crate::game::{GameEntity, Shared};
 use crate::tick_detail::{Clock, Part};
 use magnetite_data::blocks::default_state;
 use magnetite_data::entities::{self, EntityTypeInfo};
+use magnetite_entity::Gone;
 use magnetite_entity::push::Touch;
 use magnetite_entity::{
     Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
@@ -1157,7 +1158,7 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Ef
         }
         drop(mirror);
         if stack.count <= 0 {
-            e.remove(fx);
+            e.remove(Gone::Pickup, fx);
             return;
         }
         e.set_item_stack(stack);

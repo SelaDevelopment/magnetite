@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use magnetite_block::{Dir, Level, flags, offset};
+use magnetite_entity::Gone;
 use magnetite_entity::entity_events::{Who, break_door, change_block, listening_change_block};
 use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::mob::grief::{
@@ -246,7 +247,7 @@ impl Game {
         if let Some(e) = self.entities.get_mut(id) {
             // Entity event twenty puffs the spawn smoke.
             e.broadcast_status(20, &mut fx);
-            e.discard(&mut fx);
+            e.discard(Gone::EnterBlock, &mut fx);
         }
         self.apply_effects(fx);
     }

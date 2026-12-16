@@ -27,6 +27,8 @@ pub(crate) mod op {
     pub const GRID: i32 = 13;
     /// Opens the menu of a vehicle or mount.
     pub const OPEN_ENTITY: i32 = 14;
+    /// Shows the open menu under another title.
+    pub const TITLE: i32 = 15;
 }
 
 /// Typed fields the field op sets.
@@ -232,6 +234,18 @@ pub(crate) fn target(host: &HostPlayer, data: &[u8]) -> Option<i32> {
     hit.then_some(m.window)
 }
 
+/// Reads the title op.
+pub(crate) fn title(data: &[u8]) -> Option<Component> {
+    let mut r = WireReader::new(data);
+    r.int()?;
+    r.str().map(Component::from_json_str)
+}
+
+/// Records the new title of the open menu.
+pub(crate) fn retitled(host: &HostPlayer, menu: &Menu) {
+    host.menu.lock().title = menu.title.to_json().to_string();
+}
+
 /// Takes the token of the view the next menu opens for.
 pub(crate) fn expect(host: &HostPlayer, data: &[u8]) {
     if let Some(token) = WireReader::new(data).int() {
@@ -383,11 +397,16 @@ fn set_field(m: &mut Menu, r: &mut WireReader<'_>) {
             set_data(m, 3, v);
         }
         (Kind::Lectern, field::PAGE) => {
-            m.x.page = v.max(0);
+            m.x.page = v.min(pages(m) - 1).max(0);
             set_data(m, 0, m.x.page);
         }
         _ => {}
     }
+}
+
+// Pages of the book on a lectern.
+fn pages(m: &Menu) -> i32 {
+    m.own.first().map_or(0, magnetite_inventory::page_count)
 }
 
 // Offers in the merchant open record format.

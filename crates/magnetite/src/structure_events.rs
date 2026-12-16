@@ -16,6 +16,39 @@ static BRIDGE: OnceLock<Bridge> = OnceLock::new();
 /// Lets the worlds reach plugins.
 pub(crate) fn init(bridge: Bridge) {
     let _ = BRIDGE.set(bridge);
+    magnetite_anvil::on_dropped(|world, lost| {
+        if !bridge_listens(ids::BLOCK_ENTITY_LOST) {
+            return;
+        }
+        let payloads = lost.iter().filter_map(|tag| describe_lost(world, tag));
+        for payload in payloads {
+            if let Some(b) = BRIDGE.get() {
+                b.event(ids::BLOCK_ENTITY_LOST, &payload);
+            }
+        }
+    });
+}
+
+fn bridge_listens(id: u16) -> bool {
+    BRIDGE.get().is_some_and(|b| b.listening(id))
+}
+
+// The world, type, position and plugin data of a block entity that goes away.
+fn describe_lost(world: u8, tag: &Compound) -> Option<Vec<u8>> {
+    let at = |k: &str| tag.get(k).and_then(Tag::as_i64).map(|v| v as i32);
+    let mut w = WireWriter::new();
+    w.int(i32::from(world))
+        .str(magnetite_data::dims::key_of(world))
+        .str(tag.get("id")?.as_str()?)
+        .int(at("x")?)
+        .int(at("y")?)
+        .int(at("z")?);
+    let values = tag.get("PublicBukkitValues").and_then(Tag::as_compound);
+    let mut bytes = Vec::new();
+    let held = Tag::Compound(values.cloned().unwrap_or_default());
+    magnetite_nbt::write_network(&mut bytes, Some(&held));
+    w.bytes(&bytes);
+    Some(w.finish())
 }
 
 /// Asks plugins about the structures of a world.
@@ -138,6 +171,29 @@ fn spawn_of(nbt: Compound, fresh: bool) -> Option<EntitySpawn> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lost_block_entities_keep_their_plugin_data() {
+        let mut bed = Compound::new();
+        bed.insert("id".into(), Tag::from("minecraft:bed"));
+        for (key, value) in [("x", 1), ("y", -60)] {
+            bed.insert(key.into(), Tag::Int(value));
+        }
+        assert!(describe_lost(1, &bed).is_none());
+        bed.insert("z".into(), Tag::Int(3));
+        let mut values = Compound::new();
+        values.insert("a:b".into(), Tag::Int(7));
+        bed.insert("PublicBukkitValues".into(), Tag::Compound(values.clone()));
+        let sent = describe_lost(1, &bed).expect("a payload");
+        let mut r = WireReader::new(&sent);
+        assert_eq!(r.int(), Some(1));
+        assert_eq!(r.str(), Some(magnetite_data::dims::key_of(1)));
+        assert_eq!(r.str(), Some("minecraft:bed"));
+        assert_eq!([r.int(), r.int(), r.int()], [Some(1), Some(-60), Some(3)]);
+        let held = r.bytes().expect("the values");
+        let held = magnetite_nbt::read_network(&mut &*held).expect("nbt");
+        assert_eq!(held, Some(Tag::Compound(values)));
+    }
 
     #[test]
     fn plugin_changes_come_back() {

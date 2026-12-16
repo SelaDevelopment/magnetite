@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host::flag;
 use crate::view::Outgoing;
+use magnetite_entity::Gone;
 use magnetite_entity::vehicle_events::{self, Ref};
 use magnetite_entity::{Aabb, BlockView, Vec3, VehicleOp, mth};
 use magnetite_protocol::Packet;
@@ -52,7 +53,7 @@ pub(crate) fn apply(game: &mut Game, op: VehicleOp) {
                 && peek(game, knot)
                     .is_some_and(|k| matches!(k.ext(), Some(magnetite_entity::Ext::Knot)))
             {
-                game.remove_entity(knot);
+                game.remove_entity(knot, Gone::Drop);
             }
         }
         VehicleOp::Command { cart } => crate::command_blocks::perform_cart(game, cart),

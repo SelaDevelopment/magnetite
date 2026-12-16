@@ -26,7 +26,7 @@
 # Plugins
 
 - [Compatibility](plugins/compatibility.md)
-- [Events that do not fire yet](plugins/missing-events.md)
+- [Events that never fire](plugins/missing-events.md)
 - [Threading rules](plugins/threading-rules.md)
 
 # Rust API

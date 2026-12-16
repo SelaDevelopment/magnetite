@@ -2,6 +2,7 @@ use crate::commands::TpsTracker;
 use crate::entities::{self, TileOut};
 use crate::host::{GameHost, HostPlayer, flag};
 use crate::move_check::Step;
+use crate::play_times::PlayTimes;
 use crate::tick_detail::{Clock, Part};
 use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
@@ -10,6 +11,7 @@ use magnetite_chunkgen::ChunkGen;
 use magnetite_command::{Dispatcher, GameMode, Lists, ModeChange, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
+use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::fresh::Fresh;
@@ -326,8 +328,8 @@ impl Game {
             None => (None, flat),
         };
         if chunkgen.is_none() && !store.existed {
-            spawn[1] = generator.surface_y() as f64;
-            world.spawn[1] = generator.surface_y();
+            world.spawn = crate::worlds::flat_spawn(&generator);
+            spawn = crate::worlds::middle(world.spawn);
         }
         if let Some(cg) = &chunkgen {
             cg.set_storage(store.chunks.clone(), store.time.clone());
@@ -345,12 +347,8 @@ impl Game {
                 }) as crate::maps::Locator,
             );
             if !store.existed {
-                spawn = cg.spawn_point();
-                world.spawn = [
-                    spawn[0].floor() as i32,
-                    spawn[1] as i32,
-                    spawn[2].floor() as i32,
-                ];
+                world.spawn = cg.spawn_point(magnetite_data::dims::type_of(0).has_ceiling);
+                spawn = crate::worlds::middle(world.spawn);
             }
         }
         if !store.existed {
@@ -363,6 +361,7 @@ impl Game {
         )));
         let entities = Store::default();
         let host = Arc::new(GameHost::new(lists.clone(), entities.id_source()));
+        let _ = host.saves.set(store.saved_players());
         let _ = host.net.set(net.clone());
         crate::chat::install_hooks(&net, lists.clone(), host.plugin_tree.clone());
         let native = crate::native_plugins::NativeHost::new(host.clone(), &config);
@@ -1234,8 +1233,8 @@ impl Game {
     }
 
     fn unload_chunks(&mut self) {
-        let vd =
-            crate::host_world_queries::view_of(self.dims.active, self.config.view_distance) + 1;
+        let view = crate::host_world_queries::view_of(self.dims.active, self.config.view_distance);
+        let vd = crate::view::chunk_reach(view) + 1;
         let centers = self.player_chunks();
         let spawn = ChunkPos::of_block(self.spawn[0], self.spawn[2]);
         // Bucketed centers keep this linear in chunks and players.
@@ -1330,22 +1329,21 @@ impl Game {
     pub(crate) fn tell_removed(&mut self, id: i32) {
         self.untrack_removed(id);
         if plugin_hooks::listening(plugin_hooks::ids::REMOVE_FROM_WORLD)
-            && let Some(e) = self.entities.get(id)
+            && let Some(e) = self.entities.get_mut(id)
         {
             entity_hooks::removed(e);
         }
     }
 
     /// Removes a non player entity from the world.
-    pub(crate) fn remove_entity(&mut self, id: i32) {
-        self.remove_entity_as(id, true);
-    }
-
-    /// Removes a non player entity.
-    pub(crate) fn remove_entity_as(&mut self, id: i32, destroyed: bool) {
-        if self.entities.get(id).is_none_or(|e| e.is_player()) {
+    pub(crate) fn remove_entity(&mut self, id: i32, why: Gone) {
+        let Some(e) = self.entities.get_mut(id).filter(|e| !e.is_player()) else {
             return;
-        }
+        };
+        self.host.departures.lock().note(e, why);
+        entity_hooks::gone(e, why);
+        e.removed = true;
+        let destroyed = why.destroys();
         if destroyed {
             let mut fx = Vec::new();
             if let Some(e) = self.entities.get_mut(id) {
@@ -1425,7 +1423,7 @@ impl Game {
                     self.add_entity(spawned(*e));
                 }
                 Effect::Toss { player, item } => self.toss(player, *item),
-                Effect::Remove(id) => self.remove_entity(id),
+                Effect::Remove(id, why) => self.remove_entity(id, why),
                 Effect::Hurt {
                     target,
                     src,
@@ -1534,6 +1532,7 @@ impl Game {
             self.host.inbox.clone(),
         ));
         *hp.options.lock() = Some(info.clone());
+        *hp.times.lock() = PlayTimes::join(saved.as_ref());
         self.host.players.write().insert(id, hp.clone());
         self.host
             .positions
@@ -1705,6 +1704,9 @@ impl Game {
             distance: crate::host_world_queries::sim_of(dim, self.config.simulation_distance),
         });
         self.send_level_info(&link);
+        for bytes in self.world.cmd.scoreboard.join_packets() {
+            link.send_raw(Arc::new(bytes));
+        }
         self.send_pack_tags(&link);
         self.send_permissions(id, &link);
         let former = self.remember_profile(link.uuid(), &link.profile.name);
@@ -1828,7 +1830,10 @@ impl Game {
         }
         self.tab_removes.push((id, view.link.uuid()));
         self.online.store(self.views.len(), Ordering::Relaxed);
-        self.closed(&view.link.profile, view.link.addr);
+        if !view.link.is_leaving() {
+            self.closed(&view.link.profile, view.link.addr);
+        }
+        view.link.let_go();
     }
 
     pub(crate) fn info_entry(&self, id: i32, link: &Link) -> PlayerInfoEntry {
@@ -2640,14 +2645,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                     player: p,
                     out: &mut out,
                 };
-                crate::containers::open_merchant(
-                    &mut ctx,
-                    m.id,
-                    Component::text(m.title),
-                    m.offers,
-                    m.level,
-                    m.xp,
-                );
+                crate::containers::open_merchant(&mut ctx, m);
             }
         }
     }

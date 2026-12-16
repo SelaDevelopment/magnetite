@@ -30,12 +30,13 @@ use magnetite_protocol::Packet;
 use magnetite_protocol::packets::ServerLinkEntry;
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::packets::play::ChatFilterMask;
-use magnetite_protocol::packets::play::{self, DisconnectPlay};
+use magnetite_protocol::packets::play::{self, DisconnectPlay, StartConfiguration};
 use magnetite_protocol::types::GameProfile;
 use magnetite_text::Component;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -292,6 +293,8 @@ pub enum Out {
     Burst(Burst),
     /// Send and close.
     Close(Arc<Vec<u8>>),
+    /// Send and leave the game while the connection stays open.
+    Leave(Arc<Vec<u8>>),
 }
 
 /// Shared handle between a connection and the game.
@@ -302,6 +305,10 @@ pub struct Link {
     pub inbound: SegQueue<play::Inbound>,
     out: mpsc::UnboundedSender<Out>,
     closed: AtomicBool,
+    // The player goes back to configuration.
+    leaving: AtomicBool,
+    // Told once the game removed the player.
+    left: tokio::sync::Notify,
     /// Last keep alive id the client answered.
     pub keepalive_ack: AtomicI64,
     /// Smoothed round trip time in milliseconds.
@@ -334,6 +341,8 @@ pub struct Link {
     kicks: Arc<Kicks>,
     /// Entity id of the player.
     pub entity_id: AtomicI32,
+    /// When the player last did something.
+    pub last_action: parking_lot::Mutex<Instant>,
     /// The player came with a transfer packet from another server.
     pub transferred: bool,
     /// Cookie keys the server asked for that the client has not answered yet.
@@ -368,6 +377,8 @@ impl Link {
             inbound: Default::default(),
             out: tx,
             closed: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
+            left: Default::default(),
             keepalive_ack: AtomicI64::new(0),
             latency: AtomicI32::new(0),
             chunk_rate: AtomicU32::new(9.0f32.to_bits()),
@@ -384,6 +395,7 @@ impl Link {
             quit_reason: AtomicU8::new(0),
             kicks: Arc::default(),
             entity_id: AtomicI32::new(-1),
+            last_action: parking_lot::Mutex::new(Instant::now()),
             transferred: false,
             cookie_wait: Default::default(),
             cookies: Default::default(),
@@ -462,21 +474,51 @@ impl Link {
 
     /// Sends pre-encoded packet bytes.
     pub fn send_raw(&self, bytes: Arc<Vec<u8>>) {
-        let bytes = match &self.tap {
-            Some(tap) if tap.active(true) => {
-                let mut r = bytes.as_slice();
-                match magnetite_protocol::read_varint(&mut r) {
-                    Ok(id) if tap.wants(true, id) => match tap.outbound(self, id, r) {
-                        TapVerdict::Pass => bytes,
-                        TapVerdict::Cancel => return,
-                        TapVerdict::Replace(b) => Arc::new(b),
-                    },
-                    _ => bytes,
-                }
-            }
-            _ => bytes,
+        if let Some(bytes) = self.tapped(bytes) {
+            self.send_raw_now(bytes);
+        }
+    }
+
+    // What packet listeners make of a packet. None when one cancels it.
+    fn tapped(&self, bytes: Arc<Vec<u8>>) -> Option<Arc<Vec<u8>>> {
+        let Some(tap) = self.tap.as_ref().filter(|t| t.active(true)) else {
+            return Some(bytes);
         };
-        self.send_raw_now(bytes);
+        let mut r = bytes.as_slice();
+        match magnetite_protocol::read_varint(&mut r) {
+            Ok(id) if tap.wants(true, id) => match tap.outbound(self, id, r) {
+                TapVerdict::Pass => Some(bytes),
+                TapVerdict::Cancel => None,
+                TapVerdict::Replace(b) => Some(Arc::new(b)),
+            },
+            _ => Some(bytes),
+        }
+    }
+
+    /// Takes the player out of the game and back to configuration. False when the player already leaves.
+    pub fn reconfigure(&self) -> bool {
+        if self.is_closed() || self.leaving.load(Ordering::Acquire) {
+            return false;
+        }
+        let Some(bytes) = self.tapped(Arc::new(StartConfiguration.to_bytes())) else {
+            return false;
+        };
+        if self.leaving.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        let _ = self.out.send(Out::Leave(bytes));
+        self.closed.store(true, Ordering::Relaxed);
+        true
+    }
+
+    /// True once the player goes back to configuration.
+    pub fn is_leaving(&self) -> bool {
+        self.leaving.load(Ordering::Acquire)
+    }
+
+    /// Tells the connection that the game removed the player.
+    pub fn let_go(&self) {
+        self.left.notify_one();
     }
 
     /// Sends shared packets in order as one message.
@@ -553,6 +595,16 @@ impl Link {
         let bytes = Arc::new(DisconnectPlay { reason }.to_bytes());
         let _ = self.out.send(Out::Close(bytes));
         self.closed.store(true, Ordering::Relaxed);
+    }
+
+    /// Counts the player as active now.
+    pub fn acted(&self) {
+        *self.last_action.lock() = Instant::now();
+    }
+
+    /// How long the player did nothing.
+    pub fn idle(&self) -> Duration {
+        self.last_action.lock().elapsed()
     }
 
     /// True once the connection is gone.

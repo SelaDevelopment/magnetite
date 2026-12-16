@@ -1022,11 +1022,10 @@ fn always_suffocates(state: u32) -> Option<bool> {
         return Some(v);
     }
     let data = block_data::of_state(state);
-    // Leaves, copper grates and shulker boxes never suffocate.
+    // Leaves and copper grates never suffocate.
     if data.is_a("LeavesBlock")
         || data.is_a("WeatheringCopperGrateBlock")
         || short.ends_with("_grate")
-        || data.is_a("ShulkerBoxBlock")
     {
         return Some(false);
     }
@@ -1422,9 +1421,29 @@ fn closest_biome(
     None
 }
 
+// True for blocks that nothing may move.
+fn is_permanent(name: &str) -> bool {
+    matches!(
+        name.trim_start_matches("minecraft:"),
+        "bedrock"
+            | "barrier"
+            | "jigsaw"
+            | "command_block"
+            | "chain_command_block"
+            | "repeating_command_block"
+            | "structure_block"
+            | "end_gateway"
+            | "end_portal"
+            | "end_portal_frame"
+    )
+}
+
 // Push reaction ids in the order of the vanilla PushReaction.
 fn push_id(state: u32) -> i32 {
     use magnetite_block::redstone::Push;
+    if is_permanent(magnetite_block::state::name(state)) {
+        return 3;
+    }
     match magnetite_block::redstone::push_reaction(state) {
         Push::PushPull => 0,
         Push::Push => 1,
@@ -1630,8 +1649,8 @@ impl Game {
 
     // True when something but a plugin request keeps a chunk loaded.
     fn chunk_held(&self, at: ChunkPos) -> bool {
-        let vd =
-            crate::host_world_queries::view_of(self.dims.active, self.config.view_distance) + 1;
+        let view = crate::host_world_queries::view_of(self.dims.active, self.config.view_distance);
+        let vd = crate::view::chunk_reach(view) + 1;
         let spawn = ChunkPos::of_block(self.spawn[0], self.spawn[2]);
         let x = &self.dims.cur;
         at.distance(spawn) <= 2

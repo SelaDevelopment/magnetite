@@ -17,6 +17,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Instrument;
@@ -306,6 +308,14 @@ public final class StateBlockData implements InvocationHandler {
         return method.contains("ottle") ? BOTTLES : BOOKS;
     }
 
+    private void requireFace(String property) {
+        if (!has(property)) {
+            String allowed = Stream.of(BlockFace.SOUTH, BlockFace.NORTH, BlockFace.EAST, BlockFace.WEST, BlockFace.UP,
+                    BlockFace.DOWN).filter(f -> has(faceName(f))).map(BlockFace::name).collect(Collectors.joining(", "));
+            throw new IllegalArgumentException("Invalid blockFace, only " + allowed + " are allowed!");
+        }
+    }
+
     private static void requireSide(BlockFace face) {
         if (!SIDES.contains(face)) {
             throw new IllegalArgumentException(
@@ -322,7 +332,8 @@ public final class StateBlockData implements InvocationHandler {
             String property = faceName((BlockFace) args[0]);
             switch (name) {
                 case "hasFace" -> {
-                    return has(property) && value(property).equals("true");
+                    requireFace(property);
+                    return value(property).equals("true");
                 }
                 case "getFace", "getHeight" -> {
                     requireSide((BlockFace) args[0]);
@@ -336,6 +347,7 @@ public final class StateBlockData implements InvocationHandler {
         if (types.length == 2 && types[0] == BlockFace.class) {
             String property = faceName((BlockFace) args[0]);
             if (name.equals("setFace") && types[1] == boolean.class) {
+                requireFace(property);
                 set(property, args[1].toString());
                 return null;
             }

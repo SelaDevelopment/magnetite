@@ -40,9 +40,6 @@ pub(crate) fn bottle_breath(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) -> bool {
     cloud
         .meta
         .set(8, magnetite_protocol::types::MetaValue::Float(radius));
-    if radius < 0.5 {
-        cloud.removed = true;
-    }
     let Some(item) = magnetite_data::registries::ITEM.id("dragon_breath") else {
         return false;
     };

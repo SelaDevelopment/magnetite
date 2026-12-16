@@ -4,6 +4,7 @@ use crate::dimension::{END, chunk_of};
 use crate::game::{Game, GameEntity};
 use magnetite_block::{flags, set_block};
 use magnetite_data::entity_data::end_crystal;
+use magnetite_entity::Gone;
 use magnetite_entity::Vec3;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_nbt::{Compound, Tag};
@@ -536,7 +537,7 @@ impl Game {
                 f.dragon_id = Some(id);
                 f.dragon_killed = false;
                 if !active_portal {
-                    self.discard(id);
+                    self.remove_entity(id, Gone::Quiet);
                     f.dragon_uuid = None;
                     f.dragon_id = None;
                 }
@@ -546,12 +547,6 @@ impl Game {
             f.dragon_killed = false;
         }
         f.dirty = true;
-    }
-
-    fn discard(&mut self, id: i32) {
-        if let Some(e) = self.entities.get_mut(id) {
-            e.removed = true;
-        }
     }
 
     fn find_or_create_dragon(&mut self, f: &mut Fight) {
@@ -967,7 +962,7 @@ impl Game {
                             };
                             self.explode_checked(ex, None, true);
                         }
-                        self.discard(id);
+                        self.remove_entity(id, Gone::Explode);
                     }
                 } else if time >= 80 {
                     self.entity_level_event(3001, above, 0);

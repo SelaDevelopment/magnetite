@@ -124,7 +124,8 @@ impl<P> Entity<P> {
             le::DATA_EFFECT_AMBIENCE_ID.index,
             MetaValue::Boolean(ambient),
         );
-        self.set_shared_flag(5, invisible);
+        let kept = self.plugin.as_ref().is_some_and(|p| p.invisible);
+        self.set_shared_flag(5, invisible || kept);
         self.set_shared_flag(6, glowing);
     }
 

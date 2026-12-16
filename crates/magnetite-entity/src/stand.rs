@@ -1,5 +1,6 @@
 // Armor stand equipment and the vanilla slot rules for putting items on and taking them off.
 
+use crate::Gone;
 use crate::attributes::Attributes;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
@@ -465,7 +466,7 @@ impl<P> Entity<P> {
                 packet,
             });
         }
-        self.discard(fx);
+        self.discard(Gone::Death, fx);
         self.game_event(GameEvent::EntityDie, fx);
         Some(end.drops)
     }

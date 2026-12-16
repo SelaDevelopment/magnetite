@@ -5,6 +5,7 @@ import dev.magnetite.bridge.server.Text;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import net.kyori.adventure.text.Component;
 import org.bukkit.DyeColor;
 import org.bukkit.block.sign.Side;
@@ -37,9 +38,7 @@ final class SignText implements SignSide {
     }
 
     private static void check(int index) {
-        if (index < 0 || index >= LINES) {
-            throw new IndexOutOfBoundsException("Line index " + index);
-        }
+        Objects.checkIndex(index, LINES);
     }
 
     @Override

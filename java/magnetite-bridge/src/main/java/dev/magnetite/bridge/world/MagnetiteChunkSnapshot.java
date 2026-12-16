@@ -176,13 +176,13 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return nibble(1, bx, by, bz);
     }
 
-    // The first free y of the motion blocking heightmap.
+    // The highest block of the motion blocking heightmap.
     @Override
     public int getHighestBlockYAt(int bx, int bz) {
         int[] h = heights;
-        Preconditions.checkState(h != null, "ChunkSnapshot created without height map");
+        Preconditions.checkState(h != null, "ChunkSnapshot created without height map. Please call getSnapshot with includeMaxblocky=true");
         check(bx, minY, bz);
-        return minY + h[(bz << 4) | bx];
+        return minY + h[(bz << 4) | bx] - 1;
     }
 
     @Override
@@ -199,7 +199,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
     // The biome id stored for a block.
     private int biomeId(int bx, int by, int bz) {
         BiomeRuns runs = biomes;
-        Preconditions.checkState(runs != null, "ChunkSnapshot created without biome");
+        Preconditions.checkState(runs != null, "ChunkSnapshot created without biome. Please call getSnapshot with includeBiome=true");
         check(bx, by, bz);
         return runs.get(bx, by, bz);
     }
@@ -247,7 +247,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
     @Override
     public boolean contains(Biome biome) {
         BiomeRuns runs = biomes;
-        Preconditions.checkState(runs != null, "ChunkSnapshot created without biome");
+        Preconditions.checkState(runs != null, "ChunkSnapshot created without biome. Please call getSnapshot with includeBiome=true");
         int want = WorldData.biomeId(biome);
         return want >= 0 && runs.contains(want);
     }

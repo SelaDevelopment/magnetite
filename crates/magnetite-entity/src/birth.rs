@@ -10,6 +10,10 @@ const SPAWNER_KEY: &str = "Paper.FromMobSpawner";
 const TRIAL_KEY: &str = "mm_trial_spawner";
 // Saved key of the place an entity first joined at.
 const ORIGIN_KEY: &str = "Paper.Origin";
+// Saved key of the ticks an entity lived.
+const LIVED_KEY: &str = "Spigot.ticksLived";
+// Saved key of the world of that place.
+const ORIGIN_WORLD_KEY: &str = "mm_origin_world";
 
 macro_rules! reasons {
     ($($variant:ident = $name:literal),* $(,)?) => {
@@ -117,11 +121,25 @@ pub struct Birth {
     pub origin: Option<[f64; 3]>,
     /// World of that place.
     pub origin_dim: Option<u8>,
+    /// Ticks it lived before it was loaded.
+    pub lived: i32,
+}
+
+/// The ticks lived of a save.
+pub fn lived(tag: &Compound) -> i32 {
+    tag.get(LIVED_KEY).and_then(Tag::as_i64).unwrap_or(0) as i32
+}
+
+/// Writes the ticks lived into a save.
+pub fn save_lived(tag: &mut Compound, ticks: i32) {
+    if ticks != 0 {
+        tag.insert(LIVED_KEY.into(), Tag::Int(ticks));
+    }
 }
 
 impl Birth {
-    /// Writes the saved fields.
-    pub(crate) fn save(&self, tag: &mut Compound) {
+    /// Writes the saved fields of an entity in this world.
+    pub(crate) fn save(&self, tag: &mut Compound, dim: u8) {
         if self.reason != SpawnReason::Default {
             spawn_reason(tag, self.reason);
         }
@@ -131,6 +149,10 @@ impl Birth {
         if let Some(at) = self.origin {
             let list = at.iter().map(|&v| Tag::Double(v)).collect();
             tag.insert(ORIGIN_KEY.into(), Tag::List(list));
+            if let Some(from) = self.origin_dim.filter(|&from| from != dim) {
+                let key = magnetite_data::dims::key_of(from);
+                tag.insert(ORIGIN_WORLD_KEY.into(), Tag::from(key));
+            }
         }
     }
 
@@ -164,7 +186,11 @@ impl Birth {
                 _ => None,
             },
             origin,
-            origin_dim: None,
+            origin_dim: tag
+                .get(ORIGIN_WORLD_KEY)
+                .and_then(Tag::as_str)
+                .and_then(magnetite_data::dims::id_of),
+            lived: lived(tag),
         }
     }
 }
@@ -179,21 +205,23 @@ mod tests {
             reason: SpawnReason::Breeding,
             from_spawner: true,
             origin: Some([1.5, 64.0, -3.5]),
+            origin_dim: Some(magnetite_data::dims::NETHER),
             ..Birth::default()
         };
         let mut tag = Compound::new();
-        birth.save(&mut tag);
+        birth.save(&mut tag, magnetite_data::dims::END);
         let back = Birth::load(&tag);
         assert_eq!(back.reason, SpawnReason::Breeding);
         assert!(back.from_spawner);
         assert_eq!(back.origin, birth.origin);
+        assert_eq!(back.origin_dim, birth.origin_dim);
         assert!(!back.asked);
     }
 
     #[test]
     fn an_unknown_birth_saves_nothing() {
         let mut tag = Compound::new();
-        Birth::default().save(&mut tag);
+        Birth::default().save(&mut tag, 0);
         assert!(tag.is_empty());
         assert_eq!(Birth::load(&tag).reason, SpawnReason::Default);
     }

@@ -132,6 +132,9 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
     }
 
     private @Nullable ItemType item() {
+        if (key.getKey().equals("air")) {
+            return Registry.ITEM.get(key);
+        }
         LevelCalls.Facts f = facts();
         NamespacedKey name = f == null ? key : f.item();
         return name == null ? null : Registry.ITEM.get(name);

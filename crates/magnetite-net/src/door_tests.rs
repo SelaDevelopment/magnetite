@@ -81,6 +81,16 @@ impl ConnectionHook for Door {
         Some(HOME)
     }
 
+    fn came_back(&self, _: &Configuring) {}
+
+    fn places(&self) -> bool {
+        false
+    }
+
+    fn place(&self, _: &Configuring) -> Option<Place> {
+        None
+    }
+
     fn answer(&self, _: i32, answer: Answer) {
         let _ = self.cookies.0.try_send(answer);
     }

@@ -155,7 +155,7 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
             let passed = talk.passed.take();
             talk.close(&net).await;
             match done {
-                Ok((joined, done)) => play_phase(&net, r, w, joined, done).await,
+                Ok((joined, done)) => play(&net, r, w, joined, done).await,
                 Err((phase, e)) => {
                     if let Some(caller) = passed {
                         net.lost.push(caller);
@@ -215,10 +215,42 @@ impl Visitor {
     }
 }
 
+// Plays until the connection ends. Plugins may send the player back to configuration in between.
+async fn play(
+    net: &Arc<Net>,
+    mut r: Reader,
+    mut w: Writer,
+    mut joined: Joined,
+    mut done: Configured,
+) -> Result<()> {
+    while let Some(back) = play_phase(net, r, w, &joined, done).await? {
+        (r, w) = (back.reader, back.writer);
+        let mut talk = Talk::open(net);
+        joined.caller.id = talk.id;
+        let again = configure_again(net, &mut r, &mut w, &joined, back.done, &mut talk).await;
+        talk.close(net).await;
+        match again {
+            Ok(settled) => done = settled,
+            Err((phase, e)) => {
+                net.lost.push(joined.caller);
+                return end(&mut r, &mut w, phase, e).await;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Who logged in.
 struct Joined {
     caller: Caller,
     key: Option<ForwardedKey>,
+}
+
+/// A connection that came back from the game.
+struct Back {
+    reader: Reader,
+    writer: Writer,
+    done: Configured,
 }
 
 /// What configuration settled.
@@ -738,7 +770,7 @@ async fn judged<R>(
                 }
                 Step::Order(Order::Kick(reason)) => return Err(kick_with(reason)),
                 // Other orders wait for the configuration.
-                Step::Order(Order::Send(_)) | Step::Done(_) => {}
+                Step::Order(Order::Send(_) | Order::Return) | Step::Done(_) => {}
             },
             done = &mut job => {
                 let Some(Order::Kick(reason)) = talk.waiting() else {
@@ -782,15 +814,49 @@ async fn before_play(
     let done = configuration(net, r, w, rate, &joined, talk)
         .await
         .map_err(|e| (Phase::Config, e))?;
-    if let Some(gate) = net.gate.get().cloned() {
-        let shown = done.shown(&joined);
-        let reason = spawn_blocking(move || gate.enter(&shown)).await;
-        if let Some(reason) = reason.ok().flatten() {
-            // The client already speaks the play protocol.
-            return Err((Phase::Play, kick_with(reason)));
-        }
-    }
+    pass_gate(net, &joined, &done).await?;
     Ok((joined, done))
+}
+
+// Checks a configured connection before its player joins.
+async fn pass_gate(
+    net: &Net,
+    joined: &Joined,
+    done: &Configured,
+) -> Result<(), (Phase, anyhow::Error)> {
+    let Some(gate) = net.gate.get().cloned() else {
+        return Ok(());
+    };
+    let shown = done.shown(joined);
+    let reason = spawn_blocking(move || gate.enter(&shown)).await;
+    match reason.ok().flatten() {
+        // The client already speaks the play protocol.
+        Some(reason) => Err((Phase::Play, kick_with(reason))),
+        None => Ok(()),
+    }
+}
+
+// Configures a player who came back from the game.
+async fn configure_again(
+    net: &Net,
+    r: &mut Reader,
+    w: &mut Writer,
+    joined: &Joined,
+    done: Configured,
+    talk: &mut Talk,
+) -> Result<Configured, (Phase, anyhow::Error)> {
+    let shown = done.shown(joined);
+    net.hook(move |h| h.came_back(&shown)).await;
+    let stage = Stage {
+        task: Task::Idle,
+        rate: RateTracker::new(),
+        done,
+    };
+    let done = settle(net, r, w, joined, talk, stage)
+        .await
+        .map_err(|e| (Phase::Config, e))?;
+    pass_gate(net, joined, &done).await?;
+    Ok(done)
 }
 
 fn core_pack() -> KnownPack {
@@ -966,6 +1032,8 @@ fn default_info() -> ClientInformation {
 /// The configuration task that has to finish next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Task {
+    // Plugins have the connection for themselves.
+    Idle,
     Registries,
     Conduct,
     Pack,
@@ -976,6 +1044,7 @@ enum Task {
 impl Task {
     fn id(self) -> &'static str {
         match self {
+            Self::Idle => "null",
             Self::Registries => "synchronize_registries",
             Self::Conduct => "server_code_of_conduct",
             Self::Pack => "server_resource_pack",
@@ -1031,16 +1100,22 @@ impl KeepAlive {
     }
 }
 
+/// How far a configuration came.
+struct Stage {
+    task: Task,
+    rate: RateTracker,
+    done: Configured,
+}
+
 async fn configuration(
     net: &Net,
     r: &mut Reader,
     w: &mut Writer,
-    mut rate: RateTracker,
+    rate: RateTracker,
     joined: &Joined,
     talk: &mut Talk,
 ) -> Result<Configured> {
-    use magnetite_data::packets::configuration::serverbound as sb;
-    let mut done = Configured {
+    let done = Configured {
         info: default_info(),
         brand: String::new(),
         latency: 0,
@@ -1068,11 +1143,33 @@ async fn configuration(
         packs: vec![core_pack()],
     });
     w.flush().await?;
-    let mut task = Task::Registries;
+    let stage = Stage {
+        task: Task::Registries,
+        rate,
+        done,
+    };
+    settle(net, r, w, joined, talk, stage).await
+}
+
+// Runs the configuration until the client wants to play.
+async fn settle(
+    net: &Net,
+    r: &mut Reader,
+    w: &mut Writer,
+    joined: &Joined,
+    talk: &mut Talk,
+    stage: Stage,
+) -> Result<Configured> {
+    use magnetite_data::packets::configuration::serverbound as sb;
+    let Stage {
+        mut task,
+        mut rate,
+        mut done,
+    } = stage;
     let mut keep = KeepAlive {
         sent: Instant::now(),
         pending: None,
-        latency: 0,
+        latency: done.latency,
     };
     let mut last_read = Instant::now();
     let mut second = tokio::time::interval(Duration::from_secs(1));
@@ -1096,6 +1193,10 @@ async fn configuration(
                     Step::Order(Order::Kick(reason)) => return Err(kick_with(reason)),
                     // The client already waits for play packets.
                     Step::Order(_) if task == Task::Join => {}
+                    Step::Order(Order::Return) if task == Task::Idle => {
+                        task = return_to_world(net, w, joined, &done, talk);
+                    }
+                    Step::Order(Order::Return) => {}
                     Step::Order(Order::Send(packet)) => w.push_raw(&packet),
                     Step::Order(Order::AskCookie(key)) => {
                         talk.ask(&key);
@@ -1244,6 +1345,21 @@ fn start_plugins(
     Task::Join
 }
 
+// Settles where a player who came back enters and lets the client play.
+fn return_to_world(
+    net: &Net,
+    w: &mut Writer,
+    joined: &Joined,
+    done: &Configured,
+    talk: &mut Talk,
+) -> Task {
+    if talk.place(net, || done.shown(joined)) {
+        return Task::Plugins;
+    }
+    w.push(&FinishConfigurationOut);
+    Task::Join
+}
+
 /// Resource pack answer of a client that declined the pack.
 const PACK_DECLINED: i32 = 1;
 /// Resource pack answer of a client that accepted the pack.
@@ -1266,25 +1382,55 @@ fn read_brand(data: &[u8]) -> String {
     magnetite_protocol::read_string(&mut r, 128).unwrap_or_default()
 }
 
+/// What the writer does after a message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+    More,
+    Close,
+    Leave,
+}
+
+fn put(m: Out, w: &mut Writer) -> After {
+    match m {
+        Out::Packet(b) => w.push_arc(&b),
+        Out::Batch(b) => w.push_batch(&b),
+        Out::Burst(b) => b.for_each(|frame, shared| match shared {
+            Some(p) => w.push_arc(p),
+            None => w.push_raw(frame),
+        }),
+        Out::Close(b) => {
+            w.push_raw(&b);
+            return After::Close;
+        }
+        Out::Leave(b) => {
+            w.push_raw(&b);
+            return After::Leave;
+        }
+    }
+    After::More
+}
+
+// Runs a player in the game. Returns the connection when the player goes back to configuration.
 async fn play_phase(
     net: &Arc<Net>,
     mut r: Reader,
     mut w: Writer,
-    joined: Joined,
+    joined: &Joined,
     done: Configured,
-) -> Result<()> {
+) -> Result<Option<Back>> {
     let Configured {
         info,
         brand,
         latency,
         place,
     } = done;
-    let caller = joined.caller;
+    let mut settings = info.clone();
+    let caller = joined.caller.clone();
     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
     // A pipeline that hooked the handshake learns that play packets follow.
     w.enter_play();
     let mut chat = ChatState::new(caller.profile.id);
-    if let Some(key) = joined.key {
+    if let Some(key) = joined.key.clone() {
         chat.set_forwarded_key(key);
     }
     let link = Arc::new(Link {
@@ -1292,6 +1438,8 @@ async fn play_phase(
         inbound: Default::default(),
         out: tx,
         closed: AtomicBool::new(false),
+        leaving: AtomicBool::new(false),
+        left: Default::default(),
         keepalive_ack: AtomicI64::new(0),
         latency: AtomicI32::new(latency),
         chunk_rate: AtomicU32::new(9.0f32.to_bits()),
@@ -1308,6 +1456,7 @@ async fn play_phase(
         quit_reason: std::sync::atomic::AtomicU8::new(0),
         kicks: net.kicks.clone(),
         entity_id: AtomicI32::new(-1),
+        last_action: parking_lot::Mutex::new(Instant::now()),
         transferred: caller.transferred,
         cookie_wait: parking_lot::Mutex::default(),
         cookies: parking_lot::Mutex::default(),
@@ -1324,36 +1473,29 @@ async fn play_phase(
     });
 
     let writer_link = link.clone();
-    tokio::spawn(async move {
+    let writer = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
             // A plugin hooked the passive channel.
             if let Some((wire, down)) = writer_link.late.take_writer() {
                 let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
                 tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
             }
-            let mut close = false;
-            let mut handle = |m: Out, w: &mut Writer| match m {
-                Out::Packet(b) => w.push_arc(&b),
-                Out::Batch(b) => w.push_batch(&b),
-                Out::Burst(b) => b.for_each(|frame, shared| match shared {
-                    Some(p) => w.push_arc(p),
-                    None => w.push_raw(frame),
-                }),
-                Out::Close(b) => {
-                    w.push_raw(&b);
-                    close = true;
-                }
-            };
-            handle(msg, &mut w);
-            while let Ok(m) = rx.try_recv() {
-                handle(m, &mut w);
+            let mut after = put(msg, &mut w);
+            while after == After::More
+                && let Ok(m) = rx.try_recv()
+            {
+                after = put(m, &mut w);
             }
-            if w.flush().await.is_err() || close {
+            if w.flush().await.is_err() || after == After::Close {
                 break;
+            }
+            if after == After::Leave {
+                return Some(w);
             }
         }
         w.shutdown().await;
         writer_link.close();
+        None
     });
 
     let result = async {
@@ -1375,21 +1517,22 @@ async fn play_phase(
                     // Vanilla leaves players alone while the credits roll.
                     let secs = net.idle_timeout_secs.load(Ordering::Relaxed);
                     if secs > 0
+                        && !link.is_leaving()
                         && !link.won_game.load(Ordering::Relaxed)
-                        && activity.idle() > Duration::from_secs(secs as u64)
+                        && link.idle() > Duration::from_secs(secs as u64)
                     {
                         let reason = Component::translate("multiplayer.disconnect.idling", vec![]);
                         if link.expel(reason, "IDLING") {
-                            return Ok(());
+                            return Ok(false);
                         }
-                        activity.last = Instant::now();
+                        link.acted();
                     }
                     // A silent client is dropped without a reason.
                     if last_read.elapsed() >= READ_TIMEOUT {
                         return Err(timed_out());
                     }
-                    if link.is_closed() {
-                        return Ok(());
+                    if link.is_closed() && !link.is_leaving() {
+                        return Ok(false);
                     }
                     continue;
                 }
@@ -1412,13 +1555,26 @@ async fn play_phase(
                     }
                 }
             }
+            if id == magnetite_data::packets::play::serverbound::CONFIGURATION_ACKNOWLEDGED {
+                let _: play::ConfigurationAcknowledged = decode_exact(&body)?;
+                if link.is_leaving() {
+                    return Ok(true);
+                }
+                return Err(illegal_state(
+                    "Client acknowledged config, but none was requested",
+                ));
+            }
+            // The player is out of the game already.
+            if link.is_leaving() {
+                continue;
+            }
             if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
                 tracing::warn!("{} exceeded rate-limit", link.profile.name);
                 link.disconnect(Component::translate(
                     "disconnect.exceeded_packet_rate",
                     vec![],
                 ));
-                return Ok(());
+                return Ok(false);
             }
             // A cookie the server asked for is an answer.
             if id == magnetite_data::packets::play::serverbound::COOKIE_RESPONSE
@@ -1442,7 +1598,7 @@ async fn play_phase(
                         "RESOURCE_PACK_REJECTION",
                     )
                 {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
             if handle_chat(net, &link, id, &body)? {
@@ -1450,12 +1606,14 @@ async fn play_phase(
                 use magnetite_data::packets::play::serverbound as sb;
                 let hidden = link.chat_visibility.load(Ordering::Relaxed) == 2;
                 if id == sb::CHAT_COMMAND_SIGNED || (id == sb::CHAT && !hidden) {
-                    activity.last = Instant::now();
+                    link.acted();
                 }
                 continue;
             }
             let packet = play::Inbound::decode(id, &body)?;
-            activity.note(&packet);
+            if activity.note(&packet) {
+                link.acted();
+            }
             if activity.respawned {
                 activity.respawned = false;
                 link.won_game.store(false, Ordering::Relaxed);
@@ -1464,22 +1622,22 @@ async fn play_phase(
                 play::Inbound::Chat(c) => {
                     if illegal_chat(&c.message) {
                         if link.expel(illegal_reason(), ILLEGAL) {
-                            return Ok(());
+                            return Ok(false);
                         }
                         continue;
                     }
                     if chat_hidden(&link) {
                         continue;
                     }
-                    activity.last = Instant::now();
+                    link.acted();
                     if spammed(net, &link, false) {
-                        return Ok(());
+                        return Ok(false);
                     }
                 }
                 play::Inbound::ChatCommand(c) => {
                     if illegal_chat(c) {
                         if link.expel(illegal_reason(), ILLEGAL) {
-                            return Ok(());
+                            return Ok(false);
                         }
                         continue;
                     }
@@ -1488,7 +1646,7 @@ async fn play_phase(
                         continue;
                     }
                     if spammed(net, &link, true) {
-                        return Ok(());
+                        return Ok(false);
                     }
                 }
                 play::Inbound::ClientInformation(i) => {
@@ -1500,6 +1658,7 @@ async fn play_phase(
                         .store(i.text_filtering, Ordering::Relaxed);
                     link.client_view
                         .store(i32::from(i.view_distance), Ordering::Relaxed);
+                    settings = i.clone();
                 }
                 _ => {}
             }
@@ -1530,13 +1689,39 @@ async fn play_phase(
                 }
                 p => link.inbound.push(p),
             }
-            if link.is_closed() {
-                return Ok::<_, anyhow::Error>(());
+            if link.is_closed() && !link.is_leaving() {
+                return Ok::<_, anyhow::Error>(false);
             }
         }
     }
     .await;
+    if matches!(result, Ok(true))
+        && let Ok(Some(mut w)) = writer.await
+        && timeout(READ_TIMEOUT, link.left.notified()).await.is_ok()
+    {
+        if let Some((wire, down)) = link.late.take_writer() {
+            let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
+            tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
+        }
+        if let Some((wire, up)) = link.late.take_reader() {
+            r.hook_late(wire, up);
+        }
+        let done = Configured {
+            info: settings,
+            brand: link.brand.lock().clone(),
+            latency: link.latency.load(Ordering::Relaxed),
+            place: None,
+        };
+        return Ok(Some(Back {
+            reader: r,
+            writer: w,
+            done,
+        }));
+    }
     link.late.abandon();
+    if link.is_leaving() {
+        net.lost.push(joined.caller.clone());
+    }
     let mut kicked = link.is_closed();
     if let Err(e) = &result {
         use std::io::ErrorKind;
@@ -1561,7 +1746,7 @@ async fn play_phase(
     if kicked {
         linger(&mut r).await;
     }
-    result
+    result.map(|_| None)
 }
 
 // Stores the answer to a cookie request. False when nobody asked for that key.
@@ -1637,7 +1822,6 @@ impl RateTracker {
 
 /// Time of the last player action for the idle timeout.
 struct Activity {
-    last: Instant,
     pos: Option<[f64; 3]>,
     vehicle: Option<[f64; 3]>,
     // The client asked to respawn.
@@ -1647,15 +1831,10 @@ struct Activity {
 impl Activity {
     fn new() -> Self {
         Self {
-            last: Instant::now(),
             pos: None,
             vehicle: None,
             respawned: false,
         }
-    }
-
-    fn idle(&self) -> Duration {
-        self.last.elapsed()
     }
 
     // Movement counts past the vanilla threshold.
@@ -1668,10 +1847,11 @@ impl Activity {
         far
     }
 
-    fn note(&mut self, p: &play::Inbound) {
+    // True when the packet counts as an action.
+    fn note(&mut self, p: &play::Inbound) -> bool {
         use magnetite_data::packets::play::serverbound as sb;
         use play::Inbound as I;
-        let active = match p {
+        match p {
             I::Move(m) => m.pos.is_some_and(|pos| Self::moved(&mut self.pos, pos)),
             // A teleport moves the player without counting.
             I::AcceptTeleportation(t) => {
@@ -1704,9 +1884,6 @@ impl Activity {
                 _ => false,
             },
             _ => false,
-        };
-        if active {
-            self.last = Instant::now();
         }
     }
 }
@@ -2046,12 +2223,9 @@ mod tests {
     #[test]
     fn idle_ignores_housekeeping() {
         let mut a = Activity::new();
-        a.last -= Duration::from_secs(100);
-        a.note(&play::Inbound::KeepAlive(1));
-        a.note(&play::Inbound::ClientTickEnd);
-        assert!(a.idle() >= Duration::from_secs(100));
-        a.note(&play::Inbound::Punch);
-        assert!(a.idle() < Duration::from_secs(1));
+        assert!(!a.note(&play::Inbound::KeepAlive(1)));
+        assert!(!a.note(&play::Inbound::ClientTickEnd));
+        assert!(a.note(&play::Inbound::Punch));
     }
 
     #[test]
@@ -2064,17 +2238,13 @@ mod tests {
                 horizontal_collision: false,
             })
         };
-        let stale = |a: &mut Activity| a.last -= Duration::from_secs(100);
-        let idle = |a: &Activity| a.idle() >= Duration::from_secs(100);
         let mut a = Activity::new();
         a.note(&mv(Some([0.5, 64.0, 0.5]), None));
-        stale(&mut a);
         // Turning on the spot and tiny steps do not count.
-        a.note(&mv(None, Some([90.0, 10.0])));
-        a.note(&mv(Some([0.501, 64.0, 0.5]), Some([0.0, 0.0])));
-        assert!(idle(&a));
+        assert!(!a.note(&mv(None, Some([90.0, 10.0]))));
+        assert!(!a.note(&mv(Some([0.501, 64.0, 0.5]), Some([0.0, 0.0]))));
         // The position after a teleport is a new start.
-        a.note(&play::Inbound::AcceptTeleportation(
+        assert!(!a.note(&play::Inbound::AcceptTeleportation(
             play::AcceptTeleportation {
                 id: 1,
                 x: 100.0,
@@ -2083,25 +2253,25 @@ mod tests {
                 yaw: 0.0,
                 pitch: 0.0,
             },
-        ));
-        a.note(&mv(Some([100.0, 70.0, 100.0]), None));
-        assert!(idle(&a));
-        a.note(&mv(Some([100.2, 70.0, 100.0]), None));
-        assert!(!idle(&a));
-        stale(&mut a);
-        a.note(&play::Inbound::SetCarriedItem(play::SetCarriedItem {
-            slot: 12,
-        }));
-        a.note(&play::Inbound::CommandSuggestion(play::CommandSuggestion {
-            id: 1,
-            command: "/he".into(),
-        }));
-        assert!(idle(&a));
-        a.note(&play::Inbound::Other(
+        )));
+        assert!(!a.note(&mv(Some([100.0, 70.0, 100.0]), None)));
+        assert!(a.note(&mv(Some([100.2, 70.0, 100.0]), None)));
+        assert!(
+            !a.note(&play::Inbound::SetCarriedItem(play::SetCarriedItem {
+                slot: 12,
+            }))
+        );
+        assert!(
+            !a.note(&play::Inbound::CommandSuggestion(play::CommandSuggestion {
+                id: 1,
+                command: "/he".into(),
+            }))
+        );
+        assert!(a.note(&play::Inbound::Other(
             magnetite_data::packets::play::serverbound::CLIENT_COMMAND,
             vec![0],
-        ));
-        assert!(!idle(&a) && a.respawned);
+        )));
+        assert!(a.respawned);
     }
 
     #[test]
@@ -2154,7 +2324,9 @@ mod tests {
         listen_compressed(None).await
     }
 
-    async fn listen_compressed(compression_threshold: Option<usize>) -> (Arc<Net>, SocketAddr) {
+    pub(super) async fn listen_compressed(
+        compression_threshold: Option<usize>,
+    ) -> (Arc<Net>, SocketAddr) {
         let net = Net::new(
             crate::NetConfig {
                 bind: "127.0.0.1:0".parse().unwrap(),
@@ -2342,7 +2514,7 @@ mod tests {
     }
 
     // A pipeline that passes every frame on as it is.
-    struct Pass;
+    pub(super) struct Pass;
 
     impl crate::Pipelines for Pass {
         fn open(&self, id: u64, _: SocketAddr, _: SocketAddr) -> bool {
@@ -2577,6 +2749,16 @@ mod tests {
             Some(HOME)
         }
 
+        fn came_back(&self, _: &Configuring) {}
+
+        fn places(&self) -> bool {
+            false
+        }
+
+        fn place(&self, _: &Configuring) -> Option<Place> {
+            None
+        }
+
         fn answer(&self, _: i32, answer: Answer) {
             self.heard.lock().push(answer);
             self.news.notify_all();
@@ -2653,3 +2835,7 @@ mod tests {
 #[cfg(test)]
 #[path = "door_tests.rs"]
 mod door_tests;
+
+#[cfg(test)]
+#[path = "back_tests.rs"]
+mod back_tests;

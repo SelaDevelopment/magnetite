@@ -1,9 +1,7 @@
 // Item stack helpers, components, durability, enchantments and tags.
 
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
-use magnetite_protocol::types::{
-    ComponentValue, HolderIdSet, ItemStack, Tool as ToolComponent, TypedComponent,
-};
+use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack, Tool as ToolComponent};
 use serde_json::Value;
 use std::sync::{Arc, OnceLock};
 
@@ -77,14 +75,7 @@ pub fn set_component(stack: &mut ItemStack, name: &str, value: ComponentValue) {
     if id < 0 {
         return;
     }
-    stack.components.removed.retain(|&r| r != id);
-    match stack.components.added.iter_mut().find(|c| c.kind == id) {
-        Some(c) => c.value = value,
-        None => stack
-            .components
-            .added
-            .push(TypedComponent { kind: id, value }),
-    }
+    magnetite_entity::put_component(stack, id, value);
 }
 
 /// Current damage of a stack.

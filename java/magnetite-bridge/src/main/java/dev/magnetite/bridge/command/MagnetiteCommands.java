@@ -278,7 +278,7 @@ public final class MagnetiteCommands implements Commands {
             @Nullable String description, boolean override) {
         String label = node.getLiteral();
         CommandNode<CommandSourceStack> existing = dispatcher.getRoot().getChild(label);
-        Command bukkit = map.getKnownCommands().get(label);
+        Command bukkit = VanillaCommand.notVanilla(map.getKnownCommands().get(label));
         boolean taken = (existing != null && owned.containsKey(existing))
                 || (bukkit != null && !(bukkit instanceof BrigadierCommand));
         if (taken && !override) {
@@ -343,7 +343,7 @@ public final class MagnetiteCommands implements Commands {
         }
         for (Map.Entry<String, Command> entry : new HashMap<>(map.getKnownCommands()).entrySet()) {
             Command command = entry.getValue();
-            if (!(command instanceof BrigadierCommand) && announced.put(entry.getKey(), command) != command) {
+            if (!(command instanceof BrigadierCommand) && !(command instanceof VanillaCommand) && announced.put(entry.getKey(), command) != command) {
                 announce(entry.getKey(), command);
             }
         }
@@ -430,7 +430,7 @@ public final class MagnetiteCommands implements Commands {
         copies.put(dispatcher.getRoot(), root);
         Map<String, Command> known = map.getKnownCommands();
         for (String label : labels) {
-            Command command = known.get(label);
+            Command command = VanillaCommand.notVanilla(known.get(label));
             CommandNode<CommandSourceStack> node;
             if (hasNodes(label, command)) {
                 CommandNode<CommandSourceStack> real = dispatcher.getRoot().getChild(label);
@@ -497,6 +497,9 @@ public final class MagnetiteCommands implements Commands {
         List<String> bukkit = new ArrayList<>();
         List<String> brigadier = new ArrayList<>();
         for (Map.Entry<String, Command> e : map.getKnownCommands().entrySet()) {
+            if (e.getValue() instanceof VanillaCommand) {
+                continue;
+            }
             (hasNodes(e.getKey(), e.getValue()) ? brigadier : bukkit).add(e.getKey());
         }
         byte[] nodes;

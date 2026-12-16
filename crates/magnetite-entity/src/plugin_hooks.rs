@@ -392,6 +392,14 @@ pub mod ids {
         FILLED = 341;
         /// The game mode of a player is about to change.
         GAME_MODE = 342;
+        /// An old chunk loses a block entity of a type that no longer exists.
+        BLOCK_ENTITY_LOST = 343;
+        /// A loot container is about to fill again.
+        LOOT_REPLENISH = 344;
+        /// A player came back to configuration from the game.
+        RECONFIGURE = 345;
+        /// An entity goes away for a reason.
+        ENTITY_REMOVE = 346;
     }
 
     /// A block spreads to another block.

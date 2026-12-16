@@ -1,18 +1,8 @@
-# Events that do not fire yet
+# Events that never fire
 
-Plugins can listen to these events without an error, but Magnetite never sends them. The other events are connected, but not each of them has been checked for every cause yet.
+Magnetite connects every event that Paper sends, but not each of them has been checked for every cause yet.
 
-A plugin that loads without errors and still misses a feature often waits for one of these.
-
-## Still to do
-
-| Event | What is missing |
-|---|---|
-| `AsyncServerDataFixerRemoveBlockEntityEvent` | Old block data that Minecraft no longer uses is removed without telling plugins. |
-| `LootableInventoryReplenishEvent` | There is no option to refill loot containers. Paper has one that is off by default. |
-| `PlayerConnectionReconfigureEvent` | A player cannot go back to the configuration phase yet. |
-
-## Not sent by Paper either
+The events below are part of the API too. Paper never sends them either, so a plugin can listen to them without an error and hears nothing on both servers.
 
 | Event | Why |
 |---|---|

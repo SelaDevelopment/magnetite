@@ -324,7 +324,7 @@ impl Level for World {
             })
             .collect()
     }
-    fn discard_entity(&mut self, id: i32) {
+    fn discard_entity(&mut self, id: i32, _: magnetite_entity::Gone) {
         self.ents.retain(|e| e.id != id);
     }
 }

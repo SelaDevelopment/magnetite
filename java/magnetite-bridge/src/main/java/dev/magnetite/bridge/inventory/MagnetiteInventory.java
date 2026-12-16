@@ -11,6 +11,8 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.AbstractNautilus;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
@@ -28,7 +30,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
     private final @Nullable Block block;
     private final boolean custom;
     private volatile @Nullable PluginMenu menu;
-    // The block an ender chest is open from.
+    // The block the menu of these slots opened at.
     private volatile @Nullable Block lid;
     private Component title = Component.empty();
 
@@ -48,6 +50,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
         this.holder = holder;
         this.block = null;
         this.title = title != null ? title : type.defaultTitle();
+        limit();
     }
 
     MagnetiteInventory(@Nullable InventoryHolder holder, InventoryType type, SlotStore store) {
@@ -56,6 +59,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
         this.holder = holder;
         this.block = null;
         this.custom = false;
+        limit();
     }
 
     /** Creates the inventory of a block whose state is only read when asked for. */
@@ -65,6 +69,41 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
         this.holder = null;
         this.block = block;
         this.custom = false;
+        limit();
+    }
+
+    /** Creates the slots of a menu that only a plugin looks at. */
+    public static MagnetiteInventory menu(InventoryType type, int size) {
+        return new MagnetiteInventory((InventoryHolder) null, type, new SlotStore(size));
+    }
+
+    // Containers for one item per slot and menus that keep the result apart.
+    private void limit() {
+        if (type == InventoryType.LECTERN || type == InventoryType.CHISELED_BOOKSHELF
+                || type == InventoryType.BEACON && !custom) {
+            store.maxStack(1);
+        }
+        boolean result = switch (type) {
+            case ANVIL, GRINDSTONE, LOOM, CARTOGRAPHY, SMITHING, STONECUTTER -> !custom;
+            default -> false;
+        };
+        if (result) {
+            store.counted(store.size() - 1);
+        }
+    }
+
+    // Crafting grids list empty slots as air.
+    private boolean grid() {
+        return !custom && (type == InventoryType.CRAFTING || type == InventoryType.WORKBENCH);
+    }
+
+    // True for containers that answer nothing past their last slot.
+    private boolean openEnded() {
+        return switch (type) {
+            case LECTERN, DECORATED_POT, JUKEBOX, CRAFTING -> true;
+            case WORKBENCH, ANVIL, GRINDSTONE, LOOM, CARTOGRAPHY, SMITHING, STONECUTTER, ENCHANTING, BEACON -> !custom;
+            default -> holder instanceof AbstractHorse || holder instanceof AbstractNautilus;
+        };
     }
 
     @Override
@@ -119,7 +158,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
 
     @Override
     public @Nullable ItemStack getItem(int index) {
-        return store.get(index);
+        return index >= store.size() && openEnded() ? null : store.get(index);
     }
 
     @Override
@@ -129,7 +168,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
 
     @Override
     public HashMap<Integer, ItemStack> addItem(ItemStack... items) {
-        return store.add(store.size(), items);
+        return store.add(store.counted(), items);
     }
 
     @Override
@@ -144,7 +183,11 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
 
     @Override
     public @Nullable ItemStack[] getContents() {
-        return store.contents(0, store.size());
+        ItemStack[] out = store.contents(0, store.counted());
+        for (int i = 0; grid() && i < out.length; i++) {
+            out[i] = out[i] == null ? ItemStack.empty() : out[i];
+        }
+        return out;
     }
 
     @Override
@@ -209,7 +252,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
 
     @Override
     public int firstEmpty() {
-        return store.firstEmpty(store.size());
+        return grid() ? -1 : store.firstEmpty(store.counted());
     }
 
     @Override
@@ -259,6 +302,7 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
         if (place != null) {
             out.addAll(MenuViews.viewersOf(place));
         }
+        out.addAll(store.watchers());
         return out;
     }
 
@@ -287,22 +331,19 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
         return store.iterator(index < 0 ? index + store.size() + 1 : index);
     }
 
-    /** Sets the block an ender chest is open from. */
+    /** Sets the block the menu of these slots opened at. */
     public void openedFrom(@Nullable Block from) {
         lid = from;
     }
 
     @Override
     public @Nullable Location getLocation() {
-        // An inventory a plugin made is nowhere.
-        if (menu != null) {
-            return null;
-        }
-        Block at = type == InventoryType.ENDER_CHEST ? lid : block;
+        Block at = lid != null ? lid : block;
         if (at != null) {
             return at.getLocation();
         }
-        if (type == InventoryType.ENDER_CHEST) {
+        // An inventory a plugin made is nowhere.
+        if (custom || type == InventoryType.ENDER_CHEST) {
             return null;
         }
         return switch (holder) {

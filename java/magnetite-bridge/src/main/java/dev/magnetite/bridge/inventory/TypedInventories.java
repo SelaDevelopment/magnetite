@@ -17,6 +17,10 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.SmithingRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.SmithingTrimRecipe;
 import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.view.AnvilView;
 import org.jspecify.annotations.Nullable;
@@ -73,6 +77,11 @@ final class TypedInventories {
             }
             if (special(name, a)) {
                 return answer(name, a);
+            }
+            // The result slot of a crafter isn't part of its contents.
+            if (base.getType() == InventoryType.CRAFTER && a.length == 0
+                    && (name.equals("getContents") || name.equals("getStorageContents"))) {
+                return Arrays.copyOf(base.getContents(), 9);
             }
             if (method.getDeclaringClass().isInstance(base)) {
                 try {
@@ -136,7 +145,11 @@ final class TypedInventories {
             switch (name) {
                 case "getMatrix" -> {
                     ItemStack[] all = base.getContents();
-                    return Arrays.copyOfRange(all, 1, Math.min(all.length, 10));
+                    ItemStack[] grid = Arrays.copyOfRange(all, 1, Math.min(all.length, 10));
+                    for (int i = 0; i < grid.length; i++) {
+                        grid[i] = grid[i] == null || grid[i].isEmpty() ? null : grid[i];
+                    }
+                    return grid;
                 }
                 case "setMatrix" -> {
                     ItemStack[] m = (ItemStack[]) a[0];
@@ -215,6 +228,9 @@ final class TypedInventories {
 
     // The recipe of the items in a crafting grid.
     private static @Nullable Recipe recipe(Inventory grid) {
+        if (grid.getType() == InventoryType.SMITHING) {
+            return smithing(grid);
+        }
         ItemStack[] cells = new ItemStack[9];
         int wide = grid.getSize() > 5 ? 3 : 2;
         for (int i = 0; i < wide * wide; i++) {
@@ -222,6 +238,39 @@ final class TypedInventories {
         }
         List<World> worlds = Bukkit.getWorlds();
         return worlds.isEmpty() ? null : Bukkit.getCraftingRecipe(cells, worlds.getFirst());
+    }
+
+    // The smithing recipe that takes the three inputs.
+    private static @Nullable Recipe smithing(Inventory table) {
+        ItemStack result = table.getItem(3);
+        if (result == null || result.isEmpty()) {
+            return null;
+        }
+        Iterator<Recipe> it = Bukkit.recipeIterator();
+        while (it.hasNext()) {
+            if (it.next() instanceof SmithingRecipe r && takes(r.getBase(), table.getItem(1))
+                    && takes(r.getAddition(), table.getItem(2)) && takes(template(r), table.getItem(0))) {
+                return r;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable RecipeChoice template(SmithingRecipe recipe) {
+        return switch (recipe) {
+            case SmithingTransformRecipe r -> r.getTemplate();
+            case SmithingTrimRecipe r -> r.getTemplate();
+            default -> null;
+        };
+    }
+
+    // True when a choice takes an item. No choice takes only an empty slot.
+    private static boolean takes(@Nullable RecipeChoice choice, @Nullable ItemStack item) {
+        boolean empty = item == null || item.isEmpty();
+        if (choice == null || choice == RecipeChoice.empty()) {
+            return empty;
+        }
+        return !empty && choice.test(item);
     }
 
     // True when a cooking recipe of the furnace kind takes the item.

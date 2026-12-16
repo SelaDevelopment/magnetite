@@ -3,6 +3,7 @@ package io.papermc.paper.datacomponent.item;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.base.Preconditions;
+import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
 import io.papermc.paper.block.BlockPredicate;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
@@ -1332,7 +1333,7 @@ final class ItemComponentValues {
 
         @Override
         public CompletableFuture<PlayerProfile> resolve() {
-            PlayerProfile profile = Bukkit.createProfile(uuid, name);
+            PlayerProfile profile = MagnetitePlayerProfile.loose(uuid, name);
             profile.setProperties(properties);
             if (!dynamic()) {
                 return CompletableFuture.completedFuture(profile);

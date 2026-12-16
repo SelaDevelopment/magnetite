@@ -97,10 +97,10 @@ pub(crate) struct ViewGrid {
 }
 
 impl ViewGrid {
-    /// Grid of view ids by center.
+    /// Grid of view ids by center and reach.
     pub fn new(key: (u64, u8), views: impl IntoIterator<Item = (i32, ChunkPos, i32)>) -> Self {
         let views: Vec<(i32, ChunkPos, i32)> = views.into_iter().collect();
-        // Cells as wide as the largest view distance keep every viewer in the eight cells around.
+        // Cells as wide as the largest reach keep every viewer in the eight cells around.
         let cell = views.iter().map(|v| v.2).max().unwrap_or(1).max(1);
         let mut cells: HashMap<(i32, i32), Vec<i32>> = HashMap::new();
         for (id, c, _) in views {
@@ -178,11 +178,14 @@ impl crate::game::Game {
             let mut grid = self.view_grid.lock();
             let key = (self.tick, dim);
             if grid.as_ref().is_none_or(|g| g.key != key) {
-                let views = self
-                    .views
-                    .iter()
-                    .filter(|(_, v)| v.dim == dim)
-                    .filter_map(|(&id, v)| v.center().map(|c| (id, c, v.view_distance())));
+                let views =
+                    self.views
+                        .iter()
+                        .filter(|(_, v)| v.dim == dim)
+                        .filter_map(|(&id, v)| {
+                            v.center()
+                                .map(|c| (id, c, crate::view::chunk_reach(v.view_distance())))
+                        });
                 *grid = Some(ViewGrid::new(key, views));
             }
             grid.as_ref().map(|g| g.candidates(p)).unwrap_or_default()

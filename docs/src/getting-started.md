@@ -125,6 +125,15 @@ jvm_args = ["-Xmx2G", "-XX:+UseZGC"]
 [commands]
 ping = true
 
+[loot]
+auto_replenish = false
+refresh_min = "12h"
+refresh_max = "2d"
+max_refills = -1
+reset_seed_on_fill = true
+restrict_player_reloot = true
+restrict_player_reloot_time = "disabled"
+
 [proxy]
 mode = "none"
 secret = ""
@@ -147,6 +156,12 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | libraries_dir | libraries | Bridge jars |
 | jvm_args | Xmx2G, ZGC | JVM options |
 | commands.ping | true | Offer /ping to every player |
+| loot.auto_replenish | false | Chests and other containers with a loot table fill again after a while |
+| loot.refresh_min, loot.refresh_max | 12h, 2d | Shortest and longest wait for a refill, with s, m, h or d |
+| loot.max_refills | -1 | Most fills of one container, -1 for no limit |
+| loot.reset_seed_on_fill | true | Every fill rolls new loot |
+| loot.restrict_player_reloot | true | A player loots a container only once |
+| loot.restrict_player_reloot_time | disabled | Wait until the same player may loot it again |
 | proxy.mode | none | none, velocity or bungeecord |
 | proxy.secret | empty | Velocity forwarding secret |
 | proxy.secret_file | empty | File holding the secret, used when secret is empty |

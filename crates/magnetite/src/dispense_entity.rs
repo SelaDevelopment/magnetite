@@ -6,6 +6,7 @@ use magnetite_command::GameMode;
 use magnetite_data::entity_data::{
     abstract_chested_horse, abstract_horse, armor_stand, bogged, snow_golem, sulfur_cube,
 };
+use magnetite_entity::Gone;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::mob::equip;
 use magnetite_entity::{
@@ -647,7 +648,7 @@ pub(crate) fn tick_fuses(game: &mut Game) {
             magnetite_entity::ExplosionInteraction::None
         };
         let allowed = rules.bool(magnetite_command::rules::id::TNT_EXPLODES);
-        game.remove_entity(id);
+        game.remove_entity(id, Gone::Explode);
         if allowed {
             game.explode(magnetite_entity::Explosion {
                 pos: at,

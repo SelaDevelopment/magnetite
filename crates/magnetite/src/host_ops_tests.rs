@@ -3,6 +3,7 @@
 use super::{op, reach};
 use crate::game::test_server::TestServer;
 use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::ChunkPos;
 
@@ -220,4 +221,45 @@ fn a_chest_minecart_rolls_on_slots_only() {
     let rolled = ask(&s, 2);
     assert!(rolled > 0 && !held(&s));
     assert_eq!(ask(&s, 0), rolled);
+}
+
+// The data of an entity as a plugin reads it.
+fn data(s: &TestServer, id: i32, any: bool) -> Option<(String, Compound)> {
+    let mut w = WireWriter::new();
+    w.int(id);
+    if any {
+        w.int(1);
+    }
+    let out = call(s, op::MOB_DATA, w).ok()?;
+    let mut r = WireReader::new(&out);
+    let kind = r.str()?.to_owned();
+    let mut saved = r.bytes()?;
+    let tag = magnetite_nbt::read_network(&mut saved).ok()??;
+    Some((kind, tag.as_compound()?.clone()))
+}
+
+#[test]
+fn every_entity_has_data_a_plugin_can_read() {
+    let (mut s, at) = server("host-data");
+    s.join(0, 1, false);
+    s.tick();
+    let player = *s.game.views.keys().next().expect("player");
+    let there = at.map(f64::from);
+    let bolt = s
+        .game
+        .summon("minecraft:lightning_bolt", there)
+        .expect("bolt");
+    let cow = s.game.summon("minecraft:cow", there).expect("cow");
+    assert!(
+        data(&s, player, false).is_none(),
+        "players are never copied"
+    );
+    assert!(data(&s, bolt, false).is_none());
+    let (kind, tag) = data(&s, player, true).expect("player data");
+    assert_eq!(kind, "minecraft:player");
+    assert!(tag.contains_key("Inventory") || tag.contains_key("foodLevel"));
+    let (kind, tag) = data(&s, bolt, true).expect("bolt data");
+    assert_eq!(kind, "minecraft:lightning_bolt");
+    assert!(tag.contains_key("Motion"));
+    assert_eq!(data(&s, cow, true), data(&s, cow, false));
 }

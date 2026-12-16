@@ -1,6 +1,7 @@
 // Skeleton horse traps that lightning leaves behind.
 
 use super::copper_golem::MobWork;
+use crate::Gone;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use magnetite_nbt::{Compound, Tag};
 
@@ -44,7 +45,7 @@ impl<P> Entity<P> {
             t
         };
         if !persistent && time >= TRAP_MAX_LIFE {
-            self.remove(fx);
+            self.remove(Gone::Despawn, fx);
             return;
         }
         if self.m().x.no_ai {

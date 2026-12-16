@@ -219,6 +219,28 @@ fn a_shot_pot_breaks_into_its_sherds() {
 }
 
 #[test]
+fn a_placed_pot_drops_the_item_it_came_from() {
+    let pot = crate::state::default_of("minecraft:decorated_pot");
+    let item = stack::stack_of("minecraft:decorated_pot", 1);
+    let drop_of = |placed: bool| {
+        let mut l = TestLevel::new();
+        l.put_state(AT, pot);
+        let mut be = BlockEntity::new("minecraft:decorated_pot");
+        if placed {
+            crate::items::blockentity::apply_item(&mut be, &item);
+            assert!(be.data.contains_key("sherds"), "the sides are known");
+        }
+        let params = LootParams {
+            be: Some(&be),
+            ..Default::default()
+        };
+        drops_with(&mut l, pot, AT, &params).remove(0)
+    };
+    assert_eq!(drop_of(true), item);
+    assert_ne!(drop_of(false), item, "a pot with no sides keeps that");
+}
+
+#[test]
 fn block_tables_reach_the_slots_of_both_entities() {
     let from = |who: &str| {
         json!({"rolls": 1, "entries": [{

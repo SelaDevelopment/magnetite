@@ -5,6 +5,7 @@ use crate::entities::LeaseView;
 use crate::game::GameEntity;
 use magnetite_command::GameMode;
 use magnetite_data::entities as entity_types;
+use magnetite_entity::Gone;
 use magnetite_entity::{Aabb, Effect, Vec3, pickup_area, player_type};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::TakeItemEntity;
@@ -74,7 +75,7 @@ fn merge(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Eff
             me.count += oc;
             me.age = me.age.min(oa);
         }
-        o.remove(fx);
+        o.remove(Gone::Merge, fx);
         if let Some(p) = view.entities.published(other) {
             p.publish(&o.pub_state());
         }
@@ -159,7 +160,7 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, tick: u64, fx: 
             None => true,
         };
         if done {
-            e.remove(fx);
+            e.remove(Gone::Pickup, fx);
             return;
         }
     }

@@ -362,6 +362,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         start(ctx.player);
     }
     adopt_plugin_writes(ctx.player);
+    ctx.player.age = ctx.player.age.wrapping_add(1);
     crate::gameevents::player_tick(ctx.player);
     if is_dead(ctx.player) {
         death::dead_tick(ctx.player, &mut ctx.out.effects);

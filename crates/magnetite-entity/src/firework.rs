@@ -1,5 +1,6 @@
 // Firework rockets.
 
+use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3};
@@ -118,7 +119,7 @@ impl<P> Entity<P> {
             if let Some(p) = view.player(target) {
                 self.pos = p.pos;
             } else {
-                self.remove(fx);
+                self.remove(Gone::Despawn, fx);
                 return;
             }
         } else {
@@ -217,7 +218,7 @@ impl<P> Entity<P> {
         fx: &mut Vec<Effect>,
     ) {
         if crate::mob_hooks::firework(self) {
-            self.remove(fx);
+            self.remove(Gone::Explode, fx);
             return;
         }
         self.broadcast_event(17, fx);
@@ -270,6 +271,6 @@ impl<P> Entity<P> {
                 }
             }
         }
-        self.remove(fx);
+        self.remove(Gone::Explode, fx);
     }
 }

@@ -5,6 +5,7 @@ use crate::game::{Game, GameEntity, Shared};
 use magnetite_block::items::stack::in_tag;
 use magnetite_data::entity_data::{cat, sheep, wolf};
 use magnetite_data::registries::ITEM;
+use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::fresh;
@@ -143,7 +144,7 @@ pub(crate) fn arrow_pickup(
             });
         }
         drop(mirror);
-        e.remove(fx);
+        e.remove(Gone::Pickup, fx);
         return;
     }
 }
@@ -230,7 +231,7 @@ fn take_from(item: &mut GameEntity, mob: i32, amount: i32, fx: &mut Vec<Effect>)
     };
     left.count -= amount;
     if left.count <= 0 {
-        item.remove(fx);
+        item.remove(Gone::Pickup, fx);
     } else {
         item.set_item_stack(left);
     }
@@ -620,27 +621,14 @@ pub(crate) fn interact(
         && e.villager_brain().is_none_or(|b| b.sleeping.is_none())
         // One player trades at a time.
         && e.trading_player().is_none()
-        && let Some((offers, level, xp)) = e.trade_offers_for(
-            p.uuid,
-            crate::survival::effects::effect_of(p, "hero_of_the_village").map(|f| f.amplifier),
-        )
+        && let Some(m) = trades(e, p)
     {
-        let title = e
-            .mob()
-            .and_then(|m| m.x.trading.as_ref())
-            .map_or(String::new(), |t| t.profession.replace('_', " "));
-        if offers.is_empty() {
+        if m.offers.is_empty() {
             // A villager with nothing to sell shakes its head.
             e.villager_no(fx);
         } else {
             e.set_trading_player(Some(pid));
-            open = Some(Merchant {
-                id: target,
-                title,
-                offers,
-                level,
-                xp,
-            });
+            open = Some(m);
         }
     }
     if used || open.is_some() {
@@ -658,12 +646,26 @@ pub(crate) fn interact(
     open
 }
 
+/// What a villager offers a player.
+pub(crate) fn trades(e: &mut GameEntity, p: &GameEntity) -> Option<Merchant> {
+    e.mob()?.x.trading.as_ref()?;
+    let hero = crate::survival::effects::effect_of(p, "hero_of_the_village").map(|f| f.amplifier);
+    let (offers, level, xp) = e.trade_offers_for(p.uuid, hero)?;
+    Some(Merchant {
+        id: e.id,
+        title: crate::names::display_name(None, e),
+        offers,
+        level,
+        xp,
+    })
+}
+
 /// A villager a player opened the trading screen of.
 pub(crate) struct Merchant {
     /// Entity id.
     pub id: i32,
-    /// Profession shown as the title.
-    pub title: String,
+    /// Name shown as the title.
+    pub title: magnetite_text::Component,
     pub offers: Vec<magnetite_protocol::types::MerchantOffer>,
     pub level: i32,
     /// Experience.

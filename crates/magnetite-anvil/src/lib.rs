@@ -18,7 +18,7 @@ pub use chunk::{
 pub use io::{IoWorker, Savable};
 pub use region::{Compression, RegionFile};
 pub use storage::{RegionStorage, set_sync_writes};
-pub use upgrade::{is_ancient, upgrade_chunk};
+pub use upgrade::{DropListener, is_ancient, on_dropped, upgrade_chunk};
 
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{ChunkPos, ColumnBiomes};

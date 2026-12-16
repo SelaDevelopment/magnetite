@@ -363,7 +363,7 @@ impl Game {
             seen.blocks.retain(|(p, _), _| kept.contains(&chunk_of(*p)));
             let mut fresh = Vec::new();
             if let Some(center) = view.center() {
-                let r = view.view_distance() + 1;
+                let r = crate::view::chunk_reach(view.view_distance());
                 for dx in -r..=r {
                     for dz in -r..=r {
                         let c = ChunkPos::new(center.x + dx, center.z + dz);

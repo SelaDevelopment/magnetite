@@ -173,6 +173,21 @@ pub fn default_components(item: i32) -> &'static [(i32, V)] {
     })
 }
 
+/// Sets a component of a stack and forgets a change the item has anyway.
+pub fn put_component(stack: &mut ItemStack, kind: i32, value: V) {
+    let patch = &mut stack.components;
+    patch.removed.retain(|&r| r != kind);
+    let defaults = default_components(stack.item);
+    if defaults.iter().any(|(k, v)| *k == kind && *v == value) {
+        patch.added.retain(|c| c.kind != kind);
+        return;
+    }
+    match patch.added.iter_mut().find(|c| c.kind == kind) {
+        Some(c) => c.value = value,
+        None => patch.added.push(TypedComponent { kind, value }),
+    }
+}
+
 // Drops changes that only repeat what the item has anyway.
 fn drop_repeated(item: i32, p: &mut ComponentPatch) {
     if p.added.is_empty() && p.removed.is_empty() {

@@ -41,6 +41,12 @@ impl WireWriter {
         self.bytes(v.as_bytes())
     }
 
+    /// Appends bytes as they are.
+    pub fn raw(&mut self, v: &[u8]) -> &mut Self {
+        self.buf.extend_from_slice(v);
+        self
+    }
+
     /// The finished buffer.
     pub fn finish(self) -> Vec<u8> {
         self.buf

@@ -479,7 +479,11 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
                 .get_or_insert_with(Default::default)
                 .insert("Glowing".into(), Tag::from(on));
         }
-        "invisible" => e.set_shared_flag(5, v.flag()?),
+        "invisible" => {
+            e.plugin_state_mut().invisible = v.flag()?;
+            e.set_shared_flag(5, v.flag()?);
+            e.sync_mob_effects();
+        }
         "silent" => e
             .meta
             .set(entity::DATA_SILENT.index, MetaValue::Boolean(v.flag()?)),

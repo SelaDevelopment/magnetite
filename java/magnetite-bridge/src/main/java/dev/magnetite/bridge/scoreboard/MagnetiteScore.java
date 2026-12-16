@@ -1,12 +1,16 @@
 package dev.magnetite.bridge.scoreboard;
 
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.base.AbstractScore;
 import io.papermc.paper.scoreboard.numbers.NumberFormat;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Scoreboard;
 import org.jspecify.annotations.Nullable;
@@ -21,6 +25,22 @@ public final class MagnetiteScore extends AbstractScore {
     MagnetiteScore(MagnetiteObjective objective, String entry) {
         this.objective = objective;
         this.entry = entry;
+    }
+
+    // Answers for the score or the given value while there is none.
+    private <T extends @Nullable Object> T read(Function<MagnetiteObjective.Value, T> value, T none) {
+        synchronized (objective.board().lock) {
+            objective.check();
+            MagnetiteObjective.Value score = objective.scores.get(entry);
+            return score == null ? none : value.apply(score);
+        }
+    }
+
+    private void change(Consumer<MagnetiteObjective.Value> change) {
+        synchronized (objective.board().lock) {
+            objective.check();
+            objective.change(entry, change);
+        }
     }
 
     @Override
@@ -45,76 +65,67 @@ public final class MagnetiteScore extends AbstractScore {
 
     @Override
     public int getScore() {
-        synchronized (objective.board().lock) {
-            objective.check();
-            return objective.scores.getOrDefault(entry, 0);
-        }
+        return read(v -> v.number, 0);
     }
 
     @Override
     public void setScore(int score) {
         synchronized (objective.board().lock) {
             objective.check();
-            objective.scores.put(entry, score);
-            objective.board().send(ops -> ops.i32(Abi.SB_SCORE_SET).text(entry).text(objective.name()).i32(score));
+            Preconditions.checkState(!objective.criteria().isReadOnly(), "Cannot modify read-only score");
+            MagnetiteObjective.Value old = objective.scores.get(entry);
+            if (old == null || old.number != score) {
+                objective.change(entry, v -> v.number = score);
+            }
         }
     }
 
     @Override
     public boolean isScoreSet() {
-        synchronized (objective.board().lock) {
-            objective.check();
-            return objective.scores.containsKey(entry);
-        }
+        return read(v -> true, false);
     }
 
     @Override
     public void resetScore() {
         synchronized (objective.board().lock) {
             objective.check();
-            objective.customNames.remove(entry);
             if (objective.scores.remove(entry) != null) {
-                objective.board().send(ops -> ops.i32(Abi.SB_SCORE_RESET).text(entry).text(objective.name()));
+                objective.board().sendFor(objective,
+                        ops -> ops.i32(Abi.SB_SCORE_RESET).text(entry).text(objective.name()));
             }
         }
     }
 
     @Override
     public boolean isTriggerable() {
-        return false;
+        return objective.getTrackedCriteria() == Criteria.TRIGGER && read(v -> !v.locked, false);
     }
 
     @Override
     public void setTriggerable(boolean triggerable) {
-        throw new IllegalStateException("Trigger scores need trigger criteria, which Magnetite does not track yet");
+        Preconditions.checkArgument(objective.getTrackedCriteria() == Criteria.TRIGGER,
+                "the criteria isn't 'trigger'");
+        change(v -> v.locked = !triggerable);
     }
 
     @Override
     public @Nullable Component customName() {
-        synchronized (objective.board().lock) {
-            return objective.customNames.get(entry);
-        }
+        return read(v -> v.display, null);
     }
 
     @Override
     public void customName(@Nullable Component customName) {
-        synchronized (objective.board().lock) {
-            if (customName == null) {
-                objective.customNames.remove(entry);
-            } else {
-                objective.customNames.put(entry, customName);
-            }
-        }
+        change(v -> v.display = customName);
     }
 
     @Override
     public @Nullable NumberFormat numberFormat() {
-        return null;
+        return read(v -> v.format, null);
     }
 
     @Override
     public void numberFormat(@Nullable NumberFormat format) {
-        // Per score number formats have no scoreboard operation yet.
+        change(v -> v.format = format);
     }
 
     @Override

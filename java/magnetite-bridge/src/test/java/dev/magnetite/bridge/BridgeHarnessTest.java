@@ -25,6 +25,7 @@ import com.mojang.brigadier.tree.RootCommandNode;
 import dev.magnetite.bridge.NativeTable.Kind;
 import dev.magnetite.bridge.NativeTable.Slot;
 import dev.magnetite.bridge.command.MagnetiteCommands;
+import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.Statistics;
@@ -151,6 +152,7 @@ import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerStatisticIncrementEvent;
 import org.bukkit.event.player.PlayerToggleFlightEvent;
 import org.bukkit.event.player.PlayerVelocityEvent;
+import org.bukkit.inventory.ComplexRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
@@ -160,18 +162,17 @@ import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.scheduler.BukkitTask;
-import org.bukkit.scoreboard.Criteria;
-import org.bukkit.scoreboard.DisplaySlot;
-import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Scoreboard;
-import org.bukkit.scoreboard.Team;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.CachedServerIcon;
 import org.bukkit.util.Vector;
@@ -769,7 +770,8 @@ class BridgeHarnessTest {
 
         before = FakeRust.messages(STEVE).size();
         assertEquals(1, text(upCommand, STEVE, "mspt"));
-        assertEquals("You do not have permission to use this command.", lastMessage(STEVE));
+        assertEquals("I'm sorry, but you do not have permission to perform this command. "
+                + "Please contact the server administrators if you believe that this is in error.", lastMessage(STEVE));
         int logs = FakeRust.LOGS.size();
         int raw = FakeRust.RAW_LOGS.size();
         assertEquals(1, consoleLine("mspt"));
@@ -842,9 +844,15 @@ class BridgeHarnessTest {
         Listener listener = new Listener() { };
         try {
             onServer(() -> {
+                VanillaCommand.registerAll(Bukkit.getCommandMap());
                 VanillaCommands.registerPermissions();
                 return null;
             });
+            Command gamemode = Bukkit.getCommandMap().getCommand("gamemode");
+            assertNotNull(gamemode, "plugins find vanilla commands in the map");
+            assertFalse(gamemode.testPermissionSilent(steve));
+            assertEquals(PermissionDefault.OP,
+                    Bukkit.getPluginManager().getPermission("minecraft.command.gamemode").getDefault());
             List<String> lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertEquals("\u0003", lines.getLast(), lines.toString());
             assertTrue(lines.containsAll(List.of("\u0001msg", "\u0002msg", "\u0001minecraft:msg", "\u0002minecraft:msg")),
@@ -886,6 +894,7 @@ class BridgeHarnessTest {
             assertFalse(lines.contains("\u0002gamemode"), lines.toString());
         } finally {
             HandlerList.unregisterAll(listener);
+            Bukkit.getCommandMap().getKnownCommands().values().removeIf(VanillaCommand.class::isInstance);
             VanillaCommands.set(List.of());
         }
     }
@@ -1339,6 +1348,40 @@ class BridgeHarnessTest {
 
     @Test
     @Order(6)
+    void recipesReadLikeTheOnesOfTheGame() {
+        NamespacedKey id = new NamespacedKey("magnetite_test", "shape");
+        // Two by two with one empty cell and a tag choice.
+        Wire.Writer shaped = new Wire.Writer().i32(0).bytes(new byte[] {1, 4, 0, 0}).text("").text("misc")
+                .i32(2).i32(2).i32(1).i32(1).i32(0).i32(Integer.MIN_VALUE + 1).text("minecraft:swords").i32(1).i32(1)
+                .i32(1).i32(1);
+        ShapedRecipe shape = (ShapedRecipe) ServerRecipes.read(id, new Wire.Reader(shaped.toBytes()));
+        assertArrayEquals(new String[] {"ab", "cd"}, shape.getShape(), "every cell has a letter");
+        assertNull(shape.getChoiceMap().get('b'));
+        assertTrue(shape.getChoiceMap().get('a') instanceof RecipeChoice.ItemTypeChoice);
+        RecipeChoice swords = shape.getChoiceMap().get('c');
+        assertTrue(swords.test(new ItemStack(Material.DIAMOND_SWORD)), "the whole tag counts");
+
+        // A transmute recipe with no result gives the item of its input.
+        Wire.Writer transmute = new Wire.Writer().i32(5).bytes(new byte[0]).text("").text("misc")
+                .i32(1).i32(1).i32(1).i32(4);
+        TransmuteRecipe dyed = (TransmuteRecipe) ServerRecipes.read(id, new Wire.Reader(transmute.toBytes()));
+        assertEquals(Material.STONE, dyed.getResult().getType());
+
+        Wire.Writer special = new Wire.Writer().i32(7).bytes(new byte[0]).text("").text("");
+        NamespacedKey repair = NamespacedKey.minecraft("repair_item");
+        Recipe known = ServerRecipes.read(repair, new Wire.Reader(special.toBytes()));
+        assertTrue(known instanceof ComplexRecipe c && c.getKey().equals(repair));
+        assertTrue(known.getResult().isEmpty());
+        Wire.Writer dye = new Wire.Writer().i32(7).bytes(new byte[] {1, 4, 0, 0}).text("").text("misc");
+        assertEquals(Material.GOLD_BLOCK, ServerRecipes.read(repair, new Wire.Reader(dye.toBytes())).getResult()
+                .getType(), "some special recipes name their result");
+        JsonObject json = ServerRecipes.toJson(known);
+        assertNotNull(json);
+        assertEquals("minecraft:repair_item", json.get("magnetite:known").getAsString(), "Rust finds it by id");
+    }
+
+    @Test
+    @Order(6)
     void predicateChoicesTravelByIdAndSmithingKeepsItsCopyFlag() {
         NamespacedKey id = new NamespacedKey("magnetite_test", "predicate");
         RecipeChoice.PredicateChoice choice = RecipeChoice.predicateChoice(
@@ -1383,63 +1426,8 @@ class BridgeHarnessTest {
 
     @Test
     @Order(6)
-    @SuppressWarnings({"deprecation", "removal"})
-    void scoreboardsReachTheirViewers() throws Exception {
-        Player steve = Bukkit.getPlayerExact("Steve");
-        assertNotNull(steve);
-        Scoreboard main = Bukkit.getScoreboardManager().getMainScoreboard();
-        int start = FakeRust.SCOREBOARD_SENT.size();
-        Team team = onServer(() -> {
-            Objective kills = main.registerNewObjective("kills", Criteria.DUMMY,
-                    Component.text("Kills"));
-            kills.setDisplaySlot(DisplaySlot.SIDEBAR);
-            kills.getScore("Steve").setScore(5);
-            Team blue = main.registerNewTeam("blue");
-            blue.addEntry("Steve");
-            blue.prefix(Component.text("[B] "));
-            return blue;
-        });
-        List<FakeRust.Ops> sent = List.copyOf(FakeRust.SCOREBOARD_SENT).subList(start, FakeRust.SCOREBOARD_SENT.size());
-        assertEquals(12, sent.size(), "six changes reach both players on the main board");
-        assertEquals(List.of(Abi.SB_OBJECTIVE_ADD, Abi.SB_DISPLAY, Abi.SB_SCORE_SET, Abi.SB_TEAM_ADD, Abi.SB_TEAM_JOIN,
-                Abi.SB_TEAM_UPDATE), sent.stream().filter(o -> o.id() == STEVE).map(o -> opsOf(o.data()).getFirst()).toList());
-        Wire.Reader add = new Wire.Reader(sent.getFirst().data());
-        assertEquals(Abi.SB_OBJECTIVE_ADD, add.i32());
-        assertEquals("kills", add.text());
-        assertEquals("Kills", plain(add.text()));
-        assertEquals(0, add.i32());
-        Wire.Reader score = new Wire.Reader(sent.stream().filter(o -> opsOf(o.data()).getFirst() == Abi.SB_SCORE_SET)
-                .findFirst().orElseThrow().data());
-        score.i32();
-        assertEquals(List.of("Steve", "kills"), List.of(score.text(), score.text()));
-        assertEquals(5, score.i32());
-
-        // A private board replaces the main one for Steve only.
-        Scoreboard own = Bukkit.getScoreboardManager().getNewScoreboard();
-        own.registerNewObjective("own", Criteria.DUMMY, Component.text("Own"));
-        start = FakeRust.SCOREBOARD_SENT.size();
-        onServer(() -> {
-            steve.setScoreboard(own);
-            main.getObjective("kills").getScore("Alex").setScore(1);
-            return null;
-        });
-        sent = List.copyOf(FakeRust.SCOREBOARD_SENT).subList(start, FakeRust.SCOREBOARD_SENT.size());
-        assertEquals(List.of(STEVE, STEVE, ALEX), sent.stream().map(FakeRust.Ops::id).toList());
-        assertEquals(List.of(Abi.SB_OBJECTIVE_REMOVE, Abi.SB_TEAM_REMOVE), opsOf(sent.get(0).data()));
-        assertEquals(List.of(Abi.SB_OBJECTIVE_ADD), opsOf(sent.get(1).data()));
-
-        start = FakeRust.SCOREBOARD_SENT.size();
-        onServer(() -> {
-            steve.setScoreboard(main);
-            team.unregister();
-            main.getObjective("kills").unregister();
-            return null;
-        });
-        sent = List.copyOf(FakeRust.SCOREBOARD_SENT).subList(start, FakeRust.SCOREBOARD_SENT.size());
-        assertEquals(List.of(Abi.SB_OBJECTIVE_REMOVE), opsOf(sent.get(0).data()));
-        assertEquals(List.of(Abi.SB_OBJECTIVE_ADD, Abi.SB_DISPLAY, Abi.SB_SCORE_SET, Abi.SB_SCORE_SET, Abi.SB_TEAM_ADD),
-                opsOf(sent.get(1).data()), "the main board comes back whole");
-        assertEquals(6, sent.size());
+    void scoreboards() throws Exception {
+        ScoreboardHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test
@@ -1501,6 +1489,8 @@ class BridgeHarnessTest {
         var dirt = TagKey.create(RegistryKey.BLOCK,
                 Key.key("minecraft:dirt"));
         assertTrue(Registry.BLOCK.hasTag(dirt));
+        assertTrue(Registry.BLOCK.getTag(dirt) instanceof Tag<?> tag
+                && tag.getKey().toString().equals("minecraft:dirt"), "a registry tag is a Bukkit tag too");
         assertTrue(Registry.BLOCK.getTag(dirt).contains(TypedKey.create(
                 RegistryKey.BLOCK, Key.key("minecraft:grass_block"))));
 
@@ -1518,7 +1508,7 @@ class BridgeHarnessTest {
         assertEquals(2.0, Bukkit.getServer().getAverageTickTime(), 1e-9);
         assertTrue(Bukkit.getServer().getTPS()[0] <= 20.0);
         Bukkit.shutdown();
-        assertEquals("Server closed", plain(FakeRust.SHUTDOWNS.getLast()));
+        assertEquals("{\"translate\":\"multiplayer.disconnect.server_shutdown\"}", FakeRust.SHUTDOWNS.getLast());
     }
 
     @Test
@@ -2025,57 +2015,6 @@ class BridgeHarnessTest {
         return all.subList(start, all.size()).stream().filter(u -> u.id() == id).toList();
     }
 
-    // Op codes of one scoreboard batch.
-    private static List<Integer> opsOf(byte[] data) {
-        Wire.Reader r = new Wire.Reader(data);
-        List<Integer> ops = new ArrayList<>();
-        while (r.hasMore()) {
-            int op = r.i32();
-            ops.add(op);
-            switch (op) {
-                case Abi.SB_OBJECTIVE_ADD, Abi.SB_OBJECTIVE_UPDATE, Abi.SB_SCORE_SET -> {
-                    r.text();
-                    r.text();
-                    r.i32();
-                }
-                case Abi.SB_OBJECTIVE_REMOVE, Abi.SB_TEAM_REMOVE -> r.text();
-                case Abi.SB_DISPLAY -> {
-                    r.i32();
-                    r.text();
-                }
-                case Abi.SB_SCORE_RESET -> {
-                    r.text();
-                    r.text();
-                }
-                case Abi.SB_TEAM_ADD, Abi.SB_TEAM_UPDATE -> {
-                    r.text();
-                    for (int i = 0; i < 3; i++) {
-                        r.text();
-                    }
-                    for (int i = 0; i < 4; i++) {
-                        r.i32();
-                    }
-                    if (op == Abi.SB_TEAM_ADD) {
-                        texts(r);
-                    }
-                }
-                case Abi.SB_TEAM_JOIN, Abi.SB_TEAM_LEAVE -> {
-                    r.text();
-                    texts(r);
-                }
-                default -> throw new IllegalStateException("Unknown op " + op);
-            }
-        }
-        return ops;
-    }
-
-    private static void texts(Wire.Reader r) {
-        int count = r.i32();
-        for (int i = 0; i < count; i++) {
-            r.text();
-        }
-    }
-
     // Same packing as the fake block map.
     private static long blockKey(int x, int y, int z) {
         return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
@@ -2286,7 +2225,7 @@ class BridgeHarnessTest {
         assertEquals(before, FakeRust.BROADCASTS.size(), "the line went to the conversation");
     }
 
-    private static String plain(String json) {
+    static String plain(String json) {
         return PlainTextComponentSerializer.plainText().serialize(GsonComponentSerializer.gson().deserialize(json));
     }
 

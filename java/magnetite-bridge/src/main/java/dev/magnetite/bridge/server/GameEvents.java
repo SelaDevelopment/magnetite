@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent;
 import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.entity.ClientOptions;
 import dev.magnetite.bridge.entity.CloseReasons;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
@@ -287,7 +288,7 @@ final class GameEvents {
         byte result = 0;
         if (event.isCancelled() || BLOCKED_FROM_BLOCKS.contains(bare)) {
             result = CANCELLED;
-        } else if (!label.isEmpty() && server.getCommandMap().getCommand(label) != null) {
+        } else if (!label.isEmpty() && VanillaCommand.notVanilla(server.getCommandMap().getCommand(label)) != null) {
             result = 2;
             if (server.dispatchCommand(sender, command)) {
                 result |= 4;

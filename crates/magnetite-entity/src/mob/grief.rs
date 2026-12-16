@@ -1221,6 +1221,7 @@ impl<P> Entity<P> {
             entity: self.loot_entity(),
             luck: 0.0,
             slots: crate::loot::slots_used().then(|| std::sync::Arc::new(self.slot_snapshot())),
+            player: None,
         };
         let got = roll((self.dim, at), state, &silk_touch_axe(), me, seed);
         drops.extend(got.into_iter().filter(|s| !s.is_empty()));

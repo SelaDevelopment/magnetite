@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.server;
 
 import com.destroystokyo.paper.util.VersionFetcher;
+import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
 import java.io.File;
 import java.text.DecimalFormat;
@@ -42,6 +43,7 @@ final class BuiltInCommands {
         map.register("mspt", "paper", new MsptCommand("mspt", server));
         map.register("bukkit", new PaperPluginsCommand());
         map.register("bukkit", new VersionCommand("version"));
+        VanillaCommand.registerAll(map);
     }
 
     /** Finishes the command map and permissions once POSTWORLD plugins are enabled. */

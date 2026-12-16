@@ -214,7 +214,19 @@ fn lp(v: [f64; 3]) -> LpVec3 {
 
 type Spiral = Arc<Vec<(i32, i32)>>;
 
-// Offsets of a view square ordered like a stable sort by squared distance.
+/// Chunks from the center to the last one a client gets.
+pub(crate) fn chunk_reach(view_distance: i32) -> i32 {
+    view_distance + 1
+}
+
+// A client draws a chunk only once it has the chunks around it.
+fn sees(view_distance: i32, dx: i32, dz: i32) -> bool {
+    let past = |d: i32| i64::from((d.abs() - 2).max(0));
+    let (x, z) = (past(dx), past(dz));
+    x * x + z * z < i64::from(view_distance) * i64::from(view_distance)
+}
+
+// Offsets of the chunks a client gets ordered like a stable sort by squared distance.
 fn spiral(vd: i32) -> Spiral {
     static CACHE: std::sync::OnceLock<Mutex<HashMap<i32, Spiral>>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
@@ -222,8 +234,10 @@ fn spiral(vd: i32) -> Spiral {
         .lock()
         .entry(vd)
         .or_insert_with(|| {
-            let mut v: Vec<(i32, i32)> = (-vd..=vd)
-                .flat_map(|dx| (-vd..=vd).map(move |dz| (dx, dz)))
+            let r = chunk_reach(vd);
+            let mut v: Vec<(i32, i32)> = (-r..=r)
+                .flat_map(|dx| (-r..=r).map(move |dz| (dx, dz)))
+                .filter(|&(dx, dz)| sees(vd, dx, dz))
                 .collect();
             v.sort_by_key(|(dx, dz)| dx * dx + dz * dz);
             Arc::new(v)
@@ -630,6 +644,8 @@ pub(crate) struct View {
     kept_dim: u8,
     /// Players whose tab list entry the client does not have.
     pub tab_hidden: HashSet<i32, IdBuild>,
+    /// Whether the client shows the scoreboard of the server.
+    pub server_board: bool,
     /// What plugins hear about after the stage.
     pub seen: Vec<Seen>,
     /// Entities plugins already know the client loses.
@@ -661,6 +677,7 @@ impl View {
             kept: HashMap::default(),
             kept_dim: 0,
             tab_hidden: HashSet::default(),
+            server_board: true,
             seen: Vec::new(),
             told: HashSet::default(),
             watch: Watch::default(),
@@ -754,12 +771,12 @@ impl View {
         self.sent_version
     }
 
-    /// Chunk the loaded square is centered on.
+    /// Chunk the view is centered on.
     pub fn center(&self) -> Option<ChunkPos> {
         self.center
     }
 
-    /// Radius of the loaded square in chunks.
+    /// View distance of the client in chunks.
     pub fn view_distance(&self) -> i32 {
         self.view_distance
     }
@@ -792,7 +809,7 @@ impl View {
                 .sent
                 .iter()
                 .copied()
-                .filter(|p| p.distance(center) > want)
+                .filter(|p| !sees(want, p.x - center.x, p.z - center.z))
                 .collect();
             for p in gone {
                 self.unload(p, out);
@@ -859,7 +876,7 @@ impl View {
                 .sent
                 .iter()
                 .copied()
-                .filter(|p| p.distance(center) > vd)
+                .filter(|p| !sees(vd, p.x - center.x, p.z - center.z))
                 .collect();
             for p in gone {
                 self.unload(p, out);
@@ -1308,7 +1325,7 @@ mod tests {
             }
             if step % 7 == 3 {
                 let gone = mobs.swap_remove(next(mobs.len() as u64) as usize);
-                s.game.remove_entity(gone);
+                s.game.remove_entity(gone, magnetite_entity::Gone::Discard);
                 let at = [next(500) as f64 - 250.0, y, next(500) as f64 - 250.0];
                 mobs.extend(s.game.summon(kinds[step % 3], at));
             }

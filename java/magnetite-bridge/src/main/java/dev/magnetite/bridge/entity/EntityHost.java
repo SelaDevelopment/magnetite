@@ -23,7 +23,8 @@ final class EntityHost {
     static final int PEACEFUL = 56;
     static final int MOB_FLAGS = 57;
     static final int PATH_LEFT = 58;
-    static final int LEN = 59;
+    static final int FRICTION = 59;
+    static final int LEN = 60;
 
     // Bits of the mob flags field.
     static final long AWARE = 1;
@@ -62,6 +63,7 @@ final class EntityHost {
     static final int Q_DROP_CHANCES = 6;
     static final int Q_WAYPOINT = 7;
     static final int Q_DAYLIGHT = 8;
+    static final int Q_DEPARTURE = 9;
 
     private EntityHost() {
     }

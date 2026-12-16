@@ -15,7 +15,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 
 /** A Paper registry tag from the Rust tag snapshot. */
-final class RegistryTag<T extends Keyed> implements Tag<T> {
+final class RegistryTag<T extends Keyed> implements Tag<T>, org.bukkit.Tag<T> {
 
     private final TagKey<T> tagKey;
     private final List<TypedKey<T>> values;
@@ -62,6 +62,21 @@ final class RegistryTag<T extends Keyed> implements Tag<T> {
     @Override
     public boolean contains(TypedKey<T> key) {
         return names.contains(key.key().asString());
+    }
+
+    @Override
+    public boolean isTagged(T value) {
+        return names.contains(value.getKey().toString());
+    }
+
+    @Override
+    public Set<T> getValues() {
+        return Set.copyOf(resolve());
+    }
+
+    @Override
+    public NamespacedKey getKey() {
+        return new NamespacedKey(tagKey.key().namespace(), tagKey.key().value());
     }
 
     @Override

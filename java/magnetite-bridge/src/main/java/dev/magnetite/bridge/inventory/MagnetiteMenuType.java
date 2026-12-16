@@ -22,7 +22,6 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Chest;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
-import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
@@ -267,20 +266,34 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
         }
 
         // A menu whose items Java holds.
-        InventoryView detached(MagnetitePlayer p, Component shown) {
+        InventoryView detached(MagnetitePlayer p, Component shown, @Nullable Block at) {
             int code = type.code;
-            InventoryType t = MenuViews.typeOf(code);
-            int size = code >= 1 && code <= 6 ? code * 9 : code == 125 ? 27 : t.getDefaultSize();
-            MagnetiteInventory inv = new MagnetiteInventory(null, t, size, shown);
-            return MenuViews.typed(p, code, inv, null, shown, null, plan(MenuViews.Route.RECORD));
+            MagnetiteInventory inv = new MagnetiteInventory(null, MenuViews.typeOf(code), MenuViews.sizeOf(code), shown);
+            inv.openedFrom(at);
+            TypedInventories.Ref ref = new TypedInventories.Ref();
+            InventoryHolder holder = null;
+            if (code == MenuViews.BEACON_CODE && at != null) {
+                inv.setMaxStackSize(1);
+                holder = new StationHolder(at, ref);
+            }
+            return MenuViews.typed(p, code, inv, holder, shown, null, plan(MenuViews.Route.RECORD), ref);
         }
 
         // A menu Rust holds.
         InventoryView linked(MagnetitePlayer p, Component shown, MenuViews.Plan plan, @Nullable Merchant merchant,
-                @Nullable Inventory blockItems, @Nullable InventoryHolder holder) {
+                @Nullable Inventory blockItems, @Nullable InventoryHolder holder, @Nullable Block block) {
             MenuViews.MenuSlots slots = new MenuViews.MenuSlots();
-            Inventory plain = blockItems != null ? blockItems : MenuViews.menuSlots(type.code, slots);
-            MenuViews.Linked view = MenuViews.typed(p, type.code, plain, holder, shown, merchant, plan);
+            TypedInventories.Ref ref = new TypedInventories.Ref();
+            Inventory plain = blockItems != null ? blockItems : block != null
+                    ? MenuViews.menuSlots(type.code, slots, block) : MenuViews.menuSlots(type.code, slots);
+            InventoryHolder behind = holder;
+            if (type.kind == Kind.ACCESS && block != null) {
+                behind = type.code == MenuViews.CRAFTING_CODE ? p : new StationHolder(block, ref);
+            }
+            if (type.code == MenuViews.CRAFTER_CODE && block != null) {
+                slots.sharedBy(block);
+            }
+            MenuViews.Linked view = MenuViews.typed(p, type.code, plain, behind, shown, merchant, plan, ref);
             slots.view(view);
             return view;
         }
@@ -304,7 +317,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
         @Override
         public InventoryView build(HumanEntity player) {
             MagnetitePlayer p = player(player);
-            return detached(p, titleOr(Component.translatable("container.chest")));
+            return detached(p, titleOr(Component.translatable("container.chest")), null);
         }
     }
 
@@ -354,33 +367,34 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
         public InventoryView build(HumanEntity player) {
             MagnetitePlayer p = player(player);
             Component fallback = Component.translatable(type.titleKey);
+            // Without a location the menu works at the block the player stands in.
+            Block block = location != null ? location.getBlock() : p.getLocation().getBlock();
             if (type.kind == Kind.ACCESS) {
                 MenuViews.Plan plan = plan(MenuViews.Route.STATION);
                 plan.stationCode = type.station;
-                // Without a location the menu works at the block the player stands in.
-                plan.location = location != null ? location.clone() : p.getLocation();
-                return linked(p, titleOr(fallback), plan, null, null, null);
+                plan.location = block.getLocation();
+                return linked(p, titleOr(fallback), plan, null, null, null, block);
             }
-            Block block = location != null && location.getWorld() == p.getWorld() ? location.getBlock() : null;
+            boolean here = location != null && location.getWorld() == p.getWorld();
             if (type.kind == Kind.DOUBLE_CHEST) {
-                if (block != null && block.getBlockData() instanceof Chest chest && chest.getType() != Chest.Type.SINGLE) {
+                if (here && block.getBlockData() instanceof Chest chest && chest.getType() != Chest.Type.SINGLE) {
                     MenuViews.Plan plan = plan(MenuViews.Route.BLOCK);
                     plan.location = block.getLocation();
-                    return linked(p, titleOr(nameOr(block, fallback)), plan, null, null, holder(block));
+                    return linked(p, titleOr(nameOr(block, fallback)), plan, null, null, holder(block), block);
                 }
-                return detached(p, titleOr(fallback));
+                return detached(p, titleOr(fallback), null);
             }
-            if (block != null && matches(block)) {
+            if (here && matches(block)) {
                 MenuViews.Plan plan = plan(MenuViews.Route.BLOCK);
                 plan.location = block.getLocation();
                 plan.single = true;
                 InventoryHolder holder = holder(block);
                 // Containers keep their items in the block.
-                Inventory items = type.code == 117 || type.code == 123 ? null
+                Inventory items = type.code == 117 || type.code >= 123 && type.code != 125 ? null
                         : blockItems(p, block, holder);
-                return linked(p, titleOr(nameOr(block, fallback)), plan, null, items, holder);
+                return linked(p, titleOr(nameOr(block, fallback)), plan, null, items, holder, block);
             }
-            return detached(p, titleOr(fallback));
+            return detached(p, titleOr(fallback), block);
         }
 
         // True when the block at the location makes a menu of this type.
@@ -470,15 +484,19 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
             }
             Component fallback;
             if (m instanceof Entity e) {
-                fallback = e.customName() != null ? e.customName() : Component.translatable(e.getType().translationKey());
+                fallback = e.name();
             } else if (m instanceof PluginMerchant pm) {
                 fallback = pm.title();
             } else {
                 throw new IllegalStateException("Provided merchant during MenuType creation can not find a default title! This is a bug!");
             }
-            MenuViews.Plan plan = plan(MenuViews.Route.MERCHANT);
+            // The trades of a villager count for it.
+            MenuViews.Plan plan = plan(m instanceof Entity ? MenuViews.Route.ENTITY : MenuViews.Route.MERCHANT);
+            if (m instanceof Entity e) {
+                plan.entity = e.getEntityId();
+            }
             plan.merchant = m;
-            return linked(p, titleOr(fallback), plan, m, null, null);
+            return linked(p, titleOr(fallback), plan, m, null, null, null);
         }
     }
 }

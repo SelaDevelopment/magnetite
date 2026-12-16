@@ -3,7 +3,7 @@
 use super::nav;
 use crate::entity::{Entity, Level};
 use crate::math::Vec3;
-use magnetite_nbt::Tag;
+use magnetite_nbt::{Compound, Tag};
 
 /// Plugin facing entity state that vanilla lacks or keeps elsewhere.
 #[derive(Debug, Clone, Copy)]
@@ -18,6 +18,10 @@ pub struct PluginState {
     pub visual_fire: i8,
     /// Freeze ticks stay as they are.
     pub freeze_locked: bool,
+    /// Minus one unset, zero for no friction and one for friction.
+    pub friction: i8,
+    /// Stays invisible once the effect ends.
+    pub invisible: bool,
     /// Ticks of immunity after a full hit.
     pub max_no_damage: i32,
     /// The pose stays as a plugin set it.
@@ -44,6 +48,8 @@ impl Default for PluginState {
             no_physics: None,
             visual_fire: -1,
             freeze_locked: false,
+            friction: -1,
+            invisible: false,
             max_no_damage: 20,
             fixed_pose: false,
             arrow_timer: 0,
@@ -67,7 +73,92 @@ const LOOT_TABLE: &str = "DeathLootTable";
 /// Saved key of the vanilla death loot table seed.
 const LOOT_SEED: &str = "DeathLootTableSeed";
 
+/// Saved key of the visual fire.
+const FIRE: &str = "Paper.FireOverride";
+/// Saved key of the friction.
+const FRICTION: &str = "Paper.FrictionState";
+/// Saved key of the freeze lock.
+const FREEZE_LOCK: &str = "Paper.FreezeLock";
+/// Saved key of lasting invisibility.
+const INVISIBLE: &str = "Bukkit.invisible";
+
+// The saved name of a choice of a plugin.
+fn choice_tag(v: i8) -> Option<Tag> {
+    (v >= 0).then(|| Tag::from(if v == 1 { "TRUE" } else { "FALSE" }))
+}
+
+/// Reads a choice of a plugin from a save.
+pub fn choice(tag: &Compound, key: &str) -> i8 {
+    match tag.get(key).and_then(Tag::as_str) {
+        Some("TRUE") => 1,
+        Some("FALSE") => 0,
+        _ => -1,
+    }
+}
+
+/// Writes the visual fire a plugin chose.
+pub fn save_visual_fire(tag: &mut Compound, v: i8) {
+    if v == 1 {
+        tag.insert("HasVisualFire".into(), Tag::from(true));
+    }
+    if let Some(name) = choice_tag(v) {
+        tag.insert(FIRE.into(), name);
+    }
+}
+
+/// Reads the visual fire a plugin chose.
+pub fn load_visual_fire(tag: &Compound) -> i8 {
+    let shown = tag.get("HasVisualFire").and_then(Tag::as_i64) == Some(1);
+    choice(tag, FIRE).max(if shown { 1 } else { -1 })
+}
+
+impl PluginState {
+    /// Writes what outlives a restart.
+    pub(crate) fn save(&self, tag: &mut Compound) {
+        save_visual_fire(tag, self.visual_fire);
+        if let Some(name) = choice_tag(self.friction) {
+            tag.insert(FRICTION.into(), name);
+        }
+        for (on, key) in [
+            (self.freeze_locked, FREEZE_LOCK),
+            (self.invisible, INVISIBLE),
+        ] {
+            if on {
+                tag.insert(key.into(), Tag::from(true));
+            }
+        }
+    }
+}
+
 impl<P> Entity<P> {
+    /// Reads what plugins chose for the entity before a restart.
+    pub(crate) fn load_plugin_state(&mut self, tag: &Compound) {
+        let on = |key: &str| tag.get(key).and_then(Tag::as_i64) == Some(1);
+        let (fire, friction) = (load_visual_fire(tag), choice(tag, FRICTION));
+        if fire >= 0 || friction >= 0 || on(FREEZE_LOCK) || on(INVISIBLE) {
+            let state = self.plugin_state_mut();
+            state.visual_fire = fire;
+            state.friction = friction;
+            state.freeze_locked = on(FREEZE_LOCK);
+            state.invisible = on(INVISIBLE);
+        }
+        if fire == 1 {
+            self.set_shared_flag(0, true);
+        }
+        if on(INVISIBLE) {
+            self.set_shared_flag(5, true);
+        }
+    }
+
+    /// True when the entity keeps its speed instead of slowing down.
+    pub(crate) fn discards_friction(&self) -> bool {
+        match self.plugin.as_ref().map_or(-1, |p| p.friction) {
+            0 => true,
+            1 => false,
+            _ => self.breeze_discards_friction(),
+        }
+    }
+
     /// The plugin state.
     pub fn plugin_state(&self) -> Option<&PluginState> {
         self.plugin.as_deref()

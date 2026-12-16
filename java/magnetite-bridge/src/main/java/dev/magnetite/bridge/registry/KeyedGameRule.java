@@ -6,7 +6,9 @@ import io.papermc.paper.registry.tag.TagKey;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.util.Set;
 import net.kyori.adventure.key.Key;
+import org.bukkit.FeatureFlag;
 import org.bukkit.GameRule;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
@@ -72,6 +74,11 @@ public final class KeyedGameRule<T> extends GameRule<T> {
     @Override
     public String getName() {
         return key.toString();
+    }
+
+    @Override
+    public Set<FeatureFlag> requiredFeatures() {
+        return key.getKey().equals("max_minecart_speed") ? Set.of(FeatureFlag.MINECART_IMPROVEMENTS) : Set.of();
     }
 
     @Override

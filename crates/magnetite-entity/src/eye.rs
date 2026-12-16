@@ -1,5 +1,6 @@
 // Thrown eyes of ender that fly toward a stronghold.
 
+use crate::Gone;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Rng, Vec3, mth};
@@ -128,7 +129,8 @@ impl<P> Entity<P> {
                 packet,
             });
         }
-        self.remove(fx);
+        let why = if d.survive { Gone::Drop } else { Gone::Despawn };
+        self.remove(why, fx);
         if d.survive {
             let drop = crate::item::new_item(
                 0,

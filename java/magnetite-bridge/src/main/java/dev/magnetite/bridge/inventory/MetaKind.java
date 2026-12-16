@@ -93,7 +93,7 @@ enum MetaKind {
             }
             default -> {
                 ItemType type = material.asItemType();
-                return type == null ? UNSPECIFIC : of(type.getItemMetaClass());
+                return type == null || material.isAir() ? UNSPECIFIC : of(type.getItemMetaClass());
             }
         }
     }

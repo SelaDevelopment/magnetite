@@ -186,7 +186,7 @@ public final class MagnetiteChunk extends AbstractChunk {
         List<Entity> out = new ArrayList<>();
         for (Entity entity : world.getEntities()) {
             Location at = entity.getLocation();
-            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z && !(entity instanceof Player)) {
+            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z) {
                 out.add(entity);
             }
         }
@@ -230,15 +230,7 @@ public final class MagnetiteChunk extends AbstractChunk {
 
     @Override
     public Collection<Player> getPlayersSeeingChunk() {
-        List<Player> out = new ArrayList<>();
-        int range = world.getViewDistance();
-        for (Player player : world.getPlayers()) {
-            Location at = player.getLocation();
-            if (Math.abs((at.getBlockX() >> 4) - x) <= range && Math.abs((at.getBlockZ() >> 4) - z) <= range) {
-                out.add(player);
-            }
-        }
-        return out;
+        return world.getPlayersSeeingChunk(x, z);
     }
 
     @Override

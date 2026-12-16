@@ -4,6 +4,7 @@ use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{prop, with};
+use magnetite_entity::Gone;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{Particle, ParticleOptions};
@@ -140,7 +141,7 @@ pub fn remove_protector(level: &mut dyn Level, pos: Pos) {
         level.particles(crumble(wood), center, 100, spread, 0.0);
         level.particles(crumble(heart), center, 10, spread, 0.0);
         level.sound(at, "minecraft:entity.creaking.death", 1.0, 1.0);
-        level.discard_entity(id);
+        level.discard_entity(id, Gone::Quiet);
     }
     set_creaking(level, pos, None);
 }

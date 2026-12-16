@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.tile;
 
 import com.google.common.base.Preconditions;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.StructureBlock;
 import org.bukkit.block.structure.Mirror;
@@ -41,7 +42,8 @@ final class StructureCode implements TileCode {
         switch (name) {
             case "setStructureName" -> {
                 Preconditions.checkArgument(a[0] != null, "Structure name cannot be null");
-                t.put("name", a[0]);
+                NamespacedKey key = NamespacedKey.fromString((String) a[0]);
+                t.put("name", key == null ? "" : key.toString());
             }
             case "setAuthor" -> {
                 Preconditions.checkArgument(a[0] != null, "Author cannot be null");

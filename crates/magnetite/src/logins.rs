@@ -386,7 +386,7 @@ impl ConnectionHook for Hook {
     }
 
     fn holds(&self) -> bool {
-        self.bridge.listening(ev::CONFIGURE) || self.bridge.listening(ids::ENTRY_PLACE)
+        self.bridge.listening(ev::CONFIGURE) || self.places()
     }
 
     fn hold(&self, connection: &Configuring) -> Option<Place> {
@@ -396,9 +396,27 @@ impl ConnectionHook for Hook {
             write_configuring(&mut w, connection);
             self.bridge.event(ev::CONFIGURE, &w.finish());
         }
-        if !self.bridge.listening(ids::ENTRY_PLACE) {
+        self.place(connection)
+    }
+
+    fn came_back(&self, connection: &Configuring) {
+        if self.bridge.listening(ids::RECONFIGURE) {
+            self.host.meet(connection.caller.id);
+            let mut w = payload(0);
+            write_configuring(&mut w, connection);
+            self.host.ask_server(ids::RECONFIGURE, w.finish());
+        }
+    }
+
+    fn places(&self) -> bool {
+        self.bridge.listening(ids::ENTRY_PLACE)
+    }
+
+    fn place(&self, connection: &Configuring) -> Option<Place> {
+        if !self.places() {
             return None;
         }
+        self.host.meet(connection.caller.id);
         let player = connection.caller.profile.id;
         let (place, known) = self.host.on_server(move |g| g.entry_place(player))?;
         let mut w = payload(place.world);

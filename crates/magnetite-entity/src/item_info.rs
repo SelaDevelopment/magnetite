@@ -386,11 +386,7 @@ pub fn hurt_and_break(
         return true;
     }
     if let Some(id) = component_id("damage") {
-        stack.components.added.retain(|c| c.kind != id);
-        stack.components.added.push(TypedComponent {
-            kind: id,
-            value: ComponentValue::VarInt(total),
-        });
+        crate::item_nbt::put_component(stack, id, ComponentValue::VarInt(total));
     }
     false
 }

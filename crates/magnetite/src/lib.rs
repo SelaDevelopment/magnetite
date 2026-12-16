@@ -27,6 +27,7 @@ mod creaking;
 mod curses;
 mod death_events;
 mod deeds;
+mod departures;
 mod dimension;
 mod dispense_entity;
 mod elytra;
@@ -93,9 +94,11 @@ mod packets;
 mod paper_info;
 mod pipelines;
 mod piston_push;
+mod play_times;
 mod player_equip;
 mod player_events;
 mod player_pose;
+mod plugin_boards;
 mod plugin_brewing;
 mod plugin_client;
 mod plugin_commands;
@@ -401,6 +404,7 @@ pub fn start(config: Config) -> anyhow::Result<Handle> {
 
 /// Binds the listener and builds the game without starting the tick loop.
 pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
+    magnetite_entity::loot_refill::set_rules(config.loot.rules()?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads((std::thread::available_parallelism().map_or(4, |n| n.get()) / 4).max(2))
         .thread_name("magnetite-net")

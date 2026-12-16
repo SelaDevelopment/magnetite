@@ -288,6 +288,9 @@ impl crate::host::GameHost {
                     }
                 }
             }
+            5 => {
+                w.int(i32::from(link.reconfigure()));
+            }
             _ => return Err(-1),
         }
         Ok(())

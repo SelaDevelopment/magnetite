@@ -79,7 +79,7 @@ record GameConnection(MagnetitePlayer player) implements PlayerGameConnection {
 
     @Override
     public void reenterConfiguration() {
-        throw new UnsupportedOperationException("Magnetite cannot send players back to the configuration phase");
+        player.reenterConfiguration();
     }
 
     @Override
