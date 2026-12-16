@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use crate::host::GameHost;
+use magnetite_command::rules::{RULES, Value as RuleValue, index_of};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -27,6 +28,7 @@ pub(crate) mod sub {
     pub const SETTINGS: i32 = 16;
     pub const ENTRY: i32 = 17;
     pub const TEXT: i32 = 18;
+    pub const STATES: i32 = 19;
 }
 
 /// Server settings of a settings write.
@@ -202,9 +204,37 @@ fn ensure_pack(root: &std::path::Path) -> std::io::Result<()> {
 // The data file of a registry entry.
 fn entry_json(registry: &str, key: &str) -> Option<serde_json::Value> {
     let name = key.strip_prefix("minecraft:").unwrap_or(key);
-    magnetite_data::network::pack_json(&format!("minecraft:{registry}"), key)
+    if registry == "game_rule" {
+        let rule = &RULES[index_of(name)?];
+        return Some(match rule.default {
+            RuleValue::Bool(v) => serde_json::json!({ "default": v }),
+            RuleValue::Int(v) => serde_json::json!({ "default": v }),
+        });
+    }
+    if registry == "point_of_interest_type" {
+        let poi = magnetite_data::poi::by_name(key)?;
+        return Some(serde_json::json!({ "max_tickets": poi.max_tickets }));
+    }
+    magnetite_data::facts::entry(registry, key)
+        .or_else(|| magnetite_data::network::pack_json(&format!("minecraft:{registry}"), key))
         .cloned()
         .or_else(|| magnetite_data::files::data_json(&format!("{registry}/{name}.json")))
+}
+
+// The map colors and the support, tick, light and color bits of every block state.
+fn state_facts(w: &mut WireWriter) {
+    use magnetite_data::{block_data, blocks, facts, map_colors};
+    for color in 0..64 {
+        w.int(map_colors::rgb(color) as i32);
+    }
+    w.int(blocks::STATE_COUNT as i32);
+    for s in 0..blocks::STATE_COUNT {
+        let bits = facts::state_bits(s)
+            | u32::from(block_data::is_randomly_ticking(s)) << 19
+            | u32::from(blocks::light_emission(s)) << 20
+            | u32::from(map_colors::of_state(s)) << 24;
+        w.int(bits as i32);
+    }
 }
 
 impl GameHost {
@@ -440,6 +470,7 @@ impl GameHost {
                 let json = entry_json(&registry, &key).map(|j| j.to_string());
                 w.str(json.as_deref().unwrap_or_default());
             }
+            sub::STATES => state_facts(w),
             sub::TEXT => {
                 let text = magnetite_command::lang::english(&text(r)?);
                 w.int(i32::from(text.is_some()))

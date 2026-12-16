@@ -892,12 +892,7 @@ impl Game {
                 let cur = block_at(self, p);
                 let above_empty = magnetite_data::blocks::collision_boxes(above).is_empty();
                 if above_empty
-                    && magnetite_block::redstone::face_covers(
-                        cur,
-                        magnetite_block::Dir::Up,
-                        0.0,
-                        1.0,
-                    )
+                    && magnetite_block::ticking::face_sturdy(cur, magnetite_block::Dir::Up)
                 {
                     p[1] += 1;
                     found = true;

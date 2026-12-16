@@ -7,7 +7,9 @@ import io.papermc.paper.registry.tag.Tag;
 import io.papermc.paper.registry.tag.TagKey;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -17,12 +19,14 @@ final class RegistryTag<T extends Keyed> implements Tag<T> {
 
     private final TagKey<T> tagKey;
     private final List<TypedKey<T>> values;
+    private final Set<String> names = new HashSet<>();
 
     RegistryTag(RegistryKey<T> registry, NamespacedKey key, List<NamespacedKey> members) {
         this.tagKey = TagKey.create(registry, key);
         List<TypedKey<T>> keys = new ArrayList<>(members.size());
         for (NamespacedKey member : members) {
             keys.add(TypedKey.create(registry, member));
+            names.add(member.toString());
         }
         this.values = List.copyOf(keys);
     }
@@ -57,13 +61,7 @@ final class RegistryTag<T extends Keyed> implements Tag<T> {
 
     @Override
     public boolean contains(TypedKey<T> key) {
-        String name = key.key().asString();
-        for (TypedKey<T> value : values) {
-            if (value.key().asString().equals(name)) {
-                return true;
-            }
-        }
-        return false;
+        return names.contains(key.key().asString());
     }
 
     @Override

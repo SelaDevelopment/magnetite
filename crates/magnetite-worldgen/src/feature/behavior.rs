@@ -4,31 +4,7 @@ use super::block_states::{self, ids};
 use super::pos::{Dir, HORIZONTAL, Pos};
 use super::region::Region;
 use magnetite_data::blocks;
-
-/// Face support kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Support {
-    /// The whole face.
-    Full,
-    /// The centre of the face.
-    Center,
-}
-
-// Boxes used for support.
-fn support_boxes(state: u32) -> Vec<[f64; 6]> {
-    let i = ids();
-    if i.mud.is(state) || i.soul_sand.is(state) {
-        return vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
-    }
-    if block_states::in_tag("leaves", state) {
-        return Vec::new();
-    }
-    if i.snow.is(state) {
-        let layers = block_states::int_prop(state, "layers").unwrap_or(1);
-        return vec![[0.0, 0.0, 0.0, 1.0, layers as f64 / 8.0, 1.0]];
-    }
-    blocks::collision_boxes(state).to_vec()
-}
+use magnetite_data::facts::{self, Support};
 
 // Rectangle of a box seen from a face along an axis.
 fn face_rects(boxes: &[[f64; 6]], d: Dir) -> Vec<[f64; 4]> {
@@ -99,16 +75,7 @@ fn covers(rects: &[[f64; 4]], target: [f64; 4]) -> bool {
 
 /// True when the state supports on a face.
 pub fn state_supports(state: u32, d: Dir, kind: Support) -> bool {
-    // Fast path for plain full blocks.
-    let boxes = support_boxes(state);
-    if boxes.is_empty() {
-        return false;
-    }
-    let rects = face_rects(&boxes, d);
-    match kind {
-        Support::Full => covers(&rects, [0.0, 0.0, 1.0, 1.0]),
-        Support::Center => covers(&rects, [0.4375, 0.4375, 0.5625, 0.5625]),
-    }
+    facts::supports(state, d as usize, kind)
 }
 
 /// True when the face of the block at a position is sturdy.

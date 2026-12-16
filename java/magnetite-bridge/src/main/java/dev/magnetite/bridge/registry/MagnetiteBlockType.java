@@ -61,7 +61,9 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
 
     @Override
     public String translationKey() {
-        return "block." + key.getNamespace() + "." + key.getKey();
+        LevelCalls.Facts f = facts();
+        return f != null && !f.translationKey().isEmpty() ? f.translationKey()
+                : "block." + key.getNamespace() + "." + key.getKey();
     }
 
     @Override
@@ -117,16 +119,22 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
 
     @Override
     public boolean hasItemType() {
-        return Registry.ITEM.get(key) != null;
+        return item() != null;
     }
 
     @Override
     public ItemType getItemType() {
-        ItemType item = Registry.ITEM.get(key);
+        ItemType item = item();
         if (item == null) {
-            throw new IllegalStateException(key + " has no item");
+            throw new IllegalArgumentException("The block type " + key + " has no corresponding item type");
         }
         return item;
+    }
+
+    private @Nullable ItemType item() {
+        LevelCalls.Facts f = facts();
+        NamespacedKey name = f == null ? key : f.item();
+        return name == null ? null : Registry.ITEM.get(name);
     }
 
     @Override

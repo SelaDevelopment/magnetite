@@ -2,6 +2,8 @@ package dev.magnetite.bridge.registry;
 
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractItemType;
@@ -67,7 +69,8 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public String translationKey() {
-        return (hasBlockType() ? "block." : "item.") + key.getNamespace() + "." + key.getKey();
+        JsonElement known = data().get("translation_key");
+        return known != null ? known.getAsString() : "item." + key.getNamespace() + "." + key.getKey();
     }
 
     @Override
@@ -125,22 +128,26 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public boolean hasBlockType() {
-        return Registry.BLOCK.get(key) != null;
+        return data().has("block");
+    }
+
+    private JsonObject data() {
+        return EntryData.of("item", key);
     }
 
     @Override
     public BlockType getBlockType() {
-        BlockType block = Registry.BLOCK.get(key);
+        JsonElement block = data().get("block");
         if (block == null) {
-            throw new IllegalStateException(key + " has no block");
+            throw new IllegalStateException("The item type " + key + " has no corresponding block type");
         }
-        return block;
+        return Registry.BLOCK.getOrThrow(Key.key(block.getAsString()));
     }
 
     @Override
     public int getMaxStackSize() {
-        int known = GameData.get().maxStackSize(key);
-        // An item without the max stack size component stacks to 64.
+        // Air has no stack of its own and counts as 64.
+        int known = key.getKey().equals("air") ? 64 : GameData.get().maxStackSize(key);
         return known > 0 ? known : 64;
     }
 
@@ -174,8 +181,8 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public boolean isEdible() {
-        // An item with the food component is edible.
-        return facts().nutrition() >= 0;
+        // Food that cannot be eaten from the hand is not edible.
+        return facts().nutrition() >= 0 && hasDefaultData(DataComponentTypes.CONSUMABLE);
     }
 
     @Override
@@ -202,7 +209,7 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     public float getCompostChance() {
         int chance = facts().compostChance();
         if (chance < 0) {
-            throw new IllegalArgumentException(key + " is not compostable");
+            throw new IllegalArgumentException("The item type " + key + " is not compostable");
         }
         return chance / 100.0F;
     }
@@ -225,7 +232,8 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public @Nullable ItemType getCraftingRemainingItem() {
-        return null;
+        JsonElement left = data().get("remainder");
+        return left == null ? null : Registry.ITEM.getOrThrow(Key.key(left.getAsString()));
     }
 
     @Override

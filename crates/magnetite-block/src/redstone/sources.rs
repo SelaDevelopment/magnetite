@@ -1,10 +1,11 @@
 // Levers, buttons, plates, tripwire and other power sources.
 
-use super::{face_center, face_covers, face_rigid};
+use super::{face_center, face_rigid};
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseContext, UseResult};
 use crate::level::{Dir, EntityRef, Level, Pos, center, offset};
 use crate::plugin::kinds;
 use crate::state::{self, block_id};
+use crate::ticking;
 use crate::update::{set_block, update_neighbors_at};
 use magnetite_nbt::Tag;
 use magnetite_world::BlockEntity;
@@ -25,7 +26,7 @@ fn connected_direction(s: u32) -> Dir {
 }
 
 fn can_attach(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    face_covers(level.block(offset(pos, dir)), dir.opposite(), 0.0, 1.0)
+    ticking::face_sturdy(level.block(offset(pos, dir)), dir.opposite())
 }
 
 fn face_attached_placement(level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
@@ -1134,7 +1135,7 @@ impl Behaviour for Hook {
 
     fn can_survive(&self, level: &dyn Level, s: u32, pos: Pos) -> bool {
         let d = dir_of(s, "facing");
-        face_covers(level.block(offset(pos, d.opposite())), d, 0.0, 1.0)
+        ticking::face_sturdy(level.block(offset(pos, d.opposite())), d)
     }
 
     fn placed_by(&self, level: &mut dyn Level, s: u32, pos: Pos, _player: Option<i32>) {

@@ -897,7 +897,10 @@ fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<()
         query::TOOL => {
             let state = state_arg(r)?;
             let held = crate::plugin_events::parse_item(r.bytes().ok_or(-1)?);
-            w.int(i32::from(crate::interact::correct_tool(&held, state)));
+            let enchanted = r.int().ok_or(-1)? != 0;
+            let speed = crate::interact::tool_speed(&held, state, enchanted);
+            w.int(i32::from(crate::interact::correct_tool(&held, state)))
+                .int(speed.to_bits() as i32);
         }
         query::SUFFOCATING => {
             let state = state_arg(r)?;
@@ -1398,81 +1401,6 @@ fn closest_biome(
     None
 }
 
-// Block classes that handle a use with or without an item.
-const INTERACTABLE: &[&str] = &[
-    "AbstractBedBlock",
-    "AbstractCauldronBlock",
-    "AbstractFurnaceBlock",
-    "AnvilBlock",
-    "BarrelBlock",
-    "BeaconBlock",
-    "BeehiveBlock",
-    "BellBlock",
-    "BrewingStandBlock",
-    "ButtonBlock",
-    "CakeBlock",
-    "CampfireBlock",
-    "CandleBlock",
-    "CandleCakeBlock",
-    "CartographyTableBlock",
-    "CaveVinesBlock",
-    "CaveVinesPlantBlock",
-    "CeilingHangingSignBlock",
-    "ChestBlock",
-    "ChiseledBookShelfBlock",
-    "CommandBlock",
-    "ComparatorBlock",
-    "ComposterBlock",
-    "CopperGolemStatueBlock",
-    "CrafterBlock",
-    "CraftingTableBlock",
-    "DaylightDetectorBlock",
-    "DecoratedPotBlock",
-    "DispenserBlock",
-    "DoorBlock",
-    "DragonEggBlock",
-    "EnchantingTableBlock",
-    "EnderChestBlock",
-    "FenceBlock",
-    "FenceGateBlock",
-    "FlowerPotBlock",
-    "GrindstoneBlock",
-    "HopperBlock",
-    "JigsawBlock",
-    "JukeboxBlock",
-    "LecternBlock",
-    "LeverBlock",
-    "LightBlock",
-    "LoomBlock",
-    "NoteBlock",
-    "PumpkinBlock",
-    "RedStoneOreBlock",
-    "RedstoneWireBlock",
-    "RepeaterBlock",
-    "RespawnAnchorBlock",
-    "ShelfBlock",
-    "ShulkerBoxBlock",
-    "SignBlock",
-    "SmithingTableBlock",
-    "StonecutterBlock",
-    "StructureBlock",
-    "SweetBerryBushBlock",
-    "TestBlock",
-    "TestInstanceBlock",
-    "TntBlock",
-    "TrapDoorBlock",
-    "WallHangingSignBlock",
-    "WeatheringCopperGolemStatueBlock",
-];
-
-// Blocks with collision whose shape is empty without an entity or a block entity to ask.
-const SHAPED_LATER: &[&str] = &[
-    "PowderSnowBlock",
-    "LightBlock",
-    "MovingPistonBlock",
-    "ScaffoldingBlock",
-];
-
 // Push reaction ids in the order of the vanilla PushReaction.
 fn push_id(state: u32) -> i32 {
     use magnetite_block::redstone::Push;
@@ -1487,7 +1415,7 @@ fn push_id(state: u32) -> i32 {
 
 /// Op 85.
 fn block_facts(w: &mut WireWriter) {
-    use magnetite_data::block_data;
+    use magnetite_data::{block_data, facts};
     {
         let blocks = magnetite_data::blocks::BLOCKS;
         w.int(blocks.len() as i32);
@@ -1495,27 +1423,18 @@ fn block_facts(w: &mut WireWriter) {
             let s = b.default_state;
             let data = block_data::of_state(s);
             let m = magnetite_data::blocks::movement(s);
-            let chain: Vec<&str> = std::iter::once(data.class()).chain(data.supers()).collect();
-            let interactable = INTERACTABLE.contains(&chain[0])
-                || chain
-                    .get(1)
-                    .is_some_and(|p| *p != "BlockBehaviour" && INTERACTABLE.contains(p));
-            let collision = (b.first_state..b.first_state + b.state_count)
-                .any(|st| !magnetite_data::blocks::collision_boxes(st).is_empty())
-                || SHAPED_LATER.iter().any(|c| data.is_a(c));
+            let known = facts::entry("block", b.name);
+            let is = |key: &str| known.is_some_and(|k| k[key] == true);
             let gravity = data.is_a("FallingBlock")
                 || data.is_a("BrushableBlock")
                 || data.is_a("SpeleothemBlock");
             let mut flags = 0;
             for (on, bit) in [
-                (
-                    magnetite_block::ticking::ignited_by_lava(s),
-                    fact::FLAMMABLE,
-                ),
+                (is("flammable"), fact::FLAMMABLE),
                 (magnetite_block::ticking::ignite_odds(s) > 0, fact::BURNABLE),
                 (gravity, fact::GRAVITY),
-                (interactable, fact::INTERACTABLE),
-                (collision, fact::COLLISION),
+                (is("interactable"), fact::INTERACTABLE),
+                (is("collision"), fact::COLLISION),
                 (block_data::is_redstone_conductor(s), fact::OCCLUDING),
                 (block_data::requires_tool(s), fact::REQUIRES_TOOL),
             ] {
@@ -1535,7 +1454,9 @@ fn block_facts(w: &mut WireWriter) {
             }
             w.int(flags)
                 .int(push_id(s))
-                .str(magnetite_block::redstone::instrument(s));
+                .str(magnetite_block::redstone::instrument(s))
+                .str(data.item().unwrap_or_default())
+                .str(known.map_or("", |k| k["translation_key"].as_str().unwrap_or("")));
         }
     }
 }

@@ -1,12 +1,14 @@
 package dev.magnetite.bridge.registry;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
 import org.bukkit.GameEvent;
 import org.bukkit.MusicInstrument;
 import org.bukkit.NamespacedKey;
@@ -14,13 +16,13 @@ import org.bukkit.Sound;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.generator.structure.StructureType;
 
-/** Small registry entries for abstract API classes that carry only a key. */
+/** Small registry entries for abstract API classes. */
 final class KeyedSimpleEntries {
 
     private KeyedSimpleEntries() {
     }
 
-    /** Game event entry. Range and vibration level need registry facts the ABI does not carry yet. */
+    /** Game event entry. */
     static final class KeyedGameEvent extends GameEvent {
 
         private final NamespacedKey key;
@@ -51,12 +53,13 @@ final class KeyedSimpleEntries {
 
         @Override
         public int getRange() {
-            throw Unimplemented.of("GameEvent.getRange");
+            return EntryData.of("game_event", key).get("range").getAsInt();
         }
 
         @Override
         public int getVibrationLevel() {
-            throw Unimplemented.of("GameEvent.getVibrationLevel");
+            JsonElement frequency = EntryData.of("game_event", key).get("frequency");
+            return frequency == null ? 0 : frequency.getAsInt();
         }
 
         @Override
@@ -147,7 +150,7 @@ final class KeyedSimpleEntries {
         }
     }
 
-    /** Goat horn instrument entry. Its sound and timing need registry facts the ABI does not carry yet. */
+    /** Goat horn instrument entry. */
     @SuppressWarnings({"deprecation", "removal"})
     static final class KeyedMusicInstrument extends MusicInstrument {
 
@@ -155,6 +158,10 @@ final class KeyedSimpleEntries {
 
         KeyedMusicInstrument(NamespacedKey key) {
             this.key = key;
+        }
+
+        private JsonObject data() {
+            return EntryData.of("instrument", key);
         }
 
         @Override
@@ -179,27 +186,30 @@ final class KeyedSimpleEntries {
 
         @Override
         public float getDuration() {
-            throw Unimplemented.of("MusicInstrument.getDuration");
+            return data().get("use_duration").getAsFloat();
         }
 
         @Override
         public float getRange() {
-            throw Unimplemented.of("MusicInstrument.getRange");
+            return data().get("range").getAsFloat();
         }
 
         @Override
         public Component description() {
-            return Component.translatable(translationKey());
+            Component text = ProxyFacts.text(data(), "description");
+            return text != null ? text
+                    : Component.translatable("instrument." + key.getNamespace() + "." + key.getKey());
         }
 
         @Override
         public Sound getSound() {
-            throw Unimplemented.of("MusicInstrument.getSound");
+            return ProxyFacts.sound(data().get("sound_event"));
         }
 
         @Override
         public String translationKey() {
-            return "instrument." + key.getNamespace() + "." + key.getKey();
+            return description() instanceof TranslatableComponent text ? text.key()
+                    : "instrument." + key.getNamespace() + "." + key.getKey();
         }
 
         @Override

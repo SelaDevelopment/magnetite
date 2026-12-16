@@ -7,7 +7,7 @@ use magnetite_jvm::wire::WireWriter;
 // Built in registries plugins look up most.
 fn builtin(name: &str) -> Option<&'static Registry> {
     use registries::*;
-    let all: [&'static Registry; 16] = [
+    let all: [&'static Registry; 18] = [
         &BLOCK,
         &ITEM,
         &ENTITY_TYPE,
@@ -24,6 +24,8 @@ fn builtin(name: &str) -> Option<&'static Registry> {
         &GAME_RULE,
         &STAT_TYPE,
         &BLOCK_ENTITY_TYPE,
+        &POINT_OF_INTEREST_TYPE,
+        &MAP_DECORATION_TYPE,
     ];
     all.into_iter().find(|r| r.key == name)
 }
@@ -47,9 +49,12 @@ fn block_properties(mut w: WireWriter) -> Vec<u8> {
     w.finish()
 }
 
-fn block_flags(state: u32) -> i32 {
+fn block_flags(block: i32, state: u32) -> i32 {
     let mut flags = 0;
-    if blocks::is_solid(state) {
+    let solid = network::tags()
+        .get("minecraft:block")
+        .and_then(|t| t.get("minecraft:blocks_motion"));
+    if solid.is_some_and(|ids| ids.contains(&block)) {
         flags |= 1;
     }
     if blocks::is_air_state(state) {
@@ -81,7 +86,7 @@ pub(crate) fn registry(name: &str) -> Option<Vec<u8>> {
                             .int(b.first_state as i32)
                             .int(b.state_count as i32)
                             .int(d as i32)
-                            .int(block_flags(d))
+                            .int(block_flags(id as i32, d))
                             .int(blocks::light_emission(d) as i32);
                     }
                     None => {
@@ -100,17 +105,56 @@ pub(crate) fn registry(name: &str) -> Option<Vec<u8>> {
         }
         return Some(w.finish());
     }
-    let synced = network::registry(name)?;
-    for e in &synced.entries {
-        w.str(&e.id).int(0);
+    if let Some(synced) = network::registry(name) {
+        for e in &synced.entries {
+            w.str(&e.id).int(0);
+        }
+        return Some(w.finish());
     }
-    Some(w.finish())
+    let names = listed(&short(name));
+    for key in &names {
+        w.str(key).int(0);
+    }
+    (!names.is_empty()).then(|| w.finish())
+}
+
+fn short(registry: &str) -> String {
+    registry
+        .strip_prefix("minecraft:")
+        .unwrap_or(registry)
+        .to_owned()
+}
+
+// Names of the data files in a folder.
+fn listed(folder: &str) -> Vec<String> {
+    let prefix = format!("{folder}/");
+    magnetite_data::files::list(&prefix)
+        .iter()
+        .filter_map(|p| p.strip_prefix(&prefix)?.strip_suffix(".json"))
+        .map(|n| format!("minecraft:{n}"))
+        .collect()
 }
 
 /// Every tag of a registry with member ids.
 pub(crate) fn tags(name: &str) -> Option<Vec<u8>> {
-    let tags = network::tags().get(name)?;
     let mut w = WireWriter::new();
+    let Some(tags) = network::tags().get(name) else {
+        let kind = short(name);
+        let names = listed(&kind);
+        for tag in listed(&format!("tags/{kind}")) {
+            let members = names
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| magnetite_command::cond::in_tag(&kind, &tag, n))
+                .map(|(i, _)| i as i32);
+            let members: Vec<i32> = members.collect();
+            w.str(&tag).int(members.len() as i32);
+            for id in members {
+                w.int(id);
+            }
+        }
+        return (!names.is_empty()).then(|| w.finish());
+    };
     for (tag, ids) in tags {
         w.str(tag).int(ids.len() as i32);
         for &id in ids {

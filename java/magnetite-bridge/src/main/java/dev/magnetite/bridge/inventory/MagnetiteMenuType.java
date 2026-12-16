@@ -160,7 +160,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
 
     @Override
     public Set<FeatureFlag> requiredFeatures() {
-        return Set.of();
+        return Set.of(FeatureFlag.VANILLA);
     }
 
     @Override

@@ -8,6 +8,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -19,14 +20,19 @@ import java.util.TreeMap;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Instrument;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Note;
+import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockSupport;
+import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
+import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** Block data with real properties. */
@@ -47,6 +53,12 @@ public final class StateBlockData implements InvocationHandler {
             Map.entry("iron_xylophone", "iron_xylophone"), Map.entry("cow_bell", "cow_bell"),
             Map.entry("didgeridoo", "didgeridoo"), Map.entry("bit", "bit"), Map.entry("banjo", "banjo"),
             Map.entry("pling", "pling"));
+
+    private static final Set<BlockFace> SIDES = EnumSet.of(BlockFace.SOUTH, BlockFace.NORTH, BlockFace.EAST,
+            BlockFace.WEST);
+    private static final String[] BOTTLES = {"has_bottle_0", "has_bottle_1", "has_bottle_2"};
+    private static final String[] BOOKS = {"slot_0_occupied", "slot_1_occupied", "slot_2_occupied",
+            "slot_3_occupied", "slot_4_occupied", "slot_5_occupied"};
 
     private final BlockStates.Info info;
     private volatile int state;
@@ -289,6 +301,18 @@ public final class StateBlockData implements InvocationHandler {
         return best;
     }
 
+    // The properties of the slots a method is about.
+    private static String[] slots(String method) {
+        return method.contains("ottle") ? BOTTLES : BOOKS;
+    }
+
+    private static void requireSide(BlockFace face) {
+        if (!SIDES.contains(face)) {
+            throw new IllegalArgumentException(
+                    "Invalid blockFace, only SOUTH, NORTH, EAST, WEST are allowed!");
+        }
+    }
+
     private @Nullable Object accessor(Method method, Object[] args) {
         String name = method.getName();
         Class<?>[] types = method.getParameterTypes();
@@ -301,6 +325,7 @@ public final class StateBlockData implements InvocationHandler {
                     return has(property) && value(property).equals("true");
                 }
                 case "getFace", "getHeight" -> {
+                    requireSide((BlockFace) args[0]);
                     return toEnum(returns, value(property));
                 }
                 default -> {
@@ -315,12 +340,61 @@ public final class StateBlockData implements InvocationHandler {
                 return null;
             }
             if (name.equals("setFace") || name.equals("setHeight")) {
+                requireSide((BlockFace) args[0]);
                 set(property, fromEnum(property, args[1]));
                 return null;
             }
         }
+        // Numbered slots.
+        if (types.length > 0 && types[0] == int.class) {
+            switch (name) {
+                case "hasBottle", "isSlotOccupied" -> {
+                    return value(slots(name)[(Integer) args[0]]).equals("true");
+                }
+                case "setBottle", "setSlotOccupied" -> {
+                    set(slots(name)[(Integer) args[0]], args[1].toString());
+                    return null;
+                }
+                default -> {
+                    // Falls to the generic rules.
+                }
+            }
+        }
+        if (types.length == 1 && (name.equals("setFace") || name.equals("setAttachedFace"))) {
+            set("face", fromEnum("face", args[0]));
+            return null;
+        }
         if (types.length == 0) {
             switch (name) {
+                case "getBottles", "getOccupiedSlots" -> {
+                    Set<Integer> full = new LinkedHashSet<>();
+                    String[] slots = slots(name);
+                    for (int i = 0; i < slots.length; i++) {
+                        if (value(slots[i]).equals("true")) {
+                            full.add(i);
+                        }
+                    }
+                    return Collections.unmodifiableSet(full);
+                }
+                case "getMaximumBottles", "getMaximumOccupiedSlots" -> {
+                    return slots(name).length;
+                }
+                case "getFace", "getAttachedFace" -> {
+                    return toEnum(returns, value("face"));
+                }
+                case "getAttachedBlockFace" -> {
+                    return switch (value("face")) {
+                        case "floor" -> BlockFace.DOWN;
+                        case "ceiling" -> BlockFace.UP;
+                        default -> ((BlockFace) toEnum(BlockFace.class, value("facing"))).getOppositeFace();
+                    };
+                }
+                case "hasBerries" -> {
+                    return value("berries").equals("true");
+                }
+                case "hasEye" -> {
+                    return value("eye").equals("true");
+                }
                 case "getFaces" -> {
                     return has("facing") ? allValues("facing") : multiFaces(true);
                 }
@@ -423,8 +497,13 @@ public final class StateBlockData implements InvocationHandler {
         Object[] a = args == null ? new Object[0] : args;
         String name = method.getName();
         switch (name) {
-            case "getMaterial", "getPlacementMaterial" -> {
+            case "getMaterial" -> {
                 return info.material();
+            }
+            case "getPlacementMaterial" -> {
+                LevelCalls.Facts f = LevelCalls.facts(info.key());
+                Material item = f == null ? null : GameData.material(f.item());
+                return item != null ? item : Material.AIR;
             }
             case "getAsString" -> {
                 return asString(a.length == 1 && (Boolean) a[0]);
@@ -509,17 +588,43 @@ public final class StateBlockData implements InvocationHandler {
             case "getCollisionShape" -> {
                 return BlockSounds.shape(state);
             }
-            case "isSupported", "isFaceSturdy" -> {
-                return true;
+            case "isSupported" -> {
+                Location at = a[0] instanceof Block block ? block.getLocation() : (Location) a[0];
+                return LevelCalls.canPlace((MagnetiteWorld) at.getWorld(), at.getBlockX(), at.getBlockY(),
+                        at.getBlockZ(), state);
+            }
+            case "isFaceSturdy" -> {
+                return StateFacts.sturdy(state, (BlockFace) a[0], (BlockSupport) a[1]);
             }
             case "isOccluding" -> {
-                return info.material().isOccluding();
+                return StateFacts.occludes(state);
+            }
+            case "isRandomlyTicked" -> {
+                return StateFacts.randomlyTicks(state);
+            }
+            case "getMapColor" -> {
+                return StateFacts.mapColor(state);
+            }
+            case "isPreferredTool" -> {
+                return LevelCalls.preferredTool(state, (ItemStack) a[0]);
+            }
+            case "getDestroySpeed" -> {
+                return LevelCalls.toolSpeed(state, (ItemStack) a[0], a.length > 1 && (Boolean) a[1]);
+            }
+            case "requiresCorrectToolForDrops" -> {
+                LevelCalls.Facts f = LevelCalls.facts(info.key());
+                return f != null && f.has(LevelCalls.REQUIRES_TOOL);
+            }
+            case "getPistonMoveReaction" -> {
+                LevelCalls.Facts f = LevelCalls.facts(info.key());
+                PistonMoveReaction reaction = f == null ? null : PistonMoveReaction.getById(f.push());
+                return reaction != null ? reaction : PistonMoveReaction.MOVE;
             }
             case "isReplaceable" -> {
                 return (GameData.get().blockFlags(info.key()) & GameData.REPLACEABLE) != 0;
             }
             case "getLightEmission" -> {
-                return Math.max(0, GameData.get().blockFact(GameData.get().blockIndex(info.key()), 4));
+                return StateFacts.light(state);
             }
             default -> {
                 // Property accessors below.

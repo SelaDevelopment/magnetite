@@ -489,3 +489,69 @@ fn plugins_change_server_settings_and_read_registry_data() {
     let json = WireReader::new(&out).str().expect("a text").to_owned();
     assert!(json.contains("\"type\":\"minecraft:igloo\""));
 }
+
+#[test]
+fn registry_entries_answer_with_their_vanilla_data() {
+    use crate::plugin_server::sub;
+    let s = TestServer::new("server-entries");
+    let entry = |registry: &str, key: &str| {
+        let mut w = WireWriter::new();
+        w.int(sub::ENTRY).str(registry).str(key);
+        let mut out = WireWriter::new();
+        s.game
+            .host
+            .plugin_server(&mut WireReader::new(&w.finish()), &mut out)
+            .expect("an answer");
+        let out = out.finish();
+        let text = WireReader::new(&out).str().expect("a text").to_owned();
+        serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default()
+    };
+    let speed = entry("mob_effect", "minecraft:speed");
+    assert_eq!(speed["category"], "BENEFICIAL");
+    assert_eq!(speed["instant"], false);
+    assert_eq!(entry("attribute", "minecraft:max_health")["default"], 20.0);
+    assert_eq!(
+        entry("item", "minecraft:lava_bucket")["remainder"],
+        "minecraft:bucket"
+    );
+    assert_eq!(
+        entry("game_rule", "minecraft:max_entity_cramming")["default"],
+        24
+    );
+    assert_eq!(
+        entry("point_of_interest_type", "minecraft:meeting")["max_tickets"],
+        32
+    );
+    assert_eq!(entry("enchantment", "minecraft:sharpness")["max_level"], 5);
+    assert!(entry("mob_effect", "minecraft:nothing").is_null());
+}
+
+#[test]
+fn state_facts_tell_support_light_and_map_colors() {
+    use crate::plugin_server::sub;
+    let s = TestServer::new("server-state-facts");
+    let mut w = WireWriter::new();
+    w.int(sub::STATES);
+    let mut out = WireWriter::new();
+    s.game
+        .host
+        .plugin_server(&mut WireReader::new(&w.finish()), &mut out)
+        .expect("an answer");
+    let out = out.finish();
+    let mut r = WireReader::new(&out);
+    let mut ints = || r.int().expect("int") as u32;
+    let colors: Vec<u32> = (0..64).map(|_| ints()).collect();
+    let states: Vec<u32> = (0..ints()).map(|_| ints()).collect();
+    assert_eq!(states.len() as u32, magnetite_data::blocks::STATE_COUNT);
+    let of = |name: &str| states[magnetite_block::state::default_of(name) as usize];
+    let full_top = 1 << 3;
+    assert!(of("minecraft:stone") & full_top != 0);
+    assert!(of("minecraft:torch") & full_top == 0);
+    assert_eq!(of("minecraft:glowstone") >> 20 & 15, 15);
+    assert!(of("minecraft:grass_block") >> 19 & 1 == 1);
+    assert!(of("minecraft:stone") >> 19 & 1 == 0);
+    assert_eq!(
+        colors[(of("minecraft:grass_block") >> 24) as usize] & 0xFF_FF_FF,
+        0x7F_B2_38
+    );
+}

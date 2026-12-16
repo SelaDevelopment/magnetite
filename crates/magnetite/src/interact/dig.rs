@@ -79,14 +79,12 @@ fn destroy_speed(
     held: &ItemStack,
     state: u32,
 ) -> f32 {
-    let mut speed = stack::tool(held).map_or(1.0, |t| t.speed(block_id(state)));
+    let attribute = |name| p.player().map_or(0.0, |s| s.survival.attrs.value(name)) as f32;
+    let mut speed = tool_speed(held, state, true);
     if speed > 1.0 {
-        let eff = stack::enchant_level(held, "minecraft:efficiency");
-        if eff > 0 {
-            speed += (eff * eff + 1) as f32;
-        }
+        speed += attribute("mining_efficiency");
     }
-    speed *= crate::survival::dig_speed_factor(p);
+    speed *= crate::survival::dig_speed_factor(p) * attribute("block_break_speed");
     let eye = [
         me.eye[0].floor() as i32,
         me.eye[1].floor() as i32,
@@ -99,12 +97,23 @@ fn destroy_speed(
             .map(|s| s.inventory.slots[39].clone())
             .unwrap_or_default();
         let affinity = stack::enchant_level(&head, "minecraft:aqua_affinity") > 0;
-        speed *= if affinity { 1.0 } else { 0.2 };
+        speed *= attribute("submerged_mining_speed") * if affinity { 5.0 } else { 1.0 };
     }
     if !me.on_ground {
         speed /= 5.0;
     }
     speed
+}
+
+/// Mining speed of a tool on a block.
+pub(super) fn tool_speed(held: &ItemStack, state: u32, enchanted: bool) -> f32 {
+    let speed = stack::tool(held).map_or(1.0, |t| t.speed(block_id(state)));
+    let eff = stack::enchant_level(held, "minecraft:efficiency");
+    if enchanted && speed > 1.0 && eff > 0 {
+        speed + (eff * eff + 1) as f32
+    } else {
+        speed
+    }
 }
 
 /// True when the tool gets drops from the block.

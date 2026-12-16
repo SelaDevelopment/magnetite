@@ -183,6 +183,7 @@ fn block_facts_follow_the_vanilla_block_properties() {
         let flags = r.int().expect("flags");
         let push = r.int().expect("push");
         let instrument = r.str().expect("instrument").to_owned();
+        assert!(r.str().is_some() && r.str().is_some_and(|t| t.starts_with("block.")));
         facts.insert(name, (v, flags, push, instrument));
     }
     assert_eq!(n as usize, magnetite_data::blocks::BLOCKS.len());
@@ -262,15 +263,24 @@ fn block_queries_read_power_placement_tools_suffocation_and_climate() {
         let out = call(s, super::op::BLOCK_QUERY, false, |w| {
             w.int(super::query::TOOL)
                 .int(state(name) as i32)
-                .bytes(&bytes);
+                .bytes(&bytes)
+                .int(1);
         })
         .expect("tool");
-        int(&out) == 1
+        let mut r = WireReader::new(&out);
+        let correct = r.int().expect("int") == 1;
+        (correct, f32::from_bits(r.int().expect("float") as u32))
     };
-    assert!(tool(&mut s, "stone", "minecraft:wooden_pickaxe"));
-    assert!(!tool(&mut s, "stone", ""));
-    assert!(tool(&mut s, "dirt", ""));
-    assert!(!tool(&mut s, "obsidian", "minecraft:stone_pickaxe"));
+    assert_eq!(
+        tool(&mut s, "stone", "minecraft:wooden_pickaxe"),
+        (true, 2.0)
+    );
+    assert_eq!(tool(&mut s, "stone", ""), (false, 1.0));
+    assert_eq!(tool(&mut s, "dirt", ""), (true, 1.0));
+    assert_eq!(
+        tool(&mut s, "obsidian", "minecraft:stone_pickaxe"),
+        (false, 4.0)
+    );
 
     for (name, want) in [
         ("stone", true),

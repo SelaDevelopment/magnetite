@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import com.google.gson.JsonElement;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
 import java.lang.reflect.Field;
@@ -16,10 +17,10 @@ public final class KeyedGameRule<T> extends GameRule<T> {
 
     private final NamespacedKey key;
     private final Class<T> type;
-    private final T defaultValue;
+    private final @Nullable T defaultValue;
 
-    /** Creates a rule. */
-    public KeyedGameRule(NamespacedKey key, Class<T> type, T defaultValue) {
+    /** Creates a rule. A rule without a default value asks the host for it. */
+    public KeyedGameRule(NamespacedKey key, Class<T> type, @Nullable T defaultValue) {
         this.key = key;
         this.type = type;
         this.defaultValue = defaultValue;
@@ -28,9 +29,9 @@ public final class KeyedGameRule<T> extends GameRule<T> {
     static KeyedGameRule<?> forKey(NamespacedKey key) {
         Class<?> type = declaredType(key);
         if (type == Integer.class) {
-            return new KeyedGameRule<>(key, Integer.class, 0);
+            return new KeyedGameRule<>(key, Integer.class, null);
         }
-        return new KeyedGameRule<>(key, Boolean.class, false);
+        return new KeyedGameRule<>(key, Boolean.class, null);
     }
 
     private static @Nullable Class<?> declaredType(NamespacedKey key) {
@@ -70,7 +71,7 @@ public final class KeyedGameRule<T> extends GameRule<T> {
 
     @Override
     public String getName() {
-        return key.getKey();
+        return key.toString();
     }
 
     @Override
@@ -80,12 +81,19 @@ public final class KeyedGameRule<T> extends GameRule<T> {
 
     @Override
     public T getDefaultValue() {
-        return defaultValue;
+        if (defaultValue != null) {
+            return defaultValue;
+        }
+        JsonElement value = EntryData.of("game_rule", key).get("default");
+        if (type == Integer.class) {
+            return type.cast(value == null ? 0 : value.getAsInt());
+        }
+        return type.cast(value != null && value.getAsBoolean());
     }
 
     @Override
     public String translationKey() {
-        return "gamerule." + key.getKey();
+        return "gamerule." + key.getNamespace() + "." + key.getKey();
     }
 
     @Override

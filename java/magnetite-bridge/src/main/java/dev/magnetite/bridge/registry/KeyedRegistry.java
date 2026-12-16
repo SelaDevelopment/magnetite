@@ -34,8 +34,10 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
     private final List<String> holders;
     private final @Nullable Factory<T> factory;
     private final Map<NamespacedKey, T> entries = new ConcurrentHashMap<>();
+    private final Map<NamespacedKey, Tag<T>> tags = new ConcurrentHashMap<>();
     private final AtomicInteger ordinals = new AtomicInteger();
     private volatile boolean loaded;
+    private boolean loading;
 
     /** Creates a registry filled on demand from the holder classes. */
     KeyedRegistry(RegistryKey<T> registryKey, List<String> holders, Factory<T> factory) {
@@ -59,18 +61,33 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
         this.loaded = true;
     }
 
-    // Runs the static initializers of the holder classes.
+    // Runs the static initializers of the holder classes and adds the entries that only data packs name.
     private void load() {
         if (loaded) {
             return;
         }
-        loaded = true;
+        synchronized (this) {
+            if (!loaded && !loading) {
+                loading = true;
+                fill();
+                loaded = true;
+            }
+        }
+    }
+
+    private void fill() {
         ClassLoader loader = KeyedRegistry.class.getClassLoader();
         for (String holder : holders) {
             try {
                 Class.forName(holder, true, loader);
             } catch (ClassNotFoundException | LinkageError e) {
                 // A holder that cannot load names nothing.
+            }
+        }
+        Factory<T> make = factory;
+        if (make != null) {
+            for (NamespacedKey key : GameData.get().names(registryKey.key().asString())) {
+                entries.computeIfAbsent(key, k -> make.create(k, ordinals.getAndIncrement()));
             }
         }
     }
@@ -100,15 +117,8 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
         return value.getKey();
     }
 
-    // Rust sends tags for the block and item registries only.
     private Map<NamespacedKey, List<NamespacedKey>> tagData() {
-        if (registryKey == RegistryKey.BLOCK) {
-            return GameData.get().tags(GameData.BLOCK);
-        }
-        if (registryKey == RegistryKey.ITEM) {
-            return GameData.get().tags(GameData.ITEM);
-        }
-        return Map.of();
+        return GameData.get().tags(registryKey.key().asString());
     }
 
     @Override
@@ -120,11 +130,17 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
     @Override
     public Tag<T> getTag(TagKey<T> key) {
         NamespacedKey name = namespaced(key);
+        Tag<T> known = name == null ? null : tags.get(name);
+        if (known != null) {
+            return known;
+        }
         List<NamespacedKey> members = name == null ? null : tagData().get(name);
         if (name == null || members == null) {
             throw new NoSuchElementException("No tag " + key + " in " + registryKey);
         }
-        return new RegistryTag<>(registryKey, name, members);
+        Tag<T> made = new RegistryTag<>(registryKey, name, members);
+        tags.put(name, made);
+        return made;
     }
 
     @Override

@@ -6,6 +6,7 @@ use crate::asks::Primer;
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseAction, UseContext, UseResult};
 use crate::level::{Dir, EntityRef, Level, Pos, center, offset};
 use crate::state::{self, block_id};
+use crate::ticking;
 use crate::update::{remove_block, set_block};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
@@ -445,7 +446,7 @@ impl Behaviour for Bell {
             return 0;
         }
         if dir.axis() == dir_of(s, "facing").axis() {
-            if att == "double_wall" && !super::face_covers(n, dir.opposite(), 0.0, 1.0) {
+            if att == "double_wall" && !ticking::face_sturdy(n, dir.opposite()) {
                 return state::with(
                     state::with(s, "attachment", "single_wall"),
                     "facing",
@@ -454,7 +455,7 @@ impl Behaviour for Bell {
             }
             if att == "single_wall"
                 && connected.opposite() == dir
-                && super::face_covers(n, dir_of(s, "facing").opposite(), 0.0, 1.0)
+                && ticking::face_sturdy(n, dir_of(s, "facing").opposite())
             {
                 return state::with(s, "attachment", "double_wall");
             }

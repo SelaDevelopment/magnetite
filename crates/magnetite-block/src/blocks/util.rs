@@ -2,6 +2,7 @@
 
 use crate::level::{Dir, Level, Pos, flags};
 use crate::state::{self, block_id, name};
+pub use crate::ticking::util::{face_center_sturdy, face_sturdy};
 use magnetite_data::blocks::collision_boxes;
 use magnetite_data::registries::{BLOCK, FLUID, ITEM};
 use magnetite_protocol::types::ItemStack;
@@ -111,38 +112,6 @@ fn covers(rects: &[[f64; 4]], x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
     true
 }
 
-// Support shape overrides, some blocks hold more or less than they collide with.
-fn support_override(state: u32) -> Option<bool> {
-    match short(state) {
-        "mud" | "soul_sand" => Some(true),
-        "snow" => (state::int(state, "layers") == 8).then_some(true),
-        _ if in_tag(state, "minecraft:leaves") => Some(false),
-        _ if in_tag(state, "minecraft:fence_gates") => {
-            Some(false).filter(|_| state::flag(state, "open"))
-        }
-        _ => None,
-    }
-}
-
-/// True when a face is completely covered.
-pub fn face_sturdy(state: u32, dir: Dir) -> bool {
-    if let Some(v) = support_override(state) {
-        return v;
-    }
-    covers(&rects(state, dir), 0, 0, 16, 16)
-}
-
-/// True when the middle of a face is covered.
-pub fn face_center(state: u32, dir: Dir) -> bool {
-    if dir == Dir::Down && in_tag(state, "minecraft:unstable_bottom_center") {
-        return false;
-    }
-    if let Some(v) = support_override(state) {
-        return v;
-    }
-    covers(&rects(state, dir), 7, 7, 9, 9)
-}
-
 /// True when a part of the collision footprint on a face is covered.
 pub fn face_covers_part(state: u32, dir: Dir, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
     covers(&rects(state, dir), x0, y0, x1, y1)
@@ -155,7 +124,7 @@ pub fn sturdy_at(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
 
 /// Block at a position can carry a thin block like a torch from a side.
 pub fn can_support_center(level: &dyn Level, at: Pos, dir: Dir) -> bool {
-    face_center(level.block(at), dir)
+    face_center_sturdy(level.block(at), dir)
 }
 
 /// True when the collision shape is exactly one full block.

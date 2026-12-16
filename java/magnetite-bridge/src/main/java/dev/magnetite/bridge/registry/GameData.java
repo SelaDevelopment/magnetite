@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Material;
@@ -50,7 +51,8 @@ public final class GameData {
     private final Map<NamespacedKey, Integer> itemIds = new HashMap<>();
     private final Map<Material, Integer> blockByMaterial = new HashMap<>();
     private final Map<Material, Integer> itemByMaterial = new HashMap<>();
-    private final Map<String, Map<NamespacedKey, List<NamespacedKey>>> tags = new HashMap<>();
+    private final Map<String, Map<NamespacedKey, List<NamespacedKey>>> tags = new ConcurrentHashMap<>();
+    private final Map<String, List<NamespacedKey>> names = new ConcurrentHashMap<>();
 
     private GameData(List<Entry> blocks, List<Entry> items, byte @Nullable [] blockTags, byte @Nullable [] itemTags) {
         this.blocks = blocks;
@@ -71,8 +73,10 @@ public final class GameData {
                 itemByMaterial.putIfAbsent(item.material(), i);
             }
         }
-        tags.put(BLOCK, readTags(blockTags, blocks));
-        tags.put(ITEM, readTags(itemTags, items));
+        names.put(BLOCK, blocks.stream().map(Entry::key).toList());
+        names.put(ITEM, items.stream().map(Entry::key).toList());
+        tags.put(BLOCK, readTags(blockTags, names(BLOCK)));
+        tags.put(ITEM, readTags(itemTags, names(ITEM)));
     }
 
     /** Returns the data. */
@@ -118,7 +122,8 @@ public final class GameData {
         return out;
     }
 
-    private static Map<NamespacedKey, List<NamespacedKey>> readTags(byte @Nullable [] snapshot, List<Entry> entries) {
+    private static Map<NamespacedKey, List<NamespacedKey>> readTags(byte @Nullable [] snapshot,
+            List<NamespacedKey> entries) {
         Map<NamespacedKey, List<NamespacedKey>> out = new LinkedHashMap<>();
         if (snapshot == null) {
             return out;
@@ -131,7 +136,7 @@ public final class GameData {
             for (int i = 0; i < count; i++) {
                 int id = reader.i32();
                 if (id >= 0 && id < entries.size()) {
-                    members.add(entries.get(id).key());
+                    members.add(entries.get(id));
                 }
             }
             if (tag != null) {
@@ -250,8 +255,47 @@ public final class GameData {
         return id == null ? -1 : items.get(id).fact(1);
     }
 
-    /** Returns the tags of the block or item registry. */
+    /** Returns the keys of a registry in the order of their ids. */
+    public List<NamespacedKey> names(String registry) {
+        List<NamespacedKey> known = names.get(registry);
+        if (known != null) {
+            return known;
+        }
+        byte[] snapshot = snapshot(registry, false);
+        if (snapshot == null) {
+            return List.of();
+        }
+        known = entries(snapshot).stream().map(Entry::key).toList();
+        names.put(registry, known);
+        return known;
+    }
+
+    /** Returns the id of an entry in its registry. */
+    public int indexOf(String registry, NamespacedKey key) {
+        return names(registry).indexOf(key);
+    }
+
+    /** Returns the tags of a registry. */
     public Map<NamespacedKey, List<NamespacedKey>> tags(String registry) {
-        return tags.getOrDefault(registry, Map.of());
+        Map<NamespacedKey, List<NamespacedKey>> known = tags.get(registry);
+        if (known != null) {
+            return known;
+        }
+        byte[] snapshot = snapshot(registry, true);
+        if (snapshot == null) {
+            return Map.of();
+        }
+        known = readTags(snapshot, names(registry));
+        tags.put(registry, known);
+        return known;
+    }
+
+    private static byte @Nullable [] snapshot(String registry, boolean tags) {
+        try {
+            return tags ? Native.tagSnapshot(registry) : Native.registrySnapshot(registry);
+        } catch (RuntimeException | LinkageError e) {
+            // No native table means no data.
+            return null;
+        }
     }
 }

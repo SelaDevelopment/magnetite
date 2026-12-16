@@ -7,6 +7,7 @@ use crate::structure::level::{BlockEntity, EntitySpawn, Level};
 use crate::structure::ops::Frame;
 use crate::structure::{Piece, PiecePlacer, states};
 use magnetite_data::blocks;
+use magnetite_data::facts::{self, Support};
 use magnetite_nbt::{Compound, Tag};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -88,62 +89,12 @@ fn falling(s: u32) -> bool {
     ) || n.ends_with("_concrete_powder")
 }
 
-fn support_boxes(s: u32) -> Vec<[f64; 6]> {
-    match states::block_name(s) {
-        n if n.ends_with("_leaves") => Vec::new(),
-        "minecraft:mud" | "minecraft:soul_sand" => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
-        _ => blocks::collision_boxes(s).to_vec(),
-    }
-}
-
-fn face_rects(s: u32, d: Direction) -> Vec<[f64; 4]> {
-    const E: f64 = 1e-7;
-    support_boxes(s)
-        .iter()
-        .filter_map(|b| match d {
-            Direction::Up => (b[4] >= 1.0 - E).then_some([b[0], b[2], b[3], b[5]]),
-            Direction::Down => (b[1] <= E).then_some([b[0], b[2], b[3], b[5]]),
-            Direction::North => (b[2] <= E).then_some([b[0], b[1], b[3], b[4]]),
-            Direction::South => (b[5] >= 1.0 - E).then_some([b[0], b[1], b[3], b[4]]),
-            Direction::West => (b[0] <= E).then_some([b[2], b[1], b[5], b[4]]),
-            Direction::East => (b[3] >= 1.0 - E).then_some([b[2], b[1], b[5], b[4]]),
-        })
-        .collect()
-}
-
-fn covers(rects: &[[f64; 4]], t: [f64; 4]) -> bool {
-    if rects.is_empty() {
-        return false;
-    }
-    let mut xs = vec![t[0], t[2]];
-    let mut zs = vec![t[1], t[3]];
-    for r in rects {
-        xs.extend([r[0], r[2]].into_iter().filter(|v| *v > t[0] && *v < t[2]));
-        zs.extend([r[1], r[3]].into_iter().filter(|v| *v > t[1] && *v < t[3]));
-    }
-    xs.sort_by(|a, b| a.total_cmp(b));
-    zs.sort_by(|a, b| a.total_cmp(b));
-    for xw in xs.windows(2).filter(|w| w[1] - w[0] > 1e-9) {
-        let cx = (xw[0] + xw[1]) / 2.0;
-        for zw in zs.windows(2).filter(|w| w[1] - w[0] > 1e-9) {
-            let cz = (zw[0] + zw[1]) / 2.0;
-            if !rects
-                .iter()
-                .any(|r| cx > r[0] && cx < r[2] && cz > r[1] && cz < r[3])
-            {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 fn face_sturdy(s: u32, d: Direction) -> bool {
-    covers(&face_rects(s, d), [0.0, 0.0, 1.0, 1.0])
+    facts::supports(s, d as usize, Support::Full)
 }
 
 fn can_support_center(s: u32, d: Direction) -> bool {
-    covers(&face_rects(s, d), [0.4375, 0.4375, 0.5625, 0.5625])
+    facts::supports(s, d as usize, Support::Center)
 }
 
 fn step(p: Pos, d: Direction) -> Pos {

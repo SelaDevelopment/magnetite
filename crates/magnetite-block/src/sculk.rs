@@ -593,7 +593,7 @@ fn water_fluid(s: u32) -> bool {
 
 fn can_attach(level: &dyn Level, pos: Pos, d: Dir) -> bool {
     let n = level.block(offset(pos, d));
-    crate::redstone::face_covers(n, d.opposite(), 0.0, 1.0)
+    crate::ticking::face_sturdy(n, d.opposite())
 }
 
 fn vein() -> u32 {

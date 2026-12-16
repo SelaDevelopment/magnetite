@@ -12,9 +12,6 @@ use magnetite_protocol::packets::play::{BlockUpdate, SetPlayerInventory};
 use magnetite_protocol::types::{BlockPos, ItemStack};
 use std::sync::atomic::Ordering;
 
-/// Block interaction range of a survival player.
-pub(super) const REACH: f64 = 4.5;
-
 /// Level over the lease of the player.
 pub(super) fn level<'a, 'l>(
     lease: &'a mut TileLease<'l>,
@@ -42,6 +39,8 @@ pub(super) struct Me {
     pub sneaking: bool,
     pub on_ground: bool,
     pub selected: usize,
+    /// Block interaction range.
+    pub reach: f64,
 }
 
 impl Me {
@@ -58,14 +57,9 @@ impl Me {
         self.creative() && shared.lists.lock().level(self.uuid) >= 2
     }
 
-    /// Block interaction range.
-    pub fn reach(&self) -> f64 {
-        if self.creative() { REACH + 0.5 } else { REACH }
-    }
-
     /// True when a block is within reach plus the extra leeway.
     pub fn in_reach(&self, pos: Pos, extra: f64) -> bool {
-        let r = self.reach() + extra;
+        let r = self.reach + extra;
         let d2: f64 = pos
             .iter()
             .zip(self.eye)
@@ -93,6 +87,7 @@ pub(super) fn me(e: &GameEntity) -> Option<Me> {
         sneaking: p.host.flags.load(Ordering::Relaxed) & flag::SNEAKING != 0,
         on_ground: e.on_ground,
         selected: p.inventory.selected,
+        reach: crate::combat::click_reach(e).0,
     })
 }
 

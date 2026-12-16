@@ -4,7 +4,7 @@ use super::util::{above, below, bid, face_sturdy, in_tag};
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, default_of, flag, has, int, is_air, with_flag, with_int};
-use magnetite_data::blocks::BLOCKS;
+use magnetite_data::facts;
 use magnetite_data::registries::BLOCK;
 use std::sync::OnceLock;
 
@@ -22,176 +22,17 @@ pub(crate) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
     }
 }
 
-const TREES: [&str; 10] = [
-    "oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "poplar",
-    "mangrove",
-];
-
-// Wood part of a name like oak_planks.
-fn wood_rest(short: &str) -> Option<&str> {
-    let s = short.strip_prefix("stripped_").unwrap_or(short);
-    TREES
-        .iter()
-        .chain(["bamboo"].iter())
-        .find_map(|w| s.strip_prefix(w)?.strip_prefix('_'))
-}
-
-// Ignite and burn odds of a block by short name.
-fn odds_of(short: &str) -> (i32, i32) {
-    let stripped = short.starts_with("stripped_");
-    if let Some(rest) = wood_rest(short) {
-        let bamboo = short.contains("bamboo");
-        match rest {
-            "planks" | "slab" | "fence" | "fence_gate" | "stairs" if !stripped => return (5, 20),
-            "mosaic" | "mosaic_slab" | "mosaic_stairs" if bamboo && !stripped => return (5, 20),
-            "log" | "wood" if !bamboo => return (5, 5),
-            "shelf" if !stripped => return (30, 20),
-            _ => {}
-        }
-    }
-    if short.ends_with("_leaves") {
-        return (30, 60);
-    }
-    if short.ends_with("_wool") || short.ends_with("_wool_stairs") || short.ends_with("_wool_slab")
-    {
-        return (30, 60);
-    }
-    if short.ends_with("_carpet") && !short.contains("moss") {
-        return (60, 20);
-    }
-    match short {
-        "bamboo_block" | "stripped_bamboo_block" | "coal_block" => (5, 5),
-        "mangrove_roots" | "composter" | "beehive" => (5, 20),
-        "bookshelf" | "lectern" | "bee_nest" => (30, 20),
-        "tnt" => (15, 100),
-        "vine" | "glow_lichen" => (15, 100),
-        "short_grass" | "fern" | "dead_bush" | "short_dry_grass" | "tall_dry_grass"
-        | "sunflower" | "lilac" | "rose_bush" | "peony" | "red_shrub" | "tall_grass"
-        | "large_fern" | "dandelion" | "golden_dandelion" | "poppy" | "open_eyeblossom"
-        | "closed_eyeblossom" | "blue_orchid" | "allium" | "azure_bluet" | "red_tulip"
-        | "orange_tulip" | "white_tulip" | "pink_tulip" | "oxeye_daisy" | "cornflower"
-        | "lily_of_the_valley" | "torchflower" | "pitcher_plant" | "wither_rose"
-        | "pink_petals" | "wildflowers" | "leaf_litter" | "cactus_flower" | "sweet_berry_bush"
-        | "spore_blossom" | "big_dripleaf" | "big_dripleaf_stem" | "small_dripleaf"
-        | "firefly_bush" | "bush" => (60, 100),
-        "hay_block" => (60, 20),
-        "target" => (15, 20),
-        "pale_moss_block" | "pale_moss_carpet" | "pale_hanging_moss" => (5, 100),
-        "dried_kelp_block" | "straw_bed" => (30, 60),
-        "bamboo" | "scaffolding" => (60, 60),
-        "cave_vines" | "cave_vines_plant" => (15, 60),
-        "azalea" | "flowering_azalea" | "hanging_roots" => (30, 60),
-        _ => (0, 0),
-    }
-}
-
-// True when a block is ignited by lava.
-fn lava_of(short: &str) -> bool {
-    if let Some(rest) = wood_rest(short) {
-        let bamboo = short.contains("bamboo");
-        if matches!(
-            rest,
-            "planks"
-                | "slab"
-                | "stairs"
-                | "fence"
-                | "fence_gate"
-                | "door"
-                | "trapdoor"
-                | "sign"
-                | "wall_sign"
-                | "hanging_sign"
-                | "wall_hanging_sign"
-                | "pressure_plate"
-        ) {
-            return !short.starts_with("stripped_");
-        }
-        if matches!(rest, "mosaic" | "mosaic_slab" | "mosaic_stairs") {
-            return bamboo;
-        }
-        if matches!(rest, "log" | "wood") && !bamboo {
-            return true;
-        }
-    }
-    if short.ends_with("_leaves")
-        || short.ends_with("_wool")
-        || short.ends_with("_wool_stairs")
-        || short.ends_with("_wool_slab")
-        || short.ends_with("_shelf")
-        || short.ends_with("_banner")
-        || short.ends_with("_bed")
-    {
-        return true;
-    }
-    if short.ends_with("_carpet") && short != "moss_carpet" {
-        return true;
-    }
-    matches!(
-        short,
-        "bamboo_block"
-            | "stripped_bamboo_block"
-            | "mangrove_roots"
-            | "note_block"
-            | "short_grass"
-            | "fern"
-            | "dead_bush"
-            | "bush"
-            | "red_shrub"
-            | "short_dry_grass"
-            | "tall_dry_grass"
-            | "tnt"
-            | "bookshelf"
-            | "chiseled_bookshelf"
-            | "chest"
-            | "trapped_chest"
-            | "crafting_table"
-            | "cactus_flower"
-            | "jukebox"
-            | "brown_mushroom_block"
-            | "red_mushroom_block"
-            | "mushroom_stem"
-            | "vine"
-            | "glow_lichen"
-            | "resin_clump"
-            | "daylight_detector"
-            | "sunflower"
-            | "lilac"
-            | "rose_bush"
-            | "peony"
-            | "tall_grass"
-            | "large_fern"
-            | "pitcher_plant"
-            | "bamboo_sapling"
-            | "bamboo"
-            | "loom"
-            | "barrel"
-            | "cartography_table"
-            | "fletching_table"
-            | "lectern"
-            | "smithing_table"
-            | "campfire"
-            | "soul_campfire"
-            | "composter"
-            | "bee_nest"
-            | "beehive"
-            | "hanging_roots"
-            | "pale_moss_block"
-            | "pale_hanging_moss"
-            | "firefly_bush"
-    )
-}
-
 // Odds and lava flag of every block by registry id.
 fn table() -> &'static [(i32, i32, bool)] {
     static T: OnceLock<Vec<(i32, i32, bool)>> = OnceLock::new();
     T.get_or_init(|| {
         let mut v = vec![(0, 0, false); BLOCK.len()];
-        for b in BLOCKS {
-            let short = b.name.strip_prefix("minecraft:").unwrap_or(b.name);
-            let (i, u) = odds_of(short);
-            if let Some(slot) = BLOCK.id(b.name).and_then(|id| v.get_mut(id as usize)) {
-                *slot = (i, u, lava_of(short));
-            }
+        for (slot, name) in v.iter_mut().zip(BLOCK.names.iter()) {
+            let Some(f) = facts::entry("block", name) else {
+                continue;
+            };
+            let odds = |key: &str| f[key].as_i64().unwrap_or(0) as i32;
+            *slot = (odds("ignite"), odds("burn"), f["flammable"] == true);
         }
         v
     })

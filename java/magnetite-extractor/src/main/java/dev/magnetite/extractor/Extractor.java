@@ -62,6 +62,7 @@ public final class Extractor {
             PoiTypesExtractor.write(out);
             LootParamSetsExtractor.write(out);
             LegacyShapesExtractor.write(out);
+            ApiFactsExtractor.write(out);
         }
         System.out.println("[magnetite] extractor done");
     }

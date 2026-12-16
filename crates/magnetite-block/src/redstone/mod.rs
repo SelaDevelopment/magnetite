@@ -3,6 +3,7 @@
 use crate::behaviour::{Behaviour, behaviour};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state;
+use crate::ticking;
 
 mod consumers;
 pub mod container;
@@ -177,68 +178,19 @@ pub fn control_input_signal(level: &dyn Level, pos: Pos, dir: Dir, only_diodes: 
     }
 }
 
-/// True when a face of the state covers the square from lo to hi of the face.
-pub fn face_covers(state: u32, dir: Dir, lo: f64, hi: f64) -> bool {
-    let boxes = magnetite_data::blocks::collision_boxes(state);
-    let (a1, a2) = match dir {
-        Dir::Down | Dir::Up => (0, 2),
-        Dir::North | Dir::South => (0, 1),
-        Dir::West | Dir::East => (1, 2),
-    };
-    let axis = match dir {
-        Dir::Down | Dir::Up => 1,
-        Dir::North | Dir::South => 2,
-        Dir::West | Dir::East => 0,
-    };
-    let positive = matches!(dir, Dir::Up | Dir::South | Dir::East);
-    let on_face = |b: &[f64; 6]| {
-        if positive {
-            b[axis + 3] >= 1.0
-        } else {
-            b[axis] <= 0.0
-        }
-    };
-    let touching: Vec<&[f64; 6]> = boxes.iter().filter(|b| on_face(b)).collect();
-    if touching.is_empty() {
-        return false;
-    }
-    let covers =
-        |b: &[f64; 6], u: f64, v: f64| b[a1] <= u && u <= b[a1 + 3] && b[a2] <= v && v <= b[a2 + 3];
-    if touching
-        .iter()
-        .any(|b| b[a1] <= lo && b[a2] <= lo && b[a1 + 3] >= hi && b[a2 + 3] >= hi)
-    {
-        return true;
-    }
-    if touching.len() < 2 {
-        return false;
-    }
-    let steps = ((hi - lo) * 16.0).round() as i32;
-    for i in 0..steps {
-        for j in 0..steps {
-            let u = lo + (i as f64 + 0.5) / 16.0;
-            let v = lo + (j as f64 + 0.5) / 16.0;
-            if !touching.iter().any(|b| covers(b, u, v)) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 /// True when the face of the block at a position is a full square.
 pub fn face_sturdy(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    face_covers(level.block(pos), dir, 0.0, 1.0)
+    ticking::face_sturdy(level.block(pos), dir)
 }
 
 /// True when the face holds a rigid support.
 pub fn face_rigid(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    face_covers(level.block(pos), dir, 0.125, 0.875)
+    ticking::face_rigid_sturdy(level.block(pos), dir)
 }
 
 /// True when the face holds a center support.
 pub fn face_center(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    face_covers(level.block(pos), dir, 0.4375, 0.5625)
+    ticking::face_center_sturdy(level.block(pos), dir)
 }
 
 // Position order of a Java hash set of block positions.

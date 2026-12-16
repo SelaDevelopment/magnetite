@@ -441,7 +441,7 @@ impl Behaviour for Sign {
             return ok(side) || ok(side.opposite());
         }
         if n.ends_with("_hanging_sign") {
-            return face_center(level.block(offset(pos, Dir::Up)), Dir::Down);
+            return face_center_sturdy(level.block(offset(pos, Dir::Up)), Dir::Down);
         }
         if n.ends_with("_wall_sign") {
             return magnetite_data::blocks::is_solid(
@@ -722,7 +722,7 @@ impl Behaviour for Candle {
     }
     fn can_survive(&self, level: &dyn Level, _s: u32, pos: Pos) -> bool {
         let below = level.block(offset(pos, Dir::Down));
-        face_center(below, Dir::Up)
+        face_center_sturdy(below, Dir::Up)
     }
     fn update_shape(
         &self,

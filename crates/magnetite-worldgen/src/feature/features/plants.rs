@@ -10,6 +10,7 @@ use crate::feature::provider::{IntProvider, Pred, StateProvider, block_set, jf, 
 use crate::feature::region::Hm;
 use crate::feature::registry::parse_placed;
 use crate::random::{RandomSource, WorldgenRandom};
+use magnetite_data::facts::Support;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -200,11 +201,7 @@ impl RootSystem {
             if r.is_air(working) {
                 let target = self.hang_state.state(r, rng, working);
                 if behavior::can_survive(r, target, working)
-                    && behavior::state_supports(
-                        r.get(working.above()),
-                        Dir::Down,
-                        behavior::Support::Full,
-                    )
+                    && behavior::state_supports(r.get(working.above()), Dir::Down, Support::Full)
                 {
                     r.set(working, target);
                 }

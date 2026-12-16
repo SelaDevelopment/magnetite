@@ -245,7 +245,7 @@ public final class MagnetiteBlock extends AbstractBlock {
 
     @Override
     public boolean isPassable() {
-        return !getType().isSolid();
+        return !isCollidable();
     }
 
     @Override

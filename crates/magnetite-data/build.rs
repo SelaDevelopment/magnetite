@@ -87,6 +87,7 @@ fn main() {
         "block_xp.json",
         "map_colors.json",
         "poi_types.json",
+        "api_facts.json",
     ] {
         fs::copy(extracted.join(f), out.join(f)).unwrap();
     }

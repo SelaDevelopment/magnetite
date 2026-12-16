@@ -41,6 +41,15 @@ pub(crate) fn correct_tool(held: &magnetite_protocol::types::ItemStack, state: u
     dig::correct_tool(held, state)
 }
 
+/// Mining speed of a tool on a block state.
+pub(crate) fn tool_speed(
+    held: &magnetite_protocol::types::ItemStack,
+    state: u32,
+    enchanted: bool,
+) -> f32 {
+    dig::tool_speed(held, state, enchanted)
+}
+
 /// Digging and item use progress of one player.
 #[derive(Debug, Default)]
 pub(crate) struct PlayerActions {

@@ -127,7 +127,7 @@ public final class LevelCalls {
 
     /** Facts of a block type shared by its states. */
     public record Facts(float hardness, float resistance, float friction, float speed, float jump, int flags,
-            int push, String instrument) {
+            int push, String instrument, @Nullable NamespacedKey item, String translationKey) {
 
         /** Tells whether a fact bit is set. */
         public boolean has(int bit) {
@@ -152,7 +152,12 @@ public final class LevelCalls {
                 for (int j = 0; j < 5; j++) {
                     v[j] = Float.intBitsToFloat(in.i32());
                 }
-                Facts f = new Facts(v[0], v[1], v[2], v[3], v[4], in.i32(), in.i32(), in.text());
+                int flags = in.i32();
+                int push = in.i32();
+                String instrument = in.text();
+                String item = in.text();
+                Facts f = new Facts(v[0], v[1], v[2], v[3], v[4], flags, push, instrument,
+                        item.isEmpty() ? null : NamespacedKey.fromString(item), in.text());
                 if (key != null) {
                     all.put(key, f);
                 }
@@ -215,8 +220,20 @@ public final class LevelCalls {
     /** Tells whether a tool gets the drops of a state. */
     static boolean preferredTool(int state, @Nullable ItemStack tool) {
         HostCall.Result r = HostCall.call(HostCall.BLOCK_QUERY, 0,
-                new Wire.Writer().i32(Q_TOOL).i32(state).bytes(ItemCodec.encode(tool)).toBytes());
+                new Wire.Writer().i32(Q_TOOL).i32(state).bytes(ItemCodec.encode(tool)).i32(0).toBytes());
         return r.ok() && r.reader().i32() != 0;
+    }
+
+    /** Reads the mining speed of a tool on a state. */
+    static float toolSpeed(int state, ItemStack tool, boolean enchantments) {
+        HostCall.Result r = HostCall.call(HostCall.BLOCK_QUERY, 0, new Wire.Writer().i32(Q_TOOL).i32(state)
+                .bytes(ItemCodec.encode(tool)).i32(enchantments ? 1 : 0).toBytes());
+        if (!r.ok()) {
+            return 1;
+        }
+        Wire.Reader in = r.reader();
+        in.i32();
+        return Float.intBitsToFloat(in.i32());
     }
 
     /** Tells whether a state suffocates entities inside it. */

@@ -4,6 +4,7 @@ use super::{best_neighbor_signal, is_conductor, java_hash_order};
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult, behaviour};
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, block_id, default_of};
+use crate::ticking;
 use crate::update::{
     drop_resources, neighbour_shape_changed, remove_block, set_block, update_neighbors_at,
     update_neighbors_except,
@@ -53,7 +54,7 @@ fn cross_state() -> u32 {
 }
 
 fn can_survive_on(s: u32) -> bool {
-    super::face_covers(s, Dir::Up, 0.0, 1.0) || state::is(s, "minecraft:hopper")
+    ticking::face_sturdy(s, Dir::Up) || state::is(s, "minecraft:hopper")
 }
 
 fn connects_to(level: &dyn Level, pos: Pos, dir: Option<Dir>) -> bool {
@@ -67,7 +68,7 @@ fn connecting_side(level: &dyn Level, pos: Pos, dir: Dir, can_connect_up: bool) 
     if can_connect_up {
         let placeable = magnetite_data::block_data::is_a(rs, "TrapDoorBlock") || can_survive_on(rs);
         if placeable && connects_to(level, offset(rel, Dir::Up), None) {
-            if super::face_covers(rs, dir.opposite(), 0.0, 1.0) {
+            if ticking::face_sturdy(rs, dir.opposite()) {
                 return "up";
             }
             return "side";

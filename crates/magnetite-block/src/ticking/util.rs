@@ -1,8 +1,8 @@
 // Helpers shared by the ticking blocks.
 
 use crate::level::{Dir, Level, Pos, flags, offset};
-use crate::state::name;
 use magnetite_data::blocks::{BLOCKS, STATE_COUNT, collision_boxes};
+use magnetite_data::facts::{self, Support};
 use magnetite_data::registries::BLOCK;
 use magnetite_protocol::types::ItemStack;
 use std::sync::OnceLock;
@@ -99,59 +99,20 @@ fn covers(rects: &[[f64; 4]], area: [f64; 4]) -> bool {
     true
 }
 
-// Blocks whose support shape differs from their collision shape.
-fn support_override(state: u32) -> Option<bool> {
-    let n = name(state);
-    match n.strip_prefix("minecraft:").unwrap_or(n) {
-        "mud" | "soul_sand" => Some(true),
-        _ if in_tag(state, "minecraft:leaves") || in_tag(state, "minecraft:fence_gates") => {
-            Some(false)
-        }
-        "snow" if crate::state::int(state, "layers") == 8 => Some(true),
-        _ => None,
-    }
-}
-
-/// True when the face of the state is completely covered.
+/// True when a face of the state holds up whole blocks.
 pub fn face_sturdy(state: u32, dir: Dir) -> bool {
-    if let Some(v) = support_override(state) {
-        return v;
-    }
-    let boxes = collision_boxes(state);
-    if boxes.is_empty() {
-        return false;
-    }
-    covers(&face_rects(state, dir), [0.0, 0.0, 1.0, 1.0])
+    facts::supports(state, dir as usize, Support::Full)
 }
 
-/// True when the middle of the face is covered.
+/// True when the middle of a face can hold up a thin block.
 pub fn face_center_sturdy(state: u32, dir: Dir) -> bool {
-    if dir == Dir::Down && in_tag(state, "minecraft:unstable_bottom_center") {
-        return false;
-    }
-    if support_override(state) == Some(true) {
-        return true;
-    }
-    if support_override(state) == Some(false) {
-        return false;
-    }
-    covers(&face_rects(state, dir), [0.4375, 0.4375, 0.5625, 0.5625])
+    !(dir == Dir::Down && in_tag(state, "minecraft:unstable_bottom_center"))
+        && facts::supports(state, dir as usize, Support::Center)
 }
 
-/// True when the rim of the face is covered.
+/// True when the rim of a face can hold up a block.
 pub fn face_rigid_sturdy(state: u32, dir: Dir) -> bool {
-    if let Some(v) = support_override(state) {
-        return v;
-    }
-    let rects = face_rects(state, dir);
-    [
-        [0.0, 0.0, 1.0, 0.125],
-        [0.0, 0.875, 1.0, 1.0],
-        [0.0, 0.0, 0.125, 1.0],
-        [0.875, 0.0, 1.0, 1.0],
-    ]
-    .into_iter()
-    .all(|a| covers(&rects, a))
+    facts::supports(state, dir as usize, Support::Rigid)
 }
 
 /// True when two touching faces together cover the whole face.
