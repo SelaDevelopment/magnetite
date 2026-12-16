@@ -22,13 +22,16 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
-import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.PiglinBrute;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Shulker;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
@@ -203,12 +206,18 @@ public final class MagnetiteMob implements InvocationHandler {
 
     /** Spawns an entity and returns it at once. */
     public static @Nullable Entity spawn(Location at, EntityType type) {
-        return spawn(at, type.getKey().toString(), null);
+        return spawn(at, type, CreatureSpawnEvent.SpawnReason.CUSTOM);
     }
 
     /** Spawns an entity with the reason its spawn event tells. */
     public static @Nullable Entity spawn(Location at, EntityType type, CreatureSpawnEvent.SpawnReason reason) {
-        return spawn(at, type.getKey().toString(), null, reason);
+        return spawn(at, type, reason, true);
+    }
+
+    /** Spawns an entity and rolls its looks and gear when asked to. */
+    public static @Nullable Entity spawn(Location at, EntityType type, CreatureSpawnEvent.SpawnReason reason,
+            boolean randomize) {
+        return spawn(at, type.getKey().toString(), null, reason, randomize);
     }
 
     /** The spawn reason with this name. */
@@ -222,15 +231,16 @@ public final class MagnetiteMob implements InvocationHandler {
 
     /** Spawns an entity from saved network NBT and returns it at once. */
     public static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data) {
-        return spawn(at, typeKey, data, CreatureSpawnEvent.SpawnReason.CUSTOM);
+        return spawn(at, typeKey, data, CreatureSpawnEvent.SpawnReason.CUSTOM, false);
     }
 
     private static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data,
-            CreatureSpawnEvent.SpawnReason reason) {
+            CreatureSpawnEvent.SpawnReason reason, boolean randomize) {
         World w = at.getWorld();
         Wire.Writer in = new Wire.Writer().text(typeKey);
         dbl(dbl(dbl(in, at.getX()), at.getY()), at.getZ());
-        in.bytes(data == null ? new byte[0] : data).text(reason.name());
+        in.bytes(data == null ? new byte[0] : data).text(reason.name()).i32(randomize ? 1 : 0);
+        dbl(dbl(in, at.getYaw()), at.getPitch());
         HostCall.Result r = HostCall.call(HostCall.MOB_SPAWN, w == null ? 0 : dimOf(w), in.toBytes());
         return r.ok() ? make(Rec.read(r.reader()), false) : null;
     }
@@ -336,6 +346,9 @@ public final class MagnetiteMob implements InvocationHandler {
         return e instanceof LivingEntity l ? l : null;
     }
 
+    // Hands, armor, body and saddle.
+    private static final int SLOTS = 8;
+
     private static int slotIndex(EquipmentSlot slot) {
         return switch (slot) {
             case HAND -> 0;
@@ -344,7 +357,8 @@ public final class MagnetiteMob implements InvocationHandler {
             case LEGS -> 3;
             case CHEST -> 4;
             case HEAD -> 5;
-            default -> -1;
+            case BODY -> 6;
+            case SADDLE -> 7;
         };
     }
 
@@ -375,7 +389,7 @@ public final class MagnetiteMob implements InvocationHandler {
         }
         Wire.Reader in = r.reader();
         int n = in.i32();
-        float out = 0F;
+        float out = slot < n ? 0F : 0.085F;
         for (int i = 0; i < n; i++) {
             float v = (float) Double.longBitsToDouble(in.i64());
             if (i == slot) {
@@ -405,6 +419,18 @@ public final class MagnetiteMob implements InvocationHandler {
             return 3;
         }
         return method.contains("Chestplate") ? 4 : 5;
+    }
+
+    /** Refuses a health outside of what the entity can have. */
+    static void checkHealth(LivingEntity entity, double health) {
+        double max = entity.getMaxHealth();
+        if (health < 0 || health > max) {
+            AttributeInstance base = entity.getAttribute(Attribute.MAX_HEALTH);
+            throw new IllegalArgumentException(String.format(
+                    "Health value (%s) must be between 0 and %s. (attribute base value: %s%s)", health, max,
+                    base == null ? max : base.getBaseValue(),
+                    entity instanceof Player player ? ", player: " + player.getName() : ""));
+        }
     }
 
     private EntityEquipment equipmentView(Entity holder) {
@@ -446,7 +472,7 @@ public final class MagnetiteMob implements InvocationHandler {
                         }
                         case "setItemInHand" -> self.setEquipment(0, (ItemStack) args[0]);
                         case "clear" -> {
-                            for (int i = 0; i < 6; i++) {
+                            for (int i = 0; i < SLOTS; i++) {
                                 self.setEquipment(i, null);
                             }
                         }
@@ -463,6 +489,10 @@ public final class MagnetiteMob implements InvocationHandler {
                                 "getLeggingsDropChance", "getChestplateDropChance", "getHelmetDropChance" -> {
                             return self.dropChance(dropSlot(n));
                         }
+                        case "getItemInHandDropChance" -> {
+                            return self.dropChance(0);
+                        }
+                        case "setItemInHandDropChance" -> self.setDropChance(0, (Float) args[0]);
                         case "getDropChance" -> {
                             return self.dropChance(slotIndex((EquipmentSlot) args[0]));
                         }
@@ -552,6 +582,10 @@ public final class MagnetiteMob implements InvocationHandler {
                 return new Vector(v[0], v[1], v[2]);
             }
             case "setVelocity" -> {
+                // A shulker never moves by itself.
+                if (proxy instanceof Shulker) {
+                    return null;
+                }
                 Vector v = (Vector) a[0];
                 write(W_VELOCITY, 0, dbl(dbl(dbl(new Wire.Writer(), v.getX()), v.getY()), v.getZ()));
                 return null;
@@ -572,9 +606,11 @@ public final class MagnetiteMob implements InvocationHandler {
                 return rec().health();
             }
             case "getMaxHealth" -> {
-                return rec().maxHealth();
+                AttributeInstance max = ((LivingEntity) proxy).getAttribute(Attribute.MAX_HEALTH);
+                return max == null ? rec().maxHealth() : max.getValue();
             }
             case "setHealth" -> {
+                checkHealth((LivingEntity) proxy, (Double) a[0]);
                 write(W_HEALTH, 0, dbl(new Wire.Writer(), (Double) a[0]));
                 return null;
             }
@@ -659,16 +695,8 @@ public final class MagnetiteMob implements InvocationHandler {
                 Object live = id >= 0 ? MobState.get(id, "fire_ticks") : null;
                 return live instanceof Number n ? n.intValue() : rec().fire();
             }
-            case "getTicksLived" -> {
-                return rec().age();
-            }
             case "getName" -> {
-                String custom = rec().name();
-                if (!custom.isEmpty()) {
-                    return Text.toLegacy(Text.fromJson(custom));
-                }
-                return proxy instanceof Item item ? EntityNames.of(item.getItemStack())
-                        : EntityNames.of(type.getKey().getKey());
+                return EntityNames.text((Entity) proxy);
             }
             case "customName" -> {
                 if (count == 1) {
@@ -697,7 +725,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return null;
             }
             case "hasAI" -> {
-                return !rec().has(FLAG_NO_AI);
+                return proxy instanceof Mob && !rec().has(FLAG_NO_AI);
             }
             case "setAI" -> {
                 write(W_AI, 0, new Wire.Writer().i32((Boolean) a[0] ? 1 : 0));
@@ -722,6 +750,10 @@ public final class MagnetiteMob implements InvocationHandler {
                 return !rec().has(FLAG_BABY);
             }
             case "setBaby" -> {
+                // A piglin brute is always grown.
+                if (proxy instanceof PiglinBrute) {
+                    return null;
+                }
                 // Zombie setBaby takes the wanted state.
                 boolean baby = count == 0 || (Boolean) a[0];
                 write(W_AGE, 0, new Wire.Writer().i32(baby ? -24000 : 0));

@@ -113,9 +113,10 @@ fn a_frame_of_fifteen_blocks_does_nothing() {
 #[test]
 fn a_full_frame_hunts_hostile_mobs_in_the_water() {
     let (_turn, mut s, id, pos) = pool("hunt", 42);
-    let wet = Vec3::new(10.5, f64::from(pos[1]), 10.5);
-    let drowned = s.game.summon("drowned", wet.to_array()).expect("mob");
-    let cod = s.game.summon("cod", wet.to_array()).expect("fish");
+    // Water outside the frame.
+    let free = [11.5, f64::from(pos[1]), 11.5];
+    let drowned = s.game.summon("drowned", free).expect("mob");
+    let cod = s.game.summon("cod", free).expect("fish");
     let health = |s: &TestServer, id: i32| s.game.ent(id).and_then(|e| e.mob()).map(|m| m.health);
     let before = (health(&s, drowned), health(&s, cod));
     let dry = Vec3::new(0.5, f64::from(pos[1]) - 4.0, 0.5);

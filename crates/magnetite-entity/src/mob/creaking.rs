@@ -66,7 +66,7 @@ impl<P> Entity<P> {
         )
     }
 
-    fn creaking_active(&self) -> bool {
+    pub(super) fn creaking_active(&self) -> bool {
         self.creaking_flag(creaking::IS_ACTIVE.index)
     }
 
@@ -206,11 +206,6 @@ impl<P> Entity<P> {
         }
         self.meta
             .set(creaking::CAN_MOVE.index, MetaValue::Boolean(can));
-        self.m().sounds.ambient = if self.creaking_active() {
-            String::new()
-        } else {
-            "minecraft:entity.creaking.ambient".to_owned()
-        };
         if !can {
             let m = self.m();
             m.nav.stop();

@@ -19,6 +19,7 @@ import dev.magnetite.bridge.inventory.PotionLevels;
 import dev.magnetite.bridge.inventory.ThingInventories;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.entity.Leashable;
 import java.lang.reflect.Proxy;
@@ -186,11 +187,12 @@ final class ThingFixtures {
             }
             case "setDisplayBlock" -> {
                 MaterialData md = (MaterialData) arg;
-                return put(id, "display_block", md == null ? 0 : StateBlockData.stateOf(md.getItemType().createBlockData()));
+                return put(id, "display_block", md == null ? 0
+                        : StateBlockData.stateOf(LegacyData.blockData(md)));
             }
             case "getDisplayBlock" -> {
                 BlockData d = StateBlockData.ofState((int) num(id, "display_block", 0));
-                return new MaterialData(d == null ? Material.AIR : d.getMaterial());
+                return LegacyData.materialData(d == null ? Material.AIR.createBlockData() : d);
             }
             case "setDisplayBlockData" -> {
                 return put(id, "display_block", arg == null ? 0 : StateBlockData.stateOf((BlockData) arg));
@@ -206,7 +208,8 @@ final class ThingFixtures {
                 return num(id, "display_offset", 6);
             }
             case "getMinecartMaterial" -> {
-                Material m = material(proxy);
+                // The command and spawner carts answer as a plain one.
+                Material m = proxy instanceof CommandMinecart ? null : material(proxy);
                 return m == null ? Material.MINECART : m;
             }
             default -> {
@@ -290,7 +293,7 @@ final class ThingFixtures {
                     return put(id, "hopper_enabled", arg);
                 }
                 case "getPickupCooldown", "setPickupCooldown" -> {
-                    throw new UnsupportedOperationException("Hopper minecarts don't have cooldowns anymore");
+                    throw new UnsupportedOperationException("Hopper minecarts don't have cooldowns");
                 }
                 default -> {
                 }
@@ -423,7 +426,7 @@ final class ThingFixtures {
                 BlockFace face = (BlockFace) arg;
                 boolean force = a.length > 1 && (Boolean) a[1];
                 if (knot) {
-                    check(face == BlockFace.SELF, face + " is not a valid facing direction");
+                    // A knot has no side to turn to.
                     return a.length > 1 ? Boolean.TRUE : null;
                 }
                 int dir = ThingState.faceId(face);
@@ -672,11 +675,11 @@ final class ThingFixtures {
                 return put(id, "line_width", arg);
             }
             case "getBackgroundColor" -> {
-                long c = num(id, "background", 0x40000000);
-                return c == -1 ? null : Color.fromARGB((int) c);
+                int c = (int) num(id, "background", PLAIN_BACKGROUND);
+                return c == PLAIN_BACKGROUND ? null : Color.fromARGB(c);
             }
             case "setBackgroundColor" -> {
-                return put(id, "background", arg == null ? -1 : ((Color) arg).asARGB());
+                return put(id, "background", arg == null ? PLAIN_BACKGROUND : ((Color) arg).asARGB());
             }
             case "getTextOpacity" -> {
                 return (byte) num(id, "opacity", -1);
@@ -1080,17 +1083,17 @@ final class ThingFixtures {
                 return next != -1 && next > lootLong(id, "lastFill", -1);
             }
             case "hasPlayerLooted" -> {
-                return looted(id, (UUID) arg) != null;
+                return looted(id, uuidOf(arg)) != null;
             }
             case "getLastLooted" -> {
-                return looted(id, (UUID) arg);
+                return looted(id, uuidOf(arg));
             }
             case "canPlayerLoot" -> {
                 // Paper restricts a second loot by default with no time limit.
-                return looted(id, (UUID) arg) == null;
+                return looted(id, uuidOf(arg)) == null;
             }
             case "setHasPlayerLooted" -> {
-                return setLooted(id, (UUID) arg, (Boolean) a[1]);
+                return setLooted(id, uuidOf(arg), (Boolean) a[1]);
             }
             default -> {
                 return SKIP;
@@ -1116,6 +1119,13 @@ final class ThingFixtures {
         List<Object> list = new ArrayList<>();
         data.put("lootedPlayers", list);
         return list;
+    }
+
+    // Alpha of the plain background of text displays.
+    private static final int PLAIN_BACKGROUND = 0x40000000;
+
+    private static @Nullable UUID uuidOf(@Nullable Object who) {
+        return who instanceof Entity e ? e.getUniqueId() : (UUID) who;
     }
 
     private static @Nullable Long looted(int id, @Nullable UUID who) {

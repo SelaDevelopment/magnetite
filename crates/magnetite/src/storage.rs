@@ -1286,7 +1286,11 @@ impl Game {
         let mut e = entity_from_tag(tag, id)?;
         resolve_cloud_potion(&mut e, tag);
         let company = match fresh {
-            Some(_) => crate::mob_world::finalize_structure_mob(self, &mut e),
+            Some(_) => crate::mob_world::finalize_mob(
+                self,
+                &mut e,
+                crate::spawning::rules::Reason::Structure,
+            ),
             None => Vec::new(),
         };
         if let Some(magnetite_entity::LeashSave::Knot(p)) = e.leash_save {

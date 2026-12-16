@@ -107,6 +107,9 @@ pub(crate) fn unpack(e: &mut GameEntity, opener: Option<&mut GameEntity>) {
     }
 }
 
+// Color of a cloud with no effects.
+const PLAIN_CLOUD: i32 = 0xff38_5dc6_u32 as i32;
+
 fn write_loot(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
     match key {
         "loot_table" => {
@@ -122,9 +125,7 @@ fn write_loot(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
         "loot_seed" => {
             let s = v.long()?;
             let rest = e.nbt_rest.get_or_insert_with(Default::default);
-            if rest.contains_key("LootTable") {
-                rest.insert("LootTableSeed".into(), Tag::Long(s));
-            }
+            rest.insert("LootTableSeed".into(), Tag::Long(s));
         }
         "lootable" => {
             let c = compound_of(v)?;
@@ -177,6 +178,7 @@ pub(crate) fn read_ext(e: &GameEntity, x: &Ext, key: &str) -> Option<Prop> {
                 "display_custom" => flag(cart_block(e) != 0),
                 "display_offset" => long(meta_int(e, CART_OFFSET, e.default_display_offset())),
                 "vehicle_damage" => Prop::Double(f64::from(c.damage)),
+                "flipped" => flag(c.flipped),
                 "max_speed" => Prop::Double(c.api.max_speed),
                 "slow_empty" => flag(c.api.slow_when_empty),
                 "derailed" => vec_text(c.api.derailed),
@@ -241,6 +243,7 @@ pub(crate) fn read_ext(e: &GameEntity, x: &Ext, key: &str) -> Option<Prop> {
                 c.effects.get(c.base..).unwrap_or(&[]),
             )),
             "base_potion" => Prop::Text(c.potion.clone().unwrap_or_default()),
+            "color" if c.color == 0 && c.effects.is_empty() => long(PLAIN_CLOUD),
             "color" => long(c.color),
             "particle" => Prop::Text(
                 magnetite_data::registries::PARTICLE_TYPE

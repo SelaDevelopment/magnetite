@@ -56,6 +56,64 @@ fn stages() -> &'static HashMap<&'static str, Stage> {
     })
 }
 
+// The same block one or more stages younger.
+fn younger(state: u32, stages_back: u8) -> Option<u32> {
+    let (age, _) = stage_of(state)?;
+    let base = state::name(state).strip_prefix("minecraft:")?;
+    let target = age.checked_sub(stages_back)?;
+    let names = stages();
+    let family = |n: &str| {
+        let n = ["exposed_", "weathered_", "oxidized_"]
+            .iter()
+            .find_map(|p| n.strip_prefix(p))
+            .unwrap_or(n);
+        if n == "copper" { "copper_block" } else { n }.to_owned()
+    };
+    let found = names
+        .iter()
+        .find(|(n, s)| s.0 == target && family(n) == family(base))?;
+    let next = default_of(&format!("minecraft:{}", found.0));
+    Some(copy_props(state, next))
+}
+
+/// Lightning takes the patina off the copper it struck and some around it.
+pub fn lightning_cleans(level: &mut dyn Level, struck: Pos) {
+    let s = level.block(struck);
+    let stage = stage_of(s);
+    if stage.is_none() && !state::name(s).starts_with("minecraft:waxed_") {
+        return;
+    }
+    if let Some(fresh) = stage.and_then(|(age, _)| younger(s, age)) {
+        set(level, struck, fresh);
+    }
+    for _ in 0..level.next_int(3) + 3 {
+        let mut at = struck;
+        for _ in 0..=level.next_int(8) {
+            let Some(next) = cleaning_step(level, at) else {
+                break;
+            };
+            at = next;
+        }
+    }
+}
+
+// Cleans one copper block next to a position.
+fn cleaning_step(level: &mut dyn Level, at: Pos) -> Option<Pos> {
+    for _ in 0..10 {
+        let p = at.map(|c| c + level.next_int(3) - 1);
+        let s = level.block(p);
+        if stage_of(s).is_none() {
+            continue;
+        }
+        if let Some(prev) = younger(s, 1) {
+            set(level, p, prev);
+        }
+        level.level_event(3002, p, -1);
+        return Some(p);
+    }
+    None
+}
+
 fn stage_of(state: u32) -> Option<Stage> {
     let n = state::name(state);
     stages()

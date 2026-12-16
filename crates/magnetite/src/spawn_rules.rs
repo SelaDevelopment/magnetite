@@ -18,6 +18,8 @@ pub(crate) enum Reason {
     Spawner,
     /// A mob a structure placed.
     Structure,
+    /// A mob of a command or a plugin.
+    Command,
 }
 
 /// World facts the spawn rules read.

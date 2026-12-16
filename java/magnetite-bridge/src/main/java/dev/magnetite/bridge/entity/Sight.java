@@ -2,6 +2,7 @@ package dev.magnetite.bridge.entity;
 
 import com.destroystokyo.paper.block.TargetBlockInfo;
 import com.destroystokyo.paper.entity.TargetEntityInfo;
+import com.google.common.base.Preconditions;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -101,6 +102,7 @@ public final class Sight {
 
     /** The entity along the view. */
     public static @Nullable Entity targetEntity(LivingEntity self, int maxDistance, boolean ignoreBlocks) {
+        Preconditions.checkArgument(maxDistance >= 1 && maxDistance <= 120, "maxDistance must be between 1-120");
         RayTraceResult hit = rayTraceEntities(self, maxDistance, ignoreBlocks);
         return hit == null ? null : hit.getHitEntity();
     }
@@ -125,6 +127,7 @@ public final class Sight {
     /** The entity and the point hit along the view. */
     public static @Nullable TargetEntityInfo targetEntityInfo(LivingEntity self,
             int maxDistance, boolean ignoreBlocks) {
+        Preconditions.checkArgument(maxDistance >= 1 && maxDistance <= 120, "maxDistance must be between 1-120");
         RayTraceResult hit = rayTraceEntities(self, maxDistance, ignoreBlocks);
         if (hit == null || hit.getHitEntity() == null) {
             return null;

@@ -41,7 +41,7 @@ public final class LegacyData {
     }
 
     private static MaterialData unpack(int packed) {
-        return new MaterialData(Material.values()[packed >>> Byte.SIZE], (byte) packed);
+        return Material.values()[packed >>> Byte.SIZE].getNewData((byte) packed);
     }
 
     private void addItem(Material legacy, int data, String item) {
@@ -202,6 +202,11 @@ public final class LegacyData {
         Integer state = materialToData.get(pack(data.getItemType(), data.getData()));
         BlockData found = state == null ? null : StateBlockData.ofState(state);
         return found == null ? null : found.getMaterial();
+    }
+
+    /** Block data from legacy material data. */
+    public static BlockData blockData(MaterialData data) {
+        return blockData(data.getItemType(), data.getData());
     }
 
     /** Block data from a legacy material and data value. */

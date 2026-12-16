@@ -170,10 +170,14 @@ pub struct ThingApi {
     pub glow_ticks: Option<i32>,
     /// The explosion sets fires.
     pub incendiary: Option<bool>,
+    /// Blast power a plugin gave to a projectile that does not explode.
+    pub idle_power: Option<f32>,
     /// Entities a piercing arrow met.
     pub struck: Vec<i32>,
-    /// Extra flashes of a lightning bolt before it goes.
+    /// Flashes of a lightning bolt before it goes.
     pub flashes: i32,
+    /// Ticks until a lightning bolt may flash again.
+    pub life: i32,
 }
 
 impl Thing {
@@ -737,7 +741,11 @@ impl<P> Entity<P> {
     fn arrow_flight(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let to = self.pos + self.vel;
         let grace = self.thing().is_some_and(|t| !t.left_owner());
-        match self.find_hit(level, to, grace) {
+        let hit = match self.no_physics() {
+            true => None,
+            false => self.find_hit(level, to, grace),
+        };
+        match hit {
             Some(Hit::Entity(t, n)) => {
                 let hit_pos = self.pos + (to - self.pos) * t;
                 self.pos = hit_pos;
@@ -1276,6 +1284,9 @@ impl<P> Entity<P> {
     }
 }
 
+// Life a lightning bolt starts with.
+const BOLT_LIFE: i32 = 2;
+
 /// Fixture.
 pub fn new_static(id: i32, name: &str, pos: Vec3, rng: Rng) -> Option<Entity<Infallible>> {
     if name.strip_prefix("minecraft:").unwrap_or(name) == "armor_stand" {
@@ -1292,18 +1303,57 @@ pub fn new_static(id: i32, name: &str, pos: Vec3, rng: Rng) -> Option<Entity<Inf
     let info = entities::by_name(name)?;
     let mut e = Entity::new(info, id, pos, rng, Body::Thing(Box::default()));
     e.no_gravity = true;
-    Some(finish(e, None, false, kind))
+    let flashes = e.rng.next_int(3) + 1;
+    let mut e = finish(e, None, false, kind);
+    if let Some(t) = e
+        .thing_mut()
+        .filter(|t| matches!(t.kind, ThingKind::Lightning))
+    {
+        (t.api.flashes, t.api.life) = (flashes, BOLT_LIFE);
+    }
+    Some(e)
 }
 
 impl<P> Entity<P> {
     fn tick_lightning(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let age = self.thing().map_or(0, |t| t.age);
-        // A visual only bolt flashes and rumbles but hits nothing.
-        if age == 1 && self.lightning_visual_only() {
+        let visual = self.lightning_visual_only();
+        let Some((mut life, mut flashes)) = self.thing().map(|t| (t.api.life, t.api.flashes))
+        else {
+            return;
+        };
+        let fire = |first: bool, fx: &mut Vec<Effect>| {
+            if !visual {
+                fx.push(Effect::Game(GameOp::LightningFire {
+                    bolt: self.id,
+                    pos: self.pos,
+                    first,
+                }));
+            }
+        };
+        if life == BOLT_LIFE {
+            fire(true, fx);
+        }
+        life -= 1;
+        let mut ends = false;
+        if life < 0 {
+            if flashes == 0 {
+                ends = true;
+            } else if life < -self.rng.next_int(10) {
+                flashes -= 1;
+                life = 1;
+                fire(false, fx);
+            }
+        }
+        if life == BOLT_LIFE - 1 && self.age <= 1 {
             self.sound_at("minecraft:entity.lightning_bolt.thunder", 10000.0, 0.8, fx);
             self.sound_at("minecraft:entity.lightning_bolt.impact", 2.0, 0.5, fx);
             self.game_event(GameEvent::LightningStrike, fx);
-        } else if age == 1 {
+        }
+        if let Some(t) = self.thing_mut() {
+            (t.api.life, t.api.flashes) = (life, flashes);
+        }
+        // A visual only bolt hits nothing.
+        if life >= 0 && !visual {
             // The vanilla strike box.
             let area = Aabb::new(
                 self.pos - Vec3::new(3.0, 3.0, 3.0),
@@ -1352,18 +1402,8 @@ impl<P> Entity<P> {
                     });
                 }
             }
-            self.sound_at("minecraft:entity.lightning_bolt.thunder", 10000.0, 0.8, fx);
-            self.sound_at("minecraft:entity.lightning_bolt.impact", 2.0, 0.5, fx);
-            self.game_event(GameEvent::LightningStrike, fx);
         }
-        if age >= 8 && self.thing().is_some_and(|t| t.api.flashes > 0) {
-            // Each extra flash keeps the bolt a few ticks longer.
-            let wait = self.rng.next_int(10);
-            if let Some(t) = self.thing_mut() {
-                t.api.flashes -= 1;
-                t.age = (6 - wait).max(2);
-            }
-        } else if age >= 8 {
+        if ends {
             fx.push(Effect::Game(GameOp::LightningEnd {
                 bolt: self.id,
                 pos: self.pos,

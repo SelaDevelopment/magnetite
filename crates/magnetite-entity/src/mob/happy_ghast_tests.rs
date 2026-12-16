@@ -197,19 +197,11 @@ fn ghastling_is_small_and_grows_up() {
     let ratio = (baby.max.x - baby.min.x) / (adult.max.x - adult.min.x);
     assert!((ratio - 0.2375).abs() < 1.0e-6, "{ratio}");
     assert!((g.eye_height() - 0.46875).abs() < 1.0e-9);
-    assert_eq!(
-        g.ghast_voice("minecraft:entity.happy_ghast.ambient"),
-        Some(("minecraft:entity.ghastling.ambient".into(), 1.0, 1.0))
-    );
     // Babies never fall in love and the harness slot is for adults only.
     assert!(!g.can_fall_in_love());
     g.apply_age(-1);
     run(&mut g, &w, 2);
     assert!(g.mob().unwrap().x.age >= 0, "the ghastling did not grow up");
-    assert_eq!(
-        g.ghast_voice("minecraft:entity.happy_ghast.hurt"),
-        Some(("minecraft:entity.happy_ghast.hurt".into(), 4.0, 1.0))
-    );
 }
 
 #[test]

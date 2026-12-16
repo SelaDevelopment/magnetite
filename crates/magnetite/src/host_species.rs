@@ -200,7 +200,7 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str) -> Option<Val> {
         "glowing" => bool_val(meta_byte(e, entity::DATA_SHARED_FLAGS_ID.index) & 64 != 0),
         "invisible" => bool_val(meta_byte(e, entity::DATA_SHARED_FLAGS_ID.index) & 32 != 0),
         "silent" => bool_val(meta_bool(e, entity::DATA_SILENT.index)),
-        "gravity" => bool_val(!e.no_gravity),
+        "gravity" => bool_val(!crate::plugin_entity_api::shows_no_gravity(e)),
         "invulnerable" => bool_val(match m {
             Some(m) => m.invulnerable,
             None => matches!(
@@ -468,7 +468,9 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
             .set(entity::DATA_SILENT.index, MetaValue::Boolean(v.flag()?)),
         "gravity" => {
             let on = v.flag()?;
-            e.no_gravity = !on;
+            if !crate::plugin_entity_api::floats(e) {
+                e.no_gravity = !on;
+            }
             e.meta
                 .set(entity::DATA_NO_GRAVITY.index, MetaValue::Boolean(!on));
         }

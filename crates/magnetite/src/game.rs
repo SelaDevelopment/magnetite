@@ -2035,7 +2035,6 @@ impl Game {
         }
         let id = self.add_entity(spawned(e));
         self.entities.get(id)?;
-        self.summoned(id, info.name, pos);
         Some(id)
     }
 

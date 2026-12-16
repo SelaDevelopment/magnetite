@@ -1,11 +1,11 @@
 // Villager professions and trade offers built from the vanilla trade data.
 
+use super::trades::level_offers;
 use crate::entity::Entity;
 use crate::math::Rng;
-use magnetite_data::files::{data_json, list};
-use magnetite_data::registries::{ITEM, VILLAGER_PROFESSION, VILLAGER_TYPE};
-use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer, MetaValue, VillagerData};
-use serde_json::Value;
+use magnetite_data::files::list;
+use magnetite_data::registries::{VILLAGER_PROFESSION, VILLAGER_TYPE};
+use magnetite_protocol::types::{MerchantOffer, MetaValue, VillagerData};
 
 /// Ticks between two fadings of gossip.
 const GOSSIP_DECAY_TICKS: i64 = 24000;
@@ -303,101 +303,6 @@ pub fn professions() -> Vec<String> {
     out
 }
 
-fn strip(id: &str) -> &str {
-    id.strip_prefix("minecraft:").unwrap_or(id)
-}
-
-fn stack_of(v: &Value) -> Option<(i32, i32)> {
-    let item = ITEM.id(v["id"].as_str()?)? as i32;
-    Some((item, v["count"].as_i64().unwrap_or(1) as i32))
-}
-
-fn cost(v: &Value) -> Option<ItemCost> {
-    if v.get("components").is_some() {
-        return None;
-    }
-    let (item, count) = stack_of(v)?;
-    Some(ItemCost {
-        item,
-        count,
-        components: Vec::new(),
-    })
-}
-
-// Trade ids named by a trade set.
-fn trade_ids(set: &Value) -> Vec<String> {
-    match &set["trades"] {
-        Value::String(s) => match s.strip_prefix('#') {
-            Some(tag) => data_json(&format!("tags/villager_trade/{}.json", strip(tag)))
-                .and_then(|j| j["values"].as_array().cloned())
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|v| v.as_str().map(|s| strip(s).to_owned()))
-                .collect(),
-            None => vec![strip(s).to_owned()],
-        },
-        Value::Array(a) => a
-            .iter()
-            .filter_map(|v| v.as_str().map(|s| strip(s).to_owned()))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn offer_of(id: &str) -> Option<MerchantOffer> {
-    let t = data_json(&format!("villager_trade/{id}.json"))?;
-    if t.get("given_item_modifiers").is_some() || t["gives"].get("components").is_some() {
-        return None;
-    }
-    let cost_a = cost(&t["wants"])?;
-    let (item, count) = stack_of(&t["gives"])?;
-    let mut result = ItemStack::new(item, count);
-    // Exploration maps are found when a player takes the result.
-    let mods = t
-        .get("given_item_modifier")
-        .or(t.get("given_item_modifiers"));
-    let list: Vec<&Value> = match mods {
-        Some(Value::Array(a)) => a.iter().collect(),
-        Some(v) => vec![v],
-        None => Vec::new(),
-    };
-    for m in list {
-        if m["type"].as_str() == Some("minecraft:exploration_map") {
-            crate::explore::mark(&mut result, m);
-        }
-    }
-    Some(MerchantOffer {
-        cost_a,
-        result,
-        cost_b: t.get("additional_wants").and_then(cost),
-        out_of_stock: false,
-        uses: 0,
-        max_uses: t["max_uses"].as_i64().unwrap_or(12) as i32,
-        xp: t["xp"].as_i64().unwrap_or(1) as i32,
-        special_price_diff: 0,
-        price_multiplier: t["reputation_discount"].as_f64().unwrap_or(0.05) as f32,
-        demand: 0,
-    })
-}
-
-/// Offers a profession adds at a level.
-pub fn level_offers(profession: &str, level: i32, rng: &mut Rng) -> Vec<MerchantOffer> {
-    let Some(set) = data_json(&format!("trade_set/{profession}/level_{level}.json")) else {
-        return Vec::new();
-    };
-    let mut ids = trade_ids(&set);
-    let amount = set["amount"].as_i64().unwrap_or(2).max(1) as usize;
-    // Shuffle then take the first offers that parse.
-    for i in (1..ids.len()).rev() {
-        let j = rng.next_int(i as i32 + 1) as usize;
-        ids.swap(i, j);
-    }
-    ids.iter()
-        .filter_map(|id| offer_of(id))
-        .take(amount)
-        .collect()
-}
-
 impl<P> Entity<P> {
     /// Sets up a new villager without a profession and its brain.
     pub(crate) fn init_villager(&mut self, trader: bool) {
@@ -431,7 +336,8 @@ impl<P> Entity<P> {
         if empty {
             // Missing offers come from the current level.
             let mut rng = Rng::new(self.rng.next_long() as u64);
-            let offers = self.acquired(level_offers(&prof, level.max(1), &mut rng));
+            let offers = level_offers(&prof, level.max(1), &self.loot_entity(), &mut rng);
+            let offers = self.acquired(offers);
             self.m().x.trading.as_mut()?.offers = offers;
         }
         let t = self.mob()?.x.trading.as_ref()?;
@@ -578,6 +484,7 @@ impl<P> Entity<P> {
     /// Records a finished trade, levels the villager up and adds offers.
     pub fn apply_trade(&mut self, offer: usize, xp: i32) {
         let mut rng = Rng::new(self.rng.next_long() as u64);
+        let merchant = self.loot_entity();
         let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut()) else {
             return;
         };
@@ -590,7 +497,7 @@ impl<P> Entity<P> {
         let mut gained = Vec::new();
         while level < 5 && t.xp >= LEVEL_XP[level as usize] {
             level += 1;
-            gained.extend(level_offers(&t.profession, level, &mut rng));
+            gained.extend(level_offers(&t.profession, level, &merchant, &mut rng));
         }
         let changed = level != t.level;
         t.level = level;
@@ -643,7 +550,7 @@ mod tests {
     #[test]
     fn farmers_offer_emerald_trades() {
         let mut rng = Rng::new(3);
-        let offers = level_offers("farmer", 1, &mut rng);
+        let offers = level_offers("farmer", 1, &Default::default(), &mut rng);
         assert!(!offers.is_empty() && offers.len() <= 2, "{offers:?}");
         assert!(offers.iter().all(|o| o.max_uses > 0));
         assert!(professions().iter().any(|p| p == "farmer"));

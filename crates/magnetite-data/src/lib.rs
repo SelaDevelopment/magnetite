@@ -16,6 +16,7 @@ pub mod blocks;
 pub mod dims;
 /// Entity type sizes.
 pub mod entities;
+pub mod entity_facts;
 pub mod facts;
 /// Vanilla data files embedded at build time.
 pub mod files;

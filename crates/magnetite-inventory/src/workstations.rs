@@ -861,6 +861,11 @@ pub fn enchant_quick_move(m: &mut Menu, i: usize, clicked: ItemStack) -> ItemSta
 
 // Merchant
 
+// Whether a stack is of the item of a cost with the components it asks for.
+fn pays_with(c: &magnetite_protocol::types::ItemCost, s: &ItemStack) -> bool {
+    !s.is_empty() && s.item == c.item && c.components.iter().all(|want| stack::holds(s, want))
+}
+
 fn cost_stack(c: &magnetite_protocol::types::ItemCost, count: i32) -> ItemStack {
     ItemStack::new(c.item, count)
 }
@@ -880,12 +885,12 @@ pub fn cost_a(o: &magnetite_protocol::types::MerchantOffer) -> ItemStack {
 
 fn satisfied(o: &magnetite_protocol::types::MerchantOffer, a: &ItemStack, b: &ItemStack) -> bool {
     let ca = cost_a(o);
-    if a.item != ca.item || a.count < ca.count || a.is_empty() {
+    if !pays_with(&o.cost_a, a) || a.count < ca.count {
         return false;
     }
     match &o.cost_b {
         None => b.is_empty(),
-        Some(c) => b.item == c.item && b.count >= c.count && !b.is_empty(),
+        Some(c) => pays_with(c, b) && b.count >= c.count,
     }
 }
 
@@ -963,7 +968,7 @@ pub fn merchant_take(m: &mut Menu, taken: &ItemStack) {
 fn fill_payment(m: &mut Menu, slot: usize, cost: &magnetite_protocol::types::ItemCost) {
     for i in 3..39 {
         let inv = m.get(i).clone();
-        if inv.is_empty() || inv.item != cost.item {
+        if !pays_with(cost, &inv) {
             continue;
         }
         let cur = m.own[slot].clone();

@@ -12,7 +12,7 @@ mod throw;
 mod water;
 
 pub(crate) use interact::{attack, chest_read, chest_write, interact, packet, use_on_block};
-pub(crate) use interact::{bind_to_knot, consume_one, tick_leashed};
+pub(crate) use interact::{bind_to_knot, consume_one, painting_variants, tick_leashed};
 pub(crate) use riding::{apply, tick};
 #[cfg(test)]
 pub(crate) use spin::tick as spin_tick;

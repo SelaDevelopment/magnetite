@@ -161,13 +161,6 @@ impl Game {
     pub(crate) fn strike_allowed(&self, id: i32, pos: [f64; 3], cause: &str) -> bool {
         !lightning(self.dims.active, id, pos, cause)
     }
-
-    /// Work after the summon path added an entity.
-    pub(crate) fn summoned(&mut self, id: i32, kind: &str, pos: [f64; 3]) {
-        if kind == "minecraft:lightning_bolt" {
-            self.lightning_fire(id, pos);
-        }
-    }
 }
 
 /// The ping hook the network layer calls on its own threads.

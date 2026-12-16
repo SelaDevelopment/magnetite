@@ -234,8 +234,8 @@ fn structure_piece_at(game: &Game, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -
     false
 }
 
-/// Rolls the looks and gear of a mob a structure placed and returns what comes with it.
-pub(crate) fn finalize_structure_mob(game: &Game, mob: &mut NewMob) -> Vec<Effect> {
+/// Rolls the looks and gear of a new mob and returns what comes with it.
+pub(crate) fn finalize_mob(game: &Game, mob: &mut NewMob, reason: Reason) -> Vec<Effect> {
     let Some(m) = mob.mob_mut() else {
         return Vec::new();
     };
@@ -245,7 +245,7 @@ pub(crate) fn finalize_structure_mob(game: &Game, mob: &mut NewMob) -> Vec<Effec
     let mut rng = magnetite_entity::entity_rng();
     let mut cx = Ctx {
         level: &level,
-        reason: Reason::Structure,
+        reason,
         rng: &mut rng,
         reserve: &reserve,
         out: Vec::new(),

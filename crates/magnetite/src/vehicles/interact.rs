@@ -743,6 +743,10 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     }
 }
 
+// Keys of a driver.
+const FORWARD: u8 = 1;
+const BACKWARD: u8 = 2;
+
 // Server checks of a vehicle move from its driver.
 fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let to = p.to.pos;
@@ -758,6 +762,7 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
         return;
     }
     let held = crate::mounts::held_items(ctx.player);
+    let keys = ctx.player.player().map_or(0, |s| s.plugin.input);
     let Some(v) = grab(ctx.shared, ctx.lease, vid) else {
         return;
     };
@@ -829,6 +834,10 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     if v.mob().is_some() {
         v.body_yaw = yaw;
         v.mark_driven(ctx.shared.tick);
+        if keys & FORWARD == 0 || keys & BACKWARD != 0 {
+            v.walk.gallop = 0;
+        }
+        v.movement_events(&view, target - old, &mut ctx.out.effects);
     }
     v.on_ground = p.on_ground;
     v.vel = Vec3::ZERO;
@@ -1036,7 +1045,7 @@ impl<L: Level> magnetite_entity::BlockView for BlockAdapter<'_, L> {
 }
 
 // Placeable painting variants with their registry id and size.
-fn painting_variants() -> Vec<(i32, [i32; 2])> {
+pub(crate) fn painting_variants() -> Vec<(i32, [i32; 2])> {
     static V: std::sync::OnceLock<Vec<(i32, [i32; 2])>> = std::sync::OnceLock::new();
     V.get_or_init(|| {
         let reg = magnetite_data::network::registry("minecraft:painting_variant");

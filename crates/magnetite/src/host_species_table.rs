@@ -769,7 +769,6 @@ const SAVED: &[Saved] = &[
     s(RAIDERS, "patrolling", "Patrolling", Tg::Bool, 0),
     s(RAIDERS, "patrol_target", "patrol_target", Tg::Pos, 0),
     s(&["vindicator"], "johnny", "Johnny", Tg::Bool, 0),
-    s(&["chicken"], "egg_lay_time", "EggLayTime", Tg::Int, 6000),
     s(
         &["chicken"],
         "chicken_jockey",
@@ -781,6 +780,13 @@ const SAVED: &[Saved] = &[
     s(&["endermite"], "lifetime", "Lifetime", Tg::Int, 0),
     s(&["vex"], "bound", "bound_pos", Tg::Pos, 0),
     s(&["phantom"], "anchor", "anchor_pos", Tg::Pos, 0),
+    s(
+        &["llama", "trader_llama"],
+        "max_domestication",
+        "Bukkit.MaxDomestication",
+        Tg::Int,
+        30,
+    ),
     s(
         HORSES,
         "max_domestication",

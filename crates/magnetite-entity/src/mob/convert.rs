@@ -244,7 +244,7 @@ impl<P> Entity<P> {
         self.mob_mut()?.x.convert.as_deref_mut()
     }
 
-    fn meta_flag(&self, index: u8) -> bool {
+    pub(super) fn meta_flag(&self, index: u8) -> bool {
         matches!(self.meta.get(index), Some(MetaValue::Boolean(true)))
     }
 
@@ -353,6 +353,19 @@ impl<P> Entity<P> {
         powder_snow().contains(&level.block(x, y, z))
     }
 
+    /// True for a piglin or hoglin in a dimension that zombifies it.
+    pub(super) fn zombifying(&self) -> bool {
+        let slot = if self.kind.name == "minecraft:hoglin" {
+            hoglin::DATA_IMMUNE_TO_ZOMBIFICATION.index
+        } else {
+            abstract_piglin::DATA_IMMUNE_TO_ZOMBIFICATION.index
+        };
+        !self.mob().is_some_and(|m| m.x.no_ai)
+            && !self.meta_flag(slot)
+            && magnetite_data::dims::type_of(self.dim)
+                .attribute_flag("minecraft:gameplay/piglins_zombify", true)
+    }
+
     // Piglins and hoglins zombify where the dimension lets them.
     fn tick_zombify(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(m) = self.mob() else {
@@ -362,14 +375,7 @@ impl<P> Entity<P> {
             return;
         }
         let name = m.x.name;
-        let slot = if name == "hoglin" {
-            hoglin::DATA_IMMUNE_TO_ZOMBIFICATION.index
-        } else {
-            abstract_piglin::DATA_IMMUNE_TO_ZOMBIFICATION.index
-        };
-        let converting = !self.meta_flag(slot)
-            && magnetite_data::dims::type_of(self.dim)
-                .attribute_flag("minecraft:gameplay/piglins_zombify", true);
+        let converting = self.zombifying();
         let id = self.id;
         let Some(s) = self.convert_state() else {
             return;
@@ -881,7 +887,7 @@ impl<P> Entity<P> {
         let trackers = [tracker_of(name), frost_tracker_of(name)];
         if trackers.iter().any(Option::is_some) {
             for t in trackers.into_iter().flatten() {
-                let ticks = int(t.affliction_tag).unwrap_or(0);
+                let ticks = int(t.affliction_tag).unwrap_or(0).max(0);
                 let left = int(t.conversion_tag).unwrap_or(-1);
                 if let Some(s) = self.convert_state() {
                     let (time, conversion, _) = s.counters(t.frost);

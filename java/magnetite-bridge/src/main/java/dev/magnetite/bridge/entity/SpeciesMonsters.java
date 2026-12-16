@@ -16,6 +16,7 @@ import static dev.magnetite.bridge.entity.SpeciesCommon.kind;
 import com.destroystokyo.paper.entity.RangedEntity;
 import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
 import dev.magnetite.bridge.inventory.MobInventories;
+import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.StateBlockData;
 import java.util.Arrays;
 import java.util.Collections;
@@ -26,7 +27,6 @@ import java.util.StringJoiner;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
-import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -159,13 +159,13 @@ final class SpeciesMonsters {
                 (id, s, a) -> put(id, "carried_block", a[0] == null ? 0 : StateBlockData.stateOf((BlockData) a[0])));
         on(c, "getCarriedMaterial", 0, (id, s, a) -> {
             BlockData data = carried(id);
-            return new MaterialData(data == null ? Material.AIR : data.getMaterial());
+            return data == null ? new MaterialData(Material.AIR) : LegacyData.materialData(data);
         });
         on(c, "setCarriedMaterial", 1, (id, s, a) -> {
             MaterialData m = (MaterialData) a[0];
-            Material type = m == null ? Material.AIR : m.getItemType();
-            return put(id, "carried_block", type.isAir() || !type.isBlock() ? 0
-                    : StateBlockData.stateOf(type.createBlockData()));
+            BlockData data = m == null ? Material.AIR.createBlockData()
+                    : LegacyData.blockData(m);
+            return put(id, "carried_block", data.getMaterial().isAir() ? 0 : StateBlockData.stateOf(data));
         });
         bool(c, "isScreaming", "setScreaming", "screaming");
         bool(c, "hasBeenStaredAt", "setHasBeenStaredAt", "stared_at");
@@ -184,7 +184,7 @@ final class SpeciesMonsters {
 
     private static int conversion(int id, String key) {
         if (!converting(id, key)) {
-            throw new IllegalStateException("Entity not converting");
+            throw new IllegalStateException("Entity is not converting");
         }
         return (int) num(id, key, -1);
     }
@@ -299,7 +299,7 @@ final class SpeciesMonsters {
             on(c, "isConverting", 0, (id, s, a) -> zombifying(id, s));
             on(c, "getConversionTime", 0, (id, s, a) -> {
                 if (!zombifying(id, s)) {
-                    throw new IllegalStateException("Entity not converting");
+                    throw new IllegalStateException("Entity is not converting");
                 }
                 return num(id, "time_in_overworld", 0);
             });
@@ -399,8 +399,7 @@ final class SpeciesMonsters {
         Class<?> w = Witch.class;
         integer(w, "getPotionUseTimeLeft", "setPotionUseTimeLeft", "drink_ticks", 0);
         bool(w, "isDrinkingPotion", null, "drinking");
-        on(w, "getDrinkingPotion", 0, (id, s, a) -> flag(id, "drinking")
-                ? ((LivingEntity) s).getEquipment().getItemInMainHand() : null);
+        on(w, "getDrinkingPotion", 0, (id, s, a) -> ((LivingEntity) s).getEquipment().getItemInMainHand());
         on(w, "setDrinkingPotion", 1, (id, s, a) -> {
             ItemStack potion = (ItemStack) a[0];
             boolean empty = potion == null || potion.isEmpty();
@@ -464,10 +463,9 @@ final class SpeciesMonsters {
         on(v, "setLimitedLifetimeTicks", 1, (id, s, a) -> put(id, "life_ticks", Math.max(0, (Integer) a[0])));
         // A negative time takes the limit away.
         on(v, "setLifeTicks", 1, (id, s, a) -> put(id, "life_ticks", Math.max(-1, (Integer) a[0])));
-        // The owner of a summoned vex is not saved.
-        on(v, "getOwner", 0, (id, s, a) -> MobState.entity(((Number) local(id, "owner", -1)).longValue())
+        on(v, "getOwner", 0, (id, s, a) -> MobState.entity(num(id, "summoner", -1))
                 instanceof Mob m ? m : null);
-        on(v, "setOwner", 1, (id, s, a) -> putLocal(id, "owner", a[0] == null ? null : ((Entity) a[0]).getEntityId()));
+        on(v, "setOwner", 1, (id, s, a) -> put(id, "summoner", a[0] == null ? -1 : ((Entity) a[0]).getEntityId()));
         bool(Ghast.class, "isCharging", "setCharging", "charging");
         on(Ghast.class, "getExplosionPower", 0, (id, s, a) -> num(id, "explosion_power", 1));
         on(Ghast.class, "setExplosionPower", 1, (id, s, a) -> {
@@ -479,7 +477,7 @@ final class SpeciesMonsters {
         });
         Class<?> g = Guardian.class;
         on(g, "getLaserDuration", 0, (id, s, a) -> "elder_guardian".equals(kind(s)) ? 60 : 80);
-        on(g, "getLaserTicks", 0, (id, s, a) -> local(id, "laser_ticks", -10));
+        on(g, "getLaserTicks", 0, (id, s, a) -> local(id, "laser_ticks", 0));
         on(g, "setLaserTicks", 1, (id, s, a) -> putLocal(id, "laser_ticks", a[0]));
         on(g, "hasLaser", 0, (id, s, a) -> num(id, "laser_target", 0) > 0);
         on(g, "setLaser", 1, (id, s, a) -> {
@@ -596,9 +594,7 @@ final class SpeciesMonsters {
             if (p != null) {
                 return new Location(world, p[0], p[1], p[2]);
             }
-            // The podium sits on the heightmap at the fight origin.
-            int y = world.getHighestBlockYAt(0, 0, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1;
-            return new Location(world, 0, y, 0);
+            return new Location(world, 0, 0, 0);
         });
         on(d, "setPodium", 1, (id, s, a) -> putLocal(id, "podium", a[0] == null ? null
                 : MobState.blockText((Location) a[0])));

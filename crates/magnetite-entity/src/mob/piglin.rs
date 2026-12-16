@@ -170,20 +170,15 @@ impl<P> Entity<P> {
         }
         self.hold(OFFHAND, item);
         self.m().nav.stop();
-        self.start_admiring(fx);
+        self.start_admiring();
     }
 
-    fn start_admiring(&mut self, fx: &mut Vec<Effect>) {
+    fn start_admiring(&mut self) {
         let Some(p) = self.piglin_mut() else {
             return;
         };
         p.tries = 0;
-        let began = p.admire == 0;
         p.admire = ADMIRE;
-        if began {
-            let pitch = self.voice_pitch();
-            self.play_sound("minecraft:entity.piglin.admiring_item", 1.0, pitch, fx);
-        }
     }
 
     /// Remembers who hit a piglin until its next tick.
@@ -241,7 +236,7 @@ impl<P> Entity<P> {
         };
         if p.admire == 0 {
             if p.offended == 0 && p.stays == 0 && near.is_some_and(|(_, loved)| loved) {
-                self.start_admiring(fx);
+                self.start_admiring();
             }
             return;
         }

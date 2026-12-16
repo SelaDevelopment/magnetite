@@ -534,6 +534,14 @@ public final class MagnetiteItemStack extends ItemStack {
         if (book != null && !book.title().raw().isBlank()) {
             return Component.text(book.title().raw());
         }
+        return itemName();
+    }
+
+    /** Returns the name of the item without its custom name. */
+    Component itemName() {
+        if (isEmpty() || !ComponentStore.available()) {
+            return Component.translatable(translationKey());
+        }
         Component held = ItemNames.of(type.getKey().getKey(), translationKey(), components0().shown());
         if (held != null) {
             return held;

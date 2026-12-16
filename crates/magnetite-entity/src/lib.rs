@@ -63,6 +63,7 @@ mod strike;
 mod thing;
 pub mod vehicle_events;
 pub mod void_damage;
+mod walls;
 pub mod work_hooks;
 
 pub use attributes::{
@@ -90,11 +91,12 @@ pub use eye::{EyeData, new_eye};
 pub use fireball::hittable as fireball_hittable;
 pub mod explore;
 pub use block_predicate::partial_name;
+pub use falling::state_tag as falling_state_tag;
 pub use falling::{FallStep, FallingData, new_falling};
 pub use firework::{FireworkData, new_firework};
 pub use hanging::{
-    FrameData, PaintingData, STEPS, frame_box, new_frame, new_knot, new_painting, painting_box,
-    pick_painting,
+    FrameData, PaintingData, STEPS, frame_box, hangs_on, new_frame, new_knot, new_painting,
+    painting_box, pick_painting,
 };
 pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
 pub use item_info::Json;

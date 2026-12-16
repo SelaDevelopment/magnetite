@@ -971,6 +971,11 @@ fn count_of(s: &ItemStack) -> i32 {
     }
 }
 
+/// Runs an item modifier or a list of them on a stack.
+pub(crate) fn apply_function(env: &mut dyn LootEnv, f: &Value, s: &mut ItemStack) {
+    apply(env, f, s, 0);
+}
+
 // Runs an item modifier.
 fn apply(env: &mut dyn LootEnv, f: &Value, s: &mut ItemStack, depth: u32) {
     if depth > MAX_DEPTH {
@@ -1098,7 +1103,7 @@ fn apply(env: &mut dyn LootEnv, f: &Value, s: &mut ItemStack, depth: u32) {
             let saved = crate::item_nbt::item_to_nbt(s);
             let pass = o
                 .get("item_filter")
-                .is_none_or(|p| crate::item_fn::item_matches(p, &saved));
+                .is_none_or(|p| item_predicate(p, Some(&saved)));
             if let Some(next) = o.get(if pass { "on_pass" } else { "on_fail" }) {
                 apply(env, next, s, d);
             }
@@ -1593,6 +1598,19 @@ impl LootEntity {
                     }
                 })
             }),
+            "predicates" => v.as_object().is_some_and(|m| {
+                m.iter().all(|(id, want)| {
+                    // The entity answers like an item with its components.
+                    let values = self
+                        .components
+                        .iter()
+                        .map(|(c, v)| (full(c), magnetite_nbt::Tag::String(v.clone())))
+                        .collect();
+                    let mut holder = magnetite_nbt::Compound::new();
+                    holder.insert("components".into(), magnetite_nbt::Tag::Compound(values));
+                    item_sub_predicate(short(id), want, &holder) == Some(true)
+                })
+            }),
             "vehicle" => self.vehicle.as_deref().is_some_and(|e| e.matches(v)),
             "type_specific/sheep" => self
                 .sheared
@@ -1767,7 +1785,7 @@ fn item_sub_predicate(key: &str, v: &Value, item: &magnetite_nbt::Compound) -> O
 }
 
 // Enchantments on a saved stack by full id with their levels.
-fn enchant_list(item: &magnetite_nbt::Compound, key: &str) -> Vec<(String, i64)> {
+pub(crate) fn enchant_list(item: &magnetite_nbt::Compound, key: &str) -> Vec<(String, i64)> {
     use magnetite_nbt::Tag;
     let Some(Tag::Compound(c)) = item.get("components") else {
         return Vec::new();

@@ -230,7 +230,7 @@ fn mirror_of(g: Option<&Game>, e: &GameEntity, want: Want<'_>) -> EntityMirror {
             .filter(|a| one.is_none_or(|n| a.name == n))
             .map(|a| (a.clone(), st.value(a.name)))
             .collect();
-    } else if e.mob().is_some() {
+    } else if e.mob().is_some() || e.stand_health().is_some() {
         m.attrs = match one {
             Some(n) => e.mob_attribute(n).into_iter().collect(),
             None => e
@@ -378,30 +378,7 @@ impl GameHost {
                 (sub::VELOCITY_GET, _) => Want::Velocity,
                 (_, n) => Want::Attribute(n.unwrap_or("")),
             };
-            // The Server thread reads the live entity.
-            let live = crate::world_access::entity(id, |g, e| mirror_of(Some(g), e, want));
-            // An entity a plugin spawned this tick waits in the host queue.
-            let queued = || self.queued_spawn(id, want);
-            let mut m = match live {
-                Some(Some(m)) => m,
-                Some(None) => queued().ok_or(-1)?,
-                None => {
-                    let tick = self.tick.load(std::sync::atomic::Ordering::Relaxed) as u64;
-                    let mut ops = self.entity_ops.lock();
-                    ops.wanted.insert(id, tick);
-                    match ops.mirrors.get(&id).cloned() {
-                        Some(m) => m,
-                        None => {
-                            drop(ops);
-                            queued().ok_or(-2)?
-                        }
-                    }
-                }
-            };
-            let ops = self.entity_ops.lock();
-            overlay(&mut m, id, &ops.writes);
-            drop(ops);
-            return write_read(&m, op, name.as_deref(), w);
+            return write_read(&self.shown_entity(id, want)?, op, name.as_deref(), w);
         }
         let write = match op {
             sub::EFFECT_ADD => {
@@ -448,8 +425,67 @@ impl GameHost {
             sub::TAG_REMOVE => EntityWrite::TagRemove(text(r)?),
             _ => return Err(-1),
         };
-        self.entity_ops.lock().writes.push((id, write));
+        if !write.is_attribute() {
+            self.entity_ops.lock().writes.push((id, write));
+            return Ok(());
+        }
+        let health = matches!(&write, EntityWrite::Base(n, _) | EntityWrite::ModifierAdd(n, ..)
+            | EntityWrite::ModifierRemove(n, _) if short(n) == "max_health");
+        // An entity that still waits to spawn takes the write at once.
+        let mut write = Some(write);
+        self.edit_queued(id, |_, e| {
+            if let Some(w) = write.take() {
+                write_attribute(e, w);
+            }
+        });
+        if let Some(w) = write {
+            self.entity_ops.lock().writes.push((id, w));
+        }
+        if health {
+            self.show_max_health(id);
+        }
         Ok(())
+    }
+
+    // Lets plugins see a new max health before the next tick.
+    fn show_max_health(&self, id: i32) {
+        let Ok(m) = self.shown_entity(id, Want::Attribute("max_health")) else {
+            return;
+        };
+        let Some((_, max)) = m.attrs.first() else {
+            return;
+        };
+        if let Some(p) = self.player(id) {
+            p.state.lock()[crate::host::field::MAX_HEALTH] = max.to_bits() as i64;
+        } else if let Some(rec) = self.ops.lock().mobs.get_mut(id) {
+            rec.max_health = *max as f32;
+        }
+    }
+
+    // An entity with every queued write on top.
+    fn shown_entity(&self, id: i32, want: Want<'_>) -> Result<EntityMirror, i32> {
+        // The Server thread reads the live entity.
+        let live = crate::world_access::entity(id, |g, e| mirror_of(Some(g), e, want));
+        // An entity a plugin spawned this tick waits in the host queue.
+        let queued = || self.queued_spawn(id, want);
+        let mut m = match live {
+            Some(Some(m)) => m,
+            Some(None) => queued().ok_or(-1)?,
+            None => {
+                let tick = self.tick.load(std::sync::atomic::Ordering::Relaxed) as u64;
+                let mut ops = self.entity_ops.lock();
+                ops.wanted.insert(id, tick);
+                match ops.mirrors.get(&id).cloned() {
+                    Some(m) => m,
+                    None => {
+                        drop(ops);
+                        queued().ok_or(-2)?
+                    }
+                }
+            }
+        };
+        overlay(&mut m, id, &self.entity_ops.lock().writes);
+        Ok(m)
     }
 
     // Reads an entity a plugin spawned that the main window has not added yet.
@@ -601,7 +637,77 @@ fn clamp_health(st: &mut crate::survival::PlayerState) {
     st.absorption = st.absorption.min(maxa);
 }
 
+// Changes one attribute of a mob or player.
+fn write_attribute(e: &mut GameEntity, w: EntityWrite) {
+    if !e.is_player() {
+        match w {
+            EntityWrite::Base(name, value) => {
+                e.set_mob_attribute_base(&name, value);
+            }
+            EntityWrite::ModifierAdd(name, m, true) => {
+                e.add_mob_modifier(&name, m);
+            }
+            // AddModifier is permanent and the save keeps it.
+            EntityWrite::ModifierAdd(name, m, false) => {
+                e.add_mob_permanent_modifier(&name, m);
+            }
+            EntityWrite::ModifierRemove(name, id) => {
+                e.remove_mob_modifier(&name, &id);
+            }
+            _ => {}
+        }
+        return;
+    }
+    let Some(st) = crate::survival::state(e) else {
+        return;
+    };
+    match w {
+        EntityWrite::Base(name, value) => {
+            st.attrs.set_base(short(&name), value);
+        }
+        EntityWrite::ModifierAdd(name, m, true) => {
+            st.attrs.add_modifier(short(&name), m);
+        }
+        // AddModifier is permanent and the player data keeps it.
+        EntityWrite::ModifierAdd(name, m, false) => {
+            st.attrs.add_permanent_modifier(short(&name), m);
+        }
+        EntityWrite::ModifierRemove(name, id) => {
+            st.attrs.remove_modifier(short(&name), &id);
+        }
+        _ => {}
+    }
+    clamp_health(st);
+}
+
+impl EntityWrite {
+    fn is_attribute(&self) -> bool {
+        matches!(
+            self,
+            Self::Base(..) | Self::ModifierAdd(..) | Self::ModifierRemove(..)
+        )
+    }
+}
+
 impl Game {
+    /// Applies queued attribute changes before the health that depends on them.
+    pub(crate) fn apply_attribute_writes(&mut self) {
+        let mut ops = self.host.entity_ops.lock();
+        if ops.writes.is_empty() {
+            return;
+        }
+        let (now, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut ops.writes)
+            .into_iter()
+            .partition(|(_, w)| w.is_attribute());
+        ops.writes = rest;
+        drop(ops);
+        for (id, w) in now {
+            if let Some(e) = self.entities.get_mut(id) {
+                write_attribute(e, w);
+            }
+        }
+    }
+
     /// Rebuilds the mirrors plugins read outside the main window.
     pub(crate) fn refresh_entity_mirrors(&self) {
         let mut ops = self.host.entity_ops.lock();
@@ -626,6 +732,7 @@ impl Game {
     pub(crate) fn apply_entity_writes(&mut self) {
         // Recipe book writes name recipes of the new list.
         self.resend_recipes();
+        self.apply_attribute_writes();
         let (writes, player) = {
             let mut ops = self.host.entity_ops.lock();
             if ops.writes.is_empty() && ops.player.is_empty() {
@@ -711,45 +818,11 @@ impl Game {
                     }
                 }
             }
-            EntityWrite::Base(name, value) => {
-                let Some(e) = self.entities.get_mut(id) else {
-                    return;
-                };
-                if e.mob().is_some() {
-                    e.set_mob_attribute_base(&name, value);
-                } else if let Some(st) = crate::survival::state(e) {
-                    st.attrs.set_base(short(&name), value);
-                    clamp_health(st);
-                }
-            }
-            EntityWrite::ModifierAdd(name, m, transient) => {
-                let Some(e) = self.entities.get_mut(id) else {
-                    return;
-                };
-                // AddModifier is permanent and the save keeps it.
-                if e.mob().is_some() && transient {
-                    e.add_mob_modifier(&name, m);
-                } else if e.mob().is_some() {
-                    e.add_mob_permanent_modifier(&name, m);
-                } else if let Some(st) = crate::survival::state(e) {
-                    // AddModifier is permanent and the player data keeps it.
-                    if transient {
-                        st.attrs.add_modifier(short(&name), m);
-                    } else {
-                        st.attrs.add_permanent_modifier(short(&name), m);
-                    }
-                    clamp_health(st);
-                }
-            }
-            EntityWrite::ModifierRemove(name, mid) => {
-                let Some(e) = self.entities.get_mut(id) else {
-                    return;
-                };
-                if e.mob().is_some() {
-                    e.remove_mob_modifier(&name, &mid);
-                } else if let Some(st) = crate::survival::state(e) {
-                    st.attrs.remove_modifier(short(&name), &mid);
-                    clamp_health(st);
+            EntityWrite::Base(..)
+            | EntityWrite::ModifierAdd(..)
+            | EntityWrite::ModifierRemove(..) => {
+                if let Some(e) = self.entities.get_mut(id) {
+                    write_attribute(e, w);
                 }
             }
             EntityWrite::Damage {
@@ -1077,6 +1150,50 @@ mod tests {
         list.iter()
             .filter_map(Tag::as_compound)
             .find(|c| c.get("id").and_then(Tag::as_str) == Some(attr))
+    }
+
+    #[test]
+    fn health_follows_a_max_health_raised_before_it() {
+        let mut s = TestServer::new("attr-health");
+        s.join(0, 1, false);
+        s.ingest();
+        let id = *s.game.views.keys().next().expect("player");
+        let mut base = request(id, sub::ATTRIBUTE_BASE);
+        base.str("minecraft:max_health").double(40.0f64);
+        crate::world_access::bind(&s.game);
+        call(&s, base);
+        crate::world_access::unbind();
+        let shown = s.game.host.player(id).expect("host").record()[crate::host::field::MAX_HEALTH];
+        assert_eq!(f64::from_bits(shown as u64), 40.0);
+
+        // A spawned armor stand and cow still wait for their world.
+        for kind in ["minecraft:cow", "minecraft:armor_stand"] {
+            let at = s.game.entities.get(id).expect("player").pos;
+            let mut spawn = WireWriter::new();
+            spawn.str(kind).double(at.x).double(at.y).double(at.z);
+            spawn
+                .bytes(&[])
+                .str("CUSTOM")
+                .int(0)
+                .double(0.0)
+                .double(0.0);
+            let mut out = WireWriter::new();
+            s.game
+                .host
+                .mob_spawn(0, &mut WireReader::new(&spawn.finish()), &mut out)
+                .expect("spawn");
+            let mob = match s.game.host.ops.lock().pending.last() {
+                Some(crate::host_ops::Pending::Spawn(_, e)) => e.id,
+                _ => panic!("no spawn"),
+            };
+            let mut base = request(mob, sub::ATTRIBUTE_BASE);
+            base.str("minecraft:max_health").double(60.0f64);
+            call(&s, base);
+            s.game.host.edit_queued(mob, |_, e| e.set_health(55.0));
+            s.game.apply_host_ops();
+            let rec = crate::host_mobs::MobRec::of(s.game.entities.get(mob).expect("mob"));
+            assert_eq!((rec.health, rec.max_health), (55.0, 60.0), "{kind}");
+        }
     }
 
     #[test]

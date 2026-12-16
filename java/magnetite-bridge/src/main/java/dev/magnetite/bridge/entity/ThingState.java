@@ -38,12 +38,14 @@ import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Fireball;
 import org.bukkit.entity.Firework;
 import org.bukkit.entity.FishHook;
+import org.bukkit.entity.IceBall;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ShulkerBullet;
 import org.bukkit.entity.SizedFireball;
+import org.bukkit.entity.Snowball;
 import org.bukkit.entity.SpectralArrow;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.entity.ThrowableProjectile;
@@ -279,6 +281,9 @@ final class ThingState {
                 check(arg != null, "ItemStack cannot be null");
                 return put(id, "thrown_item", arg);
             }
+            if (n.equals("getWeapon") && (proxy instanceof Snowball || proxy instanceof IceBall)) {
+                return item(id, "thrown_item");
+            }
         }
         if (proxy instanceof Firework) {
             Object out = firework(id, n, arg);
@@ -415,7 +420,8 @@ final class ThingState {
             }
             // Magnetite does not record who spawned or picked up an orb.
             case "getTriggerEntityId", "getSourceEntityId" -> null;
-            case "getSpawnReason" -> ExperienceOrb.SpawnReason.UNKNOWN;
+            case "getSpawnReason" -> "CUSTOM".equals(text(id, "orb_reason"))
+                    ? ExperienceOrb.SpawnReason.CUSTOM : ExperienceOrb.SpawnReason.UNKNOWN;
             default -> SKIP;
         };
     }
@@ -507,7 +513,8 @@ final class ThingState {
                 return w.isEmpty() ? null : w;
             }
             case "setWeapon" -> {
-                return put(id, "weapon", arg);
+                // A trident is its own weapon.
+                return proxy instanceof Trident ? null : put(id, "weapon", arg);
             }
             case "getLifetimeTicks" -> {
                 return num(id, "life", 0);
@@ -837,7 +844,7 @@ final class ThingState {
                 return item(id, "fireball_item");
             }
             if (n.equals("setDisplayItem")) {
-                return put(id, "fireball_item", arg == null ? ItemStack.of(Material.FIRE_CHARGE) : arg);
+                return put(id, "fireball_item", arg instanceof ItemStack s ? s.asOne() : ItemStack.of(Material.FIRE_CHARGE));
             }
         }
         if (proxy instanceof WitherSkull) {

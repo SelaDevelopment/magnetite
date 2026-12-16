@@ -1,4 +1,5 @@
 use super::encode;
+use super::voice::Voice;
 use crate::entity::{Body, DamageSource, Effect, Entity, Kill, Level};
 use crate::entity_hooks::{self, Push};
 use crate::item::new_item;
@@ -263,12 +264,15 @@ impl<P> Entity<P> {
         if damage <= 0 {
             return;
         }
+        let facts = magnetite_data::entity_facts::of(self.kind.id);
         let sound = if damage > 4 {
-            "minecraft:entity.generic.big_fall"
+            facts.big_fall
         } else {
-            "minecraft:entity.generic.small_fall"
+            facts.small_fall
         };
         self.play_sound(sound, 1.0, 1.0, fx);
+        let block = magnetite_data::block_data::sound(level.block(at[0], at[1], at[2]));
+        self.play_sound(block.fall, block.volume * 0.5, block.pitch * 0.75, fx);
         self.hurt(&land.source(at), damage as f32, tick, fx);
     }
 
@@ -361,9 +365,15 @@ impl<P> Entity<P> {
 
     /// Sets the health.
     pub fn set_health(&mut self, health: f32) {
-        let m = self.m();
-        m.health = health.clamp(0.0, m.max_health);
-        let h = m.health;
+        let h = if self.mob().is_some() {
+            let m = self.m();
+            m.health = health.clamp(0.0, m.max_health);
+            m.health
+        } else if let Some(h) = self.set_stand_health(health) {
+            h
+        } else {
+            return;
+        };
         self.meta
             .set(living_entity::DATA_HEALTH_ID.index, MetaValue::Float(h));
     }
@@ -562,19 +572,16 @@ impl<P> Entity<P> {
         self.maybe_play_dead();
         if self.m().is_dead_or_dying() && !self.totem_saves(src, fx) {
             if full {
-                self.make_sound(|s| &s.death, fx);
+                self.cry(Voice::Death, fx);
             }
             self.die(src, fx);
         } else if full {
-            self.m().ambient_sound_time = -super::AMBIENT_INTERVAL;
-            if self.armadillo_scared() {
-                let pitch = self.voice_pitch();
-                self.play_sound("minecraft:entity.armadillo.hurt_reduced", 1.0, pitch, fx);
-            } else if absorbed {
+            self.m().ambient_sound_time = -self.ambient_interval();
+            if absorbed {
                 let pitch = self.voice_pitch();
                 self.play_sound("minecraft:item.wolf_armor.damage", 1.0, pitch, fx);
             } else {
-                self.make_sound(|s| &s.hurt, fx);
+                self.cry(Voice::Hurt, fx);
             }
         }
         true
@@ -664,22 +671,20 @@ impl<P> Entity<P> {
     }
 
     pub(super) fn drop_loot(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
-        let (species, name, by_player, no_drops) = {
+        let (name, by_player, no_drops) = {
             let m = self.m();
             (
-                m.species,
                 m.x.name,
                 m.hurt_by_player_time > 0 || src.by_player,
                 m.world_facts.no_mob_drops,
             )
         };
         let baby = self.is_young();
-        let size = self.cube_size();
         // Babies of ageable mobs drop no loot.
         let ageable_baby = baby && super::nbt::saves_age(self.kind.name);
         let loot = !ageable_baby && !no_drops;
-        // Monsters and hoglins give experience as babies and tadpoles never.
-        let gives_xp = name != "tadpole" && (!ageable_baby || name == "hoglin");
+        let gives_xp = self.gives_xp();
+        let worth = self.base_xp();
         // The mob itself is the this parameter.
         let this = self.loot_entity();
         // The killer brings itself.
@@ -729,7 +734,7 @@ impl<P> Entity<P> {
         // A chest and its items always drop.
         self.drop_mount_items(&mut drops);
         let mut xp = if by_player && gives_xp && !no_drops {
-            super::state::base_xp(species, name, baby, size, &mut self.rng)
+            worth
         } else {
             0
         };
@@ -749,9 +754,8 @@ impl<P> Entity<P> {
         }
         self.split_cube(fx);
         // The death event carries the experience.
-        let reward = super::state::base_xp(species, name, baby, size, &mut self.rng);
         let mut source = self.game_source();
-        source.xp_reward = if gives_xp { reward } else { 0 };
+        source.xp_reward = if gives_xp { worth } else { 0 };
         source.xp_drop = xp.max(0);
         fx.push(Effect::GameEvent(Box::new(crate::gameevent::Emission {
             event: crate::gameevent::GameEvent::EntityDie,

@@ -113,10 +113,12 @@ fn a_fox_sleeps_by_day_under_a_roof() {
     let mut f = mob("minecraft:fox");
     assert!(until(&mut f, &day, 32, 4000).is_some());
     assert_eq!(flags(&f), 32);
-    assert_eq!(f.m().sounds.ambient, "minecraft:entity.fox.ambient");
     let mut fx: Vec<Effect> = Vec::new();
     f.tick_mob(&day, &mut fx);
-    assert_eq!(f.m().sounds.ambient, "minecraft:entity.fox.sleep");
+    assert_eq!(
+        f.ambient_voice(&day).as_deref(),
+        Some("minecraft:entity.fox.sleep")
+    );
     // Night wakes it.
     (0..4).for_each(|_| f.tick_mob(&night, &mut fx));
     assert_eq!(flags(&f) & 32, 0);

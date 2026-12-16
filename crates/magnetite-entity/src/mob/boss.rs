@@ -127,8 +127,7 @@ pub struct Boss {
 }
 
 impl Boss {
-    pub(crate) fn new(dragon: bool) -> Self {
-        let invul = if dragon { 0 } else { WITHER_CHARGE };
+    pub(crate) fn new() -> Self {
         Self {
             phase: Phase::Hold,
             timer: 0,
@@ -138,11 +137,10 @@ impl Boss {
             death: 0,
             crystals: 0,
             beam: false,
-            invul,
+            invul: 0,
             skull_cd: [40, 50, 60],
             break_ticks: 0,
-            // A charging wither starts with an empty bar.
-            bar: BossBar::wither(if invul > 0 { 0.0 } else { 1.0 }),
+            bar: BossBar::wither(1.0),
         }
     }
 }
@@ -158,6 +156,24 @@ fn perch_y(level: &impl Level, x: i32, z: i32) -> f64 {
 impl<P> Entity<P> {
     pub(super) fn boss(&mut self) -> &mut Boss {
         self.m().x.boss.as_deref_mut().expect("boss state")
+    }
+
+    /// Sets the ticks a wither still charges.
+    pub fn set_wither_charge(&mut self, ticks: i32) {
+        if let Some(b) = self.mob_mut().and_then(|m| m.x.boss.as_deref_mut()) {
+            b.invul = ticks;
+            self.meta
+                .set(wither_boss::DATA_ID_INV.index, MetaValue::Int(ticks));
+        }
+    }
+
+    /// Starts the charge of a wither somebody built.
+    pub fn charge_wither(&mut self) {
+        self.set_wither_charge(WITHER_CHARGE);
+        if let Some(m) = self.mob_mut() {
+            m.health = m.max_health / 3.0;
+        }
+        self.boss().bar.progress = 0.0;
     }
 
     /// True for the ender dragon.

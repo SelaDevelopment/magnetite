@@ -174,6 +174,15 @@ impl<P> Entity<P> {
     }
 }
 
+// Height of the drawn block of a cart type.
+fn display_offset(kind: CartKind) -> i32 {
+    match kind {
+        CartKind::Hopper => 1,
+        CartKind::Chest => 8,
+        _ => 6,
+    }
+}
+
 impl CartData {
     /// True for carts with an inventory.
     pub fn has_inventory(&self) -> bool {
@@ -241,7 +250,7 @@ pub fn new_minecart(
     e.meta.init(HURT_DIR, MetaValue::Int(1));
     e.meta.init(DAMAGE, MetaValue::Float(0.0));
     e.meta.init(DISPLAY_BLOCK, MetaValue::OptionalBlockState(0));
-    let offset = if kind == CartKind::Hopper { 1 } else { 6 };
+    let offset = display_offset(kind);
     e.meta.init(DISPLAY_OFFSET, MetaValue::Int(offset));
     if kind == CartKind::Furnace {
         e.meta.init(FUEL, MetaValue::Boolean(false));
@@ -722,7 +731,7 @@ impl<P> Entity<P> {
     /// The offset of the drawn block when no custom block is set.
     pub fn default_display_offset(&self) -> i32 {
         match self.ext() {
-            Some(Ext::Cart(c)) if c.kind == CartKind::Hopper => 1,
+            Some(Ext::Cart(c)) => display_offset(c.kind),
             _ => 6,
         }
     }

@@ -5,6 +5,7 @@
 mod ice_tests;
 #[path = "spread_copper.rs"]
 mod spread_copper;
+pub use spread_copper::lightning_cleans;
 #[path = "spread_drip.rs"]
 mod spread_drip;
 #[path = "spread_eggs_amethyst.rs"]

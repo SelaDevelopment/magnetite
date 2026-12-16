@@ -279,17 +279,6 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Sound names of a copper golem by its oxidation.
-    pub(crate) fn golem_voice(&self, name: &str) -> Option<String> {
-        let rest = name.strip_prefix("minecraft:entity.copper_golem.")?;
-        let stage = match self.golem_weather() {
-            2 => "copper_golem_weathered",
-            3 => "copper_golem_oxidized",
-            _ => return None,
-        };
-        Some(format!("minecraft:entity.{stage}.{rest}"))
-    }
-
     /// Oxidation over time and the statue it becomes.
     pub(crate) fn golem_weathering(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let next = self.golem().next_weather_age;

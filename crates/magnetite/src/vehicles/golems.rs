@@ -4,7 +4,6 @@ use crate::game::Game;
 use magnetite_block::flags;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::spawned;
-use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
 
 fn name_at(game: &Game, p: [i32; 3]) -> &'static str {
@@ -125,7 +124,7 @@ fn try_wither(game: &mut Game, pos: [i32; 3]) {
                 let why = SpawnReason::BuildWither;
                 let wither = game.constructed("minecraft:wither", at, why, &pattern, |e| {
                     e.yaw = if axis[0] != 0 { 0.0 } else { 90.0 };
-                    e.meta.set(19, MetaValue::Int(220));
+                    e.charge_wither();
                 });
                 if let Some(e) = wither {
                     clear(game, &cells);

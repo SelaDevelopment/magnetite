@@ -1,3 +1,4 @@
+use super::air_nav::{self, Space};
 use crate::entity::{Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::physics::BlockView;
@@ -43,6 +44,17 @@ impl Navigation {
             return None;
         }
         Some((self.path[self.index - 1], self.path[self.index]))
+    }
+
+    /// The node the mob heads for.
+    pub fn next_node(&self) -> Option<[i32; 3]> {
+        self.path.get(self.index).copied()
+    }
+
+    /// Goes on to the node after it.
+    pub fn advance(&mut self) -> Option<[i32; 3]> {
+        self.index += 1;
+        self.next_node()
     }
 
     pub fn is_done(&self) -> bool {
@@ -194,6 +206,8 @@ struct Moves {
     swim: bool,
     /// Through leaves that ravagers break.
     leaves: bool,
+    /// In every direction.
+    space: Option<Space>,
 }
 
 impl Moves {
@@ -202,6 +216,7 @@ impl Moves {
             doors,
             swim: swims(e),
             leaves: e.kind.name == "minecraft:ravager",
+            space: air_nav::space_of(e),
         }
     }
 }
@@ -238,6 +253,9 @@ fn neighbors(
     moves: Moves,
     out: &mut Vec<[i32; 3]>,
 ) {
+    if let Some(space) = moves.space {
+        return space.neighbors(level, n, height, out);
+    }
     out.clear();
     let [x, y, z] = n;
     let doors = moves.doors;
@@ -375,7 +393,11 @@ fn find_path_multi(
             if dist(nb, start) > range {
                 continue;
             }
-            let ng = g + dist(node, nb) + malus(level, nb, moves.swim);
+            let extra = match moves.space {
+                Some(space) => space.malus(level, nb),
+                None => malus(level, nb, moves.swim),
+            };
+            let ng = g + dist(node, nb) + extra;
             if cost.get(&nb).is_none_or(|&c| ng < c) {
                 cost.insert(nb, ng);
                 came.insert(nb, node);
@@ -441,6 +463,9 @@ pub(crate) fn reaches_from(
 }
 
 fn start_node<P>(e: &Entity<P>, level: &impl Level) -> [i32; 3] {
+    if air_nav::space_of(e).is_some() {
+        return air_nav::start(e);
+    }
     // Swimmers start at the low corner of their box.
     if e.in_water && swims(e) {
         let b = e.bbox();
@@ -575,6 +600,9 @@ pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
     e.m().nav.tick += 1;
     if e.m().nav.is_done() {
         return;
+    }
+    if air_nav::space_of(e).is_some() {
+        return air_nav::follow(e);
     }
     let width = e.size().width;
     let offset = (width + 1.0) as i32 as f64 * 0.5;
@@ -783,6 +811,23 @@ mod tests {
             path.iter()
                 .all(|p| !(p[0] == 2 && (-2..=2).contains(&p[2])))
         );
+    }
+
+    #[test]
+    fn flyers_plan_over_a_wall() {
+        let mut w = TestWorld::default();
+        let stone = blocks::default_state("stone").unwrap();
+        for (y, z) in (0..4).flat_map(|y| (-9..=9).map(move |z| (y, z))) {
+            w.blocks.insert([2, y, z], stone);
+        }
+        let moves = Moves {
+            space: Some(Space::Air),
+            ..Moves::default()
+        };
+        let path = find_path(&w, [0, 1, 0], [5, 2, 0], 1, 32.0, moves);
+        assert!(path.iter().any(|p| p[1] >= 4), "{path:?}");
+        assert!(path.iter().all(|p| p[0] != 2 || p[1] >= 4));
+        assert!(dist(*path.last().unwrap(), [5, 2, 0]) <= 1.0);
     }
 
     #[test]

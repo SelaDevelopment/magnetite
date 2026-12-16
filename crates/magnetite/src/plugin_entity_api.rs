@@ -151,6 +151,17 @@ fn in_daylight(g: &Game, e: &GameEntity) -> bool {
     })
 }
 
+/// True for a thing that moves without the shared gravity.
+pub(crate) fn floats(e: &GameEntity) -> bool {
+    let asked = e.meta.get(entity::DATA_NO_GRAVITY.index);
+    e.no_gravity && e.thing().is_some() && !matches!(asked, Some(MetaValue::Boolean(true)))
+}
+
+/// True when an entity was told not to fall.
+pub(crate) fn shows_no_gravity(e: &GameEntity) -> bool {
+    e.no_gravity && !floats(e)
+}
+
 // Builds the record from the live entity.
 fn record_of(g: &Game, e: &GameEntity) -> [i64; field::LEN] {
     let mut r = [0i64; field::LEN];
@@ -199,7 +210,7 @@ fn record_of(g: &Game, e: &GameEntity) -> [i64; field::LEN] {
             ),
             bit::SILENT,
         ),
-        (e.no_gravity, bit::NO_GRAVITY),
+        (shows_no_gravity(e), bit::NO_GRAVITY),
         (shared & (1 << 7) != 0, bit::GLIDING),
         (shared & (1 << 4) != 0, bit::SWIMMING),
         (living & 4 != 0, bit::RIPTIDE),
@@ -296,7 +307,7 @@ fn record_of(g: &Game, e: &GameEntity) -> [i64; field::LEN] {
             mob_bit::PERSISTENCE_REQUIRED,
         ),
         (e.persists(), mob_bit::PERSIST),
-        (pl.is_some_and(|p| p.no_physics), mob_bit::NO_PHYSICS),
+        (e.no_physics(), mob_bit::NO_PHYSICS),
         (e.mob_jumping(), mob_bit::JUMPING),
         (pl.is_some_and(|p| p.fixed_pose), mob_bit::FIXED_POSE),
         (living & 1 != 0, mob_bit::USING_ITEM),
@@ -365,7 +376,7 @@ fn apply_mob_flag(e: &mut GameEntity, b: i64, on: bool) {
             }
         }
         mob_bit::PERSIST => e.plugin_state_mut().persist = on,
-        mob_bit::NO_PHYSICS => e.plugin_state_mut().no_physics = on,
+        mob_bit::NO_PHYSICS => e.plugin_state_mut().no_physics = Some(on),
         mob_bit::JUMPING => e.set_mob_jumping(on),
         mob_bit::FIXED_POSE => e.plugin_state_mut().fixed_pose = on,
         mob_bit::USING_ITEM | mob_bit::OFFHAND_USE => {
@@ -751,7 +762,11 @@ impl GameHost {
     }
 
     // Changes an entity a plugin spawned this tick with its world.
-    fn edit_queued<R>(&self, id: i32, f: impl FnOnce(u8, &mut GameEntity) -> R) -> Option<R> {
+    pub(crate) fn edit_queued<R>(
+        &self,
+        id: i32,
+        f: impl FnOnce(u8, &mut GameEntity) -> R,
+    ) -> Option<R> {
         let mut ops = self.ops.lock();
         ops.pending
             .iter_mut()
@@ -844,10 +859,25 @@ impl GameHost {
     fn entity_query(&self, id: i32, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         match r.int().ok_or(-1)? {
             query::TRACKERS => {
+                // An entity spawned this tick is seen by everybody in its range.
+                let queued = self.edit_queued(id, |dim, e| (dim, e.pos, e.kind));
                 let ids: Vec<i32> = crate::world_access::game(|g| {
                     g.views
                         .iter()
-                        .filter(|(v, view)| **v != id && view.tracks(id))
+                        .filter(|(v, view)| match queued {
+                            Some((dim, at, kind)) => {
+                                g.dim_of(**v) == dim
+                                    && g.ent(**v).is_some_and(|p| {
+                                        view.reaches(
+                                            p.pos,
+                                            at,
+                                            kind,
+                                            g.config.entity_broadcast_range_percentage,
+                                        )
+                                    })
+                            }
+                            None => **v != id && view.tracks(id),
+                        })
                         .map(|(v, _)| *v)
                         .collect()
                 })
@@ -877,12 +907,12 @@ impl GameHost {
             }
             query::FACTS => {
                 let facts = self.read_entity(id, |_, e| {
-                    let [ambient, hurt, death] = e.mob_sounds();
+                    let [ambient, hurt, death] = e.voices();
                     (
                         e.kind.category.to_owned(),
                         [ambient.to_owned(), hurt.to_owned(), death.to_owned()],
                         e.death_loot_table().unwrap_or_default(),
-                        e.mob_sound_volume(),
+                        e.voice_volume(),
                     )
                 })?;
                 w.str(&facts.0);

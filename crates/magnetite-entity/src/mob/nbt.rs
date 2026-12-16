@@ -50,12 +50,14 @@ pub fn saves_age(name: &str) -> bool {
             | "axolotl"
             | "bee"
             | "camel"
+            | "camel_husk"
             | "cat"
             | "chicken"
             | "cow"
             | "dolphin"
             | "donkey"
             | "fox"
+            | "frog"
             | "glow_squid"
             | "goat"
             | "happy_ghast"
@@ -68,6 +70,7 @@ pub fn saves_age(name: &str) -> bool {
             | "nautilus"
             | "ocelot"
             | "panda"
+            | "parrot"
             | "pig"
             | "polar_bear"
             | "rabbit"
@@ -84,6 +87,7 @@ pub fn saves_age(name: &str) -> bool {
             | "wandering_trader"
             | "wolf"
             | "zombie_horse"
+            | "zombie_nautilus"
     )
 }
 
@@ -622,6 +626,14 @@ impl<P> Entity<P> {
         if m.x.no_ai {
             tag.insert("NoAI".into(), Tag::from(true));
         }
+        if short(name) == "vex"
+            && let Some(left) = m.x.caster.as_ref().and_then(|c| c.life)
+        {
+            tag.insert("life_ticks".into(), Tag::Int(left));
+        }
+        if short(name) == "chicken" {
+            tag.insert("EggLayTime".into(), Tag::Int(m.egg_time));
+        }
         if saves_age(name) {
             tag.insert("Age".into(), Tag::Int(m.x.age));
             if let Some(MetaValue::Boolean(true)) = self.meta.get(ageable_mob::AGE_LOCKED.index) {
@@ -703,6 +715,15 @@ impl<P> Entity<P> {
             self.m().max_health = base.max(1.0);
         }
         self.load_mob_attrs(tag);
+        if let Some(t) = int(tag, "Invul").filter(|_| short(name) == "wither") {
+            self.set_wither_charge(t.max(0));
+        }
+        if let Some(t) = int(tag, "life_ticks").filter(|_| short(name) == "vex") {
+            self.caster().life = Some(t);
+        }
+        if let Some(t) = int(tag, "EggLayTime") {
+            self.set_egg_time(t);
+        }
         let m = self.m();
         // Without a saved health the mob starts at its full health.
         m.health = match float(tag, "Health") {
@@ -878,12 +899,6 @@ impl<P> Entity<P> {
                     .init(pufferfish::PUFF_STATE.index, MetaValue::Int(state));
             }
             _ => {}
-        }
-        if matches!(species, Species::Cow | Species::Pig | Species::Chicken)
-            && let Some(sound) = tag.get("sound_variant").and_then(Tag::as_str)
-        {
-            let sound = full(sound);
-            self.m().sounds = super::sounds_of(species, short(name), Some(&sound));
         }
         if short(name) == "drowned"
             && crate::item_info::item_name(self.m().x.equip.slots[0].item) == "trident"

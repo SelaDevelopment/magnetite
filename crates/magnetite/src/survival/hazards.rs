@@ -8,7 +8,7 @@ use crate::host::flag;
 use magnetite_block::state as bstate;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
-use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Vec3, mth, sound_packet};
+use magnetite_entity::{BlockView, DamageSource, Effect, mth, sound_packet};
 
 fn play(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
     if let Some(packet) = sound_packet(
@@ -235,10 +235,6 @@ fn ignite_from(e: &mut GameEntity, seconds: f32, block: [i32; 3], ask: bool) {
     ignite(e, seconds);
 }
 
-fn full_block(state: u32) -> bool {
-    blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
-}
-
 pub(crate) fn eye_in_water(e: &GameEntity, view: &impl BlockView) -> bool {
     let eye = e.pos.y + e.eye_height();
     let (x, y, z) = (mth::floor(e.pos.x), mth::floor(eye), mth::floor(e.pos.z));
@@ -246,26 +242,6 @@ pub(crate) fn eye_in_water(e: &GameEntity, view: &impl BlockView) -> bool {
     blocks::fluid(s) == Fluid::Water
         && !bstate::is(s, "minecraft:bubble_column")
         && eye < y as f64 + blocks::fluid_own_height(s) as f64
-}
-
-fn in_wall(e: &GameEntity, view: &impl BlockView) -> bool {
-    let w = 0.6 * 0.8;
-    let eye = Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z);
-    let area = Aabb::new(
-        Vec3::new(eye.x - w / 2.0, eye.y - 5.0e-7, eye.z - w / 2.0),
-        Vec3::new(eye.x + w / 2.0, eye.y + 5.0e-7, eye.z + w / 2.0),
-    );
-    for x in mth::floor(area.min.x)..=mth::floor(area.max.x) {
-        for y in mth::floor(area.min.y)..=mth::floor(area.max.y) {
-            for z in mth::floor(area.min.z)..=mth::floor(area.max.z) {
-                let s = view.block(x, y, z);
-                if !blocks::is_air_state(s) && blocks::is_solid(s) && full_block(s) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
 }
 
 // Armor in the freeze immune wearables tag.
@@ -407,7 +383,7 @@ pub(crate) fn environment(
         }
     }
     // Suffocation inside walls.
-    if in_wall(e, view) {
+    if e.in_wall(view, crate::host_level::suffocating) {
         hurt_simple(e, &DamageSource::named("in_wall"), 1.0, tick, fx);
     }
     // Fire and lava.

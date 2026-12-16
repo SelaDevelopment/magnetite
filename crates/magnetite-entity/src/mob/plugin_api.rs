@@ -1,19 +1,19 @@
 // Paper and Bukkit state of entities and mob fields plugins use.
 
-use super::{Mob, nav};
+use super::nav;
 use crate::entity::{Entity, Level};
 use crate::math::Vec3;
 use magnetite_nbt::Tag;
 
 /// Plugin facing entity state that vanilla lacks or keeps elsewhere.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct PluginState {
     /// Saved with its chunk.
     pub persist: bool,
     /// Collides with other entities.
     pub collidable: bool,
-    /// Moves through blocks.
-    pub no_physics: bool,
+    /// Passes through blocks when a plugin chose so.
+    pub no_physics: Option<bool>,
     /// Minus one unset, zero off and one on.
     pub visual_fire: i8,
     /// Freeze ticks stay as they are.
@@ -26,6 +26,14 @@ pub struct PluginState {
     pub arrow_timer: i32,
     /// Ticks until a bee stinger leaves the body.
     pub stinger_timer: i32,
+    /// Ticks of immunity left for an entity with no mind.
+    pub no_damage: i32,
+    /// The last hit on an entity with no mind.
+    pub last_hurt: f32,
+    /// Ticks since an entity with no mind acted.
+    pub no_action: i32,
+    /// An entity with no mind wants to jump.
+    pub jumping: bool,
 }
 
 impl Default for PluginState {
@@ -33,13 +41,17 @@ impl Default for PluginState {
         Self {
             persist: true,
             collidable: true,
-            no_physics: false,
+            no_physics: None,
             visual_fire: -1,
             freeze_locked: false,
             max_no_damage: 20,
             fixed_pose: false,
             arrow_timer: 0,
             stinger_timer: 0,
+            no_damage: 0,
+            last_hurt: 0.0,
+            no_action: 0,
+            jumping: false,
         }
     }
 }
@@ -195,27 +207,38 @@ impl<P> Entity<P> {
         self.set_kept(LOOT_SEED, (seed != 0).then_some(Tag::Long(seed)));
     }
 
+    // Plugin values of an entity with no mind.
+    fn still(&self) -> PluginState {
+        self.plugin_state().copied().unwrap_or_default()
+    }
+
     /// Ticks the mob stays immune after a hit.
     pub fn no_damage_ticks(&self) -> i32 {
-        self.mob().map_or(0, |m| m.damage_cooldown)
+        self.mob()
+            .map_or_else(|| self.still().no_damage, |m| m.damage_cooldown)
     }
 
     /// Sets the ticks of immunity left.
     pub fn set_no_damage_ticks(&mut self, ticks: i32) {
         if let Some(m) = self.mob_mut() {
             m.damage_cooldown = ticks;
+        } else {
+            self.plugin_state_mut().no_damage = ticks;
         }
     }
 
     /// The damage of the last hit.
     pub fn last_hurt_amount(&self) -> f32 {
-        self.mob().map_or(0.0, |m| m.last_hurt)
+        self.mob()
+            .map_or_else(|| self.still().last_hurt, |m| m.last_hurt)
     }
 
     /// Sets the damage of the last hit.
     pub fn set_last_hurt_amount(&mut self, amount: f32) {
         if let Some(m) = self.mob_mut() {
             m.last_hurt = amount;
+        } else {
+            self.plugin_state_mut().last_hurt = amount;
         }
     }
 
@@ -239,7 +262,8 @@ impl<P> Entity<P> {
 
     /// True while the mob wants to jump.
     pub fn mob_jumping(&self) -> bool {
-        self.mob().is_some_and(|m| m.jumping)
+        self.mob()
+            .map_or_else(|| self.still().jumping, |m| m.jumping)
     }
 
     /// Makes the mob jump or stop jumping.
@@ -247,6 +271,8 @@ impl<P> Entity<P> {
         if let Some(m) = self.mob_mut() {
             m.jumping = on;
             m.jump_requested = on;
+        } else {
+            self.plugin_state_mut().jumping = on;
         }
     }
 
@@ -257,40 +283,26 @@ impl<P> Entity<P> {
 
     /// Ticks since the mob last acted.
     pub fn no_action_ticks(&self) -> i32 {
-        self.mob().map_or(0, |m| m.no_action_time)
+        self.mob()
+            .map_or_else(|| self.still().no_action, |m| m.no_action_time)
     }
 
     /// Sets the ticks since the mob last acted.
     pub fn set_no_action_ticks(&mut self, ticks: i32) {
         if let Some(m) = self.mob_mut() {
             m.no_action_time = ticks;
+        } else {
+            self.plugin_state_mut().no_action = ticks;
         }
-    }
-
-    /// The ambient, hurt and death sounds of the mob.
-    pub fn mob_sounds(&self) -> [&str; 3] {
-        self.mob().map_or(["", "", ""], |m: &Mob| {
-            [
-                m.sounds.ambient.as_str(),
-                m.sounds.hurt.as_str(),
-                m.sounds.death.as_str(),
-            ]
-        })
-    }
-
-    /// Volume of the voice of the mob.
-    pub fn mob_sound_volume(&self) -> f32 {
-        self.mob().map_or(1.0, |m| m.species.sound_volume())
     }
 
     /// Experience a player kill gives.
     pub fn mob_xp_reward(&mut self) -> i32 {
-        let Some((species, name, size)) = self.mob().map(|m| (m.species, m.x.name, m.x.size))
-        else {
-            return 0;
-        };
-        let baby = self.is_young();
-        super::state::base_xp(species, name, baby, size, &mut self.rng)
+        if self.mob().is_some() {
+            self.base_xp()
+        } else {
+            0
+        }
     }
 
     /// Melee damage of the mob.

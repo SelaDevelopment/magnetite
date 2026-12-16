@@ -2,10 +2,13 @@ package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.inventory.ItemOps;
+import dev.magnetite.bridge.nbt.Nbt;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.SpawnCategory;
 import org.jspecify.annotations.Nullable;
 
@@ -14,6 +17,7 @@ public final class EntityTypeFacts {
 
     private static final int ENTITY_TYPE = 12;
     private static final Map<NamespacedKey, EntityTypeFacts> CACHE = new ConcurrentHashMap<>();
+    private static final Map<EntityType, byte[]> SAVED = new ConcurrentHashMap<>();
 
     /** The base and the final value of one default attribute. */
     public record Attribute(double base, double value) {
@@ -55,6 +59,20 @@ public final class EntityTypeFacts {
         EntityTypeFacts facts = new EntityTypeFacts(category, living, Map.copyOf(attributes));
         CACHE.put(key, facts);
         return facts;
+    }
+
+    /** A copy of the data that a new entity of a type saves. */
+    public static Map<String, Object> saved(EntityType type) {
+        byte[] known = SAVED.get(type);
+        if (known == null) {
+            String text = TypeFacts.of(type).text("saved", "");
+            if (text.isEmpty()) {
+                return Nbt.compound();
+            }
+            known = Nbt.encode(ItemOps.parseSnbt(text));
+            SAVED.put(type, known);
+        }
+        return Nbt.decodeCompound(known);
     }
 
     /** Tells whether the type is a living entity with default attributes. */

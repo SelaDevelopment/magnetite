@@ -201,10 +201,18 @@ impl Game {
         });
     }
 
-    /// Lights the struck block and up to four around it on normal and hard.
-    pub(crate) fn lightning_fire(&mut self, bolt: i32, at: [f64; 3]) {
+    /// Lights the ground a bolt struck. The first flash also lights around it and charges the rod below.
+    pub(crate) fn lightning_fire(&mut self, bolt: i32, at: [f64; 3], first: bool) {
         use magnetite_command::Difficulty;
-        if !matches!(self.world.difficulty, Difficulty::Normal | Difficulty::Hard) {
+        if first {
+            let below = [at[0], at[1] - 1.0e-6, at[2]].map(|c| c.floor() as i32);
+            self.with_level(|level| {
+                magnetite_block::redstone::lightning_rod_struck(level, below);
+                magnetite_block::ticking::lightning_cleans(level, below);
+            });
+        }
+        // Later flashes light fires on every difficulty.
+        if first && !matches!(self.world.difficulty, Difficulty::Normal | Difficulty::Hard) {
             return;
         }
         let center = at.map(|c| c.floor() as i32);
@@ -217,7 +225,7 @@ impl Game {
             if lvl.rule("fire_spread_radius_around_player") == 0 {
                 return;
             }
-            for i in 0..5 {
+            for i in 0..if first { 5 } else { 1 } {
                 let p = if i == 0 {
                     center
                 } else {

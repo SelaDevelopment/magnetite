@@ -632,6 +632,15 @@ pub enum GameOp {
         /// Player that threw the trident.
         owner: i32,
     },
+    /// A lightning bolt lights the ground and charges what it struck.
+    LightningFire {
+        /// Bolt entity id.
+        bolt: i32,
+        /// Strike position.
+        pos: Vec3,
+        /// The first flash of the bolt.
+        first: bool,
+    },
     /// A lightning bolt ended its strike.
     LightningEnd {
         /// Bolt entity id.
@@ -1681,6 +1690,9 @@ impl<P> Entity<P> {
         step_height: f32,
         living: bool,
     ) -> (MoveResult, f64) {
+        if self.passes_blocks() {
+            return self.drift(delta);
+        }
         let mut delta = delta;
         if self.stuck.length_sqr() > 1.0e-7 {
             delta = delta.multiply(self.stuck.x, self.stuck.y, self.stuck.z);

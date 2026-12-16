@@ -1,5 +1,6 @@
 mod age_lock;
 mod air;
+mod air_nav;
 mod allay;
 pub mod anger;
 mod armadillo;
@@ -61,9 +62,11 @@ pub mod sulfur_bucket;
 mod teleport;
 mod totem;
 mod trader;
+mod trades;
 mod turtle;
 mod village_walk;
 pub mod villager;
+mod voice;
 mod warden;
 mod wet;
 pub mod wolf_armor;
@@ -79,13 +82,13 @@ pub use state::{breed_child, finish_breeding, is_breeding_food};
 use crate::entity::{Body, DamageSource, Effect, Entity, Level};
 use crate::item::new_item;
 use crate::math::{Rng, Vec3, mth};
-use crate::sound::{NEUTRAL, sound_packet};
+use crate::sound::sound_packet;
 use control::{BodyRotation, LookControl, MoveControl};
 use goals::GoalSelector;
 pub use goals::{ASKED_STAY, ASKED_USE, GoalCall, GoalInfo, PluginGoalState, plugin_event};
 pub(crate) use living::fluid_falling;
 use magnetite_data::entities::EntityTypeInfo;
-use magnetite_data::entity_data::{chicken, cow, creeper, living_entity, mob, pig, sheep};
+use magnetite_data::entity_data::{chicken, cow, creeper, entity, living_entity, mob, pig, sheep};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::EntityEvent;
 use magnetite_protocol::types::MetaValue;
@@ -127,10 +130,6 @@ impl Species {
         state::species_of(kind.name.strip_prefix("minecraft:").unwrap_or(kind.name))
     }
 
-    fn sound_volume(self) -> f32 {
-        if self == Species::Cow { 0.4 } else { 1.0 }
-    }
-
     fn panic_speed(self) -> f64 {
         match self {
             Species::Cow => 2.0,
@@ -139,16 +138,6 @@ impl Species {
         }
     }
 }
-
-#[derive(Debug, Clone, Default)]
-struct Sounds {
-    ambient: String,
-    hurt: String,
-    death: String,
-}
-
-/// Ambient sound interval of animals.
-const AMBIENT_INTERVAL: i32 = 120;
 
 /// State of a mob.
 pub struct Mob {
@@ -199,7 +188,6 @@ pub struct Mob {
     pub sheep_color: u8,
     /// Sheep sheared.
     pub sheared: bool,
-    sounds: Sounds,
     /// Per mob state shared by every species.
     pub x: state::MobState,
     /// Attribute list.
@@ -287,48 +275,13 @@ impl Mob {
     }
 }
 
-fn sounds_of(species: Species, name: &str, variant: Option<&str>) -> Sounds {
-    let read = |dir: &str, adult: bool| -> Sounds {
-        let name = variant.unwrap_or("minecraft:classic");
-        let path = name.strip_prefix("minecraft:").unwrap_or(name);
-        let json =
-            magnetite_data::files::data_json(&format!("{dir}/{path}.json")).unwrap_or_default();
-        let set = if adult { &json["adult_sounds"] } else { &json };
-        let get = |k: &str| set[k].as_str().unwrap_or("").to_owned();
-        Sounds {
-            ambient: get("ambient_sound"),
-            hurt: get("hurt_sound"),
-            death: get("death_sound"),
-        }
-    };
-    match species {
-        Species::Cow => read("cow_sound_variant", false),
-        Species::Pig => read("pig_sound_variant", true),
-        Species::Chicken => read("chicken_sound_variant", true),
-        _ => {
-            let n = match name {
-                "cave_spider" => "spider",
-                "mooshroom" => "cow",
-                "giant" => "zombie",
-                n => n,
-            };
-            Sounds {
-                ambient: format!("minecraft:entity.{n}.ambient"),
-                hurt: format!("minecraft:entity.{n}.hurt"),
-                death: format!("minecraft:entity.{n}.death"),
-            }
-        }
-    }
-}
-
 // Random sound variant.
-fn pick_sound_variant(registry: &str, rng: &mut Rng) -> Option<(u32, String)> {
+fn pick_sound_variant(registry: &str, rng: &mut Rng) -> Option<u32> {
     let reg = magnetite_data::network::registry(registry)?;
     if reg.entries.is_empty() {
         return None;
     }
-    let i = rng.next_int(reg.entries.len() as i32) as usize;
-    Some((i as u32, reg.entries[i].id.clone()))
+    Some(rng.next_int(reg.entries.len() as i32) as u32)
 }
 
 fn default_variant_id(registry: &str) -> Option<u32> {
@@ -390,7 +343,6 @@ pub fn new_mob(
     let attr = |n: &str, d: f64| kind.attribute(n).unwrap_or(d);
     let max_health = attr("max_health", 10.0) as f32;
     let yaw = mth::wrap_degrees(rng.next_float() * 360.0);
-    let mut sound_variant = None;
     let mut meta_variant = None;
     let registry = match species {
         Species::Cow => Some((
@@ -408,20 +360,18 @@ pub fn new_mob(
         _ => None,
     };
     if let Some((reg, index)) = registry
-        && let Some((vid, name)) = pick_sound_variant(reg, &mut rng)
+        && let Some(vid) = pick_sound_variant(reg, &mut rng)
+        && Some(vid) != default_variant_id(reg)
     {
-        if Some(vid) != default_variant_id(reg) {
-            let v = vid as i32;
-            meta_variant = Some((
-                index,
-                match species {
-                    Species::Cow => MetaValue::CowSoundVariant(v),
-                    Species::Pig => MetaValue::PigSoundVariant(v),
-                    _ => MetaValue::ChickenSoundVariant(v),
-                },
-            ));
-        }
-        sound_variant = Some(name);
+        let v = vid as i32;
+        meta_variant = Some((
+            index,
+            match species {
+                Species::Cow => MetaValue::CowSoundVariant(v),
+                Species::Pig => MetaValue::PigSoundVariant(v),
+                _ => MetaValue::ChickenSoundVariant(v),
+            },
+        ));
     }
     let sheep_color = if species == Species::Sheep {
         temperate_sheep_color(&mut rng)
@@ -471,11 +421,10 @@ pub fn new_mob(
         hurt_by_player_time: 0,
         last_hurt_by_player: None,
         no_action_time: 0,
-        ambient_sound_time: -AMBIENT_INTERVAL,
+        ambient_sound_time: -magnetite_data::entity_facts::of(kind.id).ambient_interval,
         egg_time,
         sheep_color,
         sheared: false,
-        sounds: sounds_of(species, short, sound_variant.as_deref()),
         x: state::MobState::new(short),
         attrs: None,
         world_facts: Default::default(),
@@ -484,7 +433,7 @@ pub fn new_mob(
     m.x.attack = attr("attack_damage", 2.0) as f32;
     m.x.behaviour = kinds::Behaviour::new(short, pos, &mut rng);
     if species == Species::Boss {
-        m.x.boss = Some(Box::new(Boss::new(short == "ender_dragon")));
+        m.x.boss = Some(Box::new(Boss::new()));
     }
     m.x.fly_mode = match species {
         Species::Flyer if short != "bat" => 1,
@@ -577,38 +526,17 @@ impl<P> Entity<P> {
     }
 
     pub fn play_sound(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
+        if self.meta_flag(entity::DATA_SILENT.index) {
+            return;
+        }
         let seed = self.rng.next_long();
-        if let Some(packet) = sound_packet(name, NEUTRAL, self.pos, volume, pitch, seed) {
+        let source = magnetite_data::entity_facts::of(self.kind.id).source;
+        if let Some(packet) = sound_packet(name, source, self.pos, volume, pitch, seed) {
             fx.push(Effect::Sound {
                 pos: self.pos,
                 packet,
             });
         }
-    }
-
-    fn voice_pitch(&mut self) -> f32 {
-        (self.rng.next_float() - self.rng.next_float()) * 0.2 + 1.0
-    }
-
-    fn make_sound(&mut self, which: fn(&Sounds) -> &String, fx: &mut Vec<Effect>) {
-        let Some(m) = self.mob() else {
-            return;
-        };
-        let name = which(&m.sounds).clone();
-        let bat = m.x.name == "bat";
-        let volume = if bat { 0.1 } else { m.species.sound_volume() };
-        if name.is_empty() {
-            return;
-        }
-        // Happy ghasts speak louder at a fixed pitch and ghastlings with their own voice.
-        if let Some((name, volume, pitch)) = self.ghast_voice(&name) {
-            self.play_sound(&name, volume, pitch, fx);
-            return;
-        }
-        // Weathered copper golems creak in their own voice.
-        let name = self.golem_voice(&name).unwrap_or(name);
-        let pitch = self.voice_pitch() * if bat { 0.95 } else { 1.0 };
-        self.play_sound(&name, volume, pitch, fx);
     }
 
     pub(crate) fn broadcast_event(&self, event: i8, fx: &mut Vec<Effect>) {
@@ -865,6 +793,9 @@ impl<P> Entity<P> {
             let amount = crate::void_damage::amount(self.dim);
             self.hurt(&DamageSource::out_of_world(), amount, tick, fx);
         }
+        if self.is_alive() && self.in_wall(level, |s| level.suffocates(s)) {
+            self.hurt(&DamageSource::named("in_wall"), 1.0, tick, fx);
+        }
         // Despawn checks reset idle time when a player is near.
         if level.nearest_player(self.pos, 32.0).is_some() {
             self.m().no_action_time = 0;
@@ -876,33 +807,14 @@ impl<P> Entity<P> {
             m.ambient_sound_time += 1;
             t
         };
-        let asleep = self.villager_brain().is_some_and(|b| b.sleeping.is_some());
-        if alive && !asleep && self.rng.next_int(1000) < ambient {
-            self.m().ambient_sound_time = if self.is_happy_ghast() {
-                -self.ghast_ambient_interval()
-            } else {
-                -AMBIENT_INTERVAL
-            };
-            // A trading merchant talks shop and a rolled up armadillo keeps quiet.
-            if let Some(trade) = self.trade_ambient() {
-                let pitch = self.voice_pitch();
-                self.play_sound(trade, 1.0, pitch, fx);
-            } else if self.kind.name == "minecraft:parrot" {
-                let sound = self.parrot_ambient_sound(level);
-                let pitch = self.voice_pitch();
-                self.play_sound(&sound, 1.0, pitch, fx);
-            } else if self.admiring() {
-                let pitch = self.voice_pitch();
-                self.play_sound("minecraft:entity.piglin.admiring_item", 1.0, pitch, fx);
-            } else if self.kind.name == "minecraft:zombified_piglin" && self.raging(level) {
-                let pitch = self.voice_pitch();
-                self.play_sound("minecraft:entity.zombified_piglin.angry", 1.0, pitch, fx);
-            } else if !(self.armadillo_scared()
-                || self.sniffer_quiet()
-                || self.bat_rests() && self.rng.next_int(4) != 0)
-            {
-                self.make_sound(|s| &s.ambient, fx);
+        if alive && self.rng.next_int(1000) < ambient {
+            self.m().ambient_sound_time = -self.ambient_interval();
+            if let Some(sound) = self.ambient_voice(level) {
+                self.speak(&sound, fx);
             }
+        }
+        if alive {
+            self.mood_sound(level, fx);
         }
         {
             let m = self.m();
@@ -1035,6 +947,18 @@ impl<P> Entity<P> {
                 self.vel.y *= 0.6;
             }
             self.lay_egg(fx);
+        }
+    }
+
+    /// Ticks until a chicken lays its next egg.
+    pub fn egg_time(&self) -> i32 {
+        self.mob().map_or(0, |m| m.egg_time)
+    }
+
+    /// Sets the ticks until a chicken lays its next egg.
+    pub fn set_egg_time(&mut self, ticks: i32) {
+        if let Some(m) = self.mob_mut() {
+            m.egg_time = ticks;
         }
     }
 

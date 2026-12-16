@@ -159,6 +159,7 @@ fn withers_show_their_bar_to_trackers_and_take_plugin_changes() {
     let (mut s, pid, y) = world("figure-wither-bar");
     s.game.run_command(None, "gamemode creative p0");
     let w = spawn(&mut s, "wither", 6.5, y);
+    s.game.entities.get_mut(w).expect("wither").charge_wither();
     for _ in 0..4 {
         s.tick();
     }

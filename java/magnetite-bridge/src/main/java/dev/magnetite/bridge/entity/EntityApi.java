@@ -10,6 +10,7 @@ import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.scheduler.MagnetiteEntityScheduler;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.entity.LookAnchor;
 import io.papermc.paper.entity.RemovalReason;
 import io.papermc.paper.math.Angle;
@@ -21,6 +22,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -54,30 +56,28 @@ import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Ageable;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
-import org.bukkit.entity.EntityCategory;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
-import org.bukkit.entity.Ghast;
-import org.bukkit.entity.Hoglin;
+import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Minecart;
 import org.bukkit.entity.Mob;
-import org.bukkit.entity.Monster;
-import org.bukkit.entity.Phantom;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Rabbit;
-import org.bukkit.entity.Shulker;
-import org.bukkit.entity.Sittable;
-import org.bukkit.entity.Slime;
 import org.bukkit.entity.SpawnCategory;
+import org.bukkit.entity.Wolf;
+import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ItemType;
 import org.bukkit.loot.LootTable;
 import org.bukkit.metadata.MetadataStoreBase;
 import org.bukkit.metadata.MetadataValue;
@@ -97,13 +97,16 @@ final class EntityApi {
 
     /** Returned when a method is not one of these. */
     static final Object SKIP = MobState.SKIP;
+    /** Why entity categories are gone. */
+    static final String NO_CATEGORY = "Method no longer applicable. Use Tags instead.";
 
     // What an entity that cannot be read now shows.
     private static final long[] DEFAULTS = defaults();
 
+    private static final BlockFace[] FACES = {BlockFace.SOUTH, BlockFace.WEST, BlockFace.NORTH, BlockFace.EAST};
+
     // Paper side state of entities by id or uuid.
     private static final Map<Integer, EntityDamageEvent> LAST_CAUSE = bounded();
-    private static final Map<Integer, Float> HURT_DIRECTION = bounded();
     private static final Map<Integer, MobCombat> COMBAT = bounded();
     private static final Map<UUID, Map<Key, Predicate<Entity>>> ALLIED = new ConcurrentHashMap<>();
     private static final Map<UUID, Set<UUID>> EXEMPTIONS = new ConcurrentHashMap<>();
@@ -120,19 +123,24 @@ final class EntityApi {
     };
     // Every entity shares one never operator permissible.
     private static final class Perms {
-        static final PermissibleBase BASE = new PermissibleBase(new ServerOperator() {
-            @Override
-            public boolean isOp() {
-                return false;
-            }
-
-            @Override
-            public void setOp(boolean value) {
-                // Entities are never operators.
-            }
-        });
+        static final PermissibleBase BASE = new PermissibleBase(new Operator(false));
+        // Command minecarts run commands as an operator.
+        static final PermissibleBase CART = new PermissibleBase(new Operator(true));
 
         private Perms() {
+        }
+
+        static PermissibleBase of(Object sender) {
+            return sender instanceof CommandMinecart ? CART : BASE;
+        }
+    }
+
+    private record Operator(boolean isOp) implements ServerOperator {
+        @Override
+        public void setOp(boolean value) {
+            if (isOp) {
+                throw new UnsupportedOperationException("Cannot change operator status of a minecart");
+            }
         }
     }
 
@@ -398,13 +406,13 @@ final class EntityApi {
                 return location().getPitch();
             }
             case "getFacing" -> {
-                int i = (int) Math.floor(location().getYaw() / 90.0 + 0.5) & 3;
-                return switch (i) {
-                    case 0 -> BlockFace.SOUTH;
-                    case 1 -> BlockFace.WEST;
-                    case 2 -> BlockFace.NORTH;
-                    default -> BlockFace.EAST;
-                };
+                int turn = (int) Math.floor(location().getYaw() / 90.0 + 0.5);
+                if (proxy instanceof Boat) {
+                    turn++;
+                } else if (proxy instanceof Minecart) {
+                    turn += MobState.num(id(), "flipped", 0) == 0 ? 1 : 3;
+                }
+                return FACES[turn & 3];
             }
             case "setRotation" -> {
                 float yaw;
@@ -471,6 +479,9 @@ final class EntityApi {
                 }
                 write(PlayerHost.PORTAL_COOLDOWN, ticks);
                 return null;
+            }
+            case "getTicksLived" -> {
+                return intField(PlayerHost.TICKS_LIVED);
             }
             case "setTicksLived" -> {
                 int ticks = (Integer) arg;
@@ -557,13 +568,16 @@ final class EntityApi {
                 return soundCategory(proxy).soundSource();
             }
             case "getSwimSound" -> {
-                return swimSound(proxy, false);
+                if (owner.type() == EntityType.NAUTILUS && proxy instanceof Ageable a1 && !a1.isAdult()) {
+                    return Sound.ENTITY_BABY_NAUTILUS_SWIM;
+                }
+                return type().sound("swim", Sound.ENTITY_GENERIC_SWIM);
             }
             case "getSwimSplashSound" -> {
-                return swimSound(proxy, true);
+                return type().sound("splash", Sound.ENTITY_GENERIC_SPLASH);
             }
             case "getSwimHighSpeedSplashSound" -> {
-                return Sound.ENTITY_GENERIC_SPLASH;
+                return type().sound("fast_splash", Sound.ENTITY_GENERIC_SPLASH);
             }
             case "getTrackedBy", "getTrackedPlayers" -> {
                 return trackedBy();
@@ -587,7 +601,7 @@ final class EntityApi {
                 return null;
             }
             case "broadcastHurtAnimation" -> {
-                float dir = HURT_DIRECTION.getOrDefault(id(), 0F);
+                float dir = 0F;
                 for (Player p : castPlayers(arg)) {
                     if (p instanceof PlayerBase base && base.isOnline()) {
                         PlayerHost.client(base.id(), PlayerHost.C_HURT,
@@ -603,14 +617,7 @@ final class EntityApi {
                 return owner.uuid().toString();
             }
             case "teamDisplayName" -> {
-                Component name = nameComponent(self(proxy));
-                Team team = Bukkit.getScoreboardManager().getMainScoreboard()
-                        .getEntryTeam(owner.uuid().toString());
-                if (team == null) {
-                    return name;
-                }
-                Component inner = team.hasColor() ? name.color(team.color()) : name;
-                return Component.text().append(team.prefix()).append(inner).append(team.suffix()).build();
+                return EntityNames.display(self(proxy));
             }
             case "isAlliedTo" -> {
                 return alliedTo((Entity) arg);
@@ -670,12 +677,13 @@ final class EntityApi {
                 return pickItem(proxy);
             }
             case "getPistonMoveReaction" -> {
-                return proxy instanceof ArmorStand stand && stand.isMarker() ? PistonMoveReaction.IGNORE
-                        : PistonMoveReaction.MOVE;
+                boolean ignores = proxy instanceof ArmorStand stand && stand.isMarker()
+                        || type().text("piston", "").equals("IGNORE_ENTITY");
+                return ignores ? PistonMoveReaction.IGNORE : PistonMoveReaction.MOVE;
             }
             case "getWeapon" -> {
                 return proxy instanceof LivingEntity l && l.getEquipment() != null
-                        ? l.getEquipment().getItemInMainHand() : ItemStack.empty();
+                        ? l.getEquipment().getItemInMainHand() : null;
             }
             case "getAsString" -> {
                 EntitySnapshot snap = self(proxy).createSnapshot();
@@ -808,17 +816,18 @@ final class EntityApi {
             AttributeInstance gravity = living.getAttribute(Attribute.GRAVITY);
             return gravity != null ? gravity.getValue() : 0.08;
         }
-        return 0.0;
+        return type().number("gravity", 0);
+    }
+
+    private TypeFacts type() {
+        return TypeFacts.of(owner.type());
     }
 
     private float airDrag(Object proxy) {
+        float base = (float) type().number("air_drag", 0.98);
         if (!(proxy instanceof LivingEntity living)) {
-            return 0.98F;
+            return base;
         }
-        // Flyers that move in every direction keep less.
-        EntityType type = owner.type();
-        boolean omni = type == EntityType.BEE || type == EntityType.PARROT;
-        float base = omni ? 0.91F : 0.98F;
         Attribute modifier = Registry.ATTRIBUTE.get(NamespacedKey.minecraft("air_drag_modifier"));
         AttributeInstance inst = modifier == null ? null : living.getAttribute(modifier);
         double mod = inst == null ? 1.0 : inst.getValue();
@@ -826,39 +835,16 @@ final class EntityApi {
     }
 
     private SoundCategory soundCategory(Object proxy) {
-        // Monsters and a few others are hostile.
-        EntityType type = owner.type();
-        if (type == EntityType.RABBIT) {
-            try {
-                return ((Rabbit) proxy).getRabbitType()
-                        == Rabbit.Type.THE_KILLER_BUNNY ? SoundCategory.HOSTILE : SoundCategory.NEUTRAL;
-            } catch (UnsupportedOperationException e) {
-                return SoundCategory.NEUTRAL;
-            }
+        if (proxy instanceof Rabbit rabbit && rabbit.getRabbitType() == Rabbit.Type.THE_KILLER_BUNNY) {
+            return SoundCategory.HOSTILE;
         }
-        boolean hostile = proxy instanceof Monster || type == EntityType.ENDER_DRAGON || type == EntityType.GHAST
-                || type == EntityType.HOGLIN || type == EntityType.PHANTOM || type == EntityType.SHULKER
-                || type == EntityType.SLIME || type == EntityType.MAGMA_CUBE;
-        return hostile ? SoundCategory.HOSTILE : SoundCategory.NEUTRAL;
+        return SoundCategory.valueOf(type().text("source", "NEUTRAL"));
     }
 
-    private Sound swimSound(Object proxy, boolean splash) {
-        EntityType type = owner.type();
-        String key = switch (type.getKey().getKey()) {
-            case "axolotl" -> splash ? "entity.axolotl.splash" : "entity.axolotl.swim";
-            case "dolphin" -> splash ? "entity.dolphin.splash" : "entity.dolphin.swim";
-            case "turtle" -> splash ? "" : "entity.turtle.swim";
-            case "drowned" -> splash ? "entity.hostile.splash" : "entity.drowned.swim";
-            case "zombie_nautilus" -> splash ? "" : "entity.zombie_nautilus.swim";
-            case "nautilus" -> splash ? ""
-                    : proxy instanceof Ageable ag && !ag.isAdult()
-                            ? "entity.baby_nautilus.swim" : "entity.nautilus.swim";
-            case "cod", "salmon", "pufferfish", "tropical_fish" -> splash ? "" : "entity.fish.swim";
-            case "hoglin" -> splash ? "entity.hostile.splash" : "entity.hostile.swim";
-            default -> proxy instanceof Monster ? splash ? "entity.hostile.splash" : "entity.hostile.swim" : "";
-        };
-        return sound(key.isEmpty() ? "" : "minecraft:" + key,
-                splash ? Sound.ENTITY_GENERIC_SPLASH : Sound.ENTITY_GENERIC_SWIM);
+    /** The sound of an item that gets used up. */
+    static Sound useSound(@Nullable ItemStack item) {
+        Consumable food = item == null || item.isEmpty() ? null : item.getData(DataComponentTypes.CONSUMABLE);
+        return food == null ? Sound.ENTITY_GENERIC_DRINK : food.sound();
     }
 
     private Set<Player> trackedBy() {
@@ -916,18 +902,13 @@ final class EntityApi {
                 Double.parseDouble(parts[2]), Double.parseDouble(parts[3]));
     }
 
-    private static Component nameComponent(Entity self) {
-        Component custom = self.customName();
-        return custom != null ? custom : Component.translatable(self.getType().translationKey());
-    }
-
     private ItemStack pickItem(Object proxy) {
-        // The spawn egg of the type.
-        if (proxy instanceof ArmorStand) {
-            return new ItemStack(Material.ARMOR_STAND);
+        if (proxy instanceof ItemFrame frame && !frame.getItem().isEmpty()) {
+            return frame.getItem();
         }
-        Material egg = Material.matchMaterial(owner.type().getKey().getKey() + "_spawn_egg");
-        return egg == null ? ItemStack.empty() : new ItemStack(egg);
+        NamespacedKey key = type().pick();
+        ItemType item = key == null ? null : Registry.ITEM.get(key);
+        return item == null ? ItemStack.empty() : item.createItemStack();
     }
 
     private boolean ticking() {
@@ -1018,7 +999,7 @@ final class EntityApi {
             case "resetMaxHealth" -> {
                 AttributeInstance max = self.getAttribute(Attribute.MAX_HEALTH);
                 if (max != null) {
-                    max.setBaseValue(max.getDefaultValue());
+                    self.setMaxHealth(max.getDefaultValue());
                 }
                 return null;
             }
@@ -1182,11 +1163,10 @@ final class EntityApi {
                 return 0F;
             }
             case "getHurtDirection" -> {
-                return HURT_DIRECTION.getOrDefault(id(), 0F);
+                return 0F;
             }
             case "setHurtDirection" -> {
-                HURT_DIRECTION.put(id(), (Float) arg);
-                return null;
+                throw new UnsupportedOperationException("Cannot set the hurt direction on a non player");
             }
             case "attack" -> {
                 Entity target = (Entity) arg;
@@ -1276,10 +1256,18 @@ final class EntityApi {
             case "getActiveItemRemainingTime", "getActiveItemUsedTime", "getItemInUseTicks" -> {
                 return 0;
             }
-            case "setActiveItemRemainingTime", "setItemInUseTicks" -> {
-                if ((Integer) arg < 0 && n.equals("setActiveItemRemainingTime")) {
+            case "setActiveItemRemainingTime" -> {
+                int ticks = (Integer) arg;
+                if (ticks < 0) {
                     throw new IllegalArgumentException("ticks must be >= 0");
                 }
+                ItemStack used = self.getActiveItem();
+                if (ticks > (used.isEmpty() ? 0 : used.getMaxItemUseDuration(self))) {
+                    throw new IllegalArgumentException("ticks must be <= item use duration");
+                }
+                return null;
+            }
+            case "setItemInUseTicks" -> {
                 return null;
             }
             case "startUsingItem" -> {
@@ -1305,17 +1293,7 @@ final class EntityApi {
                 return tagged("can_breathe_under_water", owner.type());
             }
             case "getCategory" -> {
-                EntityType type = owner.type();
-                if (tagged("undead", type)) {
-                    return EntityCategory.UNDEAD;
-                }
-                if (tagged("arthropod", type)) {
-                    return EntityCategory.ARTHROPOD;
-                }
-                if (tagged("illager", type)) {
-                    return EntityCategory.ILLAGER;
-                }
-                return tagged("aquatic", type) ? EntityCategory.WATER : EntityCategory.NONE;
+                throw new UnsupportedOperationException(NO_CATEGORY);
             }
             case "getHurtSound" -> {
                 return sound(facts().hurt());
@@ -1324,19 +1302,16 @@ final class EntityApi {
                 return sound(facts().death());
             }
             case "getFallDamageSound" -> {
-                return (Integer) arg > 4 ? Sound.ENTITY_GENERIC_BIG_FALL : Sound.ENTITY_GENERIC_SMALL_FALL;
+                return fallSound((Integer) arg > 4);
             }
             case "getFallDamageSoundSmall" -> {
-                return Sound.ENTITY_GENERIC_SMALL_FALL;
+                return fallSound(false);
             }
             case "getFallDamageSoundBig" -> {
-                return Sound.ENTITY_GENERIC_BIG_FALL;
+                return fallSound(true);
             }
-            case "getDrinkingSound" -> {
-                return Sound.ENTITY_GENERIC_DRINK;
-            }
-            case "getEatingSound" -> {
-                return Sound.ENTITY_GENERIC_EAT;
+            case "getDrinkingSound", "getEatingSound" -> {
+                return useSound((ItemStack) arg);
             }
             case "getSoundVolume" -> {
                 return facts().volume();
@@ -1440,6 +1415,11 @@ final class EntityApi {
         }
     }
 
+    private Sound fallSound(boolean big) {
+        return big ? type().sound("big_fall", Sound.ENTITY_GENERIC_BIG_FALL)
+                : type().sound("small_fall", Sound.ENTITY_GENERIC_SMALL_FALL);
+    }
+
     // The locator bar icon color and style of the entity.
     private Object[] waypoint() {
         HostCall.Result r = id() < 0 ? null : EntityHost.ask(EntityHost.query(id(), EntityHost.Q_WAYPOINT));
@@ -1467,21 +1447,11 @@ final class EntityApi {
     }
 
     private boolean canUseSlot(EquipmentSlot slot) {
-        // A body slot on animals that wear armor and a saddle on rideable ones.
-        String key = owner.type().getKey().getKey();
-        return switch (slot) {
-            case BODY -> switch (key) {
-                case "horse", "wolf", "llama", "trader_llama", "happy_ghast", "nautilus", "zombie_nautilus",
-                        "zombie_horse", "skeleton_horse", "camel", "camel_husk" -> true;
-                default -> false;
-            };
-            case SADDLE -> switch (key) {
-                case "horse", "donkey", "mule", "pig", "strider", "camel", "camel_husk", "skeleton_horse",
-                        "zombie_horse", "nautilus", "zombie_nautilus" -> true;
-                default -> false;
-            };
-            default -> owner.type() != EntityType.ARMOR_STAND || slot != EquipmentSlot.BODY;
-        };
+        return type().lists("slots", switch (slot) {
+            case HAND -> "mainhand";
+            case OFF_HAND -> "offhand";
+            default -> slot.name().toLowerCase(Locale.ROOT);
+        });
     }
 
     static SpawnCategory spawnCategory(String category) {
@@ -1569,20 +1539,10 @@ final class EntityApi {
                 return facts().xp();
             }
             case "getHeadRotationSpeed" -> {
-                return switch (owner.type().getKey().getKey()) {
-                    case "frog" -> 35;
-                    case "breeze" -> 25;
-                    default -> 10;
-                };
+                return (int) type().number("head_speed", 10);
             }
             case "getMaxHeadPitch" -> {
-                return switch (owner.type().getKey().getKey()) {
-                    case "axolotl", "dolphin" -> 1;
-                    case "slime", "magma_cube", "sulfur_cube" -> 0;
-                    case "guardian", "elder_guardian", "shulker" -> 180;
-                    case "wolf" -> proxy instanceof Sittable s && s.isSitting() ? 20 : 40;
-                    default -> 40;
-                };
+                return proxy instanceof Wolf wolf && wolf.isSitting() ? 20 : (int) type().number("head_pitch", 40);
             }
             case "getDespawnInPeacefulOverride" -> {
                 long v = field(EntityHost.PEACEFUL);
@@ -1598,10 +1558,7 @@ final class EntityApi {
                 if (v >= 0) {
                     return v == 1;
                 }
-                // Monsters and a few hostile mobs go.
-                return proxy instanceof Monster || proxy instanceof Slime
-                        || proxy instanceof Ghast || proxy instanceof Phantom
-                        || proxy instanceof Shulker || proxy instanceof Hoglin;
+                return type().flag("leaves_peaceful");
             }
             case "lookAt" -> {
                 double x;
@@ -1673,7 +1630,7 @@ final class EntityApi {
                 return Bukkit.getServer();
             }
             case "name" -> {
-                return nameComponent(self(proxy));
+                return EntityNames.sender(self(proxy));
             }
             case "spigot" -> {
                 return new Entity.Spigot() {
@@ -1700,41 +1657,41 @@ final class EntityApi {
                 };
             }
             case "isOp" -> {
-                return Perms.BASE.isOp();
+                return Perms.of(proxy).isOp();
             }
             case "setOp" -> {
-                Perms.BASE.setOp((Boolean) arg);
+                Perms.of(proxy).setOp((Boolean) arg);
                 return null;
             }
             case "isPermissionSet" -> {
-                return arg instanceof Permission p ? Perms.BASE.isPermissionSet(p) : Perms.BASE.isPermissionSet((String) arg);
+                return arg instanceof Permission p ? Perms.of(proxy).isPermissionSet(p) : Perms.of(proxy).isPermissionSet((String) arg);
             }
             case "hasPermission" -> {
-                return arg instanceof Permission p ? Perms.BASE.hasPermission(p) : Perms.BASE.hasPermission((String) arg);
+                return arg instanceof Permission p ? Perms.of(proxy).hasPermission(p) : Perms.of(proxy).hasPermission((String) arg);
             }
             case "addAttachment" -> {
                 Plugin plugin = (Plugin) arg;
                 if (a.length == 1) {
-                    return Perms.BASE.addAttachment(plugin);
+                    return Perms.of(proxy).addAttachment(plugin);
                 }
                 if (a.length == 2) {
-                    return Perms.BASE.addAttachment(plugin, (Integer) a[1]);
+                    return Perms.of(proxy).addAttachment(plugin, (Integer) a[1]);
                 }
                 if (a.length == 3) {
-                    return Perms.BASE.addAttachment(plugin, (String) a[1], (Boolean) a[2]);
+                    return Perms.of(proxy).addAttachment(plugin, (String) a[1], (Boolean) a[2]);
                 }
-                return Perms.BASE.addAttachment(plugin, (String) a[1], (Boolean) a[2], (Integer) a[3]);
+                return Perms.of(proxy).addAttachment(plugin, (String) a[1], (Boolean) a[2], (Integer) a[3]);
             }
             case "removeAttachment" -> {
-                Perms.BASE.removeAttachment((PermissionAttachment) arg);
+                Perms.of(proxy).removeAttachment((PermissionAttachment) arg);
                 return null;
             }
             case "recalculatePermissions" -> {
-                Perms.BASE.recalculatePermissions();
+                Perms.of(proxy).recalculatePermissions();
                 return null;
             }
             case "getEffectivePermissions" -> {
-                return Perms.BASE.getEffectivePermissions();
+                return Perms.of(proxy).getEffectivePermissions();
             }
             default -> {
                 return SKIP;

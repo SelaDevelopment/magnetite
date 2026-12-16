@@ -1737,7 +1737,6 @@ impl Game {
                 Tag::from(true),
             );
         }
-        let visual = data.contains_key(magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY);
         // A cancelled storm bolt never strikes.
         let bolt_id = bolt.then(|| {
             if reserved > 0 {
@@ -1750,9 +1749,6 @@ impl Game {
             && !self.strike_allowed(id, pos, crate::world_events::STORM)
         {
             return;
-        }
-        if let Some(rod) = rod {
-            self.with_level(|level| magnetite_block::redstone::lightning_rod_struck(level, rod));
         }
         let at = Vec3::new(pos[0], pos[1], pos[2]);
         let id = if reserved > 0 {
@@ -1770,9 +1766,6 @@ impl Game {
                 None => return,
             },
         };
-        if bolt && !visual {
-            self.lightning_fire(id, pos);
-        }
         if let Some(t) = data.get("PortalCooldown").and_then(Tag::as_i64)
             && t > 0
         {

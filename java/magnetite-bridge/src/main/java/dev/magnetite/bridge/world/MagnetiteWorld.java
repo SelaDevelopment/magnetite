@@ -6,6 +6,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.entity.SpawnTypes;
 import dev.magnetite.bridge.generator.GenEntity;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.generator.PopulatorList;
@@ -446,9 +447,14 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public Entity spawnEntity(Location location, EntityType type,
             CreatureSpawnEvent.SpawnReason reason) {
+        return spawnEntity(location, type, reason, true);
+    }
+
+    private Entity spawnEntity(Location location, EntityType type, CreatureSpawnEvent.SpawnReason reason,
+            boolean randomizeData) {
         Location at = location.clone();
         at.setWorld(this);
-        Entity e = MagnetiteMob.spawn(at, type, reason);
+        Entity e = MagnetiteMob.spawn(at, type, reason, randomizeData);
         if (e == null) {
             throw new IllegalArgumentException("Cannot spawn " + type);
         }
@@ -457,21 +463,16 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> cls) {
-        return spawnAs(location, cls, CreatureSpawnEvent.SpawnReason.CUSTOM, null);
+        return spawnAs(location, cls, CreatureSpawnEvent.SpawnReason.CUSTOM, true, null);
     }
 
     private <T extends Entity> T spawnAs(Location location, Class<T> cls,
-            CreatureSpawnEvent.SpawnReason reason, @Nullable Consumer<? super T> function) {
-        for (EntityType type : EntityType.values()) {
-            if (type != EntityType.UNKNOWN && type.getEntityClass() == cls) {
-                T entity = cls.cast(spawnEntity(location, type, reason));
-                if (function != null) {
-                    function.accept(entity);
-                }
-                return entity;
-            }
+            CreatureSpawnEvent.SpawnReason reason, boolean randomizeData, @Nullable Consumer<? super T> function) {
+        T entity = cls.cast(spawnEntity(location, SpawnTypes.of(cls), reason, randomizeData));
+        if (function != null) {
+            function.accept(entity);
         }
-        throw new IllegalArgumentException("Cannot spawn " + cls);
+        return entity;
     }
 
     @Override
@@ -690,13 +691,13 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public Entity spawnEntity(Location loc, EntityType type, boolean randomizeData) {
-        return spawnEntity(loc, type);
+        return spawnEntity(loc, type, CreatureSpawnEvent.SpawnReason.CUSTOM, randomizeData);
     }
 
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> clazz, boolean randomizeData,
             @Nullable Consumer<? super T> function) {
-        return spawnAs(location, clazz, CreatureSpawnEvent.SpawnReason.CUSTOM, function);
+        return spawnAs(location, clazz, CreatureSpawnEvent.SpawnReason.CUSTOM, randomizeData, function);
     }
 
     @Override
@@ -1016,12 +1017,7 @@ public final class MagnetiteWorld extends CraftWorld {
         if (location == null || clazz == null) {
             throw new IllegalArgumentException("Location and entity class cannot be null");
         }
-        for (EntityType type : EntityType.values()) {
-            if (type != EntityType.UNKNOWN && type.getEntityClass() == clazz) {
-                return clazz.cast(GenEntity.unspawned(this, type, location));
-            }
-        }
-        throw new IllegalArgumentException("Cannot create an entity of " + clazz);
+        return clazz.cast(GenEntity.unspawned(this, SpawnTypes.of(clazz), location));
     }
 
     @Override
@@ -2197,14 +2193,14 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> clazz, @Nullable Consumer<? super T> function,
             CreatureSpawnEvent.SpawnReason reason) {
-        return spawnAs(location, clazz, reason, function);
+        return spawnAs(location, clazz, reason, true, function);
     }
 
     @Override
     public <T extends LivingEntity> T spawn(Location location, Class<T> clazz,
             CreatureSpawnEvent.SpawnReason reason, boolean randomizeData,
             @Nullable Consumer<? super T> function) {
-        return spawnAs(location, clazz, reason, function);
+        return spawnAs(location, clazz, reason, randomizeData, function);
     }
 
     // Trees.

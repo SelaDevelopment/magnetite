@@ -241,6 +241,9 @@ impl<P> Entity<P> {
 
     /// Stack in an equipment slot.
     pub fn equipment(&self, slot: usize) -> ItemStack {
+        if let Some(stack) = self.stand_item(slot) {
+            return stack;
+        }
         self.mob()
             .and_then(|m| {
                 if slot == SADDLE {

@@ -66,6 +66,18 @@ pub fn component<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentVa
         .map(|c| &c.value)
 }
 
+/// True when the stack or its item default has a component with the same value.
+pub fn holds(stack: &ItemStack, want: &TypedComponent) -> bool {
+    let patch = &stack.components;
+    if let Some(c) = patch.added.iter().find(|c| c.kind == want.kind) {
+        return c.value == want.value;
+    }
+    !patch.removed.contains(&want.kind)
+        && magnetite_entity::default_components(stack.item)
+            .iter()
+            .any(|(k, v)| *k == want.kind && *v == want.value)
+}
+
 /// True when the stack has a component.
 pub fn has(stack: &ItemStack, name: &str) -> bool {
     let k = kind(name);

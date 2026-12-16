@@ -1,67 +1,75 @@
-// English names of entity types.
 package dev.magnetite.bridge.entity;
 
+import dev.magnetite.bridge.inventory.ItemNames;
 import dev.magnetite.bridge.server.Text;
-import java.util.Map;
-import net.kyori.adventure.text.TranslatableComponent;
-import org.bukkit.inventory.ItemStack;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Villager;
+import org.bukkit.entity.minecart.CommandMinecart;
+import org.bukkit.scoreboard.Team;
 
-/** English names of entity types. */
+/** Names of entities. */
 final class EntityNames {
-    private static final String CHEST_BOAT = "_chest_boat";
-    private static final String CHEST_RAFT = "_chest_raft";
-
-    // Names that do not follow from the type key.
-    private static final Map<String, String> OWN = Map.ofEntries(
-            Map.entry("breeze_wind_charge", "Wind Charge"),
-            Map.entry("chest_minecart", "Minecart with Chest"),
-            Map.entry("command_block_minecart", "Minecart with Command Block"),
-            Map.entry("egg", "Thrown Egg"),
-            Map.entry("ender_pearl", "Thrown Ender Pearl"),
-            Map.entry("experience_bottle", "Thrown Bottle o' Enchanting"),
-            Map.entry("eye_of_ender", "Eye of Ender"),
-            Map.entry("furnace_minecart", "Minecart with Furnace"),
-            Map.entry("hopper_minecart", "Minecart with Hopper"),
-            Map.entry("spawner_minecart", "Minecart with Monster Spawner"),
-            Map.entry("tnt", "Primed TNT"),
-            Map.entry("tnt_minecart", "Minecart with TNT"));
 
     private EntityNames() {
     }
 
-    /** The name of a type by its key without the namespace. */
-    static String of(String key) {
-        String own = OWN.get(key);
-        if (own != null) {
-            return own;
+    /** The custom name or the name of what it is. */
+    static Component name(Entity entity) {
+        if (entity instanceof Player player) {
+            return Component.text(player.getName());
         }
-        if (key.endsWith(CHEST_BOAT)) {
-            return words(key.substring(0, key.length() - CHEST_BOAT.length())) + " Boat with Chest";
+        Component custom = entity.customName();
+        if (custom != null) {
+            return custom;
         }
-        if (key.endsWith(CHEST_RAFT)) {
-            return words(key.substring(0, key.length() - CHEST_RAFT.length())) + " Raft with Chest";
+        String key = entity.getType().translationKey();
+        if (entity instanceof Item item) {
+            return item.getItemStack().isEmpty() ? Component.translatable(key) : ItemNames.of(item.getItemStack());
         }
-        return words(key);
+        if (entity instanceof FallingBlock block) {
+            return Component.translatable(key + "_type",
+                    Component.translatable(block.getBlockData().getMaterial().getBlockTranslationKey()));
+        }
+        if (entity instanceof Villager villager) {
+            return Component.translatable(key + "." + villager.getProfession().getKey().getKey());
+        }
+        return Component.translatable(key);
     }
 
-    /** The name of an item entity. */
-    static String of(ItemStack stack) {
-        return stack.effectiveName() instanceof TranslatableComponent
-                ? words(stack.getType().getKey().getKey()) : Text.toLegacy(stack.effectiveName());
+    /** The name as English legacy text. */
+    static String text(Entity entity) {
+        return Text.toLegacy(sender(entity));
     }
 
-    private static String words(String key) {
-        StringBuilder out = new StringBuilder(key.length());
-        boolean start = true;
-        for (char c : key.toCharArray()) {
-            if (c == '_') {
-                out.append(' ');
-                start = true;
-            } else {
-                out.append(start ? Character.toUpperCase(c) : c);
-                start = false;
-            }
+    /** The name an entity runs commands with. */
+    static Component sender(Entity entity) {
+        return entity instanceof CommandMinecart && entity.customName() == null
+                ? Component.text("@") : name(entity);
+    }
+
+    /** The name with its team and the details of the entity. */
+    static Component display(Entity entity) {
+        Component name = name(entity);
+        String entry = entity instanceof Player player ? player.getName() : entity.getUniqueId().toString();
+        Component shown = decorated(name, Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(entry))
+                .hoverEvent(HoverEvent.showEntity(entity.getType().getKey(), entity.getUniqueId(), name))
+                .insertion(entry);
+        return entity instanceof Player
+                ? shown.clickEvent(ClickEvent.suggestCommand("/tell " + entry + " ")) : shown;
+    }
+
+    private static Component decorated(Component name, Team team) {
+        if (team == null) {
+            return name;
         }
-        return out.toString();
+        Component out = Component.text().append(team.prefix()).append(name).append(team.suffix()).build();
+        return team.hasColor() ? out.color(team.color()) : out;
     }
 }

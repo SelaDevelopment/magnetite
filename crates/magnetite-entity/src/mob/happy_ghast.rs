@@ -187,25 +187,6 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sound name, volume and pitch of a happy ghast voice.
-    pub(crate) fn ghast_voice(&self, name: &str) -> Option<(String, f32, f32)> {
-        let rest = name.strip_prefix("minecraft:entity.happy_ghast.")?;
-        if self.is_baby() {
-            Some((format!("minecraft:entity.ghastling.{rest}"), 1.0, 1.0))
-        } else {
-            Some((name.to_owned(), 4.0, 1.0))
-        }
-    }
-
-    /// Ambient sound pause.
-    pub(crate) fn ghast_ambient_interval(&self) -> i32 {
-        if self.is_vehicle() {
-            super::AMBIENT_INTERVAL * 6
-        } else {
-            super::AMBIENT_INTERVAL
-        }
-    }
-
     /// A rider got on. The harness goggles go down for the first one.
     pub fn happy_ghast_boarded(&mut self, first: bool, player_on_top: bool, fx: &mut Vec<Effect>) {
         if first {

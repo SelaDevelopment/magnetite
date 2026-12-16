@@ -9,6 +9,7 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::ChunkPos;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 /// Operation numbers of this module.
@@ -992,28 +993,41 @@ const SUFFOCATION: &[(&str, bool)] = &[
 
 /// True when a state suffocates entities inside it.
 pub(crate) fn suffocating(state: u32) -> bool {
+    static ALL: OnceLock<Vec<Option<bool>>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        (0..magnetite_data::blocks::STATE_COUNT)
+            .map(always_suffocates)
+            .collect()
+    });
+    all.get(state as usize).is_some_and(|known| {
+        known.unwrap_or_else(|| {
+            magnetite_block::ticking::in_tag(state, "minecraft:causes_suffocation")
+        })
+    })
+}
+
+// The answer for a state unless a tag decides.
+fn always_suffocates(state: u32) -> Option<bool> {
     use magnetite_data::block_data;
     let name = magnetite_block::state::name(state);
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     if let Some(&(_, v)) = SUFFOCATION.iter().find(|(n, _)| *n == short) {
-        return v;
+        return Some(v);
     }
     let data = block_data::of_state(state);
     // Leaves, copper grates and shulker boxes never suffocate.
     if data.is_a("LeavesBlock")
         || data.is_a("WeatheringCopperGrateBlock")
         || short.ends_with("_grate")
+        || data.is_a("ShulkerBoxBlock")
     {
-        return false;
-    }
-    if data.is_a("ShulkerBoxBlock") {
-        return false;
+        return Some(false);
     }
     if data.is_a("PistonBaseBlock") {
-        return !magnetite_block::state::flag(state, "extended");
+        return Some(!magnetite_block::state::flag(state, "extended"));
     }
-    magnetite_block::ticking::in_tag(state, "minecraft:causes_suffocation")
-        && magnetite_data::blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+    let full = magnetite_data::blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+    if full { None } else { Some(false) }
 }
 
 // The fluid at a block.

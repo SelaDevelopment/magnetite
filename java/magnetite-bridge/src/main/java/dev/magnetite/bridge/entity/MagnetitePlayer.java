@@ -1800,10 +1800,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void setHealth(double health) {
-        double max = getMaxHealth();
-        if (health < 0 || health > max) {
-            throw new IllegalArgumentException("Health value " + health + " must be between 0 and " + max);
-        }
+        MagnetiteMob.checkHealth(this, health);
         this.health = health;
         writeState(Abi.STATE_HEALTH, Double.doubleToLongBits(health));
     }

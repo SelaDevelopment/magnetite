@@ -354,6 +354,7 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option
         Body::Orb(o) => Some(match key {
             "xp" => long(o.value),
             "count" => long(o.count),
+            "orb_reason" => Prop::Text(e.birth.reason.name().to_owned()),
             _ => return None,
         }),
         Body::Falling(f) => Some(match key {
@@ -398,10 +399,9 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
         })),
         "shot" => Some(flag(t.api.shot)),
         "can_hit" => Some(flag(can_hit(game, e, arg.int()?))),
-        "incendiary" => Some(flag(t.api.incendiary.unwrap_or(match &t.kind {
-            ThingKind::Fireball { skull, .. } => !skull,
-            _ => false,
-        }))),
+        "incendiary" => Some(flag(t.api.incendiary.unwrap_or(hurting(e)))),
+        "acceleration" if hurting(e) => Some(vec_text(e.vel)),
+        "power" if idle_power(e) => Some(Prop::Double(f64::from(t.api.idle_power.unwrap_or(1.0)))),
         _ => None,
     };
     if common.is_some() {
@@ -455,23 +455,8 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
             )),
             _ => None,
         },
-        ThingKind::Fireball {
-            power,
-            accel,
-            skull,
-            ..
-        } => Some(match key {
+        ThingKind::Fireball { power, skull, .. } => Some(match key {
             "power" => Prop::Double(f64::from(*power)),
-            "accel" => Prop::Double(*accel),
-            "acceleration" => {
-                let v = e.vel;
-                let dir = if v.length_sqr() > 0.0 {
-                    v.normalize() * *accel
-                } else {
-                    Vec3::ZERO
-                };
-                vec_text(dir)
-            }
             "fireball_item" => Prop::Item(
                 meta_item(e, fb::DATA_ITEM_STACK.index)
                     .unwrap_or_else(|| item_named("fire_charge")),
@@ -501,7 +486,7 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
         ThingKind::Lightning => Some(match key {
             "visual" => flag(e.lightning_visual_only()),
             "flashes" => long(t.api.flashes),
-            "bolt_life" => long((8 - t.age).max(0)),
+            "bolt_life" => long(t.api.life),
             _ => return None,
         }),
         ThingKind::Bobber(b) => Some(match key {
@@ -837,8 +822,35 @@ pub(crate) fn set_owner(e: &mut GameEntity, ctx: &Ctx, v: &Prop) -> Option<()> {
     Some(())
 }
 
+// True for fireballs and wind charges.
+fn hurting(e: &GameEntity) -> bool {
+    matches!(e.missile(), Some(Missile::Wind(_)))
+        || matches!(e.thing().map(|t| &t.kind), Some(ThingKind::Fireball { .. }))
+}
+
+// True for a flying charge whose power has no effect.
+fn idle_power(e: &GameEntity) -> bool {
+    e.kind.name == "minecraft:small_fireball" || matches!(e.missile(), Some(Missile::Wind(_)))
+}
+
 fn apply_thing(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Prop> {
     match key {
+        // A new direction keeps the speed.
+        "direction" | "acceleration" if hurting(e) => {
+            let d = vec_of(v)?;
+            e.vel = if key == "direction" && d.length_sqr() > 0.0 {
+                d.normalize() * e.vel.length()
+            } else {
+                d
+            };
+            e.needs_sync = true;
+            e.sync_velocity = true;
+            return Some(Prop::None);
+        }
+        "power" if idle_power(e) => {
+            e.thing_mut()?.api.idle_power = Some(v.double()? as f32);
+            return Some(Prop::None);
+        }
         "owner" => {
             set_owner(e, ctx, v)?;
             if let Some(Ext::Cloud(c)) = e.ext_mut() {
@@ -953,10 +965,7 @@ fn apply_thing(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Pro
         ThingKind::Lightning => {
             match key {
                 "flashes" => e.thing_mut()?.api.flashes = v.int()?.max(0),
-                "bolt_life" => {
-                    let t = e.thing_mut()?;
-                    t.age = (8 - v.int()?).max(2);
-                }
+                "bolt_life" => e.thing_mut()?.api.life = v.int()?,
                 "cause" => {
                     let o = ctx.other.filter(|o| Some(o.id) == v.int());
                     let t = e.thing_mut()?;
@@ -1122,43 +1131,12 @@ fn apply_arrow(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
 }
 
 fn apply_fireball(e: &mut GameEntity, key: &str, v: &Prop, skull: bool) -> Option<Prop> {
-    let set_accel = |e: &mut GameEntity, a: f64| {
-        if let Some(ThingKind::Fireball { accel, .. }) = e.thing_mut().map(|t| &mut t.kind) {
-            *accel = a;
-        }
-    };
     match key {
         "power" => {
             let p = v.double()? as f32;
             if let ThingKind::Fireball { power, .. } = &mut e.thing_mut()?.kind {
                 *power = p;
             }
-        }
-        "accel" => set_accel(e, v.double()?),
-        // A new direction keeps the speed and the push.
-        "direction" => {
-            let d = vec_of(v)?;
-            if d.length_sqr() == 0.0 {
-                e.vel = Vec3::ZERO;
-                set_accel(e, 0.0);
-            } else {
-                let speed = e.vel.length();
-                e.vel = d.normalize() * speed;
-            }
-            e.needs_sync = true;
-            e.sync_velocity = true;
-        }
-        // The push sets the flight direction and its own length.
-        "acceleration" => {
-            let a = vec_of(v)?;
-            let len = a.length();
-            set_accel(e, len);
-            if len > 0.0 {
-                let speed = e.vel.length();
-                e.vel = a.normalize() * if speed > 0.0 { speed } else { len };
-            }
-            e.needs_sync = true;
-            e.sync_velocity = true;
         }
         "fireball_item" => e
             .meta

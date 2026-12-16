@@ -120,6 +120,12 @@ pub(crate) enum Pending {
         vehicle: i32,
         tags: Vec<magnetite_nbt::Compound>,
     },
+    /// Riders and mounts that come with a mob spawned just before.
+    Company {
+        dim: u8,
+        of: i32,
+        effects: Vec<magnetite_entity::Effect>,
+    },
     BlockEntity {
         dim: u8,
         pos: [i32; 3],
@@ -613,6 +619,7 @@ impl Game {
 
     /// Applies the work plugins queued through the host call.
     pub(crate) fn apply_host_ops(&mut self) {
+        self.apply_attribute_writes();
         let pending = std::mem::take(&mut self.host.ops.lock().pending);
         for p in pending {
             match p {
@@ -636,6 +643,13 @@ impl Game {
                         let mut knots = Vec::new();
                         for t in &tags {
                             g.spawn_saved_entity(t, Some(vehicle), &mut knots);
+                        }
+                    });
+                }
+                Pending::Company { dim, of, effects } => {
+                    self.with_dim(dim, |g| {
+                        if g.entities.get(of).is_some() {
+                            g.apply_effects(effects);
                         }
                     });
                 }

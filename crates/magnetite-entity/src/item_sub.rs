@@ -408,6 +408,7 @@ pub fn test(kind: &str, v: &Value, item: &Compound) -> bool {
             v.get("modifiers")
                 .is_none_or(|p| collection(p, &entries, |t, e| modifier(t, e)))
         }
-        _ => false,
+        // Any other component only has to be there.
+        _ => true,
     }
 }

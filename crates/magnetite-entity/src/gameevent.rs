@@ -3,7 +3,10 @@
 use crate::entity::{Body, Effect, Entity};
 use crate::math::{Vec3, mth};
 use crate::plugin_hooks::{self as hooks, ids};
+use magnetite_data::entity_data::entity;
+use magnetite_data::entity_facts;
 use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::types::MetaValue;
 use std::sync::OnceLock;
 use uuid::Uuid;
 
@@ -887,6 +890,8 @@ pub struct Walk {
     pub swimming: bool,
     /// Ticks of elytra flight.
     pub glide: u32,
+    /// Steps a ridden horse took without a stop.
+    pub gallop: u32,
     /// Loudness of the amethyst chime.
     pub crystal: f32,
     /// Age at the last amethyst chime.
@@ -905,6 +910,7 @@ impl Default for Walk {
             crouching: false,
             swimming: false,
             glide: 0,
+            gallop: 0,
             crystal: 0.0,
             crystal_tick: 0,
         }
@@ -968,8 +974,8 @@ fn emits_sounds(kind: &str) -> bool {
         && !kind.ends_with("raft")
 }
 
-/// Sound source of hostile mobs.
-const HOSTILE: i32 = 5;
+// Block sounds that ring under hooves.
+const WOODEN: [&str; 5] = ["wood", "nether_wood", "stem", "cherry_wood", "bamboo_wood"];
 const CRYSTAL: usize = 0;
 const INSIDE_STEP: usize = 1;
 const COMBINATION_STEP: usize = 2;
@@ -1121,13 +1127,13 @@ impl<P> Entity<P> {
 
     // Sends a sound of this entity.
     fn entity_sound(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
-        let source = if self.is_player() {
-            crate::sound::PLAYERS
-        } else if self.kind.category == "monster" {
-            HOSTILE
-        } else {
-            crate::sound::NEUTRAL
-        };
+        if matches!(
+            self.meta.get(entity::DATA_SILENT.index),
+            Some(MetaValue::Boolean(true))
+        ) {
+            return;
+        }
+        let source = entity_facts::of(self.kind.id).source;
         let seed = self.rng.next_long();
         let Some(packet) = crate::sound::sound_packet(name, source, self.pos, volume, pitch, seed)
         else {
@@ -1173,26 +1179,75 @@ impl<P> Entity<P> {
             }
             return;
         }
-        let short = self
-            .kind
-            .name
-            .strip_prefix("minecraft:")
-            .unwrap_or(self.kind.name);
-        let (name, volume) = match short {
-            "warden" => ("minecraft:entity.warden.step".to_owned(), 10.0),
-            "iron_golem" => ("minecraft:entity.iron_golem.step".to_owned(), 1.0),
-            "strider" if self.in_lava => ("minecraft:entity.strider.step_lava".to_owned(), 1.0),
-            "strider" => ("minecraft:entity.strider.step".to_owned(), 1.0),
-            "camel" if in_block_tag(state, CAMEL_SAND) => {
-                ("minecraft:entity.camel.step_sand".to_owned(), 1.0)
+        let facts = entity_facts::of(self.kind.id);
+        let baby = self.is_young();
+        match self.kind.name {
+            "minecraft:horse"
+            | "minecraft:donkey"
+            | "minecraft:mule"
+            | "minecraft:skeleton_horse"
+            | "minecraft:zombie_horse" => self.hoof_sound(view, pos, state, fx),
+            "minecraft:strider" if self.in_lava => {
+                self.entity_sound("minecraft:entity.strider.step_lava", 1.0, 1.0, fx);
             }
-            "camel" => ("minecraft:entity.camel.step".to_owned(), 1.0),
-            _ => (format!("minecraft:entity.{short}.step"), 0.15),
-        };
-        if crate::sound::sound_id(&name).is_some() {
-            self.entity_sound(&name, volume, 1.0, fx);
-        } else if magnetite_data::blocks::fluid(state) == magnetite_data::blocks::Fluid::None {
-            self.entity_sound(block.step, block.volume * 0.15, block.pitch, fx);
+            "minecraft:camel" | "minecraft:camel_husk" if in_block_tag(state, CAMEL_SAND) => {
+                let name = format!("{}_sand", facts.step.map_or("", |s| s.0));
+                let volume = facts.step.map_or(1.0, |s| s.1);
+                self.entity_sound(&name, volume, 1.0, fx);
+            }
+            "minecraft:turtle" if baby => {
+                self.entity_sound("minecraft:entity.turtle.shamble_baby", 0.15, 1.0, fx);
+            }
+            _ if facts.silent_steps => {}
+            _ => match facts.step {
+                Some((name, volume)) => self.entity_sound(name, volume, 1.0, fx),
+                None => self.entity_sound(block.step, block.volume * 0.15, block.pitch, fx),
+            },
+        }
+    }
+
+    // Hooves ring on wood and gallop under a rider.
+    fn hoof_sound(
+        &mut self,
+        view: &impl crate::physics::BlockView,
+        pos: [i32; 3],
+        state: u32,
+        fx: &mut Vec<Effect>,
+    ) {
+        if magnetite_data::blocks::fluid(state) != magnetite_data::blocks::Fluid::None {
+            return;
+        }
+        let above = view.block(pos[0], pos[1] + 1, pos[2]);
+        let snowy = magnetite_data::blocks::block_of_state(above)
+            .is_some_and(|b| b.name == "minecraft:snow");
+        let block = magnetite_data::block_data::sound(if snowy { above } else { state });
+        let (volume, pitch) = (block.volume * 0.15, block.pitch);
+        let chested = matches!(self.kind.name, "minecraft:donkey" | "minecraft:mule");
+        let baby = self.is_young();
+        if self.is_vehicle() && !chested {
+            self.walk.gallop += 1;
+            if self.walk.gallop <= 5 {
+                self.entity_sound("minecraft:entity.horse.step_wood", volume, pitch, fx);
+            } else if self.walk.gallop.is_multiple_of(3) {
+                self.entity_sound("minecraft:entity.horse.gallop", volume, pitch, fx);
+                if self.kind.name == "minecraft:horse" && self.rng.next_int(10) == 0 {
+                    let breath = if baby {
+                        "minecraft:entity.baby_horse.breathe"
+                    } else {
+                        "minecraft:entity.horse.breathe"
+                    };
+                    self.entity_sound(breath, block.volume * 0.6, pitch, fx);
+                }
+            }
+        } else if WOODEN
+            .iter()
+            .any(|w| block.step == format!("minecraft:block.{w}.step"))
+        {
+            self.entity_sound("minecraft:entity.horse.step_wood", volume, pitch, fx);
+        } else if baby {
+            self.entity_sound("minecraft:entity.baby_horse.step", volume, pitch, fx);
+        } else {
+            self.entity_sound("minecraft:entity.horse.step", volume, pitch, fx);
         }
     }
 
@@ -1201,19 +1256,23 @@ impl<P> Entity<P> {
         let v = self.vel;
         let k = if self.vehicle.is_some() { 0.4 } else { 0.35 };
         let speed = ((v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() as f32).min(1.0) * k;
-        let short = self
-            .kind
-            .name
-            .strip_prefix("minecraft:")
-            .unwrap_or(self.kind.name);
-        let own = format!("minecraft:entity.{short}.swim");
-        let name = if crate::sound::sound_id(&own).is_some() {
-            own
+        let name = entity_facts::of(self.kind.id).swim;
+        let pitch = 1.0 + (self.rng.next_float() - self.rng.next_float()) * 0.4;
+        self.entity_sound(name, speed, pitch, fx);
+    }
+
+    // Falling in at speed is louder.
+    fn splash_sound(&mut self, fx: &mut Vec<Effect>) {
+        let v = self.vel;
+        let speed = ((v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() as f32 * 0.2).min(1.0);
+        let facts = entity_facts::of(self.kind.id);
+        let name = if speed < 0.25 {
+            facts.splash
         } else {
-            "minecraft:entity.generic.swim".to_owned()
+            facts.fast_splash
         };
         let pitch = 1.0 + (self.rng.next_float() - self.rng.next_float()) * 0.4;
-        self.entity_sound(&name, speed, pitch, fx);
+        self.entity_sound(name, speed, pitch, fx);
     }
 
     // The chime grows louder while walking on crystal.
@@ -1246,6 +1305,7 @@ impl<P> Entity<P> {
     pub fn splash_events(&mut self, fx: &mut Vec<Effect>) {
         let was = std::mem::replace(&mut self.walk.was_in_water, self.in_water);
         if self.in_water && !was && self.age > 1 {
+            self.splash_sound(fx);
             self.game_event(GameEvent::Splash, fx);
         }
     }

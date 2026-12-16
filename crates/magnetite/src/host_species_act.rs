@@ -70,22 +70,9 @@ fn add_trades(e: &mut GameEntity, amount: usize) -> Option<bool> {
         (t.profession.clone(), t.level.max(1))
     };
     let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
-    let mut picked: Vec<MerchantOffer> = Vec::new();
-    // Each pick shuffles the level set again.
-    for _ in 0..amount.saturating_mul(4).max(4) {
-        let batch = magnetite_entity::mob::villager::level_offers(&prof, level, &mut rng);
-        if batch.is_empty() {
-            return Some(false);
-        }
-        for o in batch {
-            if picked.len() < amount && !picked.contains(&o) {
-                picked.push(o);
-            }
-        }
-        if picked.len() >= amount {
-            break;
-        }
-    }
+    let Some(picked) = e.roll_trades(&prof, level, amount, &mut rng) else {
+        return Some(false);
+    };
     e.mob_mut()?.x.trading.as_deref_mut()?.offers.extend(picked);
     Some(true)
 }
@@ -540,25 +527,28 @@ impl crate::host::GameHost {
     pub(crate) fn mob_offers(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let write = r.int().ok_or(-1)? != 0;
-        let offers = if write {
+        let mut offers = if write {
             Some(read_offers(r).ok_or(-1)?)
         } else {
             None
         };
-        let out = crate::world_access::game_mut(|g| {
-            let e = g.entities.get_mut(id)?;
+        let mut work = |e: &mut GameEntity| {
             if !matches!(kind(e), "villager" | "wandering_trader") {
                 return None;
             }
-            match offers {
+            match offers.take() {
                 Some(list) => {
                     e.mob_mut()?.x.trading.as_deref_mut()?.offers = list;
                     Some(Vec::new())
                 }
                 None => e.trade_offers().map(|(o, _, _)| o),
             }
-        })
-        .ok_or(-3)?
+        };
+        let live = crate::world_access::game_mut(|g| g.entities.get_mut(id).map(&mut work));
+        let out = match live.ok_or(-3)? {
+            Some(out) => out,
+            None => self.edit_queued(id, |_, e| work(e)).flatten(),
+        }
         .ok_or(-1)?;
         if !write {
             write_offers(w, &out);

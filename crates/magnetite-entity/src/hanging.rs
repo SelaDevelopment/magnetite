@@ -234,6 +234,11 @@ fn supports(state: u32) -> bool {
     blocks::is_solid(state) || is_diode(state)
 }
 
+/// True for a block that frames and paintings hang on.
+pub fn hangs_on(state: u32) -> bool {
+    supports(state)
+}
+
 impl<P> Entity<P> {
     /// Hanging data of frames and paintings.
     pub fn hanging(&self) -> Option<([i32; 3], u8, Aabb)> {

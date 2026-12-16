@@ -4,6 +4,7 @@ use crate::attributes::{
     ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Modifier,
 };
 use crate::entity::Entity;
+use crate::ext::Ext;
 use magnetite_nbt::{Compound, Tag};
 
 /// Attributes a mob keeps as a field.
@@ -43,6 +44,9 @@ fn op_of(name: &str) -> u8 {
 impl<P> Entity<P> {
     // Live value of an attribute a field holds.
     fn field_value(&self, name: &str) -> Option<f64> {
+        if name == "scale" {
+            return Some(f64::from(self.scale));
+        }
         let m = self.mob()?;
         Some(match name {
             "max_health" => f64::from(m.max_health),
@@ -70,11 +74,32 @@ impl<P> Entity<P> {
         a
     }
 
+    // The attributes that plugins or saved data changed.
+    fn changed_attrs(&self) -> Option<&Attributes> {
+        match self.stand() {
+            Some(s) => s.attrs.as_deref(),
+            None => self.mob()?.attrs.as_deref(),
+        }
+    }
+
+    // The place of the changed attributes of a mob or an armor stand.
+    fn attrs_slot(&mut self) -> Option<&mut Option<Box<Attributes>>> {
+        if self.stand().is_some() {
+            return match self.ext_mut() {
+                Some(Ext::Stand(s)) => Some(&mut s.attrs),
+                _ => None,
+            };
+        }
+        self.mob_mut().map(|m| &mut m.attrs)
+    }
+
     /// One attribute of a mob with its final value.
     pub fn mob_attribute(&self, name: &str) -> Option<(Attribute, f64)> {
         let name = short(name);
-        let m = self.mob()?;
-        if let Some(a) = &m.attrs {
+        if self.mob().is_none() && self.stand().is_none() {
+            return None;
+        }
+        if let Some(a) = self.changed_attrs() {
             let at = a.all().iter().find(|x| x.name == name)?;
             return Some((at.clone(), a.value(name)));
         }
@@ -88,27 +113,31 @@ impl<P> Entity<P> {
     }
 
     fn mob_attrs_mut(&mut self) -> Option<&mut Attributes> {
-        self.mob()?;
-        if self.mob().is_some_and(|m| m.attrs.is_none()) {
+        if self.attrs_slot()?.is_none() {
             let fresh = self.fresh_attributes();
-            self.m().attrs = Some(Box::new(fresh));
+            *self.attrs_slot()? = Some(Box::new(fresh));
         }
-        self.mob_mut()?.attrs.as_deref_mut()
+        self.attrs_slot()?.as_deref_mut()
     }
 
     // Writes the final value of an attribute into the field the mob logic reads.
     fn sync_field(&mut self, name: &str) {
         let factor = self.speed_factor;
-        let Some(m) = self.mob_mut() else {
-            return;
-        };
-        let Some(v) = m.attrs.as_ref().map(|a| a.value(name)) else {
+        let Some(v) = self.changed_attrs().map(|a| a.value(name)) else {
             return;
         };
         if name == "scale" {
             self.scale = v as f32;
             return;
         }
+        if name == "max_health"
+            && let Some(Ext::Stand(s)) = self.ext_mut()
+        {
+            s.health = s.health.min(v as f32);
+        }
+        let Some(m) = self.mob_mut() else {
+            return;
+        };
         match name {
             "max_health" => {
                 m.max_health = v as f32;
@@ -167,8 +196,8 @@ impl<P> Entity<P> {
     pub fn remove_mob_modifier(&mut self, name: &str, id: &str) -> bool {
         let name = short(name);
         let done = self
-            .mob_mut()
-            .and_then(|m| m.attrs.as_deref_mut())
+            .attrs_slot()
+            .and_then(|slot| slot.as_deref_mut())
             .is_some_and(|a| a.remove_modifier(name, id));
         if done {
             self.sync_field(name);
@@ -178,7 +207,7 @@ impl<P> Entity<P> {
 
     /// Writes changed attributes in the vanilla list with permanent modifiers.
     pub(crate) fn save_mob_attrs(&self, tag: &mut Compound) {
-        let Some(a) = self.mob().and_then(|m| m.attrs.as_ref()) else {
+        let Some(a) = self.changed_attrs() else {
             return;
         };
         let defaults = Attributes::of_defaults(self.kind.attributes);
@@ -261,7 +290,9 @@ impl<P> Entity<P> {
             };
             let default = self.kind.attribute(id);
             let differs = base.is_some_and(|b| default.is_none_or(|d| (b - d).abs() > 1.0e-9));
-            if !mods.is_empty() || (differs && short(id) != "max_health") {
+            // Mobs load their health limit with their health.
+            let loads = self.stand().is_some() || short(id) != "max_health";
+            if !mods.is_empty() || differs && loads {
                 wanted.push((short(id).to_owned(), base, mods));
             }
         }

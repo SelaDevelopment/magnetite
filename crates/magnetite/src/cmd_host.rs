@@ -163,7 +163,6 @@ impl Game {
         };
         let id = self.add_entity(spawned(e));
         self.entities.get(id)?;
-        self.summoned(id, info.name, pos);
         if let Some(Tag::List(l)) = tag.get("Tags") {
             let set = l
                 .iter()

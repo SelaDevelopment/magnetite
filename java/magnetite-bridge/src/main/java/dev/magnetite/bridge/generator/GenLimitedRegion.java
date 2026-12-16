@@ -1,9 +1,9 @@
 package dev.magnetite.bridge.generator;
 
 import dev.magnetite.bridge.base.AbstractLimitedRegion;
+import dev.magnetite.bridge.entity.SpawnTypes;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.world.MagnetiteFluidData;
-import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.world.MoonPhase;
 import java.util.ArrayList;
@@ -628,20 +628,11 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return out;
     }
 
-    private static EntityType typeOf(Class<? extends Entity> cls) {
-        for (EntityType t : EntityType.values()) {
-            if (t != EntityType.UNKNOWN && t.getEntityClass() == cls) {
-                return t;
-            }
-        }
-        throw new IllegalArgumentException("Cannot spawn an entity for " + cls.getName());
-    }
-
     @Override
     public <T extends Entity> T createEntity(Location location, Class<T> cls) {
         check(location.getBlockX(), location.getBlockY(), location.getBlockZ());
         open();
-        Entity e = GenEntity.of(this, GenEntity.fresh(typeOf(cls), location));
+        Entity e = GenEntity.of(this, GenEntity.fresh(SpawnTypes.of(cls), location));
         if (e == null) {
             throw new IllegalArgumentException("Cannot spawn an entity for " + cls.getName());
         }

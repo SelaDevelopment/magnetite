@@ -3,11 +3,12 @@ package dev.magnetite.bridge.entity;
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.generator.GenEntity;
 import dev.magnetite.bridge.nbt.Nbt;
-import dev.magnetite.bridge.registry.Unimplemented;
+import dev.magnetite.bridge.nbt.Snbt;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Pattern;
+import java.util.UUID;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -19,8 +20,6 @@ import org.jspecify.annotations.Nullable;
 
 /** The saved data of an entity with passengers but no uuids. */
 public final class MagnetiteEntitySnapshot implements EntitySnapshot {
-
-    private static final Pattern PLAIN_KEY = Pattern.compile("[A-Za-z0-9._+-]+");
 
     private final EntityType type;
     private final String typeKey;
@@ -42,6 +41,7 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         String kind = in.text();
         Map<String, Object> data = Nbt.decodeCompound(in.bytes());
         forget(data);
+        data.remove("Pos");
         return new MagnetiteEntitySnapshot(type, kind, data);
     }
 
@@ -83,7 +83,13 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
 
     @Override
     public Entity createEntity(World world) {
-        throw Unimplemented.of("EntitySnapshot.createEntity without a location");
+        Map<String, Object> tag = toTag();
+        tag.put("UUID", Nbt.uuid(UUID.randomUUID()));
+        Entity entity = GenEntity.unspawned(world, tag);
+        if (entity == null) {
+            throw new IllegalArgumentException("Could not create an entity from the snapshot of " + typeKey);
+        }
+        return entity;
     }
 
     @Override
@@ -103,94 +109,6 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
 
     @Override
     public String getAsString() {
-        StringBuilder out = new StringBuilder("{id:");
-        quote(out, typeKey);
-        for (Map.Entry<String, Object> e : data.entrySet()) {
-            out.append(',');
-            key(out, e.getKey());
-            out.append(':');
-            snbt(out, e.getValue());
-        }
-        return out.append('}').toString();
-    }
-
-    // Writes a value in the vanilla SNBT form.
-    private static void snbt(StringBuilder out, Object v) {
-        switch (v) {
-            case Boolean b -> out.append(b ? "1b" : "0b");
-            case Byte b -> out.append(b).append('b');
-            case Short s -> out.append(s).append('s');
-            case Integer i -> out.append(i);
-            case Long l -> out.append(l).append('L');
-            case Float f -> out.append(f).append('f');
-            case Double d -> out.append(d).append('d');
-            case String s -> quote(out, s);
-            case byte[] a -> {
-                out.append("[B;");
-                for (int i = 0; i < a.length; i++) {
-                    out.append(i == 0 ? "" : ",").append(a[i]).append('B');
-                }
-                out.append(']');
-            }
-            case int[] a -> {
-                out.append("[I;");
-                for (int i = 0; i < a.length; i++) {
-                    out.append(i == 0 ? "" : ",").append(a[i]);
-                }
-                out.append(']');
-            }
-            case long[] a -> {
-                out.append("[L;");
-                for (int i = 0; i < a.length; i++) {
-                    out.append(i == 0 ? "" : ",").append(a[i]).append('L');
-                }
-                out.append(']');
-            }
-            case List<?> list -> {
-                out.append('[');
-                for (int i = 0; i < list.size(); i++) {
-                    if (i > 0) {
-                        out.append(',');
-                    }
-                    snbt(out, list.get(i));
-                }
-                out.append(']');
-            }
-            case Map<?, ?> map -> {
-                out.append('{');
-                boolean first = true;
-                for (Map.Entry<?, ?> e : map.entrySet()) {
-                    if (!first) {
-                        out.append(',');
-                    }
-                    first = false;
-                    key(out, String.valueOf(e.getKey()));
-                    out.append(':');
-                    snbt(out, e.getValue());
-                }
-                out.append('}');
-            }
-            default -> throw new IllegalArgumentException("Not an NBT value " + v);
-        }
-    }
-
-    private static void key(StringBuilder out, String key) {
-        if (PLAIN_KEY.matcher(key).matches()) {
-            out.append(key);
-        } else {
-            quote(out, key);
-        }
-    }
-
-    private static void quote(StringBuilder out, String s) {
-        out.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '"' || c == '\\') {
-                out.append('\\');
-            }
-            out.append(c);
-        }
-        out.append('"');
+        return Snbt.compact(toTag());
     }
 }

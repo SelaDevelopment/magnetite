@@ -462,7 +462,7 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
             Some(e)
         }
         "minecraft:experience_orb" => {
-            let value = int(tag, "Value").unwrap_or(1).max(1);
+            let value = int(tag, "Value").unwrap_or(0).max(0);
             let mut e = new_orb(id, pos, Vec3::ZERO, value, entity_rng());
             if let Body::Orb(o) = &mut e.body {
                 o.count = int(tag, "Count").unwrap_or(1).max(1);
@@ -492,9 +492,8 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
         | "minecraft:wither_skull"
         | "minecraft:dragon_fireball" => {
             let [x, y, z] = read_doubles::<3>(tag, "Motion")
-                .or_else(|| read_doubles::<3>(tag, "power"))
                 .filter(|v| v.iter().any(|c| *c != 0.0))
-                .unwrap_or([0.0, -1.0, 0.0]);
+                .unwrap_or([0.0, 0.0, 1.0]);
             let mut e = new_fireball(id, kind, pos, Vec3::new(x, y, z), None, false, entity_rng());
             if let Some(p) = int(tag, "ExplosionPower")
                 && let Some(ThingKind::Fireball { power, .. }) = e.thing_mut().map(|t| &mut t.kind)
@@ -661,6 +660,7 @@ fn save_stand<P>(e: &Entity<P>, tag: &mut Compound) {
     let invisible = matches!(e.meta.get(0), Some(MetaValue::Byte(b)) if *b & INVISIBLE_BIT != 0);
     tag.insert("Invisible".into(), Tag::from(invisible));
     tag.insert("DisabledSlots".into(), Tag::Int(e.stand_disabled()));
+    e.save_mob_attrs(tag);
     if let (Some(health), Some(fire)) = (e.stand_health(), e.stand_fire()) {
         tag.insert("Health".into(), Tag::Float(health));
         tag.insert("Fire".into(), Tag::Short(fire.clamp(-32768, 32767) as i16));
@@ -711,6 +711,7 @@ fn load_stand(e: &mut Entity<Infallible>, tag: &Compound) {
         }
     }
     e.stand_load(items, int(tag, "DisabledSlots").unwrap_or(0));
+    e.load_mob_attrs(tag);
     let fire = int(tag, "Fire").unwrap_or(0);
     e.stand_load_life(float(tag, "Health").unwrap_or(20.0), fire);
     if fire > 0 {
@@ -742,11 +743,10 @@ fn set_shared(e: &mut Entity<Infallible>, bit: i8, on: bool) {
 
 // Fields every entity saves.
 fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
-    if let Some([x, y, z]) = read_doubles::<3>(tag, "Motion") {
-        // Vanilla drops a motion over ten blocks per tick on each axis.
-        let c = |v: f64| if v.abs() > 10.0 { 0.0 } else { v };
-        e.vel = Vec3::new(c(x), c(y), c(z));
-    }
+    let [x, y, z] = read_doubles::<3>(tag, "Motion").unwrap_or_default();
+    // Vanilla drops a motion over ten blocks per tick on each axis.
+    let c = |v: f64| if v.abs() > 10.0 { 0.0 } else { v };
+    e.vel = Vec3::new(c(x), c(y), c(z));
     if let Some([yaw, pitch]) = read_doubles::<2>(tag, "Rotation") {
         e.yaw = yaw as f32;
         e.pitch = pitch as f32;

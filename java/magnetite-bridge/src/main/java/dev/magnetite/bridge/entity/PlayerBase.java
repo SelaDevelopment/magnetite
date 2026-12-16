@@ -387,7 +387,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     public void resetMaxHealth() {
         AttributeInstance max = getAttribute(Attribute.MAX_HEALTH);
         if (max != null) {
-            max.setBaseValue(max.getDefaultValue());
+            setMaxHealth(max.getDefaultValue());
         }
     }
 
@@ -686,14 +686,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public Component teamDisplayName() {
-        // The team of the main scoreboard decorates the name.
-        Component name = Component.text(getName());
-        Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(getName());
-        if (team == null) {
-            return name;
-        }
-        Component inner = team.hasColor() ? name.color(team.color()) : name;
-        return Component.text().append(team.prefix()).append(inner).append(team.suffix()).build();
+        return EntityNames.display(this);
     }
 
     // Time lived, portals and the pose
@@ -1085,12 +1078,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public Sound getDrinkingSound(ItemStack itemStack) {
-        return Sound.ENTITY_GENERIC_DRINK;
+        return EntityApi.useSound(itemStack);
     }
 
     @Override
     public Sound getEatingSound(ItemStack itemStack) {
-        return Sound.ENTITY_GENERIC_EAT;
+        return EntityApi.useSound(itemStack);
     }
 
     @Override
@@ -1113,7 +1106,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public EntityCategory getCategory() {
-        return EntityCategory.NONE;
+        throw new UnsupportedOperationException(EntityApi.NO_CATEGORY);
     }
 
     @Override

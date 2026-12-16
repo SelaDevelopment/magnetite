@@ -190,9 +190,7 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
     let m = e.mob();
     if let Some(item) = key.strip_prefix("breed_item:") {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        return Some(bool_val(magnetite_entity::mob::state::is_breeding_food(
-            name, item,
-        )));
+        return Some(bool_val(magnetite_entity::mob::state::is_food(name, item)));
     }
     if conversion(name, key) {
         return Some(Val::Long(i64::from(e.tracker_conversion().unwrap_or(-1))));
@@ -305,9 +303,11 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
         "drink_ticks" if name == "witch" => {
             Val::Long(i64::from(m?.x.caster.as_ref().map_or(0, |c| c.drinking)))
         }
+        "egg_lay_time" if name == "chicken" => Val::Long(i64::from(e.egg_time())),
         "life_ticks" if name == "vex" => Val::Long(i64::from(
             m?.x.caster.as_ref().and_then(|c| c.life).unwrap_or(-1),
         )),
+        "summoner" if name == "vex" => Val::Long(i64::from(m?.x.owner.unwrap_or(-1))),
         "peek" if name == "shulker" => {
             Val::Long(i64::from(meta_byte(e, ed::shulker::DATA_PEEK_ID.index)))
         }
@@ -664,11 +664,17 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             e.mob_mut()?.x.caster.as_deref_mut()?.wololo = (id >= 0).then_some(id);
         }
         "drink_ticks" if name == "witch" => {
-            e.mob_mut()?.x.caster.as_deref_mut()?.drinking = v.int()?.max(0)
+            e.mob()?;
+            e.caster().drinking = v.int()?.max(0);
         }
         "life_ticks" if name == "vex" => {
             let t = v.int()?;
-            e.mob_mut()?.x.caster.as_deref_mut()?.life = (t >= 0).then_some(t);
+            e.mob()?;
+            e.caster().life = (t >= 0).then_some(t);
+        }
+        "summoner" if name == "vex" => {
+            let id = v.int()?;
+            e.mob_mut()?.x.owner = (id >= 0).then_some(id);
         }
         "peek" if name == "shulker" => {
             let p = v.int().filter(|p| (0..=100).contains(p))?;
@@ -678,13 +684,9 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             e.meta
                 .set(ed::shulker::DATA_PEEK_ID.index, MetaValue::Byte(p as i8));
         }
+        "egg_lay_time" if name == "chicken" => e.set_egg_time(v.int()?),
         "invul" if name == "wither" => {
-            let t = v.int()?.max(0);
-            if let Some(b) = e.mob_mut()?.x.boss.as_deref_mut() {
-                b.invul = t;
-            }
-            e.meta
-                .set(ed::wither_boss::DATA_ID_INV.index, MetaValue::Int(t));
+            e.set_wither_charge(v.int()?.max(0));
         }
         "state" if name == "sniffer" => {
             let st = v.int().filter(|s| (0..=6).contains(s))?;

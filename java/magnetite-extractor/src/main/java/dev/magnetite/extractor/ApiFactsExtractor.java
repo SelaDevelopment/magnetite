@@ -45,6 +45,7 @@ public final class ApiFactsExtractor {
         root.add("states", states());
         root.add("renames", RenamesExtractor.renames());
         root.add("block_entity", blockEntities(ctx.registries().compositeAccess()));
+        root.add("entity_type", EntityFactsExtractor.facts(ctx.registries().compositeAccess()));
         Json.write(out.resolve("api_facts.json"), root);
     }
 

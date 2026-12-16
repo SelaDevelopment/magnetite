@@ -91,9 +91,7 @@ impl<P> Entity<P> {
                 name,
                 "minecraft:bat" | "minecraft:armor_stand" | "minecraft:ender_dragon"
             );
-        let allowed = self
-            .plugin_state()
-            .is_none_or(|p| p.collidable && !p.no_physics);
+        let allowed = self.plugin_state().is_none_or(|p| p.collidable) && !self.no_physics();
         let touches = self.is_alive() && !self.touchless && living && allowed;
         Contact {
             pushes: touches,

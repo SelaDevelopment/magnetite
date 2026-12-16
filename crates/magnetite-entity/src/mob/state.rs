@@ -6,6 +6,8 @@ use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::math::Rng;
 use crate::orb::{new_orb, orb_value};
 use magnetite_data::entity_data::{ageable_mob, entity, piglin, zoglin, zombie};
+use magnetite_data::entity_facts;
+use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 
 /// Age of a newborn.
@@ -85,6 +87,8 @@ pub struct MobState {
     pub carry: i32,
     /// Ticks an axolotl plays dead.
     pub play_dead: i32,
+    /// What a piglin or hoglin is busy with.
+    pub mood: u8,
     /// Bee behaviour state.
     pub bee: Option<Box<super::bee::BeeState>>,
     /// Point a raider walks toward while its raid runs.
@@ -185,6 +189,7 @@ impl MobState {
             no_ai: false,
             carry: 0,
             play_dead: 0,
+            mood: 0,
             bee: None,
             raid_goal: None,
             led: false,
@@ -253,7 +258,27 @@ pub fn species_of(name: &str) -> Option<Species> {
     })
 }
 
-/// Items that put an animal in love.
+/// True if a mob type eats an item.
+pub fn is_food(name: &str, item: &str) -> bool {
+    let family = match name {
+        "mooshroom" => "cow",
+        "donkey" | "mule" | "skeleton_horse" => "horse",
+        "trader_llama" => "llama",
+        "zombie_nautilus" => "nautilus",
+        "tadpole" => "frog",
+        _ => name,
+    };
+    let tag = format!("minecraft:{family}_food");
+    let known = magnetite_data::network::tags()
+        .get("minecraft:item")
+        .is_some_and(|tags| tags.contains_key(&tag));
+    match magnetite_data::registries::ITEM.id(item) {
+        Some(id) if known => super::sulfur::item_in_tag(&tag, id as i32),
+        _ => is_breeding_food(name, item),
+    }
+}
+
+/// True if an item breeds a mob type.
 pub fn is_breeding_food(name: &str, item: &str) -> bool {
     match name {
         "cow" | "sheep" | "mooshroom" | "goat" => item == "wheat",
@@ -328,49 +353,47 @@ pub fn can_breed(name: &str) -> bool {
     )
 }
 
-/// Base experience of a kill.
-pub fn base_xp(species: Species, name: &str, baby: bool, size: i32, rng: &mut Rng) -> i32 {
-    match species {
-        Species::Cow | Species::Pig | Species::Sheep | Species::Chicken | Species::Animal => {
-            if baby || !can_breed(name) {
-                0
-            } else {
-                1 + rng.next_int(3)
-            }
-        }
-        Species::Boss => {
-            if name == "wither" {
-                50
-            } else {
-                0
-            }
-        }
-        _ if name == "zombified_piglin" || name == "wither_skeleton" => 5,
-        _ if name == "breeze" => 10,
-        _ if matches!(name, "nautilus" | "zombie_nautilus") => {
-            if baby {
-                0
-            } else {
-                1 + rng.next_int(3)
-            }
-        }
-        _ if name == "sulfur_cube" => {
-            if baby {
-                0
-            } else {
-                1 + rng.next_int(2)
-            }
-        }
-        _ if baby && name.contains("zombie") => 12,
-        Species::Melee | Species::Archer | Species::Creeper | Species::Caster => 5,
-        // A slime is worth its size.
-        Species::Cube => size,
-        Species::Flyer => 5,
-        Species::Neutral | Species::Swimmer => 0,
-    }
-}
-
 impl<P> Entity<P> {
+    /// True when the age of this mob lets it drop experience.
+    pub(crate) fn gives_xp(&self) -> bool {
+        let facts = entity_facts::of(self.kind.id);
+        if self.is_young() {
+            facts.baby_gives_xp
+        } else {
+            facts.gives_xp
+        }
+    }
+
+    /// Experience a kill of this mob is worth.
+    pub(crate) fn base_xp(&mut self) -> i32 {
+        let facts = entity_facts::of(self.kind.id);
+        let baby = self.is_young();
+        let jockey = matches!(self.kept("IsChickenJockey"), Some(Tag::Byte(1)));
+        let fixed = match self.m().x.name {
+            "sulfur_cube" if baby => return 0,
+            "sulfur_cube" => return 1 + self.rng.next_int(2),
+            "chicken" if jockey => return 10,
+            "hoglin" if baby => return 3,
+            "hoglin" | "piglin" => return facts.xp,
+            "slime" | "magma_cube" => self.m().x.size,
+            n if baby && super::nbt::ZOMBIES.contains(&n) => (facts.xp as f32 * 2.5) as i32,
+            _ if facts.xp == 0 && facts.xp_by_chance => return 1 + self.rng.next_int(3),
+            _ => facts.xp,
+        };
+        if fixed == 0 {
+            return 0;
+        }
+        // Gear that may stay behind is worth a little more.
+        let equip = &self.m().x.equip;
+        let worn = equip
+            .slots
+            .iter()
+            .zip(equip.drop)
+            .filter(|(s, chance)| !s.is_empty() && *chance <= 1.0)
+            .count();
+        (0..worn).fold(fixed, |sum, _| sum + 1 + self.rng.next_int(3))
+    }
+
     /// Splits experience into orbs that fly roughly one way.
     pub(crate) fn award_xp_toward(
         &mut self,

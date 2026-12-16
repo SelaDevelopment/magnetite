@@ -35,11 +35,13 @@ import org.bukkit.entity.Breedable;
 import org.bukkit.entity.Cat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.PiglinAbstract;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Sittable;
 import org.bukkit.entity.Steerable;
+import org.bukkit.entity.SulfurCube;
 import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Wolf;
 import org.bukkit.entity.Zoglin;
@@ -132,13 +134,14 @@ final class SpeciesCommon {
         }
         bool(Entity.class, "hasGravity", "setGravity", "gravity");
         on(Entity.class, "setFireTicks", 1, (id, s, a) -> put(id, "fire_ticks", a[0]));
-        on(Entity.class, "getMaxFireTicks", 0, (id, s, a) -> 1);
+        on(Entity.class, "getMaxFireTicks", 0, (id, s, a) -> 0);
         integer(Entity.class, "getFreezeTicks", "setFreezeTicks", "freeze_ticks", 0);
         on(Entity.class, "getMaxFreezeTicks", 0, (id, s, a) -> 140);
         on(Entity.class, "isFrozen", 0, (id, s, a) -> num(id, "freeze_ticks", 0) >= 140);
         on(Entity.class, "getFallDistance", 0, (id, s, a) -> real(id, "fall_distance", 0));
         on(Entity.class, "setFallDistance", 1, (id, s, a) -> put(id, "fall_distance", a[0]));
-        on(LivingEntity.class, "getRemoveWhenFarAway", 0, (id, s, a) -> !flag(id, "persistent"));
+        on(LivingEntity.class, "getRemoveWhenFarAway", 0,
+                (id, s, a) -> s instanceof Mob && !flag(id, "persistent"));
         on(LivingEntity.class, "setRemoveWhenFarAway", 1, (id, s, a) -> put(id, "persistent", !(Boolean) a[0]));
     }
 
@@ -222,6 +225,16 @@ final class SpeciesCommon {
         return out;
     }
 
+    // A stand without arms holds nothing.
+    private static Set<EquipmentSlot> closed(int id) {
+        Set<EquipmentSlot> out = disabled(id);
+        if (!Boolean.TRUE.equals(stand(id, ARMS, null))) {
+            out.add(EquipmentSlot.HAND);
+            out.add(EquipmentSlot.OFF_HAND);
+        }
+        return out;
+    }
+
     private static int lockBit(Object slot, Object type) {
         return 1 << (filterBit((EquipmentSlot) slot) + ((ArmorStand.LockType) type).ordinal() * 8);
     }
@@ -277,8 +290,8 @@ final class SpeciesCommon {
             gear(s).setItem((EquipmentSlot) a[0], (ItemStack) a[1]);
             return null;
         });
-        on(c, "getDisabledSlots", 0, (id, s, a) -> disabled(id));
-        on(c, "isSlotDisabled", 1, (id, s, a) -> disabled(id).contains((EquipmentSlot) a[0]));
+        on(c, "getDisabledSlots", 0, (id, s, a) -> closed(id));
+        on(c, "isSlotDisabled", 1, (id, s, a) -> closed(id).contains((EquipmentSlot) a[0]));
         on(c, "setDisabledSlots", 1, (id, s, a) -> {
             Set<EquipmentSlot> slots = EnumSet.noneOf(EquipmentSlot.class);
             Collections.addAll(slots, (EquipmentSlot[]) a[0]);
@@ -319,7 +332,7 @@ final class SpeciesCommon {
     private static void breeding() {
         // A mob can breed when its age is zero. Zombies and piglins never do.
         for (Class<?> c : new Class<?>[] {Ageable.class, Breedable.class}) {
-            on(c, "canBreed", 0, (id, s, a) -> !neverGrows(s) && age(id) == 0);
+            on(c, "canBreed", 0, (id, s, a) -> !neverGrows(s) && !(s instanceof SulfurCube) && age(id) == 0);
             on(c, "setBreed", 1, (id, s, a) -> {
                 if (neverGrows(s)) {
                     return null;

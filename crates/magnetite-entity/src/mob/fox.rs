@@ -183,14 +183,6 @@ impl<P> Entity<P> {
         if self.in_water || self.fox_flag(SLEEPS) {
             self.fox_sit(false);
         }
-        let sound = if self.fox_flag(SLEEPS) {
-            "minecraft:entity.fox.sleep"
-        } else {
-            "minecraft:entity.fox.ambient"
-        };
-        if self.m().sounds.ambient != sound {
-            self.m().sounds.ambient = sound.to_owned();
-        }
     }
 }
 

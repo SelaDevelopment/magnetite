@@ -575,17 +575,6 @@ impl<P> Entity<P> {
             let volume = 0.8 + 0.2 * self.rng.next_float();
             self.play_sound("minecraft:entity.breeze.whirl", volume, pitch, fx);
         }
-        let quiet = self.breeze().attack_target.is_some() && self.on_ground;
-        let ambient = if quiet {
-            ""
-        } else if self.on_ground {
-            "minecraft:entity.breeze.idle_ground"
-        } else {
-            "minecraft:entity.breeze.idle_air"
-        };
-        if self.m().sounds.ambient != ambient {
-            self.m().sounds.ambient = ambient.to_owned();
-        }
     }
 }
 

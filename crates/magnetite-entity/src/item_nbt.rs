@@ -47,6 +47,7 @@ const INTS: &[&str] = &[
     "max_damage",
     "damage",
     "repair_cost",
+    "additional_trade_cost",
     "map_id",
 ];
 /// Components that are an empty compound when saved.

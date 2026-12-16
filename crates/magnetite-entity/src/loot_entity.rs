@@ -3,7 +3,8 @@
 use crate::entity::{Body, Entity, Level};
 use crate::loot::{LootEntity, MoveFlags};
 use crate::mob::equip;
-use magnetite_data::entity_data::entity as base;
+use magnetite_data::entity_data::{entity as base, villager, zombie_villager};
+use magnetite_data::registries::VILLAGER_TYPE;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 use std::sync::OnceLock;
@@ -227,6 +228,17 @@ impl<P> Entity<P> {
             {
                 e.components.push((format!("minecraft:{id}"), v));
             }
+        }
+        let data = match short {
+            "villager" => self.meta.get(villager::DATA_VILLAGER_DATA.index),
+            "zombie_villager" => self.meta.get(zombie_villager::DATA_VILLAGER_DATA.index),
+            _ => None,
+        };
+        if let Some(MetaValue::VillagerData(d)) = data
+            && let Some(kind) = VILLAGER_TYPE.name(d.kind as u32)
+        {
+            e.components
+                .push(("minecraft:villager/variant".into(), kind.to_owned()));
         }
         if matches!(short, "slime" | "magma_cube") {
             e.cube_size = Some(m.x.size);

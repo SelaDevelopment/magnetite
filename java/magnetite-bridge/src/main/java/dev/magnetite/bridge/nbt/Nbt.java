@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -25,6 +26,13 @@ public final class Nbt {
     /** Creates an empty compound. */
     public static Map<String, Object> compound() {
         return new LinkedHashMap<>();
+    }
+
+    /** Writes a uuid the way saved entities do. */
+    public static int[] uuid(UUID id) {
+        long high = id.getMostSignificantBits();
+        long low = id.getLeastSignificantBits();
+        return new int[] {(int) (high >> 32), (int) high, (int) (low >> 32), (int) low};
     }
 
     /** Encodes a value as a nameless root tag. */

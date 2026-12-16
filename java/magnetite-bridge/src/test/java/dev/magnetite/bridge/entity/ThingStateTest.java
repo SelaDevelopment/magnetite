@@ -298,6 +298,8 @@ class ThingStateTest {
         orb.setExperience(7);
         assertEquals(7, orb.getExperience());
         assertEquals(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());
+        STATE.put(orb.getEntityId() + "/orb_reason", "CUSTOM");
+        assertEquals(ExperienceOrb.SpawnReason.CUSTOM, orb.getSpawnReason());
         Arrow arrow = thing(Arrow.class);
         arrow.setDamage(4.5);
         assertEquals(4.5, arrow.getDamage());
@@ -381,7 +383,7 @@ class ThingStateTest {
         assertEquals(17L, state(text, "text_flags"));
         assertEquals(TextDisplay.TextAlignment.RIGHT, text.getAlignment());
         text.setBackgroundColor(null);
-        assertEquals(-1L, state(text, "background"));
+        assertEquals(0x40000000L, state(text, "background"));
         assertNull(text.getBackgroundColor());
         text.setBrightness(new Display.Brightness(7, 12));
         assertEquals((long) (7 << 4 | 12 << 20), state(text, "brightness"));

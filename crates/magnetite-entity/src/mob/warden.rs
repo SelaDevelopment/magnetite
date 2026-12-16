@@ -355,6 +355,13 @@ impl<P> Entity<P> {
         }
     }
 
+    /// The sound of its anger unless it roars or digs.
+    pub(super) fn warden_ambient(&self) -> Option<&'static str> {
+        let pose = self.brain_ref()?.pose;
+        let quiet = matches!(pose, ROARING | DIGGING | EMERGING);
+        (!quiet).then(|| ambient_sound(self.active_anger()))
+    }
+
     fn voice_pitch_w(&mut self) -> f32 {
         (self.rng.next_float() - self.rng.next_float()) * 0.2 + 1.0
     }
@@ -553,16 +560,6 @@ impl<P> Entity<P> {
             let a = self.active_anger();
             self.meta
                 .set(warden::CLIENT_ANGER_LEVEL.index, MetaValue::Int(a));
-        }
-        // Ambient sounds follow the anger and stop while roaring.
-        let quiet = matches!(self.warden_brain().pose, ROARING | DIGGING | EMERGING);
-        let ambient = if quiet {
-            ""
-        } else {
-            ambient_sound(self.active_anger())
-        };
-        if self.m().sounds.ambient != ambient {
-            self.m().sounds.ambient = ambient.to_owned();
         }
     }
 

@@ -106,8 +106,10 @@ impl crate::host::GameHost {
         let id = r.int().ok_or(-1)?;
         let mode = r.int().ok_or(-1)?;
         if mode == 0 {
-            let items = crate::world_access::game(|g| g.ent(id).and_then(slots))
-                .ok_or(-2)?
+            let live = crate::world_access::game(|g| g.ent(id).map(slots)).ok_or(-2)?;
+            // An entity a plugin spawned this tick waits in the queue.
+            let items = live
+                .unwrap_or_else(|| self.edit_queued(id, |_, e| slots(e)).flatten())
                 .ok_or(-1)?;
             w.int(items.len() as i32);
             for s in &items {
@@ -118,6 +120,7 @@ impl crate::host::GameHost {
         if mode == 2 {
             let stack = parse_item(r.bytes().ok_or(-1)?);
             let done = crate::world_access::game_mut(|g| {
+                g.land_spawns(&[id]);
                 let e = g.entities.get_mut(id)?;
                 if kind(e) != "sulfur_cube" {
                     return None;
@@ -134,6 +137,11 @@ impl crate::host::GameHost {
         }
         let slot = r.int().ok_or(-1)?;
         let stack = parse_item(r.bytes().ok_or(-1)?);
+        let at = usize::try_from(slot).map_err(|_| -1)?;
+        let queued = self.edit_queued(id, |_, e| set_slot(e, at, stack.clone()).is_some());
+        if let Some(done) = queued {
+            return if done { Ok(()) } else { Err(-1) };
+        }
         let key = format!("{SLOT}{slot}");
         let v = Val::Item(stack);
         match crate::world_access::game_mut(|g| super::apply(g, id, &key, &v)) {

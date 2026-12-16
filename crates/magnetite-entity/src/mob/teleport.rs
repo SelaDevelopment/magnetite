@@ -78,7 +78,7 @@ impl<P> Entity<P> {
     }
 
     // How far a shulker is open.
-    fn peek(&self) -> i8 {
+    pub(super) fn peek(&self) -> i8 {
         match self.meta.get(shulker::DATA_PEEK_ID.index) {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,

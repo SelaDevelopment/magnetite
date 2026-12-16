@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -41,16 +42,21 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
         }
     }
 
+    // Counts the writes of every instance.
+    private static final AtomicInteger WRITES = new AtomicInteger();
+
     private final int id;
     private final Attribute attribute;
     private State state;
     private long readTick;
+    private int readWrites;
 
     MagnetiteAttributeInstance(int id, Attribute attribute, State first) {
         this.id = id;
         this.attribute = attribute;
         this.state = first;
         this.readTick = Native.currentTick();
+        this.readWrites = WRITES.get();
     }
 
     /** Maps a vanilla operation id to the Bukkit operation. */
@@ -73,18 +79,20 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
 
     private synchronized State state() {
         long tick = Native.currentTick();
-        if (tick != readTick) {
+        int writes = WRITES.get();
+        if (tick != readTick || writes != readWrites) {
             State fresh = EntityState.attributeState(id, attribute);
             if (fresh != null) {
                 state = fresh;
             }
             readTick = tick;
+            readWrites = writes;
         }
         return state;
     }
 
-    private synchronized void stale() {
-        readTick = Long.MIN_VALUE;
+    private static void stale() {
+        WRITES.incrementAndGet();
     }
 
     private String name() {
@@ -182,7 +190,7 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
     @Override
     @Deprecated(since = "26.1")
     public double getDefaultValue() {
-        return state().base();
+        return attribute.getDefaultValue();
     }
 
     @Override

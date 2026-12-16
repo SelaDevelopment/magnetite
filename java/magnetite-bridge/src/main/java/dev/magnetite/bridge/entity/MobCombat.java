@@ -1,15 +1,21 @@
 package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.Native;
+import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.world.damagesource.CombatEntry;
 import io.papermc.paper.world.damagesource.CombatTracker;
 import io.papermc.paper.world.damagesource.FallLocationType;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
+import org.bukkit.damage.DeathMessageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.tag.DamageTypeTags;
 import org.jspecify.annotations.Nullable;
 
 /** The combat tracker of a non player living entity. */
@@ -18,6 +24,10 @@ final class MobCombat {
     // Ticks after the last hit when the combat ends.
     private static final int COMBAT_RESET = 300;
     private static final int DAMAGE_RESET = 100;
+    // Damage or distance from which a fall counts.
+    private static final float SIGNIFICANT = 5.0F;
+    private static final String DESIGN_ISSUE = "MCPE-28723";
+    private static final String DESIGN = "https://bugs.mojang.com/browse/" + DESIGN_ISSUE;
 
     private final List<CombatEntry> entries = new ArrayList<>();
     private long lastDamageTime;
@@ -26,11 +36,6 @@ final class MobCombat {
     private boolean inCombat;
     private boolean takingDamage;
 
-    /** One recorded hit. */
-    private record Entry(DamageSource getDamageSource, float getDamage, @Nullable FallLocationType getFallLocationType,
-            float getFallDistance) implements CombatEntry {
-    }
-
     private static long now() {
         return Native.currentTick();
     }
@@ -38,7 +43,7 @@ final class MobCombat {
     /** Records a hit. */
     synchronized void record(LivingEntity victim, DamageSource source, float damage) {
         recheck(victim);
-        add(new Entry(source, damage, null, victim.getFallDistance()), victim);
+        add(new MagnetiteCombatEntry(source, damage, null, victim.getFallDistance()), victim);
     }
 
     private void add(CombatEntry entry, LivingEntity victim) {
@@ -90,16 +95,8 @@ final class MobCombat {
 
             @Override
             public @Nullable CombatEntry computeMostSignificantFall() {
-                // The longest fall among the hits.
                 synchronized (self) {
-                    CombatEntry best = null;
-                    for (CombatEntry e : entries) {
-                        boolean fall = e.getDamageSource().getDamageType().getKey().getKey().equals("fall");
-                        if (fall && (best == null || e.getFallDistance() > best.getFallDistance())) {
-                            best = e;
-                        }
-                    }
-                    return best;
+                    return mostSignificantFall();
                 }
             }
 
@@ -163,22 +160,83 @@ final class MobCombat {
         };
     }
 
-    private static Component name(Entity e) {
-        Component custom = e.customName();
-        return custom != null ? custom : Component.translatable(e.getType().translationKey());
+    // The fall that decides the message.
+    private @Nullable CombatEntry mostSignificantFall() {
+        CombatEntry best = null;
+        float bestFall = 0;
+        CombatEntry other = null;
+        float otherDamage = 0;
+        for (int i = 0; i < entries.size(); i++) {
+            CombatEntry entry = entries.get(i);
+            DamageType type = entry.getDamageSource().getDamageType();
+            boolean always = DamageTypeTags.ALWAYS_MOST_SIGNIFICANT_FALL.isTagged(type);
+            float distance = always ? Float.MAX_VALUE : entry.getFallDistance();
+            if ((always || DamageTypeTags.IS_FALL.isTagged(type)) && distance > bestFall) {
+                best = i > 0 ? entries.get(i - 1) : entry;
+                bestFall = distance;
+            }
+            if (entry.getFallLocationType() != null && (other == null || entry.getDamage() > otherDamage)) {
+                other = entry;
+                otherDamage = entry.getDamage();
+            }
+        }
+        if (bestFall > SIGNIFICANT && best != null) {
+            return best;
+        }
+        return otherDamage > SIGNIFICANT ? other : null;
     }
 
     // The message of the last hit.
     private synchronized Component deathMessage(LivingEntity victim) {
+        Component name = EntityNames.display(victim);
         if (entries.isEmpty()) {
-            return Component.translatable("death.attack.generic", name(victim));
+            return Component.translatable("death.attack.generic", name);
         }
-        DamageSource source = entries.get(entries.size() - 1).getDamageSource();
+        DamageSource source = entries.getLast().getDamageSource();
+        DeathMessageType kind = source.getDamageType().getDeathMessageType();
+        CombatEntry fall = mostSignificantFall();
+        if (kind == DeathMessageType.FALL_VARIANTS && fall != null) {
+            return fallMessage(name, fall, source.getCausingEntity());
+        }
         String key = "death.attack." + source.getDamageType().getTranslationKey();
-        Entity by = source.getCausingEntity();
-        if (by == null) {
-            return Component.translatable(key, name(victim));
+        if (kind == DeathMessageType.INTENTIONAL_GAME_DESIGN) {
+            Component link = Component.translatable("chat.square_brackets", Component.translatable(key + ".link"))
+                    .clickEvent(ClickEvent.openUrl(DESIGN)).hoverEvent(Component.text(DESIGN_ISSUE));
+            return Component.translatable(key + ".message", name, link);
         }
-        return Component.translatable(key + ".player", name(victim), name(by));
+        Entity by = source.getCausingEntity();
+        Entity shown = by == null ? source.getDirectEntity() : by;
+        if (shown != null) {
+            return withWeapon(key, key + ".item", name, shown, by);
+        }
+        Entity killer = victim.getKiller();
+        return killer == null ? Component.translatable(key, name)
+                : Component.translatable(key + ".player", name, EntityNames.display(killer));
+    }
+
+    private static Component fallMessage(Component name, CombatEntry fall, @Nullable Entity killer) {
+        DamageSource source = fall.getDamageSource();
+        DamageType type = source.getDamageType();
+        if (DamageTypeTags.IS_FALL.isTagged(type) || DamageTypeTags.ALWAYS_MOST_SIGNIFICANT_FALL.isTagged(type)) {
+            FallLocationType from = fall.getFallLocationType();
+            return Component.translatable(from == null ? "death.fell.accident.generic" : from.translationKey(), name);
+        }
+        Entity pusher = source.getCausingEntity();
+        if (pusher != null && !pusher.equals(killer)) {
+            return withWeapon("death.fell.assist", "death.fell.assist.item", name, pusher, pusher);
+        }
+        return killer == null ? Component.translatable("death.fell.killer", name)
+                : withWeapon("death.fell.finish", "death.fell.finish.item", name, killer, killer);
+    }
+
+    // Names the weapon of an attacker when it has a custom name.
+    private static Component withWeapon(String plain, String named, Component victim, Entity shown,
+            @Nullable Entity holder) {
+        ItemStack held = holder instanceof LivingEntity living && living.getEquipment() != null
+                ? living.getEquipment().getItemInMainHand() : ItemStack.empty();
+        Component by = EntityNames.display(shown);
+        return !held.isEmpty() && held.hasData(DataComponentTypes.CUSTOM_NAME)
+                ? Component.translatable(named, victim, by, held.displayName())
+                : Component.translatable(plain, victim, by);
     }
 }

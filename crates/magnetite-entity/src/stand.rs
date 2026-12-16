@@ -1,5 +1,6 @@
 // Armor stand equipment and the vanilla slot rules for putting items on and taking them off.
 
+use crate::attributes::Attributes;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Rng, Vec3};
@@ -42,6 +43,8 @@ pub struct StandData {
     pub fire: i32,
     /// False while a plugin keeps the stand in place.
     pub moves: bool,
+    /// Attributes that differ from the defaults.
+    pub attrs: Option<Box<Attributes>>,
 }
 
 impl StandData {
@@ -54,6 +57,7 @@ impl StandData {
             health: 20.0,
             fire: 0,
             moves: true,
+            attrs: None,
         }
     }
 }
@@ -336,6 +340,22 @@ impl<P> Entity<P> {
     /// Health of a stand.
     pub fn stand_health(&self) -> Option<f32> {
         self.stand().map(|s| s.health)
+    }
+
+    /// The most health a stand can have.
+    pub fn stand_max_health(&self) -> Option<f32> {
+        self.stand()?;
+        self.mob_attribute("max_health").map(|(_, v)| v as f32)
+    }
+
+    // Sets the health of a stand and returns what fits.
+    pub(crate) fn set_stand_health(&mut self, health: f32) -> Option<f32> {
+        let health = health.clamp(0.0, self.stand_max_health()?);
+        match self.ext_mut()? {
+            Ext::Stand(s) => s.health = health,
+            _ => return None,
+        }
+        Some(health)
     }
 
     /// True unless a plugin keeps the stand in place.

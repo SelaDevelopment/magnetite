@@ -123,8 +123,7 @@ fn golem_weathers_then_turns_to_a_statue() {
     }
     assert_eq!(g.golem_state().unwrap().next_weather_age, 0);
     assert_eq!(
-        g.golem_voice("minecraft:entity.copper_golem.hurt")
-            .as_deref(),
+        g.voice(crate::mob::voice::Voice::Hurt),
         Some("minecraft:entity.copper_golem_oxidized.hurt")
     );
     let mut statue = false;

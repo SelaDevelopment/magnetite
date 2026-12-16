@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import dev.magnetite.bridge.entity.EntityTypeFacts;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
@@ -99,14 +100,12 @@ public final class GenEntity implements InvocationHandler {
 
     /** Makes the saved data of a fresh entity. */
     static RegionStore.Saved fresh(EntityType type, Location at) {
-        Map<String, Object> data = Nbt.compound();
+        Map<String, Object> data = EntityTypeFacts.saved(type);
         data.put("id", type.getKey().toString());
         data.put("Pos", new ArrayList<>(List.of(at.getX(), at.getY(), at.getZ())));
         data.put("Rotation", new ArrayList<>(List.of(at.getYaw(), at.getPitch())));
         data.put("Motion", new ArrayList<>(List.of(0.0, 0.0, 0.0)));
-        UUID u = UUID.randomUUID();
-        data.put("UUID", new int[] {(int) (u.getMostSignificantBits() >> 32), (int) u.getMostSignificantBits(),
-                (int) (u.getLeastSignificantBits() >> 32), (int) u.getLeastSignificantBits()});
+        data.put("UUID", Nbt.uuid(UUID.randomUUID()));
         return new RegionStore.Saved(data);
     }
 

@@ -3,7 +3,6 @@
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
-use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::{Effect, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -41,6 +40,8 @@ pub(crate) struct MobRec {
     pub health: f32,
     pub max_health: f32,
     pub alive: bool,
+    /// A plugin or the world took it away.
+    pub gone: bool,
     pub living: bool,
     pub no_ai: bool,
     pub name: String,
@@ -68,9 +69,10 @@ impl MobRec {
             pos: e.pos.to_array(),
             vel: e.vel.to_array(),
             rot: [e.yaw, e.pitch],
-            health: mob.map_or(0.0, |m| m.health),
-            max_health: mob.map_or(0.0, |m| m.max_health),
+            health: mob.map_or_else(|| e.stand_health().unwrap_or(0.0), |m| m.health),
+            max_health: mob.map_or_else(|| e.stand_max_health().unwrap_or(0.0), |m| m.max_health),
             alive: e.is_alive(),
+            gone: e.removed,
             living: mob.is_some(),
             no_ai: mob.is_some_and(|m| m.x.no_ai),
             name,
@@ -84,7 +86,18 @@ impl MobRec {
             age: e.age as i32,
             // Armor stands keep their own fire ticks.
             fire: mob.map_or_else(|| e.stand_fire().unwrap_or(0), |m| m.x.fire_ticks),
-            equip: mob.map_or_else(Vec::new, |m| m.x.equip.slots.to_vec()),
+            equip: mob.map_or_else(
+                || e.stand_slots(true).into_iter().map(|(_, s)| s).collect(),
+                |m| {
+                    let eq = &m.x.equip;
+                    // The body and saddle slots come last.
+                    eq.slots
+                        .iter()
+                        .chain([&eq.body, &eq.saddle])
+                        .cloned()
+                        .collect()
+                },
+            ),
         }
     }
 
@@ -133,6 +146,10 @@ impl From<HashMap<i32, MobRec>> for Mirror {
 }
 
 impl Mirror {
+    pub fn get_mut(&mut self, id: i32) -> Option<&mut MobRec> {
+        self.recs.get_mut(&id)
+    }
+
     pub fn insert(&mut self, id: i32, rec: MobRec) {
         if let Some(ids) = &mut self.ids {
             ids.insert(rec.uuid, id);
@@ -202,7 +219,8 @@ impl crate::host::GameHost {
     pub(crate) fn mob_list(&self, dim: u8, w: &mut WireWriter) {
         self.refresh_mobs();
         let ops = self.ops.lock();
-        let mut recs: Vec<&MobRec> = ops.mobs.recs.values().filter(|m| m.dim == dim).collect();
+        let here = |m: &&MobRec| m.dim == dim && !m.gone;
+        let mut recs: Vec<&MobRec> = ops.mobs.recs.values().filter(here).collect();
         recs.sort_by_key(|m| m.id);
         w.int(recs.len() as i32);
         for m in recs {
@@ -224,65 +242,6 @@ impl crate::host::GameHost {
             None => ops.mobs.get(id),
         };
         rec.ok_or(-1)?.write(w);
-        Ok(())
-    }
-
-    /// Spawns an entity of a type from optional saved data and returns its record at once.
-    pub(crate) fn mob_spawn(
-        &self,
-        dim: u8,
-        r: &mut WireReader<'_>,
-        w: &mut WireWriter,
-    ) -> Result<(), i32> {
-        let kind = r.str().ok_or(-1)?.to_owned();
-        let pos = [
-            r.double().ok_or(-1)?,
-            r.double().ok_or(-1)?,
-            r.double().ok_or(-1)?,
-        ];
-        // Saved data may follow.
-        let tag = match r.bytes() {
-            Some([]) => Default::default(),
-            Some(mut b) => match magnetite_nbt::read_network(&mut b) {
-                Ok(Some(magnetite_nbt::Tag::Compound(c))) => c,
-                _ => return Err(-1),
-            },
-            None => Default::default(),
-        };
-        let id = self.entity_ids.fetch_add(1, Ordering::Relaxed);
-        let mut e: GameEntity = magnetite_entity::spawned(
-            magnetite_entity::nbt::entity_from_nbt(&kind, Vec3::from_array(pos), &tag, id)
-                .ok_or(-1)?,
-        );
-        e.dim = dim;
-        e.birth = Birth {
-            reason: match r.str() {
-                Some(name) => SpawnReason::by_name(name).unwrap_or_default(),
-                None => SpawnReason::Custom,
-            },
-            ..Birth::default()
-        };
-        // A fresh mob rolls its gear before the plugin can change it.
-        e.finalize_equipment(crate::survival::rules::difficulty());
-        let rec = MobRec::of(&e);
-        rec.write(w);
-        // Passengers load after their vehicle and ride it at once.
-        let tags: Vec<magnetite_nbt::Compound> = match tag.get("Passengers") {
-            Some(magnetite_nbt::Tag::List(l)) => {
-                l.iter().filter_map(|t| t.as_compound().cloned()).collect()
-            }
-            _ => Vec::new(),
-        };
-        let mut ops = self.ops.lock();
-        ops.mobs.insert(id, rec);
-        ops.pending.push(Pending::Spawn(dim, Box::new(e)));
-        if !tags.is_empty() {
-            ops.pending.push(Pending::Riders {
-                dim,
-                vehicle: id,
-                tags,
-            });
-        }
         Ok(())
     }
 
@@ -313,6 +272,7 @@ impl crate::host::GameHost {
             }
             write::REMOVE => {
                 rec.alive = false;
+                rec.gone = true;
                 MobWrite::Remove
             }
             write::TELEPORT => {
@@ -469,6 +429,18 @@ impl Game {
                 self.kill(id);
             }
             MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id)]),
+            MobWrite::Equip(slot, stack)
+                if self
+                    .entities
+                    .get(id)
+                    .is_some_and(|e| e.stand_health().is_some()) =>
+            {
+                let mut fx = Vec::new();
+                if let Some(e) = self.entities.get_mut(id) {
+                    e.stand_put(slot, stack, &mut fx);
+                }
+                self.apply_effects(fx);
+            }
             MobWrite::Teleport(dim, pos, rot) => self.teleport_mob(id, dim, pos, rot),
             MobWrite::Age(age) => {
                 let drops = self

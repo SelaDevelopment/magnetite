@@ -64,7 +64,8 @@ fn effect(name: &str, duration: i32) -> Option<EffectSpec> {
 }
 
 impl<P> Entity<P> {
-    fn caster(&mut self) -> &mut CasterState {
+    /// Spell and life state of a caster or vex.
+    pub fn caster(&mut self) -> &mut CasterState {
         self.m()
             .x
             .caster

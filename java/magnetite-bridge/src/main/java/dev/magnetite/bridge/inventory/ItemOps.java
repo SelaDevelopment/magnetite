@@ -82,7 +82,7 @@ public final class ItemOps {
     }
 
     /** NBT text as a value. */
-    static Object parseSnbt(String text) {
+    public static Object parseSnbt(String text) {
         HostCall.Result r = call(new Wire.Writer().i32(PARSE_SNBT).text(text));
         if (!r.ok()) {
             throw new IllegalArgumentException("Not NBT text, " + text);

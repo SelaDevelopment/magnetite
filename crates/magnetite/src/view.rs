@@ -708,6 +708,15 @@ impl View {
         self.tracked.keys().copied()
     }
 
+    /// True when an entity at a position is in range of the player.
+    pub fn reaches(&self, me: Vec3, at: Vec3, kind: &EntityTypeInfo, percent: i32) -> bool {
+        let range = kind.client_tracking_range * 16 * percent / 100;
+        let range = f64::from(range.min(self.view_distance * 16));
+        let (dx, dz) = (at.x - me.x, at.z - me.z);
+        let chunk = ChunkPos::new((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
+        self.has_chunk(chunk) && dx * dx + dz * dz <= range * range
+    }
+
     /// True when the client tracks this entity.
     pub fn tracks(&self, id: i32) -> bool {
         self.tracked.contains_key(&id)

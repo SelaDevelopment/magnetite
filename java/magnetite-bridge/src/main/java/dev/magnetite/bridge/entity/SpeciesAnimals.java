@@ -43,6 +43,7 @@ import org.bukkit.entity.Camel;
 import org.bukkit.entity.Cat;
 import org.bukkit.entity.ChestedHorse;
 import org.bukkit.entity.Chicken;
+import org.bukkit.entity.Cod;
 import org.bukkit.entity.CopperGolem;
 import org.bukkit.entity.Cow;
 import org.bukkit.entity.Dolphin;
@@ -83,6 +84,11 @@ final class SpeciesAnimals {
     private static final int[] RABBITS = {0, 1, 2, 3, 4, 5, 99};
 
     private SpeciesAnimals() {
+    }
+
+    // Llamas are tamed with fewer tries.
+    private static long maxDomestication(int id, Object self) {
+        return num(id, "max_domestication", self instanceof Llama ? 30 : 100);
     }
 
     static void register() {
@@ -158,14 +164,14 @@ final class SpeciesAnimals {
         on(h, "getDomestication", 0, (id, s, a) -> num(id, "domestication", 0));
         on(h, "setDomestication", 1, (id, s, a) -> {
             int value = (Integer) a[0];
-            long max = num(id, "max_domestication", 100);
+            long max = maxDomestication(id, s);
             if (value < 0 || value > max) {
                 throw new IllegalArgumentException("Domestication level (" + value
                         + ") must be between 0 and max domestication level (" + max + ") (inclusive)");
             }
             return put(id, "domestication", value);
         });
-        on(h, "getMaxDomestication", 0, (id, s, a) -> num(id, "max_domestication", 100));
+        on(h, "getMaxDomestication", 0, (id, s, a) -> maxDomestication(id, s));
         on(h, "setMaxDomestication", 1, (id, s, a) -> {
             if ((Integer) a[0] <= 0) {
                 throw new IllegalArgumentException("Max domestication (" + a[0] + ") must be greater than zero");
@@ -481,7 +487,11 @@ final class SpeciesAnimals {
         named(Salmon.class, "getVariant", "setVariant", "variant", Salmon.Variant.class);
         // Schools are links that no save keeps.
         Class<?> f = SchoolableFish.class;
-        on(f, "getMaxSchoolSize", 0, (id, s, a) -> s instanceof Salmon ? 5 : 4);
+        on(f, "getMaxSchoolSize", 0, (id, s, a) -> switch (s) {
+            case Salmon _ -> 5;
+            case Cod _, TropicalFish _ -> 8;
+            default -> 4;
+        });
         on(f, "getSchoolSize", 0, (id, s, a) -> local(id, "school_size", 1));
         on(f, "getSchoolLeader", 0, (id, s, a) -> {
             Object leader = local(id, "school_leader", -1);

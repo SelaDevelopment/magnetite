@@ -3,14 +3,21 @@ package dev.magnetite.bridge.inventory;
 import java.util.Map;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
+import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** Names that depend on what an item holds. */
-final class ItemNames {
+public final class ItemNames {
 
     private static final Set<String> POTIONS = Set.of("potion", "splash_potion", "lingering_potion", "tipped_arrow");
 
     private ItemNames() {
+    }
+
+    /** Returns the name of an item without its custom name. */
+    public static Component of(ItemStack stack) {
+        return ItemCodec.unwrap(stack) instanceof MagnetiteItemStack own ? own.itemName()
+                : Component.translatable(stack.translationKey());
     }
 
     /** Returns the name that the components of an item give it. */
