@@ -5,6 +5,7 @@ import dev.magnetite.bridge.server.MagnetiteServer;
 import java.io.File;
 import net.minecraft.server.dedicated.DedicatedServer;
 import org.bukkit.command.SimpleCommandMap;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
 import org.jspecify.annotations.Nullable;
 
@@ -40,6 +41,13 @@ public final class CraftServer extends MagnetiteServer {
     public void startConsole() {
         if (console == null) {
             console = new DedicatedServer(this);
+        }
+    }
+
+    /** Sends every player its command list. */
+    public void syncCommands() {
+        for (Player player : getOnlinePlayers()) {
+            player.updateCommands();
         }
     }
 

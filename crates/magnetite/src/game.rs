@@ -299,8 +299,15 @@ impl Game {
         let mut atlas = None;
         let mut maps_water = None;
         let mut worlds = crate::worlds::Worlds::default();
+        let wanted = |env| match env {
+            crate::worlds::Env::Nether => config.worlds.nether,
+            crate::worlds::Env::End => config.worlds.end,
+            _ => true,
+        };
         for d in crate::worlds::vanilla(&config, world.seed, config.hardcore) {
-            worlds.insert(d);
+            if wanted(d.env) {
+                worlds.insert(d);
+            }
         }
         if !store.existed {
             let available: Vec<String> =

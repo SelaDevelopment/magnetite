@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -134,6 +135,7 @@ import org.bukkit.conversations.ConversationContext;
 import org.bukkit.conversations.ConversationFactory;
 import org.bukkit.conversations.Prompt;
 import org.bukkit.conversations.StringPrompt;
+import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.SpawnCategory;
@@ -170,6 +172,7 @@ import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.permissions.PermissionDefault;
+import org.bukkit.plugin.InvalidPluginException;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.SimplePluginManager;
@@ -543,6 +546,12 @@ class BridgeHarnessTest {
             return null;
         });
         assertEquals(refreshes + 1, FakeRust.COMMAND_REFRESHES.get(), "updateCommands asks Rust for a new tree");
+        onServer(() -> {
+            CraftServer.class.getDeclaredMethod("syncCommands").invoke(Bukkit.getServer());
+            return null;
+        });
+        long everyone = FakeRust.COMMAND_REFRESHES.get() - refreshes - 1;
+        assertEquals(Bukkit.getOnlinePlayers().size(), everyone, "every player gets its commands again");
 
         FakeRust.PLAYERS.remove(kai);
         FakeRust.PLAYERS.remove(eve);
@@ -1691,6 +1700,37 @@ class BridgeHarnessTest {
                 ((SimplePluginManager) Bukkit.getPluginManager()).paperPluginManager;
         assertTrue(manager.isAdapter(adapter));
         assertFalse(manager.isAdapter(base));
+    }
+
+    @Test
+    @Order(13)
+    void aPluginTakenOffTheServersListLoadsAgain() throws Exception {
+        Plugin old = Bukkit.getPluginManager().getPlugin("ExtAdapter");
+        assertNotNull(old);
+        Path jar = Path.of("build", "harness", "adapters", "ext-adapter.jar").toAbsolutePath();
+        Plugin fresh = onServer(() -> {
+            PluginManager manager = Bukkit.getPluginManager();
+            assertThrows(InvalidPluginException.class, () -> manager.loadPlugin(jar.toFile()));
+            manager.disablePlugin(old);
+            ((List<?>) listOf(manager, "plugins")).removeIf(p -> p == old);
+            ((Map<?, ?>) listOf(manager, "lookupNames")).remove("ExtAdapter");
+            assertNull(manager.getPlugin("ExtAdapter"));
+            assertFalse(List.of(manager.getPlugins()).contains(old));
+            Plugin loaded = manager.loadPlugin(jar.toFile());
+            assertNotNull(loaded);
+            manager.enablePlugin(loaded);
+            return loaded;
+        });
+        assertNotSame(old, fresh);
+        assertNotSame(old.getClass(), fresh.getClass(), "the classes load again");
+        assertTrue(fresh.isEnabled());
+        assertSame(fresh, Bukkit.getPluginManager().getPlugin("ExtAdapter"));
+    }
+
+    private static Object listOf(PluginManager manager, String name) throws ReflectiveOperationException {
+        Field field = manager.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(manager);
     }
 
     @Test

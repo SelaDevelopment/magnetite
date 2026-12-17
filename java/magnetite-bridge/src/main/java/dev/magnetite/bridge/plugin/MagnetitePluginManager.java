@@ -88,6 +88,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
     private final List<Loaded> plugins = new CopyOnWriteArrayList<>();
     private final Map<String, Loaded> lookup = new ConcurrentHashMap<>();
     private final Map<Plugin, Loaded> byPlugin = new ConcurrentHashMap<>();
+    private final PluginLists lists;
     private final List<MagnetitePluginClassLoader> loaders = new CopyOnWriteArrayList<>();
     private final Map<String, MagnetitePluginClassLoader> loaderNames = new ConcurrentHashMap<>();
     private final AtomicInteger loaderGeneration = new AtomicInteger();
@@ -119,6 +120,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         this.logger = logger;
         this.defaultPermissions = new PermissionRegistry(front);
         this.permissions = defaultPermissions;
+        this.lists = new PluginLists(front);
     }
 
     private static String key(String name) {
@@ -180,6 +182,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
 
     @Override
     public Plugin[] loadPlugins(File[] files) {
+        dropRemoved();
         PluginScanner scanner = new PluginScanner(logger);
         List<PluginScanner.Candidate> read = scanner.read(files);
         // Paper plugins bootstrap first.
@@ -233,10 +236,30 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         loaderGeneration.incrementAndGet();
     }
 
-    private void discard(MagnetitePluginClassLoader loader) {
+    private void hide(MagnetitePluginClassLoader loader) {
         loaders.remove(loader);
         loaderNames.values().removeIf(l -> l == loader);
         loaderGeneration.incrementAndGet();
+    }
+
+    // Forgets the plugins another plugin took off the server's list.
+    private void dropRemoved() {
+        if (lists.size() == plugins.size()) {
+            return;
+        }
+        for (Loaded loaded : plugins) {
+            if (!lists.holds(loaded.plugin())) {
+                plugins.remove(loaded);
+                byPlugin.remove(loaded.plugin());
+                lookup.values().removeIf(l -> l == loaded);
+                lists.remove(loaded.plugin());
+                hide(loaded.loader());
+            }
+        }
+    }
+
+    private void discard(MagnetitePluginClassLoader loader) {
+        hide(loader);
         try {
             loader.close();
         } catch (IOException ignored) {
@@ -363,6 +386,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                 throw new InvalidPluginException("Main class " + description.getMain() + " was not created by its class loader");
             }
             Loaded loaded = new Loaded(plugin, loader, candidate.folia());
+            lists.add(plugin);
             plugins.add(loaded);
             byPlugin.put(plugin, loaded);
             lookup.put(key(name), loaded);
@@ -492,6 +516,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             }
         }
         plugins.clear();
+        lists.clear();
         loaders.clear();
         loaderNames.clear();
         loaderGeneration.incrementAndGet();
@@ -505,12 +530,14 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
 
     @Override
     public @Nullable Plugin getPlugin(String name) {
+        dropRemoved();
         Loaded loaded = lookup.get(key(name.replace(' ', '_')));
         return loaded == null ? null : loaded.plugin();
     }
 
     @Override
     public Plugin[] getPlugins() {
+        dropRemoved();
         List<Plugin> out = new ArrayList<>(plugins.size());
         for (Loaded loaded : plugins) {
             out.add(loaded.plugin());
@@ -526,6 +553,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
 
     @Override
     public boolean isPluginEnabled(@Nullable Plugin plugin) {
+        dropRemoved();
         return plugin != null && byPlugin.containsKey(plugin) && plugin.isEnabled();
     }
 

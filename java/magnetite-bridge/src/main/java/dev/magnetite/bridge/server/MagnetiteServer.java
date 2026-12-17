@@ -274,6 +274,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private volatile int reloadCount;
     // Worlds appear only after STARTUP plugins are enabled.
     private volatile boolean worldsLoaded;
+    private volatile boolean netherEnabled = true;
+    private volatile boolean endEnabled = true;
     private volatile int maxPlayers;
     private volatile boolean stopping;
     private final LiveSettings live;
@@ -382,6 +384,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             logger.log(Level.WARNING, "Could not initialize GameRule", e);
         }
         worldsLoaded = true;
+        netherEnabled = worldMap.containsKey(1);
+        endEnabled = worldMap.containsKey(2);
         File bukkitYml = new File(worldContainer, "bukkit.yml");
         for (World w : worlds()) {
             // Bukkit.yml may name a plugin generator for the worlds that load at startup.
@@ -1385,12 +1389,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public boolean getAllowEnd() {
-        return true;
+        return endEnabled;
     }
 
     @Override
     public boolean getAllowNether() {
-        return config.bool("allow-nether", true);
+        return netherEnabled;
     }
 
     @Override

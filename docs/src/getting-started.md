@@ -125,6 +125,10 @@ jvm_args = ["-Xmx2G", "-XX:+UseZGC"]
 [commands]
 ping = true
 
+[worlds]
+nether = true
+end = true
+
 [loot]
 auto_replenish = false
 refresh_min = "12h"
@@ -156,6 +160,7 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | libraries_dir | libraries | Bridge jars |
 | jvm_args | Xmx2G, ZGC | JVM options |
 | commands.ping | true | Offer /ping to every player |
+| worlds.nether, worlds.end | true | The server has the Nether and the End. Portals to a world that is off do nothing |
 | loot.auto_replenish | false | Chests and other containers with a loot table fill again after a while |
 | loot.refresh_min, loot.refresh_max | 12h, 2d | Shortest and longest wait for a refill, with s, m, h or d |
 | loot.max_refills | -1 | Most fills of one container, -1 for no limit |

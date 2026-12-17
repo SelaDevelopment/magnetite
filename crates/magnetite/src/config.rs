@@ -85,6 +85,8 @@ pub struct Config {
     pub commands: CommandSettings,
     /// Refills of loot containers.
     pub loot: LootSettings,
+    /// Vanilla worlds that can stay away.
+    pub worlds: WorldSettings,
     /// Packets per second before a player is kicked.
     #[serde(skip)]
     pub rate_limit: u32,
@@ -261,6 +263,25 @@ impl Default for CommandSettings {
     }
 }
 
+/// The worlds table of magnetite.toml.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct WorldSettings {
+    /// The server has the Nether.
+    pub nether: bool,
+    /// The server has the End.
+    pub end: bool,
+}
+
+impl Default for WorldSettings {
+    fn default() -> Self {
+        Self {
+            nether: true,
+            end: true,
+        }
+    }
+}
+
 /// The loot table of magnetite.toml.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -428,6 +449,7 @@ impl Default for Config {
             proxy: ProxySettings::default(),
             commands: CommandSettings::default(),
             loot: LootSettings::default(),
+            worlds: WorldSettings::default(),
             rate_limit: 0,
             prevent_proxy_connections: false,
             enable_status: true,
@@ -496,6 +518,11 @@ jvm_args = ["-Xmx2G", "-XX:+UseZGC"]
 [commands]
 # /ping shows a player's latency
 ping = true
+
+# The server runs without the Nether or the End when they are off
+[worlds]
+nether = true
+end = true
 
 # Chests and other containers with a loot table can fill again after a while.
 # Times are a number with s, m, h or d
@@ -892,6 +919,18 @@ ping = false
         )
         .unwrap();
         assert!(!off.commands.ping);
+    }
+
+    #[test]
+    fn the_worlds_table_turns_vanilla_worlds_off() {
+        let of = |text: &str| {
+            let w = toml::from_str::<Config>(text).unwrap().worlds;
+            (w.nether, w.end)
+        };
+        assert_eq!(of(""), (true, true));
+        assert_eq!(of(TEMPLATE), (true, true));
+        assert_eq!(of("[worlds]\nnether = false\n"), (false, true));
+        assert_eq!(of("[worlds]\nend = false\n"), (true, false));
     }
 
     #[test]

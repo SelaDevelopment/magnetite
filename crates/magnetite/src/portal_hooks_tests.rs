@@ -168,3 +168,28 @@ fn a_nether_portal_is_only_built_when_plugins_allow_it() {
         "{pos:?}"
     );
 }
+
+#[test]
+fn portals_to_worlds_that_are_off_do_nothing() {
+    let mut s = TestServer::with_config("portal-off", |c| {
+        c.worlds.nether = false;
+        c.worlds.end = false;
+    });
+    assert_eq!(s.game.world_keys(), ["minecraft:overworld"]);
+    s.join(0, 1, false);
+    s.tick();
+    let id = *s.game.views.keys().next().expect("a player");
+    let at = beside(&mut s, id);
+    let pos = [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5];
+    let cow = s.game.summon("minecraft:cow", pos).expect("a cow");
+    for portal in ["minecraft:end_portal", "minecraft:nether_portal"] {
+        put(&mut s, at, portal, &[]);
+        s.tick();
+        s.tick();
+        assert_eq!(s.game.entities.get(cow).map(|e| e.dim), Some(OVERWORLD));
+    }
+    let (_, said) = s
+        .game
+        .run_console_capture("execute in the_nether run say hi");
+    assert!(said.contains("Unknown dimension"), "{said}");
+}
