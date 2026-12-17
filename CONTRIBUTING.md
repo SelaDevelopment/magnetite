@@ -11,7 +11,7 @@ Please read this before opening a pull request.
 ## Setup
 
 1. Install Rust 1.95, JDK 25 and Gradle 9.
-2. Download the Minecraft 26.4 server jar from minecraft.net.
+2. Download the Minecraft 26.4.1 server jar from minecraft.net.
 3. Generate the vanilla data with `cargo xtask extract --jar path/to/server.jar`.
 4. Generate the vanilla comparison files with `cargo xtask fixtures`. The tests that need them skip without them, but CI runs them.
 5. Optionally run `cargo xtask decompile` for a local reference source.

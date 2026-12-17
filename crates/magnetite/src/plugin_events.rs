@@ -616,19 +616,27 @@ thread_local! {
     static RELATIVE: Cell<i32> = const { Cell::new(0) };
 }
 
-/// Marks the axes a command moves its targets along.
-pub(crate) fn relative_axes(axes: [bool; 3]) {
-    let bits = (0..3).map(|i| i32::from(axes[i]) * (0b10_0001 << i)).sum();
-    RELATIVE.with(|r| r.set(bits));
+/// Marks the axes a command moves its targets along and the turns it makes.
+pub(crate) fn relative_axes(axes: [bool; 3], turns: [bool; 2]) {
+    let moves: i32 = (0..3).map(|i| i32::from(axes[i]) * (0b10_0001 << i)).sum();
+    let turned: i32 = (0..2).map(|i| i32::from(turns[i]) * (0b1000 << i)).sum();
+    RELATIVE.with(|r| r.set(moves | turned));
+}
+
+/// Bits of the position packet for what a command moves along.
+pub(crate) fn relative_bits() -> i32 {
+    RELATIVE.with(Cell::get)
 }
 
 // What a teleport keeps of the player as bits of the position packet.
 fn kept(cause: i32, same_world: bool) -> i32 {
     const SPEED: i32 = 0b1_1110_0000;
+    // The API has no flags for turns.
+    const PLACE: i32 = 0b111;
     match cause {
         cause::NETHER_PORTAL | cause::END_PORTAL | cause::DISMOUNT => SPEED,
-        cause::COMMAND if same_world => RELATIVE.with(Cell::get),
-        cause::COMMAND => RELATIVE.with(Cell::get) & SPEED,
+        cause::COMMAND if same_world => relative_bits() & (PLACE | SPEED),
+        cause::COMMAND => relative_bits() & SPEED,
         _ => 0,
     }
 }

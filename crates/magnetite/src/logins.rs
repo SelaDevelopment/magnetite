@@ -468,6 +468,23 @@ impl ConnectionHook for Hook {
         read_place(&mut WireReader::new(&answer)).filter(|p| *p != place)
     }
 
+    fn hears_messages(&self, connection: i32) -> bool {
+        // Connections plugins hold on to show the channels and the brand.
+        self.bridge.has(EventKind::PluginMessage) || self.host.met.lock().contains(&connection)
+    }
+
+    fn message(&self, connection: &Configuring, channel: &str, data: &[u8]) {
+        self.host.meet(connection.caller.id);
+        let mut w = WireWriter::new();
+        w.int(connection.caller.id).int(4);
+        write_configuring(&mut w, connection);
+        w.str(channel).bytes(data);
+        let told = w.finish();
+        self.host.on_server(move |_| {
+            crate::plugin_events::fire_payload(ev::CONFIGURE_ANSWER, &told);
+        });
+    }
+
     fn answer(&self, connection: i32, answer: Answer) {
         if !self.host.met.lock().contains(&connection) {
             return;

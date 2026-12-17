@@ -197,7 +197,7 @@ pub(crate) enum MobWrite {
     Target(i32),
     Equip(usize, ItemStack, Put),
     Remove,
-    Teleport(u8, [f64; 3], [f32; 2]),
+    Teleport(u8, [f64; 3], [f32; 2], i32),
     Name(String, bool),
     Ai(bool),
     Velocity([f64; 3]),
@@ -219,7 +219,7 @@ impl MobWrite {
                 }
             }
             Self::Remove => (rec.alive, rec.gone) = (false, true),
-            Self::Teleport(dim, pos, rot) => (rec.dim, rec.pos, rec.rot) = (*dim, *pos, *rot),
+            Self::Teleport(dim, pos, rot, _) => (rec.dim, rec.pos, rec.rot) = (*dim, *pos, *rot),
             Self::Name(json, visible) => {
                 rec.name.clone_from(json);
                 rec.name_visible = *visible;
@@ -417,7 +417,8 @@ impl crate::host::GameHost {
                     *v = r.double().ok_or(-1)?;
                 }
                 let [x, y, z, yaw, pitch] = at;
-                MobWrite::Teleport(world, [x, y, z], [yaw as f32, pitch as f32])
+                let rot = [yaw as f32, pitch as f32];
+                MobWrite::Teleport(world, [x, y, z], rot, r.int().ok_or(-1)?)
             }
             write::NAME => {
                 let json = r.str().ok_or(-1)?.to_owned();
@@ -468,7 +469,7 @@ fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
             e.removed = true;
             return Some(w);
         }
-        MobWrite::Teleport(to, pos, rot) if to == dim => {
+        MobWrite::Teleport(to, pos, rot, _) if to == dim => {
             e.pos = Vec3::from_array(pos);
             e.old_pos = e.pos;
             [e.yaw, e.pitch] = rot;
@@ -584,7 +585,7 @@ impl Game {
                 }
                 self.apply_effects(fx);
             }
-            MobWrite::Teleport(dim, pos, rot) => self.teleport_mob(id, dim, pos, rot),
+            MobWrite::Teleport(dim, pos, rot, keep) => self.teleport_mob(id, (dim, pos, rot), keep),
             MobWrite::Age(age) => {
                 let drops = self
                     .world
@@ -607,13 +608,14 @@ impl Game {
         }
     }
 
-    fn teleport_mob(&mut self, id: i32, dim: u8, pos: [f64; 3], rot: [f32; 2]) {
+    // The relative flags name what the entity keeps of its speed.
+    fn teleport_mob(&mut self, id: i32, (dim, pos, rot): (u8, [f64; 3], [f32; 2]), keep: i32) {
         let from = self.dim_of(id);
         if let Some(e) = self.entities.get_mut(id) {
-            e.vel = Vec3::ZERO;
+            e.vel = crate::game::kept_speed(e, rot, keep);
         }
         if from == dim {
-            self.with_dim(dim, |g| g.move_entity(id, pos, Some(rot)));
+            self.with_dim(dim, |g| g.move_entity_keeping(id, pos, Some(rot), keep));
             return;
         }
         crate::vehicles::unseat(self, id);

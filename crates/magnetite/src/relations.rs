@@ -114,14 +114,16 @@ impl Game {
     }
 
     // Entity.getControllingPassenger with the boat and mob rules.
-    fn controller_of(&self, e: &GameEntity) -> Option<i32> {
+    pub(crate) fn controller_of(&self, e: &GameEntity) -> Option<i32> {
         let first = *e.passengers.first()?;
         let f = self.ent(first)?;
         match &e.body {
             Body::Thing(_) if matches!(e.ext(), Some(Ext::Boat(_))) => {
                 f.is_player().then_some(first)
             }
-            // Magnetite keeps no saddle or harness.
+            Body::Mob(_) if f.is_player() => e
+                .steered_by_rider(&crate::mounts::held_items(f))
+                .then_some(first),
             Body::Mob(m) => (!m.x.no_ai && f.mob().is_some() && steers(f)).then_some(first),
             _ => None,
         }

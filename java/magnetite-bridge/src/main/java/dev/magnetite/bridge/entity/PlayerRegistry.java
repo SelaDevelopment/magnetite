@@ -60,6 +60,7 @@ public final class PlayerRegistry {
         accounts.join(uuid, name);
         MagnetitePlayer player = new MagnetitePlayer(server, world, id, name, uuid, tick.getAsLong(), accounts, metadata);
         PlayerChannels.bind(player, id, uuid);
+        player.startChannels();
         byId.put(id, player);
         byUuid.put(uuid, player);
         ordered.add(player);

@@ -33,9 +33,9 @@ mdbook serve docs --open
 
 | | |
 |---|---|
-| Minecraft | 26.4 |
-| Protocol | 778 |
-| Data version | 5136 |
+| Minecraft | 26.4.1 |
+| Protocol | 779 |
+| Data version | 5141 |
 | Rust toolchain | 1.95 |
 | JDK | 25 |
 | API revision | 3 |

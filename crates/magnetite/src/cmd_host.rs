@@ -9,7 +9,7 @@ use magnetite_entity::{Body, Vec3, spawned};
 use magnetite_entity::{item_from_nbt, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
-use magnetite_world::ChunkPos;
+use magnetite_world::{ChunkPos, height};
 
 // Owner of the slots of a command holder.
 fn owner_of(holder: &SlotHolder) -> magnetite_entity::slot_source::SlotOwner {
@@ -30,14 +30,14 @@ fn single_slot(name: &str) -> Option<i32> {
 /// Height of a heightmap in a column of a chunk.
 pub(crate) fn column_height(chunk: &magnetite_world::Chunk, map: &str, x: i32, z: i32) -> i32 {
     let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-    let bit: u8 = match map {
-        "world_surface" | "world_surface_wg" => 1,
-        "ocean_floor" | "ocean_floor_wg" => 2,
-        "motion_blocking" => 4,
-        "motion_blocking_no_leaves" => 8,
+    let bit = match map {
+        "world_surface" | "world_surface_wg" => height::SURFACE,
+        "ocean_floor" | "ocean_floor_wg" => height::FLOOR,
+        "motion_blocking" => height::MOTION,
+        "motion_blocking_no_leaves" => height::NO_LEAVES,
         _ => 0,
     };
-    let flags = crate::host_world::heightmap_flags();
+    let flags = magnetite_world::heightmap_flags();
     let hit = |state: u32| flags[state as usize] & bit != 0;
     let bottom = chunk.min_y();
     for (si, s) in chunk.sections.iter().enumerate().rev() {
@@ -717,7 +717,6 @@ impl Game {
             return;
         };
         let Some(i) = index_of(key) else {
-            tracing::warn!("Received request to set unknown game rule: {key}");
             return;
         };
         let Some(value) = GameRules::parse(i, raw) else {
@@ -760,10 +759,13 @@ pub(crate) fn rule_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, id: i
     match id {
         sb::SET_GAME_RULE => {
             if let Ok(p) = SetGameRule::decode(&mut &body[..]) {
-                for (k, v) in p.entries.into_iter().take(256) {
-                    ctx.shared
-                        .commands
-                        .push((ctx.id, format!("\u{1}setrule {k} {v}")));
+                let rules = &magnetite_data::registries::GAME_RULE;
+                for c in p.entries {
+                    let rule = u32::try_from(c.rule).ok();
+                    if let Some(k) = rule.and_then(|r| rules.name(r)) {
+                        let line = format!("\u{1}setrule {k} {}", c.value);
+                        ctx.shared.commands.push((ctx.id, line));
+                    }
                 }
             }
         }

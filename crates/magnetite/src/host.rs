@@ -666,6 +666,14 @@ impl magnetite_jvm::Host for GameHost {
             0 => Some(p.locale.lock().clone()),
             1 => Some(p.link.brand.lock().clone()),
             2 => Some(p.link.virtual_host.clone()),
+            12 => Some(
+                p.link
+                    .channels
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\0"),
+            ),
             11 => Some(self.refused.lock().get(&p.link.connection)?.told()),
             _ => client_option(p.options.lock().as_ref()?, kind),
         }

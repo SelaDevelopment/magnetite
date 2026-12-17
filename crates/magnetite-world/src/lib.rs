@@ -5,9 +5,10 @@ mod light;
 mod palette;
 
 pub use biomes::{BiomeUpscaler, ColumnBiomes, biome_index};
+pub use chunk::height;
 pub use chunk::{
-    BlockEntity, Chunk, ChunkCell, ChunkMeta, ChunkPos, ScheduledTick, Section, is_border_sample,
-    local_key,
+    BlockEntity, Chunk, ChunkCell, ChunkMeta, ChunkPos, ScheduledTick, Section, heightmap_flags,
+    is_border_sample, local_key,
 };
 pub use flat::FlatGenerator;
 pub use light::{ChunkLight, Layers, Nibbles};

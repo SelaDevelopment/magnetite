@@ -1,6 +1,6 @@
 # Storage
 
-Magnetite reads and writes the vanilla 26.4 world format, data version 5136. Worlds move between Magnetite and vanilla or Paper 26.4 without conversion.
+Magnetite reads and writes the vanilla 26.4.1 world format, data version 5141. Worlds move between Magnetite and vanilla or Paper 26.4.1 without conversion.
 
 ## Layout
 
@@ -63,7 +63,7 @@ Blocks that need a shape update or a fluid tick after generation are saved in th
 
 ## Older worlds
 
-Worlds from 26.3 open directly. Magnetite applies the 26.4 chunk fixes as it reads each chunk: the biome move, the blending data and the fluid renames. Older status names and light from older light engines are fixed too. It rebuilds per block biomes from the saved noise biomes the way vanilla does, and writes the chunk back in the 26.4 layout on the next save.
+Worlds from 26.3 and 26.4 open directly. Magnetite applies the 26.4 chunk fixes as it reads each chunk: the biome move, the blending data and the fluid renames. Older status names and light from older light engines are fixed too. It rebuilds per block biomes from the saved noise biomes the way vanilla does, and writes the chunk back in the 26.4 layout on the next save. The height maps of finished chunks are always worked out from their blocks, so the height map fix of 26.4.1 needs no extra step.
 
 The biome rebuild reads each neighbour the way the vanilla biomes step does:
 

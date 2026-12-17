@@ -1,3 +1,4 @@
+use crate::about::{About, REGISTER, UNREGISTER};
 use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
 use crate::configure::{Answer, Caller, Configuring, Order, Place, Shake, Shaken, Step, Talk};
@@ -26,7 +27,6 @@ use magnetite_protocol::types::{GameProfile, KnownPack, Raw, VarInt};
 use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
 use magnetite_text::Component;
 use rand::Rng;
-use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -254,14 +254,13 @@ struct Back {
     done: Configured,
 }
 
-// Most plugin channels one client lists.
-const MAX_CHANNELS: usize = 128;
+// What a client reads after a broken plugin message.
+const BAD_PAYLOAD: &str = "Invalid custom payload payload!";
 
 /// What configuration settled.
 struct Configured {
     info: ClientInformation,
-    brand: String,
-    channels: BTreeSet<String>,
+    about: About,
     latency: i32,
     place: Option<Place>,
 }
@@ -272,22 +271,14 @@ impl Configured {
         Configuring {
             caller: joined.caller.clone(),
             info: self.info.clone(),
-            brand: self.brand.clone(),
-            channels: self.channels.clone(),
+            brand: self.about.brand().to_owned(),
+            channels: self.about.channels().clone(),
         }
     }
+}
 
-    // Notes the channels a client lists.
-    fn listen(&mut self, data: &[u8], on: bool) {
-        let names = data.split(|&b| b == 0).filter(|n| !n.is_empty());
-        for name in names.filter_map(|n| std::str::from_utf8(n).ok()) {
-            if !on {
-                self.channels.remove(name);
-            } else if self.channels.len() < MAX_CHANNELS {
-                self.channels.insert(name.to_owned());
-            }
-        }
-    }
+fn log_bad_payload(channel: &str, e: &anyhow::Error) {
+    tracing::error!("Couldn't handle custom payload on channel {channel}: {e}");
 }
 
 #[derive(Clone, Copy)]
@@ -1150,8 +1141,7 @@ async fn configuration(
 ) -> Result<Configured> {
     let done = Configured {
         info: default_info(),
-        brand: String::new(),
-        channels: BTreeSet::new(),
+        about: About::default(),
         latency: 0,
         place: None,
     };
@@ -1163,6 +1153,12 @@ async fn configuration(
         channel: "minecraft:brand".into(),
         data: brand,
     });
+    if let Some(data) = net.live.channels() {
+        w.push(&CustomPayloadOut {
+            channel: REGISTER.into(),
+            data,
+        });
+    }
     let (links, shown) = (net.live.links(), done.shown(joined));
     let given = links.clone();
     let links = net.hook(move |h| h.links(&shown, given)).await;
@@ -1294,11 +1290,14 @@ async fn settle(
                         "Payload may not be larger than {MAX_PAYLOAD} bytes"
                     )));
                 }
-                match p.channel.as_str() {
-                    "minecraft:brand" => done.brand = read_brand(&p.data),
-                    "minecraft:register" => done.listen(&p.data, true),
-                    "minecraft:unregister" => done.listen(&p.data, false),
-                    _ => {}
+                if let Err(e) = done.about.read(&p.channel, &p.data) {
+                    log_bad_payload(&p.channel, &e);
+                    return Err(kick_text(BAD_PAYLOAD));
+                }
+                if net.hears_messages(joined.caller.id) {
+                    let shown = done.shown(joined);
+                    net.hook(move |h| h.message(&shown, &p.channel, &p.data))
+                        .await;
                 }
             }
             config::Inbound::SelectKnownPacks(p) => {
@@ -1415,12 +1414,6 @@ fn pack_refused(net: &Net, name: &str, id: Uuid, action: i32) -> bool {
     refused
 }
 
-// The brand payload is one protocol string.
-fn read_brand(data: &[u8]) -> String {
-    let mut r = data;
-    magnetite_protocol::read_string(&mut r, 128).unwrap_or_default()
-}
-
 /// What the writer does after a message.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum After {
@@ -1459,8 +1452,7 @@ async fn play_phase(
 ) -> Result<Option<Back>> {
     let Configured {
         info,
-        brand,
-        channels: _,
+        mut about,
         latency,
         place,
     } = done;
@@ -1487,7 +1479,8 @@ async fn play_phase(
         addr: caller.addr,
         haproxy_address: caller.haproxy,
         virtual_host: caller.virtual_host,
-        brand: parking_lot::Mutex::new(brand),
+        brand: parking_lot::Mutex::new(about.brand().to_owned()),
+        channels: about.channels().clone(),
         chat: parking_lot::Mutex::new(chat),
         allows_listing: AtomicBool::new(info.allows_listing),
         chat_visibility: AtomicI32::new(info.chat_visibility),
@@ -1728,8 +1721,20 @@ async fn play_phase(
                         link.latency.store((old * 3 + ms) / 4, Ordering::Relaxed);
                     }
                 }
-                play::Inbound::CustomPayload(p) if p.channel == "minecraft:brand" => {
-                    *link.brand.lock() = read_brand(&p.data);
+                play::Inbound::CustomPayload(p) => {
+                    let lists = p.channel == REGISTER || p.channel == UNREGISTER;
+                    // The plugin side refuses broken channel lists.
+                    if let Err(e) = about.read(&p.channel, &p.data)
+                        && !lists
+                    {
+                        log_bad_payload(&p.channel, &e);
+                        if link.expel(Component::text(BAD_PAYLOAD), "INVALID_PAYLOAD") {
+                            return Ok(false);
+                        }
+                        continue;
+                    }
+                    about.brand().clone_into(&mut link.brand.lock());
+                    link.inbound.push(play::Inbound::CustomPayload(p));
                 }
                 p => link.inbound.push(p),
             }
@@ -1752,8 +1757,7 @@ async fn play_phase(
         }
         let done = Configured {
             info: settings,
-            brand: link.brand.lock().clone(),
-            channels: BTreeSet::new(),
+            about,
             latency: link.latency.load(Ordering::Relaxed),
             place: None,
         };
@@ -1808,7 +1812,19 @@ fn answer_cookie(link: &Link, body: &[u8]) -> bool {
 
 // Play packets vanilla refuses before handling them.
 fn check_play(id: i32, body: &[u8]) -> Result<()> {
-    if id != magnetite_data::packets::play::serverbound::CUSTOM_PAYLOAD {
+    use magnetite_data::packets::play::serverbound as sb;
+    if id == sb::SET_GAME_RULE {
+        let changes: play::SetGameRule = decode_exact(body)?;
+        let known = |c: &play::RuleChange| {
+            let rule = u32::try_from(c.rule).ok();
+            rule.and_then(|r| magnetite_data::registries::GAME_RULE.name(r))
+                .is_some()
+        };
+        if let Some(c) = changes.entries.iter().find(|c| !known(c)) {
+            return Err(decoder_error(&format!("No value with id {}", c.rule)));
+        }
+    }
+    if id != sb::CUSTOM_PAYLOAD {
         return Ok(());
     }
     let mut r = body;
@@ -2410,6 +2426,8 @@ mod tests {
     pub(super) struct Seen {
         pub name: String,
         pub ids: Vec<i32>,
+        /// Plugin messages of the server.
+        pub told: Vec<(String, Vec<u8>)>,
         pub conduct: Option<String>,
         pack: Option<ResourcePackPushConfig>,
         pub kicked: Option<String>,
@@ -2426,6 +2444,23 @@ mod tests {
         addr: SocketAddr,
         language: &str,
         pack_answers: &[i32],
+    ) -> (Seen, Reader, Writer) {
+        walk(addr, language, pack_answers, &[]).await
+    }
+
+    /// The same walk of a client that sends plugin messages first.
+    pub(super) async fn tell_and_configure(
+        addr: SocketAddr,
+        messages: &[(&str, &[u8])],
+    ) -> (Seen, Reader, Writer) {
+        walk(addr, "en_us", &[], messages).await
+    }
+
+    async fn walk(
+        addr: SocketAddr,
+        language: &str,
+        pack_answers: &[i32],
+        messages: &[(&str, &[u8])],
     ) -> (Seen, Reader, Writer) {
         use magnetite_data::packets::configuration::{clientbound as cb, serverbound as csb};
         use magnetite_data::packets::login::clientbound as lcb;
@@ -2471,6 +2506,12 @@ mod tests {
         w.set_threshold(threshold);
         let mut info = default_info();
         info.language = language.into();
+        for (channel, data) in messages {
+            w.push(&config::CustomPayload {
+                channel: (*channel).into(),
+                data: data.to_vec(),
+            });
+        }
         w.send(&info).await.unwrap();
         loop {
             let Ok((id, body)) = r.next().await else {
@@ -2481,6 +2522,10 @@ mod tests {
                 cb::SELECT_KNOWN_PACKS => {
                     let packs: Vec<KnownPack> = Vec::decode(&mut body.as_slice()).unwrap();
                     w.send(&SelectKnownPacksIn { packs }).await.unwrap();
+                }
+                cb::CUSTOM_PAYLOAD => {
+                    let p: CustomPayloadOut = decode_exact(&body).unwrap();
+                    seen.told.push((p.channel, p.data));
                 }
                 cb::CODE_OF_CONDUCT => {
                     let c: CodeOfConduct = decode_exact(&body).unwrap();
@@ -2669,24 +2714,6 @@ mod tests {
             required,
             prompt: Some(Component::text("Please")),
         }
-    }
-
-    #[test]
-    fn clients_list_the_channels_they_hear() {
-        let mut done = Configured {
-            info: default_info(),
-            brand: String::new(),
-            channels: BTreeSet::new(),
-            latency: 0,
-            place: None,
-        };
-        done.listen(b"shop:main\0shop:other\0", true);
-        done.listen(b"shop:other", false);
-        assert!(done.channels.iter().eq(["shop:main"]));
-        for i in 0..2 * MAX_CHANNELS {
-            done.listen(format!("a:{i}").as_bytes(), true);
-        }
-        assert_eq!(done.channels.len(), MAX_CHANNELS);
     }
 
     #[tokio::test]
@@ -2899,6 +2926,10 @@ mod tests {
 #[cfg(test)]
 #[path = "door_tests.rs"]
 mod door_tests;
+
+#[cfg(test)]
+#[path = "about_tests.rs"]
+mod about_tests;
 
 #[cfg(test)]
 #[path = "back_tests.rs"]

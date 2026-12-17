@@ -74,8 +74,8 @@ mod tests {
 
     #[test]
     fn version() {
-        assert_eq!(version::PROTOCOL_VERSION, 778);
-        assert_eq!(version::DATA_VERSION, 5136);
+        assert_eq!(version::PROTOCOL_VERSION, 779);
+        assert_eq!(version::DATA_VERSION, 5141);
     }
 
     #[test]

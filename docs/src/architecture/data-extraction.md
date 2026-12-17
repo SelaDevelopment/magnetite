@@ -1,15 +1,15 @@
 # Data extraction
 
-Vanilla data is extracted from your local 26.4 jar at build time. Nothing extracted is committed.
+Vanilla data is extracted from your local 26.4.1 jar at build time. Nothing extracted is committed.
 
 ```sh
-cargo xtask extract --jar <path-to-26.4-jar>
+cargo xtask extract --jar <path-to-26.4.1-jar>
 ```
 
 ## Pipeline
 
 ```text
-26.4 bundler jar
+26.4.1 bundler jar
   ├─ vanilla data generator ──► generated/vanilla   reports and the vanilla data pack
   ├─ unpack inner server jar ─► generated/lib       local only, for compiling the extractor
   └─ magnetite-extractor ─────► generated/          network registry payloads, block, entity, item data

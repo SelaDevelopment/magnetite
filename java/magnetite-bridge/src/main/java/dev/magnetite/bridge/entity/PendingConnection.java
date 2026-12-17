@@ -20,6 +20,8 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
 
     private static final int ASK_COOKIE = 3;
     private static final int KICK = 4;
+    // Kind of the answer that carries a plugin message.
+    private static final int PLUGIN_MESSAGE = 4;
 
     private static final Map<Integer, PendingConnection> OPEN = new ConcurrentHashMap<>();
 
@@ -65,12 +67,18 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
     }
 
     /** Hands an answer of a client to its connection. */
-    public static void answer(Wire.Reader in, ConfiguringConnection.Clicks clicks) {
+    public static void answer(Wire.Reader in, ConfiguringConnection.Listener listener) {
         PendingConnection connection = OPEN.get(in.i32());
+        int kind = in.i32();
+        if (kind == PLUGIN_MESSAGE) {
+            ConfiguringConnection now = ConfiguringConnection.open(in);
+            listener.message(now, in.text(), in.bytes());
+            return;
+        }
         if (connection == null) {
             return;
         }
-        switch (in.i32()) {
+        switch (kind) {
             case 0 -> connection.packAnswer(new UUID(in.i64(), in.i64()), in.i32());
             case 1 -> {
                 CompletableFuture<byte @Nullable []> waiting = connection.cookies.remove(in.text());
@@ -85,7 +93,7 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
                 String snbt = filled ? in.text() : null;
                 byte[] nbt = filled ? in.bytes() : null;
                 if (connection instanceof ConfiguringConnection c) {
-                    clicks.click(c, name, snbt, nbt);
+                    listener.click(c, name, snbt, nbt);
                 }
             }
             default -> {

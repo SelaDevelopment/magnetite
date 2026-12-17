@@ -190,6 +190,10 @@ final class FakeRust {
     static final AtomicLong COMMAND_REFRESHES = new AtomicLong();
     static final List<Ui> UI = new CopyOnWriteArrayList<>();
     static final List<Payload> PAYLOADS = new CopyOnWriteArrayList<>();
+    // Channels clients listed before the join and those the server announced last.
+    static final Map<Integer, String> LISTED = new ConcurrentHashMap<>();
+    static volatile String announced = "";
+    static final List<byte[]> ORDERS = new CopyOnWriteArrayList<>();
     static final List<byte[]> SCOREBOARD_OPS = new CopyOnWriteArrayList<>();
     static final List<Ops> SCOREBOARD_SENT = new CopyOnWriteArrayList<>();
     // Scoreboard work of the server by mode and what it tells plugins.
@@ -303,6 +307,7 @@ final class FakeRust {
             case 0 -> "en_gb";
             case 1 -> "vanilla";
             case 2 -> "play.example.net:25565";
+            case Abi.INFO_CHANNELS -> LISTED.getOrDefault(id, "");
             default -> null;
         };
         return value == null ? -1 : fill(out, capacity, value.getBytes(StandardCharsets.UTF_8));
@@ -648,6 +653,7 @@ final class FakeRust {
             return server(bytes(in, length), out, capacity);
         }
         if (op == HostCall.CONFIGURING) {
+            ORDERS.add(bytes(in, length));
             return fill(out, capacity, new Wire.Writer().i32(1).toBytes());
         }
         if (op != HostCall.MENU_VIEW) {
@@ -665,6 +671,10 @@ final class FakeRust {
         if (sub == 17) {
             return fill(out, capacity, new Wire.Writer().text(ENTRIES.getOrDefault(request.text() + " " + request.text(),
                     "")).toBytes());
+        }
+        if (sub == 29) {
+            announced = request.text();
+            return 0;
         }
         if (sub != 23) {
             return Abi.UNSUPPORTED;

@@ -785,8 +785,12 @@ fn teleport(c: &mut Ctx) -> Result<i32, CommandError> {
         _ => None,
     };
     let wanted = c.env.dim.to_string();
+    let turns = match (c.arg("rotation"), rot) {
+        (Some(r), _) => args::relative_turns(r),
+        (None, rot) => [rot.is_none(); 2],
+    };
     let axes = args::relative_axes(raw);
-    c.server.relative_teleport(axes);
+    c.server.relative_teleport(axes, turns);
     for t in &targets {
         if c.server.dimension_of(t.id) != wanted {
             c.server.teleport_to_dimension(t.id, &wanted, pos, rot);
@@ -794,7 +798,7 @@ fn teleport(c: &mut Ctx) -> Result<i32, CommandError> {
             c.server.teleport(t.id, pos, rot);
         }
     }
-    c.server.relative_teleport([false; 3]);
+    c.server.relative_teleport([false; 3], [false; 2]);
     let msg = if targets.len() == 1 {
         tr(
             "commands.teleport.success.location.single",

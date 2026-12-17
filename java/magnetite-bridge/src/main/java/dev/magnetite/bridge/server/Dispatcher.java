@@ -224,7 +224,7 @@ public final class Dispatcher implements UpcallHandler {
             return;
         }
         if (!server.getMessenger().getIncomingChannelRegistrations(channel).isEmpty()) {
-            server.getMessenger().dispatchIncomingMessage(player, channel, data);
+            server.getMessenger().dispatchIncomingMessage(player.getConnection(), channel, data);
         }
     }
 

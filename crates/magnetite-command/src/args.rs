@@ -106,6 +106,12 @@ pub fn relative_axes(text: &str) -> [bool; 3] {
     std::array::from_fn(|i| matches!(c.get(i), Some(Coord::Rel(_) | Coord::Local(_))))
 }
 
+/// Which of yaw and pitch a text gives as a turn.
+pub fn relative_turns(text: &str) -> [bool; 2] {
+    let c = coords(text, 2).unwrap_or_default();
+    std::array::from_fn(|i| matches!(c.get(i), Some(Coord::Rel(_))))
+}
+
 /// Resolves a position against a source position and rotation.
 pub fn position(
     text: &str,

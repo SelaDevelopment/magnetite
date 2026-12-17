@@ -10,30 +10,30 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
-import org.bukkit.util.Vector;
+import org.jspecify.annotations.Nullable;
 
 /** Events and flags of teleports. */
 public final class Teleports {
     private Teleports() {}
 
-    /** The relative flags among the given ones. */
-    static Set<TeleportFlag.Relative> relative(TeleportFlag[] flags) {
+    /** The relative flags among the given ones with or without those of the position. */
+    static Set<TeleportFlag.Relative> relative(TeleportFlag @Nullable [] flags, boolean position) {
         EnumSet<TeleportFlag.Relative> out = EnumSet.noneOf(TeleportFlag.Relative.class);
-        for (TeleportFlag flag : flags) {
-            if (flag instanceof TeleportFlag.Relative r) {
+        for (TeleportFlag flag : flags != null ? flags : new TeleportFlag[0]) {
+            if (flag instanceof TeleportFlag.Relative r && (position || bit(r) > 4)) {
                 out.add(r);
             }
         }
         return out;
     }
 
-    /** The velocity flags as bits of the position packet. */
+    /** The flags as bits of the position packet. */
     static int bits(Set<TeleportFlag.Relative> flags) {
         int bits = 0;
         for (TeleportFlag.Relative flag : flags) {
             bits |= bit(flag);
         }
-        return bits & ~7;
+        return bits;
     }
 
     /** The relative flags of bits of the position packet. */
@@ -48,30 +48,15 @@ public final class Teleports {
     }
 
     private static int bit(TeleportFlag.Relative flag) {
-        // The position flags changed their names between API builds.
-        return switch (flag.name()) {
-            case "X", "POSITION_X" -> 1;
-            case "Y", "POSITION_Y" -> 1 << 1;
-            case "Z", "POSITION_Z" -> 1 << 2;
-            case "VELOCITY_X" -> 1 << 5;
-            case "VELOCITY_Y" -> 1 << 6;
-            case "VELOCITY_Z" -> 1 << 7;
-            case "VELOCITY_ROTATION" -> 1 << 8;
-            default -> 0;
+        return switch (flag) {
+            case POSITION_X -> 1;
+            case POSITION_Y -> 1 << 1;
+            case POSITION_Z -> 1 << 2;
+            case VELOCITY_X -> 1 << 5;
+            case VELOCITY_Y -> 1 << 6;
+            case VELOCITY_Z -> 1 << 7;
+            case VELOCITY_ROTATION -> 1 << 8;
         };
-    }
-
-    /** The velocity an entity keeps or null when it keeps none. */
-    static Vector velocity(Entity entity, TeleportFlag[] flags) {
-        Set<TeleportFlag.Relative> kept = relative(flags != null ? flags : new TeleportFlag[0]);
-        if ((bits(kept) & (7 << 5)) == 0) {
-            return null;
-        }
-        Vector v = entity.getVelocity();
-        return new Vector(
-                kept.contains(TeleportFlag.Relative.VELOCITY_X) ? v.getX() : 0,
-                kept.contains(TeleportFlag.Relative.VELOCITY_Y) ? v.getY() : 0,
-                kept.contains(TeleportFlag.Relative.VELOCITY_Z) ? v.getZ() : 0);
     }
 
     /** Asks plugins about a teleport of an entity and its riders. Null when cancelled. */

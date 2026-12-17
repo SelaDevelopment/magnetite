@@ -107,4 +107,4 @@ cd java
 gradle :magnetite-api:javadoc
 ```
 
-Output goes to java/magnetite-api/build/docs/javadoc. It links to the Paper 26.3 Javadoc for Bukkit types.
+Output goes to java/magnetite-api/build/docs/javadoc. It links to the Paper 26.4.1 Javadoc for Bukkit types.

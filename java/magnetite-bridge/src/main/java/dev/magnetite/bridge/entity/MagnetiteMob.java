@@ -691,13 +691,13 @@ public final class MagnetiteMob implements InvocationHandler {
                 if (to == null) {
                     return false;
                 }
-                Vector keep = Teleports.velocity(self, a[count - 1] instanceof TeleportFlag[] f ? f : null);
+                TeleportFlag[] flags = a[count - 1] instanceof TeleportFlag[] f ? f : null;
+                boolean position = target.getWorld() == self.getWorld() && !self.isInsideVehicle();
+                // A listener that moved the target leaves nothing relative.
+                int keep = to.equals(target) ? Teleports.bits(Teleports.relative(flags, position)) : 0;
                 Wire.Writer body = new Wire.Writer();
                 dbl(dbl(dbl(dbl(dbl(body, to.getX()), to.getY()), to.getZ()), to.getYaw()), to.getPitch());
-                write(W_TELEPORT, dimOf(to.getWorld()), body);
-                if (keep != null) {
-                    self.setVelocity(keep);
-                }
+                write(W_TELEPORT, dimOf(to.getWorld()), body.i32(keep));
                 return true;
             }
             case "getHealth" -> {

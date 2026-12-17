@@ -192,8 +192,8 @@ mod tests {
             motd: r#"{"text":"hi"}"#.into(),
             online: 2,
             max: 20,
-            version: "Magnetite 26.4".into(),
-            protocol: 778,
+            version: "Magnetite 26.4.1".into(),
+            protocol: 779,
             favicon: String::new(),
             contact: "owner@example.com".into(),
             sample: vec![("Ann".into(), Uuid::from_u128(5))],
@@ -207,7 +207,7 @@ mod tests {
             addr: "10.0.0.2:5000".parse().unwrap(),
             host: "play.example",
             port: 25565,
-            protocol: 778,
+            protocol: 779,
         };
         let p = payload(&client, &status());
         let mut r = In(&p);
@@ -216,11 +216,11 @@ mod tests {
         assert_eq!(r.int(), Some(5000));
         assert_eq!(r.str().as_deref(), Some("play.example"));
         assert_eq!(r.int(), Some(25565));
-        assert_eq!(r.int(), Some(778));
+        assert_eq!(r.int(), Some(779));
         assert_eq!(r.str().as_deref(), Some(r#"{"text":"hi"}"#));
         assert_eq!((r.int(), r.int()), (Some(2), Some(20)));
-        assert_eq!(r.str().as_deref(), Some("Magnetite 26.4"));
-        assert_eq!(r.int(), Some(778));
+        assert_eq!(r.str().as_deref(), Some("Magnetite 26.4.1"));
+        assert_eq!(r.int(), Some(779));
         assert_eq!(r.str().as_deref(), Some(""));
         assert_eq!(r.str().as_deref(), Some("owner@example.com"));
         assert_eq!(r.int(), Some(1));

@@ -41,6 +41,7 @@ pub(crate) mod sub {
     pub const MOTD: i32 = 26;
     pub const SOFTWARE: i32 = 27;
     pub const BOOTSTRAP: i32 = 28;
+    pub const CHANNELS: i32 = 29;
 }
 
 /// Server settings of a settings write.
@@ -344,6 +345,13 @@ impl GameHost {
             sub::MOTD => self.set_server_motd(r)?,
             sub::SOFTWARE => *self.software.lock() = text(r)?,
             sub::BOOTSTRAP => self.bootstrap_data(r, w)?,
+            sub::CHANNELS => {
+                let names = text(r)?;
+                if let Some(net) = self.net.get() {
+                    net.live
+                        .set_channels(names.split('\0').filter(|n| !n.is_empty()));
+                }
+            }
             sub::SETTINGS => {
                 let (setting, value) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
                 self.set_setting(setting, value)?;

@@ -499,6 +499,7 @@ class BridgeHarnessTest {
         int kai = 20;
         int eve = 21;
         FakeRust.PLAYERS.put(kai, new FakeRust.FakePlayer(kai, "Kai", UUID.randomUUID(), 0, 64, 0));
+        FakeRust.LISTED.put(kai, "early:chan");
         FakeRust.PLAYERS.put(eve, new FakeRust.FakePlayer(eve, "Eve", UUID.randomUUID(), 0, 64, 0));
         assertEquals(0, login(kai), "Kai may log in");
         assertNotNull(Bukkit.getPlayerExact("Kai"), "login creates the player before the join");
@@ -520,7 +521,8 @@ class BridgeHarnessTest {
         payload(kai, "magnetite:test", new byte[] {1, 2, 3});
         Player kaiPlayer = Bukkit.getPlayerExact("Kai");
         assertNotNull(kaiPlayer);
-        assertEquals(Set.of("magnetite:test", "other:chan"), kaiPlayer.getListeningPluginChannels());
+        assertEquals(Set.of("early:chan", "magnetite:test", "other:chan"), kaiPlayer.getListeningPluginChannels(),
+                "channels of the configuration stay listed");
         assertEquals(1, received.size());
         assertArrayEquals(new byte[] {1, 2, 3}, received.getFirst());
         onServer(() -> {
@@ -530,6 +532,16 @@ class BridgeHarnessTest {
         FakeRust.Payload sent = FakeRust.PAYLOADS.getLast();
         assertEquals("magnetite:test", sent.channel());
         assertArrayEquals(new byte[] {9}, sent.data());
+
+        // A client that hears nothing on the channel gets nothing.
+        payload(kai, "minecraft:unregister", "magnetite:test".getBytes(StandardCharsets.UTF_8));
+        int before = FakeRust.PAYLOADS.size();
+        onServer(() -> {
+            kaiPlayer.sendPluginMessage(plugin, "magnetite:test", new byte[] {9});
+            return null;
+        });
+        assertEquals(before, FakeRust.PAYLOADS.size());
+        payload(kai, "minecraft:register", "magnetite:test".getBytes(StandardCharsets.UTF_8));
 
         // A name without a namespace and too many names end the connection.
         FakeRust.KICKS.remove(kai);
@@ -706,7 +718,7 @@ class BridgeHarnessTest {
         assertSame(Bukkit.getCommandMap(), serverField("commandMap"));
         assertSame(Bukkit.getPluginManager(), serverField("pluginManager"));
         assertNotNull(Class.forName("org.apache.commons.lang.Validate"));
-        assertEquals(5136, Bukkit.getUnsafe().getDataVersion());
+        assertEquals(5141, Bukkit.getUnsafe().getDataVersion());
         assertTrue(Material.DIAMOND_SWORD.isItem());
         assertFalse(Material.WATER.isItem(), "water is a block only");
         assertTrue(Material.STONE.isBlock());
@@ -774,7 +786,7 @@ class BridgeHarnessTest {
         List<String> all = plainMessages(STEVE);
         lines = all.subList(before, all.size());
         String version = lines.stream().filter(m -> m.startsWith("This server is running")).findFirst().orElse("");
-        assertTrue(version.startsWith("This server is running Magnetite version 26.4-"), lines.toString());
+        assertTrue(version.startsWith("This server is running Magnetite version 26.4.1-"), lines.toString());
         assertTrue(version.contains("You are running a development version"), version);
         assertFalse(version.contains("without access to version information"), version);
 

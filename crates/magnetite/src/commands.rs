@@ -12,10 +12,12 @@ use magnetite_entity::Vec3;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_net::Link;
 use magnetite_protocol::packets::play::{
-    ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, GameEvent, PlayerInfoEntry,
-    PlayerInfoUpdate, SetActionBarText, SetSubtitleText, SetTime, SetTitleText, SetTitlesAnimation,
-    SuggestionEntry, SystemChat, TransferPlay, info_action,
+    ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, EntityVec3, GameEvent,
+    PlayerInfoEntry, PlayerInfoUpdate, SetActionBarText, SetSubtitleText, SetTime, SetTitleText,
+    SetTitlesAnimation, SuggestionEntry, SystemChat, TeleportEntity, TransferPlay, info_action,
+    relative,
 };
+use magnetite_protocol::types::PosMoveRot;
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
 use std::collections::VecDeque;
@@ -569,6 +571,23 @@ impl Game {
         }
     }
 
+    // What the teleport command does to the speed and the path of its target.
+    fn land_teleported(&mut self, id: i32, keep: i32) {
+        let Some(e) = self.entities.get_mut(id).filter(|e| !e.is_player()) else {
+            return;
+        };
+        let glides = crate::player_pose::gliding(e);
+        let part = |bit: i32, v: f64| if keep & bit != 0 { v } else { 0.0 };
+        let up = part(relative::DELTA_Y, e.vel.y);
+        e.vel = Vec3::new(
+            part(relative::DELTA_X, e.vel.x),
+            if glides { up } else { 0.0 },
+            part(relative::DELTA_Z, e.vel.z),
+        );
+        e.on_ground |= !glides;
+        e.plugin_stop_path();
+    }
+
     /// Moves any entity with the world paused.
     pub(crate) fn move_entity(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
         self.move_entity_keeping(id, pos, rot, 0);
@@ -601,13 +620,13 @@ impl Game {
         };
         let by = Vec3::from_array(pos) - e.pos;
         let mut riders = e.passengers.clone();
+        let [yaw, pitch] = rot.unwrap_or([e.yaw, e.pitch]);
+        let turn = [yaw - e.yaw, pitch - e.pitch];
+        let told = crate::game::relative_place(e, pos, [yaw, pitch], keep);
         e.pos = Vec3::from_array(pos);
-        if let Some([yaw, pitch]) = rot {
-            e.yaw = yaw;
-            e.pitch = pitch;
-            e.head_yaw = yaw;
-        }
+        (e.yaw, e.pitch, e.head_yaw) = (yaw, pitch, yaw);
         e.needs_sync = true;
+        e.teleported = true;
         self.rehome(id);
         if let (Some(state), Some(p)) = (
             self.entities.get(id).map(|e| e.pub_state()),
@@ -621,13 +640,49 @@ impl Game {
                 continue;
             };
             e.pos = e.pos + by;
+            if !e.is_player() {
+                e.yaw += turn[0];
+                e.pitch = (e.pitch + turn[1]).clamp(-90.0, 90.0);
+                e.head_yaw = e.yaw;
+            }
             riders.extend(e.passengers.iter().copied());
             let state = e.pub_state();
             self.rehome(rider);
             if let Some(p) = self.entities.published(rider) {
                 p.publish(&state);
             }
+            self.tell_rider(rider, id, &told, keep);
         }
+    }
+
+    // The client of a driver moves the vehicle itself and has to hear about a teleport.
+    fn tell_rider(&self, rider: i32, vehicle: i32, to: &PosMoveRot, relatives: i32) {
+        let (Some(view), Some(v)) = (self.views.get(&rider), self.ent(vehicle)) else {
+            return;
+        };
+        let at = |x, y, z| EntityVec3 { x, y, z };
+        let drives = self.controller_of(v) == Some(rider);
+        view.link.send(&if drives {
+            TeleportEntity {
+                id: vehicle,
+                pos: at(to.x, to.y, to.z),
+                delta: at(0.0, 0.0, 0.0),
+                yaw: to.yaw,
+                pitch: to.pitch,
+                relatives,
+                on_ground: v.on_ground,
+            }
+        } else {
+            TeleportEntity {
+                id: vehicle,
+                pos: at(v.pos.x, v.pos.y, v.pos.z),
+                delta: at(v.vel.x, v.vel.y, v.vel.z),
+                yaw: v.yaw,
+                pitch: v.pitch,
+                relatives: 0,
+                on_ground: v.on_ground,
+            }
+        });
     }
 }
 
@@ -862,8 +917,8 @@ impl Server for Host<'_> {
         }
     }
 
-    fn relative_teleport(&mut self, axes: [bool; 3]) {
-        crate::plugin_events::relative_axes(axes);
+    fn relative_teleport(&mut self, axes: [bool; 3], turns: [bool; 2]) {
+        crate::plugin_events::relative_axes(axes, turns);
     }
 
     fn rotate(&mut self, id: i32, pos: [f64; 3], rot: [f32; 2]) {
@@ -874,7 +929,17 @@ impl Server for Host<'_> {
         let dim = self.game.dim_of(id);
         let cause = crate::plugin_events::cause::COMMAND;
         match self.game.teleport_event(id, cause, dim, pos, rot) {
-            Some((d, p, r)) if d == dim => self.game.move_entity(id, p, Some(r)),
+            Some((d, p, r)) if d == dim => {
+                // A listener that moved the target leaves nothing relative.
+                let same = p == pos && rot.is_none_or(|rot| rot == r);
+                let keep = if same {
+                    crate::plugin_events::relative_bits()
+                } else {
+                    0
+                };
+                self.game.move_entity_keeping(id, p, Some(r), keep);
+                self.game.land_teleported(id, keep);
+            }
             Some((d, p, r)) => {
                 self.game
                     .teleport_dimension(id, crate::dimension::name(d), p, Some(r));

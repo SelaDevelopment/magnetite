@@ -42,6 +42,7 @@ public final class ServerHooks {
 
     static final int QUERY = 321;
     private static final int SOFTWARE = 27;
+    private static final int CHANNELS = 29;
     static final int WHITELIST_TOGGLE = 322;
     static final int WHITELIST_STATE = 323;
     static final int UNKNOWN_COMMAND = 324;
@@ -124,6 +125,13 @@ public final class ServerHooks {
         String version = server.getName() + " on " + server.getBukkitVersion();
         HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(SOFTWARE)
                 .text(plugins.isEmpty() ? version : version + ": " + plugins).toBytes());
+    }
+
+    /** Tells clients from now on which plugin channels the server hears. */
+    static void announceChannels(String names) {
+        if (HostCall.available()) {
+            HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(CHANNELS).text(names).toBytes());
+        }
     }
 
     private static String plain(@Nullable String text) {

@@ -9,7 +9,7 @@ use magnetite_data::registries::{BLOCK, FLUID};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{
     BiomeUpscaler, BlockEntity, Chunk, ChunkLight, ChunkPos, ColumnBiomes, Kind, Nibbles,
-    PalettedContainer, ScheduledTick, Section, biome_index, local_key,
+    PalettedContainer, ScheduledTick, Section, biome_index, height, heightmap_flags, local_key,
 };
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -324,21 +324,7 @@ fn nibbles_tag(n: &Option<Nibbles>) -> Option<Tag> {
 // The four heightmaps of a full chunk.
 fn heightmaps(sections: &[Section]) -> Compound {
     let bits = height_bits(sections.len() as i32 * 16);
-    use magnetite_data::blocks::is_solid;
-    use magnetite_world::{has_fluid, is_air};
-    let mut flags: HashMap<u32, u8> = HashMap::new();
-    // The bits are surface, ocean floor, motion blocking and motion blocking without leaves.
-    let mut classify = |st: u32| -> u8 {
-        *flags.entry(st).or_insert_with(|| {
-            if is_air(st) {
-                return 0;
-            }
-            let motion = is_solid(st);
-            let blocking = motion || has_fluid(st);
-            let leaves = blocks::block_of_state(st).is_some_and(|b| b.name.ends_with("_leaves"));
-            1 | (motion as u8) << 1 | (blocking as u8) << 2 | ((blocking && !leaves) as u8 * 8)
-        })
-    };
+    let flags = heightmap_flags();
     let mut maps = [[0u32; 256]; 4];
     for (col, _) in (0..256).enumerate() {
         let (x, z) = (col & 15, col >> 4);
@@ -348,7 +334,7 @@ fn heightmaps(sections: &[Section]) -> Compound {
                 continue;
             }
             for y in (0..16).rev() {
-                let f = classify(sec.get(x, y, z));
+                let f = flags[sec.get(x, y, z) as usize];
                 for (m, map) in maps.iter_mut().enumerate() {
                     if missing & (1 << m) != 0 && f & (1 << m) != 0 {
                         map[col] = (si * 16 + y + 1) as u32;
@@ -1490,14 +1476,15 @@ fn structures_tag(structures: &Compound) -> Tag {
 fn derive_heightmaps(states: &[u32], min_y: i32) -> (Vec<i32>, Vec<i32>) {
     let mut surface = vec![min_y; 256];
     let mut floor = vec![min_y; 256];
+    let flags = heightmap_flags();
     for (i, &st) in states.iter().enumerate() {
-        if magnetite_world::is_air(st) {
-            continue;
-        }
         let col = i & 255;
         let y = min_y + (i >> 8) as i32 + 1;
-        surface[col] = surface[col].max(y);
-        if !magnetite_data::blocks::collision_boxes(st).is_empty() {
+        let f = flags[st as usize];
+        if f & height::SURFACE != 0 {
+            surface[col] = surface[col].max(y);
+        }
+        if f & height::FLOOR != 0 {
             floor[col] = floor[col].max(y);
         }
     }
@@ -1907,6 +1894,42 @@ mod tests {
         json["logical_height"] = height.into();
         let ty = dims::add_type(key, json, Vec::new());
         dims::register(key, ty.key).unwrap()
+    }
+
+    #[test]
+    fn saved_heights_follow_the_block_tags() {
+        use magnetite_data::network::tags;
+        use magnetite_data::registries::BLOCK;
+        let held = |tag: &str, block: &str| {
+            let ids = &tags()["minecraft:block"][tag];
+            ids.iter().any(|&i| BLOCK.name(i as u32) == Some(block))
+        };
+        let all: Vec<&BlockInfo> = blocks::BLOCKS.iter().collect();
+        for part in all.chunks(256) {
+            let mut c = Chunk::new(ChunkPos::new(0, 0), 0);
+            for (i, b) in part.iter().enumerate() {
+                c.set_block(i & 15, MIN_Y + 5, i >> 4, b.default_state);
+            }
+            let tag = write_chunk(&snapshot(&c, 10));
+            let saved = tag.get("Heightmaps").and_then(Tag::as_compound).unwrap();
+            let read = |map: &str| {
+                let Some(Tag::LongArray(l)) = saved.get(map) else {
+                    panic!("{map}");
+                };
+                unpack(l, height_bits(HEIGHT), 256).unwrap()
+            };
+            let floor = read("OCEAN_FLOOR");
+            let (motion, no_leaves) = (read("MOTION_BLOCKING"), read("MOTION_BLOCKING_NO_LEAVES"));
+            for (i, b) in part.iter().enumerate() {
+                let wet = blocks::fluid(b.default_state) != blocks::Fluid::None;
+                let stops = held("minecraft:blocks_motion_in_heightmap", b.name);
+                let bare = held("minecraft:blocks_motion_in_heightmap_no_leaves", b.name);
+                let high = |v: u32| v == 6;
+                assert_eq!(high(floor[i]), stops, "{}", b.name);
+                assert_eq!(high(motion[i]), stops || wet, "{}", b.name);
+                assert_eq!(high(no_leaves[i]), bare || wet, "{}", b.name);
+            }
+        }
     }
 
     #[test]

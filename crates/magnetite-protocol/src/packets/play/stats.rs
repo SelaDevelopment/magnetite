@@ -2,7 +2,7 @@
 
 use super::rid;
 use crate::samples::{Sample, add};
-use crate::{Decode, Encode, packet};
+use crate::{Decode, DecodeResult, Encode, packet, read_len};
 use magnetite_data::packets::play::{clientbound as cb, serverbound as sb};
 
 /// One statistic value.
@@ -35,11 +35,34 @@ pub struct GameRuleValues {
 }
 packet!(GameRuleValues, Play, Clientbound, cb::GAME_RULE_VALUES);
 
-/// Changes game rules from the client.
+/// Most game rules one packet changes.
+const MAX_RULES: usize = 256;
+
+/// One game rule a client changes.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
+pub struct RuleChange {
+    /// Id in the game rule registry.
+    #[mc(varint)]
+    pub rule: i32,
+    /// New value as text.
+    #[mc(max = 64)]
+    pub value: String,
+}
+
+/// Changes game rules from the client.
+#[derive(Debug, Clone, PartialEq, Encode)]
 pub struct SetGameRule {
-    /// Rule id with new value.
-    pub entries: Vec<(String, String)>,
+    pub entries: Vec<RuleChange>,
+}
+
+impl Decode for SetGameRule {
+    fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
+        let n = read_len(r, MAX_RULES)?;
+        let entries = (0..n)
+            .map(|_| RuleChange::decode(r))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { entries })
+    }
 }
 packet!(SetGameRule, Play, Serverbound, sb::SET_GAME_RULE);
 
@@ -84,7 +107,10 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         out,
         "play/set_game_rule",
         SetGameRule {
-            entries: vec![("minecraft:pvp".into(), "false".into())],
+            entries: vec![RuleChange {
+                rule: rid(&reg::GAME_RULE, "minecraft:pvp"),
+                value: "false".into(),
+            }],
         },
     );
 }

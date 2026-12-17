@@ -4,7 +4,7 @@ use crate::host::{GameHost, HostPlayer, flag};
 use crate::move_check::Step;
 use crate::play_times::PlayTimes;
 use crate::tick_detail::{Clock, Part};
-use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
+use crate::view::{EntityTracker, Flight, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
 use crossbeam::queue::SegQueue;
 use magnetite_chunkgen::ChunkGen;
@@ -27,9 +27,9 @@ use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos};
 use magnetite_net::{Burst, Join, Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
-    self, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition, PlayerRotation,
-    SetChunkCacheCenter, SetChunkCacheRadius, SetEntityData, SetSimulationDistance, SpawnInfo,
-    SystemChat,
+    self, CustomPayloadPlay, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition,
+    PlayerRotation, SetChunkCacheCenter, SetChunkCacheRadius, SetEntityData, SetSimulationDistance,
+    SpawnInfo, SystemChat, relative,
 };
 use magnetite_protocol::types::{BlockPos, DataValue, GlobalPos, ItemStack, MetaValue, PosMoveRot};
 use magnetite_text::{Component, NamedColor};
@@ -97,13 +97,55 @@ pub(crate) type GameEntity = Entity<PlayerSim>;
 
 /// Moves a player and tells its client.
 pub(crate) fn teleport(e: &mut GameEntity, to: [f64; 3]) {
-    teleport_keeping(e, to, 0);
+    teleport_keeping(e, to, [e.yaw, e.pitch], 0);
+}
+
+/// A place to go as a client reads it. Values named by the relative flags count from the current ones.
+pub(crate) fn relative_place(
+    e: &GameEntity,
+    to: [f64; 3],
+    rot: [f32; 2],
+    relative: i32,
+) -> PosMoveRot {
+    let named = |bit: i32| relative & bit != 0;
+    let part = |bit, to: f64, now: f64| if named(bit) { to - now } else { to };
+    let turn = |bit, to: f32, now: f32| if named(bit) { to - now } else { to };
+    PosMoveRot {
+        x: part(relative::X, to[0], e.pos.x),
+        y: part(relative::Y, to[1], e.pos.y),
+        z: part(relative::Z, to[2], e.pos.z),
+        yaw: turn(relative::YAW, rot[0], e.yaw),
+        pitch: turn(relative::PITCH, rot[1], e.pitch),
+        ..Default::default()
+    }
+}
+
+/// The speed an entity keeps of a teleport with the relative flags.
+pub(crate) fn kept_speed(e: &GameEntity, rot: [f32; 2], relative: i32) -> Vec3 {
+    let mut v = e.vel;
+    if relative & relative::ROTATE_DELTA != 0 {
+        let turn = |now: f32, to: f32| (f64::from(now - to).to_radians() as f32).sin_cos();
+        // First up or down and then around.
+        let (sin, cos) = turn(e.pitch, rot[1]);
+        let (sin, cos) = (f64::from(sin), f64::from(cos));
+        v = Vec3::new(v.x, v.y * cos + v.z * sin, v.z * cos - v.y * sin);
+        let (sin, cos) = turn(e.yaw, rot[0]);
+        let (sin, cos) = (f64::from(sin), f64::from(cos));
+        v = Vec3::new(v.x * cos + v.z * sin, v.y, v.z * cos - v.x * sin);
+    }
+    let part = |bit: i32, v: f64| if relative & bit != 0 { v } else { 0.0 };
+    Vec3::new(
+        part(relative::DELTA_X, v.x),
+        part(relative::DELTA_Y, v.y),
+        part(relative::DELTA_Z, v.z),
+    )
 }
 
 /// Moves a player while the client keeps what the relative flags name.
-pub(crate) fn teleport_keeping(e: &mut GameEntity, to: [f64; 3], relative: i32) {
+pub(crate) fn teleport_keeping(e: &mut GameEntity, to: [f64; 3], rot: [f32; 2], relative: i32) {
+    let pos = relative_place(e, to, rot, relative);
     e.pos = Vec3::from_array(to);
-    let (yaw, pitch) = (e.yaw, e.pitch);
+    [e.yaw, e.pitch] = rot;
     let Some(p) = e.player_mut() else {
         return;
     };
@@ -111,14 +153,7 @@ pub(crate) fn teleport_keeping(e: &mut GameEntity, to: [f64; 3], relative: i32) 
     p.awaiting_teleport = Some(p.next_teleport);
     p.link.send(&PlayerPosition {
         teleport_id: p.next_teleport,
-        pos: PosMoveRot {
-            x: to[0],
-            y: to[1],
-            z: to[2],
-            yaw,
-            pitch,
-            ..Default::default()
-        },
+        pos,
         relative,
     });
 }
@@ -1704,6 +1739,12 @@ impl Game {
             online_mode: self.config.online_mode,
             enforces_secure_chat: self.net.enforce_secure_chat(),
         });
+        if let Some(data) = self.net.live.channels() {
+            link.send(&CustomPayloadPlay {
+                channel: "minecraft:register".into(),
+                data,
+            });
+        }
         link.send(&hp.abilities());
         link.send(&self.spawn_packet());
         if let Some(e) = self.entities.get_mut(id) {
@@ -2190,12 +2231,11 @@ impl Game {
             };
             let from = e.chunk;
             e.chunk = target;
-            e.yaw = pos[3] as f32;
-            e.pitch = pos[4] as f32;
-            e.head_yaw = e.yaw;
+            let [yaw, pitch] = [pos[3] as f32, pos[4] as f32];
+            e.head_yaw = yaw;
             if turned == Some(true) {
                 // A rider keeps its seat when it only turns.
-                let (yaw, pitch) = (e.yaw, e.pitch);
+                (e.yaw, e.pitch) = (yaw, pitch);
                 if let Some(p) = e.player_mut() {
                     p.link.send(&PlayerRotation {
                         yaw,
@@ -2205,7 +2245,7 @@ impl Game {
                     });
                 }
             } else {
-                teleport_keeping(e, to.to_array(), keep);
+                teleport_keeping(e, to.to_array(), [yaw, pitch], keep);
             }
             let state = e.pub_state();
             if let Some(p) = self.entities.published(id) {
@@ -2220,6 +2260,7 @@ impl Game {
                 }
             }
             self.host.overlay.lock().remove(&id);
+            crate::vehicles::place_riders(self, id);
         }
     }
 
@@ -2297,6 +2338,7 @@ impl Game {
                             horizontal_collision: e.horizontal_collision,
                             vertical_collision: e.vertical_collision,
                             is_item: e.item().is_some(),
+                            flight: Flight::of(e),
                             data: e.spawn_data,
                             passengers: e.passengers.clone(),
                             leash: e.leash,
@@ -2307,6 +2349,8 @@ impl Game {
                             equip: equip.0,
                         };
                         let mut updates = Burst::new();
+                        tracker.catch_up(&snap, &mut updates);
+                        snap.pairing = tracker.pairing();
                         tracker.send_changes(&snap, &mut updates);
                         if let Some(b) = &changed {
                             updates.push_shared(b);
@@ -2985,6 +3029,10 @@ pub(crate) mod test_server;
 #[cfg(test)]
 #[path = "generated_chunk_tests.rs"]
 mod generated_chunk_tests;
+
+#[cfg(test)]
+#[path = "teleport_tests.rs"]
+mod teleport_tests;
 
 #[cfg(test)]
 #[path = "mob_behaviour_tests.rs"]

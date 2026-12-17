@@ -1095,17 +1095,19 @@ public final class MagnetitePlayer extends CraftPlayer {
             return false;
         }
         Location to = location;
-        Set<TeleportFlag.Relative> relative = Teleports.relative(flags);
+        Set<TeleportFlag.Relative> relative = Teleports.relative(flags, location.getWorld() == getWorld());
         if (PlayerTeleportEvent.getHandlerList().getRegisteredListeners().length > 0) {
             Location from = getLocation();
-            PlayerTeleportEvent event = new PlayerTeleportEvent(this, from, location.clone(), cause, relative);
+            PlayerTeleportEvent event = new PlayerTeleportEvent(this, from, location.clone(), cause,
+                    Collections.unmodifiableSet(relative));
             server.getPluginManager().callEvent(event);
             if (event.isCancelled()) {
                 return false;
             }
             to = event.getTo();
         }
-        return teleportDirect(to, Teleports.bits(relative));
+        // A listener that moved the target leaves nothing relative.
+        return teleportDirect(to, to.equals(location) ? Teleports.bits(relative) : 0);
     }
 
     @Override
@@ -1241,6 +1243,14 @@ public final class MagnetitePlayer extends CraftPlayer {
         return Set.copyOf(channels);
     }
 
+    /** Takes over the channels the client listed before the join. */
+    void startChannels() {
+        String listed = Native.clientInfo(id, Abi.INFO_CHANNELS);
+        if (listed != null && !listed.isEmpty()) {
+            channels.addAll(List.of(listed.split("\0")));
+        }
+    }
+
     /** Records a channel the client registered or unregistered. */
     public void listenChannel(String channel, boolean listen) {
         if (listen) {
@@ -1253,10 +1263,12 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
         StandardMessenger.validatePluginMessage(server.getMessenger(), source, channel, message);
-        if (!online) {
+        // Clients only get messages on channels they listed.
+        if (!online || !channels.contains(channel)) {
             return;
         }
-        if (Native.pluginMessage(id, channel, message) == Abi.UNSUPPORTED && !warnedPluginMessage) {
+        String wire = StandardMessenger.validateAndCorrectChannel(channel);
+        if (Native.pluginMessage(id, wire, message) == Abi.UNSUPPORTED && !warnedPluginMessage) {
             warnedPluginMessage = true;
             LOGGER.warning("Plugin messages need a version 2 table, first from " + source.getName() + " on " + channel);
         }

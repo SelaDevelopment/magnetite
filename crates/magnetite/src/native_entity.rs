@@ -145,7 +145,7 @@ impl Mirror {
                         r.alive = *h > 0.0;
                     }
                     MobWrite::Remove => r.alive = false,
-                    MobWrite::Teleport(dim, pos, rot) => {
+                    MobWrite::Teleport(dim, pos, rot, _) => {
                         r.dim = *dim;
                         r.pos = *pos;
                         r.yaw = rot[0];
@@ -290,7 +290,12 @@ impl Entity for NativeEntity {
     fn teleport(&self, to: Location) -> Result<WriteOutcome> {
         let dim = target_dim(&to)?;
         let p = to.position;
-        self.queue(MobWrite::Teleport(dim, [p.x, p.y, p.z], [to.yaw, to.pitch]))
+        self.queue(MobWrite::Teleport(
+            dim,
+            [p.x, p.y, p.z],
+            [to.yaw, to.pitch],
+            0,
+        ))
     }
 
     fn set_velocity(&self, velocity: Vec3) -> Result<WriteOutcome> {
@@ -500,7 +505,7 @@ mod tests {
         m.recs.write().insert(7, pig(7));
         m.push(Op::Mob(
             7,
-            MobWrite::Teleport(1, [1.0, 2.0, 3.0], [90.0, 0.0]),
+            MobWrite::Teleport(1, [1.0, 2.0, 3.0], [90.0, 0.0], 0),
         ));
         m.push(Op::Mob(7, MobWrite::Velocity([0.0, 0.5, 0.0])));
         m.push(Op::Name(7, Some(Component::text("Rusty"))));

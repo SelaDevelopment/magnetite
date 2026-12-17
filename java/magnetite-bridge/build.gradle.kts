@@ -61,7 +61,7 @@ val apiGen: Configuration by configurations.creating {
 
 dependencies {
     implementation(project(":magnetite-api"))
-    // The version the 26.4 version manifest lists.
+    // The version the 26.4.1 version manifest lists.
     compileOnly("com.mojang:authlib:13.0.85") {
         isTransitive = false
     }
@@ -83,9 +83,9 @@ dependencies {
     }
     // Paper ships the old commons-lang next to commons-lang3 and older plugins use it.
     runtimeOnly("commons-lang:commons-lang:2.6")
-    // The version Mojang's 26.4 server needs.
+    // The version Mojang's 26.4.1 server needs.
     runtimeOnly("org.apache.commons:commons-lang3:3.22.0")
-    // The version Mojang's 26.4 server needs for its login keys.
+    // The version Mojang's 26.4.1 server needs for its login keys.
     runtimeOnly("commons-codec:commons-codec:1.23.0")
 
     // The Maven resolver pieces that paper-api brings at run time.

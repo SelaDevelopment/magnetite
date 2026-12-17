@@ -147,6 +147,12 @@ pub trait ConnectionHook: Send + Sync {
     fn place(&self, connection: &Configuring) -> Option<Place>;
     /// Passes an answer of the client on.
     fn answer(&self, connection: i32, answer: Answer);
+    /// True when plugins need the plugin messages of a connection.
+    fn hears_messages(&self, _connection: i32) -> bool {
+        false
+    }
+    /// Passes a plugin message of the client on.
+    fn message(&self, _connection: &Configuring, _channel: &str, _data: &[u8]) {}
 }
 
 /// What the configuration loop has to do for plugins next.
@@ -265,6 +271,13 @@ impl Talk {
 }
 
 impl Net {
+    /// Tells whether plugins need the plugin messages of a connection.
+    pub(crate) fn hears_messages(&self, connection: i32) -> bool {
+        self.connections
+            .get()
+            .is_some_and(|h| h.hears_messages(connection))
+    }
+
     /// Installs the connection hook of plugins.
     pub fn set_connection_hook(&self, hook: Arc<dyn ConnectionHook>) {
         let _ = self.connections.set(hook);

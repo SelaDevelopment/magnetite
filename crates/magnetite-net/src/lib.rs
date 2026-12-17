@@ -1,3 +1,4 @@
+mod about;
 mod address;
 mod auth;
 mod burst;
@@ -134,6 +135,7 @@ pub struct Live {
     links: parking_lot::RwLock<Vec<ServerLinkEntry>>,
     pack: parking_lot::RwLock<Option<ServerPack>>,
     conduct: parking_lot::RwLock<std::collections::HashMap<String, String>>,
+    channels: parking_lot::RwLock<Vec<u8>>,
 }
 
 impl Live {
@@ -152,7 +154,23 @@ impl Live {
             links: Default::default(),
             pack: Default::default(),
             conduct: parking_lot::RwLock::new(conduct),
+            channels: Default::default(),
         }
+    }
+
+    /// Replaces the plugin channels the server hears.
+    pub fn set_channels<'a>(&self, names: impl IntoIterator<Item = &'a str>) {
+        let mut list = Vec::new();
+        for name in names {
+            list.extend_from_slice(name.as_bytes());
+            list.push(0);
+        }
+        *self.channels.write() = list;
+    }
+
+    /// Payload that tells a client the plugin channels the server hears.
+    pub fn channels(&self) -> Option<Vec<u8>> {
+        Some(self.channels.read().clone()).filter(|c| !c.is_empty())
     }
 
     /// Server list message.
@@ -330,6 +348,8 @@ pub struct Link {
     pub virtual_host: String,
     /// Client brand from the minecraft brand channel.
     pub brand: parking_lot::Mutex<String>,
+    /// Plugin channels the client listed before the join.
+    pub channels: std::collections::BTreeSet<String>,
     /// Signed chat state of this connection.
     pub chat: parking_lot::Mutex<chat::ChatState>,
     /// Whether the player allows being listed in the server list sample.
@@ -394,6 +414,7 @@ impl Link {
             haproxy_address: None,
             virtual_host: String::new(),
             brand: parking_lot::Mutex::new("vanilla".into()),
+            channels: Default::default(),
             chat: parking_lot::Mutex::new(chat),
             allows_listing: AtomicBool::new(true),
             chat_visibility: AtomicI32::new(0),

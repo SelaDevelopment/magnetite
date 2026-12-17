@@ -2,13 +2,14 @@ use crate::game::GameEntity;
 use crate::sight::{Lens, Rules};
 use crate::tick_detail::{Clock, Part};
 use magnetite_data::entities::EntityTypeInfo;
-use magnetite_entity::{IdBuild, PubState, Store, Vec3, player_type};
+use magnetite_entity::{Body, IdBuild, PubState, Store, ThingKind, Vec3, player_type};
 use magnetite_lattice::ChunkMap;
 use magnetite_net::{Burst, Link};
 use magnetite_protocol::packets::play::{
-    AddEntity, ChunkBatchFinished, ChunkBatchStart, Delta, EntityPositionSync, ForgetLevelChunk,
-    KeepAlivePlay, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
-    SetChunkCacheCenter, SetEntityData, SetEntityLink, SetEntityMotion, SetPassengers, Sound,
+    AddEntity, BundleDelimiter, ChunkBatchFinished, ChunkBatchStart, Delta, EntityPositionSync,
+    EntityVec3, ForgetLevelChunk, KeepAlivePlay, MoveEntityPos, MoveEntityPosRot, MoveEntityRot,
+    ProjectilePower, RemoveEntities, RotateHead, SetChunkCacheCenter, SetEntityData, SetEntityLink,
+    SetEntityMotion, SetPassengers, Sound, TeleportEntity,
 };
 use magnetite_protocol::types::{Angle, DataValue, LpVec3, VarInt};
 use magnetite_protocol::{Packet, read_varint};
@@ -34,6 +35,59 @@ pub(crate) struct Pairing {
     pub vel: [f64; 3],
 }
 
+/// How clients follow the moves of an entity.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Flight {
+    /// Something put it elsewhere this tick.
+    pub teleported: bool,
+    /// Clients simulate its moves themselves.
+    pub simulated: bool,
+    /// Every update carries the exact position.
+    pub precise: bool,
+    /// Every update carries position and rotation.
+    pub arrow: bool,
+    /// Glides with an elytra.
+    pub gliding: bool,
+    /// Acceleration of a fireball.
+    pub power: Option<f64>,
+}
+
+impl Flight {
+    /// Reads an entity and clears its teleport mark.
+    pub fn of(e: &mut GameEntity) -> Self {
+        let things = match &e.body {
+            Body::Thing(t) => match &t.kind {
+                ThingKind::Arrow { .. } => (true, true),
+                ThingKind::Tnt { .. } => (true, false),
+                _ => (
+                    magnetite_entity::projectile_hooks::is_projectile(e.kind.name),
+                    false,
+                ),
+            },
+            Body::Item(_) | Body::Orb(_) | Body::Falling(_) => (true, false),
+            Body::Mob(m) => (
+                e.kind.name == "minecraft:ender_dragon" && m.is_dead_or_dying(),
+                false,
+            ),
+            Body::Player(_) => (false, false),
+        };
+        let falls = match &e.body {
+            Body::Falling(_) => true,
+            Body::Thing(t) => matches!(t.kind, ThingKind::Tnt { .. }),
+            _ => false,
+        };
+        Self {
+            teleported: std::mem::take(&mut e.teleported),
+            simulated: things.0,
+            precise: falls && (e.horizontal_collision || e.vertical_collision)
+                || e.happy_ghast_still(),
+            arrow: things.1,
+            gliding: crate::player_pose::gliding(e),
+            power: e.fireball_accel(),
+        }
+    }
+}
+
 /// Published entity used for tracking.
 pub(crate) struct Snapshot {
     pub id: i32,
@@ -53,6 +107,7 @@ pub(crate) struct Snapshot {
     pub horizontal_collision: bool,
     pub vertical_collision: bool,
     pub is_item: bool,
+    pub flight: Flight,
     /// Type specific data of the add entity packet.
     pub data: i32,
     /// Entities riding this one.
@@ -254,6 +309,13 @@ pub(crate) struct EntityTracker {
     vel: [f64; 3],
     on_ground: bool,
     teleport_delay: u32,
+    // Sat on a vehicle at the last update.
+    was_riding: bool,
+}
+
+// The chunk of a position.
+fn chunk_at(pos: [f64; 3]) -> ChunkPos {
+    ChunkPos::of_block(pos[0], pos[2])
 }
 
 impl EntityTracker {
@@ -266,6 +328,52 @@ impl EntityTracker {
             vel: [st.vx, st.vy, st.vz],
             on_ground: st.on_ground,
             teleport_delay: 0,
+            was_riding: false,
+        }
+    }
+
+    // Sends the whole position and starts over from it.
+    fn resync(&mut self, s: &Snapshot, out: &mut Burst) {
+        let st = s.state;
+        out.push(&position_sync(s.id, &st));
+        *self = Self {
+            vel: self.vel,
+            was_riding: self.was_riding,
+            ..Self::new(&st)
+        };
+    }
+
+    /// Brings the state that new trackers start from up to date.
+    pub fn catch_up(&mut self, s: &Snapshot, out: &mut Burst) {
+        let pos = [s.state.x, s.state.y, s.state.z];
+        if s.vehicle.is_some() {
+            // Clients place riders by their vehicle.
+            self.base = pos;
+            self.was_riding = true;
+        } else if s.kind.id == player_type().id && chunk_at(self.base) != chunk_at(pos) {
+            // A player shown in a chunk the client lacks would stay frozen there.
+            self.resync(s, out);
+        }
+        if !s.flight.teleported {
+            return;
+        }
+        if s.flight.simulated || !s.kind.has_update_interval() {
+            let at = |v: [f64; 3]| EntityVec3 {
+                x: v[0],
+                y: v[1],
+                z: v[2],
+            };
+            out.push(&TeleportEntity {
+                id: s.id,
+                pos: at(pos),
+                delta: at([s.state.vx, s.state.vy, s.state.vz]),
+                yaw: s.state.yaw,
+                pitch: s.state.pitch,
+                relatives: 0,
+                on_ground: s.state.on_ground,
+            });
+        } else {
+            self.resync(s, out);
         }
     }
 
@@ -287,13 +395,21 @@ impl EntityTracker {
             && s.ticks.is_multiple_of(s.kind.update_interval.max(1) as u64);
         if s.needs_sync || periodic || s.dirty.is_some() {
             let (yaw, pitch) = (pack(st.yaw), pack(st.pitch));
-            let rotated = yaw != self.yaw || pitch != self.pitch;
+            let riding = s.vehicle.is_some();
+            let rotated = yaw != self.yaw || pitch != self.pitch || s.flight.arrow && !riding;
             let pos = [st.x, st.y, st.z];
-            self.teleport_delay += 1;
+            self.teleport_delay += u32::from(!riding);
             let moved: f64 = (0..3).map(|i| (pos[i] - self.base[i]).powi(2)).sum();
-            let send_pos = moved >= 7.62939453125e-6 || s.ticks.is_multiple_of(60);
+            let send_pos =
+                moved >= 7.62939453125e-6 || s.ticks.is_multiple_of(60) || s.flight.arrow;
+            let whole = s.flight.precise
+                || self.teleport_delay > 400
+                || self.was_riding
+                || self.on_ground != st.on_ground;
             // The move packet.
-            let movement = if self.teleport_delay > 400 || self.on_ground != st.on_ground {
+            let movement = if riding {
+                rotated.then_some(Movement::Rot)
+            } else if whole {
                 self.on_ground = st.on_ground;
                 self.teleport_delay = 0;
                 Some(Movement::Sync)
@@ -310,31 +426,32 @@ impl EntityTracker {
             } else {
                 None
             };
-            if s.needs_sync || s.kind.track_deltas {
+            self.was_riding = riding;
+            if !riding && (s.needs_sync || s.kind.track_deltas || s.flight.gliding) {
                 let v = [st.vx, st.vy, st.vz];
                 let diff: f64 = (0..3).map(|i| (v[i] - self.vel[i]).powi(2)).sum();
                 let len: f64 = v.iter().map(|x| x * x).sum();
                 if diff > 1.0e-7 || diff > 0.0 && len == 0.0 {
                     self.vel = v;
-                    out.push(&SetEntityMotion {
+                    let motion = SetEntityMotion {
                         id: s.id,
                         movement: lp(v),
-                    });
+                    };
+                    if let Some(power) = s.flight.power {
+                        out.push(&BundleDelimiter);
+                        out.push(&motion);
+                        out.push(&ProjectilePower { id: s.id, power });
+                        out.push(&BundleDelimiter);
+                    } else {
+                        out.push(&motion);
+                    }
                 }
             }
             if let Some(m) = movement {
                 let (has_pos, has_rot) = match m {
                     Movement::Sync => {
-                        out.push(&EntityPositionSync {
-                            id: s.id,
-                            x: st.x,
-                            y: st.y,
-                            z: st.z,
-                            yaw: st.yaw,
-                            pitch: st.pitch,
-                            head_yaw: st.head_yaw,
-                            on_ground: st.on_ground,
-                        });
+                        out.push(&position_sync(s.id, &st));
+                        self.head = pack(st.head_yaw);
                         (true, true)
                     }
                     Movement::PosRot(d) => {
@@ -391,6 +508,19 @@ impl EntityTracker {
                 movement: lp([st.vx, st.vy, st.vz]),
             });
         }
+    }
+}
+
+fn position_sync(id: i32, st: &PubState) -> EntityPositionSync {
+    EntityPositionSync {
+        id,
+        x: st.x,
+        y: st.y,
+        z: st.z,
+        yaw: st.yaw,
+        pitch: st.pitch,
+        head_yaw: st.head_yaw,
+        on_ground: st.on_ground,
     }
 }
 

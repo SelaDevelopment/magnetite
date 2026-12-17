@@ -657,3 +657,43 @@ fn peaceful_removes_hostile_mobs_and_keeps_the_rest() {
     s.tick();
     assert_eq!(living(&mut s, "minecraft:zombie"), 0, "the summon fails");
 }
+
+#[test]
+fn operators_change_game_rules_by_id() {
+    let mut s = TestServer::new("admin-rule-ids");
+    let [boss, guest] = join(&mut s, 2)[..] else {
+        panic!("two players");
+    };
+    op(&mut s, boss);
+    s.tick();
+    let rules = &magnetite_data::registries::GAME_RULE;
+    let id = |name: &str| rules.id(name).expect("a rule") as i32;
+    let change = |rule: i32, value: &str| play::SetGameRule {
+        entries: vec![play::RuleChange {
+            rule,
+            value: value.into(),
+        }],
+    };
+    let drops = |s: &TestServer| {
+        let rule = magnetite_command::rules::id::MOB_DROPS;
+        s.game.world.cmd.rules.bool(rule)
+    };
+    assert!(drops(&s));
+    let off = change(id("minecraft:mob_drops"), "false");
+    other(&s, guest, &off);
+    s.tick();
+    assert!(drops(&s), "only operators change rules");
+    other(&s, boss, &off);
+    s.tick();
+    assert!(!drops(&s));
+}
+
+#[test]
+fn joining_clients_hear_the_plugin_channels_of_the_server() {
+    let mut s = TestServer::new("admin-channels");
+    s.game.net.live.set_channels(["shop:main", "shop:side"]);
+    join(&mut s, 1);
+    let told = got::<play::CustomPayloadPlay>(&mut s, 0);
+    let list = told.iter().find(|p| p.channel == "minecraft:register");
+    assert_eq!(list.expect("a list").data, b"shop:main\0shop:side\0");
+}

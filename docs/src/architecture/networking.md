@@ -17,7 +17,7 @@ outbound  P7 build → encode once → compress once → shared bytes → encryp
 
 | State | Work |
 |---|---|
-| Handshake | Protocol 778 check, connection id check, next state |
+| Handshake | Protocol 779 check, connection id check, next state |
 | Status | MOTD, version, player count, favicon |
 | Login | X25519 key exchange, encryption, Mojang session check, compression |
 | Configuration | Known packs, registry data, tags, enabled features, Code of Conduct, finish |

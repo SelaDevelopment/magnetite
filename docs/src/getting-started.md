@@ -2,17 +2,17 @@
 
 ## Download
 
-Each supported Minecraft version has a branch such as ver/26.4, and every push to it publishes the next numbered build of that version once all checks pass. The [download page](download/index.html) lists every build of every version. Download the zip for your platform:
+Each supported Minecraft version has a branch such as ver/26.4.1, and every push to it publishes the next numbered build of that version once all checks pass. The [download page](/download/) lists every build of every version. Download the zip for your platform:
 
 | Platform | File | Start |
 |---|---|---|
-| Windows x86_64 | magnetite-26.4-build.N-windows-x86_64.zip | start.bat |
-| Linux x86_64 | magnetite-26.4-build.N-linux-x86_64.zip | bash start.sh |
+| Windows x86_64 | magnetite-26.4.1-build.N-windows-x86_64.zip | start.bat |
+| Linux x86_64 | magnetite-26.4.1-build.N-linux-x86_64.zip | bash start.sh |
 
 1. Unzip it into an empty folder. It holds only the binary (magnetite.exe or magnetite) and the start script.
 2. Run the start script. The server creates plugins and adapters, and unpacks the plugin bridge into libraries.
 3. Like vanilla, the first start writes eula.txt and stops. Set eula=true in it to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), then start again.
-4. In a 26.4 client, add localhost to the server list.
+4. In a 26.4.1 client, add localhost to the server list.
 5. Type stop in the console to shut down.
 
 Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on the path. Hosting panels use the Linux build. See [Hosting panels](deploy/hosting-panels.md).
@@ -24,12 +24,12 @@ Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on 
 | Rust | 1.95, pinned by rust-toolchain.toml | The server |
 | JDK | 25 | Extractor, codec oracle, Java API, plugin host |
 | Gradle | 9 | The java directory |
-| Vanilla server jar | 26.4 | Extracted data. Stays on your machine. |
+| Vanilla server jar | 26.4.1 | Extracted data. Stays on your machine. |
 
 1. Extract vanilla data from your own jar. Output goes to the git ignored generated directory.
 
    ```sh
-   cargo xtask extract --jar <path-to-26.4-jar>
+   cargo xtask extract --jar <path-to-26.4.1-jar>
    ```
 
 2. Build the plugin bridge and a zip for your platform.

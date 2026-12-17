@@ -37,9 +37,9 @@ authors = ["Magnetite contributors"]
 
 # The Minecraft release this branch speaks. The build checks the extracted vanilla data against it.
 [workspace.metadata.minecraft]
-version = "26.4"
-protocol = 778
-data-version = 5136
+version = "26.4.1"
+protocol = 779
+data-version = 5141
 
 [workspace.dependencies]
 # internal

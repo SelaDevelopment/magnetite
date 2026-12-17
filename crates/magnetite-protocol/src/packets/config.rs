@@ -312,7 +312,7 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
     let core = KnownPack {
         namespace: "minecraft".into(),
         id: "core".into(),
-        version: "26.4".into(),
+        version: "26.4.1".into(),
     };
     add(
         out,

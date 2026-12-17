@@ -18,6 +18,7 @@ import com.destroystokyo.paper.event.player.PlayerSetSpawnEvent;
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.connection.PlayerConnection;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.entity.EntityDyeEvent;
 import io.papermc.paper.event.entity.EntityEquipmentChangedEvent;
@@ -110,6 +111,8 @@ import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.Messenger;
+import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.util.Vector;
 
 /** Payloads of the world hook events as Rust builds them. */
@@ -510,11 +513,55 @@ final class HookEventHarness {
                 + (e.getCommonConnection() == held.get(0))));
         fire(154, new Wire.Writer().i32(40).i32(3).text("shop:buy").i32(0));
         assertEquals(List.of("click shop:buy true"), seen);
+        messages(joining, held.get(0));
         fireAsync(154, new Wire.Writer().i32(40).i32(2));
         assertFalse(held.get(0).isConnected());
         assertTrue(cookies.get(1).isCompletedExceptionally(), "nothing answers a connection that ended");
         seen.clear();
         return null;
+    }
+
+    // Plugin messages before the join.
+    private void messages(Wire.Writer joining, PlayerConfigurationConnection connection) throws Exception {
+        Messenger messenger = Bukkit.getMessenger();
+        PluginMessageListener listener = new PluginMessageListener() {
+            @Override
+            public void onPluginMessageReceived(String channel, Player player, byte[] message) {
+                seen.add("player");
+            }
+
+            @Override
+            public void onPluginMessageReceived(String channel, PlayerConnection from, byte[] message) {
+                seen.add(channel + " " + message.length + " " + (from == connection));
+            }
+        };
+        seen.clear();
+        messenger.registerIncomingPluginChannel(plugin, "shop:talk", listener);
+        messenger.registerOutgoingPluginChannel(plugin, "shop:main");
+        messenger.registerOutgoingPluginChannel(plugin, "shop:other");
+        assertTrue(List.of(FakeRust.announced.split("\0")).contains("shop:talk"));
+        byte[] from = joining.toBytes();
+        for (String channel : List.of("shop:talk", "shop:unheard", "minecraft:register")) {
+            fire(154, new Wire.Writer().i32(40).i32(4).raw(from).text(channel).bytes(new byte[] {1, 2, 3}));
+        }
+        assertEquals(List.of("shop:talk 3 true"), seen);
+
+        // Only channels the client listed get a message.
+        FakeRust.ORDERS.clear();
+        connection.sendPluginMessage(plugin, "shop:other", new byte[] {4});
+        assertTrue(FakeRust.ORDERS.isEmpty());
+        connection.sendPluginMessage(plugin, "shop:main", new byte[] {4});
+        Wire.Reader order = new Wire.Reader(FakeRust.ORDERS.getFirst());
+        assertEquals(40, order.i32());
+        assertEquals(5, order.i32());
+        assertEquals("shop:main", order.text());
+        assertArrayEquals(new byte[] {4}, order.bytes());
+
+        messenger.unregisterIncomingPluginChannel(plugin, "shop:talk");
+        messenger.unregisterOutgoingPluginChannel(plugin, "shop:main");
+        messenger.unregisterOutgoingPluginChannel(plugin, "shop:other");
+        assertFalse(List.of(FakeRust.announced.split("\0")).contains("shop:talk"));
+        seen.clear();
     }
 
     // Fires one event on this thread.

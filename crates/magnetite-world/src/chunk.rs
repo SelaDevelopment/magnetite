@@ -485,11 +485,13 @@ impl Chunk {
 
     /// The world surface.
     fn heights(&self) -> [[u16; 256]; 3] {
-        let flags = client_heightmap_flags();
+        let flags = heightmap_flags();
+        // Clients get no ocean floor.
+        let client = [height::SURFACE, height::MOTION, height::NO_LEAVES];
         let mut h = [[0u16; 256]; 3];
         for col in 0..256 {
             let (x, z) = (col & 15, col >> 4);
-            let mut left = 0b111u8;
+            let mut left = client.iter().fold(0, |all, bit| all | bit);
             'col: for (si, s) in self.sections.iter().enumerate().rev() {
                 if s.is_empty() {
                     continue;
@@ -499,8 +501,8 @@ impl Chunk {
                     if hit == 0 {
                         continue;
                     }
-                    for (k, map) in h.iter_mut().enumerate() {
-                        if hit & (1 << k) != 0 {
+                    for (bit, map) in client.iter().zip(&mut h) {
+                        if hit & bit != 0 {
                             map[col] = (si * 16 + y + 1) as u16;
                         }
                     }
@@ -620,8 +622,20 @@ impl Chunk {
     }
 }
 
-// Per state the client heightmaps it counts for.
-fn client_heightmap_flags() -> Arc<Vec<u8>> {
+/// Bits of the heightmaps a block counts for.
+pub mod height {
+    /// The world surface.
+    pub const SURFACE: u8 = 1;
+    /// The ocean floor.
+    pub const FLOOR: u8 = 2;
+    /// Blocks that stop motion and fluids.
+    pub const MOTION: u8 = 4;
+    /// Blocks that stop motion and fluids without leaves.
+    pub const NO_LEAVES: u8 = 8;
+}
+
+/// The heightmap bits of every block state.
+pub fn heightmap_flags() -> Arc<Vec<u8>> {
     use magnetite_data::blocks::{Fluid, STATE_COUNT, by_name, fluid};
     use magnetite_data::network::{tags, tags_generation};
     static CACHE: Mutex<Option<(u64, Arc<Vec<u8>>)>> = Mutex::new(None);
@@ -652,9 +666,15 @@ fn client_heightmap_flags() -> Arc<Vec<u8>> {
     let flags: Vec<u8> = (0..n)
         .map(|s| {
             let wet = fluid(s as u32) != Fluid::None;
-            u8::from(!is_air(s as u32))
-                | u8::from(motion[s] || wet) << 1
-                | u8::from(no_leaves[s] || wet) << 2
+            [
+                (!is_air(s as u32), height::SURFACE),
+                (motion[s], height::FLOOR),
+                (motion[s] || wet, height::MOTION),
+                (no_leaves[s] || wet, height::NO_LEAVES),
+            ]
+            .iter()
+            .filter(|(counts, _)| *counts)
+            .fold(0, |all, (_, bit)| all | bit)
         })
         .collect();
     let flags = Arc::new(flags);

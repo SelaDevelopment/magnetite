@@ -362,8 +362,8 @@ pub trait Server {
     fn set_game_mode(&mut self, player: i32, mode: GameMode) -> ModeChange;
     /// Moves an entity.
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>);
-    /// Names the axes the next teleports move along.
-    fn relative_teleport(&mut self, _axes: [bool; 3]) {}
+    /// Names the axes the next teleports move along and whether yaw and pitch only turn.
+    fn relative_teleport(&mut self, _axes: [bool; 3], _turns: [bool; 2]) {}
     /// Turns an entity that stays where it is.
     fn rotate(&mut self, id: i32, pos: [f64; 3], rot: [f32; 2]) {
         self.teleport(id, pos, Some(rot));

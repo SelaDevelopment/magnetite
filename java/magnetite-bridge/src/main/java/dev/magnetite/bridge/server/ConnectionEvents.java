@@ -14,6 +14,7 @@ import net.kyori.adventure.key.InvalidKeyException;
 import net.kyori.adventure.key.Key;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -72,8 +73,22 @@ final class ConnectionEvents {
     }
 
     static byte[] configureAnswer(MagnetiteServer server, Wire.Reader in) {
-        ConfiguringConnection.answer(in, (connection, name, snbt, nbt) ->
-                click(server, connection.getAudience(), connection, name, snbt, nbt));
+        ConfiguringConnection.answer(in, new ConfiguringConnection.Listener() {
+            @Override
+            public void click(ConfiguringConnection connection, String name, @Nullable String snbt,
+                    byte @Nullable [] nbt) {
+                ConnectionEvents.click(server, connection.getAudience(), connection, name, snbt, nbt);
+            }
+
+            @Override
+            public void message(ConfiguringConnection connection, String channel, byte[] data) {
+                Messenger messenger = server.getMessenger();
+                boolean lists = channel.equals("minecraft:register") || channel.equals("minecraft:unregister");
+                if (!lists && !messenger.getIncomingChannelRegistrations(channel).isEmpty()) {
+                    messenger.dispatchIncomingMessage(connection, channel, data);
+                }
+            }
+        });
         return NONE;
     }
 

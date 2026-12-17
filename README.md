@@ -26,7 +26,7 @@
 Magnetite is in active development, so make sure to back up your worlds and server files before running it, just in case.
 
 <table>
-  <tr><td>Minecraft</td><td>Java Edition 26.4, protocol 778, data version 5136</td></tr>
+  <tr><td>Minecraft</td><td>Java Edition 26.4.1, protocol 779, data version 5141</td></tr>
   <tr><td>Gameplay</td><td>Survival, the Nether and the End, mobs, villagers, raids, redstone, the full command set and data packs</td></tr>
   <tr><td>Plugins</td><td>Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits</td></tr>
   <tr><td>Proxies</td><td>Velocity, BungeeCord and the PROXY protocol</td></tr>
@@ -36,13 +36,13 @@ The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.
 
 ## Running a server
 
-Download the zip for your platform from the [download page](https://magnetite.rishon.systems/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
+Download the zip for your platform from the [download page](https://magnetite.rishon.systems/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4.1`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
 
 The binary carries the plugin bridge and unpacks it into `libraries` on first start. Settings live in `magnetite.toml`, which the server writes on first start. Plugins go in `plugins`.
 
 ## Building from source
 
-You need Rust 1.95, JDK 25, Gradle 9 and the official Minecraft 26.4 server jar from [minecraft.net](https://www.minecraft.net/en-us/download/server).
+You need Rust 1.95, JDK 25, Gradle 9 and the official Minecraft 26.4.1 server jar from [minecraft.net](https://www.minecraft.net/en-us/download/server).
 
 ```sh
 git clone https://github.com/SelaDevelopment/magnetite

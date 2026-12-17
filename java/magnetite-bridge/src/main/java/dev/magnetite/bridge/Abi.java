@@ -87,6 +87,8 @@ public final class Abi {
     public static final int INFO_PARTICLES = 10;
     /** Login event result and reason of a refused player. */
     public static final int INFO_REFUSAL = 11;
+    /** Plugin channels the client listed before the join. */
+    public static final int INFO_CHANNELS = 12;
 
     /** Action bar JSON. */
     public static final int UI_ACTION_BAR = 0;

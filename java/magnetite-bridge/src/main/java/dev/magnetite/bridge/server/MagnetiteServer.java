@@ -185,7 +185,6 @@ import org.bukkit.plugin.ServicesManager;
 import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.plugin.SimpleServicesManager;
 import org.bukkit.plugin.messaging.Messenger;
-import org.bukkit.plugin.messaging.StandardMessenger;
 import org.bukkit.potion.PotionBrewer;
 import org.bukkit.scheduler.BukkitScheduler;
 import org.bukkit.scheduler.BukkitWorker;
@@ -238,7 +237,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     // What Bukkit hands to plugins. It forwards every call to pluginManager.
     private final SimplePluginManager front;
     private final SimpleServicesManager servicesManager = new SimpleServicesManager();
-    private final StandardMessenger messenger = new StandardMessenger();
+    private final HostMessenger messenger = new HostMessenger();
     private final SimpleCommandMap commandMap;
     private final MagnetiteCommands commands;
     private final ChatProcessor chat;

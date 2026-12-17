@@ -1,8 +1,8 @@
 # Updating Minecraft
 
-Every Minecraft release Magnetite supports has its own branch, named `ver/<version>` such as `ver/26.4`. Fixes for that release land there. The newest version branch is the repository's default branch. An update starts as a new version branch cut from the newest one, and it is pushed once the checklist below passes, because every push that passes CI publishes a build.
+Every Minecraft release Magnetite supports has its own branch, named `ver/<version>` such as `ver/26.4.1`. Fixes for that release land there. The newest version branch is the repository's default branch. An update starts as a new version branch cut from the newest one, and it is pushed once the checklist below passes, because every push that passes CI publishes a build.
 
-Pushing to a version branch runs CI. When every check passes, CI starts the release workflow, and when any check fails nothing is published. The release workflow checks that the branch name matches the version in the root `Cargo.toml`, builds Windows and Linux on GitHub's runners and publishes the next build of that version as a release tagged `<version>-build.<n>`, such as `26.4-build.4`. Its notes list the commits since the previous build. Each build has a Windows and a Linux zip, and each zip holds only the server binary and its start script. Pushes that only change docs or markdown publish no build, unless code from an earlier push that failed its checks is still unpublished. The [download page](../download/index.html) lists every build.
+Pushing to a version branch runs CI. When every check passes, CI starts the release workflow, and when any check fails nothing is published. The release workflow checks that the branch name matches the version in the root `Cargo.toml`, builds Windows and Linux on GitHub's runners and publishes the next build of that version as a release tagged `<version>-build.<n>`, such as `26.4.1-build.4`. Its notes list the commits since the previous build. Each build has a Windows and a Linux zip, and each zip holds only the server binary and its start script. Pushes that only change docs or markdown publish no build, unless code from an earlier push that failed its checks is still unpublished. The [download page](/download/) lists every build.
 
 ## The version
 
@@ -10,9 +10,9 @@ The `[workspace.metadata.minecraft]` table in the root `Cargo.toml` names the re
 
 ```toml
 [workspace.metadata.minecraft]
-version = "26.4"
-protocol = 778
-data-version = 5136
+version = "26.4.1"
+protocol = 779
+data-version = 5141
 ```
 
 CI and the release workflow read the version from it to download the right server jar, and the bridge build turns it into the version constants Java plugins see. The `magnetite-data` build compares it with the extracted data and stops with a hint when they differ, so changing the table is the first step of an update.

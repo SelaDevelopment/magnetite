@@ -44,12 +44,14 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
         this.options = options;
     }
 
-    /** Takes the clicks on custom actions before the join. */
-    @FunctionalInterface
-    public interface Clicks {
+    /** Takes what clients send before the join. */
+    public interface Listener {
 
-        /** Handles one click with its payload as text and as bytes. */
+        /** Handles a click on a custom action with its payload as text and as bytes. */
         void click(ConfiguringConnection connection, String name, @Nullable String snbt, byte @Nullable [] nbt);
+
+        /** Handles a plugin message. */
+        void message(ConfiguringConnection connection, String channel, byte[] data);
     }
 
     /** Reads a connection that is being configured. */
@@ -133,7 +135,11 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
     @Override
     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
         StandardMessenger.validatePluginMessage(Bukkit.getMessenger(), source, channel, message);
-        order(MESSAGE, new Wire.Writer().text(channel).bytes(message));
+        // Clients only get messages on channels they listed.
+        if (channels.contains(channel)) {
+            String wire = StandardMessenger.validateAndCorrectChannel(channel);
+            order(MESSAGE, new Wire.Writer().text(wire).bytes(message));
+        }
     }
 
     @Override

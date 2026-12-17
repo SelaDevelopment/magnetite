@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The authlib version the official 26.4 version manifest lists.
+/// The authlib version the official 26.4.1 version manifest lists.
 pub(crate) const VERSION: &str = "13.0.85";
 // The manifest path.
 const PATH: &str = "com/mojang/authlib/13.0.85/authlib-13.0.85.jar";

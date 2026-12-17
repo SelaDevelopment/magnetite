@@ -1572,6 +1572,8 @@ pub struct Entity<P> {
     pub dead: bool,
     /// Forces a position update to trackers.
     pub needs_sync: bool,
+    /// Something put it elsewhere since the last update to trackers.
+    pub teleported: bool,
     /// Sends velocity to trackers this tick.
     pub sync_velocity: bool,
     /// Ignores gravity.
@@ -1698,6 +1700,7 @@ fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Resu
         removed: e.removed,
         dead: e.dead,
         needs_sync: e.needs_sync,
+        teleported: e.teleported,
         sync_velocity: e.sync_velocity,
         no_gravity: e.no_gravity,
         scale: e.scale,
@@ -1758,6 +1761,7 @@ impl<P> Entity<P> {
             removed: false,
             dead: false,
             needs_sync: false,
+            teleported: false,
             sync_velocity: false,
             no_gravity: false,
             scale: 1.0,

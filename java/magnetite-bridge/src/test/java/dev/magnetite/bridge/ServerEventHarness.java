@@ -140,10 +140,10 @@ final class ServerEventHarness extends BodyEventHarness {
                     .plugins(GS4QueryEvent.QueryResponse.PluginInformation.of("A", "1"),
                             GS4QueryEvent.QueryResponse.PluginInformation.of("B", "2")).build());
         });
-        Wire.Reader out = new Wire.Reader(onWorker(321, world().i32(1).text("10.0.0.7").text("Hello").text("26.4")
+        Wire.Reader out = new Wire.Reader(onWorker(321, world().i32(1).text("10.0.0.7").text("Hello").text("26.4.1")
                 .text("world").i32(1).i32(20).text("10.0.0.5").i32(25565).i32(1).text("Steve")));
         assertEquals(1, out.i32());
-        assertEquals("Other 26.4 world", out.text() + " " + out.text() + " " + out.text());
+        assertEquals("Other 26.4.1 world", out.text() + " " + out.text() + " " + out.text());
         assertEquals(1, out.i32());
         assertEquals(99, out.i32());
         assertEquals("10.0.0.5", out.text());

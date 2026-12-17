@@ -225,30 +225,9 @@ pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(),
     Ok(())
 }
 
-/// Heightmap bits per state.
-pub(crate) fn heightmap_flags() -> &'static [u8] {
-    static F: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    F.get_or_init(|| {
-        use magnetite_worldgen::feature::block_states::tag;
-        let (motion, no_leaves) = (
-            tag("blocks_motion_in_heightmap"),
-            tag("blocks_motion_in_heightmap_no_leaves"),
-        );
-        (0..magnetite_data::blocks::STATE_COUNT as usize)
-            .map(|s| {
-                let fluid = magnetite_world::has_fluid(s as u32);
-                u8::from(!magnetite_world::is_air(s as u32))
-                    | u8::from(motion[s]) << 1
-                    | u8::from(motion[s] || fluid) << 2
-                    | u8::from(no_leaves[s] || fluid) << 3
-            })
-            .collect()
-    })
-}
-
 // Vanilla heightmaps of a chunk.
 fn heightmaps(c: &Chunk) -> [[i32; 256]; 4] {
-    let flags = heightmap_flags();
+    let flags = magnetite_world::heightmap_flags();
     let mut out = [[0i32; 256]; 4];
     for (i, col) in (0..256).map(|i| (i, [i & 15, i >> 4])) {
         let mut left = 0b1111u8;
