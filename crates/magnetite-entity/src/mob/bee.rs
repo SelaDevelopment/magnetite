@@ -140,9 +140,7 @@ impl Sting {
         e.m().look.set_look_at(eye);
         e.m().x.fly_to = Some(t.pos + Vec3::new(0.0, t.eye_height * 0.6, 0.0));
         self.rest = (self.rest - 1).max(0);
-        if self.rest == 0
-            && super::goals::within_reach(e, &t)
-            && super::zombie_targets::sees(e, level, &t)
+        if self.rest == 0 && super::goals::within_reach(e, &t) && super::targets::sees(e, level, &t)
         {
             self.rest = REST;
             super::goals::swing_for_attack(e, fx);

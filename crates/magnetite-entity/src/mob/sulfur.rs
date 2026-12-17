@@ -12,9 +12,6 @@ use std::sync::OnceLock;
 const PICKUP_TIMER: i32 = 100;
 /// Horizontal distance below which a player pushes a filled cube.
 const PUSH_DISTANCE: f64 = 1.2999999523162842;
-/// Tempt range of a sulfur cube.
-const TEMPT_RANGE: f64 = 8.0;
-
 /// One sulfur cube archetype.
 #[derive(Debug, Clone)]
 struct ArcheDef {
@@ -634,9 +631,7 @@ impl<P> Entity<P> {
             } else {
                 "minecraft:sulfur_cube_swallowable"
             };
-            let player = level
-                .nearest_player(self.pos, TEMPT_RANGE)
-                .filter(|p| level.holds(p.id, &|item| item_in_tag(lure, item)));
+            let player = self.tempting_player(level, &|item| item_in_tag(lure, item));
             match player {
                 Some(p) => {
                     self.sulfur().tempted = true;

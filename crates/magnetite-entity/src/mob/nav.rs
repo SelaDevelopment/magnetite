@@ -28,6 +28,11 @@ pub(crate) struct Navigation {
 }
 
 impl Navigation {
+    /// Changes the speed on the path.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed;
+    }
+
     /// The path nodes and the index of the next one.
     pub fn debug_path(&self) -> (&[[i32; 3]], usize) {
         (&self.path, self.index)

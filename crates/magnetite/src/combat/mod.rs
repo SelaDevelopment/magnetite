@@ -48,6 +48,16 @@ use magnetite_entity::{DamageSource, Vec3};
 use magnetite_protocol::types::ItemStack;
 use std::sync::atomic::Ordering;
 
+/// Remembers whom an entity hit last.
+pub(crate) fn note_victim(e: &mut GameEntity, victim: Option<i32>, tick: u64) {
+    let victim = victim.map(|id| (id, tick));
+    if let Some(p) = e.player_mut() {
+        p.survival.last_victim = victim;
+    } else if let Some(m) = e.mob_mut() {
+        m.last_victim = victim;
+    }
+}
+
 /// Combat state of a player.
 #[derive(Debug, Default)]
 pub(crate) struct Melee {

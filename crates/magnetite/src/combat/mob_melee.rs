@@ -140,6 +140,11 @@ impl Blow {
 
     // What the enchantments of the weapon and armor do after a hit.
     fn after_hit(&mut self, game: &mut Game) -> Vec<Effect> {
+        let tick = game.tick;
+        let victim = self.living.then_some(self.target);
+        if let Some(a) = game.entities.get_mut(self.attacker) {
+            super::note_victim(a, victim, tick);
+        }
         let attacker = game
             .entities
             .get(self.attacker)

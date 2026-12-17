@@ -626,6 +626,7 @@ impl<P> Entity<P> {
         }
         if saves_age(name) {
             tag.insert("Age".into(), Tag::Int(m.x.age));
+            tag.insert("ForcedAge".into(), Tag::Int(m.x.forced_age));
             if let Some(MetaValue::Boolean(true)) = self.meta.get(ageable_mob::AGE_LOCKED.index) {
                 tag.insert("AgeLocked".into(), Tag::from(true));
             }
@@ -836,6 +837,7 @@ impl<P> Entity<P> {
             && let Some(age) = int(tag, "Age")
         {
             self.apply_age(age);
+            self.m().x.forced_age = int(tag, "ForcedAge").unwrap_or(0);
         }
         if saves_age(name) && flag(tag, "AgeLocked") == Some(true) {
             self.meta
@@ -912,10 +914,6 @@ impl<P> Entity<P> {
             MetaValue::OptionalLivingEntity(Some(owner)),
         );
         self.set_tamable_flag(4, true);
-        // Nautiluses never follow their owner.
-        if let Some(m) = self.mob_mut().filter(|m| !m.x.name.ends_with("nautilus")) {
-            m.goals.add_follow_owner();
-        }
     }
 
     /// The saved owner of a tamed animal.

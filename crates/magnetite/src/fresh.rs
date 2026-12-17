@@ -48,7 +48,8 @@ fn show_on(
             }
             e.dim = dim;
             // Plugins see the gear a mob spawns with.
-            e.finalize_equipment(crate::survival::rules::difficulty());
+            let special = crate::loot_world::special_at(dim, e.pos);
+            e.finalize_equipment(crate::survival::rules::difficulty(), special);
             names.push(Named::of(&e));
             ops.asking.push(e.id);
             let rec = MobRec {

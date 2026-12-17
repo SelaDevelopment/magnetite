@@ -551,12 +551,7 @@ impl Game {
                         abstract_chested_horse::DATA_ID_CHEST.index,
                         MetaValue::Boolean(true),
                     );
-                    let name = mob_name(e);
-                    let snd = if name.contains("llama") {
-                        "minecraft:entity.llama.chest"
-                    } else {
-                        "minecraft:entity.donkey.chest"
-                    };
+                    let snd = crate::mounts::chest_sound(mob_name(e));
                     // The dispenser plays it as a block sound with a random pitch.
                     let pitch = (e.rng.next_float() - e.rng.next_float()) * 0.2 + 1.0;
                     let seed = e.rng.next_long();

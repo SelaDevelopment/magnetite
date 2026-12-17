@@ -1,7 +1,7 @@
 // Saddles and harnesses on mounts.
 
 use crate::advancements::{Arg, EntF};
-use crate::game::{Game, GameEntity};
+use crate::game::{Game, GameEntity, Shared};
 use magnetite_entity::item_info;
 use magnetite_entity::mob::equip::{BODY, SADDLE};
 use magnetite_entity::mob::{MountUse, is_mount};
@@ -78,19 +78,20 @@ fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
         .to_owned()
 }
 
-/// A right click on a mount. Some true means the held item was used up.
+/// A right click on a mount a trader may lead. Some true means the held item was used up.
 pub(crate) fn click(
     p: &GameEntity,
     e: &mut GameEntity,
     held: &ItemStack,
-    food: bool,
     sneaking: bool,
+    led: bool,
     fx: &mut Vec<Effect>,
 ) -> Option<bool> {
     let name = e.mob()?.x.name;
     if !is_mount(name) {
         return None;
     }
+    let food = name != "skeleton_horse" && e.eats(held);
     if !held.is_empty()
         && !food
         && let Some(slot) = interact_slot(held, e, true)
@@ -115,6 +116,7 @@ pub(crate) fn click(
         return Some(true);
     }
     match e.mount_use(held, food, sneaking) {
+        MountUse::Ride if led => Some(false),
         MountUse::Ride => {
             fx.push(Effect::Vehicle(VehicleOp::Mount {
                 passenger: p.id,
@@ -131,6 +133,15 @@ pub(crate) fn click(
     }
 }
 
+/// True for a llama of a trader that lets nobody ride it.
+pub(crate) fn led_by_trader(shared: &Shared<'_>, e: &GameEntity) -> bool {
+    let trader = magnetite_data::entities::by_name("wandering_trader").map(|t| t.id);
+    e.kind.name == "minecraft:trader_llama"
+        && e.leash
+            .and_then(|id| shared.entities.published(id))
+            .is_some_and(|l| Some(l.read().kind) == trader)
+}
+
 // One of the item goes on the mob with its equip sound.
 fn put_on(e: &mut GameEntity, slot: usize, held: &ItemStack, fx: &mut Vec<Effect>) {
     let mut one = held.clone();
@@ -140,6 +151,15 @@ fn put_on(e: &mut GameEntity, slot: usize, held: &ItemStack, fx: &mut Vec<Effect
     let seed = e.rng.next_long();
     if let Some(packet) = sound_packet(&sound, NEUTRAL, e.pos, 1.0, 1.0, seed) {
         fx.push(Effect::Sound { pos: e.pos, packet });
+    }
+}
+
+/// The sound of a chest on a mount.
+pub(crate) fn chest_sound(name: &str) -> &'static str {
+    match name {
+        "mule" => "minecraft:entity.mule.chest",
+        "llama" | "trader_llama" => "minecraft:entity.llama.chest",
+        _ => "minecraft:entity.donkey.chest",
     }
 }
 

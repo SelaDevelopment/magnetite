@@ -145,7 +145,7 @@ pub(crate) fn interact(
     );
     let pitch = (mount.rng.next_float() - mount.rng.next_float()) * 0.2 + 1.0;
     if let Some(packet) = sound_packet(
-        "minecraft:entity.donkey.chest",
+        crate::mounts::chest_sound(name_of(mount)),
         NEUTRAL,
         mount.pos,
         1.0,

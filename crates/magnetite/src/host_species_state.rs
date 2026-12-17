@@ -190,7 +190,7 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
     let m = e.mob();
     if let Some(item) = key.strip_prefix("breed_item:") {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
-        return Some(bool_val(magnetite_entity::mob::state::is_food(name, item)));
+        return Some(bool_val(magnetite_entity::mob::feed::is_food(name, item)));
     }
     if conversion(name, key) {
         return Some(Val::Long(i64::from(e.tracker_conversion().unwrap_or(-1))));

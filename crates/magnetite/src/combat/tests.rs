@@ -179,6 +179,22 @@ fn diamond_sword_with_sharpness_five_on_a_zombie() {
 }
 
 #[test]
+fn fighters_remember_whom_they_hit() {
+    let (mut s, ids, y) = world("victims", 1);
+    let at = Vec3::new(0.5, y, 0.5);
+    ready(&mut s, ids[0], at, ItemStack::empty());
+    let z = mob(&mut s, "minecraft:zombie", at + Vec3::new(1.5, 0.0, 0.0));
+    let (landed, _) = hit(&mut s, ids[0], z);
+    assert!(landed);
+    let seen = |s: &mut TestServer| player(s, ids[0]).player().unwrap().survival.last_victim;
+    assert_eq!(seen(&mut s).map(|v| v.0), Some(z));
+    let cow = mob(&mut s, "minecraft:cow", at + Vec3::new(1.5, 0.0, 0.0));
+    super::mob_melee(&mut s.game, z, cow, 2.0);
+    let m = s.game.entities.get(z).unwrap().mob().unwrap();
+    assert_eq!(m.last_victim.map(|v| v.0), Some(cow));
+}
+
+#[test]
 fn a_falling_hit_is_a_critical_one() {
     let (mut s, ids, y) = world("crit", 1);
     let pid = ids[0];

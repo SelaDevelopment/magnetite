@@ -140,6 +140,12 @@ impl<P> Entity<P> {
                 cause: crate::entity_events::cause::ARROW,
             }));
         }
+        if let Some(owner) = owner.filter(|_| crate::entity::is_living_kind(n.kind)) {
+            then.push(Effect::Game(crate::entity::GameOp::NoteVictim {
+                attacker: owner,
+                victim: n.id,
+            }));
+        }
         if let (true, Some(owner)) = (by_player, owner) {
             then.push(Effect::ArrowHit {
                 arrow: self.id,

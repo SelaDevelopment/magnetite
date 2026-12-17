@@ -3,7 +3,7 @@
 use crate::entity::{Effect, Entity, Level, NearEntity, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
 use crate::mob::equip::{BODY, SADDLE};
-use crate::mob::{MountUse, breed_child, new_mob};
+use crate::mob::{Cradle, MountUse, breed_child, new_mob};
 use crate::physics::BlockView;
 use crate::physics::tests::{TestWorld, item};
 use magnetite_protocol::packets::play::Sound;
@@ -59,6 +59,9 @@ impl Level for World {
     }
     fn entities_near(&self, _area: &crate::math::Aabb, out: &mut Vec<NearEntity>) {
         out.extend(self.near.iter().copied());
+    }
+    fn entity(&self, id: i32) -> Option<NearEntity> {
+        self.near.iter().copied().find(|n| n.id == id)
     }
 }
 
@@ -236,18 +239,18 @@ fn babies_of_tamed_nautiluses_keep_the_owner() {
     let owner = uuid::Uuid::from_u128(42);
     let a = tamed("nautilus", 1, owner);
     let b = tamed("nautilus", 2, owner);
-    let child: Entity<()> = spawned(breed_child(&a, &b).expect("a baby"));
+    let child: Entity<()> = spawned(breed_child(&a, &b, &Cradle::plain()).expect("a baby"));
     assert_eq!(child.owner_uuid(), Some(owner));
     assert!(child.nautilus_tame());
     assert!(child.mob().unwrap().x.age < 0);
     let wa = nautilus("nautilus", 3, Vec3::ZERO);
     let wb = nautilus("nautilus", 4, Vec3::ZERO);
-    let wild: Entity<()> = spawned(breed_child(&wa, &wb).expect("a baby"));
+    let wild: Entity<()> = spawned(breed_child(&wa, &wb, &Cradle::plain()).expect("a baby"));
     assert!(!wild.nautilus_tame());
     let za = tamed("zombie_nautilus", 5, owner);
     let zb = tamed("zombie_nautilus", 6, owner);
     assert!(
-        breed_child(&za, &zb).is_none(),
+        breed_child(&za, &zb, &Cradle::plain()).is_none(),
         "zombie nautiluses never breed"
     );
 }

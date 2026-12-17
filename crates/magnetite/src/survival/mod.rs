@@ -136,6 +136,8 @@ pub(crate) struct PlayerState {
     /// Experience a listener chose for the next life.
     pub next_life: Option<NextLife>,
     pub combat: Vec<CombatEntry>,
+    /// Living entity the player hit last with the tick.
+    pub last_victim: Option<(i32, u64)>,
     /// Whether the player is in combat and since when.
     pub tracker: CombatStatus,
     pub sent: Sent,
@@ -192,6 +194,7 @@ impl Default for PlayerState {
             last_death: None,
             next_life: None,
             combat: Vec::new(),
+            last_victim: None,
             tracker: CombatStatus::default(),
             sent: Sent::default(),
             started: false,

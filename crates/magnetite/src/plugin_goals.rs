@@ -63,18 +63,18 @@ impl magnetite_entity::Level for GoalLevel<'_> {
     }
 
     fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
-        self.players
-            .iter()
-            .map(|p| (p, p.pos.distance_sqr(pos)))
-            .filter(|(_, d)| *d <= range * range)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(p, _)| *p)
+        self.nearest_player_where(pos, range, &|_| true)
     }
 
-    fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
+    fn nearest_player_where(
+        &self,
+        pos: Vec3,
+        range: f64,
+        test: &dyn Fn(&NearPlayer) -> bool,
+    ) -> Option<NearPlayer> {
         self.players
             .iter()
-            .filter(|p| p.attackable)
+            .filter(|p| test(p))
             .map(|p| (p, p.pos.distance_sqr(pos)))
             .filter(|(_, d)| *d <= range * range)
             .min_by(|a, b| a.1.total_cmp(&b.1))

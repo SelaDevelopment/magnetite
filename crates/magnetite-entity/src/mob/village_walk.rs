@@ -10,6 +10,7 @@ use crate::math::Vec3;
 use magnetite_nbt::Tag;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::BlockDestruction;
+use magnetite_protocol::types::MetaValue;
 
 /// Saved key of a zombie that breaks doors.
 const BREAKS_DOORS: &str = "CanBreakDoors";
@@ -293,6 +294,43 @@ impl<P> Entity<P> {
         if let Some(m) = self.mob_mut() {
             m.goals.restart_break_door();
         }
+    }
+
+    /// Gives a skeleton the goal of its weapon and a killer rabbit its teeth.
+    pub(crate) fn sync_weapon_goal(&mut self) {
+        static BOW: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+        if self.killer_rabbit() {
+            self.m().goals.set_fierce();
+            return;
+        }
+        let m = self.m();
+        if !matches!(
+            m.x.name,
+            "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton"
+        ) {
+            return;
+        }
+        let bow = *BOW.get_or_init(|| {
+            magnetite_data::registries::ITEM
+                .id("bow")
+                .map_or(-1, |i| i as i32)
+        });
+        let hands = [super::equip::MAINHAND, super::equip::OFFHAND];
+        let shoots = hands.iter().any(|&h| {
+            let s = &m.x.equip.slots[h];
+            !s.is_empty() && s.item == bow
+        });
+        m.goals.set_weapon(shoots);
+    }
+
+    /// True for the rabbit that bites.
+    pub(super) fn killer_rabbit(&self) -> bool {
+        self.kind.name == "minecraft:rabbit"
+            && matches!(
+                self.meta
+                    .get(magnetite_data::entity_data::rabbit::DATA_TYPE_ID.index),
+                Some(MetaValue::Int(99))
+            )
     }
 
     /// Adds or takes the door goal and the paths through doors once the saved switch changed.

@@ -323,6 +323,7 @@ fn stab_victim(
     if magic > 0.0 {
         attack::sparks(p, target, 2, fx);
     }
+    super::note_victim(p, living.then_some(target), a.tick);
     let held = (&weapon, s.slot, hurt, false);
     attack::item_attack(a, p, victim, held, (&them, &melee), &mut rng, fx);
     attack::hearts(p, victim, &src, old_health, fx);

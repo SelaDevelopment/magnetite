@@ -47,6 +47,10 @@ pub struct EntityFacts {
     pub gives_xp: bool,
     /// A baby gives experience.
     pub baby_gives_xp: bool,
+    /// Golems and shulkers of a team fight it.
+    pub enemy: bool,
+    /// Rabbits and worried pandas flee from it.
+    pub monster: bool,
     /// Passes through blocks and entities.
     pub no_physics: bool,
     /// Text of the data that a new one saves.
@@ -79,6 +83,8 @@ fn read(name: &str) -> EntityFacts {
         xp_by_chance: flag("xp_by_chance"),
         gives_xp: flag("gives_xp"),
         baby_gives_xp: flag("baby_gives_xp"),
+        enemy: flag("enemy"),
+        monster: flag("monster"),
         no_physics: flag("no_physics"),
         saved: text("saved").unwrap_or("{}"),
     }
@@ -116,6 +122,15 @@ mod tests {
         let donkey = named("minecraft:donkey").step;
         assert_eq!(donkey, Some(("minecraft:entity.horse.step", 0.15)));
         assert_eq!(named("minecraft:player").source, PLAYERS);
+    }
+
+    #[test]
+    fn golems_know_their_enemies() {
+        let kinds = |name: &str| (named(name).enemy, named(name).monster);
+        assert_eq!(kinds("minecraft:zombie"), (true, true));
+        assert_eq!(kinds("minecraft:slime"), (true, false));
+        assert_eq!(kinds("minecraft:zombie_horse"), (false, false));
+        assert_eq!(kinds("minecraft:cow"), (false, false));
     }
 
     #[test]

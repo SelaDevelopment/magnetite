@@ -726,7 +726,8 @@ fn wolf_click(
         .unwrap_or("")
         .trim_start_matches("minecraft:");
     // Food heals first and collar dyes are their own use.
-    if magnetite_entity::is_breeding_food("wolf", item) && health < max || item.ends_with("_dye") {
+    if magnetite_entity::mob::feed::is_food("wolf", item) && health < max || item.ends_with("_dye")
+    {
         return None;
     }
     let body_slot = magnetite_entity::item_info::default_component(held, "equippable")

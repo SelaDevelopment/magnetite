@@ -16,6 +16,10 @@ pub(crate) const SUMMON_VEX: u8 = 1;
 pub(crate) const FANGS: u8 = 2;
 /// Turns a blue sheep red.
 pub(crate) const WOLOLO: u8 = 3;
+/// An illusioner turns invisible.
+pub(crate) const MIRROR: u8 = 4;
+/// An illusioner blinds its target.
+pub(crate) const BLIND: u8 = 5;
 
 /// Spell casting of evokers, potion drinking of witches and the life of summoned vexes.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -30,8 +34,8 @@ pub struct CasterState {
     pub drinking: i32,
     /// Ticks a summoned vex has left.
     pub life: Option<i32>,
-    /// Point an evoker flees to.
-    pub flee: Option<Vec3>,
+    /// Whom an illusioner blinded last.
+    pub blinded: Option<i32>,
     /// Shell opening a shulker waits to show.
     pub peek: Option<i32>,
     /// Prepare sound of a spell that started without an effect list.
@@ -92,6 +96,8 @@ impl<P> Entity<P> {
         let (casting, prepare) = match spell {
             SUMMON_VEX => (100, "minecraft:entity.evoker.prepare_summon"),
             FANGS => (40, "minecraft:entity.evoker.prepare_attack"),
+            MIRROR => (20, "minecraft:entity.illusioner.prepare_mirror"),
+            BLIND => (20, "minecraft:entity.illusioner.prepare_blindness"),
             _ => (60, "minecraft:entity.evoker.prepare_wololo"),
         };
         self.caster().spell_ticks = casting;
@@ -146,13 +152,39 @@ impl<P> Entity<P> {
                 }
             }
             SUMMON_VEX => self.summon_vexes(fx),
+            MIRROR => self.cast_effect(self.id, "invisibility", 1200, fx),
+            BLIND => {
+                if let Some(t) = self.m().x.target {
+                    self.cast_effect(t, "blindness", 400, fx);
+                }
+            }
             _ => {
                 if let Some(sheep) = self.wololo_target() {
                     fx.push(Effect::Game(GameOp::Wololo { sheep }));
                 }
             }
         }
-        self.play_sound("minecraft:entity.evoker.cast_spell", 1.0, 1.0, fx);
+        let sound = if matches!(spell, MIRROR | BLIND) {
+            "minecraft:entity.illusioner.cast_spell"
+        } else {
+            "minecraft:entity.evoker.cast_spell"
+        };
+        self.play_sound(sound, 1.0, 1.0, fx);
+    }
+
+    // Gives a spell effect to its target.
+    fn cast_effect(&mut self, target: i32, name: &str, ticks: i32, fx: &mut Vec<Effect>) {
+        let Some(spec) = effect(name, ticks) else {
+            return;
+        };
+        fx.push(Effect::MobEffect(crate::potion::EffectApply {
+            target,
+            spec,
+            scale: 1.0,
+            source: Some(self.id),
+            origin: Some(self.id),
+            cause: crate::entity_events::cause::ILLUSION,
+        }));
     }
 
     // Lines or rings of fangs toward the target.
@@ -242,7 +274,6 @@ impl<P> Entity<P> {
         let Some(kind) = magnetite_data::entities::by_name("minecraft:vex") else {
             return;
         };
-        let target = self.m().x.target;
         for _ in 0..3 {
             let p = [
                 mth::floor(self.pos.x) - 2 + self.rng.next_int(5),
@@ -256,7 +287,6 @@ impl<P> Entity<P> {
                 vex.head_yaw = 0.0;
                 vex.body_yaw = 0.0;
                 if let Some(m) = vex.mob_mut() {
-                    m.x.target = target;
                     m.x.owner = Some(self.id);
                 }
                 vex.caster().life = Some(life);
@@ -324,7 +354,7 @@ impl<P> Entity<P> {
         fx.push(Effect::Spawn(Box::new(spit)));
         let pitch = 1.0 + (self.rng.next_float() - self.rng.next_float()) * 0.2;
         self.play_sound("minecraft:entity.llama.spit", 1.0, pitch, fx);
-        self.m().x.did_spit = true;
+        self.m().x.struck_back = true;
     }
 
     // A splash potion chosen for the target.
@@ -606,10 +636,6 @@ pub(crate) enum SpellGoal {
     },
     /// Vanilla SpellcasterCastingSpellGoal.
     Casting,
-    /// Vanilla AvoidEntityGoal against players.
-    Avoid { dist: f64, walk: f64, sprint: f64 },
-    /// Vanilla LlamaAttackWolfGoal.
-    AttackWolf,
     /// Vanilla NearestHealableRaiderTargetGoal of a witch in a raid.
     HealRaiders {
         /// Raider found by the last search.
@@ -650,7 +676,7 @@ impl SpellGoal {
         }
     }
 
-    /// A spell goal of an evoker.
+    /// A goal that casts a spell.
     pub(crate) fn spell(spell: u8) -> Self {
         SpellGoal::UseSpell {
             spell,
@@ -745,18 +771,6 @@ fn sees<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer) -> bool {
     e.clip(level, from, to).is_none()
 }
 
-// A walk target away from a threat.
-fn pos_away<P>(e: &mut Entity<P>, level: &impl Level, from: Vec3) -> Option<Vec3> {
-    let mine = from.distance_sqr(e.pos);
-    for _ in 0..10 {
-        let p = super::nav::random_pos(e, level, 16, 7, false)?;
-        if from.distance_sqr(p) > mine {
-            return Some(p);
-        }
-    }
-    None
-}
-
 pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
         SpellGoal::Ranged { .. } => target_of(e, level).is_some(),
@@ -775,8 +789,14 @@ pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Leve
             if *spell == WOLOLO {
                 return e.m().x.target.is_none() && e.find_wololo(level);
             }
-            if target_of(e, level).is_none() {
+            let Some(t) = target_of(e, level) else {
                 return false;
+            };
+            if *spell == MIRROR {
+                return !level.has_effect(e.id, "invisibility");
+            }
+            if *spell == BLIND {
+                return e.caster().blinded != Some(t.id) && level.difficulty() == 3;
             }
             if *spell == SUMMON_VEX {
                 let vex = magnetite_data::entities::by_name("minecraft:vex").map(|k| k.id);
@@ -793,22 +813,6 @@ pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Leve
             true
         }
         SpellGoal::Casting => e.spell_ticks() > 0,
-        SpellGoal::Avoid { dist, .. } => {
-            let Some(p) = level.nearest_attackable(e.pos, *dist) else {
-                return false;
-            };
-            if !sees(e, level, &p) {
-                return false;
-            }
-            let Some(to) = pos_away(e, level, p.pos) else {
-                return false;
-            };
-            if super::nav::plan(e, level, to).is_none() {
-                return false;
-            }
-            e.caster().flee = Some(to);
-            true
-        }
         SpellGoal::HealRaiders { found, .. } => {
             if e.caster().heal_cooldown > 0 || !e.rng.next_bool() || !in_active_raid(e, level) {
                 return false;
@@ -816,31 +820,12 @@ pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Leve
             *found = healable_raider(e, level);
             found.is_some()
         }
-        SpellGoal::AttackWolf => {
-            if e.rng.next_int(reduced(16)) != 0 {
-                return false;
-            }
-            let range = e.m().follow_range * 0.25;
-            let wolf = magnetite_data::entities::by_name("minecraft:wolf").map(|k| k.id);
-            let mut near = Vec::new();
-            level.entities_near(&e.bbox().inflate(range, 4.0, range), &mut near);
-            let pos = e.pos;
-            let best = near
-                .iter()
-                .filter(|n| Some(n.kind) == wolf && n.alive && !level.tamed(n.id))
-                .min_by(|a, b| a.pos.distance_sqr(pos).total_cmp(&b.pos.distance_sqr(pos)))
-                .map(|n| n.id);
-            if best.is_some() {
-                e.set_target(level, best, crate::entity_events::reason::CLOSEST_ENTITY);
-            }
-            best.is_some()
-        }
     }
 }
 
 pub(crate) fn can_continue<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
-        SpellGoal::Ranged { .. } | SpellGoal::AttackWolf => target_of(e, level).is_some(),
+        SpellGoal::Ranged { .. } => target_of(e, level).is_some(),
         SpellGoal::RangedZombie { .. } => {
             target_of(e, level).is_some_and(|t| e.should_throw_at(&t, level, true))
         }
@@ -872,7 +857,6 @@ pub(crate) fn can_continue<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl
             }
         }
         SpellGoal::Casting => e.spell_ticks() > 0,
-        SpellGoal::Avoid { .. } => !e.m().nav.is_done(),
     }
 }
 
@@ -896,23 +880,23 @@ pub(crate) fn start<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level)
             let interval = match *spell {
                 SUMMON_VEX => 340,
                 FANGS => 100,
+                MIRROR => 340,
+                BLIND => 180,
                 _ => 140,
             };
             *next_at = e.age + interval;
-        }
-        SpellGoal::Casting => e.m().nav.stop(),
-        SpellGoal::Avoid { walk, .. } => {
-            if let Some(to) = e.caster().flee {
-                super::nav::move_to(e, level, to, *walk);
+            if *spell == BLIND {
+                e.caster().blinded = e.m().x.target;
             }
         }
+        SpellGoal::Casting => e.m().nav.stop(),
         SpellGoal::HealRaiders { found, unseen } => {
             e.caster().heal_cooldown = reduced(200);
             e.set_target(level, *found, crate::entity_events::reason::CLOSEST_ENTITY);
             *unseen = 0;
         }
         SpellGoal::RangedZombie { .. } => e.set_aggressive(true),
-        SpellGoal::Ranged { .. } | SpellGoal::AttackWolf => {}
+        SpellGoal::Ranged { .. } => {}
     }
 }
 
@@ -947,10 +931,6 @@ pub(crate) fn stop<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) 
             }
         }
         SpellGoal::Casting => e.set_spell(0),
-        SpellGoal::Avoid { .. } => e.caster().flee = None,
-        SpellGoal::AttackWolf => {
-            e.set_target(level, None, crate::entity_events::reason::FORGOT_TARGET);
-        }
         SpellGoal::HealRaiders { found, .. } => {
             *found = None;
             e.set_target(level, None, crate::entity_events::reason::FORGOT_TARGET);
@@ -1070,14 +1050,7 @@ pub(crate) fn tick<P>(
                 e.m().look.set_look_at(at);
             }
         }
-        SpellGoal::Avoid { sprint, walk, dist } => {
-            let near = level
-                .nearest_attackable(e.pos, *dist)
-                .is_some_and(|p| p.pos.distance_sqr(e.pos) < 49.0);
-            let speed = if near { *sprint } else { *walk };
-            e.m().move_ctl.speed_mod = speed;
-        }
-        SpellGoal::AttackWolf | SpellGoal::HealRaiders { .. } => {}
+        SpellGoal::HealRaiders { .. } => {}
     }
 }
 

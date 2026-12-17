@@ -90,7 +90,8 @@ fn roll(dim: u8, e: &mut NewMob) -> Vec<Effect> {
         return Vec::new();
     }
     let fx = game_mut(|g| g.with_dim(dim, |g| finalize_mob(g, e, Reason::Command))).flatten();
-    e.finalize_equipment(crate::survival::rules::difficulty());
+    let special = crate::loot_world::special_at(dim, e.pos);
+    e.finalize_equipment(crate::survival::rules::difficulty(), special);
     fx.unwrap_or_default()
 }
 

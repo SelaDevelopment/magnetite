@@ -19,25 +19,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 
-/// True for hostile mob types that golems fight.
-pub fn is_enemy(kind: u32, skip_creeper: bool) -> bool {
-    entities::by_id(kind).is_some_and(|k| {
-        k.category == "monster" && !(skip_creeper && k.name == "minecraft:creeper")
-    })
-}
-
 /// Registry name of an entity type id.
 pub fn kind_name(kind: u32) -> &'static str {
     entities::by_id(kind).map_or("", |k| k.name)
-}
-
-/// True for the prey of a hunter.
-pub fn is_prey(kind: u32, skip_creeper: bool, prey: &[&str]) -> bool {
-    if prey.is_empty() {
-        is_enemy(kind, skip_creeper)
-    } else {
-        prey.contains(&kind_name(kind))
-    }
 }
 
 /// True for living entity types.
@@ -60,9 +44,45 @@ pub trait Level: BlockView {
     fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer>;
     /// A player by id.
     fn player(&self, id: i32) -> Option<NearPlayer>;
+    /// Nearest living player within a range of a point that passes a test.
+    fn nearest_player_where(
+        &self,
+        pos: Vec3,
+        range: f64,
+        test: &dyn Fn(&NearPlayer) -> bool,
+    ) -> Option<NearPlayer> {
+        self.nearest_player(pos, range).filter(|p| test(p))
+    }
     /// Nearest living player a hostile mob may attack within a range of a point.
     fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
-        self.nearest_player(pos, range).filter(|p| p.attackable)
+        self.nearest_player_where(pos, range, &|p| p.attackable)
+    }
+    /// An entity by its id.
+    fn entity(&self, id: i32) -> Option<NearEntity> {
+        let at = self.living(id).or_else(|| self.player(id))?.pos;
+        let mut near = Vec::new();
+        self.entities_near(&Aabb::new(at, at).inflate(0.5, 0.5, 0.5), &mut near);
+        near.into_iter().find(|n| n.id == id)
+    }
+    /// A synched value of an entity.
+    fn meta_of(&self, _id: i32, _index: u8) -> Option<magnetite_protocol::types::MetaValue> {
+        None
+    }
+    /// Whom a living entity in loaded chunks the caller owns fought lately.
+    fn fights(&self, _id: i32) -> Option<Fights> {
+        None
+    }
+    /// True when two entities are allies.
+    fn allied(&self, _a: i32, _b: i32) -> bool {
+        false
+    }
+    /// UUID of the owner of a tamed mob.
+    fn owner_of(&self, _id: i32) -> Option<Uuid> {
+        None
+    }
+    /// What a villager thinks of a player.
+    fn reputation(&self, _villager: i32, _player: i32) -> i32 {
+        0
     }
     /// Dropped items in an area as id, position and item registry id.
     fn items_near(&self, _area: &Aabb, _out: &mut Vec<(i32, Vec3, i32)>) {}
@@ -406,6 +426,19 @@ impl NearEntity {
     }
 }
 
+/// Whom a living entity fought lately.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Fights {
+    /// The last damage it took with the tick.
+    pub hurt: Option<(DamageSource, u64)>,
+    /// The living entity that hurt it last with the tick.
+    pub hurt_by: Option<(i32, u64)>,
+    /// The living entity it hit last with the tick.
+    pub victim: Option<(i32, u64)>,
+    /// The target it goes for.
+    pub target: Option<i32>,
+}
+
 /// A dropped item a mob looks at.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeenItem {
@@ -632,6 +665,22 @@ pub enum TArg {
 pub enum GameOp {
     /// The ender dragon died at a position.
     DragonKilled(Vec3),
+    /// A pet jumps to its owner far away.
+    JoinOwner(i32),
+    /// An arrow of an entity hit another one.
+    NoteVictim {
+        /// Who shot.
+        attacker: i32,
+        /// Who was hit.
+        victim: i32,
+    },
+    /// A hurt zombie calls for help against an entity.
+    Reinforce {
+        /// The hurt zombie.
+        zombie: i32,
+        /// Whom the help goes for.
+        target: i32,
+    },
     /// Lays a snow layer at a block when the ground allows it.
     PlaceSnow([i32; 3]),
     /// A channeling trident hit.
@@ -1584,6 +1633,7 @@ impl<P> Entity<P> {
             vy: self.vel.y,
             vz: self.vel.z,
             kind: self.kind.id,
+            dim: self.dim,
             alive: self.is_alive(),
             contact: self.contact(),
         }

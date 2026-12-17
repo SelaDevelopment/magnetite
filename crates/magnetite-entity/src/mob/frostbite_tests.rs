@@ -147,7 +147,7 @@ fn a_frostbite_spawns_with_an_ice_ball_a_quarter_of_the_time_and_no_armor() {
     for seed in 0..400 {
         let mut f: Entity<()> =
             spawned(new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(seed)).unwrap());
-        f.finalize_equipment(3);
+        f.finalize_equipment(3, 1.0);
         if f.holds_ice_ball() {
             armed += 1;
         }

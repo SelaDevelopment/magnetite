@@ -26,9 +26,6 @@ const SNIFF_COOLDOWN: i32 = 9600;
 const DROP_SEED_OFFSET: u32 = 120;
 /// Explored spots it remembers besides the newest.
 const EXPLORED_LIMIT: usize = 20;
-/// Tempt range attribute of animals.
-const TEMPT_RANGE: f64 = 10.0;
-
 /// Memories and running behaviours of a sniffer brain.
 #[derive(Debug, Clone, Default)]
 pub struct SnifferBrain {
@@ -462,14 +459,9 @@ impl<P> Entity<P> {
         if self.sniffer().temptation_cooldown > 0 {
             return;
         }
-        let lure = level
-            .nearest_player(self.pos, TEMPT_RANGE)
-            .filter(|p| !level.spectator(p.id))
-            .filter(|p| {
-                level.holds(p.id, &|item| {
-                    super::sulfur::item_in_tag("minecraft:sniffer_food", item)
-                })
-            });
+        let lure = self.tempting_player(level, &|item| {
+            super::sulfur::item_in_tag("minecraft:sniffer_food", item)
+        });
         match lure {
             Some(p) => {
                 if self.sniffer().tempted_by.is_none() {

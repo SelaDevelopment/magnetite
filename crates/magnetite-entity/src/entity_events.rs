@@ -28,6 +28,12 @@ pub mod reason {
     pub const REINFORCEMENT_TARGET: &str = "REINFORCEMENT_TARGET";
     /// The nearest entity that is not a player.
     pub const CLOSEST_ENTITY: &str = "CLOSEST_ENTITY";
+    /// A player holds food for the mob.
+    pub const TEMPT: &str = "TEMPT";
+    /// A young mob walks after a grown one.
+    pub const FOLLOW_LEADER: &str = "FOLLOW_LEADER";
+    /// A golem bumped into it.
+    pub const COLLISION: &str = "COLLISION";
     /// The target became invalid.
     pub const TARGET_INVALID: &str = "TARGET_INVALID";
     /// No better reason.
@@ -239,6 +245,15 @@ pub fn target_who(me: Who<'_>, next: Option<Who<'_>>, reason: &str) -> Option<Op
     }
 }
 
+/// Whom plugins let a mob follow for its food. None when no plugin listens.
+pub fn tempted<P>(e: &Entity<P>, level: &impl Level, player: i32) -> Option<Option<i32>> {
+    if !listening_target() {
+        return None;
+    }
+    let to = target_who(Who::of(e), Who::at(level, player), reason::TEMPT);
+    Some(to.flatten())
+}
+
 /// The reason for the nearest target.
 pub fn closest(level: &impl Level, id: i32) -> &'static str {
     if level.player(id).is_some() {
@@ -249,6 +264,16 @@ pub fn closest(level: &impl Level, id: i32) -> &'static str {
 }
 
 impl<P> Entity<P> {
+    /// The mob lets its target go unless a plugin objects.
+    pub fn forget_target(&mut self) {
+        let Some(old) = self.mob().and_then(|m| m.x.target) else {
+            return;
+        };
+        let stays = hooks::listening(ids::ENTITY_TARGET)
+            && target_who(Who::of(self), None, reason::FORGOT_TARGET).is_none();
+        self.m().x.target = Some(old).filter(|_| stays);
+    }
+
     /// Sets the goal target of a mob through the target event. True when the target changed.
     pub fn set_target(&mut self, level: &impl Level, to: Option<i32>, reason: &str) -> bool {
         let Some(old) = self.mob().map(|m| m.x.target) else {

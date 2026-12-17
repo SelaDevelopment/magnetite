@@ -1,7 +1,7 @@
 use super::encode;
 use super::voice::Voice;
 use crate::Gone;
-use crate::entity::{Body, DamageSource, Effect, Entity, Kill, Level};
+use crate::entity::{Body, DamageSource, Effect, Entity, GameOp, Kill, Level};
 use crate::entity_hooks::{self, Push};
 use crate::hit::{HitMath, Plating};
 use crate::item::new_item;
@@ -614,6 +614,14 @@ impl<P> Entity<P> {
                 self.cry(Voice::Hurt, fx);
             }
             self.pricked(src, fx);
+        }
+        let target = self.m().x.target.or(src.attacker);
+        let zombie = super::nbt::ZOMBIES.contains(&self.m().x.name);
+        if let Some(target) = target.filter(|_| zombie) {
+            fx.push(Effect::Game(GameOp::Reinforce {
+                zombie: self.id,
+                target,
+            }));
         }
         true
     }

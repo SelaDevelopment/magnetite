@@ -2,7 +2,7 @@
 
 use super::control::in_block_tag;
 use crate::attributes::{ADD_MULTIPLIED_BASE, Modifier};
-use crate::entity::{Entity, Level};
+use crate::entity::{Effect, Entity, Level};
 use crate::math::{Vec3, mth};
 use crate::mob_hooks;
 use magnetite_data::blocks::{self, Fluid};
@@ -49,7 +49,24 @@ impl<P> Entity<P> {
     }
 
     /// Checks whether a strider is warm.
-    pub(crate) fn tick_strider_warmth(&mut self, level: &impl Level) {
+    pub(crate) fn tick_strider(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let goals = &self.m().goals;
+        let (happy, scared) = (goals.tempted(), goals.panicking());
+        let sound = if happy && self.rng.next_int(140) == 0 {
+            Some("minecraft:entity.strider.happy")
+        } else if scared && self.rng.next_int(60) == 0 {
+            Some("minecraft:entity.strider.retreat")
+        } else {
+            None
+        };
+        if let Some(sound) = sound {
+            let (volume, pitch) = (self.voice_volume(), self.voice_pitch());
+            self.play_sound(sound, volume, pitch, fx);
+        }
+        self.tick_strider_warmth(level);
+    }
+
+    fn tick_strider_warmth(&mut self, level: &impl Level) {
         if self.m().x.no_ai {
             return;
         }

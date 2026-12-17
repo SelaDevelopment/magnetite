@@ -2,8 +2,9 @@
 
 use crate::entities::LeaseView;
 use crate::game::{Game, GameEntity, Shared};
+use crate::spawning::groups::{NewMob, rabbit_of};
 use magnetite_block::items::stack::in_tag;
-use magnetite_data::entity_data::{cat, sheep, wolf};
+use magnetite_data::entity_data::sheep;
 use magnetite_data::registries::ITEM;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
@@ -12,15 +13,17 @@ use magnetite_entity::fresh;
 use magnetite_entity::mob::state::LOVE_TICKS;
 use magnetite_entity::mob_hooks;
 use magnetite_entity::{
-    Aabb, DamageSource, Effect, Pickup, Rng, ThingKind, Vec3, breed_child, entity_rng,
-    finish_breeding, is_breeding_food, new_orb, player_type, sound_packet, spawned,
+    Aabb, Cradle, DamageSource, Effect, Pickup, Rng, ThingKind, Vec3, breed_child, entity_rng,
+    finish_breeding, new_orb, player_type, sound_packet, spawned,
 };
+use magnetite_inventory::recipe::Grid;
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{SetPlayerInventory, TakeItemEntity};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_world::ChunkPos;
 use std::sync::Arc;
+use uuid::Uuid;
 
 pub(crate) fn item_name(item: i32) -> &'static str {
     ITEM.name(item as u32)
@@ -372,13 +375,8 @@ pub(crate) fn interact(
         Some(_) => Some(owner.filter(|&o| o != pid).unwrap_or(-1)),
         None => owner,
     };
-    let consume = |p: &mut GameEntity| {
-        if !creative {
-            let mut left = held.clone();
-            left.count -= 1;
-            set_slot(p, selected, left);
-        }
-    };
+    let consume = |p: &mut GameEntity| consume(p, &held);
+    let drops = shared.world.rules.is_none_or(|r| r.mob_drops);
     // Whether mobInteract consumed the click.
     let mut used = true;
     // Eggs and flowers and gear come before what the mob does with the item.
@@ -403,50 +401,24 @@ pub(crate) fn interact(
     } else if e.is_nautilus() {
         let sneak = sneaking(p);
         used = crate::nautilus::click(p, e, &held, sneak, fx);
-    } else if owner == Some(pid)
-        && let Some(slot) = collar_slot(name)
-        && let Some(c) = dye_color(item)
-        && (name == "wolf" || collar_color(e, slot) != c)
-    {
-        if collar_color(e, slot) == c {
-            used = false;
-        } else {
-            let Some(c) = entity_hooks::dye(e, pid, c) else {
-                crate::player_events::resync_hands(p);
-                return None;
-            };
-            e.meta.set(slot, MetaValue::Int(i32::from(c)));
-            consume(p);
-            if name == "cat"
-                && let Some(m) = e.mob_mut()
-            {
-                m.x.persistent = true;
-            }
-        }
-    } else if owner == Some(pid)
-        && !matches!(name, "allay" | "camel")
-        && !(is_breeding_food(name, item) && e.mob().is_some_and(|m| m.health < m.max_health))
-    {
-        e.toggle_sit();
-    } else if owner.is_none() && tame_item(name, item) {
-        consume(p);
-        if e.rng.next_int(3) == 0 && !tame_cancelled(e, pid) {
-            if e.tame(pid) {
-                e.set_owner_uuid(p.uuid);
-                if matches!(name, "wolf" | "cat") {
-                    e.toggle_sit();
-                }
-            }
-            crate::advancements::fire(p, "minecraft:tame_animal", || {
-                vec![(
-                    "entity",
-                    crate::advancements::Arg::Entity(crate::advancements::EntF::of(e)),
-                )]
-            });
-            e.broadcast_status(7, fx);
-        } else {
-            e.broadcast_status(6, fx);
-        }
+    } else if let Some(took) = {
+        let click = crate::pets::Click {
+            held: &held,
+            mine: owner == Some(pid),
+            tame: owner.is_some() || e.is_tame(),
+            angry: e.anger().is_some_and(|a| a.lasts(shared.world.game_time)),
+            creative,
+        };
+        crate::pets::click(p, e, &click, fx)
+    } {
+        used = took;
+    } else if let Some(took) = {
+        let thunder = shared.world.thundering;
+        crate::feeding::panda(p, e, &held, thunder, creative, fx)
+    } {
+        used = took;
+    } else if crate::feeding::poison_bee(p, e, &held) {
+        // Some flowers hurt a bee.
     } else if let Some(took) = (name == "sulfur_cube")
         .then(|| {
             let tnt_ok = shared.world.rules.is_none_or(|r| r.tnt_explodes);
@@ -488,15 +460,17 @@ pub(crate) fn interact(
     } else if name == "tadpole" && e.feed_tadpole(&held, fx) {
         // Frog food brings a tadpole closer to a frog.
         consume(p);
-    } else if let Some(took) =
-        crate::mounts::click(p, e, &held, is_breeding_food(name, item), sneaking(p), fx)
-    {
+    } else if let Some(ate) = crate::feeding::feed_mount(p, e, &held, drops, fx) {
+        used = ate;
+    } else if let Some(took) = {
+        let led = crate::mounts::led_by_trader(shared, e);
+        crate::mounts::click(p, e, &held, sneaking(p), led, fx)
+    } {
         if took {
             consume(p);
         }
     } else if matches!(name, "camel" | "camel_husk")
         && e.mob().is_some_and(|m| m.x.age >= 0)
-        && !is_breeding_food(name, item)
         && !p.passengers.contains(&target)
         && e.passengers.len() < 2
         && !sneaking(p)
@@ -523,30 +497,8 @@ pub(crate) fn interact(
         one.count = 1;
         consume(p);
         e.admire_item(one, fx);
-    } else if is_breeding_food(name, item) {
-        let age = e.mob().map_or(0, |m| m.x.age);
-        if age == 0 && e.can_fall_in_love() {
-            consume(p);
-            fall_in_love(p, e, fx);
-        } else if age < 0 {
-            // Feeding takes a tenth of the time left in whole seconds.
-            let seconds = ((-age / 20) as f32 * 0.1) as i32;
-            e.apply_age((age + seconds * 20).min(0));
-            // A turtle that grew up sheds its scute with the bite.
-            let drops = shared.world.rules.is_none_or(|r| r.mob_drops);
-            e.turtle_scute_now(drops, fx);
-            consume(p);
-        } else {
-            used = false;
-        }
-        // Horses, llamas and camels chew what they are fed.
-        let chews = matches!(
-            name,
-            "horse" | "donkey" | "mule" | "llama" | "trader_llama" | "camel" | "camel_husk"
-        );
-        if used && chews {
-            e.game_event(magnetite_entity::gameevent::GameEvent::Eat, fx);
-        }
+    } else if crate::feeding::feed(p, e, &held, drops, fx) {
+        // It ate or grew.
     } else if item == "shears" && crate::dispense_entity::ready_for_shearing(e) {
         // Sheep, mooshrooms, snow golems and bogged.
         let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
@@ -587,7 +539,7 @@ pub(crate) fn interact(
             match magnetite_entity::player_hooks::bucket(true, pid, at, 0, &held, &milk) {
                 Some(milk) => {
                     sound(e, "minecraft:entity.cow.milk", fx);
-                    filled_result(p, selected, &held, milk, creative, fx);
+                    filled_result(p, &held, milk, fx);
                 }
                 None => {
                     crate::player_events::resync_hands(p);
@@ -608,6 +560,7 @@ pub(crate) fn interact(
             }
             e.meta
                 .set(sheep::DATA_WOOL_ID.index, MetaValue::Byte(c as i8));
+            crate::pets::dye_sound(e, Some(pid), fx);
             consume(p);
         } else {
             used = false;
@@ -724,15 +677,28 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     }
 }
 
-// Puts a filled item in hand. Creative keeps the stack.
-fn filled_result(
+/// Takes one of the held item from a player in survival.
+pub(crate) fn consume(p: &mut GameEntity, held: &ItemStack) {
+    let Some((slot, creative)) = p.player().map(|s| (s.inventory.selected, s.creative)) else {
+        return;
+    };
+    if !creative {
+        let mut left = held.clone();
+        left.count -= 1;
+        set_slot(p, slot, left);
+    }
+}
+
+/// Puts a filled item in hand. Creative keeps the stack.
+pub(crate) fn filled_result(
     p: &mut GameEntity,
-    selected: usize,
     held: &ItemStack,
     filled: ItemStack,
-    creative: bool,
     fx: &mut Vec<Effect>,
 ) {
+    let Some((selected, creative)) = p.player().map(|s| (s.inventory.selected, s.creative)) else {
+        return;
+    };
     if creative {
         let has = p
             .player()
@@ -751,11 +717,6 @@ fn filled_result(
         set_slot(p, selected, left);
         crate::containers::give_or_toss(p, filled, fx);
     }
-}
-
-// Items that may tame an animal.
-fn tame_item(name: &str, item: &str) -> bool {
-    matches!((name, item), ("wolf", "bone") | ("cat", "cod" | "salmon"))
 }
 
 /// The tame event of a lucky try. True when cancelled.
@@ -784,26 +745,36 @@ const DYES: [&str; 16] = [
 ];
 
 // The color of a dye item without its namespace.
-fn dye_color(item: &str) -> Option<u8> {
+pub(crate) fn dye_color(item: &str) -> Option<u8> {
     let name = item.strip_suffix("_dye")?;
     DYES.iter().position(|d| *d == name).map(|c| c as u8)
 }
 
-// Where a pet keeps the color of its collar.
-fn collar_slot(kind: &str) -> Option<u8> {
-    match kind {
-        "wolf" => Some(wolf::DATA_COLLAR_COLOR.index),
-        "cat" => Some(cat::DATA_COLLAR_COLOR.index),
-        _ => None,
-    }
+// The dye two dyes make in a crafting grid.
+fn mixed_dye(a: u8, b: u8) -> Option<u8> {
+    let dye = |c: u8| {
+        let id = ITEM.id(&format!("{}_dye", DYES.get(usize::from(c))?))?;
+        Some(ItemStack::new(id as i32, 1))
+    };
+    let cells = [dye(a)?, dye(b)?];
+    let grid = Grid {
+        w: 2,
+        h: 1,
+        cells: &cells,
+    };
+    let made = magnetite_inventory::recipes().craft(&grid)?;
+    dye_color(item_name(made.result.item))
 }
 
-// Collars start out red.
-fn collar_color(e: &GameEntity, slot: u8) -> u8 {
-    match e.meta.get(slot) {
-        Some(MetaValue::Int(c)) => *c as u8,
-        _ => 14,
-    }
+/// The baby two animals have where the first one stands.
+pub(crate) fn baby_of(a: &GameEntity, b: &GameEntity) -> Option<NewMob> {
+    let here = a.pos.to_array().map(|v| v.floor() as i32);
+    let biome = || crate::loot_world::biome_at(a.dim, here);
+    let cradle = Cradle {
+        mix: &mixed_dye,
+        rabbit: &|rng| rabbit_of(biome(), rng),
+    };
+    breed_child(a, b, &cradle)
 }
 
 impl Game {
@@ -889,6 +860,32 @@ impl Game {
         }
     }
 
+    // The player whose food brought an animal in love.
+    fn who_fed(&self, animal: i32) -> Option<Uuid> {
+        self.views.keys().find_map(|pid| {
+            // Safe because nothing ticks entities while the commit phase runs.
+            let p = unsafe { self.entities.get_shared(*pid) }?;
+            p.player()?.stats.fed.contains(&animal).then_some(p.uuid)
+        })
+    }
+
+    /// A pet jumps to its owner far away in the same world.
+    pub(crate) fn join_owner(&mut self, pet: i32) {
+        let owner = |g: &Self| {
+            let e = g.ent(pet).filter(|e| e.is_alive())?;
+            let o = g.ent(e.mob()?.x.owner?)?;
+            (o.is_alive() && o.dim == e.dim).then_some(o.pos)
+        };
+        let Some(to) = owner(self) else {
+            return;
+        };
+        let view = crate::gameevents::MapView::new(&self.chunks, self.dims.active);
+        if let Some(e) = self.entities.get_mut(pet) {
+            e.join_owner(&view, to);
+        }
+        self.rehome(pet);
+    }
+
     /// Two animals in love breed.
     pub(crate) fn breed(&mut self, a: i32, b: i32) {
         if a == b {
@@ -912,7 +909,7 @@ impl Game {
         // Turtles and frogs have no baby.
         let turtle = ea.kind.name == "minecraft:turtle";
         let frog = ea.kind.name == "minecraft:frog";
-        let mut child = match breed_child(ea, eb) {
+        let mut child = match baby_of(ea, eb) {
             Some(_) if turtle || frog => None,
             Some(c) => Some(c),
             None => return,
@@ -924,6 +921,15 @@ impl Game {
                 .and_then(|p| p.player())
                 .is_some_and(|s| s.stats.fed.iter().any(|f| *f == a || *f == b))
         });
+        if let Some(c) = child.as_mut().filter(|c| c.kind.name == "minecraft:fox") {
+            // A baby fox trusts those who fed its parents.
+            let mut friends: Vec<Uuid> = [a, b]
+                .iter()
+                .filter_map(|parent| self.who_fed(*parent))
+                .collect();
+            friends.dedup();
+            friends.into_iter().for_each(|f| c.fox_trust(f));
+        }
         let mut rng = Rng::new(self.tick ^ a as u64);
         let mut xp = 1 + rng.next_int(7);
         // Egg layers ask about the egg.
@@ -1041,6 +1047,9 @@ impl Game {
     }
 }
 
+#[cfg(test)]
+#[path = "pet_tests.rs"]
+mod pet_tests;
 #[cfg(test)]
 #[path = "zombie_goals_tests.rs"]
 mod zombie_goals_tests;

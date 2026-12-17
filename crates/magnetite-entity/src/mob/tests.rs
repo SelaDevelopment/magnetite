@@ -122,6 +122,11 @@ fn skeleton_shoots_arrows_at_a_player() {
     let mut a = arena(false);
     a.player.pos = Vec3::new(8.5, 0.0, 0.5);
     let mut s = spawn("skeleton", Vec3::new(0.5, 0.0, 0.5));
+    let bow = magnetite_data::registries::ITEM.id("bow").unwrap() as i32;
+    s.set_equipment(
+        super::equip::MAINHAND,
+        magnetite_protocol::types::ItemStack::new(bow, 1),
+    );
     s.on_ground = true;
     let mut fx = Vec::new();
     run(&mut s, &a, 200, &mut fx);
@@ -159,7 +164,7 @@ fn armor_reduces_damage_and_hard_zombies_spawn_geared() {
     let mut geared = 0;
     for seed in 0..400 {
         let mut z: Entity<()> = spawned(new_mob(1, kind, Vec3::ZERO, Rng::new(seed)).unwrap());
-        z.finalize_equipment(3);
+        z.finalize_equipment(3, 1.0);
         if !z.equipment(equip::HEAD).is_empty() {
             geared += 1;
         }

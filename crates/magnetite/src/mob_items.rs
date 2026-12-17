@@ -5,7 +5,6 @@ use crate::interact::place::{egg_kind, egg_stack_config};
 use magnetite_data::entity_data::entity;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::item_info::patched;
-use magnetite_entity::mob::state::breed_child;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_entity::{Effect, entity_rng, is_living_kind, new_mob};
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue};
@@ -72,7 +71,7 @@ pub(crate) fn egg_baby(e: &GameEntity, egg: &ItemStack, op: bool, fx: &mut Vec<E
     if egg_kind(egg) != Some(e.kind.name) || e.kind.name == "minecraft:parrot" {
         return false;
     }
-    let made = breed_child(e, e).or_else(|| new_mob(0, e.kind, e.pos, entity_rng()));
+    let made = crate::mobs::baby_of(e, e).or_else(|| new_mob(0, e.kind, e.pos, entity_rng()));
     let Some(mut child) = made else {
         return false;
     };

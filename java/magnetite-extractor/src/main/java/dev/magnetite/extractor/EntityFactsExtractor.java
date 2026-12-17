@@ -22,6 +22,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.AgeableWaterCreature;
 import net.minecraft.world.entity.animal.fish.WaterAnimal;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -146,6 +148,8 @@ final class EntityFactsExtractor {
         mob.setBaby(true);
         o.addProperty("baby_gives_xp", mob.shouldDropExperience());
         mob.setBaby(false);
+        o.addProperty("enemy", mob instanceof Enemy);
+        o.addProperty("monster", mob instanceof Monster);
         o.addProperty("leaves_far", mob.removeWhenFarAway(FAR));
         o.addProperty("stays", mob.requiresCustomPersistence());
         o.addProperty("picks_up", mob.canPickUpLoot());

@@ -1,13 +1,11 @@
 // Nautilus clicks and the dash of a steering rider on the game side.
 
+use crate::feeding::{feed, use_food};
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
-use magnetite_data::entity_data::ageable_mob;
-use magnetite_data::registries::ITEM;
 use magnetite_entity::Effect;
-use magnetite_entity::mob::nautilus::nautilus_bucket_food;
 use magnetite_protocol::read_varint;
-use magnetite_protocol::types::{ItemStack, MetaValue};
+use magnetite_protocol::types::ItemStack;
 use magnetite_world::ChunkPos;
 
 /// Player command action of a riding jump start.
@@ -16,49 +14,6 @@ const START_RIDING_JUMP: i32 = 3;
 fn selected(p: &GameEntity) -> (usize, bool) {
     p.player()
         .map_or((0, false), |s| (s.inventory.selected, s.creative))
-}
-
-// Eats one of the held food.
-fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
-    let (slot, creative) = selected(p);
-    if !nautilus_bucket_food(held) {
-        if !creative {
-            let mut left = held.clone();
-            left.count -= 1;
-            crate::mobs::set_slot(p, slot, left);
-        }
-        return;
-    }
-    let Some(water) = ITEM.id("water_bucket") else {
-        return;
-    };
-    let water = ItemStack::new(water as i32, 1);
-    // Creative players keep the bucket and get one water bucket.
-    if creative {
-        let has = p
-            .player()
-            .is_some_and(|s| s.inventory.slots.iter().any(|i| i.item == water.item));
-        if !has {
-            crate::containers::give(p, water);
-        }
-        return;
-    }
-    let mut left = held.clone();
-    left.count -= 1;
-    if left.count <= 0 {
-        crate::mobs::set_slot(p, slot, water);
-    } else {
-        crate::mobs::set_slot(p, slot, left);
-        crate::containers::give_or_toss(p, water, fx);
-    }
-}
-
-// Health a food heals a nautilus.
-fn heal_of(held: &ItemStack) -> f32 {
-    magnetite_entity::item_info::default_component(held, "food")
-        .and_then(|f| f.get("nutrition"))
-        .and_then(serde_json::Value::as_f64)
-        .map_or(1.0, |n| 2.0 * n as f32)
 }
 
 // One in three tries tames the nautilus.
@@ -83,37 +38,6 @@ fn try_tame(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     e.nautilus_eat_sound(fx);
 }
 
-// Breeding food and growing babies.
-fn animal_feed(
-    p: &mut GameEntity,
-    e: &mut GameEntity,
-    held: &ItemStack,
-    fx: &mut Vec<Effect>,
-) -> bool {
-    if !e.nautilus_food(held) {
-        return false;
-    }
-    let (age, love) = e.mob().map_or((0, 0), |m| (m.x.age, m.x.love));
-    if age == 0 && love <= 0 {
-        use_food(p, held, fx);
-        crate::mobs::fall_in_love(p, e, fx);
-        e.nautilus_eat_sound(fx);
-        return true;
-    }
-    let locked = matches!(
-        e.meta.get(ageable_mob::AGE_LOCKED.index),
-        Some(MetaValue::Boolean(true))
-    );
-    if age < 0 && !locked {
-        use_food(p, held, fx);
-        let seconds = ((-age / 20) as f32 * 0.1) as i32;
-        e.apply_age((age + seconds * 20).min(0));
-        e.nautilus_eat_sound(fx);
-        return true;
-    }
-    false
-}
-
 /// A right click on a nautilus or zombie nautilus.
 pub(crate) fn click(
     p: &mut GameEntity,
@@ -127,7 +51,7 @@ pub(crate) fn click(
         m.x.persistent = true;
     }
     if e.mob().is_some_and(|m| m.x.age < 0) {
-        return animal_feed(p, e, held, fx);
+        return feed(p, e, held, false, fx);
     }
     let tame = e.nautilus_tame();
     // The mount menu opened before this.
@@ -137,22 +61,20 @@ pub(crate) fn click(
     let food = e.nautilus_food(held);
     if !held.is_empty() {
         if !tame && food {
-            use_food(p, held, fx);
+            use_food(p, e, held, fx);
             try_tame(p, e, fx);
             return true;
         }
         if food && e.mob().is_some_and(|m| m.health < m.max_health) {
-            use_food(p, held, fx);
-            e.heal_mob(
-                heal_of(held),
-                magnetite_entity::entity_events::regain::EATING,
-            );
+            use_food(p, e, held, fx);
+            let food = magnetite_entity::item_info::food(held);
+            e.heal_by_food(food.map_or(1.0, |f| 2.0 * f.nutrition as f32));
             e.nautilus_eat_sound(fx);
             return true;
         }
     }
     // Saddles and armor go on by hand.
-    if let Some(took) = crate::mounts::click(p, e, held, food, sneaking, fx) {
+    if let Some(took) = crate::mounts::click(p, e, held, sneaking, false, fx) {
         if took {
             // Equippable equipOnTarget splits the stack even for creative players.
             let (slot, _) = selected(p);
@@ -166,7 +88,7 @@ pub(crate) fn click(
     if tame && !sneaking && !food {
         return true;
     }
-    animal_feed(p, e, held, fx)
+    feed(p, e, held, false, fx)
 }
 
 /// A riding jump of a player steering a saddled nautilus.

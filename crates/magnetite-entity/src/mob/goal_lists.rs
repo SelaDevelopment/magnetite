@@ -1,0 +1,970 @@
+// The goals each mob type starts with.
+
+use super::super::golem_walks::GolemWalk;
+use super::super::pets::PetGoal;
+use super::super::spells::{BLIND, FANGS, MIRROR, SUMMON_VEX, SpellGoal, WOLOLO};
+use super::super::targets::{AXOLOTL, Hunt, IRON_GOLEM, Prey, Side, TargetGoal, When};
+use super::super::{Species, avoid, tempt};
+use super::*;
+
+fn stroll_every(speed: f64, interval: i32, land: bool) -> Kind {
+    Kind::Stroll {
+        speed,
+        interval,
+        wanted: Vec3::ZERO,
+        land,
+    }
+}
+
+fn stroll(speed: f64) -> Kind {
+    stroll_every(speed, 120, true)
+}
+
+fn look_often(range: f64, probability: f32) -> Kind {
+    Kind::LookAtPlayer {
+        range,
+        probability,
+        target: None,
+        look_time: 0,
+    }
+}
+
+fn look(range: f64) -> Kind {
+    look_often(range, 0.02)
+}
+
+fn around() -> Kind {
+    Kind::LookAround {
+        rel_x: 0.0,
+        rel_z: 0.0,
+        look_time: 0,
+    }
+}
+
+fn melee_every(speed: f64, follow_unseen: bool, interval: i32) -> Kind {
+    Kind::Melee {
+        speed,
+        follow_unseen,
+        interval,
+        next_attack: 0,
+        recalc: 0,
+        pathed: Vec3::ZERO,
+        last_check: 0,
+        path: None,
+    }
+}
+
+fn melee(speed: f64, follow_unseen: bool) -> Kind {
+    melee_every(speed, follow_unseen, 20)
+}
+
+fn panic(speed: f64) -> Kind {
+    Kind::Panic {
+        speed,
+        target: Vec3::ZERO,
+    }
+}
+
+fn breed(speed: f64) -> Kind {
+    Kind::Breed {
+        partner: None,
+        time: 0,
+        speed,
+    }
+}
+
+fn parent(speed: f64) -> Kind {
+    Kind::FollowParent {
+        parent: None,
+        delay: 0,
+        speed,
+    }
+}
+
+fn bow(speed: f64, interval: i32, radius: f64) -> Kind {
+    Kind::Bow {
+        speed,
+        interval,
+        radius_sqr: radius * radius,
+        attack_time: -1,
+        see_time: 0,
+        draw: 0,
+    }
+}
+
+fn bite(reach_sqr: f64, damage: f32) -> Kind {
+    Kind::Bite {
+        reach_sqr,
+        damage,
+        cd: 0,
+    }
+}
+
+fn wander() -> Kind {
+    Kind::Wander { wait: 0 }
+}
+
+// The nearest player it sees.
+fn players() -> Kind {
+    Kind::Target {
+        interval: 10,
+        must_see: true,
+        unseen: 0,
+    }
+}
+
+fn hunt(h: Hunt) -> Kind {
+    Kind::Seek(TargetGoal::Nearest(h))
+}
+
+fn nearest(prey: Prey, must_see: bool) -> Kind {
+    hunt(Hunt::new(prey, 10, must_see))
+}
+
+fn prey_near(range: f64, prey: &'static [&'static str]) -> Kind {
+    Kind::Hunt { range, prey }
+}
+
+fn for_owner(side: Side) -> Kind {
+    Kind::Seek(TargetGoal::for_owner(side))
+}
+
+// Goals that walk and look.
+const BOTH: u8 = MOVE | LOOK;
+
+const SKELETONS: [&str; 5] = [
+    "minecraft:skeleton",
+    "minecraft:stray",
+    "minecraft:bogged",
+    "minecraft:parched",
+    "minecraft:wither_skeleton",
+];
+
+const ZOMBIES: [&str; 5] = [
+    "minecraft:zombie",
+    "minecraft:husk",
+    "minecraft:drowned",
+    "minecraft:zombie_villager",
+    "minecraft:frostbite",
+];
+
+const ILLAGERS: [&str; 4] = [
+    "minecraft:evoker",
+    "minecraft:illusioner",
+    "minecraft:pillager",
+    "minecraft:vindicator",
+];
+
+const NEMESIS: [&str; 2] = ["minecraft:wither_skeleton", "minecraft:wither"];
+
+const AXOLOTL_PREY: [&str; 8] = [
+    "minecraft:cod",
+    "minecraft:salmon",
+    "minecraft:tropical_fish",
+    "minecraft:pufferfish",
+    "minecraft:squid",
+    "minecraft:glow_squid",
+    "minecraft:drowned",
+    "minecraft:guardian",
+];
+
+impl GoalSelector {
+    /// Goals of a species with their vanilla priorities.
+    pub fn for_species(species: Species, name: &str) -> Self {
+        let mut s = Self::default();
+        let listed = s.special(name)
+            || s.zombies(name)
+            || s.tame_mobs(name)
+            || s.farm_animals(name)
+            || s.wild_animals(name)
+            || s.golems(name)
+            || s.mounts(name)
+            || s.monsters(name)
+            || s.illagers(name)
+            || s.casters(name)
+            || s.swimmers(name)
+            || s.flyers(name);
+        if !listed {
+            s.others(species, name);
+        }
+        for (priority, goal) in tempt::goals_for(name) {
+            s.add(priority, BOTH, Kind::Tempt(goal));
+        }
+        for (priority, goal) in avoid::goals_for(name) {
+            s.add(priority, MOVE, Kind::Avoid(goal));
+        }
+        let raider = ILLAGERS
+            .iter()
+            .any(|i| i.strip_prefix("minecraft:") == Some(name));
+        if raider || matches!(name, "witch" | "ravager") {
+            s.add(4, MOVE, Kind::RaidPath { timer: 0 });
+        }
+        // Goals that change blocks.
+        for (priority, walks, jumps, goal) in super::super::grief::goals_for(name) {
+            let flags = if walks { MOVE } else { 0 } | if jumps { JUMP } else { 0 };
+            s.add(priority, flags, Kind::Grief(goal));
+        }
+        for (priority, flags, goal) in super::super::loot_goals::goals_for(name) {
+            s.add(priority, flags, Kind::Loot(goal));
+        }
+        s
+    }
+
+    // Mobs with goals of their own or none at all.
+    fn special(&mut self, name: &str) -> bool {
+        match name {
+            "turtle" => self.turtle(),
+            "wandering_trader" => self.trader(),
+            // Happy ghasts run their own goals and giants just stand there.
+            "happy_ghast" | "giant" => {}
+            // The copper golem brain carries items and strolls.
+            "copper_golem" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(1.5));
+                self.add(6, LOOK, look(6.0));
+            }
+            // The sniffer brain does the rest.
+            "sniffer" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(2.0));
+                self.add(2, BOTH, breed(1.0));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    // Every zombie type runs the goals of a zombie with its own behaviour.
+    fn zombies(&mut self, name: &str) -> bool {
+        use super::super::grief::GriefGoal;
+        if name != "zombified_piglin" && !ZOMBIES.iter().any(|z| z.ends_with(&format!(":{name}"))) {
+            return false;
+        }
+        self.add(4, MOVE | JUMP, Kind::Grief(GriefGoal::break_eggs()));
+        self.add(8, LOOK, look(8.0));
+        self.add(8, BOTH, around());
+        match name {
+            // Frostbites throw ice balls until they close in.
+            "frostbite" => {
+                use super::super::frostbite::{MAX_RANGED_DISTANCE, MELEE_INTERVAL};
+                let throw = SpellGoal::ranged_zombie(1.0, MAX_RANGED_DISTANCE);
+                self.add(1, BOTH, Kind::Spell(throw));
+                self.add(2, BOTH, melee_every(1.0, false, MELEE_INTERVAL));
+                self.add(3, MOVE, stroll(1.0));
+            }
+            "drowned" => {
+                self.add(2, BOTH, melee(1.0, false));
+                for (priority, walks, goal) in super::super::drowned::DrownedGoal::all() {
+                    self.add(priority, if walks { MOVE } else { 0 }, Kind::Drowned(goal));
+                }
+            }
+            "zombified_piglin" => {
+                self.add(1, BOTH, Kind::Spear(Default::default()));
+                self.add(2, BOTH, melee(1.0, false));
+                self.add(7, MOVE, stroll(1.0));
+            }
+            _ => {
+                self.add(2, BOTH, Kind::Spear(Default::default()));
+                self.add(3, BOTH, melee(1.0, false));
+                self.add(6, MOVE, Kind::Village(Default::default()));
+                self.add(7, MOVE, stroll(1.0));
+            }
+        }
+        self.add(1, TARGET, revenge());
+        if name == "zombified_piglin" {
+            self.add_anger(2, 3, true);
+            return true;
+        }
+        self.add(2, TARGET, players());
+        self.add(3, TARGET, nearest(Prey::Villager, false));
+        self.add(3, TARGET, nearest(IRON_GOLEM, true));
+        if name == "drowned" {
+            self.add(3, TARGET, nearest(AXOLOTL, true));
+        }
+        self.add(5, TARGET, nearest(Prey::BabyTurtle, true));
+        true
+    }
+
+    // Wolves and cats and parrots.
+    fn tame_mobs(&mut self, name: &str) -> bool {
+        let wild = |prey: Prey| hunt(Hunt::new(prey, 10, false).when(When::Wild));
+        match name {
+            "wolf" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(1.5));
+                self.add(2, JUMP | MOVE, Kind::Pet(PetGoal::Sit));
+                self.add(4, JUMP | MOVE, Kind::Leap { up: 0.4 });
+                self.add(5, BOTH, melee(1.0, true));
+                self.add(6, BOTH, Kind::Pet(PetGoal::follow(10.0, 2.0)));
+                self.add(7, BOTH, breed(1.0));
+                self.add(8, MOVE, stroll(1.0));
+                self.add(9, LOOK, Kind::Pet(PetGoal::beg()));
+                self.add(10, LOOK, look(8.0));
+                self.add(10, BOTH, around());
+                self.add(1, TARGET, for_owner(Side::Defend));
+                self.add(2, TARGET, for_owner(Side::Attack));
+                self.add(3, TARGET, revenge());
+                let prey = &["minecraft:sheep", "minecraft:rabbit", "minecraft:fox"];
+                self.add(5, TARGET, wild(Prey::Kinds(prey)));
+                self.add(6, TARGET, wild(Prey::BabyTurtle));
+                self.add(7, TARGET, nearest(Prey::Kinds(&SKELETONS), false));
+                self.add_anger(4, 8, true);
+            }
+            "cat" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(1.5));
+                self.add(2, JUMP | MOVE, Kind::Pet(PetGoal::Sit));
+                self.add(6, BOTH, Kind::Pet(PetGoal::follow(10.0, 5.0)));
+                self.add(8, JUMP | MOVE, Kind::Leap { up: 0.3 });
+                self.add(9, BOTH, Kind::Pet(PetGoal::stalk()));
+                self.add(10, BOTH, breed(0.8));
+                self.add(11, MOVE, stroll(0.8));
+                self.add(12, LOOK, look(10.0));
+                self.add(1, TARGET, wild(Prey::Kinds(&["minecraft:rabbit"])));
+                self.add(1, TARGET, wild(Prey::BabyTurtle));
+            }
+            "parrot" => {
+                self.add(0, MOVE, panic(1.25));
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, LOOK, look(8.0));
+                self.add(2, JUMP | MOVE, Kind::Pet(PetGoal::Sit));
+                self.add(2, BOTH, Kind::Pet(PetGoal::follow(5.0, 1.0)));
+                self.add(2, MOVE, stroll(1.0));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn farm_animals(&mut self, name: &str) -> bool {
+        // Speeds of panic and of the walk after a parent.
+        let (flee, after) = match name {
+            "chicken" => (1.4, 1.1),
+            "cow" | "mooshroom" => (2.0, 1.25),
+            "pig" | "sheep" => (1.25, 1.1),
+            _ => return false,
+        };
+        // Pigs breed later and sheep graze before they stroll.
+        let late = i32::from(name == "pig");
+        let last = i32::from(matches!(name, "sheep" | "pig"));
+        self.add(0, JUMP, Kind::Float);
+        self.add(1, MOVE, panic(flee));
+        self.add(2 + late, BOTH, breed(1.0));
+        self.add(4 + late, 0, parent(after));
+        if name == "sheep" {
+            self.add(5, BOTH | JUMP, Kind::EatBlock { timer: 0 });
+        }
+        self.add(5 + last, MOVE, stroll(1.0));
+        self.add(6 + last, LOOK, look(6.0));
+        self.add(7 + last, BOTH, around());
+        true
+    }
+
+    fn wild_animals(&mut self, name: &str) -> bool {
+        match name {
+            "ocelot" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(7, JUMP | MOVE, Kind::Leap { up: 0.3 });
+                self.add(8, BOTH, Kind::Pet(PetGoal::stalk()));
+                self.add(9, BOTH, breed(0.8));
+                self.add(10, MOVE, stroll(0.8));
+                self.add(11, LOOK, look(10.0));
+                let chicken = Prey::Kinds(&["minecraft:chicken"]);
+                self.add(1, TARGET, nearest(chicken, false));
+                self.add(1, TARGET, nearest(Prey::BabyTurtle, false));
+            }
+            "fox" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(2, MOVE, panic(2.2));
+                self.add(3, BOTH, breed(1.0));
+                self.add(7, BOTH, melee(1.2000000476837158, true));
+                self.add(7, BOTH | JUMP, Kind::Sleep(Default::default()));
+                self.add(8, 0, parent(1.25));
+                self.add(10, JUMP | MOVE, Kind::Leap { up: 0.4 });
+                self.add(11, MOVE, stroll(1.0));
+                self.add(12, LOOK, look(24.0));
+                self.add(13, BOTH, Kind::Perch(Default::default()));
+                let small = Prey::Kinds(&["minecraft:chicken", "minecraft:rabbit"]);
+                self.add(4, TARGET, hunt(Hunt::new(small, 10, false)));
+                self.add(4, TARGET, hunt(Hunt::new(Prey::BabyTurtle, 10, false)));
+                let fish = Prey::Kinds(&[
+                    "minecraft:cod",
+                    "minecraft:salmon",
+                    "minecraft:tropical_fish",
+                ]);
+                self.add(6, TARGET, hunt(Hunt::new(fish, 20, false)));
+            }
+            "rabbit" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(2.2));
+                self.add(2, BOTH, breed(0.8));
+                self.add(6, MOVE, stroll(0.6));
+                self.add(11, LOOK, look(10.0));
+            }
+            "panda" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(2, MOVE, panic(2.0));
+                self.add(2, BOTH, breed(1.0));
+                self.add(3, BOTH, melee(1.2, true));
+                self.add(9, LOOK, look(6.0));
+                self.add(10, BOTH, around());
+                self.add(13, 0, parent(1.25));
+                self.add(14, MOVE, stroll(1.0));
+                self.add(1, TARGET, revenge());
+            }
+            "polar_bear" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, BOTH, melee(1.25, true));
+                self.add(1, MOVE, panic(2.0));
+                self.add(4, 0, parent(1.25));
+                self.add(5, MOVE, stroll_every(1.0, 120, false));
+                self.add(6, LOOK, look(6.0));
+                self.add(7, BOTH, around());
+                self.add(1, TARGET, revenge());
+                let cubs = Hunt::new(Prey::Player, 20, true).when(When::Young);
+                self.add(2, TARGET, hunt(cubs.reach(0.5)));
+                let fox = Hunt::new(Prey::Kinds(&["minecraft:fox"]), 10, true);
+                self.add(4, TARGET, hunt(fox.when(When::Grown)));
+                self.add_anger(3, 5, false);
+            }
+            "goat" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(2.0));
+                let ram = Kind::Ram {
+                    cd: 0,
+                    phase: 0,
+                    timer: 0,
+                    victim: None,
+                };
+                self.add(2, BOTH, ram);
+                self.add(3, BOTH, breed(1.0));
+                self.add(5, 0, parent(1.25));
+                self.add(6, MOVE, stroll(1.0));
+                self.add(7, LOOK, look(6.0));
+                self.add(8, BOTH, around());
+            }
+            "strider" => {
+                // Striders stand on lava instead of swimming.
+                self.add(1, MOVE, panic(1.65));
+                self.add(2, BOTH, breed(1.0));
+                self.add(5, 0, parent(1.0));
+                self.add(7, MOVE, stroll_every(1.0, 60, false));
+                self.add(8, LOOK, look(8.0));
+                self.add(8, BOTH, around());
+            }
+            "armadillo" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(2.0));
+                self.add(2, BOTH, breed(1.0));
+                self.add(5, 0, parent(1.25));
+                self.add(6, MOVE, stroll(1.0));
+                self.add(7, LOOK, look(6.0));
+                self.add(8, BOTH, around());
+            }
+            "frog" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(2.0));
+                self.add(3, BOTH, breed(1.0));
+                self.add(4, BOTH, Kind::FindShore(Default::default()));
+                self.add(6, MOVE, stroll(1.0));
+                self.add(7, LOOK, look(6.0));
+                self.add(8, BOTH, around());
+                let prey = &["minecraft:slime", "minecraft:magma_cube"];
+                self.add(2, TARGET, prey_near(10.0, prey));
+                self.add(3, BOTH, bite(6.0, 1000.0));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn golems(&mut self, name: &str) -> bool {
+        match name {
+            "iron_golem" => {
+                self.add(1, BOTH, melee(1.0, true));
+                self.add(2, MOVE, Kind::Golem(GolemWalk::to_target()));
+                self.add(2, MOVE, Kind::Golem(GolemWalk::home()));
+                self.add(4, MOVE, Kind::Golem(GolemWalk::village()));
+                let flower = Kind::OfferFlower {
+                    timer: 0,
+                    gift: None,
+                };
+                self.add(5, BOTH, flower);
+                self.add(7, LOOK, look(6.0));
+                self.add(8, BOTH, around());
+                let village = TargetGoal::Village { found: None };
+                self.add(1, TARGET, Kind::Seek(village));
+                self.add(2, TARGET, revenge());
+                self.add(3, TARGET, hunt(Hunt::new(Prey::Enemy(false), 5, false)));
+                self.add_anger(3, 4, false);
+            }
+            "snow_golem" => {
+                self.add(1, BOTH, bow(1.25, 20, 10.0));
+                self.add(2, MOVE, stroll(1.0));
+                self.add(3, LOOK, look(6.0));
+                self.add(4, BOTH, around());
+                self.add(1, TARGET, nearest(Prey::Enemy(true), true));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    // Horses and what is ridden like them.
+    fn mounts(&mut self, name: &str) -> bool {
+        match name {
+            "horse" | "donkey" | "mule" | "zombie_horse" => {
+                self.add(0, JUMP, Kind::Float);
+                if name != "zombie_horse" {
+                    self.add(1, MOVE, panic(1.2));
+                }
+                self.add(2, BOTH, breed(1.0));
+                self.add(4, 0, parent(1.0));
+            }
+            "skeleton_horse" => {
+                self.add(2, BOTH, breed(1.0));
+                self.add(4, 0, parent(1.0));
+            }
+            // The brain of a camel walks faster.
+            "camel" | "camel_husk" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, panic(4.0));
+                self.add(2, BOTH, breed(1.0));
+                self.add(4, 0, parent(2.5));
+                self.add(6, MOVE, stroll(2.0));
+                self.add(7, LOOK, look(6.0));
+                self.add(8, BOTH, around());
+                return true;
+            }
+            "llama" | "trader_llama" => {
+                // A trader llama runs at the first hit.
+                let trader = name == "trader_llama";
+                let (first, speed) = if trader { (1, 2.0) } else { (3, 1.2) };
+                self.add(0, JUMP, Kind::Float);
+                let spit = SpellGoal::ranged(1.25, 40, 40, 20.0);
+                self.add(3, BOTH, Kind::Spell(spit));
+                self.add(first, MOVE, panic(speed));
+                self.add(4, BOTH, breed(1.0));
+                self.add(6, 0, parent(1.0));
+                self.add(7, MOVE, stroll(0.7));
+                self.add(8, LOOK, look(6.0));
+                self.add(9, BOTH, around());
+                self.add(1, TARGET, revenge());
+                let wolf = Hunt::new(Prey::WildWolf, 16, false).reach(0.25);
+                self.add(2, TARGET, hunt(wolf));
+                if trader {
+                    self.add(1, TARGET, for_owner(Side::Trader));
+                    self.add(2, TARGET, nearest(Prey::Kinds(&ZOMBIES), true));
+                    self.add(2, TARGET, nearest(Prey::Kinds(&ILLAGERS), true));
+                }
+                return true;
+            }
+            _ => return false,
+        }
+        self.add(6, MOVE, stroll(0.7));
+        self.add(7, LOOK, look(6.0));
+        self.add(8, BOTH, around());
+        true
+    }
+
+    fn monsters(&mut self, name: &str) -> bool {
+        match name {
+            "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" => {
+                // The goal of the held weapon joins them.
+                self.add(5, MOVE, stroll(1.0));
+                self.add(6, LOOK, look(8.0));
+                self.add(6, BOTH, around());
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, players());
+                self.add(3, TARGET, nearest(IRON_GOLEM, true));
+                self.add(3, TARGET, nearest(Prey::BabyTurtle, true));
+                if name == "wither_skeleton" {
+                    let piglins = &["minecraft:piglin", "minecraft:piglin_brute"];
+                    self.add(3, TARGET, nearest(Prey::Kinds(piglins), true));
+                }
+            }
+            "spider" | "cave_spider" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(3, JUMP | MOVE, Kind::Leap { up: 0.4 });
+                self.add(4, BOTH, melee(1.0, true));
+                self.add(5, MOVE, stroll(0.8));
+                self.add(6, LOOK, look(8.0));
+                self.add(6, BOTH, around());
+                let dark = |prey: Prey| hunt(Hunt::new(prey, 10, true).when(When::Dark));
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, dark(Prey::Player));
+                self.add(3, TARGET, dark(IRON_GOLEM));
+            }
+            "creeper" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(2, MOVE, Kind::Swell);
+                self.add(4, BOTH, melee(1.0, false));
+                self.add(5, MOVE, stroll(0.8));
+                self.add(6, LOOK, look(8.0));
+                self.add(6, BOTH, around());
+                self.add(1, TARGET, players());
+                self.add(2, TARGET, revenge());
+            }
+            "silverfish" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(4, BOTH, melee(1.0, false));
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, players());
+            }
+            "endermite" => {
+                self.add(1, JUMP, Kind::Float);
+                self.add(2, BOTH, melee(1.0, false));
+                self.add(3, MOVE, stroll(1.0));
+                self.add(7, LOOK, look(8.0));
+                self.add(8, BOTH, around());
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, players());
+            }
+            "enderman" => {
+                use super::super::stare::StareGoal;
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, JUMP | MOVE, Kind::Stare(StareGoal::Freeze));
+                self.add(2, BOTH, melee(1.0, false));
+                self.add(7, MOVE, stroll(1.0));
+                self.add(8, LOOK, look(8.0));
+                self.add(8, BOTH, around());
+                self.add(1, TARGET, Kind::Stare(StareGoal::find()));
+                self.add(2, TARGET, revenge());
+                let mite = Prey::Kinds(&["minecraft:endermite"]);
+                self.add(3, TARGET, nearest(mite, true));
+                self.add_anger(1, 4, false);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    // Illagers and the beasts they bring to raids.
+    fn illagers(&mut self, name: &str) -> bool {
+        let cast = |spell: u8| Kind::Spell(SpellGoal::spell(spell));
+        match name {
+            "pillager" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(3, BOTH, bow(1.0, 20, 8.0));
+                self.add(8, MOVE, stroll(0.6));
+                self.add(9, LOOK, look_often(15.0, 1.0));
+                self.add(10, LOOK, look(15.0));
+                self.raider_targets(false, false);
+            }
+            "vindicator" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(5, BOTH, melee(1.0, false));
+                self.add(8, MOVE, stroll(0.6));
+                self.add(9, LOOK, look_often(3.0, 1.0));
+                self.add(10, LOOK, look(8.0));
+                self.raider_targets(true, false);
+                let johnny = Hunt::new(Prey::Anyone, 0, true).when(When::Johnny);
+                self.add(4, TARGET, hunt(johnny));
+            }
+            "ravager" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(4, BOTH, melee(1.0, true));
+                self.add(5, MOVE, stroll(0.4));
+                self.add(6, LOOK, look(6.0));
+                self.add(10, LOOK, look(8.0));
+                self.add(2, TARGET, revenge());
+                self.add(3, TARGET, players());
+                self.add(4, TARGET, nearest(Prey::GrownVillager, true));
+                self.add(4, TARGET, nearest(IRON_GOLEM, true));
+            }
+            "illusioner" | "evoker" => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(1, BOTH, Kind::Spell(SpellGoal::Casting));
+                if name == "evoker" {
+                    self.add(4, 0, cast(SUMMON_VEX));
+                    self.add(5, 0, cast(FANGS));
+                    self.add(6, 0, cast(WOLOLO));
+                } else {
+                    self.add(4, 0, cast(MIRROR));
+                    self.add(5, 0, cast(BLIND));
+                    self.add(6, BOTH, bow(0.5, 20, 15.0));
+                }
+                self.add(8, MOVE, stroll(0.6));
+                self.add(9, LOOK, look_often(3.0, 1.0));
+                self.add(10, LOOK, look(8.0));
+                self.raider_targets(false, true);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    // Raiders strike back and go for players and villagers and golems.
+    fn raider_targets(&mut self, sees_villagers: bool, caster: bool) {
+        let remembers = if caster { 300 } else { 60 };
+        self.add(1, TARGET, revenge());
+        self.add(
+            2,
+            TARGET,
+            hunt(Hunt::new(Prey::Player, 10, true).memory(remembers)),
+        );
+        let villagers = Hunt::new(Prey::Villager, 10, sees_villagers);
+        self.add(3, TARGET, hunt(villagers.memory(remembers)));
+        self.add(3, TARGET, nearest(IRON_GOLEM, !caster));
+    }
+
+    fn casters(&mut self, name: &str) -> bool {
+        match name {
+            "witch" => {
+                self.add(1, JUMP, Kind::Float);
+                let throw = SpellGoal::ranged(1.0, 60, 60, 10.0);
+                self.add(2, BOTH, Kind::Spell(throw));
+                self.add(2, MOVE, stroll(1.0));
+                self.add(3, LOOK, look(8.0));
+                self.add(3, BOTH, around());
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, Kind::Spell(SpellGoal::heal_raiders()));
+                self.add(3, TARGET, players());
+            }
+            "shulker" => {
+                self.add(1, LOOK, look_often(8.0, 0.02));
+                let shoot = SpellGoal::ShulkerAttack { attack_time: 0 };
+                self.add(4, BOTH, Kind::Spell(shoot));
+                self.add(7, 0, Kind::Spell(SpellGoal::ShulkerPeek { time: 0 }));
+                self.add(8, BOTH, around());
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, players());
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn swimmers(&mut self, name: &str) -> bool {
+        match name {
+            "cod" | "salmon" | "tropical_fish" | "pufferfish" => {
+                self.add(0, MOVE, panic(1.25));
+                self.add(4, MOVE, wander());
+            }
+            "dolphin" => {
+                self.add(4, MOVE, wander());
+                self.add(5, LOOK, look(6.0));
+                self.add(6, BOTH, bite(2.5, 3.0));
+                self.add(1, TARGET, revenge());
+            }
+            "tadpole" => {
+                self.add(0, MOVE, panic(2.0));
+                self.add(5, MOVE, wander());
+                self.add(6, LOOK, look(6.0));
+            }
+            "squid" | "glow_squid" => {
+                self.add(5, MOVE, wander());
+                self.add(6, LOOK, look(8.0));
+            }
+            "guardian" | "elder_guardian" => {
+                let laser = Kind::Caster {
+                    interval: 80,
+                    range: 15.0,
+                    timer: 0,
+                    damage: if name == "guardian" { 6.0 } else { 8.0 },
+                    dtype: "minecraft:indirect_magic",
+                    stationary: false,
+                };
+                self.add(4, BOTH, laser);
+                self.add(7, MOVE, wander());
+                self.add(8, LOOK, look(8.0));
+                self.add(1, TARGET, nearest(Prey::Swimmer, true));
+            }
+            "axolotl" => {
+                self.add(2, BOTH, breed(1.0));
+                self.add(2, TARGET, prey_near(8.0, &AXOLOTL_PREY));
+                self.add(3, BOTH, bite(4.0, 2.0));
+                self.add(5, 0, parent(1.0));
+                self.add(6, MOVE, wander());
+                self.add(7, LOOK, look(6.0));
+            }
+            // A hurt nautilus charges its attacker.
+            "nautilus" | "zombie_nautilus" => {
+                if name == "nautilus" {
+                    self.add(1, BOTH, breed(1.0));
+                }
+                self.add(2, BOTH, bite(4.0, 3.0));
+                self.add(5, MOVE, wander());
+                self.add(6, LOOK, look(8.0));
+                self.add(1, TARGET, revenge());
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn flyers(&mut self, name: &str) -> bool {
+        let fly = |style: FlyStyle| Kind::Fly {
+            style,
+            cd: -20,
+            shots: 0,
+            retreat: 0,
+            hover: 0,
+        };
+        match name {
+            "ghast" => {
+                self.add(5, MOVE, wander());
+                self.add(7, BOTH, fly(FlyStyle::Ghast));
+                self.add(1, TARGET, players());
+            }
+            "blaze" => {
+                self.add(4, BOTH, fly(FlyStyle::Blaze));
+                self.add(7, MOVE, wander());
+                self.add(8, LOOK, look(8.0));
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, players());
+            }
+            "phantom" => {
+                self.add(2, BOTH, fly(FlyStyle::Charge));
+                self.add(3, MOVE, wander());
+                self.add(1, TARGET, Kind::Seek(TargetGoal::Dive { wait: 10 }));
+            }
+            "vex" => {
+                self.add(4, MOVE, fly(FlyStyle::Charge));
+                self.add(8, MOVE, wander());
+                self.add(9, LOOK, look_often(3.0, 1.0));
+                self.add(10, LOOK, look(8.0));
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, for_owner(Side::Summoner));
+                self.add(3, TARGET, players());
+            }
+            "bee" => {
+                self.add(0, BOTH, Kind::Sting(Default::default()));
+                self.add(2, BOTH, breed(1.0));
+                self.add(5, 0, parent(1.25));
+                self.add(8, MOVE, wander());
+                self.add(1, TARGET, revenge());
+                self.add_anger(2, 3, true);
+            }
+            "allay" => {
+                self.add(5, MOVE, wander());
+                self.add(6, LOOK, look(8.0));
+            }
+            // Bats steer themselves.
+            "bat" => {}
+            _ => return false,
+        }
+        true
+    }
+
+    // Mobs with a brain and whatever else has no list.
+    fn others(&mut self, species: Species, name: &str) {
+        match species {
+            Species::Boss => {}
+            Species::Cube => self.cubes(name),
+            Species::Animal => {
+                self.add(0, JUMP, Kind::Float);
+                self.add(6, MOVE, stroll(1.0));
+                self.add(7, LOOK, look(6.0));
+                self.add(8, BOTH, around());
+            }
+            _ => {
+                self.add(0, JUMP, Kind::Float);
+                if name == "warden" {
+                    self.add(2, BOTH, Kind::Boom { cd: 0, timer: 0 });
+                }
+                self.add(3, BOTH, melee(1.0, false));
+                if name == "hoglin" {
+                    self.add(2, BOTH, breed(0.6));
+                    self.add(6, 0, parent(0.6));
+                }
+                self.add(7, MOVE, stroll(1.0));
+                self.add(8, LOOK, look(8.0));
+                self.add(8, BOTH, around());
+                self.add(1, TARGET, revenge());
+                let prey = match name {
+                    "warden" => Kind::Sense,
+                    "piglin" => Kind::Wary,
+                    "zoglin" => nearest(Prey::Rage, true),
+                    _ => players(),
+                };
+                self.add(2, TARGET, prey);
+                if name.starts_with("piglin") {
+                    self.add(3, TARGET, nearest(Prey::Kinds(&NEMESIS), true));
+                }
+            }
+        }
+    }
+
+    fn cubes(&mut self, name: &str) {
+        use super::super::cube::CubeGoal;
+        self.add(1, JUMP | MOVE, Kind::Cube(CubeGoal::Float));
+        let turn = CubeGoal::Turn {
+            next: 0,
+            chosen: None,
+        };
+        self.add(4, LOOK, Kind::Cube(turn));
+        self.add(5, JUMP | MOVE, Kind::Cube(CubeGoal::Hop));
+        if name != "sulfur_cube" {
+            self.add(2, LOOK, Kind::Cube(CubeGoal::Attack { tired: 0 }));
+            self.add(1, TARGET, players());
+            self.add(3, TARGET, nearest(IRON_GOLEM, true));
+        }
+    }
+
+    // The drinks take no flags.
+    fn trader(&mut self) {
+        use super::super::trader::{THREATS, TraderGoal};
+        let t = Kind::Trader;
+        self.add(0, JUMP, Kind::Float);
+        self.add(0, 0, t(TraderGoal::Drink { milk: false }));
+        self.add(0, 0, t(TraderGoal::Drink { milk: true }));
+        self.add(1, MOVE | JUMP, t(TraderGoal::Trade));
+        for threat in 0..THREATS.len() {
+            self.add(1, MOVE, t(TraderGoal::Avoid { threat, path: None }));
+        }
+        self.add(1, MOVE, t(TraderGoal::Panic { to: Vec3::ZERO }));
+        let (target, time) = (None, 0);
+        self.add(1, LOOK, t(TraderGoal::LookAtTrader { target, time }));
+        self.add(2, MOVE, t(TraderGoal::Wander));
+        self.add(4, MOVE, t(TraderGoal::Restrict { to: Vec3::ZERO }));
+        self.add(8, MOVE, t(TraderGoal::Stroll { to: Vec3::ZERO }));
+        self.add(9, BOTH, t(TraderGoal::Interact { target, time }));
+        self.add(10, LOOK, t(TraderGoal::LookAtMob { target, time }));
+    }
+
+    // The walks home and through the sea take no flags.
+    fn turtle(&mut self) {
+        use super::super::turtle::TurtleGoal;
+        self.add(0, MOVE, panic(1.2));
+        self.add(1, BOTH, breed(1.0));
+        self.add(1, MOVE | JUMP, Kind::Turtle(TurtleGoal::lay_egg()));
+        self.add(3, MOVE | JUMP, Kind::Turtle(TurtleGoal::go_to_water()));
+        self.add(4, 0, Kind::Turtle(TurtleGoal::go_home()));
+        self.add(7, 0, Kind::Turtle(TurtleGoal::travel()));
+        self.add(8, LOOK, look(8.0));
+        self.add(9, MOVE, stroll_every(1.0, 100, true));
+    }
+
+    /// Lets a killer rabbit bite.
+    pub(crate) fn set_fierce(&mut self) {
+        if self.shoots.is_some() {
+            return;
+        }
+        self.shoots = Some(false);
+        self.add(4, BOTH, melee(1.4, true));
+        self.add(1, TARGET, revenge());
+        self.add(2, TARGET, players());
+        self.add(2, TARGET, nearest(Prey::Kinds(&["minecraft:wolf"]), true));
+    }
+
+    /// Gives a skeleton the goal of the weapon it holds.
+    pub(crate) fn set_weapon(&mut self, shoots: bool) {
+        if self.shoots == Some(shoots) {
+            return;
+        }
+        self.shoots = Some(shoots);
+        for g in &mut self.goals {
+            if matches!(g.kind, Kind::Bow { .. } | Kind::Melee { .. }) {
+                g.removed = true;
+                self.removals = true;
+            }
+        }
+        let goal = if shoots {
+            bow(1.0, 20, 15.0)
+        } else {
+            melee(1.2, false)
+        };
+        self.add(4, BOTH, goal);
+    }
+}

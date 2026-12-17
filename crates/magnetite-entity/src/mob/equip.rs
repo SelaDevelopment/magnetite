@@ -1,6 +1,6 @@
 // Mob equipment, spawn gear by difficulty, armor, drops and picking up items.
 
-use crate::attributes::Modifier;
+use crate::attributes::{ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Modifier};
 use crate::entity::Entity;
 use crate::item_info;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
@@ -334,7 +334,7 @@ impl<P> Entity<P> {
     }
 
     /// Decides the spawn gear of a mob.
-    pub fn finalize_equipment(&mut self, difficulty: u8) {
+    pub fn finalize_equipment(&mut self, difficulty: u8, special: f32) {
         let baby = self.is_young();
         let Some(m) = self.mob_mut() else {
             return;
@@ -344,11 +344,6 @@ impl<P> Entity<P> {
         }
         m.x.equip.done = true;
         let name = m.x.name;
-        let special = match difficulty {
-            0 | 1 => 0.0,
-            2 => 0.5,
-            _ => 1.0,
-        };
         let r = &mut self.rng;
         let mut put: Vec<(usize, ItemStack)> = Vec::new();
         let armored = matches!(
@@ -440,6 +435,48 @@ impl<P> Entity<P> {
         }
         if let Some(m) = self.mob_mut() {
             m.x.equip.pickup = pickup;
+        }
+        self.spawn_bonuses(special);
+    }
+
+    // Rolls what makes a mob a bit stronger than others of its type.
+    fn spawn_bonuses(&mut self, special: f32) {
+        let bonus = |id: &str, amount: f64, op: u8| Modifier {
+            id: format!("minecraft:{id}"),
+            amount,
+            op,
+        };
+        // Cave spiders roll nothing.
+        if self.kind.name != "minecraft:cave_spider" {
+            let far = self.rng.triangle(0.0, 0.11485000000000001);
+            let far = bonus("random_spawn_bonus", far, ADD_MULTIPLIED_BASE);
+            self.add_mob_permanent_modifier("follow_range", far);
+        }
+        if !super::nbt::ZOMBIES.contains(&self.m().x.name) {
+            return;
+        }
+        if self.kind.name != "minecraft:zombified_piglin" {
+            let chance = self.rng.next_double() * 0.10000000149011612;
+            self.set_mob_attribute_base("spawn_reinforcements", chance);
+        }
+        let firm = self.rng.next_double() * 0.05000000074505806;
+        let firm = bonus("random_spawn_bonus", firm, ADD_VALUE);
+        self.add_mob_permanent_modifier("knockback_resistance", firm);
+        let far = self.rng.next_double() * 1.5 * f64::from(special);
+        if far > 1.0 {
+            let far = bonus("zombie_random_spawn_bonus", far, ADD_MULTIPLIED_TOTAL);
+            self.add_mob_permanent_modifier("follow_range", far);
+        }
+        if self.rng.next_float() < special * 0.05 {
+            let calls = self.rng.next_double() * 0.25 + 0.5;
+            let calls = bonus("leader_zombie_bonus", calls, ADD_VALUE);
+            self.add_mob_permanent_modifier("spawn_reinforcements", calls);
+            let tough = self.rng.next_double() * 3.0 + 1.0;
+            let tough = bonus("leader_zombie_bonus", tough, ADD_MULTIPLIED_TOTAL);
+            self.add_mob_permanent_modifier("max_health", tough);
+            let full = self.m().max_health;
+            self.set_health(full);
+            self.set_breaks_doors(true);
         }
     }
 

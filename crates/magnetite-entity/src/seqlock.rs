@@ -27,6 +27,8 @@ pub struct PubState {
     pub vz: f64,
     /// Entity type registry id.
     pub kind: u32,
+    /// Dimension index.
+    pub dim: u8,
     /// False once dead or dying.
     pub alive: bool,
     /// How large the entity is.
@@ -87,7 +89,8 @@ impl EntityPub {
             | (c.pushes as u64) << 2
             | (c.pushable as u64) << 3
             | (c.carries as u64) << 4
-            | (c.vehicle.is_some() as u64) << 5;
+            | (c.vehicle.is_some() as u64) << 5
+            | (s.dim as u64) << 8;
         w[9].store((s.kind as u64) << 32 | flags, Ordering::Relaxed);
         w[10].store(
             (s.size.width.to_bits() as u64) << 32 | s.size.height.to_bits() as u64,
@@ -122,6 +125,7 @@ impl EntityPub {
                     vy: f64::from_bits(w[7]),
                     vz: f64::from_bits(w[8]),
                     kind: (w[9] >> 32) as u32,
+                    dim: (w[9] >> 8) as u8,
                     alive: w[9] & 1 == 1,
                     size: Size {
                         width: f32::from_bits((w[10] >> 32) as u32),
@@ -162,6 +166,7 @@ mod tests {
             vy: -0.08,
             vz: 0.0,
             kind: 30,
+            dim: 2,
             alive: true,
             size: Size {
                 width: 0.6,

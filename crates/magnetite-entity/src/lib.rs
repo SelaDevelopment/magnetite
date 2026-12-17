@@ -86,9 +86,9 @@ pub use entity::ExplosionInteraction;
 pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{
-    Body, DamageSource, Effect, Entity, Explosion, GameOp, HurtFacts, HurtHooks, Kill, Level,
-    NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, SeenItem, TArg, entity_rng,
-    is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
+    Body, DamageSource, Effect, Entity, Explosion, Fights, GameOp, HurtFacts, HurtHooks, Kill,
+    Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, SeenItem, TArg,
+    entity_rng, is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
@@ -131,7 +131,7 @@ pub use missile::{
 pub use mob::nbt::saved_effect;
 pub use mob::villager::Trading;
 pub use mob::{
-    Mob, Species, breed_child, finish_breeding, is_breeding_food, load_visual_fire, new_mob,
+    Cradle, Mob, Species, breed_child, finish_breeding, load_visual_fire, new_mob, panda_gene,
     save_visual_fire,
 };
 pub use orb::{ORB_LIFETIME, OrbData, new_orb, orb_value};

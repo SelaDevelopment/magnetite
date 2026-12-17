@@ -154,6 +154,8 @@ pub struct VillagerFacts {
     pub baby: bool,
     /// Asleep in a bed.
     pub sleeping: bool,
+    /// Slept lately and saw no iron golem.
+    pub wants_golem: bool,
     /// Path node it leaves and the one it walks to.
     pub moving: Option<([i32; 3], [i32; 3])>,
 }
@@ -764,7 +766,7 @@ impl<P> Entity<P> {
     }
 
     /// What other villagers may read of this one.
-    pub fn villager_facts(&self) -> Option<VillagerFacts> {
+    pub fn villager_facts(&self, now: i64) -> Option<VillagerFacts> {
         let b = self.villager_brain()?;
         let t = self.mob()?.x.trading.as_deref()?;
         let prof = VILLAGER_PROFESSION
@@ -781,6 +783,7 @@ impl<P> Entity<P> {
             wants_more_food: b.food_points() < 12,
             baby: self.mob()?.x.age < 0,
             sleeping: b.sleeping.is_some(),
+            wants_golem: self.wants_golem(now),
             moving: if b.sink.running {
                 self.mob()?.nav.moving()
             } else {

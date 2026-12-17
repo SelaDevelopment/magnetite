@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 // Genes of a panda.
 const WORRIED: i8 = 2;
-const AGGRESSIVE: i8 = 6;
+pub(super) const AGGRESSIVE: i8 = 6;
 // Health that a tame wolf whines below.
 const SORE: f32 = 20.0;
 const SCREECH_SOUND: &str = "minecraft:entity.fox.screech";
@@ -53,7 +53,7 @@ fn sets(kind: usize) -> &'static [Value] {
 }
 
 impl<P> Entity<P> {
-    fn short_name(&self) -> &'static str {
+    pub(super) fn short_name(&self) -> &'static str {
         let name = self.kind.name;
         name.strip_prefix("minecraft:").unwrap_or(name)
     }
@@ -87,7 +87,7 @@ impl<P> Entity<P> {
         Some(set.get(age).unwrap_or(set))
     }
 
-    fn set_sound(&self, name: &str) -> Option<&'static str> {
+    pub(super) fn set_sound(&self, name: &str) -> Option<&'static str> {
         self.sound_set()?.get(name)?.as_str()
     }
 
@@ -193,11 +193,21 @@ impl<P> Entity<P> {
         )
     }
 
-    fn panda_gene(&self) -> i8 {
+    pub(super) fn panda_gene(&self) -> i8 {
         match self.meta.get(panda::MAIN_GENE_ID.index) {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,
         }
+    }
+
+    /// True for a panda that fights on.
+    pub(super) fn panda_aggressive(&self) -> bool {
+        self.panda_gene() == AGGRESSIVE
+    }
+
+    /// True for a panda that fears others.
+    pub fn panda_worried(&self) -> bool {
+        self.panda_gene() == WORRIED
     }
 
     // The sound of an animal with a sound set.
@@ -263,7 +273,7 @@ impl<P> Entity<P> {
             "guardian" if wet => "minecraft:entity.guardian.ambient",
             "elder_guardian" if wet => "minecraft:entity.elder_guardian.ambient",
             "enderman" if self.enderman_creepy() => "minecraft:entity.enderman.scream",
-            "strider" if self.mob()?.goals.panicking() => return None,
+            "strider" if self.mob()?.goals.panicking() || self.follows_food() => return None,
             "zoglin" if target => "minecraft:entity.zoglin.angry",
             "breeze" if target && self.on_ground => return None,
             "breeze" if self.on_ground => "minecraft:entity.breeze.idle_ground",

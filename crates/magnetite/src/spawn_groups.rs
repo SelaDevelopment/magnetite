@@ -418,9 +418,8 @@ fn sheep_color(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> u8 {
 }
 
 // Rabbit type by the biome.
-fn rabbit_variant(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> i32 {
+pub(crate) fn rabbit_of(biome: Option<u32>, rng: &mut Rng) -> i32 {
     let r = rng.next_int(100);
-    let biome = l.biome(p);
     if biome.is_some_and(|b| biome_tagged(b, "minecraft:spawns_white_rabbits")) {
         if r < 80 { 1 } else { 3 }
     } else if biome.is_some_and(|b| biome_tagged(b, "minecraft:spawns_gold_rabbits")) {
@@ -499,6 +498,12 @@ fn mount<L: SpawnLevel>(mut passenger: NewMob, vehicle: i32, cx: &mut Ctx<'_, L>
         vehicle,
         force: true,
     }));
+}
+
+// Gives a mob the gear of its spot.
+fn dress<L: SpawnLevel>(mob: &mut NewMob, cx: &Ctx<'_, L>) {
+    let special = rules::special_multiplier(cx.level, block_pos(mob.pos));
+    mob.finalize_equipment(cx.level.facts().difficulty, special);
 }
 
 // Zombie babies, chicken jockeys and door breaking odds.
@@ -590,7 +595,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
                     let saved = std::mem::take(&mut cx.out);
                     finalize(&mut z, &mut g, cx);
                     let theirs = std::mem::replace(&mut cx.out, saved);
-                    z.finalize_equipment(cx.level.facts().difficulty);
+                    dress(&mut z, cx);
                     z.set_equipment(MAINHAND, stack("iron_spear"));
                     let id = z.id;
                     cx.out.push(Effect::Spawn(Box::new(z)));
@@ -605,7 +610,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             horse_step(mob, group, cx.rng);
         }
         "rabbit" => {
-            let mut v = rabbit_variant(cx.level, p, cx.rng);
+            let mut v = rabbit_of(cx.level.biome(p), cx.rng);
             match group {
                 Group::Rabbit(_, g) => v = *g,
                 _ => *group = Group::Rabbit(Ageable::new(true, 1.0), v),
@@ -734,12 +739,13 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             }
         }
         "panda" => {
-            let main = panda_gene(cx.rng);
-            let hidden = panda_gene(cx.rng);
+            let main = magnetite_entity::panda_gene(cx.rng);
+            let hidden = magnetite_entity::panda_gene(cx.rng);
             mob.meta
                 .set(data::panda::MAIN_GENE_ID.index, MetaValue::Byte(main));
             mob.meta
                 .set(data::panda::HIDDEN_GENE_ID.index, MetaValue::Byte(hidden));
+            mob.build_panda();
             if *group == Group::None {
                 *group = Group::Ageable(Ageable::new(true, 0.2));
             }
@@ -850,18 +856,6 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
     }
 }
 
-fn panda_gene(rng: &mut Rng) -> i8 {
-    match rng.next_int(16) {
-        0 => 1,
-        1 => 2,
-        2 => 3,
-        4 => 6,
-        n if n < 9 => 5,
-        n if n < 11 => 4,
-        _ => 0,
-    }
-}
-
 // Riders and the group odds of striders.
 fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     if mob.mob().is_some_and(|m| m.x.age < 0) {
@@ -878,7 +872,7 @@ fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx
             let saved = std::mem::take(&mut cx.out);
             finalize(&mut piglin, &mut g, cx);
             let theirs = std::mem::replace(&mut cx.out, saved);
-            piglin.finalize_equipment(cx.level.facts().difficulty);
+            dress(&mut piglin, cx);
             piglin.set_equipment(MAINHAND, stack("warped_fungus_on_a_stick"));
             let id = piglin.id;
             cx.out.push(Effect::Spawn(Box::new(piglin)));
@@ -922,7 +916,7 @@ fn husk_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     if cx.rng.next_float() >= 0.1 {
         return;
     }
-    mob.finalize_equipment(cx.level.facts().difficulty);
+    dress(mob, cx);
     mob.set_equipment(MAINHAND, stack("iron_spear"));
     let husk = ensure_id(mob, cx);
     let Some(mut camel) = rider("minecraft:camel_husk", mob.pos, mob.yaw, cx) else {

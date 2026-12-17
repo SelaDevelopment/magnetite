@@ -5,6 +5,7 @@ mod allay;
 pub mod anger;
 mod armadillo;
 mod attrs;
+mod avoid;
 mod bat;
 mod bee;
 mod boss;
@@ -23,12 +24,14 @@ mod cube;
 mod cure;
 mod drowned;
 pub mod equip;
+pub mod feed;
 pub mod fish_bucket;
 pub mod fox;
 pub mod frog;
 pub mod frost;
 pub mod frostbite;
 mod goals;
+mod golem_walks;
 pub mod grief;
 pub mod happy_ghast;
 mod hoglin;
@@ -42,8 +45,10 @@ mod mount_inv;
 pub mod nautilus;
 mod nav;
 pub mod nbt;
+mod offspring;
 pub mod parrot;
 mod persist;
+mod pets;
 pub mod pickup;
 pub mod piglin;
 mod plugin_api;
@@ -59,7 +64,9 @@ pub mod steer;
 mod strider;
 pub mod sulfur;
 pub mod sulfur_bucket;
+pub(crate) mod targets;
 mod teleport;
+mod tempt;
 mod totem;
 mod trader;
 mod trades;
@@ -70,14 +77,14 @@ mod voice;
 mod warden;
 mod wet;
 pub mod wolf_armor;
-pub(crate) mod zombie_targets;
 
 pub use bee::BeeState;
 pub use boss::{Boss, BossBar, Phase};
 pub use mount::{HORSES, MountUse, is_mount};
 pub use mount_inv::MOUNTS;
+pub use offspring::{Cradle, breed_child, panda_gene};
 pub use plugin_api::{PluginState, load_visual_fire, save_visual_fire};
-pub use state::{breed_child, finish_breeding, is_breeding_food};
+pub use state::finish_breeding;
 
 use crate::Gone;
 use crate::entity::{Body, DamageSource, Effect, Entity, Level};
@@ -130,14 +137,6 @@ impl Species {
     pub fn of(kind: &EntityTypeInfo) -> Option<Self> {
         state::species_of(kind.name.strip_prefix("minecraft:").unwrap_or(kind.name))
     }
-
-    fn panic_speed(self) -> f64 {
-        match self {
-            Species::Cow => 2.0,
-            Species::Chicken => 1.4,
-            _ => 1.25,
-        }
-    }
 }
 
 /// State of a mob.
@@ -179,6 +178,8 @@ pub struct Mob {
     pub(crate) last_damage: Option<(DamageSource, u64)>,
     /// Living entity that hurt this mob last with the tick.
     pub last_hurt_by: Option<(i32, u64)>,
+    /// Living entity this mob hit last with the tick.
+    pub last_victim: Option<(i32, u64)>,
     hurt_by_player_time: i32,
     /// The player that hurt this mob last.
     pub last_hurt_by_player: Option<i32>,
@@ -421,6 +422,7 @@ pub fn new_mob(
         death_time: 0,
         last_damage: None,
         last_hurt_by: None,
+        last_victim: None,
         hurt_by_player_time: 0,
         last_hurt_by_player: None,
         no_action_time: 0,
@@ -779,7 +781,7 @@ impl<P> Entity<P> {
         self.age += 1;
         match self.kind.name {
             "minecraft:pufferfish" => self.tick_puff(fx),
-            "minecraft:strider" => self.tick_strider_warmth(level),
+            "minecraft:strider" => self.tick_strider(level, fx),
             _ => {}
         }
         self.make_room(level);
@@ -1019,7 +1021,9 @@ impl<P> Entity<P> {
             self.m().x.fly_to = None;
             return;
         }
-        if self.m().x.sitting || self.m().x.no_ai || !self.plugin_aware() {
+        // Pets that sit keep looking around.
+        let sits = self.m().x.sitting && !super::mob::state::only_tame(self.kind.name);
+        if sits || self.m().x.no_ai || !self.plugin_aware() {
             let m = self.m();
             m.nav.stop();
             m.zza = 0.0;
@@ -1075,6 +1079,7 @@ impl<P> Entity<P> {
                 _ => {}
             }
             self.sync_door_goal();
+            self.sync_weapon_goal();
             let mut goals = std::mem::take(&mut self.m().goals);
             goals.set_led(self.m().x.led);
             let id_tick = self.age as i64 + self.id as i64;
@@ -1164,6 +1169,8 @@ impl<P> Entity<P> {
 mod animal_event_tests;
 #[cfg(test)]
 mod behaviour_tests;
+#[cfg(test)]
+mod company_tests;
 #[cfg(test)]
 mod frost_tests;
 #[cfg(test)]

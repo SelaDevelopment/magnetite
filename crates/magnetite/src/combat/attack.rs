@@ -361,6 +361,7 @@ pub(crate) fn player_attack(
                 };
                 sweep_attack(a, p, &weapon, &me, &s, &mut rng, fx);
             }
+            super::note_victim(p, living.then_some(target), a.tick);
             let landed = Landed {
                 target,
                 crit,

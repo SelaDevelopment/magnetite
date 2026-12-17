@@ -1,7 +1,7 @@
 // World side of the ender dragon and the wither.
 
 use crate::game::Game;
-use magnetite_entity::entity_events::Who;
+use magnetite_entity::entity_events::{Who, listening_target, reason, target_who};
 use magnetite_entity::{Aabb, GameOp, Vec3, entity_rng, mth, new_orb, orb_value, spawned};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
 use magnetite_text::Component;
@@ -34,6 +34,16 @@ impl Game {
         match op {
             GameOp::DragonKilled(pos) => self.dragon_killed(pos),
             GameOp::PlaceSnow(p) => self.place_snow(p),
+            GameOp::JoinOwner(pet) => self.join_owner(pet),
+            GameOp::NoteVictim { attacker, victim } => {
+                let tick = self.tick;
+                if let Some(a) = self.entities.get_mut(attacker) {
+                    crate::combat::note_victim(a, Some(victim), tick);
+                }
+            }
+            GameOp::Reinforce { zombie, target } => {
+                crate::mob_world::reinforce(self, zombie, target);
+            }
             GameOp::Graze { pos } => self.graze(pos),
             GameOp::Channel { pos, owner } => self.channel(pos, owner),
             GameOp::LightningEnd { bolt, pos } => self.lightning_end(bolt, pos),
@@ -117,9 +127,29 @@ impl Game {
         }
     }
 
+    /// A mob goes after an entity when plugins agree.
+    pub(crate) fn retarget(&mut self, mob: i32, target: i32, why: &str) {
+        let Some(t) = self.ent(target).filter(|t| t.is_alive()) else {
+            return;
+        };
+        let Some(m) = self.ent(mob).filter(|m| m.is_alive()) else {
+            return;
+        };
+        let next = if listening_target() {
+            match target_who(Who::of(m), Some(Who::of(t)), why) {
+                Some(next) => next,
+                None => return,
+            }
+        } else {
+            Some(target)
+        };
+        if let Some(x) = self.entities.get_mut(mob).and_then(|m| m.mob_mut()) {
+            x.x.target = next;
+        }
+    }
+
     /// Mobs still without a target take on the attacker.
     pub(crate) fn alert_others(&mut self, from: i32, target: i32, mobs: Vec<i32>) {
-        use magnetite_entity::entity_events::{listening_target, reason, target_who};
         let Some(t) = self.ent(target).filter(|t| t.is_alive()) else {
             return;
         };

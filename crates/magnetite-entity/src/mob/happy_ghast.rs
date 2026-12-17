@@ -13,7 +13,6 @@ const STILL_GRACE: u32 = 60;
 /// Blocks a wandering adult keeps near the ground.
 const WANDER_GROUND_DISTANCE: i32 = 16;
 /// Tempt range attribute of the happy ghast.
-const TEMPT_RANGE: f64 = 16.0;
 /// Follow range of its sensors.
 const SENSE_RANGE: f64 = 16.0;
 
@@ -367,10 +366,7 @@ impl<P> Entity<P> {
             self.ghast().calm_down = calm - 1;
             None
         } else {
-            level
-                .nearest_player(self.pos, TEMPT_RANGE)
-                .filter(|p| !level.spectator(p.id))
-                .filter(|p| level.holds(p.id, &|item| tempts(item, food_only)))
+            self.tempting_player(level, &|item| tempts(item, food_only))
         };
         match player {
             Some(p) => {
@@ -670,10 +666,7 @@ impl<P> Entity<P> {
         let lure = if cool {
             None
         } else {
-            level
-                .nearest_player(self.pos, TEMPT_RANGE)
-                .filter(|p| !level.spectator(p.id))
-                .filter(|p| level.holds(p.id, &|item| tempts(item, true)))
+            self.tempting_player(level, &|item| tempts(item, true))
         };
         match lure {
             Some(p) => {

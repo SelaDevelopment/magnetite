@@ -1,8 +1,9 @@
 // Entities that touch push each other apart.
 
 use crate::body_hooks;
-use crate::entity::{DamageSource, Effect, Entity, Level, is_enemy, kind_name};
+use crate::entity::{DamageSource, Effect, Entity, Level, kind_name};
 use crate::entity_events::Who;
+use crate::entity_events::reason;
 use crate::ext::Ext;
 use crate::math::{Aabb, Vec3};
 use crate::size::Size;
@@ -155,10 +156,11 @@ impl<P> Entity<P> {
             }
             if mine
                 && self.kind.name == "minecraft:iron_golem"
-                && is_enemy(n.kind, true)
+                && other != "minecraft:creeper"
+                && magnetite_data::entity_facts::of(n.kind).enemy
                 && self.rng.next_int(20) == 0
             {
-                self.m().x.target = Some(n.id);
+                self.set_target(level, Some(n.id), reason::COLLISION);
             }
             if !moves {
                 continue;

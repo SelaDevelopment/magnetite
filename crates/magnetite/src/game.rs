@@ -1288,7 +1288,10 @@ impl Game {
         }
         crate::combat::tint_arrow(&mut e);
         self.mob_spawn.added(e.kind);
-        e.finalize_equipment(crate::survival::rules::difficulty());
+        if e.mob().is_some_and(|m| !m.x.equip.done) {
+            let special = crate::loot_world::special_at(self.dims.active, e.pos);
+            e.finalize_equipment(crate::survival::rules::difficulty(), special);
+        }
         e.spawn_tick = self.tick;
         e.chunk = e.chunk_of_pos();
         let chunk = e.chunk;

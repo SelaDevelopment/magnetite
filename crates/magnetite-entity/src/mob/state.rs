@@ -71,6 +71,8 @@ pub struct MobState {
     pub fly_mode: u8,
     /// Point a flying or swimming mob steers toward.
     pub fly_to: Option<crate::math::Vec3>,
+    /// Part of its speed a flying or swimming mob uses.
+    pub fly_speed: f64,
     /// Entity id of the owner of a tamed animal.
     pub owner: Option<i32>,
     /// Sitting tamed animal.
@@ -137,8 +139,14 @@ pub struct MobState {
     pub sulfur: Option<Box<super::sulfur::SulfurState>>,
     /// Spells of evokers, potions of witches and the life of summoned vexes.
     pub caster: Option<Box<super::spells::CasterState>>,
-    /// A llama spat at its attacker and calms down.
-    pub did_spit: bool,
+    /// A llama spat or a panda bit and calms down.
+    pub struck_back: bool,
+    /// Age from which a panda may be sad about missing bamboo again.
+    pub sulks_until: u32,
+    /// Ticks feeding has saved a baby.
+    pub forced_age: i32,
+    /// Ticks a fed baby keeps sparkling.
+    pub sparkles: i32,
     /// Memories and running behaviours of a breeze.
     pub breeze: Option<Box<super::breeze::BreezeBrain>>,
     /// Target, walk and freeze state of a creaking.
@@ -181,6 +189,7 @@ impl MobState {
             attack: 2.0,
             fly_mode: 0,
             fly_to: None,
+            fly_speed: 1.0,
             owner: None,
             sitting: false,
             trident: false,
@@ -216,7 +225,10 @@ impl MobState {
             provoked: 0,
             cube: None,
             caster: None,
-            did_spit: false,
+            struck_back: false,
+            sulks_until: 0,
+            forced_age: 0,
+            sparkles: 0,
             breeze: None,
             creaking: None,
             nautilus: None,
@@ -258,70 +270,6 @@ pub fn species_of(name: &str) -> Option<Species> {
     })
 }
 
-/// True if a mob type eats an item.
-pub fn is_food(name: &str, item: &str) -> bool {
-    let family = match name {
-        "mooshroom" => "cow",
-        "donkey" | "mule" | "skeleton_horse" => "horse",
-        "trader_llama" => "llama",
-        "zombie_nautilus" => "nautilus",
-        "tadpole" => "frog",
-        _ => name,
-    };
-    let tag = format!("minecraft:{family}_food");
-    let known = magnetite_data::network::tags()
-        .get("minecraft:item")
-        .is_some_and(|tags| tags.contains_key(&tag));
-    match magnetite_data::registries::ITEM.id(item) {
-        Some(id) if known => super::sulfur::item_in_tag(&tag, id as i32),
-        _ => is_breeding_food(name, item),
-    }
-}
-
-/// True if an item breeds a mob type.
-pub fn is_breeding_food(name: &str, item: &str) -> bool {
-    match name {
-        "cow" | "sheep" | "mooshroom" | "goat" => item == "wheat",
-        "pig" => matches!(item, "carrot" | "potato" | "beetroot"),
-        "chicken" => matches!(
-            item,
-            "wheat_seeds"
-                | "beetroot_seeds"
-                | "melon_seeds"
-                | "pumpkin_seeds"
-                | "torchflower_seeds"
-                | "pitcher_pod"
-        ),
-        "horse" | "donkey" | "mule" => matches!(item, "golden_apple" | "golden_carrot"),
-        "rabbit" => matches!(item, "carrot" | "golden_carrot" | "dandelion"),
-        "cat" | "ocelot" => matches!(item, "cod" | "salmon"),
-        "wolf" => matches!(
-            item,
-            "beef"
-                | "chicken"
-                | "mutton"
-                | "porkchop"
-                | "rabbit"
-                | "cooked_beef"
-                | "cooked_chicken"
-                | "cooked_mutton"
-                | "cooked_porkchop"
-                | "cooked_rabbit"
-                | "rotten_flesh"
-        ),
-        "llama" | "trader_llama" => item == "hay_block",
-        "panda" => item == "bamboo",
-        "fox" => matches!(item, "sweet_berries" | "glow_berries"),
-        "turtle" => item == "seagrass",
-        "armadillo" => item == "spider_eye",
-        "camel" => item == "cactus",
-        "sniffer" => item == "torchflower_seeds",
-        "frog" => item == "slime_ball",
-        "bee" => item.ends_with("_flower") || matches!(item, "dandelion" | "poppy" | "blue_orchid"),
-        _ => false,
-    }
-}
-
 /// True for mobs that breed.
 pub fn can_breed(name: &str) -> bool {
     matches!(
@@ -350,6 +298,38 @@ pub fn can_breed(name: &str) -> bool {
             | "frog"
             | "bee"
             | "nautilus"
+            | "axolotl"
+            | "strider"
+            | "hoglin"
+    )
+}
+
+/// True for two mob types that have babies together.
+pub(crate) fn mates(a: &str, b: &str) -> bool {
+    let steeds = ["minecraft:horse", "minecraft:donkey"];
+    let llamas = ["minecraft:llama", "minecraft:trader_llama"];
+    let barren = matches!(
+        a,
+        "minecraft:mule" | "minecraft:skeleton_horse" | "minecraft:zombie_horse"
+    );
+    a == b && !barren
+        || steeds.contains(&a) && steeds.contains(&b)
+        || llamas.contains(&a) && llamas.contains(&b)
+}
+
+/// True for animals that sit and follow once someone tamed them.
+pub(crate) fn only_tame(kind: &str) -> bool {
+    matches!(
+        kind,
+        "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
+    )
+}
+
+/// True for mobs whose brain walks after a grown one.
+pub(crate) fn follows_by_brain(name: &str) -> bool {
+    matches!(
+        name,
+        "goat" | "camel" | "camel_husk" | "armadillo" | "axolotl" | "hoglin"
     )
 }
 
@@ -484,6 +464,7 @@ impl<P> Entity<P> {
             }
         }
         self.tick_age_lock(fx);
+        self.tick_sparkles(fx);
         self.tick_fire(level, tick, fx);
         self.tick_freezing(level, tick, fx);
         self.tick_air(level, fx);
@@ -787,34 +768,6 @@ impl DamageSource {
     }
 }
 
-/// Baby of two parents in love.
-pub fn breed_child<P>(a: &Entity<P>, b: &Entity<P>) -> Option<Entity<std::convert::Infallible>> {
-    let (ma, mb) = (a.mob()?, b.mob()?);
-    if a.kind.id != b.kind.id || !can_breed(ma.x.name) || mb.x.name != ma.x.name {
-        return None;
-    }
-    let mut child = super::new_mob(0, a.kind, a.pos, crate::entity::entity_rng())?;
-    child.apply_age(baby_age(a.kind.name));
-    if let (Some(cm), Some(pa)) = (child.mob_mut(), a.mob()) {
-        cm.sheep_color = pa.sheep_color;
-        let color = cm.sheep_color;
-        if color != 0 {
-            child.meta.set(
-                magnetite_data::entity_data::sheep::DATA_WOOL_ID.index,
-                MetaValue::Byte(color as i8),
-            );
-        }
-    }
-    // The baby of a tamed nautilus is born tamed by the same owner.
-    if ma.x.name == "nautilus"
-        && let Some(owner) = a.owner_uuid()
-    {
-        child.set_owner_uuid(owner);
-        child.m().x.owner = ma.x.owner;
-    }
-    Some(child)
-}
-
 /// Starts the cooldown after breeding and ends the love state.
 pub fn finish_breeding<P>(e: &mut Entity<P>) {
     e.apply_age(BREED_COOLDOWN);
@@ -842,7 +795,8 @@ impl<P> Entity<P> {
         let alive = self.is_alive();
         let max = (self.kind.attribute("flying_speed").unwrap_or(0.05))
             .max(self.m().movement_speed())
-            * 1.2;
+            * 1.2
+            * self.m().x.fly_speed;
         if alive && let Some(t) = self.m().x.fly_to {
             let d = t - self.pos;
             let len = d.length();
@@ -971,8 +925,10 @@ impl<P> Entity<P> {
     /// Tames the mob for a player.
     pub fn tame(&mut self, owner: i32) -> bool {
         let name = self.m().x.name;
-        if !matches!(name, "wolf" | "cat" | "nautilus" | "zombie_nautilus")
-            || self.m().x.owner.is_some()
+        if !matches!(
+            name,
+            "wolf" | "cat" | "parrot" | "nautilus" | "zombie_nautilus"
+        ) || self.m().x.owner.is_some()
             || self.owner_uuid().is_some()
         {
             return false;
@@ -983,7 +939,6 @@ impl<P> Entity<P> {
             self.set_tamable_flag(4, true);
             return true;
         }
-        self.m().goals.add_follow_owner();
         self.set_tame(true);
         true
     }

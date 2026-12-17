@@ -134,6 +134,26 @@ impl<P> Entity<P> {
         self.fox_flags() & bit != 0
     }
 
+    /// True while a fox defends someone it trusts.
+    pub(super) fn fox_defends(&self) -> bool {
+        self.fox_flag(DEFENDS)
+    }
+
+    /// True for a fox that does not bite now.
+    pub(super) fn fox_rests(&self) -> bool {
+        self.fox_flag(SITS | SLEEPS | CROUCHES | FACEPLANTED)
+    }
+
+    /// True for an entity a fox trusts.
+    pub(super) fn fox_trusts(&self, who: uuid::Uuid) -> bool {
+        [fox::DATA_TRUSTED_ID_0, fox::DATA_TRUSTED_ID_1]
+            .iter()
+            .any(|s| {
+                let one = self.meta.get(s.index);
+                matches!(one, Some(MetaValue::OptionalLivingEntity(Some(u))) if *u == who)
+            })
+    }
+
     fn fox_mark(&mut self, bits: i8, on: bool) {
         let old = self.fox_flags();
         let new = if on { old | bits } else { old & !bits };

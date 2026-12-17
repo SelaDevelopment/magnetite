@@ -2,7 +2,7 @@
 
 use super::equip::{MAINHAND, OFFHAND};
 use super::sulfur::item_in_tag;
-use super::zombie_targets::sees;
+use super::targets::sees;
 use crate::entity::{Effect, Entity, Level};
 use crate::item_info::{self, item_name};
 use crate::math::Vec3;

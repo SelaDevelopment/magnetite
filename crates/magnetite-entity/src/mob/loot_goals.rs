@@ -27,6 +27,10 @@ const BANNER_PAUSE: i64 = 600;
 const FOX_WAIT: i32 = 600;
 /// Flag bit of a sitting panda.
 const PANDA_SITS: i8 = 8;
+/// Flag bit of a rolling panda.
+const PANDA_ROLLS: i8 = 4;
+/// Flag bit of a panda on its back.
+pub(super) const PANDA_LIES: i8 = 16;
 /// Gene of lazy pandas.
 const LAZY: i8 = 1;
 
@@ -377,14 +381,57 @@ impl<P> Entity<P> {
         true
     }
 
-    fn panda_flags(&self) -> i8 {
+    pub(super) fn panda_flags(&self) -> i8 {
         match self.meta.get(panda::DATA_ID_FLAGS.index) {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,
         }
     }
 
-    fn panda_sits(&self) -> bool {
+    /// True for a panda that does nothing else.
+    pub(super) fn panda_can_act(&self) -> bool {
+        self.panda_flags() & (PANDA_ROLLS | PANDA_SITS | PANDA_LIES) == 0 && self.panda_bites() == 0
+    }
+
+    /// True with bamboo around. A panda in love without it shakes its head.
+    pub(super) fn panda_finds_bamboo(&mut self, level: &impl Level) -> bool {
+        let sad = panda::UNHAPPY_COUNTER.index;
+        if matches!(self.meta.get(sad), Some(MetaValue::Int(n)) if *n > 0) {
+            return false;
+        }
+        let at = self.block_pos();
+        let found = (0..3).any(|y| {
+            (-7..=7).any(|x| {
+                (-7..=7).any(|z| {
+                    let s = level.block(at[0] + x, at[1] + y, at[2] + z);
+                    magnetite_data::blocks::block_of_state(s)
+                        .is_some_and(|b| b.name == "minecraft:bamboo")
+                })
+            })
+        });
+        if !found && self.m().x.sulks_until <= self.age {
+            self.m().x.sulks_until = self.age + 600;
+            self.meta.set(sad, MetaValue::Int(32));
+        }
+        found
+    }
+
+    // A sad panda makes a sound and calms down.
+    fn panda_sulk(&mut self, fx: &mut Vec<Effect>) {
+        let at = panda::UNHAPPY_COUNTER.index;
+        let Some(MetaValue::Int(left)) = self.meta.get(at).cloned() else {
+            return;
+        };
+        if left <= 0 {
+            return;
+        }
+        if matches!(left, 29 | 14) {
+            self.play_sound("minecraft:entity.panda.cant_breed", 1.0, 1.0, fx);
+        }
+        self.meta.set(at, MetaValue::Int(left - 1));
+    }
+
+    pub(super) fn panda_sits(&self) -> bool {
         self.panda_flags() & PANDA_SITS != 0
     }
 
@@ -397,7 +444,7 @@ impl<P> Entity<P> {
             .set(panda::DATA_ID_FLAGS.index, MetaValue::Byte(flags));
     }
 
-    fn panda_sit_down(&mut self) {
+    pub(super) fn panda_sit_down(&mut self) {
         if !self.in_water {
             let m = self.m();
             m.zza = 0.0;
@@ -421,12 +468,13 @@ impl<P> Entity<P> {
         }
     }
 
-    fn panda_set_bites(&mut self, n: i32) {
+    pub(super) fn panda_set_bites(&mut self, n: i32) {
         self.meta.set(panda::EAT_COUNTER.index, MetaValue::Int(n));
     }
 
     /// One tick of a panda that may be eating.
     pub(super) fn panda_tick(&mut self, fx: &mut Vec<Effect>) {
+        self.panda_sulk(fx);
         let (sits, held) = (self.panda_sits(), self.equipment(MAINHAND));
         let mut bites = self.panda_bites();
         if bites == 0 && sits && !held.is_empty() && self.rng.next_int(80) == 1 {

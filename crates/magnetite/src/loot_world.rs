@@ -5,6 +5,7 @@ use crate::environment::{Moment, check_holds};
 use crate::game::{Game, Shared};
 use crate::spawning::original::chunk_biome;
 use crate::world_access;
+use magnetite_entity::Vec3;
 use magnetite_lattice::{LeaseChunks, TileLease};
 use magnetite_world::ChunkPos;
 use serde_json::Value;
@@ -97,6 +98,35 @@ fn check_here(check: &Value, at: Option<[f64; 3]>) -> bool {
         chunk_biome(c.ok()??, p)
     };
     check_holds(check, at, Some((t.dim, t.sky.over(t.dim))), &biome)
+}
+
+/// The regional difficulty multiplier at a place.
+pub(crate) fn special_at(dim: u8, at: Vec3) -> f32 {
+    let p = ChunkPos::of_block(at.x, at.z);
+    let (ticks, lived) = match TILE.get() {
+        Some(t) => {
+            // Safe because this worker owns the lease and changes no chunk while it rolls.
+            let c = unsafe { t.chunks.chunk(p) };
+            let lived = c.ok().flatten().map(|c| c.meta.inhabited_time);
+            (t.sky.ticks, lived)
+        }
+        None => {
+            let sky = world_access::game(Game::sky).unwrap_or_else(|| SKY.get());
+            let lived = world_access::with_chunk(dim, [p.x, p.z], |c| c.meta.inhabited_time);
+            (sky.ticks, lived.ok())
+        }
+    };
+    crate::mob_world::special_multiplier(dim, ticks, lived.unwrap_or(0))
+}
+
+/// The biome this thread reads at a block.
+pub(crate) fn biome_at(dim: u8, p: [i32; 3]) -> Option<u32> {
+    let at = ChunkPos::new(p[0] >> 4, p[2] >> 4);
+    match TILE.get() {
+        // Safe because this worker owns the lease and changes no chunk while it rolls.
+        Some(t) => chunk_biome(unsafe { t.chunks.chunk(at) }.ok()??, p),
+        None => world_access::with_chunk(dim, [at.x, at.z], |c| chunk_biome(c, p)).ok()?,
+    }
 }
 
 /// Tests a check in a world the Server thread can read.

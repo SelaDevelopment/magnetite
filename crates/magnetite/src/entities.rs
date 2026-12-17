@@ -6,12 +6,13 @@ use magnetite_entity::Gone;
 use magnetite_entity::push::Touch;
 use magnetite_entity::{
     Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
-    Store, Vec3, mth, pickup_area, player_type, try_merge,
+    Store, Vec3, is_living_kind, mth, pickup_area, player_type, try_merge,
 };
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{SetPlayerInventory, TakeItemEntity};
 use magnetite_world::ChunkPos;
+use std::cell::OnceCell;
 use std::sync::{Arc, OnceLock};
 
 /// Work one tile produced in a parallel stage.
@@ -67,6 +68,8 @@ pub(crate) struct LeaseView<'a, 'l> {
     pub rng: Option<&'a std::cell::RefCell<magnetite_entity::Rng>>,
     /// Teams of the scoreboard.
     pub teams: &'a magnetite_command::score::Scoreboard,
+    /// Living players of the lease kept for the whole stage.
+    players: Option<&'a OnceCell<Vec<NearPlayer>>>,
 }
 
 impl<'a, 'l> LeaseView<'a, 'l> {
@@ -79,7 +82,14 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             pois: shared.pois,
             rng: None,
             teams: shared.scoreboard,
+            players: None,
         }
+    }
+
+    /// The view that looks its players up once.
+    pub fn with_players(mut self, players: &'a OnceCell<Vec<NearPlayer>>) -> Self {
+        self.players = Some(players);
+        self
     }
 
     /// The view with a level random.
@@ -104,8 +114,53 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         }
     }
 
+    // Living players in every chunk of the lease.
+    fn lease_players(&self) -> Vec<NearPlayer> {
+        let mut out = Vec::new();
+        for pos in self.lease.tile().lease_chunks() {
+            if let Ok(Some(c)) = self.lease.chunk(pos) {
+                out.extend(c.entities.iter().filter_map(|&id| self.living_player(id)));
+            }
+        }
+        out
+    }
+
+    fn living_player(&self, id: i32) -> Option<NearPlayer> {
+        self.state(id)
+            .filter(|s| s.kind == player_type().id && s.alive)
+            .map(|s| self.near_player(id, &s))
+    }
+
     fn state(&self, id: i32) -> Option<PubState> {
-        self.entities.published(id).map(|p| p.read())
+        let s = self.entities.published(id).map(|p| p.read())?;
+        // Entities of other worlds may stand at the same place.
+        (s.dim == self.world.dim).then_some(s)
+    }
+
+    fn near_entity(&self, id: i32) -> Option<NearEntity> {
+        let s = self.state(id)?;
+        let is_player = s.kind == player_type().id;
+        let covered = self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z));
+        let (mut love, mut adult, mut attackable) = (false, true, true);
+        if covered
+            // Safe because entities in covered chunks are only read in this stage.
+            && let Some(m) = unsafe { self.entities.get_shared(id) }.and_then(|e| e.mob())
+        {
+            love = m.x.love > 0;
+            adult = m.x.age >= 0;
+            attackable = !m.invulnerable;
+        }
+        Some(NearEntity {
+            id,
+            kind: s.kind,
+            size: s.size,
+            pos: state_pos(&s),
+            alive: s.alive,
+            attackable: attackable && (!is_player || self.attackable(id, &s)),
+            is_player,
+            love,
+            adult,
+        })
     }
 
     // The lowest vehicle under an entity.
@@ -292,7 +347,7 @@ impl Level for LeaseView<'_, '_> {
             return None;
         }
         // Safe because covered chunks are only read in this stage and brains ask about others.
-        unsafe { self.entities.get_shared(id) }?.villager_facts()
+        unsafe { self.entities.get_shared(id) }?.villager_facts(self.world.game_time)
     }
 
     fn can_harm_player(&self, attacker: i32, victim: i32) -> bool {
@@ -386,23 +441,68 @@ impl Level for LeaseView<'_, '_> {
     }
 
     fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
-        let mut ids = Vec::new();
-        self.ids_near(&Aabb::new(pos, pos).inflate(range, range, range), &mut ids);
-        let player = player_type().id;
+        self.nearest_player_where(pos, range, &|_| true)
+    }
+
+    fn nearest_player_where(
+        &self,
+        pos: Vec3,
+        range: f64,
+        test: &dyn Fn(&NearPlayer) -> bool,
+    ) -> Option<NearPlayer> {
         let mut best: Option<(NearPlayer, f64)> = None;
-        for id in ids {
-            let Some(s) = self.state(id) else {
-                continue;
-            };
-            if s.kind != player || !s.alive {
-                continue;
+        let mut look = |p: NearPlayer| {
+            let d = p.pos.distance_sqr(pos);
+            if d <= range * range && best.is_none_or(|(_, bd)| d < bd) && test(&p) {
+                best = Some((p, d));
             }
-            let d = state_pos(&s).distance_sqr(pos);
-            if d <= range * range && best.as_ref().is_none_or(|(_, bd)| d < *bd) {
-                best = Some((self.near_player(id, &s), d));
+        };
+        if let Some(kept) = self.players {
+            let all = kept.get_or_init(|| self.lease_players());
+            all.iter().copied().for_each(look);
+        } else {
+            let mut ids = Vec::new();
+            self.ids_near(&Aabb::new(pos, pos).inflate(range, range, range), &mut ids);
+            for p in ids.into_iter().filter_map(|id| self.living_player(id)) {
+                look(p);
             }
         }
         best.map(|(p, _)| p)
+    }
+
+    fn fights(&self, id: i32) -> Option<magnetite_entity::Fights> {
+        let e = self.covered_entity(id)?;
+        let Some(p) = e.player() else {
+            return e.fights();
+        };
+        let st = &p.survival;
+        let living = |id: i32| self.state(id).is_some_and(|s| is_living_kind(s.kind));
+        Some(magnetite_entity::Fights {
+            hurt: st.combat.last().map(|c| (c.src, c.tick)),
+            hurt_by: st.combat.iter().rev().find_map(|c| {
+                let by = c.src.attacker.filter(|&a| living(a))?;
+                (!c.src.is("minecraft:no_anger")).then_some((by, c.tick))
+            }),
+            victim: st.last_victim,
+            target: None,
+        })
+    }
+
+    fn allied(&self, a: i32, b: i32) -> bool {
+        match (self.covered_entity(a), self.covered_entity(b)) {
+            (Some(a), Some(b)) => crate::combat::allied(Some(self.teams), a, b),
+            _ => false,
+        }
+    }
+
+    fn owner_of(&self, id: i32) -> Option<uuid::Uuid> {
+        self.covered_entity(id)?.owner_uuid()
+    }
+
+    fn reputation(&self, villager: i32, player: i32) -> i32 {
+        let of = self.covered_entity(player).map(|p| p.uuid);
+        of.zip(self.covered_entity(villager))
+            .map_or(0, |(p, v)| v.villager_reputation(p))
     }
 
     fn player(&self, id: i32) -> Option<NearPlayer> {
@@ -498,31 +598,11 @@ impl Level for LeaseView<'_, '_> {
             id,
             pos: state_pos(&s),
             eye_height: f64::from(s.size.eye),
-            attackable: true,
+            attackable: self
+                .covered_entity(id)
+                .and_then(|e| e.mob())
+                .is_none_or(|m| !m.invulnerable),
         })
-    }
-
-    fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
-        let mut ids = Vec::new();
-        self.ids_near(&Aabb::new(pos, pos).inflate(range, range, range), &mut ids);
-        let player = player_type().id;
-        let mut best: Option<(NearPlayer, f64)> = None;
-        for id in ids {
-            let Some(s) = self.state(id) else {
-                continue;
-            };
-            if s.kind != player || !s.alive {
-                continue;
-            }
-            let d = state_pos(&s).distance_sqr(pos);
-            if d <= range * range
-                && best.as_ref().is_none_or(|(_, bd)| d < *bd)
-                && self.attackable(id, &s)
-            {
-                best = Some((self.near_player(id, &s), d));
-            }
-        }
-        best.map(|(p, _)| p)
     }
 
     fn hanging_conflict(
@@ -561,33 +641,15 @@ impl Level for LeaseView<'_, '_> {
     fn entities_near(&self, area: &Aabb, out: &mut Vec<NearEntity>) {
         let mut ids = Vec::new();
         self.ids_near(area, &mut ids);
-        let player = player_type().id;
-        for id in ids {
-            let Some(s) = self.state(id) else {
-                continue;
-            };
-            let is_player = s.kind == player;
-            let covered = self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z));
-            let (mut love, mut adult) = (false, true);
-            if covered
-                // Safe because entities in covered chunks are only read in this stage.
-                && let Some(m) = unsafe { self.entities.get_shared(id) }.and_then(|e| e.mob())
-            {
-                love = m.x.love > 0;
-                adult = m.x.age >= 0;
-            }
-            out.push(NearEntity {
-                id,
-                kind: s.kind,
-                size: s.size,
-                pos: state_pos(&s),
-                alive: s.alive,
-                attackable: !is_player || self.attackable(id, &s),
-                is_player,
-                love,
-                adult,
-            });
-        }
+        out.extend(ids.into_iter().filter_map(|id| self.near_entity(id)));
+    }
+
+    fn entity(&self, id: i32) -> Option<NearEntity> {
+        self.near_entity(id)
+    }
+
+    fn meta_of(&self, id: i32, index: u8) -> Option<magnetite_protocol::types::MetaValue> {
+        self.covered_entity(id)?.meta.get(index).cloned()
     }
 
     fn light_at(&self, x: i32, y: i32, z: i32) -> i32 {
@@ -920,9 +982,11 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let rng = std::cell::RefCell::new(magnetite_entity::Rng::new(
         seed ^ tick.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xe47,
     ));
+    // Players never move while this stage runs.
+    let players = OnceCell::new();
     let mut c = Clock::start();
     {
-        let view = LeaseView::new(lease, shared);
+        let view = LeaseView::new(lease, shared).with_players(&players);
         crate::spawning::spawn_tile(&view, lease, shared.spawn, tick, &mut out.effects);
     }
     c.lap(Part::NaturalSpawn);
@@ -957,7 +1021,9 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 _ => Part::EntityThing,
             };
             {
-                let view = LeaseView::new(lease, shared).with_rng(&rng);
+                let view = LeaseView::new(lease, shared)
+                    .with_rng(&rng)
+                    .with_players(&players);
                 match &e.body {
                     Body::Falling(_) => fall = Some(e.tick_falling(&view, &mut out.effects)),
                     Body::Item(_) => {

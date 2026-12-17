@@ -4,8 +4,10 @@ use crate::blocks::ChunkAccess;
 use crate::game::Game;
 use crate::spawning::groups::{self, Ctx, Group, NewMob};
 use crate::spawning::rules::{Facts, Reason, SpawnLevel};
+use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::{Aabb, BlockView, Effect, Rng, Vec3, mth};
+use magnetite_entity::entity_events::reason;
+use magnetite_entity::{ADD_VALUE, Aabb, BlockView, Effect, Modifier, Rng, Vec3, mth};
 use magnetite_world::{Chunk, ChunkPos};
 
 /// Ticks between cat spawn attempts.
@@ -489,6 +491,101 @@ fn siege_spot(game: &mut Game, around: [i32; 3]) -> Option<Vec3> {
     None
 }
 
+/// Modifier of a zombie that called others.
+const CALLER_CHARGE: &str = "minecraft:reinforcement_caller_charge";
+/// Modifier of a zombie that was called.
+const CALLEE_CHARGE: &str = "minecraft:reinforcement_callee_charge";
+
+/// A hurt zombie may call another one on hard.
+pub(crate) fn reinforce(game: &mut Game, zombie: i32, target: i32) {
+    let rules = game.world_info().rules;
+    let spawns = rules.is_some_and(|r| r.spawn_mobs && r.spawn_monsters);
+    if crate::survival::rules::difficulty() < 3 || !spawns {
+        return;
+    }
+    let Some(z) = game.ent(zombie).filter(|e| !e.removed) else {
+        return;
+    };
+    let (kind, at) = (z.kind, z.pos);
+    let chance = z
+        .mob_attribute("spawn_reinforcements")
+        .map_or(0.0, |(_, v)| v);
+    let mut rng = magnetite_entity::entity_rng();
+    if f64::from(rng.next_float()) >= chance {
+        return;
+    }
+    let Some(spot) = reinforcement_spot(game, kind, at, &mut rng) else {
+        return;
+    };
+    let Some(mut e) = magnetite_entity::new_mob(0, kind, spot, magnetite_entity::entity_rng())
+    else {
+        return;
+    };
+    e.birth.reason = SpawnReason::Reinforcements;
+    let fx = finalize_mob(game, &mut e, Reason::Command);
+    let charge = |id: &str, amount: f64| Modifier {
+        id: id.to_owned(),
+        amount,
+        op: ADD_VALUE,
+    };
+    let id = game.add_entity(magnetite_entity::spawned(e));
+    if game.ent(id).is_none() {
+        return;
+    }
+    game.apply_effects(fx);
+    game.retarget(id, target, reason::REINFORCEMENT_TARGET);
+    if let Some(e) = game.entities.get_mut(id) {
+        let called = charge(CALLEE_CHARGE, -0.05000000074505806);
+        e.add_mob_permanent_modifier("spawn_reinforcements", called);
+    }
+    if let Some(z) = game.entities.get_mut(zombie) {
+        let before = z
+            .mob_attribute("spawn_reinforcements")
+            .and_then(|(a, _)| {
+                let m = a.modifiers.iter().find(|m| m.id == CALLER_CHARGE)?;
+                Some(m.amount)
+            })
+            .unwrap_or(0.0);
+        z.add_mob_permanent_modifier("spawn_reinforcements", charge(CALLER_CHARGE, before - 0.05));
+    }
+}
+
+// A dark free spot away from players.
+fn reinforcement_spot(
+    game: &Game,
+    kind: &'static EntityTypeInfo,
+    around: Vec3,
+    rng: &mut Rng,
+) -> Option<Vec3> {
+    use crate::spawning::rules;
+    let level = GameSpawn::new(game);
+    let mut far = |from: f64| {
+        let off = 7 + rng.next_int(34);
+        mth::floor(from) + off * (rng.next_int(3) - 1)
+    };
+    let tries: Vec<[i32; 3]> = (0..50)
+        .map(|_| [far(around.x), far(around.y), far(around.z)])
+        .collect();
+    tries.into_iter().find_map(|p| {
+        let at = Vec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+        let ok = rules::position_ok(&level, kind, p)
+            && rules::rules_ok(&level, kind, p, rng)
+            && !level.survival_player_near(at, 7.0)
+            && !someone_at(game, &rules::spawn_box(kind, at))
+            && !level.collides(&rules::spawn_box(kind, at))
+            && rules::obstruction_ok(&level, kind, at);
+        ok.then_some(at)
+    })
+}
+
+// Something solid stands in a box.
+fn someone_at(game: &Game, b: &Aabb) -> bool {
+    game.ids_in(b)
+        .into_iter()
+        .filter_map(|id| game.ent(id))
+        .any(|e| magnetite_entity::is_living_kind(e.kind.id) && e.bbox().intersects(b))
+}
+
 fn siege_zombie(game: &mut Game) {
     let around = game.spawners.village.spawn_at;
     let Some(at) = siege_spot(game, around) else {
@@ -503,12 +600,10 @@ fn siege_zombie(game: &mut Game) {
     ) else {
         return;
     };
-    let difficulty = crate::survival::rules::difficulty();
     if let Some(e) = game.entities.get_mut(id) {
         e.yaw = yaw;
         e.head_yaw = yaw;
         e.body_yaw = yaw;
-        e.finalize_equipment(difficulty);
     }
 }
 
@@ -522,6 +617,11 @@ pub(crate) fn effective_difficulty(dim: u8, day_time: i64, inhabited: i64) -> f3
         inhabited,
         moon,
     )
+}
+
+/// Regional multiplier of a block.
+pub(crate) fn special_multiplier(dim: u8, day_time: i64, inhabited: i64) -> f32 {
+    ((effective_difficulty(dim, day_time, inhabited) - 2.0) / 2.0).clamp(0.0, 1.0)
 }
 
 /// True when a natural strike leaves a skeleton trap.
@@ -593,7 +693,7 @@ fn trap_skeleton(
     let id = game.spawn_kind("minecraft:skeleton", at.to_array(), reason)?;
     let base = crate::survival::rules::difficulty();
     let e = game.entities.get_mut(id)?;
-    e.finalize_equipment(base);
+    e.finalize_equipment(base, special);
     if let Some(m) = e.mob_mut() {
         m.invulnerable_time = TRAP_INVULNERABLE_TICKS;
         m.x.persistent = true;
@@ -635,14 +735,7 @@ pub(crate) fn spring_trap(game: &mut Game, horse: i32) {
         .chunk(ChunkPos::of_block(at.x, at.z))
         .map_or(0, |c| c.meta.inhabited_time);
     let w = game.world_info();
-    let d = effective_difficulty(dim, w.day_time, inhabited);
-    let special = if d < 2.0 {
-        0.0
-    } else if d > 4.0 {
-        1.0
-    } else {
-        (d - 2.0) / 2.0
-    };
+    let special = special_multiplier(dim, w.day_time, inhabited);
     let mut rng = Rng::new(game.tick ^ (horse as u64).wrapping_mul(0x9e37_79b9));
     if let Some(h) = game.entities.get_mut(horse) {
         tame_trap_horse(h);

@@ -382,7 +382,7 @@ impl<P> Entity<P> {
     }
 
     // A spot within a quarter turn of a direction.
-    fn trader_spot_toward(
+    pub(super) fn spot_toward(
         &mut self,
         level: &impl Level,
         h: i32,
@@ -454,7 +454,7 @@ impl<P> Entity<P> {
                 && magnetite_data::entities::by_id(n.kind)
                     .is_some_and(|k| Aabb::of_entity(n.pos, k.width, k.height).intersects(&area))
         })?;
-        let to = self.trader_spot_toward(level, 16, 7, self.pos - foe.pos)?;
+        let to = self.spot_toward(level, 16, 7, self.pos - foe.pos)?;
         if foe.pos.distance_sqr(to) < foe.pos.distance_sqr(self.pos) {
             return None;
         }
@@ -470,18 +470,23 @@ impl<P> Entity<P> {
         if !scared {
             return None;
         }
-        let me = self.my_block();
-        let open =
-            magnetite_data::blocks::collision_boxes(level.block(me[0], me[1], me[2])).is_empty();
-        if self.m().x.fire_ticks > 0 && open {
-            let water = by_manhattan(me, 5, 1, 5)
-                .into_iter()
-                .find(|p| fluid(level.block(p[0], p[1], p[2])) == Fluid::Water);
-            if let Some(w) = water {
-                return Some(Vec3::new(f64::from(w[0]), f64::from(w[1]), f64::from(w[2])));
-            }
+        self.water_to_douse(level)
+            .or_else(|| self.trader_spot(level, 5, 4))
+    }
+
+    /// Water close to a burning mob.
+    pub(super) fn water_to_douse(&mut self, level: &impl Level) -> Option<Vec3> {
+        if self.m().x.fire_ticks <= 0 {
+            return None;
         }
-        self.trader_spot(level, 5, 4)
+        let me = self.my_block();
+        if super::nav::blocked(level.block(me[0], me[1], me[2])) {
+            return None;
+        }
+        by_manhattan(me, 5, 1, 5)
+            .into_iter()
+            .find(|p| fluid(level.block(p[0], p[1], p[2])) == Fluid::Water)
+            .map(|w| Vec3::new(f64::from(w[0]), f64::from(w[1]), f64::from(w[2])))
     }
 
     // True while the trading player is close and the trader stands calm.
@@ -559,7 +564,7 @@ pub(crate) fn can_use<P>(g: &mut TraderGoal, e: &mut Entity<P>, level: &impl Lev
                 return false;
             }
             let dir = bottom_center(home) - e.pos;
-            match e.trader_spot_toward(level, 16, 7, dir) {
+            match e.spot_toward(level, 16, 7, dir) {
                 Some(p) => {
                     *to = p;
                     true

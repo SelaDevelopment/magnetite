@@ -442,6 +442,7 @@ fn reset_state(st: &mut PlayerState, keep: bool) -> i32 {
     st.sleeping = None;
     st.sleep_ticks = 0;
     st.combat.clear();
+    st.last_victim = None;
     st.started = false;
     st.self_meta.clear();
     st.equip_sig = [-1; 8];

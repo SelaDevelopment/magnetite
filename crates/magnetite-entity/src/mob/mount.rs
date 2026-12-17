@@ -3,17 +3,28 @@
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::math::Vec3;
 use magnetite_data::entity_data::abstract_horse;
+use magnetite_nbt::Tag;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use uuid::Uuid;
 
 /// Horses and their kin that are tamed by riding.
-pub const HORSES: [&str; 5] = ["horse", "donkey", "mule", "skeleton_horse", "zombie_horse"];
+pub const HORSES: [&str; 7] = [
+    "horse",
+    "donkey",
+    "mule",
+    "skeleton_horse",
+    "zombie_horse",
+    "llama",
+    "trader_llama",
+];
 /// Tamed bit of the horse flags.
 const FLAG_TAME: i8 = 2;
 /// Rearing bit of the horse flags.
 const FLAG_STANDING: i8 = 32;
-/// Highest temper of a horse.
-const MAX_TEMPER: i32 = 100;
+/// Open mouth bit of the horse flags.
+const FLAG_MOUTH: i8 = 64;
+/// Ticks a chewing horse keeps its mouth open.
+const CHEWS: i32 = 30;
 /// Ticks between taming checks.
 const TAME_DELAY: i32 = 25;
 
@@ -26,6 +37,8 @@ pub struct HorseState {
     pub owner: Option<Uuid>,
     /// Ticks the horse keeps rearing.
     pub standing: i32,
+    /// Ticks the horse keeps its mouth open.
+    pub chewing: i32,
     /// A skeleton horse that springs a trap when a player comes near.
     pub trap: bool,
     /// Ticks the trap has waited.
@@ -116,8 +129,33 @@ impl<P> Entity<P> {
     /// Restores saved temper and owner.
     pub fn load_horse(&mut self, temper: i32, owner: Option<Uuid>) {
         let h = self.horse();
-        h.temper = temper.clamp(0, MAX_TEMPER);
+        h.temper = temper;
         h.owner = owner;
+    }
+
+    /// Highest temper of a mount.
+    pub fn max_temper(&self) -> i32 {
+        let usual = if self.short_name().ends_with("llama") {
+            30
+        } else {
+            100
+        };
+        // Plugins may change it.
+        let chosen = self.kept("Bukkit.MaxDomestication").and_then(Tag::as_i64);
+        chosen.map_or(usual, |n| (n as i32).max(1))
+    }
+
+    /// Changes the temper within its limits.
+    pub fn add_temper(&mut self, by: i32) {
+        let top = self.max_temper();
+        let h = self.horse();
+        h.temper = (h.temper + by).clamp(0, top);
+    }
+
+    /// A horse opens its mouth to chew.
+    pub fn open_mouth(&mut self) {
+        self.horse().chewing = CHEWS;
+        self.set_horse_flag(FLAG_MOUTH, true);
     }
 
     fn saddled(&self) -> bool {
@@ -252,11 +290,15 @@ impl<P> Entity<P> {
         if self.horse_flags() & FLAG_STANDING != 0 {
             return;
         }
-        self.horse().standing = 20;
-        self.set_horse_flag(FLAG_STANDING, true);
-        let name = self.m().x.name;
-        if matches!(name, "horse" | "donkey" | "mule" | "zombie_horse") {
-            let sound = format!("minecraft:entity.{name}.angry");
+        let name = self.short_name();
+        // Llamas never rear.
+        if !name.ends_with("llama") {
+            self.horse().standing = 20;
+            self.set_horse_flag(FLAG_STANDING, true);
+        }
+        if name != "skeleton_horse" {
+            let kind = name.strip_prefix("trader_").unwrap_or(name);
+            let sound = format!("minecraft:entity.{kind}.angry");
             let pitch = self.voice_pitch();
             self.play_sound(&sound, 0.8, pitch, fx);
         }
@@ -303,6 +345,16 @@ impl<P> Entity<P> {
                 self.set_horse_flag(FLAG_STANDING, false);
             }
         }
+        let chewing = self
+            .mob()
+            .and_then(|m| m.x.horse.as_ref())
+            .map_or(0, |h| h.chewing);
+        if chewing > 0 {
+            self.horse().chewing = chewing - 1;
+            if chewing == 1 {
+                self.set_horse_flag(FLAG_MOUTH, false);
+            }
+        }
         if self.horse_tamed() || self.passengers.is_empty() || !self.player_rider {
             return;
         }
@@ -317,9 +369,9 @@ impl<P> Entity<P> {
             return;
         }
         let rider = self.passengers[0];
-        let temper = self.horse_temper();
+        let (temper, top) = (self.horse_temper(), self.max_temper());
         // A cancelled tame event makes the horse buck like a failed try.
-        if self.rng.next_int(MAX_TEMPER) < temper
+        if self.rng.next_int(top) < temper
             && !(crate::life_events::listening_breed_tame()
                 && crate::life_events::tame(crate::entity_events::Who::of(self), rider))
         {
@@ -329,7 +381,7 @@ impl<P> Entity<P> {
             }));
             return;
         }
-        self.horse().temper = (temper + 5).clamp(0, MAX_TEMPER);
+        self.add_temper(5);
         fx.push(Effect::Vehicle(crate::ride::VehicleOp::Eject {
             vehicle: self.id,
         }));

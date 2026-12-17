@@ -287,8 +287,8 @@ impl<P> Entity<P> {
             a.next_alert = next;
         }
         let target = level.player(id).or_else(|| level.living(id));
-        if target.is_some_and(|t| super::zombie_targets::sees(self, level, &t)) {
-            super::zombie_targets::alert_others(self, level, id, fx);
+        if target.is_some_and(|t| super::targets::sees(self, level, &t)) {
+            super::targets::alert_others(self, level, id, fx);
         }
     }
 
@@ -321,7 +321,7 @@ impl<P> Entity<P> {
             _ => None,
         };
         let p = found?;
-        super::zombie_targets::sees(self, level, &p).then_some(p.id)
+        super::targets::sees(self, level, &p).then_some(p.id)
     }
 
     /// True when a player hit it since universal anger last answered.
@@ -451,7 +451,7 @@ impl AngerGoal {
     pub(crate) fn can_continue<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
         match self {
             AngerGoal::Hunt { unseen, .. } => {
-                super::zombie_targets::keeps_target(e, level, Some(unseen), 60)
+                super::targets::keeps_target(e, level, Some(unseen), 60)
             }
             AngerGoal::Universal { .. } => e.owes_universal_anger(level),
         }
