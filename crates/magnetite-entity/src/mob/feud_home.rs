@@ -33,7 +33,6 @@ impl<P> Entity<P> {
         if self.kind.name == HOGLIN {
             return;
         }
-        self.m().nav.opens_doors = true;
         let Some((from, to)) = self.m().nav.moving() else {
             return;
         };

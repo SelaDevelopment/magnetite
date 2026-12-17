@@ -228,7 +228,7 @@ pub(crate) fn tick<P>(g: &mut Tempt, e: &mut Entity<P>, level: &impl Level) {
         e.m().x.fly_to = Some(p.pos + Vec3::new(0.0, p.eye_height * 0.5, 0.0));
         e.m().x.fly_speed = g.speed;
     } else {
-        nav::keep_moving_to(e, level, p.pos, g.speed);
+        nav::move_to(e, level, p.pos, g.speed);
     }
     if e.m().x.name != "cat" {
         return;

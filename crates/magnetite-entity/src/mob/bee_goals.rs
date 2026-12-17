@@ -245,7 +245,11 @@ impl BeeGoal {
                 st.flower_wait = PAUSE;
                 e.m().nav.stop();
             }
-            Self::GoHome(_) | Self::GoToFlower { .. } => e.m().nav.stop(),
+            Self::GoHome(_) | Self::GoToFlower { .. } => {
+                let nav = &mut e.m().nav;
+                nav.stop();
+                nav.effort = 1.0;
+            }
             _ => {}
         }
     }
@@ -414,6 +418,7 @@ fn go_home<P>(t: &mut Trip, e: &mut Entity<P>, level: &impl Level) {
         return;
     }
     let reach = if closer(e, h, 3) { 1 } else { 2 };
+    e.m().nav.effort = 10.0;
     if !nav::move_near(e, level, h, reach, 1.0) {
         return shun_hive(e);
     }
@@ -441,6 +446,7 @@ fn fly_toward<P>(e: &mut Entity<P>, level: &impl Level, to: [i32; 3]) {
     let (h, v) = if far < 15 { (far / 2, far / 2) } else { (6, 8) };
     let way = super::random_pos::bottom_center(to) - e.pos;
     if let Some(p) = flutter::air_toward(e, level, way, (h, v, rise), ASIDE) {
+        e.m().nav.effort = 0.5;
         nav::move_to(e, level, p, 1.0);
     }
 }
@@ -469,7 +475,7 @@ fn find_flower<P>(
         if closed.iter().any(|c| c.0 == p) {
             continue;
         }
-        if nav::plan_near(e, level, p, 1).is_some_and(|(_, there)| there) {
+        if nav::plan(e, level, p, 1).is_some_and(|w| w.reached) {
             return Some(p);
         }
         closed.push((p, now + 600));

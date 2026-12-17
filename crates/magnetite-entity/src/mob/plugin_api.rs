@@ -1,6 +1,7 @@
 // Paper and Bukkit state of entities and mob fields plugins use.
 
 use super::nav;
+use super::path::{Path, numbered};
 use crate::entity::{Entity, Level};
 use crate::math::Vec3;
 use magnetite_nbt::{Compound, Tag};
@@ -135,6 +136,46 @@ impl PluginState {
                 tag.insert(key.into(), Tag::from(true));
             }
         }
+    }
+}
+
+/// A path of a mob as plugins see it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PluginPath {
+    path: Path,
+    next: usize,
+}
+
+impl PluginPath {
+    /// Nodes that are left of it.
+    pub fn left(&self) -> usize {
+        self.path.nodes.len().saturating_sub(self.next)
+    }
+
+    /// Its next node and whether it gets to its target and then the target and each node with its kind.
+    pub fn numbers(&self) -> Vec<i32> {
+        let mut out = vec![self.next as i32, i32::from(self.path.reached)];
+        out.extend(self.path.target);
+        for (n, kind) in self.path.nodes.iter().zip(&self.path.kinds) {
+            out.extend(n);
+            out.push(*kind as i32);
+        }
+        out
+    }
+
+    /// The path that its numbers stand for.
+    pub fn of_numbers(n: &[i32]) -> Option<Self> {
+        let (head, nodes) = n.split_first_chunk::<5>()?;
+        let nodes = nodes.chunks_exact(4);
+        Some(Self {
+            path: Path {
+                nodes: nodes.clone().map(|c| [c[0], c[1], c[2]]).collect(),
+                kinds: nodes.map(|c| numbered(c[3])).collect(),
+                target: [head[2], head[3], head[4]],
+                reached: head[1] != 0,
+            },
+            next: usize::try_from(head[0]).ok()?,
+        })
     }
 }
 
@@ -421,25 +462,61 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Plans a path to a point without walking it.
-    pub fn plugin_find_path(&mut self, level: &impl Level, to: Vec3) -> Option<Vec<[i32; 3]>> {
+    /// Plans a path close to a block or the entity in it without walking it.
+    pub fn plugin_find_path(
+        &mut self,
+        level: &impl Level,
+        to: [i32; 3],
+        of: Option<i32>,
+        reach: i32,
+    ) -> Option<PluginPath> {
         self.mob()?;
-        nav::plan(self, level, to)
+        let path = nav::plan_for(self, level, to, of, reach)?;
+        Some(PluginPath { path, next: 0 })
     }
 
     /// Walks a path at a speed.
-    pub fn plugin_follow_path(&mut self, path: Vec<[i32; 3]>, speed: f64) -> bool {
-        if self.mob().is_none() || path.is_empty() {
+    pub fn plugin_follow_path(&mut self, level: &impl Level, p: PluginPath, speed: f64) -> bool {
+        if p.left() == 0 || self.mob().is_none() {
             return false;
         }
-        nav::follow_path(self, path, speed);
-        true
+        let new = self.m().nav.path().nodes != p.path.nodes;
+        let goes = nav::follow_path(self, level, p.path, speed);
+        if new {
+            self.m().nav.skip_to(p.next);
+        }
+        goes
     }
 
-    /// The nodes of the current path and the index of the next one.
-    pub fn plugin_path(&self) -> Option<(&[[i32; 3]], usize)> {
-        let (path, next) = self.mob()?.nav.debug_path();
-        (next < path.len()).then_some((path, next))
+    /// The path the mob follows.
+    pub fn plugin_path(&self) -> Option<PluginPath> {
+        let nav = &self.mob()?.nav;
+        let (path, next) = (nav.path().clone(), nav.debug_path().1);
+        Some(PluginPath { path, next }).filter(|p| p.left() > 0)
+    }
+
+    /// Nodes that are left of the path of a mob.
+    pub fn plugin_path_left(&self) -> usize {
+        let path = self.mob().map(|m| m.nav.debug_path());
+        path.map_or(0, |(nodes, next)| nodes.len().saturating_sub(next))
+    }
+
+    /// Whether a mob opens doors and walks through open ones and stays at the surface of water.
+    pub fn plugin_path_rules(&self) -> Option<[bool; 3]> {
+        let nav = &self.mob()?.nav;
+        Some([nav.opens_doors, nav.passes_doors, nav.floats])
+    }
+
+    /// Changes one of the path rules of a mob.
+    pub fn set_plugin_path_rule(&mut self, rule: usize, on: bool) {
+        let Some(m) = self.mob_mut() else {
+            return;
+        };
+        match rule {
+            0 => m.nav.opens_doors = on,
+            1 => m.nav.passes_doors = on,
+            _ => m.nav.floats = on,
+        }
     }
 
     /// Stops walking the current path.

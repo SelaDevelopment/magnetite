@@ -32,8 +32,6 @@ const STANDING: i32 = 0;
 const GOLEM_MEMORY: i64 = 599;
 /// Search radius of points of interest.
 pub(crate) const SCAN_RANGE: i32 = 48;
-/// Longest path a villager plans.
-pub(crate) const PATH_RANGE: f64 = 48.0;
 
 // Sensors in vanilla order with their scan rates.
 pub(crate) const S_LIVING: usize = 0;

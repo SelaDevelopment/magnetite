@@ -14,10 +14,8 @@ pub(crate) const HALF_PI: f64 = 1.5707963705062866;
 pub(crate) enum Ground {
     /// Dry land on a solid block.
     Land,
-    /// Any safe block above a solid one.
+    /// Any safe block that its navigation holds for stable.
     Solid,
-    /// Land or water with anything but air below.
-    Amphibious,
 }
 
 /// A random offset in a box.
@@ -50,30 +48,30 @@ pub(crate) fn direction_within(
 }
 
 // The block a mob may stand at for a picked one.
-fn settle(level: &impl Level, dim: u8, mut p: [i32; 3], ground: Ground) -> Option<[i32; 3]> {
-    let (min_y, max_y) = magnetite_data::dims::y_range(dim);
+fn settle<P>(
+    e: &Entity<P>,
+    level: &impl Level,
+    mut p: [i32; 3],
+    ground: Ground,
+) -> Option<[i32; 3]> {
+    let (min_y, max_y) = magnetite_data::dims::y_range(e.dim);
     if p[1] < min_y || p[1] > max_y {
         return None;
     }
-    let below = level.block(p[0], p[1] - 1, p[2]);
     match ground {
         Ground::Land => {
-            if !blocks::is_solid_render(below) {
+            if !nav::stable(e, level, p) {
                 return None;
             }
             while p[1] <= max_y && nav::is_solid(level, p) {
                 p[1] += 1;
             }
-            (!nav::has_malus(level, p)).then_some(p)
+            let wet = blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Water;
+            (!wet && !nav::has_malus(e, level, p)).then_some(p)
         }
         Ground::Solid => {
-            let safe = blocks::is_solid_render(below) && !nav::has_malus(level, p);
+            let safe = nav::stable(e, level, p) && !nav::has_malus(e, level, p);
             safe.then_some(p)
-        }
-        Ground::Amphibious => {
-            let here = level.block(p[0], p[1], p[2]);
-            let bad = blocks::is_air_state(below) || nav::blocked(here) || nav::dangerous(here);
-            (!bad).then_some(p)
         }
     }
 }
@@ -97,7 +95,7 @@ pub(crate) fn pick<P>(
             f64::from(d[1]) + e.pos.y,
             f64::from(d[2]) + e.pos.z,
         ]);
-        let Some(p) = settle(level, e.dim, at, ground) else {
+        let Some(p) = settle(e, level, at, ground) else {
             continue;
         };
         let w = weight(p);

@@ -3,6 +3,7 @@
 use super::goals::{reduced, swing_for_attack};
 use super::grief::{Grief, prop};
 use super::nav;
+use super::path::Path;
 use super::random_pos::{self, Ground};
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::gameevent::{center, containing};
@@ -43,7 +44,7 @@ pub(crate) struct VillageWalk {
     poi: [i32; 3],
     // Points it has been to.
     visited: Vec<[i32; 3]>,
-    path: Vec<[i32; 3]>,
+    path: Path,
     // Section and tick of the last search that found no village.
     none_near: Option<([i32; 3], u64)>,
 }
@@ -105,24 +106,30 @@ impl VillageWalk {
             return false;
         };
         self.poi = poi;
-        // A mob in the air plans no path.
-        if !(e.on_ground || e.in_water || e.in_lava || e.vehicle.is_some()) {
-            return false;
-        }
         let breaks = e.breaks_doors();
         e.m().nav.opens_doors = breaks;
-        let mut path = path_to(e, level, poi);
+        let mut path = nav::plan(e, level, poi, 0);
+        if path.is_none()
+            && let Some(step) = e.pos_towards(level, 10, 7, random_pos::bottom_center(poi))
+        {
+            path = nav::plan(e, level, containing(step.to_array()), 0);
+        }
         // Every later path of the mob may lead through closed doors.
         e.m().nav.opens_doors = true;
+        let Some(path) = path else {
+            return false;
+        };
         let door = path
+            .nodes
             .iter()
             .find(|n| nav::mob_door(level.block(n[0], n[1] + 1, n[2])))
             .copied();
-        if let Some(n) = door {
-            path = path_to(e, level, n);
-        }
-        self.path = path;
-        true
+        let way = match door {
+            Some(n) => nav::plan(e, level, n, 0),
+            None => Some(path),
+        };
+        self.path = way.unwrap_or_default();
+        !self.path.nodes.is_empty()
     }
 
     /// Vanilla canContinueToUse.
@@ -132,8 +139,8 @@ impl VillageWalk {
     }
 
     /// Vanilla start.
-    pub(crate) fn start<P>(&mut self, e: &mut Entity<P>) {
-        nav::follow_path(e, std::mem::take(&mut self.path), 1.0);
+    pub(crate) fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level) {
+        nav::follow_path(e, level, std::mem::take(&mut self.path), 1.0);
     }
 
     /// The point counts as visited unless something else came up.
@@ -142,12 +149,6 @@ impl VillageWalk {
             self.visited.push(self.poi);
         }
     }
-}
-
-// The way to a block or as close as it gets.
-fn path_to<P>(e: &mut Entity<P>, level: &impl Level, to: [i32; 3]) -> Vec<[i32; 3]> {
-    let here = containing(e.pos.to_array());
-    nav::plan(e, level, random_pos::bottom_center(to)).unwrap_or_else(|| vec![here])
 }
 
 /// The wooden door a mob bumped into on its path.

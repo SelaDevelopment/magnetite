@@ -1,5 +1,6 @@
 // The frostbite.
 
+use super::nav;
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::potion::{EffectApply, EffectSpec};
@@ -91,7 +92,13 @@ impl<P> Entity<P> {
             mth::floor(t.pos.y),
             mth::floor(t.pos.z),
         ];
-        super::nav::plan(self, level, t.pos).is_none_or(|path| path.last() != Some(&goal))
+        let held = &self.m().nav;
+        let way = if held.debug_path().0.is_empty() {
+            nav::plan_for(self, level, goal, Some(t.id), 0)
+        } else {
+            Some(held.path().clone())
+        };
+        way.is_some_and(|w| w.target == goal && !w.reached)
     }
 
     /// Throws an ice ball at a target and swings.

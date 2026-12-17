@@ -1,6 +1,7 @@
 // Tamed animals that follow and beg and the way cats attack.
 
 use super::nav;
+use super::path::{self, PathKind};
 use super::targets::living;
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::containing;
@@ -127,9 +128,7 @@ impl<P> Entity<P> {
     fn has_room_at(&self, level: &impl BlockView, p: [i32; 3]) -> bool {
         let below = level.block(p[0], p[1] - 1, p[2]);
         let flies = self.kind.name == "minecraft:parrot";
-        if nav::has_malus(level, p)
-            || !nav::blocked(below)
-            || nav::dangerous(below)
+        if path::kind_at(level, self.dim, p) != PathKind::Walkable
             || !flies && nav::is_leaves(below)
         {
             return false;
@@ -254,6 +253,7 @@ pub(crate) fn start<P>(g: &mut PetGoal, e: &mut Entity<P>, level: &impl Level) {
         PetGoal::Sit => e.m().nav.stop(),
         PetGoal::Follow { delay, .. } => {
             *delay = 0;
+            e.m().nav.set_cost(PathKind::Water, Some(0.0));
             // The path is there before the next check asks for it.
             if let Some(o) = e.owner_to_follow(level) {
                 nav::chase(e, level, &o, 1.0);
@@ -271,7 +271,11 @@ pub(crate) fn start<P>(g: &mut PetGoal, e: &mut Entity<P>, level: &impl Level) {
 pub(crate) fn stop<P>(g: &mut PetGoal, e: &mut Entity<P>) {
     match g {
         PetGoal::Sit => {}
-        PetGoal::Follow { .. } | PetGoal::Stalk { .. } => e.m().nav.stop(),
+        PetGoal::Follow { .. } => {
+            e.m().nav.stop();
+            e.m().nav.set_cost(PathKind::Water, None);
+        }
+        PetGoal::Stalk { .. } => e.m().nav.stop(),
         PetGoal::Beg { .. } => e.set_begging(false),
     }
 }

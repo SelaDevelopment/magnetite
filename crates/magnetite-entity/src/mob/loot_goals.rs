@@ -182,7 +182,7 @@ impl LootGoal {
             LootGoal::Admire => {
                 if let Some(at) = e.admired_item() {
                     e.m().look.set_look_at(at);
-                    nav::keep_moving_to(e, level, at, 1.0);
+                    nav::move_to(e, level, at, 1.0);
                 } else {
                     e.m().nav.stop();
                 }
@@ -263,7 +263,7 @@ fn nearest<P>(
 
 fn walk_to<P>(e: &mut Entity<P>, level: &impl Level, wanted: impl Fn(&SeenItem) -> bool) {
     if let Some(i) = nearest(e, level, 8.0, wanted) {
-        nav::keep_moving_to(e, level, i.pos, FETCH_SPEED);
+        nav::move_to(e, level, i.pos, FETCH_SPEED);
     }
 }
 
@@ -299,9 +299,9 @@ fn find_banner<P>(
             mth::floor(i.pos.y),
             mth::floor(i.pos.z),
         ];
-        let (path, reached) = nav::plan_multi(e, level, &[at], range, 1);
-        if reached.is_some() {
-            nav::follow_path(e, path, BANNER_SPEED);
+        let way = nav::plan_for(e, level, at, Some(id), 1);
+        if let Some(path) = way.filter(|w| w.reached) {
+            nav::follow_path(e, level, path, BANNER_SPEED);
             *banner = Some(id);
             return true;
         }

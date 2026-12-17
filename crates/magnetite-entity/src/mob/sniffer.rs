@@ -161,21 +161,14 @@ impl<P> Entity<P> {
     }
 
     // A diggable block it has not dug and can walk to.
-    fn diggable(&self, level: &impl Level, p: [i32; 3]) -> bool {
+    fn diggable(&mut self, level: &impl Level, p: [i32; 3]) -> bool {
         super::control::in_block_tag(
             level.block(p[0], p[1], p[2]),
             "minecraft:sniffer_diggable_block",
         ) && !self
             .sniffer_brain()
             .is_some_and(|b| b.explored.iter().any(|(e, d)| *e == p && *d == self.dim))
-            && super::nav::reaches_from(
-                level,
-                block_of(self.pos),
-                [p[0], p[1] + 1, p[2]],
-                2,
-                24.0,
-                1,
-            )
+            && super::nav::plan(self, level, [p[0], p[1] + 1, p[2]], 1).is_some_and(|w| w.reached)
     }
 
     /// True when it may dig where its nose is.

@@ -1,9 +1,11 @@
 // Mobs that run from others.
 
 use super::nav;
+use super::path::Path;
 use super::random_pos::{HALF_PI, bottom_center};
 use super::targets::{living, may_fight, sees};
 use crate::entity::{Entity, Level, NearEntity, NearPlayer, kind_name};
+use crate::gameevent::containing;
 use crate::math::Vec3;
 use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_data::{entity_data as ed, entity_facts};
@@ -37,7 +39,7 @@ pub(crate) struct Avoid {
     walk: f64,
     sprint: f64,
     from: Option<i32>,
-    path: Vec<[i32; 3]>,
+    path: Path,
     to: Vec3,
 }
 
@@ -49,7 +51,7 @@ impl Avoid {
             walk,
             sprint,
             from: None,
-            path: Vec::new(),
+            path: Path::default(),
             to: Vec3::ZERO,
         }
     }
@@ -161,7 +163,7 @@ impl<P> Entity<P> {
         (0..10).find_map(|_| {
             let d = self.offset_toward(16, 7, self.pos - from, HALF_PI)?;
             let at = self.pos + Vec3::new(f64::from(d[0]), f64::from(d[1]), f64::from(d[2]));
-            let p = crate::gameevent::containing(at.to_array());
+            let p = containing(at.to_array());
             let wet = fluid(level.block(p[0], p[1], p[2])) == Fluid::Water;
             wet.then(|| bottom_center(p))
         })
@@ -210,7 +212,7 @@ pub(crate) fn can_use<P>(g: &mut Avoid, e: &mut Entity<P>, level: &impl Level) -
         return false;
     };
     if !swims {
-        let Some(path) = nav::plan(e, level, to) else {
+        let Some(path) = nav::plan(e, level, containing(to.to_array()), 0) else {
             return false;
         };
         g.path = path;
@@ -247,8 +249,7 @@ pub(crate) fn start<P>(g: &mut Avoid, e: &mut Entity<P>, level: &impl Level) {
         e.m().x.fly_to = Some(g.to);
         e.m().x.fly_speed = g.walk;
     } else {
-        nav::follow_path(e, std::mem::take(&mut g.path), g.walk);
-        super::sun::keep_shaded(e, level);
+        nav::follow_path(e, level, std::mem::take(&mut g.path), g.walk);
     }
 }
 

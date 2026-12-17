@@ -457,7 +457,7 @@ impl MoveTo {
     /// The mob sets off.
     pub(crate) fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
         let t = self.target;
-        nav::keep_moving_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), w.speed);
+        nav::move_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), w.speed);
         self.try_ticks = 0;
         let inner = e.rng.next_int(1200) + 1200;
         self.max_stay = e.rng.next_int(inner) + 1200;
@@ -474,7 +474,7 @@ impl MoveTo {
             self.reached = false;
             self.try_ticks += 1;
             if self.try_ticks % w.repath == 0 {
-                nav::keep_moving_to(e, level, bottom_center(above), w.speed);
+                nav::move_to(e, level, bottom_center(above), w.speed);
             }
         }
     }

@@ -12,7 +12,7 @@ fn runs(e: &mut Entity<()>, w: &Meadow, speed: f64, ticks: u32) -> (Vec<Effect>,
     let (mut fx, mut high) = (Vec::new(), 0.0_f64);
     e.m().goals = Default::default();
     for _ in 0..ticks {
-        if e.m().nav.is_done() {
+        if e.m().nav.is_done() && e.on_ground {
             assert!(nav::move_to(e, w, to, speed));
         }
         fx.extend(live(e, w, 1));

@@ -848,6 +848,7 @@ impl Game {
         let mut c = Clock::start();
         self.begin_spawning();
         c.lap(Part::Spawning);
+        self.plan_paths_again();
         {
             let shared = Shared {
                 entities: &self.entities,

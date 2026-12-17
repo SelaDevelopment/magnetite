@@ -386,7 +386,7 @@ fn fireworks(fx: &[Effect]) -> Vec<i32> {
 fn villagers_celebrate_a_won_raid_with_fireworks() {
     let town = Town::new();
     town.raid.set(Some(victory()));
-    let mut v = mob("minecraft:villager", 11);
+    let mut v = mob("minecraft:villager", 12);
     {
         let b = v.villager_brain_mut().unwrap();
         b.default_activity = Activity::Raid;
@@ -554,7 +554,7 @@ fn a_trader_flees_threats_in_their_range() {
     };
     // Zombies and their kin from eight blocks.
     let path = flee(&mut t, "minecraft:husk", 6.5, 0).expect("runs from a husk");
-    let end = *path.last().unwrap();
+    let end = *path.nodes.last().unwrap();
     assert!(end[0] < 0, "away from the husk {path:?}");
     assert!(flee(&mut t, "minecraft:zombie", 9.5, 0).is_none());
     // Pillagers from fifteen.

@@ -10,6 +10,26 @@ const SOURCES: [&str; 11] = [
     "VOICE", "UI",
 ];
 
+/// Number of kinds of blocks that paths tell apart.
+pub const PATH_KINDS: usize = 27;
+
+/// How a mob gets around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathStyle {
+    /// Walks.
+    Ground,
+    /// Walks and climbs walls.
+    Climb,
+    /// Walks and swims.
+    Amphibious,
+    /// Walks and swims close to the surface.
+    Frog,
+    /// Flies.
+    Fly,
+    /// Only swims.
+    Water,
+}
+
 /// Sounds, experience and defaults of an entity type.
 #[derive(Debug, Clone, Copy)]
 pub struct EntityFacts {
@@ -55,6 +75,20 @@ pub struct EntityFacts {
     pub no_physics: bool,
     /// Text of the data that a new one saves.
     pub saved: &'static str,
+    /// How it gets around.
+    pub path_style: PathStyle,
+    /// Cost of every kind of block on its way.
+    pub path_costs: [f32; PATH_KINDS],
+    /// Blocks it looks for a way at least.
+    pub path_length: f32,
+    /// It stays at the surface of water.
+    pub floats: bool,
+    /// It opens wooden doors.
+    pub opens_doors: bool,
+    /// It walks through open doors.
+    pub passes_doors: bool,
+    /// It steps over fences.
+    pub over_fences: bool,
 }
 
 fn read(name: &str) -> EntityFacts {
@@ -87,6 +121,23 @@ fn read(name: &str) -> EntityFacts {
         monster: flag("monster"),
         no_physics: flag("no_physics"),
         saved: text("saved").unwrap_or("{}"),
+        path_style: match text("path_style") {
+            Some("climb") => PathStyle::Climb,
+            Some("amphibious") => PathStyle::Amphibious,
+            Some("frog") => PathStyle::Frog,
+            Some("fly") => PathStyle::Fly,
+            Some("water") => PathStyle::Water,
+            _ => PathStyle::Ground,
+        },
+        path_costs: std::array::from_fn(|i| {
+            let cost = get("path_costs").and_then(|c| c.get(i));
+            cost.and_then(Value::as_f64).unwrap_or(0.0) as f32
+        }),
+        path_length: get("path_length").and_then(Value::as_f64).unwrap_or(16.0) as f32,
+        floats: flag("floats"),
+        opens_doors: flag("opens_doors"),
+        passes_doors: flag("passes_doors"),
+        over_fences: flag("over_fences"),
     }
 }
 
@@ -122,6 +173,22 @@ mod tests {
         let donkey = named("minecraft:donkey").step;
         assert_eq!(donkey, Some(("minecraft:entity.horse.step", 0.15)));
         assert_eq!(named("minecraft:player").source, PLAYERS);
+    }
+
+    #[test]
+    fn each_type_has_its_own_ways() {
+        let zombie = named("minecraft:zombie");
+        assert_eq!(zombie.path_style, PathStyle::Ground);
+        assert!(zombie.floats && zombie.passes_doors && !zombie.opens_doors);
+        assert_eq!((zombie.path_costs[9], zombie.path_costs[0]), (8.0, -1.0));
+        assert_eq!(named("minecraft:enderman").path_costs[9], -1.0);
+        assert_eq!(named("minecraft:spider").path_style, PathStyle::Climb);
+        assert_eq!(named("minecraft:frog").path_style, PathStyle::Frog);
+        assert_eq!(named("minecraft:drowned").path_style, PathStyle::Amphibious);
+        assert_eq!(named("minecraft:cod").path_style, PathStyle::Water);
+        assert!(named("minecraft:camel").over_fences);
+        let villager = named("minecraft:villager");
+        assert!(villager.opens_doors && villager.path_length == 48.0);
     }
 
     #[test]

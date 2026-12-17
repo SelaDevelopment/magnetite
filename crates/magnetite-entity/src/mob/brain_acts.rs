@@ -3,6 +3,7 @@
 use super::brain::*;
 use super::brain_work::is_farmland;
 use super::nav;
+use super::path::Path;
 use crate::entity::{Deed, Effect, Entity, GameOp, Level, PoiHit};
 use crate::math::{Aabb, Vec3, mth};
 use magnetite_protocol::types::ItemStack;
@@ -49,23 +50,6 @@ fn shuffled<T: Copy>(rng: &mut crate::math::Rng, list: &[(T, i32)]) -> Vec<T> {
         .collect();
     keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
     keyed.into_iter().map(|(_, t)| t).collect()
-}
-
-pub(super) fn solid_render(level: &impl Level, p: [i32; 3]) -> bool {
-    magnetite_data::blocks::is_solid_render(level.block(p[0], p[1], p[2]))
-}
-
-// Blocks a path avoids.
-pub(super) fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
-    let s = level.block(p[0], p[1], p[2]);
-    !magnetite_data::blocks::collision_boxes(s).is_empty()
-        || magnetite_data::blocks::fluid(s) != magnetite_data::blocks::Fluid::None
-        || magnetite_data::blocks::block_of_state(s).is_some_and(|b| {
-            matches!(
-                b.name,
-                "minecraft:fire" | "minecraft:soul_fire" | "minecraft:cactus"
-            )
-        })
 }
 
 pub(super) fn in_world(dim: u8, p: [i32; 3]) -> bool {
@@ -434,7 +418,7 @@ impl<P> Entity<P> {
         if targets.is_empty() {
             return;
         }
-        let (_, hit) = nav::plan_multi(self, level, &targets, PATH_RANGE, 1);
+        let hit = nav::plan_any(self, level, &targets, 1).and_then(|(_, hit)| hit);
         match hit {
             Some(i) => b.nearest_bed = Some(targets[i]),
             None if tried < 5 => b.bed_search.1.retain(|(_, t)| *t >= last),
@@ -833,7 +817,7 @@ impl<P> Entity<P> {
             .max()
             .unwrap_or(1)
             .max(1);
-        let (_, hit) = nav::plan_multi(self, level, &targets, PATH_RANGE, reach);
+        let hit = nav::plan_any(self, level, &targets, reach).and_then(|(_, hit)| hit);
         match hit {
             Some(i) => {
                 let memory = match which {
@@ -918,7 +902,6 @@ impl<P> Entity<P> {
             .filter(|s| s.kind == v && s.id != self.id)
             .map(|s| (s.id, s.pos))
             .collect();
-        let height = nav::tall(self);
         for (id, at) in others {
             let Some(f) = level.villager(id) else {
                 continue;
@@ -928,14 +911,7 @@ impl<P> Entity<P> {
             }
             let wants = match f.job_site {
                 Some(j) => j == pos,
-                None => nav::reaches_from(
-                    level,
-                    block_of(at),
-                    pos,
-                    height,
-                    PATH_RANGE,
-                    hit.kind.valid_range,
-                ),
+                None => nav::reaches_from(self, level, at, pos, hit.kind.valid_range),
             };
             if !wants {
                 continue;
@@ -974,7 +950,7 @@ impl<P> Entity<P> {
     pub(super) fn land_at(&self, level: &impl Level, d: [i32; 3]) -> Option<Vec3> {
         let me = self.my_block();
         let mut p = [me[0] + d[0], me[1] + d[1], me[2] + d[2]];
-        if !in_world(self.dim, p) {
+        if !in_world(self.dim, p) || !nav::stable(self, level, p) {
             return None;
         }
         while in_world(self.dim, p)
@@ -982,10 +958,7 @@ impl<P> Entity<P> {
         {
             p[1] += 1;
         }
-        if !in_world(self.dim, p)
-            || !solid_render(level, [p[0], p[1] - 1, p[2]])
-            || has_malus(level, p)
-        {
+        if !in_world(self.dim, p) || nav::has_malus(self, level, p) {
             return None;
         }
         Some(bottom_center(p))
@@ -1029,8 +1002,8 @@ impl<P> Entity<P> {
             let p = [me[0] + d[0], me[1] + d[1], me[2] + d[2]];
             if found.is_some()
                 || !in_world(self.dim, p)
-                || !solid_render(level, [p[0], p[1] - 1, p[2]])
-                || has_malus(level, p)
+                || !nav::stable(self, level, p)
+                || nav::has_malus(self, level, p)
             {
                 continue;
             }
@@ -1085,7 +1058,7 @@ impl<P> Entity<P> {
                 b.sink.last_target = Some(tb);
                 b.sink.running = true;
                 b.sink.end = now + i64::from(self.rng.int_between(min, max));
-                nav::follow_path(self, path, f64::from(w.speed));
+                nav::follow_path(self, level, path, f64::from(w.speed));
             } else {
                 b.walk = None;
                 if reached {
@@ -1113,7 +1086,7 @@ impl<P> Entity<P> {
             && let Some(path) = self.sink_path(b, level, t, now)
         {
             b.sink.last_target = Some(t);
-            nav::follow_path(self, path, f64::from(w.speed));
+            nav::follow_path(self, level, path, f64::from(w.speed));
         }
     }
 
@@ -1132,20 +1105,18 @@ impl<P> Entity<P> {
         level: &impl Level,
         target: [i32; 3],
         now: i64,
-    ) -> Option<Vec<[i32; 3]>> {
-        let (path, hit) = nav::plan_multi(self, level, &[target], PATH_RANGE, 0);
-        if hit.is_some() {
+    ) -> Option<Path> {
+        let path = nav::plan(self, level, target, 0);
+        if path.as_ref().is_some_and(|p| p.reached) {
             b.cant_reach_since = None;
         } else if b.cant_reach_since.is_none() {
             b.cant_reach_since = Some(now);
         }
-        let start = path.first().copied();
-        if path.len() > 1 || hit.is_some() && start.is_some_and(|s| s != self.my_block()) {
-            return Some(path);
+        if path.is_some() {
+            return path;
         }
         let step = self.pos_towards(level, 10, 7, bottom_center(target))?;
-        let (path, _) = nav::plan_multi(self, level, &[block_of(step)], PATH_RANGE, 0);
-        (path.len() > 1).then_some(path)
+        nav::plan(self, level, block_of(step), 0)
     }
 
     // Picks look targets or idles.

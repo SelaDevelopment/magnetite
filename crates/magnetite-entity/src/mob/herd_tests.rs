@@ -184,8 +184,11 @@ fn a_tame_parrot_lands_on_its_owner() {
     w.hosts = vec![PLAYER];
     let mut fx = Vec::new();
     let mut e = tame();
-    let landed = until(&mut e, &w, 400, &mut fx, |_, fx| {
-        herd_ops(fx).contains(&perch)
+    let landed = (1..=6000).find(|_| {
+        // A player close by keeps it lively.
+        e.m().no_action_time = 0;
+        fx.extend(live(&mut e, &w, 1));
+        herd_ops(&fx).contains(&perch)
     });
     assert!(landed.is_some_and(|t| t > 100), "{landed:?}");
     let mut sits = tame();

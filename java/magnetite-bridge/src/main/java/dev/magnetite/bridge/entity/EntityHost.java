@@ -44,7 +44,6 @@ final class EntityHost {
     // Actions past the shared player actions.
     static final int ROTATE = 23;
     static final int LOOK_AT = 24;
-    static final int PATH_TO = 25;
     static final int PATH_STOP = 26;
     static final int PATH_FOLLOW = 27;
     static final int PDC = 28;
@@ -52,6 +51,7 @@ final class EntityHost {
     static final int DROP_CHANCE = 30;
     static final int LEASH = 31;
     static final int WAYPOINT = 32;
+    static final int PATH_RULE = 33;
 
     // Queries.
     static final int Q_TRACKERS = 0;
@@ -64,6 +64,7 @@ final class EntityHost {
     static final int Q_WAYPOINT = 7;
     static final int Q_DAYLIGHT = 8;
     static final int Q_DEPARTURE = 9;
+    static final int Q_PATH_RULES = 10;
 
     private EntityHost() {
     }

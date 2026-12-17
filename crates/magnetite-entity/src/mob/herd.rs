@@ -1,6 +1,7 @@
 // Animals that travel together and what they do to one another.
 
 use super::goals::{go, halt, reduced};
+use super::path::PathKind;
 use super::random_pos::{bottom_center, direction};
 use super::{Species, nav};
 use crate::entity::{Effect, Entity, GameOp, Level, kind_name};
@@ -271,6 +272,7 @@ impl HerdGoal {
             HerdGoal::Swim { to } => go(e, level, *to, 1.0),
             HerdGoal::FollowMob { mob, delay } => {
                 *delay = 0;
+                e.m().nav.set_cost(PathKind::Water, Some(0.0));
                 // The path is there before the next check asks for it.
                 follow(e, level, *mob, delay);
             }
@@ -292,6 +294,7 @@ impl HerdGoal {
             HerdGoal::FollowMob { mob, .. } => {
                 *mob = None;
                 halt(e);
+                e.m().nav.set_cost(PathKind::Water, None);
             }
             HerdGoal::Shoulder => {}
         }

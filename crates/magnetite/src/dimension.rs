@@ -10,6 +10,7 @@ use magnetite_anvil::ChunkStorage;
 use magnetite_api::tick::Phase;
 use magnetite_block::Level;
 use magnetite_chunkgen::ChunkGen;
+use magnetite_data::blocks;
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{
@@ -71,6 +72,8 @@ pub(crate) struct Extra {
     pub sleepers: crate::survival::SleepStatus,
     /// Timers of the special spawners and the known hives.
     pub spawners: crate::spawners::Spawners,
+    /// Blocks that got another shape since mobs last walked.
+    pub reshaped: Vec<[i32; 3]>,
 }
 
 /// A world that is not the active one.
@@ -664,6 +667,9 @@ impl Game {
         for c in changes {
             let now = self.bs(c.pos);
             self.dims.cur.pois.changed(c.pos, c.old, now);
+            if blocks::collision_boxes(c.old) != blocks::collision_boxes(now) {
+                self.dims.cur.reshaped.push(c.pos);
+            }
             let was = is_nether_portal(c.old);
             let is = is_nether_portal(now);
             if was == is {
@@ -676,6 +682,20 @@ impl Game {
                 }
             } else {
                 list.retain(|p| *p != c.pos);
+            }
+        }
+    }
+
+    /// Lets mobs of the active world plan paths again that run by changed blocks.
+    pub(crate) fn plan_paths_again(&mut self) {
+        let changed = std::mem::take(&mut self.dims.cur.reshaped);
+        if changed.is_empty() {
+            return;
+        }
+        let dim = self.dims.active;
+        for id in self.entities.ids() {
+            if let Some(e) = self.entities.get_mut(id).filter(|e| e.dim == dim) {
+                e.blocks_changed(&changed);
             }
         }
     }
@@ -1781,6 +1801,7 @@ impl Game {
             }
             // Player events reach listeners before the world stage.
             self.flush_player_events();
+            self.plan_paths_again();
             {
                 let shared = crate::game::Shared {
                     entities: &self.entities,

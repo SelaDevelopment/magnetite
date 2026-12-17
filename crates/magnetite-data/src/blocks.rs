@@ -102,6 +102,8 @@ const SOLID_RENDER: u8 = 2;
 const REPLACEABLE: u8 = 4;
 const AIR: u8 = 8;
 const LARGE_COLLISION: u8 = 16;
+const WALKS_THROUGH: u8 = 32;
+const SWIMS_THROUGH: u8 = 64;
 
 fn flags(state: u32) -> u8 {
     physics::STATE_FLAGS
@@ -120,6 +122,16 @@ pub fn collision_boxes(state: u32) -> &'static [[f64; 6]] {
 /// True if the state counts as solid in the legacy sense.
 pub fn is_solid(state: u32) -> bool {
     flags(state) & SOLID != 0
+}
+
+/// True when walking mobs find ways through the state.
+pub fn walks_through(state: u32) -> bool {
+    flags(state) & WALKS_THROUGH != 0
+}
+
+/// True when swimming mobs find ways through the state.
+pub fn swims_through(state: u32) -> bool {
+    flags(state) & SWIMS_THROUGH != 0
 }
 
 /// True when the collision shape fills one face completely. Faces count down, up, north, south, west and east.

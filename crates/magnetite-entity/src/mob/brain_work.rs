@@ -1021,7 +1021,7 @@ impl<P> Entity<P> {
         if targets.is_empty() {
             return true;
         }
-        let (_, hit) = nav::plan_multi(self, level, &targets, PATH_RANGE, 1);
+        let hit = nav::plan_any(self, level, &targets, 1).and_then(|(_, hit)| hit);
         match hit {
             Some(i) => b.set_walk(Track::Block(targets[i]), SPEED, 1),
             None if tried < 5 => b.home_search.1.retain(|(_, t)| *t >= last),
@@ -1302,16 +1302,16 @@ impl<P> Entity<P> {
     }
 
     // The nearest free bed this villager can walk to.
-    pub(super) fn free_bed(&self, level: &impl Level) -> Option<[i32; 3]> {
+    pub(super) fn free_bed(&mut self, level: &impl Level) -> Option<[i32; 3]> {
         let me = self.my_pos();
         let mut hits = Vec::new();
         level.pois_near(me, 48, &mut hits);
         hits.retain(|h| h.kind.name == "minecraft:home" && h.free > 0);
         hits.sort_by_key(|h| dist_sqr(h.pos, me));
-        hits.iter().take(5).map(|h| h.pos).find(|&p| {
-            let (_, hit) = nav::plan_multi(self, level, &[p], PATH_RANGE, 1);
-            hit.is_some()
-        })
+        hits.iter()
+            .take(5)
+            .map(|h| h.pos)
+            .find(|&p| nav::plan(self, level, p, 1).is_some_and(|w| w.reached))
     }
 
     // Lies down in the claimed bed at night.

@@ -68,6 +68,7 @@ pub mod nbt;
 mod offspring;
 mod panda;
 pub mod parrot;
+pub(crate) mod path;
 mod persist;
 mod pets;
 pub mod pickup;
@@ -116,7 +117,7 @@ pub use dragon_phases::{Phase, first_phases};
 pub use mount::{HORSES, MountUse, is_mount};
 pub use mount_inv::MOUNTS;
 pub use offspring::{Cradle, breed_child, panda_gene};
-pub use plugin_api::{PluginState, load_visual_fire, save_visual_fire};
+pub use plugin_api::{PluginPath, PluginState, load_visual_fire, save_visual_fire};
 pub use shulker::{along, lid_sweep};
 pub use state::finish_breeding;
 
@@ -424,7 +425,6 @@ pub fn new_mob(
         .get("minecraft:entity_type")
         .and_then(|t| t.get("minecraft:fall_damage_immune"))
         .is_some_and(|ids| ids.contains(&(kind.id as i32)));
-    let follow_range = attr("follow_range", 16.0) * (1.0 + rng.next_gaussian() * 0.05);
     let mut m = Mob {
         species,
         health: max_health,
@@ -436,13 +436,13 @@ pub fn new_mob(
         knockback_resistance: attr("knockback_resistance", 0.0),
         safe_fall: attr("safe_fall_distance", 3.0),
         fall_multiplier: attr("fall_damage_multiplier", 1.0),
-        follow_range,
+        follow_range: attr("follow_range", 16.0),
         fall_immune,
         goals: GoalSelector::for_species(species, short),
         move_ctl: MoveControl::default(),
         look: LookControl::default(),
         body_rot: BodyRotation::default(),
-        nav: Navigation::default(),
+        nav: Navigation::new(kind.id),
         jump_requested: false,
         jumping: false,
         no_jump_delay: 0,

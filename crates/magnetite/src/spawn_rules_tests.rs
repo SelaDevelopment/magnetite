@@ -1,6 +1,7 @@
 // The spawn rules of each type on a hand built level.
 
 use super::*;
+use magnetite_data::blocks::walks_through;
 use std::cell::RefCell;
 
 /// A level of a few blocks with even light, a biome and switches for the entity reads.
@@ -182,9 +183,9 @@ fn floors_follow_the_block_exceptions() {
     assert!(!empty_spawn_block(state("fire"), zombie));
     assert!(empty_spawn_block(state("fire"), kind("minecraft:blaze")));
     // Walkers stand inside short blocks but not fences.
-    assert!(pathfindable_land(state("short_grass")));
-    assert!(!pathfindable_land(state("oak_fence")));
-    assert!(!pathfindable_land(state("stone")));
+    assert!(walks_through(state("short_grass")));
+    assert!(!walks_through(state("oak_fence")));
+    assert!(!walks_through(state("stone")));
 }
 
 #[test]

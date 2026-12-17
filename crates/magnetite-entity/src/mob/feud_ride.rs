@@ -97,7 +97,7 @@ impl<P> Entity<P> {
     /// Runs to the wanted ride.
     pub(super) fn run_to_ride(&mut self, level: &impl Level) {
         if let Some(at) = self.wanted_ride(level) {
-            nav::keep_moving_to(self, level, at, HASTE);
+            nav::move_to(self, level, at, HASTE);
             self.m().look.set_look_at(at);
         }
     }

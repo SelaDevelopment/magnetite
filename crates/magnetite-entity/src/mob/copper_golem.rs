@@ -725,6 +725,8 @@ impl<P> Entity<P> {
         }
         // The transport behaviour runs without cooldown, panic or leash.
         let can_run = cooldown <= 0 && !panicking && self.leash.is_none();
+        // It walks to chests below other blocks.
+        self.m().nav.below_surface = can_run;
         if can_run {
             self.transport_tick(level, fx);
             return true;

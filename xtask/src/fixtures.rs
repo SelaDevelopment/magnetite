@@ -126,7 +126,13 @@ fn add(list: &mut Vec<(u32, String)>, cost: u32, dump: String) {
 // Every dump with the arguments that make the files the tests name.
 fn dumps() -> Vec<(u32, String)> {
     let mut l = Vec::new();
-    for tool in ["DensityDump", "NoiseDump", "RandomDump", "LootDump"] {
+    for tool in [
+        "DensityDump",
+        "NoiseDump",
+        "RandomDump",
+        "LootDump",
+        "PathDump",
+    ] {
         add(&mut l, 2, tool.into());
     }
     for seed in SEEDS {

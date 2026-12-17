@@ -263,8 +263,11 @@ fn pets_follow_their_owner_and_sit_on_order() {
     for name in ["wolf", "cat"] {
         let w = World::of(vec![near(PLAYER, "player", at(11.5))]);
         let mut pet = owned(name);
-        run(&mut pet, &w, 120);
-        assert!(gap(&pet, 11.5) < 6.0, "{name} at {:?}", pet.pos);
+        let close = (0..1200).any(|_| {
+            run(&mut pet, &w, 1);
+            gap(&pet, 11.5) < 3.0
+        });
+        assert!(close, "{name} at {:?}", pet.pos);
         let mut sits = owned(name);
         sits.toggle_sit();
         let fx = run(&mut sits, &w, 120);

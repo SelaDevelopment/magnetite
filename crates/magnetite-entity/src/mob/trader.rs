@@ -1,10 +1,11 @@
 // Goals of the wandering trader.
 
 use super::brain::{block_of, bottom_center, dist_sqr, near_center};
-use super::brain_acts::{HALF_PI, has_malus, in_world, solid_render};
+use super::brain_acts::{HALF_PI, in_world};
 use super::nav;
+use super::path::Path;
 use crate::entity::{Effect, Entity, Level, NearEntity};
-use crate::gameevent::GameEvent;
+use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3};
 use magnetite_data::blocks::{Fluid, fluid, is_solid};
 use magnetite_data::entity_data::{entity as base, living_entity};
@@ -54,10 +55,7 @@ pub(crate) enum TraderGoal {
     /// Stands still for the trading player.
     Trade,
     /// Runs from a threat.
-    Avoid {
-        threat: usize,
-        path: Option<Vec<[i32; 3]>>,
-    },
+    Avoid { threat: usize, path: Option<Path> },
     /// Runs when hurt.
     Panic { to: Vec3 },
     /// Looks at the trading player.
@@ -336,8 +334,8 @@ impl<P> Entity<P> {
         let p = self.toward_home(f64::from(h), d);
         let ok = in_world(self.dim, p)
             && (!restrict || self.within_home(p))
-            && solid_render(level, [p[0], p[1] - 1, p[2]])
-            && !has_malus(level, p);
+            && nav::stable(self, level, p)
+            && !nav::has_malus(self, level, p);
         ok.then_some(p)
     }
 
@@ -352,7 +350,7 @@ impl<P> Entity<P> {
         let mut p = self.toward_home(f64::from(h), d);
         if !in_world(self.dim, p)
             || restrict && !self.within_home(p)
-            || !solid_render(level, [p[0], p[1] - 1, p[2]])
+            || !nav::stable(self, level, p)
         {
             return None;
         }
@@ -364,7 +362,7 @@ impl<P> Entity<P> {
             }
         }
         let water = fluid(level.block(p[0], p[1], p[2])) == Fluid::Water;
-        (!water && !has_malus(level, p)).then_some(p)
+        (!water && !nav::has_malus(self, level, p)).then_some(p)
     }
 
     // Three random offsets.
@@ -464,7 +462,7 @@ impl<P> Entity<P> {
     }
 
     // A path away from the nearest threat of a kind.
-    pub(super) fn flee_path(&mut self, level: &impl Level, threat: usize) -> Option<Vec<[i32; 3]>> {
+    pub(super) fn flee_path(&mut self, level: &impl Level, threat: usize) -> Option<Path> {
         let (names, dist) = THREATS[threat];
         let area = self.bbox().inflate(dist, 3.0, dist);
         let foe = self.nearest_seen(level, &area, dist, false, |n| {
@@ -476,7 +474,7 @@ impl<P> Entity<P> {
         if foe.pos.distance_sqr(to) < foe.pos.distance_sqr(self.pos) {
             return None;
         }
-        nav::plan(self, level, to)
+        nav::plan(self, level, containing(to.to_array()), 0)
     }
 
     // Where a hurt trader runs.
@@ -671,7 +669,7 @@ pub(crate) fn start<P>(
         TraderGoal::Trade => e.m().nav.stop(),
         TraderGoal::Avoid { path, .. } => {
             if let Some(p) = path.take() {
-                nav::follow_path(e, p, FLEE);
+                nav::follow_path(e, level, p, FLEE);
             }
         }
         TraderGoal::Panic { to } => {

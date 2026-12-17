@@ -6,6 +6,7 @@ use crate::host_ops::Pending;
 use crate::plugin_player::{act, bit, rec};
 use magnetite_data::entity_data::{entity, living_entity, mob};
 use magnetite_entity::entity_hooks::Push;
+use magnetite_entity::mob::PluginPath;
 use magnetite_entity::{Effect, GameOp, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::Tag;
@@ -49,7 +50,6 @@ pub(crate) mod mob_bit {
 pub(crate) mod action {
     pub const ROTATE: i32 = 23;
     pub const LOOK_AT: i32 = 24;
-    pub const PATH_TO: i32 = 25;
     pub const PATH_STOP: i32 = 26;
     pub const PATH_FOLLOW: i32 = 27;
     pub const PDC: i32 = 28;
@@ -57,6 +57,7 @@ pub(crate) mod action {
     pub const DROP_CHANCE: i32 = 30;
     pub const LEASH: i32 = 31;
     pub const WAYPOINT: i32 = 32;
+    pub const PATH_RULE: i32 = 33;
 }
 
 /// Queries of the entity query op.
@@ -71,6 +72,7 @@ pub(crate) mod query {
     pub const WAYPOINT: i32 = 7;
     pub const DAYLIGHT: i32 = 8;
     pub const DEPARTURE: i32 = 9;
+    pub const PATH_RULES: i32 = 10;
 }
 
 /// The host op numbers.
@@ -330,10 +332,7 @@ fn record_of(g: &Game, e: &GameEntity) -> [i64; field::LEN] {
         }
     }
     set(&mut r, field::MOB_FLAGS, mf);
-    let left = e
-        .plugin_path()
-        .map_or(0, |(p, next)| (p.len() - next) as i64);
-    set(&mut r, field::PATH_LEFT, left);
+    set(&mut r, field::PATH_LEFT, e.plugin_path_left() as i64);
     let friction = i64::from(pl.map_or(-1, |p| p.friction));
     set(&mut r, field::FRICTION, friction);
     r
@@ -552,6 +551,12 @@ impl Game {
             return;
         }
         match kind {
+            action::PATH_FOLLOW => {
+                let level = HostLevel::of(self, self.dim_of(id));
+                if let Some(e) = self.entities.get_mut(id) {
+                    follow(e, &level, args);
+                }
+            }
             act::SWING
             | act::HURT_ANIMATION
             | act::ENTITY_EVENT
@@ -587,12 +592,6 @@ impl Game {
                     target,
                     damage,
                 })]);
-            }
-            action::PATH_TO => {
-                let level = HostLevel::of(self, self.dim_of(id));
-                if let Some(e) = self.entities.get_mut(id) {
-                    path_to(e, &level, args);
-                }
             }
             action::WAYPOINT => {
                 // The locator bar icon.
@@ -655,9 +654,9 @@ fn immediate(kind: i32) -> bool {
             | action::DROP_CHANCE
             | action::ROTATE
             | action::LOOK_AT
-            | action::PATH_TO
             | action::PATH_STOP
             | action::PATH_FOLLOW
+            | action::PATH_RULE
             | action::WAYPOINT
             | act::USE_START
             | act::USE_STOP
@@ -665,14 +664,11 @@ fn immediate(kind: i32) -> bool {
     )
 }
 
-// Plans a path to a point and walks it.
-fn path_to(e: &mut GameEntity, level: &HostLevel, args: &[i64]) {
-    let to = Vec3::new(dval(arg(args, 0)), dval(arg(args, 1)), dval(arg(args, 2)));
-    match e.plugin_find_path(level, to) {
-        Some(path) => {
-            e.plugin_follow_path(path, dval(arg(args, 3)));
-        }
-        None => e.plugin_stop_path(),
+// Walks the path of a plugin.
+fn follow(e: &mut GameEntity, level: &HostLevel, args: &[i64]) {
+    let numbers: Vec<i32> = args.iter().skip(1).map(|n| *n as i32).collect();
+    if let Some(path) = PluginPath::of_numbers(&numbers) {
+        e.plugin_follow_path(level, path, dval(arg(args, 0)));
     }
 }
 
@@ -684,13 +680,7 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
             e.plugin_look_at(at, dval(arg(args, 3)) as f32, dval(arg(args, 4)) as f32);
         }
         action::PATH_STOP => e.plugin_stop_path(),
-        action::PATH_FOLLOW => {
-            let nodes = args[1.min(args.len())..]
-                .chunks_exact(3)
-                .map(|c| [c[0] as i32, c[1] as i32, c[2] as i32])
-                .collect();
-            e.plugin_follow_path(nodes, dval(arg(args, 0)));
-        }
+        action::PATH_RULE => e.set_plugin_path_rule(arg(args, 0) as usize, arg(args, 1) != 0),
         act::USE_START | act::USE_STOP | act::USE_COMPLETE => {
             // The using item flags.
             let using = kind == act::USE_START;
@@ -836,12 +826,12 @@ impl GameHost {
                 // State actions land at once.
                 if immediate(kind) {
                     let queued = self.edit_queued(id, |dim, e| {
-                        if kind != action::PATH_TO {
+                        if kind != action::PATH_FOLLOW {
                             return state_act(e, kind, &args, &item);
                         }
-                        // A path plans on the blocks of the world the entity joins.
+                        // The way leads through the blocks of the world the entity joins.
                         crate::world_access::game(|g| HostLevel::of(g, dim))
-                            .map(|level| path_to(e, &level, &args))
+                            .map(|level| follow(e, &level, &args))
                             .is_some()
                     });
                     match queued {
@@ -941,24 +931,24 @@ impl GameHost {
                 w.int(xp);
             }
             query::PATH => {
-                let path = self.read_entity(id, |_, e| {
-                    e.plugin_path()
-                        .map(|(p, next)| (p.to_vec(), next))
-                        .unwrap_or_default()
-                })?;
-                write_path(w, &path.0, path.1);
+                let path = self.read_entity(id, |_, e| e.plugin_path())?;
+                write_path(w, &path.unwrap_or_default());
+            }
+            query::PATH_RULES => {
+                let rules = self.read_entity(id, |_, e| e.plugin_path_rules())?;
+                for on in rules.ok_or(-1)? {
+                    w.int(i32::from(on));
+                }
             }
             query::FIND_PATH => {
-                let to = Vec3::new(
-                    f64::from_bits(r.long().ok_or(-1)? as u64),
-                    f64::from_bits(r.long().ok_or(-1)? as u64),
-                    f64::from_bits(r.long().ok_or(-1)? as u64),
-                );
+                let mut next = || r.int().ok_or(-1);
+                let to = [next()?, next()?, next()?];
+                let (reach, of) = (next()?, next()?);
+                let of = (of >= 0).then_some(of);
                 let live = crate::world_access::game_mut(|g| {
                     let level = HostLevel::of(g, g.dim_of(id));
-                    g.entities
-                        .get_mut(id)
-                        .map(|e| e.plugin_find_path(&level, to))
+                    let e = g.entities.get_mut(id)?;
+                    Some(e.plugin_find_path(&level, to, of, reach))
                 })
                 .ok_or(-2)?;
                 // An entity spawned this tick plans on the world it joins.
@@ -967,12 +957,12 @@ impl GameHost {
                     None => self
                         .edit_queued(id, |dim, e| {
                             let level = crate::world_access::game(|g| HostLevel::of(g, dim))?;
-                            e.plugin_find_path(&level, to)
+                            e.plugin_find_path(&level, to, of, reach)
                         })
                         .flatten(),
                 }
                 .ok_or(-1)?;
-                write_path(w, &path, 0);
+                write_path(w, &path);
             }
             query::INVULNERABLE_TO => {
                 let kind = r.str().ok_or(-1)?.to_owned();
@@ -1012,9 +1002,14 @@ impl GameHost {
     }
 }
 
-fn write_path(w: &mut WireWriter, nodes: &[[i32; 3]], next: usize) {
-    w.int(nodes.len() as i32).int(next as i32);
-    for n in nodes {
-        w.int(n[0]).int(n[1]).int(n[2]);
+fn write_path(w: &mut WireWriter, path: &PluginPath) {
+    let numbers = path.numbers();
+    w.int(numbers.len() as i32);
+    for n in numbers {
+        w.int(n);
     }
 }
+
+#[cfg(test)]
+#[path = "plugin_entity_api_tests.rs"]
+mod tests;

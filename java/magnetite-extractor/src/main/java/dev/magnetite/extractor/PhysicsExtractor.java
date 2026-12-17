@@ -23,6 +23,7 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -99,6 +100,8 @@ public final class PhysicsExtractor {
             } catch (RuntimeException e) {
                 shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             }
+            // The boxes of a block that stands off its place lie in the middle.
+            shape = shape.move(state.getOffset(BlockPos.ZERO).reverse());
             JsonArray boxes = new JsonArray();
             for (AABB box : shape.toAabbs()) {
                 JsonArray a = new JsonArray();
@@ -132,6 +135,12 @@ public final class PhysicsExtractor {
             }
             if (state.hasLargeCollisionShape()) {
                 flags |= 16;
+            }
+            if (state.isPathfindable(PathComputationType.LAND)) {
+                flags |= 32;
+            }
+            if (state.isPathfindable(PathComputationType.WATER)) {
+                flags |= 64;
             }
             FluidState fluid = state.getFluidState();
             int fluidKind = 0;

@@ -350,11 +350,12 @@ fn a_cancelled_path_stops_a_mob() {
     assert!(nav::move_to(&mut e, &w, to, 1.0));
     fake::listen();
     refuse(ids::PATHFIND);
+    let to = Vec3::new(7.5, 0.0, 0.5);
     assert!(!nav::head_for(&mut e, &w, to, Some(4), 1.0));
     let mut r = first(ids::PATHFIND);
     assert_eq!(
         (r.double(), r.double(), r.double()),
-        (Some(5.5), Some(0.0), Some(0.5))
+        (Some(7.0), Some(0.0), Some(0.0))
     );
     assert_eq!(r.int(), Some(4));
     fake::clear_answers();

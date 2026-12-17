@@ -34,7 +34,7 @@ On your machine a test prints a note and skips when the vanilla data, the [vanil
 cargo xtask fixtures
 ```
 
-Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, random sequences, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process has a heap of 2 GB.
+Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, mob paths, random sequences, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process has a heap of 2 GB.
 
 ## Codec oracle
 

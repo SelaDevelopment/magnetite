@@ -810,7 +810,11 @@ fn turtle_steering_swims_up_and_crawls_ashore() {
     }
     e.in_water = true;
     e.on_ground = false;
-    super::nav::follow_path(&mut e, vec![[0, -3, 0], [0, -1, 0]], 1.0);
+    let path = super::path::Path {
+        nodes: vec![[0, -3, 0], [0, -1, 0]],
+        ..Default::default()
+    };
+    super::nav::follow_path(&mut e, &World::new(), path, 1.0);
     e.m().move_ctl.set_wanted(Vec3::new(0.5, -1.0, 0.5), 1.0);
     super::turtle::move_tick(&mut e);
     // Far from home it swims a little faster than the floor of 0.08.

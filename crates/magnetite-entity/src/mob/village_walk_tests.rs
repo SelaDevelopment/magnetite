@@ -79,7 +79,7 @@ fn a_zombie_picks_a_village_point_at_night_only() {
     let mut walk = VillageWalk::default();
     assert!((0..50).any(|_| walk.can_use(&mut e, &v)));
     assert_eq!(walk.poi, [12, 0, 4]);
-    walk.start(&mut e);
+    walk.start(&mut e, &v);
     assert!(!e.m().nav.is_done());
     assert!(walk.can_continue(&mut e));
     // Close to the point it is done and looks for another one.
@@ -146,7 +146,7 @@ fn bang(v: &Village, e: &mut Entity<()>, ticks: u64) -> Vec<Effect> {
     for t in 1..=ticks {
         v.now.set(t);
         // Keep it walking at a spot behind the door.
-        super::nav::keep_moving_to(e, v, Vec3::new(6.5, 0.0, 0.5), 1.0);
+        super::nav::move_to(e, v, Vec3::new(6.5, 0.0, 0.5), 1.0);
         e.tick_mob(v, &mut fx);
     }
     fx

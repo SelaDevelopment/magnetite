@@ -99,7 +99,7 @@ pub(crate) fn tick<P>(
     face(e, &t);
     if g.engage.is_none() {
         if dist_sqr > APPROACH_SQR {
-            nav::keep_moving_to(e, level, t.pos, speed);
+            nav::move_to(e, level, t.pos, speed);
             return;
         }
         let k = item_info::kinetic_weapon(&e.equipment(super::equip::MAINHAND));
@@ -126,7 +126,7 @@ pub(crate) fn tick<P>(
         }
     }
     if let Some(to) = g.away {
-        nav::keep_moving_to(e, level, to, speed);
+        nav::move_to(e, level, to, speed);
         if e.m().nav.is_done() {
             if g.fleeing > 0 {
                 g.done = true;
@@ -136,7 +136,7 @@ pub(crate) fn tick<P>(
         }
         return;
     }
-    nav::keep_moving_to(e, level, t.pos, speed);
+    nav::move_to(e, level, t.pos, speed);
     if dist_sqr < IN_RANGE_SQR || e.m().nav.is_done() {
         let range = (6.0 + mounted - dist, 7.0 + mounted - dist);
         g.away = random_pos::land_away(e, level, range, 7, t.pos);

@@ -160,7 +160,7 @@ pub(crate) fn can_use<P>(g: &mut DrownedGoal, e: &mut Entity<P>, level: &impl Le
             let found = random_pos::pick(
                 e,
                 level,
-                Ground::Amphibious,
+                Ground::Solid,
                 |r| Some(random_pos::direction(r, 10, 7)),
                 |p| random_pos::monster_value(level, p),
             );
@@ -221,7 +221,7 @@ pub(crate) fn tick<P>(g: &mut DrownedGoal, e: &mut Entity<P>, level: &impl Level
             let next = random_pos::pick(
                 e,
                 level,
-                Ground::Amphibious,
+                Ground::Solid,
                 |r| random_pos::direction_within(r, (0.0, 4.0), 8, up, HALF_PI),
                 |p| random_pos::monster_value(level, p),
             );

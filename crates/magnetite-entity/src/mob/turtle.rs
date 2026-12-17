@@ -165,19 +165,6 @@ fn find_block<P>(e: &Entity<P>, g: &TurtleGoal, level: &impl Level) -> Option<[i
     None
 }
 
-// Path cost a turtle sees in a block.
-fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
-    let s = level.block(p[0], p[1], p[2]);
-    !blocks::collision_boxes(s).is_empty()
-        || blocks::fluid(s) == Fluid::Lava
-        || blocks::block_of_state(s).is_some_and(|b| {
-            matches!(
-                b.name,
-                "minecraft:fire" | "minecraft:soul_fire" | "minecraft:cactus"
-            )
-        })
-}
-
 // Water away from home.
 fn walk_value(going_home: bool, level: &impl Level, p: [i32; 3]) -> f64 {
     if !going_home && blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Water {
@@ -200,9 +187,7 @@ fn pos_towards<P>(
     max_rad: f64,
 ) -> Option<Vec3> {
     let dir = to - e.pos;
-    let (going_home, travelling) = e
-        .home_state()
-        .map_or((false, false), |h| (h.going_home, h.travel.is_some()));
+    let going_home = e.home_state().is_some_and(|h| h.going_home);
     let mut best: Option<([i32; 3], f64)> = None;
     for _ in 0..10 {
         let within = (0.0, f64::from(h));
@@ -218,13 +203,7 @@ fn pos_towards<P>(
         if p[1] < min_y || p[1] > max_y {
             continue;
         }
-        // A travelling turtle stops only in water.
-        let stable = if travelling {
-            is_block(level.block(p[0], p[1], p[2]), "minecraft:water")
-        } else {
-            !blocks::is_air_state(level.block(p[0], p[1] - 1, p[2]))
-        };
-        if !stable || has_malus(level, p) {
+        if !nav::stable(e, level, p) || nav::has_malus(e, level, p) {
             continue;
         }
         let w = walk_value(going_home, level, p);
@@ -236,6 +215,11 @@ fn pos_towards<P>(
 }
 
 impl<P> Entity<P> {
+    /// True for a turtle on a long swim.
+    pub(super) fn turtle_travels(&self) -> bool {
+        self.home_state().is_some_and(|h| h.travel.is_some())
+    }
+
     /// True for a turtle carrying eggs.
     pub fn has_egg(&self) -> bool {
         self.kind.name == "minecraft:turtle"
@@ -444,7 +428,7 @@ pub(crate) fn start<P>(g: &mut TurtleGoal, e: &mut Entity<P>, level: &impl Level
     match g {
         TurtleGoal::LayEgg(m) | TurtleGoal::GoToWater(m) => {
             let t = m.target;
-            nav::keep_moving_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), 1.0);
+            nav::move_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), 1.0);
             m.try_ticks = 0;
             let inner = e.rng.next_int(1200) + 1200;
             m.max_stay = e.rng.next_int(inner) + 1200;
@@ -509,7 +493,7 @@ pub(crate) fn tick<P>(
                 m.reached = false;
                 m.try_ticks += 1;
                 if m.try_ticks % recalc == 0 {
-                    nav::keep_moving_to(e, level, bottom_center(above), 1.0);
+                    nav::move_to(e, level, bottom_center(above), 1.0);
                 }
             } else {
                 m.reached = true;

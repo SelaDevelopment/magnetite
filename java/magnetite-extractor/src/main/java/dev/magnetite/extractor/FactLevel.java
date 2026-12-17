@@ -45,7 +45,7 @@ import net.minecraft.world.ticks.BlackholeTickAccess;
 import net.minecraft.world.ticks.LevelTickAccess;
 
 /** An empty level that only exists so that entities can be made. */
-final class FactLevel extends Level {
+public class FactLevel extends Level {
 
     /** A sound and how loud it is. */
     record Played(SoundEvent sound, float volume) {
@@ -57,7 +57,8 @@ final class FactLevel extends Level {
     private final WorldBorder border = new WorldBorder();
     private final EnvironmentAttributeSystem attributes = EnvironmentAttributeSystem.builder().build();
 
-    FactLevel(RegistryAccess registries) {
+    /** Makes a level with the given registries. */
+    public FactLevel(RegistryAccess registries) {
         super(null, Level.OVERWORLD, registries,
                 registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD),
                 false, 0);

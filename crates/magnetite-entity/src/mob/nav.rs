@@ -1,15 +1,22 @@
-use super::air_nav::{self, Space};
+// How mobs follow their paths.
+
+use super::air_nav;
+use super::path::{self, Path, PathKind, Walker};
 use crate::entity::{Entity, Level, NearPlayer};
-use crate::math::{Vec3, mth};
+use crate::math::{Aabb, Vec3, mth};
 use crate::physics::BlockView;
 use magnetite_data::blocks::{self, Fluid};
-use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use magnetite_data::entity_facts::{self, PathStyle};
+
+// Ticks between two checks that the mob still moves.
+const STUCK_EVERY: i32 = 100;
+// Ticks between two new plans after blocks changed.
+const REPLAN_EVERY: u64 = 20;
 
 /// Path following state.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct Navigation {
-    path: Vec<[i32; 3]>,
+    path: Path,
     index: usize,
     speed: f64,
     tick: i32,
@@ -19,10 +26,29 @@ pub(crate) struct Navigation {
     timeout_timer: f64,
     timeout_limit: f64,
     last_timeout_check: u64,
-    // The block the path was planned to.
-    wanted: Option<[i32; 3]>,
-    /// Paths may lead through doors the mob cannot walk through yet.
+    // The path is new or went on to another node.
+    moved_on: bool,
+    // How close along the axes the path has to come.
+    reach: i32,
+    // Chases without a path in a row and the tick of the last one.
+    failed: (u32, u64),
+    // Blocks around the path changed at a time it could not plan again.
+    replan: bool,
+    last_plan: u64,
+    // Block a climber heads for once its path is over.
+    climb_to: Option<[i32; 3]>,
+    /// Paths may lead through closed doors.
     pub opens_doors: bool,
+    /// Paths may lead through open doors.
+    pub passes_doors: bool,
+    /// Stays at the surface of water.
+    pub floats: bool,
+    /// Costs of blocks that differ from those of its type.
+    pub costs: Vec<(PathKind, f32)>,
+    /// Share of the blocks a search looks at.
+    pub effort: f32,
+    /// Takes wanted places below other blocks as they are.
+    pub below_surface: bool,
     /// Paths end where the shade ends.
     pub shuns_sun: bool,
     // The path was planned or dropped since it was last shared with a mount.
@@ -30,6 +56,37 @@ pub(crate) struct Navigation {
 }
 
 impl Navigation {
+    /// The navigation of a new mob of a type.
+    pub fn new(kind: u32) -> Self {
+        let facts = entity_facts::of(kind);
+        Self {
+            path: Path::default(),
+            index: 0,
+            speed: 0.0,
+            tick: 0,
+            last_stuck_check: 0,
+            last_stuck_pos: Vec3::ZERO,
+            timeout_node: None,
+            timeout_timer: 0.0,
+            timeout_limit: 0.0,
+            last_timeout_check: 0,
+            moved_on: false,
+            reach: 1,
+            failed: (0, 0),
+            replan: false,
+            last_plan: 0,
+            climb_to: None,
+            opens_doors: facts.opens_doors,
+            passes_doors: facts.passes_doors,
+            floats: facts.floats,
+            costs: Vec::new(),
+            effort: 1.0,
+            below_surface: false,
+            shuns_sun: false,
+            news: false,
+        }
+    }
+
     /// Speed on the path.
     pub fn speed(&self) -> f64 {
         self.speed
@@ -40,14 +97,30 @@ impl Navigation {
         self.speed = speed;
     }
 
+    /// Changes what a kind of block costs. None goes back to the cost of the type.
+    pub fn set_cost(&mut self, kind: PathKind, cost: Option<f32>) {
+        self.costs.retain(|(k, _)| *k != kind);
+        self.costs.extend(cost.map(|c| (kind, c)));
+    }
+
+    /// The current path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Starts the current path at a node.
+    pub fn skip_to(&mut self, index: usize) {
+        self.index = index;
+    }
+
     /// The path nodes and the index of the next one.
     pub fn debug_path(&self) -> (&[[i32; 3]], usize) {
-        (&self.path, self.index)
+        (&self.path.nodes, self.index)
     }
 
     /// Ticks until the next stuck check.
     pub fn stuck_countdown(&self) -> i32 {
-        (100 - (self.tick - self.last_stuck_check)).max(0)
+        (STUCK_EVERY - (self.tick - self.last_stuck_check)).max(0)
     }
 
     /// The node it comes from and the one it walks to.
@@ -55,35 +128,36 @@ impl Navigation {
         if self.index == 0 || self.is_done() {
             return None;
         }
-        Some((self.path[self.index - 1], self.path[self.index]))
+        let nodes = &self.path.nodes;
+        Some((nodes[self.index - 1], nodes[self.index]))
     }
 
     /// The node the mob heads for.
     pub fn next_node(&self) -> Option<[i32; 3]> {
-        self.path.get(self.index).copied()
+        self.path.nodes.get(self.index).copied()
     }
 
     /// Goes on to the node after it.
     pub fn advance(&mut self) -> Option<[i32; 3]> {
         self.index += 1;
+        self.moved_on = true;
         self.next_node()
     }
 
     pub fn is_done(&self) -> bool {
-        self.index >= self.path.len()
+        self.index >= self.path.nodes.len()
     }
 
     pub fn stop(&mut self) {
-        self.news |= !self.path.is_empty();
-        self.path.clear();
+        self.news |= !self.path.nodes.is_empty();
+        self.path = Path::default();
         self.index = 0;
-        self.wanted = None;
     }
 
     /// Drops the first node that fails a check and all nodes behind it.
     pub fn cut_where(&mut self, bad: impl FnMut(&[i32; 3]) -> bool) {
-        if let Some(i) = self.path.iter().position(bad) {
-            self.path.truncate(i);
+        if let Some(i) = self.path.nodes.iter().position(bad) {
+            self.path.cut(i);
         }
     }
 
@@ -91,10 +165,10 @@ impl Navigation {
     pub fn share(&mut self, mount: &mut Self) {
         if std::mem::take(&mut self.news) {
             mount.path.clone_from(&self.path);
-            (mount.index, mount.wanted) = (self.index, self.wanted);
+            mount.index = self.index;
             mount.reset_timeout();
-        } else if mount.path.is_empty() {
-            self.path.clear();
+        } else if mount.path.nodes.is_empty() {
+            self.path = Path::default();
             self.index = 0;
         } else {
             self.index = mount.index;
@@ -104,7 +178,24 @@ impl Navigation {
 
     /// The block the current path was planned to.
     pub fn wanted(&self) -> Option<[i32; 3]> {
-        self.wanted
+        (!self.path.nodes.is_empty()).then_some(self.path.target)
+    }
+
+    /// True when a changed block may lie on the rest of the path.
+    pub fn passes_by(&self, pos: Vec3, changed: [i32; 3]) -> bool {
+        let Some(end) = self.path.nodes.last().filter(|_| !self.is_done()) else {
+            return false;
+        };
+        let middle = [pos.x, pos.y, pos.z];
+        let left = (self.path.nodes.len() - self.index) as f64;
+        let d =
+            [0, 1, 2].map(|i| f64::from(changed[i]) + 0.5 - (f64::from(end[i]) + middle[i]) / 2.0);
+        !self.replan && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < left * left
+    }
+
+    /// Asks for a new plan to the same place.
+    pub fn plan_again(&mut self) {
+        self.replan = true;
     }
 
     fn reset_timeout(&mut self) {
@@ -118,32 +209,9 @@ pub(crate) fn blocked(state: u32) -> bool {
     !blocks::collision_boxes(state).is_empty()
 }
 
-pub(crate) fn dangerous(state: u32) -> bool {
-    blocks::fluid(state) == Fluid::Lava
-        || blocks::block_of_state(state).is_some_and(|b| {
-            matches!(
-                b.name,
-                "minecraft:fire" | "minecraft:soul_fire" | "minecraft:cactus"
-            )
-        })
-}
-
 /// True for doors a mob that opens doors walks through.
 pub(crate) fn mob_door(state: u32) -> bool {
-    static RANGES: std::sync::OnceLock<Vec<(u32, u32)>> = std::sync::OnceLock::new();
-    let ranges = RANGES.get_or_init(|| {
-        let ids = magnetite_data::network::tags()
-            .get("minecraft:block")
-            .and_then(|t| t.get("minecraft:mob_interactable_doors"))
-            .cloned()
-            .unwrap_or_default();
-        ids.iter()
-            .filter_map(|&id| magnetite_data::registries::BLOCK.name(id as u32))
-            .filter_map(blocks::by_name)
-            .map(|b| (b.first_state, b.first_state + b.state_count))
-            .collect()
-    });
-    ranges.iter().any(|&(a, b)| (a..b).contains(&state))
+    super::control::in_block_tag(state, "minecraft:mob_interactable_doors")
 }
 
 /// True for blocks of the vanilla LeavesBlock class.
@@ -151,430 +219,222 @@ pub(crate) fn is_leaves(state: u32) -> bool {
     blocks::block_of_state(state).is_some_and(|b| b.name.ends_with("_leaves"))
 }
 
-fn passable_with(level: &impl BlockView, x: i32, y: i32, z: i32, moves: Moves) -> bool {
-    let s = level.block(x, y, z);
-    if moves.lava && !blocked(s) {
-        return blocks::fluid(s) != Fluid::Water;
-    }
-    if dangerous(s) {
-        return false;
-    }
-    !blocked(s)
-        || moves.leaves && is_leaves(s)
-        || mob_door(s) && (moves.doors || super::grief::prop(s, "open") == Some("true"))
+pub(crate) fn is_solid(level: &impl BlockView, p: [i32; 3]) -> bool {
+    blocks::is_solid(level.block(p[0], p[1], p[2]))
 }
 
-fn standable_with(
-    level: &impl BlockView,
-    x: i32,
-    y: i32,
-    z: i32,
-    height: i32,
-    moves: Moves,
-) -> bool {
-    let below = level.block(x, y - 1, z);
-    let here = blocks::fluid(level.block(x, y, z));
-    let afloat = if moves.lava {
-        here == Fluid::Lava && blocks::fluid(level.block(x, y + 1, z)) != Fluid::Lava
-    } else {
-        here == Fluid::Water
-    };
-    let ground = blocked(below) && !dangerous(below) || afloat;
-    ground && (0..height).all(|dy| passable_with(level, x, y + dy, z, moves))
+/// True when standing at a block costs a mob something.
+pub(crate) fn has_malus<P>(e: &Entity<P>, level: &impl Level, p: [i32; 3]) -> bool {
+    path::costs(e, level)[path::kind_at(level, e.dim, p) as usize] != 0.0
 }
 
-fn water_malus(level: &impl BlockView, p: [i32; 3]) -> f64 {
-    if blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Water {
-        8.0
-    } else {
-        0.0
+fn wet<P>(e: &Entity<P>) -> bool {
+    e.in_water || e.in_lava
+}
+
+// True when a mob stands where it can plan and follow a path.
+fn may_plan<P>(e: &Entity<P>) -> bool {
+    match path::style_of(e) {
+        PathStyle::Ground | PathStyle::Climb => e.on_ground || wet(e) || e.vehicle.is_some(),
+        PathStyle::Amphibious | PathStyle::Frog => true,
+        PathStyle::Fly => e.vehicle.is_none() || wet(e) && e.mob().is_some_and(|m| m.nav.floats),
+        PathStyle::Water => wet(e) || e.kind.name == "minecraft:dolphin",
     }
 }
 
-// Water touching a solid block on any face.
-fn water_border(level: &impl BlockView, p: [i32; 3]) -> bool {
-    let [x, y, z] = p;
-    let sides = [
-        (1, 0, 0),
-        (-1, 0, 0),
-        (0, 1, 0),
-        (0, -1, 0),
-        (0, 0, 1),
-        (0, 0, -1),
-    ];
-    sides
-        .iter()
-        .any(|&(dx, dy, dz)| blocked(level.block(x + dx, y + dy, z + dz)))
-}
-
-// Node cost, swimmers pay for land and shores.
-fn malus(level: &impl BlockView, p: [i32; 3], swim: bool) -> f64 {
-    if !swim {
-        return water_malus(level, p);
+/// True when a mob may end a walk at a block.
+pub(crate) fn stable<P>(e: &Entity<P>, level: &impl Level, p: [i32; 3]) -> bool {
+    let here = level.block(p[0], p[1], p[2]);
+    let below = level.block(p[0], p[1] - 1, p[2]);
+    let is = |name: &str| blocks::block_of_state(here).is_some_and(|b| b.name == name);
+    match (path::style_of(e), e.kind.name) {
+        (_, "minecraft:bee") => !blocks::is_air_state(below),
+        (_, "minecraft:turtle") if e.turtle_travels() => is("minecraft:water"),
+        (_, "minecraft:strider") if is("minecraft:lava") => true,
+        (PathStyle::Amphibious | PathStyle::Frog, _) => !blocks::is_air_state(below),
+        (PathStyle::Water, _) => !blocks::is_solid_render(here),
+        (PathStyle::Fly, _) => blocks::face_full(here, 1),
+        _ => blocks::is_solid_render(below),
     }
-    let [x, y, z] = p;
-    if blocks::fluid(level.block(x, y, z)) != Fluid::Water {
-        return 6.0;
+}
+
+// The block a walking mob heads for to get to a block in the air or in the ground.
+fn surface(level: &impl Level, dim: u8, at: [i32; 3]) -> [i32; 3] {
+    let (min_y, max_y) = magnetite_data::dims::y_range(dim);
+    let state = |y: i32| level.block(at[0], y, at[2]);
+    let mut y = at[1];
+    if blocks::is_air_state(state(y)) {
+        let floor = (min_y..y).rev().find(|y| !blocks::is_air_state(state(*y)));
+        if let Some(floor) = floor {
+            return [at[0], floor + 1, at[2]];
+        }
+        y += 1;
+        while y <= max_y && blocks::is_air_state(state(y)) {
+            y += 1;
+        }
     }
-    if water_border(level, p) { 4.0 } else { 0.0 }
+    if blocks::is_solid(state(y)) {
+        y += 1;
+        while y <= max_y && blocks::is_solid(state(y)) {
+            y += 1;
+        }
+    }
+    [at[0], y, at[2]]
 }
 
-/// True for mobs that path through water in three dimensions.
-fn swims<P>(e: &Entity<P>) -> bool {
-    matches!(e.kind.name, "minecraft:turtle" | "minecraft:drowned")
-}
-
-/// Ways a planned path may go besides walking.
-#[derive(Debug, Clone, Copy, Default)]
-struct Moves {
-    /// Through doors the mob opens.
-    doors: bool,
-    /// Up and down through water.
-    swim: bool,
-    /// Through leaves that ravagers break.
-    leaves: bool,
-    /// Over lava and through fire.
-    lava: bool,
-    /// In every direction.
-    space: Option<Space>,
-}
-
-impl Moves {
-    fn of<P>(e: &Entity<P>, doors: bool) -> Self {
-        Self {
-            doors,
-            swim: swims(e),
-            leaves: e.kind.name == "minecraft:ravager",
-            lava: e.kind.name == "minecraft:strider",
-            space: air_nav::space_of(e),
+// Blocks a mob rises over a cauldron on its way.
+fn step_over_cauldrons(level: &impl Level, path: &mut Path) {
+    for i in 0..path.nodes.len() {
+        let n = path.nodes[i];
+        let state = level.block(n[0], n[1], n[2]);
+        if !super::control::in_block_tag(state, "minecraft:cauldrons") {
+            continue;
+        }
+        path.nodes[i][1] += 1;
+        if let Some(next) = path.nodes.get_mut(i + 1)
+            && n[1] >= next[1]
+        {
+            next[1] = n[1] + 1;
+            path.kinds[i + 1] = path.kinds[i];
         }
     }
 }
 
-#[derive(PartialEq)]
-struct Open {
-    f: f64,
-    node: [i32; 3],
+// Longest way a mob looks for.
+fn path_length<P>(e: &Entity<P>) -> f32 {
+    let range = e.mob().map_or(0.0, |m| m.follow_range) as f32;
+    range.max(entity_facts::of(e.kind.id).path_length)
 }
 
-impl Eq for Open {}
-
-impl PartialOrd for Open {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
-        Some(self.cmp(o))
-    }
-}
-
-impl Ord for Open {
-    fn cmp(&self, o: &Self) -> Ordering {
-        o.f.total_cmp(&self.f)
-    }
-}
-
-fn dist(a: [i32; 3], b: [i32; 3]) -> f64 {
-    let d = |i: usize| (a[i] - b[i]) as f64;
-    (d(0) * d(0) + d(1) * d(1) + d(2) * d(2)).sqrt()
-}
-
-fn neighbors(
-    level: &impl BlockView,
-    n: [i32; 3],
-    height: i32,
-    moves: Moves,
-    out: &mut Vec<[i32; 3]>,
-) {
-    if let Some(space) = moves.space {
-        return space.neighbors(level, n, height, out);
-    }
-    out.clear();
-    let [x, y, z] = n;
-    let doors = moves.doors;
-    let open = Moves {
-        doors: false,
-        ..moves
-    };
-    // Swimmers rise and sink only into open water away from solid faces.
-    if moves.swim {
-        for dy in [1, -1] {
-            let to = [x, y + dy, z];
-            let water = blocks::fluid(level.block(x, y + dy, z)) == Fluid::Water;
-            if water
-                && !water_border(level, to)
-                && (0..height).all(|h| passable_with(level, x, y + dy + h, z, open))
-            {
-                out.push(to);
-            }
-        }
-    }
-    for (dx, dz) in [
-        (1, 0),
-        (-1, 0),
-        (0, 1),
-        (0, -1),
-        (1, 1),
-        (1, -1),
-        (-1, 1),
-        (-1, -1),
-    ] {
-        let (nx, nz) = (x + dx, z + dz);
-        if dx != 0 && dz != 0 {
-            // No corner cutting past walls.
-            let side =
-                |sx: i32, sz: i32| (0..height).all(|dy| passable_with(level, sx, y + dy, sz, open));
-            if !side(x + dx, z) || !side(x, z + dz) {
-                continue;
-            }
-            // Doors are only walked through straight on.
-            if doors && mob_door(level.block(nx, y, nz)) {
-                continue;
-            }
-        }
-        if standable_with(level, nx, y, nz, height, moves) {
-            out.push([nx, y, nz]);
-        } else if !passable_with(level, nx, y, nz, moves) {
-            if dx == 0 || dz == 0 {
-                let headroom = passable_with(level, x, y + height, z, open);
-                if headroom && standable_with(level, nx, y + 1, nz, height, moves) {
-                    out.push([nx, y + 1, nz]);
-                }
-            }
-        } else if (0..height).all(|dy| passable_with(level, nx, y + dy, nz, moves)) {
-            // Drop down at most three blocks.
-            for d in 1..=3 {
-                if standable_with(level, nx, y - d, nz, height, moves) {
-                    out.push([nx, y - d, nz]);
-                    break;
-                }
-                if !passable_with(level, nx, y - d, nz, moves) {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-/// Path from a start block to a target.
-fn find_path(
-    level: &impl BlockView,
-    start: [i32; 3],
-    target: [i32; 3],
-    height: i32,
-    range: f64,
-    moves: Moves,
-) -> Vec<[i32; 3]> {
-    find_path_multi(level, start, &[target], height, range, 1, moves).0
-}
-
-// Distance to the nearest of several targets with its index.
-fn nearest(node: [i32; 3], targets: &[[i32; 3]]) -> (f64, usize) {
-    let mut best = (f64::MAX, 0);
-    for (i, t) in targets.iter().enumerate() {
-        let d = dist(node, *t);
-        if d < best.0 {
-            best = (d, i);
-        }
-    }
-    best
-}
-
-/// Path toward the nearest of several targets and the target it reached within a manhattan reach.
-fn find_path_multi(
-    level: &impl BlockView,
-    start: [i32; 3],
-    targets: &[[i32; 3]],
-    height: i32,
-    range: f64,
-    reach: i32,
-    moves: Moves,
-) -> (Vec<[i32; 3]>, Option<usize>) {
-    let max_visited = (range * 16.0) as usize;
-    let mut open = BinaryHeap::new();
-    let mut came: HashMap<[i32; 3], [i32; 3]> = HashMap::new();
-    let mut cost: HashMap<[i32; 3], f64> = HashMap::new();
-    cost.insert(start, 0.0);
-    open.push(Open {
-        f: nearest(start, targets).0,
-        node: start,
-    });
-    let mut best = (start, nearest(start, targets).0);
-    let mut reached = None;
-    let mut visited = 0;
-    let mut next = Vec::new();
-    while let Some(Open { node, .. }) = open.pop() {
-        visited += 1;
-        if visited > max_visited {
-            break;
-        }
-        let (h, _) = nearest(node, targets);
-        if h < best.1 {
-            best = (node, h);
-        }
-        let hit = targets
-            .iter()
-            .position(|t| (0..3).map(|i| (node[i] - t[i]).abs()).sum::<i32>() <= reach.max(1));
-        if hit.is_some() {
-            best = (node, h);
-            reached = hit;
-            break;
-        }
-        let g = cost[&node];
-        neighbors(level, node, height, moves, &mut next);
-        for &nb in &next {
-            if dist(nb, start) > range {
-                continue;
-            }
-            let extra = match moves.space {
-                Some(space) => space.malus(level, nb),
-                None => malus(level, nb, moves.swim),
-            };
-            let ng = g + dist(node, nb) + extra;
-            if cost.get(&nb).is_none_or(|&c| ng < c) {
-                cost.insert(nb, ng);
-                came.insert(nb, node);
-                open.push(Open {
-                    f: ng + nearest(nb, targets).0,
-                    node: nb,
-                });
-            }
-        }
-    }
-    let mut path = vec![best.0];
-    let mut cur = best.0;
-    while let Some(&prev) = came.get(&cur) {
-        path.push(prev);
-        cur = prev;
-    }
-    path.reverse();
-    (path, reached)
-}
-
-/// Plans a path toward the nearest of several blocks within a range.
-/// Blocks of height a mob needs free on its way.
-pub(crate) fn tall<P>(e: &Entity<P>) -> i32 {
-    (f64::from(e.size().height) + 1.0).floor() as i32
-}
-
-pub(crate) fn plan_multi<P>(
-    e: &Entity<P>,
-    level: &impl Level,
-    targets: &[[i32; 3]],
-    range: f64,
-    reach: i32,
-) -> (Vec<[i32; 3]>, Option<usize>) {
-    let height = tall(e);
-    let start = start_node(e, level);
-    find_path_multi(
-        level,
-        start,
-        targets,
-        height,
-        range,
-        reach,
-        Moves::of(e, true),
-    )
-}
-
-/// True when a mob of a height standing at a block can walk to a target.
-pub(crate) fn reaches_from(
-    level: &impl BlockView,
-    start: [i32; 3],
-    target: [i32; 3],
-    height: i32,
-    range: f64,
-    reach: i32,
-) -> bool {
-    let moves = Moves {
-        doors: true,
-        ..Moves::default()
-    };
-    find_path_multi(level, start, &[target], height, range, reach, moves)
-        .1
-        .is_some()
-}
-
-fn start_node<P>(e: &Entity<P>, level: &impl Level) -> [i32; 3] {
-    if air_nav::space_of(e).is_some() {
-        return air_nav::start(e);
-    }
-    // Swimmers start at the low corner of their box.
-    if e.in_water && swims(e) {
-        let b = e.bbox();
-        return block_at(Vec3::new(b.min.x, b.min.y + 0.5, b.min.z));
-    }
-    let x = mth::floor(e.pos.x);
-    let z = mth::floor(e.pos.z);
-    let mut y = if e.on_ground {
-        mth::floor(e.pos.y + 0.5)
-    } else {
-        mth::floor(e.pos.y)
-    };
-    if !e.on_ground && !e.in_water {
-        // Falling mobs plan from the ground below.
-        for _ in 0..8 {
-            if blocked(level.block(x, y - 1, z)) {
-                break;
-            }
-            y -= 1;
-        }
-    }
-    [x, y, z]
-}
-
-/// Plans a path to a position without following it.
-pub(crate) fn plan<P>(
+// The way to one of several blocks that plugins agree to.
+fn find<P>(
     e: &mut Entity<P>,
     level: &impl Level,
-    target: Vec3,
-) -> Option<Vec<[i32; 3]>> {
-    plan_for(e, level, target, None)
-}
-
-/// Plans a path to the place of an entity.
-pub(crate) fn plan_for<P>(
-    e: &mut Entity<P>,
-    level: &impl Level,
-    target: Vec3,
+    targets: &[[i32; 3]],
     of: Option<i32>,
-) -> Option<Vec<[i32; 3]>> {
-    if crate::mob_hooks::pathfind(e, target, of) {
+    reach: i32,
+    length: f32,
+) -> Option<Path> {
+    let (min_y, _) = magnetite_data::dims::y_range(e.dim);
+    if targets.is_empty() || e.pos.y < f64::from(min_y) || !may_plan(e) {
         return None;
     }
-    let height = tall(e);
-    let start = start_node(e, level);
-    let goal = block_at(target);
-    let range = search_range(e);
-    let doors = e.m().nav.opens_doors;
-    let path = find_path(level, start, goal, height, range, Moves::of(e, doors));
-    if path.len() <= 1 && path.first() == Some(&start) && start != goal {
-        return None;
+    let nav = &e.mob()?.nav;
+    if !nav.is_done() && targets.contains(&nav.path.target) {
+        return Some(nav.path.clone());
     }
+    let refused = |t: &[i32; 3]| {
+        let at = Vec3::from_array(t.map(f64::from));
+        !level.within_border(t[0], t[2]) || crate::mob_hooks::pathfind(e, at, of)
+    };
+    let targets: Vec<[i32; 3]> = targets.iter().copied().filter(|t| !refused(t)).collect();
+    let effort = nav.effort;
+    let mut mob = Walker::of(e, level);
+    let path = path::find(level, &mut mob, &targets, reach, length, effort)?;
+    e.m().nav.reach = reach;
     Some(path)
 }
 
-/// Starts following a planned path.
-pub(crate) fn follow_path<P>(e: &mut Entity<P>, path: Vec<[i32; 3]>, speed: f64) {
-    let m = e.m();
-    m.nav.wanted = path.last().copied();
-    m.nav.path = path;
-    m.nav.news = true;
-    m.nav.index = 0;
-    m.nav.speed = speed;
-    m.nav.reset_timeout();
+/// The way to the first of several blocks it gets close to with the index of that block.
+pub(crate) fn plan_any<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    targets: &[[i32; 3]],
+    reach: i32,
+) -> Option<(Path, Option<usize>)> {
+    let path = find(e, level, targets, None, reach, path_length(e))?;
+    let hit = targets.iter().position(|t| *t == path.target);
+    let hit = hit.filter(|_| path.reached);
+    Some((path, hit))
 }
 
-/// Plans a path close to a block. True when it gets there.
-pub(crate) fn plan_near<P>(
+/// The way close to a block or to the entity that stands there.
+pub(crate) fn plan_for<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    to: [i32; 3],
+    of: Option<i32>,
+    reach: i32,
+) -> Option<Path> {
+    let length = path_length(e);
+    plan_within(e, level, to, of, reach, length)
+}
+
+/// The way close to a block of at most a length.
+pub(crate) fn plan_within<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    to: [i32; 3],
+    of: Option<i32>,
+    reach: i32,
+    length: f32,
+) -> Option<Path> {
+    let mut to = to;
+    let style = path::style_of(e);
+    if style == PathStyle::Climb {
+        e.m().nav.climb_to = Some(to);
+    }
+    if matches!(style, PathStyle::Ground | PathStyle::Climb) {
+        if !level.has_chunk_at(to[0], to[2]) {
+            return None;
+        }
+        if !e.m().nav.below_surface {
+            to = surface(level, e.dim, to);
+        }
+    }
+    find(e, level, &[to], of, reach, length)
+}
+
+/// True when a mob of the same type at another place gets close to a block.
+pub(crate) fn reaches_from<P>(
+    e: &Entity<P>,
+    level: &impl Level,
+    at: Vec3,
+    to: [i32; 3],
+    reach: i32,
+) -> bool {
+    let mob = Walker::of(e, level).at(at);
+    let to = surface(level, e.dim, to);
+    path::find(level, &mut mob.clone(), &[to], reach, path_length(e), 1.0)
+        .is_some_and(|p| p.reached)
+}
+
+/// The way close to a block.
+pub(crate) fn plan<P>(
     e: &mut Entity<P>,
     level: &impl Level,
     to: [i32; 3],
     reach: i32,
-) -> Option<(Vec<[i32; 3]>, bool)> {
-    if crate::mob_hooks::pathfind(e, Vec3::from_array(to.map(f64::from)), None) {
-        return None;
+) -> Option<Path> {
+    plan_for(e, level, to, None, reach)
+}
+
+/// Starts following a planned path. False when it leads nowhere.
+pub(crate) fn follow_path<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    path: Path,
+    speed: f64,
+) -> bool {
+    let nav = &mut e.m().nav;
+    if path.nodes != nav.path.nodes {
+        nav.index = 0;
+        nav.news = true;
+        nav.moved_on = true;
+        nav.path = path;
+        nav.reset_timeout();
     }
-    let range = search_range(e);
-    let (path, hit) = plan_multi(e, level, &[to], range, reach);
-    Some((path, hit.is_some()))
+    if nav.is_done() {
+        return false;
+    }
+    step_over_cauldrons(level, &mut nav.path);
+    super::sun::keep_shaded(e, level);
+    let nav = &mut e.m().nav;
+    if nav.path.nodes.is_empty() {
+        return false;
+    }
+    nav.speed = speed;
+    true
 }
 
 /// Follows a path close to a block. True when it gets there.
@@ -585,25 +445,13 @@ pub(crate) fn move_near<P>(
     reach: i32,
     speed: f64,
 ) -> bool {
-    let Some((path, there)) = plan_near(e, level, to, reach) else {
+    let Some(path) = plan(e, level, to, reach) else {
         e.m().nav.stop();
         return false;
     };
-    follow_path(e, path, speed);
-    e.m().nav.wanted = Some(to);
+    let there = path.reached;
+    follow_path(e, level, path, speed);
     there
-}
-
-// How far a mob looks for a way.
-fn search_range<P>(e: &mut Entity<P>) -> f64 {
-    let range = e.m().follow_range;
-    // Bees find their way back over a long distance.
-    let least = if e.kind.name == "minecraft:bee" {
-        48.0
-    } else {
-        0.0
-    };
-    range.max(least)
 }
 
 /// Plans a path to a position and starts following it.
@@ -629,123 +477,232 @@ pub(crate) fn head_for<P>(
     of: Option<i32>,
     speed: f64,
 ) -> bool {
-    match plan_for(e, level, target, of) {
-        Some(path) => {
-            follow_path(e, path, speed);
-            super::sun::keep_shaded(e, level);
-            e.m().nav.wanted = Some(block_at(target));
-            !e.m().nav.path.is_empty()
-        }
-        None => {
-            e.m().nav.stop();
-            false
-        }
+    // Climbers want to touch what they chase and go straight for it without a path.
+    let climbs = of.is_some() && path::style_of(e) == PathStyle::Climb;
+    let reach = i32::from(!climbs);
+    let now = level.tick();
+    let nav = &e.m().nav;
+    // A chase that failed often rests for a while.
+    if of.is_some() && nav.path.nodes.is_empty() && nav.failed.0 > 10 && now < nav.failed.1 + 40 {
+        return false;
     }
+    if let Some(path) = plan_for(e, level, block_at(target), of, reach) {
+        let goes = follow_path(e, level, path, speed);
+        if of.is_some() {
+            let failed = &mut e.m().nav.failed;
+            *failed = if goes { (0, 0) } else { (failed.0 + 1, now) };
+        }
+        return goes;
+    }
+    if of.is_some() {
+        let failed = &mut e.m().nav.failed;
+        *failed = (failed.0 + 1, now);
+    }
+    if climbs {
+        e.m().nav.speed = speed;
+        return true;
+    }
+    e.m().nav.stop();
+    false
 }
 
 fn block_at(p: Vec3) -> [i32; 3] {
     [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)]
 }
 
-/// Walks on to a position and plans again only when its block changed.
-pub(crate) fn keep_moving_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, speed: f64) {
-    let nav = &mut e.m().nav;
-    if !nav.is_done() && nav.wanted == Some(block_at(target)) {
-        nav.speed = speed;
-        return;
-    }
-    move_to(e, level, target, speed);
+// Where the mob is for its path.
+fn path_pos<P>(e: &Entity<P>, level: &impl Level) -> Vec3 {
+    let y = match path::style_of(e) {
+        PathStyle::Fly => e.pos.y,
+        PathStyle::Ground | PathStyle::Climb => surface_y(e, level),
+        _ => e.pos.y + f64::from(e.size().height) * 0.5,
+    };
+    Vec3::new(e.pos.x, y, e.pos.z)
 }
 
-fn ground_y(level: &impl Level, p: Vec3) -> f64 {
-    let b = [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)];
-    let below = level.block(b[0], b[1] - 1, b[2]);
-    if blocks::is_air_state(below) {
-        return p.y;
+// Height of the ground or the water under a walking mob.
+fn surface_y<P>(e: &Entity<P>, level: &impl Level) -> f64 {
+    const DEEP: i32 = 16;
+    if !e.in_water || !e.mob().is_some_and(|m| m.nav.floats) {
+        return f64::from(mth::floor(e.pos.y + 0.5));
     }
-    let top = blocks::collision_boxes(below)
-        .iter()
-        .map(|c| c[4])
-        .fold(0.0f64, f64::max);
-    (b[1] - 1) as f64 + top
+    let [x, low, z] = block_at(e.pos);
+    let dry = |y: &i32| blocks::fluid(level.block(x, *y, z)) != Fluid::Water;
+    f64::from((low..=low + DEEP).find(dry).unwrap_or(low))
+}
+
+// Where a mob stands at a node.
+fn at_node<P>(e: &Entity<P>, n: [i32; 3]) -> Vec3 {
+    let half = f64::from((e.size().width + 1.0) as i32) * 0.5;
+    let n = n.map(f64::from);
+    Vec3::new(n[0] + half, n[1], n[2] + half)
+}
+
+fn center(n: [i32; 3]) -> Vec3 {
+    let n = n.map(f64::from);
+    Vec3::new(n[0] + 0.5, n[1], n[2] + 0.5)
+}
+
+// Plans again when blocks around the path changed.
+fn replan<P>(e: &mut Entity<P>, level: &impl Level) {
+    let now = level.tick();
+    let can = may_plan(e);
+    let nav = &mut e.m().nav;
+    if !nav.replan || now.saturating_sub(nav.last_plan) <= REPLAN_EVERY || !can {
+        return;
+    }
+    (nav.replan, nav.last_plan) = (false, now);
+    let Some(to) = nav.wanted() else {
+        return;
+    };
+    let reach = nav.reach;
+    nav.path = Path::default();
+    nav.index = 0;
+    nav.news = true;
+    if let Some(path) = plan(e, level, to, reach) {
+        let nav = &mut e.m().nav;
+        nav.path = path;
+        nav.reset_timeout();
+    }
 }
 
 /// Advances along the path and steers the move control.
 pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
+    if std::mem::take(&mut e.m().nav.moved_on) {
+        rest_stuck_check(e, level);
+    }
     e.m().nav.tick += 1;
+    replan(e, level);
     if e.m().nav.is_done() {
+        climb_on(e);
         return;
     }
-    if air_nav::space_of(e).is_some() {
+    if e.m().x.steers() {
         return air_nav::follow(e);
     }
-    let width = e.size().width;
-    let offset = (width + 1.0) as i32 as f64 * 0.5;
-    if e.on_ground || e.in_water || e.in_lava {
+    let flies = path::style_of(e) == PathStyle::Fly;
+    if may_plan(e) {
         follow(e, level);
-    } else {
-        let pos = e.pos;
-        let on_ground = e.on_ground;
-        let nav = &mut e.m().nav;
-        let n = nav.path[nav.index];
-        let next = Vec3::new(n[0] as f64 + offset, n[1] as f64, n[2] as f64 + offset);
-        if pos.y > next.y
-            && !on_ground
-            && mth::floor(pos.x) == mth::floor(next.x)
-            && mth::floor(pos.z) == mth::floor(next.z)
-        {
-            nav.index += 1;
+    } else if let Some(n) = e.m().nav.next_node() {
+        let next = at_node(e, n);
+        let at = if flies { e.pos } else { path_pos(e, level) };
+        let above = at.x.floor() == next.x.floor() && at.z.floor() == next.z.floor();
+        let there = if flies {
+            at.y.floor() == next.y.floor()
+        } else {
+            at.y > next.y && !e.on_ground
+        };
+        if above && there {
+            e.m().nav.advance();
         }
     }
-    let nav = &e.m().nav;
-    if nav.is_done() {
+    let Some(n) = e.m().nav.next_node() else {
+        return;
+    };
+    let mut to = at_node(e, n);
+    if flies {
+        e.m().x.fly_to = Some(to);
         return;
     }
-    let n = nav.path[nav.index];
-    let speed = nav.speed;
-    let target = Vec3::new(n[0] as f64 + offset, n[1] as f64, n[2] as f64 + offset);
-    // Swimmers aim at the node itself.
-    let y = if swims(e) {
-        target.y
-    } else {
-        ground_y(level, target)
-    };
-    e.m()
-        .move_ctl
-        .set_wanted(Vec3::new(target.x, y, target.z), speed);
+    if matches!(path::style_of(e), PathStyle::Ground | PathStyle::Climb) {
+        let at = block_at(to);
+        if !blocks::is_air_state(level.block(at[0], at[1] - 1, at[2])) {
+            to.y = path::floor_level(level, at);
+        }
+    }
+    let speed = e.m().nav.speed;
+    e.m().move_ctl.set_wanted(to, speed);
 }
 
-// A swimmer heads for the next node once it has a clear way or passed this one.
-fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
-    let Some(nav) = e.mob().map(|m| &m.nav).filter(|_| swims(e)) else {
-        return false;
+// A climber without a path heads straight for the block it wanted.
+fn climb_on<P>(e: &mut Entity<P>) {
+    let Some(to) = e.m().nav.climb_to else {
+        return;
     };
-    let (Some(&n), Some(&after)) = (nav.path.get(nav.index), nav.path.get(nav.index + 1)) else {
-        return false;
+    let width = f64::from(e.size().width);
+    let near = |y: f64| {
+        let d = Vec3::new(f64::from(to[0]) + 0.5, y + 0.5, f64::from(to[2]) + 0.5) - e.pos;
+        d.length_sqr() < width * width
     };
-    // Nodes beside fire or cactus and doors are never cut.
-    let near = |d: [i32; 3]| level.block(n[0] + d[0], n[1] + d[1], n[2] + d[2]);
-    let around =
-        (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [x, y, z])));
-    if mob_door(near([0, 0, 0])) || around.map(near).any(dangerous) {
-        return false;
+    let level_with = f64::from(mth::floor(e.pos.y));
+    if near(f64::from(to[1])) || e.pos.y > f64::from(to[1]) && near(level_with) {
+        e.m().nav.climb_to = None;
+        return;
     }
-    let half = f64::from(e.size().height) * 0.5;
-    let at = Vec3::new(e.pos.x, e.pos.y + half, e.pos.z);
-    let here = super::random_pos::bottom_center(n);
-    let to_here = here - at;
+    let speed = e.m().nav.speed;
+    e.m()
+        .move_ctl
+        .set_wanted(Vec3::from_array(to.map(f64::from)), speed);
+}
+
+fn rest_stuck_check<P>(e: &mut Entity<P>, level: &impl Level) {
+    let at = path_pos(e, level);
+    let nav = &mut e.m().nav;
+    (nav.last_stuck_check, nav.last_stuck_pos) = (nav.tick, at);
+}
+
+// True when a mob gets to its next position in a straight line.
+fn goes_straight<P>(e: &Entity<P>, level: &impl Level, from: Vec3, to: Vec3) -> bool {
+    let fluids = match path::style_of(e) {
+        PathStyle::Ground | PathStyle::Climb => return false,
+        PathStyle::Amphibious | PathStyle::Frog if !wet(e) => return false,
+        PathStyle::Fly => e.kind.name != "minecraft:happy_ghast",
+        _ => false,
+    };
+    let to = to + Vec3::new(0.0, f64::from(e.size().height) * 0.5, 0.0);
+    crate::physics::clip_blocks_for(level, from, to, &e.shaper()).is_none()
+        && !(fluids && crosses_fluid(level, from, to))
+}
+
+// True when a line passes through a fluid.
+fn crosses_fluid(level: &impl Level, from: Vec3, to: Vec3) -> bool {
+    let (a, b) = (block_at(from), block_at(to));
+    let range = |i: usize| a[i].min(b[i])..=a[i].max(b[i]);
+    range(0).any(|x| {
+        range(1).any(|y| {
+            range(2).any(|z| {
+                let state = level.block(x, y, z);
+                if blocks::fluid(state) == Fluid::None {
+                    return false;
+                }
+                let above = blocks::fluid(level.block(x, y + 1, z)) == blocks::fluid(state);
+                let top = if above {
+                    1.0
+                } else {
+                    f64::from(blocks::fluid_own_height(state))
+                };
+                let low = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
+                let filled = Aabb::new(low, low + Vec3::new(1.0, top, 1.0));
+                crate::physics::clip_box(from, to, &filled).is_some()
+            })
+        })
+    })
+}
+
+// True when a mob may head for the node after the next one.
+fn cuts_corner<P>(e: &Entity<P>, level: &impl Level, at: Vec3) -> bool {
+    let Some(nav) = e.mob().map(|m| &m.nav) else {
+        return false;
+    };
+    let i = nav.index;
+    let (Some(&n), Some(&after)) = (nav.path.nodes.get(i), nav.path.nodes.get(i + 1)) else {
+        return false;
+    };
+    match nav.path.kinds.get(i) {
+        Some(PathKind::FireInNeighbor | PathKind::DamagingInNeighbor | PathKind::WalkableDoor) => {
+            return false;
+        }
+        Some(PathKind::WaterBorder) if path::style_of(e) == PathStyle::Frog => return false,
+        _ => {}
+    }
+    let to_here = center(n) - at;
     if to_here.length_sqr() >= 4.0 {
         return false;
     }
-    if e.in_water || e.in_lava {
-        let offset = f64::from((e.size().width + 1.0) as i32) * 0.5;
-        let (x, z) = (f64::from(n[0]) + offset, f64::from(n[2]) + offset);
-        let to = Vec3::new(x, f64::from(n[1]) + half, z);
-        if crate::physics::clip_blocks_for(level, at, to, &e.shaper()).is_none() {
-            return true;
-        }
+    if goes_straight(e, level, at, at_node(e, n)) {
+        return true;
     }
-    let to_next = super::random_pos::bottom_center(after) - at;
+    let to_next = center(after) - at;
     if to_next.length_sqr() >= to_here.length_sqr() && to_here.length_sqr() >= 0.5 {
         return false;
     }
@@ -754,67 +711,65 @@ fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
 }
 
 fn follow<P>(e: &mut Entity<P>, level: &impl Level) {
+    let Some(n) = e.m().nav.next_node() else {
+        return;
+    };
     let width = e.size().width;
-    let ahead = cuts_ahead(e, level);
-    let max = if width > 0.75 {
+    let close = f64::from(if width > 0.75 {
         width / 2.0
     } else {
         0.75 - width / 2.0
-    } as f64;
-    let pos = e.pos;
-    let mob_pos = Vec3::new(pos.x, mth::floor(pos.y) as f64, pos.z);
+    });
+    let high = if path::style_of(e) == PathStyle::Water {
+        0.5
+    } else {
+        1.0
+    };
+    let at = path_pos(e, level);
+    let d = center(n) - e.pos;
+    let there = d.x.abs() < close && d.z.abs() < close && d.y.abs() < high;
+    if there || cuts_corner(e, level, at) {
+        e.m().nav.index += 1;
+        rest_stuck_check(e, level);
+    }
+    watch_progress(e, level, at);
+}
+
+// Gives up on a path the mob does not get ahead on.
+fn watch_progress<P>(e: &mut Entity<P>, level: &impl Level, at: Vec3) {
     let speed = e.m().speed;
     let now = level.tick();
     let nav = &mut e.m().nav;
-    let n = nav.path[nav.index];
-    let xd = (pos.x - (n[0] as f64 + 0.5)).abs();
-    let yd = (pos.y - n[1] as f64).abs();
-    let zd = (pos.z - (n[2] as f64 + 0.5)).abs();
-    if xd < max && zd < max && yd < 1.0 || ahead {
-        nav.index += 1;
-    }
-    // Stuck and timeout detection.
-    if nav.tick - nav.last_stuck_check > 100 {
-        let effective = if speed >= 1.0 { speed } else { speed * speed };
-        let threshold = (effective * 100.0 * 0.25) as f64;
-        let stuck = mob_pos.distance_sqr(nav.last_stuck_pos) < threshold * threshold;
+    if nav.tick - nav.last_stuck_check > STUCK_EVERY {
+        let pace = if speed >= 1.0 { speed } else { speed * speed };
+        let least = f64::from(pace * 100.0 * 0.25);
+        let stuck = at.distance_sqr(nav.last_stuck_pos) < least * least;
         nav.last_stuck_check = nav.tick;
-        nav.last_stuck_pos = mob_pos;
+        nav.last_stuck_pos = at;
         if stuck {
             nav.stop();
             return;
         }
     }
-    if !nav.is_done() {
-        let n = nav.path[nav.index];
-        if nav.timeout_node == Some(n) {
-            nav.timeout_timer += now.saturating_sub(nav.last_timeout_check) as f64;
+    let Some(n) = nav.next_node() else {
+        return;
+    };
+    if nav.timeout_node == Some(n) {
+        nav.timeout_timer += now.saturating_sub(nav.last_timeout_check) as f64;
+    } else {
+        nav.timeout_node = Some(n);
+        let left = at.distance_sqr(center(n)).sqrt();
+        nav.timeout_limit = if speed > 0.0 {
+            left / f64::from(speed) * 20.0
         } else {
-            nav.timeout_node = Some(n);
-            let d = mob_pos
-                .distance_sqr(Vec3::new(n[0] as f64 + 0.5, n[1] as f64, n[2] as f64 + 0.5))
-                .sqrt();
-            nav.timeout_limit = if speed > 0.0 {
-                d / speed as f64 * 20.0
-            } else {
-                0.0
-            };
-        }
-        if nav.timeout_limit > 0.0 && nav.timeout_timer > nav.timeout_limit * 3.0 {
-            nav.reset_timeout();
-            nav.stop();
-        }
-        nav.last_timeout_check = now;
+            0.0
+        };
     }
-}
-
-pub(crate) fn is_solid(level: &impl BlockView, p: [i32; 3]) -> bool {
-    blocks::is_solid(level.block(p[0], p[1], p[2]))
-}
-
-pub(crate) fn has_malus(level: &impl BlockView, p: [i32; 3]) -> bool {
-    let s = level.block(p[0], p[1], p[2]);
-    blocked(s) || dangerous(s) || blocks::fluid(s) == Fluid::Water
+    if nav.timeout_limit > 0.0 && nav.timeout_timer > nav.timeout_limit * 3.0 {
+        nav.reset_timeout();
+        nav.stop();
+    }
+    nav.last_timeout_check = now;
 }
 
 /// Random walk target near the mob.
@@ -826,30 +781,26 @@ pub(crate) fn random_pos<P>(
     land: bool,
 ) -> Option<Vec3> {
     let mut best: Option<([i32; 3], f64)> = None;
-    let walks_lava = Moves::of(e, false).lava;
     for _ in 0..10 {
-        let dx = e.rng.next_int(2 * h + 1) - h;
-        let dy = e.rng.next_int(2 * v + 1) - v;
-        let dz = e.rng.next_int(2 * h + 1) - h;
+        let d = super::random_pos::direction(&mut e.rng, h, v);
         let mut p = [
-            mth::floor(dx as f64 + e.pos.x),
-            mth::floor(dy as f64 + e.pos.y),
-            mth::floor(dz as f64 + e.pos.z),
+            mth::floor(f64::from(d[0]) + e.pos.x),
+            mth::floor(f64::from(d[1]) + e.pos.y),
+            mth::floor(f64::from(d[2]) + e.pos.z),
         ];
         let (min_y, max_y) = magnetite_data::dims::y_range(e.dim);
-        if p[1] < min_y || p[1] > max_y {
-            continue;
-        }
-        let lava = walks_lava && blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Lava;
-        if !lava && !blocks::is_solid_render(level.block(p[0], p[1] - 1, p[2])) {
+        if p[1] < min_y || p[1] > max_y || !stable(e, level, p) {
             continue;
         }
         if land {
-            while p[1] <= max_y + 1 && is_solid(level, p) {
+            while p[1] <= max_y && is_solid(level, p) {
                 p[1] += 1;
             }
+            if blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Water {
+                continue;
+            }
         }
-        if !lava && has_malus(level, p) {
+        if has_malus(e, level, p) {
             continue;
         }
         let w = super::random_pos::walk_value(e, level, p);
@@ -857,108 +808,21 @@ pub(crate) fn random_pos<P>(
             best = Some((p, w));
         }
     }
-    best.map(|(p, _)| Vec3::new(p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5))
+    best.map(|(p, _)| center(p))
+}
+
+impl<P> Entity<P> {
+    /// Makes a mob whose path runs by one of the changed blocks plan it again.
+    pub fn blocks_changed(&mut self, changed: &[[i32; 3]]) {
+        let pos = self.pos;
+        if let Some(m) = self.mob_mut()
+            && changed.iter().any(|p| m.nav.passes_by(pos, *p))
+        {
+            m.nav.plan_again();
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::physics::tests::TestWorld;
-
-    #[test]
-    fn path_goes_around_a_wall() {
-        let mut w = TestWorld::default();
-        let stone = blocks::default_state("stone").unwrap();
-        for z in -2..=2 {
-            w.blocks.insert([2, 0, z], stone);
-            w.blocks.insert([2, 1, z], stone);
-        }
-        let path = find_path(&w, [0, 0, 0], [4, 0, 0], 2, 16.0, Moves::default());
-        assert_eq!(path[0], [0, 0, 0]);
-        let last = *path.last().unwrap();
-        assert!(
-            (0..3).map(|i| (last[i] - [4, 0, 0][i]).abs()).sum::<i32>() <= 1,
-            "{path:?}"
-        );
-        assert!(
-            path.iter()
-                .all(|p| !(p[0] == 2 && (-2..=2).contains(&p[2])))
-        );
-    }
-
-    #[test]
-    fn flyers_plan_over_a_wall() {
-        let mut w = TestWorld::default();
-        let stone = blocks::default_state("stone").unwrap();
-        for (y, z) in (0..4).flat_map(|y| (-9..=9).map(move |z| (y, z))) {
-            w.blocks.insert([2, y, z], stone);
-        }
-        let moves = Moves {
-            space: Some(Space::Air),
-            ..Moves::default()
-        };
-        let path = find_path(&w, [0, 1, 0], [5, 2, 0], 1, 32.0, moves);
-        assert!(path.iter().any(|p| p[1] >= 4), "{path:?}");
-        assert!(path.iter().all(|p| p[0] != 2 || p[1] >= 4));
-        assert!(dist(*path.last().unwrap(), [5, 2, 0]) <= 1.0);
-    }
-
-    #[test]
-    fn swimmers_rise_through_water_walkers_cannot() {
-        let mut w = TestWorld::default();
-        let water = blocks::default_state("water").unwrap();
-        for y in -4..=-1 {
-            for x in -1..=1 {
-                for z in -1..=1 {
-                    w.blocks.insert([x, y, z], water);
-                }
-            }
-        }
-        let near = |p: &[[i32; 3]]| {
-            let last = *p.last().unwrap();
-            (0..3).map(|i| (last[i] - [1, 0, 0][i]).abs()).sum::<i32>() <= 1
-        };
-        let walk = find_path(&w, [0, -4, 0], [1, 0, 0], 1, 16.0, Moves::default());
-        assert!(!near(&walk), "{walk:?}");
-        let swim = Moves {
-            swim: true,
-            ..Moves::default()
-        };
-        let swim = find_path(&w, [0, -4, 0], [1, 0, 0], 1, 16.0, swim);
-        assert!(near(&swim), "{swim:?}");
-        assert!(swim.contains(&[0, -2, 0]), "{swim:?}");
-    }
-
-    #[test]
-    fn ravagers_plan_through_leaves() {
-        let mut w = TestWorld::default();
-        let leaves = blocks::default_state("oak_leaves").unwrap();
-        // A hedge two high across the way.
-        for z in -20..=20 {
-            w.blocks.insert([2, 0, z], leaves);
-            w.blocks.insert([2, 1, z], leaves);
-        }
-        let reached = |p: &[[i32; 3]]| p.last() == Some(&[4, 0, 0]) || p.contains(&[3, 0, 0]);
-        let walk = find_path(&w, [0, 0, 0], [4, 0, 0], 3, 16.0, Moves::default());
-        assert!(!reached(&walk), "{walk:?}");
-        let ravager = Moves {
-            leaves: true,
-            ..Moves::default()
-        };
-        let through = find_path(&w, [0, 0, 0], [4, 0, 0], 3, 16.0, ravager);
-        assert!(through.contains(&[2, 0, 0]), "{through:?}");
-    }
-
-    #[test]
-    fn path_climbs_one_block() {
-        let mut w = TestWorld::default();
-        let stone = blocks::default_state("stone").unwrap();
-        for z in -5..=5 {
-            for x in 2..6 {
-                w.blocks.insert([x, 0, z], stone);
-            }
-        }
-        let path = find_path(&w, [0, 0, 0], [4, 1, 0], 2, 16.0, Moves::default());
-        assert!(path.iter().any(|p| p[1] == 1), "{path:?}");
-    }
-}
+#[path = "nav_tests.rs"]
+mod tests;

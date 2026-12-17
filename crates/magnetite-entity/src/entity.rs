@@ -403,6 +403,10 @@ pub trait Level: BlockView {
     fn level_rng(&self) -> Option<&std::cell::RefCell<Rng>> {
         None
     }
+    /// True when a block column lies inside the world border.
+    fn within_border(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
     /// True when the chunk column holding a block is loaded.
     fn has_chunk_at(&self, _x: i32, _z: i32) -> bool {
         true

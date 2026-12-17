@@ -3,6 +3,7 @@
 use super::breeze::jump_for_angle;
 use super::control::in_block_tag;
 use super::goals::{chosen, halt};
+use super::path::Path;
 use super::random_pos::bottom_center;
 use super::state::MobState;
 use super::{nav, targets};
@@ -48,6 +49,8 @@ const AIR_TIME: u32 = 100;
 const LEAP_TRIES: i32 = 20;
 /// Paths a goat checks in one tick.
 const MOST_PATHS: i32 = 12;
+// Places it walks to within this many blocks need no leap.
+const SHORT_WAY: f32 = 8.0;
 /// Strength of a leap for each jump strength.
 const LEAP_POWER: f64 = 3.5714288;
 /// Angles of a leap in degrees.
@@ -323,7 +326,7 @@ impl Ram {
             if e.m().nav.is_done()
                 && let Some(path) = way_to(e, level, self.from)
             {
-                nav::follow_path(e, path, 1.25);
+                nav::follow_path(e, level, path, 1.25);
             }
             return;
         }
@@ -429,10 +432,7 @@ fn nearest_prey<P>(e: &Entity<P>, level: &impl Level) -> Option<i32> {
 
 // The closest block in line with the prey that the goat can walk to.
 fn run_up<P>(e: &mut Entity<P>, level: &impl Level, mark: [i32; 3]) -> Option<[i32; 3]> {
-    let walkable = |p: [i32; 3]| {
-        let below = level.block(p[0], p[1] - 1, p[2]);
-        blocks::is_solid_render(below) && !nav::has_malus(level, p)
-    };
+    let walkable = |p: [i32; 3]| nav::stable(e, level, p) && !nav::has_malus(e, level, p);
     if !walkable(mark) {
         return None;
     }
@@ -455,14 +455,8 @@ fn can_walk_to<P>(e: &mut Entity<P>, level: &impl Level, p: [i32; 3]) -> bool {
 }
 
 // A path that ends on the very block.
-fn way_to<P>(e: &mut Entity<P>, level: &impl Level, p: [i32; 3]) -> Option<Vec<[i32; 3]>> {
-    let mut path = nav::plan(e, level, bottom_center(p))?;
-    let last = *path.last()?;
-    let beside = (last[0] - p[0]).abs() + (last[2] - p[2]).abs() <= 1;
-    if last != p {
-        path.push(p);
-    }
-    (beside && last[1] == p[1]).then_some(path)
+fn way_to<P>(e: &mut Entity<P>, level: &impl Level, p: [i32; 3]) -> Option<Path> {
+    nav::plan(e, level, p, 0).filter(|w| w.reached)
 }
 
 // True when a block in the way snaps a horn.
@@ -566,8 +560,7 @@ impl Leap {
                 left < 0
             })?;
             let (p, _) = self.spots.swap_remove(drawn);
-            let below = level.block(p[0], p[1] - 1, p[2]);
-            if !blocks::is_solid_render(below) || nav::has_malus(level, p) {
+            if !nav::stable(e, level, p) || nav::has_malus(e, level, p) {
                 continue;
             }
             let to = bottom_center(p) + Vec3::new(0.0, 0.5, 0.0);
@@ -575,7 +568,8 @@ impl Leap {
                 continue;
             };
             paths += 1;
-            if !can_walk_to(e, level, p) {
+            let way = nav::plan_within(e, level, p, None, 0, SHORT_WAY);
+            if !way.is_some_and(|w| w.reached) {
                 return Some((speed, to));
             }
         }

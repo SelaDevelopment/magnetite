@@ -118,7 +118,7 @@ impl GenLevel<'_> {
         }
         // A floor walkers stand inside moves the spot down into it.
         if rules::placement(kind) == Placement::Ground
-            && rules::pathfindable_land(self.block(x, y - 1, z))
+            && blocks::walks_through(self.block(x, y - 1, z))
         {
             y -= 1;
         }

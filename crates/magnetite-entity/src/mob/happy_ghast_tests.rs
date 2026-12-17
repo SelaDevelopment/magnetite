@@ -104,17 +104,13 @@ fn happy_ghast_never_attacks_a_player() {
 #[test]
 fn snowball_tempts_an_adult_closer() {
     let mut w = World::new();
-    let target = Vec3::new(30.0, 40.0, 0.5);
+    let target = Vec3::new(15.0, 40.0, 0.5);
     w.player = Some(player_at(target));
     w.lure = true;
     let mut g = ghast(Vec3::new(0.5, 40.0, 0.5));
-    let start = g.pos.distance_sqr(target).sqrt();
     run(&mut g, &w, 400);
     let end = g.pos.distance_sqr(target).sqrt();
-    assert!(
-        end < start - 5.0,
-        "tempted ghast stayed at {end} from {start}"
-    );
+    assert!(end < 9.0, "tempted ghast stayed at {end}");
     // Without the lure it drifts on its own but is not drawn in.
     assert!(tempts(item("snowball").item, true));
     assert!(tempts(item("white_harness").item, false));

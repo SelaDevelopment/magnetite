@@ -3,12 +3,14 @@ package dev.magnetite.extractor;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.damagesource.DamageSource;
@@ -19,14 +21,22 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
+import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.navigation.WallClimberNavigation;
+import net.minecraft.world.entity.ai.navigation.WaterBoundPathNavigation;
 import net.minecraft.world.entity.animal.AgeableWaterCreature;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.animal.fish.WaterAnimal;
+import net.minecraft.world.entity.animal.frog.Frog;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.pathfinder.NodeEvaluator;
+import net.minecraft.world.level.pathfinder.PathType;
 import net.minecraft.world.level.storage.TagValueOutput;
 
 /** Makes one entity of each type and writes down what it answers. */
@@ -54,6 +64,7 @@ final class EntityFactsExtractor {
             }
             if (entity instanceof Mob mob) {
                 mob(o, mob);
+                paths(o, (Mob) type.create(level, EntitySpawnReason.LOAD));
             }
             step(o, entity, level);
             all.add(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString(), o);
@@ -158,6 +169,49 @@ final class EntityFactsExtractor {
         o.addProperty("head_speed", mob.getHeadRotSpeed());
         o.addProperty("group", mob.getMaxSpawnClusterSize());
         o.addProperty("leaves_peaceful", !mob.getType().isAllowedInPeaceful());
+    }
+
+    // Writes how a mob finds its way.
+    private static void paths(JsonObject o, Mob mob) throws ReflectiveOperationException {
+        // Some goals change how it may move and want the level of a server.
+        Field level = Entity.class.getDeclaredField("level");
+        level.setAccessible(true);
+        level.set(mob, emptyServerLevel());
+        try {
+            call(mob, "registerGoals");
+        } catch (InvocationTargetException e) {
+            // The goals before the one that needs more of the level are there.
+            System.out.println("Goals of " + mob.getType() + " end at " + e.getCause());
+        }
+        PathNavigation navigation = mob.getNavigation();
+        NodeEvaluator nodes = navigation.getNodeEvaluator();
+        o.addProperty("path_style", switch (navigation) {
+            case WallClimberNavigation climbs -> "climb";
+            case GroundPathNavigation walks -> "ground";
+            case FlyingPathNavigation flies -> "fly";
+            case WaterBoundPathNavigation swims -> "water";
+            default -> mob instanceof Frog ? "frog" : "amphibious";
+        });
+        JsonArray costs = new JsonArray();
+        for (PathType type : PathType.values()) {
+            costs.add(mob.getPathfindingMalus(type));
+        }
+        o.add("path_costs", costs);
+        Field length = PathNavigation.class.getDeclaredField("requiredPathLength");
+        length.setAccessible(true);
+        o.addProperty("path_length", length.getFloat(navigation));
+        o.addProperty("floats", nodes.canFloat());
+        o.addProperty("opens_doors", nodes.canOpenDoors());
+        o.addProperty("passes_doors", nodes.canPassDoors());
+        o.addProperty("over_fences", nodes.canWalkOverFences());
+    }
+
+    // A server level that nothing was set up in.
+    private static Object emptyServerLevel() throws ReflectiveOperationException {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+        Field instance = unsafe.getDeclaredField("theUnsafe");
+        instance.setAccessible(true);
+        return unsafe.getMethod("allocateInstance", Class.class).invoke(instance.get(null), ServerLevel.class);
     }
 
     private static void sound(JsonObject o, String name, Object sound) {

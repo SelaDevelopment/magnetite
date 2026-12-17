@@ -1,9 +1,11 @@
 use super::goat::Pause;
 use super::mount::Wild;
 use super::nav;
+use super::path::Path;
 use super::stable::RandomStand;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer};
 use crate::entity_events::reason;
+use crate::gameevent::containing;
 use crate::math::{Aabb, Vec3};
 use magnetite_protocol::Packet;
 
@@ -51,7 +53,7 @@ enum Kind {
         recalc: i32,
         pathed: Vec3,
         last_check: u64,
-        path: Option<Vec<[i32; 3]>>,
+        path: Option<Path>,
     },
     Target {
         interval: i32,
@@ -1442,7 +1444,7 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             let Some(t) = live_target(e, level) else {
                 return false;
             };
-            *path = nav::plan_for(e, level, t.pos, Some(t.id));
+            *path = nav::plan_for(e, level, containing(t.pos.to_array()), Some(t.id), 0);
             (path.is_some() || within_reach(e, &t)) && super::drowned::may_attack(e, level)
         }
         Kind::Target { interval, .. } => {
@@ -1736,7 +1738,7 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
         Kind::Anger(t) => t.start(e, level, fx),
         Kind::Drowned(t) => super::drowned::start(t, e, level),
         Kind::Spear(t) => super::spear::start(t, e),
-        Kind::Village(t) => t.start(e),
+        Kind::Village(t) => t.start(e, level),
         Kind::BreakDoor(t) => t.start(e),
         Kind::Cube(t) => super::cube::start(t),
         Kind::Stare(t) => super::stare::start(t, e),
@@ -1798,8 +1800,7 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
             ..
         } => {
             if let Some(p) = path.take() {
-                nav::follow_path(e, p, *speed);
-                super::sun::keep_shaded(e, level);
+                nav::follow_path(e, level, p, *speed);
             }
             e.set_aggressive(true);
             *recalc = 0;

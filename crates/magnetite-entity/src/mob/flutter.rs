@@ -76,8 +76,7 @@ pub(super) fn open_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3
 
 /// A place a bee flies to in a direction.
 pub(super) fn bee_spot<P>(e: &mut Entity<P>, level: &impl Level, way: Vec3) -> Option<Vec3> {
-    let stable = |p: [i32; 3]| !blocks::is_air_state(level.block(p[0], p[1] - 1, p[2]));
-    hover_over(e, level, way, stable).or_else(|| air_ahead(e, level, way, (8, 4, -2), HALF_PI))
+    hover_over(e, level, way).or_else(|| air_ahead(e, level, way, (8, 4, -2), HALF_PI))
 }
 
 /// A dry place in the air toward a point.
@@ -153,19 +152,17 @@ fn ahead<P>(
 // A place a little above the ground ahead.
 fn hover_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
     let way = mth::view_vector(e.yaw, e.pitch);
-    hover_over(e, level, way, |p| nav::is_solid(level, p))
+    hover_over(e, level, way)
 }
 
 // A place a little above the ground in a direction.
-fn hover_over<P>(
-    e: &mut Entity<P>,
-    level: &impl Level,
-    way: Vec3,
-    stable: impl Fn([i32; 3]) -> bool,
-) -> Option<Vec3> {
+fn hover_over<P>(e: &mut Entity<P>, level: &impl Level, way: Vec3) -> Option<Vec3> {
     let (_, high) = y_range(e.dim);
     best_of_ten(e, level, |e| {
-        let mut p = ahead(e, way, (8, 7, 0), HALF_PI).filter(|p| stable(*p))?;
+        let mut p = ahead(e, way, (8, 7, 0), HALF_PI)?;
+        if !nav::stable(e, level, p) {
+            return None;
+        }
         let above = e.rng.next_int(3) + 1;
         while p[1] <= high && nav::is_solid(level, p) {
             p[1] += 1;
@@ -174,7 +171,7 @@ fn hover_over<P>(
             .take_while(|i| !nav::is_solid(level, [p[0], p[1] + i, p[2]]))
             .last();
         p[1] += free.unwrap_or(0);
-        (!nav::has_malus(level, p)).then_some(p)
+        (!nav::has_malus(e, level, p)).then_some(p)
     })
 }
 
@@ -198,7 +195,7 @@ fn air_ahead<P>(
         while p[1] <= high && nav::is_solid(level, p) {
             p[1] += 1;
         }
-        (!nav::has_malus(level, p)).then_some(p)
+        (!nav::has_malus(e, level, p)).then_some(p)
     })
 }
 

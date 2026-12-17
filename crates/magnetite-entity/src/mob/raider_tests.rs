@@ -349,7 +349,7 @@ fn hut() -> Place {
 fn push_out(w: &Place, e: &mut Entity<()>, ticks: u64) -> Vec<GameOp> {
     let mut fx = Vec::new();
     for _ in 0..ticks {
-        super::nav::keep_moving_to(e, w, Vec3::new(6.5, 0.0, 0.5), 1.0);
+        super::nav::move_to(e, w, Vec3::new(6.5, 0.0, 0.5), 1.0);
         fx.extend(live(e, w, 1));
     }
     games(&fx)

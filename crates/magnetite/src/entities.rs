@@ -1086,6 +1086,10 @@ impl Level for LeaseView<'_, '_> {
         self.rng
     }
 
+    fn within_border(&self, x: i32, z: i32) -> bool {
+        !self.world.outside_border([x, 0, z])
+    }
+
     fn has_chunk_at(&self, x: i32, z: i32) -> bool {
         // Only a chunk the lease knows to be missing counts as gone.
         !matches!(self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)), Ok(None))

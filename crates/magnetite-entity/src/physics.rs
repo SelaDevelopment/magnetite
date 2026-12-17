@@ -163,6 +163,13 @@ fn may_change(state: u32) -> bool {
     sp.snow.contains(&state) || sp.scaffolding.contains(&state) || state == sp.lava_source
 }
 
+// True when two boxes share more than a sliver.
+fn overlaps(a: &Aabb, b: &Aabb) -> bool {
+    [Axis::X, Axis::Y, Axis::Z]
+        .into_iter()
+        .all(|i| a.max(i).min(b.max(i)) - a.min(i).max(b.min(i)) > EPS)
+}
+
 /// Collision boxes of blocks that overlap an area for an entity.
 pub(crate) fn colliders_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> Vec<Collider> {
     let x0 = mth::floor(area.min.x - EPS) - 1;
@@ -191,7 +198,8 @@ pub(crate) fn colliders_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> V
                     blocks::collision_boxes(state)
                 };
                 let mut base = Vec3::new(x as f64, y as f64, z as f64);
-                if !shape.is_empty() && shape != [FULL] {
+                let full = shape == [FULL];
+                if !shape.is_empty() && !full {
                     base = base + crate::shift::collision_shift(state, x, z);
                 }
                 for b in shape {
@@ -199,7 +207,7 @@ pub(crate) fn colliders_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> V
                         base + Vec3::new(b[0], b[1], b[2]),
                         base + Vec3::new(b[3], b[4], b[5]),
                     );
-                    if aabb.intersects(area) {
+                    if aabb.intersects(area) && (full || overlaps(&aabb, area)) {
                         out.push(Collider {
                             aabb,
                             block: [x, y, z],
