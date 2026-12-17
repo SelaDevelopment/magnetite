@@ -17,7 +17,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy the site
-    # The site shows the docs of the default branch, so older version branches never replace it.
+    # The site shows the docs of the default branch only.
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     environment:
@@ -29,9 +29,9 @@ jobs:
         with:
           tool: mdbook@0.5.4
       - run: mdbook build docs
-      # The landing page takes the place of the book's own front page, which introduction.html repeats.
+      # The landing page takes the place of the book's own front page.
       - run: cp -r site/. docs/book/
-      # Browsers keep styles and scripts for ten minutes, so their addresses change with every deploy.
+      # Gives styles and scripts a new address with every deploy.
       - run: sed -i -E "s/(href|src)=\"([^\":?]+\.(css|js))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" docs/book/index.html docs/book/download/index.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

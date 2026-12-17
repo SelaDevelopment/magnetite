@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A running pass on a version branch always finishes so no release is left half uploaded, and only the newest waiting push runs next.
+# A running pass on a version branch always finishes so no release is left half uploaded.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/ver/') }}
@@ -89,11 +89,21 @@ jobs:
         run: cargo xtask roundtrip
 
       - name: Unit tests
+        timeout-minutes: 25
         env:
           MAGNETITE_REGISTRY_PAYLOADS_OUT: ${{ github.workspace }}/generated/oracle/registry-payloads.bin
-        run: >
-          cargo test --workspace
-          --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
+        # After 15 minutes the log shows where every thread of a stuck test waits.
+        run: |
+          sudo apt-get install -y -qq gdb || (sudo apt-get update -qq && sudo apt-get install -y -qq gdb)
+          (
+            sleep 900 > /dev/null 2>&1
+            for test in $(pgrep -f "target/debug/deps/"); do
+              sudo gdb -p "$test" -batch -ex "thread apply all bt 40" 2> /dev/null
+            done
+          ) &
+          trap "kill $!" EXIT
+          cargo test --workspace \
+            --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
 
       - name: Worldgen and light tests
         run: cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
@@ -111,7 +121,7 @@ jobs:
           tool: mdbook@0.5.4
       - run: mdbook build docs
 
-  # Version branches publish a build, and only when every job above passed.
+  # Version branches publish a build when every job above passed.
   release:
     name: Release
     needs: [fmt, build, docs]

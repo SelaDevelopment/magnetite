@@ -1,6 +1,6 @@
 name: Release
 
-# CI calls this on ver/<minecraft version> branches after all its checks pass, and it publishes the next numbered build of that version.
+# Publishes the next numbered build of a version branch after all CI checks pass.
 on:
   workflow_call:
 
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # Commits that only touch docs publish nothing, and neither does rerunning an older commit.
+      # Commits that only touch docs publish nothing.
       - id: log
         run: |
           version="${GITHUB_REF_NAME#ver/}"
