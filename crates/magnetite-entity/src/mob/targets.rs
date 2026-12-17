@@ -522,6 +522,16 @@ impl<P> Entity<P> {
         self.owner_uuid().is_some() || self.mob().is_some_and(|m| m.x.owner.is_some())
     }
 
+    /// Marks an iron golem that a player built.
+    pub fn mark_player_made(&mut self) {
+        let at = ed::iron_golem::DATA_FLAGS_ID.index;
+        let flags = match self.meta.get(at) {
+            Some(MetaValue::Byte(b)) => *b,
+            _ => 0,
+        };
+        self.meta.set(at, MetaValue::Byte(flags | 1));
+    }
+
     // True for an iron golem a player built.
     fn golem_made_by_player(&self) -> bool {
         let at = ed::iron_golem::DATA_FLAGS_ID.index;

@@ -179,7 +179,8 @@ mod tests {
     fn each_type_has_its_own_ways() {
         let zombie = named("minecraft:zombie");
         assert_eq!(zombie.path_style, PathStyle::Ground);
-        assert!(zombie.floats && zombie.passes_doors && !zombie.opens_doors);
+        assert!(zombie.passes_doors && !zombie.opens_doors && !zombie.floats);
+        assert!(named("minecraft:creeper").floats);
         assert_eq!((zombie.path_costs[9], zombie.path_costs[0]), (8.0, -1.0));
         assert_eq!(named("minecraft:enderman").path_costs[9], -1.0);
         assert_eq!(named("minecraft:spider").path_style, PathStyle::Climb);

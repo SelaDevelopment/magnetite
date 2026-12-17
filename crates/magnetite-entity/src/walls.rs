@@ -3,7 +3,9 @@
 use crate::entity::Entity;
 use crate::math::{Aabb, Vec3, mth};
 use crate::physics::{self, BlockView, MoveResult};
+use magnetite_data::entity_data::living_entity::SLEEPING_POS_ID;
 use magnetite_data::{blocks, entity_facts};
+use magnetite_protocol::types::MetaValue;
 
 // Share of the width that the check around the eyes covers.
 const EYE_SHARE: f32 = 0.8;
@@ -37,9 +39,17 @@ impl<P> Entity<P> {
         (result, 0.0)
     }
 
-    /// True when a block that suffocates covers the eyes.
+    // True while it lies in a bed.
+    fn lies_in_bed(&self) -> bool {
+        matches!(
+            self.meta.get(SLEEPING_POS_ID.index),
+            Some(MetaValue::OptionalBlockPos(Some(_)))
+        )
+    }
+
+    /// True when a block that suffocates covers the eyes. Sleepers are safe.
     pub fn in_wall(&self, view: &impl BlockView, suffocates: impl Fn(u32) -> bool) -> bool {
-        if self.no_physics() {
+        if self.no_physics() || self.lies_in_bed() {
             return false;
         }
         let size = self.size();

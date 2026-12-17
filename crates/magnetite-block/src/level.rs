@@ -454,6 +454,8 @@ pub trait Level {
     fn loot_party(&self, _id: i32) -> Option<magnetite_entity::loot::KillerGear> {
         None
     }
+    /// Tells that a wither skull was placed.
+    fn skull_placed(&mut self, _pos: Pos) {}
     /// Turns the bad omen of a player into trial omen.
     fn trial_omen(&mut self, _player: i32) {}
     /// Living entities in a box with their uuids.

@@ -3,6 +3,7 @@
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, offset};
+use crate::pattern::Build;
 use crate::redstone::has_neighbor_signal;
 use crate::state::{self, flag, with, with_flag, with_int};
 use magnetite_nbt::{Compound, Tag};
@@ -603,6 +604,11 @@ impl Behaviour for Skull {
         let signal = has_neighbor_signal(level, pos);
         if signal != flag(state, "powered") {
             set_quiet(level, pos, with_flag(state, "powered", signal));
+        }
+    }
+    fn placed_by(&self, level: &mut dyn Level, state: u32, pos: Pos, _player: Option<i32>) {
+        if Build::Wither.is_head(state) {
+            level.skull_placed(pos);
         }
     }
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {

@@ -12,6 +12,7 @@ use crate::behaviour::{PlaceContext, behaviour};
 use crate::items::bucket::{self, Content};
 use crate::items::transform;
 use crate::level::{BeesOut, Dir, EntityUse, Level, Pos, center, flags, offset};
+use crate::pattern::Build;
 use crate::state::{self, default_of};
 use crate::update::set_block;
 use magnetite_data::blocks::{Fluid, fluid};
@@ -112,79 +113,18 @@ fn entity_type(item: &ItemStack) -> Option<&'static str> {
     }
 }
 
-// True when a block pattern of one aisle is found around a position.
-fn pattern_found(
-    level: &dyn Level,
-    origin: Pos,
-    rows: &[&str],
-    test: &dyn Fn(char, u32) -> bool,
-) -> bool {
-    let rows: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
-    let height = rows.len() as i32;
-    let width = rows[0].len() as i32;
-    let size = width.max(height);
-    for dx in 0..size {
-        for dy in 0..size {
-            for dz in 0..size {
-                let base = [origin[0] + dx, origin[1] + dy, origin[2] + dz];
-                for fwd in Dir::ALL {
-                    for up in Dir::ALL {
-                        if up == fwd || up == fwd.opposite() {
-                            continue;
-                        }
-                        let (f, u) = (fwd.step(), up.step());
-                        let r = [
-                            f[1] * u[2] - f[2] * u[1],
-                            f[2] * u[0] - f[0] * u[2],
-                            f[0] * u[1] - f[1] * u[0],
-                        ];
-                        let all = (0..width).all(|x| {
-                            (0..height).all(|y| {
-                                let p = [
-                                    base[0] - u[0] * y + r[0] * x,
-                                    base[1] - u[1] * y + r[1] * x,
-                                    base[2] - u[2] * y + r[2] * x,
-                                ];
-                                test(rows[y as usize][x as usize], level.block(p))
-                            })
-                        });
-                        if all {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
 // True when a carved pumpkin at a position would finish a golem.
 fn can_spawn_golem(level: &dyn Level, pos: Pos) -> bool {
-    let snow = |c: char, s: u32| c == ' ' || state::is(s, "minecraft:snow_block");
-    let iron = |c: char, s: u32| match c {
-        '#' => state::is(s, "minecraft:iron_block"),
-        '~' => state::is_air(s),
-        _ => true,
-    };
-    let copper = |c: char, s: u32| c == ' ' || crate::ticking::in_tag(s, "minecraft:copper");
-    pattern_found(level, pos, &[" ", "#", "#"], &snow)
-        || pattern_found(level, pos, &["~ ~", "###", "~#~"], &iron)
-        || pattern_found(level, pos, &[" ", "#"], &copper)
+    [Build::Snow, Build::Iron, Build::Copper]
+        .into_iter()
+        .any(|b| b.find_base(&|p| level.block(p), pos).is_some())
 }
 
 // True when a wither skull at a position would finish a wither.
 fn can_spawn_wither(level: &dyn Level, pos: Pos) -> bool {
-    let min_y = level.dim_type().min_y;
-    if pos[1] < min_y + 2 || level.rule("difficulty") == 0 {
-        return false;
-    }
-    let base = |c: char, s: u32| match c {
-        '#' => crate::ticking::in_tag(s, "minecraft:wither_summon_base_blocks"),
-        '~' => state::is_air(s),
-        _ => true,
-    };
-    pattern_found(level, pos, &["   ", "###", "~#~"], &base)
+    pos[1] >= level.dim_type().min_y + 2
+        && level.rule("difficulty") != 0
+        && Build::Wither.find_base(&|p| level.block(p), pos).is_some()
 }
 
 // Skull rotation for a dispenser facing.
@@ -935,6 +875,7 @@ fn spawn_wither(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> O
     one.count = 1;
     place_with_data(level, target, placed, &one, 3);
     crate::game_event(level, crate::GameEvent::BlockPlace, target, None, None);
+    level.skull_placed(target);
     shrink(me, slot);
     Outcome::Success
 }

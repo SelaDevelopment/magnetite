@@ -11,6 +11,7 @@ mod fire_hook_tests;
 pub mod items;
 mod level;
 pub mod loot;
+pub mod pattern;
 pub mod plugin;
 pub mod ray;
 pub mod redstone;

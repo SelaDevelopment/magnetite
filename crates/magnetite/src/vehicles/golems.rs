@@ -1,151 +1,131 @@
-// Snow golems, iron golems and withers built from blocks.
+// Golems and withers built from blocks.
 
 use crate::game::Game;
-use magnetite_block::flags;
+use magnetite_block::pattern::{Build, Found};
+use magnetite_block::{Level as _, flags, set_block, state, update_neighbors_at};
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::spawned;
-use magnetite_world::ChunkPos;
 
-fn name_at(game: &Game, p: [i32; 3]) -> &'static str {
-    let Some(cell) = game.chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4)) else {
-        return "";
-    };
-    // Safe because the commit phase runs while no stage touches chunks.
-    let c = unsafe { cell.get() };
-    magnetite_block::state::name(c.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize))
+/// Event of a block that breaks.
+const BREAKS: i32 = 2001;
+
+/// What comes alive and where.
+pub(crate) struct Birth {
+    /// The blocks it is built from.
+    pub build: Build,
+    /// Its type.
+    pub kind: &'static str,
+    /// Why it spawns.
+    pub reason: SpawnReason,
+    /// Block it stands in.
+    pub foot: [i32; 3],
+    /// Height above that block.
+    pub lift: f64,
+    /// How far players see it come alive.
+    pub range: f64,
 }
 
-fn is(game: &Game, p: [i32; 3], names: &[&str]) -> bool {
-    let n = name_at(game, p);
-    names.contains(&n)
-}
-
-fn clear(game: &mut Game, cells: &[[i32; 3]]) {
+/// Turns a build into a mob. Nothing happens when plugins refuse it.
+pub(crate) fn come_alive(
+    game: &mut Game,
+    birth: &Birth,
+    found: &Found,
+    shape: impl FnOnce(&mut Fresh),
+) -> Option<i32> {
+    let cells = birth.build.cells(found);
+    let [x, y, z] = birth.foot.map(f64::from);
+    let at = [x + 0.5, y + birth.lift, z + 0.5];
+    let fresh = game.constructed(birth.kind, at, birth.reason, &cells, |e| {
+        (e.yaw, e.pitch) = (0.0, 0.0);
+        (e.body_yaw, e.head_yaw) = (0.0, 0.0);
+        shape(e);
+    })?;
+    // The blocks break without telling their neighbours.
     game.with_level(|l| {
-        for &c in cells {
-            magnetite_block::set_block(l, c, 0, flags::ALL);
+        for &p in &cells {
+            let old = l.block(p);
+            if !state::is_air(old) {
+                set_block(l, p, 0, flags::CLIENTS);
+                l.level_event(BREAKS, p, old as i32);
+            }
         }
     });
+    let id = game.add_entity(spawned(fresh));
+    game.summoned_near(id, birth.range);
+    game.with_level(|l| {
+        for &p in &cells {
+            update_neighbors_at(l, p, 0);
+        }
+    });
+    Some(id)
 }
-
-fn off(p: [i32; 3], d: [i32; 3], k: i32) -> [i32; 3] {
-    [p[0] + d[0] * k, p[1] + d[1] * k, p[2] + d[2] * k]
-}
-
-const AXES: [[i32; 3]; 2] = [[1, 0, 0], [0, 0, 1]];
 
 fn try_pumpkin(game: &mut Game, pos: [i32; 3]) {
-    let down = |k: i32| off(pos, [0, -1, 0], k);
-    if is(game, down(1), &["minecraft:snow_block"]) && is(game, down(2), &["minecraft:snow_block"])
-    {
-        let cells = [pos, down(1), down(2)];
-        let at = [
-            pos[0] as f64 + 0.5,
-            pos[1] as f64 - 1.95,
-            pos[2] as f64 + 0.5,
-        ];
-        let why = SpawnReason::BuildSnowman;
-        if let Some(e) = game.constructed("minecraft:snow_golem", at, why, &cells, |_| {}) {
-            clear(game, &cells);
-            let id = game.add_entity(spawned(e));
-            game.summoned_near(id, 5.0);
-        }
+    if let Some(found) = Build::Snow.find(&|p| game.bs(p), pos) {
+        let birth = Birth {
+            build: Build::Snow,
+            kind: "minecraft:snow_golem",
+            reason: SpawnReason::BuildSnowman,
+            foot: found.at(0, 2),
+            lift: 0.05,
+            range: 5.0,
+        };
+        come_alive(game, &birth, &found, |_| {});
         return;
     }
-    let iron = ["minecraft:iron_block"];
-    for axis in AXES {
-        let arms = [off(down(1), axis, -1), off(down(1), axis, 1)];
-        let corners = [off(pos, axis, -1), off(pos, axis, 1)];
-        let low = [off(down(2), axis, -1), off(down(2), axis, 1)];
-        let ok = is(game, down(1), &iron)
-            && is(game, down(2), &iron)
-            && arms.iter().all(|&a| is(game, a, &iron))
-            && corners
-                .iter()
-                .chain(low.iter())
-                .all(|&a| is(game, a, &["minecraft:air"]));
-        if ok {
-            let mut cells = vec![pos, down(1), down(2)];
-            cells.extend(arms);
-            let mut pattern = cells.clone();
-            pattern.extend(corners.iter().chain(&low));
-            let at = [
-                pos[0] as f64 + 0.5,
-                pos[1] as f64 - 2.95,
-                pos[2] as f64 + 0.5,
-            ];
-            let why = SpawnReason::BuildIronGolem;
-            if let Some(e) = game.constructed("minecraft:iron_golem", at, why, &pattern, |_| {}) {
-                clear(game, &cells);
-                let id = game.add_entity(spawned(e));
-                game.summoned_near(id, 5.0);
-            }
-            return;
-        }
+    if let Some(found) = Build::Iron.find(&|p| game.bs(p), pos) {
+        let birth = Birth {
+            build: Build::Iron,
+            kind: "minecraft:iron_golem",
+            reason: SpawnReason::BuildIronGolem,
+            foot: found.at(1, 2),
+            lift: 0.05,
+            range: 5.0,
+        };
+        come_alive(game, &birth, &found, |e| e.mark_player_made());
+        return;
     }
     crate::mob_gear::try_copper_golem(game, pos);
 }
 
-fn is_skull(game: &Game, p: [i32; 3]) -> bool {
-    is(
-        game,
-        p,
-        &[
-            "minecraft:wither_skeleton_skull",
-            "minecraft:wither_skeleton_wall_skull",
-        ],
-    )
-}
-
-fn try_wither(game: &mut Game, pos: [i32; 3]) {
-    let base = ["minecraft:soul_sand", "minecraft:soul_soil"];
-    for axis in AXES {
-        for shift in -1..=1 {
-            let c = off(pos, axis, -shift);
-            let down = |k: i32| off(c, [0, -1, 0], k);
-            let heads = [off(c, axis, -1), c, off(c, axis, 1)];
-            let arms = [off(down(1), axis, -1), down(1), off(down(1), axis, 1)];
-            let low = [off(down(2), axis, -1), off(down(2), axis, 1)];
-            let ok = heads.iter().all(|&h| is_skull(game, h))
-                && arms.iter().all(|&a| is(game, a, &base))
-                && is(game, down(2), &base)
-                && low.iter().all(|&a| is(game, a, &["minecraft:air"]));
-            if ok {
-                let mut cells: Vec<[i32; 3]> = heads.to_vec();
-                cells.extend(arms);
-                cells.push(down(2));
-                let mut pattern = cells.clone();
-                pattern.extend(low);
-                let at = [
-                    c[0] as f64 + 0.5,
-                    down(2)[1] as f64 + 0.55,
-                    c[2] as f64 + 0.5,
-                ];
-                let why = SpawnReason::BuildWither;
-                let wither = game.constructed("minecraft:wither", at, why, &pattern, |e| {
-                    e.yaw = if axis[0] != 0 { 0.0 } else { 90.0 };
-                    e.charge_wither();
-                });
-                if let Some(e) = wither {
-                    clear(game, &cells);
-                    let id = game.add_entity(spawned(e));
-                    game.summoned_near(id, 50.0);
-                }
-                return;
-            }
-        }
+/// Turns a build into a wither once its last skull is placed.
+pub(crate) fn skull_placed(game: &mut Game, pos: [i32; 3]) {
+    if !Build::Wither.is_head(game.bs(pos)) || crate::survival::rules::difficulty() == 0 {
+        return;
     }
+    let Some(found) = Build::Wither.find(&|p| game.bs(p), pos) else {
+        return;
+    };
+    let birth = Birth {
+        build: Build::Wither,
+        kind: "minecraft:wither",
+        reason: SpawnReason::BuildWither,
+        foot: found.at(1, 2),
+        lift: 0.55,
+        range: 50.0,
+    };
+    let yaw = if found.forwards.axis() == "x" {
+        0.0
+    } else {
+        90.0
+    };
+    come_alive(game, &birth, &found, |e| {
+        (e.yaw, e.body_yaw) = (yaw, yaw);
+        e.charge_wither();
+    });
 }
 
-/// Checks changed positions for a placed pumpkin or wither skull completing a pattern.
+/// Looks for golems around changed blocks that now hold a pumpkin.
 pub(crate) fn scan(game: &mut Game, changed: &[magnetite_light::BlockChange]) {
     for ch in changed {
-        match name_at(game, ch.pos) {
-            "minecraft:carved_pumpkin" | "minecraft:jack_o_lantern" => try_pumpkin(game, ch.pos),
-            "minecraft:wither_skeleton_skull" | "minecraft:wither_skeleton_wall_skull" => {
-                try_wither(game, ch.pos);
-            }
-            _ => {}
+        let now = game.bs(ch.pos);
+        if Build::Iron.is_head(now) && state::name(ch.old) != state::name(now) {
+            try_pumpkin(game, ch.pos);
         }
     }
 }
+
+#[cfg(test)]
+#[path = "golem_tests.rs"]
+mod tests;

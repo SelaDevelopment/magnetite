@@ -276,11 +276,19 @@ fn publish(game: &mut Game, id: i32) {
     }
 }
 
+// How many entities carry an entity.
+fn carriers(game: &Game, id: i32) -> usize {
+    let below = |&id: &i32| peek(game, id)?.vehicle;
+    std::iter::successors(below(&id), below).count()
+}
+
 /// Per tick work.
 pub(crate) fn tick(game: &mut Game) {
     super::spin::tick(game);
     crate::dispense_entity::tick_fuses(game);
-    let ids: Vec<i32> = game.ridden.keys().copied().collect();
+    let mut ids: Vec<i32> = game.ridden.keys().copied().collect();
+    // A stack of riders is placed from the ground up.
+    ids.sort_by_cached_key(|&id| (carriers(game, id), id));
     for vid in ids {
         let Some(v) = peek(game, vid) else {
             release_all(game, vid);

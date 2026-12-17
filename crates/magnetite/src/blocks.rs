@@ -203,6 +203,8 @@ pub(crate) struct BlockOut {
     pub bee_releases: Vec<(Pos, BeesOut)>,
     /// Advancement triggers for a player or the players near a point.
     pub triggers: Vec<BlockTrigger>,
+    /// Wither skulls that were placed.
+    pub skulls: Vec<Pos>,
     /// Players whose bad omen a trial spawner turned into trial omen.
     pub omens: Vec<i32>,
     /// Entities block code discarded.
@@ -260,6 +262,7 @@ impl BlockOut {
             && self.bee_releases.is_empty()
             && self.awards.is_empty()
             && self.triggers.is_empty()
+            && self.skulls.is_empty()
             && self.omens.is_empty()
             && self.neighbor_updates.is_empty()
             && self.discards.is_empty()
@@ -926,6 +929,10 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         unsafe { self.entities?.get_shared(id) }.map(crate::cmd_host::killer_gear)
     }
 
+    fn skull_placed(&mut self, pos: Pos) {
+        self.out.skulls.push(pos);
+    }
+
     fn trial_omen(&mut self, player: i32) {
         if !self.out.omens.contains(&player) {
             self.out.omens.push(player);
@@ -1384,6 +1391,9 @@ impl Game {
         self.apply_entity_edits(&out);
         for t in out.triggers {
             self.block_trigger(t);
+        }
+        for pos in out.skulls {
+            crate::vehicles::golems::skull_placed(self, pos);
         }
         for id in out.omens {
             crate::survival::effects::trial_omen(self, id);

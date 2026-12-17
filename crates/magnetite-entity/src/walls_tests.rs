@@ -85,6 +85,22 @@ fn eyes_in_stone_choke() {
 }
 
 #[test]
+fn sleepers_do_not_choke() {
+    use magnetite_protocol::types::{BlockPos, MetaValue};
+    let mut world = TestWorld::default();
+    world.blocks.insert([0, 1, 0], stone());
+    let mut cow = mob("cow", Vec3::new(0.5, 0.0, 0.5));
+    let solid = |s| blocks::is_solid(s);
+    assert!(cow.in_wall(&world, solid));
+    let bed = magnetite_data::entity_data::living_entity::SLEEPING_POS_ID.index;
+    let at = BlockPos { x: 0, y: 0, z: 0 };
+    cow.meta.set(bed, MetaValue::OptionalBlockPos(Some(at)));
+    assert!(!cow.in_wall(&world, solid));
+    cow.meta.set(bed, MetaValue::OptionalBlockPos(None));
+    assert!(cow.in_wall(&world, solid));
+}
+
+#[test]
 fn a_mob_in_stone_gets_hurt() {
     let mut world = TestWorld::default();
     for y in 0..3 {

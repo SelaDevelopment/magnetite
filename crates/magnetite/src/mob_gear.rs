@@ -1,7 +1,9 @@
 // Mob gear and riding rules of happy ghasts, wolves and copper golems.
 
 use crate::game::Game;
+use crate::vehicles::golems::{Birth, come_alive};
 use magnetite_block::Level as _;
+use magnetite_block::pattern::Build;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Effect, Vec3};
@@ -412,43 +414,27 @@ fn copper_stage(name: &str) -> Option<(u8, bool)> {
 
 /// A carved pumpkin on a copper block builds a copper golem on a new copper chest.
 pub(crate) fn try_copper_golem(game: &mut Game, pos: [i32; 3]) -> bool {
-    let below = [pos[0], pos[1] - 1, pos[2]];
-    let (top, base) = (game.bs(pos), game.bs(below));
-    let Some((stage, waxed)) = copper_stage(magnetite_block::state::name(base)) else {
+    let Some(found) = Build::Copper.find(&|p| game.bs(p), pos) else {
         return false;
     };
-    if !magnetite_block::items::stack::block_in_tag(
-        "minecraft:copper",
-        magnetite_block::state::block_id(base),
-    ) {
-        return false;
-    }
+    let (head, below) = (found.at(0, 0), found.at(0, 1));
+    let (top, base) = (game.bs(head), game.bs(below));
+    let (stage, waxed) = copper_stage(magnetite_block::state::name(base)).unwrap_or((0, false));
     let facing = magnetite_block::state::prop(top, "facing").unwrap_or("north");
-    let at = [
-        f64::from(pos[0]) + 0.5,
-        f64::from(pos[1]) + 0.05,
-        f64::from(pos[2]) + 0.5,
-    ];
-    let why = SpawnReason::BuildCopperGolem;
-    let fresh = game.constructed("minecraft:copper_golem", at, why, &[pos, below], |e| {
-        e.yaw = 0.0;
-        e.head_yaw = 0.0;
-        e.body_yaw = 0.0;
+    let birth = Birth {
+        build: Build::Copper,
+        kind: "minecraft:copper_golem",
+        reason: SpawnReason::BuildCopperGolem,
+        foot: head,
+        lift: 0.05,
+        range: 5.0,
+    };
+    let golem = come_alive(game, &birth, &found, |e| {
         e.set_golem_weather(i32::from(stage));
     });
-    let Some(fresh) = fresh else {
+    if golem.is_none() {
         return false;
-    };
-    // The pattern blocks go without neighbour updates and with break particles.
-    game.with_level(|l| {
-        for (p, s) in [(pos, top), (below, base)] {
-            magnetite_block::set_block(l, p, 0, magnetite_block::flags::CLIENTS);
-            l.level_event(2001, p, s as i32);
-        }
-    });
-    let id = game.add_entity(magnetite_entity::spawned(fresh));
-    game.summoned_near(id, 5.0);
-    let golem = Some(id);
+    }
     let stages = ["", "exposed_", "weathered_", "oxidized_"];
     let chest = format!(
         "{}{}copper_chest",
@@ -456,9 +442,6 @@ pub(crate) fn try_copper_golem(game: &mut Game, pos: [i32; 3]) -> bool {
         stages[usize::from(stage)]
     );
     game.with_level(|l| {
-        for p in [pos, below] {
-            magnetite_block::update_neighbors_at(l, p, 0);
-        }
         if let Some(s) = magnetite_data::blocks::default_state(&chest) {
             // The chest joins a free copper chest beside it.
             let dir =
