@@ -42,6 +42,7 @@ pub(crate) mod sub {
     pub const SOFTWARE: i32 = 27;
     pub const BOOTSTRAP: i32 = 28;
     pub const CHANNELS: i32 = 29;
+    pub const WORLD_DATA: i32 = 30;
 }
 
 /// Server settings of a settings write.
@@ -352,6 +353,7 @@ impl GameHost {
                         .set_channels(names.split('\0').filter(|n| !n.is_empty()));
                 }
             }
+            sub::WORLD_DATA => self.world_data(r, w)?,
             sub::SETTINGS => {
                 let (setting, value) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
                 self.set_setting(setting, value)?;

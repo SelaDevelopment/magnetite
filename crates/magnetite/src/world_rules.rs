@@ -2,12 +2,12 @@
 
 use crate::dimension::{OVERWORLD, name};
 use crate::game::Game;
-use crate::storage::{FileWriter, read_file};
+use crate::storage::FileWriter;
 use crate::worlds::{folder_of_key, unwrap, wrap};
 use magnetite_command::rules::{GameRules, RULES, Value, id as rule};
 use magnetite_command::server::changed;
 use magnetite_command::{Difficulty, WorldState};
-use magnetite_nbt::{Compound, Tag};
+use magnetite_nbt::Tag;
 use magnetite_net::Link;
 use magnetite_protocol::packets::play::{ChangeDifficulty, EntityEvent, GameEvent};
 use std::path::{Path, PathBuf};
@@ -21,11 +21,6 @@ const LIMITED_CRAFTING: u8 = 12;
 
 fn file(root: &Path, key: &str, name: &str) -> PathBuf {
     root.join(folder_of_key(key)).join("data").join(name)
-}
-
-/// The rules the overworld keeps in its own folder.
-pub(crate) fn own_rules(root: &Path, key: &str) -> Option<Compound> {
-    unwrap(read_file(&file(root, key, "minecraft/game_rules.dat")))
 }
 
 // The difficulty a world saved and whether it is locked.

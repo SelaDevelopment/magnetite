@@ -32,7 +32,7 @@ Read [how tiles work](architecture/lattice.md) and [which thread runs a plugin](
 5. Run start.bat on Windows or bash start.sh on Linux. The first start stops until you accept the Minecraft EULA in eula.txt.
 6. If players join through Velocity or BungeeCord, set the mode and the secret in magnetite.toml. See [Proxies](getting-started.md#proxies).
 
-Paper worlds open without conversion. A world from an older Minecraft version may need an upgrade first. See [Older worlds](architecture/storage.md#older-worlds).
+Paper worlds open without conversion and keep their seed, settings, unique ids and the data plugins stored on them. A world from an older Minecraft version may need an upgrade first. See [Older worlds](architecture/storage.md#older-worlds).
 
 ## What stays behind
 

@@ -3,6 +3,7 @@ package dev.magnetite.bridge.world;
 import dev.magnetite.bridge.Wire;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldType;
@@ -10,7 +11,7 @@ import org.bukkit.WorldType;
 /** One world as Rust describes it in the world list and world create host calls. */
 public record WorldRecord(int id, String name, NamespacedKey key, World.Environment environment, boolean loaded,
         int minY, int height, int logicalHeight, int seaLevel, long seed, boolean structures, boolean hardcore,
-        WorldType type, String folder, int flags) {
+        WorldType type, String folder, int flags, UUID uid) {
 
     /** The world has sky light. */
     public static final int FLAG_SKYLIGHT = 1;
@@ -56,9 +57,10 @@ public record WorldRecord(int id, String name, NamespacedKey key, World.Environm
         WorldType type = WorldType.getByName(r.text());
         String folder = r.text();
         int flags = r.i32();
+        UUID uid = new UUID(r.i64(), r.i64());
         return new WorldRecord(id, name, key != null ? key : NamespacedKey.minecraft("overworld"), env, loaded, minY,
                 height, logical, sea, seed, structures, hardcore, type != null ? type : WorldType.NORMAL, folder,
-                flags);
+                flags, uid);
     }
 
     /** Reads every record of a world list. */

@@ -253,6 +253,8 @@ pub(crate) struct GameHost {
     pub shared_menus: crate::shared_slots::SharedMenus,
     /// The saves of players.
     pub saves: OnceLock<crate::storage::SavedPlayers>,
+    /// The files of the worlds.
+    pub world_files: OnceLock<crate::world_identity::WorldFiles>,
     /// The maps of the server.
     pub maps: OnceLock<crate::maps::Maps>,
     /// The last scoreboard changes plugins asked for with their number.
@@ -373,6 +375,7 @@ impl GameHost {
             positions: RwLock::default(),
             shared_menus: Default::default(),
             saves: OnceLock::new(),
+            world_files: OnceLock::new(),
             maps: OnceLock::new(),
             board_news: Default::default(),
             pending: Mutex::default(),

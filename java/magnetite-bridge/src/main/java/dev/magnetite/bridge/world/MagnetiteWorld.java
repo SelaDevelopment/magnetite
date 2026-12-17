@@ -36,6 +36,7 @@ import io.papermc.paper.world.MoonPhase;
 import io.papermc.paper.world.WorldClock;
 import io.papermc.paper.world.WorldClocks;
 import io.papermc.paper.world.chunk.ChunkGenerationState;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -58,10 +59,12 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.logging.Level;
 import org.bukkit.BlockChangeDelegate;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -137,16 +140,23 @@ public final class MagnetiteWorld extends CraftWorld {
     /** Name of the only world. */
     public static final String NAME = "world";
 
+    private static final int WORLD_DATA = 30;
+    private static final int DATA_ID = 0;
+    private static final int DATA_VALUES = 1;
+    private static final int DATA_SET = 2;
+
     private final int id;
     private final String name;
     private final Environment environment;
-    private final UUID uid;
+    private volatile UUID uid;
     private final NamespacedKey key;
     private final Supplier<? extends Iterable<? extends Player>> players;
     private final ServerConfig config;
     private final LongSupplier ticks;
     private final Map<String, Object> gameRules = new ConcurrentHashMap<>();
     private final MagnetitePersistentDataContainer pdc = new MagnetitePersistentDataContainer();
+    private final AtomicBoolean valuesChanged = new AtomicBoolean();
+    private volatile boolean valuesRead;
     private final WorldMetadata metadata = new WorldMetadata();
     private volatile long timeOffset;
     private volatile Difficulty difficulty;
@@ -187,7 +197,7 @@ public final class MagnetiteWorld extends CraftWorld {
         this.name = name;
         this.key = key;
         this.environment = environment;
-        this.uid = UUID.nameUUIDFromBytes(("magnetite:" + name).getBytes(StandardCharsets.UTF_8));
+        this.uid = nameId(name);
         this.players = players;
         this.config = config;
         this.ticks = ticks;
@@ -224,6 +234,26 @@ public final class MagnetiteWorld extends CraftWorld {
     /** Takes the shape and settings Rust reports for this world. */
     public void apply(WorldRecord r) {
         record = r;
+        uid = r.uid();
+    }
+
+    /** The id of a world that never saved one. */
+    public static UUID nameId(String name) {
+        return UUID.nameUUIDFromBytes(("magnetite:" + name).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The id a world has or will have. */
+    public static UUID savedId(NamespacedKey key, String name) {
+        if (!HostCall.available()) {
+            return nameId(name);
+        }
+        byte[] ask = new Wire.Writer().i32(WORLD_DATA).i32(DATA_ID).text(key.toString()).text(name).toBytes();
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, ask);
+        if (!r.ok()) {
+            return nameId(name);
+        }
+        Wire.Reader in = new Wire.Reader(r.data());
+        return new UUID(in.i64(), in.i64());
     }
 
     private boolean flag(int flag, boolean fallback) {
@@ -2625,7 +2655,43 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public PersistentDataContainer getPersistentDataContainer() {
+        readValues();
         return pdc;
+    }
+
+    // Reads the data plugins stored on the world on first use.
+    private void readValues() {
+        if (valuesRead) {
+            return;
+        }
+        synchronized (pdc) {
+            if (valuesRead) {
+                return;
+            }
+            if (HostCall.available()) {
+                byte[] ask = new Wire.Writer().i32(WORLD_DATA).i32(DATA_VALUES).i32(id).toBytes();
+                HostCall.Result r = HostCall.call(HostCall.SERVER, 0, ask);
+                byte[] saved = r.ok() ? new Wire.Reader(r.data()).bytes() : new byte[0];
+                try {
+                    if (saved.length > 0) {
+                        pdc.readFromBytes(saved, true);
+                    }
+                } catch (IOException e) {
+                    Bukkit.getLogger().log(Level.WARNING, "Could not read the plugin data of " + name, e);
+                }
+            }
+            pdc.onChange(() -> valuesChanged.set(true));
+            valuesRead = true;
+        }
+    }
+
+    /** Saves the data plugins stored on the world when it changed. */
+    public void saveValues() {
+        if (valuesChanged.getAndSet(false) && HostCall.available()) {
+            byte[] bytes = pdc.serializeToBytes();
+            HostCall.call(HostCall.SERVER, 0,
+                    new Wire.Writer().i32(WORLD_DATA).i32(DATA_SET).i32(id).bytes(bytes).toBytes());
+        }
     }
 
     @Override

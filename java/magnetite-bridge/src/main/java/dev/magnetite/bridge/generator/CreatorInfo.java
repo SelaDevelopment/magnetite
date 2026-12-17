@@ -1,6 +1,6 @@
 package dev.magnetite.bridge.generator;
 
-import java.nio.charset.StandardCharsets;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.Set;
 import java.util.UUID;
 import org.bukkit.FeatureFlag;
@@ -11,12 +11,13 @@ import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.WorldInfo;
 
 /** What a world will be before it exists. */
-public record CreatorInfo(String name, NamespacedKey key, World.Environment environment, long seed)
+public record CreatorInfo(String name, NamespacedKey key, World.Environment environment, long seed, UUID uid)
         implements WorldInfo {
 
     /** Describes the world a creator makes. */
     public static CreatorInfo of(WorldCreator creator) {
-        return new CreatorInfo(creator.name(), creator.key(), creator.environment(), creator.seed());
+        return new CreatorInfo(creator.name(), creator.key(), creator.environment(), creator.seed(),
+                MagnetiteWorld.savedId(creator.key(), creator.name()));
     }
 
     @Override
@@ -26,7 +27,7 @@ public record CreatorInfo(String name, NamespacedKey key, World.Environment envi
 
     @Override
     public UUID getUID() {
-        return UUID.nameUUIDFromBytes(("magnetite:" + name).getBytes(StandardCharsets.UTF_8));
+        return uid;
     }
 
     @Override

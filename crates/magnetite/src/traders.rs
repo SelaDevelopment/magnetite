@@ -39,12 +39,12 @@ fn data_file(root: &Path, dim: u8) -> PathBuf {
 impl TraderSpawner {
     fn load(&mut self, root: &Path, dim: u8) {
         self.loaded = true;
-        let old = root.join("data/wandering_trader.dat");
-        let file = crate::storage::read_file(&data_file(root, dim)).or_else(|| {
-            (dim == OVERWORLD)
-                .then(|| crate::storage::read_file(&old))
-                .flatten()
-        });
+        let mut places = vec![data_file(root, dim)];
+        if dim == OVERWORLD {
+            places.push(root.join("data/minecraft/wandering_trader.dat"));
+            places.push(root.join("data/wandering_trader.dat"));
+        }
+        let file = places.iter().find_map(|p| crate::storage::read_file(p));
         let Some(data) = file.and_then(|c| c.get("data").and_then(Tag::as_compound).cloned())
         else {
             return;

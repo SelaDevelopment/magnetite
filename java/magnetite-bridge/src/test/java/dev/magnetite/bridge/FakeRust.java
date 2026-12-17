@@ -193,6 +193,7 @@ final class FakeRust {
     // Channels clients listed before the join and those the server announced last.
     static final Map<Integer, String> LISTED = new ConcurrentHashMap<>();
     static volatile String announced = "";
+    static final Map<Integer, byte[]> WORLD_VALUES = new ConcurrentHashMap<>();
     static final List<byte[]> ORDERS = new CopyOnWriteArrayList<>();
     static final List<byte[]> SCOREBOARD_OPS = new CopyOnWriteArrayList<>();
     static final List<Ops> SCOREBOARD_SENT = new CopyOnWriteArrayList<>();
@@ -676,6 +677,9 @@ final class FakeRust {
             announced = request.text();
             return 0;
         }
+        if (sub == 30) {
+            return worldData(request, out, capacity);
+        }
         if (sub != 23) {
             return Abi.UNSUPPORTED;
         }
@@ -687,6 +691,21 @@ final class FakeRust {
         }
         BOARD_WORK.add(new Ops(mode, Arrays.copyOfRange(all, 8, all.length)));
         return 0;
+    }
+
+    // The data plugins stored on worlds.
+    private static int worldData(Wire.Reader request, MemorySegment out, int capacity) {
+        int action = request.i32();
+        if (action == 0) {
+            return Abi.UNSUPPORTED;
+        }
+        int world = request.i32();
+        if (action == 2) {
+            WORLD_VALUES.put(world, request.bytes());
+            return 0;
+        }
+        byte[] saved = WORLD_VALUES.getOrDefault(world, new byte[0]);
+        return fill(out, capacity, new Wire.Writer().bytes(saved).toBytes());
     }
 
     static int accountListEdit(int list, int op, MemorySegment record, int length) {
