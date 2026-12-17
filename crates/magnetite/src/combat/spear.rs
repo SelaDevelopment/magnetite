@@ -167,7 +167,19 @@ pub(crate) fn hits_along(a: &Arena<'_>, e: &GameEntity, r: &Reach) -> Vec<i32> {
     let search = Aabb::new(from - Vec3::new(m, m, m), from + Vec3::new(m, m, m))
         .expand_towards(to - from)
         .inflate(1.0, 1.0, 1.0);
+    let margin = f64::from(r.margin);
+    let meets = |b: &Aabb| b.intersects(&search) && crosses(a, (from, to), b, margin);
     let mut out = Vec::new();
+    let mut parts = Vec::new();
+    a.dragons.touching(e.dim, &search, &mut parts);
+    for n in parts {
+        let (whole, _) = a.dragons.owner(n.id);
+        // Safe because only the attacker is borrowed mutably and this is another entity.
+        let dragon = unsafe { a.entities.get_shared(whole) }.filter(|_| (a.ours)(whole));
+        if dragon.is_some_and(|d| can_hit(a, e, d)) && meets(&n.bbox()) {
+            out.push(n.id);
+        }
+    }
     for id in (a.near)(&search) {
         if id == e.id || !(a.ours)(id) {
             continue;
@@ -176,40 +188,36 @@ pub(crate) fn hits_along(a: &Arena<'_>, e: &GameEntity, r: &Reach) -> Vec<i32> {
         let Some(t) = (unsafe { a.entities.get_shared(id) }) else {
             continue;
         };
-        if !can_hit(a, e, t) {
-            continue;
-        }
-        let b = t.bbox();
-        if !b.intersects(&search) {
-            continue;
-        }
-        if contains(&b, from) || clip_box(from, to, &b).is_some() {
-            out.push(id);
-            continue;
-        }
-        let margin = f64::from(r.margin);
-        if margin <= 0.0 {
-            continue;
-        }
-        let wide = b.inflate(margin, margin, margin);
-        let Some(t0) = clip_box(from, to, &wide) else {
-            continue;
-        };
-        let outside = from + (to - from) * t0;
-        let center = Vec3::new(
-            (b.min.x + b.max.x) / 2.0,
-            (b.min.y + b.max.y) / 2.0,
-            (b.min.z + b.max.z) / 2.0,
-        );
-        let toward = match clip_blocks(&Blocks(a.blocks), outside, center) {
-            Some(t) => outside + (center - outside) * t,
-            None => center,
-        };
-        if clip_box(outside, toward, &b).is_some() {
+        if !t.is_dragon() && can_hit(a, e, t) && meets(&t.bbox()) {
             out.push(id);
         }
     }
     out
+}
+
+// True when a stab along a line meets a box or passes close to it.
+fn crosses(a: &Arena<'_>, (from, to): (Vec3, Vec3), b: &Aabb, margin: f64) -> bool {
+    if contains(b, from) || clip_box(from, to, b).is_some() {
+        return true;
+    }
+    if margin <= 0.0 {
+        return false;
+    }
+    let wide = b.inflate(margin, margin, margin);
+    let Some(t0) = clip_box(from, to, &wide) else {
+        return false;
+    };
+    let outside = from + (to - from) * t0;
+    let center = Vec3::new(
+        (b.min.x + b.max.x) / 2.0,
+        (b.min.y + b.max.y) / 2.0,
+        (b.min.z + b.max.z) / 2.0,
+    );
+    let toward = match clip_blocks(&Blocks(a.blocks), outside, center) {
+        Some(t) => outside + (center - outside) * t,
+        None => center,
+    };
+    clip_box(outside, toward, b).is_some()
 }
 
 /// What a stab may do to its target.
@@ -235,11 +243,12 @@ pub(crate) fn stab_attack(
     s: Stab,
     fx: &mut Vec<Effect>,
 ) -> bool {
-    if target == p.id || !(a.ours)(target) {
+    let (whole, part) = a.dragons.owner(target);
+    if whole == p.id || !(a.ours)(whole) {
         return false;
     }
     // Safe because the target is ours and is not the attacker.
-    let Some(victim) = (unsafe { a.entities.get_unchecked(target) }) else {
+    let Some(victim) = (unsafe { a.entities.get_unchecked(whole) }) else {
         return false;
     };
     if victim.kind.name == "minecraft:interaction" {
@@ -247,8 +256,8 @@ pub(crate) fn stab_attack(
         crate::relations::note_interaction(victim, "attack", p.uuid, time);
         return false;
     }
-    let done = stab_victim(a, p, victim, s, fx);
-    if let Some(pubs) = a.entities.published(target) {
+    let done = stab_victim(a, p, (victim, part), s, fx);
+    if let Some(pubs) = a.entities.published(whole) {
         pubs.publish(&victim.pub_state());
     }
     done
@@ -258,11 +267,11 @@ pub(crate) fn stab_attack(
 fn stab_victim(
     a: &Arena<'_>,
     p: &mut GameEntity,
-    victim: &mut GameEntity,
+    (victim, part): (&mut GameEntity, Option<u8>),
     s: Stab,
     fx: &mut Vec<Effect>,
 ) -> bool {
-    let target = victim.id;
+    let target = part.map_or(victim.id, |k| victim.id + 1 + i32::from(k));
     let weapon = match weapon::player_index(p, s.slot) {
         Some(i) => p
             .player()
@@ -273,7 +282,8 @@ fn stab_victim(
     // Enchanted damage and knockback read the main hand.
     let main = super::main_hand(p);
     let mut rng = Rng::new(victim.rng.next_long() as u64);
-    let src = weapon::damage_source(&weapon, p);
+    let mut src = weapon::damage_source(&weapon, p);
+    src.note.part = part;
     let me = super::loot_of(p);
     let them = super::loot_of(victim);
     let melee = super::melee_attack(&src, &me);
@@ -298,7 +308,7 @@ fn stab_victim(
     let total = if s.damages { base + magic } else { 0.0 };
     let old_health = attack::health_of(victim);
     let old_vel = victim.vel;
-    let living = attack::is_living(victim);
+    let living = part.is_none() && attack::is_living(victim);
     let hurt = s.damages
         && super::allies::can_harm(a, p, victim)
         && attack::hurt_victim((a.entities, a.tick), (p, &me), victim, src, total, fx).0;
@@ -306,7 +316,11 @@ fn stab_victim(
         let kb = attack::attribute(p, "attack_knockback") as f32;
         let kb = enchant_fx::modify_value("knockback", &main, ctx, kb, &mut rng) / 2.0;
         for power in [0.4, kb] {
-            attack::extra_knockback(p, victim, power, living);
+            if part.is_none() {
+                attack::extra_knockback(p, victim, power, living);
+            } else if power > 0.0 {
+                attack::slow_down(p);
+            }
             if victim.is_player() {
                 victim.vel = old_vel;
             }
@@ -326,7 +340,9 @@ fn stab_victim(
     super::note_victim(p, living.then_some(target), a.tick);
     let held = (&weapon, s.slot, hurt, false);
     attack::item_attack(a, p, victim, held, (&them, &melee), &mut rng, fx);
-    attack::hearts(p, victim, &src, old_health, fx);
+    if part.is_none() {
+        attack::hearts(p, victim, &src, old_health, fx);
+    }
     crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
     true
 }
@@ -480,6 +496,8 @@ pub(crate) fn charge_tick(
     let mut affected = false;
     let now = a.tick;
     for id in hits_along(a, p, &reach(p, held)) {
+        // A charge counts a dragon as one.
+        let (id, _) = a.dragons.owner(id);
         let recent = crate::survival::state(p).is_some_and(|st| {
             st.melee
                 .stabbed
@@ -562,6 +580,7 @@ fn charge_hits(game: &mut Game, mob: i32, used: i32) -> Vec<(i32, Stab)> {
             near: &near,
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
+            dragons: &game.dragons,
         };
         // Safe because the commit phase runs alone and entities are only read here.
         let Some(e) = unsafe { game.entities.get_shared(mob) }.filter(|e| e.is_alive()) else {
@@ -585,6 +604,7 @@ fn charge_hits(game: &mut Game, mob: i32, used: i32) -> Vec<(i32, Stab)> {
             .or_else(|| e.kind.attribute("attack_damage"))
             .unwrap_or(0.0) as f32;
         for id in hits_along(&arena, e, &reach(e, &held)) {
+            let (id, _) = game.dragons.owner(id);
             let recent = charge
                 .stabbed
                 .iter()

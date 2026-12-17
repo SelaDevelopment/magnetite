@@ -23,6 +23,8 @@ mod creaking;
 mod cube;
 mod cure;
 pub mod dolphin;
+mod dragon;
+mod dragon_phases;
 mod drowned;
 pub mod equip;
 pub mod feed;
@@ -82,7 +84,13 @@ mod wet;
 pub mod wolf_armor;
 
 pub use bee::BeeState;
-pub use boss::{Boss, BossBar, Phase};
+pub use boss::{Boss, BossBar};
+pub use dragon::{
+    DEATH_EVENT, Dragon, DragonTouch, DragonView, FIRST_WORTH, FightFacts, PART_KIND, PARTS, Prey,
+    block_in, part_box, part_size,
+};
+pub(crate) use dragon::{breath_cloud, harm};
+pub use dragon_phases::{Phase, first_phases};
 pub use mount::{HORSES, MountUse, is_mount};
 pub use mount_inv::MOUNTS;
 pub use offspring::{Cradle, breed_child, panda_gene};
@@ -441,8 +449,10 @@ pub fn new_mob(
     };
     m.x.attack = attr("attack_damage", 2.0) as f32;
     m.x.behaviour = kinds::Behaviour::new(short, pos, &mut rng);
-    if species == Species::Boss {
-        m.x.boss = Some(Box::new(Boss::new()));
+    match short {
+        "wither" => m.x.boss = Some(Box::new(Boss::new())),
+        "ender_dragon" => m.x.dragon = Some(Box::new(Dragon::new())),
+        _ => {}
     }
     m.x.fly_mode = match species {
         Species::Flyer if short != "bat" => 1,
@@ -845,7 +855,7 @@ impl<P> Entity<P> {
                 m.hurt_by_player_time -= 1;
             }
         }
-        if self.m().is_dead_or_dying() && !self.is_dragon() {
+        if self.m().is_dead_or_dying() {
             self.tick_death(fx);
         } else {
             self.tick_life(level, tick, fx);
@@ -879,10 +889,16 @@ impl<P> Entity<P> {
         if !self.removed && self.hops() {
             self.cube_touch(level, fx);
         }
-        self.tick_body_rotation();
+        if !self.is_dragon() {
+            self.tick_body_rotation();
+        }
     }
 
     fn tick_death(&mut self, fx: &mut Vec<Effect>) {
+        if self.is_dragon() {
+            self.dragon_death_tick(fx);
+            return;
+        }
         if self.creaking_tearing_down() {
             self.creaking_twitch_tick(fx);
             return;
@@ -896,6 +912,10 @@ impl<P> Entity<P> {
     }
 
     fn ai_step(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+        // The dragon moves in a step of its own.
+        if self.is_dragon() {
+            return;
+        }
         {
             let m = self.m();
             if m.no_jump_delay > 0 {
@@ -908,15 +928,7 @@ impl<P> Entity<P> {
             if v.y.abs() < 0.003 { 0.0 } else { v.y },
             if v.z.abs() < 0.003 { 0.0 } else { v.z },
         );
-        if self.m().is_dead_or_dying() {
-            if self.is_dragon() {
-                self.boss_ai(level, tick, fx);
-            }
-            let m = self.m();
-            m.jumping = false;
-            m.xxa = 0.0;
-            m.zza = 0.0;
-        } else if self.immobile() {
+        if self.m().is_dead_or_dying() || self.immobile() {
             let m = self.m();
             m.jumping = false;
             m.xxa = 0.0;
@@ -927,9 +939,6 @@ impl<P> Entity<P> {
         if self.vehicle.is_some() {
             // A rider is carried by its vehicle.
             self.vel = Vec3::ZERO;
-            return;
-        }
-        if self.is_dragon() {
             return;
         }
         if self.stands_still() {
@@ -1011,7 +1020,7 @@ impl<P> Entity<P> {
     fn server_ai_step(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.m().no_action_time += 1;
         if self.m().species == Species::Boss {
-            self.boss_ai(level, level.tick(), fx);
+            self.wither_ai(level, fx);
             return;
         }
         if self.m().x.play_dead > 0 {

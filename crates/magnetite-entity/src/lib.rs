@@ -222,6 +222,17 @@ pub struct Store<T> {
 // Safe because slot data is only touched under the entity chunk lease and state is atomic.
 unsafe impl<T: Send> Sync for Store<T> {}
 
+/// Takes the next network id of a counter for an entity of a kind.
+pub fn take_id(counter: &AtomicI32, kind: &str) -> i32 {
+    // Clients number the parts of a dragon after the dragon.
+    let parts = if kind.trim_start_matches("minecraft:") == "ender_dragon" {
+        mob::PARTS as i32
+    } else {
+        0
+    };
+    counter.fetch_add(1 + parts, Ordering::Relaxed)
+}
+
 impl<T> Default for Store<T> {
     fn default() -> Self {
         Self {
@@ -238,6 +249,11 @@ impl<T> Store<T> {
     /// Reserves a fresh network id.
     pub fn reserve_id(&self) -> i32 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Reserves the network id of a new entity of a kind.
+    pub fn reserve_for(&self, kind: &str) -> i32 {
+        take_id(&self.next_id, kind)
     }
 
     /// The id counter.

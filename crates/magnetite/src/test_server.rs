@@ -217,6 +217,7 @@ pub(crate) fn on_tile(
         pois: &g.dims.cur.pois,
         scoreboard: &g.world.cmd.scoreboard,
         host: &g.host,
+        dragons: &g.dragons,
     };
     let tiles = g.lattice.colorize([tile]);
     g.lattice

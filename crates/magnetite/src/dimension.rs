@@ -1758,6 +1758,7 @@ impl Game {
                     pois: &self.dims.cur.pois,
                     scoreboard: &self.world.cmd.scoreboard,
                     host: &self.host,
+                    dragons: &self.dragons,
                 };
                 // Native plugins see this world in their tile context, events and tasks.
                 let native = self.native.clone();
@@ -1786,6 +1787,7 @@ impl Game {
                     pois: &self.dims.cur.pois,
                     scoreboard: &self.world.cmd.scoreboard,
                     host: &self.host,
+                    dragons: &self.dragons,
                 };
                 let native = self.native.clone();
                 let serve = self.bridge.is_some().then_some(&self.lending);
@@ -1809,6 +1811,7 @@ impl Game {
             self.apply_tile_work();
             self.entity_block_hooks();
             self.block_effects();
+            self.dragons_tick();
             self.portal_tick();
             self.end_tick();
             crate::raids::tick(self);

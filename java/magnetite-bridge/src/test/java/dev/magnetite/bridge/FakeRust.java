@@ -577,6 +577,9 @@ final class FakeRust {
     /** Answers the ops that read and write containers. */
     static volatile BiFunction<Integer, Wire.Reader, byte[]> containers = (op, request) -> null;
 
+    /** Answers the ops that read mobs. */
+    static volatile BiFunction<Integer, Wire.Reader, byte[]> mobs = (op, request) -> null;
+
     static int playerMenu(int id, int op, MemorySegment data, int length) {
         MENU_OPS.add(new Object[] {id, op, bytes(data, length)});
         return 0;
@@ -600,6 +603,10 @@ final class FakeRust {
         }
         if (op == HostCall.BLOCK_ITEMS || op == HostCall.BLOCK_SLOT_SET || op == HostCall.THING_ITEMS) {
             byte[] answer = containers.apply(op, request);
+            return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
+        }
+        if (op == HostCall.MOB_GET || op == HostCall.MOB_STATE) {
+            byte[] answer = mobs.apply(op, request);
             return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
         }
         if (op == HostCall.TABLE && request.i32() == 1) {

@@ -327,6 +327,9 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) -> bool {
+        if self.is_dragon() {
+            return self.hurt_dragon(src, amount, tick, fx);
+        }
         match &mut self.body {
             Body::Player(_) => {
                 fx.push(Effect::HurtPlayer {
@@ -390,15 +393,10 @@ impl<P> Entity<P> {
     // Damage of a hit before anything else counts.
     fn raw_damage(&mut self, amount: f32) -> f32 {
         let amount = self.armadillo_damage(amount);
-        let amount = if amount.is_finite() {
+        if amount.is_finite() {
             amount.max(0.0)
         } else {
             f32::MAX
-        };
-        if self.is_dragon() {
-            self.dragon_damage(amount)
-        } else {
-            amount
         }
     }
 
@@ -413,7 +411,7 @@ impl<P> Entity<P> {
         } else {
             0.75
         };
-        let armored = !src.is("minecraft:bypasses_armor") && !self.is_dragon();
+        let armored = !src.is("minecraft:bypasses_armor");
         let plating = armored.then(|| {
             let (armor, toughness) = self.armor_stats();
             let (scale, shift) = self.weapon_armor(src);
@@ -464,7 +462,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn hurt_mob(
+    pub(super) fn hurt_mob(
         &mut self,
         src: &DamageSource,
         amount: f32,
@@ -579,7 +577,8 @@ impl<P> Entity<P> {
             if !src.is("minecraft:no_impact") {
                 self.sync_velocity = true;
             }
-            if !src.is("minecraft:no_knockback") && self.m().species != super::Species::Boss {
+            let stands = self.dragon().is_some_and(|d| d.phase().sits());
+            if !src.is("minecraft:no_knockback") && !stands {
                 let (xd, zd) = src
                     .source_pos
                     .map_or((0.0, 0.0), |p| (p.x - self.pos.x, p.z - self.pos.z));
@@ -697,19 +696,20 @@ impl<P> Entity<P> {
             drops: true,
             message: None,
         };
-        if self.is_dragon() {
-            if loud {
-                self.cry(Voice::Death, fx);
-            }
-            fx.push(Effect::Killed(Box::new(kill)));
-            self.dragon_dies();
-            return true;
-        }
         self.m().dead = true;
-        let Some(estate) = self.last_will(src, loud, fx) else {
+        let Some(mut estate) = self.last_will(src, loud, fx) else {
             self.m().dead = false;
             return false;
         };
+        if self.is_dragon() {
+            // The experience comes out while it bursts.
+            self.m().dead = false;
+            self.dragon_dies(std::mem::take(&mut estate.xp));
+            estate.worth = 0;
+            if let Some(hooks) = crate::entity::hurt_hooks().filter(|_| self.is_alive()) {
+                (hooks.death)(&self.hurt_facts(), src);
+            }
+        }
         self.sniffer_died();
         self.villager_died(fx);
         // A zombie may infect a villager.
@@ -759,8 +759,13 @@ impl<P> Entity<P> {
         // Babies of ageable mobs drop no loot.
         let ageable_baby = baby && super::nbt::saves_age(self.kind.name);
         let loot = !ageable_baby && !no_drops;
+        let dragon = self.is_dragon();
         let gives_xp = self.gives_xp();
-        let worth = self.base_xp();
+        let worth = if dragon {
+            self.dragon_worth()
+        } else {
+            self.base_xp()
+        };
         // The mob itself is the this parameter.
         let this = self.loot_entity();
         // The killer brings itself.
@@ -810,7 +815,7 @@ impl<P> Entity<P> {
         }
         // A chest and its items always drop.
         self.mount_loot(&mut drops);
-        let xp = if by_player && gives_xp && !no_drops {
+        let xp = if dragon || by_player && gives_xp && !no_drops {
             worth
         } else {
             0
@@ -884,6 +889,15 @@ impl<P> Entity<P> {
     /// Kills the entity like the kill command.
     pub fn kill(&mut self, tick: u64, fx: &mut Vec<Effect>) {
         match &self.body {
+            Body::Mob(_) if self.is_dragon() => {
+                if !self.removed
+                    && self
+                        .last_will(&DamageSource::generic_kill(), false, fx)
+                        .is_some()
+                {
+                    self.dragon_gone(fx);
+                }
+            }
             Body::Mob(_) => {
                 self.hurt(&DamageSource::generic_kill(), f32::MAX, tick, fx);
             }

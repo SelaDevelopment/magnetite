@@ -6,7 +6,6 @@ use crate::host_ops::Pending;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::projectile_hooks::Named;
 use magnetite_entity::{Gone, entity_hooks, spawned, unspawned};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 static HOST: OnceLock<Arc<GameHost>> = OnceLock::new();
@@ -44,7 +43,7 @@ fn show_on(
         for e in list {
             let mut e = spawned(e);
             if e.id <= 0 {
-                e.id = host.entity_ids.fetch_add(1, Ordering::Relaxed);
+                e.id = magnetite_entity::take_id(&host.entity_ids, e.kind.name);
             }
             e.dim = dim;
             // Plugins see the gear a mob spawns with.

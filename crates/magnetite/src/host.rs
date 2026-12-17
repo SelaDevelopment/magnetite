@@ -265,6 +265,8 @@ pub(crate) struct GameHost {
     pub lists: Arc<Mutex<Lists>>,
     /// The entity id counter.
     pub entity_ids: Arc<AtomicI32>,
+    /// Ids of the ender dragons.
+    pub(crate) dragon_ids: Mutex<Vec<i32>>,
     /// The running bridge.
     pub bridge: OnceLock<Bridge>,
     /// Most players the server takes.
@@ -369,6 +371,7 @@ impl GameHost {
             errors: AtomicUsize::new(0),
             lists,
             entity_ids,
+            dragon_ids: Mutex::default(),
             bridge: OnceLock::new(),
             max_players: AtomicUsize::new(0),
             enforce_whitelist: AtomicBool::new(false),

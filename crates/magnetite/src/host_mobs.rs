@@ -360,12 +360,26 @@ impl crate::host::GameHost {
                 known.ok_or(-1)?
             }
         };
-        if let Some(live) = self.live_mob(id) {
-            live.ok_or(-1)?.write(w);
+        // A part of a dragon names the dragon as its target.
+        if let Some(dragon) = self.dragon_of(id) {
+            let rec = MobRec {
+                id,
+                kind: "magnetite:dragon_part".into(),
+                target: dragon,
+                ..self.mob_record(dragon).ok_or(-1)?
+            };
+            rec.write(w);
             return Ok(());
         }
-        self.ops.lock().mobs.get(id).ok_or(-1)?.write(w);
+        self.mob_record(id).ok_or(-1)?.write(w);
         Ok(())
+    }
+
+    fn mob_record(&self, id: i32) -> Option<MobRec> {
+        match self.live_mob(id) {
+            Some(live) => live,
+            None => self.ops.lock().mobs.get(id).cloned(),
+        }
     }
 
     /// Queues one write.

@@ -8,8 +8,8 @@ use magnetite_data::block_data::explosion_resistance;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::{
-    Aabb, BlockView, DamageSource, Effect, Explosion, ExplosionInteraction, Rng, Vec3, clip_blocks,
-    mth, sound_id,
+    Aabb, BlockView, DamageSource, Effect, Explosion, ExplosionInteraction, Ext, Rng, Vec3,
+    clip_blocks, mth, sound_id,
 };
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
@@ -161,6 +161,86 @@ fn particle(name: &str) -> Particle {
     }
 }
 
+/// What an explosion does to the blocks it reached.
+pub(crate) mod outcome {
+    /// Every block drops.
+    pub const DESTROY: i32 = 1;
+    /// Some blocks drop nothing.
+    pub const DECAY: i32 = 2;
+    /// Buttons, doors and candles react.
+    pub const TRIGGER: i32 = 3;
+}
+
+/// The yield and the blocks plugins left of an explosion.
+pub(crate) fn event_answer(v: &magnetite_jvm::events::Verdict) -> Option<(f32, Vec<[i32; 3]>)> {
+    let mut r = v.reader();
+    let (bits, n) = (r.long()?, r.int()?);
+    let blocks = (0..n.clamp(0, 1 << 20))
+        .filter_map(|_| Some([r.int()?, r.int()?, r.int()?]))
+        .collect();
+    Some((f64::from_bits(bits as u64) as f32, blocks))
+}
+
+/// What an explosion leaves alone.
+struct Spares {
+    /// Items and fixtures.
+    fixtures: bool,
+    /// Vehicles.
+    vehicles: bool,
+    /// It went off in water and keeps what hangs.
+    wet: bool,
+}
+
+impl Spares {
+    fn keeps(&self, e: &crate::game::GameEntity) -> bool {
+        match e.kind.name {
+            "minecraft:item" => self.fixtures,
+            "minecraft:armor_stand" => self.fixtures || e.shared_flag(5),
+            "minecraft:item_frame"
+            | "minecraft:glow_item_frame"
+            | "minecraft:painting"
+            | "minecraft:leash_knot" => self.fixtures || self.wet,
+            "minecraft:warden" => e.warden_hidden(),
+            _ => self.vehicles && matches!(e.ext(), Some(Ext::Boat(_) | Ext::Cart(_))),
+        }
+    }
+}
+
+// Things that stay where they are whatever pushes them.
+fn stays(e: &crate::game::GameEntity) -> bool {
+    matches!(
+        e.kind.name,
+        "minecraft:end_crystal"
+            | "minecraft:item_frame"
+            | "minecraft:glow_item_frame"
+            | "minecraft:painting"
+            | "minecraft:leash_knot"
+            | "minecraft:marker"
+            | "minecraft:interaction"
+            | "minecraft:area_effect_cloud"
+            | "minecraft:ominous_item_spawner"
+            | "minecraft:evoker_fangs"
+            | "minecraft:lightning_bolt"
+            | "minecraft:fishing_bobber"
+            | "minecraft:block_display"
+            | "minecraft:item_display"
+            | "minecraft:text_display"
+    )
+}
+
+/// A push a client applies to the entity it moves.
+struct Knock {
+    player: i32,
+    entity: i32,
+    push: Vec3,
+}
+
+// Damage of an explosion at a share of its range.
+fn blast_damage(dist: f64, seen: f64, diameter: f64) -> f32 {
+    let damage = (1.0 - dist) * seen;
+    ((damage * damage + damage) / 2.0 * 7.0 * diameter + 1.0) as f32
+}
+
 impl Game {
     /// Carries out an explosion on the whole world with the tick thread.
     pub(crate) fn explode(&mut self, ex: Explosion) {
@@ -169,7 +249,7 @@ impl Game {
 
     /// An explosion whose rays treat one cell as water.
     pub(crate) fn explode_shielded(&mut self, ex: Explosion, shield: Option<[i32; 3]>) {
-        self.explode_checked(ex, shield, false);
+        self.explode_checked(ex, shield, true);
     }
 
     /// Carries out an explosion. A spared source takes no damage or push.
@@ -241,31 +321,56 @@ impl Game {
                 return false;
             }
         }
-        let mut keep_chance = if decay { 1.0 / radius } else { 1.0 };
-        if ex.breaks_blocks
-            && let Some(v) = self.explode_event(&ex, &blocks_out, keep_chance)
-        {
-            if v.cancelled() {
-                return false;
-            }
-            let mut r = v.reader();
-            if let (Some(bits), Some(n)) = (r.long(), r.int()) {
-                keep_chance = f64::from_bits(bits as u64) as f32;
-                blocks_out = (0..n.clamp(0, 1 << 20))
-                    .filter_map(|_| Some([r.int()?, r.int()?, r.int()?]))
-                    .collect();
-            }
-        }
-        let knock = self.hurt_by_explosion(&ex, spare_source);
+        // Entities feel the blast before plugins may keep the blocks.
+        self.hurt_by_explosion(&ex, spare_source);
         // Vanilla shuffles the broken blocks so drop positions vary.
         for i in (1..blocks_out.len()).rev() {
             let j = rng.next_int(i as i32 + 1) as usize;
             blocks_out.swap(i, j);
         }
         let count = blocks_out.len();
+        let (mut keep_chance, result) = if decay {
+            (1.0 / radius, outcome::DECAY)
+        } else {
+            (1.0, outcome::DESTROY)
+        };
+        if ex.breaks_blocks {
+            let Some(left) = self.ask_blocks(&ex, blocks_out, keep_chance, result) else {
+                return false;
+            };
+            (keep_chance, blocks_out) = left;
+        }
         self.blow_blocks(&ex, &blocks_out, keep_chance, tnt_chains);
-        self.send_explosion(&ex, count, knock);
+        self.send_explosion(&ex, count);
         true
+    }
+
+    /// Lets plugins change what an explosion breaks. None when they cancel it.
+    pub(crate) fn ask_blocks(
+        &self,
+        ex: &Explosion,
+        cells: Vec<[i32; 3]>,
+        keep: f32,
+        result: i32,
+    ) -> Option<(f32, Vec<[i32; 3]>)> {
+        if !crate::plugin_events::listening(magnetite_jvm::events::EXPLODE) {
+            return Some((keep, cells));
+        }
+        let air = |p: &[i32; 3]| blocks::is_air_state(self.bs(*p));
+        let (empty, mut full): (Vec<_>, Vec<_>) = cells.into_iter().partition(air);
+        let Some(v) = self.explode_event(ex, &full, keep, result) else {
+            full.extend(empty);
+            return Some((keep, full));
+        };
+        if v.cancelled() {
+            return None;
+        }
+        let (keep, mut left) = event_answer(&v).unwrap_or((keep, full.clone()));
+        // Fire only spreads into the air when plugins kept the list.
+        if left == full {
+            left.extend(empty);
+        }
+        Some((keep, left))
     }
 
     /// Breaks and lights blocks an explosion reached in shuffled order.
@@ -287,7 +392,7 @@ impl Game {
                 .and_then(|id| self.entities.get(id))
                 .map(|e| e.uuid.as_u128());
             // The direct source lights the fires.
-            let igniter = ex.source.and_then(|id| {
+            let igniter = ex.direct_source().and_then(|id| {
                 let e = self.entities.get(id)?;
                 Some((id, e.kind.name, [e.pos.x, e.pos.y, e.pos.z]))
             });
@@ -380,20 +485,44 @@ impl Game {
     }
 
     // Offers the block list of an explosion to plugins.
-    fn explode_event(
+    pub(crate) fn explode_event(
         &self,
         ex: &Explosion,
         blocks: &[[i32; 3]],
         keep_chance: f32,
+        result: i32,
+    ) -> Option<magnetite_jvm::events::Verdict> {
+        let bomb = ex.direct_source().and_then(|id| {
+            // Safe because only the Server thread runs and the event reads the bomb alone.
+            unsafe { self.entities.get_unchecked(id) }
+        });
+        let Some(e) = bomb else {
+            return self.tell_explosion(ex, None, blocks, (keep_chance, result));
+        };
+        let who = Some((e.id, e.kind.name, e.pos));
+        let ask = || self.tell_explosion(ex, who, blocks, (keep_chance, result));
+        if e.is_player() {
+            return ask();
+        }
+        // Plugins still see a bomb that goes away with the blast.
+        let gone = std::mem::replace(&mut e.removed, false);
+        let answer = magnetite_entity::lend(e, ask);
+        e.removed = gone;
+        answer
+    }
+
+    fn tell_explosion(
+        &self,
+        ex: &Explosion,
+        bomb: Option<(i32, &str, Vec3)>,
+        blocks: &[[i32; 3]],
+        (keep_chance, result): (f32, i32),
     ) -> Option<magnetite_jvm::events::Verdict> {
         crate::plugin_events::fire(magnetite_jvm::events::EXPLODE, |w| {
-            let kind = ex
-                .source
-                .and_then(|id| self.ent(id))
-                .map_or("", |e| e.kind.name);
-            w.int(i32::from(self.dims.active));
-            w.int(ex.source.unwrap_or(-1)).str(kind);
-            for c in ex.pos.to_array() {
+            let (id, kind, at) = bomb.unwrap_or((-1, "", ex.pos));
+            w.int(i32::from(self.dims.active)).int(id).str(kind);
+            // A bomb stands where it blew up and a block is at the center.
+            for c in at.to_array() {
                 w.double(c);
             }
             w.double(f64::from(ex.power));
@@ -403,11 +532,12 @@ impl Game {
                 w.int(p[0]).int(p[1]).int(p[2]);
             }
             w.int(ex.block.map_or(-1, |(_, state)| state as i32));
+            w.int(result);
         })
     }
 
     // Damages and pushes entities.
-    fn hurt_by_explosion(&mut self, ex: &Explosion, spare_source: bool) -> Vec<(i32, Vec3)> {
+    fn hurt_by_explosion(&mut self, ex: &Explosion, spare_source: bool) {
         let diameter = ex.power as f64 * 2.0;
         let area =
             Aabb::new(ex.pos, ex.pos).inflate(diameter + 1.0, diameter + 1.0, diameter + 1.0);
@@ -431,16 +561,19 @@ impl Game {
         }
         let dealers = crate::plugin_events::dealers(&self.entities, &src);
         let tick = self.tick;
+        let spares = self.spares(ex);
+        let bomb = ex.direct_source();
+        let friends = self.blast_friends(bomb, &ids);
         let mut players = Vec::new();
         let mut fx: Vec<Effect> = Vec::new();
         for id in ids {
-            if spare_source && ex.source == Some(id) {
+            if spare_source && bomb == Some(id) {
                 continue;
             }
             let Some(e) = self.entities.get_mut(id) else {
                 continue;
             };
-            if e.removed || matches!(e.body, magnetite_entity::Body::Thing(_)) {
+            if e.removed || spares.keeps(e) {
                 continue;
             }
             let b = e.bbox();
@@ -448,23 +581,27 @@ impl Game {
             if dist > 1.0 || !b.intersects(&area) {
                 continue;
             }
-            let eye = Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z);
-            let dir = eye - ex.pos;
-            let len = dir.length();
-            if len == 0.0 {
-                continue;
-            }
-            let dir = Vec3::new(dir.x / len, dir.y / len, dir.z / len);
+            let eye = if e.kind.name == "minecraft:tnt" {
+                e.pos
+            } else {
+                Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z)
+            };
+            let dir = (eye - ex.pos).normalize();
             let seen = seen_percent(&Reader(&self.chunks), ex.pos, &b) as f64;
-            let damage = (1.0 - dist) * seen;
-            let amount = ((damage * damage + damage) / 2.0 * 7.0 * diameter + 1.0) as f32;
+            let amount = blast_damage(dist, seen, diameter);
             let is_player = e.is_player();
-            let creative = e.player().is_some_and(|p| p.creative);
-            if !creative {
+            // Only the parts of a dragon feel the blast.
+            let hurts = !e.player().is_some_and(|p| p.creative) && !e.is_dragon();
+            if hurts && !friends.contains(&id) {
                 let dealers = dealers.clone();
-                crate::plugin_events::with_dealers(dealers, || {
-                    e.hurt(&src, amount, tick, &mut fx);
+                let refused = crate::plugin_events::hit_refused(|| {
+                    crate::plugin_events::with_dealers(dealers, || {
+                        e.hurt(&src, amount, tick, &mut fx);
+                    });
                 });
+                if refused {
+                    continue;
+                }
             }
             // Blast protection and other modifiers count.
             let resist = match &e.body {
@@ -476,28 +613,46 @@ impl Game {
                     .map_or(0.0, |(_, v)| v),
                 _ => 0.0,
             };
-            let power = damage * (1.0 - resist);
+            if e.removed {
+                continue;
+            }
+            let power = (1.0 - dist) * seen * (1.0 - resist);
             let push = dir * power;
-            // Passengers stay in their seat.
-            let pushed = e.vehicle.is_none();
-            let why = Push::new(ex.source, "EXPLOSION");
-            let asks = pushed && power > 0.0 && !creative;
-            let push = if asks {
+            // Passengers stay in their seat and flying builders in the air.
+            let pushed = e.vehicle.is_none() && !stays(e) && !crate::wind::creative_flying(e);
+            let why = Push::new(ex.source.or(bomb), "EXPLOSION");
+            let push = if pushed && e.kind.is_living() {
                 entity_hooks::push(e, why, power, push).unwrap_or(Vec3::ZERO)
             } else {
                 push
             };
             if is_player {
-                if !creative {
-                    if pushed {
-                        players.push((id, push));
-                    }
-                    crate::advancements::explosion_hit(e, ex.source);
+                if pushed {
+                    players.push(Knock {
+                        player: id,
+                        entity: id,
+                        push,
+                    });
                 }
+                crate::advancements::explosion_hit(e, ex.source);
+            } else if let Some(pilot) = e.passengers.first().filter(|_| e.boat_driven()) {
+                players.push(Knock {
+                    player: *pilot,
+                    entity: id,
+                    push,
+                });
             } else if pushed && power > 0.0 {
                 e.vel = e.vel + push;
                 e.needs_sync = true;
                 e.sync_velocity = true;
+            }
+            // Whoever caused the blast owns the projectiles it turned around.
+            if crate::wind::redirectable(e)
+                && let Some(t) = e.thing_mut()
+            {
+                t.owner = ex.source;
+                t.owner_uuid = None;
+                t.owner_is_player = ex.by_player;
             }
             let state = e.pub_state();
             if let Some(p) = self.entities.published(id) {
@@ -505,17 +660,64 @@ impl Game {
             }
         }
         self.apply_effects(fx);
-        players
+        for k in players {
+            if let Some(v) = self.views.get(&k.player) {
+                v.link.send(&add_motion(k.entity, k.push));
+            }
+        }
+        self.blast_dragons(ex, &area, src);
     }
 
-    // Sends knockback to the players it hits.
-    fn send_explosion(&mut self, ex: &Explosion, count: usize, knock: Vec<(i32, Vec3)>) {
+    fn spares(&self, ex: &Explosion) -> Spares {
+        let grief = self.world_info().rules.is_none_or(|r| r.mob_griefing);
+        let by_mob = self
+            .explosion_cause(ex)
+            .and_then(|id| self.ent(id))
+            .is_some_and(|e| e.mob().is_some());
+        let bomb = ex.direct_source().and_then(|id| self.ent(id));
+        Spares {
+            fixtures: !grief && !ex.breaks_blocks,
+            vehicles: by_mob && !grief,
+            wet: bomb.is_some_and(|e| e.in_water),
+        }
+    }
+
+    // Entities the team of a bomb protects.
+    fn blast_friends(&self, bomb: Option<i32>, ids: &[i32]) -> Vec<i32> {
+        let teams = &self.world.cmd.scoreboard;
+        let Some(bomb) = bomb.and_then(|id| self.ent(id)) else {
+            return Vec::new();
+        };
+        if teams.team_of(&crate::names::holder(bomb)).is_none() {
+            return Vec::new();
+        }
+        let safe = |id: &&i32| {
+            self.ent(**id)
+                .is_some_and(|e| !crate::combat::teams_allow(teams, bomb, e))
+        };
+        ids.iter().filter(safe).copied().collect()
+    }
+
+    // Every part of a dragon takes the blast on its own.
+    fn blast_dragons(&mut self, ex: &Explosion, area: &Aabb, src: DamageSource) {
+        let diameter = f64::from(ex.power) * 2.0;
+        let mut parts = Vec::new();
+        self.dragons.touching(self.dims.active, area, &mut parts);
+        for n in parts {
+            let dist = n.pos.distance_sqr(ex.pos).sqrt() / diameter;
+            if dist > 1.0 {
+                continue;
+            }
+            let seen = seen_percent(&Reader(&self.chunks), ex.pos, &n.bbox());
+            self.hurt_entity(n.id, src, blast_damage(dist, f64::from(seen), diameter));
+        }
+    }
+
+    // Shows the explosion to the players around it.
+    fn send_explosion(&mut self, ex: &Explosion, count: usize) {
         let small = ex.power < 2.0 || !ex.breaks_blocks;
         let sound = sound_id("minecraft:entity.generic.explode").unwrap_or(0);
         for (id, v) in self.world_views() {
-            if let Some((_, k)) = knock.iter().find(|(i, _)| i == id) {
-                v.link.send(&add_motion(*id, *k));
-            }
             let Some(p) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
             };
@@ -616,3 +818,7 @@ mod tests {
         assert!(deep.iter().any(|b| b[1] < 0));
     }
 }
+
+#[cfg(test)]
+#[path = "explosion_tests.rs"]
+mod explosion_tests;

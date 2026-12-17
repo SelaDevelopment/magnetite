@@ -95,6 +95,21 @@ pub(super) fn take(game: &mut Game, target: i32, src: DamageSource, amount: f32)
     hurt
 }
 
+/// An entity hurts another with its body.
+pub(crate) fn body_hit(game: &mut Game, by: i32, target: i32, amount: f32) {
+    let Some(pos) = game.entities.get(by).map(|e| e.pos) else {
+        return;
+    };
+    let Some(seed) = game.entities.get_mut(target).map(|t| t.rng.next_long()) else {
+        return;
+    };
+    let src = DamageSource::mob_attack(by, pos);
+    take(game, target, src, amount);
+    if let Some(sides) = Sides::of(game, target, &src, by) {
+        sides.after(game, None, &mut Rng::new(seed as u64));
+    }
+}
+
 /// Hurts the target.
 pub(crate) fn item_hit(game: &mut Game, h: ItemHit) {
     let ItemHit {
@@ -104,11 +119,12 @@ pub(crate) fn item_hit(game: &mut Game, h: ItemHit) {
         direct,
         item,
     } = h;
-    let Some(t) = game.entities.get_mut(target).filter(|t| !t.removed) else {
+    let (whole, part) = game.dragons.owner(target);
+    let Some(t) = game.entities.get_mut(whole).filter(|t| !t.removed) else {
         return;
     };
     let mut rng = Rng::new(t.rng.next_long() as u64);
-    let living = attack::is_living(t);
+    let living = part.is_none() && attack::is_living(t);
     if take(game, target, src, amount)
         && living
         && let Some(sides) = Sides::of(game, target, &src, direct)

@@ -17,14 +17,15 @@ const ARROW_HIT_PLAYER: u8 = 6;
 
 /// Lets the target take the hit.
 pub(crate) fn strike(game: &mut Game, s: Strike) {
-    let Some(t) = game.entities.get_mut(s.target).filter(|t| !t.removed) else {
+    let (whole, part) = game.dragons.owner(s.target);
+    let Some(t) = game.entities.get_mut(whole).filter(|t| !t.removed) else {
         return;
     };
     let mut rng = Rng::new(t.rng.next_long() as u64);
-    let living = attack::is_living(t);
+    let living = part.is_none() && attack::is_living(t);
     let enderman = t.kind.name == "minecraft:enderman";
     let fire = fire_ticks(t);
-    let Some(sides) = Sides::of(game, s.target, &s.src, s.arrow) else {
+    let Some(sides) = Sides::of(game, whole, &s.src, s.arrow) else {
         return;
     };
     let mut modified = |component: &str, value: f32| match s.weapon.as_deref() {

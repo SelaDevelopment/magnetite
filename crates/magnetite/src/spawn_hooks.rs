@@ -3,6 +3,7 @@
 use crate::game::GameEntity;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
+use magnetite_entity::mob_hooks::dragon_phase_listening;
 use magnetite_entity::projectile_hooks as hooks;
 use magnetite_entity::{Ext, spawned, unspawned, vehicle_events};
 use std::cell::Cell;
@@ -73,7 +74,7 @@ fn listening(event: Event) -> bool {
         Event::Launch => hooks::launch_listening(),
         Event::Vehicle => vehicle_events::listening(),
         Event::Bolt => crate::world_events::lightning_listening(),
-        Event::Spawn => crate::plugin_events::spawn_listening(),
+        Event::Spawn => crate::plugin_events::spawn_listening() || dragon_phase_listening(),
     }
 }
 

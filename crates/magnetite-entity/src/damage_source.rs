@@ -24,6 +24,8 @@ pub struct HitNote {
     pub pierces: bool,
     /// The hit pushes players even without damage.
     pub pushes: bool,
+    /// The part of the dragon that was hit.
+    pub part: Option<u8>,
 }
 
 /// Bukkit causes that a damage type alone does not tell.

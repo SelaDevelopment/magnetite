@@ -29,6 +29,7 @@ pub(super) fn with_arena(
             near: &near,
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
+            dragons: &game.dragons,
         };
         // Safe because the test runs alone and the work never borrows the player twice.
         let p = unsafe { game.entities.get_unchecked(id) }.expect("player");

@@ -429,6 +429,9 @@ fn a_creeper_is_lit_and_charged_only_when_allowed() {
 fn plugins_change_and_stop_the_phases_of_the_dragon() {
     use super::Phase;
     let mut e = mob("ender_dragon");
+    let phase = |e: &Entity<_>| e.dragon().unwrap().phase();
+    assert_eq!(phase(&e), Phase::Hover);
+    e.set_phase(Phase::Hold);
     fake::listen();
     e.set_phase(Phase::Hold);
     assert!(kinds().is_empty(), "the same phase is no change");
@@ -439,18 +442,45 @@ fn plugins_change_and_stop_the_phases_of_the_dragon() {
         p.int(Phase::Charging as i32);
     });
     e.set_phase(Phase::Landing);
-    assert_eq!(e.boss().phase, Phase::Charging);
+    assert_eq!(phase(&e), Phase::Charging);
     fake::clear_answers();
     refuse(ids::DRAGON_PHASE);
     e.set_phase(Phase::Landing);
-    assert_eq!(e.boss().phase, Phase::Charging);
-    e.dragon_dies();
-    assert!(!e.m().dead, "it lives on without its last phase");
+    assert_eq!(phase(&e), Phase::Charging);
+    e.dragon_dies(0);
+    assert!(e.is_alive(), "it lives on without its last phase");
     fake::fired();
     fake::clear_answers();
-    for id in 0..10 {
+    for id in 0..11 {
         assert_eq!(Phase::of(id).map(|p| p as i32), Some(id));
     }
+}
+
+#[test]
+fn a_new_dragon_tells_the_phases_it_starts_with() {
+    use super::{Phase, first_phases};
+    fake::listen();
+    let new = || {
+        let kind = magnetite_data::entities::by_name("ender_dragon").unwrap();
+        new_mob(1, kind, Vec3::new(0.5, 80.0, 0.5), Rng::new(3)).unwrap()
+    };
+    let mut e = new();
+    e.enter_phase(Phase::Hold);
+    let e = first_phases(e, 2).expect("the dragon");
+    assert_eq!(e.dragon().unwrap().phase(), Phase::Hold);
+    let told = |fired: Vec<(u16, Vec<u8>)>| -> Vec<[i32; 2]> {
+        let mine = fired.iter().filter(|f| f.0 == ids::DRAGON_PHASE);
+        mine.map(|f| {
+            let tail = &f.1[f.1.len() - 8..];
+            [0, 4].map(|at| i32::from_le_bytes(tail[at..at + 4].try_into().unwrap()))
+        })
+        .collect()
+    };
+    assert_eq!(told(fake::fired()), [[-1, 10], [10, 0]]);
+    let e = first_phases(new(), 2).expect("the dragon");
+    assert_eq!(e.dragon().unwrap().phase(), Phase::Hover);
+    assert_eq!(told(fake::fired()), [[-1, 10]]);
+    fake::clear_answers();
 }
 
 #[test]

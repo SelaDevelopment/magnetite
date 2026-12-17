@@ -319,11 +319,13 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
         "invul" if name == "wither" => {
             Val::Long(i64::from(m?.x.boss.as_ref().map_or(0, |b| b.invul)))
         }
-        "phase" if name == "ender_dragon" => {
-            Val::Long(match e.meta.get(ed::ender_dragon::DATA_PHASE.index) {
-                Some(MetaValue::Int(p)) => i64::from(*p),
-                _ => 0,
-            })
+        "phase" if name == "ender_dragon" => Val::Long(e.dragon().map_or(0, |d| d.phase() as i64)),
+        "death_ticks" if name == "ender_dragon" => Val::Long(i64::from(e.dragon()?.death_ticks())),
+        "podium" if name == "ender_dragon" => pos_text(Some(e.dragon()?.podium())),
+        "parts" if name == "ender_dragon" => {
+            let at = e.dragon()?.parts().copied();
+            let at = at.unwrap_or([e.pos; magnetite_entity::mob::PARTS]);
+            Val::Text(at.map(|p| format!("{},{},{}", p.x, p.y, p.z)).join(";"))
         }
         "state" if name == "armadillo" => Val::Long(i64::from(e.armadillo_state())),
         "state" if name == "sniffer" => Val::Long(i64::from(e.sniffer_state())),
@@ -736,8 +738,12 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
         "phase" if name == "ender_dragon" => {
             use magnetite_entity::mob::Phase;
             let phase = Phase::of(v.int()?)?;
-            e.mob()?.x.boss.as_ref()?;
+            e.dragon()?;
             e.set_phase(phase);
+        }
+        "podium" if name == "ender_dragon" => {
+            let at = pos_of(v)??;
+            e.dragon_mut()?.set_podium(Some(at));
         }
         "stand_disabled" if name == "armor_stand" => {
             let d = v.int()?;

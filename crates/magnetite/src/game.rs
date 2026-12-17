@@ -147,6 +147,8 @@ pub(crate) struct Shared<'a> {
     pub scoreboard: &'a magnetite_command::score::Scoreboard,
     /// State plugins share with the game.
     pub host: &'a GameHost,
+    /// The bodies of ender dragons.
+    pub dragons: &'a crate::dragons::Dragons,
 }
 
 pub(crate) struct Game {
@@ -218,6 +220,7 @@ pub(crate) struct Game {
     pub(crate) bells: Vec<crate::bells::Rung>,
     /// Boss bars of dragons and withers.
     pub(crate) boss_bars: crate::bosses::BossBars,
+    pub(crate) dragons: crate::dragons::Dragons,
     /// What scoreboard objectives follow of the players.
     pub(crate) following: crate::scores::Following,
     /// Timers of the phantom and patrol spawners.
@@ -437,6 +440,7 @@ impl Game {
             raids: crate::raids::Raids::load(&store.root),
             bells: Vec::new(),
             boss_bars: Default::default(),
+            dragons: Default::default(),
             following: Default::default(),
             spawners: Default::default(),
             sulfur_fuses: Vec::new(),
@@ -779,6 +783,7 @@ impl Game {
                 pois: &self.dims.cur.pois,
                 scoreboard: &self.world.cmd.scoreboard,
                 host: &self.host,
+                dragons: &self.dragons,
             };
             let native = self.native.clone();
             let stage = |lease: &mut TileLease<'_>| {
@@ -812,6 +817,7 @@ impl Game {
                 pois: &self.dims.cur.pois,
                 scoreboard: &self.world.cmd.scoreboard,
                 host: &self.host,
+                dragons: &self.dragons,
             };
             if self.world.cmd.tick.runs {
                 let native = self.native.clone();
@@ -849,6 +855,7 @@ impl Game {
                 pois: &self.dims.cur.pois,
                 scoreboard: &self.world.cmd.scoreboard,
                 host: &self.host,
+                dragons: &self.dragons,
             };
             if self.world.cmd.tick.runs {
                 let native = self.native.clone();
@@ -882,6 +889,8 @@ impl Game {
         c.lap(Part::BlockHooks);
         self.block_effects();
         c.lap(Part::BlockEffects);
+        self.dragons_tick();
+        c.lap(Part::Bosses);
         self.portal_tick();
         c.lap(Part::Portals);
         self.save_tick();
@@ -1269,9 +1278,10 @@ impl Game {
     /// Adds a new entity to the world at its position and returns its id.
     pub(crate) fn add_entity(&mut self, mut e: GameEntity) -> i32 {
         if e.id <= 0 {
-            e.id = self.entities.reserve_id();
+            e.id = self.entities.reserve_for(e.kind.name);
         }
         let id = e.id;
+        e.dim = self.dims.active;
         // Plugins may stop or change a fresh entity.
         e = match crate::spawn_hooks::admit(e, self.dims.active) {
             Some(e) => e,
@@ -1280,12 +1290,6 @@ impl Game {
         let here = e.pos.to_array();
         e.birth.origin.get_or_insert(here);
         e.birth.origin_dim.get_or_insert(self.dims.active);
-        if e.kind.name == "minecraft:ender_dragon" {
-            // The client numbers the dragon parts after the dragon id.
-            for _ in 0..8 {
-                self.entities.reserve_id();
-            }
-        }
         crate::combat::tint_arrow(&mut e);
         self.mob_spawn.added(e.kind);
         if e.mob().is_some_and(|m| !m.x.equip.done) {
@@ -1302,6 +1306,7 @@ impl Game {
             self.store.pearls.insert(id);
         }
         self.boss_bars.added(id, e.kind.name);
+        self.dragons.added(&e, &self.host);
         let state = e.pub_state();
         self.track_listener(id, e.kind.name);
         self.entities.insert_with_id(id, e, state);
@@ -2065,7 +2070,7 @@ impl Game {
         if !info.summonable || !in_bounds {
             return None;
         }
-        let id = self.entities.reserve_id();
+        let id = self.entities.reserve_for(info.name);
         let mut e = if info.name == "minecraft:item" {
             // A summoned item without data is empty and vanishes on its first tick.
             new_item(id, p, ItemStack::empty(), Some(Vec3::ZERO), 0, entity_rng())
@@ -2077,6 +2082,7 @@ impl Game {
         e.birth.reason = reason;
         if reason == SpawnReason::Command {
             e.summon_awake();
+            (e.yaw, e.head_yaw, e.body_yaw) = (0.0, 0.0, 0.0);
         }
         let id = self.add_entity(spawned(e));
         self.entities.get(id)?;
@@ -2093,7 +2099,7 @@ impl Game {
         shape: impl FnOnce(&mut Fresh),
     ) -> Option<Fresh> {
         let info = entity_types::by_name(kind)?;
-        let id = self.entities.reserve_id();
+        let id = self.entities.reserve_for(info.name);
         let mut e = new_mob(id, info, Vec3::from_array(pos), entity_rng())?;
         e.birth.reason = reason;
         shape(&mut e);
@@ -2563,8 +2569,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     c.lap(Part::PlayerMove);
     // Attacks resolve after movement so they use the newest position.
     for (id, target) in attacks {
-        let target = crate::bosses::part_owner(shared, target);
-        if shared.entities.published(target).is_none() {
+        let (whole, _) = shared.dragons.owner(target);
+        if shared.entities.published(whole).is_none() {
             crate::player_events::use_unknown(id, target, 0, None);
             continue;
         }
@@ -2573,9 +2579,9 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         }
     }
     for (id, (target, hand, at)) in interacts {
-        let known = crate::bosses::part_owner(shared, target);
+        let (known, part) = shared.dragons.owner(target);
         if let Some(p) = unsafe { shared.entities.get_shared(id) }
-            && !crate::player_events::may_click(shared, p, known)
+            && !crate::player_events::may_click(shared, p, target)
         {
             continue;
         }
@@ -2597,10 +2603,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 crate::player_events::resync_hands(p);
             }
         }
-        if refused {
-            continue;
-        }
-        if hand != 0 {
+        // A part of a dragon does nothing more.
+        if refused || hand != 0 || part.is_some() {
             continue;
         }
         if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {

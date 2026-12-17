@@ -250,7 +250,9 @@ final class MobHooks {
     private static byte[] dragonPhase(EventIn in) {
         Entity entity = in.entity();
         EnderDragon.Phase[] phases = EnderDragon.Phase.values();
-        EnderDragon.Phase old = phases[in.i32()];
+        int from = in.i32();
+        // A new dragon comes from no phase.
+        EnderDragon.Phase old = from < 0 ? null : phases[from];
         EnderDragon.Phase next = phases[in.i32()];
         if (!(entity instanceof EnderDragon dragon)) {
             return Hooks.NONE;

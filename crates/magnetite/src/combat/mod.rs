@@ -29,10 +29,10 @@ pub(crate) use aim::{Aim, clip_with_fluids};
 pub(crate) use allies::{
     allied, can_harm_ids, is_tame, player_hit_allowed, teams_allow, teams_push,
 };
-pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
+pub(crate) use attack::{Arena, SpinHit, gear_of, is_living, player_attack, smash_landing};
 pub(crate) use effects::{apply as apply_fired, ignite};
 pub(crate) use guard::{Guard, disable_blocking};
-pub(crate) use item_hit::item_hit;
+pub(crate) use item_hit::{body_hit, item_hit};
 pub(crate) use magnetite_entity::item_info::swing_packet;
 pub(crate) use mob_melee::{hurt_player, melee as mob_melee};
 pub(crate) use spear::mob_charge;
@@ -120,6 +120,7 @@ pub(crate) fn in_lease<R>(
         near: &near,
         ours: &ours,
         teams: Some(shared.scoreboard),
+        dragons: shared.dragons,
     };
     f(&arena)
 }

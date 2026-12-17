@@ -85,6 +85,7 @@ pub(super) fn hit(s: &mut TestServer, id: i32, target: i32) -> (bool, Vec<Effect
             near: &near,
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
+            dragons: &game.dragons,
         };
         // Safe because the test runs alone and the attack never borrows the attacker twice.
         let p = unsafe { game.entities.get_unchecked(id) }.expect("attacker");

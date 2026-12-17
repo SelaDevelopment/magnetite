@@ -106,8 +106,27 @@ pub(crate) fn witch<P>(e: &Entity<P>, act: WitchAct, potion: ItemStack) -> ItemS
 
 /// The dragon is about to change its phase. Returns the new phase id and none when cancelled.
 pub(crate) fn dragon_phase<P>(e: &Entity<P>, old: i32, new: i32) -> Option<i32> {
+    phase_change(|p| put(p, e), old, new)
+}
+
+/// True when some plugin listens to the phases of dragons.
+pub fn dragon_phase_listening() -> bool {
+    hooks::listening(ids::DRAGON_PHASE)
+}
+
+/// The first phase of a new dragon. A cancel changes nothing.
+pub(crate) fn first_phase(e: Named<'_>, new: i32) -> i32 {
+    phase_change(|p| named(p, e), -1, new).unwrap_or(new)
+}
+
+/// A dragon that is not in a world yet changes its phase.
+pub(crate) fn new_phase(e: Named<'_>, old: i32, new: i32) -> Option<i32> {
+    phase_change(|p| named(p, e), old, new)
+}
+
+fn phase_change(who: impl FnOnce(&mut Payload), old: i32, new: i32) -> Option<i32> {
     let Some(mut a) = hooks::fire(ids::DRAGON_PHASE, |p| {
-        put(p, e);
+        who(p);
         p.int(old).int(new);
     }) else {
         return Some(new);

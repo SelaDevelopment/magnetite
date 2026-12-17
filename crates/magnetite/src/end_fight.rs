@@ -6,6 +6,7 @@ use magnetite_block::{flags, set_block};
 use magnetite_data::entity_data::end_crystal;
 use magnetite_entity::Gone;
 use magnetite_entity::Vec3;
+use magnetite_entity::mob::{FightFacts, Phase};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
@@ -105,6 +106,12 @@ impl Bar {
             sent: None,
         }
     }
+}
+
+/// The dragon of a fight and what it knows of it.
+pub(crate) struct FightDragon {
+    pub dragon: Option<Uuid>,
+    pub facts: FightFacts,
 }
 
 /// The saved and live state of one dragon fight.
@@ -503,9 +510,6 @@ impl Game {
         let Some(e) = self.ent(id) else {
             return;
         };
-        if !e.is_alive() {
-            return;
-        }
         if let Some(m) = e.mob() {
             f.bar.progress = (m.health / m.max_health).clamp(0.0, 1.0);
         }
@@ -574,6 +578,7 @@ impl Game {
         )?;
         e.yaw = magnetite_entity::entity_rng().next_float() * 360.0;
         e.uuid = Uuid::new_v4();
+        e.enter_phase(Phase::Hold);
         let mut ge: GameEntity = magnetite_entity::spawned(e);
         ge.dim = self.dims.active;
         let uuid = ge.uuid;
@@ -678,20 +683,37 @@ impl Game {
         self.spawn_gateway(o, None);
     }
 
-    /// The fight dragon died.
-    pub(crate) fn fight_dragon_died(&mut self) {
+    /// A dragon died. Only the one of the fight ends it.
+    pub(crate) fn fight_dragon_died(&mut self, dragon: Uuid) {
         self.with_fight(|g, f| {
-            if f.dragon_uuid.is_none() {
-                return;
+            if f.dragon_uuid == Some(dragon) {
+                g.dragon_killed_now(f);
             }
-            if g.fight_dragon(f)
-                .and_then(|id| g.ent(id))
-                .is_some_and(|e| e.is_alive() && !e.dead)
-            {
-                return;
-            }
-            g.dragon_killed_now(f);
         });
+    }
+
+    /// The dragon of the fight in the active world.
+    pub(crate) fn fight_dragon_facts(&mut self) -> Option<FightDragon> {
+        self.with_fight(|_, f| FightDragon {
+            dragon: f.dragon_uuid,
+            facts: FightFacts {
+                crystals: f.alive_crystals,
+                first: !f.previously_killed,
+            },
+        })
+    }
+
+    /// Counts the crystals after one broke. Gives the dragon that feels it.
+    pub(crate) fn crystal_lost(&mut self, crystal: Uuid) -> Option<Uuid> {
+        self.with_fight(|g, f| {
+            if f.stage.is_some() && f.respawn_crystals.contains(&crystal) {
+                g.abort_respawn(f);
+                return None;
+            }
+            f.ticks_since_crystals_scanned = 0;
+            f.alive_crystals = g.spike_crystals().len() as i32;
+            f.dragon_uuid
+        })?
     }
 
     fn dragon_killed_now(&mut self, f: &mut Fight) {
@@ -1520,5 +1542,122 @@ mod tests {
         assert_eq!(back.gateways, f.gateways);
         assert_eq!(Stage::of_id(2), Some(Stage::Pillars));
         assert_eq!(Stage::Summoning.id(), 3);
+    }
+
+    use crate::game::test_server::TestServer;
+    use magnetite_entity::DamageSource;
+
+    // The fight dragon of a world whose only player stands in the end.
+    fn fight(name: &str) -> (TestServer, i32, i32) {
+        let (mut s, player, _) = crate::mob_world::tests::world(name);
+        s.game
+            .run_console_capture("execute in minecraft:the_end run tp @a 0 90 0");
+        let dragon = |s: &TestServer| {
+            let mut found = s.game.entities.ids().into_iter();
+            found.find(|id| s.game.ent(*id).is_some_and(|e| e.is_dragon()))
+        };
+        for _ in 0..200 {
+            s.tick();
+            s.drain();
+            if let Some(id) = dragon(&s) {
+                s.tick();
+                return (s, player, id);
+            }
+        }
+        panic!("no dragon came");
+    }
+
+    fn health(s: &TestServer, id: i32) -> f32 {
+        let mob = s.game.ent(id).and_then(|e| e.mob());
+        mob.map_or(0.0, |m| m.health)
+    }
+
+    #[test]
+    fn a_crystal_heals_its_dragon_and_hurts_it_when_it_breaks() {
+        let (mut s, player, dragon) = fight("end-crystal");
+        assert_eq!(
+            s.game
+                .ent(dragon)
+                .and_then(|e| e.dragon())
+                .map(|d| d.phase()),
+            Some(Phase::Hold)
+        );
+        // Only the crystal of this test is near.
+        for id in s.game.entities.ids() {
+            let tower = |e: &GameEntity| e.kind.name == "minecraft:end_crystal";
+            if s.game.ent(id).is_some_and(tower) {
+                s.game.with_dim(END, |g| g.remove_entity(id, Gone::Quiet));
+            }
+        }
+        let m = s.game.entities.get_mut(dragon).and_then(|e| e.mob_mut());
+        m.expect("the dragon").health = 150.0;
+        let mut healer = None;
+        for _ in 0..600 {
+            let at = s.game.ent(dragon).expect("the dragon").pos;
+            let crystal = s.game.with_dim(END, |g| {
+                g.summon("minecraft:end_crystal", [at.x, at.y - 8.0, at.z])
+            });
+            s.tick();
+            s.drain();
+            healer = s
+                .game
+                .ent(dragon)
+                .and_then(|e| e.dragon())
+                .and_then(|d| d.crystal());
+            if healer.is_some() {
+                break;
+            }
+            if let Some(id) = crystal.flatten() {
+                s.game.with_dim(END, |g| g.remove_entity(id, Gone::Quiet));
+            }
+        }
+        let healer = healer.expect("a crystal heals the dragon");
+        let before = health(&s, dragon);
+        let at = s.game.ent(healer).expect("the crystal").pos;
+        let mut arrow = DamageSource::projectile("minecraft:arrow", Some(player), true, at);
+        arrow.by_player = true;
+        s.game.with_dim(END, |g| g.hurt_entity(healer, arrow, 5.0));
+        assert!(s.game.ent(healer).is_none_or(|e| e.removed));
+        let lost = before - health(&s, dragon);
+        assert!(lost >= 10.0, "the dragon lost {lost}");
+    }
+
+    #[test]
+    fn the_death_of_the_dragon_opens_the_portal() {
+        let (mut s, player, dragon) = fight("end-death");
+        let at = s.game.ent(dragon).expect("the dragon").pos;
+        let blow = DamageSource::player_attack(player, at);
+        s.game
+            .with_dim(END, |g| g.hurt_entity_hit(dragon + 1, blow, 5000.0));
+        let phase = s.game.ent(dragon).and_then(|e| e.dragon());
+        assert_eq!(phase.map(|d| d.phase()), Some(Phase::Dying));
+        assert_eq!(health(&s, dragon), 1.0, "it flies home first");
+        let killed = |s: &mut TestServer| {
+            s.game
+                .with_dim(END, |g| g.with_fight(|_, f| f.previously_killed))
+                .flatten()
+        };
+        assert_eq!(killed(&mut s), Some(false));
+        for _ in 0..1200 {
+            s.tick();
+            s.drain();
+            if s.game.ent(dragon).is_none() {
+                break;
+            }
+        }
+        assert!(s.game.ent(dragon).is_none(), "the dragon is gone");
+        assert_eq!(killed(&mut s), Some(true));
+        let xp: i32 = s
+            .game
+            .entities
+            .ids()
+            .into_iter()
+            .filter_map(|id| s.game.ent(id)?.orb().map(|o| o.value * o.count))
+            .sum();
+        assert!(xp > 0, "it leaves experience");
+        let open = s
+            .game
+            .with_dim(END, |g| g.with_fight(|g, f| g.has_active_exit_portal(f)));
+        assert_eq!(open.flatten(), Some(true));
     }
 }

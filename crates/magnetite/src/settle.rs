@@ -289,6 +289,7 @@ impl Game {
                 pois: &g.dims.cur.pois,
                 scoreboard: &g.world.cmd.scoreboard,
                 host: &g.host,
+                dragons: &g.dragons,
             };
             let mut out = TileOut::new(2, tile);
             let done = g.lattice.alone(&mut g.chunks, tile, |lease| {

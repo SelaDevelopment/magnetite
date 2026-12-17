@@ -462,7 +462,7 @@ final class HookEventHarness {
     }
 
     // Runs a check with the host calls the harness table leaves out.
-    private static void withHostCalls(Callable<Void> check) throws Exception {
+    static void withHostCalls(Callable<Void> check) throws Exception {
         Field current = NativeTable.class.getDeclaredField("current");
         current.setAccessible(true);
         Object previous = current.get(null);

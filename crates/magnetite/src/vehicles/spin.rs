@@ -46,6 +46,7 @@ fn spin_hit(game: &mut Game, id: i32, target: i32, spin: &Spin) {
             near: &near,
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
+            dragons: &game.dragons,
         };
         // Safe because the commit phase runs alone and the attack never borrows the attacker twice.
         let Some(p) = (unsafe { game.entities.get_unchecked(id) }) else {

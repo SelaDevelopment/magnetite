@@ -44,10 +44,12 @@ pub(crate) fn may_click(
     }
     let reach = crate::combat::click_reach(p).1 + LENIENCY;
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
+    let body = || shared.entities.published(target).map(|s| s.read().bbox());
     shared
-        .entities
-        .published(target)
-        .is_none_or(|s| s.read().bbox().distance_sqr(eye) < reach * reach)
+        .dragons
+        .part(target)
+        .or_else(body)
+        .is_none_or(|b| b.distance_sqr(eye) < reach * reach)
 }
 
 /// A player used an entity with a hand at a hit position. True when cancelled.

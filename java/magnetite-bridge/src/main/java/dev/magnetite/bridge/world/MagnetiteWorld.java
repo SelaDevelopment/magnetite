@@ -95,6 +95,8 @@ import org.bukkit.block.data.Waterlogged;
 import org.bukkit.boss.DragonBattle;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.entity.AbstractArrow;
+import org.bukkit.entity.ComplexEntityPart;
+import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.FallingBlock;
@@ -441,6 +443,13 @@ public final class MagnetiteWorld extends CraftWorld {
         for (Entity entity : everyone()) {
             if (box.overlaps(entity.getBoundingBox()) && (filter == null || filter.test(entity))) {
                 out.add(entity);
+            }
+            if (entity instanceof EnderDragon dragon) {
+                for (ComplexEntityPart part : dragon.getParts()) {
+                    if (box.overlaps(part.getBoundingBox()) && (filter == null || filter.test(part))) {
+                        out.add(part);
+                    }
+                }
             }
         }
         return out;

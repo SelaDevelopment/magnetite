@@ -21,6 +21,9 @@ use uuid::Uuid;
 
 /// Registry name of an entity type id.
 pub fn kind_name(kind: u32) -> &'static str {
+    if kind == crate::mob::PART_KIND {
+        return "minecraft:ender_dragon";
+    }
     entities::by_id(kind).map_or("", |k| k.name)
 }
 
@@ -216,6 +219,8 @@ pub trait Level: BlockView {
     fn same_ride(&self, a: i32, b: i32) -> bool {
         a == b
     }
+    /// Parts of dragons that touch an area.
+    fn parts_near(&self, _area: &Aabb, _out: &mut Vec<NearEntity>) {}
     /// True for an entity nothing hits.
     fn untouchable(&self, _id: i32) -> bool {
         false
@@ -690,8 +695,31 @@ pub enum TArg {
 /// World changes a mob asks the game for in the commit phase.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameOp {
-    /// The ender dragon died at a position.
-    DragonKilled(Vec3),
+    /// A dragon is gone for good.
+    DragonKilled(Uuid),
+    /// An end crystal broke.
+    CrystalBroke {
+        /// The crystal.
+        id: i32,
+        /// UUID of the crystal.
+        uuid: Uuid,
+        /// Where it stood.
+        pos: Vec3,
+        /// What broke it.
+        src: DamageSource,
+    },
+    /// A projectile that hit the sitting dragon catches fire.
+    Singe {
+        /// The projectile.
+        id: i32,
+    },
+    /// A level event for everyone in the world.
+    GlobalEvent {
+        /// Event type.
+        event: i32,
+        /// Where it happens.
+        pos: Vec3,
+    },
     /// A pet jumps to its owner far away.
     JoinOwner(i32),
     /// A dolphin looks for treasure.

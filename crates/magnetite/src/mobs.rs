@@ -786,7 +786,14 @@ impl Game {
     }
 
     /// Same as hurt_entity. Players report false.
-    pub(crate) fn hurt_entity_hit(&mut self, target: i32, src: DamageSource, amount: f32) -> bool {
+    pub(crate) fn hurt_entity_hit(
+        &mut self,
+        target: i32,
+        mut src: DamageSource,
+        amount: f32,
+    ) -> bool {
+        let (target, part) = self.dragons.owner(target);
+        src.note.part = part.or(src.note.part);
         if crate::wind::breeze_immune(self, target, &src) {
             return false;
         }

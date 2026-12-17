@@ -178,7 +178,7 @@ impl<P> Entity<P> {
     }
 
     /// A bit of the shared flags byte.
-    pub(crate) fn shared_flag(&self, bit: u8) -> bool {
+    pub fn shared_flag(&self, bit: u8) -> bool {
         matches!(
             self.meta.get(base::DATA_SHARED_FLAGS_ID.index),
             Some(MetaValue::Byte(b)) if b & (1 << bit) != 0

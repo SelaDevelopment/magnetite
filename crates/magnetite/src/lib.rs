@@ -30,6 +30,7 @@ mod deeds;
 mod departures;
 mod dimension;
 mod dispense_entity;
+mod dragons;
 mod elytra;
 mod end_fight;
 mod ender_eye;

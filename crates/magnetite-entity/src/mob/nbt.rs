@@ -360,7 +360,6 @@ const SLOTS: &[Slot] = &[
     slot(&["creaking"], "home_pos", 19, Field::Pos),
     slot(&["sulfur_cube"], "from_bucket", 20, Field::Bool),
     slot(&["wither"], "Invul", 19, Field::Int),
-    slot(&["ender_dragon"], "DragonPhase", 16, Field::Int),
 ];
 
 const ARMADILLO: &[&str] = &["idle", "rolling", "scared", "unrolling"];
@@ -694,6 +693,7 @@ impl<P> Entity<P> {
                 tag.insert(s.key.into(), t);
             }
         }
+        self.save_dragon(tag);
         self.save_species_fields(tag);
         self.save_warden(tag);
         self.save_behaviour(tag);
@@ -709,6 +709,7 @@ impl<P> Entity<P> {
         if let Some(t) = int(tag, "Invul").filter(|_| short(name) == "wither") {
             self.set_wither_charge(t.max(0));
         }
+        self.load_dragon(tag);
         if let Some(t) = int(tag, "life_ticks").filter(|_| short(name) == "vex") {
             self.caster().life = Some(t);
         }

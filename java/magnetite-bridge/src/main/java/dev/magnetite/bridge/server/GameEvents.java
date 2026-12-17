@@ -752,7 +752,6 @@ final class GameEvents {
         in.i64();
         in.i32();
         float yield = (float) Double.longBitsToDouble(in.i64());
-        ExplosionResult result = yield < 1 ? ExplosionResult.DESTROY_WITH_DECAY : ExplosionResult.DESTROY;
         int n = in.i32();
         eventDim = dim;
         List<Block> blocks = new ArrayList<>();
@@ -760,12 +759,17 @@ final class GameEvents {
             blocks.add(block(in.i32(), in.i32(), in.i32()));
         }
         int lost = in.i32();
+        ExplosionResult result = switch (in.i32()) {
+            case 2 -> ExplosionResult.DESTROY_WITH_DECAY;
+            case 3 -> ExplosionResult.TRIGGER_BLOCK;
+            default -> ExplosionResult.DESTROY;
+        };
         World world = server.world(dim);
         Location at = new Location(world, x, y, z);
         Entity source = null;
         if (sourceId >= 0) {
             source = sourceType.equals("minecraft:player") ? server.players().getOrCreate(sourceId)
-                    : MagnetiteMob.byId(sourceId);
+                    : MagnetiteMob.ref(sourceId, sourceType, world, new double[] {x, y, z});
         }
         boolean cancelled;
         if (source != null) {

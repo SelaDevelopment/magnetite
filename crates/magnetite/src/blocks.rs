@@ -19,6 +19,9 @@ use magnetite_world::{BlockEntity, Chunk, ChunkPos, ScheduledTick};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+/// The level event of an end portal that opens.
+const PORTAL_OPENS: i32 = 1038;
+
 /// Game rule values block code reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BlockRules {
@@ -733,7 +736,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
             self.out.entities.push((kind.to_owned(), pos, data, 0));
             return Some(0);
         };
-        let id = store.reserve_id();
+        let id = store.reserve_for(kind);
         let at = Vec3::from_array(pos);
         match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
             Some(e) => {
@@ -1380,6 +1383,11 @@ impl Game {
             }
         }
         for (kind, pos, data, skip) in out.events_except {
+            if kind == PORTAL_OPENS {
+                let at = Vec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
+                self.global_level_event(kind, at);
+                continue;
+            }
             let packet = Arc::new(
                 LevelEvent {
                     kind,
@@ -1771,7 +1779,7 @@ impl Game {
         let id = if reserved > 0 {
             reserved
         } else {
-            bolt_id.unwrap_or_else(|| self.entities.reserve_id())
+            bolt_id.unwrap_or_else(|| self.entities.reserve_for(kind))
         };
         let id = match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
             Some(mut e) => {

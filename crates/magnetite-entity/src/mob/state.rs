@@ -109,8 +109,10 @@ pub struct MobState {
     pub eaten: i32,
     /// Worn and held items.
     pub equip: super::equip::Equipment,
-    /// Boss state of the dragon and wither.
+    /// State of a wither.
     pub boss: Option<Box<super::boss::Boss>>,
+    /// State of an ender dragon.
+    pub dragon: Option<Box<super::dragon::Dragon>>,
     /// Sitting and dashing of camels.
     pub camel: Option<Box<super::camel::CamelState>>,
     /// Dancing, duplication and note block memory of allays.
@@ -211,6 +213,7 @@ impl MobState {
             eaten: 0,
             equip: super::equip::Equipment::of(name),
             boss: None,
+            dragon: None,
             camel: None,
             allay: None,
             zombie_villager: None,

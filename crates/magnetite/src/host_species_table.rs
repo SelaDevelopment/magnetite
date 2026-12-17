@@ -794,13 +794,6 @@ const SAVED: &[Saved] = &[
         Tg::Int,
         100,
     ),
-    s(
-        &["ender_dragon"],
-        "death_ticks",
-        "DragonDeathTime",
-        Tg::Int,
-        0,
-    ),
     // Paper fields its own saves keep.
     s(
         &["armor_stand"],

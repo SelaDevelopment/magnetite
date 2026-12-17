@@ -629,7 +629,7 @@ fn load_recursive(
     mounts: &mut Vec<(i32, i32)>,
 ) -> Option<NewMob> {
     let kind = tag.get("id")?.as_str()?;
-    let id = store.reserve_id();
+    let id = store.reserve_for(kind);
     let mut e = magnetite_entity::nbt::entity_from_nbt(kind, at, tag, id)?;
     e.pos = at;
     if let Some(Tag::List(list)) = tag.get("Passengers") {

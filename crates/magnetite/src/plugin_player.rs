@@ -1503,6 +1503,7 @@ impl Game {
                 near: &near,
                 ours: &ours,
                 teams: Some(&self.world.cmd.scoreboard),
+                dragons: &self.dragons,
             };
             // Safe because the plugin sync runs alone and the attack never borrows the attacker twice.
             let Some(p) = (unsafe { self.entities.get_unchecked(id) }) else {

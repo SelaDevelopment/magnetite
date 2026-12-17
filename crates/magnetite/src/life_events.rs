@@ -143,9 +143,11 @@ pub(crate) fn lose_spawn(e: &mut GameEntity) {
 }
 
 /// True when a plugin stops a player from attacking an entity.
-pub(crate) fn attack_refused(player: i32, victim: &GameEntity, hits: bool) -> bool {
+pub(crate) fn attack_refused(player: i32, target: i32, victim: &GameEntity, hits: bool) -> bool {
     hooks::cancelled(ids::PRE_ATTACK, |p| {
-        p.int(player).who(victim).int(i32::from(hits));
+        p.int(player);
+        p.entity(target, victim.kind.name, victim.pos.to_array());
+        p.int(i32::from(hits));
     })
 }
 

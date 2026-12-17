@@ -1,6 +1,6 @@
 // Wind charge bursts.
 
-use crate::explosion::{Reader, exploded_positions_with, seen_percent};
+use crate::explosion::{Reader, exploded_positions_with, outcome, seen_percent};
 use crate::game::{Game, GameEntity};
 use magnetite_command::GameMode;
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
@@ -65,7 +65,7 @@ fn wind_resistance(state: u32) -> Option<f32> {
         .then_some(3_600_000.0)
 }
 
-fn creative_flying(e: &GameEntity) -> bool {
+pub(crate) fn creative_flying(e: &GameEntity) -> bool {
     e.player().is_some_and(|p| {
         matches!(p.game_mode, GameMode::Creative | GameMode::Spectator)
             && p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & crate::host::flag::FLYING
@@ -127,11 +127,29 @@ pub(crate) fn breeze_immune(game: &Game, target: i32, src: &DamageSource) -> boo
     kind(target) == Some(breeze.id) && src.attacker.and_then(kind) == Some(breeze.id)
 }
 
-fn redirectable(e: &GameEntity) -> bool {
+pub(crate) fn redirectable(e: &GameEntity) -> bool {
     matches!(
         e.kind.name,
         "minecraft:fireball" | "minecraft:wind_charge" | "minecraft:breeze_wind_charge"
     )
+}
+
+// A burst as the explosion plugins and blocks see.
+fn burst_blast(b: &Burst, radius: f32) -> Explosion {
+    let spec = b.custom.as_ref();
+    let damage = spec.and_then(|c| c.damage);
+    Explosion {
+        pos: b.pos,
+        power: radius,
+        fire: false,
+        breaks_blocks: false,
+        source: b.owner,
+        direct: (b.source >= 0).then_some(b.source),
+        by_player: damage.is_some_and(|d| d.by_player),
+        damage_kind: damage.map_or(0, |d| d.kind),
+        interaction: spec.map_or(ExplosionInteraction::Trigger, |c| c.interaction),
+        block: None,
+    }
 }
 
 impl Game {
@@ -164,26 +182,35 @@ impl Game {
         );
         let mut cells: Vec<[i32; 3]> = set.into_iter().collect();
         cells.sort_unstable();
-        let knock = self.wind_push(&b, radius);
+        let count = cells.len();
+        self.wind_push(&b, radius);
         if let Some(c) = b.custom.as_ref().filter(|c| c.destroys() || c.fire) {
-            self.burst_blocks(&b, c, radius, &mut cells, &mut rng);
-            self.send_burst(&b, radius, cells.len(), knock);
+            if self.burst_blocks(&b, c, radius, cells, &mut rng) {
+                self.send_burst(&b, radius, count);
+            }
             return;
         }
-        let rules = &self.world.cmd.rules;
         let none = b
             .custom
             .as_ref()
             .is_some_and(|c| c.interaction == ExplosionInteraction::None);
-        let griefing = rules.bool(magnetite_command::rules::id::MOB_GRIEFING);
-        let triggers = !none && (!b.breeze || griefing);
-        if triggers {
+        if !none {
             for i in (1..cells.len()).rev() {
                 let j = rng.next_int(i as i32 + 1) as usize;
                 cells.swap(i, j);
             }
+            let ex = burst_blast(&b, radius);
+            let Some((_, cells)) = self.ask_blocks(&ex, cells, 1.0, outcome::TRIGGER) else {
+                return;
+            };
+            let griefing = self
+                .world
+                .cmd
+                .rules
+                .bool(magnetite_command::rules::id::MOB_GRIEFING);
+            let works = !b.breeze || griefing;
             self.with_level(|lvl| {
-                for &p in &cells {
+                for &p in cells.iter().filter(|_| works) {
                     if magnetite_block::blocks::wind_toggle(lvl, p)
                         || magnetite_block::blocks::wind_extinguish(lvl, p)
                     {
@@ -193,18 +220,18 @@ impl Game {
                 }
             });
         }
-        self.send_burst(&b, radius, cells.len(), knock);
+        self.send_burst(&b, radius, count);
     }
 
-    // Breaks and lights blocks for a destroying enchantment explosion.
+    // Breaks and lights blocks for a destroying enchantment explosion. False when plugins stop it.
     fn burst_blocks(
         &mut self,
         b: &Burst,
         c: &BurstSpec,
         radius: f32,
-        cells: &mut [[i32; 3]],
+        mut cells: Vec<[i32; 3]>,
         rng: &mut Rng,
-    ) {
+    ) -> bool {
         use magnetite_command::rules::id as rule;
         let rules = &self.world.cmd.rules;
         let (breaks, decay) = match c.interaction {
@@ -222,23 +249,27 @@ impl Game {
             cells.swap(i, j);
         }
         let ex = Explosion {
-            pos: b.pos,
-            power: radius,
             fire: c.fire,
             breaks_blocks: breaks,
-            source: b.owner,
-            direct: None,
-            by_player: c.damage.is_some_and(|d| d.by_player),
-            damage_kind: c.damage.map_or(0, |d| d.kind),
-            interaction: c.interaction,
-            block: None,
+            ..burst_blast(b, radius)
         };
-        let keep = if decay { 1.0 / radius } else { 1.0 };
-        self.blow_blocks(&ex, cells, keep, tnt_chains);
+        let (mut keep, result) = if decay {
+            (1.0 / radius, outcome::DECAY)
+        } else {
+            (1.0, outcome::DESTROY)
+        };
+        if breaks {
+            let Some(left) = self.ask_blocks(&ex, cells, keep, result) else {
+                return false;
+            };
+            (keep, cells) = left;
+        }
+        self.blow_blocks(&ex, &cells, keep, tnt_chains);
+        true
     }
 
     // Pushes entities away from the burst.
-    fn wind_push(&mut self, b: &Burst, radius: f32) -> Vec<(i32, Vec3)> {
+    fn wind_push(&mut self, b: &Burst, radius: f32) {
         let diameter = radius as f64 * 2.0;
         let area = Aabb::new(
             Vec3::new(
@@ -349,11 +380,15 @@ impl Game {
             }
         }
         self.apply_effects(fx);
-        players
+        for (id, push) in players {
+            if let Some(v) = self.views.get(&id) {
+                v.link.send(&crate::explosion::add_motion(id, push));
+            }
+        }
     }
 
-    // Sends the burst particle, sound and knockback to players within range.
-    fn send_burst(&mut self, b: &Burst, radius: f32, count: usize, knock: Vec<(i32, Vec3)>) {
+    // Sends the burst particle and sound to players within range.
+    fn send_burst(&mut self, b: &Burst, radius: f32, count: usize) {
         let sound = if b.breeze {
             "minecraft:entity.breeze.wind_burst"
         } else {
@@ -386,9 +421,6 @@ impl Game {
             )
         });
         for (id, v) in self.world_views() {
-            if let Some((_, k)) = knock.iter().find(|(i, _)| i == id) {
-                v.link.send(&crate::explosion::add_motion(*id, *k));
-            }
             let Some(p) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
             };

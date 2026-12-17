@@ -7,10 +7,10 @@ use crate::entity::{
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Vec3, mth};
 use crate::missile::Missile;
-use crate::potion::{CloudData, EffectSpec};
+use crate::mob::{PART_KIND, PARTS, breath_cloud, harm};
 use crate::thing::{Hit, ThingKind};
-use magnetite_data::entity_data::{area_effect_cloud, entity as base, wither_skull};
-use magnetite_protocol::types::{MetaValue, Particle, ParticleOptions};
+use magnetite_data::entity_data::{entity as base, wither_skull};
+use magnetite_protocol::types::MetaValue;
 use std::sync::OnceLock;
 use uuid::Uuid;
 
@@ -34,6 +34,13 @@ pub(crate) fn redirectable(kind: u32) -> bool {
 
 /// True for the types a projectile hits.
 pub fn hittable(kind: u32) -> bool {
+    if kind == PART_KIND {
+        return true;
+    }
+    // Only the parts of a dragon are hit.
+    if is_dragon_kind(kind) {
+        return false;
+    }
     if crate::entity::is_living_kind(kind) || redirectable(kind) {
         return true;
     }
@@ -58,7 +65,14 @@ pub fn hittable(kind: u32) -> bool {
 
 /// True for an entity a projectile flies past.
 pub(crate) fn skips(level: &impl Level, shooter: Option<i32>, n: &NearEntity) -> bool {
-    shooter.is_some_and(|o| level.same_ride(o, n.id)) || level.untouchable(n.id)
+    let own = |o: i32| {
+        level.same_ride(o, n.id) || n.kind == PART_KIND && (1..=PARTS as i32).contains(&(n.id - o))
+    };
+    shooter.is_some_and(own) || level.untouchable(n.id)
+}
+
+fn is_dragon_kind(kind: u32) -> bool {
+    magnetite_data::entities::by_id(kind).is_some_and(|k| k.name == "minecraft:ender_dragon")
 }
 
 // Living entities that are mobs.
@@ -335,12 +349,6 @@ impl<P> Entity<P> {
         owner: Option<i32>,
         fx: &mut Vec<Effect>,
     ) {
-        let (Some(harm), Some(particle)) = (
-            magnetite_data::registries::MOB_EFFECT.id("instant_damage"),
-            magnetite_data::registries::PARTICLE_TYPE.id("dragon_breath"),
-        ) else {
-            return;
-        };
         let area = self.bbox().inflate(4.0, 2.0, 4.0);
         let mut near = Vec::new();
         level.entities_near(&area, &mut near);
@@ -356,42 +364,12 @@ impl<P> Entity<P> {
             .map(|n| n.pos)
             .find(|p| p.distance_sqr(self.pos) < 16.0)
             .unwrap_or(self.pos);
-        let radius = 3.0f32;
-        let duration = 600;
-        let data = CloudData {
-            radius,
-            duration,
-            wait_time: 20,
-            reapply_delay: 20,
-            duration_on_use: 0,
-            radius_on_use: 0.0,
-            radius_per_tick: (7.0 - radius) / duration as f32,
-            effects: vec![EffectSpec {
-                effect: harm as i32,
-                amplifier: 1,
-                duration: 1,
-                ambient: false,
-                visible: true,
-                icon: true,
-                hidden: None,
-            }],
-            potion: None,
-            base: 0,
-            scale: 1.0,
-            color: -1,
-            owner: owner.filter(|&o| level.living(o).is_some()),
-            victims: Vec::new(),
-            particle: particle as i32,
+        let owner = owner.filter(|&o| level.living(o).is_some());
+        let cloud = harm(1, 1).and_then(|h| breath_cloud(at, (3.0, 7.0), 600, h, owner));
+        let Some(mut cloud) = cloud else {
+            return;
         };
-        let mut cloud = crate::potion::new_cloud(0, at, data, crate::entity::entity_rng());
         cloud.birth.reason = crate::birth::SpawnReason::Explosion;
-        cloud.meta.init(
-            area_effect_cloud::DATA_PARTICLE.index,
-            MetaValue::Particle(Particle {
-                kind: particle as i32,
-                options: ParticleOptions::Power(1.0),
-            }),
-        );
         let targets: Vec<i32> = near.iter().map(|n| n.id).collect();
         let Some(cloud) = crate::mob_hooks::dragon_fireball(self, cloud, &targets) else {
             return;

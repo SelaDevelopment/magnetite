@@ -675,7 +675,7 @@ impl NativeServer {
     /// Builds an entity.
     pub(crate) fn queue_spawn(&self, dim: u8, kind: &str, at: Location) -> Result<EntityHandle> {
         let p = at.position;
-        let id = self.host.entity_ids.fetch_add(1, Ordering::Relaxed);
+        let id = magnetite_entity::take_id(&self.host.entity_ids, kind);
         let base = magnetite_entity::nbt::entity_from_nbt(
             kind,
             magnetite_entity::Vec3::new(p.x, p.y, p.z),

@@ -57,6 +57,11 @@ impl Vec3 {
         (self - o).length_sqr()
     }
 
+    /// Dot product.
+    pub fn dot(self, o: Vec3) -> f64 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
+
     /// Component wise product.
     pub fn multiply(self, x: f64, y: f64, z: f64) -> Self {
         Self::new(self.x * x, self.y * y, self.z * z)
@@ -412,6 +417,8 @@ pub mod mth {
 
     /// Degrees to radians as a float.
     pub const DEG_TO_RAD: f32 = 0.017_453_292;
+    /// Degrees per radian.
+    pub const RAD_TO_DEG: f32 = 57.295_776;
 
     const SIN_SCALE: f64 = 10430.378350470453;
 

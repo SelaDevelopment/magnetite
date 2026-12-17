@@ -31,6 +31,7 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.damage.DamageSource;
+import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
@@ -151,6 +152,10 @@ public final class MagnetiteMob implements InvocationHandler {
     }
 
     private static @Nullable Entity make(Rec rec, boolean snapshot) {
+        if (rec.type().equals(DragonPart.TYPE)) {
+            return byId(rec.target()) instanceof EnderDragon dragon
+                    ? DragonPart.of(dragon, rec.id() - rec.target() - 1) : null;
+        }
         EntityType type = typeOf(rec.type());
         Class<? extends Entity> shape = type == null ? null : type.getEntityClass();
         if (type == null || shape == null) {

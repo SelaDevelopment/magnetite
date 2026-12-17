@@ -68,6 +68,8 @@ pub(crate) struct LeaseView<'a, 'l> {
     pub rng: Option<&'a std::cell::RefCell<magnetite_entity::Rng>>,
     /// Teams of the scoreboard.
     pub teams: &'a magnetite_command::score::Scoreboard,
+    /// The bodies of ender dragons.
+    dragons: &'a crate::dragons::Dragons,
     /// Living players of the lease kept for the whole stage.
     players: Option<&'a OnceCell<Vec<NearPlayer>>>,
 }
@@ -82,6 +84,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             pois: shared.pois,
             rng: None,
             teams: shared.scoreboard,
+            dragons: shared.dragons,
             players: None,
         }
     }
@@ -138,7 +141,9 @@ impl<'a, 'l> LeaseView<'a, 'l> {
     }
 
     fn near_entity(&self, id: i32) -> Option<NearEntity> {
-        let s = self.state(id)?;
+        let Some(s) = self.state(id) else {
+            return self.dragons.near(id);
+        };
         let is_player = s.kind == player_type().id;
         let covered = self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z));
         let (mut love, mut adult, mut attackable) = (false, true, true);
@@ -649,6 +654,10 @@ impl Level for LeaseView<'_, '_> {
         out.extend(ids.into_iter().filter_map(|id| self.near_entity(id)));
     }
 
+    fn parts_near(&self, area: &Aabb, out: &mut Vec<NearEntity>) {
+        self.dragons.touching(self.world.dim, area, out);
+    }
+
     fn entity(&self, id: i32) -> Option<NearEntity> {
         self.near_entity(id)
     }
@@ -957,22 +966,10 @@ impl Level for LeaseView<'_, '_> {
         let Some(e) = self.covered_entity(id) else {
             return 1.0;
         };
-        let Some(p) = e.player() else {
+        if !e.is_player() {
             return e.mob_visibility(looker);
-        };
-        let flags = p.host.flags.load(std::sync::atomic::Ordering::Relaxed);
-        let sneaking = flags & crate::host::flag::SNEAKING != 0;
-        let invisible = crate::survival::effects::has_effect(e, "invisibility");
-        let s = &p.inventory.slots;
-        let gear = [
-            ("feet", &s[36]),
-            ("legs", &s[37]),
-            ("chest", &s[38]),
-            ("head", &s[39]),
-            ("mainhand", &s[p.inventory.selected]),
-            ("offhand", &s[40]),
-        ];
-        magnetite_entity::visibility_percent(sneaking, invisible, &gear, looker)
+        }
+        player_visibility(e, looker)
     }
 
     fn level_rng(&self) -> Option<&std::cell::RefCell<magnetite_entity::Rng>> {
@@ -995,6 +992,26 @@ impl Level for LeaseView<'_, '_> {
         let (dx, dz) = p.survival.moved;
         Some(((dx * dx + dz * dz).sqrt(), e.vehicle.is_some()))
     }
+}
+
+/// Share of the range at which a kind of entity notices a player.
+pub(crate) fn player_visibility(e: &GameEntity, looker: u32) -> f64 {
+    let Some(p) = e.player() else {
+        return 1.0;
+    };
+    let flags = p.host.flags.load(std::sync::atomic::Ordering::Relaxed);
+    let sneaking = flags & crate::host::flag::SNEAKING != 0;
+    let invisible = crate::survival::effects::has_effect(e, "invisibility");
+    let s = &p.inventory.slots;
+    let gear = [
+        ("feet", &s[36]),
+        ("legs", &s[37]),
+        ("chest", &s[38]),
+        ("head", &s[39]),
+        ("mainhand", &s[p.inventory.selected]),
+        ("offhand", &s[40]),
+    ];
+    magnetite_entity::visibility_percent(sneaking, invisible, &gear, looker)
 }
 
 /// P4 work for one tile.
@@ -1286,11 +1303,13 @@ pub(crate) fn attack_target(
         crate::player_events::may_click(shared, p, target);
         return;
     }
-    let Some(s) = shared.entities.published(target).map(|p| p.read()) else {
+    let (whole, _) = shared.dragons.owner(target);
+    let Some(s) = shared.entities.published(whole).map(|p| p.read()) else {
         return;
     };
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
-    let in_reach = s.bbox().distance_sqr(eye) < PLAYER_ATTACK_RANGE * PLAYER_ATTACK_RANGE;
+    let body = shared.dragons.part(target).unwrap_or_else(|| s.bbox());
+    let in_reach = body.distance_sqr(eye) < PLAYER_ATTACK_RANGE * PLAYER_ATTACK_RANGE;
     if !in_reach || !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
         return;
     }
@@ -1309,7 +1328,7 @@ pub(crate) fn attack_target(
     }
     if s.kind != player_type().id {
         // Safe because the target is in this lease and differs from the attacker.
-        let Some(victim) = (unsafe { shared.entities.get_unchecked(target) }) else {
+        let Some(victim) = (unsafe { shared.entities.get_unchecked(whole) }) else {
             return;
         };
         if victim.kind.name == "minecraft:interaction" {

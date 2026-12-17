@@ -6,6 +6,7 @@ use crate::plugin_menus::Behind;
 use magnetite_block::asks::Holder;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
+use magnetite_entity::mob::first_phases;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_entity::projectile_hooks::Named;
 use magnetite_entity::{HitMath, HitParts, Plating};
@@ -689,6 +690,15 @@ pub(crate) type Dealer = (i32, &'static str, [f64; 3]);
 thread_local! {
     // Entities behind the hit that runs on this thread.
     static DEALERS: RefCell<Vec<Dealer>> = const { RefCell::new(Vec::new()) };
+    // True once plugins cancelled a hit on this thread.
+    static REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs a hit. True when plugins cancelled it.
+pub(crate) fn hit_refused(hit: impl FnOnce()) -> bool {
+    REFUSED.set(false);
+    hit();
+    REFUSED.get()
 }
 
 /// The attacker and the direct entity of a hit.
@@ -787,7 +797,10 @@ pub(crate) fn damage(
         hit_math(w, src, amount, Some(math));
     });
     match v {
-        Some(v) if v.cancelled() => None,
+        Some(v) if v.cancelled() => {
+            REFUSED.set(true);
+            None
+        }
         Some(v) => hit_parts(&v).or_else(|| Some(math.parts(amount))),
         None => Some(math.parts(amount)),
     }
@@ -876,7 +889,10 @@ pub(crate) fn hook_damage(
         hit_math(w, src, amount, math);
     });
     let parts = match v {
-        Some(v) if v.cancelled() => return None,
+        Some(v) if v.cancelled() => {
+            REFUSED.set(true);
+            return None;
+        }
         Some(v) => hit_parts(&v).unwrap_or_else(|| split(amount)),
         None => split(amount),
     };
@@ -909,10 +925,11 @@ pub(crate) fn spawn_listening() -> bool {
 pub(crate) fn spawn(mut e: Fresh, reason: SpawnReason, dim: Option<u8>) -> Option<Fresh> {
     e.birth.reason = reason;
     e.birth.asked = true;
+    let dim = dim.unwrap_or_else(current_dim);
+    let e = first_phases(e, dim)?;
     if !spawn_listening() {
         return Some(e);
     }
-    let dim = dim.unwrap_or_else(current_dim);
     let (e, denied) = fresh::show(Some(dim), e, |who| {
         cancelled(ev::ENTITY_SPAWN, |w| put_spawn(w, who, reason, dim))
     })?;

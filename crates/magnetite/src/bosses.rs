@@ -2,14 +2,14 @@
 
 use crate::game::Game;
 use magnetite_entity::entity_events::{Who, listening_target, reason, target_who};
-use magnetite_entity::{Aabb, GameOp, Vec3, entity_rng, mth, new_orb, orb_value, spawned};
+use magnetite_entity::{Aabb, GameOp, Vec3, mth};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
 use magnetite_text::Component;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
-// The block a broken block leaves.
-fn fluid_left(state: u32) -> u32 {
+/// The block a broken block leaves.
+pub(crate) fn fluid_left(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     let name = match fluid(state) {
         Fluid::Water => "minecraft:water",
@@ -32,7 +32,12 @@ impl Game {
     /// Carries out a world change that a boss asked for.
     pub(crate) fn game_op(&mut self, op: GameOp) {
         match op {
-            GameOp::DragonKilled(pos) => self.dragon_killed(pos),
+            GameOp::DragonKilled(uuid) => self.fight_dragon_died(uuid),
+            GameOp::CrystalBroke { id, uuid, pos, src } => {
+                self.crystal_broke((id, uuid), pos, &src);
+            }
+            GameOp::Singe { id } => self.singe(id),
+            GameOp::GlobalEvent { event, pos } => self.global_level_event(event, pos),
             GameOp::PlaceSnow(p) => self.place_snow(p),
             GameOp::JoinOwner(pet) => self.join_owner(pet),
             GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
@@ -323,21 +328,6 @@ impl Game {
             }
         });
     }
-
-    fn dragon_killed(&mut self, pos: Vec3) {
-        // Other dragons give the small reward.
-        let first = self
-            .with_fight(|_, f| !f.previously_killed)
-            .unwrap_or(false);
-        let mut xp = if first { 12000 } else { 500 };
-        while xp > 0 {
-            let v = orb_value(xp);
-            xp -= v;
-            let orb = new_orb(0, pos, Vec3::ZERO, v, entity_rng());
-            self.add_entity(spawned(orb));
-        }
-        self.fight_dragon_died();
-    }
 }
 
 /// What the players got of the boss bar of one wither.
@@ -499,21 +489,4 @@ fn sent_bar<'a>(
     views: &'a HashMap<i32, crate::view::View>,
 ) -> Option<(Uuid, &'a crate::view::View)> {
     Some((sent.id?, views.get(&p)?))
-}
-
-/// Maps the id of a dragon part to the dragon.
-pub(crate) fn part_owner(shared: &crate::game::Shared<'_>, target: i32) -> i32 {
-    if shared.entities.published(target).is_some() {
-        return target;
-    }
-    let dragon = magnetite_data::entities::by_name("minecraft:ender_dragon").map(|k| k.id);
-    (1..=8)
-        .map(|k| target - k)
-        .find(|&d| {
-            shared
-                .entities
-                .published(d)
-                .is_some_and(|p| Some(p.read().kind) == dragon)
-        })
-        .unwrap_or(target)
 }

@@ -15,7 +15,6 @@ use magnetite_jvm::Host;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use std::sync::OnceLock;
-use std::sync::atomic::Ordering;
 
 // Ticks before a spawned item can be picked up.
 const PICKUP_DELAY: i16 = 10;
@@ -161,7 +160,7 @@ impl GameHost {
             let mut rng = magnetite_entity::entity_rng();
             tag.extend(hang(self, dim, block, painting, random, &mut rng));
         }
-        let id = self.entity_ids.fetch_add(1, Ordering::Relaxed);
+        let id = magnetite_entity::take_id(&self.entity_ids, &kind);
         let mut e = magnetite_entity::nbt::entity_from_nbt(&kind, at, &tag, id).ok_or(-1)?;
         crate::storage::resolve_cloud_potion(&mut e, &tag);
         if let Some(m) = e.mob_mut() {

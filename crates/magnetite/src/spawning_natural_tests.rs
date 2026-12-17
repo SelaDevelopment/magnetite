@@ -52,6 +52,7 @@ fn natural(s: &mut TestServer, pid: i32, tick: u64) -> Vec<NewMob> {
         pois: &g.dims.cur.pois,
         scoreboard: &g.world.cmd.scoreboard,
         host: &g.host,
+        dragons: &g.dragons,
     };
     let out = std::sync::Mutex::new(Vec::new());
     let colored = g.lattice.colorize(tiles);

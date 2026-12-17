@@ -543,6 +543,7 @@ impl<P> Entity<P> {
         );
         if !dealt {
             level.entities_near(&area, &mut near);
+            level.parts_near(&area, &mut near);
         }
         let owner = self.thing().and_then(|t| t.owner);
         // A player arrow passes through players its owner may not harm.
@@ -1427,6 +1428,7 @@ impl<P> Entity<P> {
             Some(ThingKind::Crystal) if src.is("minecraft:is_explosion") => {
                 // An explosion only breaks a crystal.
                 self.remove(Gone::Death, fx);
+                self.crystal_gone(src, fx);
                 true
             }
             Some(ThingKind::Crystal) => {
@@ -1439,7 +1441,7 @@ impl<P> Entity<P> {
                     power,
                     fire,
                     breaks_blocks: true,
-                    source: None,
+                    source: src.attacker,
                     direct: Some(self.id),
                     by_player: src.by_player,
                     damage_kind: DamageSource::kind_of("minecraft:explosion"),
@@ -1447,6 +1449,7 @@ impl<P> Entity<P> {
                     block: None,
                 }));
                 self.remove(Gone::Explode, fx);
+                self.crystal_gone(src, fx);
                 true
             }
             Some(ThingKind::Static) => {
@@ -1480,6 +1483,16 @@ impl<P> Entity<P> {
             }
             _ => false,
         }
+    }
+
+    // Tells the dragon fight about a broken crystal.
+    fn crystal_gone(&self, src: &DamageSource, fx: &mut Vec<Effect>) {
+        fx.push(Effect::Game(GameOp::CrystalBroke {
+            id: self.id,
+            uuid: self.uuid,
+            pos: self.pos,
+            src: *src,
+        }));
     }
 
     fn is_crystal(&self) -> bool {

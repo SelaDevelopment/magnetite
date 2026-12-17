@@ -1341,7 +1341,8 @@ impl Game {
             t
         });
         let tag = fresh.as_ref().unwrap_or(tag);
-        let id = self.entities.reserve_id();
+        let kind = tag.get("id").and_then(Tag::as_str).unwrap_or("");
+        let id = self.entities.reserve_for(kind);
         let mut e = entity_from_tag(tag, id)?;
         resolve_cloud_potion(&mut e, tag);
         let company = match fresh {

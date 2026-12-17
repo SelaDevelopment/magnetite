@@ -148,7 +148,7 @@ impl Game {
         let p = Vec3::from_array(pos);
         let mut tag = nbt.clone();
         tag.shift_remove("Pos");
-        let id = self.entities.reserve_id();
+        let id = self.entities.reserve_for(info.name);
         let mut e = magnetite_entity::nbt::entity_from_nbt(info.name, p, &tag, id)?;
         crate::storage::resolve_cloud_potion(&mut e, &tag);
         // A mob summoned with data gets only the gear its data names.

@@ -478,6 +478,7 @@ impl<P> Entity<P> {
             .inflate(1.0, 1.0, 1.0);
         let mut near = Vec::new();
         level.entities_near(&area, &mut near);
+        level.parts_near(&area, &mut near);
         let (owner, _) = self.owner_info();
         let mut best: Option<(f64, NearEntity)> = None;
         for n in near {

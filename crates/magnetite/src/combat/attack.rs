@@ -26,6 +26,8 @@ pub(crate) struct Arena<'a> {
     pub ours: &'a dyn Fn(i32) -> bool,
     /// Teams of the scoreboard.
     pub teams: Option<&'a magnetite_command::score::Scoreboard>,
+    /// The bodies of ender dragons.
+    pub dragons: &'a crate::dragons::Dragons,
 }
 
 impl Arena<'_> {
@@ -181,6 +183,11 @@ pub(super) fn extra_knockback(p: &mut GameEntity, victim: &mut GameEntity, k: f3
             victim.needs_sync = true;
         }
     }
+    slow_down(p);
+}
+
+/// The push of a hit stops the run of the attacker.
+pub(super) fn slow_down(p: &mut GameEntity) {
     p.vel = p.vel.multiply(0.6, 1.0, 0.6);
     crate::survival::set_sprinting(p, false);
 }
@@ -238,18 +245,19 @@ pub(crate) fn player_attack(
     fx: &mut Vec<Effect>,
 ) -> bool {
     let id = p.id;
-    if !a.may_touch(target, &[id]) {
+    let (whole, part) = a.dragons.owner(target);
+    if !a.may_touch(whole, &[id]) {
         return false;
     }
     // Safe because the target is ours and is not the attacker.
-    let Some(victim) = (unsafe { a.entities.get_unchecked(target) }) else {
+    let Some(victim) = (unsafe { a.entities.get_unchecked(whole) }) else {
         return false;
     };
     if victim.removed {
         return false;
     }
     let hits = is_living(victim) || victim.ext().is_some();
-    if crate::life_events::attack_refused(id, victim, hits) {
+    if crate::life_events::attack_refused(id, target, victim, hits) {
         return false;
     }
     let mut rng = Rng::new(victim.rng.next_long() as u64);
@@ -262,6 +270,7 @@ pub(crate) fn player_attack(
         ),
     };
     let mut src = weapon::damage_source(&weapon, p);
+    src.note.part = part;
     let me = super::loot_of(p);
     let them = super::loot_of(victim);
     let attack = super::melee_attack(&src, &me);
@@ -306,7 +315,8 @@ pub(crate) fn player_attack(
             );
             base += weapon::smash_bonus(p, per);
         }
-        let living = is_living(victim);
+        // A part of a dragon is no living thing.
+        let living = part.is_none() && is_living(victim);
         let crit = swing.full
             && p.fall_distance > 0.0
             && !swing.ground
@@ -350,14 +360,18 @@ pub(crate) fn player_attack(
             let kb = attribute(p, "attack_knockback") as f32;
             let kb = enchant_fx::modify_value("knockback", &weapon, ctx, kb, &mut rng) / 2.0;
             let extra = kb + if knock_attack { 0.5 } else { 0.0 };
-            extra_knockback(p, victim, extra, living);
+            if part.is_none() {
+                extra_knockback(p, victim, extra, living);
+            } else if extra > 0.0 {
+                slow_down(p);
+            }
             if victim.is_player() {
                 victim.vel = old_vel;
             }
             if sweep {
                 let s = SweepHit {
-                    target,
-                    target_box: victim.bbox(),
+                    target: whole,
+                    target_box: a.dragons.part(target).unwrap_or_else(|| victim.bbox()),
                     base,
                     src,
                     strength: swing.strength,
@@ -376,7 +390,9 @@ pub(crate) fn player_attack(
             visuals(p, &landed, fx);
             let held = (&weapon, slot, true, smashes);
             item_attack(a, p, victim, held, (&them, &attack), &mut rng, fx);
-            hearts(p, victim, &src, old_health, fx);
+            if part.is_none() {
+                hearts(p, victim, &src, old_health, fx);
+            }
             crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
         } else {
             play(p.pos, "minecraft:entity.player.attack.nodamage", seed, fx);

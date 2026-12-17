@@ -15,6 +15,8 @@ import static dev.magnetite.bridge.entity.SpeciesCommon.kind;
 
 import com.destroystokyo.paper.entity.RangedEntity;
 import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
+import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableSet;
 import dev.magnetite.bridge.inventory.MobInventories;
 import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.StateBlockData;
@@ -40,6 +42,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.AbstractSkeleton;
+import org.bukkit.entity.ComplexEntityPart;
 import org.bukkit.entity.ComplexLivingEntity;
 import org.bukkit.entity.Creaking;
 import org.bukkit.entity.Creeper;
@@ -588,17 +591,24 @@ final class SpeciesMonsters {
             return battle == null ? null : battle.getBossBar();
         });
         on(d, "getPodium", 0, (id, s, a) -> {
-            Object set = local(id, "podium", "");
-            int[] p = MobState.block((String) set);
+            int[] p = MobState.block(MobState.text(id, "podium"));
             World world = ((Entity) s).getWorld();
-            if (p != null) {
-                return new Location(world, p[0], p[1], p[2]);
-            }
-            return new Location(world, 0, 0, 0);
+            return p == null ? new Location(world, 0, 0, 0) : new Location(world, p[0], p[1], p[2]);
         });
-        on(d, "setPodium", 1, (id, s, a) -> putLocal(id, "podium", a[0] == null ? null
-                : MobState.blockText((Location) a[0])));
-        on(ComplexLivingEntity.class, "getParts", 0, (id, s, a) -> Set.of());
+        on(d, "setPodium", 1, (id, s, a) -> {
+            Location at = (Location) a[0];
+            Preconditions.checkArgument(
+                    at == null || at.getWorld() == null || at.getWorld().equals(((Entity) s).getWorld()),
+                    "You cannot set a podium in a different world to where the dragon is");
+            return put(id, "podium", at == null ? "0,0,0" : MobState.blockText(at));
+        });
+        on(ComplexLivingEntity.class, "getParts", 0, (id, s, a) -> {
+            ImmutableSet.Builder<ComplexEntityPart> parts = ImmutableSet.builder();
+            for (int i = 0; i < DragonPart.COUNT; i++) {
+                parts.add(DragonPart.of((EnderDragon) s, i));
+            }
+            return parts.build();
+        });
     }
 
     private static String head(Wither.Head h) {
