@@ -65,14 +65,33 @@ fn lines(bytes: Vec<u8>) -> Vec<String> {
         .collect()
 }
 
-// Login upcalls return zero to allow.
-fn verdict(call: impl FnMut(*mut u8, i32) -> i32) -> Option<String> {
+/// What plugins say about a login.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// The player may join.
+    Allowed,
+    /// The player may not join for this reason as JSON.
+    Refused(String),
+    /// Java gave no answer.
+    Unknown,
+}
+
+// Login upcalls return zero to allow and a negative number when they fail.
+fn verdict(mut call: impl FnMut(*mut u8, i32) -> i32) -> Verdict {
+    let mut last = 0;
     let reason = sized_call(
-        call,
+        |out, cap| {
+            last = call(out, cap);
+            last
+        },
         |r| usize::try_from(r.saturating_sub(1)).ok(),
         Some(Vec::new()),
-    )?;
-    Some(String::from_utf8_lossy(&reason).into_owned())
+    );
+    match reason {
+        Some(text) => Verdict::Refused(String::from_utf8_lossy(&text).into_owned()),
+        None if last == 0 => Verdict::Allowed,
+        None => Verdict::Unknown,
+    }
 }
 
 impl Bridge {
@@ -163,9 +182,11 @@ impl Bridge {
     }
 
     /// Fires the login event before the player spawns. Returns the kick reason when denied.
-    pub fn login(&self, id: i32) -> Option<String> {
-        let f = leaf::gate(self.table.up_player_login)?;
-        verdict(|out, cap| f(id, out, cap))
+    pub fn login(&self, id: i32) -> Verdict {
+        match leaf::gate(self.table.up_player_login) {
+            Some(f) => verdict(|out, cap| f(id, out, cap)),
+            None => Verdict::Unknown,
+        }
     }
 
     /// Routes an incoming custom payload through the plugin messenger.
@@ -261,7 +282,8 @@ mod tests {
     fn verdict_reads_the_reason() {
         let reason = b"{\"text\":\"no\"}";
         let got = verdict(|out, cap| downcalls::fill(out, cap, reason) + 1);
-        assert_eq!(got.as_deref(), Some("{\"text\":\"no\"}"));
-        assert_eq!(verdict(|_, _| 0), None);
+        assert_eq!(got, Verdict::Refused("{\"text\":\"no\"}".into()));
+        assert_eq!(verdict(|_, _| 0), Verdict::Allowed);
+        assert_eq!(verdict(|_, _| -1), Verdict::Unknown);
     }
 }

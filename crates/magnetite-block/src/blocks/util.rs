@@ -119,12 +119,12 @@ pub fn face_covers_part(state: u32, dir: Dir, x0: i32, y0: i32, x1: i32, y1: i32
 
 /// Face of the block at a position is completely covered.
 pub fn sturdy_at(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    face_sturdy(level.block(pos), dir)
+    face_sturdy(level.block(pos), dir) && !level.lid_up(pos, dir)
 }
 
 /// Block at a position can carry a thin block like a torch from a side.
 pub fn can_support_center(level: &dyn Level, at: Pos, dir: Dir) -> bool {
-    face_center_sturdy(level.block(at), dir)
+    face_center_sturdy(level.block(at), dir) && !level.lid_up(at, dir)
 }
 
 /// True when the collision shape is exactly one full block.

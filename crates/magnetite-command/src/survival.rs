@@ -21,6 +21,8 @@ pub enum SurvivalOp {
         amplifier: i32,
         /// Hides particles.
         hide: bool,
+        /// Player who ran the command.
+        source: Option<i32>,
     },
     /// Clears one effect or all.
     EffectClear {
@@ -216,6 +218,7 @@ pub fn effect(c: &mut Ctx) -> Result<i32, CommandError> {
             duration,
             amplifier,
             hide,
+            source: c.source.player,
         })?;
         if n > 0.0 {
             applied += 1;

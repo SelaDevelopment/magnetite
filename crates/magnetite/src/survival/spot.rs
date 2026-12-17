@@ -116,13 +116,16 @@ impl Game {
 
     /// A place around the world spawn for a player without a respawn point.
     pub(crate) fn world_spot(&mut self) -> Spot {
-        let spawn = self.spawn.map(|v| v.floor() as i32);
+        self.spot_around(self.spawn.map(|v| v.floor() as i32), self.world.spawn_rot)
+    }
+
+    /// A place around a spawn block of the active world.
+    pub(crate) fn spot_around(&mut self, spawn: [i32; 3], [yaw, pitch]: [f32; 2]) -> Spot {
         let pos = match self.world.default_game_mode {
             GameMode::Spectator => bottom_center(spawn),
             GameMode::Adventure => self.fixed_height(spawn),
             _ => self.spread(spawn),
         };
-        let [yaw, pitch] = self.world.spawn_rot;
         Spot { pos, yaw, pitch }
     }
 

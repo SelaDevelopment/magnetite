@@ -21,10 +21,19 @@ pub fn set_block(level: &mut dyn Level, pos: Pos, state: u32, flags: u32) -> boo
 
 /// Places a block like the setblock command.
 pub fn command_set_block(level: &mut dyn Level, pos: Pos, state: u32, strict: bool) -> bool {
+    let old = level.block(pos);
+    let placed = command_place_block(level, pos, state, strict);
+    if !strict {
+        command_block_placed(level, pos, old);
+    }
+    placed
+}
+
+/// Puts a block of a command down without telling the blocks around it.
+pub fn command_place_block(level: &mut dyn Level, pos: Pos, state: u32, strict: bool) -> bool {
     let mut state = state;
     if strict {
-        let fl = flags::CLIENTS | 816;
-        return set_block(level, pos, state, fl);
+        return set_block(level, pos, state, flags::CLIENTS | STRICT);
     }
     let mut new = state;
     for dir in Dir::SHAPE_ORDER {
@@ -35,13 +44,12 @@ pub fn command_set_block(level: &mut dyn Level, pos: Pos, state: u32, strict: bo
     if !is_air(new) {
         state = new;
     }
-    let old = level.block(pos);
-    let placed = set_block(
-        level,
-        pos,
-        state,
-        flags::CLIENTS | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS,
-    );
+    let fl = flags::CLIENTS | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+    set_block(level, pos, state, fl)
+}
+
+/// Tells the blocks around a block a command put down.
+pub fn command_block_placed(level: &mut dyn Level, pos: Pos, old: u32) {
     let now = level.block(pos);
     if block_id(old) != block_id(now) {
         behaviour(old).affect_neighbors_after_removal(level, old, pos, false);
@@ -50,8 +58,10 @@ pub fn command_set_block(level: &mut dyn Level, pos: Pos, state: u32, strict: bo
     if crate::redstone::analog_output(level, now, pos).is_some() {
         update_neighbour_for_output_signal(level, pos, block_id(now));
     }
-    placed
 }
+
+/// Update flags of a strict command write.
+pub const STRICT: u32 = 816;
 
 /// Sets a block with a limit on chained shape updates.
 pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, limit: i32) -> bool {
@@ -68,6 +78,7 @@ pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, l
         if fl & flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0 {
             behaviour(old).pre_remove(level, old, pos);
         }
+        crate::blocks::block_entity_gone(level, pos);
         level.remove_block_entity(pos);
     }
     if (changed_block || crate::redstone::rail::is_rail(state))

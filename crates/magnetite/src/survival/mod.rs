@@ -20,7 +20,7 @@ pub(crate) mod orb;
 
 pub(crate) use consume::consume;
 pub(crate) use damage::{Hit, Striker, apply_queued as hurt_queued, hurt, knockback};
-pub(crate) use death::{NextLife, respawn_for, respawn_player};
+pub(crate) use death::{NextLife, body_gone, respawn_for, respawn_player};
 pub(crate) use effects::{ActiveEffect, add_effect, dig_speed_factor};
 pub(crate) use equip::attack_damage;
 pub(crate) use food::add_exhaustion;
@@ -30,6 +30,7 @@ pub(crate) use spot::Spot;
 pub(crate) use xp::give_experience_points;
 
 use crate::game::GameEntity;
+use crate::herds::unsettle;
 use crate::packets::PlayerCtx;
 use magnetite_command::GameMode;
 use magnetite_entity::{ADD_MULTIPLIED_TOTAL, Attributes, Effect, Modifier, Vec3};
@@ -161,6 +162,10 @@ pub(crate) struct PlayerState {
     pub impulse_grace: i32,
     /// Attack strength and worn enchantment state.
     pub melee: crate::combat::Melee,
+    /// When the client hears about a push.
+    pub motion: crate::player_events::MotionDue,
+    /// Stands in powder snow.
+    pub in_powder: bool,
 }
 
 impl Default for PlayerState {
@@ -213,6 +218,8 @@ impl Default for PlayerState {
             impulse_at: None,
             impulse_grace: 0,
             melee: Default::default(),
+            motion: Default::default(),
+            in_powder: false,
         }
     }
 }
@@ -368,6 +375,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     adopt_plugin_writes(ctx.player);
     ctx.player.age = ctx.player.age.wrapping_add(1);
     crate::gameevents::player_tick(ctx.player);
+    damage::fade_motion(ctx.player);
     if is_dead(ctx.player) {
         death::dead_tick(ctx.player, &mut ctx.out.effects);
         sync(ctx.player);
@@ -391,6 +399,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         }
         crate::combat::player_tick(ctx.player, &view, &mut ctx.out.effects);
         shoulder_sounds(ctx.player, &view, &mut ctx.out.effects);
+        unsettle(ctx.player, &mut ctx.out.effects);
     }
     if is_dead(ctx.player) {
         sync(ctx.player);

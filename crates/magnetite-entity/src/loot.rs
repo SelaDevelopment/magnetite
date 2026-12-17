@@ -1284,7 +1284,7 @@ impl LootEnv for MobEnv<'_, '_> {
 
     fn context_function(&mut self, kind: &str, f: &Value, s: &mut ItemStack) -> bool {
         match kind {
-            "exploration_map" => crate::explore::mark(s, f),
+            "exploration_map" => crate::explore::draw(f, s, self.ctx.origin),
             "furnace_smelt" => smelt(s, f),
             _ => return false,
         }

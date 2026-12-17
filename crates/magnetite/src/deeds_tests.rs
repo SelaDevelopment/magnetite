@@ -8,8 +8,8 @@ use magnetite_entity::Effect;
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::WireWriter;
-use magnetite_protocol::packets::play::{EntityHand, PlayerAction, UseItem, player_action_kind};
-use magnetite_protocol::types::{BlockPos, ItemStack};
+use magnetite_protocol::packets::play::{EntityHand, UseItem};
+use magnetite_protocol::types::ItemStack;
 use magnetite_protocol::{Decode as _, Packet as _};
 use parking_lot::Mutex;
 
@@ -122,9 +122,10 @@ fn a_crossbow_takes_the_arrows_plugins_allow() {
     assert!(!draws(&mut s), "no arrow may be shot");
     using(&mut s, id, &|| {});
     assert!(draws(&mut s));
-    for _ in 0..30 {
-        s.tick();
-    }
+    let tick = s.game.tick;
+    let e = s.game.entities.get_mut(id).expect("player");
+    let p = e.player_mut().expect("player");
+    p.actions.set_use_left(tick, 72000 - 25);
     let (fired, _) = run(
         &mut s,
         id,
@@ -133,15 +134,7 @@ fn a_crossbow_takes_the_arrows_plugins_allow() {
                 p.int(0);
             });
         },
-        &|ctx| {
-            let release = PlayerAction {
-                action: player_action_kind::RELEASE_USE_ITEM,
-                pos: BlockPos { x: 0, y: 0, z: 0 },
-                face: 0,
-                sequence: 0,
-            };
-            send(ctx, &release);
-        },
+        &|ctx| crate::interact::player_tick(ctx),
     );
     assert!(of(&fired, ids::LOAD_CROSSBOW).is_some());
     assert_eq!(held(&mut s, id, 9), ("arrow", 3), "the ammo is spared");
@@ -304,5 +297,5 @@ fn another_projectile_takes_the_place_of_a_bolt() {
     };
     assert_eq!(shoot(answer(1)), (vec!["arrow"], true, false));
     assert_eq!(shoot(answer(0)), (vec![], false, false), "replaced");
-    assert_eq!(shoot(vec![CANCELLED]), (vec![], false, true));
+    assert_eq!(shoot(vec![CANCELLED]), (vec![], false, false));
 }

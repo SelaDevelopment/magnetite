@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
@@ -43,9 +42,6 @@ final class MobState {
     }
 
     private static final Map<String, List<Entry>> CALLS = new HashMap<>();
-
-    // Paper state that no save keeps.
-    private static final Map<Integer, Map<String, Object>> LOCAL = new ConcurrentHashMap<>();
 
     /** The projectile an event is about with its shooter. */
     private record Shot(int projectile, @Nullable Entity shooter) {
@@ -166,7 +162,8 @@ final class MobState {
         return value(r.reader());
     }
 
-    private static @Nullable Object value(Wire.Reader in) {
+    /** Reads a property value. */
+    static @Nullable Object value(Wire.Reader in) {
         return switch (in.i32()) {
             case LONG -> in.i64();
             case DOUBLE -> Double.longBitsToDouble(in.i64());
@@ -175,7 +172,8 @@ final class MobState {
         };
     }
 
-    private static Wire.Writer value(Wire.Writer w, @Nullable Object value) {
+    /** Writes a property value. */
+    static Wire.Writer value(Wire.Writer w, @Nullable Object value) {
         if (value == null) {
             w.i32(NONE);
         } else if (value instanceof Boolean b) {
@@ -250,26 +248,6 @@ final class MobState {
     /** Writes a property for a void setter. */
     static @Nullable Object put(int id, String key, @Nullable Object value) {
         set(id, key, value);
-        return null;
-    }
-
-    /** Reads Paper state that no save keeps. */
-    static Object local(int id, String key, Object fallback) {
-        Map<String, Object> m = LOCAL.get(id);
-        Object v = m == null ? null : m.get(key);
-        return v == null ? fallback : v;
-    }
-
-    /** Sets Paper state that no save keeps. */
-    static @Nullable Object putLocal(int id, String key, @Nullable Object value) {
-        if (value == null) {
-            Map<String, Object> m = LOCAL.get(id);
-            if (m != null) {
-                m.remove(key);
-            }
-        } else {
-            LOCAL.computeIfAbsent(id, k -> new ConcurrentHashMap<>()).put(key, value);
-        }
         return null;
     }
 

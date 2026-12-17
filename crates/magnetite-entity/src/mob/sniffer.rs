@@ -35,11 +35,11 @@ pub struct SnifferBrain {
     pub sniff_cooldown: i32,
     sniffing_target: Option<[i32; 3]>,
     walk_target: Option<[i32; 3]>,
-    digging: bool,
-    happy: bool,
+    pub(super) digging: bool,
+    pub(super) happy: bool,
     running: Option<(Running, i32)>,
     tempted_by: Option<i32>,
-    temptation_cooldown: i32,
+    pub(super) temptation_cooldown: i32,
     look: Option<(i32, i32)>,
 }
 

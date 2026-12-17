@@ -75,6 +75,9 @@ mod tile_state_tests;
 #[path = "life_hook_tests.rs"]
 mod life_hook_tests;
 #[cfg(test)]
+#[path = "ride_end_tests.rs"]
+mod ride_end_tests;
+#[cfg(test)]
 #[path = "work_event_tests.rs"]
 mod work_event_tests;
 
@@ -128,6 +131,7 @@ mod tests {
             (ids::BATCH, ev::BATCH),
             (ids::LOOT_GENERATE, ev::LOOT_GENERATE),
             (ids::ITEM_FRAME, ev::ITEM_FRAME),
+            (ids::POSE, ev::POSE),
         ];
         for (a, b) in pairs {
             assert_eq!(a, b);

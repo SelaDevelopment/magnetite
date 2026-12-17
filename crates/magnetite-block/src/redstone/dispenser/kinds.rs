@@ -11,13 +11,14 @@ use crate::asks::{Holder, Primer};
 use crate::behaviour::{PlaceContext, behaviour};
 use crate::items::bucket::{self, Content};
 use crate::items::transform;
-use crate::level::{Dir, EntityUse, Level, Pos, center, flags, offset};
+use crate::level::{BeesOut, Dir, EntityUse, Level, Pos, center, flags, offset};
 use crate::state::{self, default_of};
 use crate::update::set_block;
 use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_data::registries::ITEM;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_entity::dispense::{Kind, Shoot, projectile_data, projectile_entity};
+use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, VarInt};
 
@@ -228,7 +229,7 @@ fn can_light(s: u32) -> bool {
 // Resets a full beehive.
 fn reset_hive(level: &mut dyn Level, target: Pos, ts: u32) {
     set_block(level, target, state::with_int(ts, "honey_level", 0), 3);
-    level.release_bees(target, None);
+    level.release_bees(target, BeesOut::Dispensed);
 }
 
 fn full_hive(ts: u32) -> bool {
@@ -531,8 +532,12 @@ fn place_armor_stand(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize)
     if !pass(level, at.pos, at.s, me, slot, [0.0; 3]) {
         return Outcome::Success;
     }
+    let kind = "minecraft:armor_stand";
+    if !pre_spawn(kind, at.target, SpawnReason::Default, None).allowed() {
+        return Outcome::Success;
+    }
     let tc = bottom_center(at.target);
-    level.spawn_entity("minecraft:armor_stand", tc, rotation(at.dir));
+    level.spawn_entity(kind, tc, rotation(at.dir));
     level.sound(tc, "minecraft:entity.armor_stand.place", 0.75, 0.8);
     shrink(me, slot);
     Outcome::Success
@@ -886,6 +891,9 @@ fn spawn_mob(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outc
     };
     if !pass(level, at.pos, at.s, me, slot, [0.0; 3]) {
         return Outcome::Success;
+    }
+    if !pre_spawn(kind, at.target, SpawnReason::DispenseEgg, None).allowed() {
+        return Outcome::Failure;
     }
     let mut data = Compound::new();
     spawn_reason(&mut data, SpawnReason::DispenseEgg);

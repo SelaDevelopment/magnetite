@@ -6,7 +6,7 @@ use crate::entities::LeaseView;
 use crate::game::Shared;
 use crate::host_level::suffocating;
 use crate::packets::PlayerCtx;
-use crate::plugin_events::{Denied, Placed};
+use crate::plugin_events::{Denied, Placed, RightClick};
 use magnetite_block::items::{self, blockentity, stack};
 use magnetite_block::state::{block_id, default_of, prop, with};
 use magnetite_block::{
@@ -15,6 +15,7 @@ use magnetite_block::{
 use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_entity::{Aabb, Vec3};
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Decode;
@@ -71,39 +72,46 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         // Vanilla answers a refused use inside the height range with the too high message too.
         build_limit_message(ctx.player, true, max_y);
     } else {
-        let used = player::held(ctx.player, hand).item;
         let held = player::held(ctx.player, hand);
-        let denied = crate::plugin_events::right_click(ctx.id, hand, &held, Some((pos, face)));
+        let click = RightClick {
+            hand,
+            target: Some((pos, face, Vec3::from_array(hit))),
+            denied: Denied {
+                block: m.spectator() && !leads_away(state_at(ctx, pos)),
+                item: super::using::on_cooldown(ctx.player, &held, ctx.shared.tick),
+                ..Denied::default()
+            },
+        };
+        let denied = crate::plugin_events::right_click(ctx.id, &held, &click);
         crate::plugins::adopt(ctx);
         crate::plugins::adopt_block(ctx, pos);
         let held = player::held(ctx.player, hand);
         super::click::told(ctx.player, pos, hand, &held, denied.item);
-        let block = {
-            let lvl = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-            magnetite_block::state::name(lvl.block(pos))
-        };
-        if !denied.block {
+        let clicked = state_at(ctx, pos);
+        let mut by = By::Nothing;
+        if denied.block {
+            // The client already showed the use of the block.
+            if !m.spectator() && !denied.item_allowed {
+                result = UseResult::Success;
+            }
+        } else {
             let mapped = if denied.item {
                 None
             } else {
                 map_on_banner(ctx, &held, pos)
             };
-            result = match mapped {
-                Some(r) => r,
+            (result, by) = match mapped {
+                Some(r) => (r, By::Item),
                 None => interact(ctx, &m, hand, pos, face, hit, pkt.inside),
             };
         }
-        if result.consumes() && used > 0 {
-            crate::stats::item(ctx.player, crate::stats::Kind::Used, used, 1);
-            let held_name = magnetite_entity::item_info::item_name(used);
-            crate::stats::used_on(
-                ctx.player,
-                block.trim_start_matches("minecraft:"),
-                held_name,
-            );
-        }
         if result.consumes() {
-            advancement_hooks(ctx, &held, pos, face);
+            count_use(ctx, &held, pos, clicked, by);
+            advancement_hooks(ctx, &held, pos, face, by);
+        }
+        // The arm rests when the item may not be used.
+        if denied.item && result == UseResult::Success {
+            result = UseResult::Consume;
         }
         // Both vanilla checks run.
         if face == Dir::Up && !result.consumes() && pos[1] >= max_y && attempt {
@@ -126,11 +134,62 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     player::send_block(ctx.player, &level, offset(pos, face));
 }
 
+// What did the work of a click on a block.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum By {
+    Nothing,
+    /// The block with the held item.
+    Block,
+    /// The block without an item.
+    EmptyHand,
+    Item,
+}
+
+fn state_at(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> u32 {
+    player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos)
+}
+
+// True for blocks a spectator may click.
+fn leads_away(state: u32) -> bool {
+    let name = magnetite_block::state::name(state);
+    matches!(
+        name,
+        "minecraft:nether_portal" | "minecraft:end_portal" | "minecraft:end_gateway"
+    ) || crate::containers::has_menu(state)
+}
+
+// Counts a successful use in the statistics.
+fn count_use(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos, clicked: u32, by: By) {
+    let name = magnetite_block::state::name(clicked);
+    let name = name.trim_start_matches("minecraft:");
+    let worked = match by {
+        By::Nothing => false,
+        By::Item => true,
+        By::Block | By::EmptyHand => {
+            let item = magnetite_entity::item_info::item_name(held.item);
+            let empty = by == By::EmptyHand;
+            let counts = crate::stats::used_on(ctx.player, name, item, empty);
+            // A vault takes only the right key.
+            counts && (name != "vault" || state_at(ctx, pos) != clicked)
+        }
+    };
+    if worked && !held.is_empty() {
+        crate::stats::item(ctx.player, crate::stats::Kind::Used, held.item, 1);
+    }
+}
+
 // Queues the item used on block and placed block triggers of a successful use.
-fn advancement_hooks(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos, face: Dir) {
+fn advancement_hooks(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    held: &ItemStack,
+    pos: Pos,
+    face: Dir,
+    by: By,
+) {
     use crate::advancements::{Arg, ItemF, LocF, fire, listens};
-    let used = listens(ctx.player, "minecraft:item_used_on_block");
-    let placed = listens(ctx.player, "minecraft:placed_block");
+    let used =
+        matches!(by, By::Block | By::Item) && listens(ctx.player, "minecraft:item_used_on_block");
+    let placed = by == By::Item && listens(ctx.player, "minecraft:placed_block");
     let any = listens(ctx.player, "minecraft:any_block_use");
     if !(used || placed || any) {
         return;
@@ -239,9 +298,9 @@ fn interact(
     face: Dir,
     hit: [f64; 3],
     inside: bool,
-) -> UseResult {
+) -> (UseResult, By) {
     if m.spectator() {
-        return UseResult::Pass;
+        return (UseResult::Pass, By::Nothing);
     }
     // Native plugin interact event first.
     if let Some(n) = crate::native_plugins::current()
@@ -254,7 +313,7 @@ fn interact(
         .cancelled
     {
         super::click::deny_use(ctx.player);
-        return UseResult::Fail;
+        return (UseResult::Fail, By::Nothing);
     }
     let item = player::held(ctx.player, hand);
     let item_denied = super::click::item_denied(ctx.player);
@@ -266,6 +325,7 @@ fn interact(
         hand,
         item: item.clone(),
         creative: m.creative(),
+        may_build: m.may_build(),
         sneaking: m.sneaking,
         face,
         hit,
@@ -273,11 +333,12 @@ fn interact(
         yaw: m.yaw,
         pitch: m.pitch,
         eye: m.eye,
+        reach: m.reach,
         actions: Vec::new(),
     };
     let sounds_from = ctx.out.blocks.sounds.len();
     let events_from = ctx.out.blocks.level_events.len();
-    let mut plain = false;
+    let mut by = By::Nothing;
     let clicked =
         player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos);
     // Game master blocks pass for anyone but a creative operator.
@@ -288,18 +349,20 @@ fn interact(
         && magnetite_block::ticking::in_tag(clicked, "minecraft:fences")
         && crate::vehicles::bind_to_knot(ctx, pos)
     {
-        return UseResult::Success;
+        return (UseResult::Success, By::EmptyHand);
     }
     let result = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+            .with_entities(ctx.shared.entities)
             .acting_for(ctx.player);
         let skip = Denied {
             block: suppress,
             item: item_denied,
+            ..Denied::default()
         };
-        use_item_on(&mut level, ctx.shared, m, &mut uctx, pos, skip, &mut plain)
+        use_item_on(&mut level, ctx.shared, m, &mut uctx, pos, skip, &mut by)
     };
-    if plain {
+    if by == By::EmptyHand {
         crate::advancements::fire(ctx.player, "minecraft:default_block_use", || {
             vec![(
                 "location",
@@ -314,6 +377,7 @@ fn interact(
     player::redirect_sounds(ctx.out, sounds_from, ctx.id);
     player::redirect_events(ctx.out, events_from, ctx.id);
     let result = if result == UseResult::Pass && !item_denied {
+        by = By::Item;
         entity_item(ctx, m, &mut uctx, pos)
     } else {
         result
@@ -323,12 +387,19 @@ fn interact(
     {
         super::using::start_brush(ctx, hand, item.clone());
     }
+    if result == UseResult::Success
+        && by == By::Item
+        && item_components::info(item.item).is_some_and(|i| i.class == "BoneMealItem")
+    {
+        let done = magnetite_entity::gameevent::GameEvent::ItemInteractFinish;
+        super::vibrate(ctx.player, &item, done, &mut ctx.out.effects);
+    }
     if uctx.item != item {
         set_hand(ctx.player, hand, uctx.item.clone());
     }
     let actions = std::mem::take(&mut uctx.actions);
     super::actions::run(ctx, actions);
-    result
+    (result, by)
 }
 
 fn use_item_on(
@@ -338,9 +409,10 @@ fn use_item_on(
     uctx: &mut UseContext,
     pos: Pos,
     skip: Denied,
-    plain: &mut bool,
+    by: &mut By,
 ) -> UseResult {
     let state = level.block(pos);
+    *by = By::Block;
     if !skip.block {
         let b = behaviour(state);
         let mut r = b.use_item_on(level, state, pos, uctx);
@@ -355,12 +427,15 @@ fn use_item_on(
         }
         if r == UseResult::TryEmptyHand && uctx.hand == 0 {
             let r2 = b.use_without_item(level, state, pos, uctx);
-            *plain = r2.consumes();
             if r2.consumes() || r2 == UseResult::Fail {
+                if r2.consumes() {
+                    *by = By::EmptyHand;
+                }
                 return r2;
             }
         }
     }
+    *by = By::Item;
     if uctx.item.is_empty() || skip.item {
         return UseResult::Pass;
     }
@@ -887,6 +962,7 @@ pub(super) fn place_on_water(
         hand,
         item: item.clone(),
         creative: m.creative(),
+        may_build: m.may_build(),
         sneaking: m.sneaking,
         face: Dir::Up,
         hit: m.eye,
@@ -894,6 +970,7 @@ pub(super) fn place_on_water(
         yaw: m.yaw,
         pitch: m.pitch,
         eye: m.eye,
+        reach: m.reach,
         actions: Vec::new(),
     };
     let sounds_from = ctx.out.blocks.sounds.len();
@@ -1042,6 +1119,9 @@ fn spawn_egg(
     } else {
         clicked
     };
+    if !pre_spawn(kind, at, SpawnReason::SpawnerEgg, None).allowed() {
+        return UseResult::Fail;
+    }
     let id = ctx.shared.entities.reserve_id();
     let p = Vec3::new(at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
     let Some(e) =
@@ -1163,6 +1243,7 @@ pub(super) fn spawn_egg_on_water(
         hand,
         item: item.clone(),
         creative: m.creative(),
+        may_build: m.may_build(),
         sneaking: m.sneaking,
         face: Dir::Up,
         hit: m.eye,
@@ -1170,6 +1251,7 @@ pub(super) fn spawn_egg_on_water(
         yaw: m.yaw,
         pitch: m.pitch,
         eye: m.eye,
+        reach: m.reach,
         actions: Vec::new(),
     };
     let (aim, liquid) = {

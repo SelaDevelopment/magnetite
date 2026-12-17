@@ -13,11 +13,11 @@ use magnetite_chunkgen::ChunkGen;
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{
-    ChangeDifficulty, EntityEvent, GameEvent, Respawn, SetChunkCacheRadius,
-    SetDefaultSpawnPosition, SetPlayerInventory, SetSimulationDistance, SpawnInfo,
+    EntityEvent, GameEvent, Respawn, SetChunkCacheRadius, SetPlayerInventory,
+    SetSimulationDistance, SpawnInfo,
 };
 use magnetite_protocol::types::{BlockPos, GlobalPos};
-use magnetite_world::{Chunk, ChunkPos, FlatGenerator, MIN_Y};
+use magnetite_world::{Chunk, ChunkPos, FlatGenerator};
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -59,12 +59,18 @@ pub(crate) struct Extra {
     pub pearl_tickets: HashMap<ChunkPos, u64>,
     /// Plugin chunk tickets by chunk with the plugins holding them.
     pub plugin_tickets: BTreeMap<ChunkPos, BTreeSet<String>>,
+    /// Chunks players left.
+    pub left: crate::unloading::Left,
     /// Points of interest of the loaded chunks.
     pub pois: crate::poi::PoiIndex,
+    /// Shulker boxes that are not closed.
+    pub lids: crate::box_lids::Lids,
     /// The dragon fight of an end world once it ticked.
     pub fight: Option<Box<crate::end_fight::Fight>>,
     /// Sleeping players at the last tick.
     pub sleepers: crate::survival::SleepStatus,
+    /// Timers of the special spawners and the known hives.
+    pub spawners: crate::spawners::Spawners,
 }
 
 /// A world that is not the active one.
@@ -236,6 +242,15 @@ fn touching_portal(e: &GameEntity, bs: impl Fn([i32; 3]) -> u32) -> Option<(Port
         }
     }
     None
+}
+
+// False for entities no portal takes.
+fn uses_portals(e: &GameEntity) -> bool {
+    match e.kind.name {
+        "minecraft:wither" => e.plugin_state().is_some_and(|p| p.portals),
+        "minecraft:ender_dragon" | "minecraft:fishing_bobber" => false,
+        _ => e.player().is_none_or(|p| p.survival.sleeping.is_none()),
+    }
 }
 
 fn is_nether_portal(state: u32) -> bool {
@@ -489,6 +504,11 @@ impl Game {
         let disk = self.store.open_dimension(&crate::worlds::folder(dim));
         if let Some(cg) = &chunkgen {
             cg.set_storage(disk.clone(), self.store.time.clone());
+            let atlas = crate::atlas::Atlas {
+                generator: cg.generator(),
+                saved: disk.clone(),
+            };
+            self.maps.lock().atlas.insert(dim, atlas);
         }
         let extra = Extra {
             portals: self.read_portal_index(dim),
@@ -528,12 +548,13 @@ impl Game {
                 self.dims.others.len() - 1
             }
         };
+        self.settle_monsters();
         let mut slot = self.dims.others.swap_remove(at);
         self.swap_with(&mut slot);
         slot.dim = self.dims.active;
         self.dims.active = dim;
         crate::world_access::set_active(dim);
-        self.world.cmd.switch_border(name(dim));
+        self.switch_rules(dim);
         self.world.cmd.border.absolute_max = self.config.max_world_size;
         self.native.set_dim(dim);
         self.dims.others.push(slot);
@@ -1060,12 +1081,8 @@ impl Game {
             Some((s.dim, spot, false))
         });
         let r = own.unwrap_or_else(|| {
-            let spot = self.with_dim(OVERWORLD, Game::world_spot).unwrap_or(Spot {
-                pos: [0.5, 80.0, 0.5],
-                yaw: 0.0,
-                pitch: 0.0,
-            });
-            (OVERWORLD, spot, spawn.is_some())
+            let (dim, spot) = self.common_spot();
+            (dim, spot, spawn.is_some())
         });
         self.enter(here);
         r
@@ -1151,7 +1168,7 @@ impl Game {
             if e.dim != dim || e.removed {
                 return None;
             }
-            let touch = if e.is_alive() && e.vehicle.is_none() {
+            let touch = if e.is_alive() && e.vehicle.is_none() && uses_portals(e) {
                 touching_portal(e, |p| world.state(p))
             } else {
                 None
@@ -1270,7 +1287,12 @@ impl Game {
         };
         let e = self.ent(id)?;
         let player = e.is_player();
-        let to = portal_hooks::ready(e, code, to).filter(|d| self.worlds.contains(*d))?;
+        // Only the nether portal block tells plugins that an entity is ready.
+        let to = match kind {
+            PortalKind::Nether => portal_hooks::ready(e, code, to),
+            _ => Some(to),
+        };
+        let to = to.filter(|d| self.worlds.contains(*d))?;
         if kind == PortalKind::End && from == END && player {
             return self.leave_end(id);
         }
@@ -1426,7 +1448,7 @@ impl Game {
         if let Some(c) = self.chunks.get_mut(&chunk) {
             c.inner_mut().entities.retain(|&x| x != id);
         }
-        self.mob_spawn.removed(kind);
+        self.mob_spawn.removed(id, kind);
     }
 
     // Puts an entity into the chunk list of the active world at its position.
@@ -1440,7 +1462,7 @@ impl Game {
         if let Some(c) = self.chunks.get_mut(&chunk) {
             c.inner_mut().entities.push(id);
         }
-        self.mob_spawn.added(kind);
+        self.mob_spawn.added(id, kind);
         self.tell_added(id);
     }
 
@@ -1458,7 +1480,7 @@ impl Game {
             dimension: dim.into(),
             game_mode: mode.id() as i32,
             previous_game_mode: previous,
-            is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
+            is_flat: self.is_flat(),
             last_death: last_death.map(|(p, d)| GlobalPos {
                 dimension: name(d).into(),
                 pos: BlockPos {
@@ -1468,10 +1490,7 @@ impl Game {
                 },
             }),
             portal_cooldown: cooldown,
-            sea_level: self
-                .chunkgen
-                .as_ref()
-                .map_or(MIN_Y + 4, |cg| cg.sea_level()),
+            sea_level: self.sea_level(),
         }
     }
 
@@ -1518,28 +1537,18 @@ impl Game {
                 spawn: info,
                 data_to_keep: keep,
             });
-            link.send(&ChangeDifficulty {
-                difficulty: self.world.difficulty as i32,
-                locked: false,
-            });
+            link.send(&self.difficulty_packet(self.dims.active));
             let level = self.lists.lock().level(uuid);
             link.send(&EntityEvent {
                 entity_id: id,
                 event: 24 + level as i8,
             });
+            self.host.refresh.lock().push(id);
             if let Some(v) = self.views.get_mut(&id) {
                 v.reset();
             }
             link.send(&host.abilities());
-            let [x, y, z] = self.world.spawn;
-            link.send(&SetDefaultSpawnPosition {
-                pos: GlobalPos {
-                    dimension: name(OVERWORLD).into(),
-                    pos: BlockPos { x, y, z },
-                },
-                yaw: 0.0,
-                pitch: 0.0,
-            });
+            link.send(&self.spawn_packet());
         }
         if let Some(e) = self.entities.get_mut(id) {
             teleport(e, at);
@@ -1562,6 +1571,7 @@ impl Game {
                 distance: self.player_sim_distance(id),
             });
             self.send_level_info(&link);
+            self.send_rules(id, &link);
             for (i, item) in inventory.into_iter().enumerate() {
                 if !item.is_empty() {
                     link.send(&SetPlayerInventory {
@@ -1756,6 +1766,7 @@ impl Game {
                     lists: &self.lists,
                     sim: &self.sim_set,
                     pois: &self.dims.cur.pois,
+                    lids: &self.dims.cur.lids,
                     scoreboard: &self.world.cmd.scoreboard,
                     host: &self.host,
                     dragons: &self.dragons,
@@ -1785,6 +1796,7 @@ impl Game {
                     lists: &self.lists,
                     sim: &self.sim_set,
                     pois: &self.dims.cur.pois,
+                    lids: &self.dims.cur.lids,
                     scoreboard: &self.world.cmd.scoreboard,
                     host: &self.host,
                     dragons: &self.dragons,
@@ -1816,6 +1828,12 @@ impl Game {
             self.end_tick();
             crate::raids::tick(self);
             self.bells_tick();
+            self.lids_tick();
+            if self.world.cmd.tick.runs {
+                crate::traders::tick(self);
+                crate::spawners::tick(self);
+                crate::hives::tick(self);
+            }
             self.save_tick();
         }
         self.enter(OVERWORLD);
@@ -1839,7 +1857,7 @@ impl Game {
         }
         let kind = self.ent(id).map(|e| e.kind);
         if let Some(k) = kind {
-            self.mob_spawn.added(k);
+            self.mob_spawn.added(id, k);
         }
         self.tell_added(id);
     }

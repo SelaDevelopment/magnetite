@@ -15,7 +15,8 @@ use magnetite_protocol::{Decode, Encode};
 use magnetite_text::Component;
 use std::sync::OnceLock;
 
-const DYES: &[&str] = &[
+/// Dye colors by number.
+pub(crate) const DYES: &[&str] = &[
     "white",
     "orange",
     "magenta",

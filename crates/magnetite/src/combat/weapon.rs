@@ -232,7 +232,7 @@ pub(crate) fn wear_slot(
         Some(i) => crate::mobs::set_slot(e, i, stack),
         None => {
             if let Some(i) = mob_index(slot) {
-                e.set_equipment(i, stack);
+                e.leave_equipment(i, stack);
             }
         }
     }

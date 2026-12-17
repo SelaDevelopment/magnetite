@@ -713,6 +713,12 @@ impl LootEnv for PluginEnv<'_> {
 
     fn context_function(&mut self, kind: &str, f: &Value, s: &mut ItemStack) -> bool {
         match kind {
+            "exploration_map" => {
+                let map = magnetite_entity::explore::Exploration::of(f);
+                if let (Some(g), Some(at)) = (self.game, self.facts.origin) {
+                    crate::atlas::draw_in(&g.maps, self.dim, &map, s, at);
+                }
+            }
             "copy_name" => self.copy_name(f, s),
             "copy_state" | "copy_block_state" => self.copy_state(f, s),
             "copy_components" => self.copy_components(f, s),

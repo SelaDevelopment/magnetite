@@ -892,7 +892,7 @@ impl Game {
                 e.needs_sync = true;
                 e.sync_velocity = true;
                 // The client moves its own player.
-                crate::player_events::send_motion(e);
+                crate::player_events::motion_due(e);
             }
             EntityWrite::TagAdd(t) => self.edit_tag(id, t, true),
             EntityWrite::TagRemove(t) => self.edit_tag(id, t, false),

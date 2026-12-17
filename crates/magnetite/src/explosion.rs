@@ -3,7 +3,7 @@
 use crate::blocks::ChunkAccess;
 use crate::game::Game;
 use magnetite_block::asks::Primer;
-use magnetite_block::{Level as _, flags};
+use magnetite_block::{BeesOut, Level as _, flags};
 use magnetite_data::block_data::explosion_resistance;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::entity_hooks::{self, Push};
@@ -289,7 +289,10 @@ impl Game {
                 magnetite_entity::gameevent::GameEvent::Explode,
                 [ex.pos.x, ex.pos.y, ex.pos.z],
             )
-            .by(ex.source.map(magnetite_entity::gameevent::Source::by_id)),
+            .by(ex
+                .direct
+                .or(ex.source)
+                .map(magnetite_entity::gameevent::Source::by_id)),
         );
         let mut rng = Rng::new(self.tick ^ ex.pos.x.to_bits() ^ ex.pos.z.to_bits().rotate_left(17));
         let radius = ex.power;
@@ -396,6 +399,21 @@ impl Game {
                 let e = self.entities.get(id)?;
                 Some((id, e.kind.name, [e.pos.x, e.pos.y, e.pos.z]))
             });
+            // Only these blasts drive the bees out of a hive.
+            let drives = igniter.is_some_and(|(_, kind, _)| {
+                matches!(
+                    kind,
+                    "minecraft:tnt"
+                        | "minecraft:tnt_minecart"
+                        | "minecraft:creeper"
+                        | "minecraft:wither"
+                        | "minecraft:wither_skull"
+                )
+            });
+            let center = ex.pos.to_array().map(|v| v.floor() as i32);
+            let primer = ex
+                .direct_source()
+                .map_or(Primer::Blast(center), Primer::Explosion);
             self.with_level(|lvl| {
                 for &p in blocks_out.iter().filter(|_| breaks) {
                     let state = lvl.block(p);
@@ -407,7 +425,7 @@ impl Game {
                             magnetite_block::set_block(lvl, p, 0, flags::ALL);
                             continue;
                         }
-                        if magnetite_block::asks::tnt_prime(p, Primer::Explosion(blamed)) {
+                        if magnetite_block::asks::tnt_prime(p, primer) {
                             continue;
                         }
                         let mut tag = Compound::new();
@@ -446,6 +464,14 @@ impl Game {
                         magnetite_block::pop_resource(lvl, p, stack);
                     }
                     magnetite_block::set_block(lvl, p, 0, flags::ALL);
+                    if let Some(hive) = be.filter(|b| b.kind == "minecraft:beehive") {
+                        let out = BeesOut::Broken {
+                            player: None,
+                            state,
+                            data: if drives { hive.data } else { Compound::new() },
+                        };
+                        lvl.release_bees(p, out);
+                    }
                 }
                 if fire {
                     let fire_state = magnetite_block::state::default_of("minecraft:fire");
@@ -570,6 +596,7 @@ impl Game {
             if spare_source && bomb == Some(id) {
                 continue;
             }
+            let spared = friends.contains(&id) || crate::bosses::wither_spared(self, id, &src);
             let Some(e) = self.entities.get_mut(id) else {
                 continue;
             };
@@ -592,10 +619,10 @@ impl Game {
             let is_player = e.is_player();
             // Only the parts of a dragon feel the blast.
             let hurts = !e.player().is_some_and(|p| p.creative) && !e.is_dragon();
-            if hurts && !friends.contains(&id) {
+            if hurts && !spared {
                 let dealers = dealers.clone();
                 let refused = crate::plugin_events::hit_refused(|| {
-                    crate::plugin_events::with_dealers(dealers, || {
+                    magnetite_entity::dealers::with_dealers(dealers, || {
                         e.hurt(&src, amount, tick, &mut fx);
                     });
                 });
@@ -663,6 +690,9 @@ impl Game {
         for k in players {
             if let Some(v) = self.views.get(&k.player) {
                 v.link.send(&add_motion(k.entity, k.push));
+            }
+            if let Some(e) = self.entities.get_mut(k.player) {
+                crate::player_events::motion_waits(e);
             }
         }
         self.blast_dragons(ex, &area, src);

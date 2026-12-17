@@ -17,6 +17,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
@@ -32,6 +33,8 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
     private volatile @Nullable PluginMenu menu;
     // The block the menu of these slots opened at.
     private volatile @Nullable Block lid;
+    // The player an open or close event is about.
+    private volatile @Nullable HumanEntity asking;
     private Component title = Component.empty();
 
     /** Creates an inventory. */
@@ -303,7 +306,30 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
             out.addAll(MenuViews.viewersOf(place));
         }
         out.addAll(store.watchers());
+        if (type == InventoryType.ENDER_CHEST && holder instanceof HumanEntity owner && !out.contains(owner)
+                && MenuViews.showsEnderChest(owner.getEntityId())) {
+            out.add(owner);
+        }
+        HumanEntity here = asking;
+        if (here != null && !out.contains(here)) {
+            out.add(here);
+        }
         return out;
+    }
+
+    /** Runs the open or close event of a view while its player counts as a viewer. */
+    public static void viewed(InventoryView view, Runnable event) {
+        if (!(MenuViews.base(view.getTopInventory()) instanceof MagnetiteInventory top)) {
+            event.run();
+            return;
+        }
+        HumanEntity before = top.asking;
+        top.asking = view.getPlayer();
+        try {
+            event.run();
+        } finally {
+            top.asking = before;
+        }
     }
 
     @Override

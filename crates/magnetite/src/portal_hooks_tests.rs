@@ -95,7 +95,8 @@ impl World {
 fn a_cow_goes_to_the_end_and_plugins_hear_every_step() {
     let mut w = world("portal-end");
     let fired = w.step_in("minecraft:end_portal");
-    let steps = [ORDER[0], ORDER[1], ORDER[2], ORDER[4]];
+    // Only nether portals tell that an entity is ready.
+    let steps = [ORDER[0], ORDER[2], ORDER[4]];
     assert_eq!(fired, steps);
     assert_eq!(w.built, ["END_PLATFORM"]);
     let (dim, pos) = w.place();
@@ -105,11 +106,11 @@ fn a_cow_goes_to_the_end_and_plugins_hear_every_step() {
 
 #[test]
 fn a_refused_cow_stays_and_nothing_is_built() {
-    for (step, seen) in [(0, 1), (1, 2), (2, 3)] {
+    for (step, seen) in [(0, &ORDER[..1]), (2, &[ORDER[0], ORDER[2]])] {
         let mut w = world(&format!("portal-no-{step}"));
         fake::answer(ORDER[step], vec![CANCELLED]);
         let fired = w.step_in("minecraft:end_portal");
-        assert_eq!(fired, ORDER[..seen]);
+        assert_eq!(fired, *seen);
         assert_eq!(w.place().0, OVERWORLD);
         assert_ne!(w.block(END, [100, 48, 0]), "minecraft:obsidian");
     }

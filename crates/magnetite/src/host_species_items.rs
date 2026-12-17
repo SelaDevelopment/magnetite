@@ -3,7 +3,7 @@
 use super::Val;
 use crate::game::GameEntity;
 use crate::plugin_events::{item as put_item, parse_item};
-use magnetite_entity::mob::equip::{BODY, MAINHAND, SADDLE};
+use magnetite_entity::mob::equip::{BODY, SADDLE};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
 
@@ -24,17 +24,6 @@ pub(super) fn slots(e: &GameEntity) -> Option<Vec<ItemStack>> {
     let name = kind(e);
     match name {
         "villager" => Some(e.villager_brain()?.inventory.clone()),
-        "allay" => {
-            // An allay carries more of the item it holds.
-            let carry = e.mob()?.x.carry;
-            let mut held = e.equipment(MAINHAND);
-            held.count = carry;
-            Some(vec![if carry > 0 && !held.is_empty() {
-                held
-            } else {
-                ItemStack::empty()
-            }])
-        }
         _ => e.carried_items(),
     }
 }
@@ -57,14 +46,6 @@ pub(super) fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) -> Opt
     match name {
         "villager" => {
             *e.villager_brain_mut()?.inventory.get_mut(slot)? = stack;
-        }
-        "allay" => {
-            let held = e.equipment(MAINHAND);
-            let same = !held.is_empty() && held.item == stack.item;
-            if slot != 0 || !stack.is_empty() && !same {
-                return None;
-            }
-            e.mob_mut()?.x.carry = if stack.is_empty() { 0 } else { stack.count };
         }
         _ => {
             if !e.set_carried_item(slot, stack) {

@@ -72,7 +72,7 @@ pub(crate) fn feed(
     }
     if e.mob().is_some_and(|m| m.x.age == 0) && e.can_fall_in_love() {
         use_food(p, e, held, fx);
-        fall_in_love(p, e, fx);
+        fall_in_love(p, e, held, fx);
     } else if e.can_age_up() {
         use_food(p, e, held, fx);
         e.age_up(e.bite_seconds(), true);
@@ -119,7 +119,7 @@ pub(crate) fn feed_mount(
     let (age, tamed) = (e.mob()?.x.age, e.horse_tamed());
     let mut ate = false;
     if meal.love && tamed && age == 0 && e.can_fall_in_love() {
-        fall_in_love(p, e, fx);
+        fall_in_love(p, e, held, fx);
         ate = true;
     }
     if meal.heal > 0.0 && e.can_heal() {

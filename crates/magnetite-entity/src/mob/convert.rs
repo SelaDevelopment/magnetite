@@ -824,7 +824,7 @@ impl<P> Entity<P> {
     }
 
     /// A lightning bolt charges a creeper.
-    pub fn charge_creeper(&mut self, bolt: i32) {
+    pub fn charge_creeper(&mut self, bolt: crate::mob_hooks::Bolt) {
         if crate::mob_hooks::creeper_power(self, bolt) {
             return;
         }

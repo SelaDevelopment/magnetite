@@ -195,7 +195,8 @@ fn heard(s: &mut TestServer) -> Vec<i32> {
 fn copper_golems_carry_items_from_copper_chests_to_chests() {
     let (mut s, pid, y) = world("gear-chests");
     let at = s.game.entities.get_mut(pid).expect("player").pos;
-    let (bx, bz) = (at.x.floor() as i32 + 2, at.z.floor() as i32);
+    // Viewers count for the whole process so no other test may use this place.
+    let (bx, bz) = (at.x.floor() as i32 + 5, at.z.floor() as i32 + 7);
     let from = [bx, y, bz];
     let to = [bx + 3, y, bz];
     set(&mut s, from, state("weathered_copper_chest"));

@@ -105,6 +105,12 @@ impl Game {
                     self.with_level(|l| magnetite_block::set_block(l, pos, to, flags::CLIENTS));
                 }
             }
+            Grief::Tend { pos, from, to } => {
+                if self.bs(pos) == from {
+                    self.entity_level_event(2011, pos, 15);
+                    self.with_level(|l| magnetite_block::set_block(l, pos, to, flags::ALL));
+                }
+            }
             Grief::Berries { fox, pos } => self.fox_berries(fox, pos),
             Grief::Kindle { crystal, pos } => self.crystal_fire(crystal, pos),
             Grief::BreakDoor { mob, pos, from } => self.break_door(mob, pos, from),
@@ -355,6 +361,7 @@ impl Game {
                 hand: 0,
                 item: ItemStack::empty(),
                 creative: false,
+                may_build: true,
                 sneaking: false,
                 face: Dir::Up,
                 hit: [
@@ -366,6 +373,7 @@ impl Game {
                 yaw: 0.0,
                 pitch: 0.0,
                 eye: [0.0; 3],
+                reach: 4.5,
                 actions: Vec::new(),
             };
             self.with_level(|l| {

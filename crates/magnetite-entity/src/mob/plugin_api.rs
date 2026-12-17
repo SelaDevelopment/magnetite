@@ -4,14 +4,18 @@ use super::nav;
 use crate::entity::{Entity, Level};
 use crate::math::Vec3;
 use magnetite_nbt::{Compound, Tag};
+use std::collections::BTreeSet;
+use uuid::Uuid;
 
 /// Plugin facing entity state that vanilla lacks or keeps elsewhere.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PluginState {
     /// Saved with its chunk.
     pub persist: bool,
     /// Collides with other entities.
     pub collidable: bool,
+    /// Entities it collides with the other way around.
+    pub exempt: BTreeSet<Uuid>,
     /// Passes through blocks when a plugin chose so.
     pub no_physics: Option<bool>,
     /// Minus one unset, zero off and one on.
@@ -38,6 +42,8 @@ pub struct PluginState {
     pub no_action: i32,
     /// An entity with no mind wants to jump.
     pub jumping: bool,
+    /// A wither travels through portals.
+    pub portals: bool,
 }
 
 impl Default for PluginState {
@@ -45,6 +51,7 @@ impl Default for PluginState {
         Self {
             persist: true,
             collidable: true,
+            exempt: BTreeSet::new(),
             no_physics: None,
             visual_fire: -1,
             freeze_locked: false,
@@ -58,6 +65,7 @@ impl Default for PluginState {
             last_hurt: 0.0,
             no_action: 0,
             jumping: false,
+            portals: false,
         }
     }
 }
@@ -155,7 +163,7 @@ impl<P> Entity<P> {
         match self.plugin.as_ref().map_or(-1, |p| p.friction) {
             0 => true,
             1 => false,
-            _ => self.breeze_discards_friction(),
+            _ => self.breeze_discards_friction() || self.mob().is_some_and(|m| m.x.leaps),
         }
     }
 
@@ -295,7 +303,7 @@ impl<P> Entity<P> {
 
     // Plugin values of an entity with no mind.
     fn still(&self) -> PluginState {
-        self.plugin_state().copied().unwrap_or_default()
+        self.plugin_state().cloned().unwrap_or_default()
     }
 
     /// Ticks the mob stays immune after a hit.

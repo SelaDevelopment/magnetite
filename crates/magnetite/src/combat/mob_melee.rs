@@ -4,10 +4,13 @@ use super::attack::{self, Arena};
 use super::spear::Stab;
 use super::weapon;
 use crate::game::Game;
+use crate::mob_world::difficulty_at;
 use magnetite_data::entity_data::living_entity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
+use magnetite_entity::entity_events::{Burner, Who, combust};
 use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
+use magnetite_entity::mob::nbt::is_zombie;
 use magnetite_entity::{Aabb, DamageSource, Effect, Rng, Vec3, VehicleOp};
 use magnetite_protocol::types::ItemStack;
 
@@ -163,6 +166,27 @@ impl Blow {
     }
 }
 
+// A burning zombie with empty hands now and then sets what it hit alight.
+fn singe(game: &mut Game, blow: &Blow) -> Option<Effect> {
+    let a = game.entities.get(blow.attacker)?;
+    let burns = a.mob().is_some_and(|m| m.x.fire_ticks > 0) && !a.fireproof();
+    if !burns || !blow.weapon.is_empty() || !is_zombie(a.kind.name) {
+        return None;
+    }
+    let at = a.pos.to_array().map(|v| v.floor() as i32);
+    let difficulty = difficulty_at(game, at);
+    let a = game.entities.get_mut(blow.attacker)?;
+    if a.rng.next_float() >= difficulty * 0.3 {
+        return None;
+    }
+    let target = blow.target;
+    let burner = Who::of(game.entities.get(blow.attacker)?);
+    let victim = Who::of(game.entities.get(target)?);
+    let seconds = (2 * difficulty as i32) as f32;
+    let seconds = combust(victim, seconds, Burner::Entity(burner))?;
+    Some(Effect::Ignite { target, seconds })
+}
+
 /// A mob hits its target in the commit phase with the damage its attack worked out.
 pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
     let Some(mut blow) = Blow::new(game, attacker, target, damage) else {
@@ -194,6 +218,9 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
             let pitch = (a.rng.next_float() - a.rng.next_float()) * 0.2 + 1.0;
             a.play_sound("minecraft:entity.slime.attack", 1.0, pitch, &mut fx);
         }
+        if let Some(a) = game.entities.get_mut(attacker) {
+            a.strike_sound(&mut fx);
+        }
         // A frostbite hit chills what it hurt.
         let frostbite = game
             .entities
@@ -217,6 +244,7 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
                 a.lose_sting(target, blow.living, difficulty, &mut fx);
             }
         }
+        fx.extend(singe(game, &blow));
         game.apply_effects(fx);
     }
     if let Some(a) = game.entities.get(attacker)
@@ -307,3 +335,7 @@ fn smash(game: &mut Game, attacker: i32, target: i32, fall: f64) {
     }
     game.apply_effects(fx);
 }
+
+#[cfg(test)]
+#[path = "mob_melee_tests.rs"]
+mod tests;

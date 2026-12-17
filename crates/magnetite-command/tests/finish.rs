@@ -16,6 +16,15 @@ struct M {
     camera: Option<i32>,
     blocks: std::collections::HashMap<[i32; 3], u32>,
     bes: std::collections::HashMap<[i32; 3], magnetite_nbt::Compound>,
+    // Blocks put down and blocks whose neighbours were told in order.
+    steps: Vec<(Step, [i32; 3])>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Put,
+    Broke,
+    Told,
 }
 
 impl M {
@@ -59,6 +68,7 @@ impl M {
             camera: None,
             blocks: Default::default(),
             bes: Default::default(),
+            steps: Vec::new(),
         }
     }
 }
@@ -96,8 +106,28 @@ impl Server for M {
     }
     fn kill(&mut self, _: i32) {}
     fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool {
-        self.blocks.insert(pos, state);
-        true
+        let old = self.blocks.insert(pos, state).unwrap_or(0);
+        if magnetite_data::block_data::block_entity(state).is_none() {
+            self.bes.remove(&pos);
+        } else if old != state {
+            self.bes.insert(pos, Default::default());
+        }
+        old != state
+    }
+    fn write_block(&mut self, pos: [i32; 3], state: u32, _: u32) -> bool {
+        self.steps.push((Step::Put, pos));
+        self.set_block(pos, state)
+    }
+    fn place_block(&mut self, pos: [i32; 3], state: u32, _: bool) -> bool {
+        self.steps.push((Step::Put, pos));
+        self.set_block(pos, state)
+    }
+    fn block_placed(&mut self, pos: [i32; 3], _: u32) {
+        self.steps.push((Step::Told, pos));
+    }
+    fn destroy_block(&mut self, pos: [i32; 3]) -> bool {
+        self.steps.push((Step::Broke, pos));
+        self.set_block(pos, 0)
     }
     fn block(&self, pos: [i32; 3]) -> Option<u32> {
         Some(self.blocks.get(&pos).copied().unwrap_or(0))
@@ -149,7 +179,7 @@ impl Server for M {
     }
     fn enter_dimension(&mut self, dim: &str) -> bool {
         self.dim = dim.to_owned();
-        self.world.cmd.switch_border(dim);
+        self.world.cmd.switch_world(dim);
         true
     }
     fn relation(&self, id: i32, rel: &str) -> Vec<i32> {
@@ -262,7 +292,7 @@ fn worldborder_is_per_dimension() {
     assert!(dims.contains(&"minecraft:the_nether"));
     assert!(m.world.cmd.drain_outbox().all.is_empty());
     assert!(m.world.cmd.border_packets().is_empty());
-    m.world.cmd.switch_border("minecraft:the_nether");
+    m.world.cmd.switch_world("minecraft:the_nether");
     assert_eq!(m.world.cmd.border.size(), 100.0);
     assert_eq!(
         m.world
@@ -524,4 +554,30 @@ fn debug_function_traces_into_the_debug_folder() {
     assert!(text.contains("[F] test:b size=1"), "{text}");
     assert!(text.contains("[E] "), "{text}");
     assert_eq!(run(&mut m, &d, "debug function test:nope"), 0);
+}
+
+#[test]
+fn neighbours_hear_of_a_fill_or_clone_once_all_blocks_stand() {
+    let d = Dispatcher::new();
+    let mut m = M::new("order");
+    let kinds = |m: &mut M| -> Vec<Step> {
+        let mut all: Vec<Step> = std::mem::take(&mut m.steps)
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect();
+        all.dedup();
+        all
+    };
+    assert_eq!(run(&mut m, &d, "fill 0 64 0 1 65 1 stone"), 8);
+    assert_eq!(m.steps.len(), 16);
+    assert_eq!(kinds(&mut m), [Step::Put, Step::Told]);
+    assert_eq!(run(&mut m, &d, "clone 0 64 0 1 65 1 5 64 0"), 8);
+    assert_eq!(m.steps.last(), Some(&(Step::Told, [5, 64, 0])));
+    assert_eq!(kinds(&mut m), [Step::Put, Step::Told]);
+    assert_eq!(run(&mut m, &d, "fill 0 64 0 1 65 1 dirt strict"), 8);
+    assert_eq!(kinds(&mut m), [Step::Put]);
+    assert_eq!(run(&mut m, &d, "setblock 0 64 0 stone strict"), 1);
+    assert_eq!(kinds(&mut m), [Step::Put]);
+    assert_eq!(run(&mut m, &d, "setblock 0 64 0 dirt destroy"), 1);
+    assert_eq!(kinds(&mut m), [Step::Broke, Step::Put, Step::Told]);
 }

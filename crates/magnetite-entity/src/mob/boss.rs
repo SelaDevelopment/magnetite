@@ -1,7 +1,11 @@
 // The wither.
 
-use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
-use crate::math::{Vec3, mth};
+use super::flutter;
+use super::goals::{chosen, go, halt, line_of_sight};
+use super::targets;
+use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
+use crate::entity_events::{reason, regain};
+use crate::math::{Aabb, Vec3, mth};
 use magnetite_data::entity_data::wither_boss;
 use magnetite_protocol::types::MetaValue;
 use magnetite_text::Component;
@@ -16,6 +20,14 @@ const SPAWN_EVENT: i32 = 1023;
 const PURPLE: i32 = 5;
 /// The darken screen bit of the bar flags.
 const DARKEN: u8 = 1;
+/// Ticks from a hit until it breaks the blocks around it.
+const BREAK_DELAY: i32 = 20;
+/// Squared distance at which a side head loses its target.
+const LOST: f64 = 900.0;
+/// How far a side head looks for a target.
+const SIGHT: f64 = 20.0;
+/// Head updates without a target until a blue skull flies.
+const BORED: i32 = 15;
 /// The level event of a wither shot.
 const WITHER_SHOOT: i32 = 1024;
 
@@ -61,7 +73,10 @@ impl BossBar {
 pub struct Boss {
     /// Charge ticks left of a new wither.
     pub invul: i32,
-    skull_cd: [i32; 3],
+    // Age at which each side head thinks again.
+    next: [u32; 2],
+    // Updates each side head spent without a shot.
+    idle: [i32; 2],
     /// Ticks until a hurt wither breaks the blocks around it.
     pub break_ticks: i32,
     /// The boss bar of a wither.
@@ -72,11 +87,80 @@ impl Boss {
     pub(crate) fn new() -> Self {
         Self {
             invul: 0,
-            skull_cd: [40, 50, 60],
+            next: [0; 2],
+            idle: [0; 2],
             break_ticks: 0,
             bar: BossBar::wither(1.0),
         }
     }
+}
+
+/// What only a wither does.
+#[derive(Debug)]
+pub(crate) enum WitherGoal {
+    /// Holds still while it charges.
+    Wait,
+    /// Flies to a random place.
+    Roam { to: Vec3 },
+}
+
+impl WitherGoal {
+    pub(crate) fn paper_key(&self) -> &'static str {
+        match self {
+            Self::Wait => "wither_do_nothing",
+            Self::Roam { .. } => "water_avoiding_random_flying",
+        }
+    }
+
+    pub(crate) fn debug_name(&self) -> &'static str {
+        match self {
+            Self::Wait => "WitherDoNothingGoal",
+            Self::Roam { .. } => "WaterAvoidingRandomFlyingGoal",
+        }
+    }
+
+    pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
+        match self {
+            Self::Wait => e.wither_charging(),
+            Self::Roam { to } => {
+                if e.rng.next_int(super::goals::reduced(120)) != 0 {
+                    return false;
+                }
+                let spot = flutter::open_spot(e, level);
+                spot.inspect(|p| *to = *p).is_some()
+            }
+        }
+    }
+
+    pub(crate) fn can_continue<P>(&self, e: &mut Entity<P>) -> bool {
+        match self {
+            Self::Wait => e.wither_charging(),
+            Self::Roam { .. } => e.m().x.fly_to.is_some(),
+        }
+    }
+
+    pub(crate) fn start<P>(&self, e: &mut Entity<P>, level: &impl Level) {
+        match self {
+            Self::Wait => halt(e),
+            Self::Roam { to } => go(e, level, *to, 1.0),
+        }
+    }
+
+    pub(crate) fn stop<P>(&self, e: &mut Entity<P>) {
+        if matches!(self, Self::Roam { .. }) {
+            halt(e);
+        }
+    }
+}
+
+// The synched target of a head.
+fn head_slot(head: usize) -> u8 {
+    let slot = match head {
+        0 => wither_boss::DATA_TARGET_A,
+        1 => wither_boss::DATA_TARGET_B,
+        _ => wither_boss::DATA_TARGET_C,
+    };
+    slot.index
 }
 
 impl<P> Entity<P> {
@@ -104,7 +188,6 @@ impl<P> Entity<P> {
 
     /// Wither logic of one tick.
     pub(crate) fn wither_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let max = self.m().max_health;
         let invul = self.boss().invul;
         if invul > 0 {
             let left = invul - 1;
@@ -112,9 +195,9 @@ impl<P> Entity<P> {
             self.boss().bar.progress = 1.0 - left as f32 / WITHER_CHARGE as f32;
             self.meta
                 .set(wither_boss::DATA_ID_INV.index, MetaValue::Int(left));
-            let spawn = crate::entity_events::regain::WITHER_SPAWN;
-            self.heal_mob(max / WITHER_CHARGE as f32, spawn);
-            self.m().x.fly_to = None;
+            if self.age.is_multiple_of(10) {
+                self.heal_mob(10.0, regain::WITHER_SPAWN);
+            }
             // A cancelled prime event skips the blast but not the sound.
             if left == 0
                 && let Some((power, fire)) = crate::life_events::prime_entity(self, 7.0, false)
@@ -140,69 +223,149 @@ impl<P> Entity<P> {
             }
             return;
         }
+        for side in 0..2 {
+            self.wither_head_thinks(side, level, fx);
+        }
+        let target = self.m().x.target.unwrap_or(0);
+        self.set_head_target(0, target);
+        self.wither_breaks(fx);
         if self.age.is_multiple_of(20) {
-            self.heal_mob(1.0, crate::entity_events::regain::REGEN);
-        }
-        let target = level.nearest_attackable(self.pos, 40.0);
-        let tid = target.map_or(0, |t| t.id);
-        for slot in [
-            wither_boss::DATA_TARGET_A,
-            wither_boss::DATA_TARGET_B,
-            wither_boss::DATA_TARGET_C,
-        ] {
-            self.meta.set(slot.index, MetaValue::Int(tid));
-        }
-        if let Some(t) = target {
-            let to = t.pos - self.pos;
-            let dist = Vec3::new(to.x, 0.0, to.z).length();
-            self.m().x.fly_to = if dist > 22.0 {
-                Some(Vec3::new(t.pos.x, t.pos.y + 6.0, t.pos.z))
-            } else if dist < 10.0 {
-                Some(self.pos - Vec3::new(to.x, -3.0, to.z))
-            } else {
-                None
-            };
-            self.m()
-                .look
-                .set_look_at(Vec3::new(t.pos.x, t.pos.y + t.eye_height, t.pos.z));
-            for i in 0..3 {
-                self.boss().skull_cd[i] -= 1;
-                if self.boss().skull_cd[i] > 0 {
-                    continue;
-                }
-                self.boss().skull_cd[i] = if i == 0 {
-                    40
-                } else {
-                    40 + self.rng.next_int(20)
-                };
-                let at = Vec3::new(t.pos.x, t.pos.y + t.eye_height * 0.5, t.pos.z);
-                let dangerous = i == 0 && self.rng.next_float() < 0.001;
-                self.wither_shoot(i, at, dangerous, fx);
-            }
-        } else {
-            self.m().x.fly_to = None;
-        }
-        let breaks = {
-            let b = self.boss();
-            if b.break_ticks > 0 {
-                b.break_ticks -= 1;
-                b.break_ticks == 0
-            } else {
-                false
-            }
-        };
-        if breaks {
-            fx.push(Effect::Game(GameOp::BreakBlocks {
-                area: self.bbox().inflate(1.0, 0.5, 1.0),
-                immune: "minecraft:wither_immune",
-                drops: true,
-                by: Some(self.id),
-            }));
-            self.play_sound("minecraft:entity.wither.break_block", 1.0, 1.0, fx);
+            self.heal_mob(1.0, regain::REGEN);
         }
         let m = self.m();
         let progress = m.health / m.max_health;
         self.boss().bar.progress = progress;
+    }
+
+    // Breaks the blocks it stands in some time after a hit.
+    fn wither_breaks(&mut self, fx: &mut Vec<Effect>) {
+        let ticks = &mut self.boss().break_ticks;
+        if *ticks <= 0 {
+            return;
+        }
+        *ticks -= 1;
+        if *ticks != 0 {
+            return;
+        }
+        let body = self.bbox();
+        let wide = f64::from(mth::floor((body.max.x - body.min.x) / 2.0 + 1.0));
+        let tall = f64::from(mth::floor(body.max.y - body.min.y));
+        let [x, y, z] = self.block_pos().map(f64::from);
+        fx.push(Effect::Game(GameOp::BreakBlocks {
+            area: Aabb::new(
+                Vec3::new(x - wide, y, z - wide),
+                Vec3::new(x + wide, y + tall, z + wide),
+            ),
+            immune: "minecraft:wither_immune",
+            drops: true,
+            by: Some(self.id),
+        }));
+    }
+
+    /// The entity a head goes for.
+    pub(crate) fn head_target(&self, head: usize) -> Option<i32> {
+        match self.meta.get(head_slot(head)) {
+            Some(MetaValue::Int(id)) if *id > 0 => Some(*id),
+            _ => None,
+        }
+    }
+
+    fn set_head_target(&mut self, head: usize, id: i32) {
+        self.meta.set(head_slot(head), MetaValue::Int(id));
+    }
+
+    // A side head looks for a target or shoots at it.
+    fn wither_head_thinks(&mut self, side: usize, level: &impl Level, fx: &mut Vec<Effect>) {
+        let age = self.age;
+        if age < self.boss().next[side] {
+            return;
+        }
+        let pause = 10 + self.rng.next_int(10) as u32;
+        self.boss().next[side] = age + pause;
+        let (head, muzzle) = (side + 1, side + 2);
+        if level.difficulty() >= 2 {
+            let idle = &mut self.boss().idle[side];
+            *idle += 1;
+            if *idle > BORED + 1 {
+                *idle = 0;
+                let mut near = |at: f64, r: f64| at + (self.rng.next_double() * 2.0 - 1.0) * r;
+                let (x, y, z) = (self.pos.x, self.pos.y, self.pos.z);
+                let at = Vec3::new(near(x, 10.0), near(y, 5.0), near(z, 10.0));
+                self.wither_shoot(muzzle, at, true, fx);
+            }
+        }
+        let Some(id) = self.head_target(head) else {
+            let found = targets::head_prey(self, level, SIGHT);
+            if found.is_empty() {
+                return;
+            }
+            let id = found[self.rng.next_int(found.len() as i32) as usize];
+            if chosen(self, level, id, reason::CLOSEST_ENTITY).is_some() {
+                self.set_head_target(head, id);
+            }
+            return;
+        };
+        let prey = level.player(id).or_else(|| level.living(id)).filter(|t| {
+            t.attackable
+                && t.pos.distance_sqr(self.pos) <= LOST
+                && line_of_sight(self, level, t)
+                && targets::may_fight(self, level, id)
+        });
+        let Some(t) = prey else {
+            self.set_head_target(head, 0);
+            return;
+        };
+        self.wither_shoot(muzzle, chest(&t), false, fx);
+        let pause = 40 + self.rng.next_int(20) as u32;
+        self.boss().next[side] = age + pause;
+        self.boss().idle[side] = 0;
+    }
+
+    /// Moves a wither for a tick. It hovers over the target of its middle head.
+    pub(crate) fn wither_travel(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+        let mut v = self.vel.multiply(1.0, 0.6, 1.0);
+        let prey = self.head_target(0);
+        if let Some(t) = prey.and_then(|id| level.player(id).or_else(|| level.living(id))) {
+            let low = self.pos.y < t.pos.y + 5.0 && !self.wither_armored();
+            if self.pos.y < t.pos.y || low {
+                v.y = v.y.max(0.0);
+                v.y += 0.3 - v.y * 0.6;
+            }
+            let way = Vec3::new(t.pos.x - self.pos.x, 0.0, t.pos.z - self.pos.z);
+            if way.length_sqr() > 9.0 {
+                let d = way.normalize();
+                v.x += d.x * 0.3 - v.x * 0.6;
+                v.z += d.z * 0.3 - v.z * 0.6;
+            }
+        }
+        self.vel = v;
+        if v.horizontal_distance_sqr() > 0.05 {
+            self.yaw = (v.z.atan2(v.x) * 57.2957763671875) as f32 - 90.0;
+        }
+        // Its own way to a place adds only little.
+        let mut falls = true;
+        if let Some(to) = self.m().x.fly_to {
+            let d = to - self.pos;
+            if d.length() < 0.6 {
+                self.m().x.fly_to = None;
+            } else {
+                falls = false;
+                let push = if self.on_ground { 0.36 } else { 0.012 };
+                self.vel = self.vel + d * (push / d.length());
+            }
+        }
+        self.update_fluids(level);
+        let step = self.m().step_height;
+        let (moved, landed) = self.move_self(level, self.vel, step, true);
+        let landed = self.count_landing(landed, tick);
+        self.landing_events(level, landed, fx);
+        self.movement_events(level, moved.movement, fx);
+        let drag = if self.on_ground { 0.546 } else { 0.91 };
+        if falls {
+            self.vel.y -= self.gravity();
+        }
+        self.vel = self.vel.multiply(drag, 0.98, drag);
+        self.needs_sync = self.needs_sync || moved.movement.length_sqr() > 0.0025;
     }
 
     // Where a head of the wither sits.
@@ -263,16 +426,20 @@ impl<P> Entity<P> {
     }
 
     /// The ranged attack plugins start.
-    pub(crate) fn wither_ranged(&mut self, t: &crate::entity::NearPlayer, fx: &mut Vec<Effect>) {
-        let at = Vec3::new(t.pos.x, t.pos.y + t.eye_height * 0.5, t.pos.z);
+    pub(crate) fn wither_ranged(&mut self, t: &NearPlayer, fx: &mut Vec<Effect>) {
         let dangerous = self.rng.next_float() < 0.001;
-        self.wither_shoot(0, at, dangerous, fx);
+        self.wither_shoot(0, chest(t), dangerous, fx);
     }
 
     /// Tells a wither that it was hurt.
     pub(crate) fn wither_hurt(&mut self) {
         if self.mob().is_some_and(|m| m.x.name == "wither") {
-            self.boss().break_ticks = 20;
+            let b = self.boss();
+            if b.break_ticks <= 0 {
+                b.break_ticks = BREAK_DELAY;
+            }
+            // Pain makes the side heads restless.
+            b.idle = b.idle.map(|i| i + 3);
         }
     }
 
@@ -289,3 +456,23 @@ impl<P> Entity<P> {
             .is_some_and(|b| b.invul > 0)
     }
 }
+
+// The middle of a target.
+fn chest(t: &NearPlayer) -> Vec3 {
+    Vec3::new(t.pos.x, t.pos.y + t.eye_height * 0.5, t.pos.z)
+}
+
+/// Projectiles that bounce off a wither under half health.
+pub(crate) fn bounces_off(src: &DamageSource) -> bool {
+    let name = src.type_name();
+    let arrow = matches!(
+        name,
+        "minecraft:arrow" | "minecraft:trident" | "minecraft:wind_charge"
+    );
+    // Ice balls hurt and snowballs only push.
+    arrow || name == "minecraft:thrown" && !src.note.pushes
+}
+
+#[cfg(test)]
+#[path = "boss_tests.rs"]
+mod tests;

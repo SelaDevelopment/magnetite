@@ -5,7 +5,6 @@ use super::sulfur::item_in_tag;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::item_info::{self, item_name, slot_matches};
 use crate::math::Vec3;
-use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 
 // Equipment slot names by index.
@@ -28,6 +27,8 @@ enum Way {
     Piglin,
     // Held in the mouth or the paws.
     Carry,
+    // Kept in the inventory.
+    Stash,
 }
 
 /// An item a mob is about to take from the floor.
@@ -233,6 +234,14 @@ impl<P> Entity<P> {
         if name == "sulfur_cube" {
             return self.sulfur_can_pickup(stack).then(|| one(Way::Swallow));
         }
+        if name == "allay" {
+            let taken = self.allay_room(stack);
+            return (taken > 0).then_some(Pickup {
+                taken,
+                left: stack.count - taken,
+                way: Way::Stash,
+            });
+        }
         if !self.mob()?.x.equip.pickup {
             return None;
         }
@@ -310,10 +319,15 @@ impl<P> Entity<P> {
             Way::Piglin => self.piglin_takes(taken, level, fx),
             Way::Banner => {
                 self.shed_for_new(HEAD, fx);
+                let old = self.equipment(HEAD);
                 self.set_equipment(HEAD, taken);
+                fx.extend(self.slot_sound(HEAD, &old));
                 self.m().x.leaderless = false;
-                self.set_kept("PatrolLeader", Some(Tag::from(true)));
+                self.set_patrol_leader();
                 fx.push(Effect::Game(GameOp::RaidLeader { mob: self.id }));
+            }
+            Way::Stash => {
+                self.carry_more(taken);
             }
             Way::Carry => {
                 let held = self.equipment(MAINHAND);
@@ -345,7 +359,9 @@ impl<P> Entity<P> {
     // Puts an item in a slot it always drops from.
     fn put_on(&mut self, slot: usize, item: ItemStack, fx: &mut Vec<Effect>) {
         self.shed_for_new(slot, fx);
+        let old = self.equipment(slot);
         self.hold(slot, item);
+        fx.extend(self.slot_sound(slot, &old));
         self.m().x.persistent = true;
     }
 

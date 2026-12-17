@@ -22,8 +22,9 @@ pub(crate) fn click(
     }
     let bucket = fish_bucket(e)?;
     // Paper asks before the sound.
-    let Some(bucket) = magnetite_entity::player_hooks::bucket_entity(p.id, e.id, held, &bucket, 0)
-    else {
+    let hand = crate::vehicles::hand_of(p);
+    let asked = magnetite_entity::player_hooks::bucket_entity(p.id, e.id, held, &bucket, hand);
+    let Some(bucket) = asked else {
         crate::player_events::resync_hands(p);
         return Some(false);
     };

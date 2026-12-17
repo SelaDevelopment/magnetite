@@ -18,6 +18,7 @@ fn caller(name: &str) -> Caller {
                 signature: None,
             }],
         },
+        claimed: (name.into(), offline_uuid(name)),
         addr: "10.0.0.9:7".parse().unwrap(),
         socket: "127.0.0.1:8".parse().unwrap(),
         haproxy: None,
@@ -54,6 +55,31 @@ fn checks_follow_the_vanilla_order() {
         name: "p0".into(),
     });
     assert!(why(gate.admit(&p0)).contains("server_full"));
+}
+
+#[test]
+fn a_refused_player_leaves_before_the_world_shows() {
+    let mut s = TestServer::new("login-refused");
+    let refusal = || {
+        let full = tr("multiplayer.disconnect.server_full", vec![]);
+        Refusal::new("KICK_FULL", full)
+    };
+    assert!(refusal().told().starts_with("KICK_FULL\n{"));
+    s.game.host.refused.lock().insert(0, refusal());
+    s.join(0, 1, false);
+    s.tick();
+    assert!(s.game.views.is_empty());
+    assert!(told(&mut s, 0, "server_full"));
+    assert!(s.game.host.refused.lock().is_empty());
+    // Each connection has a refusal of its own.
+    let (first, second) = (caller("p1"), caller("p1"));
+    let second = Caller { id: 6, ..second };
+    s.game.host.refused.lock().insert(first.id, refusal());
+    s.game.host.refused.lock().insert(second.id, refusal());
+    s.game.net.lost.push(first);
+    s.tick();
+    let left: Vec<i32> = s.game.host.refused.lock().keys().copied().collect();
+    assert_eq!(left, [second.id]);
 }
 
 #[test]

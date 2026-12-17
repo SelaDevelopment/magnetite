@@ -307,7 +307,7 @@ impl Game {
         self.with_dim(dim, |g| {
             g.ensure_chunk(crate::dimension::chunk_of(pos));
             if g.with_level(|level| land_in(level, p)) && bees {
-                g.spawners.hives.entry(pos).or_insert(0);
+                g.dims.cur.spawners.hives.insert(pos);
             }
         });
     }

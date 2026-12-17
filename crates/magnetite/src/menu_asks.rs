@@ -217,7 +217,7 @@ pub(crate) fn trade_select(player: i32, menu: &Menu, index: i32) -> bool {
     })
 }
 
-/// A player crafted, cooked, cut or forged a stack.
+/// A player took a stack out of a crafting grid.
 pub(crate) fn crafted(player: i32, s: &ItemStack) {
     hooks::fire(ids::ITEM_CRAFTED, |p| {
         p.int(player).item(s);

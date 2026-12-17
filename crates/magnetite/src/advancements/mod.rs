@@ -899,10 +899,9 @@ impl Game {
                     *a = Arg::Ents(ent(*id).into_iter().collect());
                 }
                 Arg::Player(uuid) => {
-                    let found = self
-                        .views
-                        .keys()
-                        .find_map(|id| self.adv_peek(*id).filter(|e| e.uuid == *uuid));
+                    let same = |id: i32| self.adv_peek(id).filter(|e| e.uuid == *uuid);
+                    let player = self.views.keys().find_map(|id| same(*id));
+                    let found = player.or_else(|| self.entities.ids().into_iter().find_map(same));
                     *a = Arg::Ents(found.map(EntF::of).into_iter().collect());
                 }
                 Arg::EntIds(ids) => {

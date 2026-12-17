@@ -96,7 +96,7 @@ impl<P> Entity<P> {
             }));
             d.item = ItemStack::empty();
         }
-        self.remove(Gone::Death, fx);
+        self.end_by(Gone::Death, fx);
     }
 
     // Shoots a projectile item straight down with its first shot or drops any other item.

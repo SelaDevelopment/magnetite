@@ -14,7 +14,6 @@ use magnetite_entity::{
     sound_packet,
 };
 use magnetite_protocol::types::{ItemStack, MetaValue};
-use serde_json::Value;
 
 fn cell_box(cell: Pos) -> Aabb {
     let min = Vec3::new(cell[0] as f64, cell[1] as f64, cell[2] as f64);
@@ -51,13 +50,6 @@ fn tamed(e: &GameEntity) -> bool {
         || meta_byte(e, abstract_horse::DATA_ID_FLAGS.index).is_some_and(|f| f & 2 != 0)
 }
 
-fn in_entity_tag(kind: u32, tag: &str) -> bool {
-    magnetite_data::network::tags()
-        .get("minecraft:entity_type")
-        .and_then(|t| t.get(tag))
-        .is_some_and(|v| v.contains(&(kind as i32)))
-}
-
 // Equipment slot of an item numbered like the network.
 fn slot_of(item: &ItemStack) -> Option<usize> {
     Some(match item_info::equip_slot(item)? {
@@ -72,23 +64,10 @@ fn slot_of(item: &ItemStack) -> Option<usize> {
     })
 }
 
-// True when the equippable component lets a dispenser put the item on the entity type.
+// True when a dispenser may put the item on the entity type.
 fn allowed(item: &ItemStack, e: &GameEntity) -> bool {
-    let Some(v) = item_info::default_component(item, "equippable") else {
-        return false;
-    };
-    if v.get("dispensable").and_then(Value::as_bool) == Some(false) {
-        return false;
-    }
-    let name = e.kind.name;
-    match v.get("allowed_entities") {
-        Some(Value::String(s)) => match s.strip_prefix('#') {
-            Some(tag) => in_entity_tag(e.kind.id, tag),
-            None => s == name,
-        },
-        Some(Value::Array(list)) => list.iter().any(|x| x.as_str() == Some(name)),
-        _ => true,
-    }
+    item_info::equippable(item).is_some_and(|w| w.dispensable)
+        && item_info::may_wear(item, e.kind.id)
 }
 
 const HORSES: &[&str] = &[
@@ -346,7 +325,7 @@ pub(crate) fn drop_at(e: &mut GameEntity, stack: ItemStack, height: f64, fx: &mu
         10,
         entity_rng(),
     );
-    fx.push(Effect::Spawn(Box::new(it)));
+    e.drop_by(it, fx);
 }
 
 const DYES: [&str; 16] = [
@@ -407,7 +386,7 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, drops: Vec<ItemStack>, fx: 
                             e.rng.next_float() as f64 * 0.05,
                             (e.rng.next_float() - e.rng.next_float()) as f64 * 0.1,
                         );
-                    fx.push(Effect::Spawn(Box::new(it)));
+                    e.drop_by(it, fx);
                 }
             }
             if let Some(m) = e.mob_mut() {
@@ -461,25 +440,6 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, drops: Vec<ItemStack>, fx: 
     }
 }
 
-/// Sound of a stack going into an equipment slot.
-pub(crate) fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
-    if slot == equip::SADDLE {
-        match mob_name(e) {
-            "pig" => return "minecraft:entity.pig.saddle".into(),
-            "strider" => return "minecraft:entity.strider.saddle".into(),
-            "camel" | "camel_husk" => return "minecraft:entity.camel.saddle".into(),
-            "nautilus" | "zombie_nautilus" => return e.nautilus_saddle_sound().into(),
-            n if HORSES.contains(&n) => return "minecraft:entity.horse.saddle".into(),
-            _ => {}
-        }
-    }
-    item_info::default_component(item, "equippable")
-        .and_then(|v| v.get("equip_sound"))
-        .and_then(Value::as_str)
-        .unwrap_or("minecraft:item.armor.equip_generic")
-        .to_owned()
-}
-
 impl Game {
     /// Carries out a dispenser use on an entity in the commit phase.
     pub(crate) fn dispense_on_entity(&mut self, act: &EntityAct) {
@@ -526,8 +486,8 @@ impl Game {
                 };
                 let mut one = item.clone();
                 one.count = 1;
-                let snd = equip_sound(e, slot, &one);
-                let source = if e.is_player() { 7 } else { 6 };
+                let seed = e.rng.next_long();
+                fx.extend(e.equip_sound(slot, &one, seed));
                 if e.is_player() {
                     if let Some(inv) = player_slot(slot) {
                         crate::mobs::set_slot(e, inv, one);
@@ -543,7 +503,6 @@ impl Game {
                         m.x.persistent = true;
                     }
                 }
-                sound(e, &snd, source, &mut fx);
             }
             EntityUse::Chest => {
                 if chest_ready(e) {

@@ -140,15 +140,20 @@ final class LifeHooks {
                 : new org.bukkit.event.entity.EntityKnockbackEvent(entity, cause, strength, push, after);
     }
 
+    private static EquipmentSlot hand(EventIn in) {
+        return in.i32() == 0 ? EquipmentSlot.HAND : EquipmentSlot.OFF_HAND;
+    }
+
     private static byte[] leash(EventIn in) {
         Entity entity = in.entity();
         Entity holder = in.entity();
         MagnetitePlayer player = in.player(in.i32());
+        EquipmentSlot hand = hand(in);
         if (entity == null || holder == null || player == null) {
             return Hooks.NONE;
         }
         PlayerLeashEntityEvent event = Hooks.call(in,
-                new PlayerLeashEntityEvent(entity, holder, player, EquipmentSlot.HAND));
+                new PlayerLeashEntityEvent(entity, holder, player, hand));
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
@@ -158,11 +163,12 @@ final class LifeHooks {
         UnleashReason reason = EventIn.named(UnleashReason.class, in.text(), UnleashReason.UNKNOWN);
         MagnetitePlayer player = in.player(in.i32());
         boolean drop = in.flag();
+        EquipmentSlot hand = hand(in);
         if (entity == null) {
             return Hooks.NONE;
         }
         EntityUnleashEvent event = Hooks.call(in, player != null
-                ? new PlayerUnleashEntityEvent(entity, player, EquipmentSlot.HAND, drop)
+                ? new PlayerUnleashEntityEvent(entity, player, hand, drop)
                 : new EntityUnleashEvent(entity, reason, drop));
         return EventIn.result(event.isCancelled()).i32(event.isDropLeash() ? 1 : 0).toBytes();
     }

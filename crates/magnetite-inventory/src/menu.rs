@@ -1233,6 +1233,50 @@ mod tests {
         assert!(!m.inv[38].is_empty());
     }
 
+    // An item with settings of its own.
+    fn custom(id: &str, settings: &str) -> ItemStack {
+        let text = format!("{{id:\"minecraft:{id}\",count:1,components:{{{settings}}}}}");
+        let tag = magnetite_command::snbt::parse_compound(&text).expect("an item");
+        magnetite_entity::item_from_nbt(&tag).expect("an item")
+    }
+
+    #[test]
+    fn custom_hats_go_on_the_head() {
+        for (more, fits) in [("", true), (",allowed_entities:\"minecraft:cow\"", false)] {
+            let hat = custom(
+                "paper",
+                &format!("\"minecraft:equippable\":{{slot:\"head\"{more}}}"),
+            );
+            let mut m = inv_menu();
+            m.inv[0] = hat;
+            m.click(36, 0, 0);
+            m.click(6, 0, 0);
+            assert!(m.inv[38].is_empty(), "no chestplate");
+            m.click(5, 0, 0);
+            assert_eq!(!m.inv[39].is_empty(), fits);
+        }
+    }
+
+    #[test]
+    fn custom_repairs_and_enchantability_count() {
+        use magnetite_entity::item_info::repairs;
+        let sword = custom(
+            "iron_sword",
+            "\"minecraft:repairable\":{items:\"minecraft:paper\"}",
+        );
+        assert!(repairs(&sword, make("minecraft:paper", 1).item));
+        assert!(!repairs(&sword, make("minecraft:iron_ingot", 1).item));
+        let plain = make("minecraft:iron_sword", 1);
+        assert!(repairs(&plain, make("minecraft:iron_ingot", 1).item));
+        let value = crate::enchant::enchantability;
+        assert_eq!(value(&plain), 14);
+        assert_eq!(
+            value(&custom("stick", "\"minecraft:enchantable\":{value:9}")),
+            9
+        );
+        assert_eq!(value(&make("minecraft:stick", 1)), 0);
+    }
+
     #[test]
     fn shift_click_armor_equips() {
         let mut m = inv_menu();

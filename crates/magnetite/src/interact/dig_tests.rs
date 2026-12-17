@@ -1,9 +1,15 @@
-// Mining speed under water.
+// Mining speed under water and swords in creative mode.
 
-use super::{me, progress_in};
-use crate::menu_asks::tests::{run, server};
+use super::{destroy, me, progress_in};
+use crate::menu_asks::tests::{beside, hold, run, server};
+use crate::plugin_events::fake;
 use magnetite_block::state::default_of;
+use magnetite_inventory::stack::make;
+use magnetite_jvm::events::BLOCK_BREAK;
+use magnetite_jvm::wire::WireReader;
 use magnetite_protocol::types::ItemStack;
+use std::cell::Cell;
+use std::rc::Rc;
 
 #[test]
 fn mining_is_slow_with_the_eyes_anywhere_in_deep_water() {
@@ -23,4 +29,37 @@ fn mining_is_slow_with_the_eyes_anywhere_in_deep_water() {
         }
         ctx.player.pos.y = feet;
     });
+}
+
+#[test]
+fn swords_break_blocks_in_creative_mode_only_when_a_plugin_lets_them() {
+    let (mut s, id) = server("dig-sword");
+    s.game.run_console_capture("gamemode creative @a");
+    s.tick();
+    let at = beside(&mut s, id);
+    for (item, starts) in [("minecraft:diamond_sword", 1), ("minecraft:stick", 0)] {
+        hold(&mut s, id, make(item, 1));
+        for listens in [false, true] {
+            run(&mut s, id, &|| (), &|ctx| {
+                let heard = Rc::new(Cell::new(-1));
+                let note = heard.clone();
+                if listens {
+                    fake::answer(BLOCK_BREAK, move |payload| {
+                        let mut r = WireReader::new(payload);
+                        let last = std::iter::from_fn(|| r.int()).last();
+                        note.set(last.unwrap_or(-1));
+                        vec![0]
+                    });
+                }
+                let stone = default_of("minecraft:stone");
+                let mut level = crate::interact::level_of(ctx);
+                magnetite_block::set_block(&mut level, at, stone, magnetite_block::flags::ALL);
+                drop(level);
+                let broke = destroy(ctx, at);
+                fake::forget();
+                assert_eq!(broke, listens || starts == 0, "{item}");
+                assert_eq!(heard.get(), if listens { starts } else { -1 });
+            });
+        }
+    }
 }

@@ -50,7 +50,8 @@ final class FakeRust {
     static final Map<Integer, FakePlayer> PLAYERS = new ConcurrentHashMap<>();
     // Registry entries by registry and key.
     static final Map<String, String> ENTRIES = new ConcurrentHashMap<>(Map.of(
-            "worldgen/structure minecraft:igloo", "{\"type\":\"minecraft:igloo\"}"));
+            "worldgen/structure minecraft:igloo", "{\"type\":\"minecraft:igloo\"}",
+            "point_of_interest_type minecraft:meeting", "{\"max_tickets\":32,\"states\":[1]}"));
     // Log lines without color codes.
     static final List<String> LOGS = new CopyOnWriteArrayList<>();
     // Log lines as Java sent them.
@@ -523,6 +524,26 @@ final class FakeRust {
         w.text(key).i32(3).i32(stack).i32(damage).i32(block);
     }
 
+    // A block of every block entity type.
+    private static final String BLOCK_ENTITIES = """
+            white_banner banner;barrel barrel;beacon beacon;beehive beehive;bell bell;
+            blast_furnace blast_furnace;brewing_stand brewing_stand;suspicious_sand brushable_block;
+            calibrated_sculk_sensor calibrated_sculk_sensor;campfire campfire;chest chest;
+            chiseled_bookshelf chiseled_bookshelf;command_block command_block;comparator comparator;
+            conduit conduit;copper_golem_statue copper_golem_statue;crafter crafter;
+            creaking_heart creaking_heart;daylight_detector daylight_detector;decorated_pot decorated_pot;
+            dispenser dispenser;dropper dropper;enchanting_table enchanting_table;end_gateway end_gateway;
+            ender_chest ender_chest;furnace furnace;oak_hanging_sign hanging_sign;hopper hopper;jigsaw jigsaw;
+            jukebox jukebox;lectern lectern;spawner mob_spawner;moving_piston piston;
+            potent_sulfur potent_sulfur;sculk_catalyst sculk_catalyst;sculk_sensor sculk_sensor;
+            sculk_shrieker sculk_shrieker;oak_shelf shelf;shulker_box shulker_box;oak_sign sign;
+            player_head skull;smoker smoker;structure_block structure_block;test_block test_block;
+            test_instance_block test_instance_block;trapped_chest trapped_chest;trial_spawner trial_spawner;
+            vault vault;
+            """;
+
+    static volatile boolean packTags;
+
     static int tagSnapshot(MemorySegment name, int length, MemorySegment out, int capacity) {
         Wire.Writer w = new Wire.Writer();
         switch (utf8(name, length)) {
@@ -530,7 +551,12 @@ final class FakeRust {
                 w.text("minecraft:mineable/pickaxe").i32(1).i32(1);
                 w.text("minecraft:dirt").i32(2).i32(2).i32(3);
             }
-            case "minecraft:item" -> w.text("minecraft:swords").i32(1).i32(2);
+            case "minecraft:item" -> {
+                w.text("minecraft:swords").i32(1).i32(2);
+                if (packTags) {
+                    w.text("shop:fuel").i32(1).i32(2);
+                }
+            }
             default -> {
                 return -1;
             }
@@ -605,14 +631,18 @@ final class FakeRust {
             byte[] answer = containers.apply(op, request);
             return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
         }
-        if (op == HostCall.MOB_GET || op == HostCall.MOB_STATE) {
+        if (op == HostCall.MOB_GET || op == HostCall.MOB_STATE || op == HostCall.THING_STATE) {
             byte[] answer = mobs.apply(op, request);
             return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
         }
         if (op == HostCall.TABLE && request.i32() == 1) {
-            return fill(out, capacity, new Wire.Writer().i32(3).text("minecraft:lectern").text("minecraft:lectern")
-                    .text("minecraft:oak_sign").text("minecraft:sign")
-                    .text("minecraft:trial_spawner").text("minecraft:trial_spawner").toBytes());
+            String[] pairs = BLOCK_ENTITIES.replace("\n", "").split(";");
+            Wire.Writer kinds = new Wire.Writer().i32(pairs.length);
+            for (String pair : pairs) {
+                String[] names = pair.split(" ");
+                kinds.text("minecraft:" + names[0]).text("minecraft:" + names[1]);
+            }
+            return fill(out, capacity, kinds.toBytes());
         }
         if (op == HostCall.SERVER) {
             return server(bytes(in, length), out, capacity);

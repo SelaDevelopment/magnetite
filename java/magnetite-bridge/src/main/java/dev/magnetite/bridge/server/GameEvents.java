@@ -4,20 +4,24 @@ import com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent;
 import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.bootstrap.BootstrapEvents;
 import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.entity.ClientOptions;
 import dev.magnetite.bridge.entity.CloseReasons;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.Teleports;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.inventory.BlockInventories;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.LiveStack;
+import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.inventory.PluginMenu;
+import dev.magnetite.bridge.registry.GameData;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.Worlds;
@@ -40,7 +44,9 @@ import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Chunk;
 import org.bukkit.ExplosionResult;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
@@ -135,6 +141,7 @@ import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.SmithingInventory;
 import org.bukkit.inventory.view.MerchantView;
+import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
 /** Builds Bukkit events from up_event payloads and writes the verdict back on the Server thread. */
@@ -227,7 +234,7 @@ final class GameEvents {
                 case MOVE_ITEM -> moveItem(in);
                 case CRAFTER -> crafter(in);
                 case TELEPORT -> teleport(in);
-                case DATA_RELOAD -> dataReload();
+                case DATA_RELOAD -> dataReload(in);
                 case RECIPE_CHOICE -> recipeChoice(in);
                 case CHUNK_POPULATE -> populate(in);
                 case BLOCK_COMMAND -> blockCommand(in);
@@ -248,7 +255,7 @@ final class GameEvents {
                 case USE_UNKNOWN_ENTITY -> ConnectionEvents.useUnknown(server, in);
                 case CLIENT_LOADED -> ConnectionEvents.loaded(server, in);
                 case CONFIGURE -> ConnectionEvents.configure(server, in);
-                case CONFIGURE_ANSWER -> ConnectionEvents.configureAnswer(in);
+                case CONFIGURE_ANSWER -> ConnectionEvents.configureAnswer(server, in);
                 case TRADE_RESULT -> tradeResult(in);
                 case ADVANCEMENT_REVOKE -> advancementRevoke(in);
                 case ADVANCEMENT_GRANT -> advancementGrant(in);
@@ -355,6 +362,7 @@ final class GameEvents {
         }
         BlockBreakEvent event = new BlockBreakEvent(block, p);
         event.setExpToDrop(exp);
+        event.setCancelled(in.hasMore() && in.i32() != 0);
         server.plugins().callEvent(event);
         Wire.Writer out = new Wire.Writer();
         out.raw(new byte[] {event.isCancelled() ? CANCELLED : 0});
@@ -399,6 +407,13 @@ final class GameEvents {
         Block block = block(in.i32(), in.i32(), in.i32());
         BlockFace face = face(in.i32());
         ItemStack held = item(in);
+        int known = in.i32();
+        Vector point = null;
+        if ((known & 4) != 0) {
+            point = new Vector(Double.longBitsToDouble(in.i64()) - block.getX(),
+                    Double.longBitsToDouble(in.i64()) - block.getY(),
+                    Double.longBitsToDouble(in.i64()) - block.getZ());
+        }
         if (p == null) {
             return NONE;
         }
@@ -411,9 +426,15 @@ final class GameEvents {
         };
         boolean hasBlock = a == Action.LEFT_CLICK_BLOCK || a == Action.RIGHT_CLICK_BLOCK;
         PlayerInteractEvent event = new PlayerInteractEvent(p, a, held.getType().isAir() ? null : held,
-                hasBlock ? block : null, face, hand(hand));
+                hasBlock ? block : null, face, hand(hand), point);
+        if ((known & 1) != 0) {
+            event.setUseInteractedBlock(Event.Result.DENY);
+        }
+        if ((known & 2) != 0) {
+            event.setUseItemInHand(Event.Result.DENY);
+        }
         server.plugins().callEvent(event);
-        int bits = denied(event);
+        int bits = denied(event) | (event.useItemInHand() == Event.Result.ALLOW ? 8 : 0);
         return bits == 0 ? NONE : new byte[] {(byte) bits};
     }
 
@@ -629,6 +650,18 @@ final class GameEvents {
         return MagnetiteMob.of(id, type, uuid, server.world(), at, health, dead);
     }
 
+    // The snapshot at the start of a hit on a mob or a thing.
+    private @Nullable Entity struck(Wire.Reader in) {
+        int id = in.i32();
+        String type = in.text();
+        UUID uuid = new UUID(in.i64(), in.i64());
+        double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
+                Double.longBitsToDouble(in.i64())};
+        double health = Double.longBitsToDouble(in.i64());
+        LivingEntity living = MagnetiteMob.of(id, type, uuid, server.world(), at, health, false);
+        return living != null ? living : MagnetiteMob.ref(id, type, server.world(), at);
+    }
+
     // An entity behind a hit.
     private @Nullable Entity dealer(Wire.Reader in) {
         int id = in.i32();
@@ -711,7 +744,7 @@ final class GameEvents {
 
     // Mob. Result cancel then the parts of the damage.
     private byte[] mobDamage(Wire.Reader in) {
-        LivingEntity victim = mob(in, false);
+        Entity victim = struck(in);
         Hit hit = hit(in);
         HitMath math = HitMath.read(in);
         if (victim == null) {
@@ -878,7 +911,7 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        CraftingInventory inv = CraftingView.of(code == 0, result, grid, BlockHooks.recipe(in.text()));
+        CraftingInventory inv = CraftingView.of(p, code == 0, result, grid, BlockHooks.recipe(in.text()));
         InventoryView view = new MagnetiteInventoryView(p, inv, p.getInventory(), Component.empty());
         server.plugins().callEvent(new PrepareItemCraftEvent(inv, view, in.i32() != 0));
         ItemStack now = inv.getResult();
@@ -1005,9 +1038,23 @@ final class GameEvents {
 
     // Player, what changed and its new value.
     private byte[] pose(Wire.Reader in) {
-        MagnetitePlayer p = player(in.i32());
+        int id = in.i32();
         int what = in.i32();
         int value = in.i32();
+        if (what == 3) {
+            World world = server.world(in.i32());
+            double[] at = new double[3];
+            String type = in.text();
+            for (int i = 0; i < 3; i++) {
+                at[i] = Double.longBitsToDouble(in.i64());
+            }
+            Entity mob = MagnetiteMob.ref(id, type, world, at);
+            if (mob != null) {
+                server.plugins().callEvent(new EntityPoseChangeEvent(mob, Pose.values()[value]));
+            }
+            return NONE;
+        }
+        MagnetitePlayer p = player(id);
         if (p == null) {
             return NONE;
         }
@@ -1039,6 +1086,7 @@ final class GameEvents {
         int cause = in.i32();
         Location from = location(server.world(in.i32()), in);
         Location to = location(server.world(in.i32()), in);
+        int kept = in.i32();
         if (p == null) {
             return NONE;
         }
@@ -1050,10 +1098,11 @@ final class GameEvents {
             case 4 -> PlayerTeleportEvent.TeleportCause.NETHER_PORTAL;
             case 5 -> PlayerTeleportEvent.TeleportCause.END_PORTAL;
             case 6 -> PlayerTeleportEvent.TeleportCause.DISMOUNT;
+            case 7 -> PlayerTeleportEvent.TeleportCause.EXIT_BED;
             default -> PlayerTeleportEvent.TeleportCause.UNKNOWN;
         };
         PlayerTeleportEvent event = new PlayerTeleportEvent(p, from,
-                to.clone(), why, Set.of());
+                to.clone(), why, Teleports.relative(kept));
         server.plugins().callEvent(event);
         if (event.isCancelled()) {
             return flags(true);
@@ -1100,7 +1149,14 @@ final class GameEvents {
     }
 
     // A data pack reload runs COMMANDS again with the reload cause.
-    private byte[] dataReload() {
+    private byte[] dataReload(Wire.Reader in) {
+        // One means the packs load next.
+        if (in.hasMore() && in.i32() == 1) {
+            BootstrapEvents.beforeReload(server.getDatapackManager());
+            return NONE;
+        }
+        GameData.forgetTags();
+        BootstrapEvents.afterReload();
         server.commands().reload();
         server.plugins().callEvent(new ServerResourcesReloadedEvent(
                 ServerResourcesReloadedEvent.Cause.COMMAND));
@@ -1149,7 +1205,9 @@ final class GameEvents {
         eventDim = in.i32();
         Block from = block(in.i32(), in.i32(), in.i32());
         Block to = block(in.i32(), in.i32(), in.i32());
-        BlockFromToEvent event = new BlockFromToEvent(from, to);
+        BlockFace face = from.getType() == Material.DRAGON_EGG ? null : from.getFace(to);
+        // A teleporting dragon egg has no direction.
+        BlockFromToEvent event = face != null ? new BlockFromToEvent(from, face) : new BlockFromToEvent(from, to);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
     }
@@ -1287,6 +1345,8 @@ final class GameEvents {
         } else {
             event = new InventoryClickEvent(view, slotType, slot, type, action, key);
         }
+        // Listeners see an allowed click instead of an undecided one.
+        event.setCancelled(p.getGameMode() == GameMode.SPECTATOR);
         server.plugins().callEvent(event);
         return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
     }
@@ -1343,7 +1403,7 @@ final class GameEvents {
             return NONE;
         }
         InventoryView view = MenuEventViews.shown(p, plugin, code, own);
-        server.plugins().callEvent(new InventoryCloseEvent(view, reason));
+        MagnetiteInventory.viewed(view, () -> server.plugins().callEvent(new InventoryCloseEvent(view, reason)));
         if (code != 0) {
             p.viewClosed(view);
         }
@@ -1379,7 +1439,7 @@ final class GameEvents {
             shown = new MagnetiteInventoryView(p, view.getTopInventory(), p.getInventory(), shownTitle, view.getMenuType());
         }
         InventoryOpenEvent event = new InventoryOpenEvent(shown);
-        server.plugins().callEvent(event);
+        MagnetiteInventory.viewed(shown, () -> server.plugins().callEvent(event));
         if (event.isCancelled()) {
             p.lidClosed(shown);
             if (pending != null) {

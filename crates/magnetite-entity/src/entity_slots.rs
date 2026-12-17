@@ -39,6 +39,7 @@ fn carried_size(name: &str) -> Option<usize> {
     match name {
         "minecraft:piglin" | "minecraft:wandering_trader" => Some(8),
         "minecraft:pillager" => Some(5),
+        "minecraft:allay" => Some(1),
         _ => None,
     }
 }
@@ -420,9 +421,9 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Empties the pockets of a piglin.
+    /// Empties the pockets of a piglin or allay.
     pub(crate) fn lose_carried(&mut self) {
-        if self.kind.name == "minecraft:piglin"
+        if matches!(self.kind.name, "minecraft:piglin" | "minecraft:allay")
             && let Some(m) = self.mob_mut()
         {
             m.x.carried.clear();

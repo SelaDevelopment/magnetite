@@ -1,11 +1,13 @@
 // Player entity state and actions for the Java bridge. Reads are live in the main window.
 
 use crate::game::{Game, GameEntity};
+use crate::herds::SHOULDER;
 use crate::host::GameHost;
 use crate::packets::PlayerCtx;
 use crate::shown_rides::Ride;
 use crate::survival::{SpawnPoint, set_flag_bit, set_meta, state};
 use magnetite_data::entity_data::{entity, living_entity, player};
+use magnetite_entity::Vec3;
 use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::entity_hooks::Push;
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -93,6 +95,7 @@ pub(crate) mod bit {
     pub const SPRINTING: i64 = 1 << 25;
     pub const WON_GAME: i64 = 1 << 26;
     pub const FIXED_POSE: i64 = 1 << 27;
+    pub const SLEEP_IGNORED: i64 = 1 << 28;
 }
 
 /// Sub operations of the player entity host call.
@@ -145,6 +148,7 @@ pub(crate) mod act {
     pub const LOAD: i32 = 21;
     pub const RESET_FLY: i32 = 22;
     pub const RESPAWN: i32 = 23;
+    pub const REFRESH_MENU: i32 = 24;
 }
 
 /// Plugin facing player state that vanilla keeps outside the save or that Paper adds.
@@ -163,8 +167,11 @@ pub(crate) struct PluginPlayer {
     /// Minus one unset, zero off and one on.
     pub flying_fall_damage: i8,
     pub affects_spawning: bool,
+    /// Counts as asleep while somebody else sleeps.
+    pub sleep_ignored: bool,
+    /// Where the last hit came from in degrees.
+    pub hurt_direction: f32,
     pub can_pickup: bool,
-    pub collidable: bool,
     pub arrow_timer: i32,
     pub stinger_timer: i32,
     /// A plugin chosen killer and the tick it was set.
@@ -176,6 +183,8 @@ pub(crate) struct PluginPlayer {
     pub input: u8,
     /// Saved data of the entities on the left and right shoulder.
     pub shoulders: [Option<Compound>; 2],
+    /// Tick a parrot landed on a shoulder last.
+    pub perched: u64,
     /// Actions that run in the next player tick.
     pub actions: Vec<Action>,
     /// Trades of a plugin merchant menu.
@@ -195,8 +204,9 @@ impl Default for PluginPlayer {
             regen: [10, 80, 80],
             flying_fall_damage: -1,
             affects_spawning: true,
+            sleep_ignored: false,
+            hurt_direction: 0.0,
             can_pickup: true,
-            collidable: true,
             arrow_timer: 0,
             stinger_timer: 0,
             killer: None,
@@ -204,6 +214,7 @@ impl Default for PluginPlayer {
             sim_distance: None,
             input: 0,
             shoulders: [None, None],
+            perched: 0,
             actions: Vec::new(),
             merchant_trades: Vec::new(),
         }
@@ -509,7 +520,10 @@ fn record_of(g: &Game, e: &GameEntity) -> Option<[i64; rec::LEN]> {
         (e.in_lava, bit::IN_LAVA),
         (st.fire_ticks > 0, bit::ON_FIRE),
         (pl.can_pickup, bit::CAN_PICKUP),
-        (pl.collidable, bit::COLLIDABLE),
+        (
+            e.plugin_state().is_none_or(|p| p.collidable),
+            bit::COLLIDABLE,
+        ),
         (st.dead, bit::DEAD),
         (
             meta_bool(e, entity::DATA_CUSTOM_NAME_VISIBLE.index),
@@ -517,6 +531,7 @@ fn record_of(g: &Game, e: &GameEntity) -> Option<[i64; rec::LEN]> {
         ),
         (p.travel.seen_credits, bit::SEEN_CREDITS),
         (pl.affects_spawning, bit::AFFECTS_SPAWNING),
+        (pl.sleep_ignored, bit::SLEEP_IGNORED),
         (pl.freeze_locked, bit::FREEZE_LOCKED),
         (e.in_water, bit::IN_WATER),
         (shared_flag(e, 6), bit::SHOWS_GLOWING),
@@ -874,25 +889,36 @@ impl GameHost {
                     w.str(&kind).bytes(&bytes);
                     return Ok(());
                 }
-                // The entity comes back where the player is.
+                // The entity comes back at the shoulder of the player.
                 let dim = self.player_dims.read().get(&id).copied().unwrap_or(0);
-                let at = self.positions.read().get(&id).copied().ok_or(-1)?;
+                let (at, uuid) = crate::world_access::entity(id, |_, e| (e.pos, e.uuid))
+                    .flatten()
+                    .ok_or(-1)?;
                 let rider = self
                     .entity_ids
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let mut e: GameEntity = magnetite_entity::spawned(
                     magnetite_entity::nbt::entity_from_nbt(
                         &kind,
-                        magnetite_entity::Vec3::new(at[0] + 0.5, at[1] + 0.5, at[2] + 0.5),
+                        at + Vec3::new(0.0, SHOULDER, 0.0),
                         &tag,
                         rider,
                     )
                     .ok_or(-1)?,
                 );
                 e.dim = dim;
+                if let Some(m) = e.mob_mut() {
+                    m.x.owner = Some(id);
+                    e.set_owner_uuid(uuid);
+                }
                 e.birth = Birth {
                     reason: SpawnReason::ShoulderEntity,
                     ..Birth::default()
+                };
+                // A parrot that a listener keeps out stays where it is.
+                let Some(e) = crate::spawn_hooks::admit(e, dim) else {
+                    w.str("");
+                    return Ok(());
                 };
                 let rec = crate::host_mobs::MobRec::of(&e);
                 w.str(&kind);
@@ -1356,6 +1382,7 @@ impl Game {
                     let why = Push::new(None, "UNKNOWN");
                     let [power, x, z] = [0, 1, 2].map(|i| dval(arg(i)));
                     crate::survival::knockback(e, power, x, z, why);
+                    crate::player_events::motion_due(e);
                 }
             }
             act::HURT_ANIMATION => {
@@ -1424,7 +1451,13 @@ impl Game {
                 }
             }
             act::RESPAWN => crate::survival::respawn_for(self, id, "PLUGIN"),
-            act::SAVE => self.save_player(id),
+            act::SAVE => self.write_player(id),
+            act::REFRESH_MENU => {
+                if let Some(p) = self.entities.get_mut(id).and_then(|e| e.player_mut()) {
+                    p.menus
+                        .queue_plugin(crate::plugin_menus::op::REFRESH, Vec::new());
+                }
+            }
             act::LOAD => self.plugin_load_player(id),
             act::DISMOUNT => {
                 self.cmd_dismount(arg(0) as i32);
@@ -1597,11 +1630,7 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
                 p.can_pickup = on;
             }
         }
-        bit::COLLIDABLE => {
-            if let Some(p) = plugin_mut(e) {
-                p.collidable = on;
-            }
-        }
+        bit::COLLIDABLE => e.plugin_state_mut().collidable = on,
         bit::NAME_VISIBLE => set_meta(
             e,
             entity::DATA_CUSTOM_NAME_VISIBLE.index,
@@ -1615,6 +1644,11 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
         bit::AFFECTS_SPAWNING => {
             if let Some(p) = plugin_mut(e) {
                 p.affects_spawning = on;
+            }
+        }
+        bit::SLEEP_IGNORED => {
+            if let Some(p) = plugin_mut(e) {
+                p.sleep_ignored = on;
             }
         }
         bit::FREEZE_LOCKED => {
@@ -1644,8 +1678,7 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let e = &mut *ctx.player;
     let asleep = e.player().is_some_and(|p| p.survival.sleeping.is_some());
-    let free = asleep || crate::survival::is_spectator(e);
-    e.touchless = free || plugin_mut(e).is_some_and(|p| !p.collidable);
+    e.touchless = asleep || crate::survival::is_spectator(e);
     crate::player_equip::tell(e);
     let arrows = meta_int(e, living_entity::DATA_ARROW_COUNT_ID.index);
     let stingers = meta_int(e, living_entity::DATA_STINGER_COUNT_ID.index);
@@ -1712,7 +1745,7 @@ pub(crate) fn run_actions(ctx: &mut PlayerCtx<'_, '_, '_>) {
 }
 
 // Puts saved entity data on a shoulder.
-fn set_shoulder(e: &mut GameEntity, side: usize, tag: Option<Compound>) {
+pub(crate) fn set_shoulder(e: &mut GameEntity, side: usize, tag: Option<Compound>) {
     let variant = tag.as_ref().and_then(|t| {
         (t.get("id").and_then(Tag::as_str) == Some("minecraft:parrot"))
             .then(|| t.get("Variant").and_then(Tag::as_i64).unwrap_or(0) as i32)
@@ -1734,6 +1767,8 @@ pub(crate) fn respawned(old: &PluginPlayer) -> PluginPlayer {
     PluginPlayer {
         health_scale: old.health_scale,
         sim_distance: old.sim_distance,
+        // The parrots on the shoulders stay too.
+        shoulders: old.shoulders.clone(),
         ..Default::default()
     }
 }

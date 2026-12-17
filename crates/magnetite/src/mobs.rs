@@ -162,7 +162,7 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
     }
     let stack = data.stack.clone();
     let mut ids = Vec::new();
-    view.ids_near(&item.bbox().inflate(1.0, 0.0, 1.0), &mut ids);
+    view.ids_near(&item.bbox().inflate(1.0, 1.0, 1.0), &mut ids);
     let asks = magnetite_entity::projectile_hooks::mob_item_listening();
     for id in ids {
         let Some(s) = view.entities.published(id).map(|p| p.read()) else {
@@ -197,8 +197,10 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
             take_from(item, id, taken, fx);
             return;
         }
+        // An allay also reaches up and down.
+        let up = f64::from(u8::from(m.kind.name == "minecraft:allay"));
         if m.mob().is_none()
-            || !m.bbox().inflate(1.0, 0.0, 1.0).intersects(&item.bbox())
+            || !m.bbox().inflate(1.0, up, 1.0).intersects(&item.bbox())
             || !magnetite_entity::Level::mob_griefing(view)
         {
             continue;
@@ -268,8 +270,17 @@ fn sound(e: &mut GameEntity, name: &str, fx: &mut Vec<Effect>) {
 }
 
 /// An animal a player fed falls in love unless a plugin stops it.
-pub(crate) fn fall_in_love(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
-    let Some(ticks) = mob_hooks::love_mode(e, Some(p.id), LOVE_TICKS) else {
+pub(crate) fn fall_in_love(
+    p: &mut GameEntity,
+    e: &mut GameEntity,
+    food: &ItemStack,
+    fx: &mut Vec<Effect>,
+) {
+    let asked = mob_hooks::love_mode(e, Some(p.id), LOVE_TICKS);
+    if let Some(m) = e.mob_mut() {
+        m.x.love_food = asked.map(|_| Box::new(food.clone()));
+    }
+    let Some(ticks) = asked else {
         return;
     };
     let id = e.id;
@@ -332,7 +343,7 @@ pub(crate) fn name_tag(
     true
 }
 
-/// A player uses their main hand item on a mob.
+/// A player uses the item in the hand it clicks with on a mob.
 pub(crate) fn interact(
     lease: &TileLease<'_>,
     shared: &Shared<'_>,
@@ -363,6 +374,7 @@ pub(crate) fn interact(
     };
     let name = e.mob().map_or("", |m| m.x.name);
     let pid = p.id;
+    let hand = crate::vehicles::hand_of(p);
     let owner = e.mob().and_then(|m| m.x.owner);
     // A tamed animal knows its owner by uuid.
     let owner = match e.owner_uuid() {
@@ -430,9 +442,15 @@ pub(crate) fn interact(
     } else if let Some(took) = crate::fish_bucket::click(p, e, &held, fx) {
         used = took;
     } else if name == "allay"
-        && (e.allay_duplicate(&held, fx) || !held.is_empty() && e.allay_accept(pid, &held, fx))
+        && (e.allay_duplicate(&held, fx)
+            || !held.is_empty() && e.allay_accept((pid, p.uuid), &held, fx))
     {
         consume(p);
+    } else if let Some(back) = (held.is_empty() && hand == 0)
+        .then(|| e.allay_return(fx))
+        .flatten()
+    {
+        crate::containers::give(p, back);
     } else if name == "zombie_villager" && item == "golden_apple" {
         if e.feed_golden_apple(p.uuid, &held, fx) {
             consume(p);
@@ -449,6 +467,9 @@ pub(crate) fn interact(
         let pitch = e.rng.next_float() * 0.4 + 0.8;
         e.play_sound(sound, 1.0, pitch, fx);
         e.ignite_creeper();
+        if let Some(m) = e.mob_mut().filter(|m| m.x.ignited) {
+            m.x.igniter = Some(pid);
+        }
         if !magnetite_entity::enchant_fx::damageable(&held) {
             consume(p);
         } else if !creative {
@@ -505,7 +526,7 @@ pub(crate) fn interact(
         // Sheep, mooshrooms, snow golems and bogged.
         let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
         let drops = crate::dispense_entity::shear_drops(e, &mut rng);
-        let Some(drops) = crate::life_events::shear(pid, e, &held, drops) else {
+        let Some(drops) = crate::life_events::shear((pid, hand), e, &held, drops) else {
             crate::player_events::resync_hands(p);
             return None;
         };
@@ -538,7 +559,7 @@ pub(crate) fn interact(
                 face: -1,
             };
             let milk = ItemStack::new(milk as i32, 1);
-            match magnetite_entity::player_hooks::bucket(true, pid, at, 0, &held, &milk) {
+            match magnetite_entity::player_hooks::bucket(true, pid, at, hand, &held, &milk) {
                 Some(milk) => {
                     sound(e, "minecraft:entity.cow.milk", fx);
                     filled_result(p, &held, milk, fx);
@@ -816,7 +837,9 @@ impl Game {
     ) -> bool {
         let (target, part) = self.dragons.owner(target);
         src.note.part = part.or(src.note.part);
-        if crate::wind::breeze_immune(self, target, &src) {
+        if crate::wind::breeze_immune(self, target, &src)
+            || crate::bosses::wither_spared(self, target, &src)
+        {
             return false;
         }
         // A creative player behind the hit reaches through invulnerability.
@@ -847,7 +870,7 @@ impl Game {
             return false;
         }
         // Players take their hit later in the queue.
-        let hit = crate::plugin_events::with_dealers(dealers, || {
+        let hit = magnetite_entity::dealers::with_dealers(dealers, || {
             magnetite_entity::loot::with_killers(gear, || e.hurt(&src, amount, tick, &mut fx))
         }) && !e.is_player();
         let resist = e
@@ -963,13 +986,14 @@ impl Game {
         }
         let mut rng = Rng::new(self.tick ^ a as u64);
         let mut xp = 1 + rng.next_int(7);
+        let food = ea.mob().and_then(|m| m.x.love_food.as_deref().cloned());
+        let food = food.unwrap_or_else(ItemStack::empty);
         // Egg layers ask about the egg.
         if child
             .as_ref()
             .is_none_or(|c| c.kind.name == "minecraft:sniffer")
         {
-            let empty = ItemStack::empty();
-            match magnetite_entity::work_hooks::fertilize(ea, eb, feeder, &empty, xp) {
+            match magnetite_entity::work_hooks::fertilize(ea, eb, feeder, &food, xp) {
                 Some(n) => xp = n,
                 None => {
                     self.end_love([a, b]);
@@ -985,10 +1009,9 @@ impl Game {
             && let Some(c) = child.take()
         {
             let who = |e: &GameEntity| magnetite_entity::entity_events::Who::of(e);
-            let empty = magnetite_protocol::types::ItemStack::empty();
             let asked = fresh::show(Some(ea.dim), c, |kid| {
                 let kid = magnetite_entity::entity_events::Who::named(kid);
-                magnetite_entity::life_events::breed(kid, who(ea), who(eb), feeder, &empty, xp)
+                magnetite_entity::life_events::breed(kid, who(ea), who(eb), feeder, &food, xp)
             });
             match asked {
                 Some((c, Some(n))) => {

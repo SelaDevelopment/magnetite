@@ -359,6 +359,10 @@ fn read_start(name: &str, s: &Compound) -> Option<FoundStart> {
 
 /// Takes one reference of a structure start in a chunk when it has none.
 pub(crate) fn take_reference(g: &mut Game, start: ChunkPos, name: &str) -> bool {
+    let dim = g.dims.active;
+    if g.maps.lock().known.has(dim, start, name) {
+        return false;
+    }
     g.ensure_chunk(start);
     let Some(cell) = g.chunks.get_mut(&start) else {
         return false;
@@ -378,6 +382,7 @@ pub(crate) fn take_reference(g: &mut Game, start: ChunkPos, name: &str) -> bool 
     }
     s.insert("references".into(), Tag::Int(refs as i32 + 1));
     chunk.unsaved = true;
+    g.maps.lock().known.add(dim, start, name);
     true
 }
 

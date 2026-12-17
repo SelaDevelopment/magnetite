@@ -434,6 +434,7 @@ impl<P> Entity<P> {
             data.last_yd = self.vel.y;
             let v = self.vel;
             let (moved, _) = self.move_self(view, v, 0.0, false);
+            self.touch_events(view, 0.0, fx);
             self.movement_events(view, moved.movement, fx);
             self.needs_sync = self.needs_sync || self.vel.length_sqr() > 1.0e-4;
         }
@@ -520,6 +521,7 @@ impl<P> Entity<P> {
         data.hurt_dir = -data.hurt_dir;
         data.hurt_time = 10;
         data.damage += amount * 10.0;
+        self.tell_hurt(src, fx);
         self.meta.set(HURT, MetaValue::Int(data.hurt_time));
         self.meta.set(HURT_DIR, MetaValue::Int(data.hurt_dir));
         if data.damage > 40.0 || src.creative {
@@ -528,6 +530,9 @@ impl<P> Entity<P> {
                 data.damage = 40.0;
             } else {
                 self.destroy_boat(data, !src.creative, fx);
+                if !data.items.is_empty() {
+                    crate::mob::feud::chest_broke(src, fx);
+                }
             }
         }
         self.meta.set(DAMAGE, MetaValue::Float(data.damage));
@@ -545,7 +550,7 @@ impl<P> Entity<P> {
         if let Some(stack) = self.own_item(name).filter(|_| drops && with_item) {
             let drop =
                 crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 3));
-            fx.push(Effect::Spawn(Box::new(drop)));
+            self.drop_by(drop, fx);
         }
         if drops {
             let mut items = std::mem::take(&mut data.items);
@@ -554,7 +559,11 @@ impl<P> Entity<P> {
             data.items = vec![ItemStack::empty(); items.len()];
         }
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
-        self.discard(Gone::Death, fx);
+        if with_item {
+            self.end_by(Gone::Death, fx);
+        } else {
+            self.discard(Gone::Death, fx);
+        }
     }
 
     /// Spawns item entities for a list of stacks at this entity.

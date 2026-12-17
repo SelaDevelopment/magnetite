@@ -22,7 +22,12 @@ fn bare_by_day<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
     bright_outside(e.dim, level) && e.equipment(equip::HEAD).is_empty()
 }
 
-fn cover<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
+/// A spot out of the sun that the mob dislikes.
+pub(super) fn cover<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    dislikes: impl Fn([i32; 3]) -> bool,
+) -> Option<Vec3> {
     let [x, y, z] = e.block_pos();
     (0..TRIES).find_map(|_| {
         let p = [
@@ -30,8 +35,14 @@ fn cover<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
             y + e.rng.next_int(6) - 3,
             z + e.rng.next_int(20) - 10,
         ];
-        let good = !level.sees_sky(p[0], p[1], p[2]) && level.brightness(p[0], p[1], p[2]) > BRIGHT;
-        good.then(|| Vec3::new(f64::from(p[0]) + 0.5, f64::from(p[1]), f64::from(p[2]) + 0.5))
+        let good = !level.sees_sky(p[0], p[1], p[2]) && dislikes(p);
+        good.then(|| {
+            Vec3::new(
+                f64::from(p[0]) + 0.5,
+                f64::from(p[1]),
+                f64::from(p[2]) + 0.5,
+            )
+        })
     })
 }
 
@@ -64,7 +75,8 @@ impl SunGoal {
         if !burning || !bare_by_day(e, level) || !level.sees_sky(x, y, z) {
             return false;
         }
-        let Some(found) = cover(e, level) else {
+        let lit = |p: [i32; 3]| level.brightness(p[0], p[1], p[2]) > BRIGHT;
+        let Some(found) = cover(e, level, lit) else {
             return false;
         };
         *to = found;

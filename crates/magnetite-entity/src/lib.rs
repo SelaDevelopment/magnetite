@@ -4,9 +4,11 @@ mod block_predicate;
 mod boat;
 mod bobber;
 pub mod body_hooks;
+mod burning;
 mod cart;
 mod currents;
 mod damage_source;
+pub mod dealers;
 pub mod dispense;
 mod display;
 pub mod drop_rules;
@@ -30,6 +32,7 @@ mod item;
 mod item_components;
 pub mod item_fn;
 pub mod item_info;
+pub mod item_names;
 mod item_nbt;
 mod item_spawner;
 pub mod item_sub;
@@ -53,6 +56,7 @@ mod physics;
 pub mod player_hooks;
 pub mod plugin_hooks;
 mod potion;
+pub mod pre_spawn;
 pub mod projectile_hooks;
 pub mod push;
 mod ride;
@@ -69,6 +73,7 @@ mod thing;
 pub mod vehicle_events;
 pub mod void_damage;
 mod walls;
+mod wear;
 pub mod work_hooks;
 
 pub use attributes::{
@@ -76,19 +81,23 @@ pub use attributes::{
     attribute_id, player_default,
 };
 pub use boat::{BoatApi, BoatData, BoatStatus, new_boat};
-pub use bobber::{BobberData, BobberState, FishingApi, new_bobber};
+pub use bobber::{Angler, BobberData, BobberState, FishingApi, Hooked, Reel, new_bobber};
 pub use cart::{CartApi, CartData, CartKind, new_minecart};
 pub use damage_source::{HitNote, hit_cause};
 pub use display::decompose as display_decompose;
-pub use effect_fx::{added_sound, effect_color, effect_particle, effect_particles, mix_effects};
+pub use effect_fx::{
+    added_sound, effect_color, effect_modifier_id, effect_modifiers, effect_particle,
+    effect_particles, mix_effects,
+};
 pub use entity::ContainerFacts;
 pub use entity::ExplosionInteraction;
 pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{
     Body, DamageSource, Deed, Effect, Entity, Explosion, Fights, GameOp, HurtFacts, HurtHooks,
-    Kill, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, Pilot, PoiHit, RaidFacts, SeenItem,
-    TArg, entity_rng, is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
+    Kill, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, Pilot, PoiHit, RaidFacts,
+    RaiderFacts, SeenItem, Sleeper, TArg, entity_rng, is_living_kind, player_type, set_hurt_hooks,
+    spawned, unspawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
@@ -147,13 +156,14 @@ pub use ride::VehicleOp;
 pub use seqlock::{EntityPub, PubState};
 pub use sight::{visibility_percent, worn_visibility};
 pub use size::{Size, baby_size, player_size, pose};
-pub use sound::{AMBIENT, NEUTRAL, PLAYERS, RECORDS, sound_id, sound_packet};
+pub use sound::{AMBIENT, NEUTRAL, PLAYERS, RECORDS, packet_of, sound_id, sound_packet};
 pub use stand::{StandUse, new_stand, slot_for_item};
 pub use strike::Strike;
 pub use thing::{
-    Pickup, Thing, ThingApi, ThingKind, Throwable, new_fireball, new_static, new_tnt,
+    Pickup, Thing, ThingApi, ThingKind, Throwable, aim_shot, new_fireball, new_static, new_tnt,
     set_thrown_item, shoot_arrow, shot_velocity, throw_item, thrown_item,
 };
+pub use wear::same_item;
 
 use std::cell::UnsafeCell;
 use std::collections::HashMap;
@@ -217,6 +227,15 @@ pub struct Store<T> {
     next_id: Arc<AtomicI32>,
     // Counts the entities that joined.
     joined: u64,
+    // Entities others may stand on.
+    solid: Vec<i32>,
+}
+
+// True for the types others may stand on.
+fn may_be_solid(kind: u32) -> bool {
+    let name = entity::kind_name(kind);
+    let boat = name.ends_with("_boat") || name.ends_with("_raft");
+    boat || matches!(name, "minecraft:shulker" | "minecraft:happy_ghast")
 }
 
 // Safe because slot data is only touched under the entity chunk lease and state is atomic.
@@ -241,6 +260,7 @@ impl<T> Default for Store<T> {
             index: IdMap::default(),
             next_id: Arc::new(AtomicI32::new(1)),
             joined: 0,
+            solid: Vec::new(),
         }
     }
 }
@@ -286,6 +306,14 @@ impl<T> Store<T> {
         s.published.publish(&state);
         self.index.insert(id, slot);
         self.joined += 1;
+        if may_be_solid(state.kind) {
+            self.solid.push(id);
+        }
+    }
+
+    /// Boats and others that may stop a move.
+    pub fn solid(&self) -> &[i32] {
+        &self.solid
     }
 
     /// How many entities joined so far.
@@ -296,6 +324,7 @@ impl<T> Store<T> {
     /// Removes an entity.
     pub fn remove(&mut self, id: i32) -> Option<T> {
         let slot = self.index.remove(&id)?;
+        self.solid.retain(|s| *s != id);
         self.free.push(slot);
         self.slots[slot as usize].data.get_mut().take()
     }

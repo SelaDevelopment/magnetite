@@ -131,6 +131,7 @@ fn lava_asks_with_the_lava_cause() {
 
 fn ctx(item: &str) -> UseContext {
     UseContext {
+        may_build: true,
         player: 9,
         hand: 0,
         item: crate::items::stack::stack_of(item, 1),
@@ -142,6 +143,7 @@ fn ctx(item: &str) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 2.6, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

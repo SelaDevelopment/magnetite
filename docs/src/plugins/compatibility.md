@@ -24,6 +24,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - io.papermc.paper.configuration.Configuration is an empty marker that plugins detecting Paper look for.
 - org.bukkit.craftbukkit.entity.CraftPlayer.getHandle returns Magnetite's ServerPlayer. Its connection leads to a Connection holding the Netty channel, which is how packet libraries find a player's connection.
 - Paper plugins with paper-plugin.yml load with their bootstrapper, loader and Paper's class loader rules. Brigadier commands registered through lifecycle events run and tab complete.
+- Bootstrappers can add and change registry entries such as enchantments, damage types, paintings and songs, fill tags and bring data packs. Game events cannot be added, and a pack of a plugin brings no new worlds or biomes.
 
 ### Recipes and attributes
 

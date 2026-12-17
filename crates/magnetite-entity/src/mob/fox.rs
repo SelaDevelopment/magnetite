@@ -2,16 +2,17 @@
 
 use super::drowned::bright_outside;
 use super::goals::reduced;
-use crate::entity::{Entity, Level, NearEntity, is_living_kind, kind_name};
+use crate::entity::{Effect, Entity, Level, NearEntity, is_living_kind, kind_name};
 use crate::math::{Aabb, Vec3};
 use magnetite_data::entity_data::fox;
 use magnetite_protocol::types::MetaValue;
 
-const SITS: i8 = 1;
-const CROUCHES: i8 = 4;
-const INTERESTED: i8 = 8;
+pub(super) const SITS: i8 = 1;
+pub(super) const CROUCHES: i8 = 4;
+pub(super) const INTERESTED: i8 = 8;
+pub(super) const POUNCES: i8 = 16;
 pub(super) const SLEEPS: i8 = 32;
-const FACEPLANTED: i8 = 64;
+pub(super) const FACEPLANTED: i8 = 64;
 const DEFENDS: i8 = i8::MIN;
 /// Longest wait before a fox sleeps.
 const SLEEP_WAIT: i32 = 140;
@@ -56,7 +57,7 @@ impl Perch {
         calm && !e.fox_flag(SLEEPS)
             && e.m().x.target.is_none()
             && e.m().nav.is_done()
-            && !e.fox_flag(CROUCHES)
+            && !e.fox_flag(CROUCHES | POUNCES)
             && !e.fox_alert(level)
     }
 
@@ -123,7 +124,7 @@ impl Sleep {
 }
 
 impl<P> Entity<P> {
-    fn fox_flags(&self) -> i8 {
+    pub(super) fn fox_flags(&self) -> i8 {
         match self.meta.get(fox::DATA_FLAGS_ID.index) {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,
@@ -154,7 +155,7 @@ impl<P> Entity<P> {
             })
     }
 
-    fn fox_mark(&mut self, bits: i8, on: bool) {
+    pub(super) fn fox_mark(&mut self, bits: i8, on: bool) {
         let old = self.fox_flags();
         let new = if on { old | bits } else { old & !bits };
         if new != old {
@@ -164,7 +165,7 @@ impl<P> Entity<P> {
     }
 
     // Sits a fox down or lets it stand unless plugins refuse.
-    fn fox_sit(&mut self, on: bool) {
+    pub(super) fn fox_sit(&mut self, on: bool) {
         if self.fox_flag(SITS) != on && !crate::body_hooks::sit(self, on) {
             self.fox_mark(SITS, on);
         }
@@ -195,9 +196,38 @@ impl<P> Entity<P> {
         !level.sees_sky(x, y, z) && (grass || level.brightness(x, y, z) >= 0.5)
     }
 
-    /// Water and prey wake a fox.
-    pub(super) fn fox_stir(&mut self) {
-        if self.in_water || self.m().x.target.is_some() {
+    /// A fox stops defending anyone.
+    pub(super) fn fox_calm(&mut self) {
+        self.fox_mark(DEFENDS, false);
+    }
+
+    /// A fox rises to defend someone it trusts.
+    pub(super) fn fox_defend(&mut self, fx: &mut Vec<Effect>) {
+        self.play_sound("minecraft:entity.fox.aggro", 1.0, 1.0, fx);
+        self.fox_mark(DEFENDS, true);
+        self.fox_mark(SLEEPS, false);
+    }
+
+    /// Those a fox trusts.
+    pub(super) fn fox_friends(&self) -> impl Iterator<Item = uuid::Uuid> + '_ {
+        let slots = [fox::DATA_TRUSTED_ID_0, fox::DATA_TRUSTED_ID_1];
+        slots
+            .into_iter()
+            .filter_map(|s| match self.meta.get(s.index) {
+                Some(MetaValue::OptionalLivingEntity(id)) => *id,
+                _ => None,
+            })
+    }
+
+    /// True for a fox with white fur.
+    pub(super) fn snow_fox(&self) -> bool {
+        let kind = self.meta.get(fox::DATA_TYPE_ID.index);
+        matches!(kind, Some(MetaValue::Int(1)))
+    }
+
+    /// Water, prey and thunder wake a fox.
+    pub(super) fn fox_stir(&mut self, level: &impl Level) {
+        if self.in_water || self.m().x.target.is_some() || level.thundering() {
             self.fox_mark(SLEEPS, false);
         }
         if self.in_water || self.fox_flag(SLEEPS) {

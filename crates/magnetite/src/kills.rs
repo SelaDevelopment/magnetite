@@ -10,6 +10,7 @@ use crate::survival::CombatEntry;
 use crate::survival::damage::Striker;
 use crate::survival::death::death_message;
 use magnetite_block::flags;
+use magnetite_block::plugin::{Who, form_by};
 use magnetite_command::rules::id::MOB_GRIEFING;
 use magnetite_command::score::{COLORS, Scoreboard};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
@@ -97,7 +98,7 @@ impl Game {
                 }
             }
             if kill.drops && killer_kind == "minecraft:wither" {
-                self.wither_rose(kill.pos);
+                self.wither_rose(kill.victim, kill.pos);
             }
         }
         // Only mobs count for the statistic of their type and for a raid.
@@ -227,8 +228,28 @@ impl Game {
         }
     }
 
+    /// An entity forms a block when plugins agree. True when the block changed.
+    pub(crate) fn form_block(&mut self, by: i32, at: [i32; 3], state: u32) -> bool {
+        let who = self.former(by);
+        self.with_level(|l| {
+            let state = match &who {
+                Some(w) => form_by(*w, at, state),
+                None => Some(state),
+            };
+            state.is_some_and(|s| magnetite_block::set_block(l, at, s, flags::ALL))
+        })
+    }
+
+    fn former(&self, id: i32) -> Option<Who<'static>> {
+        self.ent(id).map(|e| Who {
+            id: e.id,
+            kind: e.kind.name,
+            pos: e.pos.to_array(),
+        })
+    }
+
     // A wither leaves a rose where its victim died.
-    fn wither_rose(&mut self, pos: Vec3) {
+    fn wither_rose(&mut self, victim: i32, pos: Vec3) {
         let at = [
             pos.x.floor() as i32,
             pos.y.floor() as i32,
@@ -237,13 +258,8 @@ impl Game {
         let rose = magnetite_block::state::default_of("minecraft:wither_rose");
         let planted = self.world.cmd.rules.bool(MOB_GRIEFING)
             && magnetite_data::blocks::is_air_state(self.bs(at))
-            && self.with_level(|l| {
-                let fits = magnetite_block::behaviour(rose).can_survive(l, rose, at);
-                if fits {
-                    magnetite_block::set_block(l, at, rose, flags::ALL);
-                }
-                fits
-            });
+            && self.with_level(|l| magnetite_block::behaviour(rose).can_survive(l, rose, at))
+            && self.form_block(victim, at, rose);
         if planted {
             return;
         }
@@ -256,6 +272,11 @@ impl Game {
             ..ItemStack::empty()
         };
         let drop = new_item(0, pos, stack, None, 0, magnetite_entity::entity_rng());
-        self.apply_effects(vec![Effect::Spawn(Box::new(drop))]);
+        let mut fx = Vec::new();
+        match self.ent(victim) {
+            Some(e) => e.drop_by(drop, &mut fx),
+            None => fx.push(Effect::Spawn(Box::new(drop))),
+        }
+        self.apply_effects(fx);
     }
 }

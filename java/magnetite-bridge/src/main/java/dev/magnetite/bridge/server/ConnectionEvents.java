@@ -4,10 +4,12 @@ import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.ConfiguringConnection;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import io.papermc.paper.connection.PlayerCommonConnection;
 import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.util.UUID;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.key.InvalidKeyException;
 import net.kyori.adventure.key.Key;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
@@ -69,8 +71,9 @@ final class ConnectionEvents {
         return NONE;
     }
 
-    static byte[] configureAnswer(Wire.Reader in) {
-        ConfiguringConnection.answer(in);
+    static byte[] configureAnswer(MagnetiteServer server, Wire.Reader in) {
+        ConfiguringConnection.answer(in, (connection, name, snbt, nbt) ->
+                click(server, connection.getAudience(), connection, name, snbt, nbt));
         return NONE;
     }
 
@@ -85,21 +88,25 @@ final class ConnectionEvents {
             nbt = in.bytes();
         }
         MagnetitePlayer player = server.players().getOrCreate(id);
-        if (player == null) {
-            return NONE;
+        if (player != null) {
+            click(server, player, player.getConnection(), name, snbt, nbt);
         }
+        return NONE;
+    }
+
+    private static void click(MagnetiteServer server, Audience audience, PlayerCommonConnection connection,
+            String name, @Nullable String snbt, byte @Nullable [] nbt) {
         Key key;
         try {
             key = Key.key(name);
         } catch (InvalidKeyException e) {
-            return NONE;
+            return;
         }
-        var event = new MagnetiteCustomClickEvent(key, player.getConnection(), snbt, nbt);
+        var event = new MagnetiteCustomClickEvent(key, connection, snbt, nbt);
         DialogResponseView answer = event.getDialogResponseView();
         if (answer != null && key.equals(ClickCallbacks.DIALOG_CLICK)) {
-            ClickCallbacks.runDialog(player, answer);
+            ClickCallbacks.runDialog(audience, answer);
         }
         server.plugins().callEvent(event);
-        return NONE;
     }
 }

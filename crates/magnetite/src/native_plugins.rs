@@ -382,7 +382,11 @@ impl Player for NativePlayer {
     }
 
     fn kick(&self, reason: ApiComponent) -> Result<()> {
-        self.link.disconnect(to_text(&reason));
+        // Plugins may change or stop a kick on the server thread.
+        let (id, link, reason) = (self.id, self.link.clone(), to_text(&reason));
+        self.host.errands.push(Box::new(move |_| {
+            crate::logins::kick(id, &link, reason, "PLUGIN");
+        }));
         Ok(())
     }
 

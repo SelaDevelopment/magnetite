@@ -1,16 +1,25 @@
 // Villages, raid omens, raids, waves, the raid boss bar and the hero of the village.
 
 use crate::game::Game;
+use crate::host_species::{Val, read_bar, write_bar};
 use crate::survival::effects::{self, ActiveEffect};
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::{NEUTRAL, Rng, Vec3, entity_rng, sound_packet};
-use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
+use magnetite_entity::mob::BossBar;
+use magnetite_entity::mob::raider::may_lead;
+use magnetite_entity::{Effect, NEUTRAL, Rng, Vec3, VehicleOp, entity_rng, sound_packet};
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
+#[path = "raid_party.rs"]
+mod party;
+
+pub(crate) use party::enlist;
+
 const RAID_TIMEOUT: i64 = 48_000;
+// Times a raider was seen outside of the village before it leaves the raid.
+const STRAY: i32 = 30;
 const MAX_OMEN: i32 = 5;
 // Counts of raiders per wave.
 const SPAWNS: [[i32; 8]; 5] = [
@@ -95,9 +104,10 @@ pub(crate) struct Raid {
     raiders: HashMap<i32, Vec<i32>>,
     leaders: HashMap<i32, i32>,
     heroes: HashSet<Uuid>,
-    viewers: HashSet<i32>,
-    bar: Uuid,
-    name: Component,
+    bar: BossBar,
+    sent: crate::bosses::Sent,
+    // Health of the raiders at the last look.
+    health: f32,
     wave_pos: Option<[i32; 3]>,
     village: bool,
     rng: Rng,
@@ -105,6 +115,20 @@ pub(crate) struct Raid {
 
 fn raid_name() -> Component {
     Component::translate("event.minecraft.raid", vec![])
+}
+
+// A red bar with ten notches.
+fn raid_bar(id: Uuid) -> BossBar {
+    BossBar {
+        id,
+        name: raid_name(),
+        color: 2,
+        overlay: 2,
+        flags: 0,
+        progress: 0.0,
+        visible: true,
+        players: BTreeSet::new(),
+    }
 }
 
 fn groups_for(difficulty: u8) -> i32 {
@@ -139,9 +163,9 @@ impl Raid {
             raiders: HashMap::new(),
             leaders: HashMap::new(),
             heroes: HashSet::new(),
-            viewers: HashSet::new(),
-            bar,
-            name: raid_name(),
+            bar: raid_bar(bar),
+            sent: crate::bosses::Sent::default(),
+            health: 0.0,
             wave_pos: None,
             village: true,
             rng,
@@ -578,15 +602,9 @@ fn find_spawn(game: &mut Game, idx: usize, tries: i32) -> Option<[i32; 3]> {
     None
 }
 
-fn bar(game: &Game, id: i32, op: BossEventOp, bar: Uuid) {
-    if let Some(v) = game.views.get(&id) {
-        v.link.send(&BossEvent { id: bar, op });
-    }
-}
-
 fn sync_players(game: &mut Game, idx: usize) {
     let center = game.raids.cur()[idx].center;
-    let mut now = HashSet::new();
+    let mut now = BTreeSet::new();
     // Only players of the world of the raid see its bar.
     for (&id, _) in game.world_views() {
         if let Some(e) = unsafe { game.entities.get_shared(id) }
@@ -597,78 +615,47 @@ fn sync_players(game: &mut Game, idx: usize) {
             now.insert(id);
         }
     }
-    let (old, bar_id, name) = {
-        let r = &game.raids.cur()[idx];
-        (r.viewers.clone(), r.bar, r.name.clone())
-    };
-    let health = bar_progress(game, idx);
-    for &id in now.difference(&old) {
-        bar(
-            game,
-            id,
-            BossEventOp::Add {
-                name: name.clone(),
-                progress: health,
-                color: 2,
-                overlay: 2,
-                flags: 0,
-            },
-            bar_id,
-        );
-    }
-    for &id in old.difference(&now) {
-        bar(game, id, BossEventOp::Remove, bar_id);
-    }
-    game.raids.cur_mut()[idx].viewers = now;
+    game.raids.cur_mut()[idx].bar.players = now;
 }
 
-fn bar_progress(game: &mut Game, idx: usize) -> f32 {
+// Health of every raider of a raid.
+fn raiders_health(game: &mut Game, idx: usize) -> f32 {
     let ids: Vec<i32> = game.raids.cur()[idx]
         .raiders
         .values()
         .flatten()
         .copied()
         .collect();
-    let mut health = 0.0;
-    for id in ids {
-        if let Some(h) = game
-            .entities
-            .get(id)
-            .and_then(|e| e.mob().map(|m| m.health))
-        {
-            health += h;
-        }
+    let health = |id| Some(game.entities.get(id)?.mob()?.health);
+    ids.into_iter().filter_map(health).sum()
+}
+
+// Moves the bar when a raider was hurt or left.
+fn follow_health(game: &mut Game, idx: usize) {
+    let health = raiders_health(game, idx);
+    let r = &mut game.raids.cur_mut()[idx];
+    if health < r.health {
+        r.show_health(health);
     }
-    let r = &game.raids.cur()[idx];
-    if r.total_health > 0.0 {
-        (health / r.total_health).clamp(0.0, 1.0)
-    } else {
-        r.cooldown_progress()
-    }
+    r.health = health;
 }
 
 impl Raid {
     fn cooldown_progress(&self) -> f32 {
         ((300 - self.cooldown) as f32 / 300.0).clamp(0.0, 1.0)
     }
-}
 
-fn set_progress(game: &Game, idx: usize, p: f32) {
-    let r = &game.raids.cur()[idx];
-    for &id in &r.viewers {
-        bar(game, id, BossEventOp::UpdateProgress(p), r.bar);
+    fn show_health(&mut self, health: f32) {
+        self.bar.progress = if self.total_health > 0.0 {
+            (health / self.total_health).clamp(0.0, 1.0)
+        } else {
+            self.cooldown_progress()
+        };
     }
 }
 
 fn set_name(game: &mut Game, idx: usize, name: Component) {
-    if game.raids.cur()[idx].name == name {
-        return;
-    }
-    game.raids.cur_mut()[idx].name = name.clone();
-    let r = &game.raids.cur()[idx];
-    for &id in &r.viewers {
-        bar(game, id, BossEventOp::UpdateName(name.clone()), r.bar);
-    }
+    game.raids.cur_mut()[idx].bar.name = name;
 }
 
 fn bonus_spawns(kind: usize, rng: &mut Rng, wave: i32, difficulty: u8, bonus_group: bool) -> i32 {
@@ -728,16 +715,12 @@ fn spawn_group(game: &mut Game, idx: usize, pos: [i32; 3]) {
                 game.raids.cur_mut()[idx].leaders.insert(wave, id);
                 leader_set = true;
                 if let Some(e) = game.entities.get_mut(id) {
-                    e.set_equipment(
-                        magnetite_entity::mob::equip::HEAD,
-                        magnetite_entity::mob::equip::ominous_banner(),
-                    );
-                    e.nbt_rest
-                        .get_or_insert_with(Default::default)
-                        .insert("PatrolLeader".into(), magnetite_nbt::Tag::from(true));
+                    e.set_patrol_leader();
+                    e.wear_captain_banner();
                 }
             }
             join(game, idx, wave, id);
+            party::arm(game, idx, wave, id);
             if kind == 4 {
                 let rider = if wave == groups_for(2) {
                     Some("minecraft:pillager")
@@ -755,6 +738,11 @@ fn spawn_group(game: &mut Game, idx: usize, pos: [i32; 3]) {
                     && let Some(rid) = game.spawn_kind(rname, at, SpawnReason::Raid)
                 {
                     join(game, idx, wave, rid);
+                    party::arm(game, idx, wave, rid);
+                    game.apply_effects(vec![Effect::Vehicle(VehicleOp::Seat {
+                        passenger: rid,
+                        vehicle: id,
+                    })]);
                 }
             }
         }
@@ -779,54 +767,24 @@ fn join(game: &mut Game, idx: usize, wave: i32, id: i32) {
         .get(id)
         .and_then(|e| e.mob().map(|m| m.health))
         .unwrap_or(0.0);
-    // Raid mobs never despawn while the raid runs.
-    if let Some(m) = game.entities.get_mut(id).and_then(|e| e.mob_mut()) {
-        m.x.persistent = true;
+    let dim = game.dims.active;
+    if let Some(e) = game.entities.get_mut(id)
+        && let Some(r) = game.raids.worlds.get(&dim).and_then(|w| w.raids.get(idx))
+    {
+        party::enroll(e, r, wave);
+        if let Some(m) = e.mob_mut() {
+            m.x.outside_raid = 0;
+        }
     }
     let r = &mut game.raids.cur_mut()[idx];
     r.raiders.entry(wave).or_default().push(id);
     r.total_health += health;
 }
 
-// True for raiders that may lead a wave.
-fn may_lead(name: &str) -> bool {
-    matches!(name, "pillager" | "vindicator" | "evoker" | "illusioner")
-}
-
-// Raiders path to the raid centre through the mob raid goal while the raid is active.
-fn march(game: &mut Game, idx: usize) {
-    let (center, active) = {
-        let r = &game.raids.cur()[idx];
-        (r.center, r.active)
-    };
-    let goal = active.then(|| {
-        Vec3::new(
-            f64::from(center[0]) + 0.5,
-            f64::from(center[1]),
-            f64::from(center[2]) + 0.5,
-        )
-    });
-    let r = &game.raids.cur()[idx];
-    let members: Vec<(i32, bool)> = r
-        .raiders
-        .iter()
-        .flat_map(|(wave, ids)| {
-            let missing = active && !r.leaders.contains_key(wave);
-            ids.iter().map(move |&id| (id, missing))
-        })
-        .collect();
-    for (id, missing) in members {
-        if let Some(m) = game.entities.get_mut(id).and_then(|e| e.mob_mut()) {
-            m.x.raid_goal = goal;
-            m.x.leaderless = missing && may_lead(m.x.name);
-        }
-    }
-}
-
 fn play_horn(game: &mut Game, idx: usize, at: [i32; 3]) {
     let seed = game.raids.cur_mut()[idx].rng.next_long();
     let ids: Vec<i32> = game.world_views().map(|(&id, _)| id).collect();
-    let viewers = game.raids.cur()[idx].viewers.clone();
+    let viewers = game.raids.cur()[idx].bar.players.clone();
     for id in ids {
         let Some(e) = (unsafe { game.entities.get_shared(id) }) else {
             continue;
@@ -885,7 +843,11 @@ fn tick_raid(game: &mut Game, idx: usize) {
         let loaded = game
             .chunks
             .contains_key(&ChunkPos::new(center[0] >> 4, center[2] >> 4));
-        game.raids.cur_mut()[idx].active = loaded;
+        let r = &mut game.raids.cur_mut()[idx];
+        if r.active != loaded {
+            r.active = loaded;
+            r.bar.visible = loaded;
+        }
         if difficulty == 0 {
             game.raids.cur_mut()[idx].stop_for(dim, stop_reason::PEACE);
             return;
@@ -907,6 +869,9 @@ fn tick_raid(game: &mut Game, idx: usize) {
             let r = &mut game.raids.cur_mut()[idx];
             if r.groups_spawned > 0 {
                 r.status = Status::Loss;
+                raid_event(dim, event::FINISH, r, |w| {
+                    w.int(0);
+                });
             } else {
                 r.stop_for(dim, stop_reason::NOT_IN_VILLAGE);
                 return;
@@ -925,9 +890,7 @@ fn tick_raid(game: &mut Game, idx: usize) {
         }
         // Raiders that died or vanished leave the raid.
         update_raiders(game, idx);
-        if tick.is_multiple_of(5) {
-            march(game, idx);
-        }
+        follow_health(game, idx);
         let alive = game.raids.cur()[idx].alive();
         if alive == 0 && game.raids.cur()[idx].has_more_waves() {
             let cooldown = game.raids.cur()[idx].cooldown;
@@ -950,8 +913,7 @@ fn tick_raid(game: &mut Game, idx: usize) {
                 }
                 let r = &mut game.raids.cur_mut()[idx];
                 r.cooldown -= 1;
-                let p = r.cooldown_progress();
-                set_progress(game, idx, p);
+                r.bar.progress = r.cooldown_progress();
             }
         }
         if game.raids.cur()[idx].ticks_active % 20 == 0 {
@@ -981,8 +943,10 @@ fn tick_raid(game: &mut Game, idx: usize) {
             if let Some(p) = pos {
                 game.raids.cur_mut()[idx].started = true;
                 spawn_group(game, idx, p);
-                let prog = bar_progress(game, idx);
-                set_progress(game, idx, prog);
+                let health = raiders_health(game, idx);
+                let r = &mut game.raids.cur_mut()[idx];
+                r.health = health;
+                r.show_health(health);
                 if !sound {
                     play_horn(game, idx, p);
                     sound = true;
@@ -1016,7 +980,9 @@ fn tick_raid(game: &mut Game, idx: usize) {
         if r.celebration % 20 == 0 {
             sync_players(game, idx);
             let won = game.raids.cur()[idx].status == Status::Victory;
-            set_progress(game, idx, 0.0);
+            let bar = &mut game.raids.cur_mut()[idx].bar;
+            bar.visible = true;
+            bar.progress = 0.0;
             let key = if won {
                 "event.minecraft.raid.victory.full"
             } else {
@@ -1069,6 +1035,7 @@ fn victory(game: &mut Game, idx: usize) {
 fn update_raiders(game: &mut Game, idx: usize) {
     let center = game.raids.cur()[idx].center;
     let waves: Vec<i32> = game.raids.cur()[idx].raiders.keys().copied().collect();
+    let strays = strays(game, idx);
     let mut leader_died = Vec::new();
     let mut removed_health = 0.0;
     for wave in waves {
@@ -1078,8 +1045,8 @@ fn update_raiders(game: &mut Game, idx: usize) {
             let state = game.entities.published(id).map(|p| p.read());
             let alive = state.is_some_and(|s| s.alive);
             let far = state.is_some_and(|s| {
-                let d = (s.x - f64::from(center[0])).powi(2) + (s.z - f64::from(center[2])).powi(2);
-                d >= 12_544.0
+                let at = [s.x.floor() as i32, s.y.floor() as i32, s.z.floor() as i32];
+                dist2(at, center) >= 12_544 || strays.contains(&id)
             });
             if alive && !far {
                 keep.push(id);
@@ -1087,7 +1054,8 @@ fn update_raiders(game: &mut Game, idx: usize) {
                 if game.raids.cur()[idx].leaders.get(&wave) == Some(&id) {
                     leader_died.push((wave, id, state.map(|s| Vec3::new(s.x, s.y, s.z))));
                 }
-                if far && alive {
+                if alive {
+                    party::dismiss(game, id);
                     removed_health += game
                         .entities
                         .get(id)
@@ -1104,6 +1072,32 @@ fn update_raiders(game: &mut Game, idx: usize) {
     for (wave, ..) in &leader_died {
         r.leaders.remove(wave);
     }
+}
+
+// Raiders that idled outside of the village for too long.
+fn strays(game: &mut Game, idx: usize) -> Vec<i32> {
+    let r = &game.raids.cur()[idx];
+    if r.ticks_active % 20 != 0 {
+        return Vec::new();
+    }
+    let ids: Vec<i32> = r.raiders.values().flatten().copied().collect();
+    let mut gone = Vec::new();
+    for id in ids {
+        let Some(e) = game.entities.get(id).filter(|e| e.age > 600) else {
+            continue;
+        };
+        let idle = e.mob().is_some_and(|m| m.idle_for() > 2400);
+        let at = block_pos(e);
+        let strays = idle && !crate::mob_world::close_to_village(game, at, 1);
+        let Some(m) = game.entities.get_mut(id).and_then(|e| e.mob_mut()) else {
+            continue;
+        };
+        m.x.outside_raid += i32::from(strays);
+        if m.x.outside_raid >= STRAY {
+            gone.push(id);
+        }
+    }
+    gone
 }
 
 // Credit for raider kills and hero of the village. Captains drop the bottle far from raids.
@@ -1199,21 +1193,16 @@ fn omens(game: &mut Game) {
 
 // Takes the raid bar from players who went offline or left the world of the raid.
 fn drop_departed(game: &mut Game) {
-    let mut gone: Vec<(i32, Uuid)> = Vec::new();
     for (&dim, w) in game.raids.worlds.iter_mut() {
         for r in &mut w.raids {
-            let b = r.bar;
-            r.viewers.retain(|id| {
-                let stay = game.views.get(id).is_some_and(|v| v.dim == dim);
-                if !stay {
-                    gone.push((*id, b));
-                }
-                stay
-            });
+            let before = r.bar.players.len();
+            r.bar
+                .players
+                .retain(|id| game.views.get(id).is_some_and(|v| v.dim == dim));
+            if r.bar.players.len() != before {
+                crate::bosses::show(&game.views, &r.bar, &mut r.sent);
+            }
         }
-    }
-    for (id, b) in gone {
-        bar(game, id, BossEventOp::Remove, b);
     }
 }
 
@@ -1237,6 +1226,7 @@ pub(crate) fn tick(game: &mut Game) {
     if game.raids.cur().is_empty() {
         return;
     }
+    party::gather(game);
     if !rule_enabled(game) {
         for r in game.raids.cur_mut() {
             r.stop();
@@ -1245,13 +1235,17 @@ pub(crate) fn tick(game: &mut Game) {
     let mut i = 0;
     while i < game.raids.cur().len() {
         tick_raid(game, i);
+        if game.tick.is_multiple_of(5) || game.raids.cur()[i].status == Status::Stopped {
+            party::tell(game, i);
+        }
         if game.raids.cur()[i].status == Status::Stopped {
-            let r = game.raids.cur_mut().remove(i);
+            let mut r = game.raids.cur_mut().remove(i);
             game.raids.world(dim).dirty = true;
-            for id in r.viewers {
-                bar(game, id, BossEventOp::Remove, r.bar);
-            }
+            r.bar.players.clear();
+            crate::bosses::show(&game.views, &r.bar, &mut r.sent);
         } else {
+            let r = &mut game.raids.cur_mut()[i];
+            crate::bosses::show(&game.views, &r.bar, &mut r.sent);
             i += 1;
         }
     }
@@ -1474,7 +1468,7 @@ impl Raids {
         None
     }
 
-    /// The raids host call. 1 sets the omen level.
+    /// The raids host call.
     pub(crate) fn host_op(
         &mut self,
         dim: u8,
@@ -1507,6 +1501,18 @@ impl Raids {
                 }
                 raid.num_groups = waves;
                 world.dirty = true;
+            }
+            3 => {
+                let id = r.int().ok_or(-1)?;
+                let key = r.str().ok_or(-1)?;
+                let write = r.int().ok_or(-1)? != 0;
+                let raid = world.raids.iter_mut().find(|x| x.id == id).ok_or(-1)?;
+                if write {
+                    let v = Val::read(r).ok_or(-1)?;
+                    write_bar(&mut raid.bar, key, &v).ok_or(-1)?;
+                } else {
+                    read_bar(&raid.bar, key).ok_or(-1)?.write(w);
+                }
             }
             _ => return Err(-1),
         }
@@ -1721,6 +1727,52 @@ mod tests {
         };
         assert_eq!(raids, 1);
         assert!(s.game.raids.facts(town)[0].is_none());
+    }
+
+    #[test]
+    fn plugins_change_the_bar_of_a_raid() {
+        use magnetite_jvm::wire::{WireReader, WireWriter};
+        let mut raids = Raids::default();
+        let mut raid = Raid::new([0, 64, 0], 2);
+        raid.id = 5;
+        raids.world(dims::OVERWORLD).raids.push(raid);
+        let mut call = |key: &str, value: Option<Val>| {
+            let mut w = WireWriter::new();
+            w.int(3).int(5).str(key).int(i32::from(value.is_some()));
+            if let Some(v) = &value {
+                v.write(&mut w);
+            }
+            let (bytes, mut out) = (w.finish(), WireWriter::new());
+            let mut r = WireReader::new(&bytes);
+            raids.host_op(dims::OVERWORLD, &mut r, &mut out)?;
+            Ok::<_, i32>(Val::read(&mut WireReader::new(&out.finish())))
+        };
+        assert_eq!(call("bar_color", None), Ok(Some(Val::Long(2))), "red");
+        assert_eq!(
+            call("bar_style", None),
+            Ok(Some(Val::Long(2))),
+            "ten notches"
+        );
+        call("bar_progress", Some(Val::Double(0.25))).expect("progress");
+        assert_eq!(call("bar_progress", None), Ok(Some(Val::Double(0.25))));
+        call("bar_add", Some(Val::Long(9))).expect("player");
+        assert_eq!(call("bar_players", None), Ok(Some(Val::Text("9".into()))));
+        assert_eq!(call("bar_progress", Some(Val::Double(2.0))), Err(-1));
+        assert_eq!(call("bar_nothing", None), Err(-1));
+    }
+
+    #[test]
+    fn the_bar_follows_hurt_raiders_only_down() {
+        let mut r = Raid::new([0, 64, 0], 2);
+        r.total_health = 40.0;
+        r.show_health(10.0);
+        assert_eq!(r.bar.progress, 0.25);
+        r.show_health(80.0);
+        assert_eq!(r.bar.progress, 1.0);
+        r.total_health = 0.0;
+        r.cooldown = 150;
+        r.show_health(0.0);
+        assert_eq!(r.bar.progress, 0.5, "before the first wave it fills");
     }
 
     #[test]

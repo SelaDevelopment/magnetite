@@ -3,7 +3,7 @@
 use crate::game::{Game, GameEntity, PlayerSim};
 use magnetite_entity::mob::equip;
 use magnetite_entity::slot_source::SlotOwner;
-use magnetite_entity::{Effect, NEUTRAL, PLAYERS, item_from_nbt, item_to_nbt};
+use magnetite_entity::{Effect, item_from_nbt, item_to_nbt, same_item};
 use magnetite_nbt::Compound;
 use magnetite_protocol::packets::play::SetPlayerInventory;
 use magnetite_protocol::types::ItemStack;
@@ -109,7 +109,7 @@ fn set_player_slot(e: &mut GameEntity, slot: i32, item: ItemStack, fx: &mut Vec<
                 let quiet = p.game_mode == magnetite_command::GameMode::Spectator;
                 crate::containers::set_extra_worn(p, i, item.clone());
                 if !quiet {
-                    fx.extend(equip_sound(e, 6 + i, &old, &item, PLAYERS));
+                    fx.extend(equip_sound(e, 6 + i, &old, &item));
                 }
                 return true;
             }
@@ -130,23 +130,12 @@ fn equip_sound(
     index: usize,
     old: &ItemStack,
     new: &ItemStack,
-    source: i32,
 ) -> Option<Effect> {
-    let same = old.item == new.item && old.components == new.components;
-    if same || new.is_empty() || e.is_silent() {
+    if same_item(old, new) {
         return None;
     }
-    let name = magnetite_entity::worn_slot(new)?;
-    let names = [
-        "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
-    ];
-    if names.get(index) != Some(&name) {
-        return None;
-    }
-    let sound = crate::dispense_entity::equip_sound(e, index, new);
     let seed = e.rng.next_long();
-    let packet = magnetite_entity::sound_packet(&sound, source, e.pos, 1.0, 1.0, seed)?;
-    Some(Effect::Sound { pos: e.pos, packet })
+    e.equip_sound(index, new, seed)
 }
 
 impl Game {
@@ -219,7 +208,7 @@ impl Game {
                         && sound
                         && let (Some(i), Some(old)) = (mob_index(slot), old)
                     {
-                        fx.extend(equip_sound(e, i, &old, &item, NEUTRAL));
+                        fx.extend(equip_sound(e, i, &old, &item));
                     }
                     done
                 };

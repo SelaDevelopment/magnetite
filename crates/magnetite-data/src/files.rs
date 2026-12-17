@@ -17,6 +17,17 @@ type Files = Arc<HashMap<String, Vec<u8>>>;
 // Data pack files that replace or add to the embedded data.
 static OVERLAY: RwLock<Option<Files>> = RwLock::new(None);
 
+// Registry entries plugins added or changed by path under data.
+static ENTRIES: RwLock<Option<Files>> = RwLock::new(None);
+
+/// Lays the file of one registry entry over everything else.
+pub fn set_entry(path: &str, json: Vec<u8>) {
+    let mut entries = ENTRIES.write().unwrap_or_else(|e| e.into_inner());
+    let mut all = entries.as_deref().cloned().unwrap_or_default();
+    all.insert(path.to_owned(), json);
+    *entries = Some(Arc::new(all));
+}
+
 /// Sets the data pack files laid over the embedded data.
 pub fn set_overlay(files: HashMap<String, Vec<u8>>) {
     let v = (!files.is_empty()).then(|| Arc::new(files));
@@ -27,9 +38,15 @@ fn overlay() -> Option<Files> {
     OVERLAY.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+fn entries() -> Option<Files> {
+    ENTRIES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 fn read(name: &str) -> Option<Vec<u8>> {
     if let Some(rest) = name.strip_prefix("data/")
-        && let Some(b) = overlay().and_then(|o| o.get(rest).cloned())
+        && let Some(b) = entries()
+            .and_then(|o| o.get(rest).cloned())
+            .or_else(|| overlay().and_then(|o| o.get(rest).cloned()))
     {
         return Some(b);
     }
@@ -74,7 +91,7 @@ pub fn list(prefix: &str) -> Vec<String> {
         .filter(|n| n.starts_with(&full))
         .map(|n| n["data/".len()..].to_owned())
         .collect();
-    if let Some(o) = overlay() {
+    for o in [overlay(), entries()].into_iter().flatten() {
         out.extend(o.keys().filter(|k| k.starts_with(prefix)).cloned());
     }
     out.sort();

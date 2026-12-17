@@ -3,6 +3,7 @@ use super::voice::Voice;
 use crate::Gone;
 use crate::entity::{Body, DamageSource, Effect, Entity, GameOp, Kill, Level};
 use crate::entity_hooks::{self, Push};
+use crate::ext::Ext;
 use crate::hit::{HitMath, Plating};
 use crate::item::new_item;
 use crate::loot::LootContext;
@@ -11,7 +12,7 @@ use crate::passing::{DeathCry, Estate, Passing, thorns_sound};
 use crate::physics::BlockView;
 use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_data::blocks;
-use magnetite_data::entity_data::{entity, living_entity};
+use magnetite_data::entity_data::living_entity;
 use magnetite_protocol::packets::play::DamageEvent;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
@@ -44,9 +45,17 @@ impl<P> Entity<P> {
         if self.kind.name == "minecraft:magma_cube" {
             power += self.m().x.size as f32 * 0.1;
         }
+        let rabbit = self.kind.name == "minecraft:rabbit";
+        if rabbit {
+            power *= self.hop_power();
+        }
+        power += 0.1 * self.mob_effect_level("jump_boost") as f32;
         if power > 1.0e-5 {
             self.vel.y = (power as f64).max(self.vel.y);
             self.needs_sync = true;
+        }
+        if rabbit {
+            self.hop_push();
         }
     }
 
@@ -63,7 +72,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn living_move(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+    pub(super) fn living_move(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         let step = if self.sulfur_full() {
             0.0
         } else {
@@ -86,6 +95,9 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) {
+        if self.has_mob_effect("slow_falling") || self.has_mob_effect("levitation") {
+            self.fall_distance = 0.0;
+        }
         if (self.in_water || self.in_lava) && !self.stands_on_fluid(level) {
             self.travel_in_fluid(level, input, tick, fx);
         } else {
@@ -123,6 +135,15 @@ impl<P> Entity<P> {
         }
     }
 
+    // Gravity after slow falling.
+    fn felt_gravity(&self) -> f64 {
+        let g = self.gravity();
+        if self.vel.y <= 0.0 && self.has_mob_effect("slow_falling") {
+            return g.min(0.01);
+        }
+        g
+    }
+
     fn travel_in_air(&mut self, level: &impl Level, input: Vec3, tick: u64, fx: &mut Vec<Effect>) {
         let below = self.on_pos(0.500001);
         let (friction_mod, drag_mod, omni) = self.drag_mods();
@@ -138,7 +159,10 @@ impl<P> Entity<P> {
         self.move_relative(speed, input);
         self.living_move(level, tick, fx);
         let m = self.vel;
-        let my = m.y - self.m().gravity;
+        let my = match self.mob_effect_level("levitation") {
+            0 => m.y - self.felt_gravity(),
+            rise => m.y + (0.05 * f64::from(rise) - m.y) * 0.2,
+        };
         if self.discards_friction() {
             self.vel = Vec3::new(m.x, my, m.z);
             return;
@@ -183,10 +207,13 @@ impl<P> Entity<P> {
         }
         let falling = self.vel.y <= 0.0;
         let old_y = self.pos.y;
-        let gravity = self.m().gravity;
+        let gravity = self.felt_gravity();
         if self.in_water {
             // Depth strider and other water movement efficiency.
             let (mut slow, mut speed) = (0.8f32, 0.02f32);
+            if self.m().x.rises() {
+                slow = 0.98;
+            }
             let mut walker =
                 self.mob()
                     .and_then(|m| m.attrs.as_ref())
@@ -197,6 +224,9 @@ impl<P> Entity<P> {
             if walker > 0.0 {
                 slow += (0.54600006 - slow) * walker;
                 speed += (self.m().speed - speed) * walker;
+            }
+            if self.has_mob_effect("dolphins_grace") {
+                slow = 0.96;
             }
             self.move_relative(speed, input);
             self.living_move(level, tick, fx);
@@ -263,7 +293,7 @@ impl<P> Entity<P> {
         if m.fall_immune {
             return;
         }
-        let damage = land.damage(m.safe_fall, m.fall_multiplier);
+        let damage = land.damage(m.safe_fall, m.fall_multiplier) - m.x.sure_feet();
         if damage <= 0 {
             return;
         }
@@ -287,16 +317,20 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) -> bool {
-        // Plugin hooks see mobs and things. Players go through the hurt effect and the game.
+        if self.shrugs_off(src) {
+            return false;
+        }
+        self.startle_bee();
+        // Plugin hooks see mobs, things and items. Players go through the hurt effect and the game.
         let hooks = crate::entity::hurt_hooks()
-            .filter(|_| matches!(self.body, Body::Mob(_) | Body::Thing(_)));
+            .filter(|_| matches!(self.body, Body::Mob(_) | Body::Thing(_) | Body::Item(_)));
         let Some(hooks) = hooks else {
             return self.hurt_inner(src, amount, tick, fx);
         };
         let facts = self.hurt_facts();
         let mut amount = amount;
         // A mob asks once it knows what stands between the hit and its health.
-        if self.mob().is_none() {
+        if self.asks_damage(src) {
             match crate::lend(self, || (hooks.damage)(&facts, src, amount, None)) {
                 Some(parts) => amount = parts.dealt(),
                 None => return false,
@@ -304,7 +338,7 @@ impl<P> Entity<P> {
         }
         let was_alive = self.is_alive();
         let hit = self.hurt_inner(src, amount, tick, fx);
-        if was_alive && !self.is_alive() {
+        if was_alive && !self.is_alive() && self.item().is_none() {
             (hooks.death)(&facts, src);
         }
         hit
@@ -346,15 +380,9 @@ impl<P> Entity<P> {
                 i.health = (i.health as f32 - amount) as i32;
                 let gone = i.health <= 0 || src.bypasses_cooldown;
                 self.sync_velocity = true;
-                // The attacker is the cause.
-                fx.push(Effect::GameEvent(Box::new(
-                    crate::gameevent::Emission::new(
-                        crate::gameevent::GameEvent::EntityDamage,
-                        self.pos.to_array(),
-                    )
-                    .by(src.attacker.map(crate::gameevent::Source::by_id)),
-                )));
+                self.tell_hurt(src, fx);
                 if gone {
+                    self.spill(fx);
                     self.remove(Gone::Death, fx);
                 }
                 true
@@ -478,6 +506,12 @@ impl<P> Entity<P> {
         {
             self.scrape_golem();
         }
+        if matches!(self.m().x.name, "guardian" | "elder_guardian") {
+            self.guardian_hurt_note(src, fx);
+        }
+        if self.allay_spares(src) {
+            return false;
+        }
         // The Invulnerable tag or short invulnerability. Creative players still hit.
         let m = self.m();
         if (m.invulnerable || m.invulnerable_time > 0)
@@ -486,7 +520,7 @@ impl<P> Entity<P> {
         {
             return false;
         }
-        if self.enchant_immune(src) {
+        if self.unharmed_by(src) || self.enchant_immune(src) {
             return false;
         }
         if src.is("minecraft:is_fire") && self.has_mob_effect("fire_resistance") {
@@ -511,10 +545,15 @@ impl<P> Entity<P> {
             return !self.sulfur_primed();
         }
         if self.wither_charging() && !src.bypasses_cooldown
-            || self.wither_armored() && src.is("minecraft:is_projectile")
+            || self.wither_armored() && super::boss::bounces_off(src)
         {
             return false;
         }
+        // A wither never hurts itself.
+        if self.m().x.boss.is_some() && src.attacker == Some(self.id) {
+            return false;
+        }
+        self.wither_hurt();
         self.m().no_action_time = 0;
         let raw = self.raw_damage(amount);
         let math = self.hit_math(src);
@@ -579,9 +618,7 @@ impl<P> Entity<P> {
             }
             let stands = self.dragon().is_some_and(|d| d.phase().sits());
             if !src.is("minecraft:no_knockback") && !stands {
-                let (xd, zd) = src
-                    .source_pos
-                    .map_or((0.0, 0.0), |p| (p.x - self.pos.x, p.z - self.pos.z));
+                let (xd, zd) = src.came_from(self.pos).unwrap_or_default();
                 if !self.sulfur_knockback(src, xd, zd, size, fx) {
                     let why = Push::damage(src.direct_entity());
                     self.knockback(0.4000000059604645, xd, zd, why);
@@ -591,6 +628,7 @@ impl<P> Entity<P> {
         self.m().last_damage = Some((*src, tick));
         self.villager_hurt(src, fx);
         self.piglin_struck(src.attacker);
+        self.feud_struck(src.attacker);
         if let Some(a) = src.attacker.filter(|_| !src.is("minecraft:no_anger")) {
             self.m().last_hurt_by = Some((a, tick));
         }
@@ -600,8 +638,8 @@ impl<P> Entity<P> {
                 self.shulker_hurt_note(src);
             }
         }
-        self.wither_hurt();
         self.maybe_play_dead();
+        self.squid_hurt(fx);
         if self.m().is_dead_or_dying() && !self.totem_saves(src, fx) {
             self.die(src, full, fx);
         } else if full {
@@ -723,7 +761,7 @@ impl<P> Entity<P> {
             self.m().estate = Some(Box::new(estate));
         }
         self.broadcast_event(3, fx);
-        self.meta.set(entity::DATA_POSE.index, MetaValue::Pose(7));
+        self.take_pose(crate::size::pose::DYING);
         true
     }
 
@@ -815,6 +853,7 @@ impl<P> Entity<P> {
         }
         // A chest and its items always drop.
         self.mount_loot(&mut drops);
+        self.allay_loot(&mut drops, &mut worn);
         let xp = if dragon || by_player && gives_xp && !no_drops {
             worth
         } else {
@@ -866,7 +905,8 @@ impl<P> Entity<P> {
         for slot in estate.gear {
             self.set_equipment(slot, ItemStack::empty());
         }
-        if !self.m().world_facts.no_mob_drops {
+        self.sound_out_equipment(fx);
+        if !self.m().world_facts.no_mob_drops || self.kind.name == "minecraft:allay" {
             self.lose_carried();
         }
         self.lose_mount_items();
@@ -888,6 +928,14 @@ impl<P> Entity<P> {
         })));
     }
 
+    // Tells game event listeners that something without a life bar was hit.
+    pub(crate) fn tell_hurt(&self, src: &DamageSource, fx: &mut Vec<Effect>) {
+        let event = crate::gameevent::GameEvent::EntityDamage;
+        let by = src.attacker.map(crate::gameevent::Source::by_id);
+        let hit = crate::gameevent::Emission::new(event, self.pos.to_array()).by(by);
+        fx.push(Effect::GameEvent(Box::new(hit)));
+    }
+
     /// Kills the entity like the kill command.
     pub fn kill(&mut self, tick: u64, fx: &mut Vec<Effect>) {
         match &self.body {
@@ -907,7 +955,10 @@ impl<P> Entity<P> {
                 self.kill_stand(&DamageSource::generic_kill(), fx);
             }
             Body::Item(_) | Body::Orb(_) | Body::Thing(_) | Body::Falling(_) => {
-                self.remove(Gone::Death, fx)
+                if let Some(Ext::Frame(f)) = self.ext() {
+                    self.unframe(f, false, fx);
+                }
+                self.end_by(Gone::Death, fx);
             }
             Body::Player(_) => {}
         }
@@ -918,6 +969,8 @@ impl<P> Entity<P> {
         if self.mob().is_some() {
             self.set_health(0.0);
             self.die(&DamageSource::plain("minecraft:generic"), true, fx);
+        } else if self.stand().is_some() && !self.removed {
+            self.kill_stand(&DamageSource::plain("minecraft:generic"), fx);
         }
     }
 

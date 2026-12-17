@@ -4,6 +4,7 @@ use super::placement::PlacedFeature;
 use super::pos::p;
 use super::region::Region;
 use super::registry::{self, biome_features};
+use crate::flat::OwnFeatures;
 use crate::random::{Random, WorldgenRandom, XoroshiroRandomSource};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -20,6 +21,15 @@ pub struct StepData {
 pub struct FeatureOrder {
     /// One entry per step.
     pub steps: Vec<StepData>,
+    own: Option<Arc<OwnFeatures>>,
+}
+
+// Feature names of a biome by step.
+fn steps_of(own: Option<&Arc<OwnFeatures>>, biome: u32) -> &[Vec<String>] {
+    match own {
+        Some(own) if own.biome == biome => &own.steps,
+        _ => &biome_features()[biome as usize].steps,
+    }
 }
 
 type Key = (usize, usize);
@@ -54,13 +64,20 @@ fn dfs(
 impl FeatureOrder {
     /// Sorts the features of the biomes.
     pub fn build(biomes: &[u32]) -> Result<FeatureOrder, String> {
-        let table = biome_features();
+        Self::build_with(biomes, None)
+    }
+
+    /// Sorts the features of the biomes of which one may have its own.
+    pub fn build_with(
+        biomes: &[u32],
+        own: Option<Arc<OwnFeatures>>,
+    ) -> Result<FeatureOrder, String> {
         let mut index_of: HashMap<String, usize> = HashMap::new();
         let mut names: Vec<String> = Vec::new();
         let mut edges: BTreeMap<Key, BTreeSet<Key>> = BTreeMap::new();
         let mut max_step = 0;
         for &b in biomes {
-            let steps = &table[b as usize].steps;
+            let steps = steps_of(own.as_ref(), b);
             max_step = max_step.max(steps.len());
             let mut list: Vec<Key> = Vec::new();
             for (i, step) in steps.iter().enumerate() {
@@ -104,7 +121,7 @@ impl FeatureOrder {
             }
             steps.push(StepData { features, index });
         }
-        Ok(FeatureOrder { steps })
+        Ok(FeatureOrder { steps, own })
     }
 }
 
@@ -137,7 +154,6 @@ pub fn apply(region: &mut Region, order: &FeatureOrder, seed: i64, hook: &mut dy
     let origin = p(cx * 16, region.min_y, cz * 16);
     let decoration_seed = rng.set_decoration_seed(seed, origin.x, origin.z);
     let possible = region.biome_ids();
-    let table = biome_features();
     let step_count = STEP_COUNT.max(order.steps.len());
     for step in 0..step_count {
         hook.structures(region, step, &mut rng, decoration_seed);
@@ -147,7 +163,7 @@ pub fn apply(region: &mut Region, order: &FeatureOrder, seed: i64, hook: &mut dy
         let data = &order.steps[step];
         let mut wanted: BTreeSet<usize> = BTreeSet::new();
         for &b in &possible {
-            let steps = &table[b as usize].steps;
+            let steps = steps_of(order.own.as_ref(), b);
             if step < steps.len() {
                 for n in &steps[step] {
                     if let Some(i) = data.index.get(n) {

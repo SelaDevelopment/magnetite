@@ -70,18 +70,14 @@ pub(crate) fn dimension_value(dim: u8, attr: usize, at: Moment) -> Val {
     values::sanitize(attr, v)
 }
 
-/// A true or false attribute at a position without weather.
+/// A true or false attribute at a position.
 pub(crate) fn flag_at(
     dim: u8,
     attr: usize,
     pos: [f64; 3],
-    ticks: i64,
+    at: Moment,
     biome_at: BiomeAt<'_>,
 ) -> bool {
-    let at = Moment {
-        ticks,
-        weather: None,
-    };
     matches!(value_at(dim, attr, pos, at, biome_at), Val::Bool(true))
 }
 

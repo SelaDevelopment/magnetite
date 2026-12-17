@@ -31,7 +31,7 @@ public final class MagnetiteDatapackManager implements DatapackManager {
 
     private static final DatapackSource[] SOURCES = {
         DatapackSource.DEFAULT, DatapackSource.BUILT_IN, DatapackSource.FEATURE, DatapackSource.WORLD,
-        DatapackSource.SERVER,
+        DatapackSource.SERVER, DatapackSource.PLUGIN,
     };
     private static final Datapack.Compatibility[] COMPATIBILITY = Datapack.Compatibility.values();
 

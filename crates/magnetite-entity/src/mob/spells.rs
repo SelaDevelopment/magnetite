@@ -1,12 +1,14 @@
 // Ranged attacks of llamas, witches and shulkers and the spells of evokers.
 
+use crate::attributes::{ADD_VALUE, Modifier};
 use crate::birth::SpawnReason;
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::GameEvent;
+use crate::item_nbt::uuid_tag;
 use crate::math::{Axis, Vec3, mth};
 use crate::mob_hooks::{self, WitchAct};
 use crate::potion::EffectSpec;
-use magnetite_data::entity_data::{shulker, spellcaster_illager, witch};
+use magnetite_data::entity_data::{spellcaster_illager, witch};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
@@ -20,6 +22,8 @@ pub(crate) const WOLOLO: u8 = 3;
 pub(crate) const MIRROR: u8 = 4;
 /// An illusioner blinds its target.
 pub(crate) const BLIND: u8 = 5;
+/// Modifier that stops a drinking witch.
+const DRINKING: &str = "minecraft:drinking";
 
 /// Spell casting of evokers, potion drinking of witches and the life of summoned vexes.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -290,6 +294,7 @@ impl<P> Entity<P> {
                     m.x.owner = Some(self.id);
                 }
                 vex.caster().life = Some(life);
+                vex.set_kept("owner", Some(uuid_tag(&self.uuid)));
                 vex.birth.reason = SpawnReason::Spell;
                 fx.push(Effect::Spawn(Box::new(vex)));
                 self.game_event_at(GameEvent::EntityPlace, at.to_array(), None, fx);
@@ -337,8 +342,11 @@ impl<P> Entity<P> {
             "wither" => self.wither_ranged(t, fx),
             "drowned" => self.throw_trident_at(t, level, fx),
             "frostbite" => self.throw_ice_ball_at(t, level, fx),
-            "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" | "pillager"
-            | "piglin" | "illusioner" => self.shoot_arrow_at(t, level, fx),
+            "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" | "illusioner" => {
+                self.shoot_arrow_at(t, level, fx);
+            }
+            // Only a loaded crossbow shoots.
+            "pillager" | "piglin" => self.shoot_crossbow_at(t, level, fx),
             _ => return false,
         }
         true
@@ -460,7 +468,7 @@ impl<P> Entity<P> {
                 _ => {}
             }
             self.game_event(GameEvent::Drink, fx);
-            self.m().set_drink_slowdown(false);
+            self.set_drink_slowdown(false);
             return;
         }
         let eye = [
@@ -506,7 +514,7 @@ impl<P> Entity<P> {
                 .set(witch::DATA_USING_ITEM.index, MetaValue::Boolean(true));
             let pitch = 0.8 + self.rng.next_float() * 0.4;
             self.play_sound("minecraft:entity.witch.drink", 1.0, pitch, fx);
-            self.m().set_drink_slowdown(true);
+            self.set_drink_slowdown(true);
         }
         if self.rng.next_float() < 7.5e-4 {
             self.broadcast_event(15, fx);
@@ -515,28 +523,9 @@ impl<P> Entity<P> {
 
     fn witch_effect(&mut self, name: &str, duration: i32) {
         if let Some(e) = effect(name, duration) {
-            let drink = crate::entity_events::cause::POTION_DRINK;
+            let drink = crate::entity_events::cause::ATTACK;
             self.add_mob_effect_by(e, crate::entity_events::EffectCause::of(drink));
         }
-    }
-
-    /// Opens or closes a shulker shell.
-    pub(crate) fn set_peek(&mut self, amount: i32, fx: &mut Vec<Effect>) {
-        let cur = match self.meta.get(shulker::DATA_PEEK_ID.index) {
-            Some(MetaValue::Byte(b)) => *b as i32,
-            _ => 0,
-        };
-        if cur == amount {
-            return;
-        }
-        let sound = if amount == 0 {
-            "minecraft:entity.shulker.close"
-        } else {
-            "minecraft:entity.shulker.open"
-        };
-        self.play_sound(sound, 1.0, 1.0, fx);
-        self.meta
-            .set(shulker::DATA_PEEK_ID.index, MetaValue::Byte(amount as i8));
     }
 
     /// Fires a shulker bullet at a target.
@@ -546,11 +535,7 @@ impl<P> Entity<P> {
         level: &impl Level,
         fx: &mut Vec<Effect>,
     ) {
-        let face = match self.meta.get(shulker::DATA_ATTACH_FACE_ID.index) {
-            Some(MetaValue::Direction(d)) => *d,
-            _ => 0,
-        };
-        let axis = match face {
+        let axis = match self.attach_face() {
             0 | 1 => Axis::Y,
             2 | 3 => Axis::Z,
             _ => Axis::X,
@@ -576,10 +561,19 @@ impl<P> Entity<P> {
     }
 }
 
-impl super::Mob {
+impl<P> Entity<P> {
     // Witches stand still while they drink.
     fn set_drink_slowdown(&mut self, on: bool) {
-        self.set_cube_speed(if on { 0.0 } else { 0.25 });
+        if !on {
+            self.remove_mob_modifier("movement_speed", DRINKING);
+            return;
+        }
+        let m = Modifier {
+            id: DRINKING.into(),
+            amount: -0.25,
+            op: ADD_VALUE,
+        };
+        self.add_mob_modifier("movement_speed", m);
     }
 }
 
@@ -713,7 +707,7 @@ const MIN_VISIBILITY: f64 = 2.0;
 
 // A witch in a running raid.
 fn in_active_raid<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
-    if e.m().x.raid_goal.is_none() {
+    if e.m().x.raid.is_none() {
         return false;
     }
     let at = [
@@ -960,7 +954,9 @@ pub(crate) fn tick<P>(
             let seen = sees(e, level, &t);
             *see_time = if seen { *see_time + 1 } else { 0 };
             if d2 <= *radius * *radius && *see_time >= 5 {
-                e.m().nav.stop();
+                super::goals::halt(e);
+            } else if e.m().x.steers() {
+                super::goals::go(e, level, t.pos, *speed);
             } else if e.m().nav.is_done() || e.age.is_multiple_of(10) {
                 super::nav::chase(e, level, &t, *speed);
             }

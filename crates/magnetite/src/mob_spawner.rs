@@ -559,11 +559,7 @@ impl BaseSpawner {
             w.fx.push(Effect::Spawn(Box::new(r)));
         }
         for (passenger, vehicle) in mounts {
-            w.fx.push(Effect::Vehicle(VehicleOp::Mount {
-                passenger,
-                vehicle,
-                force: true,
-            }));
+            w.fx.push(Effect::Vehicle(VehicleOp::Seat { passenger, vehicle }));
         }
         w.fx.extend(extra);
         w.level.level_event(2004, pos, 0);
@@ -714,6 +710,7 @@ pub(crate) fn facts(info: &WorldInfo, spawn: &SpawnState) -> Facts {
         sea: spawn.sea.load(Ordering::Relaxed),
         seed: info.seed,
         difficulty: crate::survival::rules::difficulty(),
+        monsters: spawn.plugin.allows(true),
         thundering: info.thundering,
         day_time: info.day_time,
         border: (info.border_center, info.border_size),

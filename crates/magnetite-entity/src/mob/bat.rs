@@ -106,6 +106,23 @@ impl<P> Entity<P> {
         }
     }
 
+    /// The block a bat flies to.
+    pub fn bat_target(&self) -> Option<[i32; 3]> {
+        match self.mob()?.x.behaviour.as_deref() {
+            Some(Behaviour::Bat { target }) => *target,
+            _ => None,
+        }
+    }
+
+    /// Sends a bat to a block.
+    pub fn set_bat_target(&mut self, to: Option<[i32; 3]>) {
+        if let Some(Behaviour::Bat { target }) =
+            self.mob_mut().and_then(|m| m.x.behaviour.as_deref_mut())
+        {
+            *target = to;
+        }
+    }
+
     // The block a bat flies to. It often picks another one.
     fn bat_goal(&mut self, level: &impl Level) -> [i32; 3] {
         let old = match self.m().x.behaviour.as_deref() {

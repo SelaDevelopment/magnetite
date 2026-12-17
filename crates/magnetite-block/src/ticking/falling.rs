@@ -200,7 +200,7 @@ pub fn falling_block_broke(level: &mut dyn Level, pos: Pos, state: u32) {
 pub enum Landing {
     /// Placed as a block.
     Placed,
-    /// Broke and maybe dropped an item.
+    /// Broke into its item.
     Broke,
     /// Broke for nothing.
     Gone,
@@ -216,23 +216,12 @@ pub fn land(
     state: u32,
     stuck_in_water: bool,
     cancel_drop: bool,
-    drop_item: bool,
 ) -> Landing {
-    let at = by.pos;
     let current = level.block(pos);
     if state::is(current, "moving_piston") {
         return Landing::Wait;
     }
     let concrete = in_tag(state, "minecraft:concrete_powders");
-    let drop = |level: &mut dyn Level| {
-        if drop_item && level.rule("entity_drops") != 0 {
-            let name = state::name(state);
-            let id = magnetite_data::registries::ITEM.id(name);
-            if let Some(id) = id {
-                level.spawn_item(at, magnetite_protocol::types::ItemStack::new(id as i32, 1));
-            }
-        }
-    };
     if cancel_drop {
         falling_block_broke(level, pos, state);
         return Landing::Gone;
@@ -256,12 +245,10 @@ pub fn land(
             Landing::Placed
         } else {
             falling_block_broke(level, pos, state);
-            drop(level);
             Landing::Broke
         }
     } else {
         falling_block_broke(level, pos, state);
-        drop(level);
         Landing::Broke
     }
 }
@@ -538,10 +525,7 @@ mod tests {
             kind: "",
             pos: [0.5, 1.0, 0.5],
         };
-        assert_eq!(
-            land(&mut l, pos, who, sand, false, false, true),
-            Landing::Placed
-        );
+        assert_eq!(land(&mut l, pos, who, sand, false, false), Landing::Placed);
         assert_eq!(l.block(pos), sand);
     }
 }

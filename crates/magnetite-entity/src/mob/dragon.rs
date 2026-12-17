@@ -58,6 +58,7 @@ pub fn part_size(part: usize) -> Size {
         width,
         height,
         eye: height * 0.85,
+        shell: None,
     }
 }
 

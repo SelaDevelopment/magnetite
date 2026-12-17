@@ -3,10 +3,10 @@
 use crate::game::{Game, GameEntity, PlayerSim};
 use crate::host::{BlockWrite, GameHost, field};
 use crate::packets::PlayerCtx;
+use magnetite_command::GameMode;
 use magnetite_command::complete::{Found, Suggestion};
 use magnetite_command::server::changed;
-use magnetite_command::{Difficulty, GameMode};
-use magnetite_jvm::EventKind;
+use magnetite_jvm::{EventKind, Verdict};
 use magnetite_net::Link;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{SetExperience, SetHeldSlot, SetPlayerInventory};
@@ -387,6 +387,8 @@ const VISIBLE: char = '\u{1}';
 const USABLE: char = '\u{2}';
 /// Present when Java decided the vanilla commands of the player.
 const DECIDED: char = '\u{3}';
+// The list comes later.
+const WAITING: char = '\u{4}';
 /// What Java answers when no plugin handled a completion.
 const PASS: &str = "\u{3}";
 /// Leads a completion request that only asks the plugin command.
@@ -461,13 +463,21 @@ fn float(v: i64) -> f32 {
 }
 
 impl Game {
-    /// Encoded command tree for a player.
-    pub(crate) fn command_tree(&self, id: i32, level: u8) -> Arc<Vec<u8>> {
+    /// Encoded command tree for a player. None while plugins still change it on a worker.
+    pub(crate) fn command_tree(&self, id: i32, level: u8) -> Option<Arc<Vec<u8>>> {
         let raw = self
             .bridge
             .as_ref()
             .and_then(|b| b.commands(id))
             .unwrap_or_default();
+        if raw.iter().any(|l| l.starts_with(WAITING)) {
+            return None;
+        }
+        Some(self.listed_tree(id, level, raw))
+    }
+
+    // The tree of the labels Java listed.
+    fn listed_tree(&self, id: i32, level: u8, raw: Vec<String>) -> Arc<Vec<u8>> {
         let mut labels = Vec::new();
         let mut marks = Vec::new();
         for l in raw {
@@ -571,16 +581,19 @@ impl Game {
 
     /// Fires the login event before the player spawns. False when a plugin denied it.
     pub(crate) fn plugin_login(&self, id: i32, link: &Link) -> bool {
-        let Some(b) = self.bridge.as_ref().filter(|b| b.has(EventKind::Login)) else {
-            return true;
+        let refused = |why: Component| {
+            tracing::info!("{} may not join", link.profile.name);
+            link.disconnect(why);
+            false
         };
-        match b.login(id) {
-            None => true,
-            Some(json) => {
-                tracing::info!("{} was denied by a plugin", link.profile.name);
-                link.disconnect(Component::from_json_str(&json));
-                false
-            }
+        let asked = self.bridge.as_ref().filter(|b| b.has(EventKind::Login));
+        let said = asked.map_or(Verdict::Unknown, |b| b.login(id));
+        let before = self.host.refused.lock().remove(&link.connection);
+        match (said, before) {
+            (Verdict::Refused(json), _) => refused(Component::from_json_str(&json)),
+            // Only an answer of a plugin lets a refused player in.
+            (Verdict::Unknown, Some(r)) => refused(r.why),
+            _ => true,
         }
     }
 
@@ -714,6 +727,16 @@ impl Game {
         Some((dim, [p[0], p[1], p[2]], [p[3] as f32, p[4] as f32]))
     }
 
+    /// Lets plugins bring their data packs before a reload.
+    pub(crate) fn plugins_bring_packs(&self) {
+        let loaded = &self.host.packs_loaded;
+        if loaded.load(std::sync::atomic::Ordering::Relaxed) {
+            crate::plugin_events::fire(magnetite_jvm::events::DATA_RELOAD, |w| {
+                w.int(1);
+            });
+        }
+    }
+
     /// Tells plugins about a data pack reload and resends trees.
     pub(crate) fn plugin_data_reload(&mut self) {
         if !self
@@ -723,7 +746,11 @@ impl Game {
         {
             return;
         }
-        if crate::plugin_events::fire(magnetite_jvm::events::DATA_RELOAD, |_| {}).is_some() {
+        if crate::plugin_events::fire(magnetite_jvm::events::DATA_RELOAD, |w| {
+            w.int(0);
+        })
+        .is_some()
+        {
             let ids: Vec<i32> = self.views.keys().copied().collect();
             self.host.refresh.lock().extend(ids);
         }
@@ -751,6 +778,9 @@ impl Game {
     pub(crate) fn sync_plugins(&mut self, commit: bool) {
         // Native plugins write through the same host queues as the Java bridge.
         if self.bridge.is_none() && !self.native.is_active() {
+            if !commit {
+                self.refresh_permissions(None);
+            }
             return;
         }
         self.land_changes();
@@ -801,12 +831,29 @@ impl Game {
             *list = later;
             now
         };
+        self.land_command_lists(only);
         // Permission changes ask once per player and tick.
         ids.sort_unstable();
         ids.dedup();
         for id in ids {
             if let Some(link) = self.views.get(&id).map(|v| v.link.clone()) {
                 self.send_permissions(id, &link);
+            }
+        }
+    }
+
+    // Sends the command trees Java finished later.
+    fn land_command_lists(&self, only: Option<i32>) {
+        let lists: Vec<(i32, Vec<String>)> = self
+            .host
+            .command_lists
+            .lock()
+            .extract_if(.., |(id, _)| only.is_none_or(|o| o == *id))
+            .collect();
+        for (id, raw) in lists {
+            if let Some(v) = self.views.get(&id) {
+                let level = self.lists.lock().level(v.link.uuid());
+                v.link.send_raw(self.listed_tree(id, level, raw));
             }
         }
     }
@@ -962,15 +1009,15 @@ impl Game {
                 self.plugin_weather(v & 1 != 0, v & 2 != 0);
                 continue;
             }
+            if f == 4 {
+                self.write_difficulty(v);
+                continue;
+            }
             let w = &mut self.world;
             match f {
                 0 => w.game_time = v,
                 1 => w.day_time = v,
                 3 => w.weather.rain_time = v.clamp(0, i32::MAX as i64) as i32,
-                4 => {
-                    w.difficulty = Difficulty::ALL[v.clamp(0, 3) as usize];
-                    w.changed |= changed::DIFFICULTY;
-                }
                 5..=7 => {
                     w.spawn[f - 5] = v as i32;
                     w.changed |= changed::SPAWN;

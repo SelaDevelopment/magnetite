@@ -70,6 +70,7 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
             duration,
             amplifier,
             hide,
+            source,
         } => {
             // Mobs take effects too.
             if game.entities.get(target).is_some_and(|e| e.mob().is_some()) {
@@ -91,7 +92,7 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
                         target,
                         spec,
                         scale: 1.0,
-                        source: None,
+                        source,
                         origin: None,
                         cause: magnetite_entity::entity_events::cause::COMMAND,
                     },
@@ -110,8 +111,9 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
             };
             a.visible = !hide;
             let mut fx = Vec::new();
-            let why = magnetite_entity::entity_events::EffectCause::of(
+            let why = magnetite_entity::entity_events::EffectCause::by(
                 magnetite_entity::entity_events::cause::COMMAND,
+                source,
             );
             let ok = effects::add_effect(e, a, why, tick, &mut fx);
             game.apply_effects(fx);

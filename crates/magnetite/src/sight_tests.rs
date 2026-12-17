@@ -260,6 +260,27 @@ fn plugins_decide_what_a_client_tracks() {
     assert!(hooks::listening(ids::PLAYER_TRACK));
 }
 
+#[test]
+fn an_entity_still_shows_when_another_leaves_at_the_same_time() {
+    let mut w = World::new("sight-swap", 1);
+    let me = w.s.game.entities.get(w.ids[0]).expect("player").pos;
+    let near = [me.x + 2.0, me.y, me.z];
+    let first = w.s.game.summon("minecraft:cow", near).expect("a cow");
+    fake::listen();
+    for _ in 0..5 {
+        w.tick();
+    }
+    assert_eq!(w.got(0).spawned, [first]);
+    w.s.game
+        .remove_entity(first, magnetite_entity::Gone::Discard);
+    let second = w.s.game.summon("minecraft:pig", near).expect("a pig");
+    for _ in 0..5 {
+        w.tick();
+    }
+    let got = w.got(0);
+    assert_eq!((got.spawned, got.gone), (vec![second], vec![first]));
+}
+
 fn viewer(payload: &[u8]) -> i32 {
     fake::read(payload).int().expect("viewer")
 }

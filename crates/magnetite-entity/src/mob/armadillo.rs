@@ -332,6 +332,11 @@ impl<P> Entity<P> {
 
     // Drops a gift or interaction table at the feet.
     pub(crate) fn drop_loot_table(&mut self, table: &str, fx: &mut Vec<Effect>) -> bool {
+        self.gift_from(table, self.pos, fx)
+    }
+
+    /// Drops the items of a table at a place.
+    pub(crate) fn gift_from(&mut self, table: &str, at: Vec3, fx: &mut Vec<Effect>) -> bool {
         let this = self.loot_entity();
         let ctx = LootContext {
             this: Some(&this),
@@ -341,8 +346,7 @@ impl<P> Entity<P> {
         let drops = roll_loot(table, &ctx, &mut self.rng);
         let any = !drops.is_empty();
         for stack in drops {
-            let it =
-                crate::item::new_item(0, self.pos, stack, None, 10, crate::entity::entity_rng());
+            let it = crate::item::new_item(0, at, stack, None, 10, crate::entity::entity_rng());
             self.drop_by(it, fx);
         }
         any

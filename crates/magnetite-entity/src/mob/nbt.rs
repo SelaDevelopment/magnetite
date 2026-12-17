@@ -186,6 +186,17 @@ const fn slot(kinds: &'static [&'static str], key: &'static str, index: u8, fiel
 }
 
 const FISH: &[&str] = &["cod", "salmon", "pufferfish", "tropical_fish", "tadpole"];
+
+/// True for zombies of every kind.
+pub fn is_zombie(name: &str) -> bool {
+    ZOMBIES.contains(&short(name))
+}
+
+/// True for fish and tadpoles.
+pub(super) fn is_fish(name: &str) -> bool {
+    FISH.contains(&short(name))
+}
+
 pub(crate) const ZOMBIES: &[&str] = &[
     "zombie",
     "husk",
@@ -647,6 +658,9 @@ impl<P> Entity<P> {
         }
         if let Some(b) = &m.x.bee {
             tag.insert("HasNectar".into(), Tag::from(b.nectar()));
+            tag.insert("CannotEnterHiveTicks".into(), Tag::Int(b.barred()));
+            tag.insert("TicksSincePollination".into(), Tag::Int(b.dry()));
+            tag.insert("CropsGrownSincePollination".into(), Tag::Int(b.crops()));
             let (hive, flower) = b.places();
             if let Some(p) = hive {
                 tag.insert("hive_pos".into(), Tag::IntArray(p.to_vec()));
@@ -754,11 +768,14 @@ impl<P> Entity<P> {
                 Some(Tag::IntArray(a)) if a.len() == 3 => Some([a[0], a[1], a[2]]),
                 _ => None,
             };
-            let nectar = flag(tag, "HasNectar") == Some(true);
-            let (hive, flower) = (pos("hive_pos"), pos("flower_pos"));
-            if nectar || hive.is_some() || flower.is_some() {
-                m.x.bee = Some(Box::new(super::bee::BeeState::saved(nectar, hive, flower)));
-            }
+            let count = |k: &str| tag.get(k).and_then(Tag::as_i64).unwrap_or(0) as i32;
+            let bee = m.x.bee.get_or_insert_with(Box::default);
+            bee.set_nectar(flag(tag, "HasNectar") == Some(true));
+            bee.set_hive(pos("hive_pos"));
+            bee.set_flower(pos("flower_pos"));
+            bee.set_barred(count("CannotEnterHiveTicks"));
+            bee.set_dry(count("TicksSincePollination"));
+            bee.set_crops(count("CropsGrownSincePollination"));
         }
         if let Some(a) = flag(tag, "NoAI") {
             m.x.no_ai = a;

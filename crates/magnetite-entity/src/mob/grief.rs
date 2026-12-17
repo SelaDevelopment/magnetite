@@ -54,6 +54,15 @@ pub enum Grief {
         /// The younger crop or air.
         to: u32,
     },
+    /// A bee grows a crop that plugins allowed.
+    Tend {
+        /// Crop position.
+        pos: [i32; 3],
+        /// State the crop must still hold.
+        from: u32,
+        /// The older crop.
+        to: u32,
+    },
     /// A fox picks the berries of a bush or a cave vine.
     Berries {
         /// Fox id.
@@ -310,8 +319,12 @@ pub(crate) struct Walk {
     pub speed: f64,
     /// Search range to the sides.
     pub range: i32,
+    /// Layer the search starts in.
+    pub vertical_start: i32,
     /// Search range up and down.
     pub vertical: i32,
+    /// Blocks between the block and the place to stand.
+    pub lift: i32,
     /// Distance that counts as there.
     pub accepted: f64,
     /// Ticks between new paths.
@@ -322,7 +335,9 @@ pub(crate) struct Walk {
 const GARDEN: Walk = Walk {
     speed: 0.699999988079071,
     range: 16,
+    vertical_start: 0,
     vertical: 1,
+    lift: 1,
     accepted: 1.0,
     repath: 40,
 };
@@ -331,7 +346,9 @@ const GARDEN: Walk = Walk {
 const EGG_WALK: Walk = Walk {
     speed: 1.0,
     range: 24,
+    vertical_start: 0,
     vertical: 3,
+    lift: 1,
     accepted: 1.14,
     repath: 40,
 };
@@ -340,7 +357,9 @@ const EGG_WALK: Walk = Walk {
 const BERRY_WALK: Walk = Walk {
     speed: 1.2000000476837158,
     range: 12,
+    vertical_start: 0,
     vertical: 1,
+    lift: 1,
     accepted: 2.0,
     repath: 100,
 };
@@ -364,9 +383,30 @@ impl MoveTo {
         self.target
     }
 
+    /// True while the mob stands at the block.
+    pub(crate) fn reached(&self) -> bool {
+        self.reached
+    }
+
     /// A search every ten to twenty seconds.
     pub(crate) fn can_use<P>(
         &mut self,
+        e: &mut Entity<P>,
+        w: &Walk,
+        valid: impl FnMut([i32; 3]) -> bool,
+    ) -> bool {
+        let wait = if self.next_start > 0 {
+            0
+        } else {
+            reduced(200 + e.rng.next_int(200))
+        };
+        self.can_use_in(wait, e, w, valid)
+    }
+
+    /// A search after some checks without one.
+    pub(crate) fn can_use_in<P>(
+        &mut self,
+        wait: i32,
         e: &mut Entity<P>,
         w: &Walk,
         valid: impl FnMut([i32; 3]) -> bool,
@@ -375,7 +415,7 @@ impl MoveTo {
             self.next_start -= 1;
             return false;
         }
-        self.next_start = reduced(200 + e.rng.next_int(200));
+        self.next_start = wait;
         self.find(e, w, valid)
     }
 
@@ -387,7 +427,7 @@ impl MoveTo {
         mut valid: impl FnMut([i32; 3]) -> bool,
     ) -> bool {
         let m = containing(e.pos.to_array());
-        let mut y = 0;
+        let mut y = w.vertical_start;
         while y <= w.vertical {
             for r in 0..w.range {
                 let mut x = 0;
@@ -426,7 +466,7 @@ impl MoveTo {
     /// A new path now and then until it is there.
     pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
         let t = self.target;
-        let above = [t[0], t[1] + 1, t[2]];
+        let above = [t[0], t[1] + w.lift, t[2]];
         if near_center(above, e.pos, w.accepted) {
             self.reached = true;
             self.try_ticks -= 1;
@@ -625,8 +665,8 @@ pub(crate) fn prop(state: u32, key: &str) -> Option<&'static str> {
     None
 }
 
-// The state with one property set.
-fn with_prop(state: u32, key: &str, value: &str) -> u32 {
+/// The state with one property set.
+pub(crate) fn with_prop(state: u32, key: &str, value: &str) -> u32 {
     let Some(b) = blocks::block_of_state(state) else {
         return state;
     };

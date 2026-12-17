@@ -505,7 +505,8 @@ final class ServerEventHarness extends BodyEventHarness {
             return null;
         });
         assertEquals("rule true null", seen.getFirst());
-        assertTrue(seen.contains("difficulty " + world.getDifficulty()));
+        String difficulty = "difficulty " + world.getDifficulty();
+        assertEquals(1, seen.stream().filter(difficulty::equals).count(), "only the changed world");
         assertTrue(seen.contains("search 1"));
         assertTrue(seen.getLast().startsWith("whitelist "));
         seen.clear();

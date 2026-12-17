@@ -181,6 +181,16 @@ fn ignite(e: &mut GameEntity, seconds: f32) {
         let ticks = (f64::from((seconds * 20.0).floor() as i32) * burn).ceil() as i32;
         st.fire_ticks = st.fire_ticks.max(ticks);
     }
+    thaw(e);
+}
+
+// Fire takes all cold away unless a plugin holds it.
+fn thaw(e: &mut GameEntity) {
+    if !crate::plugin_player::freeze_locked(e)
+        && let Some(st) = state(e)
+    {
+        st.frozen_ticks = 0;
+    }
 }
 
 /// Sets the player on fire for a number of seconds.
@@ -273,6 +283,9 @@ fn contact(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<Ef
             "minecraft:powder_snow" => powder = true,
             _ => {}
         }
+    }
+    if let Some(st) = state(e) {
+        st.in_powder = powder;
     }
     freezing(e, powder, tick, fx);
 }
@@ -473,3 +486,7 @@ fn open_sky(e: &GameEntity, view: &impl BlockView) -> bool {
         !blocks::is_solid(s) && blocks::fluid(s) == Fluid::None
     })
 }
+
+#[cfg(test)]
+#[path = "hazards_tests.rs"]
+mod tests;

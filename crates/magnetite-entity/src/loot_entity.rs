@@ -210,6 +210,7 @@ impl<P> Entity<P> {
             fall_distance: self.fall_distance,
             movement: self.vel.to_array(),
             age: self.age as i32,
+            open_water: self.bobber_data().map(|b| b.open_water),
             ..LootEntity::default()
         };
         let Some(m) = mob else {

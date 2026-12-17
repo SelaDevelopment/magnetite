@@ -4,7 +4,7 @@ use super::nav;
 use crate::entity::{Entity, Level};
 use crate::gameevent::containing;
 use crate::math::{Rng, Vec3};
-use magnetite_data::blocks;
+use magnetite_data::blocks::{self, Fluid};
 
 /// Half a turn to either side of a direction.
 pub(crate) const HALF_PI: f64 = 1.5707963705062866;
@@ -14,6 +14,8 @@ pub(crate) const HALF_PI: f64 = 1.5707963705062866;
 pub(crate) enum Ground {
     /// Dry land on a solid block.
     Land,
+    /// Any safe block above a solid one.
+    Solid,
     /// Land or water with anything but air below.
     Amphibious,
 }
@@ -64,6 +66,10 @@ fn settle(level: &impl Level, dim: u8, mut p: [i32; 3], ground: Ground) -> Optio
             }
             (!nav::has_malus(level, p)).then_some(p)
         }
+        Ground::Solid => {
+            let safe = blocks::is_solid_render(below) && !nav::has_malus(level, p);
+            safe.then_some(p)
+        }
         Ground::Amphibious => {
             let here = level.block(p[0], p[1], p[2]);
             let bad = blocks::is_air_state(below) || nav::blocked(here) || nav::dangerous(here);
@@ -106,6 +112,33 @@ pub(crate) fn pick<P>(
 /// How much a monster likes a block.
 pub(crate) fn monster_value(level: &impl Level, p: [i32; 3]) -> f64 {
     0.5 - f64::from(level.brightness(p[0], p[1], p[2]))
+}
+
+/// How much a mob likes to walk to a block.
+pub(crate) fn walk_value<P>(e: &Entity<P>, level: &impl Level, p: [i32; 3]) -> f64 {
+    let here = level.block(p[0], p[1], p[2]);
+    let below = level.block(p[0], p[1] - 1, p[2]);
+    let on = |name: &str| blocks::block_of_state(below).is_some_and(|b| b.name == name);
+    let loves = |yes: bool, other: f64| if yes { 10.0 } else { other };
+    let dark = || monster_value(level, p);
+    let name = e.kind.name.trim_start_matches("minecraft:");
+    match (name, e.kind.category) {
+        ("strider", _) if blocks::fluid(here) == Fluid::Lava => 10.0,
+        ("strider", _) if e.in_lava => f64::NEG_INFINITY,
+        ("bee", _) => loves(blocks::is_air_state(here), 0.0),
+        ("hoglin", _) => loves(on("minecraft:crimson_nylium"), 0.0),
+        ("mooshroom", _) => loves(on("minecraft:mycelium"), -dark()),
+        ("silverfish", _) => loves(super::grief::infested_by_host(below).is_some(), dark()),
+        ("guardian" | "elder_guardian", _) if blocks::fluid(here) == Fluid::Water => 10.0 - dark(),
+        ("giant", _) => -dark(),
+        ("strider" | "allay" | "tadpole" | "happy_ghast" | "wandering_trader", _)
+        | ("enderman" | "creaking" | "pillager" | "zombie_nautilus", _) => 0.0,
+        ("camel_husk" | "zombie_horse", _) | (_, "creature") => {
+            loves(on("minecraft:grass_block"), -dark())
+        }
+        (_, "monster") => dark(),
+        _ => 0.0,
+    }
 }
 
 /// A dry spot away from a point between two distances.

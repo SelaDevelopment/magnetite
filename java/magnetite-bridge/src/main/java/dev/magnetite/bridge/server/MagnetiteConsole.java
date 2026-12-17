@@ -44,6 +44,7 @@ public final class MagnetiteConsole extends AbstractConsoleSender {
             sendMessage(components);
         }
     };
+    private final ConversationQueue conversations = new ConversationQueue();
     private volatile @Nullable PermissibleBase permissions;
 
     /** Creates the console. */
@@ -136,27 +137,27 @@ public final class MagnetiteConsole extends AbstractConsoleSender {
 
     @Override
     public boolean isConversing() {
-        return false;
+        return conversations.isConversing();
     }
 
     @Override
     public void acceptConversationInput(String input) {
-        // Conversations are not supported on the console yet.
+        conversations.accept(input);
     }
 
     @Override
     public boolean beginConversation(Conversation conversation) {
-        return false;
+        return conversations.begin(conversation);
     }
 
     @Override
     public void abandonConversation(Conversation conversation) {
-        // Nothing is running.
+        conversations.abandon(conversation);
     }
 
     @Override
     public void abandonConversation(Conversation conversation, ConversationAbandonedEvent details) {
-        // Nothing is running.
+        conversations.abandon(conversation, details);
     }
 
     @Override

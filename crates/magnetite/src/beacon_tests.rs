@@ -208,3 +208,31 @@ fn beacons_pulse_in_their_own_world_with_its_blocks_and_height() {
         "a pulse of its own world"
     );
 }
+
+#[test]
+fn players_who_join_later_get_no_old_pulses() {
+    let mut s = TestServer::new("beacon-late");
+    load_square(&mut s.game, 1);
+    s.join(0, 1, false);
+    s.ingest();
+    let pid = *s.game.views.keys().next().expect("player");
+    // High above the ground where no other test stands.
+    let high = Vec3::new(9.5, 290.0, 9.5);
+    s.game.entities.get_mut(pid).expect("player").pos = high;
+    let mut old = pulse(0, 0, Some("minecraft:speed"), None, 1);
+    old.pos = [9, 290, 9];
+    old.range = 8.0;
+    {
+        let mut all = pulses().lock();
+        all.0 += 1;
+        old.id = all.0;
+        old.time = i64::MAX;
+        all.1.push(old);
+    }
+    s.tick();
+    s.tick();
+    let e = s.game.entities.get(pid).expect("player");
+    let fast = crate::survival::effects::has_effect(e, "speed");
+    pulses().lock().1.retain(|x| x.time != i64::MAX);
+    assert!(!fast, "the pulse is older than the player");
+}

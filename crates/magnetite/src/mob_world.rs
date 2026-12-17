@@ -7,6 +7,7 @@ use crate::spawning::rules::{Facts, Reason, SpawnLevel};
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_events::reason;
+use magnetite_entity::mob::equip::set_halloween;
 use magnetite_entity::{ADD_VALUE, Aabb, BlockView, Effect, Modifier, Rng, Vec3, mth};
 use magnetite_world::{Chunk, ChunkPos};
 
@@ -41,21 +42,22 @@ impl VillageSpawners {
 }
 
 /// Spawn rules over the whole loaded active world.
-struct GameSpawn<'a> {
+pub(crate) struct GameSpawn<'a> {
     game: &'a Game,
     facts: Facts,
 }
 
 impl<'a> GameSpawn<'a> {
-    fn new(game: &'a Game) -> Self {
+    pub(crate) fn new(game: &'a Game) -> Self {
         let w = game.world_info();
         Self {
             game,
             facts: Facts {
                 dim: w.dim,
-                sea: game.chunkgen.as_ref().map_or(63, |c| c.sea_level()),
+                sea: game.sea_level(),
                 seed: w.seed,
                 difficulty: crate::survival::rules::difficulty(),
+                monsters: game.mob_spawn.plugin.allows(true),
                 thundering: w.thundering,
                 day_time: w.day_time,
                 border: (w.border_center, w.border_size),
@@ -176,6 +178,12 @@ fn players(game: &Game) -> Vec<Seen> {
     out
 }
 
+/// Places of the players of the active world and whether they only watch.
+pub(crate) fn onlookers(game: &Game) -> Vec<(Vec3, bool)> {
+    let seen = players(game).into_iter();
+    seen.map(|p| (p.pos, p.spectator())).collect()
+}
+
 /// Sections from a block to the nearest occupied village point.
 pub(crate) fn close_to_village(game: &Game, pos: [i32; 3], sections: i32) -> bool {
     if sections > 6 {
@@ -258,12 +266,12 @@ pub(crate) fn finalize_mob(game: &Game, mob: &mut NewMob, reason: Reason) -> Vec
 
 /// Runs the cat spawner and the village siege once per tick.
 pub(crate) fn tick(game: &mut Game) {
-    if game.dims.active != 0 {
+    if !crate::spawners::special(game) {
         return;
     }
     let rules = &game.world.cmd.rules;
     let mobs = rules.bool(magnetite_command::rules::id::SPAWN_MOBS);
-    let monsters = mobs && rules.bool(magnetite_command::rules::id::SPAWN_MONSTERS);
+    let monsters = game.mob_spawn.plugin.allows(true);
     if !mobs {
         return;
     }
@@ -273,7 +281,7 @@ pub(crate) fn tick(game: &mut Game) {
 
 // Cats near villages and swamp huts.
 fn tick_cats(game: &mut Game) {
-    let s = &mut game.spawners.village;
+    let s = &mut game.dims.cur.spawners.village;
     s.cat_tick -= 1;
     if s.cat_tick > 0 {
         return;
@@ -289,7 +297,7 @@ fn tick_cats(game: &mut Game) {
         return;
     }
     let tick = game.tick;
-    let rng = game.spawners.village.rng(tick);
+    let rng = game.dims.cur.spawners.village.rng(tick);
     let at = list[rng.next_int(list.len() as i32) as usize];
     let dx = (8 + rng.next_int(24)) * if rng.next_bool() { -1 } else { 1 };
     let dz = (8 + rng.next_int(24)) * if rng.next_bool() { -1 } else { 1 };
@@ -387,26 +395,26 @@ fn tick_siege(game: &mut Game, monsters: bool) {
     // The overworld clock rolls the siege at its midnight marker.
     let bright = w.sky_darken < 4;
     if bright || !monsters {
-        let s = &mut game.spawners.village;
+        let s = &mut game.dims.cur.spawners.village;
         s.siege_tonight = false;
         s.siege_set_up = false;
         return;
     }
     let tick = game.tick;
     if w.day_time.rem_euclid(24_000) == 18_000 {
-        let roll = game.spawners.village.rng(tick).next_int(10) == 0;
-        game.spawners.village.siege_tonight = roll;
+        let roll = game.dims.cur.spawners.village.rng(tick).next_int(10) == 0;
+        game.dims.cur.spawners.village.siege_tonight = roll;
     }
-    if !game.spawners.village.siege_tonight {
+    if !game.dims.cur.spawners.village.siege_tonight {
         return;
     }
-    if !game.spawners.village.siege_set_up {
+    if !game.dims.cur.spawners.village.siege_set_up {
         if !set_up_siege(game) {
             return;
         }
-        game.spawners.village.siege_set_up = true;
+        game.dims.cur.spawners.village.siege_set_up = true;
     }
-    let s = &mut game.spawners.village;
+    let s = &mut game.dims.cur.spawners.village;
     if s.next_spawn > 0 {
         s.next_spawn -= 1;
         return;
@@ -433,15 +441,16 @@ pub(crate) fn set_up_siege(game: &mut Game) -> bool {
         }
         let tick = game.tick;
         for _ in 0..10 {
-            let angle = game.spawners.village.rng(tick).next_float() * std::f32::consts::TAU;
+            let angle =
+                game.dims.cur.spawners.village.rng(tick).next_float() * std::f32::consts::TAU;
             let spot = [
                 center[0] + mth::floor(f64::from(mth::cos(f64::from(angle)) * 32.0)),
                 center[1],
                 center[2] + mth::floor(f64::from(mth::sin(f64::from(angle)) * 32.0)),
             ];
-            game.spawners.village.spawn_at = spot;
+            game.dims.cur.spawners.village.spawn_at = spot;
             if siege_spot(game, spot).is_some() {
-                let s = &mut game.spawners.village;
+                let s = &mut game.dims.cur.spawners.village;
                 s.next_spawn = 0;
                 s.zombies_left = SIEGE_ZOMBIES;
                 break;
@@ -467,7 +476,7 @@ fn siege_spot(game: &mut Game, around: [i32; 3]) -> Option<Vec3> {
     let zombie = magnetite_data::entities::by_name("minecraft:zombie")?;
     let tick = game.tick;
     for _ in 0..10 {
-        let rng = game.spawners.village.rng(tick);
+        let rng = game.dims.cur.spawners.village.rng(tick);
         let x = around[0] + rng.next_int(16) - 8;
         let z = around[2] + rng.next_int(16) - 8;
         let y = world_surface(game, x, z);
@@ -475,9 +484,9 @@ fn siege_spot(game: &mut Game, around: [i32; 3]) -> Option<Vec3> {
         if !close_to_village(game, p, 1) {
             continue;
         }
-        let mut rng = game.spawners.village.rng(tick).clone();
+        let mut rng = game.dims.cur.spawners.village.rng(tick).clone();
         let ok = crate::spawning::rules::rules_ok(&GameSpawn::new(game), zombie, p, &mut rng);
-        if let Some(r) = game.spawners.village.rng.as_mut() {
+        if let Some(r) = game.dims.cur.spawners.village.rng.as_mut() {
             *r = rng;
         }
         if ok {
@@ -587,12 +596,12 @@ fn someone_at(game: &Game, b: &Aabb) -> bool {
 }
 
 fn siege_zombie(game: &mut Game) {
-    let around = game.spawners.village.spawn_at;
+    let around = game.dims.cur.spawners.village.spawn_at;
     let Some(at) = siege_spot(game, around) else {
         return;
     };
     let tick = game.tick;
-    let yaw = game.spawners.village.rng(tick).next_float() * 360.0;
+    let yaw = game.dims.cur.spawners.village.rng(tick).next_float() * 360.0;
     let Some(id) = game.spawn_kind(
         "minecraft:zombie",
         at.to_array(),
@@ -619,6 +628,19 @@ pub(crate) fn effective_difficulty(dim: u8, day_time: i64, inhabited: i64) -> f3
     )
 }
 
+/// Effective difficulty at a block of the ticking world.
+pub(crate) fn difficulty_at(game: &Game, pos: [i32; 3]) -> f32 {
+    let time = game.world_info().day_time;
+    let lived = GameSpawn::new(game).inhabited(pos);
+    effective_difficulty(game.dims.active, time, lived)
+}
+
+/// Looks up whether zombies and skeletons wear pumpkins today.
+pub(crate) fn note_day() {
+    let now = crate::logs::local_now();
+    set_halloween((now.month, now.day) == (10, 31));
+}
+
 /// Regional multiplier of a block.
 pub(crate) fn special_multiplier(dim: u8, day_time: i64, inhabited: i64) -> f32 {
     ((effective_difficulty(dim, day_time, inhabited) - 2.0) / 2.0).clamp(0.0, 1.0)
@@ -632,50 +654,6 @@ pub(crate) fn trap_roll(spawn_mobs: bool, difficulty: f32, roll: f64, below: u32
             "minecraft:lightning_rods",
             magnetite_block::state::block_id(below),
         )
-}
-
-// Stands in for the FnEnv of item functions.
-struct Env<'r>(&'r mut Rng);
-
-impl magnetite_entity::item_fn::FnEnv for Env<'_> {
-    fn next_float(&mut self) -> f32 {
-        self.0.next_float()
-    }
-    fn next_int(&mut self, bound: i32) -> i32 {
-        self.0.next_int(bound.max(1))
-    }
-    fn number(&mut self, v: &serde_json::Value) -> f64 {
-        v.as_f64().unwrap_or(0.0)
-    }
-    fn condition(&mut self, _c: &serde_json::Value) -> bool {
-        true
-    }
-}
-
-// Mob spawn enchantments by cost with difficulty.
-fn enchant_spawn_gear(
-    stack: &mut magnetite_protocol::types::ItemStack,
-    special: f32,
-    rng: &mut Rng,
-) {
-    if stack.is_empty() {
-        return;
-    }
-    let span = (special * 17.0) as i32;
-    let cost = 5 + rng.next_int(span + 1);
-    let mut tag = magnetite_entity::item_to_nbt(stack);
-    if let Some(magnetite_nbt::Tag::Compound(c)) = tag.get_mut("components") {
-        c.shift_remove("minecraft:enchantments");
-    }
-    let f = serde_json::json!({
-        "function": "minecraft:enchant_with_levels",
-        "levels": cost,
-        "options": "#minecraft:on_mob_spawn_equipment"
-    });
-    magnetite_entity::item_fn::apply(&mut Env(rng), &f, &mut tag);
-    if let Some(s) = magnetite_entity::item_from_nbt(&tag) {
-        *stack = s;
-    }
 }
 
 /// Ticks the trap riders take no damage.
@@ -708,7 +686,7 @@ fn trap_skeleton(
     }
     for slot in [MAINHAND, HEAD] {
         let mut s = e.equipment(slot);
-        enchant_spawn_gear(&mut s, special, rng);
+        magnetite_entity::mob::equip::enchant_spawn_gear(&mut s, special, rng);
         e.set_equipment(slot, s);
     }
     Some(id)
@@ -716,11 +694,7 @@ fn trap_skeleton(
 
 fn ride(game: &mut Game, passenger: i32, vehicle: i32) {
     game.apply_effects(vec![magnetite_entity::Effect::Vehicle(
-        magnetite_entity::VehicleOp::Mount {
-            passenger,
-            vehicle,
-            force: true,
-        },
+        magnetite_entity::VehicleOp::Seat { passenger, vehicle },
     )]);
 }
 
@@ -819,3 +793,7 @@ pub(crate) fn spawn_trap_horse(game: &mut Game, bolt: [f64; 3]) {
 #[cfg(test)]
 #[path = "mob_world_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "vanish_tests.rs"]
+mod vanish_tests;

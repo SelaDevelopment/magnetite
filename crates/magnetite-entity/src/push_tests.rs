@@ -134,6 +134,22 @@ fn some_mobs_never_get_pushed() {
 }
 
 #[test]
+fn exemptions_turn_the_collision_around() {
+    let mut cow = mob(1, "minecraft:cow", at(0.5));
+    let mut friend = mob(2, "minecraft:cow", at(0.6));
+    let mut other = mob(3, "minecraft:cow", at(0.7));
+    (friend.uuid, other.uuid) = (Uuid::from_u128(2), Uuid::from_u128(3));
+    cow.exempt(friend.uuid, true);
+    assert!(any_exempt());
+    assert!(!cow.collides_with(&friend) && cow.collides_with(&other));
+    cow.plugin_state_mut().collidable = false;
+    assert!(cow.collides_with(&friend) && !cow.collides_with(&other));
+    assert!(cow.contact().pushes, "somebody may still touch it");
+    cow.exempt(friend.uuid, false);
+    assert!(!cow.collides_with(&friend) && !cow.contact().pushes);
+}
+
+#[test]
 fn plugins_may_refuse_a_push() {
     fake::listen();
     let mut cow = mob(1, "minecraft:cow", at(0.5));

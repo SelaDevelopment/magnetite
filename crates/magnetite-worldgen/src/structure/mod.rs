@@ -436,7 +436,7 @@ impl Shared {
             .sets
             .iter()
             .enumerate()
-            .filter(|_| on)
+            .filter(|(_, s)| on && gen_.flat().is_none_or(|f| f.allows(&s.id)))
             .filter(|(_, s)| {
                 s.structures.iter().any(|(i, _)| {
                     defs.structures[*i]

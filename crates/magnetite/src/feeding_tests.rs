@@ -291,3 +291,46 @@ fn dyes_color_collars_once() {
     assert_eq!(offer(&mut s, id, wolf, "blue_dye").1, 5);
     assert!(mob(&mut s, wolf).mob().unwrap().x.sitting);
 }
+
+#[test]
+fn the_off_hand_feeds_and_shears_too() {
+    let (mut s, id) = server("feed-off-hand");
+    let fill = |s: &mut TestServer, item: &str| {
+        let stack = ItemStack::new(item_id(&format!("minecraft:{item}")), 1);
+        let e = s.game.entities.get_mut(id).expect("player");
+        e.player_mut().expect("player").inventory.slots[40] = stack;
+    };
+    let left = |s: &mut TestServer| {
+        let e = s.game.entities.get_mut(id).expect("player");
+        let slots = &e.player().expect("player").inventory;
+        assert!(slots.selected < 9, "the main hand is selected again");
+        slots.slots[40].count
+    };
+    let click = |s: &mut TestServer, to: i32| {
+        run(s, id, &|| {}, &|ctx| {
+            crate::vehicles::with_hand(ctx.player, 1, |p| {
+                crate::vehicles::click_entity(ctx.lease, ctx.shared, p, to, ctx.out);
+            });
+        })
+        .0
+    };
+    let cow = near(&mut s, id, "minecraft:cow");
+    fill(&mut s, "wheat");
+    click(&mut s, cow);
+    assert_eq!((love(&mut s, cow), left(&mut s)), (600, 0));
+
+    let sheep = near(&mut s, id, "minecraft:sheep");
+    fill(&mut s, "shears");
+    let fired = click(&mut s, sheep);
+    let shear = fired.iter().find(|(kind, _)| *kind == ids::SHEAR);
+    let (_, payload) = shear.expect("a shear event");
+    let mut p = fake::read(payload);
+    assert_eq!((p.int(), p.int()), (Some(id), Some(sheep)));
+    assert_eq!(p.str().as_deref(), Some("minecraft:sheep"));
+    for _ in 0..3 {
+        p.double();
+    }
+    assert_eq!(p.item().map(|i| i.count), Some(1));
+    assert_eq!(p.int(), Some(1), "the off hand");
+    assert!(mob(&mut s, sheep).mob().expect("a mob").sheared);
+}

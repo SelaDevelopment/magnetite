@@ -1,5 +1,6 @@
 // Particles shown around living entities with mob effects.
 
+use crate::attributes::{ADD_MULTIPLIED_TOTAL, ADD_VALUE, Modifier};
 use crate::entity::Entity;
 use crate::potion::EffectSpec;
 use magnetite_data::entity_data::living_entity as le;
@@ -116,7 +117,63 @@ pub fn effect_particles(effects: impl Iterator<Item = (i32, bool, bool)>) -> (Ve
     (list, all_ambient)
 }
 
+/// Attribute changes of an effect per level.
+pub fn effect_modifiers(name: &str) -> &'static [(&'static str, f64, u8)] {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "speed" => &[("movement_speed", 0.2f32 as f64, ADD_MULTIPLIED_TOTAL)],
+        "slowness" => &[("movement_speed", -0.15f32 as f64, ADD_MULTIPLIED_TOTAL)],
+        "haste" => &[("attack_speed", 0.1f32 as f64, ADD_MULTIPLIED_TOTAL)],
+        "mining_fatigue" => &[("attack_speed", -0.1f32 as f64, ADD_MULTIPLIED_TOTAL)],
+        "strength" => &[("attack_damage", 3.0, ADD_VALUE)],
+        "weakness" => &[("attack_damage", -4.0, ADD_VALUE)],
+        "jump_boost" => &[("safe_fall_distance", 1.0, ADD_VALUE)],
+        "health_boost" => &[("max_health", 4.0, ADD_VALUE)],
+        "absorption" => &[("max_absorption", 4.0, ADD_VALUE)],
+        "invisibility" => &[("waypoint_transmit_range", -1.0, ADD_MULTIPLIED_TOTAL)],
+        "luck" => &[("luck", 1.0, ADD_VALUE)],
+        "unluck" => &[("luck", -1.0, ADD_VALUE)],
+        _ => &[],
+    }
+}
+
+/// Id of the modifier an effect puts on an attribute.
+pub fn effect_modifier_id(name: &str) -> String {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "invisibility" => "minecraft:effect.waypoint_transmit_range_hide".into(),
+        short => format!("minecraft:effect.{short}"),
+    }
+}
+
 impl<P> Entity<P> {
+    /// Puts the attribute changes of a running effect on a mob.
+    pub(crate) fn apply_effect_modifiers(&mut self, effect: i32) {
+        let Some(f) = self.mob_effects.iter().find(|f| f.effect == effect) else {
+            return;
+        };
+        let (name, level) = (f.name(), f64::from(f.amplifier + 1));
+        for &(attr, amount, op) in effect_modifiers(name) {
+            if self.mob_attribute(attr).is_some() {
+                let m = Modifier {
+                    id: effect_modifier_id(name),
+                    amount: amount * level,
+                    op,
+                };
+                self.add_mob_permanent_modifier(attr, m);
+            }
+        }
+    }
+
+    /// Takes the attribute changes of an effect off a mob.
+    pub(crate) fn drop_effect_modifiers(&mut self, effect: i32) {
+        let name = MOB_EFFECT.name(effect as u32).unwrap_or("");
+        for &(attr, _, _) in effect_modifiers(name) {
+            self.remove_mob_modifier(attr, &effect_modifier_id(name));
+            if attr == "max_absorption" {
+                self.set_absorption(self.absorption());
+            }
+        }
+    }
+
     /// Refreshes the effect particles, ambience and invisibility of a mob after its effects change.
     pub fn sync_mob_effects(&mut self) {
         if self.mob().is_none() {
@@ -165,6 +222,9 @@ impl<P> Entity<P> {
 
     /// True if a mob has a running effect by name such as minecraft:weakness.
     pub fn has_mob_effect(&self, name: &str) -> bool {
+        if self.mob_effects.is_empty() {
+            return false;
+        }
         MOB_EFFECT
             .id(name)
             .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32))
@@ -172,6 +232,9 @@ impl<P> Entity<P> {
 
     /// Level of a running effect of a mob.
     pub fn mob_effect_level(&self, name: &str) -> i32 {
+        if self.mob_effects.is_empty() {
+            return 0;
+        }
         let Some(id) = MOB_EFFECT.id(name) else {
             return 0;
         };
@@ -188,7 +251,7 @@ impl<P> Entity<P> {
         self.mob_effects.retain(|f| f.effect != id as i32);
         let removed = self.mob_effects.len() != before;
         if removed {
-            self.apply_speed_effects();
+            self.drop_effect_modifiers(id as i32);
             self.sync_mob_effects();
         }
         removed
@@ -217,3 +280,7 @@ mod tests {
         assert!(list.is_empty() && ambient);
     }
 }
+
+#[cfg(test)]
+#[path = "effect_change_tests.rs"]
+mod change_tests;

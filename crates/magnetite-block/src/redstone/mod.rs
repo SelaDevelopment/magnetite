@@ -180,17 +180,17 @@ pub fn control_input_signal(level: &dyn Level, pos: Pos, dir: Dir, only_diodes: 
 
 /// True when the face of the block at a position is a full square.
 pub fn face_sturdy(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    ticking::face_sturdy(level.block(pos), dir)
+    ticking::face_sturdy(level.block(pos), dir) && !level.lid_up(pos, dir)
 }
 
 /// True when the face holds a rigid support.
 pub fn face_rigid(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    ticking::face_rigid_sturdy(level.block(pos), dir)
+    ticking::face_rigid_sturdy(level.block(pos), dir) && !level.lid_up(pos, dir)
 }
 
 /// True when the face holds a center support.
 pub fn face_center(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
-    ticking::face_center_sturdy(level.block(pos), dir)
+    ticking::face_center_sturdy(level.block(pos), dir) && !level.lid_up(pos, dir)
 }
 
 // Position order of a Java hash set of block positions.

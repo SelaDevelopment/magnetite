@@ -528,6 +528,7 @@ impl Game {
                 for (pos, old) in gone {
                     if magnetite_block::Level::block_entity(level, pos).is_some() {
                         magnetite_block::behaviour(old).pre_remove(level, old, pos);
+                        magnetite_block::blocks::block_entity_gone(level, pos);
                     }
                 }
             });

@@ -1805,8 +1805,7 @@ fn gamerules_update(game: &mut Game, p: &Value, caller: u32) -> Out {
     let Some(v) = rule_change(Some(NOBODY), i, v) else {
         return Ok(dto::rule_json(i, old));
     };
-    game.world.cmd.rules.set(i, v);
-    crate::survival::rules::set_rule(id, &v.text());
+    game.set_rule(i, v);
     log(
         caller,
         format_args!(

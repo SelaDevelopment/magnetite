@@ -67,6 +67,13 @@ impl Drop for TempDir {
     }
 }
 
+// The default superflat layers without structures.
+const BARE: &str = r#"{"biome": "plains", "structure_overrides": [], "layers": [
+    {"block": "bedrock", "height": 1},
+    {"block": "dirt", "height": 2},
+    {"block": "grass_block", "height": 1}
+]}"#;
+
 impl TestServer {
     /// A fresh flat world in a temp folder.
     pub fn new(name: &str) -> Self {
@@ -85,6 +92,7 @@ impl TestServer {
             plugins: false,
             native_plugins: false,
             level_type: "minecraft:flat".into(),
+            generator_settings: BARE.into(),
             max_players: 10_000,
             view_distance: 8,
             server_dir: dir.clone(),
@@ -215,6 +223,7 @@ pub(crate) fn on_tile(
         lists: &g.lists,
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,
+        lids: &g.dims.cur.lids,
         scoreboard: &g.world.cmd.scoreboard,
         host: &g.host,
         dragons: &g.dragons,

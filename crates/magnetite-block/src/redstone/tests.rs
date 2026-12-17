@@ -263,6 +263,7 @@ fn button_pulses() {
         hand: 0,
         item: ItemStack::empty(),
         creative: false,
+        may_build: true,
         sneaking: false,
         face: crate::Dir::West,
         hit: [0.0, 1.5, 0.5],
@@ -270,6 +271,7 @@ fn button_pulses() {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.0; 3],
+        reach: 4.5,
         actions: Vec::new(),
     };
     crate::behaviour(s).use_without_item(&mut l, s, [0, 1, 0], &mut ctx);

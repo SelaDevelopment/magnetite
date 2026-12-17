@@ -3,8 +3,8 @@ package dev.magnetite.bridge.world;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.entity.RaidBossBar;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
-import dev.magnetite.bridge.registry.Unimplemented;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -247,7 +247,7 @@ final class MagnetiteRaid implements Raid {
 
     @Override
     public BossBar getBossBar() {
-        throw Unimplemented.of("Raid.getBossBar");
+        return new RaidBossBar(world.rustId(), id);
     }
 
     @Override

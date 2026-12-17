@@ -149,15 +149,15 @@ impl<P> Entity<P> {
         })
     }
 
-    // Moves a pet after plugins were asked.
     fn appear_at(&mut self, p: [i32; 3]) -> bool {
+        self.appear(super::random_pos::bottom_center(p))
+    }
+
+    /// Moves a pet after plugins were asked.
+    pub(super) fn appear(&mut self, place: Vec3) -> bool {
         let old = self.pos;
         let look = [f64::from(self.yaw), f64::from(self.pitch)];
-        let to = [
-            f64::from(p[0]) + 0.5,
-            f64::from(p[1]),
-            f64::from(p[2]) + 0.5,
-        ];
+        let to = place.to_array();
         let Some(to) = crate::entity_events::teleport(
             crate::entity_events::Who::of(self),
             [old.x, old.y, old.z, look[0], look[1]],

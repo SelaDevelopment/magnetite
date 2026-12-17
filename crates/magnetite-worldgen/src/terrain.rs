@@ -2,6 +2,7 @@
 
 use crate::aquifer::Aquifer;
 use crate::density::{DensityVolume, SamplerContext, SamplerRef};
+use crate::feature::block_states::{ids, is_air};
 
 /// Marks a solid noise cell that the material rules fill.
 pub(crate) const SOLID: u32 = u32::MAX;
@@ -36,6 +37,23 @@ impl NoiseColumn {
             gradient_x: 0,
             gradient_z: 0,
         }
+    }
+
+    /// A column of fixed layers from the bottom up.
+    pub fn of_layers(min_y: i32, layers: &[u32]) -> Self {
+        let mut column = Self::new(min_y, layers.len() as i32);
+        for (i, &state) in (0..).zip(layers) {
+            if is_air(state) {
+                continue;
+            }
+            if ids().water.is(state) || ids().lava.is(state) {
+                column.blocks[i as usize] = state;
+                column.top = i;
+            } else {
+                column.set_solid(min_y + i);
+            }
+        }
+        column
     }
 
     /// Lowest block y.

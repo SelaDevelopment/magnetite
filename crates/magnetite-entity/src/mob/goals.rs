@@ -1,3 +1,5 @@
+use super::goat::Pause;
+use super::mount::Wild;
 use super::nav;
 use super::stable::RandomStand;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer};
@@ -10,7 +12,7 @@ mod lists;
 
 pub(super) const MOVE: u8 = 1;
 pub(super) const LOOK: u8 = 2;
-const JUMP: u8 = 4;
+pub(super) const JUMP: u8 = 4;
 const TARGET: u8 = 8;
 /// The Paper UNKNOWN_BEHAVIOR flag plugin goals may lock.
 const UNKNOWN: u8 = 16;
@@ -87,8 +89,22 @@ enum Kind {
     /// What only dolphins do.
     Dolphin(super::dolphin::DolphinGoal),
     Rear(RandomStand),
+    /// Running wild under a rider.
+    Wild(Wild),
     /// Keeps out of the sun.
     Sun(super::sun::SunGoal),
+    /// What only foxes do.
+    Fox(super::fox_hunt::FoxGoal),
+    /// Rest of tamed cats.
+    Cat(super::cat_rest::CatGoal),
+    /// Rest and play of pandas.
+    Panda(super::panda::PandaGoal),
+    /// Goals of animals that go after others.
+    Herd(super::herd::HerdGoal),
+    /// How a squid moves.
+    Squid(super::squid::SquidGoal),
+    /// A strider walks to lava.
+    Lava(super::lava_walk::LavaWalk),
     /// Walks of an iron golem.
     Golem(super::golem_walks::GolemWalk),
     Fly {
@@ -110,14 +126,8 @@ enum Kind {
         timer: i32,
         gift: Option<i32>,
     },
-    Caster {
-        interval: i32,
-        range: f64,
-        timer: i32,
-        damage: f32,
-        dtype: &'static str,
-        stationary: bool,
-    },
+    Guardian(super::guardian::GuardianGoal),
+    Wither(super::boss::WitherGoal),
     /// A hopping goal of a slime or magma cube.
     Cube(super::cube::CubeGoal),
     /// What an enderman does about players who look at it.
@@ -131,20 +141,16 @@ enum Kind {
         damage: f32,
         cd: i32,
     },
-    Ram {
-        cd: i32,
-        phase: u8,
-        timer: i32,
-        victim: Option<i32>,
-    },
+    /// What only goats do.
+    Goat(super::goat::GoatGoal),
     Boom {
         cd: i32,
         timer: i32,
     },
-    RaidPath {
-        timer: i32,
-    },
-    Wary,
+    Raider(super::raider::RaiderGoal),
+    Crossbow(super::crossbow::CrossbowAttack),
+    /// Fights, flights and parties of piglins and hoglins.
+    Feud(super::feud_goals::FeudGoal),
     Sense,
     /// Turtle home, egg and travel goals.
     Turtle(super::turtle::TurtleGoal),
@@ -166,6 +172,7 @@ enum Kind {
     Seek(super::targets::TargetGoal),
     /// A bee flies at its target and stings it.
     Sting(super::bee::Sting),
+    Bee(super::bee_goals::BeeGoal),
     /// Goals of the lasting anger of neutral mobs.
     Anger(super::anger::AngerGoal),
     /// Water, beach, surface and stroll goals of drowned.
@@ -295,9 +302,6 @@ pub(crate) struct GoalSelector {
 // Removed vanilla goals kept for adding back at most.
 const MOST_DETACHED: usize = 32;
 
-// Ram cooldown of a goat a plugin told to ram.
-const RAM_ASKED: i32 = i32::MIN;
-
 // Goal tick delays are halved because goals update every other tick.
 pub(super) fn reduced(ticks: i32) -> i32 {
     (ticks + 1) / 2
@@ -336,10 +340,13 @@ impl Kind {
                 "fox" => "fox_panic",
                 "rabbit" => "rabbit_panic",
                 "panda" => "panda_panic",
+                "turtle" => "turtle_panic",
                 "cat" | "parrot" | "wolf" => "tamable_animal_panic",
                 _ if horse => "horse_mount_panic",
                 _ => "panic",
             },
+            Kind::Stroll { .. } if mob == "turtle" => "turtle_random_stroll",
+            Kind::Stroll { .. } if mob == "parrot" => "parrot_wander",
             Kind::Stroll { land: false, .. } => "random_stroll",
             Kind::Stroll { .. } => "water_avoiding_random_stroll",
             Kind::LookAtPlayer { .. } => match mob {
@@ -371,10 +378,18 @@ impl Kind {
             Kind::Golem(t) => t.paper_key(),
             Kind::Dolphin(t) => t.paper_key(),
             Kind::Rear(_) => "random_stand",
+            Kind::Wild(_) => "run_around_like_crazy",
             Kind::Sun(t) => t.paper_key(),
+            Kind::Fox(t) => t.paper_key(),
+            Kind::Cat(t) => t.paper_key(),
+            Kind::Panda(t) => t.paper_key(),
+            Kind::Herd(t) => t.paper_key(),
+            Kind::Squid(t) => t.paper_key(),
+            Kind::Lava(_) => "strider_go_to_lava",
             Kind::Breed { .. } => match mob {
                 "fox" => "fox_breed",
                 "panda" => "panda_breed",
+                "turtle" => "turtle_breed",
                 _ => "breed",
             },
             Kind::FollowParent { .. } if mob == "fox" => "fox_follow_parent",
@@ -387,12 +402,14 @@ impl Kind {
             Kind::Wander { .. } => "random_stroll",
             Kind::EatBlock { .. } => "eat_block",
             Kind::OfferFlower { .. } => "iron_golem_offer_flower",
-            Kind::Caster { .. } => "ranged_attack",
+            Kind::Guardian(t) => t.paper_key(),
+            Kind::Wither(t) => t.paper_key(),
             Kind::Cube(t) => t.name(),
             Kind::Stare(t) => t.name(),
-            Kind::Ram { .. } => "ram",
-            Kind::RaidPath { .. } => "raider_pathfind_to_raid",
-            Kind::Wary => "avoid_entity",
+            Kind::Goat(t) => t.paper_key(),
+            Kind::Raider(t) => t.paper_key(),
+            Kind::Crossbow(_) => "ranged_crossbow_attack",
+            Kind::Feud(t) => t.paper_key(),
             Kind::FindShore(_) => "move_to_block",
             Kind::Perch(_) => "fox_perch_and_search",
             Kind::Sleep(_) => "fox_sleep",
@@ -435,11 +452,12 @@ impl Kind {
             Kind::Loot(t) => t.paper_key(),
             Kind::Seek(t) => t.paper_key(mob),
             Kind::Sting(_) => "bee_attack",
+            Kind::Bee(t) => t.paper_key(),
             Kind::Anger(t) => t.paper_key(),
             Kind::Drowned(t) => t.paper_key(),
             Kind::Spear(_) => "spear_use",
             Kind::Village(_) => "move_through_village",
-            Kind::BreakDoor(_) => "break_door",
+            Kind::BreakDoor(t) => t.paper_key(),
             // Plugin goals carry their own key on the Java side.
             Kind::Plugin(_) => "plugin",
         }
@@ -465,7 +483,14 @@ impl Kind {
             Kind::Golem(t) => t.debug_name(),
             Kind::Dolphin(t) => t.debug_name(),
             Kind::Rear(_) => "RandomStandGoal",
+            Kind::Wild(_) => "RunAroundLikeCrazyGoal",
             Kind::Sun(t) => t.debug_name(),
+            Kind::Fox(t) => t.debug_name(),
+            Kind::Cat(t) => t.debug_name(),
+            Kind::Panda(t) => t.debug_name(),
+            Kind::Herd(t) => t.debug_name(),
+            Kind::Squid(t) => t.debug_name(),
+            Kind::Lava(_) => "StriderGoToLavaGoal",
             Kind::Breed { .. } => "BreedGoal",
             Kind::FollowParent { .. } => "FollowParentGoal",
             Kind::Fly { style, .. } => match style {
@@ -476,12 +501,15 @@ impl Kind {
             Kind::Wander { .. } => "RandomStrollGoal",
             Kind::EatBlock { .. } => "EatBlockGoal",
             Kind::OfferFlower { .. } => "OfferFlowerGoal",
-            Kind::Caster { .. } | Kind::Spell(_) => "RangedAttackGoal",
+            Kind::Guardian(t) => t.debug_name(),
+            Kind::Wither(t) => t.debug_name(),
+            Kind::Spell(_) => "RangedAttackGoal",
             Kind::Cube(t) => t.debug_name(),
             Kind::Stare(t) => t.debug_name(),
-            Kind::Ram { .. } => "RamGoal",
-            Kind::RaidPath { .. } => "PathfindToRaidGoal",
-            Kind::Wary => "AvoidEntityGoal",
+            Kind::Goat(t) => t.debug_name(),
+            Kind::Raider(t) => t.debug_name(),
+            Kind::Crossbow(_) => "RangedCrossbowAttackGoal",
+            Kind::Feud(t) => t.debug_name(),
             Kind::Turtle(_) => "TurtleGoal",
             Kind::FindShore(_) => "MoveToBlockGoal",
             Kind::Perch(_) => "PerchAndSearchGoal",
@@ -491,11 +519,12 @@ impl Kind {
             Kind::Loot(t) => t.debug_name(),
             Kind::Seek(t) => t.debug_name(),
             Kind::Sting(_) => "BeeAttackGoal",
+            Kind::Bee(t) => t.debug_name(),
             Kind::Anger(t) => t.debug_name(),
             Kind::Drowned(t) => t.debug_name(),
             Kind::Spear(_) => "SpearUseGoal",
             Kind::Village(_) => "MoveThroughVillageGoal",
-            Kind::BreakDoor(_) => "BreakDoorGoal",
+            Kind::BreakDoor(t) => t.debug_name(),
             Kind::Plugin(_) => "PaperCustomGoal",
         }
     }
@@ -736,7 +765,7 @@ impl GoalSelector {
     pub(crate) fn restart_break_door(&mut self) {
         for g in &mut self.goals {
             if let Kind::BreakDoor(t) = &mut g.kind {
-                t.start();
+                t.restart();
             }
         }
     }
@@ -766,6 +795,22 @@ impl GoalSelector {
         }
     }
 
+    /// The timer of the beam of a guardian.
+    pub(crate) fn laser(&mut self) -> Option<&mut i32> {
+        self.goals.iter_mut().find_map(|g| match &mut g.kind {
+            Kind::Guardian(super::guardian::GuardianGoal::Laser { time }) => Some(time),
+            _ => None,
+        })
+    }
+
+    /// The timer of the beam of a guardian to read.
+    pub(crate) fn laser_time(&self) -> Option<i32> {
+        self.goals.iter().find_map(|g| match &g.kind {
+            Kind::Guardian(super::guardian::GuardianGoal::Laser { time }) => Some(*time),
+            _ => None,
+        })
+    }
+
     /// The block changing goals.
     pub(crate) fn griefs_mut(&mut self) -> impl Iterator<Item = &mut super::grief::GriefGoal> {
         self.goals
@@ -792,20 +837,66 @@ impl GoalSelector {
     pub(crate) fn ram(&mut self, target: i32) -> bool {
         let mut found = false;
         for g in &mut self.goals {
-            if let Kind::Ram {
-                cd,
-                phase,
-                timer,
-                victim,
-            } = &mut g.kind
-            {
-                *victim = Some(target);
-                if g.running {
-                    *phase = 0;
-                    *timer = 0;
-                } else {
-                    *cd = RAM_ASKED;
-                }
+            if let Kind::Goat(t) = &mut g.kind {
+                found |= t.aim(target);
+            }
+        }
+        found
+    }
+
+    /// Lets a goat ram at once.
+    #[cfg(test)]
+    pub(super) fn ready_goat(&mut self) {
+        for g in &mut self.goals {
+            if let Kind::Goat(t) = &mut g.kind {
+                t.make_ready();
+            }
+        }
+    }
+
+    /// Ticks before a goat rams or leaps again.
+    pub(super) fn goat_pause(&self, what: Pause, age: u32) -> Option<i32> {
+        self.goals.iter().find_map(|g| match &g.kind {
+            Kind::Goat(t) => t.pause(what, age),
+            _ => None,
+        })
+    }
+
+    /// Sets a timer of a goat. False for any other name.
+    pub(super) fn set_goat_pause(&mut self, name: &str, age: u32, ticks: i32) -> bool {
+        let what = match name {
+            "ram_cooldown_ticks" => Pause::Ram,
+            "long_jump_cooling_down" => Pause::Leap,
+            _ => return false,
+        };
+        for g in &mut self.goals {
+            if let Kind::Goat(t) = &mut g.kind {
+                t.set_pause(what, age, ticks);
+            }
+        }
+        true
+    }
+
+    /// True while a goat is in the middle of a leap.
+    pub(super) fn leaps(&self) -> bool {
+        let leaps = |g: &Goal| matches!(&g.kind, Kind::Goat(t) if t.firm());
+        self.goals.iter().any(leaps)
+    }
+
+    /// Ticks before the mob follows food again.
+    pub(super) fn food_pause(&self) -> Option<i32> {
+        self.goals.iter().find_map(|g| match &g.kind {
+            Kind::Tempt(t) => Some(t.calm.saturating_mul(2)),
+            _ => None,
+        })
+    }
+
+    /// Sets the ticks before the mob follows food again.
+    pub(super) fn set_food_pause(&mut self, ticks: i32) -> bool {
+        let mut found = false;
+        for g in &mut self.goals {
+            if let Kind::Tempt(t) = &mut g.kind {
+                t.calm = reduced(ticks);
                 found = true;
             }
         }
@@ -835,7 +926,13 @@ impl GoalSelector {
             goal.flags & f == 0
                 || self.locked[i].is_none_or(|l| {
                     let old = &self.goals[l];
-                    let firm = matches!(&old.kind, Kind::Dolphin(d) if d.firm());
+                    let firm = match &old.kind {
+                        Kind::Dolphin(d) => d.firm(),
+                        Kind::Fox(f) => f.firm(),
+                        Kind::Panda(p) => p.firm(),
+                        Kind::Goat(g) => g.firm(),
+                        _ => false,
+                    };
                     !firm && old.priority > goal.priority
                 })
         })
@@ -972,17 +1069,21 @@ fn every_tick(g: &Goal) -> bool {
             | Kind::Bow { .. }
             | Kind::Breed { .. }
             | Kind::Fly { .. }
-            | Kind::Caster { .. }
-            | Kind::Ram { .. }
+            | Kind::Goat(_)
             | Kind::Boom { .. }
-            | Kind::RaidPath { .. }
             | Kind::Bite { .. }
             | Kind::Sting(_)
     ) || matches!(&g.kind, Kind::Turtle(t) if t.every_tick())
         || matches!(&g.kind, Kind::Spell(t) if t.every_tick())
         || matches!(&g.kind, Kind::Grief(t) if t.every_tick())
         || matches!(&g.kind, Kind::Drowned(t) if t.every_tick())
-        || matches!(&g.kind, Kind::BreakDoor(_))
+        || matches!(&g.kind, Kind::BreakDoor(_) | Kind::Lava(_))
+        || matches!(&g.kind, Kind::Cat(t) if t.every_tick())
+        || matches!(&g.kind, Kind::Squid(t) if t.every_tick())
+        || matches!(&g.kind, Kind::Bee(t) if t.every_tick())
+        || matches!(&g.kind, Kind::Raider(t) if t.every_tick())
+        || matches!(&g.kind, Kind::Crossbow(_))
+        || matches!(&g.kind, Kind::Guardian(t) if t.every_tick())
         || matches!(&g.kind, Kind::Cube(t) if t.every_tick())
 }
 
@@ -993,7 +1094,8 @@ pub(crate) fn should_panic<P>(e: &mut Entity<P>, now: u64) -> bool {
     }
     // These flee only from harm from the world.
     let armadillo = name == "armadillo";
-    let tag = if armadillo || name == "wolf" || name == "polar_bear" && !e.is_young() {
+    let stoic = armadillo || name == "wolf" || name == "panda";
+    let tag = if stoic || name == "polar_bear" && !e.is_young() {
         "minecraft:panic_environmental_causes"
     } else {
         "minecraft:panic_causes"
@@ -1013,7 +1115,7 @@ pub(super) fn line_of_sight<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer
 
 /// Walks or swims or flies to a place.
 pub(super) fn go<P>(e: &mut Entity<P>, level: &impl Level, to: Vec3, speed: f64) {
-    if e.m().x.fly_mode != 0 {
+    if e.m().x.steers() {
         e.m().x.fly_to = Some(to);
         e.m().x.fly_speed = speed;
     } else {
@@ -1032,7 +1134,7 @@ pub(super) fn halt<P>(e: &mut Entity<P>) {
 }
 
 // Whom plugins let a mob go after. Nobody when they refuse.
-fn chosen<P>(e: &Entity<P>, level: &impl Level, id: i32, why: &str) -> Option<i32> {
+pub(super) fn chosen<P>(e: &Entity<P>, level: &impl Level, id: i32, why: &str) -> Option<i32> {
     use crate::entity_events::{Who, listening_target, target_who};
     if !listening_target() {
         return Some(id);
@@ -1065,7 +1167,7 @@ fn bow_interval<P>(e: &Entity<P>, level: &impl Level, usual: i32) -> i32 {
 // True once the mob is where it wanted to go.
 fn arrived<P>(e: &mut Entity<P>) -> bool {
     let m = e.m();
-    if m.x.fly_mode != 0 {
+    if m.x.steers() {
         m.x.fly_to.is_none()
     } else {
         m.nav.is_done()
@@ -1077,7 +1179,7 @@ fn flee_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
     if let Some(water) = e.water_to_douse(level) {
         return Some(water);
     }
-    if e.m().x.fly_mode == 0 {
+    if !e.m().x.steers() {
         return nav::random_pos(e, level, 5, 4, false);
     }
     let swims = e.m().x.fly_mode == 2;
@@ -1165,6 +1267,7 @@ fn attack_animation<P>(
             let pitch = e.voice_pitch();
             let sound = format!("minecraft:entity.{name}.attack");
             e.play_sound(&sound, 1.0, pitch, fx);
+            e.hoglin_bites(target, level, fx);
             e.hoglin_damage(dmg, level)
         }
         "warden" => {
@@ -1231,8 +1334,16 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
         Kind::Pet(t) => super::pets::can_use(t, e, level),
         Kind::Golem(t) => super::golem_walks::can_use(t, e, level),
         Kind::Dolphin(t) => t.can_use(e, level),
+        Kind::Bee(t) => t.can_use(e, level),
         Kind::Rear(t) => t.can_use(e),
+        Kind::Wild(t) => t.can_use(e, level),
         Kind::Sun(t) => t.can_use(e, level),
+        Kind::Fox(t) => t.can_use(e, level),
+        Kind::Cat(t) => t.can_use(e, level),
+        Kind::Panda(t) => t.can_use(e, level),
+        Kind::Herd(t) => t.can_use(e, level),
+        Kind::Squid(t) => t.can_use(e, level),
+        Kind::Lava(t) => t.can_use(e, level),
         Kind::Sting(_) => e.may_sting(level),
         Kind::Anger(t) => t.can_use(e, level),
         Kind::Drowned(t) => super::drowned::can_use(t, e, level),
@@ -1282,7 +1393,9 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             if e.m().no_action_time >= 100 || e.rng.next_int(reduced(*interval)) != 0 {
                 return false;
             }
-            let pos = if e.in_water {
+            let pos = if e.m().x.name == "parrot" {
+                super::flutter::next_spot(e, level)
+            } else if e.in_water {
                 nav::random_pos(e, level, 15, 7, true)
                     .or_else(|| nav::random_pos(e, level, 10, 7, false))
             } else if *land && e.rng.next_float() >= 0.001 {
@@ -1308,7 +1421,10 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
                 return false;
             }
             *target = level.nearest_player(e.pos, *range).map(|p| p.id);
+            let name = e.m().x.name;
             target.is_some()
+                && !(name == "fox" && e.fox_intent())
+                && (name != "panda" || e.panda_can_act())
         }
         Kind::LookAround { .. } => e.rng.next_float() < 0.02,
         Kind::Melee {
@@ -1354,53 +1470,8 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             e.set_target(level, Some(p.id), reason::CLOSEST_PLAYER);
             true
         }
-        Kind::Ram { cd, victim, .. } => {
-            if *cd == RAM_ASKED {
-                *cd = reduced(30 + e.rng.next_int(270));
-                return victim.is_some();
-            }
-            *cd -= 1;
-            if *cd > 0 {
-                return false;
-            }
-            *cd = reduced(30 + e.rng.next_int(270));
-            let area = Aabb::new(e.pos, e.pos).inflate(16.0, 4.0, 16.0);
-            let mut near = Vec::new();
-            level.entities_near(&area, &mut near);
-            let pos = e.pos;
-            let kind = e.kind.id;
-            let best = closest(
-                e,
-                near.into_iter().filter(|n| {
-                    n.alive
-                        && n.attackable
-                        && n.kind != kind
-                        && n.pos.distance_sqr(pos) > 16.0
-                        && crate::entity::is_living_kind(n.kind)
-                }),
-            );
-            let Some(id) = best else {
-                *victim = None;
-                return false;
-            };
-            // Plugins may aim the ram at somebody else.
-            *victim = chosen(e, level, id, crate::entity_events::closest(level, id));
-            victim.is_some()
-        }
-        Kind::Wary => {
-            if e.rng.next_int(reduced(10)) != 0 {
-                return false;
-            }
-            let range = e.m().follow_range;
-            let Some(p) = level.nearest_attackable(e.pos, range) else {
-                return false;
-            };
-            if level.wears_gold(p.id) || !line_of_sight(e, level, &p) {
-                return false;
-            }
-            e.set_target(level, Some(p.id), reason::CLOSEST_PLAYER);
-            true
-        }
+        Kind::Goat(t) => t.can_use(e, level),
+        Kind::Feud(t) => t.can_use(e, level),
         Kind::Sense => {
             if e.rng.next_int(reduced(5)) != 0 {
                 return false;
@@ -1416,15 +1487,8 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             e.set_target(level, Some(p.id), reason::CLOSEST_PLAYER);
             true
         }
-        Kind::RaidPath { .. } => {
-            let Some(g) = e.m().x.raid_goal else {
-                return false;
-            };
-            e.m().x.target.is_none() && g.horizontal_distance_sqr() >= 0.0 && {
-                let d = Vec3::new(g.x - e.pos.x, 0.0, g.z - e.pos.z);
-                d.length_sqr() > 400.0
-            }
-        }
+        Kind::Raider(t) => t.can_use(e, level),
+        Kind::Crossbow(t) => t.can_use(e, level),
         Kind::Boom { cd, .. } => {
             *cd -= 1;
             let Some(t) = live_target(e, level) else {
@@ -1489,10 +1553,12 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             *partner = mate_near(e, level, 8.0).map(|n| n.id);
             partner.is_some() && (e.m().x.name != "panda" || e.panda_finds_bamboo(level))
         }
-        Kind::Fly { .. } | Kind::Caster { .. } => live_target(e, level).is_some(),
+        Kind::Fly { .. } => live_target(e, level).is_some(),
+        Kind::Guardian(t) => t.can_use(e, level),
+        Kind::Wither(t) => t.can_use(e, level),
         Kind::Wander { .. } => e.m().x.fly_to.is_none(),
         Kind::FollowParent { parent, delay, .. } => {
-            if e.m().x.age >= 0 {
+            if e.m().x.age >= 0 || e.m().x.name == "fox" && e.fox_defends() {
                 return false;
             }
             let mut near = Vec::new();
@@ -1530,8 +1596,16 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::Pet(t) => super::pets::can_continue(t, e, level),
         Kind::Golem(t) => super::golem_walks::can_continue(t, e, level),
         Kind::Dolphin(t) => t.can_continue(e, level),
+        Kind::Bee(t) => t.can_continue(e, level),
         Kind::Rear(_) => false,
+        Kind::Wild(_) => Wild::can_continue(e),
         Kind::Sun(t) => t.can_continue(e, level),
+        Kind::Fox(t) => t.can_continue(e, level),
+        Kind::Cat(t) => t.can_continue(e, level),
+        Kind::Panda(t) => t.can_continue(e),
+        Kind::Herd(t) => t.can_continue(e, level),
+        Kind::Squid(t) => t.can_use(e, level),
+        Kind::Lava(t) => t.can_continue(e, level),
         Kind::Sting(_) => e.may_sting(level),
         Kind::Anger(t) => t.can_continue(e, level),
         Kind::Drowned(t) => super::drowned::can_continue(t, e, level),
@@ -1547,6 +1621,11 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::EatBlock { timer } => *timer > 0,
         Kind::OfferFlower { timer, .. } => *timer > 0,
         Kind::Float => e.water_height > e.fluid_jump_threshold() || e.in_lava,
+        // A panda that sits forgets its panic.
+        Kind::Panic { .. } if e.m().x.name == "panda" && e.panda_sits() => {
+            halt(e);
+            false
+        }
         Kind::Panic { .. } | Kind::Stroll { .. } => !arrived(e),
         Kind::LookAtPlayer {
             range,
@@ -1576,21 +1655,15 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::Target {
             must_see, unseen, ..
         } => super::targets::keeps_target(e, level, must_see.then_some(unseen), 60),
-        Kind::Ram {
-            phase,
-            timer,
-            victim,
-            ..
-        } => *timer < 400 && *phase < 2 && victim.is_some_and(|v| level.living(v).is_some()),
+        Kind::Goat(t) => t.can_continue(e, level),
         Kind::Boom { timer, .. } => *timer < 40,
-        Kind::Wary => live_target(e, level).is_some_and(|t| !level.wears_gold(t.id)),
+        Kind::Feud(t) => t.can_continue(e, level),
         Kind::Sense => {
             let r = e.m().follow_range * 1.5;
             live_target(e, level).is_some_and(|t| t.pos.distance_sqr(e.pos) <= r * r)
         }
-        Kind::RaidPath { .. } => {
-            e.m().x.target.is_none() && e.m().x.raid_goal.is_some() && !e.m().nav.is_done()
-        }
+        Kind::Raider(t) => t.can_continue(e, level),
+        Kind::Crossbow(t) => t.can_use(e, level),
         Kind::Bite { .. } => live_target(e, level).is_some(),
         Kind::Hunt { range, .. } => {
             let r = *range * 1.5;
@@ -1617,13 +1690,22 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
                 .entity(pid)
                 .is_some_and(|n| n.alive && (9.0..=256.0).contains(&n.pos.distance_sqr(e.pos)))
         }
-        Kind::Fly { .. } | Kind::Caster { .. } => live_target(e, level).is_some(),
+        Kind::Fly { .. } => live_target(e, level).is_some(),
+        Kind::Guardian(t) => t.can_continue(e, level),
+        Kind::Wither(t) => t.can_continue(e),
         Kind::Wander { .. } => e.m().x.fly_to.is_some(),
     }
 }
 
 fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
     g.running = true;
+    if e.kind.name == "minecraft:fox" {
+        match g.kind {
+            Kind::Float | Kind::Breed { .. } | Kind::FollowParent { .. } => e.fox_clear(),
+            Kind::Melee { .. } => e.fox_mark(super::fox::INTERESTED, false),
+            _ => {}
+        }
+    }
     match &mut g.kind {
         Kind::Turtle(t) => super::turtle::start(t, e, level),
         Kind::FindShore(t) => t.start(e, level),
@@ -1639,14 +1721,23 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
         Kind::Pet(t) => super::pets::start(t, e, level),
         Kind::Golem(t) => super::golem_walks::start(t, e, level),
         Kind::Dolphin(t) => t.start(e, level, fx),
+        Kind::Bee(t) => t.start(e, level, fx),
         Kind::Rear(_) => RandomStand::start(e, level, fx),
+        Kind::Wild(t) => t.start(e, level),
         Kind::Sun(t) => t.start(e, level),
+        Kind::Feud(t) => t.start(e, level),
+        Kind::Fox(t) => t.start(e, level),
+        Kind::Cat(t) => t.start(e, level),
+        Kind::Panda(t) => t.start(e),
+        Kind::Herd(t) => t.start(e, level, fx),
+        Kind::Squid(_) => {}
+        Kind::Lava(t) => t.start(e, level),
         Kind::Sting(t) => *t = Default::default(),
         Kind::Anger(t) => t.start(e, level, fx),
         Kind::Drowned(t) => super::drowned::start(t, e, level),
         Kind::Spear(t) => super::spear::start(t, e),
         Kind::Village(t) => t.start(e),
-        Kind::BreakDoor(t) => t.start(),
+        Kind::BreakDoor(t) => t.start(e),
         Kind::Cube(t) => super::cube::start(t),
         Kind::Stare(t) => super::stare::start(t, e),
         Kind::Plugin(p) => {
@@ -1665,21 +1756,20 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
             // Entity event eleven raises the poppy on the clients.
             e.broadcast_event(11, fx);
         }
-        Kind::Ram { phase, timer, .. } => {
-            *phase = 0;
-            *timer = 0;
-        }
+        Kind::Goat(t) => t.start(e),
         Kind::Boom { timer, .. } => {
             *timer = 0;
             e.m().nav.stop();
         }
-        Kind::RaidPath { timer } => *timer = 0,
+        Kind::Raider(t) => t.start(e, level, fx),
+        Kind::Crossbow(_) => {}
+        Kind::Guardian(t) => t.start(e, level),
+        Kind::Wither(t) => t.start(e, level),
         Kind::Float
         | Kind::Target { .. }
         | Kind::Leap { .. }
         | Kind::Hunt { .. }
         | Kind::Bite { .. }
-        | Kind::Wary
         | Kind::Sense => {
             if let Kind::Target { unseen, .. } = &mut g.kind {
                 *unseen = 0;
@@ -1726,11 +1816,26 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
             *attack_time = -1;
             *see_time = 0;
             *draw = 0;
+            // A drowned holds its trident up the whole time.
+            if e.m().x.name == "drowned" {
+                e.start_using(fx);
+            }
         }
         Kind::Breed { time, .. } => *time = 0,
         Kind::FollowParent { delay, .. } => *delay = 0,
-        Kind::Fly { .. } | Kind::Caster { .. } => {}
+        Kind::Fly { .. } => {}
         Kind::Wander { wait } => *wait = 0,
+    }
+}
+
+// True for shooters that use the item in their hand for each shot.
+fn draws_bow<P>(e: &mut Entity<P>) -> bool {
+    !matches!(e.m().x.name, "snow_golem" | "drowned")
+}
+
+fn put_down_bow<P>(e: &mut Entity<P>, fx: &mut Vec<Effect>) {
+    if draws_bow(e) {
+        e.stop_using(fx);
     }
 }
 
@@ -1753,9 +1858,15 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Pet(t) => super::pets::stop(t, e),
         Kind::Golem(t) => super::golem_walks::stop(t, e),
         Kind::Dolphin(t) => t.stop(e),
+        Kind::Bee(t) => t.stop(e),
         Kind::Sun(t) => t.stop(e),
+        Kind::Feud(t) => t.stop(e, level),
+        Kind::Fox(t) => t.stop(e, level),
+        Kind::Cat(t) => t.stop(e, level, fx),
+        Kind::Panda(t) => t.stop(e),
+        Kind::Herd(t) => t.stop(e, fx),
         Kind::Panic { .. } if e.m().x.fly_mode != 0 => halt(e),
-        Kind::Sting(_) => e.m().x.fly_to = None,
+        Kind::Sting(_) => e.m().nav.stop(),
         Kind::Anger(t) => t.stop(e, level),
         Kind::Drowned(t) => super::drowned::stop(t, e),
         Kind::Spear(_) => super::spear::stop(e, fx),
@@ -1781,19 +1892,27 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         }
         Kind::Stroll { .. } => e.m().nav.stop(),
         Kind::LookAtPlayer { target, .. } => *target = None,
-        Kind::Melee { .. } | Kind::Bow { .. } => {
+        Kind::Bow { .. } => {
             e.set_aggressive(false);
             e.m().nav.stop();
+            e.stop_using(fx);
         }
-        Kind::Target { .. } | Kind::Hunt { .. } | Kind::Wary | Kind::Sense => {
+        Kind::Melee { .. } => {
+            e.set_aggressive(false);
+            e.m().nav.stop();
+            if e.m().x.rises() {
+                e.bear_stands(false);
+            }
+        }
+        Kind::Target { .. } | Kind::Hunt { .. } | Kind::Sense => {
             e.set_target(level, None, reason::FORGOT_TARGET);
         }
-        Kind::Ram { victim, .. } => {
-            *victim = None;
-            e.m().nav.stop();
-        }
+        Kind::Goat(t) => t.stop(e, fx),
         Kind::Boom { cd, .. } => *cd = 40,
-        Kind::RaidPath { .. } => e.m().nav.stop(),
+        Kind::Raider(t) => t.stop(e, level, fx),
+        Kind::Crossbow(t) => t.stop(e, level, fx),
+        Kind::Guardian(t) => t.stop(e, level),
+        Kind::Wither(t) => t.stop(e),
         Kind::Swell => e.set_swell_dir(-1),
         Kind::Breed { partner, .. } => *partner = None,
         Kind::FollowParent { parent, .. } => *parent = None,
@@ -1813,7 +1932,16 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Loot(t) => t.tick(e, level, fx),
         Kind::Seek(_) | Kind::Village(_) | Kind::Anger(_) | Kind::Golem(_) => {}
         Kind::Rear(_) | Kind::Sun(_) => {}
+        Kind::Wild(_) => Wild::tick(e, fx),
+        Kind::Feud(t) => t.tick(e, level),
+        Kind::Fox(t) => t.tick(e, level, fx),
+        Kind::Cat(t) => t.tick(e, level),
+        Kind::Panda(_) => {}
+        Kind::Herd(t) => t.tick(e, level, fx),
+        Kind::Squid(t) => t.tick(e, level),
+        Kind::Lava(t) => t.tick(e, level),
         Kind::Dolphin(t) => t.tick(e, level, fx),
+        Kind::Bee(t) => t.tick(e, level, fx),
         Kind::Tempt(t) => super::tempt::tick(t, e, level),
         Kind::Avoid(t) => super::avoid::tick(t, e, level),
         Kind::Pet(t) => super::pets::tick(t, e, level, fx),
@@ -1847,7 +1975,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 e.ate(fx);
             }
         }
-        Kind::Hunt { .. } | Kind::Wary | Kind::Sense => {}
+        Kind::Hunt { .. } | Kind::Sense => {}
         Kind::Bite {
             reach_sqr,
             damage,
@@ -1900,63 +2028,9 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 }
             }
         }
-        Kind::RaidPath { timer } => {
-            *timer -= 1;
-            if *timer > 0 && !e.m().nav.is_done() {
-                return;
-            }
-            *timer = 40;
-            let Some(g) = e.m().x.raid_goal else {
-                return;
-            };
-            let d = Vec3::new(g.x - e.pos.x, 0.0, g.z - e.pos.z);
-            let step = d.length().min(16.0);
-            let to = e.pos + d.normalize() * step;
-            nav::move_to(e, level, to, 1.0);
-        }
-        Kind::Ram {
-            phase,
-            timer,
-            victim,
-            ..
-        } => {
-            let Some(t) = victim.and_then(|v| level.living(v)) else {
-                *phase = 2;
-                return;
-            };
-            *timer += 1;
-            e.m()
-                .look
-                .set_look_at(Vec3::new(t.pos.x, t.pos.y + 0.5, t.pos.z));
-            if *phase == 0 {
-                if *timer >= 20 {
-                    *phase = 1;
-                }
-                return;
-            }
-            if *timer % 4 == 0 || e.m().nav.is_done() {
-                nav::chase(e, level, &t, 3.0);
-            }
-            if e.pos.distance_sqr(t.pos) < 3.5 {
-                let dmg = e.m().x.attack;
-                fx.push(Effect::Hurt {
-                    target: t.id,
-                    src: DamageSource::mob_attack(e.id, e.pos),
-                    amount: dmg,
-                });
-                let away = Vec3::new(t.pos.x - e.pos.x, 0.0, t.pos.z - e.pos.z);
-                let away = if away.length_sqr() > 1.0e-6 {
-                    away.normalize() * 1.5
-                } else {
-                    away
-                };
-                fx.push(Effect::Push {
-                    target: t.id,
-                    vel: Vec3::new(away.x, 0.4, away.z),
-                });
-                *phase = 2;
-            }
-        }
+        Kind::Raider(t) => t.tick(e, level, fx),
+        Kind::Crossbow(t) => t.tick(e, level, fx),
+        Kind::Goat(t) => t.tick(e, level, fx),
         Kind::Boom { timer, .. } => {
             let Some(t) = live_target(e, level) else {
                 *timer = 40;
@@ -1990,6 +2064,9 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             if e.rng.next_float() < 0.8 {
                 e.m().jump_requested = true;
             }
+        }
+        Kind::Panic { speed, .. } if e.kind.name == "minecraft:rabbit" => {
+            e.m().nav.set_speed(*speed);
         }
         Kind::Panic { .. } if super::state::only_tame(e.kind.name) => {
             e.catch_up_with_owner(level, fx);
@@ -2050,7 +2127,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             }
             *next_attack = (*next_attack - 1).max(0);
             if *next_attack <= 0 && sees && within_reach(e, &t) {
-                *next_attack = *interval;
+                *next_attack = e.hoglin_pause().unwrap_or(*interval);
                 e.sync_gear();
                 let dmg = e.m().x.attack;
                 swing_for_attack(e, fx);
@@ -2066,6 +2143,11 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 }
                 // Most pandas calm down after one bite.
                 e.m().x.struck_back = e.kind.name == "minecraft:panda" && !e.panda_aggressive();
+                if e.m().x.rises() {
+                    e.bear_stands(false);
+                }
+            } else if e.m().x.rises() {
+                e.bear_warns(level, &t, next_attack, *interval, fx);
             }
         }
         Kind::Swell => {
@@ -2104,10 +2186,12 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             if *draw > 0 {
                 if !sees && *see_time < -60 {
                     *draw = 0;
+                    put_down_bow(e, fx);
                 } else if sees {
                     *draw += 1;
                     if *draw > 20 {
                         *draw = 0;
+                        put_down_bow(e, fx);
                         if e.m().x.name == "snow_golem" {
                             e.throw_snowball_at(&t, fx);
                         } else if e.m().x.name == "drowned" {
@@ -2123,6 +2207,9 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 *attack_time -= 1;
                 if *attack_time <= 0 && *see_time >= -60 {
                     *draw = 1;
+                    if draws_bow(e) {
+                        e.start_using(fx);
+                    }
                 }
             }
         }
@@ -2155,7 +2242,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             e.m()
                 .look
                 .set_look_at(Vec3::new(p.pos.x, p.pos.y + 0.3, p.pos.z));
-            if e.m().x.fly_mode != 0 {
+            if e.m().x.steers() {
                 // Swimmers steer straight at the partner.
                 e.m().x.fly_to = Some(p.pos);
             } else if e.m().nav.is_done() || *time % 10 == 0 {
@@ -2295,44 +2382,8 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 }
             }
         }
-        Kind::Caster {
-            interval,
-            range,
-            timer,
-            damage,
-            dtype,
-            stationary,
-        } => {
-            let Some(t) = live_target(e, level) else {
-                return;
-            };
-            let eye = Vec3::new(t.pos.x, t.pos.y + t.eye_height, t.pos.z);
-            e.m().look.set_look_at(eye);
-            let d = e.pos.distance_sqr(t.pos);
-            let sees = line_of_sight(e, level, &t);
-            if sees && d <= *range * *range {
-                *timer += 1;
-                e.m().nav.stop();
-                if *timer >= *interval {
-                    *timer = 0;
-                    let src = DamageSource::projectile(dtype, Some(e.id), false, e.pos);
-                    fx.push(Effect::Hurt {
-                        target: t.id,
-                        src,
-                        amount: *damage,
-                    });
-                }
-            } else {
-                *timer = 0;
-                if !*stationary {
-                    if e.m().x.fly_mode != 0 {
-                        e.m().x.fly_to = Some(t.pos + Vec3::new(0.0, 1.0, 0.0));
-                    } else if e.m().nav.is_done() {
-                        nav::chase(e, level, &t, 1.0);
-                    }
-                }
-            }
-        }
+        Kind::Guardian(t) => t.tick(e, level, fx),
+        Kind::Wither(_) => {}
         Kind::FollowParent {
             parent,
             delay,
@@ -2349,7 +2400,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             let Some(p) = level.entity(pid) else {
                 return;
             };
-            if e.m().x.fly_mode != 0 {
+            if e.m().x.steers() {
                 go(e, level, p.pos, *speed);
             } else {
                 nav::head_for(e, level, p.pos, Some(p.id), *speed);

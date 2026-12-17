@@ -53,9 +53,9 @@ fn burning(e: &crate::game::GameEntity) -> bool {
     let left = match (e.mob(), e.player()) {
         (Some(m), _) => m.x.fire_ticks,
         (_, Some(p)) => p.survival.fire_ticks,
-        _ => e.stand_fire().unwrap_or(0),
+        _ => e.stand_fire().or(e.burn_ticks()).unwrap_or(0),
     };
-    left > 0 && !e.kind.fire_immune
+    left > 0 && !e.fireproof()
 }
 
 impl Game {
@@ -87,7 +87,7 @@ impl Game {
         // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
-            if e.dim != active {
+            if e.dim != active || !e.feels_blocks() {
                 return None;
             }
             let s = world.entities().published(id)?.read();
@@ -303,8 +303,12 @@ impl Game {
                             let by = magnetite_entity::entity_events::Burner::Block(pos);
                             e.combust_mob(ticks, by);
                         }
-                    } else if kettle && let Some(e) = self.entities.get_mut(id) {
-                        crate::survival::hazards::touch_lava(e, pos);
+                    } else if let Some(e) = self.entities.get_mut(id) {
+                        if kettle {
+                            crate::survival::hazards::touch_lava(e, pos);
+                        }
+                        let by = magnetite_entity::entity_events::Burner::Block(pos);
+                        e.combust_thing(ticks, by, lava);
                     }
                 }
                 Action::PutOut { id } => {
@@ -325,3 +329,7 @@ impl Game {
 #[cfg(test)]
 #[path = "block_effects_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "item_fire_tests.rs"]
+mod item_fire_tests;

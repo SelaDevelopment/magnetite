@@ -3,6 +3,7 @@
 use super::goals::{light_here, reduced};
 use crate::entity::{Effect, Entity, Fights, Level, NearEntity, NearPlayer, kind_name};
 use crate::entity_events::reason;
+use crate::ext::in_entity_tag;
 use crate::math::{Aabb, Vec3};
 use magnetite_data::entity_data as ed;
 use magnetite_data::entity_facts;
@@ -40,6 +41,8 @@ pub(crate) enum Prey {
     Swimmer,
     /// Whatever a zoglin tramples.
     Rage,
+    /// Everything alive but the friends of a wither.
+    WitherFoe,
 }
 
 /// Iron golems.
@@ -52,7 +55,7 @@ impl Prey {
     fn takes_players(self) -> bool {
         matches!(
             self,
-            Prey::Player | Prey::Anyone | Prey::Swimmer | Prey::Rage
+            Prey::Player | Prey::Anyone | Prey::Swimmer | Prey::Rage | Prey::WitherFoe
         )
     }
 
@@ -72,6 +75,9 @@ impl Prey {
                 entity_facts::of(n.kind).enemy && (creepers || name != "minecraft:creeper")
             }
             Prey::Anyone => attackable_kind(n.kind),
+            Prey::WitherFoe => {
+                attackable_kind(n.kind) && !in_entity_tag(n.kind, "minecraft:wither_friends")
+            }
             Prey::Rage => {
                 attackable_kind(n.kind) && !matches!(name, "minecraft:zoglin" | "minecraft:creeper")
             }
@@ -137,6 +143,11 @@ impl Hunt {
             unseen: 0,
             found: None,
         }
+    }
+
+    /// True when it hunts fish.
+    pub(crate) fn wants_fish(&self) -> bool {
+        matches!(self.prey, Prey::Kinds(k) if k.contains(&"minecraft:cod"))
     }
 
     pub(crate) fn when(mut self, when: When) -> Self {
@@ -235,6 +246,8 @@ pub(crate) enum Side {
     Trader,
     /// Against the target of its summoner.
     Summoner,
+    /// Against the attacker of someone a fox trusts.
+    Trusted,
 }
 
 impl TargetGoal {
@@ -278,6 +291,7 @@ impl TargetGoal {
                 Side::Attack => "owner_hurt",
                 Side::Trader => "trader_llama_defend_wandering_trader",
                 Side::Summoner => "vex_copy_owner",
+                Side::Trusted => "fox_defend_trusted",
             },
             TargetGoal::Village { .. } => "iron_golem_defend_village",
             TargetGoal::Dive { .. } => "phantom_attack_player",
@@ -294,6 +308,7 @@ impl TargetGoal {
                 Side::Attack => "OwnerHurtTargetGoal",
                 Side::Trader => "TraderLlamaDefendWanderingTraderGoal",
                 Side::Summoner => "VexCopyOwnerTargetGoal",
+                Side::Trusted => "DefendTrustedTargetGoal",
             },
             TargetGoal::Village { .. } => "DefendVillageTargetGoal",
             TargetGoal::Dive { .. } => "PhantomAttackPlayerTargetGoal",
@@ -455,6 +470,25 @@ fn nearest<P>(e: &mut Entity<P>, level: &impl Level, prey: Prey, reach: f64) -> 
         .map(|n| n.id)
 }
 
+/// What a side head of a wither may pick.
+pub(super) fn head_prey<P>(e: &Entity<P>, level: &impl Level, range: f64) -> Vec<i32> {
+    let area = e.bbox().inflate(range, 8.0, range);
+    let mut near = Vec::new();
+    level.entities_near(&area, &mut near);
+    near.into_iter()
+        .filter(|n| {
+            n.id != e.id
+                && n.alive
+                && Prey::WitherFoe.matches(e, n, level)
+                && n.bbox().intersects(&area)
+                && in_range(e, level, n, range)
+                && sees(e, level, &as_target(n))
+                && may_fight(e, level, n.id)
+        })
+        .map(|n| n.id)
+        .collect()
+}
+
 // True when a cub of the same type is around.
 fn young_near<P>(e: &Entity<P>, level: &impl Level) -> bool {
     let area = e.bbox().inflate(8.0, 4.0, 8.0);
@@ -536,6 +570,9 @@ fn owner_fight<P>(side: Side, e: &mut Entity<P>, level: &impl Level) -> Option<(
         let id = e.leash?;
         let trader = level.kind_of(id).map(kind_name) == Some("minecraft:wandering_trader");
         Some(id).filter(|_| trader)?
+    } else if side == Side::Trusted {
+        let mut friends = e.fox_friends();
+        friends.find_map(|u| level.find_uuid(e.pos, u))?
     } else {
         let m = e.m();
         m.x.owner.filter(|_| !m.x.sitting)?
@@ -551,7 +588,7 @@ fn owner_fight<P>(side: Side, e: &mut Entity<P>, level: &impl Level) -> Option<(
             }
             f.hurt_by.filter(|h| fresh(h.1))?
         }
-        Side::Trader => f.hurt_by.filter(|h| fresh(h.1))?,
+        Side::Trader | Side::Trusted => f.hurt_by.filter(|h| fresh(h.1))?,
         Side::Attack => f.victim?,
         Side::Summoner => (f.target?, 0),
     };
@@ -623,9 +660,20 @@ pub(crate) fn can_use<P>(g: &mut TargetGoal, e: &mut Entity<P>, level: &impl Lev
             timestamp,
             found,
         } => {
+            let trusted = *side == Side::Trusted;
+            if trusted && e.rng.next_int(reduced(10)) != 0 {
+                return false;
+            }
             let Some((lead, id, at)) = owner_fight(*side, e, level) else {
                 return false;
             };
+            // Foxes leave those alone that never hurt anyone.
+            if trusted
+                && (level.fights(id).is_none_or(|f| f.victim.is_none())
+                    || level.uuid_of(id).is_some_and(|u| e.fox_trusts(u)))
+            {
+                return false;
+            }
             *found = Some(id);
             if *side == Side::Summoner {
                 return living(level, id).is_some() && !level.spectator(id);
@@ -633,7 +681,7 @@ pub(crate) fn can_use<P>(g: &mut TargetGoal, e: &mut Entity<P>, level: &impl Lev
             at != *timestamp
                 && may_fight(e, level, id)
                 && living(level, id).is_some_and(|t| sees(e, level, &t))
-                && (*side == Side::Trader || e.wants_to_attack(level, id, lead))
+                && (trusted || *side == Side::Trader || e.wants_to_attack(level, id, lead))
         }
         TargetGoal::Village { found } => {
             *found = hated_player(e, level);
@@ -761,8 +809,12 @@ pub(crate) fn start<P>(
             let why = match side {
                 Side::Defend | Side::Trader => reason::TARGET_ATTACKED_OWNER,
                 Side::Attack | Side::Summoner => reason::OWNER_ATTACKED_TARGET,
+                Side::Trusted => crate::entity_events::closest(level, id),
             };
             e.set_target(level, Some(id), why);
+            if *side == Side::Trusted && e.m().x.target == Some(id) {
+                e.fox_defend(fx);
+            }
         }
         TargetGoal::Village { found } => {
             if found.is_some() {

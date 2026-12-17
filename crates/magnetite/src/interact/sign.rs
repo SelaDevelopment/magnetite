@@ -2,7 +2,8 @@
 
 use super::player::{self, bpos, me, pos_of};
 use crate::packets::PlayerCtx;
-use magnetite_block::blocks::{sign_clicks, sign_editable};
+pub(crate) use magnetite_block::blocks::SIGN_EDITOR as EDITOR;
+use magnetite_block::blocks::{EDIT_RANGE, sign_clicks, sign_editable};
 use magnetite_block::{Level, Pos};
 use magnetite_command::GameMode;
 use magnetite_data::block_data;
@@ -11,12 +12,6 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{OpenSignEditor, SignUpdate, SystemChat};
 use magnetite_text::{Component, NamedColor};
-
-/// How far from a sign its editor may stand.
-const EDIT_RANGE: f64 = 8.5;
-
-/// The player who edits a sign.
-pub(crate) const EDITOR: &str = "mm_editor";
 
 // The block entity data of a sign.
 fn data_of(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> Option<Compound> {

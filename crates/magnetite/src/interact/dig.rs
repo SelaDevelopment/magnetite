@@ -8,7 +8,7 @@ use crate::packets::PlayerCtx;
 use magnetite_block::items::stack;
 use magnetite_block::loot::{LootParams, block_xp, drops_with, pop_xp};
 use magnetite_block::state::{block_id, is_air, name};
-use magnetite_block::{Dir, Level, Pos, behaviour, flags, set_block};
+use magnetite_block::{BeesOut, Dir, Level, Pos, behaviour, flags, set_block};
 use magnetite_command::GameMode;
 use magnetite_data::block_data;
 use magnetite_data::blocks::{Fluid, fluid};
@@ -424,10 +424,15 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let mut break_event: Option<u32> = None;
     // Java BlockBreakEvent verdict.
     let (mut plugin_drops, mut plugin_xp) = (true, None);
+    // Swords and the like break nothing in creative mode unless a plugin lets them.
+    let mut spared = m.creative() && stack::tool(&held).is_some_and(|t| !t.creative_destroy);
     if crate::plugin_events::listening(magnetite_jvm::events::BLOCK_BREAK) {
         let (state, xp) = {
             let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
             let state = level.block(pos);
+            if restricted(&m, &held, state, level.block_entity(pos)) {
+                return false;
+            }
             let pays = !m.creative() && correct_tool(&held, state);
             let xp = if pays {
                 block_xp(&mut level, state, &held)
@@ -443,12 +448,14 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
                     .int(pos[1])
                     .int(pos[2])
                     .int(state as i32)
-                    .int(xp);
+                    .int(xp)
+                    .int(i32::from(spared));
             })
         {
             if v.cancelled() {
                 return false;
             }
+            spared = false;
             let mut r = v.reader();
             plugin_drops = r.int().is_none_or(|d| d != 0);
             plugin_xp = r.int();
@@ -469,10 +476,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         if is_air(state) {
             return false;
         }
-        if let Some(t) = stack::tool(&held)
-            && !t.creative_destroy
-            && m.creative()
-        {
+        if spared {
             return false;
         }
         if crate::gm_blocks::denied(ctx.shared, ctx.player, state) {
@@ -495,6 +499,12 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             m.id,
             m.creative() || !correct_tool(&held, state),
         );
+        // Piglins mind this even when they do not see it.
+        if magnetite_block::ticking::in_tag(state, "minecraft:guarded_by_piglins") {
+            let (player, seen) = (m.id, false);
+            let op = magnetite_entity::GameOp::Robbery { player, seen };
+            ctx.out.effects.push(Effect::Game(op));
+        }
         magnetite_block::game_event(
             &mut level,
             magnetite_block::GameEvent::BlockDestroy,
@@ -528,8 +538,18 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             );
         }
         if changed && matches!(name(state), "minecraft:beehive" | "minecraft:bee_nest") {
+            let keeps = stack::has_enchant_tag(&held, "minecraft:prevents_bee_spawns_when_mining");
+            if let Some(hive) = be.as_ref().filter(|_| !keeps) {
+                let broken = BeesOut::Broken {
+                    player: Some(m.id),
+                    state,
+                    data: hive.data.clone(),
+                };
+                level.release_bees(pos, broken);
+            }
+            // Bees that left do not count.
             let bees = match be.as_ref().and_then(|b| b.data.get("bees")) {
-                Some(magnetite_nbt::Tag::List(l)) => l.len(),
+                Some(magnetite_nbt::Tag::List(l)) if keeps => l.len(),
                 _ => 0,
             };
             let at = player::center(pos);

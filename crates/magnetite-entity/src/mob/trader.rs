@@ -173,8 +173,28 @@ impl<P> Entity<P> {
         true
     }
 
+    /// Starts using the item in the main hand.
+    pub(crate) fn start_using(&mut self, fx: &mut Vec<Effect>) {
+        if self.show_using(true) {
+            self.game_event(GameEvent::ItemInteractStart, fx);
+        }
+    }
+
+    /// Stops using the item in the main hand.
+    pub(crate) fn stop_using(&mut self, fx: &mut Vec<Effect>) {
+        if self.show_using(false) {
+            self.game_event(GameEvent::ItemInteractFinish, fx);
+        }
+    }
+
     fn trader_state(&mut self) -> Option<&mut super::villager::Trading> {
         self.mob_mut()?.x.trading.as_deref_mut()
+    }
+
+    // True when a plugin keeps the trader from a drink.
+    fn refuses_drink(&mut self, milk: bool) -> bool {
+        self.trader_state()
+            .is_some_and(|t| t.refuses[usize::from(milk)])
     }
 
     // Puts a drink in hand and starts drinking it.
@@ -194,9 +214,7 @@ impl<P> Entity<P> {
         if let Some(t) = self.trader_state() {
             t.using = 0;
         }
-        if self.show_using(false) {
-            self.game_event(GameEvent::ItemInteractFinish, fx);
-        }
+        self.stop_using(fx);
     }
 
     // The gulp of a drink.
@@ -474,16 +492,18 @@ impl<P> Entity<P> {
             .or_else(|| self.trader_spot(level, 5, 4))
     }
 
-    /// Water close to a burning mob.
+    /// Water close to a burning mob or a scared turtle.
     pub(super) fn water_to_douse(&mut self, level: &impl Level) -> Option<Vec3> {
-        if self.m().x.fire_ticks <= 0 {
+        let turtle = self.m().x.name == "turtle";
+        if !turtle && self.m().x.fire_ticks <= 0 {
             return None;
         }
+        let far = if turtle { 7 } else { 5 };
         let me = self.my_block();
         if super::nav::blocked(level.block(me[0], me[1], me[2])) {
             return None;
         }
-        by_manhattan(me, 5, 1, 5)
+        by_manhattan(me, far, 1, far)
             .into_iter()
             .find(|p| fluid(level.block(p[0], p[1], p[2])) == Fluid::Water)
             .map(|w| Vec3::new(f64::from(w[0]), f64::from(w[1]), f64::from(w[2])))
@@ -537,6 +557,7 @@ impl<P> Entity<P> {
 // The goal can start.
 pub(crate) fn can_use<P>(g: &mut TraderGoal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
+        TraderGoal::Drink { milk } if e.refuses_drink(*milk) => false,
         TraderGoal::Drink { milk: true } => e.bright_outside(level) && e.invisible(),
         TraderGoal::Drink { milk: false } => e.dark_outside(level) && !e.invisible(),
         TraderGoal::Trade => e.trade_holds(level),

@@ -480,11 +480,11 @@ fn hinge(level: &dyn Level, ctx: &PlaceContext) -> &'static str {
 }
 
 impl Door {
-    fn set_open(level: &mut dyn Level, state: u32, pos: Pos, open: bool) {
+    fn set_open(level: &mut dyn Level, state: u32, pos: Pos, open: bool, by: Option<i32>) {
         if flag(state, "open") != open {
             set_block_flags(level, pos, with_flag(state, "open", open));
             play_varied(level, pos, &door_sound(state, open));
-            crate::game_event(level, open_event(open), pos, None, None);
+            crate::game_event(level, open_event(open), pos, by, None);
         }
     }
 }
@@ -637,7 +637,7 @@ pub fn wind_toggle(level: &mut dyn Level, pos: Pos) -> bool {
     let wind_opens = sound_set(s) != "iron";
     if is_door(s) {
         if prop(s, "half") == Some("lower") && wind_opens && !flag(s, "powered") {
-            Door::set_open(level, s, pos, !flag(s, "open"));
+            Door::set_open(level, s, pos, !flag(s, "open"), None);
         }
         return true;
     }
@@ -660,10 +660,10 @@ pub fn wind_toggle(level: &mut dyn Level, pos: Pos) -> bool {
     false
 }
 
-/// Sets a door open or closed from outside.
-pub fn set_door_open(level: &mut dyn Level, pos: Pos, open: bool) {
+/// A mob opens or closes a door.
+pub fn set_door_open(level: &mut dyn Level, pos: Pos, open: bool, by: i32) {
     let s = level.block(pos);
     if is_door(s) {
-        Door::set_open(level, s, pos, open);
+        Door::set_open(level, s, pos, open, Some(by));
     }
 }

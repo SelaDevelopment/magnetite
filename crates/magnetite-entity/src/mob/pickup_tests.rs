@@ -10,8 +10,10 @@ use crate::physics::tests::TestWorld;
 use magnetite_protocol::types::{ComponentValue, TypedComponent};
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
+use uuid::Uuid;
 
 pub(in crate::mob) const PLAYER: i32 = 9;
+pub(in crate::mob) const PLAYER_UUID: Uuid = Uuid::from_u128(9);
 
 /// A flat world with items on the floor and maybe a player.
 pub(in crate::mob) struct Floor {
@@ -72,6 +74,12 @@ impl Level for Floor {
                 out.push((*id, i.pos, i.stack.item));
             }
         }
+    }
+    fn uuid_of(&self, id: i32) -> Option<Uuid> {
+        self.player(id).map(|_| PLAYER_UUID)
+    }
+    fn find_uuid(&self, _: Vec3, uuid: Uuid) -> Option<i32> {
+        self.uuid_of(PLAYER).filter(|u| *u == uuid).map(|_| PLAYER)
     }
     fn item_stack(&self, id: i32) -> Option<ItemStack> {
         self.seen_item(id).map(|i| i.stack)

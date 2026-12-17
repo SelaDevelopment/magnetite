@@ -30,6 +30,11 @@ pub(crate) struct Navigation {
 }
 
 impl Navigation {
+    /// Speed on the path.
+    pub fn speed(&self) -> f64 {
+        self.speed
+    }
+
     /// Changes the speed on the path.
     pub fn set_speed(&mut self, speed: f64) {
         self.speed = speed;
@@ -148,6 +153,9 @@ pub(crate) fn is_leaves(state: u32) -> bool {
 
 fn passable_with(level: &impl BlockView, x: i32, y: i32, z: i32, moves: Moves) -> bool {
     let s = level.block(x, y, z);
+    if moves.lava && !blocked(s) {
+        return blocks::fluid(s) != Fluid::Water;
+    }
     if dangerous(s) {
         return false;
     }
@@ -165,8 +173,13 @@ fn standable_with(
     moves: Moves,
 ) -> bool {
     let below = level.block(x, y - 1, z);
-    let ground =
-        blocked(below) && !dangerous(below) || blocks::fluid(level.block(x, y, z)) == Fluid::Water;
+    let here = blocks::fluid(level.block(x, y, z));
+    let afloat = if moves.lava {
+        here == Fluid::Lava && blocks::fluid(level.block(x, y + 1, z)) != Fluid::Lava
+    } else {
+        here == Fluid::Water
+    };
+    let ground = blocked(below) && !dangerous(below) || afloat;
     ground && (0..height).all(|dy| passable_with(level, x, y + dy, z, moves))
 }
 
@@ -220,6 +233,8 @@ struct Moves {
     swim: bool,
     /// Through leaves that ravagers break.
     leaves: bool,
+    /// Over lava and through fire.
+    lava: bool,
     /// In every direction.
     space: Option<Space>,
 }
@@ -230,6 +245,7 @@ impl Moves {
             doors,
             swim: swims(e),
             leaves: e.kind.name == "minecraft:ravager",
+            lava: e.kind.name == "minecraft:strider",
             space: air_nav::space_of(e),
         }
     }
@@ -526,7 +542,7 @@ pub(crate) fn plan_for<P>(
     let height = tall(e);
     let start = start_node(e, level);
     let goal = block_at(target);
-    let range = e.m().follow_range;
+    let range = search_range(e);
     let doors = e.m().nav.opens_doors;
     let path = find_path(level, start, goal, height, range, Moves::of(e, doors));
     if path.len() <= 1 && path.first() == Some(&start) && start != goal {
@@ -544,6 +560,50 @@ pub(crate) fn follow_path<P>(e: &mut Entity<P>, path: Vec<[i32; 3]>, speed: f64)
     m.nav.index = 0;
     m.nav.speed = speed;
     m.nav.reset_timeout();
+}
+
+/// Plans a path close to a block. True when it gets there.
+pub(crate) fn plan_near<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    to: [i32; 3],
+    reach: i32,
+) -> Option<(Vec<[i32; 3]>, bool)> {
+    if crate::mob_hooks::pathfind(e, Vec3::from_array(to.map(f64::from)), None) {
+        return None;
+    }
+    let range = search_range(e);
+    let (path, hit) = plan_multi(e, level, &[to], range, reach);
+    Some((path, hit.is_some()))
+}
+
+/// Follows a path close to a block. True when it gets there.
+pub(crate) fn move_near<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    to: [i32; 3],
+    reach: i32,
+    speed: f64,
+) -> bool {
+    let Some((path, there)) = plan_near(e, level, to, reach) else {
+        e.m().nav.stop();
+        return false;
+    };
+    follow_path(e, path, speed);
+    e.m().nav.wanted = Some(to);
+    there
+}
+
+// How far a mob looks for a way.
+fn search_range<P>(e: &mut Entity<P>) -> f64 {
+    let range = e.m().follow_range;
+    // Bees find their way back over a long distance.
+    let least = if e.kind.name == "minecraft:bee" {
+        48.0
+    } else {
+        0.0
+    };
+    range.max(least)
 }
 
 /// Plans a path to a position and starts following it.
@@ -766,6 +826,7 @@ pub(crate) fn random_pos<P>(
     land: bool,
 ) -> Option<Vec3> {
     let mut best: Option<([i32; 3], f64)> = None;
+    let walks_lava = Moves::of(e, false).lava;
     for _ in 0..10 {
         let dx = e.rng.next_int(2 * h + 1) - h;
         let dy = e.rng.next_int(2 * v + 1) - v;
@@ -779,7 +840,8 @@ pub(crate) fn random_pos<P>(
         if p[1] < min_y || p[1] > max_y {
             continue;
         }
-        if !blocks::is_solid_render(level.block(p[0], p[1] - 1, p[2])) {
+        let lava = walks_lava && blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Lava;
+        if !lava && !blocks::is_solid_render(level.block(p[0], p[1] - 1, p[2])) {
             continue;
         }
         if land {
@@ -787,15 +849,11 @@ pub(crate) fn random_pos<P>(
                 p[1] += 1;
             }
         }
-        if has_malus(level, p) {
+        if !lava && has_malus(level, p) {
             continue;
         }
-        // Animals prefer grass.
-        let below = level.block(p[0], p[1] - 1, p[2]);
-        let grass =
-            blocks::block_of_state(below).is_some_and(|b| b.name == "minecraft:grass_block");
-        let w = if grass { 10.0 } else { 0.0 };
-        if best.is_none_or(|(_, bw)| w > bw) {
+        let w = super::random_pos::walk_value(e, level, p);
+        if w > best.map_or(f64::NEG_INFINITY, |b| b.1) {
             best = Some((p, w));
         }
     }

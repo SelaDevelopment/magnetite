@@ -10,7 +10,9 @@ pub enum Primer {
     Fire,
     Redstone,
     Player(i32),
-    Explosion(Option<i32>),
+    Explosion(i32),
+    /// A blast without an entity and the block at its center.
+    Blast(Pos),
     /// The entity is the shooter.
     Projectile(Option<i32>),
     /// A player broke an unstable block.
@@ -25,7 +27,7 @@ impl Primer {
             Self::Fire => "FIRE",
             Self::Redstone => "REDSTONE",
             Self::Player(_) => "PLAYER",
-            Self::Explosion(_) => "EXPLOSION",
+            Self::Explosion(_) | Self::Blast(_) => "EXPLOSION",
             Self::Projectile(_) => "PROJECTILE",
             Self::Break(_) => "BLOCK_BREAK",
             Self::Dispenser(_) => "DISPENSER",
@@ -34,9 +36,9 @@ impl Primer {
 
     fn by(self) -> Option<i32> {
         match self {
-            Self::Player(id) | Self::Break(id) => Some(id),
-            Self::Explosion(id) | Self::Projectile(id) => id,
-            Self::Fire | Self::Redstone | Self::Dispenser(_) => None,
+            Self::Player(id) | Self::Break(id) | Self::Explosion(id) => Some(id),
+            Self::Projectile(id) => id,
+            Self::Fire | Self::Redstone | Self::Dispenser(_) | Self::Blast(_) => None,
         }
     }
 }
@@ -115,7 +117,7 @@ pub fn tnt_prime(pos: Pos, primer: Primer) -> bool {
     hooks::cancelled(ids::TNT_PRIME, |p| {
         p.pos(pos).str(primer.name()).int(who(primer.by()));
         match primer {
-            Primer::Dispenser(from) => p.int(1).pos(from),
+            Primer::Dispenser(from) | Primer::Blast(from) => p.int(1).pos(from),
             _ => p.int(0),
         };
     })

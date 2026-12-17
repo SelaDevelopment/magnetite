@@ -4,10 +4,12 @@ import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import dev.magnetite.bridge.Wire;
 import io.papermc.paper.connection.PlayerConfigurationConnection;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.dialog.DialogLike;
 import net.kyori.adventure.resource.ResourcePackRequest;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
@@ -25,6 +27,7 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
     private static final int MESSAGE = 5;
     private static final int RESET_CHAT = 6;
     private static final int RETURN = 7;
+    private static final int DIALOG = 8;
 
     private static final int MAX_COOKIE = 5120;
 
@@ -33,11 +36,20 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
             (kind, record) -> order(UI, new Wire.Writer().i32(kind).bytes(record)));
     private volatile String brand;
     private volatile Map<ClientOption<?>, Object> options;
+    private volatile Set<String> channels = Set.of();
 
     private ConfiguringConnection(Caller caller, String brand, Map<ClientOption<?>, Object> options) {
         super(caller);
         this.brand = brand;
         this.options = options;
+    }
+
+    /** Takes the clicks on custom actions before the join. */
+    @FunctionalInterface
+    public interface Clicks {
+
+        /** Handles one click with its payload as text and as bytes. */
+        void click(ConfiguringConnection connection, String name, @Nullable String snbt, byte @Nullable [] nbt);
     }
 
     /** Reads a connection that is being configured. */
@@ -46,12 +58,16 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
         String brand = in.text();
         Map<ClientOption<?>, Object> options = ClientOptions.all(in.text(), in.i32(), in.i32(), in.i32() != 0,
                 in.i32(), in.i32(), in.i32() != 0, in.i32() != 0, in.i32());
-        if (of(caller.id()) instanceof ConfiguringConnection now) {
-            now.brand = brand;
-            now.options = options;
-            return now;
+        Set<String> channels = new HashSet<>();
+        for (int left = in.i32(); left > 0; left--) {
+            channels.add(in.text());
         }
-        return begin(new ConfiguringConnection(caller, brand, options));
+        ConfiguringConnection now = of(caller.id()) instanceof ConfiguringConnection known ? known
+                : begin(new ConfiguringConnection(caller, brand, options));
+        now.brand = brand;
+        now.options = options;
+        now.channels = Set.copyOf(channels);
+        return now;
     }
 
     @Override
@@ -120,14 +136,23 @@ public final class ConfiguringConnection extends PendingConnection implements Pl
         order(MESSAGE, new Wire.Writer().text(channel).bytes(message));
     }
 
-    /** Returns no channels. */
     @Override
     public Set<String> getListeningPluginChannels() {
-        return Set.of();
+        return channels;
     }
 
     /** What Adventure can show before the join. */
     private final class PackAudience implements Audience {
+
+        @Override
+        public void showDialog(DialogLike dialog) {
+            order(DIALOG, PlayerApi.dialogRecord(dialog));
+        }
+
+        @Override
+        public void closeDialog() {
+            order(DIALOG, new Wire.Writer().i32(0));
+        }
 
         @Override
         public void sendResourcePacks(ResourcePackRequest request) {

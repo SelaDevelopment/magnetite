@@ -181,17 +181,11 @@ final class BlockHooks {
         Entity by = in.byId(in.i32());
         Block source = in.flag() ? in.block() : null;
         TNTPrimeEvent event = Hooks.call(in, new TNTPrimeEvent(tnt, cause, by, source));
-        var reason = switch (cause) {
-            case FIRE -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE;
-            case REDSTONE -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.REDSTONE;
-            case EXPLOSION -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.EXPLOSION;
-            case PROJECTILE -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.PROJECTILE;
-            case PLAYER, DISPENSER -> com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.ITEM;
-            case BLOCK_BREAK -> null;
-        };
-        if (event.isCancelled() || reason == null) {
+        // Paper sends its own older event for fire only.
+        if (event.isCancelled() || cause != TNTPrimeEvent.PrimeCause.FIRE) {
             return EventIn.result(event.isCancelled()).toBytes();
         }
+        var reason = com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE;
         var paper = Hooks.call(in, new com.destroystokyo.paper.event.block.TNTPrimeEvent(tnt, reason, by));
         return EventIn.result(paper.isCancelled()).toBytes();
     }

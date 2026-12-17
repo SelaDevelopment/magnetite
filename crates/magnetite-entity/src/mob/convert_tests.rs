@@ -318,7 +318,7 @@ fn lightning_changes_mooshrooms_once_per_bolt_and_charges_creepers() {
     cow.mooshroom_struck(uuid::Uuid::from_u64_pair(7, 10), &mut fx);
     assert_eq!(cow.meta.get(color), Some(&MetaValue::Int(0)));
     let mut creeper = mob("creeper");
-    creeper.charge_creeper(-1);
+    creeper.charge_creeper((-1, [0.0; 3]));
     assert!(creeper.mob().unwrap().x.powered);
     // The bolt asks the game for the reactions.
     let bolt =

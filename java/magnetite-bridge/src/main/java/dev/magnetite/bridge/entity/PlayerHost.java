@@ -154,6 +154,8 @@ public final class PlayerHost {
     public static final long WON_GAME = 1L << 26;
     /** The pose stays until a plugin changes it. */
     public static final long FIXED_POSE = 1L << 27;
+    /** Counts as asleep while somebody else sleeps. */
+    public static final long SLEEP_IGNORED = 1L << 28;
 
     static final int READ = 0;
     static final int WRITE = 1;
@@ -224,6 +226,8 @@ public final class PlayerHost {
     public static final int ACT_RESET_FLY = 22;
     /** Player action. */
     public static final int ACT_RESPAWN = 23;
+    /** Sends the open menu to the client again. */
+    public static final int ACT_REFRESH_MENU = 24;
 
     static final int C_SIGN = 0;
     static final int C_BLOCK_DAMAGE = 1;
@@ -246,6 +250,8 @@ public final class PlayerHost {
     static final int C_LEVEL_EVENT = 18;
     static final int C_DIALOG = 19;
     static final int C_DELETE_MESSAGE = 20;
+    static final int C_BORDER = 21;
+    static final int C_COMPASS = 22;
 
     private PlayerHost() {
     }

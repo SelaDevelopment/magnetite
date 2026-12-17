@@ -2,13 +2,14 @@
 
 use crate::Gone;
 use crate::drop_rules::{entity_drops, mob_griefing};
-use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::ext::{Ext, make};
+use crate::gameevent::{Emission, GameEvent, Source};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::vehicle_events::{FrameChange, Ref, frame_change};
 use magnetite_data::blocks;
-use magnetite_protocol::types::{Holder, ItemStack, MetaValue};
+use magnetite_protocol::types::{ComponentValue, Holder, ItemStack, MetaValue};
 use std::convert::Infallible;
 
 const DIRECTION: u8 = 8;
@@ -311,7 +312,7 @@ impl<P> Entity<P> {
         if let Some(stack) = stack.filter(|s| !s.is_empty()) {
             let drop =
                 crate::item::new_item(0, at, stack, None, 10, Rng::new(self.age as u64 + 11));
-            fx.push(Effect::Spawn(Box::new(drop)));
+            self.drop_by(drop, fx);
         }
     }
 
@@ -337,6 +338,8 @@ impl<P> Entity<P> {
             && (!self.hanging_survives_frame(view, f) || crowded)
             && !self.kept_by_plugins(view, f.block)
         {
+            self.unframe(f, false, fx);
+            self.frame_changed(None, fx);
             self.break_frame(f, entity_drops(), Gone::Drop, fx);
         }
     }
@@ -420,7 +423,7 @@ impl<P> Entity<P> {
         if entity_drops() {
             self.play_hanging_sound("minecraft:entity.painting.break", fx);
         }
-        self.discard(why, fx);
+        self.end_by(why, fx);
     }
 
     /// Breaks a fixture that something moves. True for a fixture.
@@ -443,17 +446,33 @@ impl<P> Entity<P> {
                 return;
             }
             match x {
-                Ext::Frame(f) => e.break_frame(f, entity_drops(), Gone::Death, fx),
+                Ext::Frame(f) => {
+                    e.unframe(f, false, fx);
+                    e.frame_changed(None, fx);
+                    e.break_frame(f, entity_drops(), Gone::Death, fx);
+                }
                 Ext::Painting(_) => e.break_painting(entity_drops(), Gone::Death, fx),
-                _ => e.discard(Gone::Death, fx),
+                _ => e.end_by(Gone::Death, fx),
             }
         });
         true
     }
 
-    // True when a mob may not break fixtures.
-    fn spared(src: &DamageSource) -> bool {
+    /// True when a mob may not break fixtures and items.
+    pub(crate) fn spared(src: &DamageSource) -> bool {
         src.attacker.is_some() && !src.by_player && !mob_griefing()
+    }
+
+    /// The marker of a framed map leaves the map. It stays when a culprit leaves no drops.
+    pub(crate) fn unframe(&self, f: &FrameData, culprit: bool, fx: &mut Vec<Effect>) {
+        let map = match crate::item_info::component(&f.item, "minecraft:map_id") {
+            Some(ComponentValue::VarInt(id)) => *id,
+            _ => return,
+        };
+        if !culprit || entity_drops() {
+            let (frame, block) = (self.id, f.block);
+            fx.push(Effect::Game(GameOp::Unframe { map, frame, block }));
+        }
     }
 
     // Removes the frame.
@@ -471,7 +490,13 @@ impl<P> Entity<P> {
             self.drop_at_face("", Some(item), fx);
         }
         self.play_hanging_sound("minecraft:entity.item_frame.break", fx);
-        self.discard(why, fx);
+        self.end_by(why, fx);
+    }
+
+    // Tells game event listeners who changed the frame.
+    fn frame_changed(&self, by: Option<i32>, fx: &mut Vec<Effect>) {
+        let e = Emission::new(GameEvent::BlockChange, self.pos.to_array());
+        fx.push(Effect::GameEvent(Box::new(e.by(by.map(Source::by_id)))));
     }
 
     fn play_hanging_sound(&mut self, name: &str, fx: &mut Vec<Effect>) {
@@ -505,17 +530,21 @@ impl<P> Entity<P> {
                     None => return true,
                 }
             }
+            self.unframe(f, src.attacker.is_some(), fx);
             f.item = ItemStack::empty();
             self.set_frame_meta(f);
             if drops && !item.is_empty() && self.rng.next_float() < f.drop_chance {
                 self.drop_at_face("", Some(item), fx);
             }
+            self.frame_changed(src.attacker, fx);
             self.play_hanging_sound("minecraft:entity.item_frame.remove_item", fx);
             return true;
         }
         if crate::vehicle_events::hanging_hurt(Ref::of(self), src) {
             return true;
         }
+        self.unframe(f, src.attacker.is_some(), fx);
+        self.frame_changed(src.attacker, fx);
         self.break_frame(f, drops, Gone::Death, fx);
         true
     }
@@ -530,7 +559,7 @@ impl<P> Entity<P> {
         if matches!(self.ext(), Some(Ext::Painting(_))) {
             self.break_painting(entity_drops() && !src.creative, Gone::Death, fx);
         } else {
-            self.discard(Gone::Death, fx);
+            self.end_by(Gone::Death, fx);
         }
         true
     }
@@ -652,6 +681,7 @@ impl<P> Entity<P> {
                 one.count = one.count.min(1);
                 f.item = one;
                 e.set_frame_meta(f);
+                e.frame_changed(Some(player), fx);
                 e.play_hanging_sound(
                     if f.glow {
                         "minecraft:entity.glow_item_frame.add_item"
@@ -670,6 +700,7 @@ impl<P> Entity<P> {
                 f.item = item;
                 f.rotation = (f.rotation + 1) % 8;
                 e.set_frame_meta(f);
+                e.frame_changed(Some(player), fx);
                 e.play_hanging_sound(
                     if f.glow {
                         "minecraft:entity.glow_item_frame.rotate_item"

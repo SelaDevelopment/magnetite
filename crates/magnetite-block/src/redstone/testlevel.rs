@@ -59,7 +59,7 @@ pub struct TestLevel {
     /// Dimension name.
     pub dim: Option<&'static str>,
     /// Hives whose bees were let out.
-    pub bee_releases: Vec<(Pos, Option<i32>)>,
+    pub bee_releases: Vec<(Pos, crate::level::BeesOut)>,
     /// Neighbor update chain limit.
     pub neighbor_limit: Option<i32>,
     /// First skipped positions of chains that hit the limit.
@@ -308,8 +308,8 @@ impl Level for TestLevel {
             .unwrap_or_else(|| crate::level::default_rule(name))
     }
 
-    fn release_bees(&mut self, pos: Pos, player: Option<i32>) {
-        self.bee_releases.push((pos, player));
+    fn release_bees(&mut self, pos: Pos, out: crate::level::BeesOut) {
+        self.bee_releases.push((pos, out));
     }
 
     fn piston_push(&mut self, push: crate::level::PistonPush) {

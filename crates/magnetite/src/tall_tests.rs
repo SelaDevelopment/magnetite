@@ -24,13 +24,11 @@ fn pack_world(s: &mut TestServer, key: &str, min_y: i32, height: i32) -> u8 {
     def.key = key.into();
     def.name = key.replace(':', "_");
     def.source = Source::Pack;
-    def.generator = Gen::Flat {
-        layers: vec![
-            ("minecraft:bedrock".into(), 1),
-            ("minecraft:stone".into(), 20),
-        ],
-        biome: "minecraft:plains".into(),
-    };
+    let layers = vec![
+        ("minecraft:bedrock".into(), 1),
+        ("minecraft:stone".into(), 20),
+    ];
+    def.generator = Gen::Flat(Flat::plain(layers, "plains"));
     s.game.worlds.insert(def);
     id
 }

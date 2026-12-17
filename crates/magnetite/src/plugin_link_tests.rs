@@ -271,6 +271,35 @@ fn maps_in_item_frames_list_their_tracking_players() {
 }
 
 #[test]
+fn the_marker_of_a_framed_map_leaves_with_the_frame() {
+    let mut s = TestServer::new("link-unframe");
+    s.join(0, 1, false);
+    s.tick();
+    let pos = s.game.entities.get(ids(&s)[0]).expect("player").pos;
+    let block = [pos.x.floor() as i32, pos.y.floor() as i32, 0];
+    let dim = "minecraft:overworld";
+    let map = s.game.maps.lock().create(pos.x, 0.0, 0, true, true, dim);
+    let id = crate::maps::map_id(&map).expect("a map id");
+    let markers = |s: &TestServer| s.game.maps.lock().get(id).expect("a map").framed();
+    for killed in [false, true] {
+        let mut frame = magnetite_entity::spawned::<crate::game::PlayerSim>(
+            magnetite_entity::new_frame(0, false, block, 1, magnetite_entity::entity_rng()),
+        );
+        frame.set_frame_item(map.clone(), false, &mut Vec::new());
+        let frame = s.game.add_entity(frame);
+        (0..20).for_each(|_| s.tick());
+        assert_eq!(markers(&s), (1, 1));
+        if killed {
+            s.game.kill(frame);
+        } else {
+            let hit = magnetite_entity::DamageSource::named("cactus");
+            s.game.hurt_entity_hit(frame, hit, 1.0);
+        }
+        assert_eq!(markers(&s), (0, 0));
+    }
+}
+
+#[test]
 fn menus_a_plugin_runs_use_its_window_and_keep_their_items() {
     for keeps in [true, false] {
         let mut s = TestServer::new(if keeps { "link-run-keep" } else { "link-run" });

@@ -124,6 +124,28 @@ fn a_player_lies_down_at_night_and_gets_up_beside_the_bed() {
 }
 
 #[test]
+fn plugins_hear_of_the_turn_beside_the_bed() {
+    use crate::plugin_events::{cause, fake};
+    use magnetite_jvm::events::TELEPORT;
+    let (mut s, ids, head) = world("turn", 1);
+    click(&mut s, ids[0], head);
+    let causes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = causes.clone();
+    fake::answer(TELEPORT, move |p| {
+        let mut r = magnetite_jvm::wire::WireReader::new(p);
+        r.int();
+        seen.borrow_mut().push(r.int());
+        vec![0]
+    });
+    let e = s.game.entities.get_mut(ids[0]).expect("player");
+    e.yaw = 13.0;
+    wake_up(&mut s.game, ids[0]);
+    fake::forget();
+    assert_eq!(causes.take(), [Some(cause::EXIT_BED)]);
+    assert_ne!(s.game.ent(ids[0]).expect("player").yaw, 13.0);
+}
+
+#[test]
 fn the_night_is_over_after_a_hundred_ticks_in_bed() {
     let (mut s, ids, head) = world("skip", 1);
     click(&mut s, ids[0], head);

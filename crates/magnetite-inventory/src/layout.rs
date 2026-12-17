@@ -5,6 +5,7 @@ use crate::menu::{Event, Kind, Loc, Menu, OFFHAND, Role, Slot, WorkstationState}
 use crate::recipe::{Cook, Grid, Recipe, recipes};
 use crate::stack::{self, in_tag, is};
 use crate::workstations;
+use magnetite_entity::item_info;
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 
@@ -168,25 +169,13 @@ pub fn new_menu(id: i32, kind: Kind, title: Component) -> Menu {
 
 // True when an item is worn in a mount slot by the mount type.
 fn mount_fits(m: &Menu, s: &ItemStack, slot: &str) -> bool {
-    let Some(v) = magnetite_data::item_components::by_id(s.item, "minecraft:equippable") else {
-        return false;
-    };
-    if v.get("slot").and_then(|x| x.as_str()) != Some(slot) {
-        return false;
-    }
-    let kind = m.x.mount.kind;
-    let name = magnetite_data::entities::by_id(kind).map_or("", |k| k.name);
-    match v.get("allowed_entities") {
-        Some(serde_json::Value::String(t)) => match t.strip_prefix('#') {
-            Some(tag) => magnetite_data::network::tags()
-                .get("minecraft:entity_type")
-                .and_then(|g| g.get(tag))
-                .is_some_and(|ids| ids.contains(&(kind as i32))),
-            None => t == name,
-        },
-        Some(serde_json::Value::Array(list)) => list.iter().any(|x| x.as_str() == Some(name)),
-        _ => true,
-    }
+    item_info::equip_slot(s) == Some(slot) && item_info::may_wear(s, m.x.mount.kind)
+}
+
+// True when players may wear a stack.
+fn player_wears(s: &ItemStack) -> bool {
+    let player = magnetite_data::entities::by_name("minecraft:player");
+    player.is_some_and(|p| item_info::may_wear(s, p.id))
 }
 
 // Shift click in a mount menu.
@@ -245,7 +234,7 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
         Role::MountSaddle => m.x.mount.saddle && mount_fits(m, s, "saddle"),
         Role::MountBody => m.x.mount.body && mount_fits(m, s, "body"),
         Role::Result | Role::NoTake => false,
-        Role::Armor(e) => stack::equip_slot(s.item) == Some(e),
+        Role::Armor(e) => stack::equip_slot(s) == Some(e) && player_wears(s),
         Role::Shulker => !is_shulker(s),
         Role::Fuel => match m.kind {
             Kind::Furnace(k) => is_fuel(s, k),
@@ -509,7 +498,12 @@ fn finish_move(
     if s.count == clicked.count {
         return ItemStack::empty();
     }
-    let taken = stack::with_count(&clicked, clicked.count - s.count);
+    // These two only count what did not fit.
+    let taken = if matches!(m.kind, Kind::Stonecutter | Kind::Smithing) {
+        s.clone()
+    } else {
+        stack::with_count(&clicked, clicked.count - s.count)
+    };
     on_take(m, i, &taken);
     if drop_rest && !s.is_empty() {
         m.events.push(Event::Drop(s));
@@ -547,7 +541,7 @@ pub fn quick_move(m: &mut Menu, i: usize) -> ItemStack {
         return clicked;
     }
     if m.kind == Kind::Inventory {
-        let eq = stack::equip_slot(clicked.item);
+        let eq = stack::equip_slot(&clicked);
         let armor_target = eq
             .filter(|&e| e <= 3)
             .map(|e| 8 - e as usize)

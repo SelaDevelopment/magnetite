@@ -2,7 +2,8 @@
 
 use crate::recipe::Ingredient;
 use crate::stack;
-use magnetite_protocol::types::{EnchantmentLevel, ItemStack};
+use magnetite_entity::item_info;
+use magnetite_protocol::types::{ComponentValue, EnchantmentLevel, ItemStack};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -125,10 +126,10 @@ pub fn compatible(a: i32, b: i32) -> bool {
 
 /// Enchantability of an item.
 pub fn enchantability(s: &ItemStack) -> i32 {
-    magnetite_data::item_components::by_id(s.item, "minecraft:enchantable")
-        .and_then(|v| v.get("value"))
-        .and_then(Value::as_i64)
-        .unwrap_or(0) as i32
+    match item_info::component(s, "enchantable") {
+        Some(ComponentValue::VarInt(value)) => *value,
+        _ => 0,
+    }
 }
 
 /// The java.util.Random generator used by the enchanting table.

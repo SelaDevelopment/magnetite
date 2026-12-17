@@ -63,7 +63,7 @@ final class LoginEventHarness extends BodyEventHarness {
         Wire.Writer w = new Wire.Writer().i32(CONNECTION).text("Mallory").i64(1).i64(2);
         PlayerProfiles.writeProperties(w, List.of());
         return w.i32(1).text("10.0.0.7").i32(4000).i32(1).text("127.0.0.1").i32(5000).i32(0)
-                .text("play.example").i32(1);
+                .text("play.example").i32(1).text("mallory").i64(7).i64(8);
     }
 
     private static Wire.Writer world() {
@@ -72,7 +72,7 @@ final class LoginEventHarness extends BodyEventHarness {
 
     private static Wire.Writer configuring() {
         return world().raw(caller().toBytes()).text("vanilla").text("en_us").i32(8).i32(0).i32(1).i32(127).i32(1)
-                .i32(0).i32(1).i32(0);
+                .i32(0).i32(1).i32(0).i32(0);
     }
 
     private static Wire.Writer place(Wire.Writer w, double... values) {
@@ -141,6 +141,8 @@ final class LoginEventHarness extends BodyEventHarness {
         assertEquals("", out.text());
         assertTrue(login.isConnected());
         assertEquals(MALLORY, login.getAuthenticatedProfile().getId());
+        assertEquals(new UUID(7, 8), login.getUnsafeProfile().getId());
+        assertEquals("mallory", login.getUnsafeProfile().getName());
 
         on(AsyncPlayerPreLoginEvent.class,
                 e -> e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, Component.text("no")));

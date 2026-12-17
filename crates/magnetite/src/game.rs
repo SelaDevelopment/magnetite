@@ -8,6 +8,8 @@ use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
 use crossbeam::queue::SegQueue;
 use magnetite_chunkgen::ChunkGen;
+use magnetite_command::datapack::PackChoice;
+use magnetite_command::rules::id as rule;
 use magnetite_command::{Dispatcher, GameMode, Lists, ModeChange, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
@@ -26,12 +28,12 @@ use magnetite_net::{Burst, Join, Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
     self, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition, PlayerRotation,
-    SetChunkCacheCenter, SetChunkCacheRadius, SetDefaultSpawnPosition, SetEntityData,
-    SetSimulationDistance, SpawnInfo, SystemChat,
+    SetChunkCacheCenter, SetChunkCacheRadius, SetEntityData, SetSimulationDistance, SpawnInfo,
+    SystemChat,
 };
 use magnetite_protocol::types::{BlockPos, DataValue, GlobalPos, ItemStack, MetaValue, PosMoveRot};
 use magnetite_text::{Component, NamedColor};
-use magnetite_world::{ChunkCell, ChunkPos, FlatGenerator, MIN_Y};
+use magnetite_world::{ChunkCell, ChunkPos, FlatGenerator};
 use parking_lot::Mutex;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -39,7 +41,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-const OVERWORLD: &str = "minecraft:overworld";
 // Finished chunks promoted per batch.
 const PROMOTE_BATCH: usize = 8;
 const PROMOTE_UNTIL_MS: f32 = 40.0;
@@ -143,6 +144,8 @@ pub(crate) struct Shared<'a> {
     pub sim: &'a HashSet<ChunkPos>,
     /// Points of interest of the ticking world.
     pub pois: &'a crate::poi::PoiIndex,
+    /// Shulker boxes of the ticking world that are not closed.
+    pub lids: &'a crate::box_lids::Lids,
     /// Teams of the scoreboard.
     pub scoreboard: &'a magnetite_command::score::Scoreboard,
     /// State plugins share with the game.
@@ -223,8 +226,6 @@ pub(crate) struct Game {
     pub(crate) dragons: crate::dragons::Dragons,
     /// What scoreboard objectives follow of the players.
     pub(crate) following: crate::scores::Following,
-    /// Timers of the phantom and patrol spawners.
-    pub(crate) spawners: crate::spawners::Spawners,
     /// Lit sulfur cubes with the ticks left on their fuse.
     pub(crate) sulfur_fuses: Vec<(i32, i32)>,
     /// Vehicles with riders and the passenger list clients last saw.
@@ -279,8 +280,8 @@ impl Game {
         if store.existed {
             store.apply(&mut world);
         }
-        // Game rules on worker threads read the difficulty from here.
-        crate::survival::rules::set_difficulty(world.difficulty as u8);
+        // Worker threads read the rules from here.
+        crate::survival::rules::apply(&world.cmd.rules, world.difficulty as u8);
         if store.existed {
             spawn = [
                 world.spawn[0] as f64 + 0.5,
@@ -295,7 +296,7 @@ impl Game {
         );
         magnetite_anvil::set_sync_writes(config.sync_chunk_writes);
         store.time.store(world.game_time, Ordering::Relaxed);
-        let mut maps_locator = None;
+        let mut atlas = None;
         let mut maps_water = None;
         let mut worlds = crate::worlds::Worlds::default();
         for d in crate::worlds::vanilla(&config, world.seed, config.hardcore) {
@@ -312,19 +313,27 @@ impl Game {
                 &config.initial_enabled_packs,
                 &config.initial_disabled_packs,
             ) {
-                world.cmd.packs_enabled = Some(list);
+                world.cmd.pack_choice = Some(PackChoice {
+                    on: list,
+                    off: Some(config.initial_disabled_packs.clone()),
+                });
                 world.cmd.dirty = true;
             }
         }
         for d in crate::worlds::load_packs(
             &store.root,
-            world.cmd.packs_enabled.as_deref(),
+            world.cmd.pack_choice.as_ref(),
             &config.level_name,
             world.seed,
             config.generate_structures,
         ) {
             tracing::info!("data pack dimension {} is ready", d.key);
             worlds.insert(d);
+        }
+        worlds.follow(world.respawn.as_ref());
+        let others = worlds.defs.values().filter(|d| d.id != 0);
+        for d in others.filter(|_| store.existed) {
+            crate::world_rules::load(&store.files, &store.root, &d.key, true, &mut world);
         }
         let (chunkgen, generator) = match worlds.get(0) {
             Some(d) => crate::worldgen::start(&config, d),
@@ -343,12 +352,10 @@ impl Game {
                 let b = generator.biome_at(x >> 2, sea >> 2, z >> 2);
                 wet.contains(&*b.name)
             }) as crate::maps::WaterAt);
-            maps_locator = Some(
-                std::sync::Arc::new(move |search: &crate::locating::Search| {
-                    let (p, _) = search.run(generator)?;
-                    Some((p[0], p[2]))
-                }) as crate::maps::Locator,
-            );
+            atlas = Some(crate::atlas::Atlas {
+                generator,
+                saved: store.chunks.clone(),
+            });
             if !store.existed {
                 world.spawn = cg.spawn_point(magnetite_data::dims::type_of(0).has_ceiling);
                 spawn = crate::worlds::middle(world.spawn);
@@ -366,6 +373,16 @@ impl Game {
         let host = Arc::new(GameHost::new(lists.clone(), entities.id_source()));
         let _ = host.saves.set(store.saved_players());
         let _ = host.net.set(net.clone());
+        let maps = Arc::new(Mutex::new({
+            let mut m = crate::maps::MapStore::new(store.root.clone());
+            m.atlas
+                .extend(atlas.map(|a| (crate::dimension::OVERWORLD, a)));
+            if let Some(w) = maps_water {
+                m.set_water(w);
+            }
+            m
+        }));
+        let _ = host.maps.set(maps.clone());
         crate::chat::install_hooks(&net, lists.clone(), host.plugin_tree.clone());
         let native = crate::native_plugins::NativeHost::new(host.clone(), &config);
         net.set_packet_tap(native.packet_tap());
@@ -427,22 +444,12 @@ impl Game {
             console,
             suggestions: SegQueue::new(),
             stopping: false,
-            maps: Arc::new(Mutex::new({
-                let mut m = crate::maps::MapStore::new(store.root.clone());
-                if let Some(l) = maps_locator {
-                    m.set_locator(l);
-                }
-                if let Some(w) = maps_water {
-                    m.set_water(w);
-                }
-                m
-            })),
+            maps,
             raids: crate::raids::Raids::load(&store.root),
             bells: Vec::new(),
             boss_bars: Default::default(),
             dragons: Default::default(),
             following: Default::default(),
-            spawners: Default::default(),
             sulfur_fuses: Vec::new(),
             ridden: HashMap::new(),
             world_events: Default::default(),
@@ -712,6 +719,7 @@ impl Game {
         }
         crate::world_access::bind(self);
         self.run_errands();
+        self.apply_server_ops();
         while let Some(line) = self.console.pop() {
             self.console_line(&line);
         }
@@ -781,6 +789,7 @@ impl Game {
                 lists: &self.lists,
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
+                lids: &self.dims.cur.lids,
                 scoreboard: &self.world.cmd.scoreboard,
                 host: &self.host,
                 dragons: &self.dragons,
@@ -815,6 +824,7 @@ impl Game {
                 lists: &self.lists,
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
+                lids: &self.dims.cur.lids,
                 scoreboard: &self.world.cmd.scoreboard,
                 host: &self.host,
                 dragons: &self.dragons,
@@ -853,6 +863,7 @@ impl Game {
                 lists: &self.lists,
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
+                lids: &self.dims.cur.lids,
                 scoreboard: &self.world.cmd.scoreboard,
                 host: &self.host,
                 dragons: &self.dragons,
@@ -903,6 +914,7 @@ impl Game {
         c.lap(Part::Maps);
         crate::raids::tick(self);
         self.bells_tick();
+        self.lids_tick();
         c.lap(Part::Raids);
         crate::traders::tick(self);
         c.lap(Part::Traders);
@@ -987,8 +999,12 @@ impl Game {
 
     // Tells plugins about a chunk that just loaded.
     fn chunk_loaded_event(&mut self, pos: ChunkPos, fresh: bool) {
-        crate::plugin_events::chunk_loaded(self.dims.active, pos.x, pos.z, fresh);
+        let dim = self.dims.active;
+        crate::plugin_events::chunk_loaded(dim, pos.x, pos.z, fresh);
         self.chunk_entities_event(pos, true);
+        if fresh {
+            crate::plugin_events::chunk_populated(dim, pos.x, pos.z);
+        }
     }
 
     // Tells plugins which entities loaded with a chunk or leave with it.
@@ -1245,16 +1261,14 @@ impl Game {
         let view = crate::host_world_queries::view_of(self.dims.active, self.config.view_distance);
         let vd = crate::view::chunk_reach(view) + 1;
         let centers = self.player_chunks();
-        let spawn = ChunkPos::of_block(self.spawn[0], self.spawn[2]);
         // Bucketed centers keep this linear in chunks and players.
         let near = crate::area::Near::new(centers.iter().copied(), vd);
         let plugin_held = crate::host_level::ticket_area(&self.dims.cur.plugin_tickets);
-        let gone: Vec<ChunkPos> = self
+        let far: Vec<ChunkPos> = self
             .chunks
             .iter_mut()
             .filter_map(|(pos, _)| {
-                let far = pos.distance(spawn) > 2
-                    && !near.near(*pos)
+                let far = !near.near(*pos)
                     && !self.dims.cur.forced.contains(&[pos.x, pos.z])
                     && !plugin_held.contains(pos)
                     && !self
@@ -1266,12 +1280,12 @@ impl Game {
                 far.then_some(*pos)
             })
             .collect();
-        for pos in gone {
+        for pos in self.dims.cur.left.due(far, near, self.tick) {
             self.drop_chunk(pos, true);
         }
         if let Some(cg) = &self.chunkgen {
             let near = crate::area::Near::new(centers, vd + 2);
-            cg.prune(|p| p.distance(spawn) <= 2 || near.near(p));
+            cg.prune(|p| near.near(p));
         }
     }
 
@@ -1291,7 +1305,7 @@ impl Game {
         e.birth.origin.get_or_insert(here);
         e.birth.origin_dim.get_or_insert(self.dims.active);
         crate::combat::tint_arrow(&mut e);
-        self.mob_spawn.added(e.kind);
+        self.mob_spawn.added(id, e.kind);
         if e.mob().is_some_and(|m| !m.x.equip.done) {
             let special = crate::loot_world::special_at(self.dims.active, e.pos);
             e.finalize_equipment(crate::survival::rules::difficulty(), special);
@@ -1356,6 +1370,7 @@ impl Game {
         self.host.departures.lock().note(e, why);
         entity_hooks::gone(e, why);
         e.removed = true;
+        crate::vehicles::part(self, id, why);
         if destroyed {
             let mut fx = Vec::new();
             if let Some(e) = self.entities.get_mut(id) {
@@ -1366,7 +1381,7 @@ impl Game {
         self.tell_removed(id);
         self.host.sight.forget(id);
         if let Some(e) = self.entities.remove(id) {
-            self.mob_spawn.removed(e.kind);
+            self.mob_spawn.removed(id, e.kind);
             if destroyed {
                 self.world.cmd.entity_removed(&e.uuid, &e.uuid.to_string());
             }
@@ -1466,6 +1481,7 @@ impl Game {
                     args,
                 } => self.adv_trigger(player, trigger, args),
                 Effect::Ignite { target, seconds } => crate::combat::ignite(self, target, seconds),
+                Effect::Singe { target } => crate::combat::singe(self, target),
                 Effect::Vehicle(op) => crate::vehicles::apply(self, op),
                 Effect::MobEffect(e) => {
                     crate::vehicles::potions::apply_effect(self, e);
@@ -1511,6 +1527,7 @@ impl Game {
     fn join(&mut self, join: Join) {
         let Join { link, info, place } = join;
         if self.view_uuids.contains(&link.uuid()) {
+            self.host.refused.lock().remove(&link.connection);
             link.disconnect(Component::translate(
                 "multiplayer.disconnect.duplicate_login",
                 vec![],
@@ -1634,6 +1651,7 @@ impl Game {
         }
 
         let dim_type = crate::dimension::network_type(dim);
+        let rules = &self.world.cmd.rules;
         link.send(&Login {
             entity_id: id,
             hardcore: self.config.hardcore,
@@ -1647,9 +1665,9 @@ impl Game {
                 dim,
                 self.config.simulation_distance,
             ),
-            reduced_debug_info: false,
-            show_death_screen: true,
-            limited_crafting: false,
+            reduced_debug_info: rules.bool(rule::REDUCED_DEBUG_INFO),
+            show_death_screen: !rules.bool(rule::IMMEDIATE_RESPAWN),
+            limited_crafting: rules.bool(rule::LIMITED_CRAFTING),
             spawn: SpawnInfo {
                 dimension_type: dim_type,
                 dimension: self.dim_name().into(),
@@ -1657,43 +1675,29 @@ impl Game {
                 previous_game_mode: saved
                     .as_ref()
                     .map_or(-1, crate::storage::saved_previous_mode),
-                is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
+                is_flat: self.is_flat(),
                 // The recovery compass points at the saved death spot.
                 last_death: self
                     .entities
                     .get(id)
                     .and_then(|e| e.player())
                     .and_then(|p| p.survival.last_death)
-                    .map(|(p, d)| magnetite_protocol::types::GlobalPos {
+                    .map(|(p, d)| GlobalPos {
                         dimension: crate::dimension::name(d).into(),
-                        pos: magnetite_protocol::types::BlockPos {
+                        pos: BlockPos {
                             x: p[0],
                             y: p[1],
                             z: p[2],
                         },
                     }),
                 portal_cooldown: 0,
-                sea_level: self
-                    .chunkgen
-                    .as_ref()
-                    .map_or(MIN_Y + 4, |cg| cg.sea_level()),
+                sea_level: self.sea_level(),
             },
             online_mode: self.config.online_mode,
             enforces_secure_chat: self.net.enforce_secure_chat(),
         });
         link.send(&hp.abilities());
-        link.send(&SetDefaultSpawnPosition {
-            pos: GlobalPos {
-                dimension: OVERWORLD.into(),
-                pos: BlockPos {
-                    x: self.world.spawn[0],
-                    y: self.world.spawn[1],
-                    z: self.world.spawn[2],
-                },
-            },
-            yaw: 0.0,
-            pitch: 0.0,
-        });
+        link.send(&self.spawn_packet());
         if let Some(e) = self.entities.get_mut(id) {
             let at = [e.pos.x, e.pos.y, e.pos.z];
             teleport(e, at);
@@ -1778,6 +1782,11 @@ impl Game {
             let reason = self.views.get(&id).map_or(0, |v| v.link.quit_reason());
             self.native.quit_pre(id, reason);
         }
+        // Nobody leaves the game asleep.
+        if let Some(dim) = self.views.get(&id).map(|v| v.dim) {
+            self.enter(dim);
+            crate::survival::wake_up(self, id);
+        }
         if let Some(e) = self.entities.get(id) {
             crate::containers::quit_event(id, e);
         }
@@ -1797,7 +1806,6 @@ impl Game {
         };
         self.view_uuids.remove(&view.link.uuid());
         self.enter(view.dim);
-        crate::survival::wake_up(self, id);
         let released = self
             .entities
             .get_mut(id)
@@ -2019,6 +2027,9 @@ impl Game {
             self.stopping = true;
         }
         self.sync_plugins(false);
+        if crate::player_events::motions(self) {
+            self.sync_plugins(false);
+        }
         crate::world_access::unbind();
     }
 
@@ -2529,6 +2540,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 let p = unsafe { shared.entities.get_unchecked(id) }.expect("listed entity");
                 let [a, b, c, d, e] = from;
                 let (yaw, pitch) = (f64::from(p.yaw), f64::from(p.pitch));
+                // Listeners find the player where the move began.
+                [p.yaw, p.pitch] = [d as f32, e as f32];
                 [a, b, c, d, e, to[0], to[1], to[2], yaw, pitch]
             })
             .collect();
@@ -2557,6 +2570,9 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                     n.move_post(id, back, to, [p.yaw, p.pitch], true);
                 }
             } else {
+                if [p.yaw, p.pitch] == [from[3] as f32, from[4] as f32] {
+                    [p.yaw, p.pitch] = [data[i][8] as f32, data[i][9] as f32];
+                }
                 let from = p.pos.to_array();
                 move_player(lease, id, p, to);
                 if let Some(n) = crate::native_plugins::current() {
@@ -2590,9 +2606,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             continue;
         }
         // Native plugin entity interact event first.
-        if hand == 0
-            && let Some(n) = crate::native_plugins::current()
-            && n.interact_entity(id, target, 0).cancelled
+        if let Some(n) = crate::native_plugins::current()
+            && n.interact_entity(id, target, hand).cancelled
         {
             continue;
         }
@@ -2604,60 +2619,16 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             }
         }
         // A part of a dragon does nothing more.
-        if refused || hand != 0 || part.is_some() {
+        if refused || part.is_some() {
             continue;
         }
         if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
             if crate::survival::is_spectator(p) {
                 continue;
             }
-            let held = p
-                .player()
-                .map(|s| s.inventory.slots[s.inventory.selected].clone())
-                .unwrap_or_default();
-            let note = |p: &mut GameEntity| {
-                use crate::advancements::{Arg, EntF, ItemF};
-                if crate::advancements::listens(p, "minecraft:player_interacted_with_entity")
-                    && let Some(t) = unsafe { shared.entities.get_unchecked(target) }
-                {
-                    let (item, ent) = (ItemF::of(&held), EntF::of(t));
-                    crate::advancements::fire(p, "minecraft:player_interacted_with_entity", || {
-                        vec![("item", Arg::Item(item)), ("entity", Arg::Entity(ent))]
-                    });
-                }
-            };
-            // Safe because the interaction is in this lease and is not the player.
-            if crate::relations::interaction_in_lease(lease, shared, target)
-                && let Some(t) = unsafe { shared.entities.get_unchecked(target) }
-            {
-                crate::relations::note_interaction(
-                    t,
-                    "interaction",
-                    p.uuid,
-                    shared.world.game_time,
-                );
-                note(p);
-                continue;
-            }
-            if crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
-                note(p);
-                continue;
-            }
-            if crate::vehicles::interact(lease, shared, id, p, target, &mut out) {
-                note(p);
-                continue;
-            }
-            if let Some(m) = crate::mobs::interact(lease, shared, p, target, &mut out.effects) {
-                note(p);
-                let mut ctx = crate::packets::PlayerCtx {
-                    lease,
-                    shared,
-                    id,
-                    player: p,
-                    out: &mut out,
-                };
-                crate::containers::open_merchant(&mut ctx, m);
-            }
+            crate::vehicles::with_hand(p, hand, |p| {
+                crate::vehicles::click_entity(lease, shared, p, target, &mut out);
+            });
         }
     }
     // Other subsystems run after movement and combat.
@@ -2773,7 +2744,6 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 Vec::new(),
             )),
             play::Inbound::Interact(i) if crate::player_events::ready(e) => {
-                // The off hand only gets the plugin events.
                 let off = !matches!(i.hand, magnetite_protocol::packets::play::EntityHand::Main);
                 let at = [i.location.x, i.location.y, i.location.z];
                 input.interacts.push((i.entity_id, u8::from(off), at));
@@ -2912,6 +2882,17 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     && let Some(p) = e.player()
                 {
                     p.host.inbox.push((id, c.channel, c.data));
+                }
+            }
+            play::Inbound::Chat(_) | play::Inbound::ChatCommand(_)
+                if crate::survival::body_gone(e) =>
+            {
+                if let Some(p) = e.player() {
+                    let no = Component::translate("chat.disabled.options", vec![]);
+                    p.link.send(&SystemChat {
+                        message: no.color(NamedColor::Red),
+                        overlay: false,
+                    });
                 }
             }
             play::Inbound::Chat(c) => {

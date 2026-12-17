@@ -7,9 +7,9 @@ use crate::ui;
 use magnetite_command::Lists;
 use magnetite_command::lang::tr;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
-use magnetite_jvm::Bridge;
 use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_jvm::{Bridge, EventKind};
 use magnetite_net::configure::{Answer, Caller, Configuring, ConnectionHook, Place, Shake, Shaken};
 use magnetite_net::{Link, LoginGate};
 use magnetite_protocol::packets::{ServerLinkEntry, ServerLinkKind};
@@ -61,6 +61,27 @@ impl GameHost {
     }
 }
 
+/// Why a player may not join and the result of the login event for it.
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub(crate) kind: String,
+    pub(crate) why: Component,
+}
+
+impl Refusal {
+    fn new(kind: &str, why: Component) -> Self {
+        Self {
+            kind: kind.into(),
+            why,
+        }
+    }
+
+    /// The result and the reason as two lines.
+    pub(crate) fn told(&self) -> String {
+        format!("{}\n{}", self.kind, json(Some(&self.why)))
+    }
+}
+
 // The payload of an event. It starts with the world.
 fn payload(world: i32) -> WireWriter {
     let mut w = WireWriter::new();
@@ -89,6 +110,8 @@ pub(crate) fn write_caller(w: &mut WireWriter, c: &Caller) {
     write_address(w, Some(c.socket));
     write_address(w, c.haproxy);
     w.str(&c.virtual_host).int(i32::from(c.transferred));
+    w.str(&c.claimed.0);
+    write_uuid(w, c.claimed.1);
 }
 
 /// Everything plugins can read from a connection in configuration.
@@ -103,7 +126,11 @@ pub(crate) fn write_configuring(w: &mut WireWriter, c: &Configuring) {
         .int(c.info.main_hand)
         .int(i32::from(c.info.text_filtering))
         .int(i32::from(c.info.allows_listing))
-        .int(c.info.particle_status);
+        .int(c.info.particle_status)
+        .int(c.channels.len() as i32);
+    for channel in &c.channels {
+        w.str(channel);
+    }
 }
 
 fn json(reason: Option<&Component>) -> String {
@@ -143,18 +170,19 @@ struct Facts {
 
 impl Facts {
     // The reason vanilla refuses the player with.
-    fn refusal(self) -> Option<Component> {
-        if self.ban.is_some() {
-            return self.ban;
+    fn refusal(self) -> Option<Refusal> {
+        if let Some(why) = self.ban {
+            return Some(Refusal::new("KICK_BANNED", why));
         }
         if !self.welcome {
-            return Some(tr("multiplayer.disconnect.not_whitelisted", vec![]));
+            let why = tr("multiplayer.disconnect.not_whitelisted", vec![]);
+            return Some(Refusal::new("KICK_WHITELIST", why));
         }
-        if self.ip_ban.is_some() {
-            return self.ip_ban;
+        if let Some(why) = self.ip_ban {
+            return Some(Refusal::new("KICK_BANNED", why));
         }
-        self.full
-            .then(|| tr("multiplayer.disconnect.server_full", vec![]))
+        let why = || tr("multiplayer.disconnect.server_full", vec![]);
+        self.full.then(|| Refusal::new("KICK_FULL", why()))
     }
 
     fn write(&self, w: &mut WireWriter) {
@@ -184,8 +212,20 @@ impl Gate {
         }
     }
 
-    // The checks and what plugins say about them.
+    // The reason to send the player away now. A login listener gets to decide first.
     fn check(&self, caller: &Caller, settled: Option<&Configuring>) -> Option<Component> {
+        let refusal = self.verdict(caller, settled)?;
+        if !self.host.hears(EventKind::Login as u16) {
+            return Some(refusal.why);
+        }
+        if settled.is_some() {
+            self.host.refused.lock().insert(caller.id, refusal);
+        }
+        None
+    }
+
+    // The checks and what plugins say about them.
+    fn verdict(&self, caller: &Caller, settled: Option<&Configuring>) -> Option<Refusal> {
         let facts = self.facts(caller.profile.id, caller.addr.ip());
         if !self.host.hears(ids::CHECK_LOGIN) {
             return facts.refusal();
@@ -202,7 +242,8 @@ impl Gate {
                 let mut r = WireReader::new(&answer);
                 let refused = flagged(&mut r);
                 let why = reason(&mut r);
-                refused.then(|| why.unwrap_or_else(kicked))
+                let kind = r.str().unwrap_or("KICK_OTHER");
+                refused.then(|| Refusal::new(kind, why.unwrap_or_else(kicked)))
             }
             _ => facts.refusal(),
         }
@@ -444,6 +485,14 @@ impl ConnectionHook for Hook {
                     w.bytes(&d);
                 }
             }
+            Answer::Click { id, payload } => {
+                crate::admin::write_click(w.int(3), &id, payload.as_ref());
+                // Clicks reach plugins on the server thread.
+                self.host.errands.push(Box::new(move |_| {
+                    crate::plugin_events::fire_payload(ev::CONFIGURE_ANSWER, &w.finish());
+                }));
+                return;
+            }
             Answer::Closed => {
                 w.int(2);
                 self.host.met.lock().remove(&connection);
@@ -539,6 +588,7 @@ impl Game {
             }
         }
         while let Some(caller) = self.net.lost.pop() {
+            self.host.refused.lock().remove(&caller.id);
             self.closed(&caller.profile, caller.addr);
         }
     }
@@ -567,11 +617,10 @@ impl Game {
         let pos = saved.and_then(crate::storage::saved_pos);
         let Some(pos) = pos else {
             let here = self.dims.active;
-            self.enter(crate::dimension::OVERWORLD);
-            let spot = self.world_spot();
+            let (dim, spot) = self.common_spot();
             self.enter(here);
             return Place {
-                world: i32::from(crate::dimension::OVERWORLD),
+                world: i32::from(dim),
                 pos: spot.pos,
                 turn: [spot.yaw, spot.pitch],
             };

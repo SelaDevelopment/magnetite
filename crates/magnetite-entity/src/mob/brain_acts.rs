@@ -103,6 +103,13 @@ impl<P> Entity<P> {
             self.note_deed(by, Deed::Trade, fx);
             self.broadcast_event(14, fx);
         }
+        // Villagers sweat during a raid.
+        if self.rng.next_int(100) == 0 {
+            let raid = level.raid_at(self.my_block());
+            if raid.is_some_and(|r| r.active && !r.victory && !r.loss && !r.stopped) {
+                self.broadcast_event(42, fx);
+            }
+        }
     }
 
     pub(super) fn my_block(&self) -> [i32; 3] {
@@ -557,7 +564,11 @@ impl<P> Entity<P> {
             }
             let open = crate::ext::prop(s, "open") == Some("true");
             if !open {
-                fx.push(Effect::Game(GameOp::DoorOpen { pos: p, open: true }));
+                fx.push(Effect::Game(GameOp::DoorOpen {
+                    pos: p,
+                    open: true,
+                    by: self.id,
+                }));
             }
             if (always || !open) && !b.doors.contains(&p) {
                 b.doors.push(p);
@@ -601,6 +612,7 @@ impl<P> Entity<P> {
                 fx.push(Effect::Game(GameOp::DoorOpen {
                     pos: d,
                     open: false,
+                    by: self.id,
                 }));
             }
         }

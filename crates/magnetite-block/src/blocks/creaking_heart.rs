@@ -6,6 +6,7 @@ use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{prop, with};
 use magnetite_entity::Gone;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
+use magnetite_entity::pre_spawn::{PreSpawn, pre_spawn};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{Particle, ParticleOptions};
 
@@ -168,6 +169,11 @@ fn spawn_spot(level: &mut dyn Level, pos: Pos) -> Option<[f64; 3]> {
             let solid_top = !magnetite_data::blocks::collision_boxes(below).is_empty()
                 && !in_tag(below, "minecraft:leaves");
             if free && solid_top {
+                match pre_spawn("minecraft:creaking", [x, y, z], SpawnReason::Default, None) {
+                    PreSpawn::Try => {}
+                    PreSpawn::Cancelled => break,
+                    PreSpawn::Abort => return None,
+                }
                 return Some([x as f64 + 0.5, y as f64, z as f64 + 0.5]);
             }
             y -= 1;
@@ -212,7 +218,7 @@ pub fn spawn_creaking(level: &mut dyn Level, pos: Pos) -> Option<u128> {
     ];
     data.insert("UUID".into(), Tag::IntArray(u));
     data.insert("home_pos".into(), Tag::IntArray(pos.to_vec()));
-    spawn_reason(&mut data, SpawnReason::Spawner);
+    spawn_reason(&mut data, SpawnReason::Default);
     level.spawn_entity("minecraft:creaking", at, data);
     set_creaking(level, pos, Some(uuid));
     level.sound(at, "minecraft:entity.creaking.spawn", 1.0, 1.0);

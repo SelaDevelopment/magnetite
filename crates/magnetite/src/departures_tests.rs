@@ -133,6 +133,12 @@ fn plugins_hear_once_why_an_entity_leaves() {
         .expect("stand");
     s.game.remove_entity(stand, Gone::Unload);
     assert_eq!(heard(stand), ["UNLOAD"]);
+    let stand = s
+        .game
+        .summon("minecraft:armor_stand", near(15.0))
+        .expect("stand");
+    s.game.remove_entity(stand, Gone::Death);
+    assert_eq!(heard(stand), [""; 0], "Paper stays silent here");
     s.game.remove_entity(player, Gone::Discard);
     assert!(s.game.entities.get(player).is_some(), "players stay");
     assert_eq!(heard(player), [""; 0]);

@@ -56,6 +56,12 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Ticks between two hits of a hoglin or zoglin.
+    pub(crate) fn hoglin_pause(&self) -> Option<i32> {
+        let pause = if self.hoglin_baby() { 15 } else { 40 };
+        self.hoglin_like().then_some(pause)
+    }
+
     /// Damage of a hoglin or zoglin hit.
     pub(crate) fn hoglin_damage(&mut self, attack: f32, level: &impl Level) -> f32 {
         let whole = attack as i32;

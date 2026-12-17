@@ -306,7 +306,9 @@ impl GameHost {
                     .and_then(Value::as_str)
                     .unwrap_or("common");
                 w.str(rarity);
-                w.int(magnetite_block::blocks::compost_chance(id).unwrap_or(-1));
+                w.int(
+                    magnetite_block::blocks::compost_chance(&ItemStack::new(id, 1)).unwrap_or(-1),
+                );
             }
             sub::DAMAGE => {
                 // Wears a stack.

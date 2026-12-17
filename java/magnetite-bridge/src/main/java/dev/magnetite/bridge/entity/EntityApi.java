@@ -71,6 +71,7 @@ import org.bukkit.entity.Projectile;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.SpawnCategory;
 import org.bukkit.entity.Wolf;
+import org.bukkit.entity.memory.MemoryKey;
 import org.bukkit.entity.minecart.CommandMinecart;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -111,7 +112,6 @@ final class EntityApi {
     private static final Map<Integer, EntityDamageEvent> LAST_CAUSE = bounded();
     private static final Map<Integer, MobCombat> COMBAT = bounded();
     private static final Map<UUID, Map<Key, Predicate<Entity>>> ALLIED = new ConcurrentHashMap<>();
-    private static final Map<UUID, Set<UUID>> EXEMPTIONS = new ConcurrentHashMap<>();
     private static final Map<Integer, MagnetiteEntityScheduler> SCHEDULERS = new ConcurrentHashMap<>();
     // The tick the entity schedulers last ran.
     private static volatile long ranTick = Long.MIN_VALUE;
@@ -1085,9 +1085,14 @@ final class EntityApi {
             case "setArrowsInBody" -> {
                 int arrows = (Integer) arg;
                 if (arrows < 0) {
-                    throw new IllegalArgumentException("New arrow amount must be >= 0");
+                    throw new IllegalArgumentException("New arrow amount must be non-negative");
                 }
-                write(PlayerHost.ARROWS, arrows);
+                if (count > 1 && (Boolean) a[1]) {
+                    arrows = PlayerBase.askedArrows(self, arrows);
+                }
+                if (arrows >= 0) {
+                    write(PlayerHost.ARROWS, arrows);
+                }
                 return null;
             }
             case "getArrowCooldown" -> {
@@ -1137,7 +1142,7 @@ final class EntityApi {
                 return null;
             }
             case "getCollidableExemptions" -> {
-                return EXEMPTIONS.computeIfAbsent(owner.uuid(), k -> ConcurrentHashMap.newKeySet());
+                return new Exemptions(owner.id());
             }
             case "isGliding" -> {
                 return has(PlayerHost.GLIDING);
@@ -1423,10 +1428,10 @@ final class EntityApi {
                 return COMBAT.computeIfAbsent(id(), k -> new MobCombat()).view(self);
             }
             case "getMemory" -> {
-                // Only brains hold memories.
-                return null;
+                return Memories.get(id(), (MemoryKey<?>) arg);
             }
             case "setMemory" -> {
+                Memories.set(id(), (MemoryKey<?>) arg, a[1]);
                 return null;
             }
             default -> {

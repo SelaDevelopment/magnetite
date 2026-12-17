@@ -138,8 +138,7 @@ impl Server for Mock {
         self.others.retain(|o| o.id != id);
     }
     fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool {
-        self.blocks.insert(pos, state);
-        true
+        self.blocks.insert(pos, state).unwrap_or(0) != state
     }
     fn block(&self, pos: [i32; 3]) -> Option<u32> {
         Some(*self.blocks.get(&pos).unwrap_or(&0))

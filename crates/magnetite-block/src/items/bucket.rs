@@ -3,12 +3,13 @@
 use crate::asks::set_cauldron;
 use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, flags, offset};
+use crate::ray::{Outlines, Wet, ray};
 use crate::state::{self, default_of, is_air};
 use crate::ticking::{FluidKind, FluidState, fluid_of, place_liquid};
 use magnetite_data::blocks::{collision_boxes, is_solid};
 use magnetite_data::registries::ITEM;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
-use magnetite_entity::player_hooks;
+use magnetite_entity::{Vec3, mth, player_hooks};
 use magnetite_protocol::types::ItemStack;
 
 /// What a bucket item holds.
@@ -295,71 +296,36 @@ pub fn spawn_bucket_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &It
     );
 }
 
-fn reach(ctx: &UseContext) -> f64 {
-    if ctx.creative { 5.0 } else { 4.5 }
+// Blocks by their outline or only by what stops a body.
+struct Seen<'a>(&'a dyn Level, bool);
+
+impl Outlines for Seen<'_> {
+    fn state(&self, pos: Pos) -> u32 {
+        self.0.block(pos)
+    }
+    fn outline(&self, state: u32, pos: Pos) -> Vec<[f64; 6]> {
+        if self.1 {
+            return collision_boxes(state).to_vec();
+        }
+        self.0.outline(state, pos)
+    }
 }
 
-// Finds the block a bucket aims at.
-pub fn raycast(level: &dyn Level, ctx: &UseContext, source_only: bool) -> Option<(Pos, Dir)> {
-    let (yaw, pitch) = (
-        (ctx.yaw as f64).to_radians(),
-        (ctx.pitch as f64).to_radians(),
-    );
-    let d = [
-        -yaw.sin() * pitch.cos(),
-        -pitch.sin(),
-        yaw.cos() * pitch.cos(),
-    ];
-    let max = reach(ctx);
-    let mut t = 0.0;
-    let mut prev = ctx.eye;
-    while t <= max {
-        let p = [
-            ctx.eye[0] + d[0] * t,
-            ctx.eye[1] + d[1] * t,
-            ctx.eye[2] + d[2] * t,
-        ];
-        let bp = [
-            p[0].floor() as i32,
-            p[1].floor() as i32,
-            p[2].floor() as i32,
-        ];
-        let s = level.block(bp);
-        let local = [
-            p[0] - bp[0] as f64,
-            p[1] - bp[1] as f64,
-            p[2] - bp[2] as f64,
-        ];
-        let solid_hit = collision_boxes(s)
-            .iter()
-            .any(|b| (0..3).all(|i| local[i] >= b[i] && local[i] <= b[i + 3]));
-        let fluid_hit = source_only
-            && fluid_of(s).is_some_and(|f| f.source && local[1] <= f.own_height() as f64);
-        if solid_hit || fluid_hit {
-            let rel = [
-                prev[0] - bp[0] as f64,
-                prev[1] - bp[1] as f64,
-                prev[2] - bp[2] as f64,
-            ];
-            let mut best = (Dir::Up, f64::MIN);
-            for (dir, out) in [
-                (Dir::West, -rel[0]),
-                (Dir::East, rel[0] - 1.0),
-                (Dir::Down, -rel[1]),
-                (Dir::Up, rel[1] - 1.0),
-                (Dir::North, -rel[2]),
-                (Dir::South, rel[2] - 1.0),
-            ] {
-                if out > best.1 {
-                    best = (dir, out);
-                }
-            }
-            return Some((bp, best.0));
-        }
-        prev = p;
-        t += 0.01;
-    }
-    None
+fn look(seen: &Seen<'_>, ctx: &UseContext, wet: Wet) -> Option<(Pos, Dir)> {
+    let from = Vec3::from_array(ctx.eye);
+    let to = from + mth::view_vector(ctx.yaw, ctx.pitch) * ctx.reach;
+    ray(seen, from, to, wet).map(|h| (h.cell, h.face))
+}
+
+/// The block a player with an item in hand looks at.
+pub fn raycast(level: &dyn Level, ctx: &UseContext, sources: bool) -> Option<(Pos, Dir)> {
+    let wet = if sources { Wet::Sources } else { Wet::None };
+    look(&Seen(level, false), ctx, wet)
+}
+
+/// The first block in the view of a player that stops a body.
+pub fn raycast_solid(level: &dyn Level, ctx: &UseContext) -> Option<(Pos, Dir)> {
+    look(&Seen(level, true), ctx, Wet::None)
 }
 
 /// Uses a bucket held in the air.
@@ -471,6 +437,16 @@ fn under_water(level: &dyn Level, pos: Pos) -> bool {
     fluid_of(level.block(offset(pos, Dir::Up))).is_some_and(|f| f.is_water())
 }
 
+// The item a cauldron leaves in the hand. None when a plugin stops the bucket.
+fn cauldron_bucket(fill: bool, pos: Pos, ctx: &UseContext, left: ItemStack) -> Option<ItemStack> {
+    let at = player_hooks::BucketAt {
+        block: pos,
+        clicked: pos,
+        face: ctx.face.id() as i32,
+    };
+    player_hooks::bucket(fill, ctx.player, at, ctx.hand, &ctx.item, &left)
+}
+
 fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
     let Some(content) = content_of(ctx.item.item) else {
         return UseResult::Pass;
@@ -494,6 +470,9 @@ fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -
             let Some((bucket, sound)) = full else {
                 return UseResult::TryEmptyHand;
             };
+            let Some(bucket) = cauldron_bucket(true, pos, ctx, bucket) else {
+                return UseResult::Pass;
+            };
             let empty = default_of("minecraft:cauldron");
             if !set_cauldron(level, pos, empty, Some(ctx.player), "BUCKET_FILL") {
                 return UseResult::Success;
@@ -514,10 +493,13 @@ fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -
     if matches!(content, Content::Lava | Content::PowderSnow) && under_water(level, pos) {
         return UseResult::Consume;
     }
+    let Some(left) = cauldron_bucket(false, pos, ctx, item("bucket")) else {
+        return UseResult::Pass;
+    };
     if !set_cauldron(level, pos, new, Some(ctx.player), "BUCKET_EMPTY") {
         return UseResult::Success;
     }
-    swap_held(ctx, item("bucket"));
+    swap_held(ctx, left);
     play_empty(level, pos, content);
     crate::game_event(
         level,
@@ -620,6 +602,7 @@ mod tests {
             hand: 0,
             item: full.clone(),
             creative: false,
+            may_build: true,
             sneaking: false,
             face: Dir::Up,
             hit: [0.5, 2.62, 0.5],
@@ -627,6 +610,7 @@ mod tests {
             yaw: 0.0,
             pitch: 90.0,
             eye: [0.5, 2.62, 0.5],
+            reach: 4.5,
             actions: Vec::new(),
         };
         assert_eq!(

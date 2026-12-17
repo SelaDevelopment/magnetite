@@ -1,4 +1,5 @@
 use crate::Gone;
+use crate::ext::Ext;
 use crate::hit::{HitMath, HitParts};
 use crate::item::ItemData;
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -45,6 +46,11 @@ pub trait Level: BlockView {
     }
     /// Nearest living player within a range of a point.
     fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer>;
+    /// Squared distance to the nearest player that keeps mobs around. None without one.
+    fn nearest_spawner(&self, pos: Vec3) -> Option<f64> {
+        let near = self.nearest_player(pos, 4096.0);
+        near.map(|p| p.pos.distance_sqr(pos))
+    }
     /// A player by id.
     fn player(&self, id: i32) -> Option<NearPlayer>;
     /// Nearest living player within a range of a point that passes a test.
@@ -168,6 +174,10 @@ pub trait Level: BlockView {
     fn monsters_burn(&self, _pos: Vec3) -> bool {
         self.is_day()
     }
+    /// True where the bees_stay_in_hive environment attribute holds.
+    fn bees_stay(&self, _pos: Vec3) -> bool {
+        false
+    }
     /// True where the snow_golem_melts environment attribute holds.
     fn snow_golems_melt(&self, _pos: Vec3) -> bool {
         false
@@ -203,6 +213,18 @@ pub trait Level: BlockView {
     fn is_day(&self) -> bool {
         false
     }
+    /// True in a thunderstorm.
+    fn thundering(&self) -> bool {
+        false
+    }
+    /// True while it rains in the world.
+    fn raining(&self) -> bool {
+        false
+    }
+    /// True when the block at a position can be seen.
+    fn in_view(&self, _pos: [i32; 3]) -> bool {
+        true
+    }
     /// UUID of an entity in loaded chunks the caller owns.
     fn uuid_of(&self, _id: i32) -> Option<Uuid> {
         None
@@ -223,6 +245,10 @@ pub trait Level: BlockView {
     fn parts_near(&self, _area: &Aabb, _out: &mut Vec<NearEntity>) {}
     /// True for an entity nothing hits.
     fn untouchable(&self, _id: i32) -> bool {
+        false
+    }
+    /// True for an armor stand without gravity.
+    fn floating_stand(&self, _id: i32) -> bool {
         false
     }
     /// Id of an entity with a UUID near a point.
@@ -299,6 +325,14 @@ pub trait Level: BlockView {
     fn day_time(&self) -> i64 {
         self.game_time()
     }
+    /// What another raider in loaded chunks the caller owns does.
+    fn raider(&self, _id: i32) -> Option<RaiderFacts> {
+        None
+    }
+    /// Height a walking mob stands at in a column with leaves left out.
+    fn walk_height(&self, _x: i32, _z: i32) -> Option<i32> {
+        None
+    }
     /// The raid within ninety six blocks of a position.
     fn raid_at(&self, _pos: [i32; 3]) -> Option<RaidFacts> {
         None
@@ -333,9 +367,21 @@ pub trait Level: BlockView {
     fn villager(&self, _id: i32) -> Option<crate::mob::brain::VillagerFacts> {
         None
     }
+    /// Caravan, school and lead of a mob.
+    fn traveller(&self, _id: i32) -> Option<crate::mob::herd::Traveller> {
+        None
+    }
+    /// True for a player on whose shoulder a parrot may land.
+    fn carries_parrots(&self, _id: i32) -> bool {
+        false
+    }
     /// True for a player in spectator mode.
     fn spectator(&self, _id: i32) -> bool {
         false
+    }
+    /// How a player sleeps.
+    fn sleeper(&self, _player: i32) -> Option<Sleeper> {
+        None
     }
     /// The merchant whose trading screen a player has open.
     fn merchant_of(&self, _player: i32) -> Option<i32> {
@@ -400,6 +446,15 @@ pub struct PoiHit {
     pub free: i32,
 }
 
+/// What raiders know about another one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RaiderFacts {
+    /// Fights for a raid in loaded chunks.
+    pub in_raid: bool,
+    /// May join a raid.
+    pub joins: bool,
+}
+
 /// What villagers know about a nearby raid.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RaidFacts {
@@ -445,6 +500,15 @@ impl NearEntity {
     pub fn bbox(&self) -> Aabb {
         self.size.at(self.pos)
     }
+}
+
+/// How a player sleeps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sleeper {
+    /// Lies in a bed.
+    pub asleep: bool,
+    /// Ticks in bed and shortly after it.
+    pub ticks: i32,
 }
 
 /// Whom a living entity fought lately.
@@ -599,6 +663,11 @@ pub enum Effect {
         /// Seconds of fire.
         seconds: f32,
     },
+    /// Lightning adds a tick of fire to an entity.
+    Singe {
+        /// Entity id.
+        target: i32,
+    },
     /// Riding change applied in the commit phase.
     Vehicle(crate::ride::VehicleOp),
     /// A bee flies into a hive.
@@ -690,6 +759,8 @@ pub enum TArg {
     Items(Vec<ItemStack>),
     /// A block position and state.
     Loc([i32; 3], u32),
+    /// A block position and state with the item used there.
+    Tool([i32; 3], u32, ItemStack),
 }
 
 /// World changes a mob asks the game for in the commit phase.
@@ -759,7 +830,12 @@ pub enum GameOp {
         target: i32,
     },
     /// Lays a snow layer at a block when the ground allows it.
-    PlaceSnow([i32; 3]),
+    PlaceSnow {
+        /// Where the snow goes.
+        pos: [i32; 3],
+        /// The golem.
+        by: i32,
+    },
     /// A channeling trident hit.
     Channel {
         /// Hit position.
@@ -804,6 +880,29 @@ pub enum GameOp {
         /// Rider id.
         player: i32,
     },
+    /// A raider takes on the target of another one.
+    Rally {
+        /// The raider that hears the call.
+        mob: i32,
+        /// Whom it goes for.
+        target: i32,
+        /// It also raises its weapon.
+        angry: bool,
+    },
+    /// A raider joins the raid of another one.
+    JoinRaid {
+        /// The raider that joins.
+        mob: i32,
+        /// The raider that called it.
+        leader: i32,
+    },
+    /// A raider follows its patrol captain to a block.
+    FollowPatrol {
+        /// The raider.
+        mob: i32,
+        /// The block.
+        to: [i32; 3],
+    },
     /// A raider put on the captain banner and leads its wave.
     RaidLeader {
         /// The raider.
@@ -813,6 +912,45 @@ pub enum GameOp {
     UniversalAnger {
         /// The mob that turns.
         mob: i32,
+    },
+    /// A piglin or hoglin hears a call of another one.
+    Feud {
+        /// The mob that hears it.
+        mob: i32,
+        /// What it hears.
+        call: crate::mob::feud::Call,
+    },
+    /// A piglin wants to hunt a hoglin with the others.
+    HuntHoglin {
+        /// The piglin.
+        piglin: i32,
+        /// The hoglin.
+        hoglin: i32,
+    },
+    /// Something moves what stands in its way.
+    Shove {
+        /// The entity that pushes.
+        by: i32,
+        /// Where it pushes.
+        area: Aabb,
+        /// How far it pushes.
+        step: Vec3,
+    },
+    /// A map left its item frame.
+    Unframe {
+        /// Map id.
+        map: i32,
+        /// Item frame.
+        frame: i32,
+        /// Block of the frame.
+        block: [i32; 3],
+    },
+    /// A player opened or broke something piglins guard.
+    Robbery {
+        /// The player.
+        player: i32,
+        /// Only piglins that see the player mind.
+        seen: bool,
     },
     /// A geyser lifts an entity.
     GeyserLift {
@@ -983,6 +1121,8 @@ pub enum GameOp {
         pos: [i32; 3],
         /// Open it.
         open: bool,
+        /// The mob.
+        by: i32,
     },
     /// A farmer breaks a grown crop with its drops.
     Harvest {
@@ -1049,6 +1189,8 @@ pub enum GameOp {
     MobWork(crate::mob::copper_golem::MobWork),
     /// Blocks endermen, silverfish, rabbits and foxes change.
     Grief(crate::mob::grief::Grief),
+    /// Something animals do to one another or to a player.
+    Herd(crate::mob::herd::HerdOp),
 
     /// A mob turns into another type.
     Convert {
@@ -1460,8 +1602,6 @@ pub struct Entity<P> {
     pub leash_save: Option<LeashSave>,
     /// Ticks spent looking for the saved holder.
     pub leash_wait: u16,
-    /// Movement speed factor from speed and slowness effects.
-    pub speed_factor: f64,
     /// Dimension index.
     pub dim: u8,
     /// Saved fields this server does not model.
@@ -1571,7 +1711,6 @@ fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Resu
         leash_spin: e.leash_spin,
         leash_save: e.leash_save,
         leash_wait: e.leash_wait,
-        speed_factor: e.speed_factor,
         dim: e.dim,
         nbt_rest: e.nbt_rest,
         plugin: e.plugin,
@@ -1632,7 +1771,6 @@ impl<P> Entity<P> {
             leash_spin: 0.0,
             leash_save: None,
             leash_wait: 0,
-            speed_factor: 1.0,
             dim: 0,
             nbt_rest: None,
             plugin: None,
@@ -1824,6 +1962,9 @@ impl<P> Entity<P> {
             boots: feet == Some(boots),
             falling_block: matches!(self.body, Body::Falling(_)),
             lava_walker: self.kind.name == "minecraft:strider",
+            id: self.id,
+            vehicle: self.vehicle,
+            vessel: matches!(self.ext(), Some(Ext::Boat(_) | Ext::Cart(_))),
         }
     }
 
@@ -1948,6 +2089,7 @@ impl<P> Entity<P> {
         below: bool,
     ) {
         let mut restitution = self.entity_bounciness();
+        let mut bounced = restitution > 0.0 && (x_col || z_col);
         let cur = self.vel;
         let mut after = cur;
         if x_col {
@@ -1970,6 +2112,7 @@ impl<P> Entity<P> {
                 };
             }
             let (comp, drag) = if restitution > 0.0 {
+                bounced = true;
                 let portion = movement.y / cur.y;
                 let drag = self.mob_air_drag() as f64;
                 (portion * self.gravity(), 1.0 + portion * (drag - 1.0))
@@ -1978,6 +2121,8 @@ impl<P> Entity<P> {
             };
             after.y = (comp - cur.y) * drag * restitution;
         }
+        self.walk.bounced |= bounced;
+        self.needs_sync |= bounced;
         self.vel = after;
     }
 
@@ -2037,9 +2182,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True if the box overlaps no block collision shaped for this entity.
+    /// True if the box overlaps no block and no solid entity.
     pub fn no_collision(&self, view: &impl BlockView, area: &Aabb) -> bool {
-        physics::collect_boxes_for(view, area, &self.shaper()).is_empty()
+        let shaper = self.shaper();
+        let mut others = Vec::new();
+        view.solids(area, &shaper, &mut others);
+        others.is_empty() && physics::collect_boxes_for(view, area, &shaper).is_empty()
     }
 
     /// Fraction along a segment where it first hits a block as this entity sees it.

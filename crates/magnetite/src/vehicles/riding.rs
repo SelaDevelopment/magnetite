@@ -1,18 +1,19 @@
 // Mounting, dismounting and rider positions.
 
+use super::dismount::{Landing, landing};
 use crate::game::{Game, GameEntity};
 use crate::host::flag;
 use crate::view::Outgoing;
 use magnetite_entity::Gone;
 use magnetite_entity::vehicle_events::{self, Ref};
-use magnetite_entity::{Aabb, BlockView, Vec3, VehicleOp, mth};
+use magnetite_entity::{BlockView, Vec3, VehicleOp};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::SetPassengers;
 use magnetite_protocol::types::VarInt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-struct View<'a>(&'a dyn magnetite_block::Level);
+pub(super) struct View<'a>(pub(super) &'a dyn magnetite_block::Level);
 
 impl BlockView for View<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
@@ -21,7 +22,7 @@ impl BlockView for View<'_> {
 }
 
 // Shared read of an entity.
-fn peek(game: &Game, id: i32) -> Option<&GameEntity> {
+pub(super) fn peek(game: &Game, id: i32) -> Option<&GameEntity> {
     // Safe because the commit phase is single threaded.
     unsafe { game.entities.get_shared(id) }
 }
@@ -38,7 +39,8 @@ pub(crate) fn apply(game: &mut Game, op: VehicleOp) {
             passenger,
             vehicle,
             force,
-        } => mount(game, passenger, vehicle, force),
+        } => mount(game, passenger, vehicle, force, true),
+        VehicleOp::Seat { passenger, vehicle } => mount(game, passenger, vehicle, true, false),
         VehicleOp::Dismount { passenger } => {
             dismount(game, passenger);
         }
@@ -72,7 +74,25 @@ pub(crate) fn apply(game: &mut Game, op: VehicleOp) {
     }
 }
 
-fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
+// Young piglins climb on the riders of a hoglin.
+fn top_of_stack(game: &Game, passenger: i32, vehicle: i32) -> i32 {
+    let climbs = peek(game, passenger)
+        .is_some_and(|p| p.kind.name == "minecraft:piglin" && p.is_young())
+        && peek(game, vehicle).is_some_and(|v| v.kind.name == "minecraft:hoglin");
+    if !climbs {
+        return vehicle;
+    }
+    let mut top = vehicle;
+    for _ in 0..2 {
+        let rider = peek(game, top).and_then(|v| v.passengers.first().copied());
+        top = rider.unwrap_or(top);
+    }
+    top
+}
+
+// Plugins hear only of riders that were in the world before.
+fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool, told: bool) {
+    let vehicle = top_of_stack(game, passenger, vehicle);
     if passenger == vehicle {
         return;
     }
@@ -105,7 +125,7 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
         }
         cur = peek(game, c).and_then(|e| e.vehicle);
     }
-    if vehicle_events::enter(ridden, rider) {
+    if told && vehicle_events::enter(ridden, rider) {
         return;
     }
     if p_vehicle.is_some() && !dismount(game, passenger) {
@@ -153,113 +173,6 @@ fn ride_event(
     game.queue_game_event(magnetite_entity::gameevent::Emission::new(event, at).by(Some(src)));
 }
 
-// Collision free box test for a rider's feet position.
-fn can_stand(view: &View<'_>, at: Vec3, size: (f32, f32), s: &magnetite_entity::Shaper) -> bool {
-    magnetite_entity::collect_boxes_for(view, &Aabb::of_entity(at, size.0, size.1), s).is_empty()
-}
-
-fn top_of(view: &View<'_>, x: i32, y: i32, z: i32) -> Option<f64> {
-    magnetite_data::blocks::collision_boxes(view.block(x, y, z))
-        .iter()
-        .map(|b| b[4])
-        .reduce(f64::max)
-}
-
-// Height of the floor in a cell.
-fn floor_height(view: &View<'_>, x: i32, y: i32, z: i32) -> f64 {
-    match top_of(view, x, y, z) {
-        Some(t) => t,
-        None => top_of(view, x, y - 1, z).map_or(f64::INFINITY, |t| t - 1.0),
-    }
-}
-
-fn floor_valid(h: f64) -> bool {
-    h.is_finite() && h < 1.0
-}
-
-// Horizontal steps clockwise from south by the yaw of a vehicle.
-fn forward_step(yaw: f32, flipped: bool) -> [i32; 2] {
-    const DIRS: [[i32; 2]; 4] = [[0, 1], [-1, 0], [0, -1], [1, 0]];
-    let i = (mth::floor(yaw as f64 / 90.0 + 0.5) & 3) as usize;
-    let facing = if flipped { (i + 2) & 3 } else { i };
-    DIRS[(facing + 1) & 3]
-}
-
-/// Where a rider lands when it leaves a vehicle.
-fn dismount_pos(
-    game: &mut Game,
-    vehicle: i32,
-    (pw, ph, p_yaw): (f32, f32, f32),
-    rider: &magnetite_entity::Shaper,
-) -> Option<Vec3> {
-    let v = peek(game, vehicle)?;
-    let top = Vec3::new(v.pos.x, v.bbox().max.y, v.pos.z);
-    let (vpos, vw, vyaw) = (v.pos, v.size().width, v.yaw);
-    let boat = matches!(v.ext(), Some(magnetite_entity::Ext::Boat(_)));
-    let cart = matches!(v.ext(), Some(magnetite_entity::Ext::Cart(_)));
-    let flipped = match v.ext() {
-        Some(magnetite_entity::Ext::Cart(c)) => c.flipped,
-        _ => false,
-    };
-    let found = game.with_level(|l| {
-        let view = View(&*l);
-        if boat {
-            let dist =
-                (vw as f64 * std::f64::consts::SQRT_2 + pw as f64 + 9.999_999_747_378_752e-6) / 2.0;
-            let (dx, dz) = (
-                -(p_yaw * 0.017_453_292).sin() as f64,
-                (p_yaw * 0.017_453_292).cos() as f64,
-            );
-            let scale = dx.abs().max(dz.abs());
-            let (tx, tz) = (vpos.x + dx * dist / scale, vpos.z + dz * dist / scale);
-            let (bx, by, bz) = (mth::floor(tx), mth::floor(top.y), mth::floor(tz));
-            let water = magnetite_data::blocks::fluid(view.block(bx, by - 1, bz))
-                == magnetite_data::blocks::Fluid::Water;
-            if !water {
-                for cy in [by, by - 1] {
-                    let h = floor_height(&view, bx, cy, bz);
-                    if floor_valid(h) {
-                        let at = Vec3::new(tx, cy as f64 + h, tz);
-                        if can_stand(&view, at, (pw, ph), rider) {
-                            return Some(at);
-                        }
-                    }
-                }
-            }
-        } else if cart {
-            let f = forward_step(vyaw, flipped);
-            let r = [-f[1], f[0]];
-            let (back, left) = ([-f[0], -f[1]], [f[1], -f[0]]);
-            let offsets = [
-                r,
-                left,
-                [back[0] + r[0], back[1] + r[1]],
-                [back[0] + left[0], back[1] + left[1]],
-                [f[0] + r[0], f[1] + r[1]],
-                [f[0] + left[0], f[1] + left[1]],
-                back,
-                f,
-            ];
-            let reach = pw.min(1.0);
-            let (vx, vy, vz) = (mth::floor(vpos.x), mth::floor(vpos.y), mth::floor(vpos.z));
-            for oy in [0, 1, -1] {
-                for o in offsets {
-                    let (cx, cy, cz) = (vx + o[0], vy + oy, vz + o[1]);
-                    let h = floor_height(&view, cx, cy, cz);
-                    if floor_valid(h) {
-                        let at = Vec3::new(cx as f64 + 0.5, cy as f64 + h, cz as f64 + 0.5);
-                        if can_stand(&view, at, (reach, ph), rider) {
-                            return Some(at);
-                        }
-                    }
-                }
-            }
-        }
-        None
-    });
-    Some(found.unwrap_or(top))
-}
-
 /// Takes a rider off its vehicle and leaves it where it is. False when a plugin keeps it there.
 pub(crate) fn unseat(game: &mut Game, passenger: i32) -> bool {
     take_off(game, passenger).is_some()
@@ -270,9 +183,16 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     let Some(at) = take_off(game, passenger) else {
         return false;
     };
-    let Some(at) = at else {
-        return true;
-    };
+    at.is_none_or(|at| settle(game, passenger, at))
+}
+
+// Puts a rider that got off in its place.
+fn settle(game: &mut Game, passenger: i32, Landing { at, pose }: Landing) -> bool {
+    if let Some(pose) = pose
+        && let Some(p) = game.entities.get_mut(passenger)
+    {
+        crate::player_pose::set_pose(p, pose);
+    }
     let cause = crate::plugin_events::cause::DISMOUNT;
     let dim = game.dim_of(passenger);
     if !game.views.contains_key(&passenger) {
@@ -295,15 +215,23 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     true
 }
 
+// Cushions rustle when someone stands up.
+fn stand_up_sound(game: &mut Game, vehicle: i32) {
+    let cushion = peek(game, vehicle)
+        .filter(|v| !v.removed && v.kind.name == "minecraft:cushion")
+        .map(|v| v.pos);
+    if let Some(at) = cushion {
+        let name = "minecraft:entity.cushion.get_up";
+        crate::mob_gear::sound_at(game, name, magnetite_entity::NEUTRAL, at, 1.0, 1.0);
+    }
+}
+
 // Takes a rider off its vehicle. The place beside the vehicle or None when a plugin keeps it there.
-fn take_off(game: &mut Game, passenger: i32) -> Option<Option<Vec3>> {
+fn take_off(game: &mut Game, passenger: i32) -> Option<Option<Landing>> {
     let p = peek(game, passenger)?;
     let Some(vehicle) = p.vehicle else {
         return Some(None);
     };
-    let size = p.size();
-    let size = (size.width, size.height, p.yaw);
-    let rider = crate::entities::shaper_of(p);
     // A vehicle that is gone cannot keep its rider.
     if let Some(v) = peek(game, vehicle)
         && vehicle_events::exit(Ref::of(v), Ref::of(p), !v.removed)
@@ -316,11 +244,12 @@ fn take_off(game: &mut Game, passenger: i32) -> Option<Option<Vec3>> {
         vehicle,
         magnetite_entity::gameevent::GameEvent::EntityDismount,
     );
-    let at = dismount_pos(game, vehicle, size, &rider);
+    let at = landing(game, vehicle, passenger);
     if let Some(v) = game.entities.get_mut(vehicle) {
         v.passengers.retain(|&x| x != passenger);
     }
     crate::mob_gear::ghast_unboarded(game, vehicle);
+    stand_up_sound(game, vehicle);
     let first = game
         .entities
         .get(vehicle)
@@ -468,6 +397,46 @@ fn send_passengers(game: &mut Game, vid: i32) {
     }
     if now.is_empty() {
         game.ridden.remove(&vid);
+    }
+}
+
+/// Frees an entity that is about to leave the world from its mount and its riders.
+pub(crate) fn part(game: &mut Game, id: i32, why: Gone) {
+    let Some(e) = peek(game, id) else {
+        return;
+    };
+    let mount = e.vehicle.filter(|_| why.destroys());
+    let riders = match why {
+        Gone::Unload => Vec::new(),
+        _ => e.passengers.clone(),
+    };
+    if let Some(vehicle) = mount {
+        let_go(game, vehicle, id);
+    }
+    for rider in riders {
+        if peek(game, rider).is_some_and(|r| r.vehicle == Some(id)) {
+            let at = landing(game, id, rider).filter(|_| why.destroys());
+            let_go(game, id, rider);
+            if let Some(at) = at {
+                settle(game, rider, at);
+            }
+        }
+    }
+}
+
+// A rider loses its mount where it is.
+fn let_go(game: &mut Game, vehicle: i32, rider: i32) {
+    if let (Some(v), Some(r)) = (peek(game, vehicle), peek(game, rider)) {
+        vehicle_events::exit(Ref::of(v), Ref::of(r), true);
+        let event = magnetite_entity::gameevent::GameEvent::EntityDismount;
+        ride_event(game, rider, vehicle, event);
+    }
+    if let Some(v) = game.entities.get_mut(vehicle) {
+        v.passengers.retain(|&x| x != rider);
+    }
+    if let Some(r) = game.entities.get_mut(rider) {
+        r.vehicle = None;
+        r.boarding_cooldown = if r.is_player() { 0 } else { 60 };
     }
 }
 

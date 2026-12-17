@@ -1,3 +1,4 @@
+use crate::datapack::{PackChoice, missing_features, read_meta};
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
 use crate::util::{failed, num};
@@ -14,6 +15,15 @@ fn pack_ids(c: &Ctx) -> (Vec<String>, Vec<String>) {
         .filter(|id| !enabled.contains(id))
         .collect();
     (enabled, available)
+}
+
+// Features a pack needs that this world lacks.
+fn missing(c: &Ctx, id: &str) -> Vec<String> {
+    let meta = c
+        .server
+        .world_dir()
+        .and_then(|dir| read_meta(&dir.join("datapacks"), id));
+    meta.as_ref().map(missing_features).unwrap_or_default()
 }
 
 fn pack_list(c: &mut Ctx, what: &str, ids: &[String]) -> R {
@@ -38,14 +48,24 @@ fn pack_list(c: &mut Ctx, what: &str, ids: &[String]) -> R {
     Ok(ids.len() as i32)
 }
 
+// Packs whose features this world has.
+fn fitting(c: &Ctx, ids: &[String]) -> Vec<String> {
+    let fits = |id: &&String| missing(c, id).is_empty();
+    ids.iter().filter(fits).cloned().collect()
+}
+
 pub fn datapack(c: &mut Ctx) -> R {
     let lits = c.lits();
     let (enabled, available) = pack_ids(c);
     match lits.get(1).copied().unwrap_or("") {
         "list" => match lits.get(2).copied() {
-            Some("available") => pack_list(c, "available", &available),
+            Some("available") => {
+                let fits: Vec<String> = fitting(c, &available);
+                pack_list(c, "available", &fits)
+            }
             Some("enabled") => pack_list(c, "enabled", &enabled),
             _ => {
+                let available = fitting(c, &available);
                 let n = enabled.len() + available.len();
                 let en: Vec<_> = enabled
                     .iter()
@@ -87,6 +107,11 @@ pub fn datapack(c: &mut Ctx) -> R {
             }
             if !available.contains(&name) {
                 return Err(failed("commands.datapack.unknown", text(&name)));
+            }
+            let missing = missing(c, &name);
+            if !missing.is_empty() {
+                let args = vec![text(&name), text(missing.join(", "))];
+                return Err(tr("commands.datapack.enable.failed.no_flags", args).into());
             }
             let mut list = enabled.clone();
             let existing = c.arg("existing").map(|s| s.trim_matches('"').to_owned());
@@ -144,7 +169,8 @@ pub fn datapack(c: &mut Ctx) -> R {
 fn set_packs(c: &mut Ctx, list: Vec<String>) {
     let list: Vec<String> = list.into_iter().filter(|x| x != "vanilla").collect();
     let cmd = c.server.cmd_mut();
-    cmd.packs_enabled = Some(list);
+    let known: Vec<String> = cmd.library.available.iter().map(|p| p.0.clone()).collect();
+    cmd.pack_choice = Some(PackChoice::new(list, &known));
     cmd.dirty = true;
     c.server.reload_datapacks();
 }

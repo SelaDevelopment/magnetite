@@ -1,7 +1,9 @@
 // Wandering traders and their llamas.
 
+use crate::dimension::OVERWORLD;
 use crate::game::Game;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_entity::{Rng, Vec3, entity_rng, new_mob, spawned};
 use magnetite_nbt::{Compound, Tag};
 use std::path::{Path, PathBuf};
@@ -29,15 +31,20 @@ impl Default for TraderSpawner {
     }
 }
 
-fn data_file(root: &Path) -> PathBuf {
-    root.join("dimensions/minecraft/overworld/data/minecraft/wandering_trader.dat")
+fn data_file(root: &Path, dim: u8) -> PathBuf {
+    root.join(crate::worlds::folder(dim))
+        .join("data/minecraft/wandering_trader.dat")
 }
 
 impl TraderSpawner {
-    fn load(&mut self, root: &Path) {
+    fn load(&mut self, root: &Path, dim: u8) {
         self.loaded = true;
-        let file = crate::storage::read_file(&data_file(root))
-            .or_else(|| crate::storage::read_file(&root.join("data/wandering_trader.dat")));
+        let old = root.join("data/wandering_trader.dat");
+        let file = crate::storage::read_file(&data_file(root, dim)).or_else(|| {
+            (dim == OVERWORLD)
+                .then(|| crate::storage::read_file(&old))
+                .flatten()
+        });
         let Some(data) = file.and_then(|c| c.get("data").and_then(Tag::as_compound).cloned())
         else {
             return;
@@ -47,8 +54,8 @@ impl TraderSpawner {
         self.spawn_chance = int("spawn_chance", 25);
     }
 
-    /// The path and contents to write.
-    pub(crate) fn take_save(&mut self, root: &Path) -> Option<(PathBuf, Compound)> {
+    // The contents to write when they changed.
+    fn take_save(&mut self) -> Option<Compound> {
         if !self.dirty {
             return None;
         }
@@ -62,25 +69,34 @@ impl TraderSpawner {
             "DataVersion".into(),
             Tag::Int(magnetite_data::version::DATA_VERSION),
         );
-        Some((data_file(root), c))
+        Some(c)
     }
 }
 
-/// Counts down to the next trader once a minute in the overworld.
+/// Counts down to the next trader once a minute.
 pub(crate) fn tick(game: &mut Game) {
-    if game.dims.active != 0 {
+    if !crate::spawners::special(game) {
         return;
     }
-    let s = &mut game.spawners.trader;
+    count_down(game);
+    let file = data_file(&game.store.root, game.dims.active);
+    if let Some(tag) = game.dims.cur.spawners.trader.take_save() {
+        game.store.files.write(file, tag, false);
+    }
+}
+
+fn count_down(game: &mut Game) {
+    let s = &mut game.dims.cur.spawners.trader;
     if !s.loaded {
         let root = game.store.root.clone();
-        game.spawners.trader.load(&root);
+        let dim = game.dims.active;
+        game.dims.cur.spawners.trader.load(&root, dim);
     }
     let rules = &game.world.cmd.rules;
     if !rules.bool(magnetite_command::rules::id::SPAWN_WANDERING_TRADERS) {
         return;
     }
-    let s = &mut game.spawners.trader;
+    let s = &mut game.dims.cur.spawners.trader;
     s.tick_delay -= 1;
     if s.tick_delay > 0 {
         return;
@@ -95,7 +111,7 @@ pub(crate) fn tick(game: &mut Game) {
     let chance = s.spawn_chance;
     s.spawn_chance = (chance + 25).clamp(25, 75);
     if s.rng.next_int(100) <= chance && spawn(game) {
-        game.spawners.trader.spawn_chance = 25;
+        game.dims.cur.spawners.trader.spawn_chance = 25;
     }
 }
 
@@ -128,8 +144,8 @@ fn ground_ok(game: &Game, p: [i32; 3]) -> bool {
 
 fn find_spot(game: &mut Game, around: [i32; 3], radius: i32) -> Option<[i32; 3]> {
     for _ in 0..10 {
-        let x = around[0] + game.spawners.trader.rng.next_int(radius * 2) - radius;
-        let z = around[2] + game.spawners.trader.rng.next_int(radius * 2) - radius;
+        let x = around[0] + game.dims.cur.spawners.trader.rng.next_int(radius * 2) - radius;
+        let z = around[2] + game.dims.cur.spawners.trader.rng.next_int(radius * 2) - radius;
         let y = surface(game, x, z);
         if ground_ok(game, [x, y, z]) {
             return Some([x, y, z]);
@@ -165,9 +181,15 @@ fn spawn(game: &mut Game) -> bool {
     if players.is_empty() {
         return true;
     }
-    let pick = game.spawners.trader.rng.next_int(players.len() as i32) as usize;
+    let pick = game
+        .dims
+        .cur
+        .spawners
+        .trader
+        .rng
+        .next_int(players.len() as i32) as usize;
     let player = players[pick];
-    if game.spawners.trader.rng.next_int(10) != 0 {
+    if game.dims.cur.spawners.trader.rng.next_int(10) != 0 {
         return false;
     }
     let bell = game
@@ -191,6 +213,9 @@ fn spawn(game: &mut Game) -> bool {
     let Some(kind) = magnetite_data::entities::by_name("minecraft:wandering_trader") else {
         return false;
     };
+    if !pre_spawn(kind.name, at, SpawnReason::Natural, None).allowed() {
+        return false;
+    }
     let Some(mut trader) = new_mob(0, kind, bottom(at), entity_rng()) else {
         return false;
     };
@@ -208,6 +233,9 @@ fn spawn(game: &mut Game) -> bool {
         let Some(lk) = magnetite_data::entities::by_name("minecraft:trader_llama") else {
             continue;
         };
+        if !pre_spawn(lk.name, spot, SpawnReason::Natural, None).allowed() {
+            continue;
+        }
         if let Some(mut llama) = new_mob(0, lk, bottom(spot), entity_rng()) {
             llama.birth.reason = SpawnReason::Natural;
             let id = game.add_entity(spawned(llama));

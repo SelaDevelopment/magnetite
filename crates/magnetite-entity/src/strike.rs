@@ -98,7 +98,9 @@ impl<P> Entity<P> {
             "minecraft:arrow"
         };
         let (owner, by_player) = (t.owner, t.owner_is_player);
-        let mut src = DamageSource::projectile(name, owner, by_player, self.pos).dealt_by(self.id);
+        let mut src = DamageSource::projectile(name, owner, by_player, self.pos)
+            .dealt_by(self.id)
+            .flying(self.vel);
         src.note.crit = *crit;
         src.note.pierces = *pierce > 0;
         let mut strike = Strike {
@@ -343,20 +345,11 @@ impl<P> Entity<P> {
             return false;
         }
         self.burn = ticks;
-        if ticks <= 0
-            && let Some(ThingKind::Arrow { flame, .. }) = self.thing_mut().map(|t| &mut t.kind)
-        {
-            *flame = false;
+        if let Some(ThingKind::Arrow { flame, .. }) = self.thing_mut().map(|t| &mut t.kind) {
+            *flame = ticks > 0;
         }
         self.set_shared_flag(0, ticks > 0);
         true
-    }
-
-    /// Burns one tick down.
-    pub(crate) fn tick_burn(&mut self) {
-        if self.burn > 0 {
-            self.set_burn(self.burn - 1);
-        }
     }
 
     /// Shows the flames of an arrow that burns.

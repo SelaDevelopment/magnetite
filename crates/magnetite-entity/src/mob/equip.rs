@@ -1,9 +1,12 @@
 // Mob equipment, spawn gear by difficulty, armor, drops and picking up items.
 
 use crate::attributes::{ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Modifier};
-use crate::entity::Entity;
+use crate::entity::{Effect, Entity};
+use crate::gameevent::GameEvent;
+use crate::item_fn::{FnEnv, apply};
 use crate::item_info;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
+use crate::math::Rng;
 use crate::plugin_hooks as hooks;
 use magnetite_data::registries::ITEM;
 use magnetite_nbt::{Compound, Tag};
@@ -14,6 +17,7 @@ use magnetite_protocol::types::{
 };
 use magnetite_text::Component;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Main hand slot.
 pub const MAINHAND: usize = 0;
@@ -27,6 +31,14 @@ pub const LEGS: usize = 3;
 pub const CHEST: usize = 4;
 /// Helmet slot.
 pub const HEAD: usize = 5;
+/// True on the day zombies and skeletons wear pumpkins.
+static HALLOWEEN: AtomicBool = AtomicBool::new(false);
+
+/// Tells whether today is the last day of October.
+pub fn set_halloween(on: bool) {
+    HALLOWEEN.store(on, Ordering::Relaxed);
+}
+
 /// Animal armor slot for horse armor, llama carpets and harnesses.
 pub const BODY: usize = 6;
 /// Numbered like the network.
@@ -78,6 +90,8 @@ pub struct Equipment {
     pub shorn: Option<Vec<ItemStack>>,
     /// The gear plugins last heard of.
     told: Option<Box<[ItemStack; 8]>>,
+    // Slot changes listeners have not heard of.
+    unheard: Vec<GameEvent>,
     packet: Option<Arc<Vec<u8>>>,
 }
 
@@ -98,6 +112,7 @@ impl Default for Equipment {
             worn: None,
             dirty: false,
             told: None,
+            unheard: Vec::new(),
             shorn: None,
             packet: None,
         }
@@ -115,7 +130,7 @@ impl Equipment {
 }
 
 // Each piece of golden armor comes one time in ten.
-fn piglin_armor(r: &mut crate::math::Rng) -> Vec<(usize, ItemStack)> {
+fn piglin_armor(r: &mut Rng) -> Vec<(usize, ItemStack)> {
     let pieces = [
         (HEAD, "golden_helmet"),
         (CHEST, "golden_chestplate"),
@@ -230,22 +245,125 @@ fn armor_item(slot: usize, kind: i32) -> Option<ItemStack> {
     Some(stack(&format!("{mat}_{piece}")))
 }
 
+// Rolls numbers for item functions.
+struct Rolls<'r>(&'r mut Rng);
+
+impl FnEnv for Rolls<'_> {
+    fn next_float(&mut self) -> f32 {
+        self.0.next_float()
+    }
+    fn next_int(&mut self, bound: i32) -> i32 {
+        self.0.next_int(bound.max(1))
+    }
+    fn number(&mut self, v: &serde_json::Value) -> f64 {
+        v.as_f64().unwrap_or(0.0)
+    }
+    fn condition(&mut self, _c: &serde_json::Value) -> bool {
+        true
+    }
+}
+
+/// Enchants a piece of gear a mob spawns with.
+pub fn enchant_spawn_gear(stack: &mut ItemStack, special: f32, rng: &mut Rng) {
+    if stack.is_empty() {
+        return;
+    }
+    let span = (special * 17.0) as i32;
+    let cost = 5 + rng.next_int(span + 1);
+    let mut tag = item_to_nbt(stack);
+    if let Some(Tag::Compound(c)) = tag.get_mut("components") {
+        c.shift_remove("minecraft:enchantments");
+    }
+    let f = serde_json::json!({
+        "function": "minecraft:enchant_with_levels",
+        "levels": cost,
+        "options": "#minecraft:on_mob_spawn_equipment"
+    });
+    apply(&mut Rolls(rng), &f, &mut tag);
+    if let Some(s) = item_from_nbt(&tag) {
+        *stack = s;
+    }
+}
+
+// Gives a crossbow piercing when it has none.
+fn pierce(bow: &mut ItemStack, rng: &mut Rng) {
+    if item_info::enchantment_level(bow, "piercing") > 0 {
+        return;
+    }
+    let mut tag = item_to_nbt(bow);
+    let f = serde_json::json!({
+        "function": "minecraft:set_enchantments",
+        "enchantments": {"minecraft:piercing": 1},
+        "add": true
+    });
+    apply(&mut Rolls(rng), &f, &mut tag);
+    if let Some(s) = item_from_nbt(&tag) {
+        *bow = s;
+    }
+}
+
+// True for mobs whose spawn gear may be enchanted.
+fn enchants_gear(name: &str) -> bool {
+    matches!(
+        name,
+        "zombie"
+            | "husk"
+            | "zombie_villager"
+            | "drowned"
+            | "zombified_piglin"
+            | "skeleton"
+            | "stray"
+            | "bogged"
+            | "parched"
+            | "vex"
+            | "vindicator"
+            | "pillager"
+            | "piglin"
+    )
+}
+
 impl<P> Entity<P> {
     /// Sets an equipment slot and marks it for the trackers.
     pub fn set_equipment(&mut self, slot: usize, item: ItemStack) {
+        let settled = self.age > 0;
         if let Some(m) = self.mob_mut() {
-            if slot < 6 {
-                m.x.equip.slots[slot] = item;
-            } else if slot == SADDLE {
-                m.x.equip.saddle = item;
-            } else if slot == BODY {
-                m.x.equip.body = item;
-            } else {
-                return;
+            let here = match slot {
+                0..6 => &mut m.x.equip.slots[slot],
+                SADDLE => &mut m.x.equip.saddle,
+                BODY => &mut m.x.equip.body,
+                _ => return,
+            };
+            let old = std::mem::replace(here, item);
+            let same = old.is_empty() && here.is_empty() || old.item == here.item;
+            if settled && !same {
+                let event = crate::wear::event_of(here);
+                m.x.equip.unheard.push(event);
             }
             m.x.equip.dirty = true;
             m.x.equip.worn_changed = true;
             m.x.equip.stale = true;
+        }
+    }
+
+    /// Sets what is left of a stack that wore down or was used up.
+    pub fn leave_equipment(&mut self, slot: usize, left: ItemStack) {
+        let heard = self.mob().map_or(0, |m| m.x.equip.unheard.len());
+        self.set_equipment(slot, left);
+        if let Some(m) = self.mob_mut() {
+            m.x.equip.unheard.truncate(heard);
+        }
+    }
+
+    /// Tells listeners about the slots that changed.
+    pub(crate) fn sound_out_equipment(&mut self, fx: &mut Vec<Effect>) {
+        let Some(m) = self.mob_mut() else {
+            return;
+        };
+        if m.x.equip.unheard.is_empty() {
+            return;
+        }
+        for event in std::mem::take(&mut m.x.equip.unheard) {
+            self.game_event(event, fx);
         }
     }
 
@@ -267,8 +385,16 @@ impl<P> Entity<P> {
             .unwrap_or_else(ItemStack::empty)
     }
 
+    // The equipment plugins were last told about.
+    fn told_equipment(&mut self) -> Option<&mut Option<Box<[ItemStack; 8]>>> {
+        if self.stand().is_some() {
+            return self.stand_mut().map(|s| &mut s.told);
+        }
+        self.mob_mut().map(|m| &mut m.x.equip.told)
+    }
+
     /// Tells plugins which equipment changed since the last call.
-    pub(super) fn tell_equipment(&mut self) {
+    pub(crate) fn tell_equipment(&mut self) {
         if !hooks::listening(hooks::ids::EQUIPMENT) {
             return;
         }
@@ -276,10 +402,9 @@ impl<P> Entity<P> {
         // Gear of an entity that just appeared is new.
         let fresh = self.age <= 1;
         let (id, name, pos) = (self.id, self.kind.name, self.pos.to_array());
-        let Some(m) = self.mob_mut() else {
+        let Some(told) = self.told_equipment() else {
             return;
         };
-        let told = &mut m.x.equip.told;
         if told.as_deref() == Some(&now) {
             return;
         }
@@ -333,6 +458,23 @@ impl<P> Entity<P> {
         (eq.packet.clone(), false)
     }
 
+    // Puts a pumpkin on a bare head now and then.
+    fn wear_pumpkin(&mut self) {
+        if !self.equipment(HEAD).is_empty() || self.rng.next_float() >= 0.25 {
+            return;
+        }
+        let lit = self.rng.next_float() < 0.1;
+        let pumpkin = if lit {
+            "jack_o_lantern"
+        } else {
+            "carved_pumpkin"
+        };
+        self.set_equipment(HEAD, stack(pumpkin));
+        if let Some(m) = self.mob_mut() {
+            m.x.equip.drop[HEAD] = 0.0;
+        }
+    }
+
     /// Decides the spawn gear of a mob.
     pub fn finalize_equipment(&mut self, difficulty: u8, special: f32) {
         let baby = self.is_young();
@@ -348,7 +490,14 @@ impl<P> Entity<P> {
         let mut put: Vec<(usize, ItemStack)> = Vec::new();
         let armored = matches!(
             name,
-            "zombie" | "husk" | "zombie_villager" | "drowned" | "skeleton" | "stray" | "bogged"
+            "zombie"
+                | "husk"
+                | "zombie_villager"
+                | "drowned"
+                | "skeleton"
+                | "stray"
+                | "bogged"
+                | "parched"
         );
         if armored && r.next_float() < 0.15 * special {
             let mut kind = r.next_int(3);
@@ -390,7 +539,7 @@ impl<P> Entity<P> {
                 };
                 put.push((MAINHAND, stack(w)));
             }
-            "skeleton" | "stray" | "bogged" => put.push((MAINHAND, stack("bow"))),
+            "skeleton" | "stray" | "bogged" | "parched" => put.push((MAINHAND, stack("bow"))),
             "wither_skeleton" => put.push((MAINHAND, stack("stone_sword"))),
             "zombified_piglin" => {
                 let w = if r.next_int(20) == 0 {
@@ -419,23 +568,42 @@ impl<P> Entity<P> {
             "piglin_brute" => put.push((MAINHAND, stack("golden_axe"))),
             "pillager" => put.push((MAINHAND, stack("crossbow"))),
             "vindicator" => put.push((MAINHAND, stack("iron_axe"))),
+            "vex" => put.push((MAINHAND, stack("iron_sword"))),
             _ => {}
         }
-        let picky = armored || name == "frostbite";
+        let picky = armored || super::nbt::ZOMBIES.contains(&name) || name == "wither_skeleton";
         let pickup = if picky {
             self.rng.next_float() < 0.55 * special
         } else {
             super::pickup::always_picks_up(name)
         };
-        for (slot, item) in put {
+        for (slot, mut item) in put {
+            if enchants_gear(name) {
+                let odds = if slot == MAINHAND { 0.25 } else { 0.5 };
+                if self.rng.next_float() < odds * special {
+                    enchant_spawn_gear(&mut item, special, &mut self.rng);
+                }
+            }
+            // A few pillagers come with a piercing crossbow.
+            if name == "pillager" && self.rng.next_int(300) == 0 {
+                pierce(&mut item, &mut self.rng);
+            }
             self.set_equipment(slot, item);
+        }
+        if picky && HALLOWEEN.load(Ordering::Relaxed) {
+            self.wear_pumpkin();
         }
         if super::village_walk::may_break_doors(name) && self.rng.next_float() < special * 0.1 {
             self.set_breaks_doors(true);
         }
         if let Some(m) = self.mob_mut() {
             m.x.equip.pickup = pickup;
+            // The sword of a vex never drops.
+            if name == "vex" {
+                m.x.equip.drop[MAINHAND] = 0.0;
+            }
         }
+        self.finalize_raider();
         self.spawn_bonuses(special);
     }
 
@@ -626,3 +794,7 @@ impl super::Mob {
         eq.done = tag.contains_key("Health") || tag.contains_key("equipment");
     }
 }
+
+#[cfg(test)]
+#[path = "equip_tests.rs"]
+mod tests;

@@ -7,6 +7,8 @@ use std::sync::OnceLock;
 pub trait BlockView {
     /// Block state at a position. Unloaded positions should read as a solid block.
     fn block(&self, x: i32, y: i32, z: i32) -> u32;
+    /// Adds the boxes of other entities that stop a move.
+    fn solids(&self, _area: &Aabb, _who: &Shaper, _out: &mut Vec<Aabb>) {}
 }
 
 const EPS: f64 = 1.0e-7;
@@ -39,6 +41,12 @@ pub struct Shaper {
     pub falling_block: bool,
     /// Lava sources hold it up.
     pub lava_walker: bool,
+    /// Network id.
+    pub id: i32,
+    /// The entity it rides.
+    pub vehicle: Option<i32>,
+    /// Boats and minecarts stop at all they can push.
+    pub vessel: bool,
 }
 
 impl Shaper {
@@ -53,6 +61,9 @@ impl Shaper {
         boots: false,
         falling_block: false,
         lava_walker: false,
+        id: -1,
+        vehicle: None,
+        vessel: false,
     };
 
     // True when the feet are above a shape top in a block.
@@ -310,10 +321,15 @@ pub fn move_box_for(
     max_up_step: f32,
     s: &Shaper,
 ) -> Vec3 {
+    let mut others = Vec::new();
+    let reach = Vec3::new(0.0, f64::from(max_up_step), 0.0);
+    let around = aabb.expand_towards(movement).expand_towards(reach);
+    view.solids(&around, s, &mut others);
     let step = if movement.length_sqr() == 0.0 {
         movement
     } else {
-        let boxes = collect_boxes_for(view, &aabb.expand_towards(movement), s);
+        let mut boxes = collect_boxes_for(view, &aabb.expand_towards(movement), s);
+        boxes.extend_from_slice(&others);
         collide_with_shapes(movement, aabb, &boxes)
     };
     let x_col = movement.x != step.x;
@@ -331,7 +347,8 @@ pub fn move_box_for(
         if !ground_after {
             area = area.expand_towards(Vec3::new(0.0, -9.999999747378752e-6, 0.0));
         }
-        let boxes = collect_boxes_for(view, &area, s);
+        let mut boxes = collect_boxes_for(view, &area, s);
+        boxes.append(&mut others);
         for h in step_heights(&grounded, &boxes, max_up_step, step.y as f32) {
             let up = collide_with_shapes(
                 Vec3::new(movement.x, h as f64, movement.z),
@@ -507,9 +524,13 @@ pub(crate) mod tests {
     pub struct TestWorld {
         pub blocks: HashMap<[i32; 3], u32>,
         pub floor: i32,
+        pub solids: Vec<Aabb>,
     }
 
     impl BlockView for TestWorld {
+        fn solids(&self, area: &Aabb, _: &Shaper, out: &mut Vec<Aabb>) {
+            out.extend(self.solids.iter().filter(|b| b.intersects(area)));
+        }
         fn block(&self, x: i32, y: i32, z: i32) -> u32 {
             if let Some(&s) = self.blocks.get(&[x, y, z]) {
                 return s;

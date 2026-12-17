@@ -2,7 +2,8 @@
 
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
 use magnetite_protocol::types::{
-    ComponentValue, HolderIdSet, ItemStack, PotionContents, TypedComponent,
+    ComponentValue, ConsumeEffect, Equippable, HolderIdSet, ItemStack, PotionContents,
+    TypedComponent,
 };
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -71,16 +72,47 @@ pub fn component<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentVa
 
 /// True when a hit on its wearer wears a stack.
 pub fn worn_by(stack: &ItemStack, src: &crate::entity::DamageSource) -> bool {
-    let worn = matches!(
-        component(stack, "equippable"),
-        Some(ComponentValue::Equippable(e)) if e.damage_on_hurt
-    );
-    let resists = match component(stack, "damage_resistant") {
+    equippable(stack).is_some_and(|e| e.damage_on_hurt) && !resists(stack, src)
+}
+
+/// True when an item repairs a stack.
+pub fn repairs(stack: &ItemStack, with: i32) -> bool {
+    match component(stack, "repairable") {
+        Some(ComponentValue::HolderSet(HolderIdSet::Ids(ids))) => ids.contains(&with),
+        Some(ComponentValue::HolderSet(HolderIdSet::Tag(tag))) => {
+            crate::mob::sulfur::item_in_tag(tag.trim_start_matches('#'), with)
+        }
+        _ => false,
+    }
+}
+
+/// The effects of a stack that saves its holder from death.
+pub fn death_effects(stack: &ItemStack) -> Option<&[ConsumeEffect]> {
+    match component(stack, "death_protection") {
+        Some(ComponentValue::DeathProtection(effects)) => Some(effects),
+        _ => None,
+    }
+}
+
+/// What a stack leaves behind when it is used up.
+pub fn remainder(stack: &ItemStack) -> Option<ItemStack> {
+    match component(stack, "use_remainder") {
+        Some(ComponentValue::ItemTemplate(t)) => Some(ItemStack {
+            count: t.count,
+            item: t.item,
+            components: t.components.clone(),
+        }),
+        _ => None,
+    }
+}
+
+/// True when a stack takes no harm from a kind of damage.
+pub fn resists(stack: &ItemStack, src: &crate::entity::DamageSource) -> bool {
+    match component(stack, "damage_resistant") {
         Some(ComponentValue::HolderSet(HolderIdSet::Tag(tag))) => src.is(tag),
         Some(ComponentValue::HolderSet(HolderIdSet::Ids(ids))) => ids.contains(&src.kind),
         _ => false,
-    };
-    worn && !resists
+    }
 }
 
 /// The potion contents an item carries.
@@ -114,7 +146,7 @@ pub fn set_potion_contents(item: &mut ItemStack, pc: PotionContents) {
     }
 }
 
-fn removed(stack: &ItemStack, name: &str) -> bool {
+pub(crate) fn removed(stack: &ItemStack, name: &str) -> bool {
     component_id(name).is_some_and(|id| stack.components.removed.contains(&id))
 }
 
@@ -229,15 +261,32 @@ pub(crate) const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
 
+// Equipment slot names by their network number.
+const WIRE_SLOTS: [&str; 8] = [
+    "mainhand", "feet", "legs", "chest", "head", "offhand", "body", "saddle",
+];
+
+/// How a stack is worn.
+pub fn equippable(stack: &ItemStack) -> Option<&Equippable> {
+    match component(stack, "equippable") {
+        Some(ComponentValue::Equippable(e)) => Some(e),
+        _ => None,
+    }
+}
+
 /// Equipment slot name an item is worn in.
 pub fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
-    if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
-        return SLOTS.get(usize::try_from(e.slot).ok()?).copied();
-    }
-    let slot = default_component(stack, "equippable")?
-        .get("slot")?
-        .as_str()?;
-    SLOTS.iter().find(|s| **s == slot).copied()
+    let slot = usize::try_from(equippable(stack)?.slot).ok()?;
+    WIRE_SLOTS.get(slot).copied()
+}
+
+/// True when an entity type may wear a stack.
+pub fn may_wear(stack: &ItemStack, kind: u32) -> bool {
+    equippable(stack).is_some_and(|e| match &e.allowed_entities {
+        None => true,
+        Some(HolderIdSet::Tag(t)) => crate::ext::in_entity_tag(kind, t.trim_start_matches('#')),
+        Some(HolderIdSet::Ids(ids)) => ids.contains(&(kind as i32)),
+    })
 }
 
 /// One attribute modifier of an item with the slot group it applies in.

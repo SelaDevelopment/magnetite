@@ -49,6 +49,15 @@ pub fn change(kind: u16, pos: Pos, state: u32) -> Option<u32> {
     )
 }
 
+/// Asks plugins about a block an entity forms. None when cancelled.
+pub fn form_by(by: Who<'_>, pos: Pos, state: u32) -> Option<u32> {
+    let asked = hooks::fire(ids::BLOCK_FORM, |p| {
+        p.pos(pos).int(state as i32);
+        p.entity(by.id, by.kind, by.pos);
+    });
+    answer_state(asked, state)
+}
+
 /// Asks plugins about a block that spreads from a source block.
 pub fn spread(pos: Pos, source: Pos, state: u32) -> Option<u32> {
     answer_state(
@@ -190,6 +199,16 @@ pub fn entity_change_block(by: Who<'_>, pos: Pos, state: u32) -> bool {
     hooks::cancelled(ids::ENTITY_CHANGE_BLOCK, |p| {
         p.entity(by.id, by.kind, by.pos).pos(pos).int(state as i32);
     })
+}
+
+/// A player about to change a block with its hands. True when cancelled.
+pub fn player_change_block(player: i32, pos: Pos, state: u32) -> bool {
+    let who = Who {
+        id: player,
+        kind: "minecraft:player",
+        pos: pos.map(f64::from),
+    };
+    entity_change_block(who, pos, state)
 }
 
 /// The power of a block is about to change. Returns the power to use.

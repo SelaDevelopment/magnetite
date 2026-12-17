@@ -30,6 +30,7 @@ impl Mock {
                 sea: 63,
                 seed: 0,
                 difficulty: 2,
+                monsters: true,
                 thundering: false,
                 day_time: 0,
                 border: ([0.0, 0.0], 0.0),

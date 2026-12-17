@@ -145,6 +145,6 @@ pub(crate) fn disable_blocking(
     let Some(ticks) = crate::deeds::shield_disable(victim.id, attacker, ticks) else {
         return;
     };
-    crate::interact::disable_shield(victim, tick, ticks);
+    crate::interact::disable_shield(victim, tick, ticks, fx);
     play(guard.rules.disable_sound.as_ref(), victim, 0.8, fx);
 }

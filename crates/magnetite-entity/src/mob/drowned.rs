@@ -16,7 +16,9 @@ const SWIMMING: u8 = 4;
 const BEACH: Walk = Walk {
     speed: 1.0,
     range: 8,
+    vertical_start: 0,
     vertical: 2,
+    lift: 1,
     accepted: 1.0,
     repath: 40,
 };

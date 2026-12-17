@@ -1,6 +1,7 @@
 // Item stack helpers over the wire stack type.
 
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
+use magnetite_entity::item_info;
 use magnetite_protocol::types::{
     ComponentValue, EnchantmentLevel, HashedStack, ItemStack, TypedComponent,
 };
@@ -256,12 +257,9 @@ pub fn is_enchanted(stack: &ItemStack) -> bool {
     !enchantments(stack, false).is_empty()
 }
 
-/// Equipment slot of an item.
-pub fn equip_slot(item: i32) -> Option<u8> {
-    let slot = magnetite_data::item_components::by_id(item, "minecraft:equippable")?
-        .get("slot")?
-        .as_str()?;
-    match slot {
+/// Armor or off hand slot a stack is worn in.
+pub fn equip_slot(stack: &ItemStack) -> Option<u8> {
+    match item_info::equip_slot(stack)? {
         "feet" => Some(0),
         "legs" => Some(1),
         "chest" => Some(2),
@@ -341,9 +339,9 @@ mod tests {
         set_damage(&mut sword, 10);
         assert_eq!(damage(&sword), 10);
         assert!(!is_stackable(&sword));
-        assert_eq!(equip_slot(item_id("minecraft:diamond_helmet")), Some(3));
-        assert_eq!(equip_slot(item_id("minecraft:elytra")), Some(2));
-        assert_eq!(equip_slot(item_id("minecraft:stone")), None);
+        assert_eq!(equip_slot(&make("minecraft:diamond_helmet", 1)), Some(3));
+        assert_eq!(equip_slot(&make("minecraft:elytra", 1)), Some(2));
+        assert_eq!(equip_slot(&make("minecraft:stone", 1)), None);
     }
 
     #[test]

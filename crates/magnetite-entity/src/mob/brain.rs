@@ -937,10 +937,6 @@ impl<P> Entity<P> {
         }
     }
 
-    fn set_sleep_pose(&mut self, pose: i32) {
-        self.meta.set(base::DATA_POSE.index, MetaValue::Pose(pose));
-    }
-
     /// Lies down in the bed at a position.
     pub fn start_sleeping(
         &mut self,
@@ -966,7 +962,7 @@ impl<P> Entity<P> {
             pos: bed,
             occupied: true,
         }));
-        self.set_sleep_pose(SLEEP_POSE);
+        self.take_pose(SLEEP_POSE);
         self.meta.set(
             living_entity::SLEEPING_POS_ID.index,
             MetaValue::OptionalBlockPos(Some(BlockPos {
@@ -1017,7 +1013,7 @@ impl<P> Entity<P> {
             self.pitch = 0.0;
             self.pos = stand;
         }
-        self.set_sleep_pose(STANDING);
+        self.take_pose(STANDING);
         self.meta.set(
             living_entity::SLEEPING_POS_ID.index,
             MetaValue::OptionalBlockPos(None),
@@ -1174,7 +1170,8 @@ impl<P> Entity<P> {
             );
         }
         if let Some(p) = sleeping {
-            self.set_sleep_pose(SLEEP_POSE);
+            self.meta
+                .set(base::DATA_POSE.index, MetaValue::Pose(SLEEP_POSE));
             self.meta.set(
                 living_entity::SLEEPING_POS_ID.index,
                 MetaValue::OptionalBlockPos(Some(BlockPos {

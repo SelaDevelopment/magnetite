@@ -272,6 +272,9 @@ impl crate::physics::BlockView for Angler {
 }
 
 impl crate::entity::Level for Angler {
+    fn holds(&self, _id: i32, _test: &dyn Fn(i32) -> bool) -> bool {
+        true
+    }
     fn tick(&self) -> u64 {
         0
     }
@@ -294,7 +297,7 @@ fn a_bobber_hitting_a_block_fires_the_hit_event() {
     let mut world = Angler(TestWorld::default());
     let wall = magnetite_data::blocks::default_state("stone").unwrap();
     for y in 0..20 {
-        world.0.blocks.insert([0, y, 2], wall);
+        world.0.blocks.insert([0, y, 1], wall);
     }
     let eye = Vec3::new(0.5, 11.6, 0.5);
     let mut e: Entity<()> = spawned(crate::bobber::new_bobber(12, 1, eye, 0.0, 0.0, 0, 0));
@@ -309,7 +312,7 @@ fn a_bobber_hitting_a_block_fires_the_hit_event() {
     assert_eq!(hits.len(), 1, "one hit for the wall");
     let (mut r, id, _) = after_entity(&hits[0].1);
     assert_eq!((id, r.int(), r.int()), (12, Some(-1), Some(1)));
-    assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(11), Some(2)));
+    assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(11), Some(1)));
     assert_eq!(r.int(), Some(2), "the north face");
 }
 

@@ -1,7 +1,9 @@
 package dev.magnetite.bridge;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
@@ -38,6 +40,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.EnderDragonPart;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.ExperienceOrb;
 import org.bukkit.entity.Villager;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -74,6 +77,7 @@ final class MobEventHarness extends BlockEventHarness {
             h.turtlesAndWitches();
             h.dragons();
             HookEventHarness.withHostCalls(h::dragonParts);
+            HookEventHarness.withHostCalls(h::orbFacts);
             h.creepersAndEndermen();
             h.animalsAndVillagers();
             h.thrownThings();
@@ -200,17 +204,52 @@ final class MobEventHarness extends BlockEventHarness {
         return null;
     }
 
+    private Void orbFacts() throws Exception {
+        UUID villager = new UUID(6, 1);
+        UUID buyer = new UUID(6, 2);
+        Map<String, Object> state = new ConcurrentHashMap<>(Map.of("orb_reason", "VILLAGER_TRADE",
+                "orb_trigger", buyer.toString(), "orb_source", villager.toString()));
+        FakeRust.mobs = (op, in) -> {
+            int id = in.i32();
+            return op == HostCall.MOB_GET ? record(id, "minecraft:experience_orb", new UUID(6, 80), -1)
+                    : dragonState(state, in.text(), in);
+        };
+        try {
+            server.run(() -> {
+                ExperienceOrb orb = assertInstanceOf(ExperienceOrb.class, MagnetiteMob.byId(80));
+                assertEquals(ExperienceOrb.SpawnReason.VILLAGER_TRADE, orb.getSpawnReason());
+                assertEquals(buyer, orb.getTriggerEntityId());
+                assertEquals(villager, orb.getSourceEntityId());
+                assertFalse(orb.isFromBottle());
+                state.clear();
+                assertEquals(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());
+                assertNull(orb.getTriggerEntityId());
+                return null;
+            });
+        } finally {
+            FakeRust.mobs = (op, in) -> null;
+        }
+        return null;
+    }
+
     // The dragon has the id 70 and its parts have the next eight ids.
     private static byte[] dragonRecord(int id, UUID uuid) {
         if (id < 70 || id > 78) {
             return null;
         }
-        Wire.Writer w = new Wire.Writer().i32(id).text(id == 70 ? "minecraft:ender_dragon" : "magnetite:dragon_part");
+        String kind = id == 70 ? "minecraft:ender_dragon" : "magnetite:dragon_part";
+        return record(id, kind, uuid, id == 70 ? -1 : 70);
+    }
+
+    private static byte[] record(int id, String kind, UUID uuid, int parent) {
+        Wire.Writer w = new Wire.Writer().i32(id).text(kind);
         w.i64(uuid.getMostSignificantBits()).i64(uuid.getLeastSignificantBits()).i32(0);
         for (double v : new double[] {1.5, 80, 2.5, 0, 0, 0, 0, 0, 150, 200}) {
             num(w, v);
         }
-        return w.i32(33).i32(id == 70 ? -1 : 70).i32(0).i32(0).text("").i32(0).toBytes();
+        // An orb is alive but no living entity.
+        int flags = kind.equals("minecraft:experience_orb") ? 1 : 33;
+        return w.i32(flags).i32(parent).i32(0).i32(0).text("").i32(0).toBytes();
     }
 
     // Reads or writes a value of the dragon.
@@ -227,7 +266,7 @@ final class MobEventHarness extends BlockEventHarness {
     }
 
     private void creepersAndEndermen() throws Exception {
-        on(CreeperPowerEvent.class, e -> seen.add("power " + e.getCause() + " " + e.getLightning()));
+        on(CreeperPowerEvent.class, e -> seen.add("power " + e.getCause() + " " + e.getLightning().getType()));
         on(CreeperIgniteEvent.class, e -> {
             seen.add("ignite " + e.isIgnited());
             e.setIgnited(false);
@@ -242,13 +281,13 @@ final class MobEventHarness extends BlockEventHarness {
             seen.add("stare " + e.getPlayer().getName() + " " + e.isCancelled());
             e.setCancelled(false);
         });
-        assertEquals(0, fire(234, mob(47, "creeper").i32(-1))[0]);
+        assertEquals(0, fire(234, also(mob(47, "creeper"), 90, "lightning_bolt"))[0]);
         assertEquals(0, rest(fire(235, mob(47, "creeper"))).i32());
         assertEquals(0, fire(236, mob(48, "enderman").text("STARE"))[0]);
         assertEquals(0, fire(237, mob(48, "enderman").i32(STEVE).i32(0))[0]);
         Wire.Reader cart = rest(fire(250, mob(64, "tnt_minecart").i32(80)));
         assertEquals(81, cart.i32());
-        expect("power LIGHTNING null", "ignite true", "escape STARE", "stare Steve true");
+        expect("power LIGHTNING LIGHTNING_BOLT", "ignite true", "escape STARE", "stare Steve true");
     }
 
     private void animalsAndVillagers() throws Exception {
@@ -331,7 +370,7 @@ final class MobEventHarness extends BlockEventHarness {
         assertEquals(9, rest(fire(244, mob(58, "zombified_piglin").i32(STEVE).i32(500))).i32());
         assertEquals(1, fire(248, also(mob(59, "experience_orb"), 60, "experience_orb"))[0]);
         assertEquals(0, fire(249, mob(61, "skeleton_horse").i32(2).i32(STEVE).i32(-1))[0]);
-        assertEquals(0, fire(243, also(mob(62, "pig").i32(-1), 63, "zombified_piglin")).length);
-        expect("anger Steve 500", "ExperienceOrbMerge", "trap 1");
+        assertEquals(0, fire(243, also(also(mob(62, "pig"), 91, "lightning_bolt"), 63, "zombified_piglin"))[0]);
+        expect("anger Steve 500", "ExperienceOrbMerge", "trap 1", "pig zap", "zap PIG");
     }
 }

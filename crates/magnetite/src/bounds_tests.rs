@@ -2,7 +2,7 @@
 
 use crate::game::Game;
 use crate::game::test_server::TestServer;
-use crate::worlds::{Gen, Source, load_type};
+use crate::worlds::{Flat, Gen, Source, load_type};
 use magnetite_command::server::PlaceOp;
 use magnetite_data::dims;
 use magnetite_nbt::Tag;
@@ -27,13 +27,11 @@ pub(crate) fn pack_world(s: &mut TestServer, key: &str, min_y: i32, height: i32)
     def.key = key.into();
     def.name = key.replace(':', "_");
     def.source = Source::Pack;
-    def.generator = Gen::Flat {
-        layers: vec![
-            ("minecraft:bedrock".into(), 1),
-            ("minecraft:stone".into(), 20),
-        ],
-        biome: "minecraft:plains".into(),
-    };
+    let layers = vec![
+        ("minecraft:bedrock".into(), 1),
+        ("minecraft:stone".into(), 20),
+    ];
+    def.generator = Gen::Flat(Flat::plain(layers, "plains"));
     s.game.worlds.insert(def);
     id
 }

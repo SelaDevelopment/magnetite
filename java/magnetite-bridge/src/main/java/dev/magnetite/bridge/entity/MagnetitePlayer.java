@@ -170,8 +170,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     private volatile float walkSpeed = 0.2f;
     private volatile float flySpeed = 0.1f;
     private volatile @Nullable Location compassTarget;
-    private volatile boolean sleepingIgnored;
-    private volatile @Nullable WorldBorder worldBorder;
+    private final BorderView ownBorder;
     private volatile @Nullable Scoreboard scoreboard;
     // Set once the player spawned.
     private volatile boolean joined;
@@ -191,6 +190,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         this.server = server;
         this.world = world;
         this.id = id;
+        this.ownBorder = new BorderView(id);
         this.name = name;
         this.uuid = uuid;
         this.accounts = accounts;
@@ -1052,12 +1052,20 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public Location getCompassTarget() {
         Location target = compassTarget;
-        return target != null ? target.clone() : world.getSpawnLocation();
+        // A new world shows its own spawn again.
+        return target != null && target.getWorld() == getWorld() ? target.clone() : getWorld().getSpawnLocation();
     }
 
     @Override
     public void setCompassTarget(Location loc) {
-        compassTarget = loc.clone();
+        Preconditions.checkArgument(loc != null, "Location cannot be null");
+        compassTarget = new Location(getWorld(), loc.getBlockX(), loc.getBlockY(), loc.getBlockZ());
+        if (online) {
+            PlayerHost.client(id, PlayerHost.C_COMPASS, new Wire.Writer().text(loc.getWorld().getKey().toString())
+                    .i32(loc.getBlockX()).i32(loc.getBlockY()).i32(loc.getBlockZ())
+                    .i64(PlayerHost.bits(Location.normalizeYaw(loc.getYaw())))
+                    .i64(PlayerHost.bits(Location.normalizePitch(loc.getPitch()))));
+        }
     }
 
     @Override
@@ -1263,7 +1271,9 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void updateInventory() {
-        // Inventories live in Rust.
+        if (online) {
+            PlayerHost.action(id, PlayerHost.ACT_REFRESH_MENU, new byte[0]);
+        }
     }
 
     // Names
@@ -1762,7 +1772,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public boolean isAllowingServerListings() {
-        return true;
+        return getClientOption(ClientOption.ALLOW_SERVER_LISTINGS);
     }
 
     // Game state from the Rust state record
@@ -2282,7 +2292,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             closeInventory(InventoryCloseEvent.Reason.OPEN_NEW, false);
         }
         InventoryOpenEvent event = new InventoryOpenEvent(view);
-        server.getPluginManager().callEvent(event);
+        MagnetiteInventory.viewed(view, () -> server.getPluginManager().callEvent(event));
         if (event.isCancelled()) {
             return false;
         }
@@ -2342,22 +2352,12 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public @Nullable WorldBorder getWorldBorder() {
-        return worldBorder;
+        return ownBorder.border();
     }
 
     @Override
     public void setWorldBorder(@Nullable WorldBorder border) {
-        worldBorder = border;
-    }
-
-    @Override
-    public boolean isSleepingIgnored() {
-        return sleepingIgnored;
-    }
-
-    @Override
-    public void setSleepingIgnored(boolean isSleeping) {
-        sleepingIgnored = isSleeping;
+        ownBorder.show(this, border);
     }
 
     // Metadata

@@ -384,6 +384,9 @@ impl Game {
             if let Some(v) = self.views.get(&id) {
                 v.link.send(&crate::explosion::add_motion(id, push));
             }
+            if let Some(e) = self.entities.get_mut(id) {
+                crate::player_events::motion_waits(e);
+            }
         }
     }
 

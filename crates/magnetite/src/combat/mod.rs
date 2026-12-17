@@ -21,6 +21,8 @@ mod hook_tests;
 #[cfg(test)]
 mod kill_tests;
 #[cfg(test)]
+mod motion_tests;
+#[cfg(test)]
 mod spear_tests;
 #[cfg(test)]
 mod tests;
@@ -29,8 +31,11 @@ pub(crate) use aim::{Aim, clip_with_fluids};
 pub(crate) use allies::{
     allied, can_harm_ids, is_tame, player_hit_allowed, teams_allow, teams_push,
 };
-pub(crate) use attack::{Arena, SpinHit, gear_of, is_living, player_attack, smash_landing};
-pub(crate) use effects::{apply as apply_fired, ignite};
+pub(crate) use attack::attribute;
+pub(crate) use attack::{
+    Arena, SpinHit, gear_of, is_living, player_attack, push_back, responds, smash_landing,
+};
+pub(crate) use effects::{apply as apply_fired, ignite, singe};
 pub(crate) use guard::{Guard, disable_blocking};
 pub(crate) use item_hit::{body_hit, item_hit};
 pub(crate) use magnetite_entity::item_info::swing_packet;
@@ -44,7 +49,7 @@ use crate::game::GameEntity;
 use magnetite_command::GameMode;
 use magnetite_entity::enchant_fx::ActiveEffect;
 use magnetite_entity::loot::{LootAttack, LootEntity, MoveFlags};
-use magnetite_entity::{DamageSource, Vec3};
+use magnetite_entity::{DamageSource, Vec3, mth};
 use magnetite_protocol::types::ItemStack;
 use std::sync::atomic::Ordering;
 
@@ -141,6 +146,19 @@ pub(crate) fn click_reach(e: &GameEntity) -> (f64, f64) {
 pub(crate) fn aim(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, blocks: f64, entities: f64) -> Aim {
     in_lease(ctx.lease, ctx.shared, |a| {
         aim::aim(a, ctx.player, blocks, entities)
+    })
+}
+
+/// The block a player looks at with the face and the exact point.
+pub(crate) fn aimed_block(
+    ctx: &crate::packets::PlayerCtx<'_, '_, '_>,
+    reach: f64,
+) -> Option<([i32; 3], magnetite_block::Dir, Vec3)> {
+    let e = &*ctx.player;
+    let eye = e.pos + Vec3::new(0.0, e.eye_height(), 0.0);
+    let to = eye + mth::view_vector(e.yaw, e.pitch) * reach;
+    in_lease(ctx.lease, ctx.shared, |a| {
+        aim::clip_blocks(a.blocks, eye, to)
     })
 }
 

@@ -27,6 +27,32 @@ fn single_slot(name: &str) -> Option<i32> {
     }
 }
 
+/// Height of a heightmap in a column of a chunk.
+pub(crate) fn column_height(chunk: &magnetite_world::Chunk, map: &str, x: i32, z: i32) -> i32 {
+    let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+    let bit: u8 = match map {
+        "world_surface" | "world_surface_wg" => 1,
+        "ocean_floor" | "ocean_floor_wg" => 2,
+        "motion_blocking" => 4,
+        "motion_blocking_no_leaves" => 8,
+        _ => 0,
+    };
+    let flags = crate::host_world::heightmap_flags();
+    let hit = |state: u32| flags[state as usize] & bit != 0;
+    let bottom = chunk.min_y();
+    for (si, s) in chunk.sections.iter().enumerate().rev() {
+        if s.is_empty() {
+            continue;
+        }
+        for y in (0..16).rev() {
+            if hit(s.get(lx, y, lz)) {
+                return bottom + (si * 16 + y) as i32 + 1;
+            }
+        }
+    }
+    bottom
+}
+
 impl Game {
     // Shared read of an entity while no stage runs.
     fn peek(&self, id: i32) -> Option<&GameEntity> {
@@ -38,29 +64,7 @@ impl Game {
     pub(crate) fn cmd_height(&self, map: &str, x: i32, z: i32) -> Option<i32> {
         let cell = self.chunks.get(&ChunkPos::new(x >> 4, z >> 4))?;
         // Safe because commands run in the main window while no stage holds chunks.
-        let chunk = unsafe { cell.get() };
-        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
-        let bit: u8 = match map {
-            "world_surface" | "world_surface_wg" => 1,
-            "ocean_floor" | "ocean_floor_wg" => 2,
-            "motion_blocking" => 4,
-            "motion_blocking_no_leaves" => 8,
-            _ => 0,
-        };
-        let flags = crate::host_world::heightmap_flags();
-        let hit = |state: u32| flags[state as usize] & bit != 0;
-        let bottom = chunk.min_y();
-        for (si, s) in chunk.sections.iter().enumerate().rev() {
-            if s.is_empty() {
-                continue;
-            }
-            for y in (0..16).rev() {
-                if hit(s.get(lx, y, lz)) {
-                    return Some(bottom + (si * 16 + y) as i32 + 1);
-                }
-            }
-        }
-        Some(bottom)
+        Some(column_height(unsafe { cell.get() }, map, x, z))
     }
 
     /// Block state at a position.
@@ -147,6 +151,12 @@ impl Game {
         }
         let p = Vec3::from_array(pos);
         let mut tag = nbt.clone();
+        // A turtle reads its home before it gets to its place.
+        if info.name == "minecraft:turtle" && !tag.contains_key("home_pos") {
+            let at = magnetite_entity::nbt::entity_pos(nbt)
+                .map_or([0; 3], |p| p.to_array().map(|c| c.floor() as i32));
+            tag.insert("home_pos".into(), Tag::IntArray(at.to_vec()));
+        }
         tag.shift_remove("Pos");
         let id = self.entities.reserve_for(info.name);
         let mut e = magnetite_entity::nbt::entity_from_nbt(info.name, p, &tag, id)?;
@@ -716,9 +726,8 @@ impl Game {
         let Some(value) = magnetite_command::events::rule_change(Some(id), i, value) else {
             return;
         };
-        self.world.cmd.rules.set(i, value);
+        self.set_rule(i, value);
         let short = key.strip_prefix("minecraft:").unwrap_or(key);
-        crate::survival::rules::set_rule(short, &value.text());
         let msg = magnetite_command::lang::tr(
             "commands.gamerule.set",
             vec![

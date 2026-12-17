@@ -58,6 +58,7 @@ pub fn hittable(kind: u32) -> bool {
                 | "leash_knot"
                 | "end_crystal"
                 | "shulker_bullet"
+                | "cushion"
                 | "tnt"
                 | "falling_block"
         )
@@ -69,6 +70,21 @@ pub(crate) fn skips(level: &impl Level, shooter: Option<i32>, n: &NearEntity) ->
         level.same_ride(o, n.id) || n.kind == PART_KIND && (1..=PARTS as i32).contains(&(n.id - o))
     };
     shooter.is_some_and(own) || level.untouchable(n.id)
+}
+
+/// True for a floating armor stand in the way of a fireball or shulker bullet.
+pub(crate) fn flies_through(level: &impl Level, projectile: &str, n: &NearEntity) -> bool {
+    let through = matches!(
+        projectile,
+        "minecraft:fireball"
+            | "minecraft:small_fireball"
+            | "minecraft:dragon_fireball"
+            | "minecraft:wither_skull"
+            | "minecraft:wind_charge"
+            | "minecraft:breeze_wind_charge"
+            | "minecraft:shulker_bullet"
+    );
+    through && level.floating_stand(n.id)
 }
 
 fn is_dragon_kind(kind: u32) -> bool {
@@ -166,11 +182,8 @@ impl<P> Entity<P> {
         }
         let from = self.pos;
         let to = from + self.vel;
-        let age = self.thing().map_or(0, |t| t.age);
-        // Entities grow a margin over the first ticks.
-        let margin = f64::from(((age - 2) as f32 / 20.0).clamp(0.0, 0.3));
         let grace = !self.thing().is_some_and(|t| t.left_owner());
-        let hit = self.find_hit_with(level, to, grace, margin, true);
+        let hit = self.find_hit(level, to, grace);
         self.point_along_velocity();
         self.pos = match &hit {
             Some(Hit::Block(t) | Hit::Entity(t, _)) => from + (to - from) * *t,
@@ -278,7 +291,9 @@ impl<P> Entity<P> {
                     });
                 }
                 let by = by_player && attacker.is_some();
-                let src = DamageSource::projectile(name, attacker, by, self.pos).dealt_by(self.id);
+                let src = DamageSource::projectile(name, attacker, by, self.pos)
+                    .dealt_by(self.id)
+                    .flying(self.vel);
                 fx.push(Effect::Hurt {
                     target: n.id,
                     src,

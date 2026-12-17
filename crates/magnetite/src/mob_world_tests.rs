@@ -14,16 +14,13 @@ fn state(name: &str) -> u32 {
 // A flat world with one player standing at spawn.
 pub(crate) fn world(name: &str) -> (TestServer, i32, i32) {
     let mut s = TestServer::new(name);
+    let rules = &mut s.game.world.cmd.rules;
+    rules.set(rule::SPAWN_MOBS, Value::Bool(false));
     s.join(0, 1, false);
     for _ in 0..3 {
         s.tick();
     }
     s.drain();
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(rule::SPAWN_MOBS, Value::Bool(false));
     let id = *s.game.views.keys().next().expect("player");
     let y = s.game.spawn[1].floor() as i32;
     (s, id, y)
@@ -78,7 +75,7 @@ fn a_siege_needs_a_village_at_night_and_sends_its_zombies() {
     s.game.world.day_time = 18_001;
     assert!(s.game.world_info().sky_darken >= 4, "a dark night");
     assert!(crate::mob_world::set_up_siege(&mut s.game));
-    let v = &mut s.game.spawners.village;
+    let v = &mut s.game.dims.cur.spawners.village;
     assert_eq!(v.zombies_left, 20, "a spot was found");
     let spot = v.spawn_at;
     let d = f64::from(spot[0] - at[0]).hypot(f64::from(spot[2] - at[2]));
@@ -86,20 +83,13 @@ fn a_siege_needs_a_village_at_night_and_sends_its_zombies() {
     v.siege_tonight = true;
     v.siege_set_up = true;
     v.cat_tick = 100_000;
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(rule::SPAWN_MOBS, Value::Bool(true));
+    s.game.set_rule(rule::SPAWN_MOBS, Value::Bool(true));
+    s.game.renew_monsters();
     for _ in 0..80 {
         crate::mob_world::tick(&mut s.game);
     }
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(rule::SPAWN_MOBS, Value::Bool(false));
-    let v = &s.game.spawners.village;
+    s.game.set_rule(rule::SPAWN_MOBS, Value::Bool(false));
+    let v = &s.game.dims.cur.spawners.village;
     assert_eq!(v.zombies_left, 0);
     assert!(!v.siege_tonight, "the siege ended");
     let zombies = of_kind(&mut s, "minecraft:zombie");
@@ -114,20 +104,12 @@ fn a_siege_needs_a_village_at_night_and_sends_its_zombies() {
     }
     // Daylight calls it off.
     s.game.world.day_time = 30_000;
-    let v = &mut s.game.spawners.village;
+    let v = &mut s.game.dims.cur.spawners.village;
     v.siege_tonight = true;
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(rule::SPAWN_MOBS, Value::Bool(true));
+    s.game.set_rule(rule::SPAWN_MOBS, Value::Bool(true));
     crate::mob_world::tick(&mut s.game);
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(rule::SPAWN_MOBS, Value::Bool(false));
-    assert!(!s.game.spawners.village.siege_tonight);
+    s.game.set_rule(rule::SPAWN_MOBS, Value::Bool(false));
+    assert!(!s.game.dims.cur.spawners.village.siege_tonight);
 }
 
 #[test]

@@ -134,6 +134,8 @@ pub mod changed {
     pub const DIFFICULTY: u32 = 4;
     /// World spawn.
     pub const SPAWN: u32 = 8;
+    /// A world decides again whether it makes monsters.
+    pub const MONSTERS: u32 = 16;
 }
 
 /// World wide settings that commands read and change.
@@ -154,12 +156,16 @@ pub struct WorldState {
     pub difficulty: Difficulty,
     /// Players may no longer change the difficulty.
     pub difficulty_locked: bool,
+    /// Difficulty and its lock in the other dimensions by dimension id.
+    pub other_difficulties: std::collections::BTreeMap<String, (Difficulty, bool)>,
     /// Game mode for new players.
     pub default_game_mode: GameMode,
     /// World spawn block.
     pub spawn: [i32; 3],
     /// World spawn yaw and pitch.
     pub spawn_rot: [f32; 2],
+    /// Common respawn point when it is outside the overworld.
+    pub respawn: Option<SpawnPlace>,
     /// Idle kick minutes.
     pub idle_timeout: i32,
     /// Whether autosave runs.
@@ -174,6 +180,17 @@ pub struct WorldState {
     pub cmd: crate::state::CommandState,
 }
 
+/// A respawn point in some dimension.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpawnPlace {
+    /// Dimension id.
+    pub dim: String,
+    /// Block to appear at.
+    pub pos: [i32; 3],
+    /// Yaw and pitch.
+    pub rot: [f32; 2],
+}
+
 impl Default for WorldState {
     fn default() -> Self {
         Self {
@@ -185,9 +202,11 @@ impl Default for WorldState {
             weather: WeatherData::default(),
             difficulty: Difficulty::Easy,
             difficulty_locked: false,
+            other_difficulties: Default::default(),
             default_game_mode: GameMode::Survival,
             spawn: [0, 64, 0],
             spawn_rot: [0.0; 2],
+            respawn: None,
             idle_timeout: 0,
             autosave: true,
             feedback: true,
@@ -195,6 +214,32 @@ impl Default for WorldState {
             changed: 0,
             cmd: Default::default(),
         }
+    }
+}
+
+impl WorldState {
+    /// Makes a dimension the one commands act on.
+    pub fn switch_world(&mut self, dim: &str) {
+        let before = self.cmd.active_border_dim();
+        if dim == before {
+            return;
+        }
+        let before = before.to_owned();
+        let now = (self.difficulty, self.difficulty_locked);
+        self.other_difficulties.insert(before, now);
+        let next = self.other_difficulties.remove(dim);
+        (self.difficulty, self.difficulty_locked) = next.unwrap_or((self.difficulty, false));
+        self.cmd.switch_world(dim);
+    }
+
+    /// Difficulty of a dimension and whether it is locked.
+    pub fn difficulty_of(&self, dim: &str) -> (Difficulty, bool) {
+        let now = (self.difficulty, self.difficulty_locked);
+        if dim == self.cmd.active_border_dim() {
+            return now;
+        }
+        let other = self.other_difficulties.get(dim).copied();
+        other.unwrap_or((self.difficulty, false))
     }
 }
 
@@ -317,6 +362,12 @@ pub trait Server {
     fn set_game_mode(&mut self, player: i32, mode: GameMode) -> ModeChange;
     /// Moves an entity.
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>);
+    /// Names the axes the next teleports move along.
+    fn relative_teleport(&mut self, _axes: [bool; 3]) {}
+    /// Turns an entity that stays where it is.
+    fn rotate(&mut self, id: i32, pos: [f64; 3], rot: [f32; 2]) {
+        self.teleport(id, pos, Some(rot));
+    }
     /// Spawns an entity.
     fn summon(
         &mut self,
@@ -327,6 +378,20 @@ pub trait Server {
     fn kill(&mut self, id: i32);
     /// Sets a block.
     fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool;
+    /// Writes a block with raw update flags.
+    fn write_block(&mut self, pos: [i32; 3], state: u32, _flags: u32) -> bool {
+        self.set_block(pos, state)
+    }
+    /// Puts a block down that looks at its neighbours but does not update them.
+    fn place_block(&mut self, pos: [i32; 3], state: u32, _strict: bool) -> bool {
+        self.set_block(pos, state)
+    }
+    /// Updates the neighbours of a block that replaced an old state.
+    fn block_placed(&mut self, _pos: [i32; 3], _old: u32) {}
+    /// Breaks a block with its drops.
+    fn destroy_block(&mut self, pos: [i32; 3]) -> bool {
+        self.set_block(pos, 0)
+    }
     /// Block state at a position.
     fn block(&self, pos: [i32; 3]) -> Option<u32>;
     /// Sets a player respawn point.

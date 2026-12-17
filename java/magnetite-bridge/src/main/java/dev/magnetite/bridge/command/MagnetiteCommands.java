@@ -75,6 +75,8 @@ public final class MagnetiteCommands implements Commands {
     private final Map<String, Command> announced = new HashMap<>();
     // Labels of Bukkit commands that listeners keep from the client.
     private final Set<String> hidden = new HashSet<>();
+    // Encoded nodes by player until their list is finished.
+    private final Map<Integer, byte[]> changed = new HashMap<>();
     // Labels of Bukkit commands with nodes from a listener. Raw ones only show them to the client.
     private final Map<String, Boolean> shaped = new HashMap<>();
     private volatile @Nullable PluginMeta current;
@@ -408,16 +410,27 @@ public final class MagnetiteCommands implements Commands {
         sendServerTree();
     }
 
-    /** Sends Rust the nodes of these root labels from a root that listeners may have changed. */
-    public void sendTree(int playerId, RootCommandNode<CommandSourceStack> root, Collection<String> labels) {
-        if (!HostCall.available()) {
-            return;
-        }
+    /** Keeps the nodes of these root labels from a root that listeners may have changed. */
+    public synchronized void sendTree(int playerId, RootCommandNode<CommandSourceStack> root,
+            Collection<String> labels) {
+        changed.put(playerId, CommandTree.encode(root, labels, null));
+    }
+
+    /** Sends Rust a whole command list with the nodes kept for the player. */
+    public void finish(int playerId, String list) {
         byte[] nodes;
         synchronized (this) {
-            nodes = CommandTree.encode(root, labels, null);
+            nodes = changed.remove(playerId);
         }
-        HostCall.call(HostCall.COMMAND_TREE, 0, new Wire.Writer().i32(playerId).i32(0).bytes(nodes).toBytes());
+        if (nodes == null || !HostCall.available()) {
+            return;
+        }
+        String[] lines = list.split("\n");
+        Wire.Writer w = new Wire.Writer().i32(playerId).i32(lines.length);
+        for (String line : lines) {
+            w.text(line);
+        }
+        HostCall.call(HostCall.COMMAND_TREE, 0, w.bytes(nodes).toBytes());
         sendServerTree();
     }
 

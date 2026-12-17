@@ -5,6 +5,7 @@ use crate::behaviour::{Behaviour, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, flag, with, with_flag};
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
+use magnetite_entity::pre_spawn::pre_spawn;
 
 const MAX: i32 = 21;
 
@@ -226,6 +227,10 @@ pub fn portal_random_tick(level: &mut dyn Level, mut pos: Pos) {
     if !piglin_floor(level.block(pos)) {
         return;
     }
+    let kind = "minecraft:zombified_piglin";
+    if !pre_spawn(kind, offset(pos, Dir::Up), SpawnReason::NetherPortal, None).allowed() {
+        return;
+    }
     let mut data = magnetite_nbt::Compound::new();
     data.insert("PortalCooldown".into(), magnetite_nbt::Tag::Int(300));
     spawn_reason(&mut data, SpawnReason::NetherPortal);
@@ -234,7 +239,7 @@ pub fn portal_random_tick(level: &mut dyn Level, mut pos: Pos) {
         pos[1] as f64 + 1.0,
         pos[2] as f64 + 0.5,
     ];
-    level.spawn_entity("minecraft:zombified_piglin", at, data);
+    level.spawn_entity(kind, at, data);
 }
 
 impl Behaviour for NetherPortal {

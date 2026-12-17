@@ -41,6 +41,28 @@ fn a_wall_stops_a_mob_unless_it_has_no_physics() {
 }
 
 #[test]
+fn mobs_stand_on_and_stop_at_solid_entities() {
+    let boat = Aabb::new(Vec3::new(2.0, 0.0, 0.0), Vec3::new(3.4, 0.5625, 1.4));
+    let world = TestWorld {
+        solids: vec![boat],
+        ..TestWorld::default()
+    };
+    let start = Vec3::new(0.5, 0.0, 0.5);
+    let push = Vec3::new(2.0, 0.0, 0.0);
+    let mut pig = mob("pig", start);
+    pig.on_ground = true;
+    pig.move_self(&world, push, 0.0, true);
+    assert!(pig.horizontal_collision && pig.pos.x < 2.0);
+    // A step up is enough for a boat.
+    (pig.pos, pig.on_ground) = (start, true);
+    pig.move_self(&world, push, 0.6, true);
+    assert_eq!((pig.pos.x, pig.pos.y), (2.5, 0.5625));
+    pig.move_self(&world, Vec3::new(0.0, -0.1, 0.0), 0.6, true);
+    assert!(pig.on_ground);
+    assert_eq!(pig.pos.y, 0.5625);
+}
+
+#[test]
 fn a_vex_flies_through_walls() {
     let world = walled();
     let mut vex = mob("vex", Vec3::new(0.5, 1.0, 0.5));
@@ -76,4 +98,12 @@ fn a_mob_in_stone_gets_hurt() {
     ghost.plugin_state_mut().no_physics = Some(true);
     ghost.tick_mob(&world, &mut Vec::new());
     assert_eq!(ghost.mob().unwrap().health, full);
+    let mut vex = mob("vex", Vec3::new(0.5, 0.5, 0.5));
+    let full = vex.mob().unwrap().health;
+    vex.tick_mob(&world, &mut Vec::new());
+    assert_eq!(
+        vex.mob().unwrap().health,
+        full,
+        "a vex flies through blocks"
+    );
 }

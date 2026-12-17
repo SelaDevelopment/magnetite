@@ -8,8 +8,7 @@ use magnetite_entity::enchant_fx::{self, EnchantContext};
 use magnetite_entity::{
     Aabb, BlockView, Effect, Rng, Vec3, VehicleOp, clip_blocks, clip_box, item_info, mth,
 };
-use magnetite_protocol::packets::play::SwingAnimation;
-use magnetite_protocol::types::{ComponentValue, ItemStack};
+use magnetite_protocol::types::{ComponentValue, ItemStack, SoundEvent};
 use serde_json::Value;
 
 /// Reach of a weapon.
@@ -321,9 +320,7 @@ fn stab_victim(
             } else if power > 0.0 {
                 attack::slow_down(p);
             }
-            if victim.is_player() {
-                victim.vel = old_vel;
-            }
+            crate::player_events::melee_motion(victim, old_vel);
         }
     }
     let mut dismounted = false;
@@ -347,27 +344,17 @@ fn stab_victim(
     true
 }
 
-fn sound_of(item: &ItemStack, component: &str, key: &str) -> Option<String> {
-    let v = item_info::default_component(item, component)?;
-    let s = v.get(key)?;
-    s.as_str()
-        .or_else(|| s.get("sound_id").and_then(Value::as_str))
-        .map(str::to_owned)
-}
-
 // A sound at the player.
-fn sound(p: &GameEntity, name: &str, others_only: bool, fx: &mut Vec<Effect>) {
+fn sound(p: &GameEntity, name: &SoundEvent, others_only: bool, fx: &mut Vec<Effect>) {
     let seed = p.age as i64;
     let at = p.pos;
-    if let Some(packet) =
-        magnetite_entity::sound_packet(name, magnetite_entity::PLAYERS, at, 1.0, 1.0, seed)
-    {
-        fx.push(if others_only {
-            Effect::Tracking { id: p.id, packet }
-        } else {
-            Effect::Sound { pos: at, packet }
-        });
-    }
+    let packet =
+        magnetite_entity::packet_of(name.clone(), magnetite_entity::PLAYERS, at, 1.0, 1.0, seed);
+    fx.push(if others_only {
+        Effect::Tracking { id: p.id, packet }
+    } else {
+        Effect::Sound { pos: at, packet }
+    });
 }
 
 /// The stab of a piercing weapon in the main hand.
@@ -376,28 +363,20 @@ pub(crate) fn stab(a: &Arena<'_>, p: &mut GameEntity, fx: &mut Vec<Effect>) {
         return;
     }
     let held = super::main_hand(p);
-    if super::too_weak(p, &held, 5) || !weapon::pierces(&held) {
+    if super::too_weak(p, &held, 5) {
         return;
     }
-    let (knocks, dismounts) = match item_info::patched(&held, "piercing_weapon") {
-        Some(ComponentValue::PiercingWeapon(w)) => (w.deals_knockback, w.dismounts),
-        _ => {
-            let v = item_info::default_component(&held, "piercing_weapon");
-            let b = |k: &str, d: bool| {
-                v.and_then(|v| v.get(k))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(d)
-            };
-            (b("deals_knockback", true), b("dismounts", false))
-        }
+    let Some(ComponentValue::PiercingWeapon(w)) = item_info::component(&held, "piercing_weapon")
+    else {
+        return;
     };
     let damage = crate::survival::attack_damage(p);
     let r = reach(p, &held);
     let s = Stab {
         damage,
         damages: true,
-        knocks,
-        dismounts,
+        knocks: w.deals_knockback,
+        dismounts: w.dismounts,
         slot: "mainhand",
     };
     let mut hit = false;
@@ -412,35 +391,20 @@ pub(crate) fn stab(a: &Arena<'_>, p: &mut GameEntity, fx: &mut Vec<Effect>) {
         &mut Rng::new(p.age as u64),
         fx,
     );
-    if hit && let Some(name) = sound_of(&held, "piercing_weapon", "hit_sound") {
-        sound(p, &name, false, fx);
+    if hit && let Some(name) = &w.hit_sound {
+        sound(p, name, false, fx);
     }
-    if let Some(name) = sound_of(&held, "piercing_weapon", "sound") {
-        sound(p, &name, true, fx);
+    if let Some(name) = &w.sound {
+        sound(p, name, true, fx);
     }
     swing(p, &held, fx);
 }
 
 // The swing animation of the held item for players watching.
 fn swing(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
-    let anim = item_info::default_component(held, "attack_animation");
-    let kind = match anim.and_then(|v| v.get("type")).and_then(Value::as_str) {
-        Some("stab") => 2,
-        Some("none") => 0,
-        _ => 1,
-    };
-    let duration = anim
-        .and_then(|v| v.get("duration"))
-        .and_then(Value::as_i64)
-        .unwrap_or(6) as i32;
     fx.push(Effect::Tracking {
         id: p.id,
-        packet: crate::survival::encode(&SwingAnimation {
-            id: p.id,
-            hand: 0,
-            kind,
-            duration,
-        }),
+        packet: crate::survival::encode(&item_info::swing_packet(p.id, 0, held, true)),
     });
     super::reset_strength(p);
 }
@@ -465,8 +429,10 @@ pub(crate) fn start_charge(p: &mut GameEntity, item: &ItemStack, fx: &mut Vec<Ef
     if let Some(st) = crate::survival::state(p) {
         st.melee.stabbed.clear();
     }
-    if let Some(name) = sound_of(item, "kinetic_weapon", "sound") {
-        sound(p, &name, true, fx);
+    if let Some(ComponentValue::KineticWeapon(w)) = item_info::component(item, "kinetic_weapon")
+        && let Some(name) = &w.sound
+    {
+        sound(p, name, true, fx);
     }
 }
 

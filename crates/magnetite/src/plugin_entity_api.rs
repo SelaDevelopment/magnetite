@@ -746,14 +746,9 @@ fn invulnerable_to(e: &GameEntity, kind: &str, creative: bool) -> bool {
         || matches!(e.kept("Invulnerable"), Some(Tag::Byte(1))),
         |m| m.invulnerable,
     );
-    let fall_immune = magnetite_data::network::tags()
-        .get("minecraft:entity_type")
-        .and_then(|t| t.get("minecraft:fall_damage_immune"))
-        .is_some_and(|ids| ids.contains(&(e.kind.id as i32)));
     e.removed
         || invulnerable && !src.is("minecraft:bypasses_invulnerability") && !creative
-        || src.is("minecraft:is_fire") && e.kind.fire_immune
-        || src.is("minecraft:is_fall") && fall_immune
+        || e.unharmed_by(&src)
 }
 
 impl GameHost {

@@ -1,5 +1,6 @@
 use crate::game::Game;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
+use magnetite_world::ChunkPos;
 use magnetite_worldgen::WorldGenerator;
 use magnetite_worldgen::structure::StructureGenerator;
 
@@ -71,12 +72,31 @@ impl Search {
         Verdict::Run(self)
     }
 
-    /// The nearest place with one of the structures.
-    pub(crate) fn run(&self, generator: &WorldGenerator) -> Option<([i32; 3], String)> {
+    /// The nearest place with one of the structures whose start the check accepts.
+    pub(crate) fn run(
+        &self,
+        generator: &WorldGenerator,
+        accept: impl FnMut(&str, i32, i32) -> bool,
+    ) -> Option<([i32; 3], String)> {
         let sg = StructureGenerator::new(generator);
         let y = self.origin[1];
-        let (p, name) = sg.locate(&self.names, self.origin, self.radius, |_, _, _| true)?;
+        let (p, name) = sg.locate(&self.names, self.origin, self.radius, accept)?;
         Some(([p[0], y, p[2]], name))
+    }
+
+    /// The wanted structures that stand where the search starts.
+    pub(crate) fn around(&self, generator: &WorldGenerator) -> Vec<(String, ChunkPos)> {
+        let [x, y, z] = self.origin;
+        StructureGenerator::new(generator)
+            .starts_reaching(ChunkPos::new(x >> 4, z >> 4))
+            .iter()
+            .filter(|s| {
+                let name = s.structure.trim_start_matches("minecraft:");
+                let same = |n: &String| n.trim_start_matches("minecraft:") == name;
+                self.names.iter().any(same) && s.pieces.iter().any(|p| p.bbox.is_inside(x, y, z))
+            })
+            .map(|s| (s.structure.clone(), s.chunk))
+            .collect()
     }
 }
 
@@ -109,7 +129,7 @@ impl Game {
         match search.ask() {
             Verdict::Refused => None,
             Verdict::Found(at, name) => Some((at, name)),
-            Verdict::Run(search) => search.run(self.chunkgen.as_ref()?.generator()),
+            Verdict::Run(search) => search.run(self.chunkgen.as_ref()?.generator(), |_, _, _| true),
         }
     }
 }

@@ -2,7 +2,9 @@ package dev.magnetite.bridge.registry;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.world.Timeline;
@@ -16,6 +18,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.block.banner.PatternType;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Villager;
 import org.bukkit.inventory.meta.trim.TrimMaterial;
@@ -99,6 +102,12 @@ final class ProxyFacts {
             return answer == null ? UNKNOWN : answer;
         }
         return UNKNOWN;
+    }
+
+    /** True when a block in this state is a point of interest of a type. */
+    static boolean isPoint(NamespacedKey key, BlockData block) {
+        JsonElement states = EntryData.of(POI, key).get("states");
+        return states != null && states.getAsJsonArray().contains(new JsonPrimitive(StateBlockData.stateOf(block)));
     }
 
     private static Object attribute(NamespacedKey key, String method) {

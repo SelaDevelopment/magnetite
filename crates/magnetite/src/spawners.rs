@@ -1,8 +1,10 @@
 // World spawners that run on a timer.
 
+use crate::dimension::OVERWORLD;
 use crate::game::Game;
 use crate::plugin_events::{PreSpawn, pre_spawn};
 use crate::stats::Kind;
+use crate::worlds::Source;
 use magnetite_command::rules::id as rule;
 use magnetite_entity::Rng;
 use magnetite_entity::birth::SpawnReason;
@@ -13,11 +15,21 @@ pub(crate) struct Spawners {
     next_phantom: u64,
     next_patrol: u64,
     /// Hives known to hold bees.
-    pub(crate) hives: std::collections::HashMap<[i32; 3], i32>,
+    pub(crate) hives: std::collections::HashSet<[i32; 3]>,
     /// The wandering trader spawner.
     pub(crate) trader: crate::traders::TraderSpawner,
     /// The cat spawner and the village siege.
     pub(crate) village: crate::mob_world::VillageSpawners,
+}
+
+/// True for the overworld and worlds plugins made.
+pub(crate) fn special(game: &Game) -> bool {
+    let dim = game.dims.active;
+    dim == OVERWORLD
+        || game
+            .worlds
+            .get(dim)
+            .is_some_and(|d| d.source == Source::Plugin)
 }
 
 fn dark(game: &Game) -> bool {
@@ -64,33 +76,40 @@ fn players(game: &Game) -> Vec<(i32, [i32; 3], i32)> {
 pub(crate) fn tick(game: &mut Game) {
     crate::mob_world::tick(game);
     let r = &game.world.cmd.rules;
-    let monsters = r.bool(rule::SPAWN_MOBS) && r.bool(rule::SPAWN_MONSTERS);
+    let monsters = r.bool(rule::SPAWN_MOBS) && game.mob_spawn.plugin.allows(true);
     let phantoms = r.bool(rule::SPAWN_PHANTOMS);
     let patrols = r.bool(rule::SPAWN_PATROLS);
     let difficulty = crate::survival::rules::difficulty() as i32;
-    if !monsters || difficulty == 0 || game.dims.active != 0 {
+    if !monsters || difficulty == 0 || !special(game) {
         return;
     }
     let mut rng = Rng::new(game.tick.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5bd1);
-    if game.tick >= game.spawners.next_phantom {
-        game.spawners.next_phantom = game.tick + (60 + rng.next_int(60)) as u64 * 20;
-        if phantoms && dark(game) {
+    if game.tick >= game.dims.cur.spawners.next_phantom {
+        game.dims.cur.spawners.next_phantom = game.tick + (60 + rng.next_int(60)) as u64 * 20;
+        if phantoms && (game.world_info().sky_darken >= 5 || !has_sky(game)) {
             spawn_phantoms(game, &mut rng, difficulty);
         }
     }
-    if game.tick >= game.spawners.next_patrol {
-        game.spawners.next_patrol = game.tick + 12000 + rng.next_int(1200) as u64;
+    if game.tick >= game.dims.cur.spawners.next_patrol {
+        game.dims.cur.spawners.next_patrol = game.tick + 12000 + rng.next_int(1200) as u64;
         if patrols && !dark(game) && rng.next_int(5) == 0 {
-            spawn_patrol(game, &mut rng, difficulty);
+            crate::patrols::spawn(game, &mut rng);
         }
     }
+}
+
+fn has_sky(game: &Game) -> bool {
+    magnetite_data::dims::type_of(game.dims.active).has_skylight
 }
 
 // Phantoms appear above players who went too long without sleeping.
 fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
     for (player, pos, since_rest) in players(game) {
-        let sees_sky = (pos[1]..pos[1] + 64).all(|y| empty(game, [pos[0], y, pos[2]]));
-        if pos[1] < 63 || !sees_sky || difficulty as f32 + 0.5 <= rng.next_float() * 3.0 {
+        let open = || (pos[1]..pos[1] + 64).all(|y| empty(game, [pos[0], y, pos[2]]));
+        if has_sky(game) && (pos[1] < game.sea_level() || !open()) {
+            continue;
+        }
+        if crate::mob_world::difficulty_at(game, pos) <= rng.next_float() * 3.0 {
             continue;
         }
         if rng.next_int(since_rest.max(1)) < 72000 {
@@ -125,57 +144,6 @@ fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
                     magnetite_nbt::Tag::IntArray(ints),
                 );
             }
-        }
-    }
-}
-
-// A pillager patrol walks in near a random player.
-fn spawn_patrol(game: &mut Game, rng: &mut Rng, difficulty: i32) {
-    let list = players(game);
-    if list.is_empty() {
-        return;
-    }
-    let (_, pos, _) = list[rng.next_int(list.len() as i32) as usize];
-    let dx = (24 + rng.next_int(24)) * if rng.next_int(2) == 0 { -1 } else { 1 };
-    let dz = (24 + rng.next_int(24)) * if rng.next_int(2) == 0 { -1 } else { 1 };
-    let (x, z) = (pos[0] + dx, pos[2] + dz);
-    let (min_y, max_y) = magnetite_data::dims::y_range(game.dims.active);
-    let Some(y) = (min_y..=max_y).rev().find(|&y| !empty(game, [x, y, z])) else {
-        return;
-    };
-    let at = [x as f64 + 0.5, (y + 1) as f64, z as f64 + 0.5];
-    for i in 0..difficulty + 2 {
-        let id = game.spawn_kind(
-            "minecraft:pillager",
-            [
-                at[0] + rng.next_int(5) as f64 - 2.0,
-                at[1],
-                at[2] + rng.next_int(5) as f64 - 2.0,
-            ],
-            SpawnReason::Patrol,
-        );
-        // The patrol walks toward a point far past the player.
-        if let Some(m) = id
-            .and_then(|id| game.entities.get_mut(id))
-            .and_then(|e| e.mob_mut())
-        {
-            m.x.raid_goal = Some(magnetite_entity::Vec3::new(
-                f64::from(pos[0] - dx * 6),
-                f64::from(pos[1]),
-                f64::from(pos[2] - dz * 6),
-            ));
-        }
-        // The patrol captain leads and wears the ominous banner.
-        if i == 0
-            && let Some(e) = id.and_then(|id| game.entities.get_mut(id))
-        {
-            e.set_equipment(
-                magnetite_entity::mob::equip::HEAD,
-                magnetite_entity::mob::equip::ominous_banner(),
-            );
-            e.nbt_rest
-                .get_or_insert_with(Default::default)
-                .insert("PatrolLeader".into(), magnetite_nbt::Tag::from(true));
         }
     }
 }

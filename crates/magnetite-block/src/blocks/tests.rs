@@ -146,6 +146,7 @@ fn use_ctx() -> UseContext {
         hand: 0,
         item: ItemStack::empty(),
         creative: false,
+        may_build: true,
         sneaking: false,
         face: Dir::Up,
         hit: [0.5; 3],
@@ -153,6 +154,7 @@ fn use_ctx() -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 1.6, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }
@@ -495,6 +497,59 @@ fn sign_edit_side() {
 }
 
 #[test]
+fn adventure_players_leave_signs_alone() {
+    let mut l = Mem::new();
+    let at = [0, 1, 0];
+    let s = place(&mut l, "minecraft:oak_sign", &ctx(at, Dir::Up, SOUTH)).unwrap();
+    let dye = magnetite_inventory::stack::make("minecraft:red_dye", 1);
+    write_sign(&mut l, at, "hello");
+    for may_build in [false, true] {
+        let mut u = use_ctx();
+        u.may_build = may_build;
+        behaviour(s).use_without_item(&mut l, s, at, &mut u);
+        assert_eq!(u.actions.len(), usize::from(may_build));
+        u.item = dye.clone();
+        let used = crate::items::use_on_pre(&mut l, s, at, &mut u);
+        assert_eq!(matches!(used, UseResult::Success), may_build);
+    }
+}
+
+// Writes the first line of both sides of a sign.
+fn write_sign(l: &mut Mem, at: Pos, line: &str) {
+    let data = &mut l.block_entity_mut(at).expect("a sign").data;
+    for side in ["front_text", "back_text"] {
+        let Some(Tag::Compound(text)) = data.get_mut(side) else {
+            panic!("no text");
+        };
+        let mut lines = vec![Tag::String(String::new()); 4];
+        lines[0] = Tag::String(line.into());
+        text.insert("messages".into(), Tag::List(lines));
+    }
+}
+
+#[test]
+fn only_written_signs_take_dye() {
+    let mut l = Mem::new();
+    let at = [0, 1, 0];
+    let s = place(&mut l, "minecraft:oak_sign", &ctx(at, Dir::Up, SOUTH)).unwrap();
+    let using = |l: &mut Mem, item: &str| {
+        let mut u = use_ctx();
+        u.item = magnetite_inventory::stack::make(item, 1);
+        crate::items::use_on_pre(l, s, at, &mut u)
+    };
+    for item in ["minecraft:red_dye", "minecraft:glow_ink_sac"] {
+        write_sign(&mut l, at, "");
+        assert!(matches!(using(&mut l, item), UseResult::TryEmptyHand));
+        write_sign(&mut l, at, "hello");
+        assert!(matches!(using(&mut l, item), UseResult::Success));
+    }
+    // Wax goes on any sign.
+    write_sign(&mut l, at, "");
+    let wax = using(&mut l, "minecraft:honeycomb");
+    assert!(matches!(wax, UseResult::Success));
+}
+
+#[test]
 fn cauldron_gives_water_bottles() {
     let mut l = Mem::new();
     let c = place(
@@ -668,4 +723,37 @@ fn eyes_complete_the_end_portal() {
     behaviour(s).use_item_on(&mut l, s, p, &mut u);
     assert!(state::is(l.block([0, 1, 0]), "minecraft:end_portal"));
     assert!(state::is(l.block([1, 1, 1]), "minecraft:end_portal"));
+}
+
+#[test]
+fn creative_players_get_full_hives_and_shulker_boxes_back() {
+    let at = [0, 1, 0];
+    let box_state = default_of("minecraft:shulker_box");
+    let hive = default_of("minecraft:beehive");
+    let full = state::with_int(hive, "honey_level", 3);
+    for (state, filled) in [
+        (box_state, false),
+        (hive, false),
+        (box_state, true),
+        (full, true),
+    ] {
+        for creative in [false, true] {
+            let mut l = Mem::new();
+            let mut be = behaviour(state).new_block_entity(state).expect("entity");
+            if filled && state == box_state {
+                let mut slot = Compound::new();
+                slot.insert("Slot".into(), Tag::Byte(0));
+                slot.insert("id".into(), Tag::String("minecraft:stick".into()));
+                slot.insert("count".into(), Tag::Int(2));
+                be.data
+                    .insert("Items".into(), Tag::List(vec![Tag::Compound(slot)]));
+            }
+            l.blocks.insert(at, state);
+            l.entities.insert(at, be);
+            behaviour(state).player_will_destroy(&mut l, state, at, 1, creative);
+            assert_eq!(l.items.len(), usize::from(filled && creative));
+            let parts = l.items.first().map(|i| i.components.added.len());
+            assert!(parts.is_none_or(|n| n > 0), "the item keeps the contents");
+        }
+    }
 }

@@ -76,7 +76,10 @@ fn search(rx: Receiver<Job>, found: Arc<SegQueue<Found>>) {
             Some(m) => m.1,
             None => {
                 // The locate position sits at height zero.
-                let t = key.1.run(job.generator).map(|(p, _)| [p[0], 0, p[2]]);
+                let t = key
+                    .1
+                    .run(job.generator, |_, _, _| true)
+                    .map(|(p, _)| [p[0], 0, p[2]]);
                 if memo.len() >= MEMO {
                     memo.remove(0);
                 }

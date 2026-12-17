@@ -93,6 +93,7 @@ fn place_ctx(face: Dir, yaw: f32, item: ItemStack) -> PlaceContext {
 
 fn use_ctx(creative: bool) -> UseContext {
     UseContext {
+        may_build: true,
         player: 7,
         hand: 0,
         item: ItemStack::empty(),
@@ -104,6 +105,7 @@ fn use_ctx(creative: bool) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 1.6, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

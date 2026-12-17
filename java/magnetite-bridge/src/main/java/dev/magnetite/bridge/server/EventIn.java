@@ -120,6 +120,11 @@ final class EventIn {
         return id < 0 ? null : server.players().getOrCreate(id);
     }
 
+    // A player who may have left a moment ago.
+    @Nullable MagnetitePlayer leaver() {
+        return server.players().leaver(in.i32());
+    }
+
     // An online player or a known entity by id alone.
     @Nullable Entity byId(int id) {
         if (id < 0) {

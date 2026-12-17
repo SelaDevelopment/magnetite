@@ -4,6 +4,7 @@ use super::{CombatEntry, effects, food, info, is_dead, is_invulnerable_mode, rul
 use crate::combat::Guard;
 use crate::deeds::Tired;
 use crate::game::GameEntity;
+use crate::herds::scare;
 use crate::names::{display_name, renamed_item};
 use magnetite_command::GameMode;
 use magnetite_command::score::Scoreboard;
@@ -20,7 +21,6 @@ use magnetite_protocol::packets::play::{
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 use parking_lot::RwLock;
-use serde_json::Value;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -180,6 +180,9 @@ fn hurt_armor(e: &mut GameEntity, src: &DamageSource, amount: f32, slots: Range<
         let Some(p) = e.player_mut() else {
             return;
         };
+        if now.is_empty() {
+            crate::gameevents::lose_armor(p);
+        }
         p.inventory.slots[slot] = now.clone();
         p.host.inventory.lock()[slot] = now.clone();
         p.link.send(&SetPlayerInventory {
@@ -269,10 +272,9 @@ fn take(e: &mut GameEntity, src: &DamageSource, parts: &HitParts, guard: Option<
 
 fn totem_slot(e: &GameEntity) -> Option<usize> {
     let p = e.player()?;
-    [p.inventory.selected, 40].into_iter().find(|&s| {
-        let st = &p.inventory.slots[s];
-        !st.is_empty() && item_info::default_component(st, "death_protection").is_some()
-    })
+    [p.inventory.selected, 40]
+        .into_iter()
+        .find(|&s| item_info::death_effects(&p.inventory.slots[s]).is_some())
 }
 
 // Takes one totem from a slot and returns what it was.
@@ -325,15 +327,8 @@ fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Eff
         magnetite_entity::entity_events::cause::TOTEM,
     );
     effects::clear_effects(e, totem);
-    if let Some(Value::Object(o)) = item_info::default_component(&item, "death_protection") {
-        for eff in o
-            .get("death_effects")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            super::consume::apply_consume_effect(e, eff, totem, tick, fx);
-        }
+    for effect in item_info::death_effects(&item).unwrap_or_default() {
+        super::consume::apply_consume_effect(e, effect, totem, tick, fx);
     }
     let bytes = super::encode(&EntityEvent {
         entity_id: id,
@@ -411,6 +406,7 @@ pub(crate) fn hurt_blocking(
     {
         return false;
     }
+    scare(e, fx);
     let dinfo = info::damage_info(src.kind);
     let mut damage = if hit.amount.is_finite() {
         hit.amount.max(0.0)
@@ -445,7 +441,7 @@ pub(crate) fn hurt_blocking(
         return false;
     }
     // Sleeping players wake up when hurt.
-    super::sleep::wake(e, fx);
+    super::sleep::startle(e, fx);
     let asked = crate::plugin_events::damage(e.id, &src, damage, &math);
     crate::plugins::adopt_hit(e);
     let Some(mut parts) = asked else {
@@ -543,18 +539,24 @@ pub(crate) fn hurt_blocking(
             packet: super::encode(&ev),
         });
         super::send_self(e, &ev);
-        if let Some(sp) = src.source_pos {
-            let dir = (sp.z - e.pos.z).atan2(sp.x - e.pos.x).to_degrees() as f32 - e.yaw;
+        if let Some((xd, zd)) = src.came_from(e.pos) {
+            let dir = zd.atan2(xd).to_degrees() as f32 - e.yaw;
+            if let Some(p) = e.player_mut() {
+                p.plugin.hurt_direction = dir;
+            }
             super::send_self(e, &HurtAnimation { id, yaw: dir });
         }
+    }
+    if full && through && !src.is("minecraft:no_impact") {
+        crate::player_events::motion_due(e);
     }
     if full
         && through
         && !src.is("minecraft:no_knockback")
-        && let Some(sp) = src.source_pos
+        && let Some((xd, zd)) = src.came_from(e.pos)
     {
         let why = Push::damage(src.direct_entity());
-        knockback(e, 0.4, e.pos.x - sp.x, e.pos.z - sp.z, why);
+        knockback(e, 0.4, -xd, -zd, why);
     }
     let dead = state(e).is_some_and(|s| s.health <= 0.0);
     if dead {
@@ -605,7 +607,7 @@ pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, why: P
     } else {
         e.vel = next;
     }
-    crate::player_events::send_motion(e);
+    e.needs_sync = true;
 }
 
 /// Game mode of a player entity.
@@ -669,7 +671,7 @@ pub(crate) fn apply_queued_hit(
             attacker,
             tick,
         };
-        hurt = crate::plugin_events::with_dealers(dealers, || {
+        hurt = magnetite_entity::dealers::with_dealers(dealers, || {
             let run = || hurt_blocking(e, hit, &mut fx, &mut blocked);
             match gear {
                 Some(g) => with_killers(g, run),
@@ -741,5 +743,17 @@ pub(crate) fn push_guard(e: &mut GameEntity, by: i32, from: Vec3) {
 // Adds velocity to a player and tells its client.
 pub(crate) fn push_player(e: &mut GameEntity, v: Vec3) {
     e.vel = e.vel + v;
-    crate::player_events::send_motion(e);
+    e.needs_sync = true;
+    crate::player_events::motion_due(e);
+}
+
+/// Fades the velocity the server knows while the client moves its player.
+pub(crate) fn fade_motion(e: &mut GameEntity) {
+    let v = e.vel * 0.98;
+    let flat = v.horizontal_distance_sqr() < 9.0e-6;
+    e.vel = Vec3::new(
+        if flat { 0.0 } else { v.x },
+        if v.y.abs() < 0.003 { 0.0 } else { v.y },
+        if flat { 0.0 } else { v.z },
+    );
 }

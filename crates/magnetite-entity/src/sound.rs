@@ -2,11 +2,13 @@ use crate::math::Vec3;
 use magnetite_data::registries::SOUND_EVENT;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::Sound;
-use magnetite_protocol::types::Holder;
+use magnetite_protocol::types::{Holder, SoundEvent};
 use std::sync::Arc;
 
 /// Sound source for neutral mobs and items.
 pub const NEUTRAL: i32 = 6;
+/// Sound source for monsters.
+pub const HOSTILE: i32 = 5;
 /// Sound source for ambient sounds.
 pub const AMBIENT: i32 = 8;
 /// Sound source for players.
@@ -28,9 +30,21 @@ pub fn sound_packet(
     pitch: f32,
     seed: i64,
 ) -> Option<Arc<Vec<u8>>> {
-    let id = sound_id(name)?;
+    let sound = Holder::Reference(sound_id(name)?);
+    Some(packet_of(sound, source, pos, volume, pitch, seed))
+}
+
+/// Encoded packet of a sound that may be a custom one.
+pub fn packet_of(
+    sound: SoundEvent,
+    source: i32,
+    pos: Vec3,
+    volume: f32,
+    pitch: f32,
+    seed: i64,
+) -> Arc<Vec<u8>> {
     let p = Sound {
-        sound: Holder::Reference(id),
+        sound,
         source,
         x: (pos.x * 8.0) as i32,
         y: (pos.y * 8.0) as i32,
@@ -39,5 +53,5 @@ pub fn sound_packet(
         pitch,
         seed,
     };
-    Some(Arc::new(p.to_bytes()))
+    Arc::new(p.to_bytes())
 }

@@ -34,7 +34,7 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
     private final List<String> holders;
     private final @Nullable Factory<T> factory;
     private final Map<NamespacedKey, T> entries = new ConcurrentHashMap<>();
-    private final Map<NamespacedKey, Tag<T>> tags = new ConcurrentHashMap<>();
+    private final Map<NamespacedKey, RegistryTag<T>> tags = new ConcurrentHashMap<>();
     private final AtomicInteger ordinals = new AtomicInteger();
     private volatile boolean loaded;
     private boolean loading;
@@ -92,6 +92,14 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
         }
     }
 
+    /** Adds the entries plugins brought with the next read. */
+    void refresh() {
+        synchronized (this) {
+            loaded = loaded && factory == null;
+            loading = false;
+        }
+    }
+
     private static boolean inApiInitializer() {
         return WALKER.walk(frames -> frames.anyMatch(f -> f.getMethodName().equals("<clinit>")
                 && (f.getClassName().startsWith("org.bukkit.") || f.getClassName().startsWith("io.papermc.paper."))
@@ -130,15 +138,15 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
     @Override
     public Tag<T> getTag(TagKey<T> key) {
         NamespacedKey name = namespaced(key);
-        Tag<T> known = name == null ? null : tags.get(name);
-        if (known != null) {
-            return known;
-        }
         List<NamespacedKey> members = name == null ? null : tagData().get(name);
         if (name == null || members == null) {
             throw new NoSuchElementException("No tag " + key + " in " + registryKey);
         }
-        Tag<T> made = new RegistryTag<>(registryKey, name, members);
+        RegistryTag<T> known = tags.get(name);
+        if (known != null && known.holds(members)) {
+            return known;
+        }
+        RegistryTag<T> made = new RegistryTag<>(registryKey, name, members);
         tags.put(name, made);
         return made;
     }

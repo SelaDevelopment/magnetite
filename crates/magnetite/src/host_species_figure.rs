@@ -117,26 +117,54 @@ pub(crate) fn is_bar(key: &str) -> bool {
     key.starts_with("bar_")
 }
 
+/// Reads a property of a boss bar.
+pub(crate) fn read_bar(b: &BossBar, key: &str) -> Option<Val> {
+    Some(match key {
+        "bar_title" => Val::Text(b.name.to_json().to_string()),
+        "bar_color" => Val::Long(i64::from(b.color)),
+        "bar_style" => Val::Long(i64::from(b.overlay)),
+        "bar_flags" => Val::Long(i64::from(b.flags)),
+        "bar_progress" => Val::Double(f64::from(b.progress)),
+        "bar_visible" => Val::Long(i64::from(b.visible)),
+        "bar_players" => Val::Text(
+            b.players
+                .iter()
+                .map(i32::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+        ),
+        _ => return None,
+    })
+}
+
+/// Writes a property of a boss bar.
+pub(crate) fn write_bar(b: &mut BossBar, key: &str, v: &Val) -> Option<()> {
+    match key {
+        "bar_title" => b.name = Component::from_json_str(v.text()?),
+        "bar_color" => b.color = v.int().filter(|c| (0..7).contains(c))?,
+        "bar_style" => b.overlay = v.int().filter(|c| (0..5).contains(c))?,
+        "bar_flags" => b.flags = (v.int()? & 7) as u8,
+        "bar_progress" => {
+            let p = v.double().filter(|p| (0.0..=1.0).contains(p))?;
+            b.progress = p as f32;
+        }
+        "bar_visible" => b.visible = v.flag()?,
+        "bar_add" => {
+            b.players.insert(v.int()?);
+        }
+        "bar_remove" => {
+            b.players.remove(&v.int()?);
+        }
+        "bar_clear" => b.players.clear(),
+        _ => return None,
+    }
+    Some(())
+}
+
 /// Reads a mannequin or wither bar property.
 pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
     if is_bar(key) {
-        let b = bar(e)?;
-        return Some(match key {
-            "bar_title" => Val::Text(b.name.to_json().to_string()),
-            "bar_color" => Val::Long(i64::from(b.color)),
-            "bar_style" => Val::Long(i64::from(b.overlay)),
-            "bar_flags" => Val::Long(i64::from(b.flags)),
-            "bar_progress" => Val::Double(f64::from(b.progress)),
-            "bar_visible" => Val::Long(i64::from(b.visible)),
-            "bar_players" => Val::Text(
-                b.players
-                    .iter()
-                    .map(i32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(","),
-            ),
-            _ => return None,
-        });
+        return read_bar(bar(e)?, key);
     }
     if key == "can_move" && kind(e) == "armor_stand" {
         return Some(Val::Long(i64::from(e.stand_moves())));
@@ -167,27 +195,7 @@ pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
 /// Writes a mannequin or wither bar property.
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
     if is_bar(key) {
-        let b = bar_mut(e)?;
-        match key {
-            "bar_title" => b.name = Component::from_json_str(v.text()?),
-            "bar_color" => b.color = v.int().filter(|c| (0..7).contains(c))?,
-            "bar_style" => b.overlay = v.int().filter(|c| (0..5).contains(c))?,
-            "bar_flags" => b.flags = (v.int()? & 7) as u8,
-            "bar_progress" => {
-                let p = v.double().filter(|p| (0.0..=1.0).contains(p))?;
-                b.progress = p as f32;
-            }
-            "bar_visible" => b.visible = v.flag()?,
-            "bar_add" => {
-                b.players.insert(v.int()?);
-            }
-            "bar_remove" => {
-                b.players.remove(&v.int()?);
-            }
-            "bar_clear" => b.players.clear(),
-            _ => return None,
-        }
-        return Some(());
+        return write_bar(bar_mut(e)?, key, v);
     }
     if key == "can_move" && kind(e) == "armor_stand" {
         // Paper keeps the move switch out of the save.

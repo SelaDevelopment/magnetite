@@ -85,6 +85,8 @@ public final class Abi {
     public static final int INFO_ALLOW_LISTINGS = 9;
     /** Client info kind. */
     public static final int INFO_PARTICLES = 10;
+    /** Login event result and reason of a refused player. */
+    public static final int INFO_REFUSAL = 11;
 
     /** Action bar JSON. */
     public static final int UI_ACTION_BAR = 0;

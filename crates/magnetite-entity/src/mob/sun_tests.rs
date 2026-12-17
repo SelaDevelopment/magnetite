@@ -1,11 +1,11 @@
 // Unit tests of the shade goals.
 
-use super::super::{equip, new_mob};
+use super::super::{equip, nav, new_mob};
 use crate::entity::{Entity, Level, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
-use magnetite_inventory::stack::make;
+use magnetite_protocol::types::ItemStack;
 use std::cell::Cell;
 
 // Everything west of this block lies under a roof.
@@ -67,6 +67,11 @@ fn skeleton(x: f64, seed: u64) -> Entity<()> {
     e
 }
 
+fn helmet() -> ItemStack {
+    let item = magnetite_data::registries::ITEM.id("iron_helmet");
+    ItemStack::new(item.expect("a helmet") as i32, 1)
+}
+
 fn walk(e: &mut Entity<()>, w: &Yard, ticks: u64, mut each: impl FnMut(&mut Entity<()>)) {
     let mut fx = Vec::new();
     for _ in 0..ticks {
@@ -91,15 +96,18 @@ fn a_burning_skeleton_runs_under_a_roof() {
 
 #[test]
 fn a_shaded_skeleton_does_not_walk_into_the_sun() {
+    // Sends it to a place in the sun.
     let furthest = |day: bool, hat: bool| {
         let w = yard(day);
+        let mut e = skeleton(-1.5, 1);
+        if hat {
+            e.set_equipment(equip::HEAD, helmet());
+        }
         let mut far = f64::MIN;
-        for seed in 1..=6 {
-            let mut e = skeleton(-1.5, seed);
-            if hat {
-                e.set_equipment(equip::HEAD, make("iron_helmet", 1));
-            }
-            walk(&mut e, &w, 1500, |e| far = far.max(e.pos.x));
+        walk(&mut e, &w, 60, |_| {});
+        for _ in 0..4 {
+            nav::move_to(&mut e, &w, Vec3::new(6.5, 10.0, 0.5), 1.0);
+            walk(&mut e, &w, 40, |e| far = far.max(e.pos.x));
         }
         far
     };

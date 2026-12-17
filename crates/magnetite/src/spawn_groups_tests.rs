@@ -19,6 +19,7 @@ fn level(biome: &str) -> Biome {
             sea: 63,
             seed: 0,
             difficulty: 2,
+            monsters: true,
             thundering: false,
             day_time: 0,
             border: ([0.0, 0.0], 0.0),
@@ -329,7 +330,7 @@ fn hard_spider_groups_share_an_effect_and_jockeys_ride() {
         }
         jockeys += out
             .iter()
-            .filter(|e| matches!(e, Effect::Vehicle(VehicleOp::Mount { .. })))
+            .filter(|e| matches!(e, Effect::Vehicle(VehicleOp::Seat { .. })))
             .count();
     }
     assert!(with_effect > 10, "{with_effect}");
@@ -349,17 +350,22 @@ fn striders_and_zombie_horses_bring_riders() {
         let spawns = out.iter().filter(|e| matches!(e, Effect::Spawn(_))).count();
         let mounts = out
             .iter()
-            .filter(|e| matches!(e, Effect::Vehicle(VehicleOp::Mount { .. })))
+            .filter(|e| matches!(e, Effect::Vehicle(VehicleOp::Seat { .. })))
             .count();
         assert!(spawns >= mounts);
         riders += mounts;
     }
     assert!(riders > 5, "{riders}");
     let (horse, _, out) = group_of(&level("minecraft:plains"), "minecraft:zombie_horse", 1, 4);
-    let Some(Effect::Vehicle(VehicleOp::Mount { vehicle, .. })) = out.last() else {
+    let Some(Effect::Vehicle(VehicleOp::Seat { vehicle, .. })) = out.last() else {
         panic!("a zombie rides the horse");
     };
     assert_eq!(*vehicle, horse[0].id);
+    // Peaceful keeps the horse and refuses the zombie.
+    let mut calm = level("minecraft:plains");
+    calm.facts.difficulty = 0;
+    let (_, _, out) = group_of(&calm, "minecraft:zombie_horse", 1, 4);
+    assert!(!out.iter().any(|e| matches!(e, Effect::Spawn(_))));
 }
 
 #[test]

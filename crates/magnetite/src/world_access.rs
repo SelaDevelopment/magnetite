@@ -1,6 +1,6 @@
 // Which chunks plugin code may read on the current thread. Only the Server thread ever opens a view.
 
-use crate::game::Game;
+use crate::game::{Game, GameEntity};
 use magnetite_jvm::Lending;
 use magnetite_lattice::{ChunkMap, LeaseChunks};
 use magnetite_world::ChunkPos;
@@ -151,11 +151,41 @@ pub(crate) fn game<R>(f: impl FnOnce(&Game) -> R) -> Option<R> {
     reader().map(f)
 }
 
+// True when this thread borrows the chunks around an entity.
+fn leased(game: &Game, id: i32) -> bool {
+    let View::Lease(lease) = VIEW.with(Cell::get) else {
+        return false;
+    };
+    game.entities.published(id).is_some_and(|s| {
+        let s = s.read();
+        (-1..=1)
+            .all(|x| (-1..=1).all(|z| lease.covers(ChunkPos::new(s.chunk_x + x, s.chunk_z + z))))
+    })
+}
+
+/// Reads one entity when no tile has to stop for it.
+pub(crate) fn calmly<R>(id: i32, f: impl Fn(&GameEntity) -> R) -> Option<R> {
+    if let Some(r) = crate::lent::with(id, |e| f(e)) {
+        return Some(r);
+    }
+    let main = GAME.with(Cell::get);
+    let game = if main.is_null() {
+        TICKING.with(Cell::get)
+    } else {
+        main
+    };
+    if game.is_null() {
+        return None;
+    }
+    // Safe because the tick keeps the game in place and entity lookups are shared by all tiles.
+    let g = unsafe { &*game };
+    let still = !main.is_null() || STAGE.with(Cell::get).is_null() || leased(g, id);
+    // Safe because no tile changes the entity now.
+    still.then(|| unsafe { g.entities.get_shared(id) }.map(f))?
+}
+
 /// Reads one entity and the blocks next to it.
-pub(crate) fn entity<R>(
-    id: i32,
-    f: impl FnOnce(&Game, &crate::game::GameEntity) -> R,
-) -> Option<Option<R>> {
+pub(crate) fn entity<R>(id: i32, f: impl FnOnce(&Game, &GameEntity) -> R) -> Option<Option<R>> {
     // An entity an event is about answers first.
     let mut f = Some(f);
     let lent = crate::lent::with(id, |e| game(|g| f.take().map(|f| f(g, e)))).flatten();
@@ -164,17 +194,13 @@ pub(crate) fn entity<R>(
     }
     let f = f?;
     let ticking = TICKING.with(Cell::get);
-    if let (false, View::Lease(lease)) = (ticking.is_null(), VIEW.with(Cell::get)) {
+    if !ticking.is_null() {
         // Safe because the tick keeps the game in place and entity lookups are shared by all tiles.
         let g = unsafe { &*ticking };
-        let near = g.entities.published(id).is_some_and(|s| {
-            let s = s.read();
-            (-1..=1).all(|x| {
-                (-1..=1).all(|z| lease.covers(ChunkPos::new(s.chunk_x + x, s.chunk_z + z)))
-            })
-        });
         // Safe because only the tile that waits for this thread may change the entity.
-        if let (true, Some(e)) = (near, unsafe { g.entities.get_shared(id) }) {
+        if leased(g, id)
+            && let Some(e) = unsafe { g.entities.get_shared(id) }
+        {
             return Some(Some(f(g, e)));
         }
     }

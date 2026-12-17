@@ -15,6 +15,7 @@ import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.map.MagnetiteMapView;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.registry.GameData;
+import dev.magnetite.bridge.server.ConversationQueue;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.StateBlockData;
 import dev.magnetite.bridge.world.TileSnapshot;
@@ -31,7 +32,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,7 +41,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
-import java.util.logging.Level;
 import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.dialog.DialogLike;
 import net.kyori.adventure.inventory.Book;
@@ -74,7 +73,6 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.sign.Side;
 import org.bukkit.conversations.Conversation;
 import org.bukkit.conversations.ConversationAbandonedEvent;
-import org.bukkit.conversations.ManuallyAbandonedConversationCanceller;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
@@ -109,7 +107,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     private static final int MENU_DATA = 5;
 
-    private final LinkedList<Conversation> conversations = new LinkedList<>();
+    private final ConversationQueue conversations = new ConversationQueue();
     private final Set<UUID> unlisted = ConcurrentHashMap.newKeySet();
     private volatile long playerTime;
     private volatile boolean playerTimeRelative = true;
@@ -395,13 +393,17 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void showDialog(DialogLike dialog) {
+        client(PlayerHost.C_DIALOG, dialogRecord(dialog));
+    }
+
+    /** Writes a dialog by its key or whole. */
+    static Wire.Writer dialogRecord(DialogLike dialog) {
         if (!(dialog instanceof Dialog known)) {
             throw new IllegalArgumentException("Not a dialog of the server, " + dialog);
         }
         Object written = DialogNbt.of(known);
         Wire.Writer w = new Wire.Writer();
-        client(PlayerHost.C_DIALOG, written instanceof String key
-                ? w.i32(1).text(key) : w.i32(2).bytes(Nbt.encode(written)));
+        return written instanceof String key ? w.i32(1).text(key) : w.i32(2).bytes(Nbt.encode(written));
     }
 
     @Override
@@ -822,92 +824,37 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public boolean isConversing() {
-        synchronized (conversations) {
-            return !conversations.isEmpty();
-        }
+        return conversations.isConversing();
     }
 
     /** Whether a modal conversation hides other chat from the player. */
     public boolean isConversingModaly() {
-        synchronized (conversations) {
-            return !conversations.isEmpty() && conversations.getFirst().isModal();
-        }
+        return conversations.isModal();
     }
 
     @Override
     public void acceptConversationInput(String input) {
-        Conversation current;
-        synchronized (conversations) {
-            current = conversations.isEmpty() ? null : conversations.getFirst();
-        }
-        if (current == null) {
-            return;
-        }
-        try {
-            current.acceptInput(input);
-        } catch (Throwable t) {
-            current.getContext().getPlugin().getLogger().log(Level.WARNING,
-                    "Unexpected exception while handling conversation input", t);
-        }
+        conversations.accept(input);
     }
 
     @Override
     public boolean beginConversation(Conversation conversation) {
-        boolean first;
-        synchronized (conversations) {
-            if (conversations.contains(conversation)) {
-                return true;
-            }
-            conversations.addLast(conversation);
-            first = conversations.getFirst() == conversation;
-        }
-        if (first) {
-            conversation.begin();
-            conversation.outputNextPrompt();
-        }
-        return true;
+        return conversations.begin(conversation);
     }
 
     @Override
     public void abandonConversation(Conversation conversation) {
-        abandonConversation(conversation,
-                new ConversationAbandonedEvent(conversation, new ManuallyAbandonedConversationCanceller()));
+        conversations.abandon(conversation);
     }
 
     @Override
     public void abandonConversation(Conversation conversation, ConversationAbandonedEvent details) {
-        Conversation next;
-        boolean wasFirst;
-        synchronized (conversations) {
-            if (conversations.isEmpty()) {
-                return;
-            }
-            wasFirst = conversations.getFirst() == conversation;
-            conversations.remove(conversation);
-            next = conversations.isEmpty() ? null : conversations.getFirst();
-        }
-        if (wasFirst) {
-            conversation.abandon(details);
-        }
-        if (next != null) {
-            next.outputNextPrompt();
-        }
+        conversations.abandon(conversation, details);
     }
 
     /** Abandons every conversation. */
     public void abandonAllConversations() {
-        List<Conversation> all;
-        synchronized (conversations) {
-            all = new ArrayList<>(conversations);
-            conversations.clear();
-        }
-        for (Conversation c : all) {
-            try {
-                c.abandon(new ConversationAbandonedEvent(c, new ManuallyAbandonedConversationCanceller()));
-            } catch (Throwable t) {
-                c.getContext().getPlugin().getLogger().log(Level.WARNING, "Abandoning a conversation failed", t);
-            }
-        }
+        conversations.abandonAll();
     }
 
     // Items, drops and the main hand

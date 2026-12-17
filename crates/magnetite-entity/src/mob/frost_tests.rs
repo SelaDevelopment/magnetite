@@ -197,6 +197,26 @@ fn snow_golems_melt_where_it_is_warm() {
 }
 
 #[test]
+fn fire_thaws_a_frozen_mob() {
+    let mut cow = mob("cow");
+    cow.freeze_for_ticks(100);
+    assert_eq!(cow.ticks_frozen(), 100);
+    cow.ignite(40);
+    assert_eq!(cow.ticks_frozen(), 0);
+}
+
+#[test]
+fn held_cold_neither_grows_nor_leaves() {
+    let mut cow = mob("cow");
+    cow.freeze_for_ticks(100);
+    cow.plugin_state_mut().freeze_locked = true;
+    cow.freeze_for_ticks(10);
+    cow.tick_freezing(&TestWorld::default(), 1, &mut Vec::new());
+    cow.ignite(40);
+    assert_eq!(cow.ticks_frozen(), 100);
+}
+
+#[test]
 fn mobs_land_softly_on_hay_and_slime() {
     let drop = |block: Option<u32>| {
         let mut w = TestWorld::default();

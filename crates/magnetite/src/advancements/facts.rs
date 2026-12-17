@@ -138,7 +138,7 @@ pub(crate) enum Arg {
     EntId(i32),
     /// Entities looked up by id when the event is judged.
     EntIds(Vec<i32>),
-    /// A player looked up by uuid when the event is judged.
+    /// An entity looked up by uuid when the event is judged.
     Player(uuid::Uuid),
     Dmg(DmgF),
 }
@@ -179,6 +179,11 @@ impl Arg {
                 pos,
                 state,
                 tool: None,
+            }),
+            TArg::Tool(pos, state, s) => Arg::Loc(LocF {
+                pos,
+                state,
+                tool: Some(ItemF::of(&s)),
             }),
         }
     }

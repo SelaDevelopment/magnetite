@@ -30,6 +30,8 @@ pub(crate) struct Admin {
     pub capture: Option<String>,
     /// Ticks the server has been empty.
     pub empty_ticks: i32,
+    /// Set while a plugin keeps an empty server running.
+    pub keep_awake: bool,
     /// Tab completion requests of the console.
     pub completions: crate::console::CompletionQueue,
     /// Debug subscription ids each player asked for.
@@ -77,6 +79,7 @@ pub(crate) fn start_remote(
             level_name: game.config.level_name.clone(),
             server_port: game.net.config.bind.port(),
             max_players: game.config.max_players,
+            software: game.host.software.clone(),
             hook: Some(Arc::new(QueryHook(game.host.clone()))),
         };
         runtime.block_on(crate::remote::start_query(&r.server_ip, r.query_port, info));
@@ -330,18 +333,27 @@ pub(crate) fn custom_click_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_
 /// Tells plugins that a player clicked a custom action.
 pub(crate) fn custom_click(player: i32, id: &str, payload: Option<&magnetite_nbt::Tag>) {
     crate::plugin_events::fire(magnetite_jvm::events::CUSTOM_CLICK, |w| {
-        w.int(player).str(id);
-        match payload {
-            Some(tag) => {
-                let mut nbt = Vec::new();
-                magnetite_nbt::write_network(&mut nbt, Some(tag));
-                w.int(1).str(&tag.to_string()).bytes(&nbt);
-            }
-            None => {
-                w.int(0);
-            }
-        }
+        write_click(w.int(player), id, payload);
     });
+}
+
+/// Writes a custom action and what the client sent along.
+pub(crate) fn write_click(
+    w: &mut magnetite_jvm::wire::WireWriter,
+    id: &str,
+    payload: Option<&magnetite_nbt::Tag>,
+) {
+    w.str(id);
+    match payload {
+        Some(tag) => {
+            let mut nbt = Vec::new();
+            magnetite_nbt::write_network(&mut nbt, Some(tag));
+            w.int(1).str(&tag.to_string()).bytes(&nbt);
+        }
+        None => {
+            w.int(0);
+        }
+    }
 }
 
 /// A resource pack answer in play. A refused required pack closed it.
@@ -859,7 +871,7 @@ impl Game {
         if threshold <= 0 {
             return false;
         }
-        if self.views.is_empty() && !sprinting {
+        if self.views.is_empty() && !sprinting && !self.admin.keep_awake {
             self.admin.empty_ticks = self.admin.empty_ticks.saturating_add(1);
         } else {
             self.admin.empty_ticks = 0;
@@ -966,9 +978,9 @@ impl Game {
         } else {
             d
         };
-        difficulty_change(&self.world_keys(), by, d as i32);
+        difficulty_change(by, d as i32);
         self.world.difficulty = d;
-        self.world.changed |= changed::DIFFICULTY;
+        self.world.changed |= changed::DIFFICULTY | changed::MONSTERS;
         self.apply_world_changes();
     }
 

@@ -4,6 +4,7 @@ use super::damage::Hit;
 use super::{CombatEntry, PlayerState, Striker, rules, set_flag_bit, set_meta, state};
 use crate::death_events::PlayerEnd;
 use crate::game::{Game, GameEntity};
+use crate::herds::scare;
 use crate::life_events::Respawning;
 use magnetite_command::GameMode;
 use magnetite_data::entity_data::{entity, living_entity};
@@ -12,12 +13,10 @@ use magnetite_entity::{
 };
 use magnetite_protocol::packets::play::{
     EntityEvent, GameEvent, PlayerCombatKill, PlayerPosition, Respawn, SetChunkCacheRadius,
-    SetDefaultSpawnPosition, SetPlayerInventory, SetSimulationDistance, SpawnInfo, SystemChat,
+    SetPlayerInventory, SetSimulationDistance, SpawnInfo, SystemChat,
 };
-use magnetite_protocol::types::{BlockPos, GlobalPos, ItemStack, MetaValue, PosMoveRot};
+use magnetite_protocol::types::{ItemStack, MetaValue, PosMoveRot};
 use magnetite_text::{ClickEvent, Component, HoverEvent};
-
-const OVERWORLD: &str = "minecraft:overworld";
 
 /// Loot table of players.
 pub(super) const PLAYER_TABLE: &str = "entities/player";
@@ -251,6 +250,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, loud: bool, fx: &mut Vec<Effect
         }
         return;
     }
+    scare(e, fx);
     let seed = e.rng.next_long();
     if let Some(packet) = end.body.cry.packet(e.pos, seed) {
         fx.push(Effect::SoundExcept {
@@ -378,6 +378,12 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, loud: bool, fx: &mut Vec<Effect
             dim,
         ));
     }
+}
+
+/// True once the body of a dead player is gone.
+pub(crate) fn body_gone(e: &GameEntity) -> bool {
+    e.player()
+        .is_some_and(|p| p.survival.dead && p.survival.death_time >= 20)
 }
 
 /// Per tick work while dead.
@@ -518,13 +524,8 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
 // Takes the arrows out of a player who starts over.
 fn drop_arrows(e: &mut GameEntity) {
     let slot = living_entity::DATA_ARROW_COUNT_ID.index;
-    let stuck = match e.meta.get(slot) {
-        Some(MetaValue::Int(n)) => *n,
-        _ => 0,
-    };
-    if stuck > 0
-        && let Some(n) = magnetite_entity::body_hooks::arrows(e, stuck, 0, true)
-    {
+    set_meta(e, slot, MetaValue::Int(0));
+    if let Some(n) = magnetite_entity::body_hooks::arrows(e, 0, 0, true) {
         set_meta(e, slot, MetaValue::Int(n));
     }
 }
@@ -540,7 +541,6 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     let target = magnetite_world::ChunkPos::of_block(pos[0], pos[2]);
     game.ensure_chunk(target);
     let info = spawn_info(game, mode, last_death);
-    let world_spawn = game.spawn;
     let tick = game.tick;
     let Some(e) = game.entities.get_mut(id) else {
         return;
@@ -564,6 +564,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     let mut points = 0;
     if let Some(st) = state(e) {
         points = reset_state(st, keep);
+        st.motion = Default::default();
         health = f64::from(st.health);
     }
     let mut fx = Vec::new();
@@ -578,6 +579,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     p.next_teleport += 1;
     p.awaiting_teleport = Some(p.next_teleport);
     p.loading = crate::player_events::LOADING_TICKS;
+    crate::gameevents::lose_armor(p);
     drop_arrows(e);
     // A vanilla respawn makes a new player entity.
     e.age = 0;
@@ -600,18 +602,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
         v.reset();
     }
     link.send(&host.abilities());
-    link.send(&SetDefaultSpawnPosition {
-        pos: GlobalPos {
-            dimension: OVERWORLD.into(),
-            pos: BlockPos {
-                x: world_spawn[0] as i32,
-                y: world_spawn[1] as i32,
-                z: world_spawn[2] as i32,
-            },
-        },
-        yaw: 0.0,
-        pitch: 0.0,
-    });
+    link.send(&game.spawn_packet());
     link.send(&PlayerPosition {
         teleport_id,
         pos: PosMoveRot {

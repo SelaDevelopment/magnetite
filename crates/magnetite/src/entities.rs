@@ -1,12 +1,13 @@
 use crate::game::{GameEntity, Shared};
+use crate::herds::may_carry;
 use crate::tick_detail::{Clock, Part};
 use magnetite_data::blocks::default_state;
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_entity::Gone;
-use magnetite_entity::push::Touch;
+use magnetite_entity::push::{Touch, any_exempt};
 use magnetite_entity::{
     Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
-    Store, Vec3, is_living_kind, mth, pickup_area, player_type, try_merge,
+    Sleeper, Store, Vec3, is_living_kind, mth, pickup_area, player_type, try_merge,
 };
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_protocol::Packet;
@@ -64,6 +65,8 @@ pub(crate) struct LeaseView<'a, 'l> {
     pub tick: u64,
     pub world: crate::blocks::WorldInfo,
     pub pois: &'a crate::poi::PoiIndex,
+    /// Shulker boxes that are not closed.
+    lids: &'a crate::box_lids::Lids,
     /// Level random of the tile in the entity stage.
     pub rng: Option<&'a std::cell::RefCell<magnetite_entity::Rng>>,
     /// Teams of the scoreboard.
@@ -72,6 +75,8 @@ pub(crate) struct LeaseView<'a, 'l> {
     dragons: &'a crate::dragons::Dragons,
     /// Living players of the lease kept for the whole stage.
     players: Option<&'a OnceCell<Vec<NearPlayer>>>,
+    /// Players that keep mobs around.
+    spawn: &'a crate::spawning::SpawnState,
 }
 
 impl<'a, 'l> LeaseView<'a, 'l> {
@@ -82,10 +87,12 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             tick: shared.tick,
             world: shared.world,
             pois: shared.pois,
+            lids: shared.lids,
             rng: None,
             teams: shared.scoreboard,
             dragons: shared.dragons,
             players: None,
+            spawn: shared.spawn,
         }
     }
 
@@ -241,6 +248,23 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         ))
     }
 
+    // Visits the entities of the chunks around an area.
+    fn each_near(&self, area: &Aabb, mut visit: impl FnMut(i32, &PubState)) {
+        let cells = |lo: f64, hi: f64| mth::floor(lo - 2.0) >> 4..=mth::floor(hi + 2.0) >> 4;
+        for cx in cells(area.min.x, area.max.x) {
+            for cz in cells(area.min.z, area.max.z) {
+                let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) else {
+                    continue;
+                };
+                for &id in &c.entities {
+                    if let Some(s) = self.state(id) {
+                        visit(id, &s);
+                    }
+                }
+            }
+        }
+    }
+
     // True where a true or false environment attribute holds at a position.
     fn attribute_holds(&self, attr: usize, pos: Vec3) -> bool {
         let biome_at = |p: [i32; 3]| {
@@ -251,11 +275,42 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             crate::spawning::original::chunk_biome(c, p)
         };
         let at = pos.to_array();
-        crate::environment::flag_at(self.world.dim, attr, at, self.world.day_time, &biome_at)
+        crate::environment::flag_at(self.world.dim, attr, at, self.world.moment(), &biome_at)
     }
 }
 
+/// With more solid entities than this the chunks around are searched.
+const FEW: usize = 32;
+
 impl BlockView for LeaseView<'_, '_> {
+    fn solids(&self, area: &Aabb, who: &magnetite_entity::Shaper, out: &mut Vec<Aabb>) {
+        self.lids.boxes(area, out);
+        let all = self.entities.solid();
+        if !who.vessel && all.is_empty() {
+            return;
+        }
+        let ghast = entities::by_id(who.kind).is_some_and(|k| k.name == "minecraft:happy_ghast");
+        let mut add = |id: i32, s: &PubState| {
+            let c = s.contact;
+            let crew = who.vehicle.is_some() && who.vehicle == c.vehicle;
+            let together = who.vehicle == Some(id) || c.vehicle == Some(who.id) || crew;
+            let herd = ghast && c.carries && s.kind == who.kind;
+            let stops = c.solid || herd || who.vessel && c.pushable;
+            if id != who.id && stops && !together && s.bbox().intersects(area) {
+                out.push(s.bbox());
+            }
+        };
+        if !who.vessel && all.len() <= FEW {
+            for &id in all {
+                if let Some(s) = self.state(id) {
+                    add(id, &s);
+                }
+            }
+            return;
+        }
+        self.each_near(area, add);
+    }
+
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         match self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)) {
             Ok(Some(c)) => c.block((x & 15) as usize, y, (z & 15) as usize),
@@ -319,6 +374,21 @@ impl Level for LeaseView<'_, '_> {
         self.world.day_time
     }
 
+    fn raider(&self, id: i32) -> Option<magnetite_entity::RaiderFacts> {
+        let s = self.state(id)?;
+        if !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        unsafe { self.entities.get_shared(id) }?.raider_facts()
+    }
+
+    fn walk_height(&self, x: i32, z: i32) -> Option<i32> {
+        let chunk = self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)).ok()??;
+        let map = "motion_blocking_no_leaves";
+        Some(crate::cmd_host::column_height(chunk, map, x, z))
+    }
+
     fn raid_at(&self, pos: [i32; 3]) -> Option<magnetite_entity::RaidFacts> {
         let d2 = |c: [i32; 3]| (0..3).map(|i| i64::from(c[i] - pos[i]).pow(2)).sum::<i64>();
         self.world
@@ -360,36 +430,30 @@ impl Level for LeaseView<'_, '_> {
     }
 
     fn touching(&self, area: &Aabb, me: i32, out: &mut Vec<Touch>) {
-        let cells = |lo: f64, hi: f64| mth::floor(lo - 2.0) >> 4..=mth::floor(hi + 2.0) >> 4;
-        for cx in cells(area.min.x, area.max.x) {
-            for cz in cells(area.min.z, area.max.z) {
-                let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) else {
-                    continue;
-                };
-                for &id in &c.entities {
-                    let Some(s) = self.state(id).filter(|_| id != me) else {
-                        continue;
-                    };
-                    if (s.contact.pushes || s.contact.pushable) && s.bbox().intersects(area) {
-                        out.push(Touch {
-                            id,
-                            kind: s.kind,
-                            pos: state_pos(&s),
-                            size: s.size,
-                            contact: s.contact,
-                        });
-                    }
-                }
+        self.each_near(area, |id, s| {
+            let touches = s.contact.pushes || s.contact.pushable;
+            if id != me && touches && s.bbox().intersects(area) {
+                out.push(Touch {
+                    id,
+                    kind: s.kind,
+                    pos: state_pos(s),
+                    size: s.size,
+                    contact: s.contact,
+                });
             }
-        }
+        });
     }
 
     fn may_push(&self, a: i32, b: i32) -> bool {
-        if self.teams.teams.values().all(|t| t.collision == 0) {
+        let exempt = any_exempt();
+        if !exempt && self.teams.teams.values().all(|t| t.collision == 0) {
             return true;
         }
         match (self.covered_entity(a), self.covered_entity(b)) {
-            (Some(a), Some(b)) => crate::combat::teams_push(self.teams, a, b),
+            (Some(a), Some(b)) => {
+                let willing = !exempt || a.collides_with(b) && b.collides_with(a);
+                willing && crate::combat::teams_push(self.teams, a, b)
+            }
             _ => true,
         }
     }
@@ -409,6 +473,23 @@ impl Level for LeaseView<'_, '_> {
         self.covered_entity(id)
             .and_then(|e| e.player())
             .is_some_and(|p| p.game_mode == magnetite_command::GameMode::Spectator)
+    }
+
+    fn traveller(&self, id: i32) -> Option<magnetite_entity::mob::herd::Traveller> {
+        let e = self.covered_entity(id).filter(|e| e.is_alive())?;
+        Some(e.traveller())
+    }
+
+    fn carries_parrots(&self, id: i32) -> bool {
+        self.covered_entity(id).is_some_and(may_carry)
+    }
+
+    fn sleeper(&self, player: i32) -> Option<Sleeper> {
+        let state = &self.covered_entity(player)?.player()?.survival;
+        Some(Sleeper {
+            asleep: state.sleeping.is_some(),
+            ticks: state.sleep_ticks,
+        })
     }
 
     fn merchant_of(&self, player: i32) -> Option<i32> {
@@ -728,6 +809,13 @@ impl Level for LeaseView<'_, '_> {
         attr.map_or_else(|| self.is_day(), |a| self.attribute_holds(a, pos))
     }
 
+    fn bees_stay(&self, pos: Vec3) -> bool {
+        static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+        let name = "gameplay/bees_stay_in_hive";
+        let attr = *ATTR.get_or_init(|| crate::environment::attribute_index(name));
+        attr.is_some_and(|a| self.attribute_holds(a, pos))
+    }
+
     fn snow_golems_melt(&self, pos: Vec3) -> bool {
         static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
         let attr =
@@ -770,6 +858,19 @@ impl Level for LeaseView<'_, '_> {
 
     fn is_day(&self) -> bool {
         self.world.sky_darken < 4
+    }
+
+    fn thundering(&self) -> bool {
+        self.world.thundering
+    }
+
+    fn raining(&self) -> bool {
+        self.world.raining
+    }
+
+    fn in_view(&self, pos: [i32; 3]) -> bool {
+        let at = ChunkPos::new(pos[0] >> 4, pos[2] >> 4);
+        matches!(self.lease.chunk(at), Ok(Some(_)))
     }
 
     fn uuid_of(&self, id: i32) -> Option<uuid::Uuid> {
@@ -819,6 +920,15 @@ impl Level for LeaseView<'_, '_> {
             .is_some_and(|s| self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)))
             // Safe because entities in covered chunks are only read in this stage.
             && unsafe { self.entities.get_shared(id) }.is_some_and(|e| e.is_marker())
+    }
+
+    fn floating_stand(&self, id: i32) -> bool {
+        self.covered_entity(id)
+            .is_some_and(|e| e.is_floating_stand())
+    }
+
+    fn nearest_spawner(&self, pos: Vec3) -> Option<f64> {
+        self.spawn.player_distance(pos)
     }
 
     fn find_uuid(&self, near: Vec3, uuid: uuid::Uuid) -> Option<i32> {
@@ -1334,7 +1444,10 @@ pub(crate) fn attack_target(
         if victim.kind.name == "minecraft:interaction" {
             // An interaction remembers who hit it and takes no damage.
             crate::relations::note_interaction(victim, "attack", p.uuid, shared.world.game_time);
-            return;
+            if !crate::combat::responds(victim) {
+                crate::life_events::attack_refused(p.id, target, victim, false);
+                return;
+            }
         }
     }
     crate::combat::in_lease(lease, shared, |arena| {

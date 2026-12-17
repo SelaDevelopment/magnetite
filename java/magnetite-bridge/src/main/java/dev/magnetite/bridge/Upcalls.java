@@ -165,7 +165,7 @@ final class Upcalls {
             return answer(key, "", reason, out, capacity) + 1;
         } catch (Throwable t) {
             report("up_player_login", t);
-            return 0;
+            return -1;
         }
     }
 

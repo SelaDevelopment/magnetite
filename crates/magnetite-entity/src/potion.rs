@@ -5,9 +5,10 @@ use crate::birth::SpawnReason;
 use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
+use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
-use crate::physics::clip_box;
-use magnetite_data::entities;
+use crate::physics::clip_entering;
+use magnetite_data::{entities, registries};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::UpdateMobEffect;
 use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, Particle, ParticleOptions};
@@ -428,47 +429,30 @@ impl<P> Entity<P> {
         if !self.can_be_affected(new.effect) {
             return false;
         }
-        let changed = match self.mob_effects.iter_mut().find(|e| e.effect == new.effect) {
+        let (effect, amplifier) = (new.effect, new.amplifier);
+        let changed = match self.mob_effects.iter_mut().find(|e| e.effect == effect) {
             Some(old) => old.update(&new),
             None => {
                 self.mob_effects.push(new);
                 true
             }
         };
-        self.apply_speed_effects();
+        if changed {
+            self.apply_effect_modifiers(effect);
+        }
+        if registries::MOB_EFFECT.name(effect as u32) == Some("minecraft:absorption") {
+            let hearts = (4 * (1 + amplifier)) as f32;
+            self.set_absorption(self.absorption().max(hearts));
+        }
         self.sync_mob_effects();
         changed
     }
 
     /// False for an effect the type shrugs off by its immunity tag.
     pub fn can_be_affected(&self, effect: i32) -> bool {
-        kind_can_be_affected(self.kind.id, effect)
-    }
-
-    // Speed and slowness scale the movement speed.
-    pub(crate) fn apply_speed_effects(&mut self) {
-        if self.mob().is_none() {
-            return;
-        }
-        let mut factor = 1.0;
-        for f in &self.mob_effects {
-            let name = magnetite_data::registries::MOB_EFFECT
-                .name(f.effect as u32)
-                .unwrap_or("");
-            let level = f64::from(f.amplifier + 1);
-            match name {
-                "minecraft:speed" => factor *= 1.0 + 0.2 * level,
-                "minecraft:slowness" => factor *= (1.0 - 0.15 * level).max(0.0),
-                _ => {}
-            }
-        }
-        if (factor - self.speed_factor).abs() > 1.0e-9 {
-            let old = self.speed_factor;
-            let m = self.m();
-            let base = m.movement_speed() / old;
-            m.set_cube_speed(base * factor);
-            self.speed_factor = factor;
-        }
+        // These two take no effects at all.
+        let bosses = ["minecraft:wither", "minecraft:ender_dragon"];
+        !bosses.contains(&self.kind.name) && kind_can_be_affected(self.kind.id, effect)
     }
 
     /// Runs mob effects for a tick.
@@ -508,13 +492,23 @@ impl<P> Entity<P> {
                 _ => {}
             }
         }
+        let spent = self.absorption() <= 0.0;
+        let mut weaker = Vec::new();
         for f in &mut self.mob_effects {
-            f.tick_down();
+            // Absorption ends with its last heart.
+            if spent && f.name() == "absorption" {
+                f.duration = 1;
+            }
+            if f.tick_down() {
+                weaker.push(f.effect);
+            }
+        }
+        for effect in weaker {
+            self.apply_effect_modifiers(effect);
         }
         if self.expire_mob_effects() {
             self.sync_mob_effects();
         }
-        self.apply_speed_effects();
     }
 
     // Heals or harms a mob by a tick of an instant effect. Undead swap the two.
@@ -590,6 +584,7 @@ impl<P> Entity<P> {
         )
         .inflate(1.0, 1.0, 1.0);
         view.entities_near(&area, &mut near);
+        let margin = self.hit_margin();
         let mut best: Option<(f64, crate::entity::NearEntity)> = None;
         for n in near {
             if n.id == self.id
@@ -601,8 +596,8 @@ impl<P> Entity<P> {
             if !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
                 continue;
             }
-            let b = n.bbox().inflate(0.3, 0.3, 0.3);
-            if let Some(t) = clip_box(self.pos, to, &b)
+            let b = n.bbox().inflate(margin, margin, margin);
+            if let Some(t) = clip_entering(self.pos, to, &b)
                 && best.as_ref().is_none_or(|(bt, _)| t < *bt)
             {
                 best = Some((t, n));
@@ -655,6 +650,10 @@ impl<P> Entity<P> {
         }
         let entity = entity.map(|n| (n.id, n.pos));
         let at = self.pos + (to - self.pos) * t;
+        match entity {
+            Some(_) => self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx),
+            None => self.strike_block(view, at, to - from, fx),
+        }
         // A lingering cloud forms where an entity stood.
         let pos = match (entity, data.lingering) {
             (Some((_, p)), true) => p,
@@ -709,9 +708,12 @@ impl<P> Entity<P> {
             c.victims.clear();
             return;
         }
-        let area = Aabb::new(self.pos, self.pos).inflate(radius as f64, 0.5, radius as f64);
+        let area = Aabb::of_entity(self.pos, radius * 2.0, 0.5);
         let mut near = Vec::new();
         view.entities_near(&area, &mut near);
+        near.retain(|n| {
+            entities::by_id(n.kind).is_some_and(|k| k.is_living()) && n.bbox().intersects(&area)
+        });
         // With a listener the entities are picked first and plugins may trim them.
         let asked = !near.is_empty() && crate::projectile_hooks::splash_listening();
         if asked {

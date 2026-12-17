@@ -132,6 +132,8 @@ pub struct Region {
     pub seed: i64,
     /// Dimension of the region.
     pub dim: crate::generator::Dimension,
+    /// Features of a superflat biome.
+    pub own: Option<Arc<crate::flat::OwnFeatures>>,
     /// Block entities features placed.
     pub block_entities: Vec<crate::structure::level::BlockEntity>,
     /// Entities features spawned.
@@ -214,6 +216,7 @@ impl Region {
             rand: Random::new(false, 0),
             seed: 0,
             dim: crate::generator::Dimension::Overworld,
+            own: None,
             block_entities: Vec::new(),
             entities: Vec::new(),
             write_cap: None,

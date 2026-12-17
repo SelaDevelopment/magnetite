@@ -124,6 +124,16 @@ fn anvil_rename_costs_one_level() {
 }
 
 #[test]
+fn the_shown_name_of_an_item_is_no_new_name() {
+    let mut m = menu(Kind::Anvil);
+    m.own[0] = make("minecraft:diamond_sword", 1);
+    magnetite_inventory::anvil_rename(&mut m, "Diamond Sword");
+    assert!(m.own[2].is_empty());
+    magnetite_inventory::anvil_rename(&mut m, "Diamond sword");
+    assert!(!m.own[2].is_empty());
+}
+
+#[test]
 fn anvil_repairs_with_material_and_enforces_levels() {
     let mut m = menu(Kind::Anvil);
     let mut sword = make("minecraft:iron_sword", 1);
@@ -179,6 +189,32 @@ fn smithing_upgrades_to_netherite() {
     assert_eq!(stack::item_name(m.own[3].item), "minecraft:netherite_sword");
     m.click(3, 0, 0);
     assert!(m.own[0].is_empty() && m.own[1].is_empty() && m.own[2].is_empty());
+}
+
+#[test]
+fn only_a_picked_up_result_counts_as_made_at_smithing_tables_and_stonecutters() {
+    let made = |kind: Kind, shift: i32| {
+        let mut m = menu(kind);
+        let result = if kind == Kind::Smithing {
+            m.own[0] = make("minecraft:netherite_upgrade_smithing_template", 1);
+            m.own[1] = make("minecraft:diamond_sword", 1);
+            m.own[2] = make("minecraft:netherite_ingot", 1);
+            3
+        } else {
+            m.own[0] = make("minecraft:stone", 1);
+            1
+        };
+        m.slots_changed();
+        m.button(0);
+        m.events.clear();
+        m.click(result, 0, shift);
+        assert!(m.own[0].is_empty());
+        m.events.iter().any(|e| matches!(e, Event::Made(_)))
+    };
+    for kind in [Kind::Smithing, Kind::Stonecutter] {
+        assert!(made(kind, 0));
+        assert!(!made(kind, 1));
+    }
 }
 
 #[test]

@@ -405,7 +405,7 @@ fn a_creeper_is_lit_and_charged_only_when_allowed() {
     refuse(ids::CREEPER_POWER);
     let mut e = mob("creeper");
     e.ignite_creeper();
-    e.charge_creeper(77);
+    e.charge_creeper((77, [0.5, 2.0, 0.5]));
     assert!(!e.m().x.ignited && !e.m().x.powered);
     assert_eq!(first(ids::CREEPER_POWER).int(), Some(77));
     fake::clear_answers();
@@ -416,7 +416,7 @@ fn a_creeper_is_lit_and_charged_only_when_allowed() {
     assert!(!e.m().x.ignited, "a plugin put it out");
     fake::clear_answers();
     e.ignite_creeper();
-    e.charge_creeper(77);
+    e.charge_creeper((77, [0.5, 2.0, 0.5]));
     assert!(e.m().x.ignited && e.m().x.powered);
     assert!(flag(&e, creeper::DATA_IS_IGNITED.index));
     fake::fired();

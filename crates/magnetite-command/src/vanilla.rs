@@ -2,7 +2,7 @@ use crate::args::{self, GameMode};
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{render, text, tr};
 use crate::lists::{Ban, now};
-use crate::server::{Difficulty, ModeChange, Server, TitleKind, Weather, changed};
+use crate::server::{Difficulty, ModeChange, Server, SpawnPlace, TitleKind, Weather, changed};
 use crate::util::num;
 use magnetite_text::{Component, NamedColor};
 
@@ -685,12 +685,10 @@ fn difficulty(c: &mut Ctx) -> Result<i32, CommandError> {
     if d == current {
         return Err(tr("commands.difficulty.failure", vec![text(d.name())]).into());
     }
-    let worlds = c.server.dimensions();
-    crate::events::difficulty_change(&worlds, c.source.player, d as i32);
+    crate::events::difficulty_change(c.source.player, d as i32);
     let w = c.server.world();
     w.difficulty = d;
-    w.changed |= changed::DIFFICULTY;
-    c.server.set_property("difficulty", d.name());
+    w.changed |= changed::DIFFICULTY | changed::MONSTERS;
     c.ok(tr("commands.difficulty.success", vec![display(d)]), true);
     Ok(0)
 }
@@ -787,6 +785,8 @@ fn teleport(c: &mut Ctx) -> Result<i32, CommandError> {
         _ => None,
     };
     let wanted = c.env.dim.to_string();
+    let axes = args::relative_axes(raw);
+    c.server.relative_teleport(axes);
     for t in &targets {
         if c.server.dimension_of(t.id) != wanted {
             c.server.teleport_to_dimension(t.id, &wanted, pos, rot);
@@ -794,6 +794,7 @@ fn teleport(c: &mut Ctx) -> Result<i32, CommandError> {
             c.server.teleport(t.id, pos, rot);
         }
     }
+    c.server.relative_teleport([false; 3]);
     let msg = if targets.len() == 1 {
         tr(
             "commands.teleport.success.location.single",
@@ -1127,9 +1128,16 @@ fn set_world_spawn(c: &mut Ctx) -> Result<i32, CommandError> {
         Some(r) => args::rotation(r, c.source.rot)?,
         None => [0.0, 0.0],
     };
+    let dim = c.env.dim.to_string();
     let w = c.server.world();
-    w.spawn = pos;
-    w.spawn_rot = rot;
+    if dim == "minecraft:overworld" {
+        w.spawn = pos;
+        w.spawn_rot = rot;
+        w.respawn = None;
+    } else {
+        let dim = dim.clone();
+        w.respawn = Some(SpawnPlace { dim, pos, rot });
+    }
     w.changed |= changed::SPAWN;
     c.ok(
         tr(
@@ -1140,7 +1148,7 @@ fn set_world_spawn(c: &mut Ctx) -> Result<i32, CommandError> {
                 num(pos[2]),
                 num(rot[0]),
                 num(rot[1]),
-                text("minecraft:overworld"),
+                text(&dim),
             ],
         ),
         true,
@@ -1247,17 +1255,45 @@ pub(crate) fn apply_block_nbt(
     server.set_block_entity_nbt(pos, &data);
 }
 
+// Puts a block with its data down. True when anything changed.
+fn put(c: &mut Ctx, pos: [i32; 3], block: &Placed, strict: bool) -> bool {
+    let mut changed = c.server.place_block(pos, block.0, strict);
+    if let Some(tag) = &block.1
+        && c.server.block_entity_nbt(pos).is_some()
+    {
+        apply_block_nbt(&mut *c.server, pos, tag);
+        changed = true;
+    }
+    changed
+}
+
+// A block state with its block entity data.
+type Placed = (u32, Option<magnetite_nbt::Compound>);
+
+fn empty_at(c: &Ctx, pos: [i32; 3]) -> bool {
+    let state = c.server.block(pos);
+    state.is_some_and(magnetite_data::blocks::is_air_state)
+}
+
 fn setblock(c: &mut Ctx) -> Result<i32, CommandError> {
     let pos = c.loaded_pos("pos")?;
-    let (state, nbt) = block_input(c.arg("block").unwrap_or(""))?;
-    if c.has("keep") && c.server.block(pos).is_some_and(|s| s != 0) {
-        return Err(tr("commands.setblock.failed", vec![]).into());
+    let block = block_input(c.arg("block").unwrap_or(""))?;
+    let failed = || Err(tr("commands.setblock.failed", vec![]).into());
+    let strict = c.has("strict");
+    if c.has("keep") && !empty_at(c, pos) {
+        return failed();
     }
-    if c.server.block(pos) == Some(state) || !c.server.set_block(pos, state) {
-        return Err(tr("commands.setblock.failed", vec![]).into());
+    let mut affected = true;
+    if c.has("destroy") {
+        c.server.destroy_block(pos);
+        affected = !magnetite_data::blocks::is_air_state(block.0) || !empty_at(c, pos);
     }
-    if let Some(tag) = &nbt {
-        apply_block_nbt(&mut *c.server, pos, tag);
+    let old = c.server.block(pos).unwrap_or(0);
+    if affected && !put(c, pos, &block, strict) {
+        return failed();
+    }
+    if !strict {
+        c.server.block_placed(pos, old);
     }
     c.ok(
         tr(
@@ -1272,7 +1308,7 @@ fn setblock(c: &mut Ctx) -> Result<i32, CommandError> {
 fn fill(c: &mut Ctx) -> Result<i32, CommandError> {
     let a = c.loaded_pos("from")?;
     let b = c.loaded_pos("to")?;
-    let (state, nbt) = block_input(c.arg("block").unwrap_or(""))?;
+    let block = block_input(c.arg("block").unwrap_or(""))?;
     let lo = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
     let hi = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
     let volume = (0..3).map(|i| (hi[i] - lo[i] + 1) as i64).product::<i64>();
@@ -1285,42 +1321,43 @@ fn fill(c: &mut Ctx) -> Result<i32, CommandError> {
         return Err(tr("commands.fill.toobig", vec![num(limit), num(volume)]).into());
     }
     let filter = match c.arg("filter") {
-        Some(f) => Some(block_state(f)?),
+        Some(f) => Some(crate::cond::BlockPred::parse(f)?),
         None => None,
     };
+    let (keep, strict, destroy) = (c.has("keep"), c.has("strict"), c.has("destroy"));
+    let (hollow, outline) = (c.has("hollow"), c.has("outline"));
+    let core: Placed = (0, None);
+    let mut placed = Vec::new();
     let mut n = 0;
-    for x in lo[0]..=hi[0] {
+    for z in lo[2]..=hi[2] {
         for y in lo[1]..=hi[1] {
-            for z in lo[2]..=hi[2] {
-                let edge = x == lo[0]
-                    || x == hi[0]
-                    || y == lo[1]
-                    || y == hi[1]
-                    || z == lo[2]
-                    || z == hi[2];
+            for x in lo[0]..=hi[0] {
                 let p = [x, y, z];
-                let current = c.server.block(p);
-                let target = if c.has("hollow") && !edge {
-                    0
-                } else if c.has("outline") && !edge {
-                    continue;
-                } else {
-                    state
+                let wanted = match &filter {
+                    Some(f) => crate::cond::block_matches(&*c.server, f, p),
+                    None => !keep || empty_at(c, p),
                 };
-                if c.has("keep") && current.is_some_and(|s| s != 0) {
+                if !wanted {
                     continue;
                 }
-                if filter.is_some() && current != filter {
-                    continue;
+                let old = c.server.block(p).unwrap_or(0);
+                let broke = destroy && c.server.destroy_block(p);
+                let inside = (0..3).all(|i| p[i] != lo[i] && p[i] != hi[i]);
+                let set = match inside && (hollow || outline) {
+                    true if outline => false,
+                    true => put(c, p, &core, strict),
+                    false => put(c, p, &block, strict),
+                };
+                if set && !strict {
+                    placed.push((p, old));
                 }
-                if current != Some(target) && c.server.set_block(p, target) {
-                    n += 1;
-                    if let (Some(tag), true) = (&nbt, target == state) {
-                        apply_block_nbt(&mut *c.server, p, tag);
-                    }
-                }
+                n += i32::from(set || broke);
             }
         }
+    }
+    // The blocks around hear of it once everything stands.
+    for (p, old) in placed {
+        c.server.block_placed(p, old);
     }
     if n == 0 {
         return Err(tr("commands.fill.failed", vec![]).into());

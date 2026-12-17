@@ -4,7 +4,7 @@ use crate::game::{Game, GameEntity};
 use magnetite_data::entity_data::mushroom_cow;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::entity_events::{self, Burner, Who};
+use magnetite_entity::entity_events::Who;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::life_events::{self, reason};
 use magnetite_entity::mob::convert::{self, Conversion};
@@ -188,21 +188,29 @@ impl Game {
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
-        if !e.is_alive() {
+        // A strike still charges the creeper it killed.
+        if !e.is_alive() && e.kind.name != "minecraft:creeper" {
             return;
         }
         let how = Conversion::Lightning { bolt, uuid, pos };
+        let strike = (bolt, pos.to_array());
         let mut fx = Vec::new();
         match e.kind.name {
             "minecraft:mooshroom" => e.mooshroom_struck(uuid, &mut fx),
-            "minecraft:creeper" => e.charge_creeper(bolt),
+            "minecraft:creeper" => e.charge_creeper(strike),
             "minecraft:pig" | "minecraft:villager" => {
                 let pig = e.kind.name == "minecraft:pig";
                 let Some(new) = e.conversion_of(how, difficulty) else {
                     return;
                 };
-                let new = magnetite_entity::mob_hooks::zap(e, bolt, new)
-                    .and_then(|new| transform(e, reason::LIGHTNING, new));
+                // A pig has no transform event of its own.
+                let new = magnetite_entity::mob_hooks::zap(e, strike, new).and_then(|new| {
+                    if pig {
+                        Some(new)
+                    } else {
+                        transform(e, reason::LIGHTNING, new)
+                    }
+                });
                 let Some(new) = new else {
                     // A stopped pig zap spares the pig and a villager takes the hit.
                     if !pig {
@@ -224,33 +232,16 @@ impl Game {
 
     // The plain thunderHit of an entity.
     fn thunder_hit(&mut self, id: i32, bolt: i32, pos: Vec3) {
-        let Some(e) = self.entities.get(id) else {
-            return;
-        };
-        let seconds = if entity_events::listening_combust() {
-            let by = Who {
-                id: bolt,
-                kind: "minecraft:lightning_bolt",
-                pos: pos.to_array(),
-            };
-            entity_events::combust(Who::of(e), 8.0, Burner::Entity(by))
-        } else {
-            Some(8.0)
-        };
         let src =
             DamageSource::projectile("minecraft:lightning_bolt", None, false, pos).shown_as(bolt);
-        let mut fx = vec![Effect::Hurt {
-            target: id,
-            src,
-            amount: 5.0,
-        }];
-        if let Some(seconds) = seconds {
-            fx.push(Effect::Ignite {
+        self.apply_effects(vec![
+            Effect::Singe { target: id },
+            Effect::Hurt {
                 target: id,
-                seconds,
-            });
-        }
-        self.apply_effects(fx);
+                src,
+                amount: 5.0,
+            },
+        ]);
     }
 
     /// Puts a converted mob in place of the old one. A cancelled spawn drops it.
@@ -287,10 +278,9 @@ impl Game {
                 }));
             }
             if let Some(v) = vehicle {
-                fx.push(Effect::Vehicle(VehicleOp::Mount {
+                fx.push(Effect::Vehicle(VehicleOp::Seat {
                     passenger: id,
                     vehicle: v,
-                    force: true,
                 }));
             }
             self.apply_effects(fx);

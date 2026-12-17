@@ -96,10 +96,12 @@ impl Game {
             .filter(|&o| self.entities.get(o).is_some_and(|e| !e.removed));
         let living_owner =
             owner.filter(|&o| self.entities.get(o).is_some_and(|e| e.kind.is_living()));
+        let flight = self.entities.get(hit.skull).map(|e| e.vel);
         let (src, amount) = match living_owner {
             Some(o) => (
                 DamageSource::projectile("minecraft:wither_skull", Some(o), hit.by_player, hit.pos)
-                    .dealt_by(hit.skull),
+                    .dealt_by(hit.skull)
+                    .flying(flight.unwrap_or_default()),
                 8.0,
             ),
             None => (

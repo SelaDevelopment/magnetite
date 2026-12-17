@@ -178,6 +178,9 @@ impl BlockView for Pond {
 }
 
 impl Level for Pond {
+    fn holds(&self, _id: i32, _test: &dyn Fn(i32) -> bool) -> bool {
+        true
+    }
     fn tick(&self) -> u64 {
         0
     }

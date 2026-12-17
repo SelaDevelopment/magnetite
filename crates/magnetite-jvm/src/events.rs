@@ -79,7 +79,7 @@ pub const MOVE_ITEM: u16 = 55;
 pub const CRAFTER: u16 = 56;
 /// A player teleport through a command, an ender pearl, a consumable or the spectator menu.
 pub const TELEPORT: u16 = 57;
-/// Data packs were reloaded with the reload command.
+/// Data packs were reloaded or are about to reload.
 pub const DATA_RELOAD: u16 = 58;
 /// A plugin predicate recipe choice tests a stack.
 pub const RECIPE_CHOICE: u16 = 59;

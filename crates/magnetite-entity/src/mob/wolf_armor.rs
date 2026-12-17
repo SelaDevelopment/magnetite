@@ -55,7 +55,7 @@ impl<P> Entity<P> {
         let mut rng = Rng::new(self.rng.next_long() as u64);
         let broke = wear_of(self, &mut armor, amount.ceil() as i32, &mut rng);
         if broke {
-            self.set_equipment(BODY, ItemStack::empty());
+            self.leave_equipment(BODY, ItemStack::empty());
             self.broadcast_event(65, fx);
         } else {
             self.set_equipment(BODY, armor.clone());
@@ -107,20 +107,7 @@ impl<P> Entity<P> {
         if !sitting || !is_wolf_armor(&armor) || damage(&armor) <= 0 {
             return false;
         }
-        let repairs = crate::item_info::default_component(&armor, "repairable")
-            .and_then(|v| v.get("items").cloned());
-        let name = magnetite_data::registries::ITEM
-            .name(item.item as u32)
-            .unwrap_or("");
-        let valid = match repairs {
-            Some(serde_json::Value::String(s)) => match s.strip_prefix('#') {
-                Some(tag) => super::sulfur::item_in_tag(tag, item.item),
-                None => s == name,
-            },
-            Some(serde_json::Value::Array(list)) => list.iter().any(|v| v.as_str() == Some(name)),
-            _ => false,
-        };
-        if item.is_empty() || !valid {
+        if item.is_empty() || !crate::item_info::repairs(&armor, item.item) {
             return false;
         }
         let unit = (max_damage(&armor) as f32 * ARMOR_REPAIR_UNIT) as i32;

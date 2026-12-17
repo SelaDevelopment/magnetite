@@ -18,6 +18,7 @@ import io.papermc.paper.event.player.PlayerFlowerPotManipulateEvent;
 import io.papermc.paper.event.player.PlayerInsertLecternBookEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
@@ -35,6 +37,7 @@ import org.bukkit.event.block.BellResonateEvent;
 import org.bukkit.event.block.BellRingEvent;
 import org.bukkit.event.block.BlockDamageAbortEvent;
 import org.bukkit.event.block.BlockDispenseLootEvent;
+import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.CauldronLevelChangeEvent;
@@ -75,6 +78,7 @@ class BlockEventHarness {
             h.potsLecternsAndHarvests();
             h.dispensersAndLoot();
             h.diggingWithoutBreaking();
+            h.fluidsNameTheirDirection();
         } finally {
             h.forget();
         }
@@ -173,11 +177,26 @@ class BlockEventHarness {
             seen.add("tnt " + e.getCause() + " " + (e.getPrimingBlock() == null ? "-" : spot(e.getPrimingBlock())));
             e.setCancelled(e.getCause() == TNTPrimeEvent.PrimeCause.DISPENSER);
         });
+        Class<? extends Event> older = Class.forName("com.destroystokyo.paper.event.block.TNTPrimeEvent")
+                .asSubclass(Event.class);
+        Method reason = older.getMethod("getReason");
+        on(older, e -> seen.add("older " + read(reason, e)));
         assertEquals(1, fire(174, at(1, 2, 3).i32(2).i32(STEVE))[0]);
         assertEquals(0, rest(fire(175, at(1, 2, 3).i32(1).i32(STEVE))).i32(), "nobody glows");
         assertEquals(0, fire(176, at(1, 2, 3).text("PLAYER").i32(STEVE).i32(0))[0]);
         assertEquals(1, fire(176, at(1, 2, 3).text("DISPENSER").i32(-1).i32(1).i32(4).i32(5).i32(6))[0]);
-        expect("bell 1 2 3 NORTH Steve", "resonate 1", "tnt PLAYER -", "tnt DISPENSER 4 5 6");
+        assertEquals(0, fire(176, at(1, 2, 3).text("FIRE").i32(-1).i32(0))[0]);
+        expect("bell 1 2 3 NORTH Steve", "resonate 1", "tnt PLAYER -", "tnt DISPENSER 4 5 6", "tnt FIRE -",
+                "older FIRE");
+    }
+
+    // Reads an event class that is going away without naming it in code.
+    private static Object read(Method getter, Object from) {
+        try {
+            return getter.invoke(from);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private void destroyedBlocks() throws Exception {
@@ -288,5 +307,16 @@ class BlockEventHarness {
         fire(195, who().bytes(STONES));
         fire(196, who().i64(Double.doubleToLongBits(0.5)));
         expect("abort Steve STONE", "progress 0.5 Steve");
+    }
+
+    private void fluidsNameTheirDirection() throws Exception {
+        on(BlockFromToEvent.class, e -> {
+            seen.add(e.getFace() + " " + spot(e.getToBlock()));
+            e.setCancelled(e.getFace() == BlockFace.DOWN);
+        });
+        assertEquals(1, fire(44, at(1, 70, 3).i32(1).i32(69).i32(3))[0]);
+        assertEquals(0, fire(44, at(1, 70, 3).i32(2).i32(70).i32(3)).length);
+        assertEquals(0, fire(44, at(1, 70, 3).i32(8).i32(72).i32(9)).length);
+        expect("DOWN 1 69 3", "EAST 2 70 3", "SELF 8 72 9");
     }
 }

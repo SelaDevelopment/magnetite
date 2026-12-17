@@ -1,10 +1,11 @@
 // Natural spawning in a running flat world.
 
 use super::*;
-use crate::game::Shared;
 use crate::game::test_server::TestServer;
+use crate::game::{Game, Shared};
 use groups::NewMob;
 use magnetite_command::rules::{Value, id as rule};
+use magnetite_entity::mob::allowed_in_peaceful;
 use magnetite_lattice::TilePos;
 
 // A flat world with one player standing at spawn.
@@ -50,6 +51,7 @@ fn natural(s: &mut TestServer, pid: i32, tick: u64) -> Vec<NewMob> {
         lists: &g.lists,
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,
+        lids: &g.dims.cur.lids,
         scoreboard: &g.world.cmd.scoreboard,
         host: &g.host,
         dragons: &g.dragons,
@@ -123,16 +125,26 @@ fn night_monsters_keep_their_distance_and_their_rules() {
 fn peaceful_and_the_game_rules_stop_monsters() {
     let (mut s, pid) = world("natural-rules");
     s.game.world.day_time = 18000;
-    s.game
-        .world
-        .cmd
-        .rules
-        .set(rule::SPAWN_MONSTERS, Value::Bool(false));
-    let mut seen = Vec::new();
-    for tick in 1..40 {
-        seen.extend(natural(&mut s, pid, tick));
-    }
-    assert!(seen.iter().all(|m| m.kind.category != "monster"));
+    let mut monsters = |change: fn(&mut Game), from: u64| -> Vec<&'static str> {
+        change(&mut s.game);
+        (from..from + 60)
+            .flat_map(|tick| natural(&mut s, pid, tick))
+            .filter(|m| m.kind.category == "monster")
+            .map(|m| m.kind.name)
+            .collect()
+    };
+    let off = |g: &mut Game| g.set_rule(rule::SPAWN_MONSTERS, Value::Bool(false));
+    assert!(monsters(off, 1).is_empty(), "the rule stops them");
+    let peaceful = |g: &mut Game| {
+        g.set_rule(rule::SPAWN_MONSTERS, Value::Bool(true));
+        g.write_difficulty(0);
+    };
+    // Some kinds of the monster category live in peaceful too.
+    let mut left = monsters(peaceful, 100);
+    left.retain(|name| !allowed_in_peaceful(name));
+    assert!(left.is_empty(), "{left:?} in peaceful");
+    let back = monsters(|g| g.write_difficulty(2), 200);
+    assert!(back.iter().any(|name| !allowed_in_peaceful(name)));
 }
 
 // Sets every biome cell of the loaded chunks near a block to one biome.
@@ -201,6 +213,7 @@ fn spawn_costs_count_every_unkept_mob_in_cost_biomes() {
             sea: 63,
             seed: 0,
             difficulty: 2,
+            monsters: true,
             thundering: false,
             day_time: 0,
             border: ([0.0, 0.0], 0.0),

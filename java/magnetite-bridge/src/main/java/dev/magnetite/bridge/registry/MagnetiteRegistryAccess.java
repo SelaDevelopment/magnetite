@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.GameEvent;
 import org.bukkit.GameRule;
@@ -70,6 +71,22 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
         }
         types = out;
         return out;
+    }
+
+    /** The key of every registry. */
+    public static Set<RegistryKey<?>> keys() {
+        return types().keySet();
+    }
+
+    /** Lets every registry look for new entries. */
+    static void refresh() {
+        if (RegistryAccess.registryAccess() instanceof MagnetiteRegistryAccess access) {
+            for (Registry<?> registry : access.registries.values()) {
+                if (registry instanceof KeyedRegistry<?> keyed) {
+                    keyed.refresh();
+                }
+            }
+        }
     }
 
     @Override

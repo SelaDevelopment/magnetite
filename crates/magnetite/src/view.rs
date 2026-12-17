@@ -691,16 +691,16 @@ impl View {
 
     /// Forgets loaded chunks and tracked entities after a respawn packet reset the client level.
     pub fn reset(&mut self) {
-        if self.watch.untrack {
-            self.seen
-                .extend(self.tracked.keys().map(|&id| Seen::Lost(id)));
-        }
         if self.watch.chunks {
             let gone = self
                 .sent
                 .iter()
                 .map(|&at| Seen::Chunk { at, loaded: false });
             self.seen.extend(gone);
+        }
+        if self.watch.untrack {
+            self.seen
+                .extend(self.tracked.keys().map(|&id| Seen::Lost(id)));
         }
         self.allowed.clear();
         self.refused.clear();
@@ -1051,6 +1051,8 @@ impl View {
         let (mut confirmed, mut added) = (0usize, 0usize);
         // Chunks taken whole.
         let mut whole: Vec<std::ops::Range<u32>> = Vec::new();
+        // Entities that wait for the answer of plugins.
+        let mut asked: Vec<i32> = Vec::new();
         for (chunk, g) in lists {
             // Entities in chunks the client does not have are not tracked.
             if !self.sent.contains(&chunk) {
@@ -1094,6 +1096,7 @@ impl View {
                         && !self.allowed.remove(&c.id)
                     {
                         self.seen.push(Seen::Wants(c.id));
+                        asked.push(c.id);
                         waiting = true;
                         continue;
                     }
@@ -1149,7 +1152,7 @@ impl View {
         if left || !fresh.is_empty() {
             for r in &whole {
                 for c in &cands.list[r.start as usize..r.end as usize] {
-                    if !hidden(c.id) {
+                    if !hidden(c.id) && !asked.contains(&c.id) {
                         self.tracked.insert(c.id, tick);
                     }
                 }

@@ -80,10 +80,7 @@ impl<P> Entity<P> {
     /// True when a nautilus wears a saddle.
     pub fn nautilus_saddled(&self) -> bool {
         let saddle = self.equipment(SADDLE);
-        crate::item_info::default_component(&saddle, "equippable")
-            .and_then(|v| v.get("slot"))
-            .and_then(|s| s.as_str())
-            == Some("saddle")
+        crate::item_info::equip_slot(&saddle) == Some("saddle")
     }
 
     /// True while the nautilus may wear a saddle and armor.
@@ -97,7 +94,7 @@ impl<P> Entity<P> {
     }
 
     /// Sound of a saddle put on.
-    pub fn nautilus_saddle_sound(&self) -> &'static str {
+    pub(crate) fn nautilus_saddle_sound(&self) -> &'static str {
         if self.nautilus_under_water() {
             "minecraft:item.nautilus_saddle_underwater_equip"
         } else {

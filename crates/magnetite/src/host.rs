@@ -253,6 +253,8 @@ pub(crate) struct GameHost {
     pub shared_menus: crate::shared_slots::SharedMenus,
     /// The saves of players.
     pub saves: OnceLock<crate::storage::SavedPlayers>,
+    /// The maps of the server.
+    pub maps: OnceLock<crate::maps::Maps>,
     /// The last scoreboard changes plugins asked for with their number.
     pub board_news: Mutex<(i32, Vec<u8>)>,
     /// Teleports waiting for the commit phase.
@@ -273,10 +275,14 @@ pub(crate) struct GameHost {
     pub max_players: AtomicUsize,
     /// Whether players off the whitelist are kicked.
     pub enforce_whitelist: AtomicBool,
+    /// Server name and plugins the query port tells.
+    pub software: Arc<Mutex<String>>,
     /// Work network threads wait for.
     pub errands: SegQueue<crate::logins::Errand>,
     /// Connections plugins met before their players joined.
     pub met: Mutex<std::collections::HashSet<i32>>,
+    /// Connections of refused players whose login event has yet to come.
+    pub refused: Mutex<HashMap<i32, crate::logins::Refusal>>,
     /// The network layer.
     pub net: OnceLock<Arc<magnetite_net::Net>>,
     /// The name to UUID cache and the profile service.
@@ -339,6 +345,8 @@ pub(crate) struct GameHost {
     pub packs_loaded: std::sync::atomic::AtomicBool,
     /// Plugin Brigadier nodes Java sent for the next command tree of a player.
     pub command_grafts: Mutex<HashMap<i32, Arc<crate::plugin_commands::Graft>>>,
+    /// Command lists Java finished after a worker told plugins about them.
+    pub command_lists: Mutex<Vec<(i32, Vec<String>)>>,
     /// Vanilla tree with every plugin command.
     pub plugin_tree: Arc<RwLock<Option<Arc<magnetite_command::Tree>>>>,
     /// Signed command arguments plugins hold and the sends they queued.
@@ -365,6 +373,7 @@ impl GameHost {
             positions: RwLock::default(),
             shared_menus: Default::default(),
             saves: OnceLock::new(),
+            maps: OnceLock::new(),
             board_news: Default::default(),
             pending: Mutex::default(),
             overlay: Mutex::default(),
@@ -375,8 +384,10 @@ impl GameHost {
             bridge: OnceLock::new(),
             max_players: AtomicUsize::new(0),
             enforce_whitelist: AtomicBool::new(false),
+            software: Arc::default(),
             errands: SegQueue::new(),
             met: Mutex::default(),
+            refused: Mutex::default(),
             net: OnceLock::new(),
             profiles: OnceLock::new(),
             inbox: Arc::new(SegQueue::new()),
@@ -408,6 +419,7 @@ impl GameHost {
             recipes_before: Mutex::default(),
             packs_loaded: std::sync::atomic::AtomicBool::new(false),
             command_grafts: Mutex::default(),
+            command_lists: Mutex::default(),
             plugin_tree: Arc::default(),
             signed: Mutex::default(),
             tab_dirty: Mutex::default(),
@@ -504,16 +516,11 @@ impl magnetite_jvm::Host for GameHost {
         if let Some(p) = self.overlay.lock().get(&id) {
             return Some(*p);
         }
-        let live = world_access::in_main_window()
-            .then(|| {
-                world_access::entity(id, |_, e| {
-                    let [x, y, z] = e.pos.to_array();
-                    [x, y, z, f64::from(e.yaw), f64::from(e.pitch)]
-                })
-            })
-            .flatten();
-        live.flatten()
-            .or_else(|| self.positions.read().get(&id).copied())
+        let live = world_access::calmly(id, |e| {
+            let [x, y, z] = e.pos.to_array();
+            [x, y, z, f64::from(e.yaw), f64::from(e.pitch)]
+        });
+        live.or_else(|| self.positions.read().get(&id).copied())
     }
 
     fn send_message(&self, id: i32, json: &str) -> bool {
@@ -659,6 +666,7 @@ impl magnetite_jvm::Host for GameHost {
             0 => Some(p.locale.lock().clone()),
             1 => Some(p.link.brand.lock().clone()),
             2 => Some(p.link.virtual_host.clone()),
+            11 => Some(self.refused.lock().get(&p.link.connection)?.told()),
             _ => client_option(p.options.lock().as_ref()?, kind),
         }
     }
@@ -877,6 +885,11 @@ impl magnetite_jvm::Host for GameHost {
             world_access::game_mut(|g| g.ensure_spawn(dim));
         }
         let mut r = *self.world.lock();
+        if dim != 0
+            && let Some(d) = self.ops.lock().difficulties.get(&dim)
+        {
+            r[DIFFICULTY] = *d;
+        }
         if let Some(w) = self.world_list.read().iter().find(|w| w.id == dim) {
             r[8] = w.seed;
             if let Some((p, yaw)) = w.spawn {
@@ -1106,6 +1119,13 @@ impl GameHost {
         };
         let (mut p, mut yaw) = w.spawn.unwrap_or(([0, 64, 0], 0.0));
         match f {
+            4 if (0..4).contains(&value) => {
+                let mut ops = self.ops.lock();
+                ops.difficulties.insert(dim, value);
+                let write = crate::host_ops::Pending::Difficulty(dim, value);
+                ops.pending.push(write);
+                return 0;
+            }
             5..=7 => p[f as usize - 5] = value as i32,
             13 => yaw = f32::from_bits(value as u32),
             _ => return -1,
@@ -1116,6 +1136,9 @@ impl GameHost {
         0
     }
 }
+
+// Place of the difficulty in the world record.
+const DIFFICULTY: usize = 4;
 
 #[cfg(test)]
 mod tests {

@@ -11,7 +11,8 @@ use magnetite_data::entity_data::{
 };
 use magnetite_entity::item_info::{potion_contents, set_potion_contents};
 use magnetite_entity::{
-    BobberState, Body, CartKind, EffectSpec, Ext, Missile, NearEntity, Pickup, ThingKind, Vec3,
+    BobberState, Body, CartKind, EffectSpec, Ext, Hooked, Missile, NearEntity, Pickup, ThingKind,
+    Vec3,
 };
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{BlockPos, ItemStack, MetaValue, Particle, ParticleOptions};
@@ -489,13 +490,11 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
         ThingKind::Bobber(b) => Some(match key {
             "hook_state" => long(match b.state {
                 BobberState::Flying => 0,
-                BobberState::Hooked(_) => 1,
+                BobberState::Hooked => 1,
                 BobberState::Bobbing => 2,
             }),
-            "hooked" => long(match b.state {
-                BobberState::Hooked(id) => id,
-                _ => -1,
-            }),
+            "hooked" => long(b.hooked.map_or(-1, |h| h.id)),
+            "open_water" => flag(b.open_water),
             "wait_time" => long(b.wait_time()),
             "bite_time" => long(b.bite_time()),
             "min_wait" => long(b.api.wait.0),
@@ -1150,8 +1149,12 @@ fn apply_fireball(e: &mut GameEntity, key: &str, v: &Prop, skull: bool) -> Optio
 fn apply_bobber(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Prop> {
     match key {
         "hooked" => {
-            let o = ctx.other.filter(|o| Some(o.id) == v.int()).map(|o| o.id);
-            e.hook_entity(o);
+            let o = ctx.other.filter(|o| Some(o.id) == v.int());
+            let item = magnetite_data::entities::by_name("minecraft:item").map(|k| k.id);
+            e.hook_entity(o.map(|o| Hooked {
+                id: o.id,
+                item: Some(o.near.kind) == item,
+            }));
             return Some(Prop::None);
         }
         "reset" => {

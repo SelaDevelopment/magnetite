@@ -7,7 +7,8 @@ use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
 use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
 use magnetite_entity::{
-    Aabb, BlockView, DamageSource, Effect, GameOp, Rng, Store, Vec3, hit_cause, mth, sound_packet,
+    Aabb, BlockView, DamageSource, Effect, Ext, GameOp, Missile, Rng, Store, Vec3, hit_cause, mth,
+    sound_packet,
 };
 use magnetite_protocol::packets::play::{Animate, LevelParticles};
 use magnetite_protocol::types::{ItemStack, MetaValue, Particle, ParticleOptions};
@@ -98,7 +99,7 @@ pub(crate) fn knockback_resistance(e: &GameEntity) -> f64 {
 }
 
 /// Final value of an attribute of a player or mob.
-pub(super) fn attribute(e: &GameEntity, name: &str) -> f64 {
+pub(crate) fn attribute(e: &GameEntity, name: &str) -> f64 {
     match e.player() {
         Some(p) => p.survival.attrs.value(name),
         None => e
@@ -139,7 +140,7 @@ pub(crate) fn hurt_victim(
             tick,
         };
         let mut blocked = false;
-        let hurt = crate::plugin_events::with_dealers(dealers, || {
+        let hurt = magnetite_entity::dealers::with_dealers(dealers, || {
             with_killer_gear(gear, || {
                 crate::survival::damage::hurt_blocking(victim, hit, fx, &mut blocked)
             })
@@ -147,7 +148,7 @@ pub(crate) fn hurt_victim(
         return (hurt, blocked);
     }
     (
-        crate::plugin_events::with_dealers(dealers, || {
+        magnetite_entity::dealers::with_dealers(dealers, || {
             with_killer_gear(gear, || victim.hurt(&src, amount, tick, fx))
         }),
         false,
@@ -236,6 +237,22 @@ struct Swing {
     ground: bool,
 }
 
+// Frames, paintings, knots and cushions hang on a block.
+fn hangs(e: &GameEntity) -> bool {
+    match e.ext() {
+        Some(Ext::Frame(_) | Ext::Painting(_) | Ext::Knot) => true,
+        Some(Ext::Missile(m)) => matches!(**m, Missile::Cushion(_)),
+        _ => false,
+    }
+}
+
+/// True when an entity answers hits without taking damage.
+pub(crate) fn responds(e: &GameEntity) -> bool {
+    let slot = magnetite_data::entity_data::interaction::DATA_RESPONSE_ID.index;
+    e.kind.name == "minecraft:interaction"
+        && matches!(e.meta.get(slot), Some(MetaValue::Boolean(true)))
+}
+
 /// A player's melee hit on an entity.
 pub(crate) fn player_attack(
     a: &Arena<'_>,
@@ -256,9 +273,15 @@ pub(crate) fn player_attack(
     if victim.removed {
         return false;
     }
-    let hits = is_living(victim) || victim.ext().is_some();
-    if crate::life_events::attack_refused(id, target, victim, hits) {
-        return false;
+    // What hangs on a block breaks before the attack begins.
+    let broke = hangs(victim) && crate::vehicles::attack(a.tick, p, victim, 0.0, fx);
+    let hits = !broke && (is_living(victim) || victim.ext().is_some() || responds(victim));
+    let refused = crate::life_events::attack_refused(id, target, victim, hits);
+    if broke {
+        publish(a, victim);
+    }
+    if broke || refused {
+        return broke;
     }
     let mut rng = Rng::new(victim.rng.next_long() as u64);
     let (base_damage, weapon, slot) = match spin {
@@ -365,9 +388,7 @@ pub(crate) fn player_attack(
             } else if extra > 0.0 {
                 slow_down(p);
             }
-            if victim.is_player() {
-                victim.vel = old_vel;
-            }
+            crate::player_events::melee_motion(victim, old_vel);
             if sweep {
                 let s = SweepHit {
                     target: whole,
@@ -651,7 +672,7 @@ pub(super) fn smash(
         st.impulse_grace = st.impulse_grace.max(40);
         st.impulse_at = Some(impact);
     }
-    crate::player_events::send_motion(p);
+    crate::player_events::tell_motion(p);
     let fall = p.fall_distance;
     if victim.on_ground
         && p.is_player()
@@ -700,7 +721,7 @@ pub(super) fn smash(
         };
         other.vel = other.vel + push;
         if other.is_player() {
-            crate::player_events::send_motion(other);
+            crate::player_events::tell_motion(other);
         } else {
             other.needs_sync = true;
             other.sync_velocity = true;

@@ -16,6 +16,43 @@ fn pack_tags() -> &'static std::sync::RwLock<Arc<PackTags>> {
     P.get_or_init(Default::default)
 }
 
+/// Members of the tags plugins filled by registry and tag id.
+pub type PluginTags =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>;
+
+static PLUGIN_TAGS: std::sync::RwLock<PluginTags> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+
+/// Replaces the tags of plugins and forgets the resolved tags.
+pub fn set_plugin_tags(tags: PluginTags) {
+    *PLUGIN_TAGS.write().unwrap_or_else(|e| e.into_inner()) = tags;
+    if let Ok(mut c) = tag_cache().lock() {
+        c.clear();
+    }
+}
+
+/// True when plugins filled tags of a registry.
+pub fn has_plugin_tags(kind: &str) -> bool {
+    let tags = PLUGIN_TAGS.read().unwrap_or_else(|e| e.into_inner());
+    tags.contains_key(kind)
+}
+
+fn plugin_tag(kind: &str, name: &str) -> Option<Vec<String>> {
+    let tags = PLUGIN_TAGS.read().unwrap_or_else(|e| e.into_inner());
+    tags.get(kind)?.get(&crate::state::normalize(name)).cloned()
+}
+
+/// One line of a tag file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagLine {
+    /// Id of the entry or the nested tag.
+    pub id: String,
+    /// It names a tag.
+    pub tag: bool,
+    /// The tag needs it.
+    pub required: bool,
+}
+
 /// Replaces the data pack tags and forgets the resolved tags.
 pub fn set_pack_tags(tags: PackTags) {
     if let Ok(mut p) = pack_tags().write() {
@@ -27,15 +64,19 @@ pub fn set_pack_tags(tags: PackTags) {
 }
 
 /// Ids of the tags data packs define for a registry such as block.
+pub fn data_tag_names(kind: &str) -> Vec<String> {
+    let packs = pack_tags().read().unwrap_or_else(|e| e.into_inner());
+    let tags = packs.get(kind).into_iter();
+    tags.flat_map(|m| m.keys().cloned()).collect()
+}
+
+/// Ids of the tags data packs and plugins define for a registry such as block.
 pub fn pack_tag_names(kind: &str) -> Vec<String> {
-    pack_tags()
-        .read()
-        .map(|p| {
-            p.get(kind)
-                .map(|m| m.keys().cloned().collect())
-                .unwrap_or_default()
-        })
-        .unwrap_or_default()
+    let mut out = data_tag_names(kind);
+    let plugins = PLUGIN_TAGS.read().unwrap_or_else(|e| e.into_inner());
+    let tags = plugins.get(kind).into_iter();
+    out.extend(tags.flat_map(|m| m.keys().cloned()));
+    out
 }
 
 /// Members of a tag with nested tags resolved.
@@ -69,6 +110,21 @@ fn collect_tag(kind: &str, name: &str, out: &mut HashSet<String>, depth: u32) {
     if depth > 16 {
         return;
     }
+    if let Some(all) = plugin_tag(kind, name) {
+        out.extend(all);
+        return;
+    }
+    for line in tag_lines(kind, name) {
+        if line.tag {
+            collect_tag(kind, &line.id, out, depth + 1);
+        } else {
+            out.insert(line.id);
+        }
+    }
+}
+
+/// The lines of a tag in the vanilla data and the data packs.
+pub fn tag_lines(kind: &str, name: &str) -> Vec<TagLine> {
     let path = name.strip_prefix("minecraft:").unwrap_or(name);
     let mut values: Vec<serde_json::Value> = Vec::new();
     if !name.contains(':') || name.starts_with("minecraft:") {
@@ -88,22 +144,21 @@ fn collect_tag(kind: &str, name: &str, out: &mut HashSet<String>, depth: u32) {
         }
         values.extend(tag_entries(f));
     }
-    for e in &values {
+    let line = |e: &serde_json::Value| {
         let s = match e {
             serde_json::Value::String(s) => s.as_str(),
-            serde_json::Value::Object(o) => o.get("id").and_then(|i| i.as_str()).unwrap_or(""),
-            _ => "",
+            serde_json::Value::Object(o) => o.get("id")?.as_str()?,
+            _ => return None,
         };
-        if let Some(t) = s.strip_prefix('#') {
-            collect_tag(kind, t, out, depth + 1);
-        } else if !s.is_empty() {
-            out.insert(if s.contains(':') {
-                s.to_owned()
-            } else {
-                format!("minecraft:{s}")
-            });
-        }
-    }
+        let id = s.strip_prefix('#').unwrap_or(s);
+        let required = e.get("required").and_then(serde_json::Value::as_bool);
+        (!id.is_empty()).then(|| TagLine {
+            id: crate::state::normalize(id),
+            tag: s.starts_with('#'),
+            required: required.unwrap_or(true),
+        })
+    };
+    values.iter().filter_map(line).collect()
 }
 
 fn tag_entries(v: &serde_json::Value) -> Vec<serde_json::Value> {

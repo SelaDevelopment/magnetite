@@ -54,6 +54,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
 import org.bukkit.entity.SpawnCategory;
+import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
@@ -80,15 +81,12 @@ public abstract class PlayerBase extends AbstractPlayer {
     private volatile long @Nullable [] lastRecord;
     private volatile @Nullable EntityDamageEvent lastDamageCause;
     private volatile @Nullable Location origin;
-    private volatile boolean persistent = true;
     private volatile boolean noPhysics;
-    private volatile float hurtDirection;
     private volatile int noActionTicks;
     private volatile TriState friction = TriState.NOT_SET;
     private volatile @Nullable Jump jump;
     private volatile double lastScale = 20;
     private final Map<Key, Predicate<Entity>> alliedRules = new ConcurrentHashMap<>();
-    private final Set<UUID> collidableExemptions = ConcurrentHashMap.newKeySet();
 
     /** Creates the base. */
     protected PlayerBase() {
@@ -575,7 +573,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public Set<UUID> getCollidableExemptions() {
-        return collidableExemptions;
+        return new Exemptions(getEntityId());
     }
 
     @Override
@@ -589,13 +587,23 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
+    public boolean isSleepingIgnored() {
+        return has(PlayerHost.SLEEP_IGNORED);
+    }
+
+    @Override
+    public void setSleepingIgnored(boolean isSleeping) {
+        flag(PlayerHost.SLEEP_IGNORED, isSleeping);
+    }
+
+    @Override
     public boolean isPersistent() {
-        return persistent;
+        return !isOnline() || MobState.num(id(), "saved", 1) != 0;
     }
 
     @Override
     public void setPersistent(boolean persistent) {
-        this.persistent = persistent;
+        MobState.put(id(), "saved", persistent);
     }
 
     @Override
@@ -777,12 +785,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public float getHurtDirection() {
-        return hurtDirection;
+        return (float) MobState.real(id(), "hurt_direction", 0);
     }
 
     @Override
     public void setHurtDirection(float hurtDirection) {
-        this.hurtDirection = hurtDirection;
+        MobState.put(id(), "hurt_direction", (double) hurtDirection);
     }
 
     @Override
@@ -805,9 +813,18 @@ public abstract class PlayerBase extends AbstractPlayer {
     @Override
     public void setArrowsInBody(int count, boolean fireEvent) {
         if (count < 0) {
-            throw new IllegalArgumentException("New arrow amount must be >= 0");
+            throw new IllegalArgumentException("New arrow amount must be non-negative");
         }
-        write(PlayerHost.ARROWS, count);
+        int arrows = fireEvent ? askedArrows((LivingEntity) this, count) : count;
+        if (arrows >= 0) {
+            write(PlayerHost.ARROWS, arrows);
+        }
+    }
+
+    // The arrows listeners leave in a body or less than none when cancelled.
+    static int askedArrows(LivingEntity body, int count) {
+        var event = new ArrowBodyCountChangeEvent(body, body.getArrowsInBody(), count, false);
+        return event.callEvent() ? event.getNewAmount() : -1;
     }
 
     @Override
@@ -1623,9 +1640,8 @@ public abstract class PlayerBase extends AbstractPlayer {
     /** Sets the experience orb pickup cooldown. */
     public void setExpCooldown(int ticks) {
         // Listeners hear the change with the plugin reason and may set another value.
-        PlayerExpCooldownChangeEvent event = new org.bukkit.event.player
-                .PlayerExpCooldownChangeEvent((Player) this, ticks,
-                        PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
+        PlayerExpCooldownChangeEvent event = new PlayerExpCooldownChangeEvent((Player) this, ticks,
+                PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
         Bukkit.getPluginManager().callEvent(event);
         write(PlayerHost.XP_COOLDOWN, Math.max(0, event.getNewCooldown()));
     }

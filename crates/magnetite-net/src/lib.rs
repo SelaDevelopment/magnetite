@@ -165,6 +165,11 @@ impl Live {
         *self.motd.write() = (Component::from_legacy(raw), raw.to_owned());
     }
 
+    /// Shows another server list message until the saved one changes.
+    pub fn show_motd(&self, message: Component) {
+        self.motd.write().0 = message;
+    }
+
     pub fn max_players(&self) -> usize {
         self.max_players.load(Ordering::Relaxed)
     }
@@ -299,6 +304,8 @@ pub enum Out {
 
 /// Shared handle between a connection and the game.
 pub struct Link {
+    /// Number of the connection.
+    pub connection: i32,
     /// Player profile.
     pub profile: GameProfile,
     /// Packets from the client waiting for the game.
@@ -373,6 +380,7 @@ impl Link {
         let (tx, rx) = mpsc::unbounded_channel();
         let chat = chat::ChatState::new(profile.id);
         let link = Arc::new(Link {
+            connection: 0,
             profile,
             inbound: Default::default(),
             out: tx,

@@ -12,6 +12,7 @@ use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
     PlayerInfoEntry, PlayerInfoRemove, PlayerInfoUpdate, info_action,
 };
+use magnetite_world::ChunkPos;
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -447,17 +448,26 @@ impl Game {
         }
     }
 
-    /// Tells plugins that a leaving player loses every entity.
+    /// Tells plugins that a leaving player loses every chunk and entity.
     pub(crate) fn lose_everything(&mut self, id: i32) {
         let Some(v) = self.views.get_mut(&id) else {
             return;
         };
         let dim = v.dim;
         v.seen.clear();
+        if hooks::listening(ids::PLAYER_CHUNK) {
+            let mut gone: Vec<ChunkPos> = v.sent_chunks().collect();
+            gone.sort_unstable();
+            let gone = gone.into_iter();
+            v.seen
+                .extend(gone.map(|at| Seen::Chunk { at, loaded: false }));
+        }
         if hooks::listening(ids::PLAYER_UNTRACK) {
             let mut lost: Vec<i32> = v.tracked_entities().collect();
             lost.sort_unstable();
             v.seen.extend(lost.into_iter().map(Seen::Lost));
+        }
+        if !v.seen.is_empty() {
             self.enter(dim);
             self.tell_seen();
         }

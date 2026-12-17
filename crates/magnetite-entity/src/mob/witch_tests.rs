@@ -104,7 +104,7 @@ fn witch() -> Entity<()> {
     let kind = magnetite_data::entities::by_name("witch").unwrap();
     let mut w = spawned(new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(21)).unwrap());
     w.on_ground = true;
-    w.m().x.raid_goal = Some(w.pos);
+    w.m().x.raid = Some(Default::default());
     w
 }
 

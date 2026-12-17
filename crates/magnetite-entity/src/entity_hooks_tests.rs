@@ -38,7 +38,7 @@ fn plugins_decide_about_leads_and_colors() {
     let mut z = zombie();
     let post = zombie();
     fake::listen();
-    assert!(may_leash(&z, &post, 7));
+    assert!(may_leash(&z, &post, (7, 0)));
     // Nothing asks about an entity without a lead.
     fake::fired();
     assert_eq!(unleash(&z, "DISTANCE", None, true), Some(true));
@@ -51,7 +51,7 @@ fn plugins_decide_about_leads_and_colors() {
     fake::answer(ids::UNLEASH, vec![CANCELLED]);
     assert_eq!(unleash(&z, "DISTANCE", None, true), None);
     fake::answer(ids::LEASH, vec![CANCELLED]);
-    assert!(!may_leash(&z, &post, 7));
+    assert!(!may_leash(&z, &post, (7, 0)));
     assert_eq!(dye(&z, 7, 3), Some(3));
     fake::answer_with(ids::DYE, 0, |p| {
         p.int(14);

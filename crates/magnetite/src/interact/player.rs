@@ -48,6 +48,11 @@ impl Me {
         self.mode == GameMode::Creative
     }
 
+    /// True in the modes that change blocks with any item.
+    pub fn may_build(&self) -> bool {
+        matches!(self.mode, GameMode::Survival | GameMode::Creative)
+    }
+
     pub fn spectator(&self) -> bool {
         self.mode == GameMode::Spectator
     }

@@ -30,6 +30,11 @@ public final class EntityTypeTag implements Tag<EntityType> {
         this.values = Collections.unmodifiableSet(values);
     }
 
+    /** Reads the tags again at the next use. */
+    static void forget() {
+        loaded = null;
+    }
+
     // Every entity type tag by key.
     private static Map<NamespacedKey, EntityTypeTag> tags() {
         Map<NamespacedKey, EntityTypeTag> out = loaded;

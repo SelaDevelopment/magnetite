@@ -1,12 +1,10 @@
 package dev.magnetite.bridge.entity;
 
 import static dev.magnetite.bridge.entity.MobState.integer;
-import static dev.magnetite.bridge.entity.MobState.local;
 import static dev.magnetite.bridge.entity.MobState.num;
 import static dev.magnetite.bridge.entity.MobState.on;
 import static dev.magnetite.bridge.entity.MobState.place;
 import static dev.magnetite.bridge.entity.MobState.put;
-import static dev.magnetite.bridge.entity.MobState.putLocal;
 import static dev.magnetite.bridge.entity.MobState.text;
 
 import com.destroystokyo.paper.entity.villager.Reputation;
@@ -62,11 +60,10 @@ final class SpeciesVillagers {
         Class<?> w = WanderingTrader.class;
         integer(w, "getDespawnDelay", "setDespawnDelay", "despawn_delay", 0);
         place(w, "getWanderingTowards", "setWanderingTowards", "wander_target");
-        // Paper switches that no save keeps.
-        on(w, "canDrinkPotion", 0, (id, s, a) -> local(id, "drink_potion", true));
-        on(w, "setCanDrinkPotion", 1, (id, s, a) -> putLocal(id, "drink_potion", a[0]));
-        on(w, "canDrinkMilk", 0, (id, s, a) -> local(id, "drink_milk", true));
-        on(w, "setCanDrinkMilk", 1, (id, s, a) -> putLocal(id, "drink_milk", a[0]));
+        on(w, "canDrinkPotion", 0, (id, s, a) -> num(id, "drinks_potion", 1) != 0);
+        on(w, "setCanDrinkPotion", 1, (id, s, a) -> put(id, "drinks_potion", a[0]));
+        on(w, "canDrinkMilk", 0, (id, s, a) -> num(id, "drinks_milk", 1) != 0);
+        on(w, "setCanDrinkMilk", 1, (id, s, a) -> put(id, "drinks_milk", a[0]));
     }
 
     private static void villager() {

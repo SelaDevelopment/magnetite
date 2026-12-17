@@ -1,5 +1,6 @@
 // Vanilla game events and the vibration system shared by blocks and mobs.
 
+use crate::Gone;
 use crate::entity::{Body, Effect, Entity};
 use crate::math::{Vec3, mth};
 use crate::plugin_hooks::{self as hooks, ids};
@@ -892,6 +893,8 @@ pub struct Walk {
     pub crouching: bool,
     /// A swimming player.
     pub swimming: bool,
+    /// Bounced off a block in the last move.
+    pub bounced: bool,
     /// Ticks of elytra flight.
     pub glide: u32,
     /// Steps a ridden horse took without a stop.
@@ -913,6 +916,7 @@ impl Default for Walk {
             was_in_water: false,
             crouching: false,
             swimming: false,
+            bounced: false,
             glide: 0,
             gallop: 0,
             crystal: 0.0,
@@ -1022,7 +1026,7 @@ impl<P> Entity<P> {
             }
             "minecraft:bee" => !self.on_ground && age % 2 == 0,
             "minecraft:allay" => !self.on_ground,
-            "minecraft:bat" => age % 10 == 0,
+            "minecraft:bat" => !self.bat_rests() && age % 10 == 0,
             "minecraft:phantom" => (self.id as i64 * 3 + age) % 25 == 0,
             "minecraft:vex" => age % 4 == 0,
             _ => false,
@@ -1074,7 +1078,8 @@ impl<P> Entity<P> {
             };
             self.walk.flap_speed = (self.walk.flap_speed + up * 0.3).clamp(0.0, 1.0);
         }
-        if !emits_events(self.kind.name) || self.vehicle.is_some() {
+        let silent = !emits_events(self.kind.name) || self.passes_blocks();
+        if silent || self.vehicle.is_some() {
             return;
         }
         let sounds = emits_sounds(self.kind.name);
@@ -1267,6 +1272,10 @@ impl<P> Entity<P> {
 
     // Falling in at speed is louder.
     fn splash_sound(&mut self, fx: &mut Vec<Effect>) {
+        // A steered vehicle takes the volume from its rider that does not move by itself.
+        if self.thing().is_some() && self.player_rider {
+            return;
+        }
         let v = self.vel;
         let speed = ((v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() as f32 * 0.2).min(1.0);
         let facts = entity_facts::of(self.kind.id);
@@ -1290,8 +1299,8 @@ impl<P> Entity<P> {
         self.walk.crystal_tick = self.age;
     }
 
-    /// Hit ground and splash events after a move.
-    pub fn landing_events(
+    /// Hit ground and bounce events after a move.
+    pub fn touch_events(
         &mut self,
         view: &impl crate::physics::BlockView,
         landed: f64,
@@ -1302,7 +1311,31 @@ impl<P> Entity<P> {
             let state = view.block(at[0], at[1], at[2]);
             self.game_event_at(GameEvent::HitGround, self.pos.to_array(), Some(state), fx);
         }
+        if std::mem::take(&mut self.walk.bounced) {
+            self.game_event(GameEvent::Bounce, fx);
+        }
+    }
+
+    /// Hit ground, bounce and splash events after a move.
+    pub fn landing_events(
+        &mut self,
+        view: &impl crate::physics::BlockView,
+        landed: f64,
+        fx: &mut Vec<Effect>,
+    ) {
+        self.touch_events(view, landed, fx);
         self.splash_events(fx);
+    }
+
+    /// Removes the entity and tells listeners when it was killed.
+    pub(crate) fn end_by(&mut self, why: Gone, fx: &mut Vec<Effect>) {
+        if self.removed {
+            return;
+        }
+        self.remove(why, fx);
+        if why == Gone::Death {
+            self.game_event(GameEvent::EntityDie, fx);
+        }
     }
 
     /// A splash when the entity first touches water.

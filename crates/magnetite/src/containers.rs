@@ -739,8 +739,11 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
             title: open.menu.title.clone(),
         }),
     }
-    // An empty recipe picker keeps its first choice until an item goes in.
-    let picker = matches!(open.menu.kind, Kind::Stonecutter | Kind::Loom);
+    // An empty recipe picker or trade has nothing to work out.
+    let picker = matches!(
+        open.menu.kind,
+        Kind::Stonecutter | Kind::Loom | Kind::Merchant
+    );
     if !picker || open.menu.own.iter().any(|i| !i.is_empty()) {
         open.menu.slots_changed();
     }
@@ -798,6 +801,10 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
         crate::plugin_menus::op::RUN => plugin_run_menu(ctx, data),
+        crate::plugin_menus::op::REFRESH => {
+            let cid = open_id(ctx);
+            interact(ctx, cid, Menu::broadcast_full);
+        }
         6..=15 => plugin_view_op(ctx, op, data),
         5 => {
             // A window property.
@@ -1053,9 +1060,29 @@ fn plugin_open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
     );
 }
 
+/// True for blocks that offer a menu to anyone who looks inside.
+pub(crate) fn has_menu(state: u32) -> bool {
+    let name = bs::name(state).trim_start_matches("minecraft:");
+    match name {
+        "lectern" => bs::prop(state, "has_book") == Some("true"),
+        "barrel" | "dispenser" | "dropper" | "hopper" | "furnace" | "blast_furnace" | "smoker"
+        | "crafting_table" | "stonecutter" | "smithing_table" | "anvil" | "chipped_anvil"
+        | "damaged_anvil" | "grindstone" | "loom" | "cartography_table" | "enchanting_table"
+        | "brewing_stand" | "beacon" | "crafter" => true,
+        n => n.ends_with("shulker_box") || n != "ender_chest" && is_chest(bs::name(state)),
+    }
+}
+
 /// Opens the menu of a block such as a chest or furnace.
 pub(crate) fn open_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
     open_block_as(ctx, pos, None);
+}
+
+/// Piglins that see the player mind that it opens a chest.
+pub(crate) fn rob(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let (player, seen) = (ctx.id, true);
+    let op = magnetite_entity::GameOp::Robbery { player, seen };
+    ctx.out.effects.push(magnetite_entity::Effect::Game(op));
 }
 
 // Opens a block menu.
@@ -1068,6 +1095,9 @@ fn open_block_as(
     let name = bs::name(state);
     let short = name.trim_start_matches("minecraft:");
     if view.is_none() {
+        if short.ends_with("shulker_box") && !crate::box_lids::lid_free(ctx, pos, state) {
+            return;
+        }
         // Both halves of a double chest must unlock.
         let halves = if is_chest(name) {
             chest_positions(state, pos)
@@ -1078,6 +1108,9 @@ fn open_block_as(
             return;
         }
         crate::stats::opened(ctx.player, short);
+        if short.ends_with("chest") || short.ends_with("shulker_box") || short == "barrel" {
+            rob(ctx);
+        }
     }
     let mut backing = Backing::None;
     let (kind, key) = if is_chest(name) {
@@ -1600,7 +1633,9 @@ fn apply_events(
             }
             Event::Crafted(id) => recipe_used(ctx.player, id),
             Event::Made(s) => {
-                crate::menu_asks::crafted(ctx.id, &s);
+                if matches!(menu.kind, Kind::Inventory | Kind::Crafting) {
+                    crate::menu_asks::crafted(ctx.id, &s);
+                }
                 let kind = crate::stats::Kind::Crafted;
                 crate::stats::item(ctx.player, kind, s.item, s.count.max(1));
             }
@@ -1932,6 +1967,8 @@ fn send_init(ctx: &mut PlayerCtx<'_, '_, '_>) {
         },
     });
     s.menus.sent_init = true;
+    // Pulses sent before the player came reach nobody new.
+    s.menus.last_pulse = pulses().lock().0;
     let mut base = std::mem::replace(base_menu(&mut s.menus), inv::inventory_menu(0));
     base.inv = s.inventory.slots.clone();
     base.broadcast_full();
@@ -2098,7 +2135,7 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
 fn click(ctx: &mut PlayerCtx<'_, '_, '_>, p: ContainerClick) {
     let player_id = ctx.id;
     let Some(s) = sim(ctx) else { return };
-    if s.game_mode == magnetite_command::GameMode::Spectator {
+    if s.game_mode == magnetite_command::GameMode::Spectator && p.input == DRAG {
         return;
     }
     // Native plugin event first.
@@ -2196,7 +2233,8 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             crate::plugin_events::menu_click(id, plugin, m, slot, button, p.input)
         })
     } else {
-        false
+        // A spectator only looks unless a listener allows the click.
+        crate::survival::is_spectator(ctx.player)
     };
     full |= take_plugin_writes(ctx, &mut open);
     // A trade listener may refuse the take or change the offer before it happens.
@@ -2646,7 +2684,9 @@ fn new_offers(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
     };
     let x = &mut open.menu.x;
     (x.offers, x.merchant_level, x.merchant_xp) = (m.offers, m.level, m.xp);
-    open.menu.slots_changed();
+    if open.menu.own.iter().any(|i| !i.is_empty()) {
+        open.menu.slots_changed();
+    }
     if let Some(s) = sim(ctx) {
         s.menus.offer_changes = m.changes;
         send_offers(s, &open.menu);
@@ -2822,7 +2862,7 @@ pub(crate) fn set_recipes(player: &mut GameEntity, unlock: bool, names: &[String
         let Some(d) = inv::display(r) else { continue };
         if unlock && !p.menus.known.contains(&r.display_id) {
             // Paper asks the discover event first.
-            let flags = match crate::player_events::recipe_discover(pid, &r.id) {
+            let flags = match crate::player_events::recipe_discover(pid, &r.id, r.notifies) {
                 None => continue,
                 Some(true) => 3,
                 Some(false) => 2,
@@ -2902,55 +2942,70 @@ pub(crate) fn clear_items(player: &mut GameEntity, item: Option<&str>, max: i32)
     let tag = item.and_then(|i| i.strip_prefix('#'));
     let id = item.filter(|i| !i.starts_with('#')).map(stack::item_id);
     let mut total = 0;
-    let mut mirror = p.host.inventory.lock();
-    let own = p.inventory.slots.len();
-    // The body and saddle slots come after the others.
-    for slot in 0..own + p.menus.worn_extra.len() {
-        let s = match slot.checked_sub(own) {
-            Some(i) => p.menus.worn_extra[i].clone(),
-            None => p.inventory.slots[slot].clone(),
-        };
-        if s.is_empty() {
-            continue;
-        }
+    // Takes what is still wanted from a stack. True when the stack changed.
+    let mut take = |s: &mut ItemStack| {
         let hit = match (tag, id) {
             (Some(t), _) => stack::in_tag(s.item, t),
             (_, Some(i)) => s.item == i,
             _ => true,
         };
-        if !hit {
-            continue;
-        }
-        let take = if max < 0 {
+        let wanted = if max <= 0 {
             s.count
         } else {
-            s.count.min((max - total).max(0))
+            s.count.min(max - total)
         };
+        if s.is_empty() || !hit || wanted <= 0 {
+            return false;
+        }
+        total += wanted;
         if max == 0 {
-            total += s.count;
-            continue;
+            return false;
         }
-        if take <= 0 {
-            break;
+        s.count -= wanted;
+        if s.count <= 0 {
+            *s = ItemStack::empty();
         }
-        total += take;
-        let mut left = s;
-        left.count -= take;
-        if left.count <= 0 {
-            left = ItemStack::empty();
+        true
+    };
+    let mut mirror = p.host.inventory.lock();
+    for (slot, s) in p.inventory.slots.iter_mut().enumerate() {
+        if take(s) {
+            mirror[slot] = s.clone();
+            p.link.send(&SetPlayerInventory {
+                slot: slot as i32,
+                item: s.clone(),
+            });
         }
-        if let Some(i) = slot.checked_sub(own) {
-            p.menus.worn_extra[i] = left;
-            continue;
-        }
-        p.inventory.slots[slot] = left.clone();
-        mirror[slot] = left.clone();
-        p.link.send(&SetPlayerInventory {
-            slot: slot as i32,
-            item: left,
-        });
     }
+    drop(mirror);
+    crate::gameevents::lose_armor(p);
+    for s in &mut p.menus.worn_extra {
+        take(s);
+    }
+    // The crafting grid and the cursor count as well.
+    let mut base = std::mem::replace(base_menu(&mut p.menus), inv::inventory_menu(0));
+    let mut changed = false;
+    for s in &mut base.own[1..] {
+        changed |= take(s);
+    }
+    let mut open = p.menus.open.take();
+    let shown = open.as_mut().map_or(&mut base, |o| &mut o.menu);
+    changed |= take(&mut shown.carried);
+    if changed {
+        base.slots_changed();
+        let shown = open.as_mut().map_or(&mut base, |o| &mut o.menu);
+        shown.reload_inv(&p.inventory.slots);
+        shown.broadcast_changes();
+        send_out(p, shown);
+    }
+    p.menus.open = open;
+    keep_base(p, base);
     total
+}
+
+/// The menu with the crafting grid of the own inventory.
+pub(crate) fn own_grid(player: &mut GameEntity) -> Option<&mut Menu> {
+    Some(base_menu(&mut player.player_mut()?.menus))
 }
 
 /// Sets a slot by vanilla slot name such as hotbar.0.
@@ -3547,5 +3602,16 @@ pub(crate) fn viewers_closed(level: &mut dyn Level, list: &[(String, [i32; 3])])
 mod beacon_tests;
 
 #[cfg(test)]
+#[path = "box_lids_tests.rs"]
+mod box_lids_tests;
+#[cfg(test)]
 #[path = "jukebox_menu_tests.rs"]
 mod jukebox_menu_tests;
+
+#[cfg(test)]
+#[path = "chest_lid_tests.rs"]
+mod chest_lid_tests;
+
+#[cfg(test)]
+#[path = "robbery_tests.rs"]
+mod robbery_tests;

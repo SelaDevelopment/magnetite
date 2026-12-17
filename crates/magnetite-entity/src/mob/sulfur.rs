@@ -324,7 +324,10 @@ impl<P> Entity<P> {
     pub(crate) fn drag_mods(&self) -> (f32, f32, bool) {
         match self.sulfur_archetype() {
             Some(a) if self.sulfur_full() => (a.friction, a.air_drag, true),
-            _ => (1.0, 1.0, false),
+            _ => {
+                let flies = matches!(self.kind.name, "minecraft:bee" | "minecraft:parrot");
+                (1.0, 1.0, flies)
+            }
         }
     }
 
@@ -394,7 +397,7 @@ impl<P> Entity<P> {
                 10,
                 crate::entity::entity_rng(),
             );
-            fx.push(Effect::Spawn(Box::new(it)));
+            self.drop_by(it, fx);
         }
         let mut one = item.clone();
         one.count = 1;
@@ -421,7 +424,7 @@ impl<P> Entity<P> {
             10,
             crate::entity::entity_rng(),
         );
-        fx.push(Effect::Spawn(Box::new(it)));
+        self.drop_by(it, fx);
         let p = self.cube_pitch();
         self.play_sound("minecraft:entity.sulfur_cube.eject", 1.0, p, fx);
         self.sulfur().pickup_timer = PICKUP_TIMER;
@@ -500,9 +503,7 @@ impl<P> Entity<P> {
         }
         if src.is("minecraft:sulfur_cube_with_block_immune_to") {
             if !src.is("minecraft:no_knockback") {
-                let (xd, zd) = src
-                    .source_pos
-                    .map_or((0.0, 0.0), |p| (p.x - self.pos.x, p.z - self.pos.z));
+                let (xd, zd) = src.came_from(self.pos).unwrap_or_default();
                 self.sulfur_knockback(src, xd, zd, amount, fx);
             }
             return true;

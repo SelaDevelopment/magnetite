@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+magnetite-command.workspace = true
 magnetite-data.workspace = true
 magnetite-entity.workspace = true
 magnetite-nbt.workspace = true

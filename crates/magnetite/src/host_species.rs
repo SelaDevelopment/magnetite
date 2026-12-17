@@ -16,12 +16,18 @@ use std::cell::RefCell;
 mod act;
 #[path = "host_species_figure.rs"]
 mod figure;
+#[path = "host_species_herd.rs"]
+mod herd;
 #[path = "host_species_items.rs"]
 mod items;
+#[path = "host_species_memory.rs"]
+mod memory;
 #[path = "host_species_state.rs"]
 mod state;
 #[path = "host_species_table.rs"]
 mod table;
+
+pub(crate) use figure::{read_bar, write_bar};
 
 thread_local! {
     // Effects a write made.
@@ -138,7 +144,7 @@ fn tamable(e: &GameEntity) -> bool {
     magnetite_entity::mob::nbt::is_tamable(e.kind.name)
 }
 
-fn horse_like(e: &GameEntity) -> bool {
+pub(crate) fn horse_like(e: &GameEntity) -> bool {
     matches!(
         kind(e),
         "horse"
@@ -200,6 +206,13 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str) -> Option<Val> {
     Some(match key {
         "glowing" => bool_val(meta_byte(e, entity::DATA_SHARED_FLAGS_ID.index) & 64 != 0),
         "invisible" => bool_val(meta_byte(e, entity::DATA_SHARED_FLAGS_ID.index) & 32 != 0),
+        "saved" => bool_val(e.persists()),
+        "hurt_direction" => Val::Double(f64::from(e.player()?.plugin.hurt_direction)),
+        "exemptions" => {
+            let all = e.plugin_state().map(|p| &p.exempt).into_iter().flatten();
+            let ids: Vec<String> = all.map(ToString::to_string).collect();
+            Val::Text(ids.join(","))
+        }
         "silent" => bool_val(meta_bool(e, entity::DATA_SILENT.index)),
         "gravity" => bool_val(!crate::plugin_entity_api::shows_no_gravity(e)),
         "invulnerable" => bool_val(match m {
@@ -451,6 +464,9 @@ pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> 
     if key == "raid" {
         return join_raid(game, id, v);
     }
+    if herd::is_link(key) {
+        return herd::link(game, id, key, v);
+    }
     let ctx = Ctx::of(game);
     let done = apply_to(game.entities.get_mut(id)?, key, v, &ctx);
     let fx = FX.with(|f| std::mem::take(&mut *f.borrow_mut()));
@@ -484,6 +500,9 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
             e.set_shared_flag(5, v.flag()?);
             e.sync_mob_effects();
         }
+        "saved" => e.plugin_state_mut().persist = v.flag()?,
+        "hurt_direction" => e.player_mut()?.plugin.hurt_direction = v.double()? as f32,
+        "exempt" | "unexempt" => e.exempt(v.text()?.parse().ok()?, key == "exempt"),
         "silent" => e
             .meta
             .set(entity::DATA_SILENT.index, MetaValue::Boolean(v.flag()?)),
@@ -813,3 +832,6 @@ impl crate::host::GameHost {
 #[cfg(test)]
 #[path = "host_species_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "host_species_values_tests.rs"]
+mod values_tests;

@@ -61,6 +61,7 @@ import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -179,14 +180,16 @@ public final class Dispatcher implements UpcallHandler {
     public @Nullable String login(int id) {
         MagnetitePlayer player = server.players().getOrCreate(id);
         if (player == null) {
-            return null;
-        }
-        if (PlayerLoginEvent.getHandlerList().getRegisteredListeners().length == 0) {
-            return null;
+            throw new IllegalStateException("no player " + id);
         }
         InetAddress address = player.getAddress().getAddress();
         String host = Native.clientInfo(id, Abi.INFO_VIRTUAL_HOST);
         PlayerLoginEvent login = new PlayerLoginEvent(player, host == null ? "localhost" : host, address, address);
+        String refusal = Native.clientInfo(id, Abi.INFO_REFUSAL);
+        if (refusal != null) {
+            String[] parts = refusal.split("\n", 2);
+            login.disallow(PlayerLoginEvent.Result.valueOf(parts[0]), Text.fromJson(parts[1]));
+        }
         server.plugins().callEvent(login);
         if (login.getResult() == PlayerLoginEvent.Result.ALLOWED) {
             return null;
@@ -257,6 +260,9 @@ public final class Dispatcher implements UpcallHandler {
             if (result != null) {
                 server.broadcastToAll(result);
             }
+            // The own inventory closes last when the player leaves the world.
+            server.plugins().callEvent(
+                    new InventoryCloseEvent(player.inventoryView(), InventoryCloseEvent.Reason.UNLOADED));
         } finally {
             server.chat().quit(id);
             server.players().remove(player);
@@ -384,6 +390,9 @@ public final class Dispatcher implements UpcallHandler {
     /** The last line of a command list. */
     public static final String DECIDED = "\u0003";
 
+    /** The whole list while a worker still tells plugins about it. */
+    public static final String WAITING = "\u0004";
+
     /** Lists what a player may see and run for the client command tree. */
     public String commandsFor(int playerId) {
         if (playerId < 0) {
@@ -415,13 +424,30 @@ public final class Dispatcher implements UpcallHandler {
             }
             labels.addAll(usable);
         }
-        // The root goes to AsyncPlayerSendCommandsEvent first.
-        RootCommandNode<CommandSourceStack> root = null;
-        Map<String, CommandNode<CommandSourceStack>> placed = new HashMap<>();
-        if (AsyncPlayerSendCommandsEvent.getHandlerList().getRegisteredListeners().length > 0) {
-            root = server.commands().eventRoot(player, labels, placed);
-            server.plugins().callEvent(new AsyncPlayerSendCommandsEvent<>(player, root, false));
+        if (AsyncPlayerSendCommandsEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            return listed(player, labels, usable, !roots.isEmpty(), null, Map.of());
         }
+        // Listeners get the root on a worker first and then on the server thread.
+        Map<String, CommandNode<CommandSourceStack>> placed = new HashMap<>();
+        RootCommandNode<CommandSourceStack> root = server.commands().eventRoot(player, labels, placed);
+        server.pool().workers().execute(() -> {
+            server.plugins().callEvent(new AsyncPlayerSendCommandsEvent<>(player, root, false));
+            server.onServerThread(() -> {
+                if (player.isOnline()) {
+                    server.plugins().callEvent(new AsyncPlayerSendCommandsEvent<>(player, root, true));
+                    server.commands().finish(playerId, listed(player, labels, usable, !roots.isEmpty(), root, placed));
+                }
+                return null;
+            });
+        });
+        return WAITING;
+    }
+
+    // Asks PlayerCommandSendEvent and writes the list. The root is null without listeners for it.
+    private String listed(MagnetitePlayer player, Set<String> labels, Set<String> usable, boolean decided,
+            RootCommandNode<CommandSourceStack> root, Map<String, CommandNode<CommandSourceStack>> placed) {
+        int playerId = player.getEntityId();
+        Map<String, Command> known = server.getCommandMap().getKnownCommands();
         Set<String> before = new HashSet<>(labels);
         if (PlayerCommandSendEvent.getHandlerList().getRegisteredListeners().length > 0) {
             server.plugins().callEvent(new PlayerCommandSendEvent(player, labels));
@@ -443,7 +469,7 @@ public final class Dispatcher implements UpcallHandler {
         }
         List<String> out = new ArrayList<>(plugin);
         out.addAll(seen);
-        if (!roots.isEmpty()) {
+        if (decided) {
             for (String label : usable) {
                 out.add(USABLE + label);
             }

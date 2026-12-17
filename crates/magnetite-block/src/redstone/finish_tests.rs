@@ -140,7 +140,7 @@ fn shears_take_honeycomb_from_a_full_hive() {
     assert_eq!(l.int([1, 1, 0], "honey_level"), 0);
     assert_eq!(
         l.bee_releases,
-        vec![([1, 1, 0], None)],
+        vec![([1, 1, 0], crate::level::BeesOut::Dispensed)],
         "the bees leave calm"
     );
     assert!(
@@ -443,6 +443,7 @@ fn waterlogged_rods_and_sensors_keep_water_flowing() {
 
 fn use_ctx() -> crate::UseContext {
     crate::UseContext {
+        may_build: true,
         player: 1,
         hand: 0,
         item: ItemStack::empty(),
@@ -454,6 +455,7 @@ fn use_ctx() -> crate::UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 3.0, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

@@ -7,6 +7,7 @@ import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
 import com.mojang.brigadier.context.StringRange;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
+import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.SourceStack;
@@ -20,6 +21,7 @@ import io.papermc.paper.math.BlockPosition;
 import io.papermc.paper.math.Position;
 import java.net.InetAddress;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -39,6 +41,7 @@ import org.jspecify.annotations.Nullable;
 public final class ServerHooks {
 
     static final int QUERY = 321;
+    private static final int SOFTWARE = 27;
     static final int WHITELIST_TOGGLE = 322;
     static final int WHITELIST_STATE = 323;
     static final int UNKNOWN_COMMAND = 324;
@@ -111,6 +114,16 @@ public final class ServerHooks {
             w.text(name);
         }
         return w.toBytes();
+    }
+
+    /** Tells the query port the server version and its plugins. */
+    static void announceSoftware(MagnetiteServer server) {
+        String plugins = Arrays.stream(server.plugins().getPlugins())
+                .map(p -> p.getPluginMeta().getName() + " " + p.getPluginMeta().getVersion())
+                .collect(Collectors.joining("; "));
+        String version = server.getName() + " on " + server.getBukkitVersion();
+        HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(SOFTWARE)
+                .text(plugins.isEmpty() ? version : version + ": " + plugins).toBytes());
     }
 
     private static String plain(@Nullable String text) {

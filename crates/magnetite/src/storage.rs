@@ -5,7 +5,7 @@ use magnetite_anvil::{
     BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot,
     snapshot_owned, stage_of,
 };
-use magnetite_command::{Difficulty, GameMode, WorldState};
+use magnetite_command::{Difficulty, GameMode, SpawnPlace, WorldState};
 use magnetite_entity::Gone;
 use magnetite_entity::nbt::{entity_from_tag, entity_state_nbt, entity_to_nbt};
 use magnetite_entity::{Vec3, item_from_nbt, item_to_nbt, spawned};
@@ -31,7 +31,7 @@ const PLAYER_SAVES_PER_TICK: usize = 64;
 const LEVEL_VERSION: i32 = 19133;
 
 struct Job {
-    tag: Compound,
+    tag: Arc<Compound>,
     keep_old: bool,
 }
 
@@ -141,7 +141,8 @@ impl FileWriter {
             let mut st = s.state.lock();
             st.busy = false;
             // A newer write for the same file stays queued.
-            if st.jobs.get(&path).is_some_and(|j| j.tag == job.tag) && !st.queue.contains(&path) {
+            let same = |j: &Job| Arc::ptr_eq(&j.tag, &job.tag);
+            if st.jobs.get(&path).is_some_and(same) && !st.queue.contains(&path) {
                 st.jobs.remove(&path);
             }
             if st.jobs.is_empty() {
@@ -152,6 +153,7 @@ impl FileWriter {
 
     /// Queues a file write.
     pub(crate) fn write(&self, path: PathBuf, tag: Compound, keep_old: bool) {
+        let tag = Arc::new(tag);
         let mut st = self.shared.state.lock();
         if st
             .jobs
@@ -171,13 +173,13 @@ impl FileWriter {
             .lock()
             .jobs
             .get(path)
-            .map(|j| j.tag.clone())
+            .map(|j| j.tag.as_ref().clone())
     }
 
     /// Reads a file.
     pub(crate) fn read(&self, path: &Path) -> Option<Compound> {
         if let Some(j) = self.shared.state.lock().jobs.get(path) {
-            return Some(j.tag.clone());
+            return Some(j.tag.as_ref().clone());
         }
         read_file(path)
     }
@@ -668,6 +670,21 @@ impl WorldStore {
                 _ => 0.0,
             };
             w.spawn_rot = [f("yaw"), f("pitch")];
+            let dim = s.get("dimension").and_then(Tag::as_str);
+            if let Some(dim) = dim.filter(|d| *d != OVERWORLD) {
+                w.respawn = Some(SpawnPlace {
+                    dim: dim.to_owned(),
+                    pos: w.spawn,
+                    rot: w.spawn_rot,
+                });
+                // The overworld keeps its own spawn beside it.
+                if let Some(Tag::IntArray(p)) = l.get("mm_spawn")
+                    && p.len() == 3
+                {
+                    w.spawn = [p[0], p[1], p[2]];
+                }
+                w.spawn_rot = [0.0; 2];
+            }
         }
         if let Some(c) = self.clocks.get(OVERWORLD).and_then(Tag::as_compound) {
             w.day_time = long(c, "total_ticks").unwrap_or(w.day_time);
@@ -739,13 +756,23 @@ impl WorldStore {
                 ("locked", Tag::from(w.difficulty_locked)),
             ])),
         );
+        let (dim, pos, [yaw, pitch]) = match &w.respawn {
+            Some(r) => {
+                l.insert("mm_spawn".into(), Tag::IntArray(w.spawn.to_vec()));
+                (r.dim.as_str(), r.pos, r.rot)
+            }
+            None => {
+                l.shift_remove("mm_spawn");
+                (OVERWORLD, w.spawn, w.spawn_rot)
+            }
+        };
         l.insert(
             "spawn".into(),
             Tag::Compound(compound(vec![
-                ("dimension", text(OVERWORLD)),
-                ("pos", Tag::IntArray(w.spawn.to_vec())),
-                ("yaw", Tag::Float(w.spawn_rot[0])),
-                ("pitch", Tag::Float(w.spawn_rot[1])),
+                ("dimension", text(dim)),
+                ("pos", Tag::IntArray(pos.to_vec())),
+                ("yaw", Tag::Float(yaw)),
+                ("pitch", Tag::Float(pitch)),
             ])),
         );
         l.entry("DataPacks".into()).or_insert_with(|| {
@@ -806,7 +833,11 @@ impl WorldStore {
 
     // Loads game rules, scoreboard, boss bars, border, schedules and command storage.
     fn load_command_state(&self, w: &mut WorldState) {
-        w.cmd.rules.load_nbt(&self.game_rules);
+        let moved = || crate::world_rules::own_rules(&self.root, OVERWORLD);
+        let moved = self.game_rules.is_empty().then(moved).flatten();
+        w.cmd
+            .rules
+            .load_nbt(moved.as_ref().unwrap_or(&self.game_rules));
         let dir = self.root.join("data/minecraft");
         let Ok(rd) = std::fs::read_dir(&dir) else {
             return;
@@ -1458,7 +1489,11 @@ impl Game {
                 .and_then(Tag::as_i64)
                 .is_some_and(|v| v != 0);
             let dim = self.dim_of(id);
-            self.raids.rejoin(dim, raid as i32, wave, id, leader);
+            if self.raids.rejoin(dim, raid as i32, wave, id, leader)
+                && let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut())
+            {
+                m.x.raid = Some(Default::default());
+            }
         }
     }
 
@@ -2009,6 +2044,7 @@ impl Game {
             self.remove_entity(id, Gone::Unload);
         }
         self.keep_blend_heights(pos);
+        self.beacons_go_out(pos);
         let Some(mut cell) = self.chunks.remove(&pos) else {
             return;
         };
@@ -2026,8 +2062,30 @@ impl Game {
         self.store.chunks.set_held_old(pos, None);
     }
 
-    /// Saved data of one online player.
+    // Every beacon of a chunk goes out when the chunk does.
+    fn beacons_go_out(&mut self, pos: ChunkPos) {
+        let Some(cell) = self.chunks.get_mut(&pos) else {
+            return;
+        };
+        let c = cell.inner_mut();
+        let all = c.block_entities.iter();
+        let beacons = all.filter(|(_, be)| be.kind == "minecraft:beacon");
+        for at in beacons.map(|(&key, _)| c.key_pos(key)) {
+            magnetite_block::asks::beacon_state(at, false);
+        }
+    }
+
+    /// Saves one online player unless a plugin keeps it from the disk.
     pub(crate) fn save_player(&self, id: i32) {
+        // Safe because this runs in a phase where no stage touches entities.
+        let e = unsafe { self.entities.get_shared(id) };
+        if e.is_some_and(|e| e.persists()) {
+            self.write_player(id);
+        }
+    }
+
+    /// Saved data of one online player.
+    pub(crate) fn write_player(&self, id: i32) {
         // Safe because this runs in a phase where no stage touches entities.
         let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
             return;
@@ -2149,7 +2207,7 @@ impl Game {
             }
             self.enter(0);
         }
-        if self.world.autosave && self.tick.is_multiple_of(AUTOSAVE_TICKS) {
+        if self.tick.is_multiple_of(AUTOSAVE_TICKS) && self.autosaves_here() {
             self.dims.cur.pois.save_all();
             if self.dims.active == 0 {
                 self.store.player_queue = self.views.keys().copied().collect();
@@ -2227,6 +2285,22 @@ mod tests {
     }
 
     #[test]
+    fn a_number_that_equals_nothing_still_counts_as_written() {
+        let dir = temp("nan");
+        let w = FileWriter::new();
+        let path = dir.join("a.dat");
+        w.write(
+            path.clone(),
+            compound(vec![("v", Tag::Double(f64::NAN))]),
+            false,
+        );
+        w.close();
+        assert!(path.exists());
+        assert!(w.queued(&path).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn level_settings_roundtrip() {
         let dir = temp("level");
         let config = crate::Config {
@@ -2235,6 +2309,11 @@ mod tests {
         };
         let mut store = WorldStore::open(&config);
         assert!(!store.existed);
+        let nether = SpawnPlace {
+            dim: "minecraft:the_nether".to_owned(),
+            pos: [1, 64, 2],
+            rot: [90.0, 0.0],
+        };
         let w = WorldState {
             seed: -77,
             game_time: 1234,
@@ -2250,6 +2329,7 @@ mod tests {
             difficulty: Difficulty::Hard,
             default_game_mode: GameMode::Creative,
             spawn: [10, 70, -20],
+            respawn: Some(nether.clone()),
             ..Default::default()
         };
         store
@@ -2281,6 +2361,7 @@ mod tests {
         assert_eq!(back.difficulty, Difficulty::Hard);
         assert_eq!(back.default_game_mode, GameMode::Creative);
         assert_eq!(back.spawn, [10, 70, -20]);
+        assert_eq!(back.respawn, Some(nether));
         assert_eq!(
             again.game_rules.get("minecraft:some_future_rule"),
             Some(&Tag::Int(7))

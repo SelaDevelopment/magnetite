@@ -4,6 +4,7 @@ use super::defs::Adaptation;
 use super::jigsaw::{Junction, Projection};
 use super::{BoundingBox, PieceData, StructureGenerator, StructureStart};
 use crate::density::{DensityVolume, Sampler, SamplerContext, SamplerRef};
+use crate::generator::{HeightmapKind, WorldGenerator};
 use crate::math::floor_div;
 use magnetite_world::ChunkPos;
 use std::sync::atomic::Ordering;
@@ -338,6 +339,9 @@ impl StructureGenerator<'_> {
         use crate::aquifer::{Aquifer, GlobalFluid};
         use crate::density::ContextKey;
         let g = self.generator();
+        if let Some(flat) = g.flat() {
+            return flat_chunk(g, pos, flat.terrain());
+        }
         let state = g.random_state();
         let s = state.settings();
         let water = magnetite_data::blocks::default_state("minecraft:water").unwrap_or(0);
@@ -397,6 +401,26 @@ impl StructureGenerator<'_> {
             },
         )
     }
+}
+
+// A chunk of superflat layers.
+fn flat_chunk(
+    g: &WorldGenerator,
+    pos: ChunkPos,
+    layers: &[u32],
+) -> (magnetite_world::Chunk, super::level::ChunkHeights) {
+    let mut chunk = magnetite_world::Chunk::with_height(pos, 0, g.min_y(), g.height());
+    for (i, &state) in (0..g.height()).zip(layers).filter(|(_, s)| **s != 0) {
+        for c in 0..256 {
+            chunk.set_block(c & 15, g.min_y() + i, c >> 4, state);
+        }
+    }
+    let top = |kind| vec![g.base_height(pos.x * 16, pos.z * 16, kind); 256];
+    let heights = super::level::ChunkHeights {
+        world_surface_wg: top(HeightmapKind::WorldSurfaceWg),
+        ocean_floor_wg: top(HeightmapKind::OceanFloorWg),
+    };
+    (chunk, heights)
 }
 
 /// Noise stage terrain of a chunk kept for neighbor reads.

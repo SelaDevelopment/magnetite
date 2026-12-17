@@ -6,6 +6,7 @@ use magnetite_block::flags;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::enchant_fx::{Fired, level_field};
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
+use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_entity::{
     Aabb, BlockView, DamageSource, Effect, EffectApply, EffectSpec, Rng, Vec3, mth, sound_packet,
 };
@@ -131,7 +132,10 @@ fn run(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
                 return;
             }
             let pick = &kinds[rng.next_int(kinds.len() as i32) as usize];
-            game.spawn_kind(pick, f.pos.to_array(), SpawnReason::Enchantment);
+            let (reason, at) = (SpawnReason::Enchantment, f.pos.to_array());
+            if pre_spawn(pick, at.map(|v| v.floor() as i32), reason, None).allowed() {
+                game.spawn_kind(pick, at, reason);
+            }
         }
         "run_function" => {
             if let Some(func) = effect.get("function").and_then(Value::as_str) {
@@ -209,6 +213,18 @@ pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
     crate::vehicles::potions::ignite(game, target, seconds);
 }
 
+/// Adds the tick of fire of a lightning strike. A player only burns longer.
+pub(crate) fn singe(game: &mut Game, target: i32) {
+    let Some(e) = game.entities.get_mut(target) else {
+        return;
+    };
+    if let Some(st) = crate::survival::state(e) {
+        st.fire_ticks += i32::from(st.fire_ticks > 0);
+    } else {
+        e.singe();
+    }
+}
+
 // A push along the entity's facing.
 fn impulse(game: &mut Game, effect: &Value, f: &Fired) {
     let vec = |k: &str| {
@@ -236,7 +252,7 @@ fn impulse(game: &mut Game, effect: &Value, f: &Fired) {
     let push = Vec3::new(turned.x * scale.x, turned.y * scale.y, turned.z * scale.z) * magnitude;
     e.vel = e.vel + push;
     if e.is_player() {
-        crate::player_events::send_motion(e);
+        crate::player_events::tell_motion(e);
         if let Some(st) = crate::survival::state(e) {
             st.impulse_grace = st.impulse_grace.max(10);
         }
@@ -496,12 +512,16 @@ fn block_test(game: &mut Game, p: Option<&Value>, pos: [i32; 3], depth: u32) -> 
 }
 
 // Places a block and tells listeners.
-fn place(game: &mut Game, effect: &Value, f: &Fired, pos: [i32; 3], state: u32) {
+fn place(game: &mut Game, effect: &Value, f: &Fired, pos: [i32; 3], state: u32, forms: bool) {
     let event = effect
         .get("trigger_game_event")
         .and_then(Value::as_str)
         .and_then(|n| GameEvent::from_name(short(n)));
-    let placed = game.with_level(|lvl| magnetite_block::set_block(lvl, pos, state, flags::ALL));
+    let placed = if forms {
+        game.form_block(f.target, pos, state)
+    } else {
+        game.with_level(|lvl| magnetite_block::set_block(lvl, pos, state, flags::ALL))
+    };
     if placed && let Some(ev) = event {
         let at = [
             pos[0] as f64 + 0.5,
@@ -536,7 +556,7 @@ fn replace_disk(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
                     continue;
                 }
                 if let Some(state) = state_of(effect.get("block_state"), rng) {
-                    place(game, effect, f, pos, state);
+                    place(game, effect, f, pos, state, true);
                 }
             }
         }
@@ -561,14 +581,14 @@ fn replace_block(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
             }
         }
         if new != old {
-            place(game, effect, f, pos, new);
+            place(game, effect, f, pos, new, false);
         }
         return;
     }
     if block_test(game, effect.get("predicate"), pos, 0)
         && let Some(state) = state_of(effect.get("block_state"), rng)
     {
-        place(game, effect, f, pos, state);
+        place(game, effect, f, pos, state, true);
     }
 }
 

@@ -72,6 +72,7 @@ import org.bukkit.FeatureFlag;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameEvent;
 import org.bukkit.GameRule;
+import org.bukkit.GameRules;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -149,10 +150,8 @@ public final class MagnetiteWorld extends CraftWorld {
     private final WorldMetadata metadata = new WorldMetadata();
     private volatile long timeOffset;
     private volatile Difficulty difficulty;
-    private volatile boolean pvp;
     private volatile boolean storm;
     private volatile boolean thundering;
-    private volatile boolean autoSave = true;
     private volatile Location spawn;
     private final MagnetiteWorldBorder border = new MagnetiteWorldBorder(this);
     private final List<BlockPopulator> populators =
@@ -199,7 +198,6 @@ public final class MagnetiteWorld extends CraftWorld {
             case "hard", "3" -> Difficulty.HARD;
             default -> Difficulty.EASY;
         };
-        this.pvp = config.bool("pvp", true);
         this.spawn = new Location(this, 0, 64, 0);
     }
 
@@ -1099,12 +1097,23 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public int getTileEntityCount() {
-        return 0;
+        return tileCounts()[0];
+    }
+
+    // The block entities of the loaded chunks and how many of them tick.
+    private int[] tileCounts() {
+        HostCall.Result r = call(HostCall.WORLD_SETTINGS, new Wire.Writer().i32(LevelCalls.S_TILES).toBytes(),
+                new int[0]);
+        if (!r.ok()) {
+            return new int[2];
+        }
+        Wire.Reader in = r.reader();
+        return new int[] {in.i32(), in.i32()};
     }
 
     @Override
     public int getTickableTileEntityCount() {
-        return 0;
+        return tileCounts()[1];
     }
 
     @Override
@@ -1351,7 +1360,8 @@ public final class MagnetiteWorld extends CraftWorld {
     // Rust already sends every block and biome change to the players that see the chunk.
     @Override
     public boolean refreshChunk(int x, int z) {
-        return true;
+        HostCall.Result r = LevelCalls.chunk(this, LevelCalls.C_RESEND, x, z, null);
+        return r.ok() && r.reader().i32() != 0;
     }
 
     // Shape
@@ -1479,6 +1489,11 @@ public final class MagnetiteWorld extends CraftWorld {
         Native.setWorldInfo(id, field, value);
     }
 
+    // Every world shares the weather and the day clock.
+    private static void setShared(int field, long value) {
+        Native.setWorldInfo(0, field, value);
+    }
+
     // Spawn
 
     @Override
@@ -1560,7 +1575,7 @@ public final class MagnetiteWorld extends CraftWorld {
         long[] info = info();
         if (info != null) {
             long bits = info[Abi.WORLD_WEATHER];
-            setInfo(Abi.WORLD_WEATHER, on ? bits | bit : bits & ~bit);
+            setShared(Abi.WORLD_WEATHER, on ? bits | bit : bits & ~bit);
         }
     }
 
@@ -1640,7 +1655,7 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public void setWeatherDuration(int duration) {
-        setInfo(Abi.WORLD_WEATHER_DURATION, duration);
+        setShared(Abi.WORLD_WEATHER_DURATION, duration);
     }
 
     @Override
@@ -1652,34 +1667,32 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public void setDifficulty(Difficulty difficulty) {
-        // Every world has the same difficulty.
-        if (WorldDifficultyChangeEvent.getHandlerList().getRegisteredListeners().length > 0) {
-            for (World world : Bukkit.getWorlds()) {
-                new WorldDifficultyChangeEvent(world, null, difficulty).callEvent();
-            }
-        }
+        new WorldDifficultyChangeEvent(this, null, difficulty).callEvent();
         this.difficulty = difficulty;
         setInfo(Abi.WORLD_DIFFICULTY, difficulty.getValue());
     }
 
     @Override
     public boolean getPVP() {
-        return pvp;
+        return !Boolean.FALSE.equals(getGameRuleValue(GameRules.PVP));
     }
 
     @Override
     public void setPVP(boolean pvp) {
-        this.pvp = pvp;
+        setGameRule(GameRules.PVP, pvp);
     }
 
     @Override
     public boolean isAutoSave() {
-        return autoSave;
+        HostCall.Result r = call(HostCall.WORLD_SETTINGS, new Wire.Writer().i32(LevelCalls.S_AUTOSAVE).toBytes(),
+                new int[0]);
+        return !r.ok() || r.reader().i32() != 0;
     }
 
     @Override
     public void setAutoSave(boolean value) {
-        autoSave = value;
+        call(HostCall.WORLD_SETTINGS,
+                new Wire.Writer().i32(LevelCalls.S_SET_AUTOSAVE).i32(value ? 1 : 0).toBytes(), new int[0]);
     }
 
     // Game rules
@@ -2440,7 +2453,7 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public void setClockPaused(WorldClock clock, boolean paused) {
         ownClock(clock);
-        setInfo(Abi.WORLD_CLOCK_PAUSED, paused ? 1 : 0);
+        setShared(Abi.WORLD_CLOCK_PAUSED, paused ? 1 : 0);
     }
 
     @Override

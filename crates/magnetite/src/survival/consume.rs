@@ -6,14 +6,13 @@ use crate::entities::LeaseView;
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_data::blocks;
-use magnetite_data::registries::{MOB_EFFECT, POTION};
+use magnetite_data::registries::POTION;
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{BlockView, Effect, Vec3, item_info, mth, sound_packet};
+use magnetite_entity::{BlockView, Effect, PLAYERS, Vec3, item_info, mth, packet_of, sound_packet};
 use magnetite_protocol::packets::play::PlayerPosition;
 use magnetite_protocol::types::{
-    ComponentValue, ConsumeEffect, HolderIdSet, ItemStack, PosMoveRot,
+    ComponentValue, ConsumeEffect, HolderIdSet, ItemStack, PosMoveRot, SoundEvent,
 };
-use serde_json::Value;
 
 /// Effects of a vanilla potion by name.
 pub(crate) fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] {
@@ -66,110 +65,53 @@ pub(crate) fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] 
     }
 }
 
-/// Normalized consume effect from the stack or the item defaults.
+/// One effect of something eaten or of a totem.
 enum Fx {
     Apply(Vec<ActiveEffect>, f32),
     Remove(Vec<i32>, Option<String>),
     ClearAll,
     Teleport(f32),
+    Sound(SoundEvent),
 }
 
-fn effect_json(v: &Value) -> Option<ActiveEffect> {
-    let id = MOB_EFFECT.id(v.get("id")?.as_str()?)? as i32;
-    Some(ActiveEffect {
-        effect: id,
-        amplifier: v.get("amplifier").and_then(Value::as_i64).unwrap_or(0) as i32,
-        duration: v.get("duration").and_then(Value::as_i64).unwrap_or(600) as i32,
-        ambient: v.get("ambient").and_then(Value::as_bool).unwrap_or(false),
-        visible: v
-            .get("show_particles")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        icon: v.get("show_icon").and_then(Value::as_bool).unwrap_or(true),
-        hidden: None,
-    })
-}
-
-fn from_json(v: &Value) -> Option<Fx> {
-    match v.get("type")?.as_str()? {
-        "minecraft:apply_effects" => Some(Fx::Apply(
-            v.get("effects")?
-                .as_array()?
-                .iter()
-                .filter_map(effect_json)
-                .collect(),
-            v.get("probability").and_then(Value::as_f64).unwrap_or(1.0) as f32,
-        )),
-        "minecraft:remove_effects" => {
-            let set = v.get("effects")?;
-            let mut ids = Vec::new();
-            let mut tag = None;
-            let mut add = |s: &str| {
-                if let Some(t) = s.strip_prefix('#') {
-                    tag = Some(t.to_owned());
-                } else if let Some(i) = MOB_EFFECT.id(s) {
-                    ids.push(i as i32);
-                }
-            };
-            match set {
-                Value::String(s) => add(s),
-                Value::Array(a) => a.iter().filter_map(Value::as_str).for_each(&mut add),
-                _ => {}
-            }
-            Some(Fx::Remove(ids, tag))
-        }
-        "minecraft:clear_all_effects" => Some(Fx::ClearAll),
-        "minecraft:teleport_randomly" => Some(Fx::Teleport(
-            v.get("diameter").and_then(Value::as_f64).unwrap_or(16.0) as f32,
-        )),
-        _ => None,
-    }
-}
-
-fn from_typed(c: &ConsumeEffect) -> Option<Fx> {
+fn effect_of(c: &ConsumeEffect) -> Fx {
     match c {
         ConsumeEffect::ApplyEffects {
             effects,
             probability,
-        } => Some(Fx::Apply(
+        } => Fx::Apply(
             effects
                 .iter()
                 .map(|s| ActiveEffect::of_details(s.effect, &s.details))
                 .collect(),
             *probability,
-        )),
-        ConsumeEffect::RemoveEffects(HolderIdSet::Ids(ids)) => Some(Fx::Remove(ids.clone(), None)),
+        ),
+        ConsumeEffect::RemoveEffects(HolderIdSet::Ids(ids)) => Fx::Remove(ids.clone(), None),
         ConsumeEffect::RemoveEffects(HolderIdSet::Tag(t)) => {
-            Some(Fx::Remove(Vec::new(), Some(t.clone())))
+            Fx::Remove(Vec::new(), Some(t.trim_start_matches('#').to_owned()))
         }
-        ConsumeEffect::ClearAllEffects => Some(Fx::ClearAll),
-        ConsumeEffect::TeleportRandomly { diameter, .. } => Some(Fx::Teleport(*diameter)),
-        ConsumeEffect::PlaySound(_) => None,
+        ConsumeEffect::ClearAllEffects => Fx::ClearAll,
+        ConsumeEffect::TeleportRandomly { diameter, .. } => Fx::Teleport(*diameter),
+        ConsumeEffect::PlaySound(sound) => Fx::Sound(sound.clone()),
     }
 }
 
 fn consume_effects(item: &ItemStack) -> Vec<Fx> {
-    if let Some(ComponentValue::Consumable(c)) = item_info::patched(item, "consumable") {
-        return c.effects.iter().filter_map(from_typed).collect();
+    match item_info::component(item, "consumable") {
+        Some(ComponentValue::Consumable(c)) => c.effects.iter().map(effect_of).collect(),
+        _ => Vec::new(),
     }
-    item_info::default_component(item, "consumable")
-        .and_then(|c| c.get("on_consume_effects"))
-        .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(from_json).collect())
-        .unwrap_or_default()
 }
 
-/// Applies one JSON consume effect such as a totem effect. Teleports are skipped.
+/// Applies one effect of a totem. Teleports are skipped.
 pub(crate) fn apply_consume_effect(
     e: &mut GameEntity,
-    v: &Value,
+    effect: &ConsumeEffect,
     why: EffectCause,
     tick: u64,
     fx: &mut Vec<Effect>,
 ) {
-    if let Some(f) = from_json(v) {
-        apply(e, f, why, tick, fx);
-    }
+    apply(e, effect_of(effect), why, tick, fx);
 }
 
 fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Effect>) {
@@ -199,6 +141,12 @@ fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Ef
         // Clearing every effect has the milk cause.
         Fx::ClearAll => {
             effects::clear_effects(e, EffectCause::of(cause::MILK));
+        }
+        Fx::Sound(sound) => {
+            let at = e.pos.to_array().map(|v| v.floor() + 0.5);
+            let pos = Vec3::new(at[0], at[1], at[2]);
+            let packet = packet_of(sound, PLAYERS, pos, 1.0, 1.0, tick as i64);
+            fx.push(Effect::Sound { pos, packet });
         }
         // Teleports need the world and are handled by the caller.
         Fx::Teleport(_) => {}
@@ -342,16 +290,13 @@ pub(crate) fn consume(ctx: &mut PlayerCtx<'_, '_, '_>, item: &ItemStack) {
         }
     }
     potion_and_stew(ctx.player, item, tick, &mut ctx.out.effects);
-    if item_info::item_name(item.item) == "ominous_bottle" {
-        let amp = match item_info::patched(item, "ominous_bottle_amplifier") {
-            Some(ComponentValue::VarInt(v)) => *v,
-            _ => 0,
-        };
-        if let Some(mut a) = ActiveEffect::named("bad_omen", amp, 120_000) {
-            a.visible = false;
-            let food = EffectCause::of(cause::FOOD);
-            effects::consume_effect(ctx.player, a, food, tick, &mut ctx.out.effects);
-        }
+    if let Some(ComponentValue::VarInt(level)) =
+        item_info::component(item, "ominous_bottle_amplifier")
+        && let Some(mut a) = ActiveEffect::named("bad_omen", *level, 120_000)
+    {
+        a.visible = false;
+        let food = EffectCause::of(cause::FOOD);
+        effects::consume_effect(ctx.player, a, food, tick, &mut ctx.out.effects);
     }
 }
 

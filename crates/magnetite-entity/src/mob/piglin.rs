@@ -33,14 +33,14 @@ const INTEREST_LIST: &str = "Bukkit.InterestList";
 pub struct PiglinState {
     /// Ticks it still admires an item.
     pub admire: i32,
-    // Ticks without interest in gold.
-    offended: i32,
-    // Ticks it does not walk to items.
-    stays: i32,
-    // Ticks it has tried to reach an item.
-    tries: i32,
-    // Ticks until it eats again.
-    full: i32,
+    /// Ticks without interest in gold.
+    pub(super) offended: i32,
+    /// Ticks it does not walk to items.
+    pub(super) stays: i32,
+    /// Ticks it has tried to reach an item.
+    pub(super) tries: i32,
+    /// Ticks until it eats again.
+    pub(super) full: i32,
     // Where the nearest wanted item in sight is.
     wanted: Option<(Vec3, bool)>,
     // Attacker of a hit it has not answered yet.

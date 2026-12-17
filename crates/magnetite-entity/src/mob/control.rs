@@ -65,6 +65,11 @@ pub(crate) fn move_tick<P>(e: &mut Entity<P>, level: &impl Level) {
         super::drowned::move_tick(e, level);
         return;
     }
+    // A panda that rests or rolls does not walk.
+    if e.kind.name == "minecraft:panda" && !e.panda_can_act() {
+        e.m().zza = 0.0;
+        return;
+    }
     walk_tick(e, level);
 }
 
@@ -146,7 +151,13 @@ impl LookControl {
 }
 
 pub(crate) fn look_tick<P>(e: &mut Entity<P>) {
-    e.pitch = 0.0;
+    let fox = e.kind.name == "minecraft:fox";
+    if fox && e.fox_flag(super::fox::SLEEPS) {
+        return;
+    }
+    if !fox || !e.fox_aims() {
+        e.pitch = 0.0;
+    }
     let lc = e.m().look.clone();
     if lc.cooldown > 0 {
         e.m().look.cooldown -= 1;
@@ -168,6 +179,9 @@ pub(crate) fn look_tick<P>(e: &mut Entity<P>) {
     if !e.m().nav.is_done() {
         e.head_yaw = mth::rotate_if_necessary(e.head_yaw, e.body_yaw, 75.0);
     }
+    if e.kind.name == "minecraft:panda" && e.panda_sits() {
+        e.pitch = 0.0;
+    }
 }
 
 /// Vanilla BodyRotationControl.
@@ -179,21 +193,25 @@ pub(crate) struct BodyRotation {
 
 impl BodyRotation {
     pub fn tick<P>(&mut self, e: &mut Entity<P>, moving: bool) {
-        const MAX_HEAD: f32 = 75.0;
+        let most = if e.kind.name == "minecraft:goat" {
+            15.0
+        } else {
+            75.0
+        };
         if moving {
             e.body_yaw = e.yaw;
-            e.head_yaw = mth::rotate_if_necessary(e.head_yaw, e.body_yaw, MAX_HEAD);
+            e.head_yaw = mth::rotate_if_necessary(e.head_yaw, e.body_yaw, most);
             self.last_stable_head = e.head_yaw;
             self.head_stable_time = 0;
         } else if (e.head_yaw - self.last_stable_head).abs() > 15.0 {
             self.head_stable_time = 0;
             self.last_stable_head = e.head_yaw;
-            e.body_yaw = mth::rotate_if_necessary(e.body_yaw, e.head_yaw, MAX_HEAD);
+            e.body_yaw = mth::rotate_if_necessary(e.body_yaw, e.head_yaw, most);
         } else {
             self.head_stable_time += 1;
             if self.head_stable_time > 10 {
                 let frac = ((self.head_stable_time - 10) as f32 / 10.0).clamp(0.0, 1.0);
-                let remaining = MAX_HEAD * (1.0 - frac);
+                let remaining = most * (1.0 - frac);
                 e.body_yaw = mth::rotate_if_necessary(e.body_yaw, e.head_yaw, remaining);
             }
         }

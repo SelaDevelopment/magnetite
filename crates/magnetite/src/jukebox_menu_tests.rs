@@ -8,7 +8,7 @@ use magnetite_world::ChunkPos;
 use std::sync::Arc;
 
 // Packets of one type among those a player was sent.
-fn of<P: Packet + Decode>(list: &[Arc<Vec<u8>>]) -> Vec<P> {
+pub(super) fn of<P: Packet + Decode>(list: &[Arc<Vec<u8>>]) -> Vec<P> {
     list.iter()
         .filter_map(|p| {
             let mut r = p.as_slice();
@@ -20,7 +20,7 @@ fn of<P: Packet + Decode>(list: &[Arc<Vec<u8>>]) -> Vec<P> {
 }
 
 // Right clicks the top face of a block with an empty hand.
-fn click(s: &mut TestServer, pid: i32, at: [i32; 3]) {
+pub(super) fn click(s: &mut TestServer, pid: i32, at: [i32; 3]) {
     let p = UseItemOn {
         hand: 0,
         pos: BlockPos {
@@ -46,7 +46,7 @@ fn click(s: &mut TestServer, pid: i32, at: [i32; 3]) {
     s.tick();
 }
 
-fn put(s: &mut TestServer, at: [i32; 3], name: &str) {
+pub(super) fn put(s: &mut TestServer, at: [i32; 3], name: &str) {
     let st = magnetite_data::blocks::default_state(name).expect("block");
     s.game.with_level(|l| {
         magnetite_block::set_block(l, at, st, flags::ALL);

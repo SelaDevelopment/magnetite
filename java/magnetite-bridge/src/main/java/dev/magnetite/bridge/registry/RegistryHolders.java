@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import dev.magnetite.bridge.bootstrap.EntryShape;
 import dev.magnetite.bridge.dialog.InlineDialog;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryBuilder;
@@ -33,6 +34,18 @@ public final class RegistryHolders implements RegistrySetProvider {
     public <T extends Keyed & RegistryElement.Inlineable<T, E, B>, E, B extends RegistryBuilder<T>>
             RegistryHolderSetBuilder<T, E, B> registryHolderSetBuilder(RegistryKey<T> registryKey) {
         return new SetBuilder<>(registryKey);
+    }
+
+    /** A holder of an entry that a key names. */
+    public static <T extends Keyed & RegistryElement.Buildable<T, E, ?>, E> RegistryHolder.Reference<T, E> reference(
+            TypedKey<T> key) {
+        return new Bound<>(key);
+    }
+
+    /** A holder of an entry made in place. */
+    public static <T extends RegistryElement.Buildable<T, E, ?>, E> RegistryHolder.Inlined<T, E> inlined(
+            RegistryKey<T> registryKey, T value) {
+        return new Inline<>(registryKey, value);
     }
 
     /** A holder of a key only. */
@@ -117,6 +130,10 @@ public final class RegistryHolders implements RegistrySetProvider {
         }
         if (value instanceof InlineDialog dialog) {
             return (E) dialog;
+        }
+        Object entry = value instanceof Keyed keyed ? EntryShape.view(registryKey, keyed.getKey()) : null;
+        if (entry != null) {
+            return (E) entry;
         }
         throw Unimplemented.of(registryKey.key().value() + " entry data");
     }

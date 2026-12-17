@@ -770,9 +770,11 @@ impl ChunkGen {
 
     /// Where a new world looks for its spawn.
     pub fn spawn_site(&self, ceiling: bool) -> spawn::Site {
+        let g = self.inner.generator;
+        let layers = g.flat_layers().map(|l| g.min_y() + l.len() as i32);
         spawn::Site {
-            origin: magnetite_worldgen::origin::origin(self.inner.generator.random_state()),
-            height: 64,
+            origin: magnetite_worldgen::origin::origin(g.random_state()),
+            height: layers.unwrap_or(64),
             ceiling,
         }
     }

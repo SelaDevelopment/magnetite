@@ -409,7 +409,7 @@ impl<P> Entity<P> {
         push
     }
 
-    fn move_along_track(&mut self, view: &impl Level, data: &mut CartData) {
+    fn move_along_track(&mut self, view: &impl Level, data: &mut CartData, out: &mut Vec<Effect>) {
         let pos = self.cart_block_pos(view);
         let state = view.block(pos[0], pos[1], pos[2]);
         self.fall_distance = 0.0;
@@ -490,7 +490,8 @@ impl<P> Entity<P> {
             (scale * m.z).clamp(-max, max),
         );
         let (_, landed) = self.move_self(view, step, 0.0, false);
-        self.count_landing(landed, view.tick());
+        let landed = self.count_landing(landed, view.tick());
+        self.touch_events(view, landed, out);
         let (fx, fz) = (
             mth::floor(self.pos.x) - pos[0],
             mth::floor(self.pos.z) - pos[2],
@@ -552,7 +553,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn come_off_track(&mut self, view: &impl Level, data: &CartData) {
+    fn come_off_track(&mut self, view: &impl Level, data: &CartData, out: &mut Vec<Effect>) {
         let max = self.cart_max_speed(data);
         let v = self.vel;
         self.vel = Vec3::new(v.x.clamp(-max, max), v.y, v.z.clamp(-max, max));
@@ -562,7 +563,8 @@ impl<P> Entity<P> {
         }
         let m = self.vel;
         let (_, landed) = self.move_self(view, m, 0.0, false);
-        self.count_landing(landed, view.tick());
+        let landed = self.count_landing(landed, view.tick());
+        self.touch_events(view, landed, out);
         if !self.on_ground {
             let f = data.api.flying;
             self.vel = self.vel.multiply(f.x, f.y, f.z);
@@ -603,14 +605,15 @@ impl<P> Entity<P> {
         let state = view.block(at[0], at[1], at[2]);
         data.on_rails = is_rail(state);
         if data.on_rails {
-            self.move_along_track(view, data);
+            self.move_along_track(view, data, fx);
             if block_name(state) == "minecraft:activator_rail" {
                 let on = prop(state, "powered") == Some("true");
                 self.activate_cart(data, on, fx);
             }
         } else {
-            self.come_off_track(view, data);
+            self.come_off_track(view, data, fx);
         }
+        self.splash_events(fx);
         // Rolling on rails makes step events.
         let moved = self.pos - self.old_pos;
         self.movement_events(view, moved, fx);
@@ -901,6 +904,7 @@ impl<P> Entity<P> {
         data.hurt_dir = -data.hurt_dir;
         data.hurt_time = 10;
         data.damage += amount * 10.0;
+        self.tell_hurt(src, fx);
         let explodes = data.kind == CartKind::Tnt && ignites;
         let destroy = data.damage > 40.0 || explodes || src.creative;
         if destroy {
@@ -911,6 +915,9 @@ impl<P> Entity<P> {
                 let with_item = explodes || !src.creative;
                 if with_item {
                     self.destroy_cart(data, ignites, fx);
+                    if matches!(data.kind, CartKind::Chest | CartKind::Hopper) {
+                        crate::mob::feud::chest_broke(src, fx);
+                    }
                 } else {
                     self.scrap_cart(data, false, fx);
                 }
@@ -949,7 +956,7 @@ impl<P> Entity<P> {
         if let Some(stack) = self.own_item(name).filter(|_| drops && with_item) {
             let drop =
                 crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 3));
-            fx.push(Effect::Spawn(Box::new(drop)));
+            self.drop_by(drop, fx);
         }
         let mut items = std::mem::take(&mut data.items);
         if drops {
@@ -958,7 +965,11 @@ impl<P> Entity<P> {
         }
         data.items = vec![ItemStack::empty(); items.len()];
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
-        self.discard(Gone::Death, fx);
+        if with_item {
+            self.end_by(Gone::Death, fx);
+        } else {
+            self.discard(Gone::Death, fx);
+        }
     }
 
     fn play_sound_at(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {

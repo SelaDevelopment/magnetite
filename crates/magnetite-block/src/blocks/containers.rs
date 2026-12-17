@@ -3,10 +3,10 @@
 use super::attached::default_entity;
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
-use crate::level::{Dir, Level, Pos, center, offset};
+use crate::level::{BeesOut, Dir, Level, Pos, center, offset};
 use crate::state::{self, flag, int, prop, with};
 use magnetite_entity::loot_refill::{forget_table, sealed};
-use magnetite_nbt::Tag;
+use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 use std::collections::HashMap;
@@ -165,6 +165,11 @@ fn blocked_above(level: &dyn Level, pos: Pos) -> bool {
     magnetite_data::block_data::is_redstone_conductor(level.block(offset(pos, Dir::Up)))
 }
 
+fn cat_above(level: &dyn Level, pos: Pos) -> bool {
+    let lo = offset(pos, Dir::Up).map(f64::from);
+    level.cat_sits_in(lo, lo.map(|v| v + 1.0))
+}
+
 impl Container {
     fn items(level: &dyn Level, pos: Pos) -> Vec<ItemStack> {
         level
@@ -266,11 +271,25 @@ impl Behaviour for Container {
         }
         out
     }
-    fn player_will_destroy(&self, level: &mut dyn Level, _s: u32, pos: Pos, player: i32, _c: bool) {
+    fn player_will_destroy(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        player: i32,
+        creative: bool,
+    ) {
         // A shulker box keeps its items.
         if self.0 == Kind::Shulker {
-            let who = level.loot_party(player);
+            let who = if creative {
+                None
+            } else {
+                level.loot_party(player)
+            };
             crate::container_loot::unpack(level, pos, who.as_ref());
+            if creative && Self::items(level, pos).iter().any(|i| !i.is_empty()) {
+                drop_whole(level, state, pos, center(pos));
+            }
             // The dropped box never fills again.
             if let Some(be) = level.block_entity_mut(pos)
                 && !sealed(&be.data)
@@ -280,9 +299,6 @@ impl Behaviour for Container {
         }
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
-        if self.0 == Kind::Beacon {
-            return beacon_removed(level, pos);
-        }
         if matches!(self.0, Kind::Shulker | Kind::EnderChest) {
             return;
         }
@@ -301,14 +317,13 @@ impl Behaviour for Container {
         ctx: &mut UseContext,
     ) -> UseResult {
         match self.0 {
-            Kind::Chest | Kind::EnderChest => {
-                if blocked_above(level, pos) {
-                    return UseResult::Success;
-                }
-                if self.0 == Kind::Chest
-                    && prop(state, "type") != Some("single")
-                    && blocked_above(level, offset(pos, chest_connected(state)))
-                {
+            Kind::EnderChest if blocked_above(level, pos) => return UseResult::Success,
+            Kind::Chest => {
+                let other = prop(state, "type")
+                    .filter(|&t| t != "single")
+                    .map(|_| offset(pos, chest_connected(state)));
+                let shut = |p: Pos| blocked_above(level, p) || cat_above(level, p);
+                if shut(pos) || other.is_some_and(shut) {
                     return UseResult::Success;
                 }
             }
@@ -325,14 +340,19 @@ impl Behaviour for Container {
     }
 }
 
-// A removed beacon goes out.
-fn beacon_removed(level: &mut dyn Level, pos: Pos) {
-    let levels = level.block_entity(pos).and_then(|b| b.data.get("Levels"));
-    let on = levels.and_then(Tag::as_i64).is_some_and(|v| v > 0);
-    if on {
-        crate::asks::beacon_state(pos, false);
+/// Tells plugins that a block entity left the world. Only a lit beacon makes a sound.
+pub fn block_entity_gone(level: &mut dyn Level, pos: Pos) {
+    let Some(be) = level.block_entity(pos) else {
+        return;
+    };
+    if be.kind != "minecraft:beacon" {
+        return;
     }
-    level.sound(center(pos), "minecraft:block.beacon.deactivate", 1.0, 1.0);
+    let levels = be.data.get("Levels").and_then(Tag::as_i64);
+    crate::asks::beacon_state(pos, false);
+    if levels.is_some_and(|v| v > 0) {
+        level.sound(center(pos), "minecraft:block.beacon.deactivate", 1.0, 1.0);
+    }
 }
 
 // A broken furnace gives the experience nobody took yet.
@@ -879,10 +899,42 @@ pub(crate) fn honeycomb(
     crate::loot::roll_path(level, table, state, pos, &params)
 }
 
+// Drops a block with everything its block entity holds.
+fn drop_whole(level: &mut dyn Level, state: u32, pos: Pos, at: [f64; 3]) {
+    let Some(mut held) = level
+        .block_entity(pos)
+        .map(crate::items::blockentity::components)
+    else {
+        return;
+    };
+    if let Some(honey) = prop(state, "honey_level") {
+        let mut kept = Compound::new();
+        kept.insert("honey_level".into(), Tag::String(honey.to_owned()));
+        held.insert("minecraft:block_state".into(), Tag::Compound(kept));
+    }
+    let mut item = stack(state::name(state), 1);
+    crate::loot::apply_components(&mut item, held);
+    level.spawn_item(at, item);
+}
+
 /// Beehives and bee nests give honey comb and bottles.
 pub struct Beehive;
 
 impl Behaviour for Beehive {
+    fn update_shape(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _dir: Dir,
+        _neighbor_pos: Pos,
+        neighbor: u32,
+    ) -> u32 {
+        if state::is(neighbor, "minecraft:fire") && level.block_entity(pos).is_some() {
+            level.release_bees(pos, BeesOut::Fire);
+        }
+        state
+    }
     fn placement_state(&self, _l: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         Some(with_dir(
             default,
@@ -936,8 +988,27 @@ impl Behaviour for Beehive {
             return UseResult::TryEmptyHand;
         }
         crate::update::set_block(level, pos, reset, crate::level::flags::ALL);
-        level.release_bees(pos, Some(ctx.player));
+        level.release_bees(pos, BeesOut::Harvest(ctx.player));
         UseResult::Success
+    }
+    fn player_will_destroy(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _player: i32,
+        creative: bool,
+    ) {
+        if !creative || level.rule("block_drops") == 0 {
+            return;
+        }
+        let bees = level
+            .block_entity(pos)
+            .and_then(|be| be.data.get("bees"))
+            .is_some_and(|b| matches!(b, Tag::List(l) if !l.is_empty()));
+        if bees || int(state, "honey_level") > 0 {
+            drop_whole(level, state, pos, pos.map(f64::from));
+        }
     }
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
         default_entity(state)

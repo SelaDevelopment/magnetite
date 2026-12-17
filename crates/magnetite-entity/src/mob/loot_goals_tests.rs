@@ -89,7 +89,7 @@ fn a_panda_sits_down_to_eat() {
     assert!(p.panda_sits());
     let mut chewed = false;
     for _ in 0..4000 {
-        p.panda_tick(&mut fx);
+        p.panda_tick(&w, &mut fx);
         chewed |= p.panda_bites() > 0;
         if p.equipment(MAINHAND).is_empty() {
             break;

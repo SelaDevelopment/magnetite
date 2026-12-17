@@ -1,7 +1,7 @@
 // Game event dispatch.
 
 use crate::blocks::BlockOut;
-use crate::game::{Game, GameEntity};
+use crate::game::{Game, GameEntity, PlayerSim};
 use crate::plugin_events::{PreSpawn, pre_spawn};
 use magnetite_block::sculk::{self, SculkCall};
 use magnetite_block::{EntityRef, Level, Pos};
@@ -112,7 +112,7 @@ impl WardenTracker {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PlayerSculk {
     tracker: WardenTracker,
-    worn: Option<[i32; 5]>,
+    worn: Option<[i32; 4]>,
 }
 
 /// Ticks the warden spawn tracker of a player.
@@ -142,37 +142,34 @@ pub(crate) fn warden_set(e: &mut GameEntity, field: u8, value: i32) {
     }
 }
 
-/// Equip and unequip events when armor or the off hand change.
+/// Armor that broke or was taken away leaves without an event.
+pub(crate) fn lose_armor(p: &mut PlayerSim) {
+    p.survival.warden.worn = None;
+}
+
+/// Equip and unequip events when a player changes its armor.
 pub(crate) fn equip_events(e: &mut GameEntity, fx: &mut Vec<Effect>) {
-    const SLOTS: [(usize, &str); 5] = [
-        (36, "feet"),
-        (37, "legs"),
-        (38, "chest"),
-        (39, "head"),
-        (40, "offhand"),
-    ];
+    const SLOTS: [usize; 4] = [36, 37, 38, 39];
     let Some(p) = e.player() else {
         return;
     };
     if p.game_mode == GameMode::Spectator {
         return;
     }
-    let now: [i32; 5] = SLOTS.map(|(i, _)| {
+    let now = SLOTS.map(|i| {
         let s = &p.inventory.slots[i];
         if s.is_empty() { 0 } else { s.item + 1 }
     });
     let before = p.survival.warden.worn;
     let mut events = Vec::new();
     if let Some(old) = before {
-        for (k, &(i, slot)) in SLOTS.iter().enumerate() {
+        for (k, &i) in SLOTS.iter().enumerate() {
             if old[k] == now[k] {
                 continue;
             }
             let stack = &p.inventory.slots[i];
-            let fits = !stack.is_empty()
-                && magnetite_entity::item_info::default_component(stack, "equippable")
-                    .is_some_and(|v| v["slot"].as_str() == Some(slot));
-            events.push(if fits {
+            let worn = magnetite_entity::item_info::equippable(stack).is_some();
+            events.push(if worn {
                 GameEvent::Equip
             } else {
                 GameEvent::Unequip
@@ -318,8 +315,12 @@ fn in_span(p: Pos, lo: [i32; 3], hi: [i32; 3]) -> bool {
 
 impl Game {
     /// Queues a game event in the active dimension.
-    pub(crate) fn queue_game_event(&mut self, e: Emission) {
+    pub(crate) fn queue_game_event(&mut self, mut e: Emission) {
         let dim = self.dims.active;
+        // The source may be gone when the event is sent.
+        if let Some(known) = e.source.and_then(|s| self.resolve(s)) {
+            e.source = Some(known);
+        }
         self.game_events.queue.push((dim, e));
     }
 
@@ -545,7 +546,13 @@ impl Game {
         }
         let mut r = e.event.radius();
         if work_hooks::game_event_listening() {
-            let by = e.source.as_ref().and_then(|s| self.ent(s.id)).map(Who::of);
+            let gone = |s: &Source| Who {
+                id: s.id,
+                kind: magnetite_data::entities::by_id(s.kind).map_or("", |k| k.name),
+                pos: e.pos,
+            };
+            let by = e.source.as_ref();
+            let by = by.map(|s| self.ent(s.id).map_or_else(|| gone(s), Who::of));
             match work_hooks::game_event(&e.event.name(), e.pos, by, r) {
                 Some(radius) => r = radius.clamp(0, MAX_RADIUS),
                 None => return,

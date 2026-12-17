@@ -312,6 +312,10 @@ impl LootEnv for Cx<'_, '_> {
 
     fn context_function(&mut self, kind: &str, f: &Value, s: &mut ItemStack) -> bool {
         match kind {
+            "exploration_map" => {
+                let at = self.pos.map(|v| f64::from(v) + 0.5);
+                magnetite_entity::explore::draw(f, s, Some(at));
+            }
             "copy_state" | "copy_block_state" => copy_state(self.state, f, s),
             "copy_components" => copy_components(self, f, s),
             "set_components" => {

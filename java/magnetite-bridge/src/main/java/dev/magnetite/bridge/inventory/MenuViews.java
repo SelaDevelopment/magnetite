@@ -203,6 +203,12 @@ public final class MenuViews {
         return new State(window, token, code, title, mode, x, y, z, merchant, data, ints, strs);
     }
 
+    /** Returns whether a player looks into an ender chest block. */
+    static boolean showsEnderChest(int player) {
+        State s = state(player);
+        return s != null && s.window() != 0 && s.blockMode() == ENDER_CHEST;
+    }
+
     /** Returns the players that have the own menu of a container open. */
     static List<HumanEntity> viewersOf(MenuPlace place) {
         List<HumanEntity> out = new ArrayList<>();

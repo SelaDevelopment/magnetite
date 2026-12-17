@@ -5,6 +5,17 @@ use crate::util::{err, num};
 
 type R = Result<i32, CommandError>;
 
+// Update flags of block writes.
+const NEIGHBOURS: u32 = 1;
+const CLIENTS: u32 = 2;
+const STRICT: u32 = 816;
+
+// Whether a block fills its whole space.
+fn full_collision(state: u32) -> bool {
+    let cube = [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+    magnetite_data::blocks::collision_boxes(state) == cube
+}
+
 // Runs a closure with the server in a dimension.
 fn in_dim<T>(c: &mut Ctx, dim: &str, f: impl FnOnce(&mut Ctx) -> T) -> T {
     let here = c.server.current_dimension();
@@ -83,9 +94,10 @@ pub fn clone(c: &mut Ctx) -> R {
     if !has_chunks(c, &from_dim, a, b) || !has_chunks(c, &to_dim, dest, dmax) {
         return Err(err("argument.pos.unloaded"));
     }
-    let (copies, cleared) = in_dim(c, &from_dim, |c| {
-        let mut copies = Vec::new();
-        let mut cleared = Vec::new();
+    let strict = lits.contains(&"strict");
+    let (full, with_data, other, cleared) = in_dim(c, &from_dim, |c| {
+        let (mut full, mut with_data, mut other) = (Vec::new(), Vec::new(), Vec::new());
+        let mut cleared = std::collections::VecDeque::new();
         for z in min[2]..=max[2] {
             for y in min[1]..=max[1] {
                 for x in min[0]..=max[0] {
@@ -106,33 +118,61 @@ pub fn clone(c: &mut Ctx) -> R {
                             y - min[1] + dest[1],
                             z - min[2] + dest[2],
                         ];
-                        // Block entities are copied with their data.
-                        copies.push((dp, state, c.server.block_entity_nbt(sp)));
-                        cleared.push(sp);
+                        // Full blocks go first so the others find their support.
+                        if let Some(tag) = c.server.block_entity_nbt(sp) {
+                            with_data.push((dp, state, Some(tag)));
+                            cleared.push_back(sp);
+                        } else if magnetite_data::blocks::is_solid_render(state)
+                            || full_collision(state)
+                        {
+                            full.push((dp, state, None));
+                            cleared.push_back(sp);
+                        } else {
+                            other.push((dp, state, None));
+                            cleared.push_front(sp);
+                        }
                     }
                 }
             }
         }
-        (copies, cleared)
+        (full, with_data, other, cleared)
+    });
+    let quiet = CLIENTS | STRICT;
+    let write = if strict { quiet } else { CLIENTS };
+    let barrier = magnetite_data::blocks::default_state("minecraft:barrier").unwrap_or(0);
+    let olds: Vec<u32> = in_dim(c, &to_dim, |c| {
+        let all = full.iter().chain(&with_data).chain(&other);
+        all.map(|(p, ..)| c.server.block(*p).unwrap_or(0)).collect()
     });
     if moving {
         in_dim(c, &from_dim, |c| {
-            for p in cleared {
-                c.server.set_block(p, 0);
+            for p in &cleared {
+                c.server.write_block(*p, barrier, quiet);
+            }
+            let clear = if strict { quiet } else { CLIENTS | NEIGHBOURS };
+            for p in &cleared {
+                c.server.write_block(*p, 0, clear);
             }
         });
     }
-    let barrier = magnetite_data::blocks::default_state("minecraft:barrier");
     let count = in_dim(c, &to_dim, |c| {
+        let copies: Vec<_> = full.iter().chain(&with_data).chain(&other).collect();
+        for (p, ..) in copies.iter().rev() {
+            c.server.write_block(*p, barrier, quiet);
+        }
         let mut count = 0;
-        for (p, s, be) in copies {
-            c.server.set_block(p, s);
-            // Vanilla puts a barrier down first.
-            if crate::util::in_world(&to_dim, p[1]) && Some(s) != barrier {
-                count += 1;
+        for (p, state, _) in &copies {
+            count += i32::from(c.server.write_block(*p, *state, write));
+        }
+        for (p, state, tag) in &with_data {
+            if let Some(tag) = tag {
+                crate::vanilla::apply_block_nbt(&mut *c.server, *p, tag);
             }
-            if let Some(tag) = be {
-                crate::vanilla::apply_block_nbt(&mut *c.server, p, &tag);
+            c.server.write_block(*p, *state, write);
+        }
+        if !strict {
+            for ((p, ..), old) in copies.iter().zip(&olds).rev() {
+                c.server.block_placed(*p, *old);
             }
         }
         count

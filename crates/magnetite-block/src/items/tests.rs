@@ -38,6 +38,7 @@ fn ctx(item: ItemStack, face: Dir) -> UseContext {
         hand: 0,
         item,
         creative: false,
+        may_build: true,
         sneaking: false,
         face,
         hit: [0.5, 1.0, 0.5],
@@ -45,6 +46,7 @@ fn ctx(item: ItemStack, face: Dir) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 2.6, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

@@ -167,6 +167,8 @@ pub struct UseContext {
     pub item: ItemStack,
     /// Creative mode.
     pub creative: bool,
+    /// False in adventure mode.
+    pub may_build: bool,
     pub sneaking: bool,
     /// Clicked face.
     pub face: Dir,
@@ -180,6 +182,8 @@ pub struct UseContext {
     pub pitch: f32,
     /// Eye position.
     pub eye: [f64; 3],
+    /// Block interaction range.
+    pub reach: f64,
     /// Work for the game.
     pub actions: Vec<UseAction>,
 }

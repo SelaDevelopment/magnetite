@@ -693,7 +693,7 @@ fn biome_search_spirals_like_vanilla_and_spawn_settings_reach_spawning() {
     assert_eq!(s.game.mob_spawn.plugin.limit(0), Some(0));
     assert_eq!(s.game.mob_spawn.plugin.ticks(1), 20);
     assert!(!s.game.mob_spawn.plugin.allows(true) && s.game.mob_spawn.plugin.allows(false));
-    assert_eq!(s.game.mob_spawn.cap(0), 0, "a zero limit stops monsters");
+    assert_eq!(s.game.mob_spawn.limit(0), 0, "a zero limit stops monsters");
 }
 
 #[test]

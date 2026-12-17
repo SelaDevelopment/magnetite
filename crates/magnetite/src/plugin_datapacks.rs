@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use crate::host::GameHost;
+use magnetite_command::datapack::{PackChoice, missing_features, plugin_packs, read_meta};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use serde_json::Value;
 use std::path::Path;
@@ -18,6 +19,7 @@ mod source {
     pub const BUILT_IN: i32 = 1;
     pub const FEATURE: i32 = 2;
     pub const WORLD: i32 = 3;
+    pub const PLUGIN: i32 = 5;
 }
 
 /// Pack compatibility in the order of the Paper Datapack Compatibility enum.
@@ -122,7 +124,7 @@ fn declared_formats(pack: &Value) -> Option<((i32, i32), (i32, i32))> {
 }
 
 /// Compatibility of a pack.mcmeta with this version. Unknown counts as too new.
-fn compatibility(meta: Option<&Value>) -> i32 {
+pub(crate) fn compatibility(meta: Option<&Value>) -> i32 {
     let Some((min, max)) = meta.and_then(|m| m.get("pack")).and_then(declared_formats) else {
         return compat::TOO_NEW;
     };
@@ -135,7 +137,7 @@ fn compatibility(meta: Option<&Value>) -> i32 {
     }
 }
 
-/// Ids of the packs in the datapacks folder.
+/// Ids of the packs of plugins and the datapacks folder.
 fn scan_ids(dir: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -153,7 +155,16 @@ fn scan_ids(dir: &Path) -> Vec<String> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    names.into_iter().map(|n| format!("file/{n}")).collect()
+    let plugins = plugin_packs(dir);
+    let ids = |first: bool| {
+        let packs = plugins.packs.iter().filter(move |p| p.first == first);
+        packs.map(|p| p.pack.id.clone())
+    };
+    let mut out: Vec<String> = ids(true).collect();
+    out.extend(names.into_iter().map(|n| format!("file/{n}")));
+    out.extend(ids(false));
+    out.retain(|id| !plugins.hidden.contains(id));
+    out
 }
 
 // Packs of the folder the repository knows.
@@ -174,10 +185,17 @@ fn enabled(g: &Game) -> Vec<String> {
     }
     let all = available(g);
     let mut out = vec![VANILLA.to_owned()];
-    match &cmd.packs_enabled {
-        Some(list) => out.extend(list.iter().filter(|id| all.contains(id)).cloned()),
-        None => out.extend(all),
+    match &cmd.pack_choice {
+        Some(choice) => out.extend(choice.order(&all)),
+        None => out.extend(all.iter().cloned()),
     }
+    let dir = g.store.root.join("datapacks");
+    for p in plugin_packs(&dir).packs {
+        if p.pack.always && all.contains(&p.pack.id) && !out.contains(&p.pack.id) {
+            out.push(p.pack.id);
+        }
+    }
+    out.retain(|id| read_meta(&dir, id).is_none_or(|m| missing_features(&m).is_empty()));
     out
 }
 
@@ -201,8 +219,15 @@ fn write_pack(g: &Game, id: &str, on: bool, w: &mut WireWriter) {
             .int(1)
             .str(&format!("minecraft:{id}"));
     } else {
-        let meta = magnetite_command::datapack::read_meta(&g.store.root.join("datapacks"), id);
+        let dir = g.store.root.join("datapacks");
+        let meta = read_meta(&dir, id);
         let name = id.strip_prefix("file/").unwrap_or(id);
+        let ours = plugin_packs(&dir).packs.into_iter();
+        let ours = ours.map(|p| (p.pack, p.title)).find(|(p, _)| p.id == id);
+        let title = match &ours {
+            Some((_, title)) => title.clone(),
+            None => serde_json::json!({ "text": name }).to_string(),
+        };
         let description = meta
             .as_ref()
             .and_then(|m| m.pointer("/pack/description"))
@@ -214,10 +239,11 @@ fn write_pack(g: &Game, id: &str, on: bool, w: &mut WireWriter) {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default();
-        w.str(&serde_json::json!({ "text": name }).to_string())
+        let from = ours.as_ref().map_or(source::WORLD, |_| source::PLUGIN);
+        w.str(&title)
             .str(&description.to_string())
-            .int(source::WORLD)
-            .int(0)
+            .int(from)
+            .int(i32::from(ours.is_some_and(|(p, _)| p.always)))
             .int(compatibility(meta.as_ref()))
             .int(features.len() as i32);
         for f in features {
@@ -297,8 +323,9 @@ fn set_enabled(g: &mut Game, id: &str, want: bool) -> Result<bool, i32> {
     } else {
         list.retain(|x| x != id);
     }
+    let known = available(g);
     let cmd = &mut g.world.cmd;
-    cmd.packs_enabled = Some(list);
+    cmd.pack_choice = Some(PackChoice::new(list, &known));
     cmd.dirty = true;
     // The packs load again on the next tick.
     cmd.loaded = false;
@@ -362,7 +389,7 @@ mod tests {
         std::fs::write(
             dir.join("pack.mcmeta"),
             format!(
-                r#"{{"pack":{{"description":{{"text":"Demo"}},"min_format":{g},"max_format":{g}}},"features":{{"enabled":["minecraft:trade_rebalance"]}}}}"#,
+                r#"{{"pack":{{"description":{{"text":"Demo"}},"min_format":{g},"max_format":{g}}},"features":{{"enabled":["minecraft:vanilla"]}}}}"#,
                 g = GAME_FORMAT.0
             ),
         )
@@ -391,17 +418,16 @@ mod tests {
         r.int();
         assert_eq!(r.int(), Some(compat::COMPATIBLE));
         assert_eq!(r.int(), Some(1));
-        assert_eq!(r.str(), Some("minecraft:trade_rebalance"));
+        assert_eq!(r.str(), Some("minecraft:vanilla"));
         // A fresh world enables every pack it finds.
         assert_eq!(r.int(), Some(1));
         let off = call(sub::SET_ENABLED, &|w| {
             w.str("file/demo").int(0);
         });
         assert_eq!(WireReader::new(&off).int(), Some(1));
-        assert_eq!(
-            s.game.world.cmd.packs_enabled.as_deref(),
-            Some(&[][..] as &[String])
-        );
+        let choice = s.game.world.cmd.pack_choice.clone().expect("a choice");
+        assert!(choice.on.is_empty());
+        assert_eq!(choice.off, Some(vec!["file/demo".to_owned()]));
         let out = call(sub::LIST, &|_| {});
         let mut r = WireReader::new(&out);
         let n = r.int().unwrap();

@@ -3,6 +3,7 @@
 use crate::game::Game;
 use crate::host::GameHost;
 use crate::plugin_events::{item, parse_item};
+use crate::server_settings::Running;
 use crate::survival::SpawnPoint;
 use magnetite_command::rules::{RULES, Value as RuleValue, index_of};
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -36,6 +37,10 @@ pub(crate) mod sub {
     pub const RESPAWN_SPOT: i32 = 22;
     pub const BOARD: i32 = 23;
     pub const LOOT_RULES: i32 = 24;
+    pub const RUNNING: i32 = 25;
+    pub const MOTD: i32 = 26;
+    pub const SOFTWARE: i32 = 27;
+    pub const BOOTSTRAP: i32 = 28;
 }
 
 /// Server settings of a settings write.
@@ -78,6 +83,9 @@ pub(crate) mod tick {
 pub(crate) struct ServerOps {
     ticks: Vec<(i32, i64)>,
     settings: Vec<(i32, i32)>,
+    motd: Option<String>,
+    /// The server state as the main window last had it.
+    running: Running,
     resources: bool,
     /// Advancements plugins loaded without a data pack.
     advancements: BTreeMap<String, serde_json::Value>,
@@ -90,7 +98,33 @@ pub(crate) struct ServerOps {
 impl ServerOps {
     /// True when changes wait for the main window.
     pub(crate) fn waits(&self) -> bool {
-        !self.ticks.is_empty() || !self.settings.is_empty() || self.resources
+        !self.ticks.is_empty() || !self.settings.is_empty() || self.motd.is_some() || self.resources
+    }
+
+    /// Queues a setting for the main window.
+    pub(crate) fn queue_setting(&mut self, setting: i32, value: i32) {
+        self.settings.push((setting, value));
+    }
+
+    /// Queues the server list message for the config.
+    pub(crate) fn queue_motd(&mut self, raw: String) {
+        self.motd = Some(raw);
+    }
+
+    /// The server state with the writes that still wait.
+    pub(crate) fn running(
+        &mut self,
+        live: Option<Running>,
+        note: impl Fn(&mut Running, i32, i32),
+    ) -> Running {
+        if let Some(live) = live {
+            self.running = live;
+        }
+        let mut now = self.running;
+        for &(setting, value) in &self.settings {
+            note(&mut now, setting, value);
+        }
+        now
     }
 }
 
@@ -172,29 +206,6 @@ fn sync_maps(
     Ok(())
 }
 
-// Makes an explorer map like Server createExplorerMap and writes it.
-fn explorer(
-    maps: &crate::maps::Maps,
-    destination: &str,
-    decoration: &str,
-    radius: i32,
-    at: [i32; 2],
-    w: &mut WireWriter,
-) {
-    let mut stack = magnetite_inventory::stack::make("minecraft:map", 1);
-    magnetite_entity::explore::mark(
-        &mut stack,
-        &serde_json::json!({
-            "destination": destination,
-            "decoration": decoration,
-            "zoom": 2,
-            "search_radius": radius,
-        }),
-    );
-    crate::maps::resolve_exploration(maps, &mut stack, [f64::from(at[0]), f64::from(at[1])]);
-    crate::plugin_events::item(w, &stack);
-}
-
 // Writes the bukkit data pack description once.
 fn ensure_pack(root: &std::path::Path) -> std::io::Result<()> {
     let meta = root.join("datapacks/bukkit/pack.mcmeta");
@@ -227,7 +238,10 @@ fn entry_json(registry: &str, key: &str) -> Option<serde_json::Value> {
     }
     if registry == "point_of_interest_type" {
         let poi = magnetite_data::poi::by_name(key)?;
-        return Some(serde_json::json!({ "max_tickets": poi.max_tickets }));
+        return Some(serde_json::json!({
+            "max_tickets": poi.max_tickets,
+            "states": poi.states,
+        }));
     }
     magnetite_data::facts::entry(registry, key)
         .or_else(|| magnetite_data::network::pack_json(&format!("minecraft:{registry}"), key))
@@ -268,7 +282,7 @@ impl GameHost {
                 self.lists.lock().reload();
                 return Ok(());
             }
-            _ => return Err(-1),
+            _ => return self.set_running(setting, value),
         }
         self.server_ops.lock().settings.push((setting, value));
         Ok(())
@@ -326,6 +340,10 @@ impl GameHost {
                 self.server_ops.lock().ticks.push((field, value));
             }
             sub::UPDATE_RESOURCES => self.server_ops.lock().resources = true,
+            sub::RUNNING => self.write_running(w),
+            sub::MOTD => self.set_server_motd(r)?,
+            sub::SOFTWARE => *self.software.lock() = text(r)?,
+            sub::BOOTSTRAP => self.bootstrap_data(r, w)?,
             sub::SETTINGS => {
                 let (setting, value) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
                 self.set_setting(setting, value)?;
@@ -359,42 +377,14 @@ impl GameHost {
                 w.int(i32::from(removed));
             }
             sub::MAP_EXPLORER => {
+                // A map of the place a structure search found.
                 let maps = self.map_store().ok_or(-2)?;
-                let x = r.int().ok_or(-1)?;
-                let z = r.int().ok_or(-1)?;
-                let by_type = r.int().ok_or(-1)? != 0;
-                let key = text(r)?;
+                let dim = self.world_dim(r.int().ok_or(-1)?).ok_or(-1)?;
+                let at = [r.int().ok_or(-1)?, r.int().ok_or(-1)?];
                 let decoration = text(r)?;
-                let radius = r.int().ok_or(-1)?;
-                let destination = if by_type {
-                    // Every structure of a structure type.
-                    let list: Vec<String> = magnetite_data::files::list("worldgen/structure/")
-                        .into_iter()
-                        .filter(|p| {
-                            magnetite_data::files::data_json(p)
-                                .is_some_and(|j| j["type"].as_str() == Some(key.as_str()))
-                        })
-                        .filter_map(|p| {
-                            let name = p
-                                .strip_prefix("worldgen/structure/")?
-                                .strip_suffix(".json")?;
-                            Some(format!("minecraft:{name}"))
-                        })
-                        .collect();
-                    if list.is_empty() {
-                        return Err(-1);
-                    }
-                    list.join(",")
-                } else {
-                    let name = key.strip_prefix("minecraft:").unwrap_or(&key);
-                    let tag = format!("tags/worldgen/structure/{name}.json");
-                    if magnetite_data::files::data_json(&tag).is_some() {
-                        format!("#{key}")
-                    } else {
-                        key
-                    }
-                };
-                explorer(&maps, &destination, &decoration, radius, [x, z], w);
+                let mut map = magnetite_inventory::stack::make("minecraft:filled_map", 1);
+                crate::maps::point_at(&maps, &mut map, dim, at, 2, decoration);
+                crate::plugin_events::item(w, &map);
             }
             sub::MAP_CREATE | sub::MAP_GET | sub::MAP_SET | sub::MAP_RENDER | sub::MAP_LINK => {
                 let maps = self.map_store().ok_or(-2)?;
@@ -693,17 +683,28 @@ impl Game {
 
     /// Applies the server writes plugins queued.
     pub(crate) fn apply_server_ops(&mut self) {
-        let (ticks, settings, resources) = {
+        let running = self.running();
+        let (ticks, settings, resources, motd) = {
             let mut ops = self.host.server_ops.lock();
-            if ops.ticks.is_empty() && ops.settings.is_empty() && !ops.resources {
+            ops.running = running;
+            if !ops.waits() {
+                drop(ops);
+                if !running.autosave {
+                    // Turning the save on again covers every world.
+                    self.host.ops.lock().level.unsaved.clear();
+                }
                 return;
             }
             (
                 std::mem::take(&mut ops.ticks),
                 std::mem::take(&mut ops.settings),
                 std::mem::take(&mut ops.resources),
+                ops.motd.take(),
             )
         };
+        if let Some(raw) = motd {
+            self.keep_motd(raw);
+        }
         for (setting, value) in settings {
             match setting {
                 setting::MAX_PLAYERS => self.config.max_players = value.max(0) as usize,
@@ -711,7 +712,8 @@ impl Game {
                     self.config.white_list = value != 0;
                     self.persist("white-list", if value != 0 { "true" } else { "false" });
                 }
-                _ => self.config.enforce_whitelist = value != 0,
+                setting::ENFORCE_WHITELIST => self.config.enforce_whitelist = value != 0,
+                _ => self.apply_setting(setting, value),
             }
             self.sync_live();
         }

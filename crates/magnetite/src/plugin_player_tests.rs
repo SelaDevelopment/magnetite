@@ -522,6 +522,9 @@ fn registry_entries_answer_with_their_vanilla_data() {
         entry("point_of_interest_type", "minecraft:meeting")["max_tickets"],
         32
     );
+    let bell = magnetite_block::state::default_of("minecraft:bell");
+    let states = &entry("point_of_interest_type", "minecraft:meeting")["states"];
+    assert!(states.as_array().is_some_and(|s| s.contains(&bell.into())));
     assert_eq!(entry("enchantment", "minecraft:sharpness")["max_level"], 5);
     assert!(entry("mob_effect", "minecraft:nothing").is_null());
 }

@@ -20,6 +20,8 @@ const STAND_POSE: i32 = 0;
 
 /// Ticks of sleep that count for skipping the night.
 const DEEP_SLEEP: i32 = 100;
+/// Where the count of a finished sleep starts over.
+const RESTED: i32 = 109;
 /// Sky darkening from which beds can be used.
 const DARK: i32 = 4;
 
@@ -342,10 +344,21 @@ pub(crate) fn wake(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     set_pose(e, STAND_POSE, None);
     if let Some(st) = state(e) {
         st.sleeping = None;
-        st.sleep_ticks = 0;
+        st.sleep_ticks = DEEP_SLEEP;
     }
     e.needs_sync = true;
     fx.push(Effect::Game(GameOp::LeaveBed { player: e.id, bed }));
+}
+
+/// Wakes a player without any rest.
+pub(crate) fn startle(e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    if state(e).is_none_or(|s| s.sleeping.is_none()) {
+        return;
+    }
+    wake(e, fx);
+    if let Some(st) = state(e).filter(|s| s.sleeping.is_none()) {
+        st.sleep_ticks = 0;
+    }
 }
 
 /// Sets the respawn point to a bed or anchor.
@@ -370,9 +383,16 @@ pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], cause: &
 /// Counts sleep time.
 pub(crate) fn tick(e: &mut GameEntity) {
     let id = e.id;
-    if let Some(st) = state(e)
-        && st.sleeping.is_some()
-    {
+    let Some(st) = state(e) else {
+        return;
+    };
+    if st.sleeping.is_none() {
+        // The last sleep fades for half a second.
+        st.sleep_ticks = match st.sleep_ticks {
+            t @ 1..RESTED => t + 1,
+            _ => 0,
+        };
+    } else {
         let before = st.sleep_ticks;
         st.sleep_ticks = before.saturating_add(1).min(DEEP_SLEEP);
         // A player plugins keep awake never counts as fast asleep.
@@ -411,6 +431,7 @@ pub(crate) fn global_tick(game: &mut Game) {
     let dark = is_dark(info.dim, info.sky_darken);
     let mut status = SleepStatus::default();
     let mut deep = 0;
+    let mut ignored = [0, 0];
     for &id in &ids {
         let Some(e) = game.entities.get_mut(id) else {
             continue;
@@ -418,6 +439,7 @@ pub(crate) fn global_tick(game: &mut Game) {
         let Some(p) = e.player() else { continue };
         let spectator = p.game_mode == GameMode::Spectator;
         let (bed, ticks) = (p.survival.sleeping, p.survival.sleep_ticks);
+        let left_out = p.plugin.sleep_ignored;
         let in_bed = bed.is_some_and(|b| {
             let s = game.bs(b);
             is_bed(s) && BedRule::of(info.dim, s).sleep.holds(dark)
@@ -433,6 +455,17 @@ pub(crate) fn global_tick(game: &mut Game) {
             status.sleeping += 1;
             deep += usize::from(ticks >= DEEP_SLEEP);
         }
+        if left_out {
+            ignored[0] += usize::from(!in_bed);
+            ignored[1] += usize::from(!in_bed || ticks < DEEP_SLEEP);
+        }
+    }
+    // Players plugins leave out count once somebody really sleeps.
+    if status.sleeping > 0 {
+        status.sleeping += ignored[0];
+    }
+    if deep > 0 {
+        deep += ignored[1];
     }
     let percent = rules::sleep_percent();
     let old = std::mem::replace(&mut game.dims.cur.sleepers, status);
@@ -572,14 +605,38 @@ impl Game {
                     f64::from(bed[0]) + 0.5 - at.x,
                     f64::from(bed[2]) + 0.5 - at.z,
                 );
+                let looked = e.yaw;
                 e.yaw = mth::wrap_degrees((dz.atan2(dx) * 57.2957763671875 - 90.0) as f32);
                 e.head_yaw = e.yaw;
                 e.pitch = 0.0;
                 teleport(e, [at.x, at.y, at.z]);
+                let yaw = e.yaw;
+                self.left_bed(id, at, looked, yaw);
             }
         } else if let Some(e) = self.entities.get_mut(id).filter(|e| !e.dead) {
             let at = [e.pos.x, e.pos.y, e.pos.z];
             teleport(e, at);
+        }
+    }
+
+    // Plugins hear about the turn a player makes beside the bed.
+    fn left_bed(&mut self, id: i32, at: Vec3, looked: f32, yaw: f32) {
+        let cause = crate::plugin_events::cause::EXIT_BED;
+        let spot = |yaw: f32| [at.x, at.y, at.z, f64::from(yaw), 0.0];
+        if looked == yaw || !self.views.contains_key(&id) {
+            return;
+        }
+        let dim = self.dim_of(id);
+        let (from, to) = ((dim, spot(looked)), (dim, spot(yaw)));
+        let (d, p) = crate::plugin_events::teleport(id, cause, from, to).unwrap_or(from);
+        if (d, p) == to {
+            return;
+        }
+        let (pos, rot) = ([p[0], p[1], p[2]], [p[3] as f32, p[4] as f32]);
+        if d == dim {
+            self.move_entity(id, pos, Some(rot));
+        } else {
+            self.teleport_dimension(id, crate::dimension::name(d), pos, Some(rot));
         }
     }
 

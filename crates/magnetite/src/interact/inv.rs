@@ -80,7 +80,7 @@ pub(super) fn drop_selected(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     if !throw(ctx, dropped, true) {
         return;
     }
-    super::using::stop(ctx.player);
+    super::using::stop(ctx.player, &mut ctx.out.effects);
     crate::stats::item(ctx.player, crate::stats::Kind::Dropped, kind, take);
     crate::stats::custom(ctx.player, "minecraft:drop", 1);
     super::place::swing_default(ctx);
@@ -103,7 +103,7 @@ pub(super) fn swap_hands(ctx: &mut PlayerCtx<'_, '_, '_>) {
     };
     set_slot(ctx.player, OFFHAND, to_off);
     set_slot(ctx.player, m.selected, to_main);
-    super::using::stop(ctx.player);
+    super::using::stop(ctx.player, &mut ctx.out.effects);
 }
 
 fn enchanted(s: &ItemStack) -> bool {

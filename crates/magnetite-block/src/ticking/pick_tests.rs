@@ -98,6 +98,7 @@ fn ears() -> Ears {
 
 fn hand(item: ItemStack) -> UseContext {
     UseContext {
+        may_build: true,
         player: 7,
         hand: 0,
         item,
@@ -109,6 +110,7 @@ fn hand(item: ItemStack) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 2.6, 2.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

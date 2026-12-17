@@ -4,8 +4,6 @@ use super::nav;
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::physics::{Shaper, clip_blocks_for};
-use magnetite_data::entity_data::entity;
-use magnetite_protocol::types::MetaValue;
 
 const STANDING: i32 = 0;
 const LONG_JUMPING: i32 = 6;
@@ -90,8 +88,7 @@ impl<P> Entity<P> {
             return;
         }
         self.breeze().pose = pose;
-        self.meta
-            .set(entity::DATA_POSE.index, MetaValue::Pose(pose));
+        self.take_pose(pose);
     }
 
     fn firing_y(&self) -> f64 {
@@ -620,7 +617,13 @@ fn snap_to_surface(level: &impl Level, p: Vec3, s: &Shaper) -> Option<[i32; 3]> 
 }
 
 // Vanilla LongJumpUtil calculateJumpVectorForAngle without the collision check.
-fn jump_for_angle(from: Vec3, target: Vec3, max: f32, angle: i32, g: f64) -> Option<Vec3> {
+pub(super) fn jump_for_angle(
+    from: Vec3,
+    target: Vec3,
+    max: f32,
+    angle: i32,
+    g: f64,
+) -> Option<Vec3> {
     let plane = Vec3::new(target.x - from.x, 0.0, target.z - from.z).normalize() * 0.5;
     let aim = target - plane;
     let d = aim - from;

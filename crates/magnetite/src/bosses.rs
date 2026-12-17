@@ -1,12 +1,19 @@
 // World side of the ender dragon and the wither.
 
 use crate::game::Game;
+use magnetite_block::items::stack::in_tag;
 use magnetite_entity::entity_events::{Who, listening_target, reason, target_who};
-use magnetite_entity::{Aabb, GameOp, Vec3, mth};
+use magnetite_entity::gameevent::{Emission, GameEvent, Source};
+use magnetite_entity::mob::BossBar;
+use magnetite_entity::mob::feud::Call;
+use magnetite_entity::{Aabb, DamageSource, GameOp, Vec3, mth};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
 use magnetite_text::Component;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
+
+/// The level event of a wither that breaks blocks.
+const WITHER_BREAK: i32 = 1022;
 
 /// The block a broken block leaves.
 pub(crate) fn fluid_left(state: u32) -> u32 {
@@ -40,7 +47,7 @@ impl Game {
             }
             GameOp::Singe { id } => self.singe(id),
             GameOp::GlobalEvent { event, pos } => self.global_level_event(event, pos),
-            GameOp::PlaceSnow(p) => self.place_snow(p),
+            GameOp::PlaceSnow { pos, by } => self.place_snow(pos, by),
             GameOp::JoinOwner(pet) => self.join_owner(pet),
             GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
             GameOp::PearlLanded { pearl, owner, to } => self.pearl_landed(pearl, owner, to),
@@ -72,7 +79,28 @@ impl Game {
             GameOp::ElderCurse { mob } => self.elder_curse(mob),
             GameOp::Wololo { sheep } => self.wololo(sheep),
             GameOp::RaidLeader { mob } => self.raids.lead(mob),
+            GameOp::Rally { mob, target, angry } => {
+                self.retarget(mob, target, reason::FOLLOW_LEADER);
+                if angry && let Some(e) = self.entities.get_mut(mob) {
+                    e.raise_weapon();
+                }
+            }
+            GameOp::JoinRaid { mob, leader } => crate::raids::enlist(self, mob, leader),
+            GameOp::FollowPatrol { mob, to } => {
+                if let Some(e) = self.entities.get_mut(mob) {
+                    e.set_patrol_target(to);
+                }
+            }
             GameOp::UniversalAnger { mob } => self.universal_anger(mob),
+            GameOp::Feud { mob, call } => self.feud_call(mob, call),
+            GameOp::HuntHoglin { piglin, hoglin } => self.hunt_hoglin(piglin, hoglin),
+            GameOp::Robbery { player, seen } => self.robbery(player, seen),
+            GameOp::Shove { by, area, step } => self.shove(by, &area, step),
+            GameOp::Unframe { map, frame, block } => {
+                if let Some(m) = self.maps.lock().get(map) {
+                    m.unframe(frame, block);
+                }
+            }
             GameOp::PlayerDied { uuid, pos } => self.forgive_dead_player(uuid, pos),
             GameOp::GeyserLift {
                 target,
@@ -133,6 +161,7 @@ impl Game {
             GameOp::MobWork(w) => crate::mob_gear::mob_work(self, w),
             GameOp::Convert { mob, how } => self.convert_mob(mob, how),
             GameOp::Grief(g) => self.grief(g),
+            GameOp::Herd(op) => self.herd(op),
         }
     }
 
@@ -144,6 +173,9 @@ impl Game {
         let Some(m) = self.ent(mob).filter(|m| m.is_alive()) else {
             return;
         };
+        if m.mob().is_some_and(|x| x.x.target == Some(target)) {
+            return;
+        }
         let next = if listening_target() {
             match target_who(Who::of(m), Some(Who::of(t)), why) {
                 Some(next) => next,
@@ -201,6 +233,61 @@ impl Game {
         }
     }
 
+    // Nobody is called to a hoglin that must not be hunted.
+    fn feud_call(&mut self, mob: i32, call: Call) {
+        if let Call::Attack(target) = call
+            && let Some(h) = self.ent(target)
+            && h.kind.name == "minecraft:hoglin"
+            && !h.huntable()
+        {
+            return;
+        }
+        if let Some(m) = self.entities.get_mut(mob).filter(|m| m.is_alive()) {
+            m.hear(call);
+        }
+    }
+
+    // Piglins hunt together when none of them hunted lately.
+    fn hunt_hoglin(&mut self, piglin: i32, hoglin: i32) {
+        if !self
+            .ent(hoglin)
+            .is_some_and(|h| h.huntable() && h.is_alive())
+        {
+            return;
+        }
+        let Some(party) = self.ent(piglin).map(|p| p.hunting_party()) else {
+            return;
+        };
+        let tired = |id: &i32| self.ent(*id).is_some_and(|p| p.rests_from_hunting());
+        if party.iter().any(tired) {
+            return;
+        }
+        self.feud_call(piglin, Call::Hunt(hoglin));
+        for other in party {
+            self.feud_call(other, Call::Attack(hoglin));
+            self.feud_call(other, Call::Rest);
+        }
+    }
+
+    // Piglins around a player mind what it does to their gold.
+    fn robbery(&mut self, player: i32, seen: bool) {
+        let Some(area) = self
+            .ent(player)
+            .filter(|p| p.is_player())
+            .map(|p| p.bbox().inflate(16.0, 16.0, 16.0))
+        else {
+            return;
+        };
+        for id in self.ids_in(&area) {
+            let near = |m: &&mut crate::game::GameEntity| {
+                m.kind.name == "minecraft:piglin" && m.bbox().intersects(&area)
+            };
+            if let Some(m) = self.entities.get_mut(id).filter(near) {
+                m.hear(Call::Robbed { player, seen });
+            }
+        }
+    }
+
     // Neutral mobs around a dead player calm down when the rule says so.
     fn forgive_dead_player(&mut self, uuid: uuid::Uuid, pos: Vec3) {
         let rule = magnetite_command::rules::id::FORGIVE_DEAD_PLAYERS;
@@ -255,19 +342,18 @@ impl Game {
         });
     }
 
-    fn place_snow(&mut self, p: [i32; 3]) {
+    fn place_snow(&mut self, p: [i32; 3], by: i32) {
         if !self.world_info().rules.is_none_or(|r| r.mob_griefing) {
             return;
         }
         let snow = magnetite_block::state::default_of("minecraft:snow");
-        let below = self.bs([p[0], p[1] - 1, p[2]]);
-        if magnetite_data::blocks::is_air_state(self.bs(p))
-            && magnetite_data::blocks::is_solid(below)
-            && magnetite_data::blocks::fluid(below) == magnetite_data::blocks::Fluid::None
-        {
-            self.with_level(|level| {
-                magnetite_block::set_block(level, p, snow, magnetite_block::flags::ALL);
-            });
+        let fits = magnetite_data::blocks::is_air_state(self.bs(p))
+            && self.with_level(|l| magnetite_block::behaviour(snow).can_survive(l, snow, p));
+        if fits && self.form_block(by, p, snow) {
+            let at = p.map(|v| f64::from(v) + 0.5);
+            self.queue_game_event(
+                Emission::new(GameEvent::BlockPlace, at).by(Some(Source::by_id(by))),
+            );
         }
     }
 
@@ -300,6 +386,7 @@ impl Game {
         }
         let who = self.changer(by);
         let tag = immune_ids(immune);
+        let mut broke = false;
         let (x0, x1) = (mth::floor(area.min.x), mth::floor(area.max.x));
         let (y0, y1) = (mth::floor(area.min.y), mth::floor(area.max.y));
         let (z0, z1) = (mth::floor(area.min.z), mth::floor(area.max.z));
@@ -315,7 +402,7 @@ impl Game {
                         let id = magnetite_data::registries::BLOCK
                             .id(info.name)
                             .map_or(-1, |i| i as i32);
-                        if info.name == "minecraft:air" || tag.contains(&id) {
+                        if magnetite_data::blocks::is_air_state(s) || tag.contains(&id) {
                             continue;
                         }
                         let p = [x, y, z];
@@ -325,16 +412,46 @@ impl Game {
                             continue;
                         }
                         magnetite_block::destroy_block_by(level, p, drops, by, 512);
+                        broke = true;
                     }
                 }
             }
         });
+        let wither = by.and_then(|id| self.ent(id));
+        if let Some(e) = wither.filter(|e| broke && e.kind.name == "minecraft:wither")
+            && !e.is_silent()
+        {
+            let pos = [e.pos.x, e.pos.y, e.pos.z].map(mth::floor);
+            self.game_op(GameOp::LevelEvent {
+                event: WITHER_BREAK,
+                pos,
+                data: 0,
+            });
+        }
     }
 }
 
-/// What the players got of the boss bar of one wither.
+/// True when a wither shrugs off a hit by its own kind.
+pub(crate) fn wither_spared(game: &Game, target: i32, src: &DamageSource) -> bool {
+    let kind = |id: i32| game.entities.published(id).map(|p| p.read().kind);
+    let wither =
+        |k: u32| magnetite_data::entities::by_id(k).map(|k| k.name) == Some("minecraft:wither");
+    if !kind(target).is_some_and(wither) {
+        return false;
+    }
+    src.attacker.and_then(kind).is_some_and(|k| {
+        wither(k)
+            || in_tag(
+                "minecraft:entity_type",
+                "minecraft:wither_friends",
+                k as i32,
+            )
+    })
+}
+
+/// What the players got of one boss bar.
 #[derive(Default)]
-struct Sent {
+pub(crate) struct Sent {
     // Players that have the bar now.
     shown: BTreeSet<i32>,
     look: Option<(Component, f32, i32, i32, u8)>,
@@ -431,6 +548,11 @@ pub(crate) fn sync_wither(game: &mut Game, id: i32) {
         }
         sent.named = Some(name);
     }
+    show(&game.views, b, sent);
+}
+
+/// Tells players what changed on a boss bar since the last look.
+pub(crate) fn show(views: &HashMap<i32, crate::view::View>, b: &BossBar, sent: &mut Sent) {
     let want: BTreeSet<i32> = if b.visible {
         b.players.clone()
     } else {
@@ -438,7 +560,7 @@ pub(crate) fn sync_wither(game: &mut Game, id: i32) {
     };
     let look = (b.name.clone(), b.progress, b.color, b.overlay, b.flags);
     let send = |p: i32, op: BossEventOp| {
-        if let Some(v) = game.views.get(&p) {
+        if let Some(v) = views.get(&p) {
             v.link.send(&BossEvent { id: b.id, op });
         }
     };

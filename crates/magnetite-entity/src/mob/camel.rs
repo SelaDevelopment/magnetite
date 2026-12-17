@@ -98,8 +98,7 @@ impl<P> Entity<P> {
     fn sit_down(&mut self, now: i64, fx: &mut Vec<Effect>) {
         if !self.camel_sitting() {
             self.camel_sound("sit", fx);
-            self.meta
-                .set(entity::DATA_POSE.index, MetaValue::Pose(SITTING));
+            self.take_pose(SITTING);
             self.game_event(crate::gameevent::GameEvent::EntityAction, fx);
             self.set_pose_tick(-now);
         }
@@ -108,16 +107,14 @@ impl<P> Entity<P> {
     fn stand_up(&mut self, now: i64, fx: &mut Vec<Effect>) {
         if self.camel_sitting() {
             self.camel_sound("stand", fx);
-            self.meta
-                .set(entity::DATA_POSE.index, MetaValue::Pose(STANDING));
+            self.take_pose(STANDING);
             self.game_event(crate::gameevent::GameEvent::EntityAction, fx);
             self.set_pose_tick(now);
         }
     }
 
     fn stand_up_instantly(&mut self, now: i64, fx: &mut Vec<Effect>) {
-        self.meta
-            .set(entity::DATA_POSE.index, MetaValue::Pose(STANDING));
+        self.take_pose(STANDING);
         self.game_event(crate::gameevent::GameEvent::EntityAction, fx);
         self.set_pose_tick((now - STAND_TICKS - 1).max(0));
     }

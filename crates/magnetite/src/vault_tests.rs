@@ -55,6 +55,7 @@ fn shared(g: &mut Game, at: [i32; 3], key: &str) -> Option<Tag> {
 
 fn use_key(g: &mut Game, player: i32, at: [i32; 3], item: ItemStack) -> (UseResult, i32) {
     let mut ctx = UseContext {
+        may_build: true,
         player,
         hand: 0,
         item,
@@ -66,6 +67,7 @@ fn use_key(g: &mut Game, player: i32, at: [i32; 3], item: ItemStack) -> (UseResu
         yaw: 0.0,
         pitch: 0.0,
         eye: at.map(f64::from),
+        reach: 4.5,
         actions: Vec::new(),
     };
     let used = g.with_level(|l| {

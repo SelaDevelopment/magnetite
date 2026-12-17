@@ -1,10 +1,11 @@
 // Firework rockets.
 
 use crate::Gone;
-use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity};
 use crate::ext::{Ext, make};
+use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3};
-use crate::physics::clip_box;
+use crate::physics::clip_entering;
 use crate::sound::{AMBIENT, sound_packet};
 use magnetite_data::entities;
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue};
@@ -114,77 +115,54 @@ impl<P> Entity<P> {
         let (owner, by_player) = self
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
-        let mut hit: Option<bool> = None;
+        // Where it hit and whether that was an entity.
+        let mut hit: Option<(Vec3, bool)> = None;
         if let Some(target) = d.attached {
-            if let Some(p) = view.player(target) {
-                self.pos = p.pos;
-            } else {
+            let Some(p) = view.player(target) else {
                 self.remove(Gone::Despawn, fx);
                 return;
-            }
-        } else {
-            if !d.shot_at_angle {
-                let h = if self.horizontal_collision { 1.0 } else { 1.15 };
-                self.vel = self.vel.multiply(h, 1.0, h) + Vec3::new(0.0, 0.04, 0.0);
-            }
-            let movement = self.vel;
-            let to = self.pos + movement;
-            let block = self.clip(view, self.pos, to);
-            let mut near = Vec::new();
-            let area = Aabb::new(
-                Vec3::new(
-                    self.pos.x.min(to.x),
-                    self.pos.y.min(to.y),
-                    self.pos.z.min(to.z),
-                ),
-                Vec3::new(
-                    self.pos.x.max(to.x),
-                    self.pos.y.max(to.y),
-                    self.pos.z.max(to.z),
-                ),
-            )
-            .inflate(1.0, 1.0, 1.0);
-            view.entities_near(&area, &mut near);
-            let mut struck: Option<(f64, crate::entity::NearEntity)> = None;
-            let grace = d.life < 5;
-            for n in near {
-                if n.id == self.id
-                    || !n.alive
-                    || crate::fireball::skips(view, owner.filter(|_| grace), &n)
-                {
-                    continue;
-                }
-                if !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
-                    continue;
-                }
-                let b = n.bbox().inflate(0.3, 0.3, 0.3);
-                if let Some(t) = clip_box(self.pos, to, &b)
-                    && struck.as_ref().is_none_or(|(c, _)| t < *c)
-                {
-                    struck = Some((t, n));
-                }
-            }
-            let from = self.pos;
-            self.move_self(view, movement, 0.0, false);
+            };
+            // A teleport is no flight.
+            let flown = p.pos - self.pos;
+            self.vel = if flown.length_sqr() > 100.0 {
+                Vec3::ZERO
+            } else {
+                flown
+            };
+            self.pos = p.pos;
+        } else if !d.shot_at_angle {
+            let h = if self.horizontal_collision { 1.0 } else { 1.15 };
+            self.vel = self.vel.multiply(h, 1.0, h) + Vec3::new(0.0, 0.04, 0.0);
+        }
+        let (from, movement) = (self.pos, self.vel);
+        let to = from + movement;
+        let (block, struck) = self.rocket_hit(
+            view,
+            to,
+            owner.filter(|_| d.attached.is_some() || d.life < 5),
+        );
+        if d.attached.is_none() {
+            let (_, landed) = self.move_self(view, movement, 0.0, false);
+            self.touch_events(view, landed, fx);
             self.vel = movement;
             self.needs_sync = true;
-            // A cancelled hit is ignored and the rocket flies on.
-            let cancelled = match (&block, &struck) {
-                (_, Some((_, n))) => crate::projectile_hooks::hit(self, Some(n.id), || None),
-                (Some(_), None) => crate::projectile_hooks::hit(self, None, || {
-                    crate::projectile_hooks::block_hit(view, from, to)
-                }),
-                _ => false,
-            };
-            match (block, struck) {
-                _ if cancelled => {}
-                (_, Some((_, n))) => {
-                    self.redirect_hit(&n, fx);
-                    hit = Some(true);
-                }
-                (Some(_), None) => hit = Some(false),
-                _ => {}
+        }
+        // A cancelled hit is ignored and the rocket flies on.
+        let cancelled = match (block, &struck) {
+            (_, Some((_, n))) => crate::projectile_hooks::hit(self, Some(n.id), || None),
+            (Some(_), None) => crate::projectile_hooks::hit(self, None, || {
+                crate::projectile_hooks::block_hit(view, from, to)
+            }),
+            _ => false,
+        };
+        match (block, struck) {
+            _ if cancelled => {}
+            (_, Some((t, n))) => {
+                self.redirect_hit(&n, fx);
+                hit = Some((from + movement * t, true));
             }
+            (Some(t), None) => hit = Some((from + movement * t, false)),
+            _ => {}
         }
         if d.life == 0 {
             let seed = self.rng.next_long();
@@ -204,9 +182,46 @@ impl<P> Entity<P> {
         }
         d.life += 1;
         let has_explosion = explosions(&d.item) > 0;
-        if hit == Some(true) || (hit == Some(false) && has_explosion) || d.life > d.lifetime {
+        let bursts = hit.is_some_and(|h| h.1 || has_explosion);
+        if bursts || d.life > d.lifetime {
             self.explode_firework(view, d, owner, by_player, fx);
         }
+        match hit {
+            Some((at, true)) => {
+                self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+            }
+            Some((at, false)) => self.strike_block(view, at, movement, fx),
+            None => {}
+        }
+    }
+
+    // How far the block in the way is and the first entity in front of it.
+    fn rocket_hit(
+        &self,
+        view: &impl Level,
+        to: Vec3,
+        shooter: Option<i32>,
+    ) -> (Option<f64>, Option<(f64, NearEntity)>) {
+        let block = self.clip(view, self.pos, to);
+        let mut near = Vec::new();
+        let area = self.bbox().expand_towards(to - self.pos);
+        view.entities_near(&area.inflate(1.0, 1.0, 1.0), &mut near);
+        let margin = self.hit_margin();
+        let mut struck: Option<(f64, NearEntity)> = None;
+        for n in near {
+            let shown = crate::fireball::hittable(n.kind) && (!n.is_player || n.attackable);
+            if n.id == self.id || !n.alive || !shown || crate::fireball::skips(view, shooter, &n) {
+                continue;
+            }
+            let b = n.bbox().inflate(margin, margin, margin);
+            if let Some(t) = clip_entering(self.pos, to, &b)
+                && block.is_none_or(|end| t <= end)
+                && struck.as_ref().is_none_or(|(c, _)| t < *c)
+            {
+                struck = Some((t, n));
+            }
+        }
+        (block, struck)
     }
 
     fn explode_firework(
@@ -222,6 +237,12 @@ impl<P> Entity<P> {
             return;
         }
         self.broadcast_event(17, fx);
+        let blast = crate::gameevent::Emission::new(
+            crate::gameevent::GameEvent::Explode,
+            self.pos.to_array(),
+        );
+        let by = owner.map(crate::gameevent::Source::by_id);
+        fx.push(Effect::GameEvent(Box::new(blast.by(by))));
         let n = explosions(&d.item);
         if n > 0 {
             let amount = 5.0 + n as f32 * 2.0;

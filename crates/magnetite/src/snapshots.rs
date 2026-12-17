@@ -126,7 +126,7 @@ fn short(registry: &str) -> String {
 }
 
 // Names of the data files in a folder.
-fn listed(folder: &str) -> Vec<String> {
+pub(crate) fn listed(folder: &str) -> Vec<String> {
     let prefix = format!("{folder}/");
     magnetite_data::files::list(&prefix)
         .iter()
@@ -141,7 +141,11 @@ pub(crate) fn tags(name: &str) -> Option<Vec<u8>> {
     let Some(tags) = network::tags().get(name) else {
         let kind = short(name);
         let names = listed(&kind);
-        for tag in listed(&format!("tags/{kind}")) {
+        let mut tags = listed(&format!("tags/{kind}"));
+        tags.extend(magnetite_command::cond::pack_tag_names(&kind));
+        tags.sort();
+        tags.dedup();
+        for tag in tags {
             let members = names
                 .iter()
                 .enumerate()
@@ -168,6 +172,33 @@ pub(crate) fn tags(name: &str) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
     use magnetite_jvm::wire::WireReader;
+
+    #[test]
+    fn every_bukkit_tag_registry_has_names_and_tags() {
+        for (name, tag) in [
+            ("minecraft:block", "minecraft:wool"),
+            ("minecraft:item", "minecraft:swords"),
+            ("minecraft:entity_type", "minecraft:undead"),
+            ("minecraft:fluid", "minecraft:water"),
+            ("minecraft:damage_type", "minecraft:is_fire"),
+            ("minecraft:game_event", "minecraft:vibrations"),
+        ] {
+            assert!(registry(name).is_some_and(|n| !n.is_empty()), "{name}");
+            let bytes = tags(name).expect(name);
+            let mut r = WireReader::new(&bytes);
+            let mut members = 0;
+            while let Some(key) = r.str().map(str::to_owned) {
+                let n = r.int().unwrap();
+                for _ in 0..n {
+                    r.int().unwrap();
+                }
+                if key == tag {
+                    members = n;
+                }
+            }
+            assert!(members > 0, "{tag} of {name} has members");
+        }
+    }
 
     #[test]
     fn block_and_item_facts() {

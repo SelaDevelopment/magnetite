@@ -1,15 +1,21 @@
 // Casting and reeling in the fishing rod.
 
+use crate::advancements::{self, Arg, EntF, ItemF};
 use crate::entities::LeaseView;
+use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
+use magnetite_entity::enchant_fx::{EnchantContext, modify_value};
 use magnetite_entity::fresh;
+use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::{
-    Aabb, Effect, ThingKind, Vec3, item_info, new_bobber, player_hooks, sound_packet,
+    Aabb, Angler, Effect, NEUTRAL, Reel, Rng, ThingKind, Vec3, new_bobber, player_hooks,
+    sound_packet,
 };
+use magnetite_inventory::stack::in_tag;
 use magnetite_protocol::types::ItemStack;
 
 // The bobber the player cast.
-fn cast_bobber(ctx: &PlayerCtx<'_, '_, '_>) -> Option<i32> {
+pub(crate) fn cast_bobber(ctx: &PlayerCtx<'_, '_, '_>) -> Option<i32> {
     let kind = magnetite_data::entities::by_name("minecraft:fishing_bobber")?.id;
     let view = LeaseView::new(ctx.lease, ctx.shared);
     let p = ctx.player.pos;
@@ -25,16 +31,22 @@ fn cast_bobber(ctx: &PlayerCtx<'_, '_, '_>) -> Option<i32> {
     })
 }
 
-fn sound(ctx: &mut PlayerCtx<'_, '_, '_>, name: &str, at: Vec3) {
+/// The player who reels a bobber in.
+pub(crate) fn angler(e: &GameEntity, hand: u8) -> Angler {
+    Angler {
+        id: e.id,
+        pos: e.pos,
+        hand,
+        luck: crate::combat::attribute(e, "luck") as f32,
+    }
+}
+
+// A sound at the player.
+fn sound(ctx: &mut PlayerCtx<'_, '_, '_>, name: &str, volume: f32) {
+    let at = ctx.player.pos;
     let seed = ctx.player.rng.next_long();
-    if let Some(packet) = sound_packet(
-        name,
-        7,
-        at,
-        0.5,
-        0.4 / (ctx.player.rng.next_float() * 0.4 + 0.8),
-        seed,
-    ) {
+    let pitch = 0.4 / (ctx.player.rng.next_float() * 0.4 + 0.8);
+    if let Some(packet) = sound_packet(name, NEUTRAL, at, volume, pitch, seed) {
         ctx.out.effects.push(Effect::Sound { pos: at, packet });
     }
 }
@@ -51,56 +63,47 @@ pub(crate) fn use_rod(
     let at = Vec3::new(eye[0], eye[1], eye[2]);
     if let Some(bid) = cast_bobber(ctx) {
         // Safe because the bobber is in this lease and is not the player.
-        let before = ctx.out.effects.len();
         let mut hooked = None;
-        let wear = match unsafe { ctx.shared.entities.get_unchecked(bid) } {
+        let by = angler(ctx.player, hand);
+        let reel = match unsafe { ctx.shared.entities.get_unchecked(bid) } {
             Some(b) => {
-                if crate::advancements::listens(ctx.player, "minecraft:fishing_rod_hooked") {
-                    hooked = Some(crate::advancements::EntF::of(b));
+                if advancements::listens(ctx.player, "minecraft:fishing_rod_hooked") {
+                    hooked = Some(EntF::of(b));
                 }
-                b.reel_in(ctx.id, hand, ctx.player.pos, &mut ctx.out.effects)
+                b.reel_in(&by, &mut ctx.out.effects)
             }
-            None => 0,
+            None => Reel::default(),
         };
-        if let Some(bobber) = hooked {
-            let items: Vec<crate::advancements::ItemF> = ctx.out.effects[before..]
-                .iter()
-                .filter_map(|f| match f {
-                    Effect::Spawn(e) => match &e.body {
-                        magnetite_entity::Body::Item(d) => {
-                            Some(crate::advancements::ItemF::of(&d.stack))
-                        }
-                        _ => None,
-                    },
-                    _ => None,
-                })
-                .collect();
-            // A hooked entity wears the rod by five.
-            if wear == 5 || !items.is_empty() {
-                use crate::advancements::Arg;
-                crate::advancements::fire(ctx.player, "minecraft:fishing_rod_hooked", || {
-                    vec![
-                        ("rod", Arg::Item(crate::advancements::ItemF::of(item))),
-                        ("entity", Arg::Entity(bobber)),
-                        ("item", Arg::Items(items)),
-                    ]
-                });
-            }
+        if let (Some(bobber), Some(catch)) = (hooked, &reel.catch) {
+            let items = catch.iter().map(ItemF::of).collect();
+            advancements::fire(ctx.player, "minecraft:fishing_rod_hooked", || {
+                vec![
+                    ("rod", Arg::Item(ItemF::of(item))),
+                    ("entity", Arg::Entity(bobber)),
+                    ("item", Arg::Items(items)),
+                ]
+            });
         }
-        // A catch spawns the loot and the experience.
-        if ctx.out.effects[before..]
-            .iter()
-            .any(|f| matches!(f, Effect::Spawn(_)))
-        {
-            crate::stats::custom(ctx.player, "minecraft:fish_caught", 1);
+        let caught = reel.catch.unwrap_or_default();
+        let fish = caught.iter().filter(|s| in_tag(s.item, "minecraft:fishes"));
+        let fish = fish.count() as i32;
+        if reel.wear > 0 && fish > 0 {
+            crate::stats::custom(ctx.player, "minecraft:fish_caught", fish);
         }
-        if wear > 0 {
-            wear_rod(ctx, hand, item, wear);
+        if reel.wear > 0 {
+            wear_rod(ctx, hand, item, reel.wear);
         }
+        sound(ctx, "minecraft:entity.fishing_bobber.retrieve", 1.0);
+        crate::interact::vibrate(
+            ctx.player,
+            item,
+            GameEvent::ItemInteractFinish,
+            &mut ctx.out.effects,
+        );
         return true;
     }
-    let luck = item_info::enchantment_level(item, "luck_of_the_sea");
-    let lure = item_info::enchantment_level(item, "lure");
+    let luck = rod_value(ctx.player, item, "fishing_luck_bonus") as i32;
+    let lure = (rod_value(ctx.player, item, "fishing_time_reduction") * 20.0) as i32;
     let id = ctx.shared.entities.reserve_id();
     let mut b = new_bobber(id, ctx.id, at, yaw, pitch, luck, lure);
     // Paper asks before the throw sound and the spawn.
@@ -123,8 +126,27 @@ pub(crate) fn use_rod(
         }
     }
     ctx.out.effects.push(Effect::Spawn(Box::new(b)));
-    sound(ctx, "minecraft:entity.fishing_bobber.throw", at);
+    sound(ctx, "minecraft:entity.fishing_bobber.throw", 0.5);
+    crate::interact::vibrate(
+        ctx.player,
+        item,
+        GameEvent::ItemInteractStart,
+        &mut ctx.out.effects,
+    );
     true
+}
+
+// What the enchantments of a rod add to a fishing value.
+fn rod_value(e: &GameEntity, rod: &ItemStack, component: &str) -> f32 {
+    let who = crate::combat::loot_of(e);
+    let ctx = EnchantContext {
+        this: Some(&who),
+        tool: Some(rod),
+        origin: Some(e.pos.to_array()),
+        ..Default::default()
+    };
+    let mut rng = Rng::new(e.age as u64);
+    modify_value(component, rod, ctx, 0.0, &mut rng).max(0.0)
 }
 
 fn wear_rod(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: &ItemStack, wear: i32) {

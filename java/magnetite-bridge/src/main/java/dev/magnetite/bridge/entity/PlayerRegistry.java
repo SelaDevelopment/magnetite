@@ -29,6 +29,7 @@ public final class PlayerRegistry {
     private final Map<UUID, MagnetitePlayer> byUuid = new ConcurrentHashMap<>();
     private final List<MagnetitePlayer> ordered = new CopyOnWriteArrayList<>();
     private final Collection<MagnetitePlayer> view = Collections.unmodifiableList(ordered);
+    private volatile @Nullable MagnetitePlayer left;
 
     /** Creates an empty registry. */
     public PlayerRegistry(Server server, World world, LongSupplier tick, OfflinePlayerStore accounts,
@@ -68,6 +69,12 @@ public final class PlayerRegistry {
     /** Returns a known player. */
     public @Nullable MagnetitePlayer get(int id) {
         return byId.get(id);
+    }
+
+    /** Returns a known player or the one that left last. */
+    public @Nullable MagnetitePlayer leaver(int id) {
+        MagnetitePlayer gone = left;
+        return gone != null && gone.id() == id ? gone : getOrCreate(id);
     }
 
     /** Returns a player by UUID. */
@@ -128,6 +135,7 @@ public final class PlayerRegistry {
         byUuid.remove(player.getUniqueId(), player);
         ordered.remove(player);
         player.invalidate();
+        left = player;
     }
 
     /** Returns a live read only view in join order. */

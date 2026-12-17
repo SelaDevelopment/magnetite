@@ -166,11 +166,16 @@ pub(crate) fn dragon_fireball<P>(e: &Entity<P>, cloud: Fresh, targets: &[i32]) -
     (!denied).then_some(cloud)
 }
 
+/// Id and position of a lightning bolt.
+pub type Bolt = (i32, [f64; 3]);
+
+const LIGHTNING: &str = "minecraft:lightning_bolt";
+
 /// Lightning is about to charge a creeper. True when cancelled.
-pub(crate) fn creeper_power<P>(e: &Entity<P>, bolt: i32) -> bool {
+pub(crate) fn creeper_power<P>(e: &Entity<P>, bolt: Bolt) -> bool {
     hooks::cancelled(ids::CREEPER_POWER, |p| {
         put(p, e);
-        p.int(bolt);
+        p.entity(bolt.0, LIGHTNING, bolt.1);
     })
 }
 
@@ -276,14 +281,14 @@ pub(crate) fn firework<P>(e: &Entity<P>) -> bool {
 }
 
 /// Lightning is about to turn an entity into another one. None when cancelled.
-pub fn zap<P>(e: &Entity<P>, bolt: i32, new: Fresh) -> Option<Fresh> {
+pub fn zap<P>(e: &Entity<P>, bolt: Bolt, new: Fresh) -> Option<Fresh> {
     if !hooks::listening(ids::ZAP) {
         return Some(new);
     }
     let (new, denied) = fresh::show(None, new, |into| {
         hooks::cancelled(ids::ZAP, |p| {
             put(p, e);
-            p.int(bolt);
+            p.entity(bolt.0, LIGHTNING, bolt.1);
             named(p, into);
         })
     })?;

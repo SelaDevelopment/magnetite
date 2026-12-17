@@ -488,7 +488,7 @@ pub fn combust(who: Who<'_>, seconds: f32, by: Burner<'_>) -> Option<f32> {
 impl<P> Entity<P> {
     /// Sets a mob on fire through the combust event. Fire immune mobs ask nobody.
     pub fn combust_mob(&mut self, ticks: i32, by: Burner<'_>) {
-        if self.kind.fire_immune {
+        if self.fireproof() {
             return;
         }
         let ticks = if hooks::listening(ids::COMBUST) {
@@ -699,8 +699,8 @@ impl<P> Entity<P> {
 
     /// Removes every mob effect a listener lets go. Returns how many went.
     pub fn clear_mob_effects_by(&mut self, why: EffectCause) -> usize {
-        let before = self.mob_effects.len();
-        if before == 0 {
+        let before = self.effect_ids();
+        if before.is_empty() {
             return 0;
         }
         if hooks::listening(ids::POTION_EFFECT) {
@@ -713,19 +713,31 @@ impl<P> Entity<P> {
         } else {
             self.mob_effects.clear();
         }
-        let gone = before - self.mob_effects.len();
+        let gone = self.settle_lost_effects(&before);
         if gone > 0 {
-            self.apply_speed_effects();
             self.sync_mob_effects();
         }
         gone
     }
 
+    fn effect_ids(&self) -> Vec<i32> {
+        self.mob_effects.iter().map(|f| f.effect).collect()
+    }
+
+    // Takes back what the effects that went had changed. Returns how many went.
+    fn settle_lost_effects(&mut self, before: &[i32]) -> usize {
+        let now = self.effect_ids();
+        let gone = before.iter().filter(|f| !now.contains(f));
+        gone.map(|&f| self.drop_effect_modifiers(f)).count()
+    }
+
     /// Drops the mob effects that ran out. A listener may keep one.
     pub(crate) fn expire_mob_effects(&mut self) -> bool {
-        let before = self.mob_effects.len();
-        if hooks::listening(ids::POTION_EFFECT) && self.mob_effects.iter().any(|f| f.duration == 0)
-        {
+        if self.mob_effects.iter().all(|f| f.duration != 0) {
+            return false;
+        }
+        let before = self.effect_ids();
+        if hooks::listening(ids::POTION_EFFECT) {
             let why = EffectCause::of(cause::EXPIRATION);
             let list = std::mem::take(&mut self.mob_effects);
             let kept: Vec<_> = list
@@ -736,7 +748,7 @@ impl<P> Entity<P> {
         } else {
             self.mob_effects.retain(|f| f.duration != 0);
         }
-        self.mob_effects.len() != before
+        self.settle_lost_effects(&before) > 0
     }
 }
 

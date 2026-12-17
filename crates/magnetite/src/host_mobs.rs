@@ -180,11 +180,22 @@ impl Mirror {
     }
 }
 
+/// How a plugin puts an item on an entity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Put {
+    /// With the equip sound.
+    Heard,
+    /// Without a sound.
+    Silent,
+    /// As a change of the stack that is there.
+    Edit,
+}
+
 /// A change to a non player entity.
 pub(crate) enum MobWrite {
     Health(f32),
     Target(i32),
-    Equip(usize, ItemStack),
+    Equip(usize, ItemStack, Put),
     Remove,
     Teleport(u8, [f64; 3], [f32; 2]),
     Name(String, bool),
@@ -202,7 +213,7 @@ impl MobWrite {
                 rec.alive = rec.health > 0.0;
             }
             Self::Target(t) => rec.target = *t,
-            Self::Equip(slot, stack) => {
+            Self::Equip(slot, stack, _) => {
                 if let Some(s) = rec.equip.get_mut(*slot) {
                     s.clone_from(stack);
                 }
@@ -391,7 +402,13 @@ impl crate::host::GameHost {
             write::TARGET => MobWrite::Target(r.int().ok_or(-1)?),
             write::EQUIP => {
                 let slot = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
-                MobWrite::Equip(slot, parse_item(r.bytes().ok_or(-1)?))
+                let stack = parse_item(r.bytes().ok_or(-1)?);
+                let put = match r.int() {
+                    Some(1) => Put::Silent,
+                    Some(2) => Put::Edit,
+                    _ => Put::Heard,
+                };
+                MobWrite::Equip(slot, stack, put)
             }
             write::REMOVE => MobWrite::Remove,
             write::TELEPORT => {
@@ -463,6 +480,21 @@ fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
     None
 }
 
+// Puts a stack in an equipment slot the way a plugin asked.
+fn equip(e: &mut GameEntity, (slot, stack): (usize, ItemStack), put: Put, fx: &mut Vec<Effect>) {
+    let old = e.equipment(slot);
+    if e.stand_health().is_some() {
+        e.stand_put(slot, stack, fx);
+    } else if put == Put::Edit {
+        e.leave_equipment(slot, stack);
+    } else {
+        e.set_equipment(slot, stack);
+    }
+    if put == Put::Heard && e.age > 0 {
+        fx.extend(e.slot_sound(slot, &old));
+    }
+}
+
 // Writes that only change the entity itself. Returns the others.
 fn write_fields(e: &mut GameEntity, w: MobWrite) -> Option<MobWrite> {
     match w {
@@ -473,7 +505,7 @@ fn write_fields(e: &mut GameEntity, w: MobWrite) -> Option<MobWrite> {
                 m.x.aggressive = t >= 0;
             }
         }
-        MobWrite::Equip(slot, stack) => e.set_equipment(slot, stack),
+        MobWrite::Equip(slot, stack, _) => e.set_equipment(slot, stack),
         MobWrite::Name(json, visible) => {
             let name = (!json.is_empty()).then(|| Component::from_json_str(&json));
             e.meta
@@ -545,15 +577,10 @@ impl Game {
         match w {
             MobWrite::Health(h) if h <= 0.0 => self.die(id),
             MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id, Gone::Plugin)]),
-            MobWrite::Equip(slot, stack)
-                if self
-                    .entities
-                    .get(id)
-                    .is_some_and(|e| e.stand_health().is_some()) =>
-            {
+            MobWrite::Equip(slot, stack, put) => {
                 let mut fx = Vec::new();
                 if let Some(e) = self.entities.get_mut(id) {
-                    e.stand_put(slot, stack, &mut fx);
+                    equip(e, (slot, stack), put, &mut fx);
                 }
                 self.apply_effects(fx);
             }

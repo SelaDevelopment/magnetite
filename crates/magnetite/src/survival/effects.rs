@@ -8,31 +8,12 @@ use magnetite_entity::entity_events::{
     EffectCause, EffectFacts, Who, action, cause, listening_effect, potion_effect,
 };
 use magnetite_entity::{
-    ADD_MULTIPLIED_TOTAL, ADD_VALUE, DamageSource, Effect, Modifier, hit_cause,
+    DamageSource, Effect, Modifier, effect_modifier_id, effect_modifiers, hit_cause,
 };
 use magnetite_protocol::packets::play::RemoveMobEffect;
 
 /// One running effect on a player.
 pub(crate) type ActiveEffect = magnetite_entity::EffectSpec;
-
-/// Attribute modifiers of an effect per level.
-fn modifiers(name: &str) -> &'static [(&'static str, f64, u8)] {
-    match name {
-        "speed" => &[("movement_speed", 0.2f32 as f64, ADD_MULTIPLIED_TOTAL)],
-        "slowness" => &[("movement_speed", -0.15f32 as f64, ADD_MULTIPLIED_TOTAL)],
-        "haste" => &[("attack_speed", 0.1f32 as f64, ADD_MULTIPLIED_TOTAL)],
-        "mining_fatigue" => &[("attack_speed", -0.1f32 as f64, ADD_MULTIPLIED_TOTAL)],
-        "strength" => &[("attack_damage", 3.0, ADD_VALUE)],
-        "weakness" => &[("attack_damage", -4.0, ADD_VALUE)],
-        "jump_boost" => &[("safe_fall_distance", 1.0, ADD_VALUE)],
-        "health_boost" => &[("max_health", 4.0, ADD_VALUE)],
-        "absorption" => &[("max_absorption", 4.0, ADD_VALUE)],
-        "invisibility" => &[("waypoint_transmit_range", -1.0, ADD_MULTIPLIED_TOTAL)],
-        "luck" => &[("luck", 1.0, ADD_VALUE)],
-        "unluck" => &[("luck", -1.0, ADD_VALUE)],
-        _ => &[],
-    }
-}
 
 // Particle list and ambience flag shown around a player.
 fn sync_particles(e: &mut GameEntity) {
@@ -87,11 +68,11 @@ pub(super) fn apply_modifiers(e: &mut GameEntity, fx: &ActiveEffect) {
     let Some(st) = state(e) else {
         return;
     };
-    for &(attr, amount, op) in modifiers(name) {
+    for &(attr, amount, op) in effect_modifiers(name) {
         st.attrs.add_modifier(
             attr,
             Modifier {
-                id: format!("minecraft:effect.{name}"),
+                id: effect_modifier_id(name),
                 amount: amount * (fx.amplifier + 1) as f64,
                 op,
             },
@@ -103,9 +84,8 @@ fn remove_modifiers(e: &mut GameEntity, name: &str) {
     let Some(st) = state(e) else {
         return;
     };
-    for &(attr, _, _) in modifiers(name) {
-        st.attrs
-            .remove_modifier(attr, &format!("minecraft:effect.{name}"));
+    for &(attr, _, _) in effect_modifiers(name) {
+        st.attrs.remove_modifier(attr, &effect_modifier_id(name));
     }
 }
 

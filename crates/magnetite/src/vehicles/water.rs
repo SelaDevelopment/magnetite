@@ -3,10 +3,11 @@
 use super::potions::{named_of, potion_named};
 use crate::game::{Game, GameEntity};
 use crate::survival::state;
+use magnetite_block::items::stack;
 use magnetite_entity::entity_events::{Who, change_block, listening_change_block};
 use magnetite_entity::mob::kinds::sensitive_to_water;
 use magnetite_entity::projectile_hooks::{self as hooks, WaterSplash};
-use magnetite_entity::{Aabb, DamageSource, SplashHit};
+use magnetite_entity::{Aabb, DamageSource, SplashHit, item_info};
 
 /// How far a water bottle reaches.
 const RANGE: f64 = 4.0;
@@ -28,8 +29,8 @@ pub(crate) fn put_out(e: &mut GameEntity) {
         }
     } else if e.mob().is_some() {
         e.extinguish();
-    } else {
-        e.set_stand_fire(0);
+    } else if !e.set_stand_fire(0) {
+        e.set_burn(0);
     }
 }
 
@@ -64,9 +65,20 @@ fn douse(game: &mut Game, hit: &SplashHit) {
     });
 }
 
-/// A bottle of water broke. False when a plugin stops it.
+// True when the potion of a bottle has a tag.
+fn tagged(hit: &SplashHit, tag: &str) -> bool {
+    let potion = item_info::potion_contents(&hit.item).potion;
+    potion.is_some_and(|p| stack::in_tag("minecraft:potion", tag, p.0))
+}
+
+/// What the water of a broken potion does. False when a plugin stops it.
 pub(crate) fn splash(game: &mut Game, hit: &SplashHit) -> bool {
-    douse(game, hit);
+    let hurts = tagged(hit, "minecraft:hurts_water_sensitive_entities");
+    let puts_out = tagged(hit, "minecraft:extinguishes_entities");
+    let wets = tagged(hit, "minecraft:rehydrates_axolotls");
+    if !hurts && !puts_out && !wets && !hooks::water_listening() {
+        return true;
+    }
     let potion = Aabb::new(hit.pos, hit.pos).inflate(0.125, 0.0, 0.125);
     let area = potion.inflate(RANGE, RANGE / 2.0, RANGE);
     let mut reached = WaterSplash::default();
@@ -78,16 +90,16 @@ pub(crate) fn splash(game: &mut Game, hit: &SplashHit) -> bool {
             continue;
         }
         let kind = e.kind.name.trim_start_matches("minecraft:");
-        if kind == "axolotl" {
+        if wets && kind == "axolotl" {
             reached.wet.push(id);
         }
         if e.pos.distance_sqr(hit.pos) >= RANGE * RANGE {
             continue;
         }
-        if sensitive_to_water(kind) {
+        if hurts && sensitive_to_water(kind) {
             reached.hurt.push(id);
         }
-        if burns(e) {
+        if puts_out && burns(e) {
             reached.put_out.push(id);
         }
     }
@@ -104,6 +116,9 @@ pub(crate) fn splash(game: &mut Game, hit: &SplashHit) -> bool {
             Some(left) => reached = left,
             None => return false,
         }
+    }
+    if tagged(hit, "minecraft:douses_fire") {
+        douse(game, hit);
     }
     let magic = DamageSource::projectile(
         "minecraft:indirect_magic",

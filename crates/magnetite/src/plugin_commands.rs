@@ -160,6 +160,9 @@ impl GameHost {
         let graft = parse_graft(r.bytes().ok_or(-1)?).ok_or(-1)?;
         if player >= 0 {
             self.command_grafts.lock().insert(player, Arc::new(graft));
+            if !labels.is_empty() {
+                self.command_lists.lock().push((player, labels));
+            }
             return Ok(());
         }
         let mut tree = magnetite_command::Tree::vanilla(4).clone();

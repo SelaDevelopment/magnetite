@@ -7,7 +7,8 @@ mod armadillo;
 mod attrs;
 mod avoid;
 mod bat;
-mod bee;
+pub mod bee;
+mod bee_goals;
 mod boss;
 pub mod brain;
 mod brain_acts;
@@ -16,40 +17,56 @@ mod brain_show;
 mod brain_work;
 mod breeze;
 mod camel;
+mod cat_rest;
 pub(crate) mod control;
 pub mod convert;
 pub mod copper_golem;
 mod creaking;
+pub mod crossbow;
 mod cube;
 mod cure;
+mod despawn;
 pub mod dolphin;
 mod dragon;
 mod dragon_phases;
 mod drowned;
 pub mod equip;
 pub mod feed;
+pub mod feud;
+mod feud_goals;
+mod feud_home;
+mod feud_ride;
 pub mod fish_bucket;
+mod flutter;
 pub mod fox;
+mod fox_hunt;
 pub mod frog;
 pub mod frost;
 pub mod frostbite;
 mod goals;
+mod goat;
 mod golem_walks;
 pub mod grief;
+pub mod guardian;
+mod habits;
 pub mod happy_ghast;
+pub mod herd;
 mod hoglin;
 pub mod horse_trap;
 pub mod infested;
 pub mod kinds;
+mod lava_walk;
 mod living;
 mod loot_goals;
 mod mannequin;
+pub mod memories;
 mod mount;
 mod mount_inv;
 pub mod nautilus;
 mod nav;
 pub mod nbt;
 mod offspring;
+mod panda;
 pub mod parrot;
 mod persist;
 mod pets;
@@ -57,19 +74,23 @@ pub mod pickup;
 pub mod piglin;
 mod plugin_api;
 mod pufferfish;
+mod rabbit;
+pub mod raider;
 mod random_pos;
 mod ravager;
+mod shulker;
 pub mod sniffer;
 pub mod spear;
 mod spells;
+mod squid;
 mod stable;
 mod stare;
-mod sun;
 pub mod state;
 pub mod steer;
 mod strider;
 pub mod sulfur;
 pub mod sulfur_bucket;
+mod sun;
 pub(crate) mod targets;
 mod teleport;
 mod tempt;
@@ -96,10 +117,12 @@ pub use mount::{HORSES, MountUse, is_mount};
 pub use mount_inv::MOUNTS;
 pub use offspring::{Cradle, breed_child, panda_gene};
 pub use plugin_api::{PluginState, load_visual_fire, save_visual_fire};
+pub use shulker::{along, lid_sweep};
 pub use state::finish_breeding;
 
 use crate::Gone;
 use crate::entity::{Body, DamageSource, Effect, Entity, Level};
+use crate::gameevent::GameEvent;
 use crate::item::new_item;
 use crate::math::{Rng, Vec3, mth};
 use crate::sound::sound_packet;
@@ -274,16 +297,17 @@ impl Mob {
         self.movement_speed = v;
     }
 
+    /// Ticks the mob had nothing to do.
+    pub fn idle_for(&self) -> i32 {
+        self.no_action_time
+    }
+
     pub(crate) fn jump_requested_now(&self) -> bool {
         self.jumping
     }
 
     pub(crate) fn movement_speed(&self) -> f64 {
         self.movement_speed
-    }
-
-    pub(crate) fn set_movement_speed(&mut self, v: f64) {
-        self.movement_speed = v;
     }
 
     pub(crate) fn step_height(&self) -> f32 {
@@ -456,8 +480,10 @@ pub fn new_mob(
         _ => {}
     }
     m.x.fly_mode = match species {
+        Species::Flyer if short == "bee" => flutter::FLUTTERS,
         Species::Flyer if short != "bat" => 1,
         Species::Boss if short == "wither" => 1,
+        Species::Animal if short == "parrot" => flutter::FLUTTERS,
         Species::Swimmer => 2,
         _ => 0,
     };
@@ -550,7 +576,11 @@ impl<P> Entity<P> {
             return;
         }
         let seed = self.rng.next_long();
-        let source = magnetite_data::entity_facts::of(self.kind.id).source;
+        let source = if self.killer_rabbit() {
+            crate::sound::HOSTILE
+        } else {
+            magnetite_data::entity_facts::of(self.kind.id).source
+        };
         if let Some(packet) = sound_packet(name, source, self.pos, volume, pitch, seed) {
             fx.push(Effect::Sound {
                 pos: self.pos,
@@ -612,6 +642,7 @@ impl<P> Entity<P> {
         }
         if dir > 0 && swell == 0 {
             self.play_sound("minecraft:entity.creeper.primed", 1.0, 0.5, fx);
+            self.game_event(GameEvent::PrimeFuse, fx);
         }
         let swell = (swell + dir).max(0);
         if swell >= max {
@@ -653,26 +684,6 @@ impl<P> Entity<P> {
         }
         self.m().dead = true;
         self.remove(Gone::Explode, fx);
-    }
-
-    // Monsters far from every player vanish.
-    fn check_despawn(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        // Peaceful removes the types kept out of it at once.
-        if level.difficulty() == 0 && self.despawns_in_peaceful() {
-            self.remove(Gone::Despawn, fx);
-            return;
-        }
-        let m = self.m();
-        let hostile = matches!(
-            m.species,
-            Species::Melee | Species::Archer | Species::Creeper
-        ) || m.x.name == "zombified_piglin";
-        if !hostile || m.x.persistent || m.no_action_time <= 600 {
-            return;
-        }
-        if level.nearest_player(self.pos, 32.0).is_none() && self.rng.next_int(800) == 0 {
-            self.remove(Gone::Despawn, fx);
-        }
     }
 
     /// Runs one method of a vanilla goal of this mob for a plugin. None for a mob without it.
@@ -807,6 +818,7 @@ impl<P> Entity<P> {
         self.old_pos = self.pos;
         self.sync_gear();
         self.tell_equipment();
+        self.sound_out_equipment(fx);
         self.note_loot_world(level);
         if self.driven(tick) {
             self.update_fluids(level);
@@ -818,12 +830,9 @@ impl<P> Entity<P> {
             let amount = crate::void_damage::amount(self.dim);
             self.hurt(&DamageSource::out_of_world(), amount, tick, fx);
         }
-        if self.is_alive() && self.in_wall(level, |s| level.suffocates(s)) {
+        if self.is_alive() && !self.passes_blocks() && self.in_wall(level, |s| level.suffocates(s))
+        {
             self.hurt(&DamageSource::named("in_wall"), 1.0, tick, fx);
-        }
-        // Despawn checks reset idle time when a player is near.
-        if level.nearest_player(self.pos, 32.0).is_some() {
-            self.m().no_action_time = 0;
         }
         let alive = self.is_alive();
         let ambient = {
@@ -884,6 +893,9 @@ impl<P> Entity<P> {
         }
         if !self.removed && self.kind.name == "minecraft:pufferfish" {
             self.puff_touch(level, fx);
+        }
+        if !self.removed && self.kind.name == "minecraft:shulker" {
+            self.tick_shulker(level, fx);
         }
         self.tick_spear(fx);
         self.after_ai_step(level, fx);
@@ -952,12 +964,24 @@ impl<P> Entity<P> {
             self.happy_ghast_travel(level, tick, fx);
             return;
         }
+        if self.m().x.fly_mode == flutter::FLUTTERS {
+            self.flutter(level, tick, fx);
+            return;
+        }
+        if matches!(self.m().x.name, "squid" | "glow_squid") {
+            self.squid_swim(level, tick, fx);
+            return;
+        }
+        if self.m().x.boss.is_some() {
+            self.wither_travel(level, tick, fx);
+            return;
+        }
         if self.m().x.fly_mode != 0 {
             self.fly_move(level, tick, fx);
             return;
         }
-        // An immovable mannequin stays where it was put.
-        if self.mannequin_immovable() {
+        // An immovable mannequin stays where it was put and a shulker clings to its block.
+        if self.mannequin_immovable() || self.m().x.name == "shulker" {
             self.vel = Vec3::ZERO;
             return;
         }
@@ -967,6 +991,10 @@ impl<P> Entity<P> {
             self.m().zza = 0.0;
         }
         self.handle_jump(level);
+        // The delay is whole only right after a hop.
+        if self.kind.name == "minecraft:rabbit" && self.m().no_jump_delay == 10 {
+            self.broadcast_event(1, fx);
+        }
         let input = {
             let m = self.m();
             Vec3::new(m.xxa as f64, 0.0, m.zza as f64)
@@ -1015,15 +1043,12 @@ impl<P> Entity<P> {
             self.drop_by(item, fx);
             let pitch = self.voice_pitch();
             self.play_sound("minecraft:entity.chicken.egg", 1.0, pitch, fx);
+            self.game_event(GameEvent::EntityPlace, fx);
         }
     }
 
     fn server_ai_step(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.m().no_action_time += 1;
-        if self.m().species == Species::Boss {
-            self.wither_ai(level, fx);
-            return;
-        }
         if self.m().x.play_dead > 0 {
             let left = self.m().x.play_dead - 1;
             self.m().x.play_dead = left;
@@ -1086,13 +1111,21 @@ impl<P> Entity<P> {
             if self.m().x.name == "copper_golem" {
                 self.copper_golem_ai(level, fx);
             }
+            if raider::is_raider(self.m().x.name) {
+                self.raider_tick(level);
+            }
+            self.guardian_tick();
+            self.feud_tick(level, fx);
             match self.m().x.name {
                 "piglin" => self.piglin_tick(level, fx),
                 "fox" => {
-                    self.fox_stir();
+                    self.fox_stir(level);
                     self.fox_tick(fx);
+                    self.fox_crouch(level, fx);
+                    let snowy = self.snow_fox();
+                    self.m().goals.sort_fox(snowy);
                 }
-                "panda" => self.panda_tick(fx),
+                "panda" => self.panda_tick(level, fx),
                 _ => {}
             }
             self.sync_door_goal();
@@ -1111,6 +1144,9 @@ impl<P> Entity<P> {
         if self.m().x.name == "bee" {
             self.bee_ai(level, fx);
         }
+        if self.m().x.boss.is_some() {
+            self.wither_ai(level, fx);
+        }
         if self.m().x.name == "bat" {
             self.bat_ai(level, fx);
         }
@@ -1125,14 +1161,19 @@ impl<P> Entity<P> {
             self.teleport_tick(level, fx);
         }
         let leads = self.leads_mount();
-        if !leads {
+        if !leads && !self.bee_pollinates() {
             nav::tick(self, level);
         }
         self.anger_tick(level, fx);
+        if self.m().x.name == "ocelot" {
+            self.ocelot_stance();
+        }
         if !leads {
             if self.hops() {
                 self.cube_steer(fx);
-            } else {
+            } else if self.kind.name == "minecraft:rabbit" {
+                self.rabbit_steer(level, fx);
+            } else if self.kind.name != "minecraft:fox" || !self.fox_stays() {
                 control::move_tick(self, level);
             }
         }
@@ -1177,7 +1218,9 @@ impl<P> Entity<P> {
                 self.vel.y += 0.03999999910593033;
             }
         } else {
-            self.vel.y += 0.03999999910593033;
+            // Bees barely lift themselves out of the water.
+            let bee = self.kind.name == "minecraft:bee";
+            self.vel.y += if bee { 0.01 } else { 0.03999999910593033 };
         }
     }
 }
@@ -1202,6 +1245,8 @@ mod hero_tests;
 mod life_event_tests;
 #[cfg(test)]
 mod loot_party_tests;
+#[cfg(test)]
+mod meadow_tests;
 #[cfg(test)]
 mod mob_hook_tests;
 #[cfg(test)]

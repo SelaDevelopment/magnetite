@@ -341,4 +341,27 @@ fn an_elder_guardian_curses_once_a_minute() {
     let fx = pinned(&mut elder, &w, 2400);
     let curse = |f: &&Effect| matches!(f, Effect::Game(GameOp::ElderCurse { mob: 1 }));
     assert_eq!(fx.iter().filter(curse).count(), 2);
+    elder.m().x.no_ai = true;
+    let fx = pinned(&mut elder, &w, 2400);
+    assert_eq!(fx.iter().filter(curse).count(), 0);
+}
+
+#[test]
+fn fireproof_mobs_take_no_harm_from_lava() {
+    let lava = DamageSource::named("lava");
+    let fall = DamageSource::named("fall");
+    for (name, burns, falls) in [
+        ("strider", false, true),
+        ("zombified_piglin", false, true),
+        ("blaze", false, false),
+        ("creaking", true, true),
+        ("cow", true, true),
+    ] {
+        let hurt = |src: &DamageSource| mob(name).hurt(src, 1.0, 100, &mut Vec::new());
+        assert_eq!(hurt(&lava), burns, "{name} in lava");
+        assert_eq!(hurt(&fall), falls, "{name} after a fall");
+    }
+    let mut bound = mob("creaking");
+    bound.set_creaking_home([0, 64, 0]);
+    assert!(bound.fireproof());
 }

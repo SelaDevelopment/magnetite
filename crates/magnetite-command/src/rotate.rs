@@ -22,7 +22,7 @@ pub fn rotate(c: &mut Ctx) -> R {
                 crate::exec::facing(t.pos, to)
             }
         };
-        c.server.teleport(t.id, t.pos, Some(r));
+        c.server.rotate(t.id, t.pos, r);
     }
     let who = if targets.len() == 1 {
         crate::lang::text(&targets[0].name)

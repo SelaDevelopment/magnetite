@@ -341,11 +341,13 @@ impl Game {
     pub(crate) fn waypoints_tick(&mut self) {
         let mut c = crate::tick_detail::Clock::start();
         let ids: Vec<i32> = self.views.keys().copied().collect();
-        let enabled = self
-            .world
-            .cmd
-            .rules
-            .bool(magnetite_command::rules::id::LOCATOR_BAR);
+        // Worlds whose players see the locator bar.
+        let shown: Vec<u8> = {
+            let rule = magnetite_command::rules::id::LOCATOR_BAR;
+            let cmd = &self.world.cmd;
+            let on = |d: &u8| cmd.rules_of(crate::dimension::name(*d)).bool(rule);
+            self.worlds.defs.keys().copied().filter(on).collect()
+        };
         let sources = if ids.is_empty() {
             Vec::new()
         } else {
@@ -380,6 +382,7 @@ impl Game {
                     rides,
                     receive: e
                         .player()
+                        .filter(|_| shown.contains(&e.dim))
                         .map_or(0.0, |p| p.survival.attrs.value("waypoint_receive_range")),
                     bar: view,
                 })
@@ -389,7 +392,7 @@ impl Game {
         let waypoints = &mut self.waypoints;
         self.lattice
             .pool()
-            .install(|| waypoints.run(tick, enabled, &ids, sources, due));
+            .install(|| waypoints.run(tick, !shown.is_empty(), &ids, sources, due));
         c.lap(crate::tick_detail::Part::WayRun);
     }
 }

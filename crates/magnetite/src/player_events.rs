@@ -1,11 +1,13 @@
 // Fires the player action events of ids 37 and 65 to 99 into the Java bridge.
 
+use crate::game::{Game, GameEntity};
 use crate::plugin_events::{fire, item, listening, menu_code, own_items, parse_item};
 use magnetite_entity::Vec3;
 use magnetite_inventory::Menu;
 use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::WireWriter;
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::packets::play::SetEntityMotion;
+use magnetite_protocol::types::{ItemStack, LpVec3};
 use magnetite_text::Component;
 
 /// How much farther than its reach a client may click an entity.
@@ -375,40 +377,118 @@ pub(crate) fn velocity(id: i32, v: [f64; 3]) -> Option<[f64; 3]> {
     Some(out)
 }
 
-/// Sends a player its own velocity after the event. A cancel keeps it on the server only.
-pub(crate) fn send_motion(e: &mut crate::game::GameEntity) {
-    use magnetite_protocol::packets::play::SetEntityMotion;
-    use magnetite_protocol::types::LpVec3;
-    if !e.is_player() {
-        return;
+/// Whether the client of a player still has to learn its velocity.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MotionDue {
+    #[default]
+    No,
+    Now,
+    /// The client just took a push of its own.
+    NextTick,
+}
+
+/// Tells the client of a pushed player its velocity when the tick ends.
+pub(crate) fn motion_due(e: &mut GameEntity) {
+    if let Some(st) = crate::survival::state(e)
+        && st.motion == MotionDue::No
+    {
+        st.motion = MotionDue::Now;
     }
-    let Some(v) = velocity(e.id, e.vel.to_array()) else {
-        return;
-    };
-    e.vel = magnetite_entity::Vec3::from_array(v);
+}
+
+/// Lets a push the client takes itself act for one tick.
+pub(crate) fn motion_waits(e: &mut GameEntity) {
+    if let Some(st) = crate::survival::state(e)
+        && st.motion == MotionDue::Now
+    {
+        st.motion = MotionDue::NextTick;
+    }
+}
+
+/// Sends a player its own velocity at once and asks nobody.
+pub(crate) fn tell_motion(e: &mut GameEntity) {
+    if let Some(st) = crate::survival::state(e) {
+        st.motion = MotionDue::No;
+    }
+    let [x, y, z] = e.vel.to_array();
     if let Some(p) = e.player() {
         p.link.send(&SetEntityMotion {
             id: e.id,
-            movement: LpVec3 {
-                x: v[0],
-                y: v[1],
-                z: v[2],
-            },
+            movement: LpVec3 { x, y, z },
         });
     }
 }
 
+/// Sends the push of a melee hit at once and gives the server its old velocity back.
+pub(crate) fn melee_motion(e: &mut GameEntity, old: Vec3) {
+    if crate::survival::state(e).is_none_or(|s| s.motion == MotionDue::No) {
+        return;
+    }
+    let Some(v) = velocity(e.id, old.to_array()) else {
+        return;
+    };
+    let v = Vec3::from_array(v);
+    if v != old {
+        e.vel = v;
+    }
+    tell_motion(e);
+    e.vel = old;
+}
+
+/// Sends every pushed player its velocity after the event. True when a listener heard of one.
+pub(crate) fn motions(game: &mut Game) -> bool {
+    let mut heard = false;
+    let mut due = Vec::new();
+    for &id in game.views.keys() {
+        let Some(st) = game.entities.get_mut(id).and_then(crate::survival::state) else {
+            continue;
+        };
+        match st.motion {
+            MotionDue::No => {}
+            MotionDue::Now => due.push(id),
+            MotionDue::NextTick => st.motion = MotionDue::Now,
+        }
+    }
+    due.sort_unstable();
+    for id in due {
+        let Some(old) = game.entities.get(id).map(|e| e.vel.to_array()) else {
+            continue;
+        };
+        heard |= listening(ev::VELOCITY);
+        let new = crate::world_access::plugin_code(game, || velocity(id, old));
+        let Some(e) = game.entities.get_mut(id) else {
+            continue;
+        };
+        let Some(new) = new else {
+            if let Some(st) = crate::survival::state(e) {
+                st.motion = MotionDue::No;
+            }
+            continue;
+        };
+        if new != old {
+            e.vel = Vec3::from_array(new);
+        }
+        tell_motion(e);
+        e.sync_velocity = true;
+        let state = e.pub_state();
+        if let Some(p) = game.entities.published(id) {
+            p.publish(&state);
+        }
+    }
+    heard
+}
+
 /// A recipe a player is about to discover. None when cancelled.
-pub(crate) fn recipe_discover(id: i32, key: &str) -> Option<bool> {
+pub(crate) fn recipe_discover(id: i32, key: &str, notifies: bool) -> Option<bool> {
     let Some(v) = fire(ev::RECIPE_DISCOVER, |w| {
-        w.int(id).str(key).int(1);
+        w.int(id).str(key).int(i32::from(notifies));
     }) else {
-        return Some(true);
+        return Some(notifies);
     };
     if v.cancelled() {
         return None;
     }
-    Some(!v.has(2))
+    Some(notifies != v.has(2))
 }
 
 /// Client settings about to apply. Hands are 0 left and 1 right.
@@ -673,3 +753,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ready_tests.rs"]
 mod ready_tests;
+
+#[cfg(test)]
+#[path = "player_rules_tests.rs"]
+mod rules_tests;

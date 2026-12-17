@@ -83,6 +83,25 @@ fn center(p: [i32; 3]) -> [f64; 3] {
 }
 
 #[test]
+fn a_bee_grows_a_crop_that_did_not_change() {
+    let (mut s, _, sp) = world("grief-tend");
+    let at = [sp[0] + 3, sp[1], sp[2]];
+    let [young, older, ripe] = ["0", "1", "7"].map(|age| with("wheat", &[("age", age)]));
+    put(&mut s, [at[0], at[1] - 1, at[2]], state("farmland"));
+    put(&mut s, at, young);
+    let tend = Grief::Tend {
+        pos: at,
+        from: young,
+        to: older,
+    };
+    grief(&mut s, tend);
+    assert_eq!(s.game.bs(at), older);
+    put(&mut s, at, ripe);
+    grief(&mut s, tend);
+    assert_eq!(s.game.bs(at), ripe);
+}
+
+#[test]
 fn an_enderman_picks_up_a_block_next_to_it() {
     let (mut s, _, sp) = world("grief-take");
     let c = [sp[0] + 12, sp[1], sp[2]];

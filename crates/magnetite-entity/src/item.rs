@@ -5,7 +5,7 @@ use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::item_entity::DATA_ITEM;
 use magnetite_data::items::max_stack_size;
-use magnetite_protocol::types::{ItemStack, MetaValue};
+use magnetite_protocol::types::{ComponentValue, ItemStack, ItemStackTemplate, MetaValue};
 use std::convert::Infallible;
 use std::sync::OnceLock;
 use uuid::Uuid;
@@ -157,7 +157,10 @@ impl<P> Entity<P> {
             return false;
         }
         self.age += 1;
-        self.tick_burn();
+        self.tick_burn(level, fx);
+        if self.removed {
+            return false;
+        }
         self.base_fluids(level);
         if let Some(i) = self.item_mut()
             && i.pickup_delay > 0
@@ -190,7 +193,8 @@ impl<P> Entity<P> {
                 self.vertical_collision = false;
             } else {
                 let (_, landed) = self.move_self(level, self.vel, 0.0, false);
-                self.count_landing(landed, level.tick());
+                let landed = self.count_landing(landed, level.tick());
+                self.touch_events(level, landed, fx);
             }
             self.splash_events(fx);
             let drag = 0.98f32;
@@ -255,6 +259,35 @@ impl<P> Entity<P> {
                 write_item(p, o);
             }
         })
+    }
+
+    /// Drops what a destroyed container item held.
+    pub(crate) fn spill(&self, fx: &mut Vec<Effect>) {
+        let Some(stack) = self.item().map(|i| &i.stack) else {
+            return;
+        };
+        let mut held: Vec<ItemStackTemplate> = Vec::new();
+        if let Some(ComponentValue::Container(slots)) =
+            crate::item_info::patched(stack, "container")
+        {
+            held.extend(slots.iter().flatten().cloned());
+        }
+        if let Some(ComponentValue::TemplateList(list)) =
+            crate::item_info::patched(stack, "bundle_contents")
+        {
+            held.extend(list.iter().cloned());
+        }
+        for t in held.into_iter().filter(|t| t.count > 0) {
+            let one = ItemStack {
+                item: t.item,
+                count: t.count,
+                components: t.components,
+            };
+            self.drop_by(
+                new_item(0, self.pos, one, None, 0, crate::entity::entity_rng()),
+                fx,
+            );
+        }
     }
 
     /// Spawns an item this entity drops unless a plugin cancels.
@@ -497,6 +530,7 @@ impl Inventory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameevent::GameEvent;
     use crate::physics::tests::TestWorld;
 
     fn beef(n: i32) -> ItemStack {
@@ -549,7 +583,9 @@ mod tests {
         assert_eq!(e.pos.y, 0.0);
         assert!(e.on_ground);
         assert_eq!(e.item().unwrap().pickup_delay, 0);
-        assert!(fx.is_empty());
+        let landed =
+            |f: &Effect| matches!(f, Effect::GameEvent(g) if g.event == GameEvent::HitGround);
+        assert!(fx.len() == 1 && landed(&fx[0]));
     }
 
     #[test]

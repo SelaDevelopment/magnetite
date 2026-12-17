@@ -8,8 +8,9 @@ use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::mob::first_phases;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
+pub(crate) use magnetite_entity::pre_spawn::{ABORT_SPAWN, PreSpawn, pre_spawn};
 use magnetite_entity::projectile_hooks::Named;
-use magnetite_entity::{HitMath, HitParts, Plating};
+use magnetite_entity::{HitMath, HitParts, Plating, Vec3};
 use magnetite_jvm::events::Verdict;
 use magnetite_jvm::wire::WireWriter;
 use magnetite_jvm::{Bridge, Lending};
@@ -17,7 +18,7 @@ use magnetite_lattice::{LeaseChunks, TileLease};
 use magnetite_protocol::Encode;
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::sync::OnceLock;
 
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
@@ -80,7 +81,8 @@ pub(crate) fn listening(id: u16) -> bool {
 /// Listeners of a test on its own thread.
 #[cfg(test)]
 pub(crate) mod fake {
-    use super::{RefCell, Verdict};
+    use super::Verdict;
+    use std::cell::RefCell;
 
     type Listener = Box<dyn Fn(&[u8]) -> Vec<u8>>;
 
@@ -211,41 +213,57 @@ pub(crate) fn block_damage(
 /// A left click on a block or into the air. True when cancelled.
 pub(crate) fn punched(id: i32, held: &ItemStack, target: Option<([i32; 3], Dir)>) -> bool {
     fire(ev::PLAYER_INTERACT, |w| {
-        let (pos, face) = target.unwrap_or(([0; 3], Dir::Up));
+        let (pos, face) = target.unwrap_or(([0; 3], Dir::South));
         w.int(id).int(i32::from(target.is_some())).int(0);
         w.int(pos[0]).int(pos[1]).int(pos[2]).int(face.id() as i32);
         item(w, held);
+        w.int(0);
     })
     .is_some_and(|v| v.has(2) || v.has(4))
 }
 
-/// What a right click listener denied.
-#[derive(Debug, Clone, Copy, Default)]
+/// What a right click may not do.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Denied {
     pub block: bool,
     pub item: bool,
+    /// A listener allowed the item use by name.
+    pub item_allowed: bool,
+}
+
+/// A right click before plugins hear of it.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct RightClick {
+    pub hand: u8,
+    /// The clicked block, its face and the exact point.
+    pub target: Option<([i32; 3], Dir, Vec3)>,
+    /// What the click can't do anyway.
+    pub denied: Denied,
 }
 
 /// A right click on a block or into the air.
-pub(crate) fn right_click(
-    id: i32,
-    hand: u8,
-    held: &ItemStack,
-    target: Option<([i32; 3], Dir)>,
-) -> Denied {
+pub(crate) fn right_click(id: i32, held: &ItemStack, c: &RightClick) -> Denied {
     let Some(v) = fire(ev::PLAYER_INTERACT, |w| {
-        let (pos, face) = target.unwrap_or(([0; 3], Dir::Up));
+        let (pos, face, at) = c.target.unwrap_or(([0; 3], Dir::South, Vec3::ZERO));
         w.int(id)
-            .int(if target.is_some() { 3 } else { 2 })
-            .int(i32::from(hand));
+            .int(if c.target.is_some() { 3 } else { 2 })
+            .int(i32::from(c.hand));
         w.int(pos[0]).int(pos[1]).int(pos[2]).int(face.id() as i32);
         item(w, held);
+        let denied = i32::from(c.denied.block) | i32::from(c.denied.item) << 1;
+        w.int(denied | i32::from(c.target.is_some()) << 2);
+        if c.target.is_some() {
+            for v in at.to_array() {
+                w.long(v.to_bits() as i64);
+            }
+        }
     }) else {
-        return Denied::default();
+        return c.denied;
     };
     Denied {
         block: v.has(2),
         item: v.has(4),
+        item_allowed: v.has(8),
     }
 }
 
@@ -591,6 +609,28 @@ pub(crate) mod cause {
     pub const NETHER_PORTAL: i32 = 4;
     pub const END_PORTAL: i32 = 5;
     pub const DISMOUNT: i32 = 6;
+    pub const EXIT_BED: i32 = 7;
+}
+
+thread_local! {
+    static RELATIVE: Cell<i32> = const { Cell::new(0) };
+}
+
+/// Marks the axes a command moves its targets along.
+pub(crate) fn relative_axes(axes: [bool; 3]) {
+    let bits = (0..3).map(|i| i32::from(axes[i]) * (0b10_0001 << i)).sum();
+    RELATIVE.with(|r| r.set(bits));
+}
+
+// What a teleport keeps of the player as bits of the position packet.
+fn kept(cause: i32, same_world: bool) -> i32 {
+    const SPEED: i32 = 0b1_1110_0000;
+    match cause {
+        cause::NETHER_PORTAL | cause::END_PORTAL | cause::DISMOUNT => SPEED,
+        cause::COMMAND if same_world => RELATIVE.with(Cell::get),
+        cause::COMMAND => RELATIVE.with(Cell::get) & SPEED,
+        _ => 0,
+    }
 }
 
 /// The teleport event. None when cancelled.
@@ -608,6 +648,7 @@ pub(crate) fn teleport(
                 w.double(f);
             }
         }
+        w.int(kept(cause, from.0 == to.0));
     }) else {
         return Some(to);
     };
@@ -684,12 +725,7 @@ pub(crate) fn consume(id: i32, stack: &ItemStack, hand: u8) -> Option<ConsumeVer
     Some(ConsumeVerdict { item, replacement })
 }
 
-/// An entity behind a hit.
-pub(crate) type Dealer = (i32, &'static str, [f64; 3]);
-
 thread_local! {
-    // Entities behind the hit that runs on this thread.
-    static DEALERS: RefCell<Vec<Dealer>> = const { RefCell::new(Vec::new()) };
     // True once plugins cancelled a hit on this thread.
     static REFUSED: Cell<bool> = const { Cell::new(false) };
 }
@@ -705,7 +741,7 @@ pub(crate) fn hit_refused(hit: impl FnOnce()) -> bool {
 pub(crate) fn dealers(
     entities: &magnetite_entity::Store<crate::game::GameEntity>,
     src: &magnetite_entity::DamageSource,
-) -> Vec<Dealer> {
+) -> Vec<magnetite_entity::dealers::Dealer> {
     if ![
         ev::ENTITY_DAMAGE,
         ev::MOB_DAMAGE,
@@ -714,6 +750,7 @@ pub(crate) fn dealers(
     ]
     .into_iter()
     .any(listening)
+        && !magnetite_entity::vehicle_events::listening()
     {
         return Vec::new();
     }
@@ -728,17 +765,9 @@ pub(crate) fn dealers(
         .collect()
 }
 
-/// Runs a hit with the entities behind it known.
-pub(crate) fn with_dealers<R>(known: Vec<Dealer>, hit: impl FnOnce() -> R) -> R {
-    let before = DEALERS.replace(known);
-    let out = hit();
-    DEALERS.set(before);
-    out
-}
-
 // Writes an entity behind a hit.
 fn dealer(w: &mut WireWriter, id: Option<i32>) {
-    let known = DEALERS.with_borrow(|d| d.iter().find(|d| Some(d.0) == id).copied());
+    let known = id.and_then(magnetite_entity::dealers::dealer);
     let (_, kind, pos) = known.unwrap_or((-1, "", [0.0; 3]));
     w.int(id.unwrap_or(-1)).str(kind);
     for c in pos {
@@ -1000,20 +1029,6 @@ pub(crate) fn spawned_by(
     Err(refusal)
 }
 
-/// What listeners made of a spawn a spawner is about to try.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PreSpawn {
-    /// The spawn goes on.
-    Try,
-    /// Cancelled.
-    Cancelled,
-    /// Cancelled and the rest of the attempts of this try are skipped.
-    Abort,
-}
-
-/// Result flag of the pre spawner event.
-const ABORT_SPAWN: u8 = 2;
-
 /// The Paper pre spawner spawn event.
 pub(crate) fn pre_spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i32; 3]) -> PreSpawn {
     let Some(v) = fire(ev::PRE_SPAWNER_SPAWN, |w| {
@@ -1025,31 +1040,7 @@ pub(crate) fn pre_spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i3
     }) else {
         return PreSpawn::Try;
     };
-    match (v.cancelled(), v.has(ABORT_SPAWN)) {
-        (false, _) => PreSpawn::Try,
-        (true, false) => PreSpawn::Cancelled,
-        (true, true) => PreSpawn::Abort,
-    }
-}
-
-/// The event before the server tries a spawn. Phantoms name the player they come for.
-pub(crate) fn pre_spawn(
-    kind: &str,
-    pos: [i32; 3],
-    reason: SpawnReason,
-    player: Option<i32>,
-) -> PreSpawn {
-    let Some(v) = hooks::fire(ids::PRE_SPAWN, |p| {
-        p.str(kind).pos(pos).str(reason.name());
-        p.int(player.unwrap_or(-1));
-    }) else {
-        return PreSpawn::Try;
-    };
-    match (v.cancelled(), v.has(ABORT_SPAWN)) {
-        (false, _) => PreSpawn::Try,
-        (true, false) => PreSpawn::Cancelled,
-        (true, true) => PreSpawn::Abort,
-    }
+    PreSpawn::of(v.cancelled(), v.has(ABORT_SPAWN))
 }
 
 /// Whether mobs spawn around a player. Returns the radius in chunks and none when cancelled.
@@ -1221,11 +1212,13 @@ pub(crate) fn chunk_loaded(dim: u8, x: i32, z: i32, fresh: bool) {
     fire(ev::CHUNK_LOAD, |w| {
         w.int(x).int(z).int(i32::from(fresh)).int(i32::from(dim));
     });
-    if fresh {
-        fire(ev::CHUNK_POPULATE, |w| {
-            w.int(i32::from(dim)).int(x).int(z);
-        });
-    }
+}
+
+/// A chunk the generator just made is complete.
+pub(crate) fn chunk_populated(dim: u8, x: i32, z: i32) {
+    fire(ev::CHUNK_POPULATE, |w| {
+        w.int(i32::from(dim)).int(x).int(z);
+    });
 }
 
 /// The entities of a chunk loaded or are about to unload.

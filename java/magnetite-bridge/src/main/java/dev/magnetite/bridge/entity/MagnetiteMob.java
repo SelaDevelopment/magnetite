@@ -64,6 +64,10 @@ public final class MagnetiteMob implements InvocationHandler {
     private static final int W_HEALTH = 0;
     private static final int W_TARGET = 1;
     private static final int W_EQUIP = 2;
+    // How an item goes in an equipment slot.
+    private static final int HEARD = 0;
+    private static final int SILENT = 1;
+    private static final int EDITED = 2;
     private static final int W_REMOVE = 3;
     private static final int W_TELEPORT = 4;
     private static final int W_NAME = 5;
@@ -434,14 +438,18 @@ public final class MagnetiteMob implements InvocationHandler {
     private ItemStack equipment(int slot) {
         List<ItemStack> list = rec().equip();
         ItemStack worn = slot >= 0 && slot < list.size() ? list.get(slot).clone() : ItemStack.empty();
-        return LiveStack.tie(worn, () -> rec().equip().get(slot), stack -> setEquipment(slot, stack));
+        return LiveStack.tie(worn, () -> rec().equip().get(slot), stack -> setEquipment(slot, stack, EDITED));
     }
 
     private void setEquipment(int slot, @Nullable ItemStack stack) {
+        setEquipment(slot, stack, HEARD);
+    }
+
+    private void setEquipment(int slot, @Nullable ItemStack stack, int how) {
         if (slot < 0) {
             return;
         }
-        write(W_EQUIP, rec().dim(), new Wire.Writer().i32(slot).bytes(ItemCodec.encode(stack)));
+        write(W_EQUIP, rec().dim(), new Wire.Writer().i32(slot).bytes(ItemCodec.encode(stack)).i32(how));
         List<ItemStack> list = rec.equip();
         if (slot < list.size()) {
             list.set(slot, stack == null ? ItemStack.empty() : stack.clone());
@@ -503,6 +511,11 @@ public final class MagnetiteMob implements InvocationHandler {
         }
     }
 
+    // Whether a setter with an optional silent flag is heard.
+    private static int sound(Object[] args) {
+        return Boolean.TRUE.equals(args[args.length - 1]) ? SILENT : HEARD;
+    }
+
     private EntityEquipment equipmentView(Entity holder) {
         MagnetiteMob self = this;
         return (EntityEquipment) Proxy.newProxyInstance(EntityEquipment.class.getClassLoader(),
@@ -527,16 +540,17 @@ public final class MagnetiteMob implements InvocationHandler {
                         case "getHelmet" -> {
                             return self.equipment(5);
                         }
-                        case "setItemInMainHand" -> self.setEquipment(0, (ItemStack) args[0]);
-                        case "setItemInOffHand" -> self.setEquipment(1, (ItemStack) args[0]);
-                        case "setBoots" -> self.setEquipment(2, (ItemStack) args[0]);
-                        case "setLeggings" -> self.setEquipment(3, (ItemStack) args[0]);
-                        case "setChestplate" -> self.setEquipment(4, (ItemStack) args[0]);
-                        case "setHelmet" -> self.setEquipment(5, (ItemStack) args[0]);
+                        case "setItemInMainHand" -> self.setEquipment(0, (ItemStack) args[0], sound(args));
+                        case "setItemInOffHand" -> self.setEquipment(1, (ItemStack) args[0], sound(args));
+                        case "setBoots" -> self.setEquipment(2, (ItemStack) args[0], sound(args));
+                        case "setLeggings" -> self.setEquipment(3, (ItemStack) args[0], sound(args));
+                        case "setChestplate" -> self.setEquipment(4, (ItemStack) args[0], sound(args));
+                        case "setHelmet" -> self.setEquipment(5, (ItemStack) args[0], sound(args));
                         case "getItem" -> {
                             return self.equipment(slotIndex((EquipmentSlot) args[0]));
                         }
-                        case "setItem" -> self.setEquipment(slotIndex((EquipmentSlot) args[0]), (ItemStack) args[1]);
+                        case "setItem" -> self.setEquipment(slotIndex((EquipmentSlot) args[0]), (ItemStack) args[1],
+                                sound(args));
                         case "getItemInHand" -> {
                             return self.equipment(0);
                         }

@@ -377,7 +377,11 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
     });
     if !held.is_empty() {
         let it = magnetite_entity::new_item(0, at, held, None, 10, magnetite_entity::entity_rng());
-        game.apply_effects(vec![magnetite_entity::Effect::Spawn(Box::new(it))]);
+        let mut fx = Vec::new();
+        if let Some(e) = game.entities.get(golem) {
+            e.drop_by(it, &mut fx);
+        }
+        game.apply_effects(fx);
     }
     sound_at(
         game,
@@ -547,14 +551,10 @@ fn shear_gear(
         if stack.is_empty() {
             continue;
         }
-        let Some(eq) = magnetite_entity::item_info::default_component(&stack, "equippable") else {
+        let Some(wear) = magnetite_entity::item_info::equippable(&stack) else {
             continue;
         };
-        if eq
-            .get("can_be_sheared")
-            .and_then(serde_json::Value::as_bool)
-            != Some(true)
-        {
+        if !wear.can_be_sheared {
             continue;
         }
         let locked = magnetite_entity::item_info::enchantments(&stack)
@@ -563,11 +563,7 @@ fn shear_gear(
         if locked && !creative {
             continue;
         }
-        let sound = eq
-            .get("shearing_sound")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("minecraft:item.shears.snip")
-            .to_owned();
+        let sound = wear.shearing_sound.clone();
         e.set_equipment(slot, magnetite_protocol::types::ItemStack::empty());
         crate::gameevents::emit(
             fx,
@@ -586,7 +582,7 @@ fn shear_gear(
             10,
             magnetite_entity::entity_rng(),
         );
-        fx.push(Effect::Spawn(Box::new(it)));
+        e.drop_by(it, fx);
         fx.push(Effect::Trigger {
             player: p.id,
             trigger: "minecraft:player_sheared_equipment",
@@ -595,7 +591,12 @@ fn shear_gear(
                 ("entity", magnetite_entity::TArg::Ent(e.id)),
             ],
         });
-        gear_sound(e, &sound, magnetite_entity::NEUTRAL, fx);
+        if let Some(sound) = sound {
+            let seed = e.rng.next_long();
+            let source = magnetite_entity::NEUTRAL;
+            let packet = magnetite_entity::packet_of(sound, source, e.pos, 1.0, 1.0, seed);
+            fx.push(Effect::Sound { pos: e.pos, packet });
+        }
         return Some(worn(e, held, creative));
     }
     None
@@ -625,7 +626,7 @@ fn golem_click(
         if len > 1.0e-4 {
             it.vel = d * (0.3 / len);
         }
-        fx.push(Effect::Spawn(Box::new(it)));
+        e.drop_by(it, fx);
         e.set_equipment(MAINHAND, magnetite_protocol::types::ItemStack::empty());
         return Some(Held::Keep);
     }
@@ -646,7 +647,7 @@ fn golem_click(
         let at = e.pos + Vec3::new(0.0, 1.5, 0.0);
         let it =
             magnetite_entity::new_item(0, at, antenna, None, 10, magnetite_entity::entity_rng());
-        fx.push(Effect::Spawn(Box::new(it)));
+        e.drop_by(it, fx);
         crate::gameevents::emit(
             fx,
             magnetite_entity::gameevent::GameEvent::Shear,
@@ -730,25 +731,14 @@ fn wolf_click(
     {
         return None;
     }
-    let body_slot = magnetite_entity::item_info::default_component(held, "equippable")
-        .filter(|v| v.get("slot").and_then(serde_json::Value::as_str) == Some("body"))
-        .is_some_and(|v| match v.get("allowed_entities") {
-            Some(serde_json::Value::String(s)) => s == "minecraft:wolf",
-            Some(serde_json::Value::Array(l)) => {
-                l.iter().any(|x| x.as_str() == Some("minecraft:wolf"))
-            }
-            _ => true,
-        });
-    if body_slot && e.equipment(BODY).is_empty() && !baby {
+    let fits = magnetite_entity::item_info::equip_slot(held) == Some("body")
+        && magnetite_entity::item_info::may_wear(held, e.kind.id);
+    if fits && e.equipment(BODY).is_empty() && !baby {
         let mut one = held.clone();
         one.count = 1;
         e.set_equipment(BODY, one);
-        let sound = magnetite_entity::item_info::default_component(held, "equippable")
-            .and_then(|v| v.get("equip_sound"))
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("minecraft:item.armor.equip_generic")
-            .to_owned();
-        gear_sound(e, &sound, magnetite_entity::NEUTRAL, fx);
+        let seed = e.rng.next_long();
+        fx.extend(e.equip_sound(BODY, held, seed));
         return Some(Held::Consume);
     }
     if e.repair_wolf_armor(held, fx) {

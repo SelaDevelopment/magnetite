@@ -22,7 +22,8 @@ pub(crate) struct Tempt {
     player: Option<i32>,
     seen_at: Vec3,
     seen_look: (f32, f32),
-    calm: i32,
+    /// Goal runs before it follows food again.
+    pub(super) calm: i32,
     /// The player a cat got used to.
     trusted: Option<i32>,
 }
@@ -223,7 +224,7 @@ pub(crate) fn tick<P>(g: &mut Tempt, e: &mut Entity<P>, level: &impl Level) {
     };
     if e.pos.distance_sqr(p.pos) < close * close {
         halt(e);
-    } else if e.m().x.fly_mode != 0 {
+    } else if e.m().x.steers() {
         e.m().x.fly_to = Some(p.pos + Vec3::new(0.0, p.eye_height * 0.5, 0.0));
         e.m().x.fly_speed = g.speed;
     } else {

@@ -3,13 +3,11 @@ package dev.magnetite.bridge.entity;
 import static dev.magnetite.bridge.entity.MobState.bool;
 import static dev.magnetite.bridge.entity.MobState.flag;
 import static dev.magnetite.bridge.entity.MobState.integer;
-import static dev.magnetite.bridge.entity.MobState.local;
 import static dev.magnetite.bridge.entity.MobState.num;
 import static dev.magnetite.bridge.entity.MobState.on;
 import static dev.magnetite.bridge.entity.MobState.ordinal;
 import static dev.magnetite.bridge.entity.MobState.place;
 import static dev.magnetite.bridge.entity.MobState.put;
-import static dev.magnetite.bridge.entity.MobState.putLocal;
 import static dev.magnetite.bridge.entity.MobState.text;
 import static dev.magnetite.bridge.entity.SpeciesCommon.kind;
 
@@ -127,10 +125,10 @@ final class SpeciesMonsters {
         on(c, "ignite", 0, (id, s, a) -> light(id, (Creeper) s, true));
         on(c, "ignite", 1, (id, s, a) -> {
             Entity by = (Entity) Objects.requireNonNull(a[0], "entity");
-            putLocal(id, "igniter", by.getEntityId());
+            put(id, "igniter", by.getEntityId());
             return light(id, (Creeper) s, true);
         });
-        on(c, "getIgniter", 0, (id, s, a) -> MobState.entity(((Number) local(id, "igniter", -1)).longValue()));
+        on(c, "getIgniter", 0, (id, s, a) -> MobState.entity(num(id, "igniter", -1)));
         integer(c, "getFuseTicks", "setFuseTicks", "fuse_ticks", 0);
         on(c, "getMaxFuseTicks", 0, (id, s, a) -> num(id, "max_fuse", 30));
         on(c, "setMaxFuseTicks", 1, (id, s, a) -> {
@@ -363,13 +361,12 @@ final class SpeciesMonsters {
             }
             return put(id, "patrol_target", b == null ? "" : b.getX() + "," + b.getY() + "," + b.getZ());
         });
-        // How long a raider strayed from its raid is not saved.
-        on(r, "getTicksOutsideRaid", 0, (id, s, a) -> local(id, "ticks_outside_raid", 0));
+        on(r, "getTicksOutsideRaid", 0, (id, s, a) -> num(id, "ticks_outside_raid", 0));
         on(r, "setTicksOutsideRaid", 1, (id, s, a) -> {
             if ((Integer) a[0] < 0) {
                 throw new IllegalArgumentException("ticks must be >= 0");
             }
-            return putLocal(id, "ticks_outside_raid", a[0]);
+            return put(id, "ticks_outside_raid", a[0]);
         });
         on(r, "getRaid", 0, (id, s, a) -> {
             long raid = num(id, "raid", -1);
@@ -480,8 +477,12 @@ final class SpeciesMonsters {
         });
         Class<?> g = Guardian.class;
         on(g, "getLaserDuration", 0, (id, s, a) -> "elder_guardian".equals(kind(s)) ? 60 : 80);
-        on(g, "getLaserTicks", 0, (id, s, a) -> local(id, "laser_ticks", 0));
-        on(g, "setLaserTicks", 1, (id, s, a) -> putLocal(id, "laser_ticks", a[0]));
+        on(g, "getLaserTicks", 0, (id, s, a) -> num(id, "laser_ticks", -10));
+        on(g, "setLaserTicks", 1, (id, s, a) -> {
+            int ticks = (Integer) a[0];
+            Preconditions.checkArgument(ticks >= -10, "ticks must be >= %s. Given %s", -10, ticks);
+            return put(id, "laser_ticks", ticks);
+        });
         on(g, "hasLaser", 0, (id, s, a) -> num(id, "laser_target", 0) > 0);
         on(g, "setLaser", 1, (id, s, a) -> {
             if (!(Boolean) a[0]) {
@@ -571,8 +572,8 @@ final class SpeciesMonsters {
         });
         // The bar is the one the wither keeps.
         on(w, "getBossBar", 0, (id, s, a) -> new WitherBossBar(id));
-        on(w, "canTravelThroughPortals", 0, (id, s, a) -> local(id, "portals", false));
-        on(w, "setCanTravelThroughPortals", 1, (id, s, a) -> putLocal(id, "portals", a[0]));
+        on(w, "canTravelThroughPortals", 0, (id, s, a) -> flag(id, "portals"));
+        on(w, "setCanTravelThroughPortals", 1, (id, s, a) -> put(id, "portals", a[0]));
         on(w, "getTarget", 1, (id, s, a) -> {
             long t = num(id, head((Wither.Head) a[0]), 0);
             return t > 0 && MobState.entity(t) instanceof LivingEntity l ? l : null;

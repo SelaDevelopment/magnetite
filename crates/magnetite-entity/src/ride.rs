@@ -18,6 +18,13 @@ pub enum VehicleOp {
         /// Skips the board checks.
         force: bool,
     },
+    /// A passenger that only now enters the world sits on its mount.
+    Seat {
+        /// Entity that sits.
+        passenger: i32,
+        /// Mount below it.
+        vehicle: i32,
+    },
     /// A passenger leaves its vehicle.
     Dismount {
         /// Entity that leaves.

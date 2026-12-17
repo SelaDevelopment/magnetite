@@ -156,7 +156,11 @@ impl Modifier {
             Modifier::Biome => {
                 let id = r.biome_at(o.x, o.y, o.z);
                 if let Some(top) = ctx.top {
-                    if registry::biome_has_feature(id, top) {
+                    let own = r.own.as_ref().filter(|own| own.biome == id);
+                    if own.map_or_else(
+                        || registry::biome_has_feature(id, top),
+                        |o| o.has(&top.name),
+                    ) {
                         out.push(o);
                     }
                 }

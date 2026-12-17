@@ -27,8 +27,10 @@ pub(super) const FLAG_EATING: i8 = 16;
 const FLAG_MOUTH: i8 = 64;
 /// Ticks a chewing horse keeps its mouth open.
 const CHEWS: i32 = 30;
-/// Ticks between taming checks.
-const TAME_DELAY: i32 = 25;
+/// One in this many ticks an untamed horse throws its rider.
+const TAME_DELAY: i32 = 50;
+/// How fast a horse runs wild.
+const WILD_SPEED: f64 = 1.2;
 
 /// Temper and owner of a horse.
 #[derive(Debug, Clone, Default)]
@@ -47,6 +49,41 @@ pub struct HorseState {
     pub trap: bool,
     /// Ticks the trap has waited.
     pub trap_time: i32,
+}
+
+/// An untamed horse that runs wild under its rider.
+#[derive(Debug, Clone)]
+pub(super) struct Wild {
+    to: Vec3,
+}
+
+impl Default for Wild {
+    fn default() -> Self {
+        Self { to: Vec3::ZERO }
+    }
+}
+
+impl Wild {
+    pub(super) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
+        if e.m().x.led || e.horse_tamed() || !e.is_vehicle() {
+            return false;
+        }
+        let spot = super::nav::random_pos(e, level, 5, 4, false);
+        self.to = spot.unwrap_or(self.to);
+        spot.is_some()
+    }
+
+    pub(super) fn can_continue<P>(e: &mut Entity<P>) -> bool {
+        !e.horse_tamed() && e.is_vehicle() && !e.m().nav.is_done()
+    }
+
+    pub(super) fn start<P>(&self, e: &mut Entity<P>, level: &impl Level) {
+        super::nav::move_to(e, level, self.to, WILD_SPEED);
+    }
+
+    pub(super) fn tick<P>(e: &mut Entity<P>, fx: &mut Vec<Effect>) {
+        e.test_rider(fx);
+    }
 }
 
 /// What a player's right click does to a mount.
@@ -354,33 +391,31 @@ impl<P> Entity<P> {
                 self.set_horse_flag(FLAG_MOUTH, false);
             }
         }
-        if self.horse_tamed() || self.passengers.is_empty() || !self.player_rider {
+    }
+
+    // Tames an untamed horse now and then or throws off who rides it.
+    fn test_rider(&mut self, fx: &mut Vec<Effect>) {
+        let Some(&rider) = self.passengers.first() else {
+            return;
+        };
+        if self.horse_tamed() || self.rng.next_int(super::goals::reduced(TAME_DELAY)) != 0 {
             return;
         }
-        // The horse bolts around under an untamed rider.
-        if self.m().nav.is_done() {
-            let dx = self.rng.next_int(11) - 5;
-            let dz = self.rng.next_int(11) - 5;
-            let to = self.pos + Vec3::new(dx as f64, 0.0, dz as f64);
-            super::nav::move_to(self, level, to, 1.2);
+        if self.player_rider {
+            let (temper, top) = (self.horse_temper(), self.max_temper());
+            // A cancelled tame event makes the horse buck like a failed try.
+            if self.rng.next_int(top) < temper
+                && !(crate::life_events::listening_breed_tame()
+                    && crate::life_events::tame(crate::entity_events::Who::of(self), rider))
+            {
+                fx.push(Effect::Game(GameOp::HorseTamed {
+                    horse: self.id,
+                    player: rider,
+                }));
+                return;
+            }
+            self.add_temper(5);
         }
-        if self.rng.next_int(TAME_DELAY) != 0 {
-            return;
-        }
-        let rider = self.passengers[0];
-        let (temper, top) = (self.horse_temper(), self.max_temper());
-        // A cancelled tame event makes the horse buck like a failed try.
-        if self.rng.next_int(top) < temper
-            && !(crate::life_events::listening_breed_tame()
-                && crate::life_events::tame(crate::entity_events::Who::of(self), rider))
-        {
-            fx.push(Effect::Game(GameOp::HorseTamed {
-                horse: self.id,
-                player: rider,
-            }));
-            return;
-        }
-        self.add_temper(5);
         fx.push(Effect::Vehicle(crate::ride::VehicleOp::Eject {
             vehicle: self.id,
         }));
@@ -388,3 +423,7 @@ impl<P> Entity<P> {
         self.broadcast_event(6, fx);
     }
 }
+
+#[cfg(test)]
+#[path = "mount_tests.rs"]
+mod tests;

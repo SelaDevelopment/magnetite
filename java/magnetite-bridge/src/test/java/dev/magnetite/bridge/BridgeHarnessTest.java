@@ -1467,7 +1467,10 @@ class BridgeHarnessTest {
         assertTrue(world.isClearWeather());
         world.setWeatherDuration(600);
         assertEquals(600, world.getWeatherDuration());
-        world.setDifficulty(Difficulty.HARD);
+        onServer(() -> {
+            world.setDifficulty(Difficulty.HARD);
+            return null;
+        });
         assertEquals(3, FakeRust.WORLD[Abi.WORLD_DIFFICULTY]);
         world.setSpawnLocation(new Location(world, 10.5, 70, -5.5));
         assertEquals(List.of(10L, 70L, -6L), List.of(FakeRust.WORLD[5], FakeRust.WORLD[6], FakeRust.WORLD[7]));
@@ -1479,9 +1482,9 @@ class BridgeHarnessTest {
 
         onServer(() -> {
             world.setTime(6_000);
+            world.setDifficulty(Difficulty.NORMAL);
             return null;
         });
-        world.setDifficulty(Difficulty.NORMAL);
         world.setSpawnLocation(new Location(world, 0, 64, 0));
         world.setWeatherDuration(0);
     }
@@ -1494,7 +1497,7 @@ class BridgeHarnessTest {
         assertTrue(Tag.DIRT.isTagged(Material.GRASS_BLOCK));
         assertFalse(Tag.DIRT.isTagged(Material.STONE));
         assertTrue(Tag.ITEMS_SWORDS.isTagged(Material.DIAMOND_SWORD));
-        assertTrue(Tag.LOGS.getValues().isEmpty(), "tags Rust does not send stay empty");
+        assertNull(Tag.LOGS, "tags Rust does not send are missing");
         assertEquals(2, ((Collection<?>) Bukkit.getTags(Tag.REGISTRY_BLOCKS, Material.class)).size());
 
         var dirt = TagKey.create(RegistryKey.BLOCK,
@@ -1736,6 +1739,18 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void servicesWorkWithoutAnEvent() throws Exception {
+        ServiceApiHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void everyApiMethodHasCodeBehindIt() throws Exception {
+        ApiGapHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void worldHookEventsReadThePayloadsRustBuilds() throws Exception {
         HookEventHarness.run(BridgeHarnessTest::onServer);
     }
@@ -1754,6 +1769,13 @@ class BridgeHarnessTest {
         LoginEventHarness.run(BridgeHarnessTest::onServer);
         ServerEventHarness.run(BridgeHarnessTest::onServer);
         ValueEventHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void playerEventsReadThePayloadsRustBuilds() throws Exception {
+        ClickEventHarness.run(BridgeHarnessTest::onServer);
+        PlayerEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test
@@ -2107,7 +2129,7 @@ class BridgeHarnessTest {
         });
     }
 
-    private static void runTicks(int count) throws Exception {
+    static void runTicks(int count) throws Exception {
         for (int i = 0; i < count; i++) {
             long tick = FakeRust.TICK.incrementAndGet();
             onServer(() -> invoke(upRunTasks, tick));

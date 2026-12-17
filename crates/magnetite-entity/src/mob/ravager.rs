@@ -79,10 +79,10 @@ impl<P> Entity<P> {
             } else {
                 0.3
             };
-            let base = self.m().movement_speed();
+            let base = self.own_speed();
             base + 0.1 * (max - base)
         };
-        self.m().set_movement_speed(speed);
+        self.set_own_value("movement_speed", speed);
         if self.horizontal_collision && level.mob_griefing() {
             self.break_leaves(level, fx);
         }

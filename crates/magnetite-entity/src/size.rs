@@ -28,13 +28,20 @@ pub struct Size {
     pub width: f32,
     pub height: f32,
     pub eye: f32,
+    /// Where an open shell points and how far it reaches.
+    pub shell: Option<(u8, f32)>,
 }
 
 const ASLEEP: Size = Size::new(0.2, 0.2, 0.2);
 
 impl Size {
     const fn new(width: f32, height: f32, eye: f32) -> Self {
-        Self { width, height, eye }
+        Self {
+            width,
+            height,
+            eye,
+            shell: None,
+        }
     }
 
     /// The size of a grown entity of a type.
@@ -48,12 +55,21 @@ impl Size {
     }
 
     fn scale(self, by: f32) -> Self {
-        Self::new(self.width * by, self.height * by, self.eye * by)
+        Self {
+            shell: self.shell,
+            ..Self::new(self.width * by, self.height * by, self.eye * by)
+        }
     }
 
     /// The box of this size standing on a point.
     pub fn at(self, feet: Vec3) -> Aabb {
-        Aabb::of_entity(feet, self.width, self.height)
+        match self.shell {
+            Some((dir, reach)) => {
+                let out = crate::mob::along(dir, f64::from(reach) * f64::from(self.width));
+                Aabb::of_entity(feet, self.width, self.width).expand_towards(out)
+            }
+            None => Aabb::of_entity(feet, self.width, self.height),
+        }
     }
 }
 
@@ -128,6 +144,16 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Takes another pose and tells plugins about it.
+    pub fn take_pose(&mut self, pose: i32) {
+        if self.pose() == pose || self.plugin_state().is_some_and(|p| p.fixed_pose) {
+            return;
+        }
+        crate::entity_hooks::new_pose(self, pose);
+        self.meta
+            .set(entity::DATA_POSE.index, MetaValue::Pose(pose));
+    }
+
     fn meta_number(&self, index: u8, unset: i32) -> i32 {
         match self.meta.get(index) {
             Some(MetaValue::Int(v)) => *v,
@@ -196,6 +222,15 @@ impl<P> Entity<P> {
                 }
             }
             "goat" if pose == pose::LONG_JUMPING => size.scale(0.7),
+            "shulker" => {
+                let taller = self.shell_height();
+                Size {
+                    height: size.height * taller,
+                    eye: size.eye * taller,
+                    shell: Some(self.shell_reach()),
+                    ..size
+                }
+            }
             "pufferfish" => size.scale(match self.meta_number(pufferfish::PUFF_STATE.index, 0) {
                 0 => 0.5,
                 1 => 0.7,
@@ -222,7 +257,8 @@ impl<P> Entity<P> {
         let now = self.size();
         let was = std::mem::replace(&mut self.sized, now);
         let grew = now.width > was.width || now.height > was.height;
-        if !grew || was == Size::default() || now.width > 4.0 || now.height > 4.0 {
+        let shell = now.shell.is_some();
+        if !grew || shell || was == Size::default() || now.width > 4.0 || now.height > 4.0 {
             return;
         }
         let center = self.pos + Vec3::new(0.0, f64::from(was.height) / 2.0, 0.0);

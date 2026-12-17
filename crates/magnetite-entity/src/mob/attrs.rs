@@ -50,7 +50,7 @@ impl<P> Entity<P> {
         let m = self.mob()?;
         Some(match name {
             "max_health" => f64::from(m.max_health),
-            "movement_speed" => m.movement_speed() / self.speed_factor.max(1.0e-9),
+            "movement_speed" => m.movement_speed(),
             "attack_damage" => f64::from(m.x.attack),
             "gravity" => m.gravity,
             "step_height" => f64::from(m.step_height),
@@ -122,10 +122,29 @@ impl<P> Entity<P> {
 
     // Writes the final value of an attribute into the field the mob logic reads.
     fn sync_field(&mut self, name: &str) {
-        let factor = self.speed_factor;
-        let Some(v) = self.changed_attrs().map(|a| a.value(name)) else {
-            return;
-        };
+        if let Some(v) = self.changed_attrs().map(|a| a.value(name)) {
+            self.write_field(name, v);
+        }
+    }
+
+    /// Sets the value a mob has before its modifiers.
+    pub(crate) fn set_own_value(&mut self, name: &str, v: f64) {
+        if self.changed_attrs().is_some() {
+            self.set_mob_attribute_base(name, v);
+        } else {
+            self.write_field(name, v);
+        }
+    }
+
+    /// The movement speed before any modifier.
+    pub(crate) fn own_speed(&self) -> f64 {
+        match self.changed_attrs() {
+            Some(a) => a.base("movement_speed"),
+            None => self.mob().map_or(0.0, |m| m.movement_speed()),
+        }
+    }
+
+    fn write_field(&mut self, name: &str, v: f64) {
         if name == "scale" {
             self.scale = v as f32;
             return;
@@ -143,7 +162,7 @@ impl<P> Entity<P> {
                 m.max_health = v as f32;
                 m.health = m.health.min(m.max_health);
             }
-            "movement_speed" => m.set_cube_speed(v * factor),
+            "movement_speed" => m.set_cube_speed(v),
             "attack_damage" => m.x.attack = v as f32,
             "gravity" => m.gravity = v,
             "step_height" => m.step_height = v as f32,

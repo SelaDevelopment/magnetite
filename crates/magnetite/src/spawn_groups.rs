@@ -5,8 +5,10 @@ use super::rules::{self, Reason, SpawnLevel, short};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data as data;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::mob::allowed_in_peaceful;
 use magnetite_entity::mob::equip::{MAINHAND, OFFHAND, SADDLE};
-use magnetite_entity::{Effect, Rng, Vec3, VehicleOp, mth, new_mob};
+use magnetite_entity::mob::herd::HerdOp;
+use magnetite_entity::{Effect, GameOp, Rng, Vec3, VehicleOp, mth, new_mob};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use parking_lot::RwLock;
 use std::collections::HashMap;
@@ -66,10 +68,10 @@ pub(crate) enum Group {
     Wolf(Ageable, u32),
     /// Two axolotl colors the members pick from.
     Axolotl(Ageable, [i32; 2]),
-    /// Fish of one school.
-    School,
-    /// Tropical fish of one school with one packed pattern.
-    Tropical(i32),
+    /// Fish behind one leader.
+    School(i32),
+    /// Tropical fish behind one leader with one packed pattern.
+    Tropical(i32, i32),
     /// Zombie babies and jockeys.
     Zombie(Zombies),
     /// One effect a spider group carries.
@@ -467,8 +469,11 @@ fn pack_tropical(pattern: i32, base: i32, color: i32) -> i32 {
     (pattern & 0xffff) | (base & 0xff) << 16 | (color & 0xff) << 24
 }
 
-// A rider made for a jockey.
+// A rider made for a jockey. Peaceful refuses the kinds it never holds.
 fn rider<L: SpawnLevel>(name: &str, at: Vec3, yaw: f32, cx: &mut Ctx<'_, L>) -> Option<NewMob> {
+    if cx.level.facts().difficulty == 0 && !allowed_in_peaceful(name) {
+        return None;
+    }
     let mut m = new_mob(0, kind(name)?, at, magnetite_entity::entity_rng())?;
     m.yaw = yaw;
     m.body_yaw = yaw;
@@ -493,10 +498,9 @@ fn mount<L: SpawnLevel>(mut passenger: NewMob, vehicle: i32, cx: &mut Ctx<'_, L>
     let id = passenger.id;
     cx.out.push(Effect::Spawn(Box::new(passenger)));
     cx.out.extend(theirs);
-    cx.out.push(Effect::Vehicle(VehicleOp::Mount {
+    cx.out.push(Effect::Vehicle(VehicleOp::Seat {
         passenger: id,
         vehicle,
-        force: true,
     }));
 }
 
@@ -536,10 +540,9 @@ fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
                 let theirs = std::mem::replace(&mut cx.out, saved);
                 cx.out.push(Effect::Spawn(Box::new(chicken)));
                 cx.out.extend(theirs);
-                cx.out.push(Effect::Vehicle(VehicleOp::Mount {
+                cx.out.push(Effect::Vehicle(VehicleOp::Seat {
                     passenger: id,
                     vehicle: cid,
-                    force: true,
                 }));
             }
         }
@@ -600,10 +603,9 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
                     let id = z.id;
                     cx.out.push(Effect::Spawn(Box::new(z)));
                     cx.out.extend(theirs);
-                    cx.out.push(Effect::Vehicle(VehicleOp::Mount {
+                    cx.out.push(Effect::Vehicle(VehicleOp::Seat {
                         passenger: id,
                         vehicle,
-                        force: true,
                     }));
                 }
             }
@@ -825,6 +827,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             mob.set_cube_size(1 << scale);
         }
         "piglin" => {
+            mob.rest_from_hunting();
             // Babies carry no gear.
             if cx.reason == Reason::Structure {
                 mob.finalize_bastion_piglin();
@@ -861,8 +864,7 @@ fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx
     if mob.mob().is_some_and(|m| m.x.age < 0) {
         return;
     }
-    let monsters = cx.level.facts().difficulty > 0;
-    if cx.rng.next_int(30) == 0 && monsters {
+    if cx.rng.next_int(30) == 0 && cx.level.facts().monsters {
         let vehicle = ensure_id(mob, cx);
         if let Some(mut piglin) = rider("minecraft:zombified_piglin", mob.pos, mob.yaw, cx) {
             let mut g = Group::Zombie(Zombies {
@@ -877,10 +879,9 @@ fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx
             let id = piglin.id;
             cx.out.push(Effect::Spawn(Box::new(piglin)));
             cx.out.extend(theirs);
-            cx.out.push(Effect::Vehicle(VehicleOp::Mount {
+            cx.out.push(Effect::Vehicle(VehicleOp::Seat {
                 passenger: id,
                 vehicle,
-                force: true,
             }));
             mob.set_equipment(SADDLE, stack("saddle"));
         }
@@ -929,10 +930,9 @@ fn husk_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     let camel_id = camel.id;
     cx.out.push(Effect::Spawn(Box::new(camel)));
     cx.out.extend(theirs);
-    cx.out.push(Effect::Vehicle(VehicleOp::Mount {
+    cx.out.push(Effect::Vehicle(VehicleOp::Seat {
         passenger: husk,
         vehicle: camel_id,
-        force: true,
     }));
     if let Some(parched) = rider("minecraft:parched", mob.pos, mob.yaw, cx) {
         mount(parched, camel_id, cx);
@@ -978,14 +978,11 @@ fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     let vehicle = nautilus.id;
     cx.out.push(Effect::Spawn(Box::new(nautilus)));
     cx.out.extend(theirs);
-    cx.out.push(Effect::Vehicle(VehicleOp::Mount {
-        passenger,
-        vehicle,
-        force: true,
-    }));
+    cx.out
+        .push(Effect::Vehicle(VehicleOp::Seat { passenger, vehicle }));
 }
 
-// The school and tropical patterns of fish. Fish follow no leader yet.
+// The school and tropical patterns of fish.
 fn school_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     if short(mob.kind) == "salmon" {
         // Salmon pick their size with their own random.
@@ -999,19 +996,26 @@ fn school_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
         };
         set_int(mob, data::salmon::DATA_TYPE.index, size);
     }
-    if *group == Group::None {
-        *group = Group::School;
+    match *group {
+        Group::School(leader) | Group::Tropical(leader, _) => {
+            let join = HerdOp::Join {
+                mob: ensure_id(mob, cx),
+                leader,
+            };
+            cx.out.push(Effect::Game(GameOp::Herd(join)));
+        }
+        _ => *group = Group::School(ensure_id(mob, cx)),
     }
     if short(mob.kind) != "tropical_fish" {
         return;
     }
     let variant = match *group {
-        Group::Tropical(v) => v,
-        Group::School => {
+        Group::Tropical(_, v) => v,
+        Group::School(leader) => {
             if cx.rng.next_float() < 0.9 {
                 let (pat, base, color) = TROPICAL_COMMON[cx.rng.next_int(22) as usize];
                 let v = pack_tropical(pat, base, color);
-                *group = Group::Tropical(v);
+                *group = Group::Tropical(leader, v);
                 v
             } else {
                 let pat = TROPICAL_PATTERNS[cx.rng.next_int(12) as usize];
@@ -1031,7 +1035,7 @@ fn school_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
 
 /// True when a tropical fish of the group swims alone.
 pub(crate) fn lone_fish(kind: &EntityTypeInfo, group: &Group) -> bool {
-    short(kind) == "tropical_fish" && matches!(group, Group::School)
+    short(kind) == "tropical_fish" && matches!(group, Group::School(_))
 }
 
 // Skeleton jockeys and the effect a hard spider group shares.

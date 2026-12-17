@@ -22,6 +22,7 @@ fn world() -> TestLevel {
 
 fn using(item: ItemStack) -> UseContext {
     UseContext {
+        may_build: true,
         player: 7,
         hand: 0,
         item,
@@ -33,6 +34,7 @@ fn using(item: ItemStack) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 3.0, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }
@@ -129,6 +131,43 @@ fn bottles_only_change_when_the_cauldron_may() {
 }
 
 #[test]
+fn buckets_ask_at_a_cauldron_too() {
+    use magnetite_entity::player_hooks::ids::{BUCKET_EMPTY, BUCKET_FILL};
+    // A bucket acts after the cauldron itself passed.
+    let pour = |l: &mut TestLevel, bucket: &str| {
+        let state = l.block(AT);
+        let mut ctx = using(stack(bucket, 1));
+        (crate::items::use_on(l, state, AT, &mut ctx), ctx)
+    };
+    let mut l = world();
+    fake::fired();
+    l.put(AT, "cauldron", &[]);
+    fake::answer(BUCKET_EMPTY, vec![CANCELLED]);
+    let (result, ctx) = pour(&mut l, "minecraft:lava_bucket");
+    assert_eq!(result, UseResult::Pass);
+    assert_eq!(fired(BUCKET_EMPTY).len(), 1);
+    assert_eq!(l.name(AT), "minecraft:cauldron");
+    assert_eq!(ctx.item, stack("minecraft:lava_bucket", 1));
+    fake::clear_answers();
+    // A listener may leave another item in the hand.
+    fake::answer_with(BUCKET_EMPTY, 0, |p| {
+        p.item(&stack("minecraft:stick", 1));
+    });
+    let (_, ctx) = pour(&mut l, "minecraft:lava_bucket");
+    assert_eq!(l.name(AT), "minecraft:lava_cauldron");
+    assert_eq!(ctx.item, stack("minecraft:stick", 1));
+    assert_eq!(fired(BUCKET_EMPTY).len(), 1);
+    fake::clear_answers();
+    let (_, ctx) = pour(&mut l, "minecraft:bucket");
+    assert_eq!(l.name(AT), "minecraft:cauldron");
+    assert_eq!(ctx.item, stack("minecraft:lava_bucket", 1));
+    let asked = fired(BUCKET_FILL);
+    let mut r = fake::read(&asked[0]);
+    let all: Vec<_> = (0..9).filter_map(|_| r.int()).collect();
+    assert_eq!(all, [7, 0, 1, 0, 0, 1, 0, Dir::Up.id() as i32, 0]);
+}
+
+#[test]
 fn plugins_choose_how_much_a_composter_fills() {
     let mut l = world();
     l.put(AT, "composter", &[]);
@@ -142,6 +181,36 @@ fn plugins_choose_how_much_a_composter_fills() {
     assert_eq!(l.int(AT, "level"), 3);
     assert_eq!(ctx.item.count, 2, "a refused item stays in the hand");
     fake::clear_answers();
+}
+
+#[test]
+fn a_player_changes_a_composter_only_when_plugins_let_it() {
+    let mut l = world();
+    l.put(AT, "composter", &[]);
+    fake::fired();
+    use_item(&mut l, stack("minecraft:wheat_seeds", 2));
+    let count = || {
+        let all = fake::fired().into_iter();
+        all.filter(|(k, _)| *k == ids::ENTITY_CHANGE_BLOCK).count()
+    };
+    assert_eq!((l.int(AT, "level"), count()), (1, 1));
+    fake::answer(ids::ENTITY_CHANGE_BLOCK, vec![CANCELLED]);
+    fake::answer_with(ids::COMPOST, 0, |p| {
+        p.int(1);
+    });
+    let (_, ctx) = use_item(&mut l, stack("minecraft:wheat_seeds", 2));
+    assert_eq!((l.int(AT, "level"), ctx.item.count), (1, 2));
+    l.put(AT, "composter", &[("level", "8")]);
+    let empty = |l: &mut TestLevel| {
+        let state = l.block(AT);
+        let mut ctx = using(ItemStack::empty());
+        behaviour(state).use_without_item(l, state, AT, &mut ctx);
+    };
+    empty(&mut l);
+    assert_eq!(l.int(AT, "level"), 8, "the bone meal stays inside");
+    fake::clear_answers();
+    empty(&mut l);
+    assert_eq!(l.int(AT, "level"), 0);
 }
 
 #[test]
@@ -286,4 +355,25 @@ fn a_refused_destroy_keeps_the_block() {
     fake::clear_answers();
     assert!(l.level_events.is_empty());
     assert!(l.spawned.iter().any(|s| s.0 == "minecraft:experience_orb"));
+}
+
+#[test]
+fn shears_carve_a_pumpkin_unless_a_plugin_says_no() {
+    let mut l = world();
+    l.put(AT, "pumpkin", &[]);
+    fake::answer_with(ids::SHEAR_BLOCK, CANCELLED, |_| {});
+    let (result, _) = use_item(&mut l, stack("minecraft:shears", 1));
+    assert_eq!(result, UseResult::Pass);
+    assert_eq!(l.block(AT), default_of("minecraft:pumpkin"));
+    fake::clear_answers();
+    let (result, _) = use_item(&mut l, stack("minecraft:stick", 1));
+    assert_eq!(result, UseResult::TryEmptyHand);
+    let (result, _) = use_item(&mut l, stack("minecraft:shears", 1));
+    assert_eq!(result, UseResult::Success);
+    let carved = l.block(AT);
+    assert_eq!(crate::state::name(carved), "minecraft:carved_pumpkin");
+    // A click on the top carves the side toward the player.
+    assert_eq!(crate::state::prop(carved, "facing"), Some("north"));
+    let seeds = l.spawned.iter().filter(|s| s.0 == "minecraft:item").count();
+    assert_eq!(seeds, 1);
 }

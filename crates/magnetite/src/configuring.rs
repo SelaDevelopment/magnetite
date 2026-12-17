@@ -6,7 +6,9 @@ use magnetite_data::packets::configuration::clientbound as cb;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_net::configure::Order;
 use magnetite_protocol::packets::config::CustomPayloadOut;
-use magnetite_protocol::packets::{ResetChat, StoreCookieConfig, TransferConfig};
+use magnetite_protocol::packets::{
+    ClearDialogConfig, ResetChat, ShowDialogConfig, StoreCookieConfig, TransferConfig,
+};
 use magnetite_protocol::types::ByteArray;
 use magnetite_protocol::{Packet, read_varint, write_varint};
 use magnetite_text::Component;
@@ -35,6 +37,8 @@ mod sub {
     pub const RESET_CHAT: i32 = 6;
     /// Lets a player who came back from the game join again.
     pub const RETURN: i32 = 7;
+    /// Shows or closes a dialog.
+    pub const DIALOG: i32 = 8;
 }
 
 // The configuration copy of a UI packet.
@@ -53,6 +57,21 @@ fn ui_packet(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
     write_varint(&mut out, id);
     out.extend_from_slice(body);
     Some(out)
+}
+
+// A dialog goes out whole before the join.
+fn dialog_packet(r: &mut WireReader<'_>) -> Option<Vec<u8>> {
+    let dialog = match r.int()? {
+        0 => return Some(ClearDialogConfig.to_bytes()),
+        1 => {
+            let key = r.str()?;
+            let all = magnetite_data::network::registry("minecraft:dialog")?;
+            let entry = all.entries.iter().find(|e| e.id == key)?;
+            crate::plugin_client::nbt(&entry.nbt_bytes()?).ok()?
+        }
+        _ => crate::plugin_client::nbt(r.bytes()?).ok()?,
+    };
+    Some(ShowDialogConfig { dialog }.to_bytes())
 }
 
 fn order(r: &mut WireReader<'_>) -> Option<Order> {
@@ -85,6 +104,7 @@ fn order(r: &mut WireReader<'_>) -> Option<Order> {
         ),
         sub::RESET_CHAT => Order::Send(ResetChat.to_bytes()),
         sub::RETURN => Order::Return,
+        sub::DIALOG => Order::Send(dialog_packet(r)?),
         _ => return None,
     })
 }
@@ -127,6 +147,43 @@ mod tests {
         let pop: ResourcePackPopConfig = decode_exact(b).unwrap();
         assert_eq!(pop.id, Some(Uuid::from_u64_pair(1, 2)));
         assert!(ui_packet(ui::kind::TITLE, b"{}").is_none(), "play only");
+    }
+
+    #[test]
+    fn dialogs_go_out_whole_before_the_join() {
+        let sent = |build: &dyn Fn(&mut WireWriter)| {
+            let mut w = WireWriter::new();
+            build(w.int(sub::DIALOG));
+            match order(&mut WireReader::new(&w.finish())) {
+                Some(Order::Send(packet)) => Some(packet),
+                _ => None,
+            }
+        };
+        let id = |packet: &[u8]| read_varint(&mut &packet[..]).unwrap();
+        let known = magnetite_data::network::registry("minecraft:dialog").expect("dialogs");
+        let key = known.entries[0].id.clone();
+        let by_key = sent(&|w| {
+            w.int(1).str(&key);
+        });
+        let by_key = by_key.expect("a dialog of the registry");
+        assert_eq!(id(&by_key), cb::SHOW_DIALOG);
+        let mut body = by_key.as_slice();
+        read_varint(&mut body).unwrap();
+        let shown: ShowDialogConfig = decode_exact(body).unwrap();
+        assert!(
+            shown
+                .dialog
+                .as_compound()
+                .is_some_and(|c| c.contains_key("type"))
+        );
+        let closed = sent(&|w| {
+            w.int(0);
+        });
+        assert_eq!(id(&closed.expect("a close packet")), cb::CLEAR_DIALOG);
+        let unknown = sent(&|w| {
+            w.int(1).str("test:missing");
+        });
+        assert!(unknown.is_none());
     }
 
     #[test]

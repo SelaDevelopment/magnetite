@@ -32,11 +32,16 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
 
     /** Who connects and from where. */
     record Caller(int id, MagnetitePlayerProfile profile, InetSocketAddress client, InetSocketAddress socket,
-            @Nullable InetSocketAddress proxy, String host, boolean transferred) {
+            @Nullable InetSocketAddress proxy, String host, boolean transferred, MagnetitePlayerProfile claimed) {
 
         static Caller read(Wire.Reader in) {
             return new Caller(in.i32(), PlayerProfiles.readProfile(in), known(in), known(in),
-                    PlayerProfiles.readAddress(in), in.text(), in.i32() != 0);
+                    PlayerProfiles.readAddress(in), in.text(), in.i32() != 0, claimed(in));
+        }
+
+        private static MagnetitePlayerProfile claimed(Wire.Reader in) {
+            String name = in.text();
+            return MagnetitePlayerProfile.of(new UUID(in.i64(), in.i64()), name);
         }
 
         private static InetSocketAddress known(Wire.Reader in) {
@@ -60,7 +65,7 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
     }
 
     /** Hands an answer of a client to its connection. */
-    public static void answer(Wire.Reader in) {
+    public static void answer(Wire.Reader in, ConfiguringConnection.Clicks clicks) {
         PendingConnection connection = OPEN.get(in.i32());
         if (connection == null) {
             return;
@@ -72,6 +77,15 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
                 byte[] value = in.i32() != 0 ? in.bytes() : null;
                 if (waiting != null) {
                     waiting.complete(value);
+                }
+            }
+            case 3 -> {
+                String name = in.text();
+                boolean filled = in.i32() != 0;
+                String snbt = filled ? in.text() : null;
+                byte[] nbt = filled ? in.bytes() : null;
+                if (connection instanceof ConfiguringConnection c) {
+                    clicks.click(c, name, snbt, nbt);
                 }
             }
             default -> {

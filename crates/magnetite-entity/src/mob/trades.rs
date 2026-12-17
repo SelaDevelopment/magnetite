@@ -2,7 +2,7 @@
 
 use crate::entity::Entity;
 use crate::loot::{self, LootContext, LootEntity, LootEnv};
-use crate::math::Rng;
+use crate::math::{Rng, Vec3};
 use magnetite_data::files::data_json;
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
 use magnetite_nbt::{Compound, Tag};
@@ -20,6 +20,7 @@ const DEFAULT_XP: i32 = 1;
 struct TradeEnv<'a> {
     rng: &'a mut Rng,
     merchant: &'a LootEntity,
+    at: Vec3,
 }
 
 impl LootEnv for TradeEnv<'_> {
@@ -44,7 +45,7 @@ impl LootEnv for TradeEnv<'_> {
 
     fn context_function(&mut self, kind: &str, f: &Value, s: &mut ItemStack) -> bool {
         if kind == "exploration_map" {
-            crate::explore::mark(s, f);
+            crate::explore::draw(f, s, Some(self.at.to_array()));
             return true;
         }
         false
@@ -180,11 +181,6 @@ fn roll_offer(env: &mut TradeEnv<'_>, t: &Value) -> Option<MerchantOffer> {
         None => &[],
     };
     for f in modifiers {
-        // The map of a structure is drawn when a player takes it.
-        let kind = f["type"].as_str().or_else(|| f["function"].as_str());
-        if kind.map(strip) == Some("filtered") && crate::explore::read(&result).is_some() {
-            continue;
-        }
         loot::apply_function(env, f, &mut result);
     }
     if result.is_empty() {
@@ -227,12 +223,12 @@ fn roll_offer(env: &mut TradeEnv<'_>, t: &Value) -> Option<MerchantOffer> {
 fn roll_set(
     set: &Value,
     amount: Option<usize>,
-    merchant: &LootEntity,
+    (merchant, at): (&LootEntity, Vec3),
     rng: &mut Rng,
 ) -> Vec<MerchantOffer> {
     let mut out = Vec::new();
     let mut roll = |rng: &mut Rng| {
-        let mut env = TradeEnv { rng, merchant };
+        let mut env = TradeEnv { rng, merchant, at };
         let want = match amount {
             Some(n) => n,
             None => loot::int_value(&mut env, &set["amount"]).max(0) as usize,
@@ -256,11 +252,11 @@ fn roll_set(
     out
 }
 
-/// Offers a merchant of a profession gains at a level.
+/// Offers a merchant of a profession gains at a level where it stands.
 pub fn level_offers(
     profession: &str,
     level: i32,
-    merchant: &LootEntity,
+    merchant: (&LootEntity, Vec3),
     rng: &mut Rng,
 ) -> Vec<MerchantOffer> {
     if profession == "wandering_trader" {
@@ -285,7 +281,8 @@ impl<P> Entity<P> {
         rng: &mut Rng,
     ) -> Option<Vec<MerchantOffer>> {
         let set = trade_set(&format!("{profession}/level_{level}"))?;
-        Some(roll_set(&set, Some(amount), &self.loot_entity(), rng))
+        let merchant = (&self.loot_entity(), self.pos);
+        Some(roll_set(&set, Some(amount), merchant, rng))
     }
 }
 
@@ -314,6 +311,7 @@ mod tests {
         let mut env = TradeEnv {
             rng: &mut rng,
             merchant: who,
+            at: Vec3::ZERO,
         };
         roll_offer(&mut env, &trade(path))
     }
@@ -364,9 +362,26 @@ mod tests {
     fn maps_depend_on_the_type_of_the_villager() {
         let path = "cartographer/2/emerald_and_compass_explorer_jungle_map";
         assert!(roll(path, &villager("plains"), 1).is_none());
+        crate::explore::tests::draw_above_zero();
         let o = roll(path, &villager("desert"), 1).unwrap();
-        assert!(crate::explore::read(&o.result).is_some());
         assert_eq!(name(o.cost_b.unwrap().item), "minecraft:compass");
+    }
+
+    #[test]
+    fn a_map_without_a_structure_is_no_trade() {
+        crate::explore::tests::draw_above_zero();
+        let maps = |y: f64| {
+            let at = Vec3::new(0.0, y, 0.0);
+            let who = villager("desert");
+            let all = (0..40).flat_map(|seed| {
+                let mut rng = Rng::new(seed);
+                level_offers("cartographer", 2, (&who, at), &mut rng)
+            });
+            let map = |o: &MerchantOffer| name(o.result.item).ends_with("_map");
+            all.filter(map).count()
+        };
+        assert!(maps(0.0) > 0);
+        assert_eq!(maps(-1.0), 0);
     }
 
     #[test]
@@ -376,7 +391,12 @@ mod tests {
             ..LootEntity::default()
         };
         for seed in 0..20 {
-            let offers = level_offers("wandering_trader", 1, &who, &mut Rng::new(seed));
+            let offers = level_offers(
+                "wandering_trader",
+                1,
+                (&who, Vec3::ZERO),
+                &mut Rng::new(seed),
+            );
             assert_eq!(offers.len(), 9, "{offers:?}");
             // The first two buy things from the player.
             for o in &offers[..2] {
@@ -398,6 +418,7 @@ mod tests {
 
     #[test]
     fn every_trade_gives_an_offer_to_someone() {
+        crate::explore::tests::draw_above_zero();
         let types = [
             "plains", "desert", "jungle", "savanna", "snow", "swamp", "taiga",
         ];

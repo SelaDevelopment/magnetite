@@ -241,15 +241,8 @@ impl Stages for JavaStages {
                 carvers: bits & 4 != 0,
                 decorations,
             },
-            // Superflat has no surface, caves or features.
-            Base::Flat(_) => Plan {
-                noise: false,
-                surface: false,
-                carvers: false,
-                decorations: false,
-            },
-            // A debug world with a plugin generator keeps only the plains features.
-            Base::Debug => Plan {
+            // Superflat has no surface or caves. A debug world has no terrain of its own.
+            Base::Flat(_) | Base::Debug => Plan {
                 noise: false,
                 surface: false,
                 carvers: false,
@@ -494,18 +487,6 @@ impl PluginBiomes for JavaBiomes {
     }
 }
 
-// Superflat layer states from the lowest y.
-fn flat_states(layers: &[(String, i32)], min_y: i32, max_y: i32) -> Result<Vec<u32>, String> {
-    let mut states = Vec::new();
-    for (block, height) in layers {
-        let s = magnetite_data::blocks::default_state(block)
-            .ok_or_else(|| format!("unknown block {block}"))?;
-        states.extend(std::iter::repeat_n(s, (*height).max(0) as usize));
-    }
-    states.truncate((max_y - min_y + 1).max(0) as usize);
-    Ok(states)
-}
-
 /// Chunk sources of a world with plugin flags.
 pub(crate) fn build(
     def: &WorldDef,
@@ -519,6 +500,7 @@ pub(crate) fn build(
         _ => Err("no vanilla generator for the environment".to_owned()),
     };
     let fixed = |biome: &str| serde_json::json!({ "type": "minecraft:fixed", "biome": biome });
+    let mut flat = None;
     let (settings, biomes, stage_base, structures) = match base {
         Gen::Noise { settings, biomes } => (
             settings.clone(),
@@ -538,13 +520,22 @@ pub(crate) fn build(
             };
             return crate::worldgen::build(&plain, threads);
         }
-        // Magnetite superflat has no structures or features.
-        Gen::Flat { layers, biome } => (
-            env_noise()?,
-            fixed(biome),
-            Base::Flat(flat_states(layers, min_y, max_y)?),
-            false,
-        ),
+        Gen::Flat(f) => {
+            let mut s = crate::worldgen::flat_settings(f, max_y - min_y + 1)?;
+            // A plugin generator places structures the way noise worlds do.
+            if flags & GENERATOR != 0 {
+                s.sets = None;
+                s.seeded_rings = true;
+            }
+            let base = Base::Flat(s.layers.clone());
+            flat = Some(s);
+            (
+                def.generator.to_json(),
+                fixed(&f.biome),
+                base,
+                def.structures,
+            )
+        }
         Gen::Debug => (
             env_noise()?,
             fixed("minecraft:plains"),
@@ -564,10 +555,6 @@ pub(crate) fn build(
     );
     let world = def.id;
     let generator = magnetite_chunkgen::cached_generator(&key, || {
-        let s = match &settings {
-            serde_json::Value::String(name) => NoiseGeneratorSettings::load(name)?,
-            inline => NoiseGeneratorSettings::from_json(&def.key, inline)?,
-        };
         let mut source = BiomeSource::from_json(&biomes)?;
         if flags & PROVIDER != 0 {
             source = BiomeSource::Plugin(PluginSource {
@@ -578,13 +565,17 @@ pub(crate) fn build(
                 vanilla: Box::new(source),
             });
         }
-        let mut g = WorldGenerator::custom(
-            crate::worldgen::flavor(def),
-            def.seed,
-            s,
-            source,
-            (min_y, max_y - min_y + 1),
-        )?;
+        let flavor = crate::worldgen::flavor(def);
+        let range = (min_y, max_y - min_y + 1);
+        let mut g = if let Some(flat) = flat {
+            WorldGenerator::superflat(flavor, def.seed, source, range, flat)?
+        } else {
+            let s = match &settings {
+                serde_json::Value::String(name) => NoiseGeneratorSettings::load(name)?,
+                inline => NoiseGeneratorSettings::from_json(&def.key, inline)?,
+            };
+            WorldGenerator::custom(flavor, def.seed, s, source, range)?
+        };
         g.set_structures(structures);
         Ok(g)
     })?;
@@ -592,8 +583,12 @@ pub(crate) fn build(
         generator.set_plugin_hooks(Arc::new(JavaHooks { world }));
     }
     note(world, generator);
+    let stage_base = match (stage_base, generator.flat_layers()) {
+        (Base::Flat(_), Some(layers)) => Base::Flat(layers.to_vec()),
+        (base, _) => base,
+    };
     // A provider alone keeps vanilla stages.
-    let vanilla = flags & GENERATOR == 0 && matches!(stage_base, Base::Noise);
+    let vanilla = flags & GENERATOR == 0 && !matches!(stage_base, Base::Debug);
     let stages: Arc<dyn Stages> = Arc::new(JavaStages {
         world,
         vanilla,
@@ -1127,6 +1122,14 @@ impl Game {
                 if let Some(cg) = &cg {
                     cg.set_storage(self.store.chunks.clone(), self.store.time.clone());
                 }
+                let atlas = cg.as_ref().map(|cg| crate::atlas::Atlas {
+                    generator: cg.generator(),
+                    saved: self.store.chunks.clone(),
+                });
+                let mut maps = self.maps.lock();
+                maps.atlas.remove(&def.id);
+                maps.atlas.extend(atlas.map(|a| (def.id, a)));
+                drop(maps);
                 self.chunkgen = cg;
                 self.generator = flat;
             }
@@ -1183,17 +1186,9 @@ mod tests {
 
     #[test]
     fn flat_and_debug_bases_turn_vanilla_terrain_off() {
-        let bedrock = magnetite_data::blocks::default_state("minecraft:bedrock").unwrap();
-        let layers = flat_states(
-            &[
-                ("minecraft:bedrock".into(), 1),
-                ("minecraft:dirt".into(), 2),
-            ],
-            -64,
-            319,
-        )
-        .unwrap();
-        assert_eq!(layers.len(), 3);
+        let state = |n| magnetite_data::blocks::default_state(n).unwrap();
+        let (bedrock, dirt) = (state("minecraft:bedrock"), state("minecraft:dirt"));
+        let layers = vec![bedrock, dirt, dirt];
         let flat = JavaStages {
             world: 201,
             vanilla: false,
@@ -1203,7 +1198,7 @@ mod tests {
             noise: false,
             surface: false,
             carvers: false,
-            decorations: false,
+            decorations: true,
         };
         assert_eq!(flat.plan(ChunkPos::new(1, 1)), off);
         // Without Java the plan keeps every stage.
@@ -1225,13 +1220,7 @@ mod tests {
             vanilla: false,
             base: Base::Debug,
         };
-        assert_eq!(
-            debug.plan(ChunkPos::new(0, 0)),
-            Plan {
-                decorations: true,
-                ..off
-            }
-        );
+        assert_eq!(debug.plan(ChunkPos::new(0, 0)), off);
     }
 
     #[test]

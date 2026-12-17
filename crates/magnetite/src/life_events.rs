@@ -29,7 +29,7 @@ pub(crate) fn jump(e: &GameEntity, to: [f64; 3]) -> Option<[f64; 3]> {
 
 /// Asks plugins about shearing. Returns the stacks to drop.
 pub(crate) fn shear(
-    player: i32,
+    (player, hand): (i32, u8),
     e: &GameEntity,
     tool: &ItemStack,
     drops: Vec<ItemStack>,
@@ -38,7 +38,7 @@ pub(crate) fn shear(
         p.int(player)
             .entity(e.id, e.kind.name, e.pos.to_array())
             .item(tool)
-            .int(0)
+            .int(i32::from(hand))
             .int(drops.len() as i32);
         for d in &drops {
             p.item(d);

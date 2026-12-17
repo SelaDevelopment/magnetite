@@ -1,7 +1,8 @@
 // Experience orbs.
 
 use crate::Gone;
-use crate::entity::{Body, Effect, Entity, Level};
+use crate::entity::{Body, Effect, Entity, Level, NearPlayer};
+use crate::entity_events::{Who, listening_target, reason, target_who};
 use crate::math::{Rng, Vec3, mth};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::experience_orb::DATA_VALUE;
@@ -10,6 +11,9 @@ use magnetite_protocol::types::MetaValue;
 use std::convert::Infallible;
 use std::sync::OnceLock;
 use uuid::Uuid;
+
+// How far an orb sees players.
+const REACH: f64 = 8.0;
 
 /// Ticks before an orb vanishes.
 pub const ORB_LIFETIME: i32 = 6000;
@@ -177,6 +181,8 @@ pub struct OrbData {
     pub health: i32,
     /// Where it comes from.
     pub origin: OrbOrigin,
+    /// The player it flies to.
+    pub follows: Option<i32>,
 }
 
 fn orb_type() -> &'static EntityTypeInfo {
@@ -222,6 +228,7 @@ pub fn new_orb(id: i32, pos: Vec3, roughly: Vec3, value: i32, mut rng: Rng) -> E
             age: 0,
             health: 5,
             origin: OrbOrigin::default(),
+            follows: None,
         }),
     );
     e.yaw = yaw;
@@ -247,9 +254,40 @@ impl<P> Entity<P> {
         }
     }
 
+    // The player to fly to after plugins saw a new one.
+    fn followed(&mut self, level: &impl Level) -> Option<NearPlayer> {
+        let old = self.orb().and_then(|o| o.follows);
+        let kept = old
+            .and_then(|id| level.player(id))
+            .filter(|p| p.pos.distance_sqr(self.pos) <= REACH * REACH);
+        let next = kept.or_else(|| level.nearest_player(self.pos, REACH));
+        let new = next.as_ref().map(|p| p.id);
+        if new == old {
+            return next;
+        }
+        let mut to = new;
+        if listening_target() {
+            let why = match new {
+                Some(_) => reason::CLOSEST_PLAYER,
+                None => reason::FORGOT_TARGET,
+            };
+            let who = new.and_then(|id| Who::at(level, id));
+            // A cancelled choice leaves the orb where it is.
+            to = target_who(Who::of(self), who, why)?;
+        }
+        if let Some(o) = self.orb_mut() {
+            o.follows = to;
+        }
+        to.and_then(|id| level.player(id))
+    }
+
     /// One orb tick, movement and aging. Merging and pickup are done by the game.
     pub fn tick_orb(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.age += 1;
+        self.tick_burn(level, fx);
+        if self.removed {
+            return;
+        }
         self.base_fluids(level);
         self.old_pos = self.pos;
         let b = self.bbox();
@@ -274,7 +312,7 @@ impl<P> Entity<P> {
             );
         }
         let mut following = false;
-        if let Some(p) = level.nearest_player(self.pos, 8.0) {
+        if let Some(p) = self.followed(level) {
             following = true;
             let delta = Vec3::new(
                 p.pos.x - self.pos.x,
@@ -294,7 +332,8 @@ impl<P> Entity<P> {
         }
         let fall_speed = self.vel.y;
         let (_, landed) = self.move_self(level, self.vel, 0.0, false);
-        self.count_landing(landed, level.tick());
+        let landed = self.count_landing(landed, level.tick());
+        self.landing_events(level, landed, fx);
         let mut friction = 0.98f32;
         if self.on_ground {
             let p = self.on_pos(0.999999);

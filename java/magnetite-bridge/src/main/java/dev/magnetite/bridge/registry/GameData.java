@@ -290,6 +290,27 @@ public final class GameData {
         return known;
     }
 
+    /** Reads the entries of every registry again that plugins can extend. */
+    public static void forgetEntries() {
+        GameData now = instance;
+        if (now != null) {
+            now.names.keySet().removeIf(registry -> !registry.equals(BLOCK) && !registry.equals(ITEM));
+        }
+        EntryData.forget();
+        DamageTypeFacts.forget();
+        MagnetiteRegistryAccess.refresh();
+        forgetTags();
+    }
+
+    /** Reads every tag again after a data pack reload. */
+    public static void forgetTags() {
+        GameData now = instance;
+        if (now != null) {
+            now.tags.clear();
+        }
+        EntityTypeTag.forget();
+    }
+
     private static byte @Nullable [] snapshot(String registry, boolean tags) {
         try {
             return tags ? Native.tagSnapshot(registry) : Native.registrySnapshot(registry);

@@ -8,6 +8,8 @@ use crate::ext::Ext;
 use crate::math::{Aabb, Vec3};
 use crate::size::Size;
 use crate::vehicle_events::{self, Ref};
+use std::sync::atomic::{AtomicBool, Ordering};
+use uuid::Uuid;
 
 /// Strength of one push.
 const PUSH: f64 = 0.05000000074505806;
@@ -22,6 +24,8 @@ pub struct Contact {
     pub pushes: bool,
     /// Others may push it.
     pub pushable: bool,
+    /// Others stand on it and stop at it.
+    pub solid: bool,
     /// Something rides it.
     pub carries: bool,
     /// The entity it rides.
@@ -82,7 +86,32 @@ fn cart_shove(from: Vec3, to: Vec3) -> Option<Vec3> {
     Some(Vec3::new(x * scale, 0.0, z * scale))
 }
 
+// True once a plugin exempted somebody.
+static EXEMPTED: AtomicBool = AtomicBool::new(false);
+
+/// True when pairs of entities need a look at their exemptions.
+pub fn any_exempt() -> bool {
+    EXEMPTED.load(Ordering::Relaxed)
+}
+
 impl<P> Entity<P> {
+    /// False when plugins keep this entity from pushing another one.
+    pub fn collides_with(&self, other: &Self) -> bool {
+        self.plugin_state()
+            .is_none_or(|p| p.collidable != p.exempt.contains(&other.uuid))
+    }
+
+    /// Turns the collision with one entity around or back.
+    pub fn exempt(&mut self, other: Uuid, on: bool) {
+        let p = self.plugin_state_mut();
+        if on {
+            p.exempt.insert(other);
+            EXEMPTED.store(true, Ordering::Relaxed);
+        } else {
+            p.exempt.remove(&other);
+        }
+    }
+
     /// How this entity takes part in pushing right now.
     pub fn contact(&self) -> Contact {
         let name = self.kind.name;
@@ -92,13 +121,29 @@ impl<P> Entity<P> {
                 name,
                 "minecraft:bat" | "minecraft:armor_stand" | "minecraft:ender_dragon"
             );
-        let allowed = self.plugin_state().is_none_or(|p| p.collidable) && !self.no_physics();
+        // Each pair gets its own look when somebody is exempt.
+        let allowed = self
+            .plugin_state()
+            .is_none_or(|p| p.collidable || !p.exempt.is_empty())
+            && !self.no_physics();
         let touches = self.is_alive() && !self.touchless && living && allowed;
         Contact {
             pushes: touches,
             pushable: vehicle && !self.removed || touches && self.yields(),
+            solid: !self.removed && self.is_solid(),
             carries: self.is_vehicle(),
             vehicle: self.vehicle,
+        }
+    }
+
+    // True for boats and the mobs that others can stand on.
+    fn is_solid(&self) -> bool {
+        match self.kind.name {
+            "minecraft:shulker" => self.is_alive(),
+            "minecraft:happy_ghast" => {
+                self.is_alive() && !self.is_baby() && self.happy_ghast_still()
+            }
+            _ => matches!(self.ext(), Some(Ext::Boat(_))),
         }
     }
 

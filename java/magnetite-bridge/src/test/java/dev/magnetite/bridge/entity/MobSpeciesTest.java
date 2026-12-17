@@ -54,6 +54,7 @@ import org.bukkit.entity.Frostbite;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Llama;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
@@ -391,6 +392,28 @@ class MobSpeciesTest {
         zv.setConversionTime(200, false);
         assertEquals(200L, STATE.get(zv.getEntityId() + "/cure_time_quiet"));
         assertThrows(IllegalStateException.class, zv::getConversionTime, "the fake host has no cure logic");
+    }
+
+    @Test
+    void linksBetweenEntitiesCrossTheHost() throws Exception {
+        Llama head = fresh(Llama.class);
+        String state = head.getEntityId() + "/";
+        assertFalse(head.inCaravan());
+        head.joinCaravan(head);
+        assertEquals((long) head.getEntityId(), ((Number) STATE.get(state + "caravan_head")).longValue());
+        assertTrue(head.inCaravan());
+        head.leaveCaravan();
+        assertFalse(head.inCaravan());
+        UUID one = new UUID(5, 6);
+        UUID two = new UUID(7, 8);
+        Set<UUID> exempt = head.getCollidableExemptions();
+        assertTrue(exempt.isEmpty() && exempt.add(one));
+        assertEquals(one.toString(), STATE.get(state + "exempt"));
+        STATE.put(state + "exemptions", one + "," + two);
+        assertEquals(Set.of(one, two), exempt);
+        assertFalse(exempt.add(one));
+        assertTrue(exempt.remove(two));
+        assertEquals(two.toString(), STATE.get(state + "unexempt"));
     }
 
     @Test

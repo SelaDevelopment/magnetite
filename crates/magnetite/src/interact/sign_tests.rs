@@ -122,10 +122,18 @@ fn plugins_keep_sign_editors_shut() {
 fn dye_colors_a_sign_without_opening_its_editor() {
     let (mut s, id) = server("sign-dye");
     let at = beside(&mut s, id);
-    put(&mut s, at, "minecraft:oak_sign", &[]);
+    let mut side = Compound::new();
+    let lines = ["Hi", "", "", ""].map(|l| Tag::String(l.into()));
+    side.insert("messages".into(), Tag::List(lines.to_vec()));
+    let sides = ["front_text", "back_text"].map(|k| (k, Tag::Compound(side.clone())));
+    put(&mut s, at, "minecraft:oak_sign", &sides);
     hold(&mut s, id, make("minecraft:red_dye", 2));
     let (fired, _) = click(&mut s, id, at, &|| {});
     assert!(of(&fired, ids::SIGN_OPEN).is_none());
+    // A blank sign takes no dye and opens its editor.
+    put(&mut s, at, "minecraft:oak_sign", &[]);
+    let (fired, _) = click(&mut s, id, at, &|| {});
+    assert!(of(&fired, ids::SIGN_OPEN).is_some());
 }
 
 #[test]

@@ -26,6 +26,8 @@ pub struct HitNote {
     pub pushes: bool,
     /// The part of the dragon that was hit.
     pub part: Option<u8>,
+    /// Flat motion of the projectile that hit.
+    pub flight: Option<[f64; 2]>,
 }
 
 /// Bukkit causes that a damage type alone does not tell.
@@ -80,6 +82,20 @@ impl DamageSource {
         self
     }
 
+    /// The same source pushing along the flight of a projectile.
+    pub fn flying(mut self, motion: Vec3) -> Self {
+        self.note.flight = Some([motion.x, motion.z]);
+        self
+    }
+
+    /// Flat direction from a hurt entity back to where the hit came from.
+    pub fn came_from(&self, hurt: Vec3) -> Option<(f64, f64)> {
+        match self.note.flight {
+            Some([x, z]) => Some((-x, -z)),
+            None => self.source_pos.map(|p| (p.x - hurt.x, p.z - hurt.z)),
+        }
+    }
+
     /// The same source dealt by a block.
     pub fn by_block(mut self, pos: [i32; 3]) -> Self {
         self.note.block = Some(pos);
@@ -104,3 +120,7 @@ impl DamageSource {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "damage_source_tests.rs"]
+mod tests;

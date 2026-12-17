@@ -203,6 +203,8 @@ pub(crate) struct QueryInfo {
     pub server_port: u16,
     /// Max players at startup.
     pub max_players: usize,
+    /// Server name and plugins of the full answer.
+    pub software: Arc<parking_lot::Mutex<String>>,
     /// Plugins that look at the answers.
     pub hook: Option<Arc<dyn PingHook>>,
 }
@@ -359,7 +361,7 @@ impl Query {
             max_players: self.info.max_players as i32,
             host: self.host_ip.clone(),
             port: i32::from(self.info.server_port),
-            plugins: String::new(),
+            plugins: self.info.software.lock().clone(),
             names,
         }
         .asked(self.info.hook.as_ref(), full, from)
@@ -573,6 +575,7 @@ mod tests {
             level_name: "world".into(),
             server_port: 25565,
             max_players: 20,
+            software: Arc::default(),
             hook: None,
         }
     }
@@ -702,6 +705,10 @@ mod tests {
         assert!(text.contains("hostname\0\u{a7}aHi\0gametype\0SMP\0game_id\0MINECRAFT\0"));
         assert!(text.contains("hostport\x0025565\0hostip\x0010.0.0.5\0\0\u{1}player_\0\0"));
         assert!(full.ends_with(&[0, 0]));
+        *q.info.software.lock() = "Server on 26.4: Shop 1.0".into();
+        let full = q.answer(&req, from, now + Duration::from_secs(6)).unwrap();
+        let text = String::from_utf8_lossy(&full);
+        assert!(text.contains("plugins\0Server on 26.4: Shop 1.0\0"));
         // A wrong token gets nothing.
         let mut bad = req.clone();
         bad[7] ^= 0x7f;

@@ -33,6 +33,12 @@ public final class Lifecycle {
         });
     }
 
+    /** Returns the type with a name when it has handlers. */
+    public static @Nullable EventType<?, ?, ?> handled(String name) {
+        EventType<?, ?, ?> type = NAMED.get(name);
+        return type != null && type.hasHandlers() ? type : null;
+    }
+
     /** Creates a type that is not shared by name. */
     public static <T extends EventType<?, ?, ?>> T add(T type) {
         TYPES.add(type);
@@ -74,6 +80,12 @@ public final class Lifecycle {
         LifecycleEvent event = new RegistrarEvent<>(registrar, cause);
         known.fire(event, owner -> ownerType.isInstance(owner)
                 && !(owner instanceof Plugin plugin && !plugin.isEnabled()), (Consumer) context);
+    }
+
+    /** Fires an event to every handler of a type. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void fire(EventType<?, ?, ?> type, LifecycleEvent event) {
+        ((EventType) type).fire(event, owner -> true, owner -> { });
     }
 
     /** Registrar event of one firing. */

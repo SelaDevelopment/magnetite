@@ -4,6 +4,7 @@ use crate::blending::Blender;
 use crate::carver::{Carver, CarvingMask};
 use crate::density::{DensityVolume, SamplerContext};
 use crate::feature::{FeatureOrder, NoStructures, Region, StructureHook, WriteLimits};
+use crate::flat::{Flat, FlatSettings};
 use crate::grid::BlockGrid;
 use crate::random::{LegacyRandomSource, Random, WorldgenRandom};
 use crate::settings::NoiseGeneratorSettings;
@@ -237,6 +238,7 @@ pub struct WorldGenerator {
     structure_shared: OnceLock<Arc<crate::structure::Shared>>,
     plugin: OnceLock<Arc<dyn PluginHooks>>,
     structure_events: OnceLock<Arc<dyn StructureEvents>>,
+    flat: Option<Flat>,
 }
 
 impl WorldGenerator {
@@ -260,6 +262,32 @@ impl WorldGenerator {
             biome_source,
             (dimension.min_y(), dimension.height()),
         )
+    }
+
+    /// Generator of a superflat world.
+    pub fn superflat(
+        dimension: Dimension,
+        seed: i64,
+        biome_source: BiomeSource,
+        range: (i32, i32),
+        flat: FlatSettings,
+    ) -> Res<Self> {
+        let settings = NoiseGeneratorSettings::flat()?;
+        Ok(Self {
+            flat: Some(Flat::new(flat)),
+            has_carvers: false,
+            ..Self::custom(dimension, seed, settings, biome_source, range)?
+        })
+    }
+
+    /// The superflat parts of a superflat world.
+    pub(crate) fn flat(&self) -> Option<&Flat> {
+        self.flat.as_ref()
+    }
+
+    /// Layers of the terrain of a superflat world from the bottom up.
+    pub fn flat_layers(&self) -> Option<&[u32]> {
+        self.flat().map(Flat::terrain)
     }
 
     /// Generator of a data pack dimension.
@@ -307,6 +335,7 @@ impl WorldGenerator {
             structure_shared: OnceLock::new(),
             plugin: OnceLock::new(),
             structure_events: OnceLock::new(),
+            flat: None,
             state,
         })
     }
@@ -592,6 +621,14 @@ impl WorldGenerator {
         blender: Option<&Arc<Blender>>,
     ) -> (TerrainBlocks, Vec<[i32; 3]>) {
         let mut grid = BlockGrid::new(self.min_y, self.height);
+        if let Some(flat) = &self.flat {
+            for (y, &state) in (self.min_y..self.min_y + self.height).zip(flat.terrain()) {
+                for c in 0..256 {
+                    grid.fill(c & 15, y, c >> 4, state);
+                }
+            }
+            return (Self::finish_blocks(grid), Vec::new());
+        }
         let mut ctx = SamplerContext::with_caches();
         if let Some(b) = structures.and_then(|sg| sg.beardifier_for(pos)) {
             ctx.set_user(crate::density::ContextKey::Beardifier, b);
@@ -850,6 +887,9 @@ impl WorldGenerator {
 
     /// Noise column at a position with solid cells unresolved.
     pub(crate) fn base_column(&self, x: i32, z: i32) -> NoiseColumn {
+        if let Some(flat) = &self.flat {
+            return NoiseColumn::of_layers(self.min_y, flat.terrain());
+        }
         let (lo, height) = self.noise_range();
         let volume = DensityVolume::unit(1, height.max(0), 1, x, lo, z);
         if height <= 0 {
@@ -926,7 +966,10 @@ impl WorldGenerator {
     /// Feature order of the dimension.
     pub fn feature_order(&self) -> Result<&FeatureOrder, String> {
         self.feature_order
-            .get_or_init(|| FeatureOrder::build(&self.biome_source.possible_biome_ids()))
+            .get_or_init(|| {
+                let own = self.flat().map(|f| f.features().clone());
+                FeatureOrder::build_with(&self.biome_source.possible_biome_ids(), own)
+            })
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -970,6 +1013,9 @@ impl WorldGenerator {
                 entities = hook.entities;
             }
             None => crate::feature::apply(&mut region, order, self.state.seed(), &mut NoStructures),
+        }
+        if let Some(flat) = &self.flat {
+            flat.fill_late(&mut region);
         }
         block_entities.append(&mut region.block_entities);
         entities.append(&mut region.entities);
@@ -1037,6 +1083,7 @@ impl WorldGenerator {
         let mut region = Region::new(center.x, center.z, s.sea_level, tiles);
         region.gen_min_y = self.min_y.max(s.min_y);
         region.gen_depth = self.height.min(s.height);
+        region.own = self.flat().map(|f| f.features().clone());
         let rand = self
             .state
             .positional_for("minecraft:worldgen_region_random")

@@ -18,6 +18,7 @@ mod item_slots;
 mod multiface;
 mod plants;
 mod portal;
+mod pumpkin;
 mod shelf;
 mod simple;
 mod small;
@@ -29,8 +30,8 @@ pub(crate) mod util;
 mod vault;
 
 pub use attached::{
-    douse, facing_front, lectern_turned, segment, sign_clicks, sign_editable, sign_entity,
-    wind_extinguish,
+    EDIT_RANGE, SIGN_EDITOR, douse, facing_front, lectern_turned, segment, sign_clicks,
+    sign_editable, sign_entity, sign_written, wind_extinguish,
 };
 pub use bed::{blow_up_bed, break_straw_bed, is_bed, is_straw_bed};
 pub use cauldron::{is_water_potion, quench, water_potion_stack};
@@ -41,9 +42,9 @@ pub use command::{
 };
 pub(crate) use containers::honeycomb;
 pub use containers::{
-    chest_state_at, drop_items, jukebox_eject, jukebox_playing, jukebox_playlist_mode,
-    jukebox_playlist_position, jukebox_reload, jukebox_start, jukebox_stop, saved_items,
-    tick_jukebox, viewers_changed,
+    block_entity_gone, chest_state_at, drop_items, jukebox_eject, jukebox_playing,
+    jukebox_playlist_mode, jukebox_playlist_position, jukebox_reload, jukebox_start, jukebox_stop,
+    saved_items, tick_jukebox, viewers_changed,
 };
 pub use creaking_heart::{
     creaking_hurt, heart_exploded, remove_protector, set_creaking, spawn_creaking, spread_resin,
@@ -68,6 +69,8 @@ pub use item_slots::{
 };
 pub use plants::{compost_chance, place_double};
 pub use portal::light_portal;
+#[cfg(test)]
+pub(crate) use portal::portal_random_tick;
 
 /// True for shelf blocks.
 pub fn util_is_shelf(s: u32) -> bool {
@@ -119,6 +122,7 @@ static BENCH_OPPOSITE: containers::Workbench = containers::Workbench(containers:
 static BENCH_FACE: containers::Workbench = containers::Workbench(containers::Bench::FaceAttached);
 static JUKEBOX: containers::Jukebox = containers::Jukebox;
 static BEEHIVE: containers::Beehive = containers::Beehive;
+static PUMPKIN: pumpkin::Pumpkin = pumpkin::Pumpkin;
 static VAULT: vault::Vault = vault::Vault;
 static STRUCTURE_BLOCK: game_master::StructureBlock = game_master::StructureBlock;
 static JIGSAW_BLOCK: game_master::JigsawBlock = game_master::JigsawBlock;
@@ -206,6 +210,7 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
         "JukeboxBlock" => &JUKEBOX,
         "CreakingHeartBlock" => &CREAKING_HEART,
         "BeehiveBlock" => &BEEHIVE,
+        "PumpkinBlock" => &PUMPKIN,
         "VaultBlock" => &VAULT,
         "StructureBlock" => &STRUCTURE_BLOCK,
         "JigsawBlock" => &JIGSAW_BLOCK,

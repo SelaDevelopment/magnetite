@@ -124,8 +124,8 @@ impl Game {
                     });
                 }
             }
-            GameOp::DoorOpen { pos, open } => {
-                self.with_level(|l| magnetite_block::blocks::set_door_open(l, pos, open));
+            GameOp::DoorOpen { pos, open, by } => {
+                self.with_level(|l| magnetite_block::blocks::set_door_open(l, pos, open, by));
             }
             GameOp::Harvest { pos, by } => {
                 self.with_level(|l| {

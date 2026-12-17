@@ -5,7 +5,8 @@ use crate::game::GameEntity;
 use crate::game::test_server::TestServer;
 use magnetite_command::rules::{Value, id as rule};
 use magnetite_entity::enchant_fx::enchanted_stack;
-use magnetite_entity::{Aabb, Effect, Vec3};
+use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
+use magnetite_entity::{Aabb, Effect, GameOp, Vec3};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 
 // A flat world with players at spawn.
@@ -466,7 +467,6 @@ fn a_sword_does_not_disable_a_shield() {
 
 #[test]
 fn a_hit_a_shield_only_halves_pushes_its_holder() {
-    use magnetite_entity::plugin_hooks::{fake, ids};
     let (mut s, names, y) = world("shield-half", 2);
     settle(&mut s);
     let (a, b) = (names[0], names[1]);
@@ -1012,6 +1012,45 @@ fn mob_worn_tick(s: &mut TestServer, id: i32) {
         crate::combat::mob_tick(e, &reader, &mut fx);
     }
     s.game.apply_effects(fx);
+}
+
+#[test]
+fn plugins_may_refuse_the_ice_and_snow_of_mobs() {
+    use magnetite_block::state::default_of;
+    let (mut s, _, y) = world("mob-forms", 1);
+    let surface = y as i32 - 1;
+    let water = state("minecraft:water");
+    fill(&mut s, [-2, surface, -2], [2, surface, 2], water);
+    let z = mob(&mut s, "minecraft:zombie", Vec3::new(0.5, y, 0.5));
+    let boots = enchanted_stack("diamond_boots", &[("frost_walker", 1)]);
+    let e = s.game.entities.get_mut(z).expect("zombie");
+    e.set_equipment(2, boots);
+    let golem = mob(&mut s, "minecraft:snow_golem", Vec3::new(6.5, y, 0.5));
+    let trail = GameOp::PlaceSnow {
+        pos: [6, y as i32, 0],
+        by: golem,
+    };
+    let formed = |s: &mut TestServer, x: f64| {
+        s.game.entities.get_mut(z).expect("zombie").pos.x = x;
+        mob_worn_tick(s, z);
+        s.game.game_op(trail);
+        let fired = fake::fired();
+        let asked = |id: i32| {
+            let form = fired.iter().filter(|f| f.0 == ids::BLOCK_FORM);
+            form.filter(|f| f.1.windows(4).any(|w| w == id.to_le_bytes()))
+                .count()
+        };
+        assert!(asked(z) > 0 && asked(golem) > 0);
+        let ice = s.game.bs([0, surface, 0]) == default_of("minecraft:frosted_ice");
+        let snow = s.game.bs([6, y as i32, 0]) == default_of("minecraft:snow");
+        (ice, snow)
+    };
+    fake::listen();
+    fake::fired();
+    fake::answer(ids::BLOCK_FORM, vec![CANCELLED]);
+    assert_eq!(formed(&mut s, 0.5), (false, false));
+    fake::clear_answers();
+    assert_eq!(formed(&mut s, 1.5), (true, true));
 }
 
 #[test]

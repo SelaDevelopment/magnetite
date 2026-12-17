@@ -25,6 +25,8 @@ const HOSTILE: i32 = 5;
 const BULLET_SPEED: f64 = 0.15;
 /// Damage of a fang bite.
 const FANG_DAMAGE: f32 = 6.0;
+/// Ticks the drop of a struck cushion stays safe.
+const LIGHTNING_SHIELD: i32 = 20;
 
 /// Kind specific state of the entities in this module.
 #[derive(Debug, Clone)]
@@ -427,7 +429,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn owner_info(&self) -> (Option<i32>, bool) {
+    pub(crate) fn owner_info(&self) -> (Option<i32>, bool) {
         self.thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player))
     }
@@ -471,8 +473,7 @@ impl<P> Entity<P> {
         if let Some((t, _, _)) = block {
             to = from + self.vel * t;
         }
-        let age = self.thing().map_or(0, |t| t.age);
-        let margin = (((age as f32) - 2.0) / 20.0).clamp(0.0, 0.3) as f64;
+        let margin = self.hit_margin();
         let area = shot_box(self, from)
             .expand_towards(self.vel)
             .inflate(1.0, 1.0, 1.0);
@@ -488,17 +489,13 @@ impl<P> Entity<P> {
             if n.is_player && !n.attackable {
                 continue;
             }
-            if crate::fireball::skips(level, owner.filter(|_| !shot.left_owner), &n) {
+            if crate::fireball::skips(level, owner.filter(|_| !shot.left_owner), &n)
+                || crate::fireball::flies_through(level, self.kind.name, &n)
+            {
                 continue;
             }
             let b = n.bbox().inflate(margin, margin, margin);
-            // Spit flies on through what it hits.
-            let t = if crate::fireball::redirectable(n.kind) {
-                crate::physics::clip_entering(from, to, &b)
-            } else {
-                clip_box(from, to, &b)
-            };
-            if let Some(t) = t {
+            if let Some(t) = crate::physics::clip_entering(from, to, &b) {
                 let d = (to - from) * t;
                 let dist = d.length_sqr();
                 if best.is_none_or(|(bd, _)| dist < bd) {
@@ -693,7 +690,8 @@ impl<P> Entity<P> {
                         by_player,
                         self.pos,
                     )
-                    .dealt_by(self.id);
+                    .dealt_by(self.id)
+                    .flying(self.vel);
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -727,7 +725,8 @@ impl<P> Entity<P> {
                 let (owner, _) = self.owner_info();
                 if let Some(o) = owner.filter(|o| level.kind_of(*o).is_some()) {
                     let src = DamageSource::projectile("minecraft:spit", Some(o), false, self.pos)
-                        .dealt_by(self.id);
+                        .dealt_by(self.id)
+                        .flying(self.vel);
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -915,7 +914,8 @@ impl<P> Entity<P> {
                         false,
                         self.pos,
                     )
-                    .dealt_by(self.id);
+                    .dealt_by(self.id)
+                    .flying(self.vel);
                     src.note.bullet = true;
                     fx.push(Effect::Hurt {
                         target: who.id,
@@ -1318,7 +1318,16 @@ impl<P> Entity<P> {
             pos: r.pos,
         });
         if !breaks(self, cause, by.map(|w| (w, src.type_name()))) {
+            let from = fx.len();
             self.break_cushion(color, entity_drops() && !src.creative, Gone::Death, fx);
+            // The drop outlives the rest of the strike.
+            if src.kind == DamageSource::kind_of("minecraft:lightning_bolt") {
+                for e in &mut fx[from..] {
+                    if let Effect::Spawn(item) = e {
+                        item.shield(LIGHTNING_SHIELD);
+                    }
+                }
+            }
         }
         true
     }
@@ -1385,9 +1394,9 @@ impl<P> Entity<P> {
         if drops && let Some(item) = self.own_item(&format!("{dye}_cushion")) {
             let it =
                 crate::item::new_item(0, self.pos, item, None, 10, crate::entity::entity_rng());
-            fx.push(Effect::Spawn(Box::new(it)));
+            self.drop_by(it, fx);
         }
-        self.remove(why, fx);
+        self.end_by(why, fx);
     }
 }
 
@@ -1711,6 +1720,26 @@ mod tests {
         }
         assert_eq!(bite_tick, Some(10));
         assert!(e.removed);
+    }
+
+    #[test]
+    fn a_cushion_struck_by_lightning_leaves_its_item() {
+        let mut cushion = new_cushion(1, Vec3::ZERO, 0.0, 14, Rng::new(1));
+        let bolt = DamageSource::plain("minecraft:lightning_bolt");
+        let mut fx = Vec::new();
+        assert!(cushion.hurt(&bolt, 5.0, 1, &mut fx));
+        assert!(cushion.removed);
+        let drop = fx.iter_mut().find_map(|e| match e {
+            Effect::Spawn(e) if e.item().is_some() => Some(e),
+            _ => None,
+        });
+        let drop = drop.expect("a red cushion");
+        assert!(drop.shrugs_off(&bolt));
+        let w = TestWorld::default();
+        for _ in 0..20 {
+            drop.tick_burn(&w, &mut Vec::new());
+        }
+        assert!(!drop.shrugs_off(&bolt));
     }
 
     #[test]

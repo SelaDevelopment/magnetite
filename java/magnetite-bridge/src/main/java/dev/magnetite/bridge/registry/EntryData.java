@@ -48,6 +48,11 @@ public final class EntryData {
         return data;
     }
 
+    /** Reads every entry again after plugins changed them. */
+    static void forget() {
+        CACHE.clear();
+    }
+
     /** Reads a tag or a list of entries as data files write them. */
     static <T extends Keyed> RegistryKeySet<T> keySet(RegistryKey<T> registry, @Nullable JsonElement value) {
         if (value == null) {

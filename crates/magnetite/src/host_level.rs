@@ -4,6 +4,7 @@ use crate::game::Game;
 use crate::host::GameHost;
 use crate::host_ops::{NOT_NOW, Pending};
 use crate::world_access;
+use crate::world_tick::TICKING_BLOCK_ENTITIES;
 use magnetite_block::{Dir, Level, Pos};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -75,7 +76,7 @@ mod world {
 }
 
 /// Kinds of the chunk operation.
-mod chunk {
+pub(crate) mod chunk {
     pub const FORCED: i32 = 0;
     pub const SET_FORCED: i32 = 1;
     pub const FORCED_LIST: i32 = 2;
@@ -91,6 +92,7 @@ mod chunk {
     pub const VALUES: i32 = 12;
     pub const SET_VALUES: i32 = 13;
     pub const GENERATED: i32 = 14;
+    pub const RESEND: i32 = 15;
 }
 
 /// Kinds of the locate operation.
@@ -102,7 +104,7 @@ mod locate {
 }
 
 /// Kinds of the world settings operation.
-mod settings {
+pub(crate) mod settings {
     pub const SPAWN: i32 = 0;
     pub const SET_SPAWN: i32 = 1;
     pub const SAVE: i32 = 2;
@@ -111,6 +113,9 @@ mod settings {
     pub const SET_CLOCK_RATE: i32 = 5;
     pub const WEATHER: i32 = 6;
     pub const SET_WEATHER_TIME: i32 = 7;
+    pub const TILES: i32 = 8;
+    pub const AUTOSAVE: i32 = 9;
+    pub const SET_AUTOSAVE: i32 = 10;
 }
 
 /// Mob categories with spawn settings.
@@ -120,7 +125,7 @@ const CATEGORIES: usize = 7;
 pub(crate) struct PluginSpawn {
     limits: [AtomicI32; CATEGORIES],
     ticks: [AtomicU64; CATEGORIES],
-    // Bit zero allows monsters and bit one allows the friendly categories.
+    // Bit zero allows monsters and bit one allows the friendly categories. Negative before the first tick.
     flags: AtomicI32,
 }
 
@@ -129,7 +134,7 @@ impl Default for PluginSpawn {
         Self {
             limits: std::array::from_fn(|_| AtomicI32::new(-1)),
             ticks: std::array::from_fn(|c| AtomicU64::new(crate::spawning::vanilla_ticks(c))),
-            flags: AtomicI32::new(3),
+            flags: AtomicI32::new(-1),
         }
     }
 }
@@ -152,12 +157,17 @@ impl PluginSpawn {
         self.flags.load(Ordering::Relaxed) & bit != 0
     }
 
+    /// True until the world knows whether it makes monsters.
+    pub fn undecided(&self) -> bool {
+        self.flags.load(Ordering::Relaxed) < 0
+    }
+
     fn take(&self, s: &SpawnSettings) {
         for c in 0..CATEGORIES {
             self.limits[c].store(s.limits[c], Ordering::Relaxed);
             self.ticks[c].store(s.ticks[c], Ordering::Relaxed);
         }
-        self.flags.store(s.flags, Ordering::Relaxed);
+        self.flags.store(s.flags.unwrap_or(-1), Ordering::Relaxed);
     }
 }
 
@@ -166,7 +176,7 @@ impl PluginSpawn {
 struct SpawnSettings {
     limits: [i32; CATEGORIES],
     ticks: [u64; CATEGORIES],
-    flags: i32,
+    flags: Option<i32>,
 }
 
 impl Default for SpawnSettings {
@@ -174,7 +184,7 @@ impl Default for SpawnSettings {
         Self {
             limits: [-1; CATEGORIES],
             ticks: std::array::from_fn(crate::spawning::vanilla_ticks),
-            flags: 3,
+            flags: None,
         }
     }
 }
@@ -237,6 +247,8 @@ pub(crate) struct LevelOps {
     spawn: HashMap<u8, SpawnSettings>,
     /// Clear.
     weather: [i32; 3],
+    /// Worlds plugins took out of the automatic save.
+    pub(crate) unsaved: BTreeSet<u8>,
 }
 
 impl LevelOps {
@@ -655,6 +667,10 @@ impl GameHost {
                         .unwrap_or(false);
                 w.int(i32::from(known));
             }
+            chunk::RESEND => {
+                let sent = now(|g| g.resend_to_viewers(dim, cpos)).ok_or(NOT_NOW)?;
+                w.int(i32::from(sent));
+            }
             chunk::INHABITED => {
                 let time = read_chunk(dim, at, |c| c.meta.inhabited_time)?;
                 w.long(time);
@@ -743,7 +759,7 @@ impl GameHost {
                         .int(crate::spawning::vanilla_limit(c))
                         .long(s.ticks[c].min(i64::MAX as u64) as i64);
                 }
-                w.int(s.flags);
+                w.int(s.flags.unwrap_or(3));
             }
             settings::SET_SPAWN => {
                 let field = r.int().ok_or(-1)?;
@@ -755,7 +771,7 @@ impl GameHost {
                     match field {
                         0 if cat < CATEGORIES => s.limits[cat] = value.clamp(-1, 1 << 20) as i32,
                         1 if cat < CATEGORIES => s.ticks[cat] = value.max(0) as u64,
-                        2 => s.flags = (value & 3) as i32,
+                        2 => s.flags = Some((value & 3) as i32),
                         _ => return Err(-1),
                     }
                 }
@@ -808,6 +824,15 @@ impl GameHost {
                     self.queue(Work::WeatherTime(field, ticks));
                 }
             }
+            // The block entities of the loaded chunks and how many of them tick.
+            settings::TILES => {
+                let [all, ticking] = now(|g| g.count_tiles(dim)).ok_or(NOT_NOW)?;
+                w.int(all).int(ticking);
+            }
+            settings::AUTOSAVE => {
+                w.int(i32::from(self.autosaves(dim)));
+            }
+            settings::SET_AUTOSAVE => self.set_autosave(dim, r.int().ok_or(-1)? != 0)?,
             _ => return Err(-1),
         }
         Ok(())
@@ -1651,9 +1676,8 @@ impl Game {
     fn chunk_held(&self, at: ChunkPos) -> bool {
         let view = crate::host_world_queries::view_of(self.dims.active, self.config.view_distance);
         let vd = crate::view::chunk_reach(view) + 1;
-        let spawn = ChunkPos::of_block(self.spawn[0], self.spawn[2]);
         let x = &self.dims.cur;
-        at.distance(spawn) <= 2
+        x.left.holds(at)
             || x.forced.contains(&[at.x, at.z])
             || x.pearl_tickets.keys().any(|c| c.distance(at) <= 2)
             || x.plugin_tickets.keys().any(|c| c.distance(at) <= 2)
@@ -1735,6 +1759,37 @@ impl Game {
         });
     }
 
+    // Sends a loaded chunk again to the players who see it.
+    fn resend_to_viewers(&mut self, dim: u8, at: ChunkPos) -> bool {
+        let loaded = self.with_dim(dim, |g| g.chunks.contains_key(&at));
+        if loaded != Some(true) {
+            return false;
+        }
+        for v in self.views.values_mut().filter(|v| v.dim == dim) {
+            v.resend_chunk(at);
+        }
+        true
+    }
+
+    // Counts the block entities of a world and those that tick.
+    fn count_tiles(&mut self, dim: u8) -> [i32; 2] {
+        let count = |g: &mut Game| {
+            let mut n = [0, 0];
+            for at in g.chunks.keys().copied().collect::<Vec<_>>() {
+                let Some(c) = g.chunks.get_mut(&at) else {
+                    continue;
+                };
+                for tile in c.inner_mut().block_entities.values() {
+                    n[0] += 1;
+                    let ticks = TICKING_BLOCK_ENTITIES.contains(&tile.kind.as_str());
+                    n[1] += i32::from(ticks);
+                }
+            }
+            n
+        };
+        self.with_dim(dim, count).unwrap_or_default()
+    }
+
     // Load level of a chunk.
     fn load_level(&mut self, dim: u8, at: ChunkPos) -> i32 {
         self.with_dim(dim, |g| {
@@ -1747,6 +1802,17 @@ impl Game {
             }
         })
         .unwrap_or(0)
+    }
+
+    /// Decides by the rules whether the active world makes monsters. Only some changes ask again.
+    pub(crate) fn renew_monsters(&self) {
+        use magnetite_command::rules::id as rule;
+        let rules = &self.world.cmd.rules;
+        let monsters = rules.bool(rule::SPAWN_MOBS) && rules.bool(rule::SPAWN_MONSTERS);
+        let mut ops = self.host.ops.lock();
+        let s = ops.level.spawn.entry(self.dims.active).or_default();
+        s.flags = Some(s.flags.unwrap_or(3) & 2 | i32::from(monsters));
+        self.mob_spawn.plugin.take(s);
     }
 
     // Hands the spawn settings plugins set to the natural spawning of each loaded world.

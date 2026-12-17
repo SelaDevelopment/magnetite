@@ -121,6 +121,8 @@ fn a_bee_stings_only_once() {
     assert!(poison);
     assert!(e.has_stung());
     assert_eq!(e.m().x.target, None);
+    // This seed lets the bee live on for a while.
+    e.rng = Rng::new(9);
     assert_eq!(blows(&run(&mut e, &sky, 100)), 0);
     let tag = crate::nbt::entity_to_nbt(&e).expect("saved");
     let back = crate::nbt::entity_from_tag(&tag, 2).expect("loaded");

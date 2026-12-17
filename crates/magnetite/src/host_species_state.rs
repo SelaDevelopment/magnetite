@@ -53,6 +53,11 @@ fn never_grows(name: &str) -> bool {
     matches!(name, "piglin" | "zoglin") || super::table::ZOMBIES.contains(&name)
 }
 
+// What a bee does.
+fn bee_mut(e: &mut GameEntity) -> Option<&mut magnetite_entity::mob::bee::BeeState> {
+    Some(e.mob_mut()?.x.bee.get_or_insert_with(Box::default))
+}
+
 // The slot of the anger end time of a neutral mob that shows its anger.
 fn anger_slot(name: &str) -> Option<u8> {
     match name {
@@ -189,6 +194,12 @@ fn tail_angle(e: &GameEntity, now: i64) -> f64 {
 pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
     let name = kind(e);
     let m = e.mob();
+    if let Some(memory) = key.strip_prefix(super::memory::PREFIX) {
+        return super::memory::read(e, memory);
+    }
+    if let Some(link) = super::herd::read(e, key) {
+        return Some(link);
+    }
     if let Some(item) = key.strip_prefix("breed_item:") {
         let item = item.strip_prefix("minecraft:").unwrap_or(item);
         return Some(bool_val(magnetite_entity::mob::feed::is_food(name, item)));
@@ -275,6 +286,34 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
         "hive" if name == "bee" => pos_text(m?.x.bee.as_ref().and_then(|b| b.places().0)),
         "flower" if name == "bee" => pos_text(m?.x.bee.as_ref().and_then(|b| b.places().1)),
         "rolling" if name == "bee" => bool_val(meta_byte(e, ed::bee::DATA_FLAGS_ID.index) & 2 != 0),
+        "time_since_sting" if name == "bee" => {
+            Val::Long(i64::from(m?.x.bee.as_ref().map_or(0, |b| b.since_sting())))
+        }
+        "cannot_enter_hive_ticks" if name == "bee" => {
+            Val::Long(i64::from(m?.x.bee.as_ref().map_or(0, |b| b.barred())))
+        }
+        "ticks_since_pollination" if name == "bee" => {
+            Val::Long(i64::from(m?.x.bee.as_ref().map_or(0, |b| b.dry())))
+        }
+        "crops_grown" if name == "bee" => {
+            Val::Long(i64::from(m?.x.bee.as_ref().map_or(0, |b| b.crops())))
+        }
+        "rolling_override" if name == "bee" => Val::Long(
+            m?.x.bee
+                .as_ref()
+                .and_then(|b| b.rolls())
+                .map_or(-1, i64::from),
+        ),
+        "fly_target" if name == "bat" => pos_text(e.bat_target()),
+        "laser_ticks" => Val::Long(i64::from(e.laser_ticks()?)),
+        "ticks_outside_raid" if super::table::RAIDERS.contains(&name) => {
+            Val::Long(i64::from(m?.x.outside_raid))
+        }
+        "igniter" if name == "creeper" => Val::Long(i64::from(m?.x.igniter.unwrap_or(-1))),
+        "portals" if name == "wither" => bool_val(e.plugin_state().is_some_and(|p| p.portals)),
+        "drinks_potion" | "drinks_milk" if name == "wandering_trader" => {
+            bool_val(!m?.x.trading.as_deref()?.refuses[usize::from(key == "drinks_milk")])
+        }
         "playing_dead" if name == "axolotl" => {
             bool_val(meta_bool(e, ed::axolotl::DATA_PLAYING_DEAD.index))
         }
@@ -412,6 +451,9 @@ fn explored_of(s: &str) -> Option<Vec<([i32; 3], u8)>> {
 /// Writes a property kept in the mob logic.
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<()> {
     let name = kind(e);
+    if let Some(memory) = key.strip_prefix(super::memory::PREFIX) {
+        return super::memory::write(e, memory, v);
+    }
     if conversion(name, key) {
         // Minus one stops it.
         return e.start_tracker_conversion(v.int()?).then_some(());
@@ -509,13 +551,35 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             let sit = v.flag()?;
             if sit != e.camel_sitting() {
                 let pose = if sit { SITTING } else { STANDING };
-                e.meta
-                    .set(ed::entity::DATA_POSE.index, MetaValue::Pose(pose));
+                e.take_pose(pose);
                 e.meta.set(
                     ed::camel::LAST_POSE_CHANGE_TICK.index,
                     MetaValue::Long(if sit { -now } else { now }),
                 );
             }
+        }
+        "time_since_sting" if name == "bee" => {
+            bee_mut(e)?.set_since_sting(v.int()?.max(0));
+        }
+        "cannot_enter_hive_ticks" if name == "bee" => bee_mut(e)?.set_barred(v.int()?),
+        "ticks_since_pollination" if name == "bee" => bee_mut(e)?.set_dry(v.int()?),
+        "crops_grown" if name == "bee" => bee_mut(e)?.set_crops(v.int()?),
+        "rolling_override" if name == "bee" => {
+            let on = v.int()?;
+            bee_mut(e)?.set_rolls((on >= 0).then_some(on != 0));
+        }
+        "fly_target" if name == "bat" => e.set_bat_target(pos_of(v)?),
+        "laser_ticks" => e.set_laser_ticks(v.int()?)?,
+        "ticks_outside_raid" if super::table::RAIDERS.contains(&name) => {
+            e.mob_mut()?.x.outside_raid = v.int().filter(|&t| t >= 0)?;
+        }
+        "igniter" if name == "creeper" => {
+            e.mob_mut()?.x.igniter = v.int().filter(|&id| id >= 0);
+        }
+        "portals" if name == "wither" => e.plugin_state_mut().portals = v.flag()?,
+        "drinks_potion" | "drinks_milk" if name == "wandering_trader" => {
+            let t = e.mob_mut()?.x.trading.as_deref_mut()?;
+            t.refuses[usize::from(key == "drinks_milk")] = !v.flag()?;
         }
         "trap" if name == "skeleton_horse" => e.set_horse_trap(v.flag()?),
         "trap_time" if name == "skeleton_horse" => {
@@ -594,20 +658,9 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             put_tag(e, "HasStung", Some(Tag::from(on)));
         }
         "rolling" if name == "bee" => set_bit(e, ed::bee::DATA_FLAGS_ID.index, 2, v.flag()?),
-        "nectar" | "hive" | "flower" if name == "bee" => {
-            let b = e.mob()?.x.bee.as_deref();
-            let (mut nectar, (mut hive, mut flower)) =
-                b.map_or((false, (None, None)), |b| (b.nectar(), b.places()));
-            match key {
-                "nectar" => nectar = v.flag()?,
-                "hive" => hive = pos_of(v)?,
-                _ => flower = pos_of(v)?,
-            }
-            e.mob_mut()?.x.bee = Some(Box::new(magnetite_entity::mob::BeeState::saved(
-                nectar, hive, flower,
-            )));
-            set_bit(e, ed::bee::DATA_FLAGS_ID.index, 8, nectar);
-        }
+        "nectar" if name == "bee" => e.set_bee_nectar(v.flag()?),
+        "hive" if name == "bee" => bee_mut(e)?.set_hive(pos_of(v)?),
+        "flower" if name == "bee" => bee_mut(e)?.set_flower(pos_of(v)?),
         "playing_dead" if name == "axolotl" => {
             let on = v.flag()?;
             e.meta
@@ -685,6 +738,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
         "summoner" if name == "vex" => {
             let id = v.int()?;
             e.mob_mut()?.x.owner = (id >= 0).then_some(id);
+            e.set_kept("owner", None);
         }
         "peek" if name == "shulker" => {
             let p = v.int().filter(|p| (0..=100).contains(p))?;

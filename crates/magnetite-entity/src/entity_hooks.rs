@@ -56,6 +56,16 @@ pub fn push<P>(e: &Entity<P>, why: Push, strength: f64, add: Vec3) -> Option<Vec
     }
 }
 
+/// An entity that is not a player takes another pose.
+pub fn new_pose<P>(e: &Entity<P>, pose: i32) {
+    const OF_ENTITY: i32 = 3;
+    // Pose events start with the id of the entity.
+    hooks::fire_in(e.id, ids::POSE, |p| {
+        p.int(OF_ENTITY).int(pose).int(i32::from(e.dim));
+        p.str(e.kind.name).vec(e.pos.to_array());
+    });
+}
+
 /// An item goes into a composter. Returns the levels it adds. None when cancelled.
 pub fn compost(pos: [i32; 3], item: &ItemStack, levels: i32, by: Option<i32>) -> Option<i32> {
     let Some(mut a) = hooks::fire(ids::COMPOST, |p| {
@@ -75,29 +85,37 @@ pub fn break_progress(entity: i32, pos: [i32; 3], stage: i32) {
 }
 
 /// True when plugins let a player tie an entity to a holder.
-pub fn may_leash<P, Q>(e: &Entity<P>, holder: &Entity<Q>, player: i32) -> bool {
+pub fn may_leash<P, Q>(e: &Entity<P>, holder: &Entity<Q>, player: (i32, u8)) -> bool {
     may_leash_at(e, (holder.id, holder.kind.name, holder.pos), player)
 }
 
-/// True when plugins let a player tie an entity to a holder that may not exist yet.
-pub fn may_leash_at<P>(e: &Entity<P>, holder: (i32, &str, Vec3), player: i32) -> bool {
+/// True when plugins let a player tie an entity with one hand to a holder that may not exist yet.
+pub fn may_leash_at<P>(e: &Entity<P>, holder: (i32, &str, Vec3), player: (i32, u8)) -> bool {
     !hooks::cancelled(ids::LEASH, |p| {
         p.who(e)
             .entity(holder.0, holder.1, holder.2.to_array())
-            .int(player);
+            .int(player.0)
+            .int(i32::from(player.1));
     })
 }
 
 /// Whether a lead that comes off drops.
-pub fn unleash<P>(e: &Entity<P>, reason: &str, player: Option<i32>, drop: bool) -> Option<bool> {
+pub fn unleash<P>(
+    e: &Entity<P>,
+    reason: &str,
+    player: Option<(i32, u8)>,
+    drop: bool,
+) -> Option<bool> {
     if e.leash.is_none() {
         return Some(drop);
     }
+    let (player, hand) = player.unwrap_or((-1, 0));
     let Some(mut a) = hooks::fire(ids::UNLEASH, |p| {
         p.who(e)
             .str(reason)
-            .int(player.unwrap_or(-1))
-            .int(i32::from(drop));
+            .int(player)
+            .int(i32::from(drop))
+            .int(i32::from(hand));
     }) else {
         return Some(drop);
     };
@@ -129,7 +147,10 @@ pub fn added<P>(e: &Entity<P>) {
 
 /// Tells plugins why an entity goes away.
 pub fn gone<P>(e: &mut Entity<P>, why: crate::Gone) {
-    if let Some(cause) = why.cause().filter(|_| hooks::listening(ids::ENTITY_REMOVE)) {
+    // Paper names no cause for a broken armor stand.
+    let quiet = why == crate::Gone::Death && e.kind.name == "minecraft:armor_stand";
+    let heard = !quiet && hooks::listening(ids::ENTITY_REMOVE);
+    if let Some(cause) = why.cause().filter(|_| heard) {
         // The entity still counts as valid while plugins hear about it.
         let removed = std::mem::take(&mut e.removed);
         let (id, kind, pos) = (e.id, e.kind.name, e.pos.to_array());

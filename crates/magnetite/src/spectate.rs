@@ -8,7 +8,7 @@ use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{SetCamera, SpectatorAction, TeleportToEntity};
 
 // Entities a spectator cannot look through.
-fn pickable(name: &str) -> bool {
+pub(crate) fn pickable(name: &str) -> bool {
     !matches!(
         name,
         "minecraft:item"

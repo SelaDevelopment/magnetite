@@ -20,7 +20,7 @@ pub(crate) fn use_in_air(
     yaw: f32,
     pitch: f32,
 ) -> Option<bool> {
-    if let Some(ok) = use_boat(ctx, name, hand, eye, yaw, pitch) {
+    if let Some(ok) = use_boat(ctx, name, item, hand, eye, yaw, pitch) {
         if ok {
             consume_one(ctx.player, hand);
         }

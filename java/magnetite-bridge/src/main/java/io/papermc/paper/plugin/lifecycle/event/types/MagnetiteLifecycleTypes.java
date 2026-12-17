@@ -35,7 +35,6 @@ public final class MagnetiteLifecycleTypes implements LifecycleEventTypeProvider
         return this;
     }
 
-    // Tag events never fire since Rust owns tags.
     @Override
     public <T> LifecycleEventType.Prioritizable<BootstrapContext, ReloadableRegistrarEvent<PreFlattenTagRegistrar<T>>> preFlatten(
             RegistryKey<T> registryKey) {

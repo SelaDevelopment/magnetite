@@ -160,7 +160,11 @@ impl Game {
         }
         let mut v = [0.0; 3];
         v[a] = step;
-        let want = Vec3::new(v[0], v[1], v[2]);
+        self.carry(id, Vec3::new(v[0], v[1], v[2]));
+    }
+
+    // Moves an entity as far as the blocks around let it.
+    fn carry(&mut self, id: i32, want: Vec3) {
         let reader = Reader(&self.chunks);
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -185,6 +189,30 @@ impl Game {
         let state = e.pub_state();
         if let Some(p) = self.entities.published(id) {
             p.publish(&state);
+        }
+    }
+
+    /// Moves the entities the lid of a shulker box touches.
+    pub(crate) fn lid_push(&mut self, area: &Aabb, step: Vec3) {
+        for id in self.ids_in(area) {
+            if self.ent(id).is_some_and(|e| !ignores_pistons(e)) {
+                self.carry(id, step);
+            }
+        }
+    }
+
+    /// Moves the entities an opening shulker touches.
+    pub(crate) fn shove(&mut self, by: i32, area: &Aabb, step: Vec3) {
+        let vehicle = self.ent(by).and_then(|e| e.vehicle);
+        for id in self.ids_in(area) {
+            let Some(e) = self.ent(id).filter(|e| e.id != by) else {
+                continue;
+            };
+            let rides_along = vehicle.is_some() && e.vehicle == vehicle;
+            let ghost = e.no_physics() || crate::survival::is_spectator(e);
+            if !rides_along && !ghost && e.kind.name != "minecraft:shulker" {
+                self.carry(id, step);
+            }
         }
     }
 
@@ -299,3 +327,7 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "shove_tests.rs"]
+mod tests;

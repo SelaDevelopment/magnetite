@@ -8,6 +8,7 @@ use crate::gameevent::GameEvent;
 use crate::item_info::enchantment_level;
 use crate::math::{Rng, Vec3};
 use crate::passing::{DeathCry, Passing};
+use crate::wear::{event_of, same_item};
 use magnetite_data::blocks;
 use magnetite_data::entity_data::{armor_stand, entity as base};
 use magnetite_nbt::Tag;
@@ -49,6 +50,8 @@ pub struct StandData {
     pub moves: bool,
     /// Attributes that differ from the defaults.
     pub attrs: Option<Box<Attributes>>,
+    /// Equipment plugins were last told about.
+    pub told: Option<Box<[ItemStack; 8]>>,
 }
 
 impl StandData {
@@ -62,6 +65,7 @@ impl StandData {
             fire: 0,
             moves: true,
             attrs: None,
+            told: None,
         }
     }
 }
@@ -104,6 +108,7 @@ pub fn slot_for_item(item: &ItemStack) -> usize {
         Some("chest") => CHEST,
         Some("legs") => LEGS,
         Some("feet") => FEET,
+        Some("offhand") => OFF_HAND,
         _ => MAIN_HAND,
     }
 }
@@ -123,7 +128,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn stand_mut(&mut self) -> Option<&mut StandData> {
+    pub(crate) fn stand_mut(&mut self) -> Option<&mut StandData> {
         match self.ext_mut()? {
             Ext::Stand(s) => Some(s),
             _ => None,
@@ -212,11 +217,16 @@ impl<P> Entity<P> {
         if self.stand_flags() & MARKER != 0 || self.removed {
             return StandUse::Pass;
         }
+        let before = self.stand().map(|s| s.equipment.clone());
         let out = self.with_ext(|e, x| {
             let Ext::Stand(s) = x else {
                 return StandUse::Pass;
             };
-            let item_slot = slot_for_item(held);
+            // An item whose slot is closed goes in the hand.
+            let item_slot = match slot_for_item(held) {
+                own if e.slot_disabled(s, own) => MAIN_HAND,
+                own => own,
+            };
             if held.is_empty() {
                 let clicked = e.clicked_slot(s, y);
                 let target = if e.slot_disabled(s, clicked) {
@@ -246,8 +256,20 @@ impl<P> Entity<P> {
         let out = out.unwrap_or(StandUse::Pass);
         if matches!(out, StandUse::Done(_)) {
             fx.extend(self.stand_equipment_effect());
+            for (slot, old) in before.iter().flatten().enumerate() {
+                fx.extend(self.slot_sound(slot, old));
+                self.stand_heard(slot, old, fx);
+            }
         }
         out
+    }
+
+    // Tells listeners that a slot of a stand took another item.
+    fn stand_heard(&self, slot: usize, old: &ItemStack, fx: &mut Vec<Effect>) {
+        let new = self.equipment(slot);
+        if self.age > 0 && !same_item(old, &new) {
+            self.game_event(event_of(&new), fx);
+        }
     }
 
     /// Damage to a stand.
@@ -260,14 +282,7 @@ impl<P> Entity<P> {
             self.kill_stand(src, fx);
             return false;
         }
-        // An invulnerable stand only breaks for creative players.
-        let invulnerable = self
-            .nbt_rest
-            .as_ref()
-            .and_then(|r| r.get("Invulnerable"))
-            .and_then(Tag::as_i64)
-            .is_some_and(|v| v != 0);
-        if invulnerable && !src.creative || invisible || self.stand_flags() & MARKER != 0 {
+        if invisible || self.stand_ignores(src) {
             return false;
         }
         if src.is("minecraft:is_explosion") {
@@ -305,6 +320,13 @@ impl<P> Entity<P> {
             self.break_stand(true, src, fx);
         }
         true
+    }
+
+    /// True when a hit passes a stand by. An invulnerable one only breaks for creative players.
+    pub(crate) fn stand_ignores(&self, src: &DamageSource) -> bool {
+        let spared = self.marked_invulnerable() && !src.creative;
+        !src.is("minecraft:bypasses_invulnerability")
+            && (spared || self.stand_flags() & MARKER != 0)
     }
 
     // Leaves a hurt stand with some health or breaks it.
@@ -496,8 +518,9 @@ impl<P> Entity<P> {
         if let Some(Ext::Stand(s)) = self.ext_mut()
             && slot < s.equipment.len()
         {
-            s.equipment[slot] = item;
+            let old = std::mem::replace(&mut s.equipment[slot], item);
             fx.extend(self.stand_equipment_effect());
+            self.stand_heard(slot, &old, fx);
         }
     }
 
@@ -519,6 +542,11 @@ impl<P> Entity<P> {
         self.stand().is_some() && self.stand_flags() & SMALL != 0
     }
 
+    /// True for an armor stand without gravity.
+    pub fn is_floating_stand(&self) -> bool {
+        self.stand().is_some() && !self.stand_physics()
+    }
+
     // Markers and stands without gravity never move.
     fn stand_physics(&self) -> bool {
         let flags = match self.meta.get(armor_stand::DATA_CLIENT_FLAGS.index) {
@@ -534,6 +562,7 @@ impl<P> Entity<P> {
 
     /// One armor stand tick. A stand a plugin stopped does nothing.
     pub(crate) fn tick_stand(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.tell_equipment();
         if !self.stand_ticks() {
             return;
         }
@@ -555,7 +584,7 @@ impl<P> Entity<P> {
         let burning = self.stand().is_some_and(|s| s.fire > 0);
         self.set_shared_flag(0, burning);
         if self.stand_physics() && self.vehicle.is_none() {
-            self.stand_travel(level);
+            self.stand_travel(level, fx);
         }
         // Water and rain put the fire out.
         let top = self.bbox().max.y;
@@ -573,13 +602,13 @@ impl<P> Entity<P> {
     }
 
     // The moves the Paper canMove switch may stop.
-    fn stand_travel(&mut self, level: &impl Level) {
+    fn stand_travel(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         // Tiny speeds stop.
         let v = self.vel;
         let small = |c: f64| if c.abs() < 0.003 { 0.0 } else { c };
         self.vel = Vec3::new(small(v.x), small(v.y), small(v.z));
         if self.in_water || self.in_lava {
-            self.stand_travel_in_fluid(level);
+            self.stand_travel_in_fluid(level, fx);
         } else {
             let below = self.on_pos(0.500001);
             let friction = if self.on_ground {
@@ -587,7 +616,7 @@ impl<P> Entity<P> {
             } else {
                 1.0
             };
-            self.stand_move(level);
+            self.stand_move(level, fx);
             let m = self.vel;
             let air = friction * 0.91;
             self.vel = Vec3::new(
@@ -599,18 +628,20 @@ impl<P> Entity<P> {
     }
 
     // Moves by the velocity.
-    fn stand_move(&mut self, level: &impl Level) {
+    fn stand_move(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.stand_moves() {
-            let (_, landed) = self.move_self(level, self.vel, STEP, true);
-            self.count_landing(landed, level.tick());
+            let (moved, landed) = self.move_self(level, self.vel, STEP, true);
+            let landed = self.count_landing(landed, level.tick());
+            self.landing_events(level, landed, fx);
+            self.movement_events(level, moved.movement, fx);
         }
     }
 
     // Movement in water or lava with no input.
-    fn stand_travel_in_fluid(&mut self, level: &impl Level) {
+    fn stand_travel_in_fluid(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let falling = self.vel.y <= 0.0;
         let old_y = self.pos.y;
-        self.stand_move(level);
+        self.stand_move(level, fx);
         if self.in_water {
             let m = self
                 .vel

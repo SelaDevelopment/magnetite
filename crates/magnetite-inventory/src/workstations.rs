@@ -4,6 +4,7 @@ use crate::enchant::{self, JRandom};
 use crate::menu::{Event, Kind, Menu};
 use crate::recipe::{self, Grid, Kind as RK, recipes};
 use crate::stack::{self, is, make};
+use magnetite_entity::item_info;
 use magnetite_protocol::types::{BannerLayer, ComponentValue, EnchantmentLevel, Holder, ItemStack};
 use magnetite_text::Component;
 
@@ -74,7 +75,9 @@ pub fn stonecutter_button(m: &mut Menu, id: i32) -> bool {
 
 /// Takes the stonecutter result.
 pub fn stonecutter_take(m: &mut Menu, taken: &ItemStack) {
-    m.events.push(Event::Made(taken.clone()));
+    if !taken.is_empty() {
+        m.events.push(Event::Made(taken.clone()));
+    }
     take_one(m, 0);
     m.events.push(Event::Sound(
         "minecraft:ui.stonecutter.take_result",
@@ -141,7 +144,9 @@ fn trim_result(base: &ItemStack, material: &ItemStack, pattern: &str, copy: bool
 
 /// Takes the smithing result and uses the inputs.
 pub fn smithing_take(m: &mut Menu, taken: &ItemStack) {
-    m.events.push(Event::Made(taken.clone()));
+    if !taken.is_empty() {
+        m.events.push(Event::Made(taken.clone()));
+    }
     for i in 0..3 {
         take_one(m, i);
     }
@@ -153,13 +158,7 @@ pub fn smithing_take(m: &mut Menu, taken: &ItemStack) {
 // Anvil
 
 fn is_repair_item(input: &ItemStack, addition: &ItemStack) -> bool {
-    let Some(r) = magnetite_data::item_components::by_id(input.item, "minecraft:repairable") else {
-        return false;
-    };
-    let Some(items) = r.get("items") else {
-        return false;
-    };
-    recipe::Ingredient::parse(items).test(addition)
+    !addition.is_empty() && item_info::repairs(input, addition.item)
 }
 
 fn can_store(s: &ItemStack) -> bool {
@@ -171,15 +170,9 @@ fn for_crafting(s: &ItemStack) -> (Vec<EnchantmentLevel>, bool) {
     (stack::enchantments(s, stored), stored)
 }
 
+// The name of a stack in English.
 fn hover_name(s: &ItemStack) -> String {
-    stack::custom_name(s).map_or_else(
-        || {
-            stack::item_name(s.item)
-                .trim_start_matches("minecraft:")
-                .replace('_', " ")
-        },
-        |c| c.plain_text(),
-    )
+    magnetite_command::lang::render(&magnetite_entity::item_names::hover_name(s))
 }
 
 /// Recomputes the anvil result and cost.

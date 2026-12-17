@@ -951,23 +951,12 @@ fn splash(game: &mut Game, id: i32) -> Option<Prop> {
 // Pulls the hooked entity towards the angler.
 fn pull(game: &mut Game, id: i32) -> Option<Prop> {
     let e = game.ent(id)?;
-    let hooked = match e.thing().map(|t| &t.kind) {
-        Some(ThingKind::Bobber(b)) => match b.state {
-            magnetite_entity::BobberState::Hooked(h) => h,
-            _ => return Some(flag(false)),
-        },
-        _ => return None,
-    };
+    e.bobber_data()?;
     let owner = e.thing()?.owner.and_then(|o| game.ent(o));
-    let Some(owner) = owner else {
-        return Some(flag(false));
-    };
-    let vel = (owner.pos - e.pos) * 0.1;
-    game.apply_effects(vec![Effect::Push {
-        target: hooked,
-        vel,
-    }]);
-    Some(flag(true))
+    let mut fx = Vec::new();
+    let pulled = owner.is_some_and(|o| e.pull_hooked(o.pos, &mut fx));
+    game.apply_effects(fx);
+    Some(flag(pulled))
 }
 
 // Reels the hook in for the angler holding a rod in a hand and answers the rod wear.
@@ -986,14 +975,11 @@ fn retrieve(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
     if sim.inventory.slots.get(slot).map(|s| s.item as u32) != rod {
         return None;
     }
-    let at = p.pos;
+    let by = crate::fishing::angler(p, hand as u8);
     let mut fx = Vec::new();
-    let wear = game
-        .entities
-        .get_mut(id)?
-        .reel_in(owner, hand as u8, at, &mut fx);
+    let reel = game.entities.get_mut(id)?.reel_in(&by, &mut fx);
     game.apply_effects(fx);
-    Some(long(wear))
+    Some(long(reel.wear))
 }
 
 impl Ctx {

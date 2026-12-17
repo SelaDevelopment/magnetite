@@ -1,8 +1,12 @@
 // In process checks of horns and food.
 
 use crate::game::test_server::TestServer;
+use crate::stats::{Kind, value_id};
+use magnetite_block::items::stack::damage;
+use magnetite_entity::Pickup;
+use magnetite_entity::mob::crossbow::{charged, pickup_of};
 use magnetite_protocol::packets::play::{self, Inbound, Sound};
-use magnetite_protocol::types::Holder;
+use magnetite_protocol::types::{Holder, ItemStack};
 use magnetite_protocol::{Decode, Packet};
 
 // Two players next to each other with an item in the hand of the first.
@@ -117,4 +121,207 @@ fn only_others_hear_a_player_eat() {
         own.iter()
             .all(|h| !h.0.contains("eat") && !h.0.contains("burp"))
     );
+}
+
+fn slot(s: &mut TestServer, id: i32, at: usize) -> ItemStack {
+    let e = s.game.entities.get(id).expect("player");
+    e.player().expect("player").inventory.slots[at].clone()
+}
+
+fn flying(s: &mut TestServer, kind: &str) -> usize {
+    let all = s.game.entities.ids();
+    let named = |id: &i32| s.game.ent(*id).is_some_and(|e| e.kind.name == kind);
+    all.iter().filter(|id| named(id)).count()
+}
+
+// Holds the string of a crossbow until it is tight and returns what others hear.
+fn pull(s: &mut TestServer, id: i32) -> Vec<String> {
+    s.drain();
+    use_item(s, id);
+    for _ in 0..26 {
+        s.tick();
+    }
+    let heard = sounds(s, 1).into_iter().map(|(name, ..)| name);
+    heard.filter(|n| n.starts_with("item.crossbow")).collect()
+}
+
+#[test]
+fn a_held_string_loads_three_arrows_for_the_price_of_one() {
+    let bow = "crossbow[enchantments={multishot:1}]";
+    let (mut s, id) = world("multishot", bow);
+    s.game
+        .run_console_capture("item replace entity @a inventory.0 with arrow 5");
+    let heard = pull(&mut s, id);
+    let steps = ["loading_start", "loading_middle", "loading_end"];
+    assert_eq!(heard, steps.map(|n| format!("item.crossbow.{n}")));
+    assert!(using(&mut s, id), "the string stays in the hand");
+    let loads = charged(&slot(&mut s, id, 0));
+    let spare: Vec<bool> = loads
+        .iter()
+        .map(|l| pickup_of(l, Pickup::Yes) == Pickup::CreativeOnly)
+        .collect();
+    assert_eq!(spare, [false, true, true]);
+    assert_eq!(slot(&mut s, id, 9).count, 4);
+    stop(&mut s, id);
+    use_item(&mut s, id);
+    assert_eq!(flying(&mut s, "minecraft:arrow"), 3);
+    let empty = slot(&mut s, id, 0);
+    assert!(charged(&empty).is_empty());
+    assert_eq!(damage(&empty), 3);
+}
+
+#[test]
+fn every_loaded_rocket_flies() {
+    let bow = "crossbow[enchantments={multishot:1,quick_charge:3}]";
+    let (mut s, id) = world("rockets", bow);
+    s.game
+        .run_console_capture("item replace entity @a weapon.offhand with firework_rocket 2");
+    let heard = pull(&mut s, id);
+    let steps = ["quick_charge_3", "loading_end"];
+    assert_eq!(heard, steps.map(|n| format!("item.crossbow.{n}")));
+    stop(&mut s, id);
+    use_item(&mut s, id);
+    assert_eq!(flying(&mut s, "minecraft:firework_rocket"), 3);
+    assert_eq!(damage(&slot(&mut s, id, 0)), 9);
+}
+
+#[test]
+fn a_creative_player_shoots_arrows_nobody_gets() {
+    let (mut s, id) = world("creative-bolt", "crossbow");
+    s.game.run_console_capture("gamemode creative @a");
+    pull(&mut s, id);
+    let loads = charged(&slot(&mut s, id, 0));
+    assert_eq!(loads.len(), 1);
+    assert_eq!(pickup_of(&loads[0], Pickup::Yes), Pickup::CreativeOnly);
+}
+
+fn uses(s: &mut TestServer, id: i32, item: &str) -> i32 {
+    let e = s.game.entities.get(id).expect("player");
+    let item = value_id(Kind::Used, item).expect("an item");
+    e.player().expect("player").stats.get(Kind::Used, item)
+}
+
+#[test]
+fn an_item_counts_as_used_when_its_use_is_over() {
+    let (mut s, id) = world("used", "bow");
+    s.game
+        .run_console_capture("item replace entity @a inventory.0 with arrow 5");
+    use_item(&mut s, id);
+    assert_eq!(uses(&mut s, id, "minecraft:bow"), 0, "the string is pulled");
+    s.game
+        .run_console_capture("item replace entity @a weapon.mainhand with golden_apple");
+    use_item(&mut s, id);
+    use_item(&mut s, id);
+    assert_eq!(
+        uses(&mut s, id, "minecraft:golden_apple"),
+        0,
+        "not eaten yet"
+    );
+    for _ in 0..40 {
+        s.tick();
+    }
+    assert_eq!(uses(&mut s, id, "minecraft:golden_apple"), 1);
+    s.game
+        .run_console_capture("item replace entity @a weapon.mainhand with iron_helmet");
+    use_item(&mut s, id);
+    assert_eq!(uses(&mut s, id, "minecraft:iron_helmet"), 1);
+}
+
+fn stop(s: &mut TestServer, id: i32) {
+    let e = s.game.entities.get_mut(id).expect("player");
+    e.player_mut().expect("player").actions.using = None;
+}
+
+#[test]
+fn custom_wear_settings_decide_a_right_click() {
+    const HEAD: usize = 39;
+    let hat = |more: &str| format!("paper[equippable={{slot:head{more}}}]");
+    let sound = ",equip_sound:\"item.armor.equip_gold\"";
+    let (mut s, id) = world("hat", &hat(sound));
+    use_item(&mut s, id);
+    assert!(!slot(&mut s, id, HEAD).is_empty());
+    let heard = sounds(&mut s, 0);
+    assert!(
+        heard.iter().any(|h| h.0 == "item.armor.equip_gold"),
+        "{heard:?}"
+    );
+    for (name, more) in [
+        ("hat-cow", ",allowed_entities:cow"),
+        ("hat-still", ",swappable:false"),
+    ] {
+        let (mut s, id) = world(name, &hat(more));
+        use_item(&mut s, id);
+        assert!(slot(&mut s, id, HEAD).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_custom_cooldown_covers_its_group() {
+    let settings = "[use_cooldown={seconds:5,cooldown_group:\"pack:wand\"}]";
+    let (mut s, id) = world("cooldown", &format!("snowball{settings} 8"));
+    use_item(&mut s, id);
+    use_item(&mut s, id);
+    let hand = |s: &mut TestServer| {
+        let e = s.game.ent(id).expect("a player");
+        let at = e.player().expect("a player").inventory.selected;
+        slot(s, id, at)
+    };
+    assert_eq!(hand(&mut s).count, 7, "the second throw had to wait");
+    let left = |s: &TestServer, group: &str| {
+        let e = s.game.ent(id).expect("a player");
+        let p = e.player().expect("a player");
+        p.actions.cooldown_left(group, s.game.tick)
+    };
+    assert!(left(&s, "pack:wand") > 90);
+    assert_eq!(left(&s, "minecraft:snowball"), 0);
+    for (item, count) in [(format!("egg{settings} 8"), 8), ("egg 8".to_owned(), 7)] {
+        s.game.run_console_capture(&format!(
+            "item replace entity p0 weapon.mainhand with {item}"
+        ));
+        use_item(&mut s, id);
+        assert_eq!(hand(&mut s).count, count, "{item}");
+    }
+}
+
+#[test]
+fn a_custom_totem_saves_with_its_own_effects() {
+    let effects = "{type:play_sound,sound:\"entity.cow.ambient\"},\
+        {type:apply_effects,effects:[{id:speed,duration:200}]}";
+    let totem = format!("stick[death_protection={{death_effects:[{effects}]}}]");
+    let (mut s, id) = world("totem", &totem);
+    s.game
+        .run_console_capture("damage p0 100 minecraft:generic");
+    s.tick();
+    let e = s.game.ent(id).expect("a player");
+    assert!(!crate::survival::is_dead(e), "the stick saved the player");
+    assert!(crate::survival::effects::has_effect(e, "speed"));
+    let heard = sounds(&mut s, 0);
+    assert!(
+        heard.iter().any(|h| h.0 == "entity.cow.ambient"),
+        "{heard:?}"
+    );
+}
+
+#[test]
+fn plugins_may_dress_a_mob_without_a_sound() {
+    use crate::host_mobs::{MobWrite, Put};
+    const HEAD: usize = 5;
+    let (mut s, id) = world("dress", "stick");
+    let at = s.game.ent(id).expect("a player").pos.to_array();
+    let cow = s.game.summon("minecraft:zombie", at).expect("a zombie");
+    s.tick();
+    s.tick();
+    s.drain();
+    for (put, helmet, heard) in [
+        (Put::Silent, "minecraft:golden_helmet", false),
+        (Put::Heard, "minecraft:iron_helmet", true),
+        (Put::Heard, "minecraft:iron_helmet", false),
+    ] {
+        let stack = magnetite_inventory::stack::make(helmet, 1);
+        s.game
+            .apply_mob_write(cow, MobWrite::Equip(HEAD, stack, put));
+        s.tick();
+        let equip = |h: &(String, f32, i32)| h.0.starts_with("item.armor.equip");
+        assert_eq!(sounds(&mut s, 0).iter().any(equip), heard, "{helmet}");
+    }
 }

@@ -2,6 +2,7 @@
 
 use crate::game::GameEntity;
 use crate::player_pose::{gliding, set_gliding};
+use magnetite_entity::item_info;
 use magnetite_inventory::stack as istack;
 use magnetite_protocol::types::ItemStack;
 
@@ -23,10 +24,7 @@ fn glides_with(item: &ItemStack, slot: &str) -> bool {
     if item.is_empty() || !istack::has(item, "glider") {
         return false;
     }
-    let worn = magnetite_data::item_components::by_id(item.item, "minecraft:equippable")
-        .and_then(|v| v.get("slot"))
-        .and_then(|v| v.as_str())
-        == Some(slot);
+    let worn = item_info::equip_slot(item) == Some(slot);
     let max = magnetite_block::items::stack::max_damage(item);
     let damage = magnetite_block::items::stack::damage(item);
     let breaks = magnetite_block::items::stack::is_damageable(item) && damage >= max - 1;

@@ -34,6 +34,8 @@ pub(crate) struct Facts {
     pub seed: i64,
     /// Difficulty.
     pub difficulty: u8,
+    /// The world makes monsters.
+    pub monsters: bool,
     /// A thunderstorm runs.
     pub thundering: bool,
     /// Time of the overworld clock.

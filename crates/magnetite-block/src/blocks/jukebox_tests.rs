@@ -133,6 +133,7 @@ fn place(r: &mut Rig, pos: Pos, name: &str) -> u32 {
 
 fn use_ctx(item: ItemStack) -> UseContext {
     UseContext {
+        may_build: true,
         player: 1,
         hand: 0,
         item,
@@ -144,6 +145,7 @@ fn use_ctx(item: ItemStack) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 1.6, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

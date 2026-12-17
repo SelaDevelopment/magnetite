@@ -13,6 +13,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.bootstrap.BootstrapEvents;
 import dev.magnetite.bridge.base.AbstractServer;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.Selector;
@@ -47,7 +48,6 @@ import dev.magnetite.bridge.map.MapColors;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.plugin.PluginHost;
-import dev.magnetite.bridge.registry.EmptyTag;
 import dev.magnetite.bridge.registry.MaterialTag;
 import dev.magnetite.bridge.scheduler.AsyncPool;
 import dev.magnetite.bridge.scheduler.MagnetiteAsyncScheduler;
@@ -193,6 +193,7 @@ import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.structure.StructureManager;
 import org.bukkit.util.CachedServerIcon;
+import org.bukkit.util.StructureSearchResult;
 import org.bukkit.util.permissions.DefaultPermissions;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.Yaml;
@@ -275,14 +276,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private volatile boolean worldsLoaded;
     private volatile int maxPlayers;
     private volatile boolean stopping;
-    private volatile Component motd;
+    private final LiveSettings live;
     private volatile boolean whitelist;
     private volatile boolean whitelistEnforced;
-    private volatile GameMode defaultGameMode;
-    private volatile int spawnRadius;
-    private volatile int idleTimeout;
-    private volatile int pauseWhenEmpty;
-    private volatile @Nullable World respawnWorld;
 
     /** Creates the server. Only the CraftServer subclass calls this. */
     @SuppressWarnings("this-escape")
@@ -292,13 +288,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         this.pluginsFolder = pluginsFolder;
         this.config = new ServerConfig(worldContainer, logger);
         this.maxPlayers = Integer.getInteger(MAX_PLAYERS_PROPERTY, config.integer("max-players", 20));
-        this.motd = Text.fromLegacy(config.string("motd", "A Minecraft Server"));
+        this.live = new LiveSettings(config);
         this.whitelist = config.bool("white-list", false);
         this.whitelistEnforced = config.bool("enforce-whitelist", false);
-        this.defaultGameMode = config.gameMode();
-        this.spawnRadius = config.integer("spawn-protection", 16);
-        this.idleTimeout = config.integer("player-idle-timeout", 0);
-        this.pauseWhenEmpty = config.integer("pause-when-empty-seconds", 60);
         this.accounts = new OfflinePlayerStore(this, worldContainer, logger, config.integer("op-permission-level", 4));
         this.world = new MagnetiteWorld(this::onlinePlayers, config, Native::currentTick,
                 work -> onServerThread(() -> {
@@ -366,6 +358,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         BuiltInCommands.registerAfterPlugins(server);
         server.commands.announce();
         server.pluginManager.callEvent(new RegionizedServerInitEvent());
+        ServerHooks.announceSoftware(server);
         server.pluginManager.callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP));
         server.pluginManager.updateEventFlags();
         Plugin[] all = server.pluginManager.getPlugins();
@@ -705,6 +698,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             player.entityScheduler().cancel(plugin);
         }
         EntityApis.cancelSchedulers(plugin);
+        live.allowPausing(plugin, true);
         servicesManager.unregisterAll(plugin);
         messenger.unregisterIncomingPluginChannel(plugin);
         messenger.unregisterOutgoingPluginChannel(plugin);
@@ -729,6 +723,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void afterBootstrap() {
+        BootstrapEvents.afterBootstrap(datapackManager);
         // Bootstrap owned COMMANDS handlers run once the bootstrappers are done.
         commands.fire(BootstrapContext.class,
                 ReloadableRegistrarEvent.Cause.INITIAL);
@@ -1033,14 +1028,15 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public @Nullable World getRespawnWorld() {
-        World chosen = respawnWorld;
+    public World getRespawnWorld() {
+        World chosen = worldMap.get(live.get(LiveSettings.RESPAWN_WORLD));
         return chosen != null ? chosen : world;
     }
 
     @Override
-    public void setRespawnWorld(@Nullable World world) {
-        respawnWorld = world;
+    public void setRespawnWorld(World world) {
+        Preconditions.checkArgument(world != null, "world cannot be null");
+        live.set(LiveSettings.RESPAWN_WORLD, ((MagnetiteWorld) world).rustId());
     }
 
     // Services
@@ -1465,22 +1461,23 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public int getSpawnRadius() {
-        return spawnRadius;
+        return live.get(LiveSettings.SPAWN_PROTECTION);
     }
 
     @Override
     public void setSpawnRadius(int value) {
-        spawnRadius = value;
+        live.set(LiveSettings.SPAWN_PROTECTION, value);
     }
 
     @Override
     public GameMode getDefaultGameMode() {
-        return defaultGameMode;
+        return live.gameMode();
     }
 
     @Override
     public void setDefaultGameMode(GameMode mode) {
-        defaultGameMode = Objects.requireNonNull(mode, "mode");
+        Preconditions.checkArgument(mode != null, "GameMode cannot be null");
+        live.gameMode(mode);
     }
 
     @Override
@@ -1490,32 +1487,32 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public int getIdleTimeout() {
-        return idleTimeout;
+        return live.get(LiveSettings.IDLE_TIMEOUT);
     }
 
     @Override
     public void setIdleTimeout(int threshold) {
-        idleTimeout = threshold;
+        live.set(LiveSettings.IDLE_TIMEOUT, threshold);
     }
 
     @Override
     public int getPauseWhenEmptyTime() {
-        return pauseWhenEmpty;
+        return live.get(LiveSettings.PAUSE_SECONDS);
     }
 
     @Override
     public void setPauseWhenEmptyTime(int seconds) {
-        pauseWhenEmpty = seconds;
+        live.set(LiveSettings.PAUSE_SECONDS, seconds);
     }
 
     @Override
     public boolean isPaused() {
-        return false;
+        return live.paused();
     }
 
     @Override
     public void allowPausing(Plugin plugin, boolean value) {
-        // Rust owns pausing.
+        live.allowPausing(plugin, value);
     }
 
     @Override
@@ -1525,17 +1522,17 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public String getMotd() {
-        return Text.toLegacy(motd);
+        return Text.toLegacy(live.motd());
     }
 
     @Override
     public void setMotd(String motd) {
-        this.motd = Text.fromLegacy(motd);
+        live.motd(motd);
     }
 
     @Override
     public Component motd() {
-        return motd;
+        return live.motd();
     }
 
     // The status-contact-details property.
@@ -1547,7 +1544,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void motd(Component motd) {
-        this.motd = Objects.requireNonNull(motd, "motd");
+        live.motd(Objects.requireNonNull(motd, "motd"));
     }
 
     @Override
@@ -1602,9 +1599,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public <T extends Keyed> Tag<T> getTag(String registry, NamespacedKey tag, Class<T> clazz) {
-        Tag<T> known = MaterialTag.find(registry, tag, clazz);
-        return known != null ? known : new EmptyTag<>(tag);
+    public <T extends Keyed> @Nullable Tag<T> getTag(String registry, NamespacedKey tag, Class<T> clazz) {
+        return MaterialTag.find(registry, tag, clazz);
     }
 
     @Override
@@ -1828,7 +1824,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void savePlayers() {
-        // Rust saves player data.
+        live.savePlayers();
     }
 
     // Lifecycle requests that Rust owns
@@ -1881,6 +1877,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         for (MagnetitePlayer player : players.online()) {
             player.updateCommands();
         }
+        ServerHooks.announceSoftware(this);
         pluginManager.callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.RELOAD));
         pluginManager.updateEventFlags();
     }
@@ -2152,18 +2149,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return view;
     }
 
-    // A filled map at zoom two pointing at the nearest structure.
-    private ItemStack explorer(Location location, boolean byType, String key,
-            MapCursor.Type icon, int radius) {
-        Wire.Writer w = new Wire.Writer().i32(9)
-                .i32(location.getBlockX()).i32(location.getBlockZ()).i32(byType ? 1 : 0).text(key)
-                .text(icon.getKey().toString()).i32(radius);
-        HostCall.Result r = HostCall.call(HostCall.SERVER,
-                0, w.toBytes());
-        ItemStack map = r.ok()
-                ? ItemCodec.decode(r.reader().bytes()) : null;
-        if (map == null || map.isEmpty()) {
-            throw new IllegalStateException("No structure " + key + " near " + location);
+    // A filled map at zoom two pointing at a place.
+    private ItemStack explorer(World world, Location target, MapCursor.Type icon) {
+        Wire.Writer w = new Wire.Writer().i32(9).i32(((MagnetiteWorld) world).rustId())
+                .i32(target.getBlockX()).i32(target.getBlockZ()).text(icon.getKey().toString());
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, w.toBytes());
+        ItemStack map = r.ok() ? ItemCodec.decode(r.reader().bytes()) : null;
+        if (map == null) {
+            throw new IllegalStateException("Maps cannot be created before the world runs");
         }
         return map;
     }
@@ -2171,22 +2164,41 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     @Override
     public ItemStack createExplorerMap(World world, Location location,
             StructureType structureType, int radius, boolean findUnexplored) {
-        // The old structure types name a structure or a structure tag of the same key.
-        return explorer(location, false, structureType.getKey().toString(), structureType.getMapIcon(), radius);
+        Preconditions.checkArgument(world != null, "World cannot be null");
+        Preconditions.checkArgument(structureType != null, "StructureType cannot be null");
+        MapCursor.Type icon = structureType.getMapIcon();
+        Preconditions.checkArgument(icon != null, "Cannot create explorer maps for StructureType %s",
+                structureType.getName());
+        Location found = world.locateNearestStructure(location, structureType, radius, findUnexplored);
+        if (found == null) {
+            throw new IllegalStateException("Could not find a structure for " + structureType);
+        }
+        return explorer(world, found, icon);
     }
 
     @Override
-    public ItemStack createExplorerMap(World world, Location location,
+    public @Nullable ItemStack createExplorerMap(World world, Location location,
             org.bukkit.generator.structure.StructureType structureType, MapCursor.Type mapIcon,
             int radius, boolean findUnexplored) {
-        return explorer(location, true, structureType.getKey().toString(), mapIcon, radius);
+        Preconditions.checkArgument(world != null, "World cannot be null");
+        Preconditions.checkArgument(location != null, "Location cannot be null");
+        Preconditions.checkArgument(structureType != null, "StructureType cannot be null");
+        Preconditions.checkArgument(mapIcon != null, "mapIcon cannot be null");
+        StructureSearchResult found =
+                world.locateNearestStructure(location, structureType, radius, findUnexplored);
+        return found == null ? null : explorer(world, found.getLocation(), mapIcon);
     }
 
     @Override
-    public ItemStack createExplorerMap(World world, Location location,
+    public @Nullable ItemStack createExplorerMap(World world, Location location,
             Structure structure, MapCursor.Type mapIcon, int radius,
             boolean findUnexplored) {
-        return explorer(location, false, structure.getKey().toString(), mapIcon, radius);
+        Preconditions.checkArgument(world != null, "World cannot be null");
+        Preconditions.checkArgument(location != null, "Location cannot be null");
+        Preconditions.checkArgument(structure != null, "Structure cannot be null");
+        Preconditions.checkArgument(mapIcon != null, "mapIcon cannot be null");
+        StructureSearchResult found = world.locateNearestStructure(location, structure, radius, findUnexplored);
+        return found == null ? null : explorer(world, found.getLocation(), mapIcon);
     }
 
     @Override

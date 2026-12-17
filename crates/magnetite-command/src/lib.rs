@@ -156,8 +156,8 @@ pub use dispatch::{Dispatcher, Gate, RootCommand, RootSet, Suggestions};
 pub use lists::Lists;
 pub use selector::{Source, Target};
 pub use server::{
-    Difficulty, JavaMemory, ListsGuard, MemoryReport, ModeChange, Server, SlotHolder, TitleKind,
-    TpsReport, Weather, WeatherData, WorldState,
+    Difficulty, JavaMemory, ListsGuard, MemoryReport, ModeChange, Server, SlotHolder, SpawnPlace,
+    TitleKind, TpsReport, Weather, WeatherData, WorldState,
 };
 pub use state::CommandState;
 pub use survival::SurvivalOp;

@@ -1,5 +1,7 @@
 // Game rules and world settings that survival code reads.
 
+use magnetite_command::rules::{GameRules, id};
+use magnetite_entity::drop_rules;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering::Relaxed};
 
 struct Rules {
@@ -116,6 +118,30 @@ pub(crate) fn sleep_percent() -> i32 {
     rules().sleep_percent.load(Relaxed)
 }
 
+/// Loads every rule of the active world.
+pub(crate) fn apply(of: &GameRules, difficulty: u8) {
+    let r = rules();
+    for (flag, rule) in [
+        (&r.keep_inventory, id::KEEP_INVENTORY),
+        (&r.natural_regen, id::NATURAL_HEALTH_REGENERATION),
+        (&r.immediate_respawn, id::IMMEDIATE_RESPAWN),
+        (&r.drowning, id::DROWNING_DAMAGE),
+        (&r.fall, id::FALL_DAMAGE),
+        (&r.fire, id::FIRE_DAMAGE),
+        (&r.freeze, id::FREEZE_DAMAGE),
+        (&r.show_death, id::SHOW_DEATH_MESSAGES),
+        (&r.pvp, id::PVP),
+        (&r.mob_drops, id::MOB_DROPS),
+    ] {
+        flag.store(of.bool(rule), Relaxed);
+    }
+    let percent = of.int(id::PLAYERS_SLEEPING_PERCENTAGE);
+    r.sleep_percent.store(percent, Relaxed);
+    drop_rules::set_entity_drops(of.bool(id::ENTITY_DROPS));
+    drop_rules::set_mob_griefing(of.bool(id::MOB_GRIEFING));
+    set_difficulty(difficulty);
+}
+
 /// Sets a vanilla game rule by name. False if it is not a survival rule or the value is bad.
 pub(crate) fn set_rule(name: &str, value: &str) -> bool {
     let name = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -143,14 +169,14 @@ pub(crate) fn set_rule(name: &str, value: &str) -> bool {
         "pvp" => flag(&r.pvp),
         "entity_drops" | "doEntityDrops" => match value.parse() {
             Ok(on) => {
-                magnetite_entity::drop_rules::set_entity_drops(on);
+                drop_rules::set_entity_drops(on);
                 true
             }
             Err(_) => false,
         },
         "mob_griefing" | "mobGriefing" => match value.parse() {
             Ok(on) => {
-                magnetite_entity::drop_rules::set_mob_griefing(on);
+                drop_rules::set_mob_griefing(on);
                 true
             }
             Err(_) => false,

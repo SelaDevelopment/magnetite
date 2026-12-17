@@ -6,10 +6,11 @@ use magnetite_protocol::packets::play::{
     BlockDestruction, BlockEntityData, ClearDialogPlay, ClockUpdate, ContainerSetSlot,
     CustomChatCompletions, DeleteChat, EntityEvent, GameEvent, HurtAnimation, MapColorPatch,
     MapDecoration, MapItemData, MessageSignature, OpenBook, OpenSignEditor, PackedSignature,
-    PlayerInfoEntry, PlayerInfoUpdate, RemoveMobEffect, SetEquipment, SetExperience, SetHealth,
-    SetTime, ShowDialogPlay, UpdateMobEffect, info_action,
+    PlayerInfoEntry, PlayerInfoUpdate, RemoveMobEffect, SetBorderCenter, SetBorderLerpSize,
+    SetBorderSize, SetBorderWarningDelay, SetBorderWarningDistance, SetDefaultSpawnPosition,
+    SetEquipment, SetExperience, SetHealth, SetTime, ShowDialogPlay, UpdateMobEffect, info_action,
 };
-use magnetite_protocol::types::{BlockPos, ByteArray, Holder};
+use magnetite_protocol::types::{BlockPos, ByteArray, GlobalPos, Holder};
 use magnetite_text::Component;
 
 /// Sub operations of the client host call.
@@ -35,6 +36,17 @@ pub(crate) mod sub {
     pub const LEVEL_EVENT: i32 = 18;
     pub const DIALOG: i32 = 19;
     pub const DELETE_MESSAGE: i32 = 20;
+    pub const BORDER: i32 = 21;
+    pub const COMPASS: i32 = 22;
+}
+
+/// Parts of a border a client gets.
+pub(crate) mod border {
+    pub const SIZE: i32 = 0;
+    pub const LERP: i32 = 1;
+    pub const CENTER: i32 = 2;
+    pub const WARNING_TIME: i32 = 3;
+    pub const WARNING_DISTANCE: i32 = 4;
 }
 
 fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
@@ -53,7 +65,7 @@ fn pos(r: &mut WireReader<'_>) -> Result<BlockPos, i32> {
     })
 }
 
-fn nbt(bytes: &[u8]) -> Result<magnetite_nbt::Tag, i32> {
+pub(crate) fn nbt(bytes: &[u8]) -> Result<magnetite_nbt::Tag, i32> {
     let mut b = bytes;
     match magnetite_nbt::read_network(&mut b) {
         Ok(Some(t @ magnetite_nbt::Tag::Compound(_))) => Ok(t),
@@ -176,6 +188,36 @@ impl GameHost {
                 let entity_id = r.int().ok_or(-1)?;
                 let event = r.int().ok_or(-1)? as i8;
                 link.send(&EntityEvent { entity_id, event });
+            }
+            sub::BORDER => match r.int().ok_or(-1)? {
+                border::SIZE => link.send(&SetBorderSize { size: dval(r)? }),
+                border::LERP => link.send(&SetBorderLerpSize {
+                    old_size: dval(r)?,
+                    new_size: dval(r)?,
+                    lerp_time: r.long().ok_or(-1)?,
+                }),
+                border::CENTER => link.send(&SetBorderCenter {
+                    x: dval(r)?,
+                    z: dval(r)?,
+                }),
+                border::WARNING_TIME => link.send(&SetBorderWarningDelay {
+                    delay: r.int().ok_or(-1)?,
+                }),
+                border::WARNING_DISTANCE => link.send(&SetBorderWarningDistance {
+                    distance: r.int().ok_or(-1)?,
+                }),
+                _ => return Err(-1),
+            },
+            sub::COMPASS => {
+                let pos = GlobalPos {
+                    dimension: text(r)?,
+                    pos: pos(r)?,
+                };
+                link.send(&SetDefaultSpawnPosition {
+                    pos,
+                    yaw: dval(r)? as f32,
+                    pitch: dval(r)? as f32,
+                });
             }
             sub::HURT => {
                 let entity = r.int().ok_or(-1)?;

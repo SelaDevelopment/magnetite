@@ -56,7 +56,9 @@ fn set_swimming(e: &mut GameEntity, on: bool) {
 
 /// Sets the pose and tells plugins when it is a new one.
 pub(crate) fn set_pose(e: &mut GameEntity, pose: i32) {
-    if e.pose() != pose {
+    if !e.is_player() {
+        e.take_pose(pose);
+    } else if e.pose() != pose {
         pose_change(e.id, pose);
         set_meta(e, entity::DATA_POSE.index, MetaValue::Pose(pose));
     }

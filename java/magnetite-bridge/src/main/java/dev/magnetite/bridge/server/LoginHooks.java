@@ -29,6 +29,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLinksSendEvent;
+import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerPreLoginEvent;
 import org.jspecify.annotations.Nullable;
 import org.spigotmc.event.player.PlayerSpawnLocationEvent;
@@ -145,6 +146,7 @@ final class LoginHooks {
     }
 
     // Connection and what the server knows about its player. Result the refusal.
+    @SuppressWarnings("deprecation")
     private static byte[] check(EventIn in) {
         boolean configuring = in.flag();
         PlayerConnection connection;
@@ -165,21 +167,28 @@ final class LoginHooks {
         Component ipBan = reason(in.text());
         boolean full = in.flag();
         Component refusal = ban;
+        PlayerLoginEvent.Result kind = PlayerLoginEvent.Result.KICK_BANNED;
         if (refusal == null) {
             refusal = unwelcome(in, profile, listed, welcome, op);
+            kind = PlayerLoginEvent.Result.KICK_WHITELIST;
         }
         if (refusal == null) {
             refusal = ipBan;
+            kind = PlayerLoginEvent.Result.KICK_BANNED;
         }
         if (refusal == null) {
+            kind = PlayerLoginEvent.Result.KICK_FULL;
             PlayerServerFullCheckEvent event = Hooks.call(in, new PlayerServerFullCheckEvent(profile,
                     Component.translatable("multiplayer.disconnect.server_full"), full));
             refusal = event.isAllowed() ? null : event.kickMessage();
         }
+        if (refusal == null) {
+            kind = PlayerLoginEvent.Result.KICK_OTHER;
+        }
         PlayerConnectionValidateLoginEvent event = Hooks.call(in,
                 new PlayerConnectionValidateLoginEvent(connection, refusal));
         refusal = event.isAllowed() ? null : event.getKickMessage();
-        return EventIn.result(refusal != null).text(json(refusal)).toBytes();
+        return EventIn.result(refusal != null).text(json(refusal)).text(kind.name()).toBytes();
     }
 
     private static @Nullable Component unwelcome(EventIn in, PlayerProfile profile, boolean listed, boolean welcome,

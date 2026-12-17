@@ -5,9 +5,8 @@ use crate::game::{Game, GameEntity, Shared};
 use magnetite_entity::item_info;
 use magnetite_entity::mob::equip::{BODY, SADDLE};
 use magnetite_entity::mob::{MountUse, is_mount};
-use magnetite_entity::{Effect, NEUTRAL, VehicleOp, sound_packet};
+use magnetite_entity::{Effect, VehicleOp};
 use magnetite_protocol::types::ItemStack;
-use serde_json::Value;
 
 pub(crate) fn in_entity_tag(kind: u32, tag: &str) -> bool {
     magnetite_data::network::tags()
@@ -18,24 +17,15 @@ pub(crate) fn in_entity_tag(kind: u32, tag: &str) -> bool {
 
 // Saddle or body slot an item goes in on this mob.
 fn interact_slot(item: &ItemStack, e: &GameEntity, on_interact: bool) -> Option<usize> {
-    let v = item_info::default_component(item, "equippable")?;
-    if on_interact && v.get("equip_on_interact").and_then(Value::as_bool) != Some(true) {
+    if on_interact && !item_info::equippable(item)?.equip_on_interact {
         return None;
     }
-    let allowed = match v.get("allowed_entities") {
-        Some(Value::String(s)) => match s.strip_prefix('#') {
-            Some(tag) => in_entity_tag(e.kind.id, tag),
-            None => s == e.kind.name,
-        },
-        Some(Value::Array(list)) => list.iter().any(|x| x.as_str() == Some(e.kind.name)),
-        _ => true,
-    };
-    let slot = match v.get("slot").and_then(Value::as_str)? {
+    let slot = match item_info::equip_slot(item)? {
         "saddle" => SADDLE,
         "body" => BODY,
         _ => return None,
     };
-    allowed.then_some(slot)
+    item_info::may_wear(item, e.kind.id).then_some(slot)
 }
 
 // Slot rules of mounts.
@@ -54,28 +44,6 @@ fn can_use(e: &GameEntity, slot: usize) -> bool {
         }
         _ => false,
     }
-}
-
-// Equip sound of a mount.
-fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
-    let name = e.mob().map_or("", |m| m.x.name);
-    if slot == SADDLE {
-        match name {
-            "pig" | "strider" | "camel" | "camel_husk" => {
-                return format!("minecraft:entity.{name}.saddle");
-            }
-            _ if magnetite_entity::mob::HORSES.contains(&name) => {
-                return "minecraft:entity.horse.saddle".into();
-            }
-            "nautilus" | "zombie_nautilus" => return e.nautilus_saddle_sound().into(),
-            _ => {}
-        }
-    }
-    item_info::default_component(item, "equippable")
-        .and_then(|v| v.get("equip_sound"))
-        .and_then(Value::as_str)
-        .unwrap_or("minecraft:item.armor.equip_generic")
-        .to_owned()
 }
 
 /// A right click on a mount a trader may lead. Some true means the held item was used up.
@@ -148,11 +116,8 @@ fn put_on(e: &mut GameEntity, slot: usize, held: &ItemStack, fx: &mut Vec<Effect
     let mut one = held.clone();
     one.count = 1;
     e.set_equipment(slot, one);
-    let sound = equip_sound(e, slot, held);
     let seed = e.rng.next_long();
-    if let Some(packet) = sound_packet(&sound, NEUTRAL, e.pos, 1.0, 1.0, seed) {
-        fx.push(Effect::Sound { pos: e.pos, packet });
-    }
+    fx.extend(e.equip_sound(slot, held, seed));
 }
 
 /// The sound of a chest on a mount.

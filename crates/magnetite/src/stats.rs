@@ -335,40 +335,47 @@ pub(crate) fn opened(e: &mut GameEntity, block: &str) {
         "stonecutter" => "interact_with_stonecutter",
         "cartography_table" => "interact_with_cartography_table",
         "lectern" => "interact_with_lectern",
-        "campfire" | "soul_campfire" => "interact_with_campfire",
         b if b.ends_with("shulker_box") => "open_shulker_box",
         _ => return,
     };
     custom(e, &format!("minecraft:{name}"), 1);
 }
 
-/// Stats of using an item on a block with a successful result.
-pub(crate) fn used_on(e: &mut GameEntity, block: &str, held: &str) {
-    let name = match block {
-        "note_block" => "tune_noteblock",
-        "cake" => "eat_cake_slice",
-        b if b.ends_with("candle_cake") => "eat_cake_slice",
-        "bell" => "bell_ring",
-        "flower_pot" if !held.contains("air") => "pot_flower",
-        "jukebox" if held.starts_with("music_disc") => "play_record",
-        "cauldron" | "water_cauldron" | "lava_cauldron" | "powder_snow_cauldron" => {
-            if matches!(held, "water_bucket" | "lava_bucket" | "powder_snow_bucket") {
-                "fill_cauldron"
-            } else if held == "bucket" || held == "glass_bottle" {
-                "use_cauldron"
-            } else if held.starts_with("leather_") {
-                "clean_armor"
-            } else if held.ends_with("_banner") {
-                "clean_banner"
-            } else if held.ends_with("shulker_box") {
-                "clean_shulker_box"
-            } else {
-                return;
-            }
+/// Counts a click a block took. True when the block counts the held item as used too.
+pub(crate) fn used_on(e: &mut GameEntity, block: &str, held: &str, empty_hand: bool) -> bool {
+    let (name, item) = match block {
+        "note_block" if empty_hand => ("tune_noteblock", false),
+        "bell" if empty_hand => ("bell_ring", false),
+        b if empty_hand && (b == "cake" || b.ends_with("candle_cake")) => ("eat_cake_slice", false),
+        _ if empty_hand => return false,
+        "campfire" | "soul_campfire" => ("interact_with_campfire", false),
+        "flower_pot" => ("pot_flower", false),
+        "jukebox" => ("play_record", false),
+        "cauldron" | "water_cauldron" | "lava_cauldron" | "powder_snow_cauldron" => match held {
+            "water_bucket" | "lava_bucket" | "powder_snow_bucket" => ("fill_cauldron", true),
+            "bucket" | "glass_bottle" | "potion" => ("use_cauldron", true),
+            h if h.ends_with("_banner") => ("clean_banner", false),
+            h if h.ends_with("shulker_box") => ("clean_shulker_box", false),
+            _ => ("clean_armor", false),
+        },
+        b => {
+            return b.ends_with("sign")
+                || matches!(
+                    b,
+                    "beehive"
+                        | "bee_nest"
+                        | "cake"
+                        | "chiseled_bookshelf"
+                        | "composter"
+                        | "decorated_pot"
+                        | "pumpkin"
+                        | "tnt"
+                        | "vault"
+                );
         }
-        _ => return,
     };
     custom(e, &format!("minecraft:{name}"), 1);
+    item
 }
 
 fn ride_stat(kind: &str) -> Option<&'static str> {

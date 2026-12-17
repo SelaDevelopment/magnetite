@@ -140,6 +140,30 @@ impl NoiseGeneratorSettings {
         Self::from_json(name, &v)
     }
 
+    /// Settings of a superflat world. It has no noise at all.
+    pub fn flat() -> Res<Self> {
+        let none = || Value::from(0);
+        Ok(Self {
+            name: "minecraft:flat".into(),
+            min_y: crate::flat::MIN_Y,
+            height: crate::flat::DEPTH,
+            sea_level: crate::flat::SEA_LEVEL,
+            router: RouterJson {
+                temperature: none(),
+                vegetation: none(),
+                continents: none(),
+                erosion: none(),
+                depth: none(),
+                ridges: none(),
+                chunk_surface_level: none(),
+                final_density: none(),
+            },
+            aquifers: None,
+            spawn_target: Vec::new(),
+            ..Self::load("overworld")?
+        })
+    }
+
     /// Settings from data pack JSON.
     pub fn from_json(name: &str, v: &Value) -> Res<Self> {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);

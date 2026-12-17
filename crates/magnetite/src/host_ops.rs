@@ -11,6 +11,7 @@ use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
+use std::collections::HashMap;
 
 /// Operation numbers of the host call.
 pub(crate) mod op {
@@ -100,7 +101,8 @@ pub(crate) const NOT_NOW: i32 = -2;
 
 /// Work queued for the main window.
 pub(crate) enum Pending {
-    Rule(usize, Value),
+    Rule(u8, usize, Value),
+    Difficulty(u8, i64),
     Border(u8, i32, f64, f64),
     Slot {
         dim: u8,
@@ -157,10 +159,12 @@ pub(crate) enum Pending {
 /// Mirrors plugins read and the writes they queue.
 #[derive(Default)]
 pub(crate) struct Ops {
-    /// Rule values as text.
-    pub rules: Vec<String>,
+    /// Rule values of every world as text.
+    pub rules: HashMap<u8, Vec<String>>,
+    /// Difficulty of every world.
+    pub difficulties: HashMap<u8, i64>,
     /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks.
-    pub border: std::collections::HashMap<u8, [f64; 9]>,
+    pub border: HashMap<u8, [f64; 9]>,
     pub pending: Vec<Pending>,
     /// Entities whose spawn event runs.
     pub asking: Vec<i32>,
@@ -207,18 +211,27 @@ impl GameHost {
             op::RULE_GET => {
                 let name = r.str().ok_or(-1)?;
                 let i = rules::index_of(name).ok_or(-1)?;
+                let dim = self.world_dim(world).ok_or(-1)?;
                 let ops = self.ops.lock();
-                w.str(ops.rules.get(i).map_or("", String::as_str));
+                let waits = ops.pending.iter().rev().find_map(|p| match p {
+                    Pending::Rule(d, n, v) if (*d, *n) == (dim, i) => Some(v.text()),
+                    _ => None,
+                });
+                let key = crate::dimension::name(dim);
+                let live = || world_access::game(|g| g.world.cmd.rules_of(key).get(i).text());
+                let known = || ops.rules.get(&dim)?.get(i).cloned();
+                w.str(&waits.or_else(live).or_else(known).unwrap_or_default());
             }
             op::RULE_SET => {
                 let (name, value) = (r.str().ok_or(-1)?, r.str().ok_or(-1)?);
                 let i = rules::index_of(name).ok_or(-1)?;
                 let v = GameRules::parse(i, value).ok_or(-2)?;
+                let dim = self.world_dim(world).ok_or(-1)?;
                 let mut ops = self.ops.lock();
-                if let Some(slot) = ops.rules.get_mut(i) {
+                if let Some(slot) = ops.rules.get_mut(&dim).and_then(|r| r.get_mut(i)) {
                     *slot = v.text();
                 }
-                ops.pending.push(Pending::Rule(i, v));
+                ops.pending.push(Pending::Rule(dim, i, v));
             }
             op::RULE_LIST => {
                 for rule in RULES.iter().filter(|r| r.enabled()) {
@@ -606,15 +619,20 @@ impl Game {
         self.publish_level();
         let mut ops = self.host.ops.lock();
         if self.tick.is_multiple_of(20) || ops.rules.is_empty() {
-            ops.rules = self
-                .world
-                .cmd
-                .rules
-                .all_text()
-                .into_iter()
-                .map(|(_, v)| v)
-                .collect();
+            let of = |d: &u8| {
+                let rules = self.world.cmd.rules_of(crate::dimension::name(*d));
+                let all = rules.all_text().into_iter().map(|(_, v)| v);
+                (*d, all.collect())
+            };
+            ops.rules = self.worlds.defs.keys().map(of).collect();
         }
+        let difficulty = |d: &u8| {
+            let of = self.world.difficulty_of(crate::dimension::name(*d));
+            (*d, of.0 as i64)
+        };
+        ops.difficulties.clear();
+        let all = self.worlds.defs.keys().map(difficulty);
+        ops.difficulties.extend(all);
         let fallback = magnetite_command::border::WorldBorder::default();
         ops.border.retain(|d, _| self.worlds.contains(*d));
         for &d in self.worlds.defs.keys() {
@@ -646,9 +664,11 @@ impl Game {
         let pending = std::mem::take(&mut self.host.ops.lock().pending);
         for p in pending {
             match p {
-                Pending::Rule(i, v) => {
-                    self.world.cmd.rules.set(i, v);
-                    crate::survival::rules::set_rule(RULES[i].id, &v.text());
+                Pending::Rule(dim, i, v) => {
+                    self.with_dim(dim, |g| g.set_rule(i, v));
+                }
+                Pending::Difficulty(dim, v) => {
+                    self.with_dim(dim, |g| g.write_difficulty(v));
                 }
                 Pending::Border(dim, field, a, b) => self.apply_border(dim, field, a, b),
                 Pending::Board(records) => self.apply_board(&records),

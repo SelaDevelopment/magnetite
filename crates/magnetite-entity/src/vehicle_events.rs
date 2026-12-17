@@ -66,6 +66,9 @@ fn put(p: &mut Payload, r: Option<Ref<'_>>) {
 pub fn attacker(src: &DamageSource) -> Option<Ref<'static>> {
     let id = src.attacker?;
     let player = src.by_player && !src.is("minecraft:is_explosion");
+    if let Some(r) = known(id) {
+        return Some(r);
+    }
     Some(Ref {
         id,
         kind: if player {
@@ -77,9 +80,25 @@ pub fn attacker(src: &DamageSource) -> Option<Ref<'static>> {
     })
 }
 
-/// True when a plugin listens to vehicle events here.
+// What a vehicle event names as the attacker.
+fn dealer(src: &DamageSource) -> Option<Ref<'static>> {
+    let id = src.note.entity.or(src.direct)?;
+    Some(known(id).unwrap_or_else(|| Ref {
+        id,
+        kind: UNKNOWN_KIND,
+        pos: src.source_pos.map_or([0.0; 3], |p| p.to_array()),
+    }))
+}
+
+// An entity behind the hit that runs.
+fn known(id: i32) -> Option<Ref<'static>> {
+    let (id, kind, pos) = crate::dealers::dealer(id)?;
+    Some(Ref { id, kind, pos })
+}
+
+/// True when a plugin listens to events of vehicles or hanging entities here.
 pub fn listening() -> bool {
-    hooks::listening(ids::VEHICLE)
+    hooks::listening(ids::VEHICLE) || hooks::listening(ids::HANGING)
 }
 
 fn vehicle(kind: i32, v: Ref<'_>, rest: impl FnOnce(&mut Payload)) -> Option<hooks::Answer> {
@@ -108,7 +127,7 @@ pub fn create_fresh(mut e: Fresh) -> Option<Fresh> {
 /// A vehicle about to break. True when a listener cancelled it.
 pub fn destroy(v: Ref<'_>, src: &DamageSource) -> bool {
     vehicle(sub::DESTROY, v, |p| {
-        put(p, attacker(src));
+        put(p, dealer(src).or_else(|| attacker(src)));
         p.str(src.type_name());
     })
     .is_some_and(|a| a.cancelled())
@@ -117,7 +136,7 @@ pub fn destroy(v: Ref<'_>, src: &DamageSource) -> bool {
 /// A vehicle about to take damage. None when cancelled.
 pub fn damage(v: Ref<'_>, src: &DamageSource, amount: f32) -> Option<f32> {
     let Some(mut a) = vehicle(sub::DAMAGE, v, |p| {
-        put(p, attacker(src));
+        put(p, dealer(src).or_else(|| attacker(src)));
         p.str(src.type_name()).double(f64::from(amount));
     }) else {
         return Some(amount);
@@ -371,6 +390,34 @@ mod tests {
     }
 
     #[test]
+    fn a_hit_names_the_entity_behind_it() {
+        fake::listen();
+        let src = DamageSource::named("lightning_bolt").shown_as(31);
+        let bolt = (31, "minecraft:lightning_bolt", [4.0, 5.0, 6.0]);
+        crate::dealers::with_dealers(vec![bolt], || damage(boat(), &src, 5.0));
+        damage(boat(), &src, 5.0);
+        let kinds: Vec<_> = fake::fired()
+            .iter()
+            .map(|(_, p)| {
+                let mut r = fake::read(p);
+                for _ in 0..2 {
+                    r.int();
+                }
+                r.str();
+                for _ in 0..3 {
+                    r.double();
+                }
+                (r.int(), r.str())
+            })
+            .collect();
+        assert_eq!(
+            kinds[0],
+            (Some(31), Some("minecraft:lightning_bolt".into()))
+        );
+        assert_eq!(kinds[1], (Some(31), Some(UNKNOWN_KIND.into())));
+    }
+
+    #[test]
     fn a_cancelled_hit_keeps_the_boat() {
         fake::listen();
         let mut b: Entity<()> = crate::spawned(crate::new_boat(
@@ -390,11 +437,13 @@ mod tests {
         fake::clear_answers();
         assert!(b.hurt(&src, 100.0, 0, &mut fx));
         assert!(b.removed);
-        let subs: Vec<i32> = fake::fired()
-            .iter()
+        let fired = fake::fired();
+        let of = |kind: u16| fired.iter().filter(move |f| f.0 == kind);
+        let subs: Vec<i32> = of(ids::VEHICLE)
             .filter_map(|(_, p)| fake::read(p).int())
             .collect();
         assert_eq!(subs, [sub::DAMAGE, sub::DESTROY]);
+        assert_eq!(of(ids::MOB_ITEM).count(), 1, "the drop of the boat");
     }
 
     #[test]

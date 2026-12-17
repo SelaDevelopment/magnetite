@@ -1,7 +1,7 @@
 // A level that keeps block writes apart.
 
 use crate::level::{
-    Dir, EntityRef, EntityUse, Gear, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
+    BeesOut, Dir, EntityRef, EntityUse, Gear, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
 };
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -283,8 +283,8 @@ impl Level for Capture<'_> {
         self.inner.piston_push(push);
     }
 
-    fn release_bees(&mut self, pos: Pos, player: Option<i32>) {
-        self.inner.release_bees(pos, player);
+    fn release_bees(&mut self, pos: Pos, out: BeesOut) {
+        self.inner.release_bees(pos, out);
     }
 
     fn entity_to_use_on(&self, pos: Pos, item: &ItemStack, how: EntityUse) -> Option<i32> {

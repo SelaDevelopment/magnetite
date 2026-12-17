@@ -2,18 +2,14 @@
 
 use crate::game::{GameEntity, PlayerSim};
 use magnetite_command::GameMode;
-use magnetite_entity::{Effect, item_info, sound_packet};
+use magnetite_entity::{Effect, same_item};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::SetEquipment;
 use magnetite_protocol::types::ItemStack;
-use serde_json::Value;
 use std::sync::Arc;
 
 /// Inventory indexes of the off hand, feet, legs, chest and head.
 pub(crate) const WORN: [usize; 5] = [40, 36, 37, 38, 39];
-
-// Equippable slot names of the stacks at WORN.
-const WORN_NAMES: [&str; 5] = ["offhand", "feet", "legs", "chest", "head"];
 
 /// Equipment slots of a player by vanilla name.
 pub(crate) const SLOTS: [&str; 8] = [
@@ -49,7 +45,12 @@ pub(crate) fn worn(e: &GameEntity) -> [ItemStack; 5] {
     std::array::from_fn(|i| slots.get(WORN[i]).cloned().unwrap_or_else(ItemStack::empty))
 }
 
-/// The equip sound vanilla ArmorSlot plays when a player puts a stack into a worn slot.
+/// Equipment slot number of a worn inventory slot.
+pub(crate) fn index_of(slot: usize) -> Option<usize> {
+    WORN.iter().position(|&i| i == slot).map(|i| i + 1)
+}
+
+/// The sound of a stack a player put into a worn slot.
 pub(crate) fn equip_sound(
     e: &GameEntity,
     slot: usize,
@@ -58,20 +59,10 @@ pub(crate) fn equip_sound(
 ) -> Option<Effect> {
     let p = e.player()?;
     let new = p.inventory.slots.get(slot)?;
-    let name = WORN_NAMES[WORN.iter().position(|&i| i == slot)?];
-    let same = old.item == new.item && old.components == new.components;
-    if same || p.game_mode == GameMode::Spectator || e.is_silent() {
+    if same_item(old, new) || p.game_mode == GameMode::Spectator {
         return None;
     }
-    if item_info::equip_slot(new)? != name {
-        return None;
-    }
-    let sound = item_info::default_component(new, "equippable")
-        .and_then(|v| v.get("equip_sound"))
-        .and_then(Value::as_str)
-        .unwrap_or("minecraft:item.armor.equip_generic");
-    let packet = sound_packet(sound, 7, e.pos, 1.0, 1.0, seed)?;
-    Some(Effect::Sound { pos: e.pos, packet })
+    e.equip_sound(index_of(slot)?, new, seed)
 }
 
 /// The equipment of a player as its trackers last saw it.

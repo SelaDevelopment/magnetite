@@ -1,3 +1,4 @@
+use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
@@ -234,6 +235,26 @@ pub struct PlayerFacts {
     pub bad_omen: Option<i32>,
 }
 
+/// Why bees come out of a hive.
+#[derive(Debug, Clone, PartialEq)]
+pub enum BeesOut {
+    /// A player took the honey.
+    Harvest(i32),
+    /// A dispenser took the honey.
+    Dispensed,
+    /// Fire burns next to the hive.
+    Fire,
+    /// The hive broke.
+    Broken {
+        /// Player who broke it.
+        player: Option<i32>,
+        /// State of the hive.
+        state: u32,
+        /// Data with the bees that come out.
+        data: Compound,
+    },
+}
+
 /// What a dispenser asks of the entities in the cell in front of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntityUse {
@@ -409,9 +430,21 @@ pub trait Level {
     /// True when rain falls at the position.
     fn is_raining_at(&self, pos: Pos) -> bool;
 
+    /// Outline of a block in its cell.
+    fn outline(&self, state: u32, _pos: Pos) -> Vec<[f64; 6]> {
+        magnetite_data::blocks::collision_boxes(state).to_vec()
+    }
     /// Entities whose box touches the given box.
     fn entities_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<EntityRef> {
         Vec::new()
+    }
+    /// True when the side of an open shulker box holds nothing.
+    fn lid_up(&self, _pos: Pos, _side: Dir) -> bool {
+        false
+    }
+    /// True when a cat sits in a box.
+    fn cat_sits_in(&self, _min: [f64; 3], _max: [f64; 3]) -> bool {
+        false
     }
     /// Game mode, eyes and omens of a player.
     fn player_facts(&self, _id: i32) -> Option<PlayerFacts> {
@@ -487,8 +520,8 @@ pub trait Level {
     fn set_item_entity(&mut self, _id: i32, _stack: Option<ItemStack>) {}
     /// Moves entities a piston step touches.
     fn piston_push(&mut self, _push: PistonPush) {}
-    /// Lets the bees out of a hive whose honey was taken.
-    fn release_bees(&mut self, _pos: Pos, _player: Option<i32>) {}
+    /// Lets the bees out of a hive.
+    fn release_bees(&mut self, _pos: Pos, _out: BeesOut) {}
     /// The entity in a cell a dispenser would use an item on.
     fn entity_to_use_on(&self, _pos: Pos, _item: &ItemStack, _how: EntityUse) -> Option<i32> {
         None

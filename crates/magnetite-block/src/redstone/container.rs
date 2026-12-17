@@ -172,7 +172,7 @@ impl Cont {
         let Some(item) = self.items.first().filter(|i| i.count > 0).cloned() else {
             return;
         };
-        let chance = crate::blocks::compost_chance(item.item).unwrap_or(0) as f64 / 100.0;
+        let chance = crate::blocks::compost_chance(&item).unwrap_or(0) as f64 / 100.0;
         let mut new = s;
         let add = (lvl == 0 && chance > 0.0) || level.next_double() < chance;
         let levels = crate::asks::compost(pos, &item, i32::from(add), None).unwrap_or(0);
@@ -286,7 +286,7 @@ impl Cont {
             "composter" => {
                 dir == Some(Dir::Up)
                     && self.slots_for_face(Dir::Up).contains(&slot)
-                    && crate::blocks::compost_chance(item.item).is_some()
+                    && crate::blocks::compost_chance(item).is_some()
             }
             _ => true,
         }

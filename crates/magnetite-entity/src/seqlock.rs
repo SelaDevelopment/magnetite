@@ -84,19 +84,26 @@ impl EntityPub {
         w[7].store(s.vy.to_bits(), Ordering::Relaxed);
         w[8].store(s.vz.to_bits(), Ordering::Relaxed);
         let c = s.contact;
+        let (shell, reach) = s.size.shell.unwrap_or_default();
         let flags = s.alive as u64
             | (s.on_ground as u64) << 1
             | (c.pushes as u64) << 2
             | (c.pushable as u64) << 3
             | (c.carries as u64) << 4
             | (c.vehicle.is_some() as u64) << 5
-            | (s.dim as u64) << 8;
+            | (s.size.shell.is_some() as u64) << 6
+            | (c.solid as u64) << 7
+            | (s.dim as u64) << 8
+            | (shell as u64) << 16;
         w[9].store((s.kind as u64) << 32 | flags, Ordering::Relaxed);
         w[10].store(
             (s.size.width.to_bits() as u64) << 32 | s.size.height.to_bits() as u64,
             Ordering::Relaxed,
         );
-        w[11].store(c.vehicle.unwrap_or(0) as u32 as u64, Ordering::Relaxed);
+        w[11].store(
+            (reach.to_bits() as u64) << 32 | c.vehicle.unwrap_or(0) as u32 as u64,
+            Ordering::Relaxed,
+        );
         self.seq.store(seq.wrapping_add(2), Ordering::Release);
     }
 
@@ -131,10 +138,13 @@ impl EntityPub {
                         width: f32::from_bits((w[10] >> 32) as u32),
                         height: f32::from_bits(w[10] as u32),
                         eye: f32::from_bits(w[4] as u32),
+                        shell: (w[9] & 64 != 0)
+                            .then(|| ((w[9] >> 16) as u8, f32::from_bits((w[11] >> 32) as u32))),
                     },
                     contact: Contact {
                         pushes: w[9] & 4 != 0,
                         pushable: w[9] & 8 != 0,
+                        solid: w[9] & 128 != 0,
                         carries: w[9] & 16 != 0,
                         vehicle: (w[9] & 32 != 0).then_some(w[11] as u32 as i32),
                     },
@@ -172,10 +182,12 @@ mod tests {
                 width: 0.6,
                 height: 1.5,
                 eye: 1.27,
+                shell: Some((4, 0.25)),
             },
             contact: Contact {
                 pushes: true,
                 pushable: false,
+                solid: true,
                 carries: true,
                 vehicle: Some(-4),
             },

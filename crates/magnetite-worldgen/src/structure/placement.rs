@@ -147,7 +147,9 @@ pub fn ring_positions(sg: &StructureGenerator) -> Vec<ChunkPos> {
     if count == 0 {
         return out;
     }
-    let mut random = Random::new(true, sg.seed());
+    // Rings of superflat worlds are the same for every seed.
+    let seeded = sg.generator().flat().is_none_or(|f| f.seeded_rings());
+    let mut random = Random::new(true, if seeded { sg.seed() } else { 0 });
     let mut angle = random.next_double() * std::f64::consts::PI * 2.0;
     let mut in_circle = 0;
     let mut circle = 0;

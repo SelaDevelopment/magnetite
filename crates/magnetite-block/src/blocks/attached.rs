@@ -284,6 +284,27 @@ pub fn sign_editable(data: &Compound, front: bool) -> bool {
     sign_lines(data, front).iter().all(plain)
 }
 
+/// True when a sign side shows any text.
+pub fn sign_written(data: &Compound, front: bool) -> bool {
+    fn shows(line: &Tag) -> bool {
+        match line {
+            Tag::String(s) => !s.is_empty(),
+            Tag::List(parts) => parts.iter().any(shows),
+            Tag::Compound(c) => match c.get("text") {
+                Some(text) => shows(text) || c.get("extra").is_some_and(shows),
+                None => !c.is_empty(),
+            },
+            _ => false,
+        }
+    }
+    sign_lines(data, front).iter().any(shows)
+}
+
+/// The player who edits a sign.
+pub const SIGN_EDITOR: &str = "mm_editor";
+/// How far from a sign its editor may stand.
+pub const EDIT_RANGE: f64 = 8.5;
+
 /// Default block entity of a sign with blank text on both sides.
 pub fn sign_entity(state: u32) -> Option<BlockEntity> {
     let mut be = default_entity(state)?;
@@ -460,7 +481,7 @@ impl Behaviour for Sign {
             return UseResult::Success;
         }
         if !clicked {
-            if !editable {
+            if !editable || !ctx.may_build {
                 return UseResult::Pass;
             }
             ctx.actions.push(UseAction::EditSign {

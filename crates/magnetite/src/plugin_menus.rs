@@ -29,6 +29,8 @@ pub(crate) mod op {
     pub const OPEN_ENTITY: i32 = 14;
     /// Shows the open menu under another title.
     pub const TITLE: i32 = 15;
+    /// Sends whatever menu is open to the client again.
+    pub const REFRESH: i32 = 16;
 }
 
 /// Typed fields the field op sets.
@@ -370,7 +372,9 @@ pub(crate) fn write(m: &mut Menu, op: i32, data: &[u8]) -> bool {
             m.x.offers = offers;
             m.x.merchant_level = level;
             m.x.merchant_xp = xp;
-            magnetite_inventory::merchant_changed(m);
+            if m.own.iter().any(|i| !i.is_empty()) {
+                magnetite_inventory::merchant_changed(m);
+            }
             true
         }
         _ => false,

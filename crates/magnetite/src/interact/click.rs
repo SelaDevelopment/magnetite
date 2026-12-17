@@ -4,6 +4,7 @@ use super::player;
 use crate::combat::{self, Aim};
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
+use crate::plugin_events::RightClick;
 use magnetite_api::event::InteractAction;
 use magnetite_block::{Dir, Pos};
 use magnetite_command::GameMode;
@@ -98,14 +99,17 @@ pub(super) fn use_denied(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: &ItemS
         return false;
     }
     let (reach, _) = combat::click_reach(ctx.player);
-    let target = match combat::aim(ctx, reach, 0.0) {
-        Aim::Block(pos, face) => Some((pos, face)),
-        _ => None,
+    let mut click = RightClick {
+        hand,
+        target: combat::aimed_block(ctx, reach),
+        ..RightClick::default()
     };
-    let Some((pos, _)) = target else {
+    let Some((pos, ..)) = click.target else {
         return native(ctx.id, InteractAction::RightClickAir, None, hand)
-            || crate::plugin_events::right_click(ctx.id, hand, item, None).item;
+            || crate::plugin_events::right_click(ctx.id, item, &click).item;
     };
+    // Only the item is used now.
+    click.denied.block = true;
     if let Some(u) = told
         && u.pos == pos
         && u.hand == hand
@@ -115,5 +119,5 @@ pub(super) fn use_denied(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: &ItemS
         return u.denied;
     }
     native(ctx.id, InteractAction::RightClickBlock, Some(pos), hand)
-        || crate::plugin_events::right_click(ctx.id, hand, item, target).item
+        || crate::plugin_events::right_click(ctx.id, item, &click).item
 }

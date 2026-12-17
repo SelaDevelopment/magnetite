@@ -3,6 +3,9 @@
 #[cfg(test)]
 mod boat_tests;
 mod carts;
+mod dismount;
+#[cfg(test)]
+mod end_tests;
 pub(crate) mod golems;
 mod interact;
 pub(crate) mod potions;
@@ -11,11 +14,10 @@ mod spin;
 mod throw;
 mod water;
 
-pub(crate) use interact::{
-    attack, chest_read, chest_write, interact, open_container, packet, use_on_block,
-};
+pub(crate) use interact::{attack, chest_read, chest_write, open_container, packet, use_on_block};
 pub(crate) use interact::{bind_to_knot, consume_one, painting_variants, tick_leashed};
-pub(crate) use riding::{apply, tick, unseat};
+pub(crate) use interact::{click_entity, hand_of, with_hand};
+pub(crate) use riding::{apply, part, tick, unseat};
 #[cfg(test)]
 pub(crate) use spin::tick as spin_tick;
 pub(crate) use spin::{Spin, start_spin};

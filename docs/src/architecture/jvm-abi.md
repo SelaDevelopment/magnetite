@@ -163,25 +163,25 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity and scoreboard tags. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
 | 48 | Player data | player, sub op | persistent data, recipe discovery, advancement progress |
 | 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes |
-| 50 | Command tree | plugin command nodes | none, the nodes join the client command tree |
+| 50 | Command tree | player or minus one, labels or the finished list, plugin command nodes | none, the nodes join the client command tree |
 | 51 | Signed | player, argument name | the verified signed argument |
 | 53 | Vanilla commands | none | per vanilla root its label, gate 0 level, 1 permission or 2 open, the level and the permission |
 | 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot, 11 tick with a fluid flag, block and state | spawn, biome, region data, block biome runs or none |
-| 61 | Raids | world, sub op 0 list, 1 omen, 2 waves | raid records |
+| 61 | Raids | world, sub op 0 list, 1 omen, 2 waves, 3 the boss bar with the raid, a property name, a write flag and the value | raid records, sub op 3 answers the property value |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
-| 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots with yaw and pitch, 10 action where 23 respawns a dead player, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
-| 72 | Player client | player, sub op 0 to 20 | none, sent at once from any thread |
+| 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots with yaw and pitch, 10 action where 23 respawns a dead player and 24 sends the open menu again, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
+| 72 | Player client | player, sub op 0 to 22, where 21 shows a part of a border with 0 size, 1 size change, 2 center, 3 warning time and 4 warning distance, and 22 points the compass to a world, a block, a yaw and a pitch | none, sent at once from any thread |
 | 73 | Statistic | sub op, 0 with an entity id or 1 with a UUID, type key, value key, amount | the value |
 | 74 | Offline player | sub op, UUID | 0 and 1 read and write persistent data, 2 saved spots with yaw and pitch, 3 the first join and the last time seen, and 4 every player with saved data. Reads work from any thread |
 | 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components, 15 the saved form of a stack with each component as NBT, 16 the ticks it can be used for, 18 NBT text as JSON, 19 the saved fields of a block entity that item components describe, 20 the components an item needs to hold a block entity and the fields they leave out, 21 NBT from its text, 17 enchanting table offers from an item, a seed, a bookshelf count and a row count | for each row the cost, the enchantment name and the level, a row without an offer has cost 0 and an empty name |
-| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name, 14 map get that also shares the map, 15 sync of shared maps with the map id, flags 1 for pixels the server must send and 2 to save, and the changed rectangle of each, 16 settings with a field and a value, where the field is -1 to only read, 0 player limit, 1 whitelist, 2 enforced whitelist and 3 whitelist reload, 17 the data of a registry entry from the registry and the key, 18 the English text of a translation key, 19 the facts of every block state, 20 keeps block changes together with 1 and lets them go with 0 and an entity id to forget or minus one, 21 shared slots of a plugin inventory, 22 the place beside a respawn point from the world name, the block, yaw, pitch and the forced flag, 23 the scoreboard of the server with the modes described under Scoreboards, 24 the rules of loot containers that fill again | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion, sub op 15 answers for each map a found flag, the scale, the locked flag, the colors when the server drew, and the viewers when they changed, sub op 16 answers the player limit, the whitelist flag and the enforced whitelist flag, sub op 17 answers JSON or an empty text, sub op 18 answers a found flag and the text, sub op 19 answers 64 map colors, the state count and an int for each state with the support of each face for full, center and rigid in bits 0 to 17, occlusion in bit 18, random ticks in bit 19, light in bits 20 to 23 and the map color from bit 24, sub op 22 answers 0 or 1 with x, y, z, yaw and pitch, sub op 24 answers the refill flag, the once per player flag and the milliseconds until a player may loot again or -1 |
+| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map with the world, x, z and the marker, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name, 14 map get that also shares the map, 15 sync of shared maps with the map id, flags 1 for pixels the server must send and 2 to save, and the changed rectangle of each, 16 settings with a field and a value, where the field is -1 to only read, 0 player limit, 1 whitelist, 2 enforced whitelist, 3 whitelist reload, 4 spawn protection, 5 idle timeout, 6 seconds until an empty server pauses, 7 default game mode, 8 automatic save, 9 saves every player, 10 keeps an empty server running and 11 the respawn world, 17 the data of a registry entry from the registry and the key, 18 the English text of a translation key, 19 the facts of every block state, 20 keeps block changes together with 1 and lets them go with 0 and an entity id to forget or minus one, 21 shared slots of a plugin inventory, 22 the place beside a respawn point from the world name, the block, yaw, pitch and the forced flag, 23 the scoreboard of the server with the modes described under Scoreboards, 24 the rules of loot containers that fill again, 25 the state of the running server, 26 the server list message with 0 and legacy text to keep or 1 and JSON to show, 27 the server name and plugins the query port tells, 28 the work of bootstrappers with the modes described under Registries and tags | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion, sub op 15 answers for each map a found flag, the scale, the locked flag, the colors when the server drew, and the viewers when they changed, sub op 16 answers the player limit, the whitelist flag and the enforced whitelist flag, sub op 17 answers JSON or an empty text, sub op 18 answers a found flag and the text, sub op 19 answers 64 map colors, the state count and an int for each state with the support of each face for full, center and rigid in bits 0 to 17, occlusion in bit 18, random ticks in bit 19, light in bits 20 to 23 and the map color from bit 24, sub op 22 answers 0 or 1 with x, y, z, yaw and pitch, sub op 24 answers the refill flag, the once per player flag and the milliseconds until a player may loot again or -1, sub op 25 answers the paused flag, the spawn protection, the idle timeout, the pause seconds, the default game mode, the automatic save flag, the respawn world and the server list message as JSON |
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction, instrument, item key and translation key. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
 | 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool from a state, an item and a flag that counts enchantments, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid | the answer, for a tool whether it gets drops and its speed, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
 | 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target | a mob record for lightning, else the answer |
-| 89 | Chunk | kinds 0 to 14 for forced chunks, plugin tickets, unload, load, inhabited time, load level, persistent data and generation state | the answer |
+| 89 | Chunk | kinds 0 to 15 for forced chunks, plugin tickets, unload, load, inhabited time, load level, persistent data, generation state and sending a chunk again | the answer |
 | 90 | Locate | kind 0 structures, 1 structure type, 2 biome, 3 POI | positions |
-| 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 and 5 clock rate, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks | the answer, for 6 the clear, rain and thunder timers |
+| 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 and 5 clock rate, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks, 8 block entity counts, 9 and 10 automatic save of one world | the answer, for 6 the clear, rain and thunder timers, for 8 all block entities of loaded chunks and those that tick |
 | 100 | Paper info | sub op 0 mob caps, 1 chunk info, 2 fixlight with player and radius | counts per category, chunk counts, or relit chunks |
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
 | 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
@@ -207,7 +207,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
 | 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick |
 | 160 | Send frames | player, a key or 0, count, then each packet as its id and body, at most 4098. Count minus one sends the frames kept under the key | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration, minus four when no frames are kept under the key |
-| 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat, 7 join again after coming back from the game | 1 when the connection was still there |
+| 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat, 7 join again after coming back from the game, 8 a dialog with 0 to close it, 1 and a key or 2 and NBT | 1 when the connection was still there |
 | 166 | Forget frames | none | none, drops the frames kept by op 160, called once per tick |
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
@@ -341,9 +341,9 @@ Hit damage is the damage before anything reduced it, a critical flag and the fla
 
 | Id | Event | Payload | Result after the flags byte |
 |---|---|---|---|
-| 16 | BlockBreak | player, x, y, z, state, exp | drop items int, exp int |
+| 16 | BlockBreak | player, x, y, z, state, exp, starts cancelled | drop items int, exp int |
 | 17 | BlockPlace | player, placed xyz, new state, old state, against xyz, hand, item, then xyz, new state and old state of the other half of a door, bed or tall plant | none |
-| 18 | PlayerInteract | player, action, hand, xyz, face, item. The action is 0 left click in the air, 1 left click on a block, 2 right click in the air and 3 right click on a block, once per click and hand | bit 2 denies the block, bit 4 denies the item |
+| 18 | PlayerInteract | player, action, hand, xyz, face, item. The action is 0 left click in the air, 1 left click on a block, 2 right click in the air and 3 right click on a block, once per click and hand. Then flags where bit 1 is a block and bit 2 an item that can't be used anyway, and bit 4 adds the exact point as three doubles | bit 2 denies the block, bit 4 denies the item, bit 8 allows the item by name |
 | 19 | DropItem | player, item, id and xyz of the item entity | bit 2 when changed, then the item |
 | 20 | EntityDamage | victim, hit source, hit damage | the parts of the damage |
 | 21 | PlayerDeath | player, hit source, death body, message JSON or an empty text, keep inventory flag, show messages flag | bit 2 keep inventory, bit 4 keep level, bit 8 show messages, bit 16 drop experience, then a death body, message JSON, death screen JSON, new points, new level, new total points, the number of slots that stay full and each slot, the number of other kept items and each item |
@@ -373,14 +373,14 @@ Hit damage is the damage before anything reduced it, a critical flag and the fla
 | 41 | ChunkLoad | chunk x, chunk z, new flag, world | none |
 | 47 | Piston | piston xyz, direction, extending flag, moved blocks | none |
 | 48 | ChangedWorld | player, from world | none |
-| 50 | MobDamage | victim facts, hit source, hit damage | the parts of the damage |
+| 50 | MobDamage | facts of a mob, item or thing, hit source, hit damage | the parts of the damage |
 | 52 | PrepareCraft | player, menu code, result, grid items, recipe key or empty, 1 for a repair | bit 2 with a new result item |
 | 53 | FurnaceSmelt | world, xyz, source item, result item, recipe key | result item |
 | 54 | FurnaceBurn | world, xyz, fuel item, burn time | burn time, 1 to burn, 1 to use up the fuel |
 | 55 | MoveItem | world, source container, target container, by source flag, item | item |
 | 56 | Crafter | world, xyz, result item, recipe key | result item |
-| 57 | Teleport | player, cause, from world and location, to world and location | bit 2 with a new target, then world, x, y, z, yaw, pitch |
-| 58 | DataReload | none | none |
+| 57 | Teleport | player, cause, from world and location, to world and location, relative flags as bits of the position packet | bit 2 with a new target, then world, x, y, z, yaw, pitch |
+| 58 | DataReload | 1 before the packs load again, 0 after it | none |
 | 59 | RecipeChoice | choice id, item | bit 2 when the item matches |
 | 60 | ChunkPopulate | world, chunk x, chunk z | none |
 | 61 | BlockCommand | world, xyz, sender name, line, minecart id or minus one | bit 2 a Java command took the line, bit 4 it succeeded, then the line, the message count and each sender message as JSON |
@@ -408,7 +408,7 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 79 | StatisticIncrement | player, type, key, old, new | none |
 | 80 | EditBook | player, slot, signing, old pages, new pages, title, author | bit 2, then signing, title, author and the pages |
 | 81 | Velocity | player, velocity | bit 2 with a new velocity |
-| 82 | RecipeDiscover | player, key, notify flag | bit 2 hides the toast |
+| 82 | RecipeDiscover | player, key, notify flag | bit 2 flips the notify flag |
 | 83 | ChangedMainHand | player, hand | none |
 | 84 | LocaleChange | player, locale | none |
 | 85 | EnchantItem | player, xyz, slots, cost, hint key, hint level, button, enchantments as key and level | cost, enchantments |
@@ -464,14 +464,14 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 144 | LootGenerate | table, fill number, opener id or minus one, holder 0 with x, y, z or 1 with an entity, origin, luck, a count and the stacks | a count and the stacks to place, bit 1 cancels the fill |
 | 145 | BedLeave | player, bed xyz | none |
 | 146 | BedFail | the fields of BedEnter, then whether the bed explodes | message, bit 2 when the bed explodes |
-| 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id | none |
+| 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id. Another entity sends its id, 3, the pose id, its world, type and position | none |
 | 148 | UseUnknownEntity | player, entity id, hand, 1 and the hit position or 0 for an attack. No world index | none |
 | 149 | ClientLoaded | player, whether the wait for the client ran out. No world index | none |
 | 150 | ItemFrame | frame, player, 0 place, 1 remove or 2 rotate, item | bit 2 when changed, then the item |
 | 151 | ChunkEntities | chunk x, chunk z, 1 loaded or 0 about to unload, count and entity ids | none |
 | 152 | InventoryDrag | player, plugin flag, code, slots, 1 when each slot gets one item, carried item before and after, count of slots, each with its new item. No world index | bit 2 when changed, then the carried item |
 | 153 | Configure | configuring connection. No world index | none, the client waits until it returns |
-| 154 | ConfigureAnswer | connection, then 0 with pack id and state, 1 with cookie key and data, or 2 when the phase ended. No world index | none, sent without a flag |
+| 154 | ConfigureAnswer | connection, then 0 with pack id and state, 1 with cookie key and data, 2 when the phase ended, or 3 on the Server thread with a custom click id and its payload. No world index | none, sent without a flag |
 | 155 | PlayerJump | player, from location, to location | the position to put the player back to when cancelled, with yaw and pitch |
 | 156 | Equipment | entity, count, then the slot, the old and the new stack of each changed slot | none |
 | 157 | Resurrect | entity, 0 or 1 for the hand with a totem or minus one, which starts out cancelled | none |
@@ -481,8 +481,8 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 161 | AddToWorld | entity | none |
 | 162 | RemoveFromWorld | entity | none |
 | 163 | Knockback | entity, id of who pushes or minus one, cause, strength, velocity to add | the velocity to add |
-| 164 | Leash | entity, holder entity, player | none |
-| 165 | Unleash | entity, reason, player or minus one, 1 when the lead drops | 1 when the lead drops |
+| 164 | Leash | entity, holder entity, player, hand | none |
+| 165 | Unleash | entity, reason, player or minus one, 1 when the lead drops, hand | 1 when the lead drops |
 | 166 | Dye | entity, player, color | color |
 | 167 | Input | player, bits of the held movement keys | none |
 | 168 | PostRespawn | player, world, x, y, z, yaw, pitch, bed flag, anchor flag, reason | none |
@@ -551,7 +551,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 231 | DragonPhase | entity, old phase, new phase | new phase |
 | 232 | DragonBreath | entity, fireball or cloud entity | none |
 | 233 | DragonFireball | fireball entity, cloud entity, number of targets, target entities | none |
-| 234 | CreeperPower | entity, lightning entity | none |
+| 234 | CreeperPower | entity, lightning with its type and position | none |
 | 235 | CreeperIgnite | entity | 1 to burn |
 | 236 | EndermanEscape | entity, reason name | none |
 | 237 | EndermanAttack | entity, player, 1 when the player stares | none |
@@ -560,7 +560,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 240 | SpellCast | entity, spell number | none |
 | 241 | ExpBottle | entity, hit entity or -1, 1 for a hit block with block and face, experience | experience, 1 to show the splash |
 | 242 | FireworkExplode | entity | none |
-| 243 | Zap | entity, lightning entity, new entity | none |
+| 243 | Zap | entity, lightning with its type and position, new entity | none |
 | 244 | PiglinAnger | entity, target entity or -1, ticks | ticks |
 | 245 | WoolRegrow | entity | none |
 | 246 | Career | entity, profession, 1 when it takes the job | profession |
@@ -630,7 +630,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 310 | Handshake | host of the handshake, socket address, 1 when the proxy settings read it | 1 and a reason to refuse, or 0 and an optional host, address, player id and properties as JSON |
 | 311 | PreLogin | login connection | profile to join with, result name or empty, reason |
 | 312 | SyncPreLogin | name, player id, client address, result name or empty, reason | result name or empty, reason |
-| 313 | CheckLogin | 0 and a login connection or 1 and a configuring connection, ban reason, 1 when the whitelist is on, 1 for an operator, 1 when the whitelist lets the player in, address ban reason, 1 when the server is full | reason, with flag bit 1 for a refusal |
+| 313 | CheckLogin | 0 and a login connection or 1 and a configuring connection, ban reason, 1 when the whitelist is on, 1 for an operator, 1 when the whitelist lets the player in, address ban reason, 1 when the server is full | reason and login event result, with flag bit 1 for a refusal |
 | 314 | BeginConfigure | configuring connection | none |
 | 315 | Links | configuring connection, links record | links record |
 | 316 | Conduct | configuring connection, optional text | optional text |
@@ -665,7 +665,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 345 | Reconfigure | connection | none |
 | 346 | EntityRemove | entity, cause | none |
 
-- A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host and transferred flag. A configuring connection adds the brand and the client options.
+- A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host, transferred flag and the name and player id the client claimed. A configuring connection adds the brand, the client options and the plugin channels the client listens to.
 - An address is 0 when it is missing, or 1 with the IP as text and the port. An optional text is 0 or 1 and the text. An empty reason means that there is none.
 - The events 310, 311, 314, 317, 321 and 338 to 341 run on network workers. The events 335 to 337 and 343 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
@@ -673,7 +673,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.
 - Events 43 to 47 start their payload with the world index. Event kinds end at 154.
-- Teleport causes are 0 command, 1 ender pearl, 2 consumable effect, 3 spectate, 4 nether portal, 5 end portal and 6 dismount. A location is x, y, z, yaw and pitch.
+- Teleport causes are 0 command, 1 ender pearl, 2 consumable effect, 3 spectate, 4 nether portal, 5 end portal, 6 dismount and 7 exit bed. A location is x, y, z, yaw and pitch.
 - Spawn reasons are 0 natural, 1 spawn egg, 2 breeding, 3 command, 4 spawner, 5 custom for plugin spawns, 6 chunk generation, 7 drowned, 8 infection, 9 cured, 10 piglin zombified, 11 sheared, 12 metamorphosis, 13 frozen and 14 lightning.
 - Action in PlayerInteract is 0 for left air, 1 for left block, 2 for right air and 3 for right block.
 
@@ -700,6 +700,7 @@ A menu record is an int code, the title as JSON text, an int slot count, then on
 ## Commands
 
 - up_commands writes the plugin labels and aliases a player may see, joined by newlines. Java hides commands whose silent permission test fails, then AsyncPlayerSendCommandsEvent and PlayerCommandSendEvent may change more.
+- An answer of mark 4 alone means a worker still runs AsyncPlayerSendCommandsEvent. The list then comes as the labels of host op 50 for that player.
 - With plugins Java also decides the vanilla commands, like Paper. An entry led by mark 1 is a vanilla label the player sees, one led by mark 2 a label the player may run, and an entry of mark 3 alone says Java decided them. Marks are the control characters with codes 1, 2 and 3.
 - Player minus one gets the labels the console may use, with no marks and no event.
 - Rust merges the plugin labels as greedy ask server nodes into the client tree on join, after operator changes and when player_set_state gets field 16. Brigadier plugin nodes come through host op 50.
@@ -712,7 +713,7 @@ A menu record is an int code, the title as JSON text, an int slot count, then on
 
 - A login fires PreLogin on a blocking worker, then SyncPreLogin on the Server thread, then runs the ban, whitelist, address ban and full checks of vanilla. CheckLogin runs those checks on the Server thread when a plugin listens, once at the login and once at the end of the configuration.
 - A player that is already online is kicked before the new connection goes on.
-- up_player_login runs on the Server thread after Rust reserves the entity id and before the player spawns, when the Login flag is set. A denial disconnects the player without a quit event.
+- up_player_login runs on the Server thread after Rust reserves the entity id and before the player spawns, when the Login flag is set. A player the checks refuse gets this far too then. Zero lets the player in, a negative number means the call failed and keeps a refusal, anything else is one more than the length of the reason. A denial disconnects the player without a quit event.
 
 ## Player state
 
@@ -751,7 +752,7 @@ player_state fills sixteen longs. Doubles travel as their bits.
 
 - Writes are deferred. Game mode goes through the same path as the gamemode command. Flight and speeds go out as PlayerAbilities, health and food as SetHealth, experience as SetExperience.
 - player_address writes the 4 or 16 IP bytes, then the port as two big endian bytes.
-- player_client_info kinds are 0 locale, 1 client brand, 2 virtual host as host and port, and 3 to 10 the client options.
+- player_client_info kinds are 0 locale, 1 client brand, 2 virtual host as host and port, and 3 to 10 the client options. Kind 11 is the login event result and the reason of a refused player as two lines.
 
 ## UI
 
@@ -848,6 +849,20 @@ world_info fills sixteen longs.
 - Game rules are not covered yet, so world_set_info returns -2 for any other field.
 
 ## Registries and tags
+
+Sub op 28 of the server call does the work of plugin bootstrappers. It needs the main window and starts with a mode.
+
+| Mode | Input | Answer |
+| --- | --- | --- |
+| 0 | registry | a count, then the key and JSON of each entry in the order of the ids |
+| 1 | registry, key, 0 and JSON or 1 and network NBT | an empty text or why the entry cannot join |
+| 2 | none | none, loads the data packs when they are not loaded |
+| 3 | registry | a count, then each tag with its lines as id and flags, 1 for a tag and 2 for required |
+| 4 | a count, then registry, tag and member ids of each tag | none, replaces every tag plugins filled |
+| 5 | none | none, forgets the data packs of plugins |
+| 6 | pack id, title as JSON, always on flag, load first flag, pack.mcmeta, files by path under data | the compatibility of the pack |
+| 7 | pack id | none, takes the pack out |
+| 8 | none | none, lays the chosen packs over the data of the game |
 
 - registry_snapshot writes every entry in network id order as a text key, an int fact count and the facts as ints.
 - Item facts are max stack size, max damage with zero when unknown, and the block network id or minus one.

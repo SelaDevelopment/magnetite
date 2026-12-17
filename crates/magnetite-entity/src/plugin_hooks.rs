@@ -486,6 +486,8 @@ pub mod ids {
     pub const LOOT_GENERATE: u16 = 144;
     /// A player puts an item in an item frame, turns it or takes it out.
     pub const ITEM_FRAME: u16 = 150;
+    /// An entity takes another pose.
+    pub const POSE: u16 = 147;
 }
 
 /// A listener cancelled the event.

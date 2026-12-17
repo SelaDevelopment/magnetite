@@ -100,6 +100,12 @@ pub fn coords(text: &str, n: usize) -> Result<Vec<Coord>, CommandError> {
     Ok(list)
 }
 
+/// Tells for each axis whether a position is written from the source.
+pub fn relative_axes(text: &str) -> [bool; 3] {
+    let c = coords(text, 3).unwrap_or_default();
+    std::array::from_fn(|i| matches!(c.get(i), Some(Coord::Rel(_) | Coord::Local(_))))
+}
+
 /// Resolves a position against a source position and rotation.
 pub fn position(
     text: &str,

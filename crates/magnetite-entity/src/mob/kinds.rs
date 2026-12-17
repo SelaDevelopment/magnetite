@@ -31,6 +31,8 @@ pub enum Behaviour {
         /// It looks for the surface and land.
         searching: bool,
     },
+    /// Home of a guardian.
+    Guardian(super::guardian::Lair),
     /// Counters of a puffer fish.
     PufferFish(super::pufferfish::Puff),
     /// Flight of a bat.
@@ -52,6 +54,7 @@ impl Behaviour {
             "sniffer" => Behaviour::Sniffer(Box::default()),
             "drowned" => Behaviour::Drowned { searching: false },
             "pufferfish" => Behaviour::PufferFish(Default::default()),
+            "guardian" | "elder_guardian" => Behaviour::Guardian(Default::default()),
             "bat" => Behaviour::Bat { target: None },
             "copper_golem" => {
                 Behaviour::CopperGolem(Box::new(super::copper_golem::GolemState::new(rng)))
@@ -183,7 +186,12 @@ impl<P> Entity<P> {
             Some(Behaviour::HappyGhast(_)) => self.happy_ghast_tick(level, fx),
             Some(Behaviour::Sniffer(_)) => self.sniffer_tick(fx),
             Some(Behaviour::CopperGolem(_)) => self.golem_weathering(level, fx),
-            Some(Behaviour::Drowned { .. } | Behaviour::PufferFish(_) | Behaviour::Bat { .. })
+            Some(
+                Behaviour::Drowned { .. }
+                | Behaviour::PufferFish(_)
+                | Behaviour::Guardian(_)
+                | Behaviour::Bat { .. },
+            )
             | None => {}
         }
     }
@@ -193,6 +201,7 @@ impl<P> Entity<P> {
         match self.kind.name {
             "minecraft:hoglin" => self.hoglin_age_boundary(),
             "minecraft:turtle" => self.turtle_age_boundary(),
+            "minecraft:goat" => self.goat_grows(),
             "minecraft:happy_ghast" => self.happy_ghast_age_boundary(),
             _ => {}
         }
@@ -213,6 +222,7 @@ impl<P> Entity<P> {
                 tag.insert("home_pos".into(), Tag::IntArray(h.pos.to_vec()));
             }
             Some(Behaviour::HappyGhast(_)) => self.save_happy_ghast(tag),
+            Some(Behaviour::Guardian(_)) => self.save_lair(tag),
             Some(Behaviour::Sniffer(_)) => self.save_sniffer(tag),
             Some(Behaviour::CopperGolem(_)) => self.save_golem(tag),
             _ => {}
@@ -245,6 +255,7 @@ impl<P> Entity<P> {
                 }
             }
             Some(Behaviour::HappyGhast(_)) => self.load_happy_ghast(tag),
+            Some(Behaviour::Guardian(_)) => self.load_lair(tag),
             Some(Behaviour::Sniffer(_)) => self.load_sniffer(tag),
             Some(Behaviour::CopperGolem(_)) => self.load_golem(tag),
             _ => {}

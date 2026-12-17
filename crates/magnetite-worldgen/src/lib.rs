@@ -10,6 +10,8 @@ mod carver;
 pub mod density;
 /// Feature decoration.
 pub mod feature;
+/// Superflat worlds.
+pub mod flat;
 /// The world generator front end.
 pub mod generator;
 mod grid;

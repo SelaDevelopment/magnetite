@@ -5,6 +5,7 @@ use magnetite_protocol::packets::ServerLinkEntry;
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::types::GameProfile;
 use magnetite_text::Component;
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -19,6 +20,8 @@ pub struct Caller {
     pub id: i32,
     /// Player profile.
     pub profile: GameProfile,
+    /// Name and player id the client claimed.
+    pub claimed: (String, Uuid),
     /// Address of the client.
     pub addr: SocketAddr,
     /// Address the connection came from.
@@ -40,6 +43,8 @@ pub struct Configuring {
     pub info: ClientInformation,
     /// Client brand.
     pub brand: String,
+    /// Plugin channels the client listens to.
+    pub channels: BTreeSet<String>,
 }
 
 /// What a client answers while plugins act on its connection.
@@ -58,6 +63,13 @@ pub enum Answer {
         key: String,
         /// Cookie data.
         data: Option<Vec<u8>>,
+    },
+    /// A click on a custom action of a dialog.
+    Click {
+        /// Action id.
+        id: String,
+        /// What the client sent along.
+        payload: Option<magnetite_nbt::Tag>,
     },
     /// The player joined or the connection ended.
     Closed,

@@ -1,12 +1,23 @@
 // The goals each mob type starts with.
 
+use super::super::bee_goals::BeeGoal;
+use super::super::cat_rest::CatGoal;
+use super::super::crossbow::CrossbowAttack;
 use super::super::dolphin::DolphinGoal;
+use super::super::feud_goals::{FeudGoal, GRAZE, STROLL};
+use super::super::fox_hunt::FoxGoal;
+use super::super::goat::GoatGoal;
 use super::super::golem_walks::GolemWalk;
+use super::super::herd::HerdGoal;
+use super::super::lava_walk::LavaWalk;
+use super::super::panda;
 use super::super::pets::PetGoal;
-use super::super::sun::SunGoal;
 use super::super::spells::{BLIND, FANGS, MIRROR, SUMMON_VEX, SpellGoal, WOLOLO};
+use super::super::squid::SquidGoal;
+use super::super::sun::SunGoal;
 use super::super::targets::{AXOLOTL, Hunt, IRON_GOLEM, Prey, Side, TargetGoal, When};
-use super::super::{Species, avoid, tempt};
+use super::super::village_walk::BreakDoor;
+use super::super::{Species, avoid, raider, tempt};
 use super::*;
 
 fn stroll_every(speed: f64, interval: i32, land: bool) -> Kind {
@@ -41,6 +52,11 @@ fn around() -> Kind {
         rel_z: 0.0,
         look_time: 0,
     }
+}
+
+/// Loads and fires the crossbow in the main hand of a pillager or piglin.
+fn crossbow() -> Kind {
+    Kind::Crossbow(CrossbowAttack::new())
 }
 
 fn melee_every(speed: f64, follow_unseen: bool, interval: i32) -> Kind {
@@ -157,8 +173,6 @@ const ILLAGERS: [&str; 4] = [
     "minecraft:vindicator",
 ];
 
-const NEMESIS: [&str; 2] = ["minecraft:wither_skeleton", "minecraft:wither"];
-
 const AXOLOTL_PREY: [&str; 8] = [
     "minecraft:cod",
     "minecraft:salmon",
@@ -174,6 +188,10 @@ impl GoalSelector {
     /// Goals of a species with their vanilla priorities.
     pub fn for_species(species: Species, name: &str) -> Self {
         let mut s = Self::default();
+        // The goals every raider shares come before its own.
+        for (priority, flags, goal) in raider::goals_for(name) {
+            s.add(priority, flags, Kind::Raider(goal));
+        }
         let listed = s.special(name)
             || s.zombies(name)
             || s.tame_mobs(name)
@@ -195,11 +213,8 @@ impl GoalSelector {
         for (priority, goal) in avoid::goals_for(name) {
             s.add(priority, MOVE, Kind::Avoid(goal));
         }
-        let raider = ILLAGERS
-            .iter()
-            .any(|i| i.strip_prefix("minecraft:") == Some(name));
-        if raider || matches!(name, "witch" | "ravager") {
-            s.add(4, MOVE, Kind::RaidPath { timer: 0 });
+        if name == "vindicator" {
+            s.add(2, MOVE, Kind::BreakDoor(BreakDoor::in_raids()));
         }
         // Goals that change blocks.
         for (priority, walks, jumps, goal) in super::super::grief::goals_for(name) {
@@ -316,7 +331,10 @@ impl GoalSelector {
                 self.add(1, JUMP, Kind::Float);
                 self.add(1, MOVE, panic(1.5));
                 self.add(2, JUMP | MOVE, Kind::Pet(PetGoal::Sit));
+                self.add(3, 0, Kind::Cat(CatGoal::relax()));
+                self.add(5, JUMP | MOVE, Kind::Cat(CatGoal::lie()));
                 self.add(6, BOTH, Kind::Pet(PetGoal::follow(10.0, 5.0)));
+                self.add(7, JUMP | MOVE, Kind::Cat(CatGoal::sit()));
                 self.add(8, JUMP | MOVE, Kind::Leap { up: 0.3 });
                 self.add(9, BOTH, Kind::Pet(PetGoal::stalk()));
                 self.add(10, BOTH, breed(0.8));
@@ -332,6 +350,8 @@ impl GoalSelector {
                 self.add(2, JUMP | MOVE, Kind::Pet(PetGoal::Sit));
                 self.add(2, BOTH, Kind::Pet(PetGoal::follow(5.0, 1.0)));
                 self.add(2, MOVE, stroll(1.0));
+                self.add(3, 0, Kind::Herd(HerdGoal::Shoulder));
+                self.add(3, BOTH, Kind::Herd(HerdGoal::follow_mob()));
             }
             _ => return false,
         }
@@ -377,15 +397,21 @@ impl GoalSelector {
             }
             "fox" => {
                 self.add(0, JUMP, Kind::Float);
+                self.add(1, BOTH | JUMP, Kind::Fox(FoxGoal::Faceplant { ticks: 0 }));
                 self.add(2, MOVE, panic(2.2));
                 self.add(3, BOTH, breed(1.0));
+                self.add(5, BOTH, Kind::Fox(FoxGoal::Stalk));
+                self.add(6, MOVE | JUMP, Kind::Fox(FoxGoal::Pounce));
+                self.add(6, MOVE, Kind::Fox(FoxGoal::shelter()));
                 self.add(7, BOTH, melee(1.2000000476837158, true));
                 self.add(7, BOTH | JUMP, Kind::Sleep(Default::default()));
                 self.add(8, 0, parent(1.25));
+                self.add(9, MOVE, Kind::Fox(FoxGoal::Stroll { to: None }));
                 self.add(10, JUMP | MOVE, Kind::Leap { up: 0.4 });
                 self.add(11, MOVE, stroll(1.0));
                 self.add(12, LOOK, look(24.0));
                 self.add(13, BOTH, Kind::Perch(Default::default()));
+                self.add(3, TARGET, Kind::Seek(TargetGoal::for_owner(Side::Trusted)));
                 let small = Prey::Kinds(&["minecraft:chicken", "minecraft:rabbit"]);
                 self.add(4, TARGET, hunt(Hunt::new(small, 10, false)));
                 self.add(4, TARGET, hunt(Hunt::new(Prey::BabyTurtle, 10, false)));
@@ -412,6 +438,9 @@ impl GoalSelector {
                 self.add(10, BOTH, around());
                 self.add(13, 0, parent(1.25));
                 self.add(14, MOVE, stroll(1.0));
+                for (priority, flags, goal) in panda::GOALS {
+                    self.add(priority, flags, Kind::Panda(goal));
+                }
                 self.add(1, TARGET, revenge());
             }
             "polar_bear" => {
@@ -432,14 +461,9 @@ impl GoalSelector {
             "goat" => {
                 self.add(0, JUMP, Kind::Float);
                 self.add(1, MOVE, panic(2.0));
-                let ram = Kind::Ram {
-                    cd: 0,
-                    phase: 0,
-                    timer: 0,
-                    victim: None,
-                };
-                self.add(2, BOTH, ram);
+                self.add(2, BOTH, Kind::Goat(GoatGoal::ram()));
                 self.add(3, BOTH, breed(1.0));
+                self.add(4, BOTH | JUMP, Kind::Goat(GoatGoal::leap()));
                 self.add(5, 0, parent(1.25));
                 self.add(6, MOVE, stroll(1.0));
                 self.add(7, LOOK, look(6.0));
@@ -449,6 +473,7 @@ impl GoalSelector {
                 // Striders stand on lava instead of swimming.
                 self.add(1, MOVE, panic(1.65));
                 self.add(2, BOTH, breed(1.0));
+                self.add(4, JUMP | MOVE, Kind::Lava(LavaWalk::default()));
                 self.add(5, 0, parent(1.0));
                 self.add(7, MOVE, stroll_every(1.0, 60, false));
                 self.add(8, LOOK, look(8.0));
@@ -520,10 +545,12 @@ impl GoalSelector {
                 if name != "zombie_horse" {
                     self.add(1, MOVE, panic(1.2));
                 }
+                self.add(1, MOVE, Kind::Wild(Wild::default()));
                 self.add(2, BOTH, breed(1.0));
                 self.add(4, 0, parent(1.0));
             }
             "skeleton_horse" => {
+                self.add(1, MOVE, Kind::Wild(Wild::default()));
                 self.add(2, BOTH, breed(1.0));
                 self.add(4, 0, parent(1.0));
             }
@@ -543,6 +570,8 @@ impl GoalSelector {
                 let trader = name == "trader_llama";
                 let (first, speed) = if trader { (1, 2.0) } else { (3, 1.2) };
                 self.add(0, JUMP, Kind::Float);
+                self.add(1, MOVE, Kind::Wild(Wild::default()));
+                self.add(2, MOVE, Kind::Herd(HerdGoal::caravan()));
                 let spit = SpellGoal::ranged(1.25, 40, 40, 20.0);
                 self.add(3, BOTH, Kind::Spell(spit));
                 self.add(first, MOVE, panic(speed));
@@ -650,7 +679,7 @@ impl GoalSelector {
         match name {
             "pillager" => {
                 self.add(0, JUMP, Kind::Float);
-                self.add(3, BOTH, bow(1.0, 20, 8.0));
+                self.add(3, BOTH, crossbow());
                 self.add(8, MOVE, stroll(0.6));
                 self.add(9, LOOK, look_often(15.0, 1.0));
                 self.add(10, LOOK, look(15.0));
@@ -744,7 +773,10 @@ impl GoalSelector {
         match name {
             "cod" | "salmon" | "tropical_fish" | "pufferfish" => {
                 self.add(0, MOVE, panic(1.25));
-                self.add(4, MOVE, wander());
+                self.add(4, MOVE, Kind::Herd(HerdGoal::swim()));
+                if name != "pufferfish" {
+                    self.add(5, 0, Kind::Herd(HerdGoal::school()));
+                }
             }
             "dolphin" => {
                 let own = Kind::Dolphin;
@@ -767,21 +799,18 @@ impl GoalSelector {
                 self.add(6, LOOK, look(6.0));
             }
             "squid" | "glow_squid" => {
-                self.add(5, MOVE, wander());
-                self.add(6, LOOK, look(8.0));
+                self.add(0, 0, Kind::Squid(SquidGoal::Drift));
+                self.add(1, 0, Kind::Squid(SquidGoal::Flee));
             }
             "guardian" | "elder_guardian" => {
-                let laser = Kind::Caster {
-                    interval: 80,
-                    range: 15.0,
-                    timer: 0,
-                    damage: if name == "guardian" { 6.0 } else { 8.0 },
-                    dtype: "minecraft:indirect_magic",
-                    stationary: false,
-                };
-                self.add(4, BOTH, laser);
-                self.add(7, MOVE, wander());
+                use super::super::guardian::GuardianGoal;
+                let own = Kind::Guardian;
+                let to = Vec3::ZERO;
+                self.add(4, BOTH, own(GuardianGoal::Laser { time: 0 }));
+                self.add(5, BOTH, own(GuardianGoal::GoHome { to }));
+                self.add(7, BOTH, own(GuardianGoal::Roam { to }));
                 self.add(8, LOOK, look(8.0));
+                self.add(9, LOOK, around());
                 self.add(1, TARGET, nearest(Prey::Swimmer, true));
             }
             "axolotl" => {
@@ -844,9 +873,19 @@ impl GoalSelector {
             }
             "bee" => {
                 self.add(0, BOTH, Kind::Sting(Default::default()));
+                self.add(1, 0, Kind::Bee(BeeGoal::EnterHive));
                 self.add(2, BOTH, breed(1.0));
+                self.add(3, 0, Kind::Bee(BeeGoal::CheckHive(Default::default())));
+                self.add(3, 0, Kind::Bee(BeeGoal::CheckFlower(Default::default())));
+                let visit = BeeGoal::Pollinate(Default::default());
+                self.add(4, MOVE, Kind::Bee(visit));
                 self.add(5, 0, parent(1.25));
-                self.add(8, MOVE, wander());
+                self.add(5, 0, Kind::Bee(BeeGoal::FindHive));
+                self.add(5, MOVE, Kind::Bee(BeeGoal::GoHome(Default::default())));
+                self.add(6, MOVE, Kind::Bee(BeeGoal::GoToFlower { ticks: 0 }));
+                self.add(7, 0, Kind::Bee(BeeGoal::GrowCrops));
+                self.add(8, MOVE, Kind::Bee(BeeGoal::Wander));
+                self.add(9, JUMP, Kind::Float);
                 self.add(1, TARGET, revenge());
                 self.add_anger(2, 3, true);
             }
@@ -864,8 +903,21 @@ impl GoalSelector {
     // Mobs with a brain and whatever else has no list.
     fn others(&mut self, species: Species, name: &str) {
         match species {
+            Species::Boss if name == "wither" => {
+                use super::super::boss::WitherGoal;
+                let to = Vec3::ZERO;
+                self.add(0, BOTH | JUMP, Kind::Wither(WitherGoal::Wait));
+                let skulls = SpellGoal::ranged(1.0, 40, 40, 20.0);
+                self.add(2, BOTH, Kind::Spell(skulls));
+                self.add(5, MOVE, Kind::Wither(WitherGoal::Roam { to }));
+                self.add(6, LOOK, look(8.0));
+                self.add(7, BOTH, around());
+                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, hunt(Hunt::new(Prey::WitherFoe, 0, false)));
+            }
             Species::Boss => {}
             Species::Cube => self.cubes(name),
+            _ if matches!(name, "piglin" | "piglin_brute" | "hoglin") => self.feuds(name),
             Species::Animal => {
                 self.add(0, JUMP, Kind::Float);
                 self.add(6, MOVE, stroll(1.0));
@@ -878,26 +930,49 @@ impl GoalSelector {
                     self.add(2, BOTH, Kind::Boom { cd: 0, timer: 0 });
                 }
                 self.add(3, BOTH, melee(1.0, false));
-                if name == "hoglin" {
-                    self.add(2, BOTH, breed(0.6));
-                    self.add(6, 0, parent(0.6));
-                }
                 self.add(7, MOVE, stroll(1.0));
                 self.add(8, LOOK, look(8.0));
                 self.add(8, BOTH, around());
                 self.add(1, TARGET, revenge());
                 let prey = match name {
                     "warden" => Kind::Sense,
-                    "piglin" => Kind::Wary,
                     "zoglin" => nearest(Prey::Rage, true),
                     _ => players(),
                 };
                 self.add(2, TARGET, prey);
-                if name.starts_with("piglin") {
-                    self.add(3, TARGET, nearest(Prey::Kinds(&NEMESIS), true));
-                }
             }
         }
+    }
+
+    // Piglins and hoglins fight and fear each other.
+    fn feuds(&mut self, name: &str) {
+        let to = Vec3::ZERO;
+        let hoglin = name == "hoglin";
+        let pace = if hoglin { GRAZE } else { STROLL };
+        self.add(0, JUMP, Kind::Float);
+        self.add(3, BOTH, melee(1.0, false));
+        if hoglin {
+            self.add(2, BOTH, breed(0.6));
+            self.add(5, MOVE, Kind::Feud(FeudGoal::Shun { to }));
+            self.add(6, 0, parent(0.6));
+            self.add(6, MOVE, Kind::Feud(FeudGoal::Shy { to }));
+        }
+        if name == "piglin" {
+            self.add(2, BOTH, crossbow());
+            self.add(5, MOVE, Kind::Feud(FeudGoal::Party));
+            self.add(6, MOVE, Kind::Feud(FeudGoal::Shun { to }));
+            self.add(6, MOVE, Kind::Feud(FeudGoal::Pony));
+            self.add(7, LOOK, Kind::Feud(FeudGoal::Envy));
+        }
+        if name == "piglin_brute" {
+            self.add(7, MOVE, Kind::Feud(FeudGoal::Home { to }));
+        } else {
+            self.add(4, MOVE, Kind::Feud(FeudGoal::Flee { to }));
+        }
+        self.add(7, MOVE, stroll(pace));
+        self.add(8, LOOK, look(8.0));
+        self.add(8, BOTH, around());
+        self.add(1, TARGET, Kind::Feud(FeudGoal::Fight { found: None }));
     }
 
     fn cubes(&mut self, name: &str) {
@@ -950,16 +1025,27 @@ impl GoalSelector {
         self.add(9, MOVE, stroll_every(1.0, 100, true));
     }
 
-    /// Lets a killer rabbit bite.
-    pub(crate) fn set_fierce(&mut self) {
+    /// Snow foxes go for fish first.
+    pub(crate) fn sort_fox(&mut self, snowy: bool) {
+        for g in &mut self.goals {
+            let Kind::Seek(TargetGoal::Nearest(h)) = &g.kind else {
+                continue;
+            };
+            g.priority = if h.wants_fish() == snowy { 4 } else { 6 };
+        }
+    }
+
+    /// Lets a killer rabbit bite. False when it already does.
+    pub(crate) fn set_fierce(&mut self) -> bool {
         if self.shoots.is_some() {
-            return;
+            return false;
         }
         self.shoots = Some(false);
         self.add(4, BOTH, melee(1.4, true));
         self.add(1, TARGET, revenge());
         self.add(2, TARGET, players());
         self.add(2, TARGET, nearest(Prey::Kinds(&["minecraft:wolf"]), true));
+        true
     }
 
     /// Gives a skeleton the goal of the weapon it holds.

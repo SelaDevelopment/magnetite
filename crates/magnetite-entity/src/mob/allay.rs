@@ -1,12 +1,17 @@
 // Allays fetch the item they hold, dance to jukebox music and duplicate with an amethyst shard.
 
-use crate::Gone;
+use super::equip::MAINHAND;
+use super::goals::go;
 use crate::birth::SpawnReason;
-use crate::entity::{Effect, Entity, Level};
-use crate::math::{Aabb, Vec3};
+use crate::entity::{DamageSource, Effect, Entity, Level, NearPlayer, TArg};
+use crate::item_info;
+use crate::math::Vec3;
 use crate::mob::brain::center;
 use magnetite_data::entity_data::allay;
+use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::Packet;
 use magnetite_protocol::types::{ItemStack, MetaValue};
+use uuid::Uuid;
 
 /// Ticks before an allay may duplicate again.
 const DUPLICATION_COOLDOWN: i64 = 6000;
@@ -18,6 +23,25 @@ const JUKEBOX_RANGE: f64 = 10.0;
 const NOTE_REACH: f64 = 1024.0;
 /// Farthest a liked player may be.
 const PLAYER_REACH: f64 = 64.0;
+/// Distance at which it flies after its player.
+const STRAY: f64 = 16.0;
+/// Distance it stops at before its player.
+const CLOSE: f64 = 4.0;
+/// Ticks without a pickup after a throw.
+const PICKUP_REST: i32 = 60;
+/// What an allay remembers when its chunk unloads.
+const MEMORIES: [&str; 4] = [
+    "liked_player",
+    "liked_noteblock_position",
+    "liked_noteblock_cooldown_ticks",
+    "item_pickup_cooldown_ticks",
+];
+const FETCH_SPEED: f64 = 1.75;
+const DELIVER_SPEED: f64 = 2.25;
+/// Pitches of the sound of a throw.
+const PITCHES: [f32; 16] = [
+    0.5625, 0.625, 0.75, 0.9375, 1.0, 1.0, 1.125, 1.25, 1.5, 1.875, 2.0, 2.25, 2.5, 3.0, 3.75, 4.0,
+];
 
 /// Dancing, duplication and note block memory of an allay.
 #[derive(Debug, Clone, Default)]
@@ -32,6 +56,14 @@ pub struct AllayState {
     pub note_block: Option<[i32; 3]>,
     /// Ticks the note block stays liked.
     pub note_cooldown: i32,
+    /// The player it brings items to.
+    pub(super) liked: Option<Uuid>,
+    /// Ticks until it picks items up again.
+    pub(super) pickup_rest: i32,
+    // The item it wants.
+    wish: Option<i32>,
+    // It flies after its player.
+    follows: bool,
 }
 
 fn block_of(p: Vec3) -> [i32; 3] {
@@ -153,13 +185,19 @@ impl<P> Entity<P> {
     }
 
     /// An allay takes the item a player gives it.
-    pub fn allay_accept(&mut self, player: i32, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
-        if !self.equipment(super::equip::MAINHAND).is_empty() {
+    pub fn allay_accept(
+        &mut self,
+        (player, uuid): (i32, Uuid),
+        item: &ItemStack,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
+        if !self.equipment(MAINHAND).is_empty() {
             return false;
         }
         let mut one = item.clone();
         one.count = 1;
-        self.set_equipment(super::equip::MAINHAND, one);
+        self.set_equipment(MAINHAND, one);
+        self.like_player(Some(uuid));
         self.m().x.owner = Some(player);
         self.play_sound("minecraft:entity.allay.item_given", 2.0, 1.0, fx);
         true
@@ -196,10 +234,27 @@ impl<P> Entity<P> {
         if a.note_cooldown > 0 {
             self.allay().note_cooldown = a.note_cooldown - 1;
         }
+        if a.pickup_rest > 0 {
+            self.allay().pickup_rest = a.pickup_rest - 1;
+        }
+    }
+
+    // The player it likes when that player is close enough.
+    fn liked_nearby(&mut self, level: &impl Level) -> Option<NearPlayer> {
+        let uuid = self.allay_state()?.liked?;
+        let known = self.m().x.owner;
+        let mut id = known.filter(|o| level.uuid_of(*o) == Some(uuid));
+        if id.is_none() && self.age.is_multiple_of(10) {
+            id = level.find_uuid(self.pos, uuid);
+        }
+        self.m().x.owner = id;
+        let found = level.player(id?).filter(|p| !level.spectator(p.id))?;
+        (found.pos.distance_sqr(self.pos) < PLAYER_REACH * PLAYER_REACH).then_some(found)
     }
 
     // Where items go.
     fn allay_deposit(&mut self, level: &impl Level) -> Option<Vec3> {
+        let liked = self.liked_nearby(level);
         if let Some(note) = self.allay_state().and_then(|a| a.note_block) {
             let fresh = self.allay_state().is_some_and(|a| a.note_cooldown > 0);
             let is_note =
@@ -211,84 +266,211 @@ impl<P> Entity<P> {
             }
             self.allay().note_block = None;
         }
-        let liked = self.m().x.owner.and_then(|o| level.player(o))?;
-        (liked.pos.distance_sqr(self.pos) < PLAYER_REACH * PLAYER_REACH)
-            .then(|| liked.pos + Vec3::new(0.0, liked.eye_height, 0.0))
+        liked.map(|p| p.pos + Vec3::new(0.0, p.eye_height, 0.0))
+    }
+
+    /// How many items of a stack the allay would take.
+    pub(super) fn allay_room(&self, stack: &ItemStack) -> i32 {
+        let held = self.equipment(MAINHAND);
+        let rests = self.allay_state().is_some_and(|a| a.pickup_rest > 0);
+        let potion = |s: &ItemStack| item_info::patched(s, "potion_contents").cloned();
+        if held.is_empty() || rests || held.item != stack.item || potion(&held) != potion(stack) {
+            return 0;
+        }
+        let max = magnetite_data::items::max_stack_size(stack.item).min(99);
+        let room = match self.carried_items().and_then(|v| v.into_iter().next()) {
+            Some(s) if s.is_empty() => max,
+            Some(s) if s.item == stack.item && s.components == stack.components => max - s.count,
+            _ => 0,
+        };
+        room.clamp(0, stack.count)
+    }
+
+    // The nearest item in sight it wants.
+    fn allay_wish(&self, level: &impl Level) -> Option<i32> {
+        let held = self.equipment(MAINHAND);
+        if held.is_empty() || !level.mob_griefing() {
+            return None;
+        }
+        let mut items = Vec::new();
+        level.items_near(&self.bbox().inflate(32.0, 16.0, 32.0), &mut items);
+        items.retain(|i| i.2 == held.item && i.1.distance_sqr(self.pos) < 1024.0);
+        items.sort_by(|a, b| {
+            let far = |p: &Vec3| p.distance_sqr(self.pos);
+            far(&a.1).total_cmp(&far(&b.1))
+        });
+        let eyes = self.pos + Vec3::new(0.0, self.eye_height(), 0.0);
+        let wanted = |id: i32| {
+            level
+                .seen_item(id)
+                .is_some_and(|i| self.allay_room(&i.stack) > 0)
+        };
+        let mut near = items.into_iter().filter(|i| wanted(i.0));
+        near.find(|i| self.clip(level, eyes, i.1).is_none())
+            .map(|i| i.0)
     }
 
     /// One tick of allay behaviour.
     pub(crate) fn allay_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let held = self.equipment(super::equip::MAINHAND);
+        if self.age.is_multiple_of(20) {
+            self.allay().wish = self.allay_wish(level);
+        }
         let deposit = self.allay_deposit(level);
-        if held.is_empty() {
-            if let Some(at) = deposit
-                && at.distance_sqr(self.pos) > 36.0
-            {
-                self.m().x.fly_to = Some(at + Vec3::new(0.0, 0.5, 0.0));
-            }
-            return;
-        }
-        let mut items = Vec::new();
-        let area = Aabb::new(self.pos, self.pos).inflate(32.0, 16.0, 32.0);
-        if self.age.is_multiple_of(10) {
-            level.items_near(&area, &mut items);
-        }
-        let pos = self.pos;
-        let best = items
-            .iter()
-            .filter(|i| i.2 == held.item)
-            .min_by(|a, b| a.1.distance_sqr(pos).total_cmp(&b.1.distance_sqr(pos)));
-        if let Some(&(id, at, _)) = best {
-            if at.distance_sqr(pos) < 2.25 {
-                // Paper asks the pickup event first.
-                if crate::projectile_hooks::mob_item_listening()
-                    && let Some(stack) = level.item_stack(id)
-                    && self.pickup_cancelled_of((id, at), &stack, 0)
-                {
-                    return;
-                }
-                self.m().x.carry += 1;
-                fx.push(Effect::Remove(id, Gone::Pickup));
-            } else {
-                self.m().x.fly_to = Some(at);
-            }
-            return;
-        }
-        let carry = self.m().x.carry;
-        if carry > 0
-            && let Some(at) = deposit
+        let eyes = self.pos + Vec3::new(0.0, self.eye_height(), 0.0);
+        let full = self
+            .carried_items()
+            .is_some_and(|v| v.iter().any(|s| !s.is_empty()));
+        if full
+            && let Some(to) = deposit
+            && to.distance_sqr(eyes) < 9.0
         {
-            if at.distance_sqr(pos) < 9.0 {
-                let mut stack = held.clone();
-                stack.count = carry;
-                let it = crate::item::new_item(
-                    0,
-                    self.pos,
-                    stack,
-                    None,
-                    10,
-                    crate::entity::entity_rng(),
-                );
-                self.drop_by(it, fx);
-                self.m().x.carry = 0;
-            } else {
-                self.m().x.fly_to = Some(at);
+            self.allay_throw(to, level, fx);
+        }
+        let wish = self.allay().wish.and_then(|id| level.seen_item(id));
+        let rests = self.allay().pickup_rest > 0;
+        let wish = wish.filter(|_| !self.equipment(MAINHAND).is_empty());
+        if let Some(i) = wish.as_ref().filter(|_| !rests) {
+            self.m().look.set_look_at(i.pos);
+            go(self, level, i.pos, FETCH_SPEED);
+            return;
+        }
+        if let Some(to) = deposit {
+            let far = to.distance_sqr(self.pos);
+            let strays = wish.is_none() && far >= STRAY * STRAY;
+            let follows = self.allay().follows && far > CLOSE * CLOSE;
+            let brings = full && far > 9.0;
+            self.allay().follows = strays || follows;
+            if brings || strays || follows {
+                self.m().look.set_look_at(to);
+                go(self, level, to, DELIVER_SPEED);
+                return;
             }
         }
+        self.m().x.fly_speed = 1.0;
+    }
+
+    // Throws one carried item at a place.
+    fn allay_throw(&mut self, to: Vec3, level: &impl Level, fx: &mut Vec<Effect>) {
+        let Some(mut stack) = self.carried_items().and_then(|v| v.into_iter().next()) else {
+            return;
+        };
+        let mut one = stack.clone();
+        one.count = 1;
+        stack.count -= 1;
+        if stack.count <= 0 {
+            stack = ItemStack::empty();
+        }
+        self.set_carried_item(0, stack);
+        self.allay().pickup_rest = PICKUP_REST;
+        let way = (to + Vec3::new(0.0, 1.0, 0.0) - self.pos).normalize();
+        let speed = way.multiply(
+            0.20000000298023224,
+            0.30000001192092896,
+            0.20000000298023224,
+        );
+        self.toss(one.clone(), 0.2, speed, fx);
+        let below = block_of(to - Vec3::new(0.0, 1.0, 0.0));
+        if let Some(p) = self.liked_nearby(level) {
+            let state = level.block(below[0], below[1], below[2]);
+            fx.push(Effect::Trigger {
+                player: p.id,
+                trigger: "minecraft:allay_drop_item_on_block",
+                args: vec![("location", TArg::Tool(below, state, one))],
+            });
+        }
+        if level.game_time() % 7 == 0 && self.rng.next_double() < 0.9 {
+            let pitch = PITCHES[self.rng.next_int(PITCHES.len() as i32) as usize];
+            self.play_sound("minecraft:entity.allay.item_thrown", 1.0, pitch, fx);
+        }
+    }
+
+    // Throws a stack from its hands.
+    fn toss(&mut self, stack: ItemStack, below_eyes: f64, speed: Vec3, fx: &mut Vec<Effect>) {
+        let at = self.pos + Vec3::new(0.0, self.eye_height() - below_eyes, 0.0);
+        let rng = crate::entity::entity_rng();
+        let mut it = crate::item::new_item(0, at, stack, Some(speed), 10, rng);
+        if let Some(d) = it.item_mut() {
+            d.thrower = Some(self.uuid);
+        }
+        self.drop_by(it, fx);
+    }
+
+    /// An allay leaves everything it has behind.
+    pub(super) fn allay_loot(&self, out: &mut Vec<ItemStack>, worn: &mut Vec<usize>) {
+        if self.kind.name != "minecraft:allay" {
+            return;
+        }
+        let carried = self.carried_items().unwrap_or_default();
+        out.extend(carried.into_iter().filter(|s| !s.is_empty()));
+        let held = self.equipment(MAINHAND);
+        let vanishes = item_info::enchantment_level(&held, "vanishing_curse") > 0;
+        if !held.is_empty() && !vanishes && !worn.contains(&MAINHAND) {
+            out.push(held);
+            worn.push(MAINHAND);
+        }
+    }
+
+    /// The player an allay likes does not hurt it.
+    pub(super) fn allay_spares(&self, src: &DamageSource) -> bool {
+        let liked = self.allay_state().is_some_and(|a| a.liked.is_some());
+        liked && src.attacker.is_some() && src.attacker == self.mob().and_then(|m| m.x.owner)
+    }
+
+    /// Hands back what the allay holds and drops the rest.
+    pub fn allay_return(&mut self, fx: &mut Vec<Effect>) -> Option<ItemStack> {
+        let held = self.equipment(MAINHAND);
+        if self.kind.name != "minecraft:allay" || held.is_empty() {
+            return None;
+        }
+        self.set_equipment(MAINHAND, ItemStack::empty());
+        self.play_sound("minecraft:entity.allay.item_taken", 2.0, 1.0, fx);
+        let swing = item_info::swing_packet(self.id, 0, &held, false);
+        fx.push(Effect::Tracking {
+            id: self.id,
+            packet: std::sync::Arc::new(swing.to_bytes()),
+        });
+        for stack in self.carried_items().unwrap_or_default() {
+            if !stack.is_empty() {
+                self.toss(stack, 0.30000001192092896, Vec3::ZERO, fx);
+            }
+        }
+        self.set_carried_item(0, ItemStack::empty());
+        self.like_player(None);
+        Some(held)
+    }
+
+    /// The player the allay brings items to.
+    pub fn liked_player(&self) -> Option<Uuid> {
+        self.allay_state()?.liked
+    }
+
+    /// Sets the player the allay brings items to.
+    pub fn like_player(&mut self, player: Option<Uuid>) {
+        self.m().x.owner = None;
+        self.allay().liked = player;
     }
 
     /// Saves the allay fields.
-    pub(crate) fn save_allay(&self, tag: &mut magnetite_nbt::Compound) {
-        let cd = self.allay_state().map_or(0, |a| a.duplication_cooldown);
-        tag.insert("DuplicationCooldown".into(), magnetite_nbt::Tag::Long(cd));
+    pub(crate) fn save_allay(&self, tag: &mut Compound) {
+        let a = self.allay_state().cloned().unwrap_or_default();
+        tag.insert(
+            "DuplicationCooldown".into(),
+            Tag::Long(a.duplication_cooldown),
+        );
+        self.save_memories(&MEMORIES, tag);
     }
 
     /// Loads the allay fields and their synched data.
-    pub(crate) fn load_allay(&mut self, tag: &magnetite_nbt::Compound) {
+    pub(crate) fn load_allay(&mut self, tag: &Compound) {
         let cd = tag
             .get("DuplicationCooldown")
-            .and_then(magnetite_nbt::Tag::as_i64)
+            .and_then(Tag::as_i64)
             .unwrap_or(0);
         self.set_duplication_cooldown(cd.max(0));
+        self.load_memories(&MEMORIES, tag);
     }
 }
+
+#[cfg(test)]
+#[path = "allay_tests.rs"]
+mod tests;

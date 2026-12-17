@@ -1,7 +1,9 @@
 // Natural mob spawning.
 
+use crate::blocks::WorldInfo;
 use crate::entities::LeaseView;
 use crate::plugin_events::{PreSpawn, natural_spawns, pre_spawn};
+use caps::{Around, Caps};
 use groups::{Ctx, Group};
 use magnetite_data::blocks;
 use magnetite_data::entities::{self, EntityTypeInfo};
@@ -16,6 +18,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
 
+#[path = "spawn_caps.rs"]
+mod caps;
 #[path = "spawn_groups.rs"]
 pub(crate) mod groups;
 #[path = "mob_spawner.rs"]
@@ -41,12 +45,18 @@ const CATEGORIES: [(&str, i32); 7] = [
 const MONSTER: usize = 0;
 const CREATURE: usize = 1;
 const WATER_AMBIENT: usize = 6;
-/// Chunks a single player makes spawnable at most.
-const MAGIC_CHUNKS: i32 = 289;
-/// A chunk tries to spawn on one of this many ticks.
-const STRIDE: u64 = 4;
+/// Chunks around a player that mobs spawn in at most.
+const SPAWN_RANGE: i32 = 8;
+/// Spawnable chunks for which a chunk waits one more tick between its tries.
+const CROWD: i32 = 4096;
+/// Most ticks between the tries of a chunk.
+const LONGEST_WAIT: i32 = 4;
+/// Counted mobs for which the next count waits one more tick.
+const MANY_MOBS: usize = 4096;
 /// Spawnable chunks checked for spawn cost biomes per tick at most.
 const COSTED_BUDGET: usize = 1024;
+/// Players whose every step moves the spawnable chunks at once.
+const FOLLOWED: usize = 64;
 /// Side of the player grid cells in blocks as a shift.
 const PLAYER_CELL: i32 = 7;
 
@@ -127,7 +137,9 @@ struct Costed {
 #[derive(Default)]
 pub(crate) struct SpawnState {
     counts: [AtomicI32; 7],
-    pending: [AtomicI32; 7],
+    // Ids of the mobs with a category.
+    mobs: Mutex<HashSet<i32, IdBuild>>,
+    caps: RwLock<Caps>,
     spawnable: AtomicI32,
     // Bit zero allows all mobs and bit one allows monsters.
     rules: AtomicI32,
@@ -165,17 +177,14 @@ fn key_chunk(k: u64) -> ChunkPos {
 }
 
 impl SpawnState {
-    /// Starts a tick with the spawning players and their radius. Returns the changed chunks.
+    /// Starts a tick with the spawning players. Returns the changed chunks.
     pub fn begin(
         &self,
-        players: &[([f64; 3], i32)],
+        players: &[ChunkPos],
         counted: &[[f64; 3]],
         respawn: Option<[i32; 3]>,
         refresh: bool,
     ) -> Vec<(ChunkPos, bool)> {
-        for p in &self.pending {
-            p.store(0, Ordering::Relaxed);
-        }
         self.fresh.lock().clear();
         *self.players.write() = Players::of(counted, respawn);
         let mut changes = Vec::new();
@@ -183,9 +192,7 @@ impl SpawnState {
             return changes;
         }
         let mut set = self.chunks.write();
-        let centers = players
-            .iter()
-            .map(|(p, radius)| (ChunkPos::of_block(p[0], p[2]), *radius));
+        let centers = players.iter().map(|&c| (c, SPAWN_RANGE));
         self.cover.lock().update(centers, |c, on| {
             if on {
                 set.insert(chunk_key(c.x, c.z));
@@ -198,17 +205,22 @@ impl SpawnState {
         changes
     }
 
-    /// Counts a new entity.
-    pub fn added(&self, kind: &EntityTypeInfo) {
-        if let Some(c) = category_of(kind) {
-            self.counts[c].fetch_add(1, Ordering::Relaxed);
+    /// Squared distance to the nearest player that counts. None without one.
+    pub fn player_distance(&self, at: Vec3) -> Option<f64> {
+        self.players.read().nearest(at)
+    }
+
+    /// Notes a new entity.
+    pub fn added(&self, id: i32, kind: &EntityTypeInfo) {
+        if category_of(kind).is_some() {
+            self.mobs.lock().insert(id);
         }
     }
 
     /// Forgets a removed entity.
-    pub fn removed(&self, kind: &EntityTypeInfo) {
-        if let Some(c) = category_of(kind) {
-            self.counts[c].fetch_sub(1, Ordering::Relaxed);
+    pub fn removed(&self, id: i32, kind: &EntityTypeInfo) {
+        if category_of(kind).is_some() {
+            self.mobs.lock().remove(&id);
         }
     }
 
@@ -217,33 +229,46 @@ impl SpawnState {
         self.spawnable.load(Ordering::Relaxed)
     }
 
-    /// Mobs of a category counted so far.
+    /// Mobs of a category at the last count.
     pub fn count(&self, cat: usize) -> i32 {
         self.counts[cat].load(Ordering::Relaxed)
     }
 
-    /// Spawn cap of a category for the current number of spawnable chunks.
-    pub fn cap(&self, cat: usize) -> i32 {
-        let limit = self.plugin.limit(cat).unwrap_or(CATEGORIES[cat].1);
-        limit * self.spawnable.load(Ordering::Relaxed) / MAGIC_CHUNKS
+    /// Most mobs of a category around one player.
+    pub fn limit(&self, cat: usize) -> i32 {
+        self.plugin.limit(cat).unwrap_or(CATEGORIES[cat].1)
     }
 
-    /// Sets what the spawning game rules allow.
-    pub fn set_rules(&self, mobs: bool, monsters: bool) {
-        self.rules
-            .store(mobs as i32 | (monsters as i32) << 1, Ordering::Relaxed);
+    /// Sets whether the game rules allow mobs.
+    pub fn set_rules(&self, mobs: bool) {
+        self.rules.store(i32::from(mobs), Ordering::Relaxed);
     }
 
-    fn can_spawn(&self, cat: usize) -> bool {
-        let r = self.rules.load(Ordering::Relaxed);
-        if r & 1 == 0 || (cat == MONSTER && r & 2 == 0) || !self.plugin.allows(cat == MONSTER) {
-            return false;
+    // The rules let a category spawn.
+    fn allows(&self, cat: usize) -> bool {
+        self.rules.load(Ordering::Relaxed) != 0 && self.plugin.allows(cat == MONSTER)
+    }
+
+    // Ticks between the tries of a chunk. Only crowded worlds wait.
+    fn wait(&self) -> u64 {
+        (1 + self.spawnable() / CROWD).min(LONGEST_WAIT) as u64
+    }
+
+    // Starts the counts around the players of a tick.
+    fn renew_caps(&self, around: Vec<Around>, mobs: Option<&[(ChunkPos, usize)]>) {
+        let mut caps = self.caps.write();
+        caps.renew(around, mobs.is_some());
+        let Some(mobs) = mobs else {
+            return;
+        };
+        let mut counts = [0; CATEGORIES.len()];
+        for &(chunk, cat) in mobs {
+            caps.count(chunk, cat);
+            counts[cat] += 1;
         }
-        self.count(cat) + self.pending[cat].load(Ordering::Relaxed) < self.cap(cat)
-    }
-
-    fn reserve(&self, cat: usize) {
-        self.pending[cat].fetch_add(1, Ordering::Relaxed);
+        for (all, n) in self.counts.iter().zip(counts) {
+            all.store(n, Ordering::Relaxed);
+        }
     }
 
     /// True when a player is close enough to the chunk for natural spawning.
@@ -680,31 +705,62 @@ pub(crate) fn spawn_tile(
                 .rules
                 .as_ref()
                 .map_or_else(crate::survival::rules::difficulty, |r| r.difficulty as u8),
+            monsters: state.plugin.allows(true),
             thundering: w.thundering,
             day_time: w.day_time,
             border: (w.border_center, w.border_size),
         },
     };
     let players = state.players.read();
+    let caps = state.caps.read();
+    let wait = state.wait();
+    // Animals spawn on a slow cycle.
+    let mut cats = [(0, 0); CATEGORIES.len()];
+    let mut n = 0;
+    for cat in 0..CATEGORIES.len() {
+        let every = state.plugin.ticks(cat);
+        let due = every != 0 && (every <= wait || tick % every < wait);
+        if due && state.limit(cat) > 0 && state.allows(cat) {
+            cats[n] = (cat, state.limit(cat));
+            n += 1;
+        }
+    }
+    let cats = &cats[..n];
+    if cats.is_empty() {
+        return;
+    }
     for cpos in lease.own_chunks() {
-        if !tick
-            .wrapping_add((cpos.x.wrapping_mul(7) ^ cpos.z) as u64)
-            .is_multiple_of(STRIDE)
+        let turn = tick.wrapping_add((cpos.x.wrapping_mul(7) ^ cpos.z) as u64);
+        if !turn.is_multiple_of(wait)
             || !state.chunk_active(cpos)
+            || !in_border(w, cpos)
+            || !caps.reaches(cpos)
         {
             continue;
         }
-        for cat in 0..CATEGORIES.len() {
-            // Animals spawn on a slow cycle.
-            let every = state.plugin.ticks(cat);
-            if every == 0 || (every > STRIDE && tick % every >= STRIDE) {
-                continue;
-            }
-            if state.can_spawn(cat) {
-                spawn_in_chunk(&level, state, &players, cpos, cat, &mut rng, fx);
+        for &(cat, limit) in cats {
+            let room = caps.room(cpos, cat, limit);
+            if room > 0 {
+                let mut turn = Turn {
+                    state,
+                    caps: &caps,
+                    players: &players,
+                    room,
+                };
+                turn.spawn(&level, cpos, cat, &mut rng, fx);
             }
         }
     }
+}
+
+// A chunk lies whole inside the world border.
+fn in_border(w: &WorldInfo, c: ChunkPos) -> bool {
+    let (half, at) = (w.border_size / 2.0, w.border_center);
+    let inside = |v: i32, at: f64| {
+        let (min, max) = (f64::from(v * 16), f64::from(v * 16 + 15));
+        min >= at - half && max < at + half
+    };
+    inside(c.x, at[0]) && inside(c.z, at[1])
 }
 
 // The spawn list at a spot.
@@ -794,119 +850,139 @@ fn valid_for_mob(level: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec3, d2: f
     rules::mob_ok(level, kind, p) && rules::obstruction_ok(level, kind, at)
 }
 
-// Up to three groups near a random spot of a chunk.
-fn spawn_in_chunk(
-    level: &NaturalLevel<'_, '_, '_>,
-    state: &SpawnState,
-    players: &Players,
-    cpos: ChunkPos,
-    cat: usize,
-    rng: &mut Rng,
-    fx: &mut Vec<Effect>,
-) {
-    let view = level.view;
-    let x = cpos.x * 16 + rng.next_int(16);
-    let z = cpos.z * 16 + rng.next_int(16);
-    let Ok(Some(c)) = view.lease.chunk(cpos) else {
-        return;
-    };
-    let min_y = c.min_y();
-    let top = surface(view, x, z).unwrap_or(min_y - 1);
-    let y = rng.int_between(min_y, top + 1);
-    if y < min_y + 1 {
-        return;
-    }
-    if magnetite_data::block_data::is_redstone_conductor(view.block(x, y, z)) {
-        return;
-    }
-    // A category the biome never spawns.
-    let structures = matches!(
-        c.meta.structures.get("References"),
-        Some(magnetite_nbt::Tag::Compound(r)) if !r.is_empty()
-    );
-    if !structures
-        && level
-            .biome([x, y, z])
-            .is_some_and(|b| biome_spawns(b).lists[cat].is_empty())
-    {
-        return;
-    }
-    let mut cluster = 0;
-    for _ in 0..3 {
-        let (mut px, mut pz) = (x, z);
-        let mut entry: Option<SpawnEntry> = None;
-        let mut group = Group::None;
-        // The pick sets how many tries the group gets.
-        let mut max = (rng.next_float() * 4.0).ceil() as i32;
-        let mut tries = 0;
-        while tries < max {
-            tries += 1;
-            px += rng.next_int(6) - rng.next_int(6);
-            pz += rng.next_int(6) - rng.next_int(6);
-            let p = [px, y, pz];
-            let at = Vec3::new(f64::from(px) + 0.5, f64::from(y), f64::from(pz) + 0.5);
-            let Some(d2) = players.nearest(at) else {
-                continue;
-            };
-            if !players.right_distance(d2, at) {
-                continue;
-            }
-            if entry.is_none() {
-                let Some(e) = pick_at(level, p, cat, rng) else {
-                    break;
+/// What one category of one chunk may do this tick.
+struct Turn<'a> {
+    state: &'a SpawnState,
+    caps: &'a Caps,
+    players: &'a Players,
+    // Most mobs it may add.
+    room: i32,
+}
+
+impl Turn<'_> {
+    // Up to three groups near a random spot of a chunk.
+    fn spawn(
+        &mut self,
+        level: &NaturalLevel<'_, '_, '_>,
+        cpos: ChunkPos,
+        cat: usize,
+        rng: &mut Rng,
+        fx: &mut Vec<Effect>,
+    ) {
+        let (state, players) = (self.state, self.players);
+        let view = level.view;
+        let x = cpos.x * 16 + rng.next_int(16);
+        let z = cpos.z * 16 + rng.next_int(16);
+        let Ok(Some(c)) = view.lease.chunk(cpos) else {
+            return;
+        };
+        let min_y = c.min_y();
+        let top = surface(view, x, z).unwrap_or(min_y - 1);
+        let y = rng.int_between(min_y, top + 1);
+        if y < min_y + 1 {
+            return;
+        }
+        if magnetite_data::block_data::is_redstone_conductor(view.block(x, y, z)) {
+            return;
+        }
+        // A category the biome never spawns.
+        let structures = matches!(
+            c.meta.structures.get("References"),
+            Some(magnetite_nbt::Tag::Compound(r)) if !r.is_empty()
+        );
+        if !structures
+            && level
+                .biome([x, y, z])
+                .is_some_and(|b| biome_spawns(b).lists[cat].is_empty())
+        {
+            return;
+        }
+        let mut cluster = 0;
+        for _ in 0..3 {
+            let (mut px, mut pz) = (x, z);
+            let mut entry: Option<SpawnEntry> = None;
+            let mut group = Group::None;
+            // The pick sets how many tries the group gets.
+            let mut max = (rng.next_float() * 4.0).ceil() as i32;
+            let mut tries = 0;
+            while tries < max {
+                tries += 1;
+                px += rng.next_int(6) - rng.next_int(6);
+                pz += rng.next_int(6) - rng.next_int(6);
+                let p = [px, y, pz];
+                let at = Vec3::new(f64::from(px) + 0.5, f64::from(y), f64::from(pz) + 0.5);
+                let Some(d2) = players.nearest(at) else {
+                    continue;
                 };
-                max = e.count.sample(rng);
-                entry = Some(e);
-            }
-            let Some(e) = &entry else {
-                continue;
-            };
-            let kind = e.kind;
-            match pre_spawn(kind.name, p, SpawnReason::Natural, None) {
-                PreSpawn::Try => {}
-                PreSpawn::Cancelled => continue,
-                PreSpawn::Abort => return,
-            }
-            if !valid_for_type(level, cat, e, p, d2, rng)
-                || !within_budget(level, state, kind.id, p)
-            {
-                continue;
-            }
-            let Some(mut mob) = new_mob(0, kind, at, magnetite_entity::entity_rng()) else {
-                return;
-            };
-            mob.yaw = rng.next_float() * 360.0;
-            mob.head_yaw = mob.yaw;
-            mob.body_yaw = mob.yaw;
-            if !valid_for_mob(level, kind, at, d2) {
-                continue;
-            }
-            let reserve = || view.entities.reserve_id();
-            let mut cx = Ctx {
-                level,
-                reason: Reason::Natural,
-                rng: &mut *rng,
-                reserve: &reserve,
-                out: Vec::new(),
-            };
-            groups::finalize(&mut mob, &mut group, &mut cx);
-            let extra = cx.out;
-            let reason = SpawnReason::Natural;
-            let Some(mob) = crate::plugin_events::spawn(mob, reason, None) else {
-                continue;
-            };
-            if let Some(c) = cost_at(level, kind.id, p) {
-                state.fresh.lock().push((p, c.charge));
-            }
-            fx.push(Effect::Spawn(Box::new(mob)));
-            fx.extend(extra);
-            state.reserve(cat);
-            cluster += 1;
-            if cluster >= max_cluster(kind) {
-                return;
-            }
-            if groups::lone_fish(kind, &group) {
-                break;
+                if !players.right_distance(d2, at) {
+                    continue;
+                }
+                if entry.is_none() {
+                    let Some(e) = pick_at(level, p, cat, rng) else {
+                        break;
+                    };
+                    max = e.count.sample(rng);
+                    entry = Some(e);
+                }
+                let Some(e) = &entry else {
+                    continue;
+                };
+                let kind = e.kind;
+                match pre_spawn(kind.name, p, SpawnReason::Natural, None) {
+                    PreSpawn::Try => {}
+                    refused => {
+                        self.caps.refuse(ChunkPos::new(px >> 4, pz >> 4), cat);
+                        if refused == PreSpawn::Abort {
+                            return;
+                        }
+                        continue;
+                    }
+                }
+                if !valid_for_type(level, cat, e, p, d2, rng)
+                    || !within_budget(level, state, kind.id, p)
+                {
+                    continue;
+                }
+                let Some(mut mob) = new_mob(0, kind, at, magnetite_entity::entity_rng()) else {
+                    return;
+                };
+                mob.yaw = rng.next_float() * 360.0;
+                mob.head_yaw = mob.yaw;
+                mob.body_yaw = mob.yaw;
+                if !valid_for_mob(level, kind, at, d2) {
+                    continue;
+                }
+                let reserve = || view.entities.reserve_id();
+                let mut cx = Ctx {
+                    level,
+                    reason: Reason::Natural,
+                    rng: &mut *rng,
+                    reserve: &reserve,
+                    out: Vec::new(),
+                };
+                groups::finalize(&mut mob, &mut group, &mut cx);
+                let extra = cx.out;
+                let reason = if kind.name == "minecraft:ocelot" && mob.is_young() {
+                    SpawnReason::OcelotBaby
+                } else {
+                    SpawnReason::Natural
+                };
+                let Some(mob) = crate::plugin_events::spawn(mob, reason, None) else {
+                    continue;
+                };
+                if let Some(c) = cost_at(level, kind.id, p) {
+                    state.fresh.lock().push((p, c.charge));
+                }
+                fx.push(Effect::Spawn(Box::new(mob)));
+                fx.extend(extra);
+                self.caps.count(ChunkPos::new(px >> 4, pz >> 4), cat);
+                cluster += 1;
+                if cluster >= max_cluster(kind).min(self.room) {
+                    return;
+                }
+                if groups::lone_fish(kind, &group) {
+                    break;
+                }
             }
         }
     }
@@ -936,10 +1012,25 @@ fn kept(e: &crate::game::GameEntity) -> bool {
 impl crate::game::Game {
     /// Refreshes the spawn caps at the start of the entity stage.
     pub(crate) fn begin_spawning(&self) {
+        use magnetite_command::rules::id as rule;
+        if self.tick % 600 == 1 {
+            crate::mob_world::note_day();
+        }
+        let state = &self.mob_spawn;
+        let r = &self.world.cmd.rules;
+        let dim = self.dims.active;
+        let mobs = r.bool(rule::SPAWN_MOBS);
+        state.set_rules(mobs);
+        if state.plugin.undecided() {
+            self.renew_monsters();
+        }
+        // The event and the limits only matter while something may spawn.
+        let spawning = mobs && (state.allows(MONSTER) || state.allows(CREATURE));
         let mut all = Vec::new();
+        let mut around = Vec::new();
         let mut counted = Vec::new();
-        let radius = self.config.view_distance.clamp(2, 8);
-        for (id, _) in self.world_views() {
+        let view = crate::host_world_queries::send_of(dim, self.config.view_distance);
+        for (id, v) in self.world_views() {
             let Some(s) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
             };
@@ -953,32 +1044,49 @@ impl crate::game::Game {
             let spectator = unsafe { self.entities.get_shared(*id) }
                 .and_then(|e| e.player())
                 .is_some_and(|p| p.game_mode == magnetite_command::GameMode::Spectator);
-            let Some(around) = (if spectator {
-                Some(radius)
-            } else {
-                natural_spawns(*id, radius)
-            }) else {
-                continue;
-            };
-            all.push(([s.x, s.y, s.z], around));
+            let chunk = ChunkPos::of_block(s.x, s.z);
+            all.push(chunk);
+            let mut near = Around::new(*id, chunk, self.player_sim_distance(*id));
+            let radius = view.min(v.view_distance()).min(SPAWN_RANGE);
+            let radius = spawning.then(|| natural_spawns(*id, radius)).flatten();
+            if let Some(radius) = radius.filter(|_| !spectator) {
+                let blocks = f64::from(radius * 16);
+                near.spawns = Some(([s.x, s.z], blocks * blocks));
+            }
+            around.push(near);
             if s.alive && !spectator {
                 counted.push([s.x, s.y, s.z]);
             }
         }
-        use magnetite_command::rules::id as rule;
-        let r = &self.world.cmd.rules;
-        let dim = self.dims.active;
-        self.mob_spawn
-            .set_rules(r.bool(rule::SPAWN_MOBS), r.bool(rule::SPAWN_MONSTERS));
-        self.mob_spawn
-            .sea
-            .store(self.sea_level(), Ordering::Relaxed);
+        state.sea.store(self.sea_level(), Ordering::Relaxed);
         let respawn = (dim == 0).then(|| self.spawn.map(|c| c.floor() as i32));
-        let changes = self
-            .mob_spawn
-            .begin(&all, &counted, respawn, self.tick % 10 == 1);
+        // Large crowds move too often to follow every step.
+        let refresh = all.len() <= FOLLOWED || self.tick % 10 == 1;
+        let changes = state.begin(&all, &counted, respawn, refresh);
+        let recount = spawning && !around.is_empty();
+        let mobs_now = recount.then(|| self.counted_mobs()).flatten();
+        state.renew_caps(around, mobs_now.as_deref());
         self.track_costed(changes);
-        self.collect_charges(r.bool(rule::SPAWN_MOBS));
+        self.collect_charges(mobs);
+    }
+
+    // Chunk and category of every mob that counts for the limits. None to keep the last count.
+    fn counted_mobs(&self) -> Option<Vec<(ChunkPos, usize)>> {
+        let mobs = self.mob_spawn.mobs.lock();
+        let every = 1 + (mobs.len() / MANY_MOBS) as u64;
+        if !self.tick.is_multiple_of(every) {
+            return None;
+        }
+        let of = |&id: &i32| {
+            // Safe because this runs on the tick thread between the stages.
+            let e = unsafe { self.entities.get_shared(id) }?;
+            let natural = matches!(e.birth.reason, SpawnReason::Natural | SpawnReason::ChunkGen);
+            if !natural || e.removed || kept(e) {
+                return None;
+            }
+            Some((ChunkPos::of_block(e.pos.x, e.pos.z), category_of(e.kind)?))
+        };
+        Some(mobs.iter().filter_map(of).collect())
     }
 
     // Keeps the spawnable chunks with spawn cost biomes.

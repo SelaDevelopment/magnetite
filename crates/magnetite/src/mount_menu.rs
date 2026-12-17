@@ -7,9 +7,7 @@ use magnetite_entity::{Effect, NEUTRAL, sound_packet};
 use magnetite_inventory::MountFacts;
 use magnetite_protocol::read_varint;
 use magnetite_protocol::types::ItemStack;
-use magnetite_text::Component;
 use magnetite_world::ChunkPos;
-use serde_json::Value;
 
 fn in_entity_tag(kind: u32, tag: &str) -> bool {
     magnetite_data::network::tags()
@@ -79,19 +77,7 @@ pub(crate) fn write(e: &mut GameEntity, items: &[ItemStack], fx: &mut Vec<Effect
             continue;
         }
         e.set_equipment(slot, new.clone());
-        let mut sound = magnetite_entity::item_info::default_component(new, "equippable")
-            .and_then(|v| v.get("equip_sound"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        // A nautilus has its own saddle sounds.
-        if slot == SADDLE && sound.is_some() && e.is_nautilus() {
-            sound = Some(e.nautilus_saddle_sound().to_owned());
-        }
-        if let Some(sound) = sound
-            && let Some(packet) = sound_packet(&sound, NEUTRAL, e.pos, 1.0, 1.0, e.id as i64)
-        {
-            fx.push(Effect::Sound { pos: e.pos, packet });
-        }
+        fx.extend(e.equip_sound(slot, new, i64::from(e.id)));
     }
     e.set_mount_items(items[2..].to_vec());
 }
@@ -110,7 +96,7 @@ pub(crate) fn show(ctx: &mut PlayerCtx<'_, '_, '_>, mount: &GameEntity) -> bool 
     let Some(items) = read(mount) else {
         return false;
     };
-    let title = Component::translate(format!("entity.minecraft.{}", name_of(mount)), vec![]);
+    let title = crate::names::display_name(None, mount);
     crate::containers::open_mount(ctx, mount.id, cols, facts(mount), title, items);
     true
 }

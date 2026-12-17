@@ -19,7 +19,6 @@ import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
 import io.papermc.paper.plugin.PermissionManager;
 import io.papermc.paper.plugin.configuration.PluginMeta;
-import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -711,9 +710,8 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                 for (var list : event.lists()) {
                     bits |= listenerBits(list.get());
                 }
-                if (event == GameEvent.DATA_RELOAD
-                        && Lifecycle.hasHandlers(
-                                LifecycleEvents.COMMANDS)) {
+                // The bridge itself reads the tags again.
+                if (event == GameEvent.DATA_RELOAD) {
                     bits |= EventFlags.HAS_ANY;
                 }
                 if (event == GameEvent.PREPARE_RESULT && MenuViews.ownResults()) {

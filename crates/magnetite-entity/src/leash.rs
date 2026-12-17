@@ -89,7 +89,7 @@ impl<P> Entity<P> {
                 10,
                 crate::math::Rng::new(self.age as u64 + 17),
             );
-            fx.push(Effect::Spawn(Box::new(drop)));
+            self.drop_by(drop, fx);
         }
         fx.push(Effect::Vehicle(VehicleOp::KnotCheck { knot: holder }));
     }

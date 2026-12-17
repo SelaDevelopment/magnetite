@@ -30,6 +30,7 @@ fn player(id: i32, pos: Vec3) -> Prey {
             width: 0.6,
             height: 1.8,
             eye: 1.62,
+            shell: None,
         },
         enemy: true,
         visible: 1.0,

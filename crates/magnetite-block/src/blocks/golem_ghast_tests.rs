@@ -61,6 +61,7 @@ fn use_ctx(item: &str) -> UseContext {
         ItemStack::new(magnetite_data::registries::ITEM.id(item).unwrap() as i32, 1)
     };
     UseContext {
+        may_build: true,
         player: 1,
         hand: 0,
         item,
@@ -72,6 +73,7 @@ fn use_ctx(item: &str) -> UseContext {
         yaw: 0.0,
         pitch: 0.0,
         eye: [0.5, 1.6, 0.5],
+        reach: 4.5,
         actions: Vec::new(),
     }
 }

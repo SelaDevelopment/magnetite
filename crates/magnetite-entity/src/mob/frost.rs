@@ -32,17 +32,29 @@ impl<P> Entity<P> {
 
     /// True when cold can freeze this mob.
     pub fn can_freeze(&self) -> bool {
-        let burning = self.mob().is_some_and(|m| m.x.fire_ticks > 0) && !self.kind.fire_immune;
+        let burning = self.mob().is_some_and(|m| m.x.fire_ticks > 0) && !self.fireproof();
         !burning
             && !crate::ext::in_entity_tag(self.kind.id, "minecraft:immune_to_freezing")
             && !self.wears_freeze_immune()
     }
 
+    // Plugins may hold the frozen ticks where they are.
+    fn cold_held(&self) -> bool {
+        self.plugin_state().is_some_and(|p| p.freeze_locked)
+    }
+
     /// Adds frozen ticks up to a full freeze.
     pub fn freeze_for_ticks(&mut self, ticks: i32) {
-        if self.can_freeze() {
+        if !self.cold_held() && self.can_freeze() {
             let t = (self.ticks_frozen() + ticks).min(TICKS_TO_FREEZE);
             self.set_ticks_frozen(t);
+        }
+    }
+
+    /// Takes all cold away.
+    pub(crate) fn thaw(&mut self) {
+        if !self.cold_held() {
+            self.set_ticks_frozen(0);
         }
     }
 
@@ -77,7 +89,7 @@ impl<P> Entity<P> {
             self.freeze_for_ticks(1);
         }
         let can = self.can_freeze();
-        if !can || !snow && !effect {
+        if (!can || !snow && !effect) && !self.cold_held() {
             let t = (self.ticks_frozen() - 2).max(0);
             self.set_ticks_frozen(t);
         }

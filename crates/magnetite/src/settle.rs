@@ -287,6 +287,7 @@ impl Game {
                 lists: &g.lists,
                 sim: &g.sim_set,
                 pois: &g.dims.cur.pois,
+                lids: &g.dims.cur.lids,
                 scoreboard: &g.world.cmd.scoreboard,
                 host: &g.host,
                 dragons: &g.dragons,

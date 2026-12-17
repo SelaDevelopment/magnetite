@@ -4,6 +4,8 @@ use super::util::*;
 use crate::behaviour::Behaviour;
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, int, with, with_int};
+use magnetite_entity::item_info;
+use magnetite_protocol::types::{ComponentValue, ItemStack, ResolvableInt};
 
 /// Places both halves of a double plant.
 pub fn place_double(level: &mut dyn Level, state: u32, lower: Pos, fl: u32) {
@@ -106,16 +108,21 @@ impl Behaviour for FlowerPot {
 /// Composters.
 pub struct Composter;
 
-/// Chance in percent that an item raises a composter.
-pub fn compost_chance(item: i32) -> Option<i32> {
-    let v = magnetite_data::item_components::by_id(item, "minecraft:compostable")?;
-    let layers = v.get("layers")?.as_str()?;
+/// Chance in percent that a stack raises a composter.
+pub fn compost_chance(stack: &ItemStack) -> Option<i32> {
+    let Some(ComponentValue::ResolvableInt(layers)) = item_info::component(stack, "compostable")
+    else {
+        return None;
+    };
     Some(match layers {
-        "minecraft:compostable/low" => 30,
-        "minecraft:compostable/low_medium" => 50,
-        "minecraft:compostable/medium" => 65,
-        "minecraft:compostable/medium_high" => 85,
-        _ => 100,
+        ResolvableInt::Constant(n) => (*n).clamp(0, 1) * 100,
+        ResolvableInt::Reference(name) => match name.trim_start_matches("minecraft:") {
+            "compostable/low" => 30,
+            "compostable/low_medium" => 50,
+            "compostable/medium" => 65,
+            "compostable/medium_high" => 85,
+            _ => 100,
+        },
     })
 }
 
@@ -141,7 +148,7 @@ impl Behaviour for Composter {
         use crate::behaviour::UseResult;
         let lvl = int(state, "level");
         let chance = (ctx.item.count > 0)
-            .then(|| compost_chance(ctx.item.item))
+            .then(|| compost_chance(&ctx.item))
             .flatten();
         if lvl < 8
             && let Some(chance) = chance
@@ -157,6 +164,9 @@ impl Behaviour for Composter {
                 let mut new = state;
                 if levels > 0 {
                     new = with_int(state, "level", (lvl + levels).min(7));
+                    if crate::plugin::player_change_block(ctx.player, pos, new) {
+                        return UseResult::Pass;
+                    }
                     set(level, pos, new);
                     crate::game_event(
                         level,
@@ -187,13 +197,16 @@ impl Behaviour for Composter {
     ) -> crate::behaviour::UseResult {
         use crate::behaviour::UseResult;
         if int(state, "level") == 8 {
+            let empty = with_int(state, "level", 0);
+            if crate::plugin::player_change_block(ctx.player, pos, empty) {
+                return UseResult::Success;
+            }
             let x = pos[0] as f64 + 0.5 + (level.next_double() - 0.5) * 0.7 * 0.5;
             let z = pos[2] as f64 + 0.5 + (level.next_double() - 0.5) * 0.7 * 0.5;
             level.spawn_item(
                 [x, pos[1] as f64 + 1.01, z],
                 stack("minecraft:bone_meal", 1),
             );
-            let empty = with_int(state, "level", 0);
             set(level, pos, empty);
             play(level, pos, "minecraft:block.composter.empty", 1.0, 1.0);
             crate::game_event(

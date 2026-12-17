@@ -12,12 +12,10 @@ use magnetite_entity::Vec3;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_net::Link;
 use magnetite_protocol::packets::play::{
-    ChangeDifficulty, ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, GameEvent,
-    PlayerInfoEntry, PlayerInfoUpdate, SetActionBarText, SetDefaultSpawnPosition, SetSubtitleText,
-    SetTime, SetTitleText, SetTitlesAnimation, SuggestionEntry, SystemChat, TransferPlay,
-    info_action,
+    ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, GameEvent, PlayerInfoEntry,
+    PlayerInfoUpdate, SetActionBarText, SetSubtitleText, SetTime, SetTitleText, SetTitlesAnimation,
+    SuggestionEntry, SystemChat, TransferPlay, info_action,
 };
-use magnetite_protocol::types::{BlockPos, GlobalPos};
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
 use std::collections::VecDeque;
@@ -411,7 +409,9 @@ impl Game {
     /// Sends the command tree and operator level to a player.
     pub(crate) fn send_permissions(&self, id: i32, link: &Link) {
         let level = self.lists.lock().level(link.uuid());
-        link.send_raw(self.command_tree(id, level));
+        if let Some(tree) = self.command_tree(id, level) {
+            link.send_raw(tree);
+        }
         link.send(&EntityEvent {
             entity_id: id,
             event: 24 + level as i8,
@@ -424,10 +424,7 @@ impl Game {
             link.send_raw(Arc::new(bytes));
         }
         link.send(&self.time_packet());
-        link.send(&ChangeDifficulty {
-            difficulty: self.world.difficulty as i32,
-            locked: self.world.difficulty_locked,
-        });
+        link.send(&self.difficulty_packet(self.dims.active));
         self.send_weather_info(link, self.dims.active);
     }
 
@@ -490,6 +487,7 @@ impl Game {
         self.world_events_check();
         // Commands.
         crate::survival::rules::set_difficulty(self.world.difficulty as u8);
+        self.settle_monsters();
         let bits = std::mem::take(&mut self.world.changed);
         // Players with a plugin time keep it.
         let own_time = self.host.player_ops.lock().time.clone();
@@ -508,22 +506,15 @@ impl Game {
             }
         }
         if bits & changed::DIFFICULTY != 0 {
-            self.broadcast_packet(&ChangeDifficulty {
-                difficulty: self.world.difficulty as i32,
-                locked: self.world.difficulty_locked,
-            });
+            for v in self.views.values() {
+                v.link.send(&self.difficulty_packet(v.dim));
+            }
         }
         if bits & changed::SPAWN != 0 {
             let [x, y, z] = self.world.spawn;
             self.spawn = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
-            self.broadcast_packet(&SetDefaultSpawnPosition {
-                pos: GlobalPos {
-                    dimension: OVERWORLD.into(),
-                    pos: BlockPos { x, y, z },
-                },
-                yaw: self.world.spawn_rot[0],
-                pitch: self.world.spawn_rot[1],
-            });
+            self.follow_respawn();
+            self.broadcast_packet(&self.spawn_packet());
         }
     }
 
@@ -572,6 +563,10 @@ impl Game {
             }],
         };
         self.tell_tab(id, &Arc::new(magnetite_protocol::Packet::to_bytes(&update)));
+        if mode == GameMode::Spectator {
+            let dim = self.dim_of(id);
+            self.with_dim(dim, |g| g.fly_off(id));
+        }
     }
 
     /// Moves any entity with the world paused.
@@ -640,7 +635,7 @@ impl Game {
 pub(crate) fn entity_name(e: &GameEntity) -> Component {
     use magnetite_data::{blocks, entity_data, registries};
     use magnetite_entity::Body;
-    use magnetite_protocol::types::{ComponentValue, MetaValue};
+    use magnetite_protocol::types::MetaValue;
     if let Some(p) = e.player() {
         return Component::text(p.link.profile.name.clone());
     }
@@ -649,13 +644,7 @@ pub(crate) fn entity_name(e: &GameEntity) -> Component {
         return c.clone();
     }
     match &e.body {
-        Body::Item(i) => match magnetite_inventory::stack::component(&i.stack, "item_name") {
-            Some(ComponentValue::Text(c)) => c.clone(),
-            _ => {
-                let id = registries::ITEM.name(i.stack.item as u32);
-                magnetite_command::items::type_name(id.unwrap_or("minecraft:air"))
-            }
-        },
+        Body::Item(i) => magnetite_entity::item_names::own_name(&i.stack),
         Body::Falling(f) => {
             let block = blocks::block_of_state(f.state).map_or("minecraft:air", |b| b.name);
             let block = tr(&format!("block.{}", block.replace(':', ".")), vec![]);
@@ -735,7 +724,8 @@ impl Game {
             }
             return Some(tag);
         }
-        self.entity_save_nbt(id)
+        // Commands also read entities no save keeps.
+        self.entity_any_nbt(id)
     }
 }
 
@@ -872,6 +862,14 @@ impl Server for Host<'_> {
         }
     }
 
+    fn relative_teleport(&mut self, axes: [bool; 3]) {
+        crate::plugin_events::relative_axes(axes);
+    }
+
+    fn rotate(&mut self, id: i32, pos: [f64; 3], rot: [f32; 2]) {
+        self.game.move_entity(id, pos, Some(rot));
+    }
+
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
         let dim = self.game.dim_of(id);
         let cause = crate::plugin_events::cause::COMMAND;
@@ -906,6 +904,27 @@ impl Server for Host<'_> {
         // With block entities and neighbour updates.
         self.game
             .with_level(|level| magnetite_block::command_set_block(level, pos, state, false))
+    }
+
+    fn write_block(&mut self, pos: [i32; 3], state: u32, flags: u32) -> bool {
+        self.game
+            .with_level(|level| magnetite_block::set_block(level, pos, state, flags))
+    }
+
+    fn place_block(&mut self, pos: [i32; 3], state: u32, strict: bool) -> bool {
+        self.game
+            .with_level(|level| magnetite_block::command_place_block(level, pos, state, strict))
+    }
+
+    fn block_placed(&mut self, pos: [i32; 3], old: u32) {
+        self.game
+            .with_level(|level| magnetite_block::command_block_placed(level, pos, old));
+    }
+
+    fn destroy_block(&mut self, pos: [i32; 3]) -> bool {
+        let limit = magnetite_block::flags::LIMIT;
+        self.game
+            .with_level(|level| magnetite_block::destroy_block(level, pos, true, limit))
     }
 
     fn block(&self, pos: [i32; 3]) -> Option<u32> {
@@ -1235,8 +1254,10 @@ impl Server for Host<'_> {
             .contains_key(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
     }
 
-    fn rule_changed(&mut self, id: &str, value: &str) {
-        crate::survival::rules::set_rule(id, value);
+    fn rule_changed(&mut self, id: &str, _value: &str) {
+        if let Some(i) = magnetite_command::rules::index_of(id) {
+            self.game.rule_changed(i);
+        }
     }
 
     fn world_dir(&self) -> Option<std::path::PathBuf> {
@@ -1288,10 +1309,20 @@ impl Server for Host<'_> {
     }
 
     fn clear_items(&mut self, player: i32, item: Option<&str>, max: i32) -> i32 {
-        self.game
-            .entities
-            .get_mut(player)
-            .map_or(0, |e| crate::containers::clear_items(e, item, max))
+        let Some(e) = self.game.entities.get_mut(player) else {
+            return 0;
+        };
+        let total = crate::containers::clear_items(e, item, max);
+        // Listeners may choose the result of the grid that is left.
+        if max != 0
+            && let Some(grid) = crate::containers::own_grid(e).cloned()
+            && let Some(result) = crate::plugin_events::prepare_craft(player, &grid)
+            && let Some(e) = self.game.entities.get_mut(player)
+            && let Some(grid) = crate::containers::own_grid(e)
+        {
+            grid.put(0, result);
+        }
+        total
     }
 
     fn set_slot(&mut self, player: i32, slot: &str, item: &str, count: i32) -> bool {
@@ -1353,6 +1384,48 @@ impl Server for Host<'_> {
 }
 
 impl Game {
+    /// Loads the data packs when they are not loaded.
+    pub(crate) fn load_data_packs(&mut self) {
+        if self.world.cmd.loaded {
+            return;
+        }
+        self.plugins_bring_packs();
+        self.world.cmd.loaded = true;
+        let lib = magnetite_command::function::FunctionLibrary::load_with(
+            &self.store.root,
+            self.world.cmd.pack_choice.as_ref(),
+        );
+        for e in &lib.errors {
+            tracing::warn!("{e}");
+        }
+        let extra = lib.json.get("advancement").cloned().unwrap_or_default();
+        magnetite_command::advancement::set_registry(
+            magnetite_command::advancement::Registry::vanilla_with(&extra),
+        );
+        // Advancements plugins loaded without saving them go with a reload.
+        self.host.clear_plugin_advancements();
+        magnetite_entity::set_pack_loot_tables(
+            lib.json
+                .get("loot_table")
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default(),
+        );
+        magnetite_entity::slot_source::set_pack_sources(
+            lib.json
+                .get("slot_source")
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default(),
+        );
+        self.apply_pack_data(&lib);
+        self.install_loot_sequences();
+        self.world.cmd.library = lib;
+        self.plugin_data_reload();
+        self.world.cmd.pending_load = true;
+        for (id, v) in self.world.cmd.rules.all_text() {
+            crate::survival::rules::set_rule(&id, &v);
+        }
+    }
+
     /// Runs the vanilla command state once per tick.
     pub(crate) fn command_tick(&mut self) {
         let sig = self.views.values().fold((0usize, 0u128, 0u128), |a, v| {
@@ -1368,42 +1441,7 @@ impl Game {
             .cmd
             .bossbars
             .sync_if_changed(sig, || views.values().map(|v| v.link.uuid()).collect());
-        if !self.world.cmd.loaded {
-            self.world.cmd.loaded = true;
-            let lib = magnetite_command::function::FunctionLibrary::load_with(
-                &self.store.root,
-                self.world.cmd.packs_enabled.as_deref(),
-            );
-            for e in &lib.errors {
-                tracing::warn!("{e}");
-            }
-            let extra = lib.json.get("advancement").cloned().unwrap_or_default();
-            magnetite_command::advancement::set_registry(
-                magnetite_command::advancement::Registry::vanilla_with(&extra),
-            );
-            // Advancements plugins loaded without saving them go with a reload.
-            self.host.clear_plugin_advancements();
-            magnetite_entity::set_pack_loot_tables(
-                lib.json
-                    .get("loot_table")
-                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                    .unwrap_or_default(),
-            );
-            magnetite_entity::slot_source::set_pack_sources(
-                lib.json
-                    .get("slot_source")
-                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                    .unwrap_or_default(),
-            );
-            self.apply_pack_data(&lib);
-            self.install_loot_sequences();
-            self.world.cmd.library = lib;
-            self.plugin_data_reload();
-            self.world.cmd.pending_load = true;
-            for (id, v) in self.world.cmd.rules.all_text() {
-                crate::survival::rules::set_rule(&id, &v);
-            }
-        }
+        self.load_data_packs();
         let runs = self.world.cmd.tick.runs;
         if runs {
             self.world.cmd.tick_borders();

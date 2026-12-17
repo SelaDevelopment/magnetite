@@ -8,7 +8,7 @@ use crate::gameevent::{
 };
 use crate::math::{Aabb, Vec3, mth};
 use crate::physics::BlockView;
-use magnetite_data::entity_data::{entity, warden};
+use magnetite_data::entity_data::warden;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::MetaValue;
 use uuid::Uuid;
@@ -220,8 +220,7 @@ impl<P> Entity<P> {
 
     fn set_pose(&mut self, pose: i32) {
         self.warden_brain().pose = pose;
-        self.meta
-            .set(entity::DATA_POSE.index, MetaValue::Pose(pose));
+        self.take_pose(pose);
     }
 
     /// Knockback resistance of a mob.

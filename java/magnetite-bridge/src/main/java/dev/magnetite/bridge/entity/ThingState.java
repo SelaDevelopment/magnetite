@@ -1011,8 +1011,7 @@ final class ThingState {
                 return put(id, "bite_chance", v);
             }
             case "isInOpenWater" -> {
-                // Magnetite does not track open water.
-                return true;
+                return flag(id, "open_water");
             }
             case "getHookedEntity" -> {
                 return entity(num(id, "hooked", -1));

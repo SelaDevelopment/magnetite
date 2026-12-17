@@ -1,7 +1,10 @@
 // Data pack tags and recipes after a load or reload.
 
 use crate::game::Game;
-use magnetite_command::cond::{PackTags, pack_tag_names, set_pack_tags, tag_values};
+use magnetite_command::cond::{
+    PackTags, PluginTags, has_plugin_tags, pack_tag_names, set_pack_tags, set_plugin_tags,
+    tag_values,
+};
 use magnetite_command::function::FunctionLibrary;
 use magnetite_data::network::{self, Tags};
 use magnetite_net::Link;
@@ -36,7 +39,7 @@ fn merged_tags(pack: &PackTags) -> Option<Tags> {
     let mut any = false;
     for (reg, tags) in &mut out {
         let kind = reg.strip_prefix("minecraft:").unwrap_or(reg);
-        if !pack.contains_key(kind) {
+        if !pack.contains_key(kind) && !has_plugin_tags(kind) {
             continue;
         }
         any = true;
@@ -124,6 +127,19 @@ impl Game {
             if let Some(e) = self.entities.get_mut(id) {
                 crate::containers::reload_recipe_book(e, &names);
             }
+        }
+    }
+
+    /// Puts the tags plugins filled over the data packs and tells every player.
+    pub(crate) fn use_plugin_tags(&mut self, tags: PluginTags) {
+        set_plugin_tags(tags);
+        network::set_pack_tags(merged_tags(&self.world.cmd.library.pack_tags));
+        if self.views.is_empty() {
+            return;
+        }
+        let tags = std::sync::Arc::new(magnetite_protocol::Packet::to_bytes(&tags_packet()));
+        for v in self.views.values() {
+            v.link.send_raw(tags.clone());
         }
     }
 

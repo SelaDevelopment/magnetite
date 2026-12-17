@@ -91,7 +91,7 @@ fn considers(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) ->
         return same_team(teams, me, other);
     }
     if me.kind.name == "minecraft:allay" {
-        let liked = other.is_player() && owner_id(me) == Some(other.id);
+        let liked = other.is_player() && me.liked_player() == Some(other.uuid);
         return liked || same_team(teams, me, other);
     }
     if me.kind.name == "minecraft:evoker" {

@@ -1,6 +1,5 @@
 use crate::lists::Profile;
 use crate::rules::{GameRules, RULES, Value};
-use magnetite_data::dims;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_text::Component;
 
@@ -46,13 +45,11 @@ pub fn whitelist_allows(profile: &Profile, added: bool) -> bool {
     })
 }
 
-/// Tells plugins about the new difficulty of every world.
-pub fn difficulty_change(worlds: &[String], by: Option<i32>, difficulty: i32) {
-    for world in worlds.iter().filter_map(|w| dims::id_of(w)) {
-        hooks::fire_in(i32::from(world), ids::DIFFICULTY, |p| {
-            p.int(by.unwrap_or(CONSOLE)).int(difficulty);
-        });
-    }
+/// Tells plugins about the new difficulty of the active world.
+pub fn difficulty_change(by: Option<i32>, difficulty: i32) {
+    hooks::fire(ids::DIFFICULTY, |p| {
+        p.int(by.unwrap_or(CONSOLE)).int(difficulty);
+    });
 }
 
 /// The messages to show for a line that does not parse.
@@ -189,12 +186,8 @@ mod tests {
         fake::fired();
         whitelist_toggle(true);
         assert_eq!(fired(ids::WHITELIST_TOGGLE), 1);
-        let worlds = [
-            "minecraft:overworld".to_owned(),
-            "minecraft:the_end".to_owned(),
-        ];
-        difficulty_change(&worlds, None, 2);
-        assert_eq!(fired(ids::DIFFICULTY), 2);
+        difficulty_change(None, 2);
+        assert_eq!(fired(ids::DIFFICULTY), 1);
         fake::clear_answers();
     }
 }

@@ -289,7 +289,7 @@ final class MobHooks {
 
     private static byte[] creeperPower(EventIn in) {
         Entity entity = in.entity();
-        Entity bolt = in.byId(in.i32());
+        Entity bolt = in.entity();
         if (!(entity instanceof Creeper creeper)) {
             return Hooks.NONE;
         }
@@ -382,7 +382,7 @@ final class MobHooks {
 
     private static byte[] zap(EventIn in) {
         Entity entity = in.entity();
-        Entity bolt = in.byId(in.i32());
+        Entity bolt = in.entity();
         Entity into = in.entity();
         if (entity == null || into == null || !(bolt instanceof LightningStrike strike)) {
             return Hooks.NONE;

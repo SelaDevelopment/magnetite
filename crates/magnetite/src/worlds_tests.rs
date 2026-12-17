@@ -111,6 +111,7 @@ fn pack(files: &[(&str, Value)]) -> Pack {
             .iter()
             .map(|(p, v)| ((*p).to_owned(), serde_json::to_vec(v).unwrap()))
             .collect(),
+        ..Pack::default()
     }
 }
 

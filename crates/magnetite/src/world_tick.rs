@@ -5,8 +5,7 @@ use crate::entities::TileOut;
 use crate::game::{GameEntity, Shared};
 use magnetite_block::ticking::Landing;
 use magnetite_block::{Level, Pos, behaviour};
-use magnetite_entity::FallStep;
-use magnetite_entity::Gone;
+use magnetite_entity::{Effect, FallStep, Gone};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
@@ -18,7 +17,7 @@ use std::sync::OnceLock;
 const MAX_TICKS: usize = 65536;
 
 /// Block entity kinds the container module ticks.
-const TICKING_BLOCK_ENTITIES: [&str; 21] = [
+pub(crate) const TICKING_BLOCK_ENTITIES: [&str; 21] = [
     "minecraft:mob_spawner",
     "minecraft:trial_spawner",
     "minecraft:vault",
@@ -364,8 +363,8 @@ pub(crate) fn finish_falling(
     match step {
         FallStep::Falling => {}
         FallStep::Expired { drop } => {
-            if drop && let Some(item) = block_item(state) {
-                out.blocks.items.push((at, item));
+            if drop {
+                drop_block(e, state, &mut out.effects);
             }
             e.remove(Gone::Drop, &mut out.effects);
         }
@@ -427,7 +426,6 @@ pub(crate) fn finish_falling(
                     state,
                     stuck_in_water,
                     cancel,
-                    drop_item,
                 );
                 if r == Landing::Placed
                     && let Some(data) = &block_data
@@ -442,18 +440,29 @@ pub(crate) fn finish_falling(
             let why = match landing {
                 Landing::Wait => return,
                 Landing::Placed | Landing::Gone => Gone::Despawn,
-                Landing::Broke => Gone::Drop,
+                Landing::Broke => {
+                    if drop_item && magnetite_entity::drop_rules::entity_drops() {
+                        drop_block(e, state, &mut out.effects);
+                    }
+                    Gone::Drop
+                }
             };
             e.remove(why, &mut out.effects);
         }
     }
 }
 
-fn block_item(state: u32) -> Option<ItemStack> {
+// A falling block drops its item.
+fn drop_block(e: &GameEntity, state: u32, fx: &mut Vec<Effect>) {
     let name = magnetite_block::state::name(state);
-    magnetite_data::registries::ITEM
-        .id(name)
-        .map(|id| ItemStack::new(id as i32, 1))
+    if let Some(id) = magnetite_data::registries::ITEM.id(name) {
+        let stack = ItemStack::new(id as i32, 1);
+        let rng = magnetite_entity::entity_rng();
+        e.drop_by(
+            magnetite_entity::new_item(0, e.pos, stack, None, 10, rng),
+            fx,
+        );
+    }
 }
 
 /// What a feature makes around a position.

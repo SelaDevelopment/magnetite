@@ -81,7 +81,7 @@ final class DeedHooks {
     }
 
     private static byte[] chunk(EventIn in) {
-        MagnetitePlayer player = in.player(in.i32());
+        MagnetitePlayer player = in.leaver();
         Chunk chunk = in.world.getChunkAt(in.i32(), in.i32());
         if (player != null) {
             Hooks.call(in, in.flag() ? new PlayerChunkLoadEvent(chunk, player)
@@ -98,7 +98,7 @@ final class DeedHooks {
     }
 
     private static byte[] untrack(EventIn in) {
-        MagnetitePlayer player = in.player(in.i32());
+        MagnetitePlayer player = in.leaver();
         Entity entity = in.entity();
         if (player != null && entity != null) {
             Hooks.call(in, new PlayerUntrackEntityEvent(player, entity));

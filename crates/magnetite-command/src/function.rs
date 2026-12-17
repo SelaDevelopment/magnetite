@@ -1,4 +1,4 @@
-use crate::datapack::{Pack, load_packs};
+use crate::datapack::{Pack, PackChoice, chosen, load_packs};
 use crate::lang::{text, tr};
 use crate::walk::{Walk, walk};
 use magnetite_nbt::{Compound, Tag};
@@ -324,21 +324,21 @@ impl FunctionLibrary {
     }
 
     /// Loads the enabled data packs in the given order.
-    pub fn load_with(world: &Path, enabled: Option<&[String]>) -> FunctionLibrary {
+    pub fn load_with(world: &Path, choice: Option<&PackChoice>) -> FunctionLibrary {
         crate::snbt::share_parser();
         let all = load_packs(&world.join("datapacks"));
         let available: Vec<(String, String)> = all
             .iter()
             .map(|p| (p.id.clone(), p.description.clone()))
             .collect();
-        let packs: Vec<Pack> = match enabled {
-            None => all,
-            Some(list) => list
-                .iter()
-                .filter_map(|id| all.iter().find(|p| &p.id == id).cloned())
-                .collect(),
-        };
-        let mut lib = Self::from_packs(&packs);
+        let mut lib = Self::from_packs(&chosen(&all, choice));
+        for p in all.iter().filter(|p| !p.missing.is_empty()) {
+            lib.errors.push(format!(
+                "Pack {} requires features {} that are not enabled for this world",
+                p.id,
+                p.missing.join(", ")
+            ));
+        }
         lib.available = available;
         lib
     }

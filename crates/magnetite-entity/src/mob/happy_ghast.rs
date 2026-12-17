@@ -144,7 +144,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn is_baby(&self) -> bool {
+    pub(crate) fn is_baby(&self) -> bool {
         self.mob().is_some_and(|m| m.x.age < 0)
     }
 
@@ -575,6 +575,7 @@ impl<P> Entity<P> {
         let add = super::living::input_vector(input, speed, self.yaw);
         self.vel = self.vel + add;
         let (moved, _) = self.move_self(level, self.vel, 0.0, true);
+        self.touch_events(level, 0.0, fx);
         self.movement_events(level, moved.movement, fx);
         self.fall_distance = 0.0;
         self.vel = self.vel * scale;

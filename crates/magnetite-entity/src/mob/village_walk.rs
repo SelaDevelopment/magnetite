@@ -1,6 +1,6 @@
 // Walks of zombies through villages and the doors they break.
 
-use super::goals::swing_for_attack;
+use super::goals::{reduced, swing_for_attack};
 use super::grief::{Grief, prop};
 use super::nav;
 use super::random_pos::{self, Ground};
@@ -150,9 +150,32 @@ fn path_to<P>(e: &mut Entity<P>, level: &impl Level, to: [i32; 3]) -> Vec<[i32; 
     nav::plan(e, level, random_pos::bottom_center(to)).unwrap_or_else(|| vec![here])
 }
 
+/// The wooden door a mob bumped into on its path.
+pub(crate) fn door_ahead<P>(e: &mut Entity<P>, level: &impl Level) -> Option<[i32; 3]> {
+    if !e.horizontal_collision || e.m().nav.is_done() {
+        return None;
+    }
+    let is_door = |p: [i32; 3]| nav::mob_door(level.block(p[0], p[1], p[2]));
+    let pos = e.pos;
+    let (path, next) = e.m().nav.debug_path();
+    let on_path = path
+        .iter()
+        .take(next + 2)
+        .map(|n| [n[0], n[1] + 1, n[2]])
+        .find(|d| {
+            let (x, z) = (f64::from(d[0]) - pos.x, f64::from(d[2]) - pos.z);
+            x * x + z * z <= 2.25 && is_door(*d)
+        });
+    let at = containing(pos.to_array());
+    let above = [at[0], at[1] + 1, at[2]];
+    on_path.or_else(|| is_door(above).then_some(above))
+}
+
 /// Breaks a wooden door in its way on hard difficulty.
 #[derive(Debug)]
 pub(crate) struct BreakDoor {
+    // Only breaks doors in a raid and also on normal difficulty.
+    raids: bool,
     // Upper half of the door.
     door: [i32; 3],
     time: i32,
@@ -165,11 +188,48 @@ impl BreakDoor {
     /// A goal that has not seen a door yet.
     pub(crate) fn new() -> Self {
         Self {
+            raids: false,
             door: [0; 3],
             time: 0,
             shown: -1,
             swing: 0,
         }
+    }
+
+    /// The goal of a vindicator.
+    pub(crate) fn in_raids() -> Self {
+        Self {
+            raids: true,
+            ..Self::new()
+        }
+    }
+
+    /// The Paper VanillaGoal key name of the goal.
+    pub(crate) fn paper_key(&self) -> &'static str {
+        if self.raids {
+            "vindicator_break_door"
+        } else {
+            "break_door"
+        }
+    }
+
+    /// The class name for the goal selector debug value.
+    pub(crate) fn debug_name(&self) -> &'static str {
+        if self.raids {
+            "VindicatorBreakDoorGoal"
+        } else {
+            "BreakDoorGoal"
+        }
+    }
+
+    // The difficulty lets the mob break doors.
+    fn hard_enough(&self, level: &impl Level) -> bool {
+        level.difficulty() >= if self.raids { 2 } else { 3 }
+    }
+
+    // A vindicator needs a raid that runs.
+    fn has_cause<P>(&self, e: &Entity<P>) -> bool {
+        !self.raids || e.mob().is_some_and(|m| m.x.raid.is_some_and(|r| r.active))
     }
 
     fn closed(&self, level: &impl Level) -> bool {
@@ -179,39 +239,35 @@ impl BreakDoor {
 
     /// The mob bumped into a closed door on its path.
     pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
-        if !e.horizontal_collision || e.m().nav.is_done() {
+        if !self.has_cause(e) || self.raids && e.rng.next_int(reduced(10)) != 0 {
             return false;
         }
-        let is_door = |p: [i32; 3]| nav::mob_door(level.block(p[0], p[1], p[2]));
-        let pos = e.pos;
-        let (path, next) = e.m().nav.debug_path();
-        let on_path = path
-            .iter()
-            .take(next + 2)
-            .map(|n| [n[0], n[1] + 1, n[2]])
-            .find(|d| {
-                let (x, z) = (f64::from(d[0]) - pos.x, f64::from(d[2]) - pos.z);
-                x * x + z * z <= 2.25 && is_door(*d)
-            });
-        let at = containing(pos.to_array());
-        let above = [at[0], at[1] + 1, at[2]];
-        let Some(door) = on_path.or_else(|| is_door(above).then_some(above)) else {
+        let Some(door) = door_ahead(e, level) else {
             return false;
         };
         self.door = door;
-        level.mob_griefing() && level.difficulty() == 3 && self.closed(level)
+        level.mob_griefing() && self.hard_enough(level) && self.closed(level)
     }
 
     /// Vanilla canContinueToUse.
     pub(crate) fn can_continue<P>(&self, e: &Entity<P>, level: &impl Level) -> bool {
-        self.time <= DOOR_TICKS
+        self.has_cause(e)
+            && self.time <= DOOR_TICKS
             && self.closed(level)
             && near_center(self.door, e.pos, 2.0)
-            && level.difficulty() == 3
+            && self.hard_enough(level)
     }
 
     /// Vanilla start.
-    pub(crate) fn start(&mut self) {
+    pub(crate) fn start<P>(&mut self, e: &mut Entity<P>) {
+        self.time = 0;
+        if self.raids {
+            e.m().no_action_time = 0;
+        }
+    }
+
+    /// Starts the work on the door over.
+    pub(crate) fn restart(&mut self) {
         self.time = 0;
     }
 
@@ -240,7 +296,7 @@ impl BreakDoor {
             self.cracks(e, stage, fx);
             self.shown = stage;
         }
-        if self.time == DOOR_TICKS && level.difficulty() == 3 {
+        if self.time == DOOR_TICKS && self.hard_enough(level) {
             fx.push(Effect::Game(GameOp::Grief(Grief::BreakDoor {
                 mob: e.id,
                 pos: self.door,
@@ -300,7 +356,9 @@ impl<P> Entity<P> {
     pub(crate) fn sync_weapon_goal(&mut self) {
         static BOW: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
         if self.killer_rabbit() {
-            self.m().goals.set_fierce();
+            if self.m().goals.set_fierce() {
+                self.turn_fierce();
+            }
             return;
         }
         let m = self.m();

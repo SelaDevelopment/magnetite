@@ -3,6 +3,8 @@
 mod actions;
 mod adventure;
 mod click;
+#[cfg(test)]
+mod click_tests;
 mod dig;
 mod inv;
 pub(crate) mod place;
@@ -17,7 +19,7 @@ use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
 
-pub(crate) use using::{disable_shield, in_water_or_rain, use_ticks};
+pub(crate) use using::{disable_shield, in_water_or_rain, use_ticks, vibrate};
 #[cfg(test)]
 pub(crate) use using::{hold_use, is_blocking, raise_shield};
 
@@ -159,7 +161,7 @@ pub(crate) fn plugin_use_start(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
 
 /// Stops using the item without finishing it.
 pub(crate) fn plugin_use_stop(ctx: &mut PlayerCtx<'_, '_, '_>) {
-    using::stop(ctx.player);
+    using::stop(ctx.player, &mut ctx.out.effects);
 }
 
 /// Finishes the item in use for a plugin.
@@ -215,7 +217,7 @@ fn player_action(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         kind::DROP_ALL_ITEMS => inv::drop_selected(ctx, true),
         kind::DROP_ITEM => inv::drop_selected(ctx, false),
         kind::RELEASE_USE_ITEM => using::release(ctx),
-        kind::CANCEL_USE_ITEM => using::stop(ctx.player),
+        kind::CANCEL_USE_ITEM => using::stop(ctx.player, &mut ctx.out.effects),
         kind::SWAP_ITEM_WITH_OFFHAND => inv::swap_hands(ctx),
         kind::STAB => crate::combat::stab_action(ctx),
         _ => {}

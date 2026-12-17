@@ -122,6 +122,7 @@ fn tile_workers_judge_by_their_own_world() {
         lists: &g.lists,
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,
+        lids: &g.dims.cur.lids,
         scoreboard: &g.world.cmd.scoreboard,
         host: &g.host,
         dragons: &g.dragons,

@@ -28,7 +28,7 @@ const FOX_WAIT: i32 = 600;
 /// Flag bit of a sitting panda.
 const PANDA_SITS: i8 = 8;
 /// Flag bit of a rolling panda.
-const PANDA_ROLLS: i8 = 4;
+pub(super) const PANDA_ROLLS: i8 = 4;
 /// Flag bit of a panda on its back.
 pub(super) const PANDA_LIES: i8 = 16;
 /// Gene of lazy pandas.
@@ -128,8 +128,8 @@ impl LootGoal {
                 level.tick() >= *wait
                     && !e.is_young()
                     && !e.in_water
-                    && !e.panda_sits()
-                    && e.panda_bites() == 0
+                    && e.panda_can_act()
+                    && !e.panda_sad()
                     && (!e.equipment(MAINHAND).is_empty()
                         || nearest(e, level, 6.0, panda_food).is_some())
             }
@@ -416,6 +416,12 @@ impl<P> Entity<P> {
         found
     }
 
+    // True while a panda shakes its head.
+    fn panda_sad(&self) -> bool {
+        let sad = self.meta.get(panda::UNHAPPY_COUNTER.index);
+        matches!(sad, Some(MetaValue::Int(n)) if *n > 0)
+    }
+
     // A sad panda makes a sound and calms down.
     fn panda_sulk(&mut self, fx: &mut Vec<Effect>) {
         let at = panda::UNHAPPY_COUNTER.index;
@@ -453,7 +459,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn panda_lazy(&self) -> bool {
+    pub(super) fn panda_lazy(&self) -> bool {
         matches!(
             self.meta.get(panda::MAIN_GENE_ID.index),
             Some(MetaValue::Byte(LAZY))
@@ -461,7 +467,7 @@ impl<P> Entity<P> {
     }
 
     // Ticks a panda has been eating.
-    fn panda_bites(&self) -> i32 {
+    pub(super) fn panda_bites(&self) -> i32 {
         match self.meta.get(panda::EAT_COUNTER.index) {
             Some(MetaValue::Int(n)) => *n,
             _ => 0,
@@ -473,11 +479,13 @@ impl<P> Entity<P> {
     }
 
     /// One tick of a panda that may be eating.
-    pub(super) fn panda_tick(&mut self, fx: &mut Vec<Effect>) {
+    pub(super) fn panda_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.panda_stir(level, fx);
         self.panda_sulk(fx);
         let (sits, held) = (self.panda_sits(), self.equipment(MAINHAND));
         let mut bites = self.panda_bites();
-        if bites == 0 && sits && !held.is_empty() && self.rng.next_int(80) == 1 {
+        let hungry = sits && !held.is_empty() && !self.panda_scared(level);
+        if bites == 0 && hungry && self.rng.next_int(80) == 1 {
             bites = 1;
         } else if bites > 0 && (held.is_empty() || !sits) {
             bites = 0;
@@ -507,11 +515,7 @@ impl<P> Entity<P> {
 
 // What stays of a stack after one of it was eaten.
 fn leftover(mut s: ItemStack) -> ItemStack {
-    let rest = item_info::default_component(&s, "use_remainder")
-        .and_then(|v| v.get("id"))
-        .and_then(|v| v.as_str())
-        .and_then(|n| magnetite_data::registries::ITEM.id(n))
-        .map(|id| ItemStack::new(id as i32, 1));
+    let rest = item_info::remainder(&s);
     s.count -= 1;
     if s.count > 0 {
         s

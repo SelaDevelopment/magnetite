@@ -141,7 +141,8 @@ fn push(game: &mut Game, s: &Strike, punch: f32) {
     }
     let v = Vec3::new(v.x, 0.1, v.z);
     if e.is_player() {
-        crate::survival::damage::push_player(e, v);
+        e.vel = e.vel + v;
+        e.needs_sync = true;
     } else {
         game.push_entity(s.target, v);
     }

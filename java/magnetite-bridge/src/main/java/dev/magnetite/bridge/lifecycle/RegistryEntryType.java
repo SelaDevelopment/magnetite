@@ -8,6 +8,7 @@ import io.papermc.paper.registry.event.RegistryEntryAddEvent;
 import io.papermc.paper.registry.event.type.RegistryEntryAddConfiguration;
 import io.papermc.paper.registry.event.type.RegistryEntryAddEventType;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /** The entry add event of one registry. */
 public final class RegistryEntryType<T, B extends RegistryBuilder<T>>
@@ -28,12 +29,29 @@ public final class RegistryEntryType<T, B extends RegistryBuilder<T>>
     static final class Config<T, E extends RegistryEntryAddEvent<T, ?>> extends HandlerConfig<BootstrapContext, E>
             implements RegistryEntryAddConfiguration<T> {
 
+        private @Nullable Predicate<TypedKey<T>> filter;
+
         Config(EventType<?, ?, ?> type, LifecycleEventHandler<? super E> handler) {
             super(type, handler);
         }
 
         @Override
+        LifecycleEventHandler<? super E> handler() {
+            LifecycleEventHandler<? super E> handler = super.handler();
+            Predicate<TypedKey<T>> wanted = filter;
+            if (wanted == null) {
+                return handler;
+            }
+            return event -> {
+                if (wanted.test(event.key())) {
+                    handler.run(event);
+                }
+            };
+        }
+
+        @Override
         public Config<T, E> filter(Predicate<TypedKey<T>> filter) {
+            this.filter = filter;
             return this;
         }
 

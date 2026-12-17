@@ -4,6 +4,7 @@ use crate::game::test_server::TestServer;
 use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::plugin_hooks::{fake, ids};
+use magnetite_world::ChunkPos;
 
 const BELL: [i32; 3] = [4, 70, 4];
 
@@ -31,6 +32,11 @@ fn ring(s: &mut TestServer) {
 #[test]
 fn raiders_near_a_ringing_bell_glow_unless_a_plugin_hides_them() {
     let mut s = TestServer::new("bell-raiders");
+    // No player keeps the chunk loaded.
+    s.game.run_console_capture("forceload add 0 0");
+    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    // The raiders stand on a floor near the bell.
+    s.game.run_console_capture("fill 1 69 1 14 69 14 stone");
     let seen = raider(&mut s);
     s.tick();
     ring(&mut s);

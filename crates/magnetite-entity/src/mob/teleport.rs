@@ -1,7 +1,8 @@
 // Enderman and shulker teleports with their game events.
 
+use super::shulker::STEPS;
 use crate::birth::SpawnReason;
-use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3};
 use crate::mob_hooks::{self, escape};
@@ -9,11 +10,14 @@ use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::shulker;
 use magnetite_protocol::types::MetaValue;
 
+/// Level event of the particles a shulker leaves on its way.
+const SHULKER_TRAIL: i32 = 2016;
+
 fn tag_has(state: u32, tag: &str) -> bool {
     super::control::in_block_tag(state, tag)
 }
 
-fn box_clear(level: &impl Level, b: &Aabb) -> bool {
+pub(super) fn box_clear(level: &impl Level, b: &Aabb) -> bool {
     let (x0, x1) = (b.min.x.floor() as i32, (b.max.x - 1.0e-7).floor() as i32);
     let (y0, y1) = (b.min.y.floor() as i32, (b.max.y - 1.0e-7).floor() as i32);
     let (z0, z1) = (b.min.z.floor() as i32, (b.max.z - 1.0e-7).floor() as i32);
@@ -74,14 +78,6 @@ impl<P> Entity<P> {
             let m = self.m();
             m.x.teleports = 1;
             m.x.duplicates = true;
-        }
-    }
-
-    // How far a shulker is open.
-    pub(super) fn peek(&self) -> i8 {
-        match self.meta.get(shulker::DATA_PEEK_ID.index) {
-            Some(MetaValue::Byte(b)) => *b,
-            _ => 0,
         }
     }
 
@@ -209,7 +205,7 @@ impl<P> Entity<P> {
     }
 
     // A free cell next to a solid face.
-    fn shulker_teleport(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
+    pub(super) fn shulker_teleport(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         if self.m().x.no_ai || !self.is_alive() {
             return false;
         }
@@ -233,22 +229,10 @@ impl<P> Entity<P> {
             if !box_clear(level, &cell) {
                 continue;
             }
-            let steps = [
-                [0, -1, 0],
-                [0, 1, 0],
-                [0, 0, -1],
-                [0, 0, 1],
-                [-1, 0, 0],
-                [1, 0, 0],
-            ];
-            let face = steps.iter().position(|d| {
-                let s = level.block(t[0] + d[0], t[1] + d[1], t[2] + d[2]);
-                blocks::collision_boxes(s) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
-            });
-            let Some(face) = face else {
+            let Some(face) = self.cling_side(level, t) else {
                 continue;
             };
-            let d = steps[face];
+            let d = STEPS[usize::from(face)];
             let against = level.block(t[0] + d[0], t[1] + d[1], t[2] + d[2]);
             if tag_has(against, "minecraft:shulker_does_not_teleport_to") {
                 continue;
@@ -267,10 +251,15 @@ impl<P> Entity<P> {
             self.pos = Vec3::new(t[0] + 0.5, t[1], t[2] + 0.5);
             self.needs_sync = true;
             self.game_event_at(GameEvent::Teleport, crate::gameevent::center(old), None, fx);
-            self.meta.set(
-                shulker::DATA_ATTACH_FACE_ID.index,
-                MetaValue::Direction(face as i32),
-            );
+            let now = containing(self.pos.to_array());
+            let [x, y, z] = std::array::from_fn(|i| (now[i] - old[i] + 8) & 0xff);
+            fx.push(Effect::Game(GameOp::LevelEvent {
+                event: SHULKER_TRAIL,
+                pos: old,
+                data: x << 16 | y << 8 | z,
+            }));
+            self.set_attach_face(face);
+            self.m().x.shell.cell = Some(now);
             self.meta
                 .set(shulker::DATA_PEEK_ID.index, MetaValue::Byte(0));
             self.set_target(level, None, crate::entity_events::reason::UNKNOWN);

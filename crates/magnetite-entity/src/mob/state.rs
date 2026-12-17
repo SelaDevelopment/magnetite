@@ -8,7 +8,7 @@ use crate::orb::{Award, OrbReason};
 use magnetite_data::entity_data::{ageable_mob, entity, piglin, zoglin, zombie};
 use magnetite_data::entity_facts;
 use magnetite_nbt::Tag;
-use magnetite_protocol::types::MetaValue;
+use magnetite_protocol::types::{ItemStack, MetaValue};
 
 /// Age of a newborn.
 pub const BABY_AGE: i32 = -24000;
@@ -47,6 +47,8 @@ pub struct MobState {
     pub swell_dir: i32,
     /// Creeper lit with flint and steel.
     pub ignited: bool,
+    /// Who lit the creeper.
+    pub igniter: Option<i32>,
     /// Charged creeper.
     pub powered: bool,
     /// Ticks a creeper swells before it blows.
@@ -57,6 +59,8 @@ pub struct MobState {
     pub age: i32,
     /// Ticks of love left.
     pub love: i32,
+    /// The food that put it in love.
+    pub love_food: Option<Box<ItemStack>>,
     /// Never despawns.
     pub persistent: bool,
     /// Plugin choice of burning in daylight.
@@ -87,16 +91,16 @@ pub struct MobState {
     pub villager: Option<Box<super::brain::VillagerBrain>>,
     /// The mob does not think or move on its own.
     pub no_ai: bool,
-    /// Items an allay carries for its liked player.
-    pub carry: i32,
     /// Ticks an axolotl plays dead.
     pub play_dead: i32,
     /// What a piglin or hoglin is busy with.
     pub mood: u8,
     /// Bee behaviour state.
     pub bee: Option<Box<super::bee::BeeState>>,
-    /// Point a raider walks toward while its raid runs.
-    pub raid_goal: Option<crate::math::Vec3>,
+    /// The raid a raider fights for.
+    pub raid: Option<super::raider::InRaid>,
+    /// How often an idle raider was seen outside of the village.
+    pub outside_raid: i32,
     /// A mob in the front seat leads this mob.
     pub led: bool,
     /// Leads the mob it rides.
@@ -105,8 +109,12 @@ pub struct MobState {
     pub leaderless: bool,
     /// What a piglin remembers about items.
     pub piglin: Option<Box<super::piglin::PiglinState>>,
+    /// What a piglin or hoglin holds against others.
+    pub feud: Option<Box<super::feud::Feud>>,
     /// Ticks since a fox ate or took an item.
     pub eaten: i32,
+    /// How deep a fox crouches.
+    pub crouch: f32,
     /// Worn and held items.
     pub equip: super::equip::Equipment,
     /// State of a wither.
@@ -169,6 +177,20 @@ pub struct MobState {
     pub lock_show: i32,
     /// A shulker that a bullet hit may make another one.
     pub duplicates: bool,
+    /// The shell of a shulker.
+    pub shell: super::shulker::Shell,
+    /// A roll of a panda.
+    pub panda: Option<Box<super::panda::PandaState>>,
+    /// Caravan of a llama or school of a fish.
+    pub links: Option<Box<super::herd::Links>>,
+    /// Strokes of a squid.
+    pub squid: Option<Box<super::squid::SquidState>>,
+    /// Flies through the air on a leap.
+    pub leaps: bool,
+    /// Hops of a rabbit.
+    pub hops: Option<Box<super::rabbit::Hops>>,
+    /// Age from which a polar bear roars again.
+    pub roars_at: u32,
 }
 
 impl MobState {
@@ -183,10 +205,12 @@ impl MobState {
             ignited: false,
             powered: false,
             max_swell: 30,
+            igniter: None,
             blast_radius: 3,
             age: 0,
             love: 0,
-            persistent: false,
+            love_food: None,
+            persistent: name == "elder_guardian",
             sun_sensitive: None,
             anger: super::anger::state_for(name),
             size: 1,
@@ -201,16 +225,18 @@ impl MobState {
             trading: None,
             villager: None,
             no_ai: false,
-            carry: 0,
             play_dead: 0,
             mood: 0,
             bee: None,
-            raid_goal: None,
+            raid: None,
+            outside_raid: 0,
             led: false,
             leads: false,
             leaderless: false,
             piglin: (name == "piglin").then(Box::default),
+            feud: super::feud::state_for(name),
             eaten: 0,
+            crouch: 0.0,
             equip: super::equip::Equipment::of(name),
             boss: None,
             dragon: None,
@@ -242,6 +268,13 @@ impl MobState {
             charge: None,
             lock_show: 0,
             duplicates: false,
+            shell: Default::default(),
+            panda: None,
+            links: None,
+            squid: None,
+            leaps: false,
+            hops: None,
+            roars_at: 0,
         }
     }
 }
@@ -476,6 +509,23 @@ impl<P> Entity<P> {
     }
 
     // Snow golem trail and the darkness pulse of the warden.
+    // Leaves snow in the four spots around the feet of a golem.
+    fn snow_trail(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let floor = crate::math::mth::floor;
+        let y = floor(self.pos.y);
+        let mut last = None;
+        for i in 0..4 {
+            let x = floor(self.pos.x + f64::from(i % 2 * 2 - 1) * 0.25);
+            let z = floor(self.pos.z + f64::from(i / 2 * 2 - 1) * 0.25);
+            let empty = |y: i32| magnetite_data::blocks::is_air_state(level.block(x, y, z));
+            if last != Some([x, z]) && empty(y) && !empty(y - 1) {
+                let by = self.id;
+                fx.push(Effect::Game(GameOp::PlaceSnow { pos: [x, y, z], by }));
+            }
+            last = Some([x, z]);
+        }
+    }
+
     fn tick_special(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
@@ -494,18 +544,14 @@ impl<P> Entity<P> {
                 self.tick_horse(level, fx);
             }
             "pig" | "strider" => self.tick_boost(level.tick()),
+            "cod" | "salmon" | "tropical_fish" => self.tick_school(level),
             "sulfur_cube" => self.sulfur_tick(level, fx),
             "nautilus" | "zombie_nautilus" => self.tick_nautilus(level, fx),
             "wandering_trader" => self.tick_trader(level, fx),
             "villager" => self.tick_villager(level),
-            "snow_golem" if self.age.is_multiple_of(4) && self.on_ground => {
-                let p = [
-                    crate::math::mth::floor(self.pos.x),
-                    crate::math::mth::floor(self.pos.y),
-                    crate::math::mth::floor(self.pos.z),
-                ];
-                fx.push(Effect::Game(GameOp::PlaceSnow(p)));
-            }
+            "snow_golem" => self.snow_trail(level, fx),
+            // A mob without its mind curses nobody.
+            "elder_guardian" | "warden" if self.m().x.no_ai => {}
             "elder_guardian" if (self.age as i64 + i64::from(self.id)) % 1200 == 0 => {
                 fx.push(Effect::Game(GameOp::ElderCurse { mob: self.id }));
             }
@@ -635,7 +681,7 @@ impl<P> Entity<P> {
         if self.burns_in_daylight() {
             self.burn_undead(level, fx);
         }
-        if self.in_lava && !self.kind.fire_immune {
+        if self.in_lava && !self.fireproof() {
             let at = self.lava_contact(level);
             // Only a mob that does not burn yet asks plugins.
             if self.m().x.fire_ticks <= 0 {
@@ -648,7 +694,7 @@ impl<P> Entity<P> {
         }
         let fire = self.m().x.fire_ticks;
         if fire > 0 {
-            if self.in_water || self.kind.fire_immune {
+            if self.in_water || self.fireproof() {
                 self.extinguish();
                 return;
             }
@@ -691,7 +737,7 @@ impl<P> Entity<P> {
         let wear = self.rng.next_int(2);
         let mut rng = Rng::new(self.rng.next_long() as u64);
         if crate::enchant_fx::wear_of(self, &mut blocker, wear, &mut rng) {
-            self.set_equipment(slot, magnetite_protocol::types::ItemStack::empty());
+            self.leave_equipment(slot, magnetite_protocol::types::ItemStack::empty());
             let event = if slot == super::equip::BODY { 65 } else { 49 };
             self.broadcast_event(event, fx);
         } else if wear > 0 {
@@ -724,7 +770,7 @@ impl<P> Entity<P> {
 
     /// Sets the mob on fire for ticks scaled by its burning time.
     pub fn ignite(&mut self, ticks: i32) {
-        if self.kind.fire_immune {
+        if self.fireproof() {
             return;
         }
         let burn = self.mob_attribute("burning_time").map_or(1.0, |(_, v)| v);
@@ -733,6 +779,8 @@ impl<P> Entity<P> {
         if m.x.fire_ticks < ticks {
             m.x.fire_ticks = ticks;
         }
+        self.thaw();
+        let m = self.m();
         if m.x.fire_ticks > 0 {
             let shown = self.fire_shown(true);
             self.set_shared_flag(0, shown);
@@ -778,6 +826,13 @@ impl DamageSource {
     }
 }
 
+impl MobState {
+    /// True for a mob that flies or swims straight to a point.
+    pub(crate) fn steers(&self) -> bool {
+        matches!(self.fly_mode, 1 | 2)
+    }
+}
+
 /// Starts the cooldown after breeding and ends the love state.
 pub fn finish_breeding<P>(e: &mut Entity<P>) {
     e.apply_age(BREED_COOLDOWN);
@@ -803,6 +858,7 @@ impl<P> Entity<P> {
     pub(crate) fn fly_move(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         let mode = self.m().x.fly_mode;
         let alive = self.is_alive();
+        self.flop(fx);
         let max = (self.kind.attribute("flying_speed").unwrap_or(0.05))
             .max(self.m().movement_speed())
             * 1.2
@@ -819,7 +875,7 @@ impl<P> Entity<P> {
         let in_fluid = self.in_water;
         if mode == 2 && !in_fluid {
             // Water mobs fall and flop out of the water.
-            self.vel.y -= 0.08;
+            self.vel.y -= self.gravity();
             self.vel = self.vel.multiply(0.9, 0.98, 0.9);
         } else if mode == 2 {
             self.vel = self.vel * 0.9;
@@ -917,10 +973,13 @@ impl<P> Entity<P> {
         let m = self.m();
         let sulfur = m.x.name == "sulfur_cube";
         m.x.size = size;
-        m.max_health = if sulfur { 4 * size } else { size * size } as f32;
+        let health = if sulfur { 4 * size } else { size * size };
+        let attack = if sulfur { 0 } else { size };
+        self.set_own_value("max_health", f64::from(health));
+        self.set_own_value("movement_speed", 0.2 + 0.1 * f64::from(size));
+        self.set_own_value("attack_damage", f64::from(attack));
+        let m = self.m();
         m.health = m.max_health;
-        m.set_cube_speed(0.2 + 0.1 * size as f64);
-        m.x.attack = if sulfur { 0.0 } else { size as f32 };
         let h = m.health;
         self.meta.set(
             magnetite_data::entity_data::abstract_cube_mob::ID_SIZE.index,
@@ -964,6 +1023,17 @@ impl<P> Entity<P> {
         if on {
             self.set_health(health as f32);
         }
+    }
+
+    /// Shows a pet sitting without an order to sit.
+    pub(super) fn sit_pose(&mut self, on: bool) {
+        self.set_tamable_flag(1, on);
+    }
+
+    /// True for a pet that shows its sitting pose.
+    pub fn is_sitting(&self) -> bool {
+        let slot = magnetite_data::entity_data::tamable_animal::DATA_FLAGS_ID.index;
+        matches!(self.meta.get(slot), Some(MetaValue::Byte(b)) if b & 1 != 0)
     }
 
     /// Sets a bit of the tamable animal flags.

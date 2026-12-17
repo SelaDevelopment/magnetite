@@ -136,6 +136,7 @@ impl<P> Entity<P> {
 
     /// Forgets a player that died when the one it is angry at is that player.
     pub fn forgive(&mut self, player: Uuid) {
+        self.bury_feud(player);
         if self
             .anger()
             .is_some_and(|a| a.at.is_some_and(|g| g.uuid == player))

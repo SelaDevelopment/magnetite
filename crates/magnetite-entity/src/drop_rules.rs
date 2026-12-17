@@ -44,7 +44,8 @@ pub fn set_mob_griefing(on: bool) {
     rules().mob_griefing.store(on, Relaxed);
 }
 
-pub(crate) fn entity_drops() -> bool {
+/// True when entities drop what they are made of.
+pub fn entity_drops() -> bool {
     rules().entity_drops.load(Relaxed)
 }
 

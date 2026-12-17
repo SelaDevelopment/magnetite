@@ -79,6 +79,12 @@ public final class LevelCalls {
     static final int S_WEATHER = 6;
     /** Sets one weather timer. */
     static final int S_SET_WEATHER_TIME = 7;
+    /** Counts the block entities of the loaded chunks. */
+    static final int S_TILES = 8;
+    /** Reads whether the automatic save covers a world. */
+    static final int S_AUTOSAVE = 9;
+    /** Takes a world into the automatic save or out of it. */
+    static final int S_SET_AUTOSAVE = 10;
 
     /** Tells whether a chunk is forced. */
     static final int C_FORCED = 0;
@@ -110,6 +116,8 @@ public final class LevelCalls {
     static final int C_SET_VALUES = 13;
     /** Tells whether a chunk was generated. */
     static final int C_GENERATED = 14;
+    /** Sends a chunk again to the players who see it. */
+    static final int C_RESEND = 15;
 
     /** Structures by name or tag. */
     static final int L_STRUCTURES = 0;

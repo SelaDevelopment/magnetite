@@ -676,7 +676,7 @@ final class PlayerActionEvents {
         }
         PlayerRecipeDiscoverEvent event = new PlayerRecipeDiscoverEvent(p, key, notify);
         env.call(event);
-        int bits = (event.isCancelled() ? CANCELLED : 0) | (notify && !event.shouldShowNotification() ? CHANGED : 0);
+        int bits = (event.isCancelled() ? CANCELLED : 0) | (notify != event.shouldShowNotification() ? CHANGED : 0);
         return bits == 0 ? NONE : new byte[] {(byte) bits};
     }
 

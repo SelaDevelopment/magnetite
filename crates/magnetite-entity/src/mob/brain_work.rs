@@ -6,6 +6,7 @@ use super::brain_hero::{GIFT_IDLE, GIFT_MEET, GIFT_WORK};
 use super::brain_show::{SHOW_IDLE, SHOW_MEET, SHOW_WORK};
 use super::nav;
 use crate::entity::{Effect, Entity, GameOp, Level};
+use crate::entity_events::{Who, change_block};
 use crate::math::Vec3;
 use crate::sight::level_draw_or;
 use magnetite_protocol::types::ItemStack;
@@ -464,7 +465,7 @@ impl<P> Entity<P> {
         if !left.is_empty() {
             let at = self.pos + Vec3::new(0.0, 0.5, 0.0);
             let it = crate::item::new_item(0, at, left, None, 10, crate::entity::entity_rng());
-            fx.push(Effect::Spawn(Box::new(it)));
+            self.drop_by(it, fx);
         }
     }
 
@@ -488,7 +489,8 @@ impl<P> Entity<P> {
         };
         let original = state;
         let mut start = state;
-        if level_of(state) == 8 {
+        let emptied = with_level(state, 0);
+        if level_of(state) == 8 && !change_block(Who::of(self), pos, emptied) {
             let off = Vec3::new(
                 (self.rng.next_float() as f64 - 0.5) * 0.7,
                 0.0,
@@ -523,7 +525,7 @@ impl<P> Entity<P> {
                     packet,
                 });
             }
-            start = with_level(state, 0);
+            start = emptied;
         }
         let compostable = [item_id("wheat_seeds"), item_id("beetroot_seeds")];
         let mut seen = [0; 2];
@@ -555,16 +557,22 @@ impl<P> Entity<P> {
                 let mut one = b.inventory[i].clone();
                 one.count = 1;
                 let asked = crate::entity_hooks::compost(pos, &one, i32::from(add), Some(self.id));
-                let Some(levels) = asked else {
+                let next = asked.map(|n| {
+                    if n > 0 {
+                        with_level(cur, (l + n).min(7))
+                    } else {
+                        cur
+                    }
+                });
+                let Some(next) = next.filter(|&s| s == cur || !change_block(Who::of(self), pos, s))
+                else {
                     continue;
                 };
                 b.inventory[i].count -= 1;
                 if b.inventory[i].count <= 0 {
                     b.inventory[i] = ItemStack::empty();
                 }
-                if levels > 0 {
-                    cur = with_level(cur, (l + levels).min(7));
-                }
+                cur = next;
                 if level_of(cur) == 7 {
                     break 'slots;
                 }

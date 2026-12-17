@@ -1,7 +1,7 @@
 // Filled maps, saved map data, color updates, decorations and update packets.
 
+use crate::atlas::{Atlas, Known};
 use crate::game::{Game, GameEntity};
-use crate::locating::{Search, Verdict};
 use magnetite_data::registries as reg;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{MapColorPatch, MapDecoration, MapItemData};
@@ -562,6 +562,20 @@ impl MapData {
         }
     }
 
+    /// Number of frames that show this map and of their markers.
+    #[cfg(test)]
+    pub(crate) fn framed(&self) -> (usize, usize) {
+        let marks = self.decos.iter().filter(|(k, _)| k.starts_with("frame-"));
+        (self.frames.len(), marks.count())
+    }
+
+    /// Forgets an item frame that no longer shows this map.
+    pub(crate) fn unframe(&mut self, entity: i32, pos: [i32; 3]) {
+        self.remove_deco(&frame_key(entity));
+        self.frames.retain(|f| f.pos != pos);
+        self.dirty = true;
+    }
+
     // Markers the map item carries.
     fn add_statics(&mut self, statics: &[(String, i32, f64, f64, f32)], time: u64) {
         for (key, kind, x, z, rot) in statics {
@@ -758,6 +772,9 @@ impl MapData {
     }
 }
 
+/// File with the structures that maps and searches already led to.
+const KNOWN_FILE: &str = "data/magnetite_known_structures.dat";
+
 /// Every map of a world.
 pub(crate) struct MapStore {
     root: PathBuf,
@@ -767,7 +784,10 @@ pub(crate) struct MapStore {
     time: u64,
     /// Maps that plugins do not know yet.
     unseen: Vec<i32>,
-    locator: Option<Locator>,
+    /// Where the structures of each world come from.
+    pub atlas: HashMap<u8, Atlas>,
+    /// Structures that maps and searches already led to.
+    pub known: Known,
     water: Option<WaterAt>,
 }
 
@@ -797,18 +817,10 @@ pub(crate) fn watery_biomes() -> HashSet<String> {
     out
 }
 
-/// Finds the nearest structure start.
-pub(crate) type Locator = Arc<dyn Fn(&Search) -> Option<(i32, i32)> + Send + Sync>;
-
 impl MapStore {
     /// Sets how biomes are sampled for the preview of explorer maps.
     pub fn set_water(&mut self, w: WaterAt) {
         self.water = Some(w);
-    }
-
-    /// Sets the structure locator that exploration maps use.
-    pub fn set_locator(&mut self, l: Locator) {
-        self.locator = Some(l);
     }
 
     pub fn new(root: PathBuf) -> Self {
@@ -816,6 +828,9 @@ impl MapStore {
             .and_then(|c| c.get("data").and_then(Tag::as_compound).cloned())
             .and_then(|d| d.get("map").and_then(Tag::as_i64))
             .map_or(-1, |v| v as i32);
+        let known = crate::storage::read_file(&root.join(KNOWN_FILE))
+            .and_then(|c| Some(Known::read(c.get("data")?.as_compound()?)))
+            .unwrap_or_default();
         Self {
             root,
             maps: HashMap::new(),
@@ -823,7 +838,8 @@ impl MapStore {
             index_dirty: false,
             unseen: Vec::new(),
             time: 0,
-            locator: None,
+            atlas: HashMap::new(),
+            known,
             water: None,
         }
     }
@@ -888,6 +904,9 @@ impl MapStore {
             let mut d = Compound::new();
             d.insert("map".into(), Tag::Int(self.last_id));
             out.push((self.root.join("data/minecraft/maps/last_id.dat"), wrap(d)));
+        }
+        if let Some(d) = self.known.take_save() {
+            out.push((self.root.join(KNOWN_FILE), wrap(d)));
         }
         out
     }
@@ -964,70 +983,46 @@ pub(crate) fn post_process_menu(
     }
 }
 
-// Structures named by a structure or a hash tag.
-fn structures_of(dest: &str) -> Vec<String> {
-    // A plugin asks for every structure of a type as a list joined by commas.
-    if dest.contains(',') {
-        return dest.split(',').flat_map(structures_of).collect();
-    }
-    let Some(tag) = dest.strip_prefix('#') else {
-        return vec![dest.to_owned()];
-    };
-    let tag = tag.strip_prefix("minecraft:").unwrap_or(tag);
-    let Some(j) = magnetite_data::files::data_json(&format!("tags/worldgen/structure/{tag}.json"))
-    else {
-        return Vec::new();
-    };
-    j["values"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str())
-        .flat_map(structures_of)
-        .collect()
-}
-
-/// Turns an exploration marker into a map of the nearest structure.
+/// Turns a marker of an older save into a map of the nearest structure.
 pub(crate) fn resolve_exploration(maps: &Maps, s: &mut ItemStack, at: [f64; 2]) {
     let Some(ex) = magnetite_entity::explore::read(s) else {
         return;
     };
     magnetite_entity::explore::clear(s);
-    let Some(loc) = maps.lock().locator.clone() else {
+    let (dim, at) = (crate::dimension::OVERWORLD, [at[0], 0.0, at[1]]);
+    if !crate::atlas::draw_in(maps, dim, &ex, s, at) {
         *s = ItemStack::empty();
-        return;
-    };
-    let search = Search {
-        names: structures_of(&ex.destination),
-        origin: [at[0].floor() as i32, 0, at[1].floor() as i32],
-        radius: ex.radius,
-        unexplored: true,
-    };
-    let best = match search.ask() {
-        Verdict::Refused => None,
-        Verdict::Found(p, _) => Some((p[0], p[2])),
-        Verdict::Run(s) => loc(&s),
-    };
-    let Some((x, z)) = best else {
-        *s = ItemStack::empty();
-        return;
-    };
+    }
+}
+
+/// Makes a stack a map around a place with a marker on it.
+pub(crate) fn point_at(
+    maps: &Maps,
+    s: &mut ItemStack,
+    dim: u8,
+    [x, z]: [i32; 2],
+    zoom: i32,
+    decoration: String,
+) {
     let mut store = maps.lock();
     let id = store.add(MapData::fresh(
         f64::from(x),
         f64::from(z),
-        ex.zoom.clamp(0, 4) as u8,
+        zoom.clamp(0, 4) as u8,
         true,
         true,
-        "minecraft:overworld",
+        crate::dimension::name(dim),
     ));
-    if let (Some(w), Some(m)) = (store.water.clone(), store.get(id)) {
+    // Other worlds have no biome that draws as water.
+    if dim == crate::dimension::OVERWORLD
+        && let (Some(w), Some(m)) = (store.water.clone(), store.get(id))
+    {
         m.render_biome_preview(&*w);
     }
     drop(store);
     magnetite_inventory::stack::set_component(s, "map_id", ComponentValue::VarInt(id));
     let mut entry = Compound::new();
-    entry.insert("type".into(), Tag::String(ex.decoration));
+    entry.insert("type".into(), Tag::String(decoration));
     entry.insert("x".into(), Tag::Double(f64::from(x)));
     entry.insert("z".into(), Tag::Double(f64::from(z)));
     entry.insert("rotation".into(), Tag::Float(180.0));
@@ -1377,35 +1372,6 @@ fn dir_2d(dir: u8) -> i32 {
     }
 }
 
-// Resolves exploration markers that reached an inventory by other ways than a menu click.
-fn resolve_inventories(game: &mut Game) {
-    let ids: Vec<i32> = game.views.keys().copied().collect();
-    for id in ids {
-        let Some(e) = game.entities.get_mut(id) else {
-            continue;
-        };
-        let at = [e.pos.x, e.pos.z];
-        let Some(p) = e.player_mut() else { continue };
-        let maps = p.maps.clone();
-        for slot in 0..p.inventory.slots.len() {
-            if p.inventory.slots[slot].is_empty()
-                || magnetite_entity::explore::read(&p.inventory.slots[slot]).is_none()
-            {
-                continue;
-            }
-            let mut s = p.inventory.slots[slot].clone();
-            resolve_exploration(&maps, &mut s, at);
-            p.host.inventory.lock()[slot] = s.clone();
-            p.link
-                .send(&magnetite_protocol::packets::play::SetPlayerInventory {
-                    slot: slot as i32,
-                    item: s.clone(),
-                });
-            p.inventory.slots[slot] = s;
-        }
-    }
-}
-
 /// Tells plugins about maps that were made or loaded. The store must be free.
 pub(crate) fn announce(maps: &Maps) {
     let unseen = std::mem::take(&mut maps.lock().unseen);
@@ -1418,9 +1384,6 @@ pub(crate) fn announce(maps: &Maps) {
 pub(crate) fn tick(game: &mut Game) {
     announce(&game.maps);
     let time = game.tick;
-    if time.is_multiple_of(10) {
-        resolve_inventories(game);
-    }
     if time.is_multiple_of(600) {
         game.save_maps();
     }
@@ -1502,9 +1465,6 @@ impl Game {
     /// Queues every changed map for writing.
     pub(crate) fn save_maps(&mut self) {
         for (path, tag) in self.raids.take_saves() {
-            self.store.files.write(path, tag, false);
-        }
-        if let Some((path, tag)) = self.spawners.trader.take_save(&self.store.root) {
             self.store.files.write(path, tag, false);
         }
         let saves = self.maps.lock().take_saves();

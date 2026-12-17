@@ -26,6 +26,7 @@ use magnetite_protocol::types::{GameProfile, KnownPack, Raw, VarInt};
 use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
 use magnetite_text::Component;
 use rand::Rng;
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -253,10 +254,14 @@ struct Back {
     done: Configured,
 }
 
+// Most plugin channels one client lists.
+const MAX_CHANNELS: usize = 128;
+
 /// What configuration settled.
 struct Configured {
     info: ClientInformation,
     brand: String,
+    channels: BTreeSet<String>,
     latency: i32,
     place: Option<Place>,
 }
@@ -268,6 +273,19 @@ impl Configured {
             caller: joined.caller.clone(),
             info: self.info.clone(),
             brand: self.brand.clone(),
+            channels: self.channels.clone(),
+        }
+    }
+
+    // Notes the channels a client lists.
+    fn listen(&mut self, data: &[u8], on: bool) {
+        let names = data.split(|&b| b == 0).filter(|n| !n.is_empty());
+        for name in names.filter_map(|n| std::str::from_utf8(n).ok()) {
+            if !on {
+                self.channels.remove(name);
+            } else if self.channels.len() < MAX_CHANNELS {
+                self.channels.insert(name.to_owned());
+            }
         }
     }
 }
@@ -337,6 +355,19 @@ fn decoder_text(msg: &dyn std::fmt::Display) -> String {
 
 fn decoder_error(msg: &str) -> anyhow::Error {
     fault(&decoder_text(&msg))
+}
+
+// What a failed connection counts as.
+fn quit_kind(e: &anyhow::Error) -> u8 {
+    use std::io::ErrorKind;
+    match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+        Some(ErrorKind::TimedOut) => Link::QUIT_TIMED_OUT,
+        Some(ErrorKind::InvalidData | ErrorKind::ConnectionReset) => Link::QUIT_ERROR,
+        // A client that closed the connection simply left.
+        Some(_) => Link::QUIT_DISCONNECTED,
+        None if e.downcast_ref::<Kick>().is_some_and(|k| !k.fault) => Link::QUIT_KICKED,
+        None => Link::QUIT_ERROR,
+    }
 }
 
 // The reason a failed connection is told.
@@ -595,6 +626,7 @@ async fn login_phase(
     if !valid_name(&hello.name) {
         return Err(illegal_state("Invalid characters in username"));
     }
+    let claimed = (hello.name.clone(), hello.uuid);
     let forwarded = match (net.config.proxy.mode, visitor.forwarding) {
         (ProxyMode::Velocity, _) => Some(velocity_login(net, r, w, rate).await?),
         (_, Forwarding::Plugin(shaken)) if !net.authenticate => {
@@ -702,6 +734,7 @@ async fn login_phase(
     let mut caller = Caller {
         id: talk.id,
         profile,
+        claimed,
         addr,
         socket: visitor.socket,
         haproxy: visitor.haproxy,
@@ -1118,6 +1151,7 @@ async fn configuration(
     let done = Configured {
         info: default_info(),
         brand: String::new(),
+        channels: BTreeSet::new(),
         latency: 0,
         place: None,
     };
@@ -1248,6 +1282,8 @@ async fn settle(
                 click.id,
                 click.payload.0
             );
+            let (id, payload) = (click.id, click.payload.0);
+            talk.answer(net, Answer::Click { id, payload }).await;
             continue;
         }
         match config::Inbound::decode(id, &body)? {
@@ -1258,8 +1294,11 @@ async fn settle(
                         "Payload may not be larger than {MAX_PAYLOAD} bytes"
                     )));
                 }
-                if p.channel == "minecraft:brand" {
-                    done.brand = read_brand(&p.data);
+                match p.channel.as_str() {
+                    "minecraft:brand" => done.brand = read_brand(&p.data),
+                    "minecraft:register" => done.listen(&p.data, true),
+                    "minecraft:unregister" => done.listen(&p.data, false),
+                    _ => {}
                 }
             }
             config::Inbound::SelectKnownPacks(p) => {
@@ -1421,6 +1460,7 @@ async fn play_phase(
     let Configured {
         info,
         brand,
+        channels: _,
         latency,
         place,
     } = done;
@@ -1434,6 +1474,7 @@ async fn play_phase(
         chat.set_forwarded_key(key);
     }
     let link = Arc::new(Link {
+        connection: caller.id,
         profile: caller.profile,
         inbound: Default::default(),
         out: tx,
@@ -1712,6 +1753,7 @@ async fn play_phase(
         let done = Configured {
             info: settings,
             brand: link.brand.lock().clone(),
+            channels: BTreeSet::new(),
             latency: link.latency.load(Ordering::Relaxed),
             place: None,
         };
@@ -1727,18 +1769,12 @@ async fn play_phase(
     }
     let mut kicked = link.is_closed();
     if let Err(e) = &result {
-        use std::io::ErrorKind;
-        let io = e.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
-        // A client that closed the connection simply left.
-        let kind = match io {
-            Some(ErrorKind::TimedOut) => Link::QUIT_TIMED_OUT,
-            Some(k) if k != ErrorKind::InvalidData => Link::QUIT_DISCONNECTED,
-            _ if e.downcast_ref::<Kick>().is_some_and(|k| !k.fault) => Link::QUIT_KICKED,
-            _ => Link::QUIT_ERROR,
-        };
-        let _ = link
-            .quit_reason
-            .compare_exchange(0, kind, Ordering::Relaxed, Ordering::Relaxed);
+        let _ = link.quit_reason.compare_exchange(
+            0,
+            quit_kind(e),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        );
         if !kicked && let Some(reason) = fault_reason(e) {
             let bytes = play::DisconnectPlay { reason }.to_bytes();
             kicked = link.out.send(Out::Close(Arc::new(bytes))).is_ok();
@@ -2170,6 +2206,17 @@ mod tests {
     fn clean_payloads() -> &'static Payloads {
         static CLEAN: OnceLock<Payloads> = OnceLock::new();
         CLEAN.get_or_init(registry_payloads)
+    }
+
+    #[test]
+    fn a_reset_connection_is_an_error_and_a_closed_one_is_not() {
+        use std::io::ErrorKind::{ConnectionReset, InvalidData, TimedOut, UnexpectedEof};
+        let of = |k| quit_kind(&std::io::Error::from(k).into());
+        assert_eq!(of(UnexpectedEof), Link::QUIT_DISCONNECTED);
+        assert_eq!(of(ConnectionReset), Link::QUIT_ERROR);
+        assert_eq!(of(InvalidData), Link::QUIT_ERROR);
+        assert_eq!(of(TimedOut), Link::QUIT_TIMED_OUT);
+        assert_eq!(quit_kind(&decoder_error("x")), Link::QUIT_ERROR);
     }
 
     #[test]
@@ -2622,6 +2669,24 @@ mod tests {
             required,
             prompt: Some(Component::text("Please")),
         }
+    }
+
+    #[test]
+    fn clients_list_the_channels_they_hear() {
+        let mut done = Configured {
+            info: default_info(),
+            brand: String::new(),
+            channels: BTreeSet::new(),
+            latency: 0,
+            place: None,
+        };
+        done.listen(b"shop:main\0shop:other\0", true);
+        done.listen(b"shop:other", false);
+        assert!(done.channels.iter().eq(["shop:main"]));
+        for i in 0..2 * MAX_CHANNELS {
+            done.listen(format!("a:{i}").as_bytes(), true);
+        }
+        assert_eq!(done.channels.len(), MAX_CHANNELS);
     }
 
     #[tokio::test]

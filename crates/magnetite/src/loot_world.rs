@@ -3,13 +3,16 @@
 use crate::blocks::WorldInfo;
 use crate::environment::{Moment, check_holds};
 use crate::game::{Game, Shared};
+use crate::host::GameHost;
+use crate::maps::Maps;
 use crate::spawning::original::chunk_biome;
 use crate::world_access;
 use magnetite_entity::Vec3;
 use magnetite_lattice::{LeaseChunks, TileLease};
 use magnetite_world::ChunkPos;
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
 /// The world clock with the rain and thunder levels.
 #[derive(Clone, Copy, Default)]
@@ -36,22 +39,39 @@ struct Tile {
     dim: u8,
     sky: Sky,
     chunks: LeaseChunks<'static>,
+    host: &'static GameHost,
 }
 
 thread_local! {
     static TILE: Cell<Option<Tile>> = const { Cell::new(None) };
     // The sky as the Server thread last saw it.
     static SKY: Cell<Sky> = const { Cell::new(Sky { ticks: 0, rain: 0.0, thunder: 0.0 }) };
+    // The maps of the game this thread ticks.
+    static MAPS: RefCell<Option<Maps>> = const { RefCell::new(None) };
 }
 
 /// Lets rolls without a world of their own reach the one this thread works in.
 pub(crate) fn install() {
     magnetite_entity::loot::set_attribute_check(check_here);
+    magnetite_entity::explore::set_drawer(crate::atlas::draw);
 }
 
 /// Remembers the sky for rolls on this thread outside the main window.
-pub(crate) fn note(sky: Sky) {
+pub(crate) fn note(sky: Sky, maps: &Maps) {
     SKY.set(sky);
+    MAPS.with_borrow_mut(|m| {
+        if !m.as_ref().is_some_and(|m| Arc::ptr_eq(m, maps)) {
+            *m = Some(maps.clone());
+        }
+    });
+}
+
+/// The world and the maps of a roll on this thread.
+pub(crate) fn here() -> Option<(u8, Maps)> {
+    match TILE.get() {
+        Some(t) => Some((t.dim, t.host.maps.get()?.clone())),
+        None => Some((world_access::active(), MAPS.with_borrow(Clone::clone)?)),
+    }
 }
 
 /// Keeps the tile of a worker known.
@@ -67,10 +87,13 @@ impl Drop for TileGuard {
 pub(crate) fn enter(shared: &Shared<'_>, lease: &TileLease<'_>) -> TileGuard {
     // Safe because the guard drops before the stage gives the lease back.
     let chunks: LeaseChunks<'static> = unsafe { std::mem::transmute(lease.view()) };
+    // Safe for the same reason.
+    let host: &'static GameHost = unsafe { &*std::ptr::from_ref(shared.host) };
     TileGuard(TILE.replace(Some(Tile {
         dim: shared.world.dim,
         sky: sky_of(&shared.world),
         chunks,
+        host,
     })))
 }
 

@@ -188,17 +188,20 @@ public class MagnetiteInventoryView implements InventoryView {
         if (slot < 0) {
             return InventoryType.SlotType.OUTSIDE;
         }
-        InventoryType type = top.getType();
+        InventoryType type = getType();
         if (slot < top.getSize()) {
             return ownSlot(type, slot);
         }
-        if (type == InventoryType.CRAFTING) {
-            if (slot < 9) {
-                return InventoryType.SlotType.ARMOR;
-            }
-            return slot > 35 ? InventoryType.SlotType.QUICKBAR : InventoryType.SlotType.CONTAINER;
+        if (type == InventoryType.CRAFTING && slot < 9) {
+            return InventoryType.SlotType.ARMOR;
         }
-        return slot - top.getSize() >= 27 ? InventoryType.SlotType.QUICKBAR : InventoryType.SlotType.CONTAINER;
+        if (type == InventoryType.CRAFTER && slot == 45) {
+            return InventoryType.SlotType.RESULT;
+        }
+        // The armor and off hand slots of the player count below most menus.
+        int hotbar = type == InventoryType.CRAFTING || type == InventoryType.CRAFTER ? 36
+                : top.getSize() + getBottomInventory().getSize() - 14;
+        return slot >= hotbar ? InventoryType.SlotType.QUICKBAR : InventoryType.SlotType.CONTAINER;
     }
 
     // What a slot of the top part is for.
@@ -207,7 +210,7 @@ public class MagnetiteInventoryView implements InventoryView {
             case WORKBENCH, CRAFTING -> 0;
             case STONECUTTER -> 1;
             case FURNACE, BLAST_FURNACE, SMOKER, ANVIL, CARTOGRAPHY, GRINDSTONE, MERCHANT -> 2;
-            case LOOM, SMITHING -> 3;
+            case LOOM, SMITHING, SMITHING_NEW -> 3;
             case BREWING, ENCHANTING, BEACON -> -1;
             default -> -2;
         };

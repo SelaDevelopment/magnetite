@@ -116,15 +116,9 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
     if let Some(ComponentValue::Float(f)) = item_info::patched(&hit.item, "potion_duration_scale") {
         scale_dur = *f;
     }
-    let water = potion
-        .as_deref()
-        .is_some_and(|p| p.trim_start_matches("minecraft:") == "water");
-    if water && specs.is_empty() {
-        // A cancelled splash shows no particles.
-        if !super::water::splash(game, &hit) {
-            return;
-        }
-    } else if hit.lingering {
+    // Every potion has the water event and then its own.
+    let mut shows = super::water::splash(game, &hit);
+    if hit.lingering {
         // The cloud keeps the potion and scales durations as it applies them.
         let harmless = specs.is_empty();
         let base = potion
@@ -160,13 +154,15 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
             });
             cloud = left.pop();
             match asked.flatten() {
-                Some(empty) => keep |= empty || cloud.as_ref().is_some_and(has_effects),
-                // A cancelled splash leaves no cloud and no particles.
-                None => {
-                    crate::fresh::forget(id);
-                    return;
+                Some(empty) => {
+                    shows = true;
+                    keep |= empty || cloud.as_ref().is_some_and(has_effects);
                 }
+                // A cancelled splash leaves no cloud.
+                None => keep = false,
             }
+        } else {
+            shows = true;
         }
         match cloud.filter(|_| keep) {
             Some(e) => {
@@ -174,7 +170,9 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
             }
             None => crate::fresh::forget(id),
         }
-    } else if !specs.is_empty() || hooks::splash_listening() {
+    } else if specs.is_empty() && !hooks::splash_listening() {
+        shows = true;
+    } else {
         let bottle = Aabb::new(hit.pos, hit.pos).inflate(0.125, 0.0, 0.125);
         let area = bottle.inflate(4.0, 2.0, 4.0);
         let mut targets = Vec::new();
@@ -186,7 +184,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
             let Some(info) = magnetite_data::entities::by_id(s.kind) else {
                 continue;
             };
-            if !info.is_living() || !s.alive {
+            if !info.is_living() || !s.alive || info.name == "minecraft:armor_stand" {
                 continue;
             }
             let b = s.bbox();
@@ -204,12 +202,11 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
                 .iter()
                 .filter_map(|&(id, scale)| Some((named_of(game, id)?, scale)))
                 .collect();
-            let Some(kept) =
-                hooks::splash(potion_named(&hit), &hit.item, hit.hit, hit.block, &named)
-            else {
-                return;
-            };
-            targets = kept;
+            let kept = hooks::splash(potion_named(&hit), &hit.item, hit.hit, hit.block, &named);
+            shows |= kept.is_some();
+            targets = kept.unwrap_or_default();
+        } else {
+            shows = true;
         }
         for (id, scale) in targets {
             for spec in &specs {
@@ -233,6 +230,10 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
                 );
             }
         }
+    }
+    // Particles only stay away when plugins cancelled both events.
+    if !shows {
+        return;
     }
     level_event(game, if instant { 2007 } else { 2002 }, hit.pos, color);
     level_event(game, if instant { 1054 } else { 1053 }, hit.pos, 0);

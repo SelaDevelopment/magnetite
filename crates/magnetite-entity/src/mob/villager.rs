@@ -49,6 +49,8 @@ pub struct Trading {
     pub home: Option<([i32; 3], i32)>,
     /// Ticks left of the drink a wandering trader holds.
     pub using: i32,
+    /// Set when a plugin keeps a trader from its potion and its milk.
+    pub refuses: [bool; 2],
 }
 
 /// Kinds of gossip with weight and maximum.
@@ -343,7 +345,8 @@ impl<P> Entity<P> {
         if empty {
             // Missing offers come from the current level.
             let mut rng = Rng::new(self.rng.next_long() as u64);
-            let offers = level_offers(&prof, level.max(1), &self.loot_entity(), &mut rng);
+            let merchant = (&self.loot_entity(), self.pos);
+            let offers = level_offers(&prof, level.max(1), merchant, &mut rng);
             let offers = self.acquired(offers);
             self.m().x.trading.as_mut()?.offers = offers;
         }
@@ -517,7 +520,7 @@ impl<P> Entity<P> {
     pub fn reward_trade(&mut self, xp: i32, player: i32) -> i32 {
         let orb = 3 + self.rng.next_int(4);
         let mut rng = Rng::new(self.rng.next_long() as u64);
-        let merchant = self.loot_entity();
+        let (merchant, at) = (self.loot_entity(), self.pos);
         let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut()) else {
             return 0;
         };
@@ -530,7 +533,12 @@ impl<P> Entity<P> {
         let mut gained = Vec::new();
         if level < 5 && t.xp >= LEVEL_XP[level as usize] {
             level += 1;
-            gained.extend(level_offers(&t.profession, level, &merchant, &mut rng));
+            gained.extend(level_offers(
+                &t.profession,
+                level,
+                (&merchant, at),
+                &mut rng,
+            ));
         }
         let changed = level != t.level;
         t.level = level;
@@ -566,6 +574,7 @@ impl<P> Entity<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::Vec3;
 
     #[test]
     fn gossip_spreads_weaker_and_fades() {
@@ -588,7 +597,7 @@ mod tests {
     #[test]
     fn farmers_offer_emerald_trades() {
         let mut rng = Rng::new(3);
-        let offers = level_offers("farmer", 1, &Default::default(), &mut rng);
+        let offers = level_offers("farmer", 1, (&Default::default(), Vec3::ZERO), &mut rng);
         assert!(!offers.is_empty() && offers.len() <= 2, "{offers:?}");
         assert!(offers.iter().all(|o| o.max_uses > 0));
         assert!(professions().iter().any(|p| p == "farmer"));

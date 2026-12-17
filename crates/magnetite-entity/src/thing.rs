@@ -6,7 +6,7 @@ use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::mob_hooks::Hatch;
-use crate::physics::{clip_box, clip_entering};
+use crate::physics::clip_entering;
 use crate::sound::{NEUTRAL, sound_packet};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::{abstract_arrow, chicken, primed_tnt, throwable_item_projectile};
@@ -272,6 +272,13 @@ fn set_rotation(e: &mut Entity<Infallible>, v: Vec3) {
     e.head_yaw = e.yaw;
 }
 
+/// Sets a projectile off in a direction.
+pub fn aim_shot(e: &mut Entity<Infallible>, dir: Vec3, power: f32, uncertainty: f32) {
+    let vel = shot_velocity(&mut e.rng, dir, power, uncertainty);
+    e.vel = vel;
+    set_rotation(e, vel);
+}
+
 /// Velocity of a shot.
 pub fn shot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
     let d = dir.normalize();
@@ -507,20 +514,15 @@ impl<P> Entity<P> {
         }
     }
 
-    // Closest hit along this tick's movement.
-    pub(crate) fn find_hit(&mut self, level: &impl Level, to: Vec3, grace: bool) -> Option<Hit> {
-        self.find_hit_with(level, to, grace, 0.3, false)
+    /// How far around entities a projectile hits. It grows over the first ticks.
+    pub(crate) fn hit_margin(&self) -> f64 {
+        let age = self.thing().map_or(0, |t| t.age);
+        f64::from(((age - 2) as f32 / 20.0).clamp(0.0, 0.3))
     }
 
-    // Finds a hit with a margin around entities. Entering counts only boxes entered by a face.
-    pub(crate) fn find_hit_with(
-        &mut self,
-        level: &impl Level,
-        to: Vec3,
-        grace: bool,
-        margin: f64,
-        entering: bool,
-    ) -> Option<Hit> {
+    // Closest hit along this tick's movement.
+    pub(crate) fn find_hit(&mut self, level: &impl Level, to: Vec3, grace: bool) -> Option<Hit> {
+        let margin = self.hit_margin();
         let from = self.pos;
         if let Some(n) = self.thing_mut().and_then(|t| t.api.forced_hit.take()) {
             return Some(Hit::Entity(0.0, n));
@@ -550,6 +552,7 @@ impl<P> Entity<P> {
         let player_arrow = self
             .thing()
             .is_some_and(|t| t.owner_is_player && matches!(t.kind, ThingKind::Arrow { .. }));
+        let bobber = self.bobber_data().is_some();
         let mut best: Option<(f64, NearEntity)> = None;
         for n in near {
             if n.id == self.id || !n.alive {
@@ -559,7 +562,9 @@ impl<P> Entity<P> {
                 continue;
             }
             // Neither the shooter nor its mount is hit at first.
-            if crate::fireball::skips(level, owner.filter(|_| grace), &n) {
+            if crate::fireball::skips(level, owner.filter(|_| grace), &n)
+                || crate::fireball::flies_through(level, self.kind.name, &n)
+            {
                 continue;
             }
             if player_arrow
@@ -569,17 +574,13 @@ impl<P> Entity<P> {
             {
                 continue;
             }
-            if !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
+            let item = bobber && crate::bobber::is_item(n.kind);
+            if !item && !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
                 continue;
             }
             let b = n.bbox().inflate(margin, margin, margin);
-            // A projectile that bounced off another starts on its box.
-            let t = if entering || crate::fireball::redirectable(n.kind) {
-                clip_entering(from, to, &b)
-            } else {
-                clip_box(from, to, &b)
-            };
-            if let Some(t) = t
+            // A projectile that starts inside a box flies on out of it.
+            if let Some(t) = clip_entering(from, to, &b)
                 && best.as_ref().is_none_or(|(bt, _)| t < *bt)
             {
                 best = Some((t, n));
@@ -602,13 +603,23 @@ impl<P> Entity<P> {
         self.old_pos = self.pos;
         self.age += 1;
         self.t().age += 1;
-        self.tick_burn();
+        self.tick_burn(level, fx);
+        if self.removed {
+            return;
+        }
         self.resolve_thing_owner(level);
         self.shot_event(fx);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
             self.remove(Gone::OutOfWorld, fx);
             return;
         }
+        self.tick_body(level, fx);
+        if !self.removed {
+            self.splash_events(fx);
+        }
+    }
+
+    fn tick_body(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if matches!(self.thing().map(|t| &t.kind), Some(ThingKind::Ext(_))) {
             self.tick_ext(level, fx);
             return;
@@ -631,7 +642,8 @@ impl<P> Entity<P> {
     fn tick_tnt(&mut self, level: &impl Level, fuse: i32, power: f32, fx: &mut Vec<Effect>) {
         self.apply_gravity();
         let (_, landed) = self.move_self(level, self.vel, 0.0, false);
-        self.count_landing(landed, level.tick());
+        let landed = self.count_landing(landed, level.tick());
+        self.landing_events(level, landed, fx);
         self.vel = self.vel * 0.98;
         if self.on_ground {
             self.vel = self.vel.multiply(0.7, -0.5, 0.7);
@@ -778,15 +790,7 @@ impl<P> Entity<P> {
                     self.arrow_inertia();
                     return;
                 }
-                self.land_event(level, self.pos + delta * t, delta, fx);
-                fx.push(Effect::BlockHit {
-                    hit: self.pos + delta * t,
-                    dir: delta.normalize(),
-                    speed: delta.length(),
-                    kind: self.kind.name,
-                    owner: self.thing().and_then(|t| t.owner),
-                    projectile: self.id,
-                });
+                self.strike_block(level, self.pos + delta * t, delta, fx);
                 self.pos = self.pos + delta * t - delta.normalize() * 0.05;
                 self.vel = Vec3::ZERO;
                 self.set_in_ground(true);
@@ -814,15 +818,9 @@ impl<P> Entity<P> {
         if !self.projectile_burning() {
             return;
         }
-        let (x, z) = (mth::floor(self.pos.x), mth::floor(self.pos.z));
-        let top = mth::floor(self.pos.y + f64::from(self.kind.height));
-        let wet = self.in_water
-            || level.rain_at(x, mth::floor(self.pos.y), z)
-            || level.rain_at(x, top, z);
-        if !wet {
-            return;
+        if self.wet(level) {
+            self.set_burn(0);
         }
-        self.set_burn(0);
     }
 
     // Drag and gravity after an arrow moved.
@@ -873,7 +871,7 @@ impl<P> Entity<P> {
         {
             let at = self.pos + Vec3::new(0.0, 0.1, 0.0);
             let drop = crate::item::new_item(0, at, stack, None, 10, crate::entity::entity_rng());
-            fx.push(Effect::Spawn(Box::new(drop)));
+            self.drop_by(drop, fx);
         }
         self.remove(Gone::Hit, fx);
     }
@@ -1029,16 +1027,7 @@ impl<P> Entity<P> {
             }
             Some(Hit::Block(t)) => {
                 let delta = to - self.pos;
-                self.land_event(level, self.pos + delta * t, delta, fx);
-                // Targets and other blocks react to every projectile.
-                fx.push(Effect::BlockHit {
-                    hit: self.pos + delta * t,
-                    dir: delta.normalize(),
-                    speed: delta.length(),
-                    kind: self.kind.name,
-                    owner: self.thing().and_then(|t| t.owner),
-                    projectile: self.id,
-                });
+                self.strike_block(level, self.pos + delta * t, delta, fx);
                 self.pos = self.pos + delta * t;
                 let block = crate::projectile_hooks::block_hit(level, from, to);
                 self.thrown_hit(what, None, block, fx);
@@ -1070,7 +1059,8 @@ impl<P> Entity<P> {
             && let Some(n) = entity
         {
             let src = DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
-                .dealt_by(self.id);
+                .dealt_by(self.id)
+                .flying(self.vel);
             fx.push(Effect::Hurt {
                 target: n.id,
                 src,
@@ -1082,7 +1072,8 @@ impl<P> Entity<P> {
                 if let Some(n) = entity {
                     let mut src =
                         DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
-                            .dealt_by(self.id);
+                            .dealt_by(self.id)
+                            .flying(self.vel);
                     src.note.pushes = what == Throwable::Snowball;
                     let amount = ball_damage(what, &n, self.vel);
                     // A hurting ball runs the enchantments of its own item.
@@ -1263,6 +1254,25 @@ impl<P> Entity<P> {
         )));
     }
 
+    /// A block reacts to the projectile that hit it.
+    pub(crate) fn strike_block(
+        &self,
+        level: &impl Level,
+        hit: Vec3,
+        dir: Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
+        fx.push(Effect::BlockHit {
+            hit,
+            dir: dir.normalize(),
+            speed: dir.length(),
+            kind: self.kind.name,
+            owner: self.owner_info().0,
+            projectile: self.id,
+        });
+        self.land_event(level, hit, dir, fx);
+    }
+
     // A projectile hit a block.
     pub(crate) fn land_event(
         &self,
@@ -1289,6 +1299,15 @@ impl<P> Entity<P> {
 
 // Life a lightning bolt starts with.
 const BOLT_LIFE: i32 = 2;
+
+// Entities a lightning bolt does nothing to.
+const UNSTRUCK: [&str; 5] = [
+    "minecraft:armor_stand",
+    "minecraft:glow_item_frame",
+    "minecraft:item_frame",
+    "minecraft:leash_knot",
+    "minecraft:painting",
+];
 
 /// Fixture.
 pub fn new_static(id: i32, name: &str, pos: Vec3, rng: Rng) -> Option<Entity<Infallible>> {
@@ -1385,25 +1404,30 @@ impl<P> Entity<P> {
                 });
             }
             for n in near.iter().filter(|n| n.alive && n.id != self.id) {
-                // Pigs, villagers, mooshrooms and creepers have their own thunderHit.
-                if self.lightning_reacts(n, level, fx) {
+                let name = crate::entity::kind_name(n.kind);
+                if UNSTRUCK.contains(&name) {
                     continue;
                 }
+                // Pigs, villagers, mooshrooms and creepers react in their own way.
+                let mut reaction = Vec::new();
+                if self.lightning_reacts(n, level, &mut reaction) {
+                    fx.append(&mut reaction);
+                    continue;
+                }
+                fx.push(Effect::Singe { target: n.id });
                 let src =
                     DamageSource::projectile("minecraft:lightning_bolt", None, false, self.pos)
                         .shown_as(self.id);
                 fx.push(Effect::Hurt {
                     target: n.id,
                     src,
-                    amount: 5.0,
+                    amount: if name == "minecraft:turtle" {
+                        f32::MAX
+                    } else {
+                        5.0
+                    },
                 });
-                // Struck entities burn for eight seconds.
-                if let Some(seconds) = crate::entity_events::combust_by(self, n, 8.0) {
-                    fx.push(Effect::Ignite {
-                        target: n.id,
-                        seconds,
-                    });
-                }
+                fx.append(&mut reaction);
             }
         }
         if ends {
@@ -1555,6 +1579,10 @@ pub(crate) fn thing_from_nbt(
     }
     Some(e)
 }
+
+#[cfg(test)]
+#[path = "thing_event_tests.rs"]
+mod event_tests;
 
 #[cfg(test)]
 mod tests {

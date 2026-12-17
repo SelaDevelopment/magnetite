@@ -2,6 +2,7 @@
 
 use super::START_ACCEL;
 use crate::entity::{Effect, Entity, GameOp, Level, NearEntity, NearPlayer, spawned};
+use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::missile::{Missile, new_wind_charge};
 use crate::physics::BlockView;
@@ -16,6 +17,8 @@ struct World {
     griefing: bool,
     loaded: bool,
     rain: bool,
+    // Armor stands do not fall.
+    floating: bool,
 }
 
 impl BlockView for World {
@@ -57,6 +60,9 @@ impl Level for World {
     fn rain_at(&self, _: i32, _: i32, _: i32) -> bool {
         self.rain
     }
+    fn floating_stand(&self, _: i32) -> bool {
+        self.floating
+    }
 }
 
 fn world(blocks: TestWorld, near: Vec<NearEntity>) -> World {
@@ -66,6 +72,7 @@ fn world(blocks: TestWorld, near: Vec<NearEntity>) -> World {
         griefing: true,
         loaded: true,
         rain: false,
+        floating: false,
     }
 }
 
@@ -587,6 +594,21 @@ fn thrown_items_and_wind_charges_turn_ghast_fireballs_only() {
 }
 
 #[test]
+fn fireballs_fly_through_armor_stands_without_gravity() {
+    let at = Vec3::new(3.5, 10.0, 0.5);
+    let mut w = world(
+        TestWorld::default(),
+        vec![near("minecraft:armor_stand", 20, at)],
+    );
+    for floating in [false, true] {
+        w.floating = floating;
+        let mut e = ball("minecraft:small_fireball", None);
+        fly(&mut e, &w, &mut Vec::new(), 12);
+        assert_eq!(e.removed, !floating, "floating {floating}");
+    }
+}
+
+#[test]
 fn a_fireball_that_hits_a_ghast_fireball_turns_it_and_bursts() {
     let w = world(
         TestWorld::default(),
@@ -822,4 +844,31 @@ fn an_ice_ball_keeps_its_type_across_a_save() {
         Some(Throwable::IceBall)
     );
     assert_eq!(Throwable::IceBall.entity_name(), "minecraft:ice_ball");
+}
+
+#[test]
+fn a_snowball_splashes_once_when_it_meets_water() {
+    let mut blocks = TestWorld::default();
+    let water = magnetite_data::blocks::default_state("water").unwrap();
+    for x in 3..40 {
+        blocks.blocks.insert([x, 9, 0], water);
+        blocks.blocks.insert([x, 10, 0], water);
+    }
+    let w = world(blocks, Vec::new());
+    let mut s: Entity<()> = spawned(throw_item(
+        2,
+        Throwable::Snowball,
+        Vec3::new(0.5, 10.4, 0.5),
+        -90.0,
+        0.0,
+        1.0,
+        None,
+        false,
+        Rng::new(4),
+    ));
+    let mut fx = Vec::new();
+    fly(&mut s, &w, &mut fx, 10);
+    assert!(s.in_water);
+    let splash = |f: &&Effect| matches!(f, Effect::GameEvent(e) if e.event == GameEvent::Splash);
+    assert_eq!(fx.iter().filter(splash).count(), 1);
 }

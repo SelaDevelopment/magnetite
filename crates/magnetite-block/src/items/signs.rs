@@ -2,6 +2,7 @@
 
 use super::{consume_held, stack};
 use crate::behaviour::{UseAction, UseContext, UseResult};
+use crate::blocks::{EDIT_RANGE, SIGN_EDITOR, sign_written};
 use crate::level::{Dir, Level, Pos};
 use crate::state;
 use magnetite_nbt::{Compound, Tag};
@@ -56,6 +57,18 @@ fn text_mut<'a>(data: &'a mut Compound, key: &str) -> &'a mut Compound {
     }
 }
 
+// True while somebody else near the sign edits it.
+fn taken(level: &dyn Level, data: &Compound, pos: Pos, me: i32) -> bool {
+    let editor = data.get(SIGN_EDITOR).and_then(Tag::as_i64);
+    let Some(other) = editor.map(|v| v as i32).filter(|id| *id != me) else {
+        return false;
+    };
+    level.player_facts(other).is_some_and(|f| {
+        let away: f64 = (0..3).map(|i| (f.eye[i] - f64::from(pos[i])).powi(2)).sum();
+        away < EDIT_RANGE * EDIT_RANGE
+    })
+}
+
 pub(super) fn apply(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
     let Some(info) = magnetite_data::item_components::info(ctx.item.item) else {
         return UseResult::Pass;
@@ -71,10 +84,11 @@ pub(super) fn apply(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContex
         return UseResult::Pass;
     };
     let waxed = be.data.get("is_waxed").and_then(Tag::as_i64).unwrap_or(0) != 0;
-    if waxed {
+    let front = facing_front(s, pos, ctx.eye[0], ctx.eye[2]);
+    let blank = class != "HoneycombItem" && !sign_written(&be.data, front);
+    if waxed || blank || !ctx.may_build || taken(level, &be.data, pos, ctx.player) {
         return UseResult::TryEmptyHand;
     }
-    let front = facing_front(s, pos, ctx.eye[0], ctx.eye[2]);
     let key = if front { "front_text" } else { "back_text" };
     let (sound, ok) = match class {
         "DyeItem" => {

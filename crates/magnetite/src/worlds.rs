@@ -2,6 +2,8 @@
 
 use crate::blocks::ChunkAccess as _;
 use magnetite_chunkgen::spawn;
+use magnetite_command::SpawnPlace;
+use magnetite_command::datapack::PackChoice;
 use magnetite_data::dims;
 use magnetite_entity::Gone;
 use magnetite_nbt::{Compound, Tag};
@@ -125,15 +127,96 @@ impl Env {
 pub(crate) enum Gen {
     /// Vanilla noise terrain with settings by name or inline.
     Noise { settings: Value, biomes: Value },
-    /// Superflat layers from the bottom up in one biome.
-    Flat {
-        layers: Vec<(String, i32)>,
-        biome: String,
-    },
+    /// Superflat layers in one biome.
+    Flat(Flat),
     /// Every block state on a grid.
     Debug,
     /// A plugin chunk generator or biome provider over a vanilla one.
     Plugin { base: Box<Gen>, flags: u32 },
+}
+
+/// Settings of a superflat world.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Flat {
+    /// Blocks with their heights from the bottom up.
+    pub layers: Vec<(String, i32)>,
+    pub biome: String,
+    /// Structure sets that may generate. None allows every set.
+    pub structures: Option<Vec<String>>,
+    pub lakes: bool,
+    pub features: bool,
+}
+
+impl Flat {
+    /// Layers without anything on them.
+    pub fn plain(layers: Vec<(String, i32)>, biome: &str) -> Self {
+        Self {
+            layers,
+            biome: full(biome),
+            structures: Some(Vec::new()),
+            lakes: false,
+            features: false,
+        }
+    }
+
+    // Reads the settings field of a flat generator.
+    fn read(settings: &Value) -> Option<Self> {
+        let layers = settings
+            .get("layers")?
+            .as_array()?
+            .iter()
+            .filter_map(|l| {
+                let block = l.get("block")?.as_str()?;
+                let height = l.get("height")?.as_i64()?;
+                Some((full(block), height.clamp(0, 4064) as i32))
+            })
+            .collect();
+        let biome = settings.get("biome").and_then(Value::as_str);
+        let on = |key: &str| settings.get(key).and_then(Value::as_bool) == Some(true);
+        Some(Self {
+            layers,
+            biome: full(biome.unwrap_or("plains")),
+            structures: settings.get("structure_overrides").and_then(structure_sets),
+            lakes: on("lakes"),
+            features: on("features"),
+        })
+    }
+
+    // The settings as data pack JSON.
+    fn to_json(&self) -> Value {
+        let layers = self.layers.iter();
+        let mut out = json!({
+            "biome": self.biome,
+            "features": self.features,
+            "lakes": self.lakes,
+            "layers": layers
+                .map(|(b, h)| json!({"block": b, "height": h}))
+                .collect::<Vec<_>>(),
+        });
+        if let Some(sets) = &self.structures {
+            out["structure_overrides"] = json!(sets);
+        }
+        out
+    }
+}
+
+// Structure sets of a list, a single id or a tag.
+fn structure_sets(v: &Value) -> Option<Vec<String>> {
+    match v {
+        Value::String(id) => match id.strip_prefix('#') {
+            Some(tag) => {
+                let path = format!("tags/worldgen/structure_set/{}.json", short(tag));
+                let tag = magnetite_data::files::data_json(&path)?;
+                structure_sets(tag.get("values")?)
+            }
+            None => Some(vec![full(id)]),
+        },
+        Value::Array(all) => {
+            let ids = all.iter().filter_map(Value::as_str);
+            Some(ids.map(full).collect())
+        }
+        _ => None,
+    }
 }
 
 fn short(id: &str) -> &str {
@@ -174,14 +257,18 @@ impl Gen {
 
     /// The default superflat layers.
     pub fn flat_default() -> Self {
-        Gen::Flat {
-            layers: vec![
-                ("minecraft:bedrock".into(), 1),
-                ("minecraft:dirt".into(), 2),
-                ("minecraft:grass_block".into(), 1),
-            ],
-            biome: "minecraft:plains".into(),
-        }
+        let layers = vec![
+            ("minecraft:bedrock".into(), 1),
+            ("minecraft:dirt".into(), 2),
+            ("minecraft:grass_block".into(), 1),
+        ];
+        Gen::Flat(Flat {
+            structures: Some(vec![
+                "minecraft:strongholds".into(),
+                "minecraft:villages".into(),
+            ]),
+            ..Flat::plain(layers, "plains")
+        })
     }
 
     /// Generator of a world type.
@@ -190,31 +277,13 @@ impl Gen {
         match short(&kind.to_ascii_lowercase()) {
             "flat" => serde_json::from_str::<Value>(flat_settings)
                 .ok()
-                .and_then(|v| Self::flat_from(&v))
-                .unwrap_or_else(Self::flat_default),
+                .and_then(|v| Flat::read(&v))
+                .map_or_else(Self::flat_default, Gen::Flat),
             "amplified" => Gen::noise("amplified", preset),
             "large_biomes" | "largebiomes" => Gen::noise("large_biomes", preset),
             "debug_all_block_states" => Gen::Debug,
             _ => Gen::noise("overworld", preset),
         }
-    }
-
-    fn flat_from(settings: &Value) -> Option<Self> {
-        let layers = settings
-            .get("layers")?
-            .as_array()?
-            .iter()
-            .filter_map(|l| {
-                let block = l.get("block")?.as_str()?;
-                let height = l.get("height")?.as_i64()?;
-                Some((full(block), height.clamp(0, 4064) as i32))
-            })
-            .collect();
-        let biome = settings
-            .get("biome")
-            .and_then(Value::as_str)
-            .map_or_else(|| "minecraft:plains".into(), full);
-        Some(Gen::Flat { layers, biome })
     }
 
     /// Parses the generator field of a data pack dimension.
@@ -234,7 +303,7 @@ impl Gen {
             }),
             "flat" => {
                 let s = v.get("settings").cloned().unwrap_or(Value::Null);
-                Ok(Self::flat_from(&s).unwrap_or_else(Self::flat_default))
+                Ok(Flat::read(&s).map_or_else(Self::flat_default, Gen::Flat))
             }
             "debug" => Ok(Gen::Debug),
             other => Err(format!("unknown generator type {other}")),
@@ -249,18 +318,9 @@ impl Gen {
                 "settings": settings,
                 "biome_source": biomes,
             }),
-            Gen::Flat { layers, biome } => json!({
+            Gen::Flat(flat) => json!({
                 "type": "minecraft:flat",
-                "settings": {
-                    "biome": biome,
-                    "features": false,
-                    "lakes": false,
-                    "layers": layers
-                        .iter()
-                        .map(|(b, h)| json!({"block": b, "height": h}))
-                        .collect::<Vec<_>>(),
-                    "structure_overrides": [],
-                },
+                "settings": flat.to_json(),
             }),
             Gen::Debug => json!({"type": "minecraft:debug"}),
             Gen::Plugin { base, .. } => base.to_json(),
@@ -270,7 +330,7 @@ impl Gen {
     /// Bukkit world type name.
     pub fn world_type(&self) -> &'static str {
         match self {
-            Gen::Flat { .. } => "FLAT",
+            Gen::Flat(_) => "FLAT",
             Gen::Noise {
                 settings: Value::String(s),
                 ..
@@ -371,6 +431,8 @@ pub(crate) struct Worlds {
     pub defs: BTreeMap<u8, WorldDef>,
     /// Bumped on every change.
     pub generation: u64,
+    /// The world new players and players without a bed appear in.
+    pub respawn: u8,
 }
 
 impl Worlds {
@@ -386,6 +448,19 @@ impl Worlds {
         self.defs.contains_key(&dim)
     }
 
+    /// Takes over the common respawn point.
+    pub fn follow(&mut self, place: Option<&SpawnPlace>) {
+        self.respawn = dims::OVERWORLD;
+        if let Some(p) = place
+            && let Some(dim) = dims::id_of(&p.dim)
+            && let Some(d) = self.defs.get_mut(&dim)
+        {
+            d.spawn = Some((p.pos, p.rot[0]));
+            self.respawn = dim;
+            self.generation += 1;
+        }
+    }
+
     /// Adds or replaces a world.
     pub fn insert(&mut self, def: WorldDef) {
         self.defs.insert(def.id, def);
@@ -394,6 +469,9 @@ impl Worlds {
 
     /// Takes a world out.
     pub fn remove(&mut self, dim: u8) -> Option<WorldDef> {
+        if self.respawn == dim {
+            self.respawn = dims::OVERWORLD;
+        }
         let d = self.defs.remove(&dim);
         self.generation += 1;
         d
@@ -458,7 +536,7 @@ fn overlay_key(ns: &str, rest: &str) -> Option<String> {
 }
 
 // Network NBT of a dimension type for clients that do not know it.
-fn type_nbt(json: &Value) -> Vec<u8> {
+pub(crate) fn type_nbt(json: &Value) -> Vec<u8> {
     let mut out = Vec::new();
     magnetite_nbt::write_network(&mut out, Some(&magnetite_command::util::json_to_nbt(json)));
     out
@@ -737,7 +815,7 @@ fn register_biomes(biomes: BTreeMap<String, Value>) {
 }
 
 // The fields every enchantment needs.
-fn check_enchantment(json: &Value) -> Result<(), String> {
+pub(crate) fn check_enchantment(json: &Value) -> Result<(), String> {
     let o = json.as_object().ok_or("not an object")?;
     for k in [
         "description",
@@ -771,22 +849,40 @@ fn register_enchantments(list: BTreeMap<String, Value>) {
     }
 }
 
+/// Lays the chosen packs over the data of the game again after plugins brought packs.
+pub(crate) fn join_packs(root: &Path, choice: Option<&PackChoice>) {
+    let dir = root.join("datapacks");
+    let all = magnetite_command::datapack::load_packs(&dir);
+    let packs = magnetite_command::datapack::chosen(&all, choice);
+    let ours = magnetite_command::datapack::plugin_packs(&dir);
+    for p in &packs {
+        let worlds = ["dimension/", "dimension_type/", "worldgen/"];
+        let late = |path: &String| {
+            let rest = path.split_once('/').map_or("", |(_, rest)| rest);
+            worlds.iter().any(|w| rest.starts_with(w))
+        };
+        if ours.packs.iter().any(|o| o.pack.id == p.id) && p.files.keys().any(late) {
+            tracing::warn!(
+                "the worlds of data pack {} need a pack in the datapacks folder",
+                p.id
+            );
+        }
+    }
+    let read = read_packs(&packs);
+    magnetite_data::files::set_overlay(read.overlay);
+    register_enchantments(read.enchantments);
+}
+
 /// Reads the dimensions.
 pub(crate) fn load_packs(
     root: &Path,
-    enabled: Option<&[String]>,
+    choice: Option<&PackChoice>,
     level: &str,
     seed: i64,
     structures: bool,
 ) -> Vec<WorldDef> {
     let all = magnetite_command::datapack::load_packs(&root.join("datapacks"));
-    let packs: Vec<_> = match enabled {
-        None => all,
-        Some(list) => list
-            .iter()
-            .filter_map(|id| all.iter().find(|p| &p.id == id).cloned())
-            .collect(),
-    };
+    let packs = magnetite_command::datapack::chosen(&all, choice);
     let PackWorlds {
         overlay,
         types,
@@ -883,7 +979,8 @@ fn data_file(root: &Path, key: &str, name: &str) -> std::path::PathBuf {
     root.join(folder_of_key(key)).join("data").join(name)
 }
 
-fn wrap(data: Compound) -> Compound {
+/// Puts saved data into the form of a data file.
+pub(crate) fn wrap(data: Compound) -> Compound {
     let mut c = Compound::new();
     c.insert("data".into(), Tag::Compound(data));
     c.insert(
@@ -893,7 +990,8 @@ fn wrap(data: Compound) -> Compound {
     c
 }
 
-fn unwrap(tag: Option<Compound>) -> Option<Compound> {
+/// The saved data in a data file.
+pub(crate) fn unwrap(tag: Option<Compound>) -> Option<Compound> {
     tag?.get("data")?.as_compound().cloned()
 }
 
@@ -1012,13 +1110,15 @@ pub(crate) fn save_world_data(
     files: &crate::storage::FileWriter,
     d: &WorldDef,
     game_time: i64,
-    difficulty: &str,
+    difficulty: (&str, bool),
+    main: (&str, bool),
 ) {
     if d.id == dims::OVERWORLD {
         return;
     }
     if d.source != Source::Plugin {
-        if d.spawn.is_some() {
+        let apart = difficulty != main || crate::world_rules::keeps_difficulty(files, root, &d.key);
+        if d.spawn.is_some() || apart {
             save_overrides(root, files, d, game_time, difficulty);
         }
         return;
@@ -1048,7 +1148,7 @@ fn save_overrides(
     files: &crate::storage::FileWriter,
     d: &WorldDef,
     game_time: i64,
-    difficulty: &str,
+    difficulty: (&str, bool),
 ) {
     let mut o = Compound::new();
     if let Some((p, yaw)) = d.spawn {
@@ -1062,9 +1162,9 @@ fn save_overrides(
     o.insert("initialized".into(), Tag::from(true));
     o.insert("game_type".into(), Tag::Int(0));
     let mut diff = Compound::new();
-    diff.insert("difficulty".into(), Tag::String(difficulty.into()));
+    diff.insert("difficulty".into(), Tag::String(difficulty.0.into()));
     diff.insert("hardcore".into(), Tag::from(d.hardcore));
-    diff.insert("locked".into(), Tag::from(false));
+    diff.insert("locked".into(), Tag::from(difficulty.1));
     o.insert("difficulty_settings".into(), Tag::Compound(diff));
     files.write(
         data_file(root, &d.key, "paper/level_overrides.dat"),
@@ -1174,7 +1274,7 @@ pub(crate) fn sea_level(g: &Gen) -> i32 {
             v.and_then(|v| v.get("sea_level")?.as_i64())
                 .map_or(63, |s| s as i32)
         }
-        Gen::Flat { .. } => -63,
+        Gen::Flat(_) => magnetite_worldgen::flat::SEA_LEVEL,
         Gen::Debug => 63,
         Gen::Plugin { base, .. } => sea_level(base),
     }
@@ -1196,6 +1296,14 @@ pub(crate) fn read_creator(r: &mut magnetite_jvm::wire::WireReader<'_>) -> Optio
 }
 
 impl crate::game::Game {
+    /// True when the active world is superflat.
+    pub(crate) fn is_flat(&self) -> bool {
+        match self.worlds.get(self.dims.active) {
+            Some(d) => d.generator.world_type() == "FLAT",
+            None => self.chunkgen.is_none() && !self.generator.is_debug(),
+        }
+    }
+
     /// Seed of a world.
     pub(crate) fn world_seed(&self, dim: u8) -> i64 {
         self.worlds.get(dim).map_or(self.world.seed, |d| d.seed)
@@ -1285,7 +1393,10 @@ impl crate::game::Game {
         crate::plugin_gen::adopt(&mut def, c.plugin);
         crate::host_world_queries::reset_world(id);
         self.worlds.insert(def);
-        crate::borders::load_one(&self.store.root, &c.key, &mut self.world.cmd);
+        let root = &self.store.root;
+        crate::borders::load_one(root, &c.key, &mut self.world.cmd);
+        let old = root.join(folder_of_key(&c.key)).join("region").exists();
+        crate::world_rules::load(&self.store.files, root, &c.key, old, &mut self.world);
         // A plugin generator world loads once Java holds its generator.
         if c.plugin == 0 {
             let spawn = self.with_dim(id, |g| {
@@ -1382,15 +1493,17 @@ impl crate::game::Game {
 
     /// Queues the saved data of every world.
     pub(crate) fn save_world_data(&self) {
-        let difficulty = self.world.difficulty.name();
+        let of = |key: &str| {
+            let (difficulty, locked) = self.world.difficulty_of(key);
+            (difficulty.name(), locked)
+        };
+        let main = of(crate::dimension::name(dims::OVERWORLD));
+        let (root, files) = (&self.store.root, &self.store.files);
         for d in self.worlds.defs.values() {
-            save_world_data(
-                &self.store.root,
-                &self.store.files,
-                d,
-                self.world.game_time,
-                difficulty,
-            );
+            save_world_data(root, files, d, self.world.game_time, of(&d.key), main);
+            if d.id != dims::OVERWORLD {
+                crate::world_rules::save(files, root, &d.key, &self.world);
+            }
         }
     }
 

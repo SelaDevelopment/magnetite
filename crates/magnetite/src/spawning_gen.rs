@@ -39,7 +39,7 @@ pub(crate) fn generator_spawns(g: &Gen) -> bool {
     match g {
         Gen::Noise { settings, .. } => noise_spawns(settings),
         Gen::Plugin { base, .. } => generator_spawns(base),
-        Gen::Flat { .. } | Gen::Debug => false,
+        Gen::Flat(_) | Gen::Debug => false,
     }
 }
 
@@ -383,6 +383,7 @@ impl Game {
             sea,
             seed,
             difficulty: crate::survival::rules::difficulty(),
+            monsters: self.mob_spawn.plugin.allows(true),
             thundering: info.thundering,
             day_time: info.day_time,
             border: (info.border_center, info.border_size),

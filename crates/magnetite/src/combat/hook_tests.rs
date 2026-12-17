@@ -4,10 +4,10 @@ use super::tests::{health, hit, mob, player, ready, world};
 use super::weapon::lunging;
 use crate::game::test_server::TestServer;
 use magnetite_data::entity_data::living_entity::DATA_ARROW_COUNT_ID;
-use magnetite_entity::Vec3;
 use magnetite_entity::enchant_fx::enchanted_stack;
 use magnetite_entity::item_info::enchantment_level;
 use magnetite_entity::plugin_hooks::{Answer, CANCELLED, fake, ids};
+use magnetite_entity::{Aabb, Vec3};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
 fn start() {
@@ -44,6 +44,39 @@ fn arrows(s: &mut TestServer, id: i32) -> i32 {
 }
 
 #[test]
+fn what_hangs_on_a_block_breaks_before_the_attack() {
+    let (mut s, ids_, y) = world("hook-hanging", 1);
+    let cushion = Vec3::new(8.5, y, 8.5);
+    s.game
+        .run_console_capture(&format!("summon cushion 8.5 {y} 8.5"));
+    s.tick();
+    let target = s
+        .game
+        .ids_in(&Aabb::new(cushion, cushion + Vec3::new(1.0, 1.0, 1.0)));
+    let target = target
+        .into_iter()
+        .find(|&t| t != ids_[0])
+        .expect("a cushion");
+    let near = Vec3::new(7.5, y, 8.5);
+    ready(&mut s, ids_[0], near, ItemStack::empty());
+    start();
+    assert!(hit(&mut s, ids_[0], target).0);
+    let mut asked = Vec::new();
+    for (kind, payload) in fake::fired() {
+        if kind == ids::PRE_ATTACK {
+            let mut r = fake::read(&payload);
+            assert_eq!(r.int(), Some(ids_[0]));
+            assert_eq!(skip(&mut r), target);
+            asked.push(r.int());
+        }
+        assert_ne!(kind, ids::COOLDOWN_RESET, "the strength stays");
+    }
+    assert_eq!(asked, [Some(0)], "nothing is left to attack");
+    s.tick();
+    assert!(s.game.entities.get(target).is_none_or(|e| e.removed));
+}
+
+#[test]
 fn plugins_hear_of_arrows_in_a_body() {
     let (mut s, ids_, y) = world("hook-arrows", 1);
     let cow = mob(&mut s, "minecraft:cow", Vec3::new(8.5, y, 8.5));
@@ -76,7 +109,7 @@ fn plugins_hear_of_arrows_in_a_body() {
     let (id, r) = &mut all[0];
     assert_eq!(
         (*id, r.int(), r.int(), r.int()),
-        (pid, Some(1), Some(0), Some(1))
+        (pid, Some(0), Some(0), Some(1))
     );
 }
 

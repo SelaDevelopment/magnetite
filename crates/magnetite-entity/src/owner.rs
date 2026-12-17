@@ -1,6 +1,7 @@
 // Owners kept as uuids and found again by uuid when needed.
 
 use crate::entity::{Entity, Level, player_type};
+use crate::item_nbt::{uuid_from_tag, uuid_tag};
 use crate::mob::nbt::is_tamable;
 use crate::thing::ThingKind;
 
@@ -44,7 +45,13 @@ impl<P> Entity<P> {
 
     /// Finds the owner of a tamed animal by its saved uuid.
     pub(crate) fn resolve_mob_owner(&mut self, level: &impl Level) {
-        if !is_tamable(self.kind.name) || !self.age.is_multiple_of(RETRY) {
+        if !self.age.is_multiple_of(RETRY) {
+            return;
+        }
+        if self.kind.name == "minecraft:vex" {
+            self.resolve_summoner(level);
+        }
+        if !is_tamable(self.kind.name) {
             return;
         }
         let Some(u) = self.owner_uuid() else {
@@ -63,4 +70,24 @@ impl<P> Entity<P> {
             m.x.owner = Some(id);
         }
     }
+
+    // Keeps the uuid of who called a vex and finds it again after a load.
+    fn resolve_summoner(&mut self, level: &impl Level) {
+        let known = self.mob().and_then(|m| m.x.owner);
+        let saved = self.kept("owner").and_then(uuid_from_tag);
+        if let Some(u) = known.and_then(|id| level.uuid_of(id)) {
+            if saved != Some(u) {
+                self.set_kept("owner", Some(uuid_tag(&u)));
+            }
+            return;
+        }
+        let found = saved.and_then(|u| level.find_uuid(self.pos, u));
+        if let (Some(id), Some(m)) = (found, self.mob_mut()) {
+            m.x.owner = Some(id);
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "owner_tests.rs"]
+mod tests;

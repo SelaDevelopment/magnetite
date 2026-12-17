@@ -137,9 +137,9 @@ fn plugins_change_and_refuse_sheared_drops() {
     fake::answer_with(ids::SHEAR, 0, |p| {
         p.int(1).item(&gold);
     });
-    assert_eq!(shear(id, e, &tool, drops.clone()), Some(vec![gold]));
+    assert_eq!(shear((id, 0), e, &tool, drops.clone()), Some(vec![gold]));
     fake::answer(ids::SHEAR, vec![CANCELLED]);
-    assert_eq!(shear(id, e, &tool, drops), None);
+    assert_eq!(shear((id, 0), e, &tool, drops), None);
     assert_eq!(fired(ids::SHEAR).len(), 2);
     fake::clear_answers();
 }

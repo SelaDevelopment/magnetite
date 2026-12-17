@@ -302,6 +302,8 @@ pub struct Recipe {
     pub category: String,
     /// Smithing keeps the components of the base.
     pub copy_components: bool,
+    /// Unlocking it shows a notice.
+    pub notifies: bool,
 }
 
 /// Key of the recipe JSON flag that turns off copying the smithing base components.
@@ -750,6 +752,8 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
             (2, _) => out.stonecutting.push(idx),
             _ => out.smithing.push(idx),
         }
+        let shown = v.get("show_notification").and_then(Value::as_bool);
+        let notifies = shown.unwrap_or(true) && !matches!(kind, Kind::Special(..));
         out.all.push(Recipe {
             id,
             display_id: idx as i32,
@@ -758,6 +762,7 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
             group,
             category,
             copy_components: v.get(COPY_KEY).and_then(Value::as_bool).unwrap_or(true),
+            notifies,
         });
     }
     for (i, r) in out.all.iter().enumerate() {

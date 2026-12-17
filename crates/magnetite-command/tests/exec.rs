@@ -213,6 +213,7 @@ fn functions_run_with_return_and_macros() {
         ]
         .into_iter()
         .collect(),
+        ..magnetite_command::datapack::Pack::default()
     };
     m.cmd_mut().library = magnetite_command::function::FunctionLibrary::from_packs(&[pack]);
     run(&mut m, &d, "scoreboard objectives add x dummy");

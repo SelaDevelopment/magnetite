@@ -1,7 +1,8 @@
 // Block behaviour on the game world.
 
+use crate::environment::Moment;
 use crate::game::Game;
-use magnetite_block::{Level, Pos};
+use magnetite_block::{BeesOut, Dir, Level, Pos};
 use magnetite_data::blocks::default_state;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
@@ -132,6 +133,16 @@ pub(crate) struct WorldInfo {
 }
 
 impl WorldInfo {
+    /// What environment attributes see of the sky.
+    pub(crate) fn moment(&self) -> Moment {
+        let [rain, thunder] = self.storm;
+        let sky = crate::dimension::has_weather(self.dim);
+        Moment {
+            ticks: self.day_time,
+            weather: sky.then_some((rain, thunder * rain)),
+        }
+    }
+
     /// True when a block is outside the world border.
     pub fn outside_border(&self, pos: [i32; 3]) -> bool {
         if self.border_size <= 0.0 {
@@ -188,8 +199,8 @@ pub(crate) struct BlockOut {
     pub entity_uses: Vec<crate::dispense_entity::EntityAct>,
     /// Block explosions by center, power, fire, damage type, water shielded cell and lost block.
     pub explosions: Vec<BlockExplosion>,
-    /// Hives emptied of honey whose bees leave.
-    pub bee_releases: Vec<(Pos, Option<i32>)>,
+    /// Hives whose bees leave.
+    pub bee_releases: Vec<(Pos, BeesOut)>,
     /// Advancement triggers for a player or the players near a point.
     pub triggers: Vec<BlockTrigger>,
     /// Players whose bad omen a trial spawner turned into trial omen.
@@ -353,6 +364,8 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
     // The player whose action runs on this level.
     acting: Option<magnetite_entity::loot::KillerGear>,
     due: std::collections::HashSet<(Pos, u32)>,
+    // An open shulker box and its closed end.
+    lid: Option<(Pos, Dir)>,
     /// Side effects for the commit phase.
     pub out: &'a mut BlockOut,
 }
@@ -376,8 +389,14 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
             spawn: None,
             acting: None,
             due: Default::default(),
+            lid: None,
             out,
         }
+    }
+
+    /// Shows a shulker box as open with its closed end at a side.
+    pub fn open_lid(&mut self, pos: Pos, end: Dir) {
+        self.lid = Some((pos, end));
     }
 
     /// Lets block code see entities.
@@ -720,13 +739,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         crate::plugin_events::move_item(self.info.dim, from, to, by_source, item)
     }
 
-    fn plugin_piston(
-        &mut self,
-        piston: Pos,
-        dir: magnetite_block::Dir,
-        extending: bool,
-        moved: &[Pos],
-    ) -> bool {
+    fn plugin_piston(&mut self, piston: Pos, dir: Dir, extending: bool, moved: &[Pos]) -> bool {
         crate::plugin_events::piston(self.info.dim, piston, dir, extending, moved)
     }
 
@@ -984,6 +997,25 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         out
     }
 
+    fn outline(&self, state: u32, pos: Pos) -> Vec<[f64; 6]> {
+        crate::legacy_blocks::boxes(state, 1, pos).1
+    }
+
+    fn lid_up(&self, pos: Pos, side: Dir) -> bool {
+        self.lid.is_some_and(|(p, end)| p == pos && side != end)
+    }
+
+    fn cat_sits_in(&self, min: [f64; 3], max: [f64; 3]) -> bool {
+        let cats = self.entities_in_box(min, max);
+        cats.iter().any(|c| {
+            let store = self.entities.filter(|_| c.kind == "minecraft:cat");
+            // Safe because entities do not change while block code runs.
+            store
+                .and_then(|s| unsafe { s.get_shared(c.id) })
+                .is_some_and(|e| e.is_sitting())
+        })
+    }
+
     fn container_entities_in_box(
         &self,
         min: [f64; 3],
@@ -1034,7 +1066,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.container_edits.push((id, items));
     }
 
-    fn item_frame_signal(&self, pos: Pos, dir: magnetite_block::Dir) -> Option<i32> {
+    fn item_frame_signal(&self, pos: Pos, dir: Dir) -> Option<i32> {
         let store = self.entities?;
         let min = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
         let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
@@ -1089,8 +1121,8 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.triggers.push((player, at, half, trigger, args));
     }
 
-    fn release_bees(&mut self, pos: Pos, player: Option<i32>) {
-        self.out.bee_releases.push((pos, player));
+    fn release_bees(&mut self, pos: Pos, out: BeesOut) {
+        self.out.bee_releases.push((pos, out));
     }
 
     fn piston_push(&mut self, push: magnetite_block::PistonPush) {
@@ -1238,7 +1270,7 @@ impl Game {
 
     /// World facts for block code this tick.
     pub(crate) fn world_info(&self) -> WorldInfo {
-        crate::loot_world::note(self.sky());
+        crate::loot_world::note(self.sky(), &self.maps);
         // Only worlds open to the sky have weather.
         let overworld = crate::dimension::has_weather(self.dims.active);
         let w = self.world.weather;
@@ -1476,8 +1508,8 @@ impl Game {
         for push in &out.pushes {
             self.piston_push(push);
         }
-        for &(pos, player) in &out.bee_releases {
-            self.release_hive(pos, player);
+        for (pos, bees) in &out.bee_releases {
+            self.release_hive(*pos, bees);
         }
         for act in &out.entity_uses {
             self.dispense_on_entity(act);
@@ -1536,6 +1568,9 @@ impl Game {
                 );
                 self.send_near_chunk(chunk_of(pos), &packet);
             }
+            if b0 == 1 {
+                self.lid_heard(pos, b1);
+            }
             if handled && b0 == 1 && crate::villager_life::is_bell(block) {
                 self.bell_heard(pos);
                 self.bell_rang(pos);
@@ -1570,7 +1605,6 @@ impl Game {
                 axis = i;
             }
         }
-        use magnetite_block::Dir;
         let face = match (axis, d[axis] > 0.0) {
             (0, true) => Dir::West,
             (0, false) => Dir::East,

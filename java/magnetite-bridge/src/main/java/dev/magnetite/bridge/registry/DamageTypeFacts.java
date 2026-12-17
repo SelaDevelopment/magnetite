@@ -54,6 +54,11 @@ final class DamageTypeFacts {
         return facts;
     }
 
+    /** Reads every damage type again. */
+    static void forget() {
+        CACHE.clear();
+    }
+
     /** Answers a damage type getter. */
     static @Nullable Object answer(NamespacedKey key, String method) {
         DamageTypeFacts facts = switch (method) {

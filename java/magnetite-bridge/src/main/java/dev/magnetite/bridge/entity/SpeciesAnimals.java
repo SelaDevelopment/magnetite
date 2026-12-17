@@ -6,14 +6,12 @@ import static dev.magnetite.bridge.entity.MobState.bool;
 import static dev.magnetite.bridge.entity.MobState.flag;
 import static dev.magnetite.bridge.entity.MobState.integer;
 import static dev.magnetite.bridge.entity.MobState.keyed;
-import static dev.magnetite.bridge.entity.MobState.local;
 import static dev.magnetite.bridge.entity.MobState.named;
 import static dev.magnetite.bridge.entity.MobState.num;
 import static dev.magnetite.bridge.entity.MobState.on;
 import static dev.magnetite.bridge.entity.MobState.ordinal;
 import static dev.magnetite.bridge.entity.MobState.place;
 import static dev.magnetite.bridge.entity.MobState.put;
-import static dev.magnetite.bridge.entity.MobState.putLocal;
 import static dev.magnetite.bridge.entity.MobState.real;
 import static dev.magnetite.bridge.entity.MobState.text;
 import static dev.magnetite.bridge.entity.SpeciesCommon.kind;
@@ -141,8 +139,8 @@ final class SpeciesAnimals {
         };
     }
 
-    private static @Nullable Llama llama(Object id) {
-        return id instanceof Integer i && MobState.entity(i) instanceof Llama l ? l : null;
+    private static @Nullable Llama llama(long id) {
+        return MobState.entity((int) id) instanceof Llama l ? l : null;
     }
 
     private static void horses() {
@@ -205,22 +203,13 @@ final class SpeciesAnimals {
             return put(id, "strength", strength);
         });
         // A caravan is a link between two llamas that no save keeps.
-        on(Llama.class, "getCaravanHead", 0, (id, s, a) -> llama(local(id, "caravan_head", -1)));
-        on(Llama.class, "getCaravanTail", 0, (id, s, a) -> llama(local(id, "caravan_tail", -1)));
-        on(Llama.class, "hasCaravanTail", 0, (id, s, a) -> llama(local(id, "caravan_tail", -1)) != null);
-        on(Llama.class, "inCaravan", 0, (id, s, a) -> llama(local(id, "caravan_head", -1)) != null);
-        on(Llama.class, "joinCaravan", 1, (id, s, a) -> {
-            Llama head = (Llama) Objects.requireNonNull(a[0], "llama");
-            putLocal(id, "caravan_head", head.getEntityId());
-            return putLocal(head.getEntityId(), "caravan_tail", id);
-        });
-        on(Llama.class, "leaveCaravan", 0, (id, s, a) -> {
-            Object head = local(id, "caravan_head", -1);
-            if (head instanceof Integer i && i >= 0) {
-                putLocal(i, "caravan_tail", null);
-            }
-            return putLocal(id, "caravan_head", null);
-        });
+        on(Llama.class, "getCaravanHead", 0, (id, s, a) -> llama(num(id, "caravan_head", -1)));
+        on(Llama.class, "getCaravanTail", 0, (id, s, a) -> llama(num(id, "caravan_tail", -1)));
+        on(Llama.class, "hasCaravanTail", 0, (id, s, a) -> num(id, "caravan_tail", -1) >= 0);
+        on(Llama.class, "inCaravan", 0, (id, s, a) -> num(id, "caravan_head", -1) >= 0);
+        on(Llama.class, "joinCaravan", 1, (id, s, a) -> put(id, "caravan_head",
+                ((Llama) Objects.requireNonNull(a[0], "llama")).getEntityId()));
+        on(Llama.class, "leaveCaravan", 0, (id, s, a) -> put(id, "caravan_head", -1));
         bool(SkeletonHorse.class, "isTrapped", "setTrapped", "trap");
         integer(SkeletonHorse.class, "getTrapTime", "setTrapTime", "trap_time", 0);
         bool(Camel.class, "isDashing", "setDashing", "dashing");
@@ -260,23 +249,26 @@ final class SpeciesAnimals {
         integer(Bee.class, "getCannotEnterHiveTicks", "setCannotEnterHiveTicks", "cannot_enter_hive_ticks", 0);
         integer(Bee.class, "getTicksSincePollination", "setTicksSincePollination", "ticks_since_pollination", 0);
         integer(Bee.class, "getCropsGrownSincePollination", "setCropsGrownSincePollination", "crops_grown", 0);
-        on(Bee.class, "getTimeSinceSting", 0, (id, s, a) -> local(id, "time_since_sting", 0));
+        on(Bee.class, "getTimeSinceSting", 0, (id, s, a) -> num(id, "time_since_sting", 0));
         on(Bee.class, "setTimeSinceSting", 1, (id, s, a) -> {
             if ((Integer) a[0] < 0) {
                 throw new IllegalArgumentException("time must be non-negative");
             }
-            return putLocal(id, "time_since_sting", a[0]);
+            return put(id, "time_since_sting", a[0]);
         });
-        on(Bee.class, "getRollingOverride", 0, (id, s, a) -> local(id, "rolling_override", TriState.NOT_SET));
+        on(Bee.class, "getRollingOverride", 0, (id, s, a) -> {
+            long chosen = num(id, "rolling_override", -1);
+            return chosen < 0 ? TriState.NOT_SET : TriState.byBoolean(chosen != 0);
+        });
         on(Bee.class, "setRollingOverride", 1, (id, s, a) -> {
             TriState t = Objects.requireNonNull((TriState) a[0], "rolling");
-            putLocal(id, "rolling_override", t);
             Boolean on = t.toBoolean();
+            put(id, "rolling_override", on == null ? -1 : on ? 1 : 0);
             return on == null ? null : put(id, "rolling", on);
         });
         on(Bee.class, "isRolling", 0, (id, s, a) -> {
-            Boolean forced = ((TriState) local(id, "rolling_override", TriState.NOT_SET)).toBoolean();
-            return forced != null ? forced : flag(id, "rolling");
+            long chosen = num(id, "rolling_override", -1);
+            return chosen < 0 ? flag(id, "rolling") : chosen != 0;
         });
     }
 
@@ -362,12 +354,7 @@ final class SpeciesAnimals {
         integer(GlowSquid.class, "getDarkTicksRemaining", "setDarkTicksRemaining", "dark_ticks", 0);
         on(Bat.class, "isAwake", 0, (id, s, a) -> !flag(id, "resting"));
         on(Bat.class, "setAwake", 1, (id, s, a) -> put(id, "resting", !(Boolean) a[0]));
-        // Where a bat flies is not saved.
-        on(Bat.class, "getTargetLocation", 0, (id, s, a) -> {
-            int[] p = block((String) local(id, "target", ""));
-            return p == null ? null : new Location(((Entity) s).getWorld(), p[0], p[1], p[2]);
-        });
-        on(Bat.class, "setTargetLocation", 1, (id, s, a) -> putLocal(id, "target", blockText((Location) a[0])));
+        place(Bat.class, "getTargetLocation", "setTargetLocation", "fly_target");
     }
 
     private static List<SuspiciousEffectEntry> stew(int id) {
@@ -487,30 +474,15 @@ final class SpeciesAnimals {
             case Cod _, TropicalFish _ -> 8;
             default -> 4;
         });
-        on(f, "getSchoolSize", 0, (id, s, a) -> local(id, "school_size", 1));
-        on(f, "getSchoolLeader", 0, (id, s, a) -> {
-            Object leader = local(id, "school_leader", -1);
-            return leader instanceof Integer i && MobState.entity(i) instanceof SchoolableFish l ? l : null;
-        });
-        on(f, "startFollowing", 1, (id, s, a) -> {
-            SchoolableFish leader = (SchoolableFish) Objects.requireNonNull(a[0], "fish");
-            stopFollowing(id);
-            int lid = leader.getEntityId();
-            putLocal(lid, "school_size", (Integer) local(lid, "school_size", 1) + 1);
-            return putLocal(id, "school_leader", lid);
-        });
-        on(f, "stopFollowing", 0, (id, s, a) -> stopFollowing(id));
+        on(f, "getSchoolSize", 0, (id, s, a) -> num(id, "school_size", 1));
+        on(f, "getSchoolLeader", 0, (id, s, a) ->
+                MobState.entity((int) num(id, "school_leader", -1)) instanceof SchoolableFish l ? l : null);
+        on(f, "startFollowing", 1, (id, s, a) -> put(id, "school_leader",
+                ((SchoolableFish) Objects.requireNonNull(a[0], "fish")).getEntityId()));
+        on(f, "stopFollowing", 0, (id, s, a) -> put(id, "school_leader", -1));
         on(Tadpole.class, "getAge", 0, (id, s, a) -> num(id, "age", 0));
         on(Tadpole.class, "setAge", 1, (id, s, a) -> put(id, "age", a[0]));
         bool(Tadpole.class, "getAgeLock", "setAgeLock", "age_locked");
-    }
-
-    private static @Nullable Object stopFollowing(int id) {
-        Object leader = local(id, "school_leader", -1);
-        if (leader instanceof Integer lid && lid >= 0) {
-            putLocal(lid, "school_size", Math.max(1, (Integer) local(lid, "school_size", 1) - 1));
-        }
-        return putLocal(id, "school_leader", null);
     }
 
     private static void others() {

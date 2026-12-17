@@ -186,7 +186,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn goat_screams(&self) -> bool {
+    pub(super) fn goat_screams(&self) -> bool {
         matches!(
             self.meta.get(goat::DATA_IS_SCREAMING_GOAT.index),
             Some(MetaValue::Boolean(true))
@@ -280,11 +280,17 @@ impl<P> Entity<P> {
             "creaking" if self.creaking_active() => return None,
             "hoglin" if self.zombifying() => "minecraft:entity.hoglin.retreat",
             "hoglin" if target => "minecraft:entity.hoglin.angry",
+            "hoglin" if self.feud_voice().is_some() => "minecraft:entity.hoglin.retreat",
             "hoglin" => "minecraft:entity.hoglin.ambient",
             "piglin" if target && !self.admiring() => "minecraft:entity.piglin.angry",
             "piglin" if self.zombifying() => "minecraft:entity.piglin.retreat",
             "piglin" if self.admiring() => "minecraft:entity.piglin.admiring_item",
-            "piglin" => "minecraft:entity.piglin.ambient",
+            "piglin" => match self.feud_voice() {
+                Some("retreat") => "minecraft:entity.piglin.retreat",
+                Some("celebrate") => "minecraft:entity.piglin.celebrate",
+                Some(_) => "minecraft:entity.piglin.jealous",
+                None => "minecraft:entity.piglin.ambient",
+            },
             "shulker" if self.peek() == 0 => return None,
             "warden" => self.warden_ambient()?,
             "drowned" if wet => "minecraft:entity.drowned.ambient_water",
@@ -305,6 +311,8 @@ impl<P> Entity<P> {
     pub(crate) fn mood_sound(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         const FIGHTS: u8 = 1;
         const ADMIRES: u8 = 2;
+        const FLEES: u8 = 3;
+        const PARTIES: u8 = 4;
         let name = self.short_name();
         if !matches!(name, "piglin" | "hoglin" | "zoglin" | "piglin_brute") {
             return;
@@ -313,6 +321,10 @@ impl<P> Entity<P> {
             ADMIRES
         } else if self.m().x.target.is_some() {
             FIGHTS
+        } else if self.scared() {
+            FLEES
+        } else if self.parties() {
+            PARTIES
         } else {
             0
         };

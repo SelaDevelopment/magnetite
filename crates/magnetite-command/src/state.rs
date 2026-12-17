@@ -1,5 +1,6 @@
 use crate::border::WorldBorder;
 use crate::bossbar::BossBars;
+use crate::datapack::PackChoice;
 use crate::function::FunctionLibrary;
 use crate::outbox::Outbox;
 use crate::rules::GameRules;
@@ -23,15 +24,17 @@ pub struct Scheduled {
 /// Everything the vanilla command set keeps in the world.
 #[derive(Debug, Clone, Default)]
 pub struct CommandState {
-    /// Game rules.
+    /// Game rules of the dimension commands act on.
     pub rules: GameRules,
+    /// Game rules of the other dimensions by dimension id.
+    pub other_rules: BTreeMap<String, GameRules>,
     /// Objectives, scores and teams.
     pub scoreboard: Scoreboard,
     /// Custom boss bars.
     pub bossbars: BossBars,
     /// The world border of the dimension commands act on.
     pub border: WorldBorder,
-    /// Dimension id of that border.
+    /// Dimension id of that border and those game rules.
     pub border_dim: String,
     /// World borders of the other dimensions by dimension id.
     pub other_borders: BTreeMap<String, WorldBorder>,
@@ -61,8 +64,8 @@ pub struct CommandState {
     pub post_effects: HashMap<Uuid, Vec<String>>,
     /// Waypoint color and style set by commands by UUID.
     pub waypoint_icons: HashMap<Uuid, (Option<i32>, Option<String>)>,
-    /// Enabled data pack ids in order.
-    pub packs_enabled: Option<Vec<String>>,
+    /// Data packs that were turned on and off. None keeps every pack on.
+    pub pack_choice: Option<PackChoice>,
     /// Whether data packs were loaded.
     pub loaded: bool,
     /// Whether the load tag functions should run.
@@ -158,18 +161,22 @@ impl CommandState {
     /// Saved data files as name and content.
     pub fn saved(&self) -> Vec<(String, Compound)> {
         let mut v = vec![
-            ("game_rules".to_owned(), self.rules.to_nbt()),
+            (
+                "game_rules".to_owned(),
+                self.rules_of(crate::border::OVERWORLD).to_nbt(),
+            ),
             ("scoreboard".to_owned(), self.scoreboard.to_nbt()),
             ("custom_boss_events".to_owned(), self.bossbars.to_nbt()),
             ("scheduled_events".to_owned(), self.events_nbt()),
             ("random_sequences".to_owned(), self.seq().to_nbt()),
         ];
-        if let Some(list) = &self.packs_enabled {
+        if let Some(choice) = &self.pack_choice {
             let mut c = Compound::new();
-            c.insert(
-                "Enabled".into(),
-                Tag::List(list.iter().cloned().map(Tag::String).collect()),
-            );
+            let tag = |ids: &[String]| Tag::List(ids.iter().cloned().map(Tag::String).collect());
+            c.insert("Enabled".into(), tag(&choice.on));
+            if let Some(off) = &choice.off {
+                c.insert("Disabled".into(), tag(off));
+            }
             v.push(("magnetite_datapacks".to_owned(), c));
         }
         let mut by_ns: BTreeMap<String, Compound> = BTreeMap::new();
@@ -196,19 +203,22 @@ impl CommandState {
     /// Loads one saved data file by name.
     pub fn load_saved(&mut self, name: &str, data: &Compound) {
         match name {
-            "game_rules" => self.rules.load_nbt(data),
+            "game_rules" => self.rules_of_mut(crate::border::OVERWORLD).load_nbt(data),
             "scoreboard" => self.scoreboard.load_nbt(data),
             "custom_boss_events" => self.bossbars.load_nbt(data),
             "scheduled_events" => self.load_events(data),
             "random_sequences" => self.seq().load_nbt(data),
             "magnetite_datapacks" => {
-                if let Some(Tag::List(l)) = data.get("Enabled") {
-                    self.packs_enabled = Some(
-                        l.iter()
-                            .filter_map(Tag::as_str)
-                            .map(str::to_owned)
-                            .collect(),
-                    );
+                let ids = |key: &str| match data.get(key) {
+                    Some(Tag::List(l)) => {
+                        let names = l.iter().filter_map(Tag::as_str);
+                        Some(names.map(str::to_owned).collect())
+                    }
+                    _ => None,
+                };
+                if let Some(on) = ids("Enabled") {
+                    let off = ids("Disabled");
+                    self.pack_choice = Some(PackChoice { on, off });
                 }
             }
             n => {
@@ -289,17 +299,40 @@ impl CommandState {
         }
     }
 
-    /// Makes the border of a dimension the one commands act on.
-    pub fn switch_border(&mut self, dim: &str) {
+    /// Makes the border and game rules of a dimension the ones commands act on.
+    pub fn switch_world(&mut self, dim: &str) {
         if dim == self.active_border_dim() {
             return;
         }
+        let next = self.other_rules.remove(dim).unwrap_or_default();
+        let rules = std::mem::replace(&mut self.rules, next);
+        let old_dim = self.active_border_dim().to_owned();
+        self.other_rules.insert(old_dim, rules);
         let next = self.other_borders.remove(dim);
         let next = next.unwrap_or_else(|| WorldBorder::of(dim));
         let old = std::mem::replace(&mut self.border, next);
         let old_dim = self.active_border_dim().to_owned();
         self.other_borders.insert(old_dim, old);
         self.border_dim = dim.to_owned();
+    }
+
+    /// Game rules of a dimension.
+    pub fn rules_of(&self, dim: &str) -> std::borrow::Cow<'_, GameRules> {
+        use std::borrow::Cow;
+        if dim == self.active_border_dim() {
+            return Cow::Borrowed(&self.rules);
+        }
+        let other = self.other_rules.get(dim);
+        other.map_or_else(|| Cow::Owned(GameRules::default()), Cow::Borrowed)
+    }
+
+    /// Game rules of a dimension.
+    pub fn rules_of_mut(&mut self, dim: &str) -> &mut GameRules {
+        if dim == self.active_border_dim() {
+            &mut self.rules
+        } else {
+            self.other_rules.entry(dim.to_owned()).or_default()
+        }
     }
 
     /// Border of a dimension.

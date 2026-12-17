@@ -31,6 +31,7 @@ fn facts() -> Facts {
         sea: 63,
         seed: 0,
         difficulty: 2,
+        monsters: true,
         thundering: false,
         day_time: 0,
         border: ([0.0, 0.0], 0.0),
@@ -110,10 +111,7 @@ fn only_vanilla_noise_generators_spawn_the_first_mobs() {
     assert!(!generator_spawns(&noise(json!("minecraft:end"))));
     let inline = noise(json!({"disable_mob_generation": true}));
     assert!(!generator_spawns(&inline));
-    let flat = Gen::Flat {
-        layers: vec![("minecraft:grass_block".into(), 1)],
-        biome: "minecraft:plains".into(),
-    };
+    let flat = Gen::flat_default();
     assert!(!generator_spawns(&flat));
     assert!(!generator_spawns(&Gen::Debug));
     // A plugin world asks its base generator.

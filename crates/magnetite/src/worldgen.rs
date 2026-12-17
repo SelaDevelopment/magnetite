@@ -1,9 +1,10 @@
 use crate::Config;
-use crate::worlds::{Env, Gen, WorldDef};
+use crate::worlds::{Env, Flat, Gen, WorldDef};
 use magnetite_chunkgen::ChunkGen;
 use magnetite_world::FlatGenerator;
 use magnetite_worldgen::Dimension;
-use magnetite_worldgen::biome::BiomeSource;
+use magnetite_worldgen::biome::{Biome, BiomeSource};
+use magnetite_worldgen::flat::FlatSettings;
 use magnetite_worldgen::generator::WorldGenerator;
 use magnetite_worldgen::settings::NoiseGeneratorSettings;
 
@@ -37,25 +38,59 @@ pub(crate) fn build(
     Ok((cg, flat.with_height(min_y, height)))
 }
 
+/// Superflat settings with their ids resolved.
+pub(crate) fn flat_settings(flat: &Flat, height: i32) -> Result<FlatSettings, String> {
+    let biome = &flat.biome;
+    let biome =
+        magnetite_data::biomes::id_of(biome).ok_or_else(|| format!("unknown biome {biome}"))?;
+    let mut layers = Vec::new();
+    for (block, height) in &flat.layers {
+        let s = magnetite_data::blocks::default_state(block)
+            .ok_or_else(|| format!("unknown block {block}"))?;
+        layers.extend(std::iter::repeat_n(s, (*height).max(0) as usize));
+    }
+    layers.truncate(height.max(0) as usize);
+    Ok(FlatSettings {
+        layers,
+        biome,
+        sets: flat.structures.clone(),
+        lakes: flat.lakes,
+        features: flat.features,
+        seeded_rings: false,
+    })
+}
+
 fn sources(def: &WorldDef, threads: usize) -> Result<(Option<ChunkGen>, FlatGenerator), String> {
     let (min_y, max_y) = magnetite_data::dims::y_range(def.id);
     match &def.generator {
         Gen::Debug => Ok((None, FlatGenerator::debug())),
         Gen::Plugin { base, flags } => crate::plugin_gen::build(def, base, *flags, threads),
-        Gen::Flat { layers, biome } => {
-            let biome = magnetite_data::biomes::id_of(biome)
-                .ok_or_else(|| format!("unknown biome {biome}"))?;
-            let mut states = Vec::new();
-            for (block, height) in layers {
-                let s = magnetite_data::blocks::default_state(block)
-                    .ok_or_else(|| format!("unknown block {block}"))?;
-                states.extend(std::iter::repeat_n(s, (*height).max(0) as usize));
+        Gen::Flat(flat) => {
+            let settings = flat_settings(flat, max_y - min_y + 1)?;
+            let layers = settings.layers.clone();
+            let fast = FlatGenerator::new(layers, settings.biome, min_y, max_y - min_y + 1);
+            // Bare layers need no generator threads.
+            if settings.only_layers(def.structures) {
+                return Ok((None, fast));
             }
-            states.truncate((max_y - min_y + 1) as usize);
-            Ok((
-                None,
-                FlatGenerator::new(states, biome, min_y, max_y - min_y + 1),
-            ))
+            let key = format!(
+                "{}/{}/{}/{}",
+                def.key,
+                def.seed,
+                def.structures,
+                def.generator.to_json()
+            );
+            let generator = magnetite_chunkgen::cached_generator(&key, || {
+                let source = BiomeSource::Fixed(Biome::named(&flat.biome));
+                let range = (min_y, max_y - min_y + 1);
+                let mut g =
+                    WorldGenerator::superflat(flavor(def), def.seed, source, range, settings)?;
+                g.set_structures(def.structures);
+                Ok(g)
+            })?;
+            let stages = crate::plugin_gen::populate_only(def.id, generator);
+            let cg = ChunkGen::with_stages(generator, threads, def.id, stages)?;
+            Ok((Some(cg), fast))
         }
         Gen::Noise { settings, biomes } => {
             let key = format!(

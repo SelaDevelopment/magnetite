@@ -1,7 +1,7 @@
 // How well mobs see an entity.
 
 use crate::entity::{Entity, Level};
-use crate::item_info::{SLOTS, default_component, equip_slot, patched};
+use crate::item_info::{SLOTS, default_component, equip_slot, may_wear, patched};
 use crate::math::Rng;
 use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack, MetaValue};
 use serde_json::Value;
@@ -23,19 +23,7 @@ pub(crate) fn fits(stack: &ItemStack, slot: &str, kind: u32) -> bool {
     let Some(own) = equip_slot(stack) else {
         return slot == "mainhand";
     };
-    if own != slot {
-        return false;
-    }
-    if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
-        return match &e.allowed_entities {
-            None => true,
-            Some(HolderIdSet::Tag(t)) => crate::ext::in_entity_tag(kind, t.trim_start_matches('#')),
-            Some(HolderIdSet::Ids(ids)) => ids.iter().any(|&i| i as u32 == kind),
-        };
-    }
-    default_component(stack, "equippable")
-        .and_then(|v| v.get("allowed_entities"))
-        .is_none_or(|v| json_names(v, kind))
+    own == slot && may_wear(stack, kind)
 }
 
 /// The visibility factor a stack worn in a slot gives a looker type. None when it does not apply.

@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import io.papermc.paper.entity.poi.PoiType;
 import io.papermc.paper.registry.RegistryElement;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
@@ -10,6 +11,7 @@ import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
+import org.bukkit.block.data.BlockData;
 import org.jspecify.annotations.Nullable;
 
 /** Registry entry built as a dynamic proxy. */
@@ -106,6 +108,9 @@ final class KeyedProxy implements InvocationHandler {
                     case Key other -> RegistryElements.is(key, other);
                     default -> false;
                 };
+            }
+            if (method.getDeclaringClass() == PoiType.class) {
+                return ProxyFacts.isPoint(key, (BlockData) args[0]);
             }
             if (name.equals("compareTo")) {
                 return Integer.compare(ordinal, ordinalOf(args[0]));

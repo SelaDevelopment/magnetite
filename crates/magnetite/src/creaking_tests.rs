@@ -218,6 +218,7 @@ fn flint_and_steel_makes_the_player_own_the_tnt() {
     s.game.with_level(|lvl| {
         magnetite_block::set_block(lvl, at, tnt_block, 3);
         let mut ctx = magnetite_block::UseContext {
+            may_build: true,
             player: pid,
             hand: 0,
             item: magnetite_protocol::types::ItemStack::new(flint, 1),
@@ -229,6 +230,7 @@ fn flint_and_steel_makes_the_player_own_the_tnt() {
             yaw: 0.0,
             pitch: 0.0,
             eye: [0.0; 3],
+            reach: 4.5,
             actions: Vec::new(),
         };
         let st = magnetite_block::Level::block(lvl, at);
