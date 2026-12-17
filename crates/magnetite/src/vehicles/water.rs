@@ -16,16 +16,20 @@ fn burns(e: &mut GameEntity) -> bool {
     if e.is_player() {
         return state(e).is_some_and(|s| s.fire_ticks > 0);
     }
-    e.mob().is_some_and(|m| m.x.fire_ticks > 0)
+    let left = e.mob().map(|m| m.x.fire_ticks).or_else(|| e.stand_fire());
+    left.is_some_and(|t| t > 0)
 }
 
-fn put_out(e: &mut GameEntity) {
+/// Puts out the fire on an entity.
+pub(crate) fn put_out(e: &mut GameEntity) {
     if e.is_player() {
         if let Some(s) = state(e) {
             s.fire_ticks = 0;
         }
     } else if e.mob().is_some() {
         e.extinguish();
+    } else {
+        e.set_stand_fire(0);
     }
 }
 

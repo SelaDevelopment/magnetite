@@ -92,6 +92,21 @@ fn food_heals_a_hurt_pet_before_it_falls_in_love() {
 }
 
 #[test]
+fn fish_makes_a_dolphin_lead_and_its_calf_grow() {
+    let (mut s, id) = server("feed-dolphin");
+    let dolphin = near(&mut s, id, "minecraft:dolphin");
+    assert!(!mob(&mut s, dolphin).got_fish());
+    assert_eq!(offer(&mut s, id, dolphin, "stick").1, 5);
+    let (_, left) = offer(&mut s, id, dolphin, "cod");
+    assert!(left == 4 && mob(&mut s, dolphin).got_fish());
+    let calf = near(&mut s, id, "minecraft:dolphin");
+    mob(&mut s, calf).mob_mut().unwrap().x.age = -24000;
+    let (_, left) = offer(&mut s, id, calf, "salmon");
+    let age = mob(&mut s, calf).mob().unwrap().x.age;
+    assert!(left == 4 && age > -24000 && !mob(&mut s, calf).got_fish());
+}
+
+#[test]
 fn a_bone_tames_a_calm_wolf() {
     let (mut s, id) = server("feed-bone");
     let wolf = near(&mut s, id, "minecraft:wolf");

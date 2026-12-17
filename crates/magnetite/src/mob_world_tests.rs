@@ -12,7 +12,7 @@ fn state(name: &str) -> u32 {
 }
 
 // A flat world with one player standing at spawn.
-fn world(name: &str) -> (TestServer, i32, i32) {
+pub(crate) fn world(name: &str) -> (TestServer, i32, i32) {
     let mut s = TestServer::new(name);
     s.join(0, 1, false);
     for _ in 0..3 {
@@ -35,7 +35,7 @@ fn player_block(s: &mut TestServer, id: i32) -> [i32; 3] {
 }
 
 // Live entities of a kind.
-fn of_kind(s: &mut TestServer, kind: &str) -> Vec<i32> {
+pub(crate) fn of_kind(s: &mut TestServer, kind: &str) -> Vec<i32> {
     let ents = &mut s.game.entities;
     let mut out: Vec<i32> = ents
         .ids()

@@ -729,29 +729,6 @@ impl Game {
         }
     }
 
-    /// Applies a teleport effect. Ender pearls fire the teleport event.
-    pub(crate) fn effect_teleport(&mut self, target: i32, pos: magnetite_entity::Vec3) {
-        let spectating = self
-            .entities
-            .get(target)
-            .is_some_and(crate::survival::is_spectator);
-        if spectating {
-            self.teleport_entity(target, pos);
-            return;
-        }
-        let cause = crate::plugin_events::cause::ENDER_PEARL;
-        let dim = self.dim_of(target);
-        match self.teleport_event(target, cause, dim, pos.to_array(), None) {
-            Some((d, p, _)) if d == dim => {
-                self.teleport_entity(target, magnetite_entity::Vec3::from_array(p))
-            }
-            Some((d, p, r)) => {
-                self.teleport_dimension(target, crate::dimension::name(d), p, Some(r));
-            }
-            None => {}
-        }
-    }
-
     /// Hands queued plugin messages to Java in the main window.
     pub(crate) fn route_payloads(&self) {
         let listening = self

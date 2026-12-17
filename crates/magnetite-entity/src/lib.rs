@@ -80,14 +80,14 @@ pub use bobber::{BobberData, BobberState, FishingApi, new_bobber};
 pub use cart::{CartApi, CartData, CartKind, new_minecart};
 pub use damage_source::{HitNote, hit_cause};
 pub use display::decompose as display_decompose;
-pub use effect_fx::{added_sound, effect_color, effect_particle, effect_particles};
+pub use effect_fx::{added_sound, effect_color, effect_particle, effect_particles, mix_effects};
 pub use entity::ContainerFacts;
 pub use entity::ExplosionInteraction;
 pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{
     Body, DamageSource, Effect, Entity, Explosion, Fights, GameOp, HurtFacts, HurtHooks, Kill,
-    Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, SeenItem, TArg,
+    Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, Pilot, PoiHit, RaidFacts, SeenItem, TArg,
     entity_rng, is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};

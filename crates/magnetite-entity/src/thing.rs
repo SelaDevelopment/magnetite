@@ -1064,6 +1064,18 @@ impl<P> Entity<P> {
         let (owner, by_player) = self
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
+        // Eggs and pearls only annoy whom they hit.
+        if matches!(what, Throwable::Egg | Throwable::EnderPearl)
+            && let Some(n) = entity
+        {
+            let src = DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
+                .dealt_by(self.id);
+            fx.push(Effect::Hurt {
+                target: n.id,
+                src,
+                amount: 0.0,
+            });
+        }
         match what {
             Throwable::Snowball | Throwable::IceBall => {
                 if let Some(n) = entity {
@@ -1097,34 +1109,16 @@ impl<P> Entity<P> {
                 }
             }
             Throwable::Egg => {
-                if let Some(n) = entity {
-                    let src =
-                        DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
-                            .dealt_by(self.id);
-                    fx.push(Effect::Hurt {
-                        target: n.id,
-                        src,
-                        amount: 0.0,
-                    });
-                }
                 self.egg_breaks(owner.filter(|_| by_player), fx);
             }
             Throwable::EnderPearl => {
-                if let Some(o) = owner {
-                    fx.push(Effect::Teleport {
-                        target: o,
-                        pos: self.pos,
-                    });
-                    let src =
-                        DamageSource::projectile("minecraft:ender_pearl", None, false, self.pos)
-                            .shown_as(self.id);
-                    fx.push(Effect::Hurt {
-                        target: o,
-                        src,
-                        amount: 5.0,
-                    });
+                if let Some(owner) = owner {
+                    fx.push(Effect::Game(GameOp::PearlLanded {
+                        pearl: self.id,
+                        owner,
+                        to: self.old_pos,
+                    }));
                 }
-                self.sound_at("minecraft:entity.player.teleport", 1.0, 1.0, fx);
             }
             Throwable::ExperienceBottle => {
                 let amount = 3 + self.rng.next_int(5) + self.rng.next_int(5);

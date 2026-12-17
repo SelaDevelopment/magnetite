@@ -1318,7 +1318,11 @@ impl Game {
         };
         let mut after = speed;
         if !player && let Some(e) = self.ent(id) {
-            (dim, at, after) = portal_hooks::leave(e, dim, at, speed);
+            // An entity a plugin sends elsewhere stands still there.
+            if (dim, at) != (a.dim, there(a.pos, rot)) {
+                after = [0.0; 3];
+            }
+            (dim, at, after) = portal_hooks::leave(e, dim, at, after);
         }
         if !self.worlds.contains(dim) {
             return;

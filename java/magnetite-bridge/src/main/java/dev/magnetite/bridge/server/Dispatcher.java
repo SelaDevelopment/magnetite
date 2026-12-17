@@ -64,6 +64,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -211,26 +212,30 @@ public final class Dispatcher implements UpcallHandler {
             return;
         }
         if (channel.equals("minecraft:register") || channel.equals("minecraft:unregister")) {
-            boolean add = channel.equals("minecraft:register");
-            for (String name : new String(data, StandardCharsets.UTF_8).split("\0")) {
-                if (name.isEmpty()) {
-                    continue;
-                }
-                // The register and unregister events fire once per changed channel.
-                try {
-                    if (add) {
-                        player.addChannel(name);
-                    } else {
-                        player.removeChannel(name);
-                    }
-                } catch (IllegalArgumentException e) {
-                    player.listenChannel(name, add);
-                }
+            try {
+                listChannels(player, channel.equals("minecraft:register"), data);
+            } catch (RuntimeException e) {
+                server.getLogger().log(Level.SEVERE, "Couldn't handle custom payload on channel " + channel, e);
+                player.kick(Component.text("Invalid custom payload payload!"), PlayerKickEvent.Cause.INVALID_PAYLOAD);
             }
             return;
         }
         if (!server.getMessenger().getIncomingChannelRegistrations(channel).isEmpty()) {
             server.getMessenger().dispatchIncomingMessage(player, channel, data);
+        }
+    }
+
+    // The register and unregister events fire once per changed channel.
+    private static void listChannels(MagnetitePlayer player, boolean add, byte[] data) {
+        for (String name : new String(data, StandardCharsets.US_ASCII).split("\0")) {
+            if (name.isEmpty()) {
+                continue;
+            }
+            if (add) {
+                player.addChannel(name);
+            } else {
+                player.removeChannel(name);
+            }
         }
     }
 

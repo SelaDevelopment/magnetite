@@ -41,12 +41,29 @@ pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand:
     true
 }
 
+// Counts the single items dropped in one tick. Too many get the player kicked.
+fn drops_too_fast(ctx: &mut PlayerCtx<'_, '_, '_>) -> bool {
+    const MOST: u32 = 20;
+    let tick = ctx.shared.tick;
+    let Some(p) = ctx.player.player_mut() else {
+        return false;
+    };
+    let drops = &mut p.actions.drops;
+    *drops = (tick, if drops.0 == tick { drops.1 + 1 } else { 0 });
+    let fast = drops.1 >= MOST;
+    if fast {
+        let reason = "You dropped your items too quickly (Hacking?)";
+        crate::player_events::kick_illegal(ctx.player, reason);
+    }
+    fast
+}
+
 /// Drops one item or the whole selected stack.
 pub(super) fn drop_selected(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     let Some(m) = me(ctx.player) else {
         return;
     };
-    if m.spectator() {
+    if m.spectator() || !all && drops_too_fast(ctx) {
         return;
     }
     let mut held = player::held(ctx.player, 0);

@@ -31,7 +31,7 @@ const NAMES: [&str; 8] = [
 
 /// Equipment slot name an item is worn in.
 pub fn worn_slot(stack: &ItemStack) -> Option<&'static str> {
-    crate::sight::equip_slot(stack)
+    crate::item_info::equip_slot(stack)
 }
 
 // Mobs that keep picked up items in an inventory.
@@ -105,7 +105,7 @@ impl<P> Entity<P> {
 
     /// Equipment slot an item goes to on this entity.
     pub(crate) fn slot_for_item(&self, stack: &ItemStack) -> usize {
-        crate::sight::equip_slot(stack)
+        crate::item_info::equip_slot(stack)
             .and_then(|n| NAMES.iter().position(|s| *s == n))
             .filter(|&i| self.can_use_slot(i))
             .unwrap_or(equip::MAINHAND)

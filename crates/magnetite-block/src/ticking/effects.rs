@@ -1,6 +1,7 @@
 // What blocks do to entities that touch them, step on them or land on them.
 
 use crate::level::{EntityRef, Level, Pos};
+use crate::plugin::{Who, entity_change_block};
 use crate::state::{self, name};
 use magnetite_data::blocks::STATE_COUNT;
 use std::sync::OnceLock;
@@ -35,6 +36,11 @@ pub enum Action {
         /// The burning block.
         pos: Pos,
     },
+    /// Puts out the fire on the entity.
+    PutOut {
+        /// Entity.
+        id: i32,
+    },
     /// Slows the next move by factors.
     Stick {
         /// Entity.
@@ -52,8 +58,10 @@ pub struct Touch<'a> {
     pub vel: [f64; 3],
     /// Moved horizontally since the last check.
     pub moved: bool,
-    /// Already burning.
-    pub on_fire: bool,
+    /// On fire.
+    pub burning: bool,
+    /// Allowed to change the block.
+    pub may_change: bool,
     /// Stepping carefully.
     pub careful: bool,
 }
@@ -72,6 +80,7 @@ fn table() -> &'static [u8] {
                     "cactus" | "fire" | "soul_fire" | "lava" | "cobweb" | "powder_snow"
                     | "bubble_column" => TOUCH,
                     "sweet_berry_bush" | "campfire" | "soul_campfire" => TOUCH,
+                    "water_cauldron" | "powder_snow_cauldron" | "lava_cauldron" => TOUCH,
                     "magma_block" => STEP,
                     "farmland" => LAND,
                     _ => 0,
@@ -94,6 +103,22 @@ pub fn is_step_block(state: u32) -> bool {
 /// True when landing on the state does something.
 pub fn is_land_block(state: u32) -> bool {
     table().get(state as usize).is_some_and(|f| f & LAND != 0)
+}
+
+/// Whether a box reaches what fills a block.
+pub fn reaches(s: u32, pos: Pos, low: [f64; 3], high: [f64; 3]) -> bool {
+    let top = match name(s) {
+        "minecraft:lava_cauldron" => 15.0,
+        "minecraft:water_cauldron" | "minecraft:powder_snow_cauldron" => {
+            6.0 + 3.0 * f64::from(state::int(s, "level"))
+        }
+        _ => return true,
+    };
+    let content = [[2.0, 14.0], [4.0, top], [2.0, 14.0]];
+    (0..3).all(|i| {
+        let [from, to] = content[i].map(|v| f64::from(pos[i]) + v / 16.0);
+        low[i] < to && high[i] > from
+    })
 }
 
 /// An entity overlaps a block.
@@ -129,19 +154,36 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             mult: [0.25, 0.05, 0.25],
         }),
         // Frostbites wade through powder snow.
-        "powder_snow" if t.entity.kind != "minecraft:frostbite" => out.push(Action::Stick {
-            id,
-            mult: [0.9, 1.5, 0.9],
-        }),
-        "fire" | "soul_fire" => {
-            let soul = n.ends_with("soul_fire");
-            if !t.on_fire {
-                out.push(Action::Ignite {
+        "powder_snow" => {
+            if t.entity.kind != "minecraft:frostbite" {
+                out.push(Action::Stick {
                     id,
-                    ticks: 160,
-                    pos,
+                    mult: [0.9, 1.5, 0.9],
                 });
             }
+            if t.burning {
+                let by = Who {
+                    id,
+                    kind: &t.entity.kind,
+                    pos: t.entity.pos,
+                };
+                if t.may_change && !entity_change_block(by, pos, 0) {
+                    crate::destroy_block(level, pos, false, 512);
+                }
+                out.push(Action::PutOut { id });
+            }
+        }
+        "water_cauldron" | "powder_snow_cauldron" if t.burning && t.may_change => {
+            let wet = crate::blocks::quench(level, s, pos, id);
+            out.extend(wet.then_some(Action::PutOut { id }));
+        }
+        "fire" | "soul_fire" => {
+            let soul = n.ends_with("soul_fire");
+            out.push(Action::Ignite {
+                id,
+                ticks: 160,
+                pos,
+            });
             out.push(Action::Hurt {
                 id,
                 damage: "in_fire",
@@ -157,7 +199,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
                 pos,
             });
         }
-        "lava" => {
+        "lava" | "lava_cauldron" => {
             out.push(Action::Ignite {
                 id,
                 ticks: 300,
@@ -248,7 +290,8 @@ mod tests {
             entity: &e,
             vel: [0.0; 3],
             moved,
-            on_fire: false,
+            burning: false,
+            may_change: true,
             careful: false,
         };
         let mut out = Vec::new();
@@ -282,7 +325,8 @@ mod tests {
             entity: &e,
             vel: [0.0; 3],
             moved,
-            on_fire: false,
+            burning: false,
+            may_change: true,
             careful: false,
         };
         touch(&mut l, bush, [0, 1, 0], &t(false), &mut out);
@@ -302,6 +346,58 @@ mod tests {
     }
 
     #[test]
+    fn burning_entities_use_up_water_and_powder_snow() {
+        let at = [0, 1, 0];
+        let wet = crate::state::default_of("minecraft:water_cauldron");
+        let cold = crate::state::default_of("minecraft:powder_snow_cauldron");
+        let level = |s, n| state::with_int(s, "level", n);
+        let empty = crate::state::default_of("minecraft:cauldron");
+        let snow = crate::state::default_of("minecraft:powder_snow");
+        let cases = [
+            (level(wet, 3), true, level(wet, 2), true),
+            (level(wet, 1), true, empty, true),
+            (level(cold, 2), true, level(wet, 1), true),
+            (level(wet, 3), false, level(wet, 3), false),
+            (snow, true, 0, true),
+            (snow, false, snow, true),
+        ];
+        for (before, may_change, after, out) in cases {
+            for burning in [true, false] {
+                let mut l = TestLevel::new();
+                l.put_state(at, before);
+                let e = mob();
+                let t = Touch {
+                    entity: &e,
+                    vel: [0.0; 3],
+                    moved: false,
+                    burning,
+                    may_change,
+                    careful: false,
+                };
+                let mut acts = Vec::new();
+                touch(&mut l, before, at, &t, &mut acts);
+                let want = if burning { after } else { before };
+                assert_eq!(l.block(at), want, "{}", name(before));
+                let put_out = acts.contains(&Action::PutOut { id: 5 });
+                assert_eq!(put_out, burning && out);
+            }
+        }
+    }
+
+    #[test]
+    fn only_what_is_in_a_cauldron_touches_its_content() {
+        let wet = crate::state::default_of("minecraft:water_cauldron");
+        let one = state::with_int(wet, "level", 1);
+        let full = state::with_int(wet, "level", 3);
+        let lava = crate::state::default_of("minecraft:lava_cauldron");
+        let held = |s, y: f64| reaches(s, [0, 0, 0], [0.3, y, 0.3], [0.7, y + 1.0, 0.7]);
+        assert!(held(one, 0.3) && !held(one, 0.6));
+        assert!(held(full, 0.9) && !held(full, 0.95));
+        assert!(held(lava, 0.9) && !held(lava, 0.94));
+        assert!(held(crate::state::default_of("minecraft:cactus"), 0.99));
+    }
+
+    #[test]
     fn magma_hurts_from_below() {
         let mut l = TestLevel::new();
         l.put([0, 0, 0], "minecraft:magma_block");
@@ -311,7 +407,8 @@ mod tests {
             entity: &e,
             vel: [0.0; 3],
             moved: false,
-            on_fire: false,
+            burning: false,
+            may_change: true,
             careful: false,
         };
         let mut out = Vec::new();

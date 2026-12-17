@@ -22,6 +22,7 @@ pub mod copper_golem;
 mod creaking;
 mod cube;
 mod cure;
+pub mod dolphin;
 mod drowned;
 pub mod equip;
 pub mod feed;
@@ -36,6 +37,7 @@ pub mod grief;
 pub mod happy_ghast;
 mod hoglin;
 pub mod horse_trap;
+pub mod infested;
 pub mod kinds;
 mod living;
 mod loot_goals;
@@ -58,6 +60,7 @@ mod ravager;
 pub mod sniffer;
 pub mod spear;
 mod spells;
+mod stable;
 mod stare;
 pub mod state;
 pub mod steer;
@@ -633,6 +636,10 @@ impl<P> Entity<P> {
             interaction: crate::entity::ExplosionInteraction::Mob,
             block: None,
         }));
+        if !self.mob_effects.is_empty() {
+            let cloud = crate::potion::creeper_cloud(self.pos, self.mob_effects.clone());
+            fx.push(Effect::Spawn(Box::new(cloud)));
+        }
         self.m().dead = true;
         self.remove(Gone::Explode, fx);
     }

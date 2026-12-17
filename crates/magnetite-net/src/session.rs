@@ -1577,9 +1577,12 @@ async fn play_phase(
                 return Ok(false);
             }
             // A cookie the server asked for is an answer.
-            if id == magnetite_data::packets::play::serverbound::COOKIE_RESPONSE
-                && answer_cookie(&link, &body)
-            {
+            if id == magnetite_data::packets::play::serverbound::COOKIE_RESPONSE {
+                let asked = answer_cookie(&link, &body);
+                let reason = Component::translate(UNEXPECTED_QUERY, vec![]);
+                if !asked && link.expel(reason, "INVALID_COOKIE") {
+                    return Ok(false);
+                }
                 continue;
             }
             check_play(id, &body)?;
@@ -1769,21 +1772,17 @@ fn answer_cookie(link: &Link, body: &[u8]) -> bool {
 
 // Play packets vanilla refuses before handling them.
 fn check_play(id: i32, body: &[u8]) -> Result<()> {
-    use magnetite_data::packets::play::serverbound as sb;
-    match id {
-        sb::COOKIE_RESPONSE => Err(kick(UNEXPECTED_QUERY)),
-        sb::CUSTOM_PAYLOAD => {
-            let mut r = body;
-            read_string(&mut r, 32767)?;
-            if r.len() > MAX_PAYLOAD {
-                return Err(decoder_error(&format!(
-                    "Payload may not be larger than {MAX_PAYLOAD} bytes"
-                )));
-            }
-            Ok(())
-        }
-        _ => Ok(()),
+    if id != magnetite_data::packets::play::serverbound::CUSTOM_PAYLOAD {
+        return Ok(());
     }
+    let mut r = body;
+    read_string(&mut r, 32767)?;
+    if r.len() > MAX_PAYLOAD {
+        return Err(decoder_error(&format!(
+            "Payload may not be larger than {MAX_PAYLOAD} bytes"
+        )));
+    }
+    Ok(())
 }
 
 /// Packets per second.

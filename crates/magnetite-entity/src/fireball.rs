@@ -384,6 +384,7 @@ impl<P> Entity<P> {
             particle: particle as i32,
         };
         let mut cloud = crate::potion::new_cloud(0, at, data, crate::entity::entity_rng());
+        cloud.birth.reason = crate::birth::SpawnReason::Explosion;
         cloud.meta.init(
             area_effect_cloud::DATA_PARTICLE.index,
             MetaValue::Particle(Particle {

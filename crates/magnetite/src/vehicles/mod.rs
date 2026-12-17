@@ -20,3 +20,4 @@ pub(crate) use riding::{apply, tick, unseat};
 pub(crate) use spin::tick as spin_tick;
 pub(crate) use spin::{Spin, start_spin};
 pub(crate) use throw::use_in_air;
+pub(crate) use water::put_out;

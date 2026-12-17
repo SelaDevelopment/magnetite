@@ -458,6 +458,9 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
 
 /// Brings a dead player back and tells plugins the reason.
 pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
+    if game.entities.get(id).is_some_and(|e| e.dead) {
+        game.last_effects(id, true);
+    }
     if crate::dimension::respawn_elsewhere(game, id) {
         return;
     }

@@ -139,6 +139,11 @@ final class TouchHooks {
         return out;
     }
 
+    private static Vector vector(EventIn in) {
+        double[] v = in.vec();
+        return new Vector(v[0], v[1], v[2]);
+    }
+
     private static byte[] refused() {
         return EventIn.result(true).toBytes();
     }
@@ -199,22 +204,29 @@ final class TouchHooks {
         return out == null ? refused() : out.toBytes();
     }
 
-    // Entity, target and speed. Result the target and speed to use.
+    // Entity, target and the speed before and after. Result the target and speed to use.
     private static byte[] exit(EventIn in) {
         Entity entity = in.entity();
         Location to = target(in);
-        double[] v = in.vec();
+        Vector before = vector(in);
+        Vector speed = vector(in);
         if (entity == null) {
             return Hooks.NONE;
         }
-        Vector speed = new Vector(v[0], v[1], v[2]);
-        EntityPortalExitEvent event = new EntityPortalExitEvent(entity, entity.getLocation(), to, speed, speed.clone());
+        EntityPortalExitEvent event = new EntityPortalExitEvent(entity, entity.getLocation(), to.clone(), before, speed);
         Hooks.call(in, event);
-        Wire.Writer out = event.isCancelled() ? null : target(EventIn.result(false), event.getTo());
+        Location there = event.isCancelled() ? null : event.getTo();
+        Vector after = event.getAfter();
+        if (there == null) {
+            // A refused exit keeps the place and the speed the entity had.
+            there = event.getFrom().clone();
+            there.setWorld(to.getWorld());
+            after = event.getBefore();
+        }
+        Wire.Writer out = target(EventIn.result(false), there);
         if (out == null) {
             return Hooks.NONE;
         }
-        Vector after = event.getAfter();
         for (double d : new double[] {after.getX(), after.getY(), after.getZ()}) {
             EventIn.dbl(out, d);
         }

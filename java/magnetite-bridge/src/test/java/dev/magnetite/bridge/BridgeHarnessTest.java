@@ -84,6 +84,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.tools.ToolProvider;
 import net.kyori.adventure.bossbar.BossBar;
@@ -525,6 +527,15 @@ class BridgeHarnessTest {
         FakeRust.Payload sent = FakeRust.PAYLOADS.getLast();
         assertEquals("magnetite:test", sent.channel());
         assertArrayEquals(new byte[] {9}, sent.data());
+
+        // A name without a namespace and too many names end the connection.
+        FakeRust.KICKS.remove(kai);
+        payload(kai, "minecraft:register", "nonsense".getBytes(StandardCharsets.UTF_8));
+        assertTrue(FakeRust.KICKS.remove(kai).contains("Invalid custom payload payload!"));
+        String many = IntStream.range(0, 130).mapToObj(i -> "many:c" + i).collect(Collectors.joining("\0"));
+        payload(kai, "minecraft:register", many.getBytes(StandardCharsets.UTF_8));
+        assertTrue(FakeRust.KICKS.remove(kai).contains("Invalid custom payload payload!"));
+        assertEquals(128, kaiPlayer.getListeningPluginChannels().size());
 
         long refreshes = FakeRust.COMMAND_REFRESHES.get();
         onServer(() -> {

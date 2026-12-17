@@ -450,22 +450,13 @@ pub(crate) fn environment(g: &Game, e: &GameEntity) -> i64 {
     let feet = view.block(x, feet_y, z);
     let head = view.block(x, eye_y, z);
     let mut out = 0;
-    if blocks::fluid(head) == Fluid::Water
-        && !bs::is(head, "minecraft:bubble_column")
-        && eye < eye_y as f64 + blocks::fluid_own_height(head) as f64
-    {
+    if e.eyes_in_water(&view) {
         out |= bit::UNDER_WATER;
     }
     if bs::is(feet, "minecraft:powder_snow") || bs::is(head, "minecraft:powder_snow") {
         out |= bit::IN_POWDER_SNOW;
     }
-    let below = view.block(x, feet_y - 1, z);
-    let climbable = magnetite_block::ticking::in_tag(feet, "minecraft:climbable")
-        || bs::name(feet).ends_with("_trapdoor")
-            && bs::flag(feet, "open")
-            && bs::is(below, "minecraft:ladder")
-            && bs::prop(below, "facing") == bs::prop(feet, "facing");
-    if climbable && !crate::survival::is_spectator(e) {
+    if crate::survival::steps::climbs(e, &view) {
         out |= bit::CLIMBING;
     }
     // Rain counts once the rain level passes a fifth.

@@ -38,6 +38,26 @@ pub(crate) fn use_food(p: &mut GameEntity, e: &GameEntity, held: &ItemStack, fx:
     }
 }
 
+/// A dolphin takes a fish and grows or leads to treasure. True when it ate.
+pub(crate) fn dolphin(
+    p: &mut GameEntity,
+    e: &mut GameEntity,
+    held: &ItemStack,
+    fx: &mut Vec<Effect>,
+) -> bool {
+    if name_of(e) != "dolphin" || !in_tag("minecraft:item", "minecraft:fishes", held.item) {
+        return false;
+    }
+    e.play_sound("minecraft:entity.dolphin.eat", 1.0, 1.0, fx);
+    consume(p, held);
+    if e.can_age_up() {
+        e.age_up(e.bite_seconds(), true);
+    } else {
+        e.set_got_fish(true);
+    }
+    true
+}
+
 /// Food puts a grown animal in love and lets a baby grow. True when it ate.
 pub(crate) fn feed(
     p: &mut GameEntity,

@@ -118,6 +118,7 @@ pub(crate) fn click(
     match e.mount_use(held, food, sneaking) {
         MountUse::Ride if led => Some(false),
         MountUse::Ride => {
+            e.ready_for_rider();
             fx.push(Effect::Vehicle(VehicleOp::Mount {
                 passenger: p.id,
                 vehicle: e.id,

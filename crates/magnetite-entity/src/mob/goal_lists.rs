@@ -1,5 +1,6 @@
 // The goals each mob type starts with.
 
+use super::super::dolphin::DolphinGoal;
 use super::super::golem_walks::GolemWalk;
 use super::super::pets::PetGoal;
 use super::super::spells::{BLIND, FANGS, MIRROR, SUMMON_VEX, SpellGoal, WOLOLO};
@@ -564,6 +565,7 @@ impl GoalSelector {
         self.add(6, MOVE, stroll(0.7));
         self.add(7, LOOK, look(6.0));
         self.add(8, BOTH, around());
+        self.add(9, 0, Kind::Rear(RandomStand::default()));
         true
     }
 
@@ -742,8 +744,17 @@ impl GoalSelector {
                 self.add(4, MOVE, wander());
             }
             "dolphin" => {
+                let own = Kind::Dolphin;
+                self.add(0, BOTH, own(DolphinGoal::Breathe));
+                self.add(0, 0, own(DolphinGoal::FindWater));
+                self.add(1, BOTH, own(DolphinGoal::Lead { stuck: false }));
+                self.add(2, BOTH, own(DolphinGoal::Escort { player: None }));
                 self.add(4, MOVE, wander());
+                self.add(4, BOTH, around());
                 self.add(5, LOOK, look(6.0));
+                self.add(5, MOVE | JUMP, own(DolphinGoal::Leap { breached: false }));
+                self.add(8, 0, own(DolphinGoal::follow(false)));
+                self.add(8, 0, own(DolphinGoal::follow(true)));
                 self.add(6, BOTH, bite(2.5, 3.0));
                 self.add(1, TARGET, revenge());
             }

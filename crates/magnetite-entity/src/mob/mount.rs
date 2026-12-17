@@ -20,7 +20,9 @@ pub const HORSES: [&str; 7] = [
 /// Tamed bit of the horse flags.
 const FLAG_TAME: i8 = 2;
 /// Rearing bit of the horse flags.
-const FLAG_STANDING: i8 = 32;
+pub(super) const FLAG_STANDING: i8 = 32;
+/// Grazing bit of the horse flags.
+pub(super) const FLAG_EATING: i8 = 16;
 /// Open mouth bit of the horse flags.
 const FLAG_MOUTH: i8 = 64;
 /// Ticks a chewing horse keeps its mouth open.
@@ -39,6 +41,8 @@ pub struct HorseState {
     pub standing: i32,
     /// Ticks the horse keeps its mouth open.
     pub chewing: i32,
+    /// Ticks the horse has grazed.
+    pub grazed: i32,
     /// A skeleton horse that springs a trap when a player comes near.
     pub trap: bool,
     /// Ticks the trap has waited.
@@ -84,18 +88,18 @@ fn item_is(item: &ItemStack, name: &str) -> bool {
 }
 
 impl<P> Entity<P> {
-    fn horse(&mut self) -> &mut HorseState {
+    pub(super) fn horse(&mut self) -> &mut HorseState {
         self.m().x.horse.get_or_insert_with(Box::default)
     }
 
-    fn horse_flags(&self) -> i8 {
+    pub(super) fn horse_flags(&self) -> i8 {
         match self.meta.get(abstract_horse::DATA_ID_FLAGS.index) {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,
         }
     }
 
-    fn set_horse_flag(&mut self, bit: i8, on: bool) {
+    pub(super) fn set_horse_flag(&mut self, bit: i8, on: bool) {
         let cur = self.horse_flags();
         let new = if on { cur | bit } else { cur & !bit };
         self.meta
@@ -291,11 +295,7 @@ impl<P> Entity<P> {
             return;
         }
         let name = self.short_name();
-        // Llamas never rear.
-        if !name.ends_with("llama") {
-            self.horse().standing = 20;
-            self.set_horse_flag(FLAG_STANDING, true);
-        }
+        self.rear();
         if name != "skeleton_horse" {
             let kind = name.strip_prefix("trader_").unwrap_or(name);
             let sound = format!("minecraft:entity.{kind}.angry");
@@ -324,8 +324,7 @@ impl<P> Entity<P> {
         if crate::mob_hooks::horse_jump(self, power) {
             return;
         }
-        self.horse().standing = 20;
-        self.set_horse_flag(FLAG_STANDING, true);
+        self.rear();
         self.play_sound("minecraft:entity.horse.jump", 0.4, 1.0, fx);
     }
 

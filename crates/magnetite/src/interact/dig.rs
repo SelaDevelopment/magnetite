@@ -11,8 +11,8 @@ use magnetite_block::state::{block_id, is_air, name};
 use magnetite_block::{Dir, Level, Pos, behaviour, flags, set_block};
 use magnetite_command::GameMode;
 use magnetite_data::block_data;
-use magnetite_data::blocks::{Fluid, fluid, fluid_own_height};
-use magnetite_entity::{Effect, Vec3, entity_rng, new_item, sound_packet};
+use magnetite_data::blocks::{Fluid, fluid};
+use magnetite_entity::{BlockView, Effect, Vec3, entity_rng, new_item, sound_packet};
 use magnetite_protocol::packets::play::{BlockDestruction, EntityEvent};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -65,6 +65,15 @@ pub(super) fn restricted(
     }
 }
 
+// Block reads of a closure.
+struct Blocks<'a>(&'a dyn Fn(Pos) -> u32);
+
+impl BlockView for Blocks<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        (self.0)([x, y, z])
+    }
+}
+
 // Mining speed of the held item on a block with every player modifier.
 fn destroy_speed(
     block: &dyn Fn(Pos) -> u32,
@@ -79,13 +88,7 @@ fn destroy_speed(
         speed += attribute("mining_efficiency");
     }
     speed *= crate::survival::dig_speed_factor(p) * attribute("block_break_speed");
-    let eye = [
-        me.eye[0].floor() as i32,
-        me.eye[1].floor() as i32,
-        me.eye[2].floor() as i32,
-    ];
-    let at = block(eye);
-    if fluid(at) == Fluid::Water && me.eye[1] < eye[1] as f64 + fluid_own_height(at) as f64 {
+    if p.eyes_in_water(&Blocks(block)) {
         let head = p
             .player()
             .map(|s| s.inventory.slots[39].clone())
@@ -664,3 +667,7 @@ pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "dig_tests.rs"]
+mod tests;

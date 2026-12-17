@@ -818,4 +818,4 @@ pub(crate) fn spawn_trap_horse(game: &mut Game, bolt: [f64; 3]) {
 
 #[cfg(test)]
 #[path = "mob_world_tests.rs"]
-mod tests;
+pub(crate) mod tests;

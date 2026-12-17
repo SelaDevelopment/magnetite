@@ -309,44 +309,6 @@ pub(crate) fn tick(e: &mut GameEntity) {
     }
 }
 
-/// Distance stats of one movement step.
-pub(crate) fn moved(e: &mut GameEntity, dx: f64, dy: f64, dz: f64) {
-    if e.vehicle.is_some() {
-        return;
-    }
-    let hd = (dx * dx + dz * dz).sqrt();
-    let cm = (hd * 100.0).round() as i32;
-    let (on_ground, in_water, sprinting) = (
-        e.on_ground,
-        e.in_water,
-        e.player().is_some_and(|p| p.sprinting),
-    );
-    let sneaking = e.player().is_some_and(|p| {
-        p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & crate::host::flag::SNEAKING != 0
-    });
-    let flying = e.player().is_some_and(|p| {
-        p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & crate::host::flag::FLYING != 0
-    });
-    if in_water {
-        custom(e, "minecraft:walk_on_water_one_cm", cm);
-    } else if on_ground {
-        let name = if sprinting {
-            "minecraft:sprint_one_cm"
-        } else if sneaking {
-            "minecraft:crouch_one_cm"
-        } else {
-            "minecraft:walk_one_cm"
-        };
-        custom(e, name, cm);
-    } else if flying {
-        if hd > 0.0 {
-            custom(e, "minecraft:fly_one_cm", cm);
-        }
-    } else if dy < 0.0 {
-        custom(e, "minecraft:fall_one_cm", (-dy * 100.0).round() as i32);
-    }
-}
-
 /// Stat of opening a block menu.
 pub(crate) fn opened(e: &mut GameEntity, block: &str) {
     let name = match block {

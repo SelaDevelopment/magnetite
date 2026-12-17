@@ -1,12 +1,33 @@
 // Particles shown around living entities with mob effects.
 
 use crate::entity::Entity;
+use crate::potion::EffectSpec;
 use magnetite_data::entity_data::living_entity as le;
 use magnetite_data::registries::{MOB_EFFECT, PARTICLE_TYPE};
 use magnetite_protocol::types::{MetaValue, Particle, ParticleOptions};
 
 /// Alpha of the particles of an ambient effect such as a beacon effect.
 const AMBIENT_ALPHA: u32 = 38;
+
+const WATER_COLOR: i32 = 0xff38_5dc6_u32 as i32;
+
+/// The color of a potion with these effects.
+pub fn mix_effects(specs: &[EffectSpec]) -> i32 {
+    let (mut r, mut g, mut b, mut n) = (0i64, 0i64, 0i64, 0i64);
+    for s in specs.iter().filter(|s| s.visible) {
+        let name = MOB_EFFECT.name(s.effect as u32).unwrap_or("");
+        let c = effect_color(name.strip_prefix("minecraft:").unwrap_or(name));
+        let w = i64::from(s.amplifier + 1);
+        r += w * i64::from((c >> 16) & 255);
+        g += w * i64::from((c >> 8) & 255);
+        b += w * i64::from(c & 255);
+        n += w;
+    }
+    if n == 0 {
+        return WATER_COLOR;
+    }
+    (0xff00_0000 | (r / n) << 16 | (g / n) << 8 | (b / n)) as i32
+}
 
 /// Effect color as vanilla MobEffect defines it.
 pub fn effect_color(name: &str) -> i32 {

@@ -35,6 +35,8 @@ impl Game {
             GameOp::DragonKilled(pos) => self.dragon_killed(pos),
             GameOp::PlaceSnow(p) => self.place_snow(p),
             GameOp::JoinOwner(pet) => self.join_owner(pet),
+            GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
+            GameOp::PearlLanded { pearl, owner, to } => self.pearl_landed(pearl, owner, to),
             GameOp::NoteVictim { attacker, victim } => {
                 let tick = self.tick;
                 if let Some(a) = self.entities.get_mut(attacker) {

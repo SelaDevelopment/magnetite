@@ -25,6 +25,8 @@ import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.VersionCommand;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.util.permissions.DefaultPermissions;
 
 /** The commands Paper and Spigot add themselves. */
@@ -185,7 +187,11 @@ final class BuiltInCommands {
             } else {
                 logger.info("Startup script '" + scriptName + "' does not exist! Stopping server.");
             }
-            server.stopWith(Text.fromLegacy(message));
+            Component reason = Text.fromLegacy(message);
+            for (Player player : List.copyOf(server.getOnlinePlayers())) {
+                player.kick(reason, PlayerKickEvent.Cause.RESTART_COMMAND);
+            }
+            server.stopWith(reason);
         }
     }
 

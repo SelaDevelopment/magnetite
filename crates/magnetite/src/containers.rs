@@ -2306,9 +2306,13 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
         return;
     };
     let id = ctx.id;
+    let mut refused = false;
     interact(ctx, cid, |m| {
-        if m.kind != Kind::Beacon || !stack::in_tag(m.own[0].item, "minecraft:beacon_payment_items")
-        {
+        if m.kind != Kind::Beacon {
+            return;
+        }
+        if !stack::in_tag(m.own[0].item, "minecraft:beacon_payment_items") {
+            refused = true;
             return;
         }
         let levels = m.x.levels;
@@ -2332,6 +2336,7 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
             Some(n) => levels >= 4 && (n == "minecraft:regeneration" || Some(n) == a),
         };
         if levels < 1 || !ok_primary(a) || !ok_secondary {
+            refused = true;
             return;
         }
         let effect = |v: Option<VarInt>| v.map(|v| v.0);
@@ -2352,6 +2357,10 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
         m.x.secondary = choice.secondary.map_or(0, |v| v + 1);
         m.events.push(Event::Beacon(m.x.primary, m.x.secondary));
     });
+    if refused {
+        crate::player_events::kick_invalid(ctx.player, "generic", "ILLEGAL_ACTION");
+        return;
+    }
     let effects = sim(ctx).and_then(|s| {
         s.menus
             .open
@@ -2384,9 +2393,36 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
     close_open(ctx, true, CloseReason::Player as i32);
 }
 
+// Short pages and wide letters leave less room in a book.
+fn too_large(pages: &[String]) -> bool {
+    const PAGE: f64 = 2560.0;
+    const SHARE: f64 = 0.98;
+    let (mut used, mut room) = (0, PAGE);
+    for page in pages {
+        let letters = page.encode_utf16().count();
+        used += page.len();
+        room += PAGE * (letters as f64 / 255.0).clamp(0.1, 1.0) * SHARE;
+        let wide = page.encode_utf16().filter(|c| *c > 127).count();
+        if wide > 1 {
+            room -= wide as f64;
+        }
+    }
+    used as f64 > room
+}
+
 fn edit_book(ctx: &mut PlayerCtx<'_, '_, '_>, p: EditBook) {
     let pid = ctx.id;
+    if too_large(&p.pages) {
+        crate::player_events::kick_illegal(ctx.player, "Book too large!");
+        return;
+    }
+    let tick = ctx.shared.tick;
     let Some(s) = sim(ctx) else { return };
+    if s.actions.book_tick.is_some_and(|last| last + 20 > tick) {
+        crate::player_events::kick_illegal(ctx.player, "Book edited too quickly!");
+        return;
+    }
+    s.actions.book_tick = Some(tick);
     // Only a hotbar slot or the off hand holds the book.
     let slot = p.slot as usize;
     if !(slot < 9 || slot == 40) || slot >= s.inventory.slots.len() {

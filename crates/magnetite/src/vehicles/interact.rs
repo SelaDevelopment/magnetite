@@ -773,15 +773,16 @@ const BACKWARD: u8 = 2;
 // Server checks of a vehicle move from its driver.
 fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let to = p.to.pos;
-    let finite = [to.x, to.y, to.z].iter().all(|v| v.is_finite())
+    let real = ![to.x, to.y, to.z].iter().any(|v| v.is_nan())
         && p.to.yaw.is_finite()
         && p.to.pitch.is_finite();
-    if !finite
-        || ctx
-            .player
-            .player()
-            .is_some_and(|s| s.awaiting_teleport.is_some())
-    {
+    if !real {
+        let cause = "INVALID_VEHICLE_MOVEMENT";
+        crate::player_events::kick_invalid(ctx.player, "invalid_vehicle_movement", cause);
+        return;
+    }
+    let sim = ctx.player.player();
+    if sim.is_some_and(|s| s.awaiting_teleport.is_some()) {
         return;
     }
     let held = crate::mounts::held_items(ctx.player);

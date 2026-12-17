@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.entity.Authlib;
 import dev.magnetite.bridge.vanilla.Players;
+import java.util.Set;
 import net.minecraft.server.level.ServerPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
@@ -63,22 +64,34 @@ public abstract class CraftPlayer extends CraftHumanEntity {
         return (GameProfile) Authlib.gameProfile(getPlayerProfile());
     }
 
-    /** Records that the client listens on a plugin channel. */
-    public void addChannel(String channel) {
-        String name = StandardMessenger.validateAndCorrectChannel(channel);
-        if (!getListeningPluginChannels().contains(name)) {
-            listenChannel(name, true);
-            Bukkit.getPluginManager().callEvent(new PlayerRegisterChannelEvent(this, name));
+    // Channels a client may listen on.
+    private static final int MOST_CHANNELS = Boolean.getBoolean("paper.disableChannelLimit") ? Integer.MAX_VALUE
+            : Integer.getInteger("paper.pluginMessageChannelLimit", 128);
+
+    /** Records that the client listens on a plugin channel. Returns whether that is new. */
+    public boolean addChannel(String channel) {
+        Set<String> known = getListeningPluginChannels();
+        if (known.size() >= MOST_CHANNELS) {
+            throw new IllegalStateException("Cannot register channel. Too many channels registered!");
         }
+        String name = StandardMessenger.validateAndCorrectChannel(channel);
+        if (known.contains(name)) {
+            return false;
+        }
+        listenChannel(name, true);
+        Bukkit.getPluginManager().callEvent(new PlayerRegisterChannelEvent(this, name));
+        return true;
     }
 
-    /** Records that the client stopped listening on a plugin channel. */
-    public void removeChannel(String channel) {
+    /** Records that the client stopped listening on a plugin channel. Returns whether it did listen. */
+    public boolean removeChannel(String channel) {
         String name = StandardMessenger.validateAndCorrectChannel(channel);
-        if (getListeningPluginChannels().contains(name)) {
-            listenChannel(name, false);
-            Bukkit.getPluginManager().callEvent(new PlayerUnregisterChannelEvent(this, name));
+        if (!getListeningPluginChannels().contains(name)) {
+            return false;
         }
+        listenChannel(name, false);
+        Bukkit.getPluginManager().callEvent(new PlayerUnregisterChannelEvent(this, name));
+        return true;
     }
 
     /** Records a channel the client registered or unregistered. */

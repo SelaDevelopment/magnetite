@@ -9,14 +9,12 @@ use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::projectile_hooks::{self as hooks, Named};
 use magnetite_entity::{
     Aabb, CloudData, DamageSource, Effect, EffectApply, EffectSpec, Ext, SplashHit, Vec3,
-    effect_color, entity_rng, item_info, new_cloud, spawned,
+    entity_rng, item_info, mix_effects, new_cloud, spawned,
 };
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelEvent;
 use magnetite_protocol::types::{BlockPos, ComponentValue, ItemStack};
 use std::sync::Arc;
-
-const WATER_COLOR: i32 = 0xff38_5dc6_u32 as i32;
 
 /// The effects a potion item carries.
 pub(crate) fn effects_of(item: &ItemStack) -> Vec<EffectSpec> {
@@ -52,20 +50,7 @@ pub(crate) fn color_of(item: &ItemStack, specs: &[EffectSpec]) -> i32 {
     {
         return c;
     }
-    let (mut r, mut g, mut b, mut n) = (0i64, 0i64, 0i64, 0i64);
-    for s in specs.iter().filter(|s| s.visible) {
-        let name = MOB_EFFECT.name(s.effect as u32).unwrap_or("");
-        let c = effect_color(name.strip_prefix("minecraft:").unwrap_or(name));
-        let w = (s.amplifier + 1) as i64;
-        r += w * ((c >> 16) & 255) as i64;
-        g += w * ((c >> 8) & 255) as i64;
-        b += w * (c & 255) as i64;
-        n += w;
-    }
-    if n == 0 {
-        return WATER_COLOR;
-    }
-    (0xff00_0000 | (r / n) << 16 | (g / n) << 8 | (b / n)) as i32
+    mix_effects(specs)
 }
 
 fn level_event(game: &mut Game, kind: i32, at: Vec3, data: i32) {

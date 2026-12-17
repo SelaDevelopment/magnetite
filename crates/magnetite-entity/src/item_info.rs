@@ -224,19 +224,20 @@ pub fn food(stack: &ItemStack) -> Option<Food> {
     })
 }
 
+/// Equipment slot names in vanilla EquipmentSlot order.
+pub(crate) const SLOTS: [&str; 8] = [
+    "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
+];
+
 /// Equipment slot name an item is worn in.
 pub fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
-    let v = default_component(stack, "equippable")?;
-    match v.get("slot")?.as_str()? {
-        "head" => Some("head"),
-        "chest" => Some("chest"),
-        "legs" => Some("legs"),
-        "feet" => Some("feet"),
-        "body" => Some("body"),
-        "saddle" => Some("saddle"),
-        "offhand" => Some("offhand"),
-        _ => None,
+    if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
+        return SLOTS.get(usize::try_from(e.slot).ok()?).copied();
     }
+    let slot = default_component(stack, "equippable")?
+        .get("slot")?
+        .as_str()?;
+    SLOTS.iter().find(|s| **s == slot).copied()
 }
 
 /// One attribute modifier of an item with the slot group it applies in.

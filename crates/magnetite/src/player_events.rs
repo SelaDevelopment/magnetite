@@ -11,6 +11,24 @@ use magnetite_text::Component;
 /// How much farther than its reach a client may click an entity.
 const LENIENCY: f64 = 3.0;
 
+/// Kicks a player for a packet that breaks the rules.
+pub(crate) fn kick_for(p: &crate::game::GameEntity, reason: Component, cause: &str) {
+    if let Some(s) = p.player() {
+        crate::logins::kick(p.id, &s.link, reason, cause);
+    }
+}
+
+/// Kicks a player for something its client would never do.
+pub(crate) fn kick_illegal(p: &crate::game::GameEntity, reason: &str) {
+    kick_for(p, Component::text(reason), "ILLEGAL_ACTION");
+}
+
+/// Kicks a player whose move or vehicle move has no real numbers.
+pub(crate) fn kick_invalid(p: &crate::game::GameEntity, what: &str, cause: &str) {
+    let key = format!("multiplayer.disconnect.{what}");
+    kick_for(p, Component::translate(key, vec![]), cause);
+}
+
 /// True when a player reaches an entity it clicked. A click on itself kicks it.
 pub(crate) fn may_click(
     shared: &crate::game::Shared<'_>,
@@ -18,11 +36,9 @@ pub(crate) fn may_click(
     target: i32,
 ) -> bool {
     if target == p.id {
-        if let Some(s) = p.player()
-            && !crate::survival::is_spectator(p)
-        {
+        if !crate::survival::is_spectator(p) {
             let reason = Component::text("Cannot interact with self!");
-            crate::logins::kick(p.id, &s.link, reason, "SELF_INTERACTION");
+            kick_for(p, reason, "SELF_INTERACTION");
         }
         return false;
     }

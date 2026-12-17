@@ -135,10 +135,11 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while a horse rears or a ravager bites or staggers.
+    /// True while a horse rears or grazes or a ravager bites or staggers.
     pub(crate) fn immobile(&self) -> bool {
         let rears = self.mob().and_then(|m| m.x.horse.as_ref());
         rears.is_some_and(|h| h.standing > 0)
+            || self.grazing()
             || self
                 .stun_state()
                 .is_some_and(|s| s.attack > 0 || s.stunned > 0 || s.roar > 0)

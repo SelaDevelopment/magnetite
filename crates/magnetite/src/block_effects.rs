@@ -44,6 +44,18 @@ struct Contact {
     vel: [f64; 3],
     moved: bool,
     careful: bool,
+    burning: bool,
+    player: Option<uuid::Uuid>,
+}
+
+// True for an entity on fire.
+fn burning(e: &crate::game::GameEntity) -> bool {
+    let left = match (e.mob(), e.player()) {
+        (Some(m), _) => m.x.fire_ticks,
+        (_, Some(p)) => p.survival.fire_ticks,
+        _ => e.stand_fire().unwrap_or(0),
+    };
+    left > 0 && !e.kind.fire_immune
 }
 
 impl Game {
@@ -112,15 +124,15 @@ impl Game {
             let hw = f64::from(s.size.width) / 2.0 - 1.0e-5;
             let (x0, x1) = ((s.x - hw).floor() as i32, (s.x + hw).floor() as i32);
             let (z0, z1) = ((s.z - hw).floor() as i32, (s.z + hw).floor() as i32);
-            let (y0, y1) = (
-                (s.y + 1.0e-5).floor() as i32,
-                (s.y + f64::from(s.size.height) - 1.0e-5).floor() as i32,
-            );
+            let top = s.y + f64::from(s.size.height) - 1.0e-5;
+            let (y0, y1) = ((s.y + 1.0e-5).floor() as i32, top.floor() as i32);
+            let (low, high) = ([s.x - hw, s.y, s.z - hw], [s.x + hw, top, s.z + hw]);
             for x in x0..=x1 {
                 for y in y0..=y1 {
                     for z in z0..=z1 {
                         let st = world.state([x, y, z]);
-                        if effects::is_touch_block(st) {
+                        if effects::is_touch_block(st) && effects::reaches(st, [x, y, z], low, high)
+                        {
                             f.touches.push(Contact {
                                 pos: [x, y, z],
                                 state: st,
@@ -128,6 +140,8 @@ impl Game {
                                 vel: [s.vx, s.vy, s.vz],
                                 moved,
                                 careful,
+                                burning: burning(e),
+                                player: e.player().map(|_| e.uuid),
                             });
                         }
                     }
@@ -148,6 +162,8 @@ impl Game {
                         vel: [s.vx, s.vy, s.vz],
                         moved,
                         careful,
+                        burning: false,
+                        player: None,
                     });
                 }
                 let breaks = kind.is_living() && (e.is_player() || griefing);
@@ -179,7 +195,7 @@ impl Game {
             }
             Some(f)
         });
-        let mut touches: Vec<Contact> = Vec::new();
+        let mut touches: Vec<(Contact, bool)> = Vec::new();
         let mut steps: Vec<Contact> = Vec::new();
         let mut lands: Vec<(Pos, u32, f64, EntityRef)> = Vec::new();
         let mut brittle: Vec<(Pos, EntityRef, Option<bool>)> = Vec::new();
@@ -187,7 +203,14 @@ impl Game {
         memory.reserve(found.len());
         for f in found {
             memory.push(f.memory);
-            touches.extend(f.touches);
+            for c in f.touches {
+                let may = c.burning
+                    && match c.player {
+                        Some(u) => !self.spawn_protected(u, c.pos),
+                        None => griefing,
+                    };
+                touches.push((c, may));
+            }
             steps.extend(f.step);
             lands.extend(f.land);
             if let Some((pos, by, uuid)) = f.brittle {
@@ -206,7 +229,7 @@ impl Game {
         }
         let actions = self.with_level(|level| {
             let mut out = Vec::new();
-            for c in &touches {
+            for (c, may_change) in &touches {
                 if magnetite_block::plugin::inside(&c.entity, c.pos) {
                     continue;
                 }
@@ -214,7 +237,8 @@ impl Game {
                     entity: &c.entity,
                     vel: c.vel,
                     moved: c.moved,
-                    on_fire: false,
+                    burning: c.burning,
+                    may_change: *may_change,
                     careful: c.careful,
                 };
                 effects::touch(level, c.state, c.pos, &t, &mut out);
@@ -224,7 +248,8 @@ impl Game {
                     entity: &c.entity,
                     vel: c.vel,
                     moved: c.moved,
-                    on_fire: false,
+                    burning: false,
+                    may_change: false,
                     careful: c.careful,
                 };
                 effects::step_on(c.state, c.pos, &t, &mut out);
@@ -255,7 +280,9 @@ impl Game {
                 } => self.hurt_entity(id, DamageSource::named(damage).by_block(pos), amount),
                 Action::Push { id, vel } => self.push_entity(id, Vec3::new(vel[0], vel[1], vel[2])),
                 Action::Ignite { id, ticks, pos } => {
-                    let lava = magnetite_block::state::is(self.bs(pos), "minecraft:lava");
+                    let at = magnetite_block::state::name(self.bs(pos));
+                    let lava = matches!(at, "minecraft:lava" | "minecraft:lava_cauldron");
+                    let kettle = at == "minecraft:lava_cauldron";
                     // An armor stand burns too.
                     if let Some(e) = self.entities.get_mut(id)
                         && let Some(fire) = e.stand_fire()
@@ -276,6 +303,13 @@ impl Game {
                             let by = magnetite_entity::entity_events::Burner::Block(pos);
                             e.combust_mob(ticks, by);
                         }
+                    } else if kettle && let Some(e) = self.entities.get_mut(id) {
+                        crate::survival::hazards::touch_lava(e, pos);
+                    }
+                }
+                Action::PutOut { id } => {
+                    if let Some(e) = self.entities.get_mut(id) {
+                        crate::vehicles::put_out(e);
                     }
                 }
                 Action::Stick { id, mult } => {
@@ -287,3 +321,7 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "block_effects_tests.rs"]
+mod tests;

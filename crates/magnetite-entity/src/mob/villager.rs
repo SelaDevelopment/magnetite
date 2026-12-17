@@ -3,7 +3,9 @@
 use super::trades::level_offers;
 use crate::Gone;
 use crate::entity::Entity;
+use crate::entity_events::{EffectCause, cause};
 use crate::math::Rng;
+use crate::potion::EffectSpec;
 use magnetite_data::files::list;
 use magnetite_data::registries::{VILLAGER_PROFESSION, VILLAGER_TYPE};
 use magnetite_protocol::types::{MerchantOffer, MetaValue, VillagerData};
@@ -496,7 +498,7 @@ impl<P> Entity<P> {
         t.xp += xp;
         let mut level = t.level;
         let mut gained = Vec::new();
-        while level < 5 && t.xp >= LEVEL_XP[level as usize] {
+        if level < 5 && t.xp >= LEVEL_XP[level as usize] {
             level += 1;
             gained.extend(level_offers(&t.profession, level, &merchant, &mut rng));
         }
@@ -508,6 +510,9 @@ impl<P> Entity<P> {
             t.offers.extend(gained);
         }
         if changed && prof != "wandering_trader" {
+            if let Some(heal) = EffectSpec::named("regeneration", 0, 200) {
+                self.add_mob_effect_by(heal, EffectCause::of(cause::VILLAGER_TRADE));
+            }
             let index = magnetite_data::entity_data::villager::DATA_VILLAGER_DATA.index;
             // The villager keeps its type.
             let kind = match self.meta.get(index) {

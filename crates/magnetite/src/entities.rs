@@ -589,6 +589,11 @@ impl Level for LeaseView<'_, '_> {
             })
     }
 
+    fn away(&self, id: i32) -> Option<bool> {
+        let s = self.entities.published(id).map(|p| p.read())?;
+        s.alive.then_some(s.dim != self.world.dim)
+    }
+
     fn living(&self, id: i32) -> Option<NearPlayer> {
         let s = self.state(id)?;
         if !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
@@ -777,6 +782,27 @@ impl Level for LeaseView<'_, '_> {
 
     fn same_ride(&self, a: i32, b: i32) -> bool {
         a == b || self.ride_root(a) == self.ride_root(b)
+    }
+
+    fn swimming(&self, id: i32) -> bool {
+        self.covered_entity(id)
+            .is_some_and(crate::player_pose::swimming)
+    }
+
+    fn driver(&self, vehicle: i32) -> Option<i32> {
+        let first = *self.covered_entity(vehicle)?.passengers.first()?;
+        self.covered_entity(first)?.is_player().then_some(first)
+    }
+
+    fn pilot(&self, player: i32) -> Option<magnetite_entity::Pilot> {
+        let e = self.covered_entity(player)?;
+        let (dx, dz) = e.player()?.survival.moved;
+        e.vehicle?;
+        Some(magnetite_entity::Pilot {
+            pos: e.pos,
+            yaw: e.yaw,
+            moving: dx * dx + dz * dz > 1.0e-5,
+        })
     }
 
     fn untouchable(&self, id: i32) -> bool {
@@ -1253,7 +1279,11 @@ pub(crate) fn attack_target(
     target: i32,
     fx: &mut Vec<Effect>,
 ) {
-    if target == id || crate::survival::is_spectator(p) || crate::survival::is_dead(p) {
+    if crate::survival::is_spectator(p) || crate::survival::is_dead(p) {
+        return;
+    }
+    if target == id {
+        crate::player_events::may_click(shared, p, target);
         return;
     }
     let Some(s) = shared.entities.published(target).map(|p| p.read()) else {
@@ -1266,7 +1296,15 @@ pub(crate) fn attack_target(
     }
     // Spears stab with their own action and a swing short of the needed charge does nothing.
     let held = crate::combat::main_hand(p);
-    if crate::combat::pierces(&held) || crate::combat::too_weak(p, &held, 5) {
+    if crate::combat::pierces(&held) {
+        return;
+    }
+    if never_attacked(s.kind) {
+        let cause = "INVALID_ENTITY_ATTACKED";
+        crate::player_events::kick_invalid(p, "invalid_entity_attacked", cause);
+        return;
+    }
+    if crate::combat::too_weak(p, &held, 5) {
         return;
     }
     if s.kind != player_type().id {
@@ -1283,6 +1321,19 @@ pub(crate) fn attack_target(
     crate::combat::in_lease(lease, shared, |arena| {
         crate::combat::player_attack(arena, p, target, None, fx)
     });
+}
+
+// Items, orbs and arrows that no client attacks.
+fn never_attacked(kind: u32) -> bool {
+    let name = magnetite_data::entities::by_id(kind).map_or("", |k| k.name);
+    matches!(
+        name,
+        "minecraft:item"
+            | "minecraft:experience_orb"
+            | "minecraft:arrow"
+            | "minecraft:spectral_arrow"
+            | "minecraft:trident"
+    ) && !magnetite_command::cond::in_tag("entity_type", "minecraft:redirectable_projectile", name)
 }
 
 /// Collision context of an entity with the boots a player wears.

@@ -8,7 +8,7 @@ use magnetite_entity::{DamageSource, Effect};
 
 /// Adds exhaustion unless the player cannot be hurt.
 pub(crate) fn add_exhaustion(e: &mut GameEntity, amount: f32, why: Tired) {
-    if super::is_invulnerable_mode(e) || amount <= 0.0 {
+    if super::is_invulnerable_mode(e) || amount < 0.0 {
         return;
     }
     let amount = crate::deeds::exhaustion(e.id, amount, why);
@@ -36,8 +36,30 @@ pub(crate) fn add(e: &mut GameEntity, food: i32, saturation: f32) {
     }
 }
 
+// Health and food come back by themselves on peaceful.
+fn peaceful(e: &mut GameEntity) {
+    let age = e.age;
+    if rules::difficulty() != 0 || !rules::natural_regen() {
+        return;
+    }
+    if age.is_multiple_of(20) {
+        if state(e).is_some_and(|st| st.health < st.max_health()) {
+            damage::heal(e, 1.0, regain::REGEN, false);
+        }
+        if let Some(st) = state(e).filter(|st| st.saturation < 20.0) {
+            st.saturation += 1.0;
+        }
+    }
+    if age.is_multiple_of(10)
+        && let Some(st) = state(e).filter(|st| st.food < 20)
+    {
+        st.food += 1;
+    }
+}
+
 /// Food tick, exhaustion into hunger, regeneration and starvation.
 pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
+    peaceful(e);
     let difficulty = rules::difficulty();
     let natural = rules::natural_regen();
     let id = e.id;
@@ -85,3 +107,7 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
         st.food_timer = 0;
     }
 }
+
+#[cfg(test)]
+#[path = "food_tests.rs"]
+mod tests;

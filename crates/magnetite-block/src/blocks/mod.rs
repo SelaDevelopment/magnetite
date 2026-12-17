@@ -33,7 +33,7 @@ pub use attached::{
     wind_extinguish,
 };
 pub use bed::{blow_up_bed, break_straw_bed, is_bed, is_straw_bed};
-pub use cauldron::{is_water_potion, water_potion_stack};
+pub use cauldron::{is_water_potion, quench, water_potion_stack};
 pub use command::{
     COMMAND_BLOCK, CommandMode, command_conditional, command_facing, command_flags, command_mode,
     command_mode_switched, command_success, fresh_command_data, mark_condition_met,

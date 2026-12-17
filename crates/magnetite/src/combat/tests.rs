@@ -6,7 +6,7 @@ use crate::game::test_server::TestServer;
 use magnetite_command::rules::{Value, id as rule};
 use magnetite_entity::enchant_fx::enchanted_stack;
 use magnetite_entity::{Aabb, Effect, Vec3};
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{ComponentValue, ItemStack};
 
 // A flat world with players at spawn.
 pub(super) fn world(name: &str, players: usize) -> (TestServer, Vec<i32>, f64) {
@@ -461,6 +461,47 @@ fn a_sword_does_not_disable_a_shield() {
     crate::interact::raise_shield(p, tick.saturating_sub(10));
     hit(&mut s, a, b);
     assert!(crate::interact::is_blocking(player(&mut s, b), tick));
+}
+
+#[test]
+fn a_hit_a_shield_only_halves_pushes_its_holder() {
+    use magnetite_entity::plugin_hooks::{fake, ids};
+    let (mut s, names, y) = world("shield-half", 2);
+    settle(&mut s);
+    let (a, b) = (names[0], names[1]);
+    let mut pushes = Vec::new();
+    for factor in [0.5, 1.0] {
+        let mut shield = enchanted_stack("shield", &[]);
+        let Some(ComponentValue::BlocksAttacks(rules)) =
+            magnetite_entity::item_info::component(&shield, "blocks_attacks")
+        else {
+            panic!("no rules")
+        };
+        let mut rules = rules.clone();
+        rules.damage_reductions[0].factor = factor;
+        let rules = ComponentValue::BlocksAttacks(rules);
+        magnetite_inventory::stack::set_component(&mut shield, "blocks_attacks", rules);
+        let tick = s.game.tick;
+        crate::interact::raise_shield(player(&mut s, b), tick.saturating_sub(10));
+        ready(&mut s, b, Vec3::new(2.5, y, 0.5), shield);
+        let sword = enchanted_stack("diamond_sword", &[]);
+        ready(&mut s, a, Vec3::new(0.5, y, 0.5), sword);
+        let p = player(&mut s, b);
+        p.yaw = 90.0;
+        crate::survival::state(p).expect("state").invul = 0;
+        fake::listen();
+        fake::fired();
+        hit(&mut s, a, b);
+        let told = fake::fired();
+        pushes.push(
+            told.iter()
+                .filter(|(id, p)| {
+                    *id == ids::KNOCKBACK && String::from_utf8_lossy(p).contains("SHIELD_BLOCK")
+                })
+                .count(),
+        );
+    }
+    assert_eq!(pushes, [1, 0]);
 }
 
 #[test]

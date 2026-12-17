@@ -163,8 +163,9 @@ final class PlayerHooks {
         if (player == null) {
             return Hooks.NONE;
         }
+        String known = cause.equals("PLAYER_RESPAWN") ? "RESET" : cause;
         PlayerSpawnChangeEvent old = Hooks.call(in, new PlayerSpawnChangeEvent(player, has ? at : null, forced,
-                EventIn.named(PlayerSpawnChangeEvent.Cause.class, cause, PlayerSpawnChangeEvent.Cause.UNKNOWN)));
+                EventIn.named(PlayerSpawnChangeEvent.Cause.class, known, PlayerSpawnChangeEvent.Cause.UNKNOWN)));
         PlayerSetSpawnEvent event = new PlayerSetSpawnEvent(player,
                 EventIn.named(PlayerSetSpawnEvent.Cause.class, cause, PlayerSetSpawnEvent.Cause.UNKNOWN),
                 old.getNewSpawn(), old.isForced(), notify,

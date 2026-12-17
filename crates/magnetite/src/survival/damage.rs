@@ -10,8 +10,8 @@ use magnetite_command::score::Scoreboard;
 use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::loot::{KillerGear, with_killers};
 use magnetite_entity::{
-    DamageSource, Effect, HitMath, HitParts, Plating, Store, Vec3, item_info, plugin_hooks,
-    thorns_sound,
+    DamageSource, Effect, HitMath, HitParts, Plating, Store, Vec3, item_info,
+    mob::infested::infested_hurt, plugin_hooks, thorns_sound,
 };
 use magnetite_inventory::stack::item_id;
 use magnetite_protocol::packets::play::{
@@ -566,6 +566,9 @@ pub(crate) fn hurt_blocking(
         super::play(e, hurt_sound(&dinfo), pitch, fx);
         pricked(e, &src, fx);
     }
+    if through && effects::has_effect(e, "infested") {
+        infested_hurt(e, fx);
+    }
     through
 }
 
@@ -708,7 +711,31 @@ pub(crate) fn apply_queued_hit(
     {
         push_player(e, push);
     }
+    let close = src.direct_entity() == Some(at) && !src.is("minecraft:is_projectile");
+    if blocked && hurt && close {
+        let from = entities
+            .get(at)
+            .filter(|a| blocked_by_item(a))
+            .map(|a| a.pos);
+        if let Some(from) = from
+            && let Some(e) = entities.get_mut(id)
+        {
+            push_guard(e, at, from);
+        }
+    }
     (fx, hurt)
+}
+
+// Attackers without their own answer to a raised item.
+fn blocked_by_item(a: &GameEntity) -> bool {
+    let own = ["minecraft:ravager", "minecraft:hoglin", "minecraft:zoglin"];
+    a.kind.is_living() && !own.contains(&a.kind.name)
+}
+
+/// Pushes a player whose raised item took only a part of a hit.
+pub(crate) fn push_guard(e: &mut GameEntity, by: i32, from: Vec3) {
+    let why = Push::new(Some(by), "SHIELD_BLOCK");
+    knockback(e, 0.5, e.pos.x - from.x, e.pos.z - from.z, why);
 }
 
 // Adds velocity to a player and tells its client.

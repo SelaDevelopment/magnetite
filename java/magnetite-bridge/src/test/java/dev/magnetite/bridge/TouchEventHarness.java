@@ -1,6 +1,8 @@
 package dev.magnetite.bridge;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import io.papermc.paper.event.entity.EntityInsideBlockEvent;
 import io.papermc.paper.event.entity.EntityPortalReadyEvent;
@@ -121,14 +123,25 @@ final class TouchEventHarness extends BlockEventHarness {
 
     private void leavingPortals() throws Exception {
         on(EntityPortalExitEvent.class, e -> {
-            seen.add("leaves with " + e.getBefore().getY());
+            seen.add("leaves with " + e.getBefore().getY() + " then " + e.getAfter().getY());
             e.setAfter(new Vector(1, 2, 3));
+            e.setCancelled(seen.size() > 1);
         });
-        Wire.Reader in = rest(fire(274, num(who(70, "cow").i32(0), 10, 20, 30, 0, 0, 0, 0.5, 0)));
-        assertEquals(0, in.i32());
-        for (double v : new double[] {10, 20, 30, 0, 0, 1, 2, 3}) {
-            assertEquals(v, num(in));
+        double[][] wanted = {{10, 20, 30, 0, 0, 1, 2, 3}, {0.5, 0.5}};
+        for (double[] want : wanted) {
+            Wire.Reader in = rest(fire(274, num(who(70, "cow").i32(0), 10, 20, 30, 0, 0, 0, 0.5, 0, 0, 0.25, 0)));
+            assertEquals(0, in.i32());
+            double[] got = new double[8];
+            for (int i = 0; i < got.length; i++) {
+                got[i] = num(in);
+            }
+            if (want.length == got.length) {
+                assertArrayEquals(want, got);
+            } else {
+                assertNotEquals(20, got[1]);
+                assertEquals(0.5, got[6]);
+            }
         }
-        expect("leaves with 0.5");
+        expect("leaves with 0.5 then 0.25", "leaves with 0.5 then 0.25");
     }
 }

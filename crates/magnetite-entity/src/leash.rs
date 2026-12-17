@@ -167,6 +167,7 @@ impl<P> Entity<P> {
             if self.is_happy_ghast() {
                 self.happy_ghast_wait();
             }
+            self.stop_grazing();
         }
         self.yaw -= self.leash_spin;
         let friction = if self.on_ground { 0.6 * 0.91 } else { 0.91 };

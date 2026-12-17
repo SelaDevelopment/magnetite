@@ -591,7 +591,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 271 | PortalReady | entity, kind, target world | target world |
 | 272 | PortalTravel | entity, kind, target world, position and rotation, search radius, 1 when a portal may be built, build radius | the same values from the target world on |
 | 273 | GatewayTravel | entity, xyz of the gateway, target world, position and rotation | target world, position and rotation |
-| 274 | PortalExit | entity, target world, position and rotation, speed | target world, position and rotation, speed |
+| 274 | PortalExit | entity, target world, position and rotation, speed before, speed after | target world, position and rotation, speed |
 | 275 | NameEntity | player, entity, name json | 1 when the plugin named another entity, name json, 1 when the mob stays |
 | 276 | HorseJump | horse, power as a double | |
 | 277 | AgeLock | player, baby, item, 1 when the age locks | |

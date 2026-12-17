@@ -497,6 +497,8 @@ pub(crate) fn interact(
         one.count = 1;
         consume(p);
         e.admire_item(one, fx);
+    } else if crate::feeding::dolphin(p, e, &held, fx) {
+        // It took the fish.
     } else if crate::feeding::feed(p, e, &held, drops, fx) {
         // It ate or grew.
     } else if item == "shears" && crate::dispense_entity::ready_for_shearing(e) {

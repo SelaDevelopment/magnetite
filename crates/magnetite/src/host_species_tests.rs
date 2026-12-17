@@ -64,6 +64,20 @@ fn values_cross_the_wire_unchanged() {
 }
 
 #[test]
+fn plugins_choose_the_treasure_of_a_dolphin() {
+    let (mut s, _, y) = world("species-dolphin");
+    let spot = |at: &str| Val::Text(at.into());
+    let d = spawn(&mut s, "dolphin", 2.5, y);
+    assert_eq!(get(&mut s, d, "treasure"), Some(spot("")));
+    assert!(set(&mut s, d, "treasure", spot("5,40,-7")));
+    assert_eq!(get(&mut s, d, "treasure"), Some(spot("5,40,-7")));
+    assert!(set(&mut s, d, "treasure", spot("")));
+    assert_eq!(get(&mut s, d, "treasure"), Some(spot("")));
+    let cow = spawn(&mut s, "cow", 5.5, y);
+    assert_eq!(get(&mut s, cow, "treasure"), None);
+}
+
+#[test]
 fn creepers_sheep_and_golems_keep_their_state() {
     let (mut s, _, y) = world("species-creeper");
     let c = spawn(&mut s, "creeper", 2.5, y);

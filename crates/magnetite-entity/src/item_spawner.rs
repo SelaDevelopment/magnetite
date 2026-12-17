@@ -1,6 +1,7 @@
 // Ominous item spawners that drop or shoot an item above a trial.
 
 use crate::Gone;
+use crate::birth::SpawnReason;
 use crate::dispense;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::ext::{Ext, make};
@@ -124,6 +125,7 @@ impl<P> Entity<P> {
             if let Some(mut p) = crate::nbt::entity_from_nbt(kind, self.pos, &tag, 0) {
                 p.vel = v;
                 p.sync_velocity = true;
+                p.birth.reason = SpawnReason::OminousItemSpawner;
                 if let Some(t) = p.thing_mut() {
                     t.owner = Some(self.id);
                     t.owner_is_player = false;
@@ -132,7 +134,9 @@ impl<P> Entity<P> {
                 return;
             }
         }
-        let drop = crate::item::new_item(0, self.pos, one, None, 0, crate::entity::entity_rng());
+        let mut drop =
+            crate::item::new_item(0, self.pos, one, None, 0, crate::entity::entity_rng());
+        drop.birth.reason = SpawnReason::OminousItemSpawner;
         fx.push(Effect::Spawn(Box::new(drop)));
     }
 }
@@ -210,5 +214,19 @@ mod tests {
         let fx = drop_of("minecraft:stick");
         assert_eq!(spawned(&fx)[0].0, "minecraft:item");
         assert_eq!(sounds(&fx), 0);
+    }
+
+    #[test]
+    fn what_comes_out_remembers_the_spawner() {
+        for name in ["minecraft:stick", "minecraft:arrow"] {
+            let born = drop_of(name).into_iter().find_map(|f| match f {
+                Effect::Spawn(e) => Some(e.birth.reason),
+                _ => None,
+            });
+            assert!(
+                matches!(born, Some(SpawnReason::OminousItemSpawner)),
+                "{name}"
+            );
+        }
     }
 }

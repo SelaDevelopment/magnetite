@@ -1,6 +1,7 @@
 // Thrown potions and area effect clouds.
 
 use crate::Gone;
+use crate::birth::SpawnReason;
 use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
@@ -394,6 +395,33 @@ pub fn new_cloud(id: i32, pos: Vec3, data: CloudData, rng: Rng) -> Entity<Infall
     e
 }
 
+/// The cloud a creeper leaves with its effects.
+pub(crate) fn creeper_cloud(pos: Vec3, effects: Vec<EffectSpec>) -> Entity<Infallible> {
+    const RADIUS: f32 = 2.5;
+    const DURATION: i32 = 300;
+    let particle = magnetite_data::registries::PARTICLE_TYPE.id("entity_effect");
+    let data = CloudData {
+        radius: RADIUS,
+        duration: DURATION,
+        wait_time: 10,
+        reapply_delay: 20,
+        duration_on_use: 0,
+        radius_on_use: -0.5,
+        radius_per_tick: -RADIUS / DURATION as f32,
+        color: crate::effect_fx::mix_effects(&effects) | 0xff00_0000_u32 as i32,
+        effects,
+        potion: None,
+        base: 0,
+        scale: 0.25,
+        owner: None,
+        victims: Vec::new(),
+        particle: particle.unwrap_or(0) as i32,
+    };
+    let mut cloud = new_cloud(0, pos, data, crate::entity::entity_rng());
+    cloud.birth.reason = SpawnReason::Explosion;
+    cloud
+}
+
 impl<P> Entity<P> {
     /// Adds a mob effect or combines it with a running one.
     pub fn add_mob_effect(&mut self, new: EffectSpec) -> bool {
@@ -518,6 +546,13 @@ impl<P> Entity<P> {
             magnetite_data::entity_data::living_entity::DATA_HEALTH_ID.index,
             MetaValue::Float(h),
         );
+    }
+
+    /// Heals a mob that has lost health.
+    pub fn heal_naturally(&mut self, amount: f32, reason: &str) {
+        if self.mob().is_some_and(|m| m.health < m.max_health) {
+            self.heal_mob(amount, reason);
+        }
     }
 
     /// One tick of a thrown potion.

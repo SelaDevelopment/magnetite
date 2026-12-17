@@ -1,15 +1,10 @@
 // How well mobs see an entity.
 
 use crate::entity::{Entity, Level};
-use crate::item_info::{default_component, patched};
+use crate::item_info::{SLOTS, default_component, equip_slot, patched};
 use crate::math::Rng;
 use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack, MetaValue};
 use serde_json::Value;
-
-/// Equipment slot names in vanilla EquipmentSlot order.
-const SLOTS: [&str; 8] = [
-    "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
-];
 
 // True when an entity type set names a looker type.
 fn json_names(v: &Value, looker: u32) -> bool {
@@ -21,17 +16,6 @@ fn json_names(v: &Value, looker: u32) -> bool {
         Value::Array(list) => list.iter().any(|x| json_names(x, looker)),
         _ => false,
     }
-}
-
-// The equippable slot of a stack by name.
-pub(crate) fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
-    if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
-        return SLOTS.get(usize::try_from(e.slot).ok()?).copied();
-    }
-    let slot = default_component(stack, "equippable")?
-        .get("slot")?
-        .as_str()?;
-    SLOTS.iter().find(|s| **s == slot).copied()
 }
 
 /// True when an entity type may wear or hold a stack in a slot by its equippable component.

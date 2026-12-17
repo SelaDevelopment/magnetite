@@ -60,14 +60,25 @@ fn swap_held(ctx: &mut UseContext, new: ItemStack) {
 }
 
 // Takes one level out when plugins allow it.
-fn lower_fill(level: &mut dyn Level, state: u32, pos: Pos, player: i32, reason: &str) -> bool {
+fn lower_fill(level: &mut dyn Level, state: u32, pos: Pos, by: i32, reason: &str) -> bool {
     let l = int(state, "level") - 1;
     let s = if l == 0 {
         block_default("minecraft:cauldron")
     } else {
         with_int(state, "level", l)
     };
-    set_cauldron(level, pos, s, Some(player), reason)
+    let lowered = set_cauldron(level, pos, s, Some(by), reason);
+    if lowered {
+        crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(s));
+    }
+    lowered
+}
+
+/// Puts out a burning entity in a cauldron. Powder snow melts to water.
+pub fn quench(level: &mut dyn Level, state: u32, pos: Pos, by: i32) -> bool {
+    let wet = block_default("minecraft:water_cauldron");
+    let filled = with_int(wet, "level", int(state, "level"));
+    lower_fill(level, filled, pos, by, "EXTINGUISH")
 }
 
 impl Cauldron {
@@ -104,6 +115,7 @@ impl Behaviour for Cauldron {
                     }
                     swap_held(ctx, stack("minecraft:glass_bottle", 1));
                     play(level, pos, "minecraft:item.bottle.empty", 1.0, 1.0);
+                    crate::game_event(level, crate::GameEvent::FluidPlace, pos, None, None);
                     return UseResult::Success;
                 }
                 "water" if !full => {
@@ -113,6 +125,7 @@ impl Behaviour for Cauldron {
                     }
                     swap_held(ctx, stack("minecraft:glass_bottle", 1));
                     play(level, pos, "minecraft:item.bottle.empty", 1.0, 1.0);
+                    crate::game_event(level, crate::GameEvent::FluidPlace, pos, None, None);
                     return UseResult::Success;
                 }
                 _ => return UseResult::TryEmptyHand,
@@ -123,6 +136,7 @@ impl Behaviour for Cauldron {
                 }
                 swap_held(ctx, water_potion_stack());
                 play(level, pos, "minecraft:item.bottle.fill", 1.0, 1.0);
+                crate::game_event(level, crate::GameEvent::FluidPickup, pos, None, None);
                 return UseResult::Success;
             }
             _ => {}

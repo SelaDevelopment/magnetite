@@ -8,6 +8,7 @@ use crate::host::flag;
 use magnetite_block::state as bstate;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
+use magnetite_entity::entity_events::{EffectCause, cause};
 use magnetite_entity::{BlockView, DamageSource, Effect, mth};
 
 /// Fall damage for a landing.
@@ -21,6 +22,10 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
         return;
     }
     let y = e.pos.y;
+    if distance >= 2.0 {
+        let cm = (distance * 100.0).round() as i32;
+        crate::stats::custom(e, "minecraft:fall_one_cm", cm);
+    }
     // A wind charge launch only counts the fall below where it started.
     let distance = match state(e) {
         Some(st) if st.impulse_at.is_some() => {
@@ -109,12 +114,13 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         crate::advancements::fall_abort(e);
         return;
     }
+    e.update_fluids(view);
+    super::steps::walked(e, view, d);
     if mode == GameMode::Spectator {
         e.fall_distance = 0.0;
         crate::advancements::fall_abort(e);
         return;
     }
-    crate::stats::moved(e, d.x, d.y, d.z);
     let creative_flying = e.player().is_some_and(|p| {
         p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & flag::FLYING != 0
     });
@@ -122,14 +128,6 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         e.fall_distance = 0.0;
         crate::advancements::fall_abort(e);
         return;
-    }
-    // Fluids first.
-    e.update_fluids(view);
-    let hd = d.horizontal_distance_sqr().sqrt();
-    if e.in_water {
-        food::add_exhaustion(e, 0.01 * hd as f32, Tired::Swim);
-    } else if on_ground && sprinting {
-        food::add_exhaustion(e, 0.1 * hd as f32, Tired::Sprint);
     }
     if was_ground && !on_ground && d.y > 0.0 {
         crate::stats::custom(e, "minecraft:jump", 1);
@@ -141,22 +139,7 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         food::add_exhaustion(e, amount, why);
     }
     // Slow falling, levitation and climbing cancel the fall.
-    let climbing = {
-        let b = view.block(mth::floor(pos.x), mth::floor(pos.y), mth::floor(pos.z));
-        let n = bstate::name(b);
-        matches!(
-            n,
-            "minecraft:ladder"
-                | "minecraft:vine"
-                | "minecraft:scaffolding"
-                | "minecraft:weeping_vines"
-                | "minecraft:twisting_vines"
-                | "minecraft:weeping_vines_plant"
-                | "minecraft:twisting_vines_plant"
-                | "minecraft:cave_vines"
-                | "minecraft:cave_vines_plant"
-        ) && !on_ground
-    };
+    let climbing = !on_ground && super::steps::climbs(e, view);
     if effects::has_effect(e, "slow_falling") || effects::has_effect(e, "levitation") || climbing {
         e.fall_distance = 0.0;
     }
@@ -222,13 +205,11 @@ fn ignite_from(e: &mut GameEntity, seconds: f32, block: [i32; 3], ask: bool) {
     ignite(e, seconds);
 }
 
-pub(crate) fn eye_in_water(e: &GameEntity, view: &impl BlockView) -> bool {
-    let eye = e.pos.y + e.eye_height();
-    let (x, y, z) = (mth::floor(e.pos.x), mth::floor(eye), mth::floor(e.pos.z));
-    let s = view.block(x, y, z);
-    blocks::fluid(s) == Fluid::Water
-        && !bstate::is(s, "minecraft:bubble_column")
-        && eye < y as f64 + blocks::fluid_own_height(s) as f64
+/// Sets a player in lava on fire. Only one that does not burn yet asks plugins.
+pub(crate) fn touch_lava(e: &mut GameEntity, at: [i32; 3]) {
+    if let Some(burns) = state(e).map(|st| st.fire_ticks > 0) {
+        ignite_from(e, 15.0, at, !burns);
+    }
 }
 
 // Armor in the freeze immune wearables tag.
@@ -376,9 +357,8 @@ pub(crate) fn environment(
     // Fire and lava.
     e.update_fluids(view);
     if e.in_lava {
-        let burning = state(e).is_some_and(|st| st.fire_ticks > 0);
         let at = e.lava_contact(view);
-        ignite_from(e, 15.0, at, !burning);
+        touch_lava(e, at);
         let lava = DamageSource::named("lava").by_block(at);
         hurt_simple(e, &lava, 4.0, tick, fx);
     } else if (e.in_water || (raining && open_sky(e, view)))
@@ -401,6 +381,9 @@ pub(crate) fn environment(
     set_flag_bit(e, 0, shown);
     // Drowning and air supply.
     drowning(e, view, tick, fx);
+    if !e.eyes_in_water(view) && super::equip::wears(e, "minecraft:turtle_helmet") {
+        turtle_breath(e, tick, fx);
+    }
     if is_dead(e) {
         return;
     }
@@ -435,7 +418,8 @@ fn drowning(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<E
     let breathing =
         effects::has_effect(e, "water_breathing") || effects::has_effect(e, "conduit_power");
     let nautilus = effects::has_effect(e, "breath_of_the_nautilus");
-    let in_water = eye_in_water(e, view);
+    // Bubbles give air.
+    let in_water = e.under_water(view);
     let bonus = state(e).map_or(0.0, |s| s.attrs.value("oxygen_bonus"));
     let can_drown = in_water && !invulnerable && !breathing && !nautilus;
     // Respiration adds oxygen bonus.
@@ -468,6 +452,15 @@ fn drowning(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<E
         });
         super::send_self(e, &event);
         hurt_simple(e, &DamageSource::named("drown"), 2.0, tick, fx);
+    }
+}
+
+// A turtle helmet stores water breathing while the head is dry.
+fn turtle_breath(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
+    if let Some(mut breath) = effects::ActiveEffect::named("water_breathing", 0, 200) {
+        breath.visible = false;
+        let why = EffectCause::of(cause::TURTLE_HELMET);
+        effects::add_effect(e, breath, why, tick, fx);
     }
 }
 

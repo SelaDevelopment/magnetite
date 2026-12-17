@@ -1340,10 +1340,17 @@ impl Game {
         let Some(e) = self.entities.get_mut(id).filter(|e| !e.is_player()) else {
             return;
         };
+        let destroyed = why.destroys();
+        if destroyed && why != Gone::Quiet {
+            let killed = crate::last_effects::kills(e, why);
+            self.last_effects(id, killed);
+        }
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
         self.host.departures.lock().note(e, why);
         entity_hooks::gone(e, why);
         e.removed = true;
-        let destroyed = why.destroys();
         if destroyed {
             let mut fx = Vec::new();
             if let Some(e) = self.entities.get_mut(id) {
@@ -1442,7 +1449,7 @@ impl Game {
                     owner,
                     projectile,
                 } => self.projectile_block_hit(hit, (dir, speed), kind, owner, projectile),
-                Effect::Teleport { target, pos } => self.effect_teleport(target, pos),
+                Effect::Teleport { target, pos } => self.teleport_entity(target, pos),
                 Effect::ArrowHit {
                     arrow,
                     owner,
@@ -2708,18 +2715,31 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
         let awaiting = e.player().and_then(|p| p.awaiting_teleport);
         match packet {
             play::Inbound::AcceptTeleportation(t) if awaiting == Some(t.id) => {
+                if !real([t.x, t.y, t.z], Some([t.yaw, t.pitch])) {
+                    crate::player_events::kick_invalid(
+                        e,
+                        "invalid_player_movement",
+                        "INVALID_PLAYER_MOVEMENT",
+                    );
+                    continue;
+                }
                 if let Some(p) = e.player_mut() {
                     p.awaiting_teleport = None;
                 }
             }
             play::Inbound::Move(m) => {
+                if !real(m.pos.unwrap_or_default(), m.rot) {
+                    crate::player_events::kick_invalid(
+                        e,
+                        "invalid_player_movement",
+                        "INVALID_PLAYER_MOVEMENT",
+                    );
+                    continue;
+                }
                 if awaiting.is_some() || !crate::player_events::ready(e) {
                     continue;
                 }
-                if let Some([yaw, pitch]) = m.rot
-                    && yaw.is_finite()
-                    && pitch.is_finite()
-                {
+                if let Some([yaw, pitch]) = m.rot {
                     e.yaw = yaw;
                     e.pitch = pitch.clamp(-90.0, 90.0);
                     e.head_yaw = yaw;
@@ -2823,6 +2843,9 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     }
                 }
             }
+            play::Inbound::ClientInformation(info) if info.view_distance < 0 => {
+                crate::player_events::kick_illegal(e, "Invalid client settings");
+            }
             play::Inbound::ClientInformation(info) => {
                 // Paper fires the options, main hand and locale events before the options apply.
                 crate::player_events::client_info(e, &info);
@@ -2855,10 +2878,11 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     }
                 }
             }
+            play::Inbound::SetCarriedItem(c) if !(0..9).contains(&c.slot) => {
+                crate::player_events::kick_illegal(e, "Invalid hotbar selection (Hacking?)");
+            }
             play::Inbound::SetCarriedItem(c) => {
-                if let Some(p) = e.player_mut()
-                    && (0..9).contains(&c.slot)
-                {
+                if let Some(p) = e.player_mut() {
                     let from = p.inventory.selected as i32;
                     if from != i32::from(c.slot)
                         && crate::plugin_events::cancelled(magnetite_jvm::events::ITEM_HELD, |w| {
@@ -2909,6 +2933,11 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
     }
     crate::player_events::loading_tick(e);
     input
+}
+
+// True when a place and a turn are numbers.
+fn real(to: [f64; 3], turn: Option<[f32; 2]>) -> bool {
+    !to.iter().any(|v| v.is_nan()) && turn.is_none_or(|t| t.iter().all(|v| v.is_finite()))
 }
 
 fn sane(to: [f64; 3]) -> bool {
@@ -2967,3 +2996,7 @@ mod generated_chunk_tests;
 #[cfg(test)]
 #[path = "mob_behaviour_tests.rs"]
 mod mob_behaviour_tests;
+
+#[cfg(test)]
+#[path = "illegal_tests.rs"]
+mod illegal_tests;

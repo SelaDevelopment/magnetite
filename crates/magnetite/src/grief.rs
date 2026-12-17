@@ -127,7 +127,7 @@ impl Game {
     }
 
     // True when a plugin forbids a mob to change a block into a state.
-    fn grief_cancelled(&mut self, id: i32, pos: [i32; 3], to: u32) -> bool {
+    pub(crate) fn grief_cancelled(&mut self, id: i32, pos: [i32; 3], to: u32) -> bool {
         self.griefer(id)
             .is_some_and(|who| change_block(who, pos, to))
     }

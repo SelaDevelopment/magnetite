@@ -168,7 +168,7 @@ impl<P> Entity<P> {
     /// Healing, dance end and cooldowns of an allay.
     pub(crate) fn tick_allay(&mut self, level: &impl Level) {
         if self.age.is_multiple_of(10) {
-            self.heal_mob(1.0, crate::entity_events::regain::CUSTOM);
+            self.heal_naturally(1.0, crate::entity_events::regain::REGEN);
         }
         let Some(a) = self.allay_state().cloned() else {
             return;

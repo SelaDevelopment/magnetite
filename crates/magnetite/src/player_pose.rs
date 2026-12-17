@@ -26,6 +26,11 @@ pub(crate) fn gliding(e: &GameEntity) -> bool {
     matches!(e.meta.get(entity::DATA_SHARED_FLAGS_ID.index), Some(MetaValue::Byte(b)) if *b < 0)
 }
 
+/// True while the player swims.
+pub(crate) fn swimming(e: &GameEntity) -> bool {
+    shows(e, SWIMS)
+}
+
 /// Starts or stops gliding unless a plugin cancels it.
 pub(crate) fn set_gliding(e: &mut GameEntity, on: bool) {
     if gliding(e) == on {
@@ -68,7 +73,7 @@ fn swims(e: &GameEntity, view: &impl BlockView, flying: bool) -> bool {
             mth::floor(e.pos.y),
             mth::floor(e.pos.z),
         );
-        blocks::fluid(feet) == Fluid::Water && crate::survival::hazards::eye_in_water(e, view)
+        blocks::fluid(feet) == Fluid::Water && e.eyes_in_water(view)
     }
 }
 

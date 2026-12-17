@@ -49,6 +49,15 @@ pub(crate) fn sync(e: &mut GameEntity) {
     }
 }
 
+/// True when an item sits in the slot it is made for.
+pub(crate) fn wears(e: &GameEntity, item: &str) -> bool {
+    e.player().is_some_and(|p| {
+        SLOTS.into_iter().zip(equipped(p)).any(|(slot, s)| {
+            magnetite_inventory::stack::is(s, item) && item_info::equip_slot(s) == Some(slot)
+        })
+    })
+}
+
 /// Damage of a hit with the held item.
 pub(crate) fn attack_damage(e: &mut GameEntity) -> f32 {
     sync(e);

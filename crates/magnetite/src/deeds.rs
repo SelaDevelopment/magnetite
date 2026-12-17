@@ -17,9 +17,13 @@ pub(crate) enum Tired {
     JumpSprint,
     Jump,
     Swim,
+    WalkUnderwater,
+    WalkOnWater,
     Sprint,
+    Crouch,
+    Walk,
     Regen,
-    Unknown,
+    Enchantment,
 }
 
 impl Tired {
@@ -32,9 +36,13 @@ impl Tired {
             Self::JumpSprint => "JUMP_SPRINT",
             Self::Jump => "JUMP",
             Self::Swim => "SWIM",
+            Self::WalkUnderwater => "WALK_UNDERWATER",
+            Self::WalkOnWater => "WALK_ON_WATER",
             Self::Sprint => "SPRINT",
+            Self::Crouch => "CROUCH",
+            Self::Walk => "WALK",
             Self::Regen => "REGEN",
-            Self::Unknown => "UNKNOWN",
+            Self::Enchantment => "ENCHANTMENT_EFFECT",
         }
     }
 }

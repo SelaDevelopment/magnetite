@@ -1,4 +1,5 @@
 use super::nav;
+use super::stable::RandomStand;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer};
 use crate::entity_events::reason;
 use crate::math::{Aabb, Vec3};
@@ -83,6 +84,9 @@ enum Kind {
     Avoid(super::avoid::Avoid),
     /// What tamed animals do with their owner.
     Pet(super::pets::PetGoal),
+    /// What only dolphins do.
+    Dolphin(super::dolphin::DolphinGoal),
+    Rear(RandomStand),
     /// Walks of an iron golem.
     Golem(super::golem_walks::GolemWalk),
     Fly {
@@ -363,6 +367,8 @@ impl Kind {
             Kind::Avoid(_) => super::avoid::Avoid::paper_key(mob),
             Kind::Pet(t) => t.paper_key(),
             Kind::Golem(t) => t.paper_key(),
+            Kind::Dolphin(t) => t.paper_key(),
+            Kind::Rear(_) => "random_stand",
             Kind::Breed { .. } => match mob {
                 "fox" => "fox_breed",
                 "panda" => "panda_breed",
@@ -454,6 +460,8 @@ impl Kind {
             Kind::Avoid(_) => "AvoidEntityGoal",
             Kind::Pet(t) => t.debug_name(),
             Kind::Golem(t) => t.debug_name(),
+            Kind::Dolphin(t) => t.debug_name(),
+            Kind::Rear(_) => "RandomStandGoal",
             Kind::Breed { .. } => "BreedGoal",
             Kind::FollowParent { .. } => "FollowParentGoal",
             Kind::Fly { style, .. } => match style {
@@ -821,7 +829,11 @@ impl GoalSelector {
         }
         FLAGS.iter().enumerate().all(|(i, &f)| {
             goal.flags & f == 0
-                || self.locked[i].is_none_or(|l| self.goals[l].priority > goal.priority)
+                || self.locked[i].is_none_or(|l| {
+                    let old = &self.goals[l];
+                    let firm = matches!(&old.kind, Kind::Dolphin(d) if d.firm());
+                    !firm && old.priority > goal.priority
+                })
         })
     }
 
@@ -1214,6 +1226,8 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
         Kind::Avoid(t) => super::avoid::can_use(t, e, level),
         Kind::Pet(t) => super::pets::can_use(t, e, level),
         Kind::Golem(t) => super::golem_walks::can_use(t, e, level),
+        Kind::Dolphin(t) => t.can_use(e, level),
+        Kind::Rear(t) => t.can_use(e),
         Kind::Sting(_) => e.may_sting(level),
         Kind::Anger(t) => t.can_use(e, level),
         Kind::Drowned(t) => super::drowned::can_use(t, e, level),
@@ -1510,6 +1524,8 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::Avoid(_) => super::avoid::can_continue(e),
         Kind::Pet(t) => super::pets::can_continue(t, e, level),
         Kind::Golem(t) => super::golem_walks::can_continue(t, e, level),
+        Kind::Dolphin(t) => t.can_continue(e, level),
+        Kind::Rear(_) => false,
         Kind::Sting(_) => e.may_sting(level),
         Kind::Anger(t) => t.can_continue(e, level),
         Kind::Drowned(t) => super::drowned::can_continue(t, e, level),
@@ -1616,6 +1632,8 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
         Kind::Avoid(t) => super::avoid::start(t, e, level),
         Kind::Pet(t) => super::pets::start(t, e, level),
         Kind::Golem(t) => super::golem_walks::start(t, e, level),
+        Kind::Dolphin(t) => t.start(e, level, fx),
+        Kind::Rear(_) => RandomStand::start(e, level, fx),
         Kind::Sting(t) => *t = Default::default(),
         Kind::Anger(t) => t.start(e, level, fx),
         Kind::Drowned(t) => super::drowned::start(t, e, level),
@@ -1726,6 +1744,7 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Avoid(t) => super::avoid::stop(t, e),
         Kind::Pet(t) => super::pets::stop(t, e),
         Kind::Golem(t) => super::golem_walks::stop(t, e),
+        Kind::Dolphin(t) => t.stop(e),
         Kind::Panic { .. } if e.m().x.fly_mode != 0 => halt(e),
         Kind::Sting(_) => e.m().x.fly_to = None,
         Kind::Anger(t) => t.stop(e, level),
@@ -1783,7 +1802,8 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Trader(t) => super::trader::tick(t, e, level),
         Kind::Grief(t) => super::grief::tick(t, e, level, fx),
         Kind::Loot(t) => t.tick(e, level, fx),
-        Kind::Seek(_) | Kind::Village(_) | Kind::Anger(_) | Kind::Golem(_) => {}
+        Kind::Seek(_) | Kind::Village(_) | Kind::Anger(_) | Kind::Golem(_) | Kind::Rear(_) => {}
+        Kind::Dolphin(t) => t.tick(e, level, fx),
         Kind::Tempt(t) => super::tempt::tick(t, e, level),
         Kind::Avoid(t) => super::avoid::tick(t, e, level),
         Kind::Pet(t) => super::pets::tick(t, e, level, fx),

@@ -57,6 +57,18 @@ pub trait Level: BlockView {
     fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
         self.nearest_player_where(pos, range, &|p| p.attackable)
     }
+    /// True while an entity swims.
+    fn swimming(&self, _id: i32) -> bool {
+        false
+    }
+    /// The player that steers a vehicle.
+    fn driver(&self, _vehicle: i32) -> Option<i32> {
+        None
+    }
+    /// A player as the pilot of what it rides.
+    fn pilot(&self, _player: i32) -> Option<Pilot> {
+        None
+    }
     /// An entity by its id.
     fn entity(&self, id: i32) -> Option<NearEntity> {
         let at = self.living(id).or_else(|| self.player(id))?.pos;
@@ -101,6 +113,10 @@ pub trait Level: BlockView {
     /// True if a player is sneaking and makes no vibrations.
     fn quiet(&self, _id: i32) -> bool {
         false
+    }
+    /// True when an entity out of sight lives in another world and none when it is gone.
+    fn away(&self, _id: i32) -> Option<bool> {
+        None
     }
     /// Any living entity by id in loaded chunks the caller owns.
     fn living(&self, _id: i32) -> Option<NearPlayer> {
@@ -465,6 +481,17 @@ pub struct NearPlayer {
     pub attackable: bool,
 }
 
+/// A player that steers what it rides.
+#[derive(Debug, Clone, Copy)]
+pub struct Pilot {
+    /// Feet position.
+    pub pos: Vec3,
+    /// Where it looks.
+    pub yaw: f32,
+    /// True when it moved along the ground in its last step.
+    pub moving: bool,
+}
+
 /// Work an entity tick asks the game to do.
 pub enum Effect {
     /// Packet for players tracking an entity.
@@ -580,7 +607,7 @@ pub enum Effect {
     },
     /// Work only the game can do.
     Game(GameOp),
-    /// Moves another entity such as a player hit by an ender pearl.
+    /// Moves a spectator to its camera.
     Teleport {
         /// Entity id.
         target: i32,
@@ -667,6 +694,17 @@ pub enum GameOp {
     DragonKilled(Vec3),
     /// A pet jumps to its owner far away.
     JoinOwner(i32),
+    /// A dolphin looks for treasure.
+    FindTreasure(i32),
+    /// An ender pearl landed.
+    PearlLanded {
+        /// The pearl.
+        pearl: i32,
+        /// Who threw it.
+        owner: i32,
+        /// Where the owner goes.
+        to: Vec3,
+    },
     /// An arrow of an entity hit another one.
     NoteVictim {
         /// Who shot.

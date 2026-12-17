@@ -346,12 +346,7 @@ final class SpeciesAnimals {
         bool(Turtle.class, "isGoingHome", null, "going_home");
         integer(Dolphin.class, "getMoistness", "setMoistness", "moistness", 2400);
         bool(Dolphin.class, "hasFish", "setHasFish", "got_fish");
-        // The treasure a dolphin leads to is not saved.
-        on(Dolphin.class, "getTreasureLocation", 0, (id, s, a) -> {
-            int[] p = block((String) local(id, "treasure", ""));
-            return p == null ? null : new Location(((Entity) s).getWorld(), p[0], p[1], p[2]);
-        });
-        on(Dolphin.class, "setTreasureLocation", 1, (id, s, a) -> putLocal(id, "treasure", blockText((Location) a[0])));
+        place(Dolphin.class, "getTreasureLocation", "setTreasureLocation", "treasure");
         keyed(Pig.class, "getVariant", "setVariant", "variant", RegistryKey.PIG_VARIANT);
         keyed(Pig.class, "getSoundVariant", "setSoundVariant", "sound_variant", RegistryKey.PIG_SOUND_VARIANT);
         keyed(Cow.class, "getVariant", "setVariant", "variant", RegistryKey.COW_VARIANT);

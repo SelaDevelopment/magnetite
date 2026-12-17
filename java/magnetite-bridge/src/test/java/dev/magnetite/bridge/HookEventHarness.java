@@ -269,8 +269,10 @@ final class HookEventHarness {
         spawn.i64();
         assertEquals(1, spawn.i32());
         assertTrue(spawn.text().contains("moved"));
+        fire(159, spot(new Wire.Writer().i32(0).i32(STEVE).text("PLAYER_RESPAWN").i32(0).i32(0), 0, 0, 0).i32(0).i32(0));
         fire(160, new Wire.Writer().i32(0).i32(STEVE).bytes(stone).i32(12));
-        assertEquals(List.of("shear 1", "old BED", "new BED true", "stop 12"), seen);
+        assertEquals(List.of("shear 1", "old BED", "new BED true", "old RESET", "new PLAYER_RESPAWN true", "stop 12"),
+                seen);
         seen.clear();
     }
 

@@ -2,6 +2,7 @@
 
 use crate::entity::{Entity, Level};
 use crate::plugin_hooks::{self as hooks, Payload, ids};
+use crate::potion::EffectSpec;
 
 /// Target reasons by their Bukkit names.
 pub mod reason {
@@ -36,6 +37,8 @@ pub mod reason {
     pub const COLLISION: &str = "COLLISION";
     /// The target became invalid.
     pub const TARGET_INVALID: &str = "TARGET_INVALID";
+    /// The target went to another world.
+    pub const TARGET_OTHER_LEVEL: &str = "TARGET_OTHER_LEVEL";
     /// No better reason.
     pub const UNKNOWN: &str = "UNKNOWN";
 }
@@ -192,6 +195,43 @@ pub fn listening_target() -> bool {
     hooks::listening(ids::ENTITY_TARGET)
 }
 
+// Mobs that keep their target in a brain.
+const MINDED: [&str; 9] = [
+    "minecraft:axolotl",
+    "minecraft:breeze",
+    "minecraft:creaking",
+    "minecraft:frog",
+    "minecraft:hoglin",
+    "minecraft:piglin",
+    "minecraft:piglin_brute",
+    "minecraft:warden",
+    "minecraft:zoglin",
+];
+
+// Why a mob lets go of its target.
+fn lost<P>(e: &Entity<P>, level: &impl Level, old: i32) -> &'static str {
+    let minded = MINDED.contains(&e.kind.name);
+    match level.player(old).or_else(|| level.living(old)) {
+        Some(n) if minded || !n.attackable => reason::TARGET_INVALID,
+        Some(_) => reason::FORGOT_TARGET,
+        None => match level.away(old) {
+            Some(true) if minded => reason::TARGET_OTHER_LEVEL,
+            _ if minded => reason::TARGET_INVALID,
+            Some(_) => reason::FORGOT_TARGET,
+            None => reason::TARGET_DIED,
+        },
+    }
+}
+
+// A creative player or a ghast is no target.
+fn fit(level: &impl Level, id: i32) -> bool {
+    let ghast = || level.kind_of(id).map(crate::entity::kind_name) == Some("minecraft:ghast");
+    match level.player(id) {
+        Some(p) => p.attackable,
+        None => level.living(id).is_none_or(|n| n.attackable) && !ghast(),
+    }
+}
+
 /// Asks plugins about a new mob target. None when cancelled.
 pub fn target<P>(
     e: &Entity<P>,
@@ -203,10 +243,15 @@ pub fn target<P>(
     if old == to || !hooks::listening(ids::ENTITY_TARGET) {
         return Some(to);
     }
-    let reason = match (reason, old, to) {
-        (reason::UNKNOWN, Some(o), None) if Who::at(level, o).is_some() => reason::FORGOT_TARGET,
-        (reason::UNKNOWN, Some(_), None) => reason::TARGET_DIED,
-        _ => reason,
+    let (to, reason) = match (old, to) {
+        (_, Some(id)) if !fit(level, id) => match old.map(|o| lost(e, level, o)) {
+            Some(reason::TARGET_DIED) => (None, reason::TARGET_DIED),
+            _ => (None, reason::TARGET_INVALID),
+        },
+        (Some(o), None) if matches!(reason, reason::UNKNOWN | reason::FORGOT_TARGET) => {
+            (None, lost(e, level, o))
+        }
+        _ => (to, reason),
     };
     let next = match to {
         Some(id) => match Who::at(level, id) {
@@ -571,7 +616,7 @@ pub fn potion_effect(
 
 impl EffectFacts {
     /// The facts of a mob effect of a mob.
-    pub fn of(f: &crate::potion::EffectSpec) -> Self {
+    pub fn of(f: &EffectSpec) -> Self {
         Self {
             effect: f.effect,
             duration: f.duration,
@@ -584,18 +629,19 @@ impl EffectFacts {
 }
 
 // The potion event of a running effect that goes. True when it may go.
-fn may_remove<P>(
-    e: &Entity<P>,
-    f: &crate::potion::EffectSpec,
-    how: &str,
-    why: EffectCause,
-) -> bool {
+fn may_remove<P>(e: &Entity<P>, f: &EffectSpec, how: &str, why: EffectCause) -> bool {
     potion_effect(Who::of(e), how, why, Some(&EffectFacts::of(f)), None, false).is_some()
+}
+
+/// Tells plugins that an effect goes together with all others. True when it may go.
+pub fn may_clear(who: Who<'_>, f: &EffectSpec, why: EffectCause) -> bool {
+    let facts = EffectFacts::of(f);
+    potion_effect(who, action::CLEARED, why, Some(&facts), None, false).is_some()
 }
 
 impl<P> Entity<P> {
     /// Adds a mob effect through the potion event. False if cancelled or the old one stays.
-    pub fn add_mob_effect_by(&mut self, new: crate::potion::EffectSpec, why: EffectCause) -> bool {
+    pub fn add_mob_effect_by(&mut self, new: EffectSpec, why: EffectCause) -> bool {
         // Immune types never get as far as the event.
         if !self.can_be_affected(new.effect) {
             return false;
@@ -730,7 +776,7 @@ mod tests {
         r.double();
         r.double();
         r.double();
-        assert_eq!(r.str().as_deref(), Some("FORGOT_TARGET"));
+        assert_eq!(r.str().as_deref(), Some("TARGET_DIED"));
 
         // A listener that forgets the target clears it.
         fake::answer_with(ids::ENTITY_TARGET, 0, |p| {
@@ -754,8 +800,8 @@ mod tests {
         fake::clear_answers();
     }
 
-    // A world with two players.
-    struct Players(TestWorld);
+    // A world with two players. The first may be in creative mode.
+    struct Players(TestWorld, bool);
 
     impl crate::physics::BlockView for Players {
         fn block(&self, x: i32, y: i32, z: i32) -> u32 {
@@ -775,15 +821,64 @@ mod tests {
                 id,
                 pos: Vec3::new(f64::from(id), 0.0, 0.0),
                 eye_height: 1.62,
-                attackable: true,
+                attackable: id == 8 || !self.1,
             })
         }
+        fn away(&self, id: i32) -> Option<bool> {
+            (id > 8).then_some(id == 9)
+        }
+    }
+
+    // The reason after both entities of a target event.
+    fn why(fired: &[(u16, Vec<u8>)]) -> (i32, String) {
+        let mut r = fake::read(&fired.last().expect("an event").1);
+        let mut to = -1;
+        for _ in 0..2 {
+            to = r.int().expect("an id");
+            r.str();
+            r.double();
+            r.double();
+            r.double();
+        }
+        (to, r.str().expect("a reason"))
+    }
+
+    #[test]
+    fn a_dropped_target_says_why() {
+        fake::listen();
+        fake::clear_answers();
+        let (forgot, died) = (reason::FORGOT_TARGET, reason::TARGET_DIED);
+        let (invalid, other) = (reason::TARGET_INVALID, reason::TARGET_OTHER_LEVEL);
+        let kind = magnetite_data::entities::by_name("minecraft:piglin").unwrap();
+        for (old, creative, plain, minded) in [
+            (7, false, forgot, invalid),
+            (7, true, invalid, invalid),
+            (9, false, forgot, other),
+            (10, false, forgot, invalid),
+            (5, false, died, invalid),
+        ] {
+            let world = Players(TestWorld::default(), creative);
+            let mut piglin = zombie();
+            piglin.kind = kind;
+            for (mut e, want) in [(zombie(), plain), (piglin, minded)] {
+                e.m().x.target = Some(old);
+                assert!(e.set_target(&world, None, forgot));
+                assert_eq!(why(&fake::fired()), (-1, want.to_owned()), "{old}");
+            }
+        }
+        // A creative player is no target.
+        let world = Players(TestWorld::default(), true);
+        let mut e = zombie();
+        e.m().x.target = Some(8);
+        assert!(e.set_target(&world, Some(7), reason::CLOSEST_PLAYER));
+        assert_eq!(why(&fake::fired()), (-1, invalid.to_owned()));
+        assert_eq!(e.m().x.target, None);
     }
 
     #[test]
     fn a_listener_may_pick_a_readable_target() {
         fake::listen();
-        let world = Players(TestWorld::default());
+        let world = Players(TestWorld::default(), false);
         let mut e = zombie();
         fake::answer_with(ids::ENTITY_TARGET, 0, |p| {
             p.int(8);
@@ -857,7 +952,7 @@ mod tests {
         let speed = magnetite_data::registries::MOB_EFFECT
             .id("minecraft:speed")
             .unwrap() as i32;
-        let spec = |amplifier, duration| crate::potion::EffectSpec {
+        let spec = |amplifier, duration| EffectSpec {
             effect: speed,
             amplifier,
             duration,

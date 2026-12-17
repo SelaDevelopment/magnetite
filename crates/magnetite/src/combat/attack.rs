@@ -342,6 +342,9 @@ pub(crate) fn player_attack(
                 super::disable_blocking(victim, p.id, secs, a.tick, fx);
             }
         }
+        if blocked && hurt {
+            crate::survival::damage::push_guard(victim, p.id, p.pos);
+        }
         if hurt {
             hit = true;
             let kb = attribute(p, "attack_knockback") as f32;

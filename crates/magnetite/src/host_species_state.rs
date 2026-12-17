@@ -4,6 +4,7 @@ use super::Val;
 use super::table::{pos_of, pos_text, put_tag, tag, tag_uuid, uuid_tag};
 use crate::game::GameEntity;
 use magnetite_data::entity_data as ed;
+use magnetite_entity::mob::dolphin::Treasure;
 use magnetite_entity::mob::kinds::Behaviour;
 use magnetite_entity::mob::villager::GossipType;
 use magnetite_nbt::Tag;
@@ -284,6 +285,10 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
         }
         "has_egg" if name == "turtle" => bool_val(e.has_egg()),
         "home" if name == "turtle" => pos_text(e.home_state().map(|h| h.pos)),
+        "treasure" if name == "dolphin" => pos_text(match m?.x.treasure {
+            Treasure::At(p) => Some(p),
+            _ => None,
+        }),
         "going_home" if name == "turtle" => bool_val(e.home_state().is_some_and(|h| h.going_home)),
         "attack_ticks" | "stun_ticks" | "roar_ticks" if name == "ravager" => {
             let s = e.stun_state()?;
@@ -628,6 +633,9 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             e.mob_mut()?.x.allay.as_deref_mut()?.duplication_cooldown = v.long()?.max(0);
         }
         "has_egg" if name == "turtle" => e.set_has_egg(v.flag()?),
+        "treasure" if name == "dolphin" => {
+            e.mob_mut()?.x.treasure = pos_of(v)?.map_or(Treasure::Unknown, Treasure::At);
+        }
         "home" | "going_home" if name == "turtle" => {
             let Some(Behaviour::Turtle(h)) = behaviour_mut(e) else {
                 return None;

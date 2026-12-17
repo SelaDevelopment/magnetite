@@ -24,8 +24,6 @@ enum Breath {
     Nautilus,
     // Never loses air.
     Golem,
-    // Keeps its air while dolphins have no goal that brings them up to breathe.
-    Dolphin,
 }
 
 fn breath(name: &str) -> Breath {
@@ -40,7 +38,6 @@ fn breath(name: &str) -> Breath {
         "minecraft:axolotl" => Breath::Axolotl,
         "minecraft:nautilus" => Breath::Nautilus,
         "minecraft:iron_golem" => Breath::Golem,
-        "minecraft:dolphin" => Breath::Dolphin,
         _ => Breath::Lungs,
     }
 }
@@ -147,9 +144,6 @@ impl<P> Entity<P> {
             return;
         }
         let kind = breath(self.kind.name);
-        if kind == Breath::Dolphin {
-            return;
-        }
         let before = self.air_supply();
         let max = self.max_air_supply();
         if self.under_water(level) {

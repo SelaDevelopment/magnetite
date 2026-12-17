@@ -615,6 +615,12 @@ impl<P> Entity<P> {
             }
             self.pricked(src, fx);
         }
+        if self.has_mob_effect("infested") {
+            super::infested::infested_hurt(self, fx);
+        }
+        if super::mount::HORSES.contains(&self.m().x.name) && self.rng.next_int(3) == 0 {
+            self.rear();
+        }
         let target = self.m().x.target.or(src.attacker);
         let zombie = super::nbt::ZOMBIES.contains(&self.m().x.name);
         if let Some(target) = target.filter(|_| zombie) {

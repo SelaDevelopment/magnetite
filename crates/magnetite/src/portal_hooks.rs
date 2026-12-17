@@ -115,7 +115,7 @@ pub(crate) fn gateway(
     Some((read_dim(&mut a)?, read(&mut a)?))
 }
 
-/// An entity comes out of a portal. Returns where and how fast.
+/// An entity comes out of a portal with a new speed. Returns where and how fast.
 pub(crate) fn leave(
     e: &GameEntity,
     dim: u8,
@@ -127,6 +127,7 @@ pub(crate) fn leave(
         who(p, e);
         p.int(i32::from(dim));
         doubles(p, &at);
+        doubles(p, &e.vel.to_array());
         doubles(p, &speed);
     }) else {
         return same;

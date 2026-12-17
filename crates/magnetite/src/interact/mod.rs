@@ -73,6 +73,10 @@ pub(crate) struct PlayerActions {
     pub(crate) spin: Option<crate::vehicles::Spin>,
     /// Ticks spent gliding.
     pub(crate) glide: i32,
+    /// Tick of the last edit of a book.
+    pub(crate) book_tick: Option<u64>,
+    // The tick of the last drop and how many came before it in that tick.
+    drops: (u64, u32),
 }
 
 impl PlayerActions {
@@ -165,9 +169,11 @@ pub(crate) fn plugin_use_complete(ctx: &mut PlayerCtx<'_, '_, '_>) {
 
 // Records a block change sequence to confirm after this tick's block updates went out.
 fn ack(e: &mut GameEntity, sequence: i32) {
-    if let Some(p) = e.player_mut()
-        && sequence >= 0
-    {
+    if sequence < 0 {
+        crate::player_events::kick_illegal(e, "Expected packet sequence nr >= 0");
+        return;
+    }
+    if let Some(p) = e.player_mut() {
         p.actions.ack = Some(p.actions.ack.map_or(sequence, |a| a.max(sequence)));
     }
 }

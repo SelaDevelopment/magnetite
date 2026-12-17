@@ -116,7 +116,7 @@ fn run(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
         }
         "apply_exhaustion" => {
             if let Some(e) = game.entities.get_mut(f.target) {
-                crate::survival::add_exhaustion(e, lv("amount"), Tired::Unknown);
+                crate::survival::add_exhaustion(e, lv("amount"), Tired::Enchantment);
             }
         }
         "apply_impulse" => impulse(game, effect, f),

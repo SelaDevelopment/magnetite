@@ -1,4 +1,4 @@
-// Thrown eyes of ender. The stronghold search runs on a helper thread.
+// Thrown eyes of ender and dolphins. Their structure search runs on a helper thread.
 
 use crate::game::Game;
 use crate::locating::{Search, Verdict, structures_named};
@@ -14,12 +14,20 @@ use std::sync::Arc;
 
 /// Structure tag of what an eye of ender finds.
 const LOCATED: &str = "#minecraft:eye_of_ender_located";
+/// Structure tag of what dolphins lead to.
+const TREASURE: &str = "#minecraft:dolphin_located";
 /// Answers kept by the helper.
 const MEMO: usize = 64;
 
+// Who waits for an answer.
+#[derive(Debug, Clone, Copy)]
+enum Asker {
+    Thrower { player: i32, hand: u8 },
+    Dolphin(i32),
+}
+
 struct Job {
-    player: i32,
-    hand: u8,
+    asker: Asker,
     dim: u8,
     search: Search,
     generator: &'static WorldGenerator,
@@ -29,8 +37,7 @@ struct Job {
 type Memo = Vec<((u8, Search), Option<[i32; 3]>)>;
 
 struct Found {
-    player: i32,
-    hand: u8,
+    asker: Asker,
     dim: u8,
     target: Option<[i32; 3]>,
 }
@@ -78,8 +85,7 @@ fn search(rx: Receiver<Job>, found: Arc<SegQueue<Found>>) {
             }
         };
         found.push(Found {
-            player: job.player,
-            hand: job.hand,
+            asker: job.asker,
             dim: job.dim,
             target,
         });
@@ -104,7 +110,17 @@ fn is_eye(stack: &ItemStack) -> bool {
 impl Game {
     /// A player used an eye of ender in the air.
     pub(crate) fn eye_request(&mut self, player: i32, hand: u8) {
-        let Some(e) = self.entities.get(player) else {
+        self.search_for(Asker::Thrower { player, hand }, LOCATED, 100);
+    }
+
+    /// A dolphin that ate looks for treasure.
+    pub(crate) fn find_treasure(&mut self, dolphin: i32) {
+        self.search_for(Asker::Dolphin(dolphin), TREASURE, 50);
+    }
+
+    fn search_for(&mut self, asker: Asker, tag: &str, radius: i32) {
+        let (Asker::Thrower { player: id, .. } | Asker::Dolphin(id)) = asker;
+        let Some(e) = self.entities.get(id) else {
             return;
         };
         let origin = [
@@ -113,14 +129,19 @@ impl Game {
             e.pos.z.floor() as i32,
         ];
         // Without terrain generation there are no structures.
+        let dim = self.dims.active;
         let Some(cg) = &self.chunkgen else {
+            self.eyes.found.push(Found {
+                asker,
+                dim,
+                target: None,
+            });
             return;
         };
-        let dim = self.dims.active;
         let search = Search {
-            names: structures_named(LOCATED),
+            names: structures_named(tag),
             origin,
-            radius: 100,
+            radius,
             unexplored: false,
         };
         let target = match search.ask() {
@@ -128,8 +149,7 @@ impl Game {
             Verdict::Found(at, _) => Some([at[0], 0, at[2]]),
             Verdict::Run(search) => {
                 self.eyes.send(Job {
-                    player,
-                    hand,
+                    asker,
                     dim,
                     search,
                     generator: cg.generator(),
@@ -137,12 +157,7 @@ impl Game {
                 return;
             }
         };
-        self.eyes.found.push(Found {
-            player,
-            hand,
-            dim,
-            target,
-        });
+        self.eyes.found.push(Found { asker, dim, target });
     }
 
     /// Sends a level event that an entity asked for to players within sixty four blocks.
@@ -168,17 +183,28 @@ impl Game {
 
     // Throws the eye toward the found stronghold.
     fn launch_eye(&mut self, f: &Found) {
+        let (player, hand) = match f.asker {
+            Asker::Thrower { player, hand } => (player, hand),
+            Asker::Dolphin(id) => {
+                let mut fx = Vec::new();
+                if let Some(e) = self.entities.get_mut(id) {
+                    e.treasure_found(f.target, &mut fx);
+                }
+                self.apply_effects(fx);
+                return;
+            }
+        };
         let Some(target) = f.target else {
             return;
         };
         let tick = self.tick;
-        let Some(e) = self.entities.get_mut(f.player) else {
+        let Some(e) = self.entities.get_mut(player) else {
             return;
         };
         if !e.is_alive() || e.dim != f.dim {
             return;
         }
-        let Some(slot) = hand_slot(e, f.hand) else {
+        let Some(slot) = hand_slot(e, hand) else {
             return;
         };
         let (held, creative) = match e.player() {
@@ -198,7 +224,7 @@ impl Game {
             target[1] as f64,
             target[2] as f64,
         ));
-        let Some(e) = self.entities.get_mut(f.player) else {
+        let Some(e) = self.entities.get_mut(player) else {
             return;
         };
         let (dx, dz) = (feet.x - target[0] as f64, feet.z - target[2] as f64);
@@ -226,10 +252,10 @@ impl Game {
         }
         crate::stats::item(e, crate::stats::Kind::Used, held.item, 1);
         // The server decides this use.
-        let swing = crate::combat::swing_packet(f.player, f.hand, &held, false);
+        let swing = crate::combat::swing_packet(player, hand, &held, false);
         crate::survival::send_self(e, &swing);
         fx.push(Effect::Tracking {
-            id: f.player,
+            id: player,
             packet: Arc::new(swing.to_bytes()),
         });
         self.add_entity(spawned(eye));
@@ -237,7 +263,7 @@ impl Game {
     }
 }
 
-/// Throws the eyes whose stronghold search finished.
+/// Hands out the answers of finished searches.
 pub(crate) fn tick(game: &mut Game) {
     if game.eyes.found.is_empty() {
         return;

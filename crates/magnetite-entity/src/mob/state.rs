@@ -73,6 +73,8 @@ pub struct MobState {
     pub fly_to: Option<crate::math::Vec3>,
     /// Part of its speed a flying or swimming mob uses.
     pub fly_speed: f64,
+    /// The treasure a dolphin leads to.
+    pub treasure: super::dolphin::Treasure,
     /// Entity id of the owner of a tamed animal.
     pub owner: Option<i32>,
     /// Sitting tamed animal.
@@ -190,6 +192,7 @@ impl MobState {
             fly_mode: 0,
             fly_to: None,
             fly_speed: 1.0,
+            treasure: Default::default(),
             owner: None,
             sitting: false,
             trident: false,
@@ -479,10 +482,17 @@ impl<P> Entity<P> {
         }
         let name = self.m().x.name;
         match name {
-            "camel" | "camel_husk" => self.tick_camel(level, fx),
+            "camel" | "camel_husk" => {
+                self.tick_stable(level);
+                self.tick_camel(level, fx);
+            }
             "allay" => self.tick_allay(level),
+            "dolphin" => self.tick_dolphin(level, fx),
             "zombie_villager" => self.tick_zombie_villager(level, fx),
-            n if super::mount::HORSES.contains(&n) => self.tick_horse(level, fx),
+            n if super::mount::HORSES.contains(&n) => {
+                self.tick_stable(level);
+                self.tick_horse(level, fx);
+            }
             "pig" | "strider" => self.tick_boost(level.tick()),
             "sulfur_cube" => self.sulfur_tick(level, fx),
             "nautilus" | "zombie_nautilus" => self.tick_nautilus(level, fx),
