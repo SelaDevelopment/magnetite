@@ -1,4 +1,4 @@
-# Storage
+# World storage
 
 Magnetite reads and writes the vanilla 26.4.1 world format, data version 5141. Worlds move between Magnetite and vanilla or Paper 26.4.1 without conversion.
 

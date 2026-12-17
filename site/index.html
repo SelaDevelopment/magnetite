@@ -4,18 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Magnetite, a Minecraft server in Rust that runs Paper plugins</title>
-  <meta name="description" content="Magnetite is a Minecraft Java Edition server written from scratch in Rust. It runs Spigot and Paper plugins and ticks every world on all your cores.">
+  <meta name="description" content="Magnetite is a free, multithreaded Minecraft Java Edition server written from scratch in Rust. It runs your Spigot and Paper plugins as they are.">
   <meta name="theme-color" content="#0d0d0d">
-  <meta property="og:title" content="Magnetite">
-  <meta property="og:description" content="A Minecraft server in Rust that runs your Paper plugins.">
+  <link rel="canonical" href="https://magnetite.rishon.systems/">
+  <meta property="og:site_name" content="Magnetite">
+  <meta property="og:title" content="Magnetite, a Minecraft server in Rust that runs Paper plugins">
+  <meta property="og:description" content="Magnetite is a free, multithreaded Minecraft Java Edition server written from scratch in Rust. It runs your Spigot and Paper plugins as they are.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://magnetite.rishon.systems/">
+  <meta property="og:image" content="https://magnetite.rishon.systems/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Magnetite, a Minecraft server in Rust that runs your Paper plugins. A map of square tiles, some of them lit.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@1&amp;display=swap">
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@1&amp;display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="base.css">
   <link rel="stylesheet" href="landing.css">
   <script src="landing.js" defer></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://magnetite.rishon.systems/#website",
+        "name": "Magnetite",
+        "url": "https://magnetite.rishon.systems/"
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://magnetite.rishon.systems/#software",
+        "name": "Magnetite",
+        "description": "A Minecraft Java Edition server written from scratch in Rust that runs Spigot and Paper plugins.",
+        "url": "https://magnetite.rishon.systems/",
+        "codeRepository": "https://github.com/SelaDevelopment/magnetite",
+        "programmingLanguage": "Rust",
+        "license": "https://spdx.org/licenses/GPL-3.0-only.html",
+        "isAccessibleForFree": true
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <a class="skip" href="#content">Skip to content</a>
@@ -57,7 +88,7 @@
     <section class="block">
       <h2>How one world uses every core</h2>
       <div class="body">
-        <p>A tile is 4 by 4 chunks. Tiles that light up together on the map are never neighbours, so no two of them can touch the same chunk. They tick side by side without locks, and then the next group goes.</p>
+        <p>Magnetite is a multithreaded Minecraft server, so every world ticks on many threads at once. A tile is 4 by 4 chunks. Tiles that light up together on the map are never neighbours, so no two of them can touch the same chunk. They tick side by side without locks, and then the next group goes.</p>
         <p>Four groups make one pass over the world. The map above is slowed down 40 times, a server does all four groups 20 times a second.</p>
         <p><a href="architecture/lattice.html">Read how tiles work</a></p>
       </div>
@@ -67,16 +98,16 @@
       <h2>What works today</h2>
       <dl class="facts body">
         <div><dt>Survival</dt><dd>World generation, mobs, villagers, raids, redstone, the Nether, the End, commands and data packs. Terrain, light and redstone are tested against the original server block by block.</dd></div>
-        <div><dt>Plugins</dt><dd>Permissions, economy, chat, world management, menus, and plugins that work with packets. World editors need an extra adapter, and plugins that replace Minecraft's own mobs do not work.</dd></div>
+        <div><dt>Plugins</dt><dd>Permissions, economy, chat, world management, menus, and plugins that work with packets. World editors need an extra adapter, and plugins that replace Minecraft's own mobs do not work. <a href="plugins/compatibility.html">See what works</a></dd></div>
         <div><dt>Your worlds</dt><dd>It opens normal Java Edition worlds and keeps settings in the server.properties you already have.</dd></div>
-        <div><dt>Networks</dt><dd>Velocity, BungeeCord and the PROXY protocol.</dd></div>
-        <div><dt>Writing plugins</dt><dd>Use the Paper API you know, Magnetite's Java API on top of it, or native plugins in Rust.</dd></div>
+        <div><dt>Networks</dt><dd><a href="getting-started.html#proxies">Velocity, BungeeCord and the PROXY protocol</a>.</dd></div>
+        <div><dt>Writing plugins</dt><dd>Use the Paper API you know, Magnetite's <a href="java-api/overview.html">Java API</a> on top of it, or <a href="rust-api/overview.html">native plugins in Rust</a>.</dd></div>
       </dl>
     </section>
 
     <section class="compare" id="compare">
       <div class="head">
-        <h2>Magnetite next to the other servers</h2>
+        <h2>Magnetite next to Paper, Folia and the other servers</h2>
         <p>Every one of these is good at something. Pick one to see it next to Magnetite.</p>
         <div class="chips" id="chips" role="group" aria-label="Compare with"></div>
       </div>
@@ -191,7 +222,7 @@
     <section class="block">
       <h2>Which one should you run?</h2>
       <dl class="facts body">
-        <div><dt>Magnetite</dt><dd>You want many players in one world, you need your Paper plugins, and you are fine with young software.</dd></div>
+        <div><dt>Magnetite</dt><dd>You want many players in one world, you need your Paper plugins, and you are fine with young software. <a href="moving-from-paper.html">How to move from Paper or Folia</a></dd></div>
         <div><dt>Paper</dt><dd>You run a network today and every plugin has to work.</dd></div>
         <div><dt>Purpur</dt><dd>You like Paper and want more gameplay to configure.</dd></div>
         <div><dt>Folia</dt><dd>Your players spread out, like in skyblock or survival, and your plugins support it.</dd></div>
@@ -221,7 +252,7 @@
   </main>
 
   <footer class="foot">
-    <p>Magnetite is free software under GPL-3.0. It is written by AI coding agents, directed and reviewed by its maintainers. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
+    <p>Magnetite is free and open source under GPL-3.0. It is written by AI coding agents, directed and reviewed by its maintainers. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
     <nav aria-label="More">
       <a href="introduction.html">Docs</a>
       <a href="plugins/compatibility.html">Plugin compatibility</a>

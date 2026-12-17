@@ -1,4 +1,4 @@
-# Threading
+# Threading model for Java plugins
 
 Magnetite ticks each world in parallel with the Lattice engine, yet legacy plugins still see one main thread. This page says where your code runs and what it may touch.
 

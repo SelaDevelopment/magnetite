@@ -2,6 +2,7 @@
 
 [Introduction](introduction.md)
 [Getting started](getting-started.md)
+[Moving from Paper or Folia](moving-from-paper.md)
 [Commands](commands.md)
 
 # Architecture

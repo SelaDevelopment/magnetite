@@ -1,4 +1,4 @@
-# BlockBatch
+# BlockBatch in the Java API
 
 BlockBatch is how World editing plugins get native speed. You describe the edit in Java; Rust applies it in P5 Commit with no per-block Java calls.
 

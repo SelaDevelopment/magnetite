@@ -1,4 +1,4 @@
-# Threading rules
+# Threading rules for plugins
 
 Every plugin is either **legacy** or **parallel-safe**. Legacy is the default and needs no changes.
 

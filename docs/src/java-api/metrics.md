@@ -1,4 +1,4 @@
-# Metrics
+# Metrics in the Java API
 
 MetricsService exposes how each tick spends its time: overall, per phase, per tile, on the Server thread and per plugin. All calls are cheap and thread-safe, and values are as of the last completed tick.
 

@@ -1,10 +1,10 @@
 # Introduction
 
-Magnetite is a Minecraft Java Edition server written from scratch in Rust.
+Magnetite is a Minecraft Java Edition server written from scratch in Rust. It runs Spigot and Paper plugins and ticks every world on many threads.
 
 Magnetite is in active development, so make sure to back up your worlds and server files before running it, just in case.
 
-Builds for every supported Minecraft version are on the [download page](download/index.html).
+Builds for every supported Minecraft version are on the [download page](/download/).
 
 ## Goals
 
@@ -16,6 +16,6 @@ Builds for every supported Minecraft version are on the [download page](download
 
 | You are | Read |
 |---|---|
-| Server admin | [Getting started](getting-started.md), [Compatibility](plugins/compatibility.md) |
-| Plugin author | [Threading rules](plugins/threading-rules.md), then the Rust API or Java API part |
+| Server admin | [Getting started](getting-started.md), [Moving from Paper or Folia](moving-from-paper.md), [Compatibility](plugins/compatibility.md) |
+| Plugin author | [Threading rules](plugins/threading-rules.md), then the [Rust API](rust-api/overview.md) or the [Java API](java-api/overview.md) |
 | Contributor | [Architecture overview](architecture/overview.md), then [Contributing](contributing/legal.md) |

@@ -1,4 +1,6 @@
-# Worlds, entities and players
+# Worlds, entities and players in Rust plugins
+
+Handles and locations let a Rust plugin read and change worlds, entities and players.
 
 ## Handles
 

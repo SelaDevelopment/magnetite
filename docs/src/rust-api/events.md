@@ -1,4 +1,6 @@
-# Events
+# Events in Rust plugins
+
+Listeners let a Rust plugin react to what happens in the game, change it or stop it.
 
 ## Two kinds of listener
 

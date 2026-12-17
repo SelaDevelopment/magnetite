@@ -1,4 +1,6 @@
-# Lifecycle
+# Lifecycle of a Rust plugin
+
+The server calls a Rust plugin when it loads, when it is enabled and when it is disabled.
 
 ## Hooks
 

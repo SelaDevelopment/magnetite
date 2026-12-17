@@ -1,4 +1,4 @@
-# Packets
+# Packets in the Java API
 
 The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 779 data.
 

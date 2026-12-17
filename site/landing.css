@@ -380,3 +380,10 @@ tbody .own {
     left: 20px;
   }
 }
+
+@media (max-width: 430px) {
+  .actions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

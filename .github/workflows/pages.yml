@@ -25,12 +25,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The sitemap takes its dates from the whole history.
+          fetch-depth: 0
       - uses: taiki-e/install-action@v2
         with:
           tool: mdbook@0.5.4
       - run: mdbook build docs
       # The landing page takes the place of the book's own front page.
       - run: cp -r site/. docs/book/
+      # Gives every page its own description and address and writes the sitemap.
+      - run: python3 docs/theme/seo.py docs/book
       # Gives styles and scripts a new address with every deploy.
       - run: sed -i -E "s/(href|src)=\"([^\":?]+\.(css|js))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" docs/book/index.html docs/book/download/index.html
       - uses: actions/configure-pages@v6

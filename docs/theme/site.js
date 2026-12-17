@@ -9,6 +9,16 @@
     const button = document.getElementById(id);
     if (button) tools.append(button);
   }
+  const menu = document.getElementById("mdbook-sidebar-toggle");
+  if (menu) {
+    menu.setAttribute("role", "button");
+    menu.tabIndex = 0;
+    menu.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      menu.click();
+    });
+  }
   const edit = document.querySelector("#mdbook-menu-bar a[rel=edit]");
   const main = document.querySelector("#mdbook-content main");
   if (edit && main) {

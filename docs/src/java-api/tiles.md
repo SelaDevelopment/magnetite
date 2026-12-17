@@ -1,4 +1,4 @@
-# Tiles
+# Tiles in the Java API
 
 Lattice splits each world into a fixed grid of tiles. Tiles are the unit of parallelism, ownership and cost.
 

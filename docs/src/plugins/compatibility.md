@@ -1,4 +1,4 @@
-# Compatibility
+# Spigot and Paper plugin compatibility
 
 Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes come from the upstream paper-api artifact. Everything behind them is Magnetite's own implementation.
 

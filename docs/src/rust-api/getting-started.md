@@ -1,5 +1,7 @@
 # Getting started with Rust plugins
 
+This page takes a native plugin for a Magnetite server from an empty crate to a running server.
+
 ## Create the crate
 
 ```sh

@@ -321,7 +321,7 @@ function render(versions) {
   const selected = versions.has(wanted) ? wanted : versions.keys().next().value;
   renderVersions(versions, selected);
   const builds = versions.get(selected);
-  document.title = `Download Magnetite ${selected}`;
+  document.title = `Download Magnetite for Minecraft ${selected}`;
   renderLatest(builds);
   renderPrevious(builds);
   document.getElementById("status").hidden = true;

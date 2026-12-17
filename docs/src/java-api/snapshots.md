@@ -1,4 +1,4 @@
-# Snapshots
+# Snapshots in the Java API
 
 Snapshots are immutable copies of published state. They are safe on any thread, never block the tick, and say which tick they reflect.
 

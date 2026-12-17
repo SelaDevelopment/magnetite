@@ -1,4 +1,4 @@
-# Lattice
+# Lattice, the multithreaded tick engine
 
 Lattice is the tick engine. It runs each world on many threads without locks, region merging or ownership handoff.
 

@@ -1,4 +1,4 @@
-# Packets
+# Packets in Rust plugins
 
 Raw packet hooks for protocol work that the typed API does not cover.
 

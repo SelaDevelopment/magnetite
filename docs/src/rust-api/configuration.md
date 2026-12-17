@@ -1,4 +1,4 @@
-# Configuration
+# Configuration of Rust plugins
 
 Plugins keep typed settings in config.toml inside their data folder.
 

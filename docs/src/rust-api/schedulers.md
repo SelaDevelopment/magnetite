@@ -1,4 +1,6 @@
-# Schedulers
+# Schedulers in Rust plugins
+
+Each scheduler runs a task in a fixed part of the tick and on a known thread.
 
 | Scheduler | Phase | Thread | Lease | Paper API equivalent |
 |---|---|---|---|---|

@@ -1,3 +1,7 @@
+main {
+  min-height: calc(100svh - var(--bar));
+}
+
 .top {
   background: var(--panel);
 }

@@ -504,6 +504,12 @@ ul#mdbook-searchresults span.teaser em {
   }
 }
 
+@media (max-width: 430px) {
+  .site-bar nav a[href^="https://github.com"] {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition-duration: 0.01ms !important;

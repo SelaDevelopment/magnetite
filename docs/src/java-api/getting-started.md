@@ -1,4 +1,6 @@
-# Getting started
+# Getting started with the Java API
+
+This page adds the Magnetite Java API to a Paper plugin and calls it for the first time.
 
 ## Add the dependency
 

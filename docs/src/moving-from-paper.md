@@ -1,0 +1,45 @@
+# Moving from Paper or Folia
+
+Magnetite is an alternative to Paper and Folia that keeps your worlds, your server.properties and your plugin jars. This page shows what changes and how to move a server over.
+
+## Is it for you?
+
+- Magnetite fits when many players share one world, you need your Paper plugins and you are fine with young software.
+- Stay on Paper when you run a network today and every plugin has to work.
+- World editors need a community adapter for block edits, and plugins that add their own net.minecraft entities to the world do not work. The compatibility page lists [what does not work yet](plugins/compatibility.md#what-does-not-work-yet).
+
+## What changes
+
+| Topic | Paper | Folia | Magnetite |
+|---|---|---|---|
+| One world ticks | On one main thread | In parallel, by region | In parallel, by tile |
+| A crowd in one place | Shares the main thread | Merges into one region on one thread | Is spread over tiles that tick in four parallel passes |
+| Plugins | All Paper plugins | Only plugins that declare folia-supported | Both. Plugins that declare folia-supported run in parallel, and all others run on one Server thread |
+| Teleport in plugins | Sync and async | Async only | Sync and async |
+
+Read [how tiles work](architecture/lattice.md) and [which thread runs a plugin](plugins/threading-rules.md) for the details.
+
+## Move the server
+
+1. Stop the old server and make a copy of its whole folder.
+2. Unzip the [build for your platform](/download/) into a new empty folder.
+3. Copy these from the old folder into the new one:
+   - the world folder, which also holds the Nether, the End and plugin worlds
+   - the plugins folder
+   - server.properties and server-icon.png
+   - ops.json, whitelist.json, banned-players.json and banned-ips.json
+4. Install Java 25 for the plugins.
+5. Run start.bat on Windows or bash start.sh on Linux. The first start stops until you accept the Minecraft EULA in eula.txt.
+6. If players join through Velocity or BungeeCord, set the mode and the secret in magnetite.toml. See [Proxies](getting-started.md#proxies).
+
+Paper worlds open without conversion. A world from an older Minecraft version may need an upgrade first. See [Older worlds](architecture/storage.md#older-worlds).
+
+## What stays behind
+
+- The settings in spigot.yml and in Paper's config folder have no effect. Only the restart script and its message in spigot.yml are used.
+- bukkit.yml is read for the world generators and biome providers of plugins. Copy it when you use them.
+- Magnetite keeps its own settings in [magnetite.toml](getting-started.md#magnetitetoml).
+
+## Going back
+
+Magnetite saves worlds in the same format. A world can go back to a Paper server of the same Minecraft version.

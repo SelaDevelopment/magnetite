@@ -1,5 +1,7 @@
 # Getting started
 
+This page shows how to set up a Magnetite server on Windows or Linux, change its settings, add plugins and put it behind a proxy.
+
 ## Download
 
 Each supported Minecraft version has a branch such as ver/26.4.1, and every push to it publishes the next numbered build of that version once all checks pass. The [download page](/download/) lists every build of every version. Download the zip for your platform:
@@ -195,5 +197,6 @@ See the [compatibility page](plugins/compatibility.md) for what works.
 
 ## Next
 
+- [Moving from Paper or Folia](moving-from-paper.md)
 - [Architecture overview](architecture/overview.md)
 - [Compatibility](plugins/compatibility.md)

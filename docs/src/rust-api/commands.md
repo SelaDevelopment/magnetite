@@ -1,4 +1,4 @@
-# Commands
+# Commands in Rust plugins
 
 Commands are Brigadier-style trees built from literal and argument nodes.
 

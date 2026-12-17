@@ -1,4 +1,4 @@
-# Commands
+# Server commands
 
 Players see the same command tree a vanilla dedicated server of the same version sends. It is dumped from the official jar during `cargo xtask extract`, one tree per permission level, so tab completion and argument hints match vanilla exactly.
 

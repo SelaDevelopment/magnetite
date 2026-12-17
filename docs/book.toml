@@ -1,5 +1,5 @@
 [book]
-title = "The Magnetite Book"
+title = "Magnetite docs"
 authors = ["Magnetite contributors"]
 description = "Architecture, plugin compatibility and plugin APIs of the Magnetite Minecraft server."
 language = "en"
