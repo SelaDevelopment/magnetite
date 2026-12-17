@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.world.BiomeRuns;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -121,7 +122,7 @@ class GeneratorTest {
     };
 
     private static final WorldInfo INFO = new CreatorInfo("gen", new NamespacedKey("test", "gen"),
-            World.Environment.NORMAL, 42);
+            World.Environment.NORMAL, 42, MagnetiteWorld.nameId("gen"));
 
     private static Biome biome(String name) {
         NamespacedKey key = NamespacedKey.minecraft(name);

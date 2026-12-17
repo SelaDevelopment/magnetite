@@ -177,6 +177,7 @@ mod weather;
 mod wind;
 mod world_access;
 mod world_events;
+mod world_identity;
 mod world_rules;
 mod world_tick;
 mod worldgen;

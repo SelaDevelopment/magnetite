@@ -1791,6 +1791,12 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void pluginDataOnWorldsIsSavedAndReadBack() throws Exception {
+        WorldDataHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void worldHookEventsReadThePayloadsRustBuilds() throws Exception {
         HookEventHarness.run(BridgeHarnessTest::onServer);
     }

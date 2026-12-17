@@ -13,8 +13,8 @@ The world folder is named by `level-name` in server.properties, `world` by defau
 | `dimensions/<ns>/<path>/region/r.x.z.mca` | Chunks of each world, such as minecraft/overworld or a data pack or plugin world |
 | `dimensions/<ns>/<path>/entities/r.x.z.mca` | Mobs, items and other entities per chunk |
 | `dimensions/<ns>/<path>/poi/r.x.z.mca` | Points of interest with their free tickets |
-| `dimensions/<ns>/<path>/data/minecraft/*.dat` | World border, forced chunks as chunk_tickets, raids in the overworld, the dragon fight in the end, generator settings for plugin worlds |
-| `dimensions/<ns>/<path>/data/paper/*.dat` | Spawn and metadata of worlds other than the overworld, as Paper writes them |
+| `dimensions/<ns>/<path>/data/minecraft/*.dat` | World border, forced chunks as chunk_tickets, raids in the overworld, the dragon fight in the end, generator settings for plugin worlds, and the level data Paper keeps for each world |
+| `dimensions/<ns>/<path>/data/paper/*.dat` | The unique id and plugin data of each world, the spawn of worlds other than the overworld and the overworld settings Paper reads, as Paper writes them |
 | `players/data/<uuid>.dat` | Player position, dimension, inventory, equipment, health, food, experience, effects, the ridden vehicle as RootVehicle and ender pearls in flight |
 | `players/advancements`, `players/stats` | Advancement progress and statistics |
 | `session.lock` | Held while the server runs |
@@ -60,6 +60,14 @@ Blocks that need a shape update or a fluid tick after generation are saved in th
 | `save-on` | Starts autosave again |
 
 `stop` and shutdown always save everything first.
+
+## Paper worlds
+
+Paper keeps the seed, the generators, game rules, weather, clocks and scheduled events of each world in the data folder of that world. A world another server saved last is read from there first. When the overworld has these files, Magnetite saves them in both places and also updates the settings Paper reads for the overworld, so the world can go back to Paper.
+
+Each world keeps its unique id in `data/paper/metadata.dat` beside the plugin data in `persistent_data_container.dat`. A world without them takes the id in a `uid.dat` file of the world folder, or else the id earlier Magnetite builds gave it from its name, and writes it down on the next save.
+
+Each vanilla dimension is made with the generator, seed and structure setting the world saved, so a world keeps its terrain when server.properties changes. Worlds saved by builds that did not keep the generator take the level type of server.properties once and keep it from then on.
 
 ## Older worlds
 

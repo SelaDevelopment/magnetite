@@ -314,6 +314,10 @@ pub(crate) struct WorldStore {
     weather: Compound,
     clocks: Compound,
     gen_settings: Compound,
+    /// The saved generators are those the world was made with.
+    known_generators: bool,
+    /// The main world keeps its level data in its own folder.
+    own_data: bool,
     events: Compound,
     level_name: String,
     flat: bool,
@@ -331,6 +335,11 @@ pub(crate) struct WorldStore {
     // Dimension.
     pearl_timers: HashMap<i32, (u8, ChunkPos, u64)>,
 }
+
+// Name Magnetite leaves in the worlds it saved last.
+const BRAND: &str = "magnetite";
+// Data folder of the main world.
+const OWN_DATA: &str = "dimensions/minecraft/overworld/data";
 
 fn saved_data(path: &Path) -> Option<Compound> {
     read_file(path)?.get("data")?.as_compound().cloned()
@@ -508,12 +517,37 @@ impl WorldStore {
             d.insert("hardcore".into(), Tag::from(true));
             level.insert("difficulty_settings".into(), Tag::Compound(d));
         }
-        let data = |name: &str| saved_data(&root.join(format!("data/minecraft/{name}.dat")));
+        let main = |name: &str| saved_data(&root.join(format!("data/minecraft/{name}.dat")));
+        // Paper keeps the level data of every world in the folder of that world.
+        let own = |name: &str| saved_data(&dimension.join(format!("data/minecraft/{name}.dat")));
+        let ours = level.get("ServerBrands") == Some(&Tag::List(vec![text(BRAND)]));
+        let data = |name: &str| {
+            if ours {
+                main(name).or_else(|| own(name))
+            } else {
+                own(name).or_else(|| main(name))
+            }
+        };
+        let own_settings = own("world_gen_settings");
+        let own_data = own_settings.is_some();
+        let gen_settings = own_settings.or_else(|| main("world_gen_settings"));
+        let gen_settings = gen_settings.unwrap_or_default();
+        // Older builds saved the default generators whatever the world was made with.
+        let guessed = ours
+            && !dimension
+                .join("data/paper/persistent_data_container.dat")
+                .exists()
+            && [false, true].iter().any(|&flat| {
+                gen_settings.get("dimensions") == Some(&Tag::Compound(default_dimensions(flat)))
+            });
+        let known_generators = gen_settings.contains_key("dimensions") && !guessed;
         Self {
             game_rules: data("game_rules").unwrap_or_default(),
             weather: data("weather").unwrap_or_default(),
             clocks: data("world_clocks").unwrap_or_default(),
-            gen_settings: data("world_gen_settings").unwrap_or_default(),
+            gen_settings,
+            known_generators,
+            own_data,
             events: data("scheduled_events").unwrap_or_default(),
             level,
             existed,
@@ -633,6 +667,42 @@ impl WorldStore {
         long(&self.gen_settings, "seed")
     }
 
+    /// How a saved world makes one of its dimensions.
+    pub(crate) fn plan(&self, key: &str) -> Option<crate::worlds::Plan> {
+        let folder = self.root.join(crate::worlds::folder_of_key(key));
+        let own = saved_data(&folder.join("data/minecraft/world_gen_settings.dat"));
+        let main = self.known_generators.then_some(&self.gen_settings);
+        crate::worlds::Plan::read(own.as_ref().or(main)?, key)
+    }
+
+    /// Keeps how the dimensions of a world are made.
+    pub(crate) fn set_generators(&mut self, worlds: &crate::worlds::Worlds) {
+        if self.known_generators {
+            return;
+        }
+        let mut dimensions = default_dimensions(false);
+        for d in worlds.defs.values() {
+            if d.source == crate::worlds::Source::Vanilla {
+                dimensions.insert(d.key.clone(), d.stem_tag());
+            }
+            if d.id == 0 {
+                let structures = Tag::from(d.structures);
+                self.gen_settings
+                    .insert("generate_structures".into(), structures);
+            }
+        }
+        self.gen_settings
+            .insert("dimensions".into(), Tag::Compound(dimensions));
+    }
+
+    /// The files of the worlds.
+    pub(crate) fn world_files(&self) -> crate::world_identity::WorldFiles {
+        crate::world_identity::WorldFiles {
+            root: self.root.clone(),
+            files: self.files.clone(),
+        }
+    }
+
     /// Moves saved level settings into the world state.
     pub(crate) fn apply(&self, w: &mut WorldState) {
         self.load_command_state(w);
@@ -741,7 +811,7 @@ impl WorldStore {
         l.insert("LastPlayed".into(), Tag::Long(epoch_millis()));
         l.insert("initialized".into(), Tag::from(true));
         l.insert("WasModded".into(), Tag::from(false));
-        l.insert("ServerBrands".into(), Tag::List(vec![text("magnetite")]));
+        l.insert("ServerBrands".into(), Tag::List(vec![text(BRAND)]));
         l.entry("allowCommands".into()).or_insert(Tag::from(true));
         let hardcore = l
             .get("difficulty_settings")
@@ -775,6 +845,9 @@ impl WorldStore {
                 ("pitch", Tag::Float(pitch)),
             ])),
         );
+        if let Some(of) = l.get_mut("paperSpawnDimension") {
+            *of = text(dim);
+        }
         l.entry("DataPacks".into()).or_insert_with(|| {
             Tag::Compound(compound(vec![
                 ("Enabled", Tag::List(vec![text("vanilla")])),
@@ -833,11 +906,7 @@ impl WorldStore {
 
     // Loads game rules, scoreboard, boss bars, border, schedules and command storage.
     fn load_command_state(&self, w: &mut WorldState) {
-        let moved = || crate::world_rules::own_rules(&self.root, OVERWORLD);
-        let moved = self.game_rules.is_empty().then(moved).flatten();
-        w.cmd
-            .rules
-            .load_nbt(moved.as_ref().unwrap_or(&self.game_rules));
+        w.cmd.rules.load_nbt(&self.game_rules);
         let dir = self.root.join("data/minecraft");
         let Ok(rd) = std::fs::read_dir(&dir) else {
             return;
@@ -849,15 +918,14 @@ impl WorldStore {
             };
             let ours = matches!(
                 stem,
-                "scoreboard"
-                    | "custom_boss_events"
-                    | "scheduled_events"
-                    | "random_sequences"
-                    | "magnetite_datapacks"
+                "scoreboard" | "custom_boss_events" | "random_sequences" | "magnetite_datapacks"
             ) || stem.starts_with("command_storage_");
             if let (true, Some(d)) = (ours, saved_data(&e.path())) {
                 w.cmd.load_saved(stem, &d);
             }
+        }
+        if !self.events.is_empty() {
+            w.cmd.load_saved("scheduled_events", &self.events);
         }
     }
 
@@ -890,9 +958,41 @@ impl WorldStore {
             ("world_gen_settings", &self.gen_settings),
             ("scheduled_events", &self.events),
         ] {
-            self.files
-                .write(data.join(format!("{name}.dat")), wrap_data(tag), false);
+            let name = format!("{name}.dat");
+            if self.own_data {
+                let own = self.root.join(OWN_DATA).join("minecraft").join(&name);
+                self.files.write(own, wrap_data(tag), false);
+            }
+            self.files.write(data.join(name), wrap_data(tag), false);
         }
+        if self.own_data {
+            self.put_overrides(w);
+        }
+    }
+
+    // The settings Paper keeps beside the level data of the main world.
+    fn put_overrides(&self, w: &WorldState) {
+        let path = self.root.join(OWN_DATA).join("paper/level_overrides.dat");
+        let saved = self.files.read(&path);
+        let mut o = crate::worlds::unwrap(saved).unwrap_or_default();
+        if let Some(d) = self.level.get("difficulty_settings") {
+            o.insert("difficulty_settings".into(), d.clone());
+        }
+        o.insert(
+            "spawn".into(),
+            Tag::Compound(compound(vec![
+                ("pos", Tag::IntArray(w.spawn.to_vec())),
+                ("yaw", Tag::Float(w.spawn_rot[0])),
+                ("pitch", Tag::Float(w.spawn_rot[1])),
+            ])),
+        );
+        o.insert("game_time".into(), Tag::Long(w.game_time));
+        o.insert(
+            "game_type".into(),
+            Tag::Int(w.default_game_mode.id() as i32),
+        );
+        o.insert("initialized".into(), Tag::from(true));
+        self.files.write(path, wrap_data(&o), false);
     }
 
     fn player_path(&self, uuid: uuid::Uuid) -> PathBuf {
@@ -2254,6 +2354,10 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "storage_paper_tests.rs"]
+mod paper_tests;
 
 #[cfg(test)]
 mod tests {

@@ -137,6 +137,7 @@ public final class Dispatcher implements UpcallHandler {
         // Catches plugins that edit handler lists, populator lists or the command map directly.
         GeneratorHost.syncPopulators();
         server.plugins().updateEventFlags();
+        server.saveWorldValues();
         long end = System.nanoTime();
         if (ServerTickEndEvent.getHandlerList().getRegisteredListeners().length > 0) {
             long used = end - start;

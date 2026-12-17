@@ -48,7 +48,7 @@ Players respawn at their bed or charged anchor, in that block's dimension, or at
 
 ## Files
 
-Each world saves under `dimensions/<ns>/<path>/` with `region`, `entities`, `poi` and `data`. Plugin worlds also keep `data/minecraft/world_gen_settings.dat`. Worlds other than the overworld keep their spawn and metadata in `data/paper/`, like Paper 26.x, so Paper worlds move over unchanged.
+Each world saves under `dimensions/<ns>/<path>/` with `region`, `entities`, `poi` and `data`. Plugin worlds also keep `data/minecraft/world_gen_settings.dat`. Every world keeps its unique id and the data plugins store on it in `data/paper/`, and worlds other than the overworld keep their spawn there too, like Paper 26.x. [World storage](storage.md#paper-worlds) explains how Paper worlds move over.
 
 ## Raids
 

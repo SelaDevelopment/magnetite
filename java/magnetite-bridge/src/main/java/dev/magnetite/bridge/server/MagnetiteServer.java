@@ -665,6 +665,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     void stop() {
         stopping = true;
         pluginManager.disablePlugins();
+        saveWorldValues();
         scheduler.cancelAll();
         globalQueue.cancelAll();
         asyncScheduler.cancelAll();
@@ -673,6 +674,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         PlayerChannels.stopWaiting();
         flags.clear();
         logger.info("Magnetite bridge stopped");
+    }
+
+    /** Saves the data plugins stored on worlds. */
+    void saveWorldValues() {
+        for (MagnetiteWorld w : worldMap.values()) {
+            w.saveValues();
+        }
     }
 
     /** Sends a system message to every player through one broadcast downcall and logs it. */
@@ -1249,6 +1257,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         }
         if (!new WorldUnloadEvent(w).callEvent()) {
             return false;
+        }
+        if (save) {
+            w.saveValues();
         }
         byte[] input = new Wire.Writer().i32(save ? 1 : 0).toBytes();
         HostCall.Result r = HostCall.call(HostCall.WORLD_UNLOAD, w.rustId(), input);

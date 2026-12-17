@@ -304,7 +304,8 @@ impl Game {
             crate::worlds::Env::End => config.worlds.end,
             _ => true,
         };
-        for d in crate::worlds::vanilla(&config, world.seed, config.hardcore) {
+        let plan = |key: &str| store.plan(key);
+        for d in crate::worlds::vanilla(&config, world.seed, config.hardcore, plan) {
             if wanted(d.env) {
                 worlds.insert(d);
             }
@@ -337,6 +338,7 @@ impl Game {
             tracing::info!("data pack dimension {} is ready", d.key);
             worlds.insert(d);
         }
+        store.set_generators(&worlds);
         worlds.follow(world.respawn.as_ref());
         let others = worlds.defs.values().filter(|d| d.id != 0);
         for d in others.filter(|_| store.existed) {
@@ -379,6 +381,7 @@ impl Game {
         let entities = Store::default();
         let host = Arc::new(GameHost::new(lists.clone(), entities.id_source()));
         let _ = host.saves.set(store.saved_players());
+        let _ = host.world_files.set(store.world_files());
         let _ = host.net.set(net.clone());
         let maps = Arc::new(Mutex::new({
             let mut m = crate::maps::MapStore::new(store.root.clone());

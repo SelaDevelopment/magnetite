@@ -484,7 +484,12 @@ impl Worlds {
 }
 
 /// The vanilla three worlds for the server settings.
-pub(crate) fn vanilla(config: &crate::Config, seed: i64, hardcore: bool) -> Vec<WorldDef> {
+pub(crate) fn vanilla(
+    config: &crate::Config,
+    seed: i64,
+    hardcore: bool,
+    plan: impl Fn(&str) -> Option<Plan>,
+) -> Vec<WorldDef> {
     let structures = config.generate_structures;
     [
         "minecraft:overworld",
@@ -493,23 +498,64 @@ pub(crate) fn vanilla(config: &crate::Config, seed: i64, hardcore: bool) -> Vec<
     ]
     .into_iter()
     .enumerate()
-    .map(|(i, key)| WorldDef {
-        id: i as u8,
-        key: key.into(),
-        name: bukkit_name(key, &config.level_name),
-        generator: if i == 0 {
-            Gen::of_level_type(&config.level_type, &config.generator_settings)
-        } else {
-            Gen::vanilla(key)
-        },
-        seed,
-        structures,
-        hardcore,
-        env: [Env::Normal, Env::Nether, Env::End][i],
-        source: Source::Vanilla,
-        spawn: None,
+    .map(|(i, key)| {
+        let plan = plan(key).unwrap_or_else(|| Plan {
+            generator: if i == 0 {
+                Gen::of_level_type(&config.level_type, &config.generator_settings)
+            } else {
+                Gen::vanilla(key)
+            },
+            seed,
+            structures,
+        });
+        WorldDef {
+            id: i as u8,
+            key: key.into(),
+            name: bukkit_name(key, &config.level_name),
+            generator: plan.generator,
+            seed: plan.seed,
+            structures: plan.structures,
+            hardcore,
+            env: [Env::Normal, Env::Nether, Env::End][i],
+            source: Source::Vanilla,
+            spawn: None,
+        }
     })
     .collect()
+}
+
+/// How a dimension is made.
+pub(crate) struct Plan {
+    pub generator: Gen,
+    pub seed: i64,
+    pub structures: bool,
+}
+
+impl Plan {
+    /// Reads a dimension from saved generator settings.
+    pub(crate) fn read(settings: &Compound, key: &str) -> Option<Self> {
+        let stem = settings.get("dimensions")?.as_compound()?.get(key)?;
+        let structures = settings.get("generate_structures").and_then(Tag::as_i64);
+        Some(Plan {
+            generator: saved_generator(stem)?,
+            seed: settings.get("seed")?.as_i64()?,
+            structures: structures != Some(0),
+        })
+    }
+}
+
+// The generator of a saved dimension.
+fn saved_generator(stem: &Tag) -> Option<Gen> {
+    let v = magnetite_command::util::nbt_to_json(stem);
+    Gen::from_json(v.get("generator")?).ok()
+}
+
+impl WorldDef {
+    /// The saved form of a dimension.
+    pub(crate) fn stem_tag(&self) -> Tag {
+        let stem = json!({"type": self.env.stem(), "generator": self.generator.to_json()});
+        magnetite_command::util::json_to_nbt(&stem)
+    }
 }
 
 // Overlay key of a pack file.
@@ -1006,9 +1052,7 @@ pub(crate) fn plugin_def(
     let overrides = unwrap(files.read(&data_file(root, &c.key, "paper/level_overrides.dat")));
     let stem_gen = |s: &Compound| {
         let dims = s.get("dimensions")?.as_compound()?;
-        let stem = dims.get(c.env.stem()).or_else(|| dims.values().next())?;
-        let v = magnetite_command::util::nbt_to_json(stem);
-        Gen::from_json(v.get("generator")?).ok()
+        saved_generator(dims.get(c.env.stem()).or_else(|| dims.values().next())?)
     };
     let generator = saved
         .as_ref()
@@ -1050,6 +1094,10 @@ pub(crate) fn plugin_def(
 }
 
 fn spawn_of(o: &Compound) -> Option<([i32; 3], f32)> {
+    // A world Paper has not set up yet has no spawn of its own.
+    if o.get("initialized").and_then(Tag::as_i64) == Some(0) {
+        return None;
+    }
     let s = o.get("spawn")?.as_compound()?;
     let p = match s.get("pos")? {
         Tag::IntArray(a) if a.len() == 3 => [a[0], a[1], a[2]],
@@ -1123,12 +1171,8 @@ pub(crate) fn save_world_data(
         }
         return;
     }
-    let stem = json!({"type": d.env.stem(), "generator": d.generator.to_json()});
     let mut dimensions = Compound::new();
-    dimensions.insert(
-        d.env.stem().into(),
-        magnetite_command::util::json_to_nbt(&stem),
-    );
+    dimensions.insert(d.env.stem().into(), d.stem_tag());
     let mut settings = Compound::new();
     settings.insert("seed".into(), Tag::Long(d.seed));
     settings.insert("generate_structures".into(), Tag::from(d.structures));
@@ -1142,7 +1186,7 @@ pub(crate) fn save_world_data(
     save_overrides(root, files, d, game_time, difficulty);
 }
 
-// The Paper level overrides and metadata of a world.
+// The Paper level overrides of a world.
 fn save_overrides(
     root: &Path,
     files: &crate::storage::FileWriter,
@@ -1150,35 +1194,28 @@ fn save_overrides(
     game_time: i64,
     difficulty: (&str, bool),
 ) {
-    let mut o = Compound::new();
-    if let Some((p, yaw)) = d.spawn {
-        let mut s = Compound::new();
-        s.insert("pos".into(), Tag::IntArray(p.to_vec()));
-        s.insert("yaw".into(), Tag::Float(yaw));
-        s.insert("pitch".into(), Tag::Float(0.0));
-        o.insert("spawn".into(), Tag::Compound(s));
-    }
+    let path = data_file(root, &d.key, "paper/level_overrides.dat");
+    let saved = unwrap(files.read(&path)).unwrap_or_default();
+    let (spawn, known) = match d.spawn.or_else(|| spawn_of(&saved)) {
+        Some(s) => (s, true),
+        None => (([0, 0, 0], 0.0), false),
+    };
+    let mut o = saved;
+    let mut s = Compound::new();
+    s.insert("pos".into(), Tag::IntArray(spawn.0.to_vec()));
+    s.insert("yaw".into(), Tag::Float(spawn.1));
+    s.insert("pitch".into(), Tag::Float(0.0));
+    o.insert("spawn".into(), Tag::Compound(s));
     o.insert("game_time".into(), Tag::Long(game_time));
-    o.insert("initialized".into(), Tag::from(true));
-    o.insert("game_type".into(), Tag::Int(0));
+    // Paper finds the spawn of a world that is not set up.
+    o.insert("initialized".into(), Tag::from(known));
+    o.entry("game_type".into()).or_insert(Tag::Int(0));
     let mut diff = Compound::new();
     diff.insert("difficulty".into(), Tag::String(difficulty.0.into()));
     diff.insert("hardcore".into(), Tag::from(d.hardcore));
     diff.insert("locked".into(), Tag::from(difficulty.1));
     o.insert("difficulty_settings".into(), Tag::Compound(diff));
-    files.write(
-        data_file(root, &d.key, "paper/level_overrides.dat"),
-        wrap(o),
-        false,
-    );
-    let meta = data_file(root, &d.key, "paper/metadata.dat");
-    if files.read(&meta).is_none() {
-        let mut m = Compound::new();
-        let u = uuid::Uuid::new_v4().as_u128();
-        let words = (0..4).map(|i| (u >> (96 - i * 32)) as u32 as i32).collect();
-        m.insert("uuid".into(), Tag::IntArray(words));
-        files.write(meta, wrap(m), false);
-    }
+    files.write(path, wrap(o), false);
 }
 
 /// Host call code of a world that could not be created.
@@ -1199,10 +1236,11 @@ pub(crate) struct HostWorld {
     pub kind: &'static str,
     pub sea_level: i32,
     pub spawn: Option<([i32; 3], f32)>,
+    pub uuid: uuid::Uuid,
 }
 
 impl HostWorld {
-    fn of(d: &WorldDef) -> Self {
+    pub(crate) fn of(d: &WorldDef, uuid: uuid::Uuid) -> Self {
         Self {
             id: d.id,
             key: d.key.clone(),
@@ -1214,6 +1252,7 @@ impl HostWorld {
             kind: d.generator.world_type(),
             sea_level: sea_level(&d.generator),
             spawn: d.spawn,
+            uuid,
         }
     }
 
@@ -1256,7 +1295,9 @@ impl HostWorld {
             .int(i32::from(self.hardcore))
             .str(self.kind)
             .str(&folder_of_key(&self.key))
-            .int(flags);
+            .int(flags)
+            .long((self.uuid.as_u128() >> 64) as i64)
+            .long(self.uuid.as_u128() as i64);
     }
 }
 
@@ -1309,6 +1350,11 @@ impl crate::game::Game {
         self.worlds.get(dim).map_or(self.world.seed, |d| d.seed)
     }
 
+    // A world with its unique id as plugins see it.
+    fn host_world(&self, d: &WorldDef) -> HostWorld {
+        HostWorld::of(d, self.store.world_files().uuid(&d.key, &d.name))
+    }
+
     /// Publishes the world list for plugins and applies the spawns they set.
     pub(crate) fn publish_worlds(&mut self) {
         let writes = std::mem::take(&mut *self.host.spawn_writes.lock());
@@ -1321,7 +1367,13 @@ impl crate::game::Game {
             return;
         }
         self.dims.published = self.worlds.generation;
-        let list: Vec<HostWorld> = self.worlds.defs.values().map(HostWorld::of).collect();
+        let ids = self.store.world_files();
+        let list: Vec<HostWorld> = self
+            .worlds
+            .defs
+            .values()
+            .map(|d| HostWorld::of(d, ids.uuid(&d.key, &d.name)))
+            .collect();
         *self.host.world_list.write() = std::sync::Arc::new(list);
     }
 
@@ -1353,7 +1405,7 @@ impl crate::game::Game {
             if d.key != c.key {
                 return Err(-1);
             }
-            return Ok(HostWorld::of(d));
+            return Ok(self.host_world(d));
         }
         if !valid_key(&c.key) {
             return Err(-1);
@@ -1382,7 +1434,8 @@ impl crate::game::Game {
         let mut def = match pack {
             Some(d) => d,
             None if id <= dims::END => {
-                crate::worlds::vanilla(&self.config, self.world.seed, self.config.hardcore)
+                let plan = |key: &str| self.store.plan(key);
+                crate::worlds::vanilla(&self.config, self.world.seed, self.config.hardcore, plan)
                     .into_iter()
                     .nth(id as usize)
                     .ok_or(FAILED)?
@@ -1416,7 +1469,7 @@ impl crate::game::Game {
         self.publish_worlds();
         let d = self.worlds.get(id).ok_or(FAILED)?;
         tracing::info!("world {} is ready as {}", d.key, d.name);
-        Ok(HostWorld::of(d))
+        Ok(self.host_world(d))
     }
 
     /// Unloads a world for a plugin. With save off the changes since the last save are lost.
@@ -1499,7 +1552,9 @@ impl crate::game::Game {
         };
         let main = of(crate::dimension::name(dims::OVERWORLD));
         let (root, files) = (&self.store.root, &self.store.files);
+        let ids = self.store.world_files();
         for d in self.worlds.defs.values() {
+            ids.keep(&d.key, &d.name);
             save_world_data(root, files, d, self.world.game_time, of(&d.key), main);
             if d.id != dims::OVERWORLD {
                 crate::world_rules::save(files, root, &d.key, &self.world);
