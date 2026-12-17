@@ -541,14 +541,27 @@ fn level_events(fx: &[Effect]) -> Vec<(i32, i32)> {
 fn a_bottle_of_experience_splashes_and_plugins_set_its_worth() {
     let fx = drop_item(Throwable::ExperienceBottle, None);
     assert_eq!(level_events(&fx), [(2002, -13083194), (1053, 0)]);
-    assert!(spawns(&fx).contains(&"minecraft:experience_orb"));
+    let worth = |fx: &[Effect]| -> i32 {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Game(GameOp::Award(a)) => Some(a),
+                _ => None,
+            })
+            .inspect(|a| {
+                let who = (a.reason, a.trigger);
+                assert_eq!(who, (crate::OrbReason::ExpBottle, Some(PLAYER)));
+            })
+            .map(|a| a.amount)
+            .sum()
+    };
+    assert!((3..=11).contains(&worth(&fx)));
     fake::listen();
     fake::answer_with(ids::EXP_BOTTLE, 0, |p| {
         p.int(0).int(0);
     });
     let fx = drop_item(Throwable::ExperienceBottle, None);
     assert_eq!(level_events(&fx), [(1053, 0)]);
-    assert!(spawns(&fx).is_empty());
+    assert_eq!(worth(&fx), 0);
     let mut r = first(ids::EXP_BOTTLE);
     assert_eq!((r.int(), r.int()), (Some(-1), Some(1)), "it hit a block");
     assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(-1), Some(0)));

@@ -160,6 +160,7 @@ fn villager() -> Entity<()> {
         special_price_diff: 0,
         price_multiplier: 0.05,
         demand: 0,
+        no_orb: false,
     };
     if let Some(t) = e.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
         // Some experience keeps the profession without a workstation.

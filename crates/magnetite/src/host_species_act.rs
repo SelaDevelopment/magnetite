@@ -346,6 +346,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     let b = m.x.villager.as_deref_mut()?;
                     b.last_restock = now;
                     b.restocks_today += 1;
+                    e.offers_changed();
                     Val::None
                 }
                 ("reset_offers", "villager" | "wandering_trader") => {
@@ -442,7 +443,8 @@ fn write_offers(w: &mut WireWriter, offers: &[MerchantOffer]) {
         if let Some(b) = &o.cost_b {
             item_bytes(w, &cost_stack(b));
         }
-        w.int(o.uses).int(o.max_uses).int(1).int(o.xp);
+        w.int(o.uses).int(o.max_uses);
+        w.int(i32::from(!o.no_orb)).int(o.xp);
         w.double(f64::from(o.price_multiplier));
         w.int(o.demand).int(o.special_price_diff);
     }
@@ -458,7 +460,7 @@ fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
         for _ in 0..count.clamp(0, 8) {
             costs.push(crate::plugin_events::parse_item(r.bytes()?));
         }
-        let (uses, max_uses, _reward, xp) = (r.int()?, r.int()?, r.int()?, r.int()?);
+        let (uses, max_uses, reward, xp) = (r.int()?, r.int()?, r.int()?, r.int()?);
         let mult = f64::from_bits(r.long()? as u64) as f32;
         let (demand, special) = (r.int()?, r.int()?);
         // A recipe needs a result and a first cost.
@@ -479,6 +481,7 @@ fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
             special_price_diff: special,
             price_multiplier: mult,
             demand,
+            no_orb: reward == 0,
         });
     }
     Some(out)

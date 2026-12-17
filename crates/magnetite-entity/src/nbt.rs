@@ -321,6 +321,7 @@ fn save_kind<P>(e: &Entity<P>, tag: &mut Compound) -> Option<()> {
             tag.insert("Count".into(), Tag::Int(o.count));
             tag.insert("Age".into(), Tag::Short(o.age as i16));
             tag.insert("Health".into(), Tag::Short(o.health as i16));
+            o.origin.save(tag);
         }
         Body::Mob(_) => e.save_mob(tag),
         Body::Falling(f) => f.save(tag),
@@ -491,6 +492,7 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
                 o.count = int(tag, "Count").unwrap_or(1).max(1);
                 o.age = int(tag, "Age").unwrap_or(0);
                 o.health = int(tag, "Health").unwrap_or(5);
+                o.origin = crate::OrbOrigin::load(tag);
             }
             Some(e)
         }

@@ -486,6 +486,7 @@ fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
             special_price_diff: special,
             price_multiplier: f64::from_bits(mult as u64) as f32,
             demand,
+            no_orb: false,
         });
     }
     Some(offers)

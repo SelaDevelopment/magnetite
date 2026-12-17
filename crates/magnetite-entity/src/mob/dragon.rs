@@ -7,6 +7,7 @@ use crate::entity_events::{Who, regain, regain_health};
 use crate::fresh::Fresh;
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::orb::OrbReason;
 use crate::physics::BlockView;
 use crate::potion::{CloudData, EffectSpec};
 use crate::size::Size;
@@ -596,8 +597,14 @@ impl<P> Entity<P> {
         let time = d.death;
         let worth = d.worth.unwrap_or_else(|| d.usual_worth()) as f32;
         let drops = !self.m().world_facts.no_mob_drops;
+        let hunter = self.m().last_hurt_by_player;
         if time > 150 && time % 5 == 0 && drops {
-            self.award_xp_toward((worth * 0.08).floor() as i32, Vec3::ZERO, fx);
+            self.award_xp(
+                (worth * 0.08).floor() as i32,
+                OrbReason::EntityDeath,
+                hunter,
+                fx,
+            );
         }
         if time == 1 && !self.is_silent() {
             fx.push(Effect::Game(GameOp::GlobalEvent {
@@ -612,7 +619,12 @@ impl<P> Entity<P> {
         }
         if time >= DEATH_TICKS {
             if drops {
-                self.award_xp_toward((worth * 0.2).floor() as i32, Vec3::ZERO, fx);
+                self.award_xp(
+                    (worth * 0.2).floor() as i32,
+                    OrbReason::EntityDeath,
+                    hunter,
+                    fx,
+                );
             }
             self.dragon_gone(fx);
         }

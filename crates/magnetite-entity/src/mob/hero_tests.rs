@@ -354,7 +354,7 @@ fn a_closed_trading_screen_ends_the_trade() {
     // A dying merchant stops trading.
     v.set_trading_player(Some(PLAYER));
     let mut fx = Vec::new();
-    v.villager_died(&mut fx);
+    v.villager_died(None, &mut fx);
     assert_eq!(v.trading_player(), None);
 }
 

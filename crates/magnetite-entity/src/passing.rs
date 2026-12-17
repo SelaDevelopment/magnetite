@@ -54,6 +54,8 @@ pub(crate) struct Estate {
     pub xp: i32,
     /// Experience of its kind without a plugin.
     pub worth: i32,
+    /// Who killed the mob.
+    pub killer: Option<i32>,
 }
 
 /// The second sound of a hit by thorns.

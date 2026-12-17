@@ -568,7 +568,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
                 None if correct => block_xp(&mut level, state, &held),
                 None => 0,
             };
-            pop_xp(&mut level, pos, xp);
+            pop_xp(&mut level, pos, xp, Some(ctx.id));
         }
         if changed && correct {
             magnetite_block::ticking::ice_player_destroy(&mut level, state, pos, &held);

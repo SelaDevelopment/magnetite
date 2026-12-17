@@ -227,6 +227,7 @@ pub(crate) fn trade_click(
     o.result = v.result;
     o.max_uses = v.max_uses;
     o.xp = v.xp;
+    o.no_orb = !v.orb;
     o.out_of_stock = o.uses >= o.max_uses;
     Ok(Some(TradeFix {
         offer: i,

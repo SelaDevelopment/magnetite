@@ -574,6 +574,8 @@ pub(crate) fn prepare_result(id: i32, menu: &Menu) -> Option<Prepared> {
 #[derive(Debug, Clone)]
 pub(crate) struct TradeVerdict {
     pub reward_exp: bool,
+    /// True when the recipe gives the player experience.
+    pub orb: bool,
     pub increase_uses: bool,
     pub result: ItemStack,
     pub max_uses: i32,
@@ -594,7 +596,8 @@ pub(crate) fn trade(
     cost_b: &ItemStack,
 ) -> Option<TradeVerdict> {
     let vanilla = TradeVerdict {
-        reward_exp: true,
+        reward_exp: merchant != 0,
+        orb: !offer.no_orb,
         increase_uses: true,
         result: offer.result.clone(),
         max_uses: offer.max_uses,
@@ -605,7 +608,8 @@ pub(crate) fn trade(
         item(w, &offer.result);
         item(w, cost_a);
         item(w, cost_b);
-        w.int(offer.uses).int(offer.max_uses).int(1).int(offer.xp);
+        w.int(offer.uses).int(offer.max_uses);
+        w.int(i32::from(!offer.no_orb)).int(offer.xp);
         w.int(offer.price_multiplier.to_bits() as i32);
         w.int(offer.demand).int(offer.special_price_diff).int(1);
     }) else {
@@ -625,6 +629,7 @@ pub(crate) fn trade(
         result,
         max_uses: r.int().unwrap_or(vanilla.max_uses),
         xp: r.int().unwrap_or(vanilla.xp),
+        orb: r.int().map_or(vanilla.orb, |v| v != 0),
     })
 }
 

@@ -41,6 +41,10 @@ pub struct Trading {
     pub wander_target: Option<[i32; 3]>,
     /// Player with the trading screen open.
     pub trading_player: Option<i32>,
+    /// Player of the last trade until the villager remembers it.
+    pub last_traded: Option<i32>,
+    /// Counts the offer changes a trading player is told about.
+    pub changes: u32,
     /// Block and radius a wandering trader stays near.
     pub home: Option<([i32; 3], i32)>,
     /// Ticks left of the drink a wandering trader holds.
@@ -277,7 +281,7 @@ pub fn special_prices(
             o.special_price_diff -= (reputation as f32 * o.price_multiplier).floor() as i32;
         }
         if let Some(amp) = hero {
-            let discount = 0.3 + 0.0625 * amp as f64;
+            let discount = f64::from(0.3f32 + 0.0625f32 * amp as f32);
             let amount = (discount * o.cost_a.count as f64).floor() as i32;
             o.special_price_diff -= amount.max(1);
         }
@@ -484,18 +488,44 @@ impl<P> Entity<P> {
         Some((special_prices(&offers, rep, hero), level, xp))
     }
 
-    /// Records a finished trade, levels the villager up and adds offers.
-    pub fn apply_trade(&mut self, offer: usize, xp: i32) {
-        let mut rng = Rng::new(self.rng.next_long() as u64);
-        let merchant = self.loot_entity();
-        let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut()) else {
-            return;
-        };
-        if let Some(o) = t.offers.get_mut(offer) {
+    /// Tells the player at the trading screen about new offers or prices.
+    pub fn offers_changed(&mut self) {
+        if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut()) {
+            t.changes = t.changes.wrapping_add(1);
+        }
+    }
+
+    /// Offer changes so far.
+    pub fn offer_changes(&self) -> u32 {
+        let t = self.mob().and_then(|m| m.x.trading.as_ref());
+        t.map_or(0, |t| t.changes)
+    }
+
+    /// Counts one use of an offer.
+    pub fn use_offer(&mut self, offer: usize) {
+        if let Some(o) = self
+            .mob_mut()
+            .and_then(|m| m.x.trading.as_mut())
+            .and_then(|t| t.offers.get_mut(offer))
+        {
             o.uses += 1;
             o.out_of_stock = o.uses >= o.max_uses;
         }
+    }
+
+    /// Learns from a finished trade with a player and returns the experience the player gets.
+    pub fn reward_trade(&mut self, xp: i32, player: i32) -> i32 {
+        let orb = 3 + self.rng.next_int(4);
+        let mut rng = Rng::new(self.rng.next_long() as u64);
+        let merchant = self.loot_entity();
+        let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut()) else {
+            return 0;
+        };
+        if t.profession == "wandering_trader" {
+            return orb;
+        }
         t.xp += xp;
+        t.last_traded = Some(player);
         let mut level = t.level;
         let mut gained = Vec::new();
         if level < 5 && t.xp >= LEVEL_XP[level as usize] {
@@ -509,7 +539,7 @@ impl<P> Entity<P> {
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut()) {
             t.offers.extend(gained);
         }
-        if changed && prof != "wandering_trader" {
+        if changed {
             if let Some(heal) = EffectSpec::named("regeneration", 0, 200) {
                 self.add_mob_effect_by(heal, EffectCause::of(cause::VILLAGER_TRADE));
             }
@@ -528,6 +558,8 @@ impl<P> Entity<P> {
                 }),
             );
         }
+        // A new level is worth a little more.
+        orb + if changed { 5 } else { 0 }
     }
 }
 

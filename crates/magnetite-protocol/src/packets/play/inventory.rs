@@ -1522,6 +1522,7 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         special_price_diff: -1,
         price_multiplier: 0.05,
         demand: 3,
+        no_orb: false,
     };
     add(
         out,

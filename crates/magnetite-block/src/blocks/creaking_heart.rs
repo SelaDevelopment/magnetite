@@ -461,19 +461,8 @@ fn award_xp(level: &mut dyn Level, state: u32, pos: Pos) {
     if !crate::state::flag(state, "natural") {
         return;
     }
-    let mut xp = 20 + level.next_int(5);
-    let c = [
-        pos[0] as f64 + 0.5,
-        pos[1] as f64 + 0.5,
-        pos[2] as f64 + 0.5,
-    ];
-    while xp > 0 {
-        let v = magnetite_entity::orb_value(xp);
-        xp -= v;
-        let mut data = magnetite_nbt::Compound::new();
-        data.insert("Value".into(), Tag::Short(v as i16));
-        level.spawn_entity("minecraft:experience_orb", c, data);
-    }
+    let xp = 20 + level.next_int(5);
+    crate::loot::pop_xp(level, pos, xp, None);
 }
 
 /// Places a resin clump face on a pale oak log within two logs of the heart.

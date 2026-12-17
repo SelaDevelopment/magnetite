@@ -349,7 +349,9 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option
         Body::Orb(o) => Some(match key {
             "xp" => long(o.value),
             "count" => long(o.count),
-            "orb_reason" => Prop::Text(e.birth.reason.name().to_owned()),
+            "orb_reason" => Prop::Text(o.origin.reason.name().to_owned()),
+            "orb_trigger" => text_of_uuid(o.origin.trigger),
+            "orb_source" => text_of_uuid(o.origin.source),
             _ => return None,
         }),
         Body::Falling(f) => Some(match key {

@@ -3,7 +3,7 @@
 use super::brain::*;
 use super::brain_work::is_farmland;
 use super::nav;
-use crate::entity::{Effect, Entity, GameOp, Level, PoiHit};
+use crate::entity::{Deed, Effect, Entity, GameOp, Level, PoiHit};
 use crate::math::{Aabb, Vec3, mth};
 use magnetite_protocol::types::ItemStack;
 
@@ -95,6 +95,14 @@ impl<P> Entity<P> {
         };
         self.brain_tick(&mut b, level, fx);
         self.m().x.villager = Some(b);
+        let traded = self
+            .mob_mut()
+            .and_then(|m| m.x.trading.as_mut())
+            .and_then(|t| t.last_traded.take());
+        if let Some(by) = traded {
+            self.note_deed(by, Deed::Trade, fx);
+            self.broadcast_event(14, fx);
+        }
     }
 
     pub(super) fn my_block(&self) -> [i32; 3] {

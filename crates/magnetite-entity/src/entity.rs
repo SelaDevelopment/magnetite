@@ -695,6 +695,17 @@ pub enum TArg {
 /// World changes a mob asks the game for in the commit phase.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameOp {
+    /// Experience orbs appear.
+    Award(crate::Award),
+    /// A villager remembers what somebody did.
+    Reputation {
+        /// Villager that remembers.
+        villager: i32,
+        /// Who did it.
+        by: i32,
+        /// What happened.
+        deed: Deed,
+    },
     /// A dragon is gone for good.
     DragonKilled(Uuid),
     /// An end crystal broke.
@@ -1147,6 +1158,17 @@ pub struct DamageSource {
     pub direct: Option<i32>,
     /// What else is known about the hit.
     pub note: crate::damage_source::HitNote,
+}
+
+/// What a villager remembers about somebody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Deed {
+    /// Traded with it.
+    Trade,
+    /// Hurt it.
+    Hurt,
+    /// Killed a villager it saw.
+    Kill,
 }
 
 /// Facts about an entity that takes damage.

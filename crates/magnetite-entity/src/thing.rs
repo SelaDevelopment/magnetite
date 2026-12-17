@@ -1144,7 +1144,12 @@ impl<P> Entity<P> {
                     Some((_, face)) => crate::projectile_hooks::face_normal(face),
                     None => self.vel * -1.0,
                 };
-                self.award_xp_toward(amount, way, fx);
+                let award = crate::Award {
+                    way,
+                    ..crate::Award::new(self.pos, amount, crate::OrbReason::ExpBottle)
+                        .by(owner, Some(self.uuid))
+                };
+                fx.push(Effect::Game(GameOp::Award(award)));
             }
         }
         self.remove(Gone::Hit, fx);

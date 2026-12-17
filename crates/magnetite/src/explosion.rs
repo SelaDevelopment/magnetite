@@ -433,7 +433,7 @@ impl Game {
                     magnetite_block::blocks::spawn_after_break(lvl, state, p, &none);
                     if player_caused {
                         let xp = magnetite_block::loot::block_xp(lvl, state, &none);
-                        magnetite_block::loot::pop_xp(lvl, p, xp);
+                        magnetite_block::loot::pop_xp(lvl, p, xp, None);
                     }
                     // The table itself decays its drops by the radius.
                     let params = magnetite_block::loot::LootParams {

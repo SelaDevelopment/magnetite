@@ -232,8 +232,8 @@ pub enum Event {
     Throw(ItemStack),
     /// The player took a cooked stack and these recipes made it.
     Smelted(ItemStack, Vec<(String, i32)>),
-    /// Experience of a base amount plus a random amount below it.
-    XpSpread(i32),
+    /// A grindstone gives back a base amount of experience plus a random amount below it.
+    Ground(i32),
     /// Take experience levels.
     Levels(i32),
     /// Play a sound at the block or the player.
@@ -300,6 +300,8 @@ pub struct WorkstationState {
     pub merchant_level: i32,
     /// Merchant experience.
     pub merchant_xp: i32,
+    /// The merchant learns and restocks.
+    pub restocks: bool,
     /// Lectern page.
     pub page: i32,
     /// Beacon primary effect id.

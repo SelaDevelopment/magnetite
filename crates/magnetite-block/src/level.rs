@@ -338,6 +338,15 @@ pub trait Level {
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack);
     /// Spawns an entity by type name with saved data. The data may name the spawn reason.
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: magnetite_nbt::Compound);
+    /// Turns experience into orbs.
+    fn award_xp(&mut self, mut award: magnetite_entity::Award) {
+        while let Some(value) = award.next_value() {
+            let mut data = magnetite_nbt::Compound::new();
+            let value = magnetite_nbt::Tag::Short(value as i16);
+            data.insert("Value".into(), value);
+            self.spawn_entity("minecraft:experience_orb", award.pos.to_array(), data);
+        }
+    }
     /// Queues an advancement trigger. A negative player id targets players near a point.
     fn trigger(
         &mut self,

@@ -52,7 +52,7 @@ pub fn break_naturally(level: &mut dyn Level, pos: Pos, how: &Breaking) -> bool 
         crate::blocks::spawn_after_break(level, state, pos, tool);
         if how.xp {
             let xp = crate::loot::block_xp(level, state, tool);
-            crate::loot::pop_xp(level, pos, xp);
+            crate::loot::pop_xp(level, pos, xp, None);
         }
     }
     if pays && how.effect || how.force && !is_air(state) {

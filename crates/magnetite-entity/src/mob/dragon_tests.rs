@@ -287,7 +287,7 @@ fn a_killed_dragon_flies_home_and_gives_its_experience_there() {
     let xp: i32 = fx
         .iter()
         .filter_map(|f| match f {
-            Effect::Spawn(o) => o.orb().map(|o| o.value),
+            Effect::Game(GameOp::Award(a)) => Some(a.amount),
             _ => None,
         })
         .sum();

@@ -4,7 +4,7 @@ use crate::advancements::{Arg, EntF};
 use crate::game::Game;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::mob::villager::GossipType;
-use magnetite_entity::{entity_rng, new_item, spawned};
+use magnetite_entity::{Deed, entity_rng, new_item, spawned};
 use magnetite_protocol::types::MetaValue;
 
 impl Game {
@@ -22,6 +22,36 @@ impl Game {
         };
         if a.is_alive() && b.is_alive() && a.gossip_with(b, now) {
             self.summon_golem(villager, 5);
+        }
+    }
+
+    /// A villager remembers what somebody did.
+    pub(crate) fn reputation(&mut self, villager: i32, by: i32, deed: Deed) {
+        const ANGRY: i8 = 13;
+        let Some((who, player)) = self
+            .ent(by)
+            .filter(|e| e.kind.is_living())
+            .map(|e| (e.uuid, e.is_player()))
+        else {
+            return;
+        };
+        let (gossip, amount) = match deed {
+            Deed::Trade => (GossipType::Trading, 2),
+            Deed::Hurt => (GossipType::MinorNegative, 25),
+            Deed::Kill => (GossipType::MajorNegative, 25),
+        };
+        let Some(v) = self.entities.get_mut(villager) else {
+            return;
+        };
+        let alive = v.is_alive();
+        if let Some(g) = v.villager_gossips() {
+            g.add(who, gossip, amount);
+        }
+        if v.trading_player() == Some(by) {
+            v.offers_changed();
+        }
+        if deed == Deed::Hurt && player && alive {
+            self.entity_event(villager, ANGRY);
         }
     }
 

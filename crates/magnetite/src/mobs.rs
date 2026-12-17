@@ -13,8 +13,8 @@ use magnetite_entity::fresh;
 use magnetite_entity::mob::state::LOVE_TICKS;
 use magnetite_entity::mob_hooks;
 use magnetite_entity::{
-    Aabb, Cradle, DamageSource, Effect, Pickup, Rng, ThingKind, Vec3, breed_child, entity_rng,
-    finish_breeding, new_orb, player_type, sound_packet, spawned,
+    Aabb, Award, Cradle, DamageSource, Effect, OrbReason, Pickup, Rng, ThingKind, Vec3,
+    breed_child, finish_breeding, player_type, sound_packet, spawned,
 };
 use magnetite_inventory::recipe::Grid;
 use magnetite_lattice::TileLease;
@@ -612,6 +612,8 @@ pub(crate) fn trades(e: &mut GameEntity, p: &GameEntity) -> Option<Merchant> {
         offers,
         level,
         xp,
+        restocks: e.kind.name == "minecraft:villager",
+        changes: e.offer_changes(),
     })
 }
 
@@ -625,6 +627,10 @@ pub(crate) struct Merchant {
     pub level: i32,
     /// Experience.
     pub xp: i32,
+    /// True for a villager that learns and restocks.
+    pub restocks: bool,
+    /// Offer changes so far.
+    pub changes: u32,
 }
 
 /// Applies the trades a player finished to the villagers that own the offers.
@@ -642,6 +648,12 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
                     .merchant_trades
                     .push((t.offer as i32, t.count_use, max));
             }
+            if t.reward {
+                let award = Award::new(ctx.player.pos, t.xp, OrbReason::VillagerTrade)
+                    .by(Some(ctx.id), None);
+                let op = magnetite_entity::GameOp::Award(award.whole());
+                ctx.out.effects.push(Effect::Game(op));
+            }
             continue;
         }
         let Some(s) = ctx.shared.entities.published(t.merchant).map(|p| p.read()) else {
@@ -657,7 +669,7 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
                 .and_then(|m| m.x.trading.as_ref())
                 .and_then(|tr| tr.offers.get(t.offer))
                 .map(|o| o.uses);
-            v.apply_trade(t.offer, if t.reward { t.xp } else { 0 });
+            v.use_offer(t.offer);
             // A trade listener may keep the use count and change the offer.
             if let Some(o) = v
                 .mob_mut()
@@ -674,6 +686,16 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
                     o.result = result.clone();
                 }
                 o.out_of_stock = o.uses >= o.max_uses;
+            }
+            if t.reward {
+                let worth = v.reward_trade(t.xp, ctx.id);
+                let at = Vec3::new(v.pos.x, v.pos.y + 0.5, v.pos.z);
+                if t.orb {
+                    let award = Award::new(at, worth, OrbReason::VillagerTrade)
+                        .by(Some(ctx.id), Some(v.uuid));
+                    let op = magnetite_entity::GameOp::Award(award.whole());
+                    ctx.out.effects.push(Effect::Game(op));
+                }
             }
         }
     }
@@ -979,6 +1001,11 @@ impl Game {
                 }
             }
         }
+        let born = match &child {
+            _ if turtle => Some(ea.uuid),
+            Some(c) if c.kind.name != "minecraft:sniffer" => Some(c.uuid),
+            _ => None,
+        };
         let parent_f = crate::advancements::EntF::of(ea);
         let partner_f = crate::advancements::EntF::of(eb);
         let child_f = child.as_ref().map(|c| crate::advancements::EntF {
@@ -1039,8 +1066,8 @@ impl Game {
         if xp <= 0 {
             return;
         }
-        let orb = new_orb(0, pos, Vec3::ZERO, xp, entity_rng());
-        self.add_entity(spawned(orb));
+        let award = Award::new(pos, xp, OrbReason::Breed).by(feeder, born);
+        self.award(award.whole());
     }
 
     /// Teleports an entity to a position through the plugin teleport queue.

@@ -82,9 +82,11 @@ fn a_villager_heals_when_a_trade_lifts_its_level() {
     let world = TestWorld::default();
     assert_eq!(crate::entity::Level::tick(&world), 0);
     fake::listen();
-    e.apply_trade(0, 5);
+    e.use_offer(0);
+    e.reward_trade(5, 1);
     assert!(!e.has_mob_effect("regeneration"));
-    e.apply_trade(0, 5);
+    e.use_offer(0);
+    e.reward_trade(5, 1);
     assert!(e.has_mob_effect("regeneration"));
     let told = fake::fired().into_iter().any(|(id, p)| {
         id == ids::POTION_EFFECT && String::from_utf8_lossy(&p).contains(cause::VILLAGER_TRADE)

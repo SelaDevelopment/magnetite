@@ -373,7 +373,7 @@ pub fn destroy_block_by(
             crate::registry::pop_resource(level, pos, item);
         }
         crate::blocks::spawn_after_break(level, state, pos, &none);
-        crate::loot::pop_xp(level, pos, how.xp);
+        crate::loot::pop_xp(level, pos, how.xp, None);
     }
     let destroyed = set_block_limited(level, pos, remainder, flags::ALL, limit);
     if destroyed {
@@ -441,5 +441,5 @@ pub(crate) fn drop_broken(level: &mut dyn Level, state: u32, pos: Pos, source: P
         crate::registry::pop_resource(level, pos, item);
     }
     crate::blocks::spawn_after_break(level, state, pos, &none);
-    crate::loot::pop_xp(level, pos, xp);
+    crate::loot::pop_xp(level, pos, xp, None);
 }

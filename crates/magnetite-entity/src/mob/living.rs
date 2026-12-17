@@ -589,7 +589,7 @@ impl<P> Entity<P> {
             }
         }
         self.m().last_damage = Some((*src, tick));
-        self.villager_hurt();
+        self.villager_hurt(src, fx);
         self.piglin_struck(src.attacker);
         if let Some(a) = src.attacker.filter(|_| !src.is("minecraft:no_anger")) {
             self.m().last_hurt_by = Some((a, tick));
@@ -711,7 +711,7 @@ impl<P> Entity<P> {
             }
         }
         self.sniffer_died();
-        self.villager_died(fx);
+        self.villager_died(src.attacker, fx);
         // A zombie may infect a villager.
         let at = fx.len();
         kill.drops = !self.zombie_kill(src, fx);
@@ -857,6 +857,7 @@ impl<P> Entity<P> {
             gear: worn,
             xp: end.xp.max(0),
             worth: if gives_xp { worth } else { 0 },
+            killer: src.attacker,
         })
     }
 
@@ -878,6 +879,7 @@ impl<P> Entity<P> {
         let mut source = self.game_source();
         source.xp_reward = estate.worth;
         source.xp_drop = estate.xp;
+        source.killer = estate.killer;
         fx.push(Effect::GameEvent(Box::new(crate::gameevent::Emission {
             event: crate::gameevent::GameEvent::EntityDie,
             pos: self.pos.to_array(),

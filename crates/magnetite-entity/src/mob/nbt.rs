@@ -510,6 +510,9 @@ pub(super) fn offer_tag(o: &MerchantOffer) -> Tag {
     if o.price_multiplier != 0.0 {
         t.insert("priceMultiplier".into(), Tag::Float(o.price_multiplier));
     }
+    if o.no_orb {
+        t.insert("rewardExp".into(), Tag::Byte(0));
+    }
     Tag::Compound(t)
 }
 
@@ -529,6 +532,7 @@ pub(super) fn offer_of(t: &Tag) -> Option<MerchantOffer> {
         special_price_diff: int(c, "specialPrice").unwrap_or(0),
         price_multiplier: float(c, "priceMultiplier").unwrap_or(0.0),
         demand: int(c, "demand").unwrap_or(0),
+        no_orb: int(c, "rewardExp") == Some(0),
     })
 }
 

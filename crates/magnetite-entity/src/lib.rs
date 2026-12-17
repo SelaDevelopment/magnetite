@@ -86,9 +86,9 @@ pub use entity::ExplosionInteraction;
 pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{
-    Body, DamageSource, Effect, Entity, Explosion, Fights, GameOp, HurtFacts, HurtHooks, Kill,
-    Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, Pilot, PoiHit, RaidFacts, SeenItem, TArg,
-    entity_rng, is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
+    Body, DamageSource, Deed, Effect, Entity, Explosion, Fights, GameOp, HurtFacts, HurtHooks,
+    Kill, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, Pilot, PoiHit, RaidFacts, SeenItem,
+    TArg, entity_rng, is_living_kind, player_type, set_hurt_hooks, spawned, unspawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
@@ -134,7 +134,7 @@ pub use mob::{
     Cradle, Mob, Species, breed_child, finish_breeding, load_visual_fire, new_mob, panda_gene,
     save_visual_fire,
 };
-pub use orb::{ORB_LIFETIME, OrbData, new_orb, orb_value};
+pub use orb::{Award, ORB_LIFETIME, OrbData, OrbOrigin, OrbReason, new_orb, orb_value};
 pub use physics::{
     BlockView, MoveResult, Shaper, clip_blocks, clip_blocks_for, clip_box, collect_boxes,
     collect_boxes_for, collide_with_shapes, move_box, move_box_for, shaped_boxes,

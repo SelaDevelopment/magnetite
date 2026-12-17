@@ -9,6 +9,7 @@ struct FieldOpts {
     varint: bool,
     varlong: bool,
     rest: bool,
+    local: bool,
     max: Option<usize>,
 }
 
@@ -22,6 +23,8 @@ fn opts(field: &syn::Field) -> syn::Result<FieldOpts> {
                 o.varlong = true;
             } else if m.path.is_ident("rest") {
                 o.rest = true;
+            } else if m.path.is_ident("local") {
+                o.local = true;
             } else if m.path.is_ident("max") {
                 let e: Expr = m.value()?.parse()?;
                 if let Expr::Lit(l) = e
@@ -37,11 +40,11 @@ fn opts(field: &syn::Field) -> syn::Result<FieldOpts> {
             Ok(())
         })?;
     }
-    let set = [o.varint, o.varlong, o.rest, o.max.is_some()];
+    let set = [o.varint, o.varlong, o.rest, o.local, o.max.is_some()];
     if set.into_iter().filter(|&on| on).count() > 1 {
         return Err(syn::Error::new_spanned(
             field,
-            "mc options varint, varlong, rest and max cannot be combined",
+            "mc options varint, varlong, rest, local and max cannot be combined",
         ));
     }
     Ok(o)
@@ -82,6 +85,8 @@ pub fn derive_encode(input: TokenStream) -> TokenStream {
                     quote! { ::magnetite_protocol::write_varlong(w, self.#id); }
                 } else if o.rest {
                     quote! { w.extend_from_slice(&self.#id); }
+                } else if o.local {
+                    quote! {}
                 } else {
                     quote! { ::magnetite_protocol::Encode::encode(&self.#id, w); }
                 })
@@ -118,6 +123,8 @@ pub fn derive_decode(input: TokenStream) -> TokenStream {
                     quote! { ::magnetite_protocol::read_varlong(r)? }
                 } else if o.rest {
                     quote! { { let v = r.to_vec(); *r = &r[r.len()..]; v } }
+                } else if o.local {
+                    quote! { ::std::default::Default::default() }
                 } else if let Some(max) = o.max {
                     quote! { ::magnetite_protocol::read_string(r, #max)? }
                 } else {

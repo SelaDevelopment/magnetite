@@ -33,6 +33,9 @@ pub struct MerchantOffer {
     pub special_price_diff: i32,
     pub price_multiplier: f32,
     pub demand: i32,
+    /// The player gets no experience orb.
+    #[mc(local)]
+    pub no_orb: bool,
 }
 
 impl MerchantOffer {

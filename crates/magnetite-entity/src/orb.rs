@@ -5,12 +5,164 @@ use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::experience_orb::DATA_VALUE;
+use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::MetaValue;
 use std::convert::Infallible;
 use std::sync::OnceLock;
+use uuid::Uuid;
 
 /// Ticks before an orb vanishes.
 pub const ORB_LIFETIME: i32 = 6000;
+
+/// Why an experience orb exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OrbReason {
+    PlayerDeath,
+    EntityDeath,
+    Furnace,
+    Breed,
+    VillagerTrade,
+    Fishing,
+    BlockBreak,
+    Custom,
+    ExpBottle,
+    Grindstone,
+    #[default]
+    Unknown,
+}
+
+impl OrbReason {
+    const ALL: [(OrbReason, &'static str); 11] = [
+        (OrbReason::PlayerDeath, "PLAYER_DEATH"),
+        (OrbReason::EntityDeath, "ENTITY_DEATH"),
+        (OrbReason::Furnace, "FURNACE"),
+        (OrbReason::Breed, "BREED"),
+        (OrbReason::VillagerTrade, "VILLAGER_TRADE"),
+        (OrbReason::Fishing, "FISHING"),
+        (OrbReason::BlockBreak, "BLOCK_BREAK"),
+        (OrbReason::Custom, "CUSTOM"),
+        (OrbReason::ExpBottle, "EXP_BOTTLE"),
+        (OrbReason::Grindstone, "GRINDSTONE"),
+        (OrbReason::Unknown, "UNKNOWN"),
+    ];
+
+    /// Name plugins and saves use.
+    pub fn name(self) -> &'static str {
+        Self::ALL
+            .iter()
+            .find(|(r, _)| *r == self)
+            .map_or("UNKNOWN", |(_, n)| n)
+    }
+
+    fn of(name: &str) -> Self {
+        Self::ALL
+            .iter()
+            .find(|(_, n)| *n == name)
+            .map_or(OrbReason::Unknown, |(r, _)| *r)
+    }
+}
+
+/// Where an experience orb comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OrbOrigin {
+    /// What made it.
+    pub reason: OrbReason,
+    /// Who caused it.
+    pub trigger: Option<Uuid>,
+    /// Entity it came out of.
+    pub source: Option<Uuid>,
+}
+
+const ORIGIN_KEY: &str = "Paper.ExpData";
+
+impl OrbOrigin {
+    pub(crate) fn save(&self, tag: &mut Compound) {
+        let mut t = Compound::new();
+        for (key, id) in [("source", self.source), ("trigger", self.trigger)] {
+            if let Some(id) = id {
+                t.insert(key.into(), crate::item_nbt::uuid_tag(&id));
+            }
+        }
+        t.insert("reason".into(), Tag::from(self.reason.name()));
+        tag.insert(ORIGIN_KEY.into(), Tag::Compound(t));
+    }
+
+    pub(crate) fn load(tag: &Compound) -> Self {
+        let Some(t) = tag.get(ORIGIN_KEY).and_then(Tag::as_compound) else {
+            return Self::default();
+        };
+        let id = |key| t.get(key).and_then(crate::item_nbt::uuid_from_tag);
+        Self {
+            reason: t
+                .get("reason")
+                .and_then(Tag::as_str)
+                .map_or(OrbReason::Unknown, OrbReason::of),
+            trigger: id("trigger"),
+            source: id("source"),
+        }
+    }
+}
+
+/// Experience that becomes orbs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Award {
+    /// Where the orbs appear.
+    pub pos: Vec3,
+    /// Rough direction they fly in.
+    pub way: Vec3,
+    /// Experience points.
+    pub amount: i32,
+    /// One orb holds everything.
+    pub whole: bool,
+    /// What it is for.
+    pub reason: OrbReason,
+    /// Entity that caused it.
+    pub trigger: Option<i32>,
+    /// Entity it comes out of.
+    pub source: Option<Uuid>,
+}
+
+impl Award {
+    /// Experience at a point without a known cause.
+    pub fn new(pos: Vec3, amount: i32, reason: OrbReason) -> Self {
+        Self {
+            pos,
+            way: Vec3::ZERO,
+            amount,
+            whole: false,
+            reason,
+            trigger: None,
+            source: None,
+        }
+    }
+
+    /// Names who caused it and what it comes out of.
+    pub fn by(mut self, trigger: Option<i32>, source: Option<Uuid>) -> Self {
+        self.trigger = trigger;
+        self.source = source;
+        self
+    }
+
+    /// Keeps everything in one orb.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
+    /// Takes the value of the next orb. None when nothing is left.
+    pub fn next_value(&mut self) -> Option<i32> {
+        if self.amount <= 0 {
+            return None;
+        }
+        let value = if self.whole {
+            self.amount
+        } else {
+            orb_value(self.amount)
+        };
+        self.amount -= value;
+        Some(value)
+    }
+}
 
 /// State of an experience orb.
 #[derive(Debug, Clone)]
@@ -23,6 +175,8 @@ pub struct OrbData {
     pub age: i32,
     /// Hit points.
     pub health: i32,
+    /// Where it comes from.
+    pub origin: OrbOrigin,
 }
 
 fn orb_type() -> &'static EntityTypeInfo {
@@ -67,6 +221,7 @@ pub fn new_orb(id: i32, pos: Vec3, roughly: Vec3, value: i32, mut rng: Rng) -> E
             count: 1,
             age: 0,
             health: 5,
+            origin: OrbOrigin::default(),
         }),
     );
     e.yaw = yaw;

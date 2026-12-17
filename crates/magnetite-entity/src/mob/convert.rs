@@ -762,7 +762,7 @@ impl<P> Entity<P> {
 
     /// A villager struck into a witch gives up its points of interest.
     pub fn release_pois(&mut self, fx: &mut Vec<Effect>) {
-        self.villager_died(fx);
+        self.villager_died(None, fx);
     }
 
     /// A zombie villager whose cure a plugin stopped no longer cures.

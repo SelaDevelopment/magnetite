@@ -3,10 +3,10 @@
 use crate::items::{blockentity, stack};
 use crate::level::{Level, Pos};
 use magnetite_data::files;
-use magnetite_entity::Rng;
 use magnetite_entity::loot::{
     KillerGear, LootEnv, roll_table_raw, roll_with_sequence, split_stacks,
 };
+use magnetite_entity::{Award, OrbReason, Rng, Vec3};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use magnetite_world::BlockEntity;
@@ -79,16 +79,17 @@ pub fn block_xp(level: &mut dyn Level, state: u32, tool: &ItemStack) -> i32 {
     min + level.next_int(max - min + 1)
 }
 
-/// Drops experience orbs in the middle of a block.
-pub fn pop_xp(level: &mut dyn Level, pos: Pos, mut xp: i32) {
-    let at = pos.map(|v| f64::from(v) + 0.5);
-    while xp > 0 {
-        let v = magnetite_entity::orb_value(xp);
-        xp -= v;
-        let mut data = Compound::new();
-        data.insert("Value".into(), Tag::Short(v as i16));
-        level.spawn_entity("minecraft:experience_orb", at, data);
+/// Drops the experience of a broken block in its middle.
+pub fn pop_xp(level: &mut dyn Level, pos: Pos, xp: i32, breaker: Option<i32>) {
+    if level.rule("block_drops") != 0 {
+        award_xp(level, pos, xp, OrbReason::BlockBreak, breaker);
     }
+}
+
+/// Experience orbs in the middle of a block.
+pub fn award_xp(level: &mut dyn Level, pos: Pos, xp: i32, reason: OrbReason, trigger: Option<i32>) {
+    let at = Vec3::from_array(pos.map(|v| f64::from(v) + 0.5));
+    level.award_xp(Award::new(at, xp, reason).by(trigger, None));
 }
 
 /// Rolls any loot table of the data pack by its path.

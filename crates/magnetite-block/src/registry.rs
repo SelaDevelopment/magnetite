@@ -22,7 +22,7 @@ pub fn drops(
 
 /// Drops an item at a block.
 pub fn pop_resource(level: &mut dyn Level, pos: Pos, item: ItemStack) {
-    if item.count <= 0 {
+    if item.count <= 0 || level.rule("block_drops") == 0 {
         return;
     }
     let jitter = |level: &mut dyn Level| level.next_double() * 0.5 - 0.25;

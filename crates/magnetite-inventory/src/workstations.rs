@@ -508,14 +508,9 @@ pub fn grindstone_changed(m: &mut Menu) {
 
 /// Takes the grindstone result and awards experience.
 pub fn grindstone_take(m: &mut Menu) {
-    let xp = grind_xp(m);
-    if xp > 0 {
-        m.events.push(Event::XpSpread(xp));
-    }
+    m.events.push(Event::Ground(grind_xp(m)));
     m.own[0] = ItemStack::empty();
     m.own[1] = ItemStack::empty();
-    m.events
-        .push(Event::Sound("minecraft:block.grindstone.use", 1.0, 1.0));
     grindstone_changed(m);
 }
 

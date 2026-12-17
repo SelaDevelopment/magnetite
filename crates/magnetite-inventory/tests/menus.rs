@@ -364,6 +364,7 @@ fn merchant_trade_flow() {
         special_price_diff: 0,
         price_multiplier: 0.05,
         demand: 0,
+        no_orb: false,
     }];
     m.inv[0] = make("minecraft:emerald", 5);
     magnetite_inventory::merchant_select(&mut m, 0);

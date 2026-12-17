@@ -338,6 +338,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, loud: bool, fx: &mut Vec<Effect
     source.living = true;
     source.xp_reward = vanilla_exp;
     source.xp_drop = if end.drop_exp { end.body.xp } else { 0 };
+    source.killer = hit.src.attacker;
     fx.push(Effect::GameEvent(Box::new(
         magnetite_entity::gameevent::Emission::new(
             magnetite_entity::gameevent::GameEvent::EntityDie,

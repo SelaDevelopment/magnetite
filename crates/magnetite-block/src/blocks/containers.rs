@@ -344,7 +344,7 @@ fn drop_experience(level: &mut dyn Level, pos: Pos) {
     let used = Furnace::load(&be.data).used;
     for xp in experience(&used, || level.next_float()) {
         let xp = crate::asks::furnace_exp(pos, None, xp);
-        crate::loot::pop_xp(level, pos, xp);
+        crate::loot::award_xp(level, pos, xp, magnetite_entity::OrbReason::Furnace, None);
     }
 }
 

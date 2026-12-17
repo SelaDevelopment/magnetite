@@ -64,6 +64,7 @@ pub mod spear;
 mod spells;
 mod stable;
 mod stare;
+mod sun;
 pub mod state;
 pub mod steer;
 mod strider;

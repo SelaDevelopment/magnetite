@@ -625,6 +625,7 @@ impl<P> Entity<P> {
         self.replenish_offers();
         b.last_restock = now;
         b.restocks_today += 1;
+        self.offers_changed();
     }
 
     // Resets the uses of every offer a replenish event allows.

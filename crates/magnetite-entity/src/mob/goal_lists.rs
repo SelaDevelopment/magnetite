@@ -3,6 +3,7 @@
 use super::super::dolphin::DolphinGoal;
 use super::super::golem_walks::GolemWalk;
 use super::super::pets::PetGoal;
+use super::super::sun::SunGoal;
 use super::super::spells::{BLIND, FANGS, MIRROR, SUMMON_VEX, SpellGoal, WOLOLO};
 use super::super::targets::{AXOLOTL, Hunt, IRON_GOLEM, Prey, Side, TargetGoal, When};
 use super::super::{Species, avoid, tempt};
@@ -573,6 +574,8 @@ impl GoalSelector {
         match name {
             "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" => {
                 // The goal of the held weapon joins them.
+                self.add(2, 0, Kind::Sun(SunGoal::Avoid));
+                self.add(3, MOVE, Kind::Sun(SunGoal::flee(1.0)));
                 self.add(5, MOVE, stroll(1.0));
                 self.add(6, LOOK, look(8.0));
                 self.add(6, BOTH, around());

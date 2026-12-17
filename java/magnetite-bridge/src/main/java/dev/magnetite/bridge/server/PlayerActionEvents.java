@@ -848,7 +848,7 @@ final class PlayerActionEvents {
         Entity e = merchant >= 0 ? env.entity(merchant) : null;
         PlayerPurchaseEvent event;
         if (e instanceof AbstractVillager villager) {
-            event = new PlayerTradeEvent(p, villager, recipe, reward, increase);
+            event = new PlayerTradeEvent(p, villager, recipe, true, increase);
         } else if (PluginMerchant.tradingWith(p) instanceof Merchant m) {
             // A plugin merchant asks the purchase event.
             event = new PlayerPurchaseEvent(p, m, recipe, false, increase);
@@ -859,7 +859,8 @@ final class PlayerActionEvents {
         MerchantRecipe now = event.getTrade();
         return out(event.isCancelled() ? CANCELLED : 0).i32(event.isRewardingExp() ? 1 : 0)
                 .i32(event.willIncreaseTradeUses() ? 1 : 0).bytes(ItemCodec.encode(now.getResult()))
-                .i32(now.getMaxUses()).i32(now.getVillagerExperience()).toBytes();
+                .i32(now.getMaxUses()).i32(now.getVillagerExperience())
+                .i32(now.hasExperienceReward() ? 1 : 0).toBytes();
     }
 
     // Player, orb, orb position and value. Result cancel.

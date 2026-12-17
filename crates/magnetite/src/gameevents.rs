@@ -11,7 +11,7 @@ use magnetite_entity::entity_events::Who;
 use magnetite_entity::gameevent::{
     Emission, GameEvent, Source, center, containing, in_listener_range,
 };
-use magnetite_entity::{Effect, IdBuild, Vec3, work_hooks};
+use magnetite_entity::{Award, Effect, IdBuild, OrbReason, Vec3, work_hooks};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelParticles;
@@ -641,7 +641,12 @@ impl Game {
             && let Some(s) = e.source
             && s.xp_drop > 0
         {
-            self.drop_xp(e.pos, s.xp_drop);
+            let reason = match s.player {
+                Some(_) => OrbReason::PlayerDeath,
+                None => OrbReason::EntityDeath,
+            };
+            let award = Award::new(Vec3::from_array(e.pos), s.xp_drop, reason);
+            self.award(award.by(s.killer, Some(s.uuid)));
             // Spawning orbs may load a chunk.
             sections.clear();
         }
@@ -655,21 +660,6 @@ impl Game {
         };
         if let Some(ent) = self.entities.get_mut(id) {
             ent.hear_game_event(e, stamp, &view);
-        }
-    }
-
-    fn drop_xp(&mut self, pos: [f64; 3], mut amount: i32) {
-        while amount > 0 {
-            let v = magnetite_entity::orb_value(amount);
-            amount -= v;
-            let orb = magnetite_entity::new_orb(
-                0,
-                Vec3::from_array(pos),
-                Vec3::ZERO,
-                v,
-                magnetite_entity::entity_rng(),
-            );
-            self.add_entity(magnetite_entity::spawned(orb));
         }
     }
 

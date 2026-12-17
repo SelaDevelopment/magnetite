@@ -145,7 +145,7 @@ impl Game {
         }
     }
 
-    fn entity_event(&mut self, id: i32, event: i8) {
+    pub(crate) fn entity_event(&mut self, id: i32, event: i8) {
         let packet = Arc::new(
             EntityEvent {
                 entity_id: id,

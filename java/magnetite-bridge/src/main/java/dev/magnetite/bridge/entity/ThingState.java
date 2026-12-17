@@ -419,12 +419,20 @@ final class ThingState {
                 check((Integer) arg > 0, "Count must be at least 1");
                 yield put(id, "count", arg);
             }
-            // Magnetite does not record who spawned or picked up an orb.
-            case "getTriggerEntityId", "getSourceEntityId" -> null;
-            case "getSpawnReason" -> "CUSTOM".equals(text(id, "orb_reason"))
-                    ? ExperienceOrb.SpawnReason.CUSTOM : ExperienceOrb.SpawnReason.UNKNOWN;
+            case "getTriggerEntityId" -> uuid(text(id, "orb_trigger"));
+            case "getSourceEntityId" -> uuid(text(id, "orb_source"));
+            case "getSpawnReason" -> orbReason(text(id, "orb_reason"));
             default -> SKIP;
         };
+    }
+
+    private static ExperienceOrb.SpawnReason orbReason(String name) {
+        for (ExperienceOrb.SpawnReason r : ExperienceOrb.SpawnReason.values()) {
+            if (r.name().equals(name)) {
+                return r;
+            }
+        }
+        return ExperienceOrb.SpawnReason.UNKNOWN;
     }
 
     private static @Nullable Object projectile(int id, String n, @Nullable Object arg, Object[] a) {

@@ -1,6 +1,6 @@
 // The villager brain, its memories, sensors, schedule and points of interest.
 
-use crate::entity::{Effect, Entity, GameOp, Level};
+use crate::entity::{DamageSource, Deed, Effect, Entity, GameOp, Level};
 use crate::math::{Rng, Vec3, mth};
 use crate::standing::Standing;
 use magnetite_data::entity_data::{entity as base, living_entity, villager};
@@ -876,12 +876,25 @@ impl<P> Entity<P> {
     }
 
     /// Wakes a villager hurt in its sleep on its next tick.
-    pub(crate) fn villager_hurt(&mut self) {
-        if let Some(b) = self.villager_brain_mut()
-            && b.sleeping.is_some()
-        {
+    pub(crate) fn villager_hurt(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
+        let Some(b) = self.villager_brain_mut() else {
+            return;
+        };
+        if b.sleeping.is_some() {
             b.wake = true;
         }
+        if let Some(by) = src.attacker.filter(|_| !src.is("minecraft:no_anger")) {
+            self.note_deed(by, Deed::Hurt, fx);
+        }
+    }
+
+    // The game writes down what somebody did to this villager.
+    pub(crate) fn note_deed(&self, by: i32, deed: Deed, fx: &mut Vec<Effect>) {
+        fx.push(Effect::Game(GameOp::Reputation {
+            villager: self.id,
+            by,
+            deed,
+        }));
     }
 
     /// Gets a sleeping villager out of its bed for a player. False when it is awake.
@@ -894,13 +907,23 @@ impl<P> Entity<P> {
     }
 
     /// Gives back every claimed point when a villager dies.
-    pub(crate) fn villager_died(&mut self, fx: &mut Vec<Effect>) {
+    pub(crate) fn villager_died(&mut self, killer: Option<i32>, fx: &mut Vec<Effect>) {
         // A dying merchant stops trading.
         self.set_trading_player(None);
         let dim = self.dim;
         let Some(b) = self.villager_brain_mut() else {
             return;
         };
+        if let Some(by) = killer {
+            let villager = kinds().villager;
+            for seen in b.near.iter().filter(|s| s.visible && s.kind == villager) {
+                fx.push(Effect::Game(GameOp::Reputation {
+                    villager: seen.id,
+                    by,
+                    deed: Deed::Kill,
+                }));
+            }
+        }
         for slot in 0..4 {
             if let Some(g) = b.pois[slot].take().filter(|g| g.dim == dim) {
                 fx.push(Effect::Game(GameOp::PoiRelease { pos: g.pos }));

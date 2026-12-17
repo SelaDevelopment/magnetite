@@ -33,6 +33,8 @@ impl Game {
     pub(crate) fn game_op(&mut self, op: GameOp) {
         match op {
             GameOp::DragonKilled(uuid) => self.fight_dragon_died(uuid),
+            GameOp::Award(award) => self.award(award),
+            GameOp::Reputation { villager, by, deed } => self.reputation(villager, by, deed),
             GameOp::CrystalBroke { id, uuid, pos, src } => {
                 self.crystal_broke((id, uuid), pos, &src);
             }

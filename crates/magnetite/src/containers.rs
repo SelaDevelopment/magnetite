@@ -7,10 +7,10 @@ use crate::plugin_menus::Behind;
 use crate::shared_slots::{SharedSlots, Viewing};
 use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
-use magnetite_entity::Vec3;
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::loot_refill::{Due, due};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
+use magnetite_entity::{Award, OrbReason, Vec3};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
 use magnetite_inventory::{self as inv, Event, Kind, Menu, Out};
@@ -106,6 +106,8 @@ pub(crate) struct TradeDone {
     pub count_use: bool,
     /// False when a trade listener took the experience away.
     pub reward: bool,
+    /// True when the offer gives the player experience.
+    pub orb: bool,
     /// Maximum uses and result a trade listener set on the offer.
     pub fixed: Option<(i32, ItemStack)>,
 }
@@ -122,6 +124,8 @@ pub(crate) struct PlayerMenus {
     settings: [(bool, bool); 4],
     sent_init: bool,
     trades: Vec<TradeDone>,
+    // Offer changes of the merchant the player knows about.
+    offer_changes: u32,
     ticks: u64,
     last_pulse: u64,
     last_conduit: u64,
@@ -743,14 +747,7 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     open.menu.broadcast_full();
     send_out(s, &mut open.menu);
     if open.menu.kind == Kind::Merchant {
-        s.link.send(&MerchantOffers {
-            container_id: open.menu.id,
-            offers: open.menu.x.offers.clone(),
-            level: open.menu.x.merchant_level,
-            xp: open.menu.x.merchant_xp,
-            show_progress: true,
-            can_restock: true,
-        });
+        send_offers(s, &open.menu);
     }
     s.menus.plugin = from_plugin.then_some(open.menu.id);
     crate::plugin_menus::publish(&s.host, &open.menu, behind(&open), open.merchant);
@@ -897,14 +894,7 @@ fn plugin_view_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
                 && let Some(s) = sim(ctx)
                 && let Some(o) = s.menus.open.as_ref()
             {
-                s.link.send(&MerchantOffers {
-                    container_id: o.menu.id,
-                    offers: o.menu.x.offers.clone(),
-                    level: o.menu.x.merchant_level,
-                    xp: o.menu.x.merchant_xp,
-                    show_progress: true,
-                    can_restock: true,
-                });
+                send_offers(s, &o.menu);
             }
         }
     }
@@ -1042,6 +1032,7 @@ fn plugin_open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             special_price_diff: special,
             price_multiplier: f64::from_bits(mult as u64) as f32,
             demand,
+            no_orb: false,
         });
     }
     // Opens a merchant without a villager.
@@ -1352,7 +1343,11 @@ pub(crate) fn show_trades(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merch
     menu.x.offers = m.offers;
     menu.x.merchant_level = m.level;
     menu.x.merchant_xp = m.xp;
+    menu.x.restocks = m.restocks;
     menu.x.trade = 0;
+    if let Some(s) = sim(ctx) {
+        s.menus.offer_changes = m.changes;
+    }
     finish_open(
         ctx,
         Open {
@@ -1577,14 +1572,10 @@ fn apply_events(
             Event::Bundle(name, varied) => bundle_sound(ctx, name, varied),
             Event::Give(s) => give_stack(ctx, s),
             Event::Smelted(taken, used) => smelted(ctx, pos, &taken, &used),
-            Event::XpSpread(base) => {
-                let extra = with_level(ctx, |l| l.next_int(base.max(1)));
-                crate::survival::xp::give_experience_points(
-                    ctx.player,
-                    base + extra,
-                    ctx.shared.tick,
-                    &mut ctx.out.effects,
-                );
+            Event::Ground(base) => {
+                if let Some(at) = pos {
+                    ground(ctx, at, base);
+                }
             }
             Event::Levels(n) => {
                 crate::survival::xp::give_levels(
@@ -1633,19 +1624,13 @@ fn apply_events(
                         offer: i,
                         xp,
                         count_use: fix.as_ref().is_none_or(|f| f.count_use),
-                        reward: fix.as_ref().is_none_or(|f| f.reward),
+                        reward: fix.as_ref().map_or(merchant != 0, |f| f.reward),
+                        orb: menu.x.offers.get(i).is_some_and(|o| !o.no_orb),
                         fixed,
                     });
                 }
                 if let Some(s) = sim(ctx) {
-                    s.link.send(&MerchantOffers {
-                        container_id: menu.id,
-                        offers: menu.x.offers.clone(),
-                        level: menu.x.merchant_level,
-                        xp: menu.x.merchant_xp,
-                        show_progress: true,
-                        can_restock: true,
-                    });
+                    send_offers(s, menu);
                 }
             }
             Event::Enchanted(_) => {
@@ -1698,21 +1683,32 @@ fn smelted(
     taken: &ItemStack,
     used: &[(String, i32)],
 ) {
-    use magnetite_entity::{Effect, Vec3, entity_rng, new_orb, orb_value};
+    use magnetite_entity::{Effect, GameOp};
     let worth = with_level(ctx, |l| inv::furnace::experience(used, || l.next_float()));
     for xp in worth {
         let taker = Some((ctx.id, taken));
-        let mut left = pos.map_or(xp, |p| magnetite_block::asks::furnace_exp(p, taker, xp));
-        while left > 0 {
-            let value = orb_value(left);
-            left -= value;
-            let orb = new_orb(0, ctx.player.pos, Vec3::ZERO, value, entity_rng());
-            ctx.out.effects.push(Effect::Spawn(Box::new(orb)));
-        }
+        let xp = pos.map_or(xp, |p| magnetite_block::asks::furnace_exp(p, taker, xp));
+        let award = Award::new(ctx.player.pos, xp, OrbReason::Furnace).by(Some(ctx.id), None);
+        ctx.out.effects.push(Effect::Game(GameOp::Award(award)));
     }
     for (id, _) in used {
         recipe_used(ctx.player, id.clone());
     }
+}
+
+// A grindstone gives back experience and grinds.
+fn ground(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], base: i32) {
+    const GRINDS: i32 = 1042;
+    let trigger = Some(ctx.id);
+    with_level(ctx, |l| {
+        let xp = match base {
+            0 => 0,
+            _ => base + l.next_int(base),
+        };
+        let xp = magnetite_block::asks::furnace_exp(pos, None, xp);
+        magnetite_block::loot::award_xp(l, pos, xp, OrbReason::Grindstone, trigger);
+        l.level_event(GRINDS, pos, 0);
+    });
 }
 
 fn with_level_seed(s: &PlayerSim) -> i32 {
@@ -2217,14 +2213,7 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             Err(()) => {
                 veto = true;
                 if let Some(s) = sim(ctx) {
-                    s.link.send(&MerchantOffers {
-                        container_id: open.menu.id,
-                        offers: open.menu.x.offers.clone(),
-                        level: open.menu.x.merchant_level,
-                        xp: open.menu.x.merchant_xp,
-                        show_progress: true,
-                        can_restock: true,
-                    });
+                    send_offers(s, &open.menu);
                 }
             }
         }
@@ -2631,12 +2620,49 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     } else if let Some(s) = sim(ctx) {
         open.menu.reload_inv(&s.inventory.slots);
     }
+    if open.merchant > 0 {
+        new_offers(ctx, &mut open);
+    }
     open.menu.broadcast_changes();
     if let Some(s) = sim(ctx) {
         send_out(s, &mut open.menu);
         crate::plugin_menus::publish(&s.host, &open.menu, behind(&open), open.merchant);
         s.menus.open = Some(open);
     }
+}
+
+// Shows offers and prices that changed while the trading screen is open.
+fn new_offers(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
+    // Safe because the open screen proves that the merchant is in this lease.
+    let Some(e) = (unsafe { ctx.shared.entities.get_unchecked(open.merchant) }) else {
+        return;
+    };
+    let known = sim(ctx).map_or(0, |s| s.menus.offer_changes);
+    if e.offer_changes() == known {
+        return;
+    }
+    let Some(m) = crate::mobs::trades(e, ctx.player) else {
+        return;
+    };
+    let x = &mut open.menu.x;
+    (x.offers, x.merchant_level, x.merchant_xp) = (m.offers, m.level, m.xp);
+    open.menu.slots_changed();
+    if let Some(s) = sim(ctx) {
+        s.menus.offer_changes = m.changes;
+        send_offers(s, &open.menu);
+    }
+}
+
+// Sends the offers of the open trading screen.
+fn send_offers(s: &PlayerSim, menu: &Menu) {
+    s.link.send(&MerchantOffers {
+        container_id: menu.id,
+        offers: menu.x.offers.clone(),
+        level: menu.x.merchant_level,
+        xp: menu.x.merchant_xp,
+        show_progress: menu.x.restocks,
+        can_restock: menu.x.restocks,
+    });
 }
 
 /// Ticks a container block entity such as a furnace or brewing stand.

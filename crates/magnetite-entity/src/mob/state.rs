@@ -4,7 +4,7 @@ use super::Species;
 use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::math::Rng;
-use crate::orb::{new_orb, orb_value};
+use crate::orb::{Award, OrbReason};
 use magnetite_data::entity_data::{ageable_mob, entity, piglin, zoglin, zombie};
 use magnetite_data::entity_facts;
 use magnetite_nbt::Tag;
@@ -380,19 +380,16 @@ impl<P> Entity<P> {
         (0..worn).fold(fixed, |sum, _| sum + 1 + self.rng.next_int(3))
     }
 
-    /// Splits experience into orbs that fly roughly one way.
-    pub(crate) fn award_xp_toward(
-        &mut self,
-        mut amount: i32,
-        way: crate::math::Vec3,
+    /// Lets experience burst out of this entity.
+    pub(crate) fn award_xp(
+        &self,
+        amount: i32,
+        reason: OrbReason,
+        trigger: Option<i32>,
         fx: &mut Vec<Effect>,
     ) {
-        while amount > 0 {
-            let v = orb_value(amount);
-            amount -= v;
-            let orb = new_orb(0, self.pos, way, v, crate::entity::entity_rng());
-            fx.push(Effect::Spawn(Box::new(orb)));
-        }
+        let award = Award::new(self.pos, amount, reason).by(trigger, Some(self.uuid));
+        fx.push(Effect::Game(GameOp::Award(award)));
     }
 
     // The baby flag of a mob that never grows up.

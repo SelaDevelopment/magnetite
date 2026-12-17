@@ -10,7 +10,7 @@ use crate::spawning::rules::Reason;
 use crate::world_access::game_mut;
 use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::falling_state_tag;
-use magnetite_entity::{Effect, Rng, Vec3, mth};
+use magnetite_entity::{Effect, OrbOrigin, OrbReason, Rng, Vec3, mth};
 use magnetite_jvm::Host;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -163,6 +163,9 @@ impl GameHost {
         let id = magnetite_entity::take_id(&self.entity_ids, &kind);
         let mut e = magnetite_entity::nbt::entity_from_nbt(&kind, at, &tag, id).ok_or(-1)?;
         crate::storage::resolve_cloud_potion(&mut e, &tag);
+        if let Some(o) = e.orb_mut().filter(|o| o.origin == OrbOrigin::default()) {
+            o.origin.reason = OrbReason::Custom;
+        }
         if let Some(m) = e.mob_mut() {
             m.x.equip.done = !random;
             m.x.equip.pickup = matches!(tag.get("CanPickUpLoot"), Some(Tag::Byte(1)));

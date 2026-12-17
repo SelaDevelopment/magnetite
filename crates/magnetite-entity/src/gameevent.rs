@@ -256,6 +256,8 @@ pub struct Source {
     pub xp_reward: i32,
     /// Experience orbs this entity drops on death unless a catalyst takes them.
     pub xp_drop: i32,
+    /// Who killed this entity.
+    pub killer: Option<i32>,
     /// Only the id is known.
     pub unresolved: bool,
 }
@@ -276,6 +278,7 @@ impl Source {
             owner: None,
             xp_reward: 0,
             xp_drop: 0,
+            killer: None,
             unresolved: true,
         }
     }
@@ -813,6 +816,7 @@ impl<P> Entity<P> {
             owner: None,
             xp_reward: 0,
             xp_drop: 0,
+            killer: None,
             unresolved: false,
         };
         match &self.body {

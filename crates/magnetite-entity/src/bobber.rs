@@ -1,12 +1,12 @@
 // The fishing bobber, its flight, the bite timers, hooked entities and the catch.
 
 use crate::Gone;
-use crate::entity::{Body, Effect, Entity, Level, entity_rng};
+use crate::entity::{Body, Effect, Entity, GameOp, Level, entity_rng};
 use crate::fresh;
 use crate::item::new_item;
 use crate::loot::{LootContext, roll_loot};
 use crate::math::{Rng, Vec3, mth};
-use crate::orb::new_orb;
+use crate::orb::{Award, OrbReason};
 use crate::player_hooks::{self, fish_state};
 use crate::sound::{NEUTRAL, sound_packet};
 use crate::thing::{Thing, ThingKind};
@@ -504,8 +504,10 @@ impl<P> Entity<P> {
                 fx.extend(items.into_iter().map(|i| Effect::Spawn(Box::new(i))));
                 if exp > 0 {
                     let at = Vec3::new(player.x, player.y + 0.5, player.z + 0.5);
-                    let orb = new_orb(0, at, Vec3::ZERO, exp, entity_rng());
-                    fx.push(Effect::Spawn(Box::new(orb)));
+                    let award = Award::new(at, exp, OrbReason::Fishing)
+                        .by(Some(owner), Some(self.uuid))
+                        .whole();
+                    fx.push(Effect::Game(GameOp::Award(award)));
                 }
             }
             wear = 1;

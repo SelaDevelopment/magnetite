@@ -219,6 +219,7 @@ fn roll_offer(env: &mut TradeEnv<'_>, t: &Value) -> Option<MerchantOffer> {
         special_price_diff: 0,
         price_multiplier,
         demand: 0,
+        no_orb: false,
     })
 }
 

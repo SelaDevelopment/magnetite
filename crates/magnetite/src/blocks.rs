@@ -166,6 +166,8 @@ pub(crate) struct BlockOut {
     pub entities: Vec<(String, [f64; 3], Compound, i32)>,
     /// Entities plugins let spawn.
     pub fresh: Vec<Fresh>,
+    /// Experience that becomes orbs.
+    pub awards: Vec<magnetite_entity::Award>,
     /// Features to place with the whole world.
     pub features: Vec<(String, Pos, magnetite_block::plugin::Grower)>,
     /// Bone meal uses that placed features.
@@ -245,6 +247,7 @@ impl BlockOut {
             && self.entity_uses.is_empty()
             && self.explosions.is_empty()
             && self.bee_releases.is_empty()
+            && self.awards.is_empty()
             && self.triggers.is_empty()
             && self.omens.is_empty()
             && self.neighbor_updates.is_empty()
@@ -729,6 +732,12 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: Compound) {
         self.out.entities.push((kind.to_owned(), pos, data, 0));
+    }
+
+    fn award_xp(&mut self, award: magnetite_entity::Award) {
+        if award.amount > 0 {
+            self.out.awards.push(award);
+        }
     }
 
     fn spawn_entity_tracked(&mut self, kind: &str, pos: [f64; 3], data: Compound) -> Option<i32> {
@@ -1418,6 +1427,9 @@ impl Game {
         }
         for e in out.fresh {
             self.add_entity(magnetite_entity::spawned(e));
+        }
+        for award in out.awards {
+            self.award(award);
         }
         for (id, gear) in out.equips {
             self.equip_spawned(id, gear);

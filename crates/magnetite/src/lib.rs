@@ -93,6 +93,7 @@ mod native_entity;
 mod native_plugins;
 mod native_world;
 mod nautilus;
+mod orbs;
 mod packets;
 mod paper_info;
 mod pearls;

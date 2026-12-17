@@ -163,7 +163,8 @@ fn put_offer(p: &mut Payload, o: &MerchantOffer) {
     for c in &costs {
         p.item(c);
     }
-    p.int(o.uses).int(o.max_uses).int(1).int(o.xp);
+    p.int(o.uses).int(o.max_uses);
+    p.int(i32::from(!o.no_orb)).int(o.xp);
     p.double(f64::from(o.price_multiplier));
     p.int(o.demand).int(o.special_price_diff);
 }
@@ -176,7 +177,7 @@ fn read_offer(a: &mut Answer) -> Option<MerchantOffer> {
     for _ in 0..n {
         costs.push(a.item()?);
     }
-    let (uses, max_uses, _reward, xp) = (a.int()?, a.int()?, a.int()?, a.int()?);
+    let (uses, max_uses, reward, xp) = (a.int()?, a.int()?, a.int()?, a.int()?);
     let multiplier = a.double()? as f32;
     let (demand, special) = (a.int()?, a.int()?);
     let mut costs = costs.into_iter().filter_map(stack_cost);
@@ -195,6 +196,7 @@ fn read_offer(a: &mut Answer) -> Option<MerchantOffer> {
         special_price_diff: special,
         price_multiplier: multiplier,
         demand,
+        no_orb: reward == 0,
     })
 }
 

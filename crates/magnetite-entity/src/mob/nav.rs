@@ -23,6 +23,8 @@ pub(crate) struct Navigation {
     wanted: Option<[i32; 3]>,
     /// Paths may lead through doors the mob cannot walk through yet.
     pub opens_doors: bool,
+    /// Paths end where the shade ends.
+    pub shuns_sun: bool,
     // The path was planned or dropped since it was last shared with a mount.
     news: bool,
 }
@@ -71,6 +73,13 @@ impl Navigation {
         self.path.clear();
         self.index = 0;
         self.wanted = None;
+    }
+
+    /// Drops the first node that fails a check and all nodes behind it.
+    pub fn cut_where(&mut self, bad: impl FnMut(&[i32; 3]) -> bool) {
+        if let Some(i) = self.path.iter().position(bad) {
+            self.path.truncate(i);
+        }
     }
 
     /// Hands a new path to the navigation of a mount.
@@ -563,8 +572,9 @@ pub(crate) fn head_for<P>(
     match plan_for(e, level, target, of) {
         Some(path) => {
             follow_path(e, path, speed);
+            super::sun::keep_shaded(e, level);
             e.m().nav.wanted = Some(block_at(target));
-            true
+            !e.m().nav.path.is_empty()
         }
         None => {
             e.m().nav.stop();

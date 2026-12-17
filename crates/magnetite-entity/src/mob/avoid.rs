@@ -248,6 +248,7 @@ pub(crate) fn start<P>(g: &mut Avoid, e: &mut Entity<P>, level: &impl Level) {
         e.m().x.fly_speed = g.walk;
     } else {
         nav::follow_path(e, std::mem::take(&mut g.path), g.walk);
+        super::sun::keep_shaded(e, level);
     }
 }
 

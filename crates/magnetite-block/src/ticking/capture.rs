@@ -128,6 +128,10 @@ impl Level for Capture<'_> {
         self.inner.spawn_entity(kind, pos, data);
     }
 
+    fn award_xp(&mut self, award: magnetite_entity::Award) {
+        self.inner.award_xp(award);
+    }
+
     fn trigger(
         &mut self,
         player: i32,
