@@ -1618,8 +1618,9 @@ mod tests {
         arrow.by_player = true;
         s.game.with_dim(END, |g| g.hurt_entity(healer, arrow, 5.0));
         assert!(s.game.ent(healer).is_none_or(|e| e.removed));
+        // The blast and the crystal add up to ten with some rounding.
         let lost = before - health(&s, dragon);
-        assert!(lost >= 10.0, "the dragon lost {lost}");
+        assert!(lost > 9.99, "the dragon lost {lost}");
     }
 
     #[test]
