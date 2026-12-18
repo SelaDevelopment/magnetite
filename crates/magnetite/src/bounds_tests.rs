@@ -172,3 +172,28 @@ fn place_checks_loaded_chunks_like_vanilla() {
         })
         .expect("high world");
 }
+
+#[test]
+fn mobs_of_a_structure_stand_where_it_puts_them() {
+    use magnetite_worldgen::structure::level::{EntitySpawn, Placed};
+    let mut s = TestServer::new("placed-mobs");
+    s.game.run_console_capture("forceload add 0 0");
+    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    let mut exact = EntitySpawn::mob("minecraft:cow", (8, 70, 8));
+    let spot = [8.25, 70.0, 8.75].map(Tag::Double).to_vec();
+    let nbt = exact.nbt.as_mut().expect("data");
+    nbt.insert("Pos".into(), Tag::List(spot));
+    let out = Placed {
+        entities: vec![EntitySpawn::mob("minecraft:pig", (4, 70, 4)), exact],
+        ..Placed::default()
+    };
+    s.game.finish_placed(&[ChunkPos::new(0, 0)], out);
+    let ids = s.game.entities.ids();
+    let at = |kind: &str| {
+        let all = ids.iter().filter_map(|id| s.game.ent(*id));
+        let found = all.filter(|e| e.kind.name == kind);
+        found.map(|e| e.pos.to_array()).collect::<Vec<_>>()
+    };
+    assert_eq!(at("minecraft:pig"), vec![[4.5, 70.0, 4.5]]);
+    assert_eq!(at("minecraft:cow"), vec![[8.25, 70.0, 8.75]]);
+}

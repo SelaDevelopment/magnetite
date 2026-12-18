@@ -596,12 +596,14 @@ impl<P> Entity<P> {
             m.damage_cooldown = immunity;
             m.hurt_time = 10;
         }
+        self.startle_camel(fx);
         // Wolf armor takes the whole hit before any armor math.
         let absorbed = self.wolf_armor_absorbs(src);
         let hp_before = self.m().health;
         if absorbed {
             self.wolf_armor_hurt(parts.on_armor(), fx);
         } else {
+            parts.tell_dealer(src, parts.resisted(), fx);
             self.lose_absorption(parts.absorbed());
             let h = self.m().health - parts.dealt();
             self.set_health(h);

@@ -57,6 +57,22 @@ impl Game {
             GameOp::JoinOwner(pet) => self.join_owner(pet),
             GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
             GameOp::PearlLanded { pearl, owner, to } => self.pearl_landed(pearl, owner, to),
+            GameOp::DealtLess {
+                by,
+                resisted,
+                absorbed,
+            } => {
+                if let Some(p) = self.entities.get_mut(by).filter(|p| p.is_player()) {
+                    for (stat, amount) in [
+                        ("minecraft:damage_dealt_resisted", resisted),
+                        ("minecraft:damage_dealt_absorbed", absorbed),
+                    ] {
+                        if amount > 0.0 {
+                            crate::stats::damage(p, stat, amount);
+                        }
+                    }
+                }
+            }
             GameOp::NoteVictim { attacker, victim } => {
                 let tick = self.tick;
                 if let Some(a) = self.entities.get_mut(attacker) {
