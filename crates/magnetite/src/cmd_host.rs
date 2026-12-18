@@ -1035,13 +1035,10 @@ impl Game {
             self.set_block_with_light([p.0, p.1, p.2], s);
         }
         for e in out.entities {
-            let at = [e.pos.0, e.pos.1, e.pos.2].map(|c| f64::from(c) + 0.5);
             let chunk = ChunkPos::new(e.pos.0 >> 4, e.pos.2 >> 4);
             let mut tag = e.to_nbt();
-            if let Some(mut fresh) =
-                magnetite_entity::nbt::entity_from_nbt(&e.id, Vec3::from_array(at), &tag, 0)
-            {
-                fresh.birth.reason = SpawnReason::Command;
+            if let Some(mut fresh) = magnetite_entity::nbt::entity_from_tag(&tag, 0) {
+                fresh.birth.reason = SpawnReason::Default;
                 let Some(asked) = crate::spawn_hooks::ask(fresh, self.dims.active) else {
                     continue;
                 };

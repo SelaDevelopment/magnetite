@@ -102,6 +102,32 @@ fn a_kill_by_an_arrow_counts_like_one_by_hand() {
 }
 
 #[test]
+fn what_a_victim_shrugs_off_counts_for_the_attacker() {
+    let (mut s, ids, y) = world("dealt-less", 2);
+    let (pid, other) = (ids[0], ids[1]);
+    let zombie = mob(&mut s, "minecraft:zombie", Vec3::new(3.5, y, 0.5));
+    for effect in ["resistance", "absorption"] {
+        let give = format!("effect give @e[type=zombie] {effect} 100 0");
+        s.game.run_console_capture(&give);
+    }
+    assert!(s.game.hurt_entity_hit(zombie, shot(pid, true), 5.0));
+    assert_eq!(custom(&mut s, pid, "minecraft:damage_dealt_resisted"), 10);
+    let soaked = custom(&mut s, pid, "minecraft:damage_dealt_absorbed");
+    assert!((30..=40).contains(&soaked), "{soaked}");
+    // A player counts what it resists itself.
+    s.game
+        .run_console_capture("effect give @a resistance 100 0");
+    let hit = magnetite_entity::Effect::HurtPlayer {
+        id: other,
+        src: shot(pid, true),
+        amount: 5.0,
+    };
+    s.game.apply_effects(vec![hit]);
+    assert_eq!(custom(&mut s, pid, "minecraft:damage_dealt_resisted"), 10);
+    assert_eq!(custom(&mut s, other, "minecraft:damage_resisted"), 10);
+}
+
+#[test]
 fn a_finishing_blow_by_something_else_credits_the_last_player() {
     let (mut s, ids, y) = world("assist-kill", 1);
     let pid = ids[0];

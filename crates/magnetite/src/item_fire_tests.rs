@@ -70,3 +70,28 @@ fn fire_lights_and_eats_a_dropped_item() {
     }
     assert!(s.game.entities.get(id).is_none(), "the fire ate it");
 }
+
+#[test]
+fn lava_hurts_a_dropped_item_where_plugins_hear_it() {
+    let (mut s, y) = world("item-lava");
+    let floor = y - 1;
+    for what in [
+        format!("fill 3 {floor} 3 5 {y} 5 stone"),
+        format!("setblock 4 {y} 4 lava"),
+    ] {
+        s.game.run_command(None, &what);
+    }
+    let id = drop_item(&mut s, "minecraft:stick", [4.5, f64::from(y) + 0.3, 4.5]);
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let log = heard.clone();
+    fake::answer(ev::MOB_DAMAGE, move |p| {
+        log.borrow_mut().push(WireReader::new(p).int());
+        Vec::new()
+    });
+    s.game.block_effects();
+    s.game.block_effects();
+    fake::forget();
+    assert_eq!(heard.borrow().as_slice(), [Some(id), Some(id)]);
+    s.tick();
+    assert!(s.game.entities.get(id).is_none(), "the lava ate it");
+}

@@ -249,7 +249,7 @@ fn take(e: &mut GameEntity, src: &DamageSource, parts: &HitParts, guard: Option<
         }
         crate::stats::damage(e, "minecraft:damage_blocked_by_shield", blocked);
     }
-    let resisted = (-parts.resistance) as f32;
+    let resisted = parts.resisted();
     if resisted > 0.0 {
         crate::stats::damage(e, "minecraft:damage_resisted", resisted);
     }
@@ -461,6 +461,7 @@ pub(crate) fn hurt_blocking(
     *blocked = stopped && (parts.blocked() > 0.0 || parts.base == 0.0);
     damage = parts.size();
     let full = math.last.is_none();
+    parts.tell_dealer(&src, 0.0, fx);
     let dealt = take(e, &src, &parts, guard.as_ref());
     let immunity = crate::plugin_player::max_no_damage(e);
     if let Some(st) = state(e) {

@@ -827,6 +827,15 @@ pub enum GameOp {
         /// Where the owner goes.
         to: Vec3,
     },
+    /// Something took part of the damage a player dealt.
+    DealtLess {
+        /// Player that hit.
+        by: i32,
+        /// Damage a resistance effect took.
+        resisted: f32,
+        /// Damage absorption hearts took.
+        absorbed: f32,
+    },
     /// An arrow of an entity hit another one.
     NoteVictim {
         /// Who shot.

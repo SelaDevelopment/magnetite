@@ -1,3 +1,6 @@
+use crate::DamageSource;
+use crate::entity::{Effect, GameOp};
+
 /// A share of a hit that a raised item takes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Share {
@@ -122,6 +125,26 @@ impl HitParts {
     /// Damage the absorption hearts took.
     pub fn absorbed(&self) -> f32 {
         (-self.absorption).max(0.0) as f32
+    }
+
+    /// Damage a resistance effect took.
+    pub fn resisted(&self) -> f32 {
+        (-self.resistance).max(0.0) as f32
+    }
+
+    /// Tells a player what took part of the damage it dealt.
+    pub fn tell_dealer(&self, src: &DamageSource, resisted: f32, fx: &mut Vec<Effect>) {
+        let absorbed = self.absorbed();
+        if src.by_player
+            && let Some(by) = src.attacker
+            && (resisted > 0.0 || absorbed > 0.0)
+        {
+            fx.push(Effect::Game(GameOp::DealtLess {
+                by,
+                resisted,
+                absorbed,
+            }));
+        }
     }
 }
 
