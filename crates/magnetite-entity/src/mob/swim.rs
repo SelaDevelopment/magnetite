@@ -404,8 +404,10 @@ impl<P> Entity<P> {
         let now = level.tick();
         let grudge = self.m().last_hurt_by;
         let grudge = grudge.filter(|(_, at)| now.saturating_sub(*at) < 400);
+        let inside = |n: &NearEntity| level.border_holds(&n.bbox());
         if let Some((id, _)) = grudge
             && level.in_water(id)
+            && level.entity(id).is_none_or(|n| inside(&n))
             && may_fight(self, level, id)
         {
             return Some(id);
@@ -414,7 +416,7 @@ impl<P> Entity<P> {
             return None;
         }
         let hated = |n: &NearEntity| in_entity_tag(n.kind, "minecraft:nautilus_hostiles");
-        self.around(level, |n| hated(n) && level.in_water(n.id))
+        self.around(level, |n| hated(n) && level.in_water(n.id) && inside(n))
             .into_iter()
             .find(|n| living(level, n.id).is_some_and(|t| sees(self, level, &t)))
             .map(|n| n.id)

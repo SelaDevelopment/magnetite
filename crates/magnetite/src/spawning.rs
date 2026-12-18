@@ -1060,7 +1060,7 @@ impl crate::game::Game {
             }
         }
         state.sea.store(self.sea_level(), Ordering::Relaxed);
-        let respawn = (dim == 0).then(|| self.spawn.map(|c| c.floor() as i32));
+        let respawn = (dim == 0).then(|| self.spawn_block());
         // Large crowds move too often to follow every step.
         let refresh = all.len() <= FOLLOWED || self.tick % 10 == 1;
         let changes = state.begin(&all, &counted, respawn, refresh);

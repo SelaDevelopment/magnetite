@@ -813,8 +813,7 @@ impl Game {
         if self.admin.capture.is_some() {
             s.name = "Rcon".into();
         }
-        let [x, y, z] = self.world.spawn;
-        s.pos = [f64::from(x), f64::from(y), f64::from(z)];
+        s.pos = self.common_spawn().1.map(f64::from);
         s
     }
 

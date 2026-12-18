@@ -1325,6 +1325,7 @@ impl Game {
         let r = &self.world.cmd.rules;
         // Every dimension has its own border.
         let border = &self.world.cmd.border;
+        let spawn = self.spawn_block();
         WorldInfo {
             rules: Some(BlockRules {
                 water_source_conversion: r.bool(rule::WATER_SOURCE_CONVERSION),
@@ -1356,7 +1357,7 @@ impl Game {
             random_tick_speed: r.int(rule::RANDOM_TICK_SPEED),
             sun_angle,
             spawn_protection: self.config.spawn_protection,
-            spawn_xz: [self.spawn[0].floor() as i32, self.spawn[2].floor() as i32],
+            spawn_xz: [spawn[0], spawn[2]],
             border_center: [border.center_x, border.center_z],
             border_size: border.size(),
             dim: self.dims.active,

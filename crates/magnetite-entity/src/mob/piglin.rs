@@ -5,7 +5,7 @@ use super::sulfur::item_in_tag;
 use super::targets::sees;
 use crate::entity::{Effect, Entity, Level};
 use crate::item_info::{self, item_name};
-use crate::math::Vec3;
+use crate::math::{Vec3, mth};
 use magnetite_nbt::Tag;
 use magnetite_protocol::Packet;
 use magnetite_protocol::types::ItemStack;
@@ -277,12 +277,13 @@ impl<P> Entity<P> {
     }
 
     /// Where an admiring piglin with a free offhand walks.
-    pub(super) fn admired_item(&self) -> Option<Vec3> {
+    pub(super) fn admired_item(&self, level: &impl Level) -> Option<Vec3> {
         if !self.admiring() || !self.free_for_gold() {
             return None;
         }
         let (at, _) = self.piglin()?.wanted?;
-        (at.distance_sqr(self.pos) < WALK * WALK).then_some(at)
+        let [x, z] = [at.x, at.z].map(mth::floor);
+        (at.distance_sqr(self.pos) < WALK * WALK && level.within_border(x, z)).then_some(at)
     }
 
     // Empties the offhand. Adults trade gold.

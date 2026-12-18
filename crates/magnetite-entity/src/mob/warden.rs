@@ -1020,6 +1020,12 @@ fn can_target(level: &impl Level, id: i32) -> Option<NearPlayer> {
     if level.kind_of(id).is_some_and(|k| !targetable_kind(k)) {
         return None;
     }
+    if level
+        .entity(id)
+        .is_some_and(|n| !level.border_holds(&n.bbox()))
+    {
+        return None;
+    }
     level
         .player(id)
         .or_else(|| level.living(id))

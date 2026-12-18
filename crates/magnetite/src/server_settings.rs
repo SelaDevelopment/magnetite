@@ -227,14 +227,7 @@ impl Game {
 
     /// Points compasses at the common respawn point.
     pub(crate) fn spawn_packet(&self) -> SetDefaultSpawnPosition {
-        let (dim, [x, y, z], [yaw, pitch]) = match &self.world.respawn {
-            Some(r) => (r.dim.as_str(), r.pos, r.rot),
-            None => (
-                crate::dimension::name(OVERWORLD),
-                self.world.spawn,
-                self.world.spawn_rot,
-            ),
-        };
+        let (dim, [x, y, z], [yaw, pitch]) = self.common_spawn();
         SetDefaultSpawnPosition {
             pos: GlobalPos {
                 dimension: dim.into(),

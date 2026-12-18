@@ -76,8 +76,9 @@ impl Game {
         if lists.ops.is_empty() || lists.level(uuid) > 0 {
             return false;
         }
-        let dx = (pos[0] - self.spawn[0].floor() as i32).abs();
-        let dz = (pos[2] - self.spawn[2].floor() as i32).abs();
+        let spawn = self.spawn_block();
+        let dx = (pos[0] - spawn[0]).abs();
+        let dz = (pos[2] - spawn[2]).abs();
         dx.max(dz) <= radius
     }
 

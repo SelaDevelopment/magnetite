@@ -125,7 +125,7 @@ fn it_walks_to_gold_in_sight_and_gives_up_after_a_while() {
     w.items.borrow_mut()[0].1.pos.x = 6.5;
     run(&mut p, &w, 20, &mut fx);
     assert!(p.admiring());
-    assert_eq!(p.admired_item(), Some(Vec3::new(6.5, 0.0, 0.5)));
+    assert_eq!(p.admired_item(&w), Some(Vec3::new(6.5, 0.0, 0.5)));
     w.items.borrow_mut().clear();
     run(&mut p, &w, 21, &mut fx);
     assert!(!p.admiring(), "somebody took it");

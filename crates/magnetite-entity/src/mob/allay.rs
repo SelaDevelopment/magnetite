@@ -5,7 +5,7 @@ use super::nav;
 use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearPlayer, TArg};
 use crate::item_info;
-use crate::math::Vec3;
+use crate::math::{Vec3, mth};
 use crate::mob::brain::center;
 use magnetite_data::entity_data::allay;
 use magnetite_nbt::{Compound, Tag};
@@ -329,7 +329,8 @@ impl<P> Entity<P> {
         let wish = self.allay().wish.and_then(|id| level.seen_item(id));
         let rests = self.allay().pickup_rest > 0;
         let wish = wish.filter(|_| !self.equipment(MAINHAND).is_empty());
-        if let Some(i) = wish.as_ref().filter(|_| !rests) {
+        let inside = |at: Vec3| level.within_border(mth::floor(at.x), mth::floor(at.z));
+        if let Some(i) = wish.as_ref().filter(|i| !rests && inside(i.pos)) {
             self.m().look.set_look_at(i.pos);
             nav::keep_to(self, level, i.pos, None, FETCH_SPEED);
             return;
