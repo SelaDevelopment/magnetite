@@ -18,8 +18,6 @@ const WALK: f64 = 0.35;
 const FLEE: f64 = 0.5;
 // Ticks a potion or milk takes.
 const DRINK_TICKS: i32 = 32;
-// Ticks the invisibility potion lasts.
-const INVISIBILITY_TICKS: i32 = 3600;
 // Shared flag bit of an invisible entity.
 const INVISIBLE: i8 = 0x20;
 // Living flag bit of an entity using an item.
@@ -259,20 +257,11 @@ impl<P> Entity<P> {
         self.drink_sound(milk, fx);
         if milk {
             self.clear_mob_effects_by(EffectCause::of(cause::MILK));
-        } else if let Some(id) = magnetite_data::registries::MOB_EFFECT.id("invisibility") {
-            let drink = EffectCause::of(cause::POTION_DRINK);
-            self.add_mob_effect_by(
-                crate::potion::EffectSpec {
-                    effect: id as i32,
-                    amplifier: 0,
-                    duration: INVISIBILITY_TICKS,
-                    ambient: false,
-                    visible: true,
-                    icon: true,
-                    hidden: None,
-                },
-                drink,
-            );
+        } else {
+            let held = self.equipment(super::equip::MAINHAND);
+            for spec in crate::potion::drunk_effects(&held) {
+                self.add_mob_effect_by(spec, EffectCause::of(cause::POTION_DRINK));
+            }
         }
         self.game_event(GameEvent::Drink, fx);
         let left = if milk { "bucket" } else { "glass_bottle" };

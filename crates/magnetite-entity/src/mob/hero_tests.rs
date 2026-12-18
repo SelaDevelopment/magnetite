@@ -492,6 +492,12 @@ fn tick_trader(e: &mut Entity<()>, town: &Town, n: usize, fx: &mut Vec<Effect>) 
 
 #[test]
 fn a_trader_drinks_invisibility_at_night_and_milk_by_day() {
+    crate::potion::set_potion_table(|name| {
+        let spec = crate::potion::EffectSpec::named("invisibility", 0, 3600);
+        spec.filter(|_| name == "invisibility")
+            .into_iter()
+            .collect()
+    });
     let town = Town::new();
     town.bright.set(false);
     let mut t = mob("minecraft:wandering_trader", 17);
