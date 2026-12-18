@@ -327,9 +327,7 @@ fn particles(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     };
     let b = e.bbox();
     let (w, h) = ((b.max.x - b.min.x) as f32, (b.max.y - b.min.y) as f32);
-    let moved = e
-        .player()
-        .map_or(e.vel, |s| s.survival.melee.known_movement);
+    let moved = crate::deeds::movement(e);
     let coord = |src: Option<&Value>, pos: f64, center: f64, span: f32, rng: &mut Rng| {
         let src = src.and_then(Value::as_object);
         let kind = src

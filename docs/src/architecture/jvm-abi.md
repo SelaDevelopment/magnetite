@@ -160,7 +160,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 44 | Particle | particle, position, counts | none |
 | 45 | Fake blocks | player, positions and states | none |
 | 46 | Connection | player, sub op | transferred flag, transfer, store or request cookie, poll answers, back to configuration |
-| 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity and scoreboard tags. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
+| 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity, the last movement and scoreboard tags. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
 | 48 | Player data | player, sub op | persistent data, recipe discovery, advancement progress |
 | 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes |
 | 50 | Command tree | player or minus one, labels or the finished list, plugin command nodes | none, the nodes join the client command tree |

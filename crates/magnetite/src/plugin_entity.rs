@@ -25,6 +25,7 @@ pub(crate) mod sub {
     pub const TAG_ADD: i32 = 10;
     pub const TAG_REMOVE: i32 = 11;
     pub const VELOCITY_GET: i32 = 12;
+    pub const MOVEMENT: i32 = 13;
 }
 
 /// Sub operations of the player data host call.
@@ -362,6 +363,13 @@ impl GameHost {
     ) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let op = r.int().ok_or(-1)?;
+        if op == sub::MOVEMENT {
+            let moved = world_access::entity(id, |_, e| crate::deeds::movement(e));
+            for v in moved.flatten().ok_or(-1)?.to_array() {
+                w.double(v);
+            }
+            return Ok(());
+        }
         if matches!(
             op,
             sub::EFFECTS | sub::ATTRIBUTE | sub::TAGS | sub::VELOCITY_GET
