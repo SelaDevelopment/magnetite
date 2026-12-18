@@ -17,7 +17,7 @@ fn state(name: &str) -> u32 {
 // Shears a mob like a dispenser.
 fn dispenser_shears(s: &mut TestServer, id: i32, shears: &ItemStack) {
     let e = s.game.entities.get(id).expect("mob");
-    let drops = crate::dispense_entity::shear_drops(e, &mut magnetite_entity::Rng::new(3));
+    let drops = crate::dispense_entity::shear_drops(e, shears, &mut magnetite_entity::Rng::new(3));
     s.game
         .dispense_on_entity(&crate::dispense_entity::EntityAct {
             id,

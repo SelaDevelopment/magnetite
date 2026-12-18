@@ -34,11 +34,8 @@ impl LootEnv for TradeEnv<'_> {
 
     fn context_condition(&mut self, kind: &str, c: &Value) -> Option<bool> {
         let ctx = LootContext {
-            killed_by_player: false,
             this: Some(self.merchant),
-            origin: None,
-            world: None,
-            slots: None,
+            ..Default::default()
         };
         loot::mob_env(&ctx, &Default::default(), None, self.rng).context_condition(kind, c)
     }

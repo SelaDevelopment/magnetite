@@ -1119,7 +1119,7 @@ fn dispensing(level: &mut dyn Level, table: &str, pos: Pos) -> Vec<(ItemStack, i
         .collect()
 }
 
-pub(super) fn roll(level: &mut dyn Level, table: &str) -> Vec<ItemStack> {
+fn roll(level: &mut dyn Level, table: &str) -> Vec<ItemStack> {
     let seed = level.next_int(i32::MAX) as u64;
     roll_loot(table, &LootContext::default(), &mut Rng::new(seed))
 }

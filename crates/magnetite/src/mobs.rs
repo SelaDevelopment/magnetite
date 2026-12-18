@@ -506,7 +506,7 @@ pub(crate) fn interact(
         }));
     } else if name == "armadillo" && (item == "brush" || e.armadillo_scared()) {
         // A brush takes a scute.
-        if item == "brush" && e.brush_off_scute(fx) {
+        if item == "brush" && e.brush_off_scute(&held, fx) {
             if !creative {
                 let mut s = held.clone();
                 let rng = &mut p.rng;
@@ -528,7 +528,7 @@ pub(crate) fn interact(
     } else if item == "shears" && crate::dispense_entity::ready_for_shearing(e) {
         // Sheep, mooshrooms, snow golems and bogged.
         let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
-        let drops = crate::dispense_entity::shear_drops(e, &mut rng);
+        let drops = crate::dispense_entity::shear_drops(e, &held, &mut rng);
         let Some(drops) = crate::life_events::shear((pid, hand), e, &held, drops) else {
             crate::player_events::resync_hands(p);
             return None;

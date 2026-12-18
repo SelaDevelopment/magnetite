@@ -387,3 +387,21 @@ fn every_vanilla_condition_kind_outside_block_tables_is_supported() {
     );
     assert_eq!(probe.len(), 3, "{probe:?}");
 }
+
+#[test]
+fn rolls_know_the_tool_behind_them() {
+    let rod = ItemStack::new(item("fishing_rod"), 1);
+    let want = serde_json::json!({"condition": "minecraft:match_tool",
+        "predicate": {"items": "minecraft:fishing_rod"}});
+    for (tool, fits) in [(Some(&rod), true), (None, false)] {
+        let ctx = LootContext {
+            tool,
+            ..Default::default()
+        };
+        let (extra, mut rng) = (LootExtra::default(), Rng::new(1));
+        assert_eq!(
+            test(&mut mob_env(&ctx, &extra, None, &mut rng), &want, 0),
+            fits
+        );
+    }
+}

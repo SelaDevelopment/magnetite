@@ -1,12 +1,13 @@
 // Vaults that show and give trial loot.
 
 use super::attached::default_entity;
-use super::trial::{detect, num, roll, uuid_list, uuid_tag};
+use super::trial::{detect, num, uuid_list, uuid_tag};
 use super::util::with_dir;
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
 use crate::level::{Level, Pos, center, flags};
 use crate::state;
-use magnetite_entity::{item_from_nbt, item_to_nbt};
+use magnetite_entity::loot::{LootExtra, roll_loot_with};
+use magnetite_entity::{LootContext, Rng, item_from_nbt, item_to_nbt};
 use magnetite_inventory::stack::{make, same_stack};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
@@ -31,6 +32,28 @@ const INACTIVE: &str = "inactive";
 const ACTIVE: &str = "active";
 const UNLOCKING: &str = "unlocking";
 const EJECTING: &str = "ejecting";
+
+// Rolls a table for nobody or for a player with a key.
+fn roll(
+    level: &mut dyn Level,
+    pos: Pos,
+    table: &str,
+    by: Option<(i32, &ItemStack)>,
+) -> Vec<ItemStack> {
+    let who = by.and_then(|(player, _)| level.loot_party(player));
+    let ctx = LootContext {
+        this: who.as_ref().map(|w| &w.entity),
+        origin: Some(center(pos)),
+        tool: by.map(|b| b.1),
+        ..Default::default()
+    };
+    let extra = LootExtra {
+        luck: who.as_ref().map_or(0.0, |w| w.luck),
+        ..Default::default()
+    };
+    let seed = level.next_int(i32::MAX) as u64;
+    roll_loot_with(table, &ctx, &extra, &mut Rng::new(seed))
+}
 
 /// Vaults give loot once per player for a trial key.
 pub struct Vault;
@@ -148,7 +171,7 @@ impl Data {
             self.display = ItemStack::empty();
             return;
         }
-        let mut loot = roll(level, &self.shown_table);
+        let mut loot = roll(level, pos, &self.shown_table, None);
         let next = if loot.is_empty() {
             ItemStack::empty()
         } else {
@@ -304,7 +327,7 @@ fn insert_key(level: &mut dyn Level, pos: Pos, ctx: &mut UseContext) {
         refuse(level, pos, "reject_rewarded_player");
         return;
     }
-    let loot = roll(level, &data.table);
+    let loot = roll(level, pos, &data.table, Some((player, &ctx.item)));
     let Some(loot) = crate::asks::dispense_loot(pos, Some(player), &data.table, loot) else {
         return;
     };

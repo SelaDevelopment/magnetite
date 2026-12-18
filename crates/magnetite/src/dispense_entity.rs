@@ -276,11 +276,17 @@ fn sound(e: &mut GameEntity, name: &str, source: i32, fx: &mut Vec<Effect>) {
 }
 
 // Rolls a shearing or interaction loot table of an entity.
-pub(crate) fn loot(e: &GameEntity, table: &str, rng: &mut Rng) -> Vec<ItemStack> {
+pub(crate) fn loot(
+    e: &GameEntity,
+    table: &str,
+    tool: Option<&ItemStack>,
+    rng: &mut Rng,
+) -> Vec<ItemStack> {
     let this = e.loot_entity();
     let ctx = LootContext {
         this: Some(&this),
         origin: Some(e.pos.to_array()),
+        tool,
         ..Default::default()
     };
     roll_loot(table, &ctx, rng)
@@ -330,15 +336,16 @@ pub(crate) fn drop_at(e: &mut GameEntity, stack: ItemStack, height: f64, fx: &mu
 }
 
 /// Rolls what shearing a ready mob gives.
-pub(crate) fn shear_drops(e: &GameEntity, rng: &mut Rng) -> Vec<ItemStack> {
+pub(crate) fn shear_drops(e: &GameEntity, shears: &ItemStack, rng: &mut Rng) -> Vec<ItemStack> {
+    let mut roll = |table: &str| loot(e, table, Some(shears), rng);
     match mob_name(e) {
         "sheep" => {
             let color = e.mob().map_or(0, |m| m.sheep_color) as usize & 15;
-            loot(e, &format!("shearing/sheep/{}", DYES[color]), rng)
+            roll(&format!("shearing/sheep/{}", DYES[color]))
         }
-        "snow_golem" => loot(e, "shearing/snow_golem", rng),
-        "bogged" => loot(e, "shearing/bogged", rng),
-        "mooshroom" => loot(e, crate::conversions::mooshroom_table(e), rng),
+        "snow_golem" => roll("shearing/snow_golem"),
+        "bogged" => roll("shearing/bogged"),
+        "mooshroom" => roll(crate::conversions::mooshroom_table(e)),
         "copper_golem" => vec![e.equipment(equip::SADDLE)],
         _ => Vec::new(),
     }
@@ -509,7 +516,7 @@ impl Game {
             EntityUse::Ignite => {}
             EntityUse::Brush => {
                 if mob_name(e) == "armadillo" {
-                    e.brush_off_scute(&mut fx);
+                    e.brush_off_scute(item, &mut fx);
                 }
             }
         }

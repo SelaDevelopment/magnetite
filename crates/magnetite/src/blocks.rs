@@ -490,7 +490,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
             return Some(Vec::new());
         }
         let mut rng = magnetite_entity::Rng::new(self.rng.next_long() as u64);
-        let drops = crate::dispense_entity::shear_drops(e, &mut rng);
+        let drops = crate::dispense_entity::shear_drops(e, tool, &mut rng);
         magnetite_block::asks::dispenser_shear(from, id, tool, drops)
     }
 

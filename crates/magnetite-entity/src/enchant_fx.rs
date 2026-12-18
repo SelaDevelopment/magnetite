@@ -144,12 +144,7 @@ impl LootEnv for Env<'_, '_> {
                 let want = c.get("active").and_then(Value::as_bool);
                 self.ctx.active.is_some() && self.ctx.active == want
             }
-            "match_tool" => self.ctx.tool.is_some_and(|t| {
-                c.get("predicate").is_none_or(|p| {
-                    let saved = crate::item_nbt::item_to_nbt(t);
-                    loot::item_predicate(p, Some(&saved))
-                })
-            }),
+            "match_tool" => self.ctx.tool.is_some_and(|t| loot::tool_matches(t, c)),
             "location_check" => {
                 let ctx = LootContext {
                     origin: self.ctx.origin,

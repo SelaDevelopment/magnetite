@@ -4,7 +4,7 @@ use crate::items::{blockentity, stack};
 use crate::level::{Level, Pos};
 use magnetite_data::files;
 use magnetite_entity::loot::{
-    KillerGear, LootEnv, roll_table_raw, roll_with_sequence, split_stacks,
+    KillerGear, LootEnv, roll_table_raw, roll_with_sequence, split_stacks, tool_matches,
 };
 use magnetite_entity::{Award, OrbReason, Rng, Vec3};
 use magnetite_nbt::{Compound, Tag};
@@ -265,7 +265,7 @@ impl LootEnv for Cx<'_, '_> {
 
     fn context_condition(&mut self, kind: &str, c: &Value) -> Option<bool> {
         Some(match kind {
-            "match_tool" => match_tool(self.params.tool, &c["predicate"]),
+            "match_tool" => tool_matches(self.params.tool.unwrap_or(&ItemStack::empty()), c),
             "match_block" => block_matches(self.state, c.get("blocks"), c.get("state")),
             "block_state_property" => {
                 block_matches(self.state, c.get("block"), c.get("properties"))
@@ -495,66 +495,6 @@ fn block_matches(state: u32, blocks: Option<&Value>, props: Option<&Value>) -> b
             _ => false,
         }
     })
-}
-
-// Item predicate with items, count and enchantment checks.
-fn match_tool(tool: Option<&ItemStack>, pred: &Value) -> bool {
-    let Some(tool) = tool.filter(|t| !t.is_empty()) else {
-        return pred.as_object().is_some_and(|o| o.is_empty());
-    };
-    if let Some(items) = pred.get("items")
-        && !stack::json_matches_item(items, tool.item)
-    {
-        return false;
-    }
-    if let Some(count) = pred.get("count") {
-        let min = count["min"].as_i64().or_else(|| count.as_i64());
-        let max = count["max"].as_i64().or_else(|| count.as_i64());
-        let c = tool.count as i64;
-        if min.is_some_and(|m| c < m) || max.is_some_and(|m| c > m) {
-            return false;
-        }
-    }
-    let Some(preds) = pred["predicates"].as_object() else {
-        return true;
-    };
-    for (key, want) in preds {
-        match key.as_str() {
-            "minecraft:enchantments" => {
-                for e in want.as_array().into_iter().flatten() {
-                    let level = enchant_in(tool, &e["enchantments"]);
-                    let min = e["levels"]["min"].as_i64().unwrap_or(1) as i32;
-                    let max = e["levels"]["max"].as_i64().map_or(i32::MAX, |m| m as i32);
-                    if level < min || level > max {
-                        return false;
-                    }
-                }
-            }
-            "minecraft:damage" => {
-                let d = stack::damage(tool) as i64;
-                let min = want["damage"]["min"].as_i64();
-                let max = want["damage"]["max"].as_i64();
-                if min.is_some_and(|m| d < m) || max.is_some_and(|m| d > m) {
-                    return false;
-                }
-            }
-            _ => {}
-        }
-    }
-    true
-}
-
-fn enchant_in(tool: &ItemStack, set: &Value) -> i32 {
-    match set {
-        Value::String(s) if !s.starts_with('#') => stack::enchant_level(tool, s),
-        Value::Array(a) => a
-            .iter()
-            .filter_map(Value::as_str)
-            .map(|s| stack::enchant_level(tool, s))
-            .max()
-            .unwrap_or(0),
-        _ => 0,
-    }
 }
 
 #[cfg(test)]

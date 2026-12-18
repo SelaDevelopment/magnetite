@@ -19,6 +19,8 @@ pub struct LootContext<'a> {
     pub origin: Option<[f64; 3]>,
     /// The world around the origin.
     pub world: Option<&'a dyn LootWorld>,
+    /// The item behind the roll such as a fishing rod.
+    pub tool: Option<&'a ItemStack>,
     /// Live slots of the entities of the roll.
     pub slots: Option<&'a dyn LootSlots>,
 }
@@ -1250,6 +1252,12 @@ impl LootEnv for MobEnv<'_, '_> {
         self.extra.luck
     }
 
+    fn tool_enchant(&self, ench: &str) -> Option<i32> {
+        self.ctx
+            .tool
+            .map(|t| crate::item_info::enchantment_level(t, ench))
+    }
+
     fn attacker_enchant(&self, ench: &str) -> i32 {
         match self.kill {
             Some(k) => k.attacker.as_ref().map_or(0, |a| a.enchant_level(ench)),
@@ -1278,6 +1286,7 @@ impl LootEnv for MobEnv<'_, '_> {
                 .is_some_and(|k| k.damage_matches(c.get("predicate"))),
             "location_check" => location_check(self.ctx, c),
             "environment_attribute_check" => attribute_check(self.ctx.world, c, self.ctx.origin),
+            "match_tool" => self.ctx.tool.is_some_and(|t| tool_matches(t, c)),
             _ => return None,
         })
     }
@@ -1378,6 +1387,14 @@ impl crate::slot_source::SlotStore for LootStore<'_> {
 }
 
 // A location check at the origin with its offsets.
+/// Tests a tool condition.
+pub fn tool_matches(tool: &ItemStack, c: &Value) -> bool {
+    c.get("predicate").is_none_or(|p| {
+        let saved = (!tool.is_empty()).then(|| crate::item_nbt::item_to_nbt(tool));
+        item_predicate(p, saved.as_ref())
+    })
+}
+
 pub(crate) fn location_check(ctx: &LootContext<'_>, c: &Value) -> bool {
     let Some(o) = ctx.origin else {
         return false;
