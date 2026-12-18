@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity, PlayerSim};
 use crate::host::{BlockWrite, GameHost, field};
 use crate::packets::PlayerCtx;
+use crate::world_access;
 use magnetite_command::GameMode;
 use magnetite_command::complete::{Found, Suggestion};
 use magnetite_command::server::changed;
@@ -289,7 +290,13 @@ impl crate::host::GameHost {
                 }
             }
             5 => {
-                w.int(i32::from(link.reconfigure()));
+                let gone = link.reconfigure(|| {
+                    // The player quits at once unless the game still works with them.
+                    if world_access::free() {
+                        world_access::game_mut(|g| g.quit_now(id));
+                    }
+                });
+                w.int(i32::from(gone));
             }
             _ => return Err(-1),
         }

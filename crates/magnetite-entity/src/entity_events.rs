@@ -630,13 +630,13 @@ impl EffectFacts {
 
 // The potion event of a running effect that goes. True when it may go.
 fn may_remove<P>(e: &Entity<P>, f: &EffectSpec, how: &str, why: EffectCause) -> bool {
-    potion_effect(Who::of(e), how, why, Some(&EffectFacts::of(f)), None, false).is_some()
+    potion_effect(Who::of(e), how, why, Some(&EffectFacts::of(f)), None, true).is_some()
 }
 
 /// Tells plugins that an effect goes together with all others. True when it may go.
 pub fn may_clear(who: Who<'_>, f: &EffectSpec, why: EffectCause) -> bool {
     let facts = EffectFacts::of(f);
-    potion_effect(who, action::CLEARED, why, Some(&facts), None, false).is_some()
+    potion_effect(who, action::CLEARED, why, Some(&facts), None, true).is_some()
 }
 
 impl<P> Entity<P> {

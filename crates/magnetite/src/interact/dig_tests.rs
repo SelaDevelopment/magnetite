@@ -3,8 +3,9 @@
 use super::{destroy, me, progress_in};
 use crate::menu_asks::tests::{beside, hold, run, server};
 use crate::plugin_events::fake;
+use crate::stats::Kind;
 use magnetite_block::state::default_of;
-use magnetite_inventory::stack::make;
+use magnetite_inventory::stack::{damage, make};
 use magnetite_jvm::events::BLOCK_BREAK;
 use magnetite_jvm::wire::WireReader;
 use magnetite_protocol::types::ItemStack;
@@ -61,5 +62,38 @@ fn swords_break_blocks_in_creative_mode_only_when_a_plugin_lets_them() {
                 assert_eq!(heard.get(), if listens { starts } else { -1 });
             });
         }
+    }
+}
+
+#[test]
+fn every_broken_block_counts_as_a_use_of_the_tool() {
+    let (mut s, id) = server("dig-used");
+    let at = beside(&mut s, id);
+    for (tool, block, wear) in [
+        ("diamond_pickaxe", "stone", 1),
+        ("diamond_pickaxe", "torch", 0),
+        ("shears", "short_grass", 1),
+        ("shears", "fire", 0),
+        ("stick", "stone", 0),
+    ] {
+        let stack = make(&format!("minecraft:{tool}"), 1);
+        let item = stack.item;
+        hold(&mut s, id, stack);
+        run(&mut s, id, &|| (), &|ctx| {
+            let uses = |ctx: &crate::packets::PlayerCtx<'_, '_, '_>| {
+                let stats = &ctx.player.player().expect("a player").stats;
+                stats.get(Kind::Used, item)
+            };
+            let before = uses(ctx);
+            let state = default_of(&format!("minecraft:{block}"));
+            let mut level = crate::interact::level_of(ctx);
+            magnetite_block::set_block(&mut level, at, state, magnetite_block::flags::ALL);
+            drop(level);
+            assert!(destroy(ctx, at), "{tool} {block}");
+            let counts = i32::from(tool != "stick");
+            assert_eq!(uses(ctx) - before, counts, "{tool} {block}");
+            let held = crate::interact::player::held(ctx.player, 0);
+            assert_eq!(damage(&held), wear, "{tool} {block}");
+        });
     }
 }

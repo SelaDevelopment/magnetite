@@ -203,7 +203,6 @@ public final class ServerHooks {
         }
         Suggestions given = new Suggestions(range, entries);
         AsyncPlayerSendSuggestionsEvent event = new AsyncPlayerSendSuggestionsEvent(player, given, typed);
-        event.setCancelled(given.isEmpty());
         Hooks.call(in, event);
         Suggestions chosen = event.getSuggestions();
         if (event.isCancelled() || chosen.equals(given)) {

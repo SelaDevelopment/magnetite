@@ -1338,7 +1338,10 @@ impl Game {
             c.inner_mut().entities.push(id);
         }
         crate::dispense_entity::resume_fuse(self, id);
-        self.tell_added(id);
+        // Plugins hear about a player once its view exists.
+        if self.entities.get(id).is_some_and(|e| !e.is_player()) {
+            self.tell_added(id);
+        }
         id
     }
 
@@ -1784,6 +1787,13 @@ impl Game {
         }
     }
 
+    /// Takes a player out of the game and keeps the world that is active.
+    pub(crate) fn quit_now(&mut self, id: i32) {
+        let dim = crate::world_access::active();
+        self.quit(id);
+        self.enter(dim);
+    }
+
     pub(crate) fn quit(&mut self, id: i32) {
         if let Some(e) = self.entities.get_mut(id) {
             crate::stats::custom(e, "minecraft:leave_game", 1);
@@ -1974,6 +1984,10 @@ impl Game {
                 self.spectate_teleport(id, u);
                 continue;
             }
+            if let Some(target) = cmd.strip_prefix("\u{1}spectate ") {
+                self.ask_camera(id, target);
+                continue;
+            }
             if let Some(line) = cmd.strip_prefix('\u{1}')
                 && (line == "gamerules" || line.starts_with("setrule "))
             {
@@ -2022,7 +2036,8 @@ impl Game {
             self.console_line(&line);
         }
         while let Some((id, txn, text)) = self.suggestions.pop() {
-            self.suggest(id, txn, &text);
+            let dim = self.dim_of(id);
+            self.with_dim(dim, |g| g.suggest(id, txn, &text));
         }
         self.console_completions();
         self.rcon_tick();

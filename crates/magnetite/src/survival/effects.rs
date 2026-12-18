@@ -198,7 +198,7 @@ fn may_remove(e: &GameEntity, id: i32, how: &str, why: EffectCause) -> bool {
     else {
         return true;
     };
-    potion_effect(Who::of(e), how, why, Some(&f), None, false).is_some()
+    potion_effect(Who::of(e), how, why, Some(&f), None, true).is_some()
 }
 
 // Heals or harms by an instant effect.

@@ -503,8 +503,8 @@ impl Link {
         }
     }
 
-    /// Takes the player out of the game and back to configuration. False when the player already leaves.
-    pub fn reconfigure(&self) -> bool {
+    /// Runs leave and sends the player back to configuration. False when the player already leaves.
+    pub fn reconfigure(&self, leave: impl FnOnce()) -> bool {
         if self.is_closed() || self.leaving.load(Ordering::Acquire) {
             return false;
         }
@@ -514,6 +514,7 @@ impl Link {
         if self.leaving.swap(true, Ordering::AcqRel) {
             return false;
         }
+        leave();
         let _ = self.out.send(Out::Leave(bytes));
         self.closed.store(true, Ordering::Relaxed);
         true

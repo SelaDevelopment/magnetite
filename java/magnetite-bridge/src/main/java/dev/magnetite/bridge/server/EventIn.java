@@ -102,7 +102,7 @@ final class EventIn {
         return stack == null ? ItemStack.empty() : stack;
     }
 
-    // An entity reference. Online players come from the registry.
+    // An entity reference. Players come from the registry.
     @Nullable Entity entity() {
         int id = in.i32();
         String type = in.text();
@@ -111,7 +111,7 @@ final class EventIn {
             return null;
         }
         if (type.equals("minecraft:player")) {
-            return player(id);
+            return id < 0 ? null : server.players().leaver(id);
         }
         return MagnetiteMob.ref(id, type, world, at);
     }

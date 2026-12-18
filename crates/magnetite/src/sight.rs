@@ -433,9 +433,8 @@ impl Game {
         };
         let mut viewers: Vec<i32> = self
             .views
-            .iter()
-            .filter(|(v, view)| **v != id && view.tracks(id))
-            .map(|(v, _)| *v)
+            .iter_mut()
+            .filter_map(|(v, view)| (*v != id && view.loses(id)).then_some(*v))
             .collect();
         viewers.sort_unstable();
         for &viewer in &viewers {
@@ -463,7 +462,7 @@ impl Game {
                 .extend(gone.map(|at| Seen::Chunk { at, loaded: false }));
         }
         if hooks::listening(ids::PLAYER_UNTRACK) {
-            let mut lost: Vec<i32> = v.tracked_entities().collect();
+            let mut lost: Vec<i32> = v.promised_entities().collect();
             lost.sort_unstable();
             v.seen.extend(lost.into_iter().map(Seen::Lost));
         }

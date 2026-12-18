@@ -389,7 +389,7 @@ impl ConnectionHook for Hook {
             self.host.meet(connection.caller.id);
             let mut w = payload(0);
             write_configuring(&mut w, connection);
-            self.bridge.event(ids::BEGIN_CONFIGURE, &w.finish());
+            self.host.ask_server(ids::BEGIN_CONFIGURE, w.finish());
         }
     }
 
@@ -445,7 +445,7 @@ impl ConnectionHook for Hook {
             self.host.meet(connection.caller.id);
             let mut w = payload(0);
             write_configuring(&mut w, connection);
-            self.host.ask_server(ids::RECONFIGURE, w.finish());
+            self.bridge.event(ids::RECONFIGURE, &w.finish());
         }
     }
 
