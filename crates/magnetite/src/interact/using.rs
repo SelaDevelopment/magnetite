@@ -15,7 +15,7 @@ use magnetite_entity::mob::crossbow;
 use magnetite_entity::projectile_hooks::{self as hooks, Loosed, Named};
 use magnetite_entity::{
     Effect, PLAYERS, Pickup, RECORDS, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info,
-    mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item,
+    mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
 };
 use magnetite_inventory::stack::same_stack;
 use magnetite_protocol::Decode;
@@ -734,17 +734,18 @@ fn throw(
     };
     let id = ctx.shared.entities.reserve_id();
     let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
-    let mut e = throw_item(
+    let dir = mth::throw_vector(m.yaw, m.pitch, offset);
+    let owner = Some(m.id);
+    let mut e = throw_item_along(
         id,
         what,
-        pos,
-        m.yaw,
-        m.pitch + offset,
-        power,
-        Some(m.id),
+        (pos, dir),
+        (power, 1.0),
+        owner,
         true,
         entity_rng(),
     );
+    crate::deeds::carry(ctx.player, &mut e);
     // The projectile carries one of the thrown stack with its components.
     magnetite_entity::set_thrown_item(&mut e, &item);
     // A cancelled launch keeps the item and makes no sound.
@@ -785,8 +786,9 @@ fn wind_charge(
 ) -> UseResult {
     let id = ctx.shared.entities.reserve_id();
     let feet = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
-    let e =
+    let mut e =
         magnetite_entity::throw_wind_charge(id, feet, m.eye[1], m.yaw, m.pitch, m.id, entity_rng());
+    crate::deeds::carry(ctx.player, &mut e);
     let Some((e, spent)) = crate::deeds::launch(e, ctx.id, &item) else {
         crate::player_events::resync_hands(ctx.player);
         return UseResult::Fail;
@@ -1116,6 +1118,7 @@ fn spawn_arrow(
             crit,
             entity_rng(),
         );
+        crate::deeds::carry(ctx.player, &mut e);
         if let Some(t) = e.thing_mut() {
             t.fire_from(weapon);
             if let Some(s) = shot {

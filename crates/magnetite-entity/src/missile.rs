@@ -109,7 +109,7 @@ impl Missile {
 }
 
 /// Velocity of a vanilla shoot.
-pub fn shoot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
+pub(crate) fn shoot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
     let d = dir.normalize();
     let spread = 0.0172275 * uncertainty as f64;
     Vec3::new(
@@ -183,12 +183,7 @@ pub fn throw_wind_charge(
     owner: i32,
     mut rng: Rng,
 ) -> Entity<Infallible> {
-    let r = mth::DEG_TO_RAD;
-    let dir = Vec3::new(
-        (-mth::sin((yaw * r) as f64) * mth::cos((pitch * r) as f64)) as f64,
-        (-mth::sin((pitch * r) as f64)) as f64,
-        (mth::cos((yaw * r) as f64) * mth::cos((pitch * r) as f64)) as f64,
-    );
+    let dir = mth::throw_vector(yaw, pitch, 0.0);
     let vel = shoot_velocity(&mut rng, dir, 1.5, 1.0);
     let pos = Vec3::new(feet.x, eye_y, feet.z);
     new_wind_charge(id, pos, vel, Some(owner), true, false, rng)
@@ -1764,5 +1759,27 @@ mod tests {
             fx.iter()
                 .any(|f| matches!(f, Effect::MobEffect(a) if a.target == 7))
         );
+    }
+
+    #[test]
+    fn a_raised_throw_only_turns_its_height() {
+        let flat = mth::view_vector(0.0, 45.0);
+        let raised = mth::throw_vector(0.0, 45.0, -20.0);
+        assert!((raised.z - flat.z).abs() < 1.0e-6);
+        assert!((raised.y + f64::from(mth::sin(25.0_f64.to_radians()))).abs() < 1.0e-4);
+    }
+
+    #[test]
+    fn a_shot_never_spreads_further_than_its_bound() {
+        let mut rng = Rng::new(7);
+        let ahead = Vec3::new(0.0, 0.0, 1.0);
+        for _ in 0..2000 {
+            let v = shoot_velocity(&mut rng, ahead, 2.0, 1.0) - ahead * 2.0;
+            let most = v
+                .to_array()
+                .into_iter()
+                .fold(0.0, |a: f64, b| a.max(b.abs()));
+            assert!(most <= 2.0 * 0.0172275, "{v:?}");
+        }
     }
 }

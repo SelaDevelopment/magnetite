@@ -208,7 +208,16 @@ fn blocks_react_to_potions_and_rockets() {
     let high = Vec3::new(0.5, 1.0, 0.5);
     let bottle = item("splash_potion");
     let seed = Rng::new(4);
-    let potion = throw_potion(5, bottle, false, high, 0.0, 90.0, None, false, seed);
+    let potion = throw_potion(
+        5,
+        bottle,
+        false,
+        high,
+        Vec3::new(0.0, -1.0, 0.0),
+        None,
+        false,
+        seed,
+    );
     let down = Some((Vec3::new(0.0, -1.0, 0.0), 1.6));
     let seed = Rng::new(4);
     let rocket = new_firework(

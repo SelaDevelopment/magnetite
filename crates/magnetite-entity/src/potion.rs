@@ -355,8 +355,7 @@ pub fn throw_potion(
     item: ItemStack,
     lingering: bool,
     pos: Vec3,
-    yaw: f32,
-    pitch: f32,
+    dir: Vec3,
     owner: Option<i32>,
     by_player: bool,
     mut rng: Rng,
@@ -366,8 +365,7 @@ pub fn throw_potion(
     } else {
         "minecraft:splash_potion"
     };
-    let dir = mth::view_vector(yaw, pitch);
-    let vel = crate::thing::shot_velocity(&mut rng, dir, 0.5, 1.0);
+    let vel = crate::missile::shoot_velocity(&mut rng, dir, 0.5, 1.0);
     let mut e = make(
         name,
         id,

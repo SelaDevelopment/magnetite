@@ -63,7 +63,7 @@ pub fn new_firework(
 ) -> Entity<Infallible> {
     let lifetime = 10 * (1 + flight(&item)) + rng.next_int(6) + rng.next_int(7);
     let vel = match shot {
-        Some((dir, power)) => crate::thing::shot_velocity(&mut rng, dir, power, 1.0),
+        Some((dir, power)) => crate::missile::shoot_velocity(&mut rng, dir, power, 1.0),
         None => Vec3::new(
             triangle(&mut rng, 0.0, 0.002_297),
             0.05,

@@ -3,7 +3,7 @@
 use super::interact::{consume_one, use_boat};
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
-use magnetite_entity::{Effect, Vec3, entity_rng, new_firework, sound_packet, throw_potion};
+use magnetite_entity::{Effect, Vec3, entity_rng, mth, new_firework, sound_packet, throw_potion};
 use magnetite_protocol::types::ItemStack;
 
 fn gliding(ctx: &PlayerCtx<'_, '_, '_>) -> bool {
@@ -33,17 +33,17 @@ pub(crate) fn use_in_air(
             let pos = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
             let mut one = item.clone();
             one.count = 1;
-            let e = throw_potion(
+            let mut e = throw_potion(
                 id,
                 one,
                 lingering,
                 pos,
-                yaw,
-                pitch - 20.0,
+                mth::throw_vector(yaw, pitch, -20.0),
                 Some(ctx.id),
                 true,
                 entity_rng(),
             );
+            crate::deeds::carry(ctx.player, &mut e);
             // A cancelled launch keeps the potion and makes no sound.
             let Some((e, used)) = crate::deeds::launch(e, ctx.id, item) else {
                 crate::player_events::resync_hands(ctx.player);
