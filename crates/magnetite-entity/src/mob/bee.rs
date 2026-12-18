@@ -6,7 +6,7 @@ use super::nav;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::potion::{EffectApply, EffectSpec};
-use magnetite_data::entity_data::{bee, entity};
+use magnetite_data::entity_data::bee;
 use magnetite_protocol::types::MetaValue;
 
 const ROLLS: i8 = 2;
@@ -284,11 +284,7 @@ impl<P> Entity<P> {
 
     /// Keeps a flying bee in the air.
     pub(super) fn float_bee(&mut self) {
-        if !self.no_gravity {
-            self.no_gravity = true;
-            let index = entity::DATA_NO_GRAVITY.index;
-            self.meta.set(index, MetaValue::Boolean(true));
-        }
+        self.weightless(true);
     }
 
     /// A bee comes out of its hive.

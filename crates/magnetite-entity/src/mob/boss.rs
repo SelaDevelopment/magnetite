@@ -135,7 +135,7 @@ impl WitherGoal {
     pub(crate) fn can_continue<P>(&self, e: &mut Entity<P>) -> bool {
         match self {
             Self::Wait => e.wither_charging(),
-            Self::Roam { .. } => e.m().x.fly_to.is_some(),
+            Self::Roam { .. } => !e.m().nav.is_done(),
         }
     }
 
@@ -321,8 +321,8 @@ impl<P> Entity<P> {
         self.boss().idle[side] = 0;
     }
 
-    /// Moves a wither for a tick. It hovers over the target of its middle head.
-    pub(crate) fn wither_travel(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+    /// Lifts a wither over the target of its middle head.
+    pub(super) fn wither_hover(&mut self, level: &impl Level) {
         let mut v = self.vel.multiply(1.0, 0.6, 1.0);
         let prey = self.head_target(0);
         if let Some(t) = prey.and_then(|id| level.player(id).or_else(|| level.living(id))) {
@@ -342,30 +342,6 @@ impl<P> Entity<P> {
         if v.horizontal_distance_sqr() > 0.05 {
             self.yaw = (v.z.atan2(v.x) * 57.2957763671875) as f32 - 90.0;
         }
-        // Its own way to a place adds only little.
-        let mut falls = true;
-        if let Some(to) = self.m().x.fly_to {
-            let d = to - self.pos;
-            if d.length() < 0.6 {
-                self.m().x.fly_to = None;
-            } else {
-                falls = false;
-                let push = if self.on_ground { 0.36 } else { 0.012 };
-                self.vel = self.vel + d * (push / d.length());
-            }
-        }
-        self.update_fluids(level);
-        let step = self.m().step_height;
-        let (moved, landed) = self.move_self(level, self.vel, step, true);
-        let landed = self.count_landing(landed, tick);
-        self.landing_events(level, landed, fx);
-        self.movement_events(level, moved.movement, fx);
-        let drag = if self.on_ground { 0.546 } else { 0.91 };
-        if falls {
-            self.vel.y -= self.gravity();
-        }
-        self.vel = self.vel.multiply(drag, 0.98, drag);
-        self.needs_sync = self.needs_sync || moved.movement.length_sqr() > 0.0025;
     }
 
     // Where a head of the wither sits.

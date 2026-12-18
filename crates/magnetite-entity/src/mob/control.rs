@@ -133,12 +133,33 @@ pub(crate) struct LookControl {
     pub y_max: f32,
     pub x_max: f32,
     pub cooldown: i32,
+    /// Most degrees of turn and tilt a tick of its type.
+    pub usual: (f32, f32),
 }
 
 impl LookControl {
+    /// The look control of a type of mob.
+    pub fn of(name: &str) -> Self {
+        let turn = match name {
+            "frog" => 35.0,
+            "breeze" => 25.0,
+            _ => 10.0,
+        };
+        let tilt = match name {
+            "axolotl" | "dolphin" => 1.0,
+            "slime" | "magma_cube" | "sulfur_cube" => 0.0,
+            "guardian" | "elder_guardian" | "shulker" => 180.0,
+            _ => 40.0,
+        };
+        Self {
+            usual: (turn, tilt),
+            ..Self::default()
+        }
+    }
+
     pub fn set_look_at(&mut self, pos: Vec3) {
-        // Mob head turn speed and max head pitch.
-        self.look_at_by(pos, 10.0, 40.0);
+        let (turn, tilt) = self.usual;
+        self.look_at_by(pos, turn, tilt);
     }
 
     /// Looks at a point with at most so many degrees of turn and tilt a tick.
@@ -151,36 +172,98 @@ impl LookControl {
 }
 
 pub(crate) fn look_tick<P>(e: &mut Entity<P>) {
-    let fox = e.kind.name == "minecraft:fox";
-    if fox && e.fox_flag(super::fox::SLEEPS) {
-        return;
+    let name = e.m().x.name;
+    let keeps_tilt = match name {
+        "phantom" => return,
+        "fox" if e.fox_flag(super::fox::SLEEPS) => return,
+        "bee" if e.angry_now() => return,
+        "dolphin" | "tadpole" | "nautilus" | "zombie_nautilus" => return look_afloat(e, 10.0),
+        "axolotl" => return look_afloat(e, 20.0),
+        "fox" => e.fox_aims(),
+        "bee" => e.bee_pollinates(),
+        "frog" => e.m().x.target.is_some(),
+        _ => false,
+    };
+    if name == "wolf" {
+        let tilt = if e.is_sitting() { 20.0 } else { 40.0 };
+        e.m().look.usual.1 = tilt;
     }
-    if !fox || !e.fox_aims() {
+    if !keeps_tilt {
         e.pitch = 0.0;
     }
     let lc = e.m().look.clone();
     if lc.cooldown > 0 {
         e.m().look.cooldown -= 1;
-        let xd = lc.wanted.x - e.pos.x;
-        let zd = lc.wanted.z - e.pos.z;
-        if zd.abs() > 9.999999747378752e-6 || xd.abs() > 9.999999747378752e-6 {
-            let y = (zd.atan2(xd) * 57.2957763671875) as f32 - 90.0;
-            e.head_yaw = mth::rotate_towards(e.head_yaw, y, lc.y_max);
+        let (turn, tilt) = aims(e, lc.wanted);
+        if let Some(turn) = turn {
+            e.head_yaw = mth::rotate_towards(e.head_yaw, turn, lc.y_max);
         }
-        let yd = lc.wanted.y - (e.pos.y + e.eye_height());
-        let sd = (xd * xd + zd * zd).sqrt();
-        if yd.abs() > 9.999999747378752e-6 || sd.abs() > 9.999999747378752e-6 {
-            let x = -(yd.atan2(sd) * 57.2957763671875) as f32;
-            e.pitch = mth::rotate_towards(e.pitch, x, lc.x_max);
+        if let Some(tilt) = tilt {
+            e.pitch = mth::rotate_towards(e.pitch, tilt, lc.x_max);
         }
     } else {
         e.head_yaw = mth::rotate_towards(e.head_yaw, e.body_yaw, 10.0);
     }
     if !e.m().nav.is_done() {
-        e.head_yaw = mth::rotate_if_necessary(e.head_yaw, e.body_yaw, 75.0);
+        let most = head_turn(e);
+        e.head_yaw = mth::rotate_if_necessary(e.head_yaw, e.body_yaw, most);
     }
     if e.kind.name == "minecraft:panda" && e.panda_sits() {
         e.pitch = 0.0;
+    }
+}
+
+// The turn and tilt that face a point.
+fn aims<P>(e: &Entity<P>, at: Vec3) -> (Option<f32>, Option<f32>) {
+    const TINY: f64 = 9.999999747378752e-6;
+    let way = at - e.pos - Vec3::new(0.0, e.eye_height(), 0.0);
+    let flat = (way.x * way.x + way.z * way.z).sqrt();
+    let turns = way.z.abs() > TINY || way.x.abs() > TINY;
+    let tilts = way.y.abs() > TINY || flat > TINY;
+    let turn = || (way.z.atan2(way.x) * 57.2957763671875) as f32 - 90.0;
+    let tilt = || -(way.y.atan2(flat) * 57.2957763671875) as f32;
+    (turns.then(turn), tilts.then(tilt))
+}
+
+// Swimmers turn their body after their head.
+fn look_afloat<P>(e: &mut Entity<P>, most: f32) {
+    let lc = e.m().look.clone();
+    if lc.cooldown > 0 {
+        e.m().look.cooldown -= 1;
+        let (turn, tilt) = aims(e, lc.wanted);
+        if let Some(turn) = turn {
+            e.head_yaw = mth::rotate_towards(e.head_yaw, turn + 20.0, lc.y_max);
+        }
+        if let Some(tilt) = tilt {
+            e.pitch = mth::rotate_towards(e.pitch, tilt + 10.0, lc.x_max);
+        }
+    } else {
+        if e.m().nav.is_done() {
+            e.pitch = mth::rotate_towards(e.pitch, 0.0, 5.0);
+        }
+        e.head_yaw = mth::rotate_towards(e.head_yaw, e.body_yaw, lc.y_max);
+    }
+    let off = mth::wrap_degrees(e.head_yaw - e.body_yaw);
+    if off < -most {
+        e.body_yaw -= 4.0;
+    } else if off > most {
+        e.body_yaw += 4.0;
+    }
+}
+
+/// How far a mob turns its head from its body.
+pub(super) fn head_turn<P>(e: &Entity<P>) -> f32 {
+    match e.mob().map_or("", |m| m.x.name) {
+        "armadillo" if e.armadillo_scared() => 0.0,
+        "armadillo" => 32.0,
+        "axolotl" | "dolphin" => 1.0,
+        "camel" | "camel_husk" | "breeze" => 30.0,
+        "frog" => 5.0,
+        "goat" => 15.0,
+        "sniffer" => 50.0,
+        "ravager" => 45.0,
+        "shulker" => 180.0,
+        _ => 75.0,
     }
 }
 
@@ -192,17 +275,15 @@ pub(crate) struct BodyRotation {
 }
 
 impl BodyRotation {
-    pub fn tick<P>(&mut self, e: &mut Entity<P>, moving: bool) {
-        let most = if e.kind.name == "minecraft:goat" {
-            15.0
-        } else {
-            75.0
-        };
+    /// Turns the body after the head unless it carries another mob.
+    pub fn tick<P>(&mut self, e: &mut Entity<P>, moving: bool, carries: bool) {
+        let most = head_turn(e);
         if moving {
             e.body_yaw = e.yaw;
             e.head_yaw = mth::rotate_if_necessary(e.head_yaw, e.body_yaw, most);
             self.last_stable_head = e.head_yaw;
             self.head_stable_time = 0;
+        } else if carries {
         } else if (e.head_yaw - self.last_stable_head).abs() > 15.0 {
             self.head_stable_time = 0;
             self.last_stable_head = e.head_yaw;

@@ -1,12 +1,18 @@
 // World side of the ender dragon and the wither.
 
 use crate::game::Game;
+use crate::survival::effects;
+use crate::vehicles::potions::apply_effect;
 use magnetite_block::items::stack::in_tag;
-use magnetite_entity::entity_events::{Who, listening_target, reason, target_who};
+use magnetite_entity::entity_events::{
+    EffectCause, Who, cause, listening_target, reason, target_who,
+};
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
 use magnetite_entity::mob::BossBar;
 use magnetite_entity::mob::feud::Call;
-use magnetite_entity::{Aabb, DamageSource, GameOp, Vec3, mth};
+use magnetite_entity::{
+    Aabb, DamageSource, Effect, EffectApply, EffectSpec, GameOp, Gone, Vec3, mth,
+};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
 use magnetite_text::Component;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -76,6 +82,15 @@ impl Game {
                 target,
                 state,
             } => self.sting(fish, target, state),
+            GameOp::Hiss { cat } => {
+                let mut fx = Vec::new();
+                if let Some(e) = self.entities.get_mut(cat) {
+                    e.hiss(&mut fx);
+                }
+                self.apply_effects(fx);
+            }
+            GameOp::AxolotlSaves { axolotl, prey } => self.axolotl_thanks(axolotl, prey),
+            GameOp::Tongue { frog, prey, bite } => self.frog_tongue(frog, prey, bite),
             GameOp::ElderCurse { mob } => self.elder_curse(mob),
             GameOp::Wololo { sheep } => self.wololo(sheep),
             GameOp::RaidLeader { mob } => self.raids.lead(mob),
@@ -162,6 +177,25 @@ impl Game {
             GameOp::Convert { mob, how } => self.convert_mob(mob, how),
             GameOp::Grief(g) => self.grief(g),
             GameOp::Herd(op) => self.herd(op),
+        }
+    }
+
+    // A frog pulls its prey closer or swallows it.
+    fn frog_tongue(&mut self, frog: i32, prey: i32, bite: Option<f32>) {
+        let Some(at) = self.ent(frog).map(|f| f.pos) else {
+            return;
+        };
+        let Some(t) = self.entities.get_mut(prey).filter(|t| t.is_alive()) else {
+            return;
+        };
+        let Some(damage) = bite else {
+            t.vel = (at - t.pos).normalize() * 0.75;
+            t.needs_sync = true;
+            return;
+        };
+        crate::combat::mob_melee(self, frog, prey, damage);
+        if self.ent(prey).is_some_and(|t| !t.is_alive()) {
+            self.apply_effects(vec![Effect::Remove(prey, Gone::Death)]);
         }
     }
 
@@ -614,3 +648,52 @@ fn sent_bar<'a>(
 ) -> Option<(Uuid, &'a crate::view::View)> {
     Some((sent.id?, views.get(&p)?))
 }
+
+impl Game {
+    // An axolotl helps the player that killed its prey.
+    fn axolotl_thanks(&mut self, axolotl: i32, prey: i32) {
+        let dead = self
+            .entities
+            .get(prey)
+            .filter(|e| e.mob().is_some_and(|m| m.is_dead_or_dying()));
+        let Some(player) = dead.and_then(|e| e.last_player_to_hit()) else {
+            return;
+        };
+        let Some(area) = self
+            .entities
+            .get(axolotl)
+            .map(|e| e.bbox().inflate(20.0, 20.0, 20.0))
+        else {
+            return;
+        };
+        let Some(p) = self
+            .entities
+            .get(player)
+            .filter(|p| area.intersects(&p.bbox()))
+        else {
+            return;
+        };
+        let left = effects::effect_of(p, "regeneration").map(|f| f.duration);
+        if left.is_none_or(|left| (0..=2399).contains(&left))
+            && let Some(spec) =
+                EffectSpec::named("regeneration", 0, (100 + left.unwrap_or(0)).min(2400))
+        {
+            let help = EffectApply {
+                target: player,
+                spec,
+                scale: 1.0,
+                source: Some(axolotl),
+                origin: Some(axolotl),
+                cause: cause::AXOLOTL,
+            };
+            apply_effect(self, help);
+        }
+        if let Some(p) = self.entities.get_mut(player) {
+            effects::remove_effect(p, "mining_fatigue", EffectCause::of(cause::AXOLOTL));
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "bosses_tests.rs"]
+mod tests;

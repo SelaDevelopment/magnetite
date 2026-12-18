@@ -523,9 +523,7 @@ fn pollinate<P>(v: &mut Visit, e: &mut Entity<P>, fx: &mut Vec<Effect>) {
 }
 
 fn hover_to<P>(e: &mut Entity<P>, to: Vec3) {
-    let m = e.m();
-    m.nav.set_speed(HOVER);
-    m.x.fly_to = Some(to);
+    e.m().move_ctl.set_wanted(to, HOVER);
 }
 
 // The next state of a crop that bees grow.

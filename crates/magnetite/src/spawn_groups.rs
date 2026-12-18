@@ -719,6 +719,8 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             }
             cx.rng.next_int(41);
         }
+        "nautilus" => mob.calm_nautilus(),
+        "phantom" => mob.set_phantom_anchor([p[0], p[1] + 5, p[2]]),
         "sheep" => {
             let color = sheep_color(cx.level, p, cx.rng);
             if let Some(m) = mob.mob_mut() {

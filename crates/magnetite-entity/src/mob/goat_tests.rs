@@ -2,9 +2,11 @@
 
 use super::*;
 use crate::entity::DamageSource;
+use crate::mob::leap::{CROUCH, LEAP_TRIES};
 use crate::mob::meadow_tests::{
     HOME, ME, Meadow, animal, events, herd_ops, live, near, set, sounds, until,
 };
+use crate::size::pose;
 
 const SHEEP: i32 = 30;
 
@@ -160,8 +162,8 @@ fn a_goat_leaps_onto_a_rock() {
     }
     let up = (0..8).any(|seed| {
         let mut e = animal("goat", HOME, seed);
-        let mut goal = Leap::default();
-        goal.start(&e);
+        let mut goal = Leap::goat();
+        goal.start(&mut e);
         let mut fx = Vec::new();
         for _ in 0..LEAP_TRIES {
             goal.tick(&mut e, &w, &mut fx);

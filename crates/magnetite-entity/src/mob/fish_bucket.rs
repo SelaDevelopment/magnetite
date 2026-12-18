@@ -1,11 +1,14 @@
 // Fish.
 
+use super::memories::remember;
 use crate::entity::Entity;
 use crate::item_info::patched;
 use magnetite_data::entity_data::{ageable_mob, axolotl, entity as base, tadpole, tropical_fish};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue, TypedComponent};
 
+/// How a bucket names the ticks before an axolotl hunts again.
+const HUNTING: &str = "HuntingCooldown";
 /// Flags a bucket keeps only while they are set.
 const FLAGS: [&str; 5] = ["NoAI", "Silent", "NoGravity", "Glowing", "Invulnerable"];
 
@@ -170,6 +173,9 @@ pub fn fish_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
             data.insert("Age".into(), Tag::Int(m.x.age));
             let locked = flag(e, ageable_mob::AGE_LOCKED.index);
             data.insert("AgeLocked".into(), Tag::Byte(i8::from(locked)));
+            if m.x.hunt_rest > 0 {
+                data.insert(HUNTING.into(), Tag::Long(m.x.hunt_rest.into()));
+            }
         }
         "tadpole" => {
             // A tadpole counts its own age toward a frog.
@@ -255,6 +261,15 @@ pub fn fish_bucket_spawn_data(
     }
     match name {
         "axolotl" => {
+            if let Some(left) = data.get(HUNTING).and_then(Tag::as_i64) {
+                let memory = Compound::from_iter([
+                    ("value".into(), Tag::Byte(1)),
+                    ("ttl".into(), Tag::Long(left)),
+                ]);
+                let name = "minecraft:has_hunting_cooldown";
+                let all = Compound::from_iter([(name.into(), Tag::Compound(memory))]);
+                remember(&mut out, all);
+            }
             let age = data.get("Age").and_then(Tag::as_i64).unwrap_or(0);
             out.insert("Age".into(), Tag::Int(age as i32));
             let locked = is_true(data.get("AgeLocked"));

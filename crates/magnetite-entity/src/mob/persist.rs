@@ -74,9 +74,7 @@ impl<P> Entity<P> {
         if m.x.name == "frog" {
             self.save_frog(tag);
         }
-        if m.x.name == "goat" {
-            self.save_memories(&super::memories::GOAT_TIMERS, tag);
-        }
+        self.save_memories(super::memories::timers(m.x.name), tag);
         self.save_feud(tag);
         if m.x.name == "sulfur_cube" {
             self.save_sulfur(tag);
@@ -116,9 +114,7 @@ impl<P> Entity<P> {
         if name == "frog" {
             self.load_frog(tag);
         }
-        if name == "goat" {
-            self.load_memories(&super::memories::GOAT_TIMERS, tag);
-        }
+        self.load_memories(super::memories::timers(name), tag);
         self.load_feud(tag);
         if name == "wandering_trader" {
             let delay = tag.get("DespawnDelay").and_then(Tag::as_i64).unwrap_or(0) as i32;

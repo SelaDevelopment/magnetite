@@ -1,7 +1,7 @@
 // How mobs follow their paths.
 
-use super::air_nav;
 use super::path::{self, Path, PathKind, Walker};
+use super::random_pos::{self, Ground};
 use crate::entity::{Entity, Level, NearPlayer};
 use crate::math::{Aabb, Vec3, mth};
 use crate::physics::BlockView;
@@ -35,6 +35,9 @@ pub(crate) struct Navigation {
     // Blocks around the path changed at a time it could not plan again.
     replan: bool,
     last_plan: u64,
+    // Block it keeps going to and the tick it may plan to one again.
+    aim: Option<[i32; 3]>,
+    rest: u64,
     // Block a climber heads for once its path is over.
     climb_to: Option<[i32; 3]>,
     /// Paths may lead through closed doors.
@@ -75,6 +78,8 @@ impl Navigation {
             failed: (0, 0),
             replan: false,
             last_plan: 0,
+            aim: None,
+            rest: 0,
             climb_to: None,
             opens_doors: facts.opens_doors,
             passes_doors: facts.passes_doors,
@@ -85,11 +90,6 @@ impl Navigation {
             shuns_sun: false,
             news: false,
         }
-    }
-
-    /// Speed on the path.
-    pub fn speed(&self) -> f64 {
-        self.speed
     }
 
     /// Changes the speed on the path.
@@ -506,6 +506,49 @@ pub(crate) fn head_for<P>(
     false
 }
 
+/// Keeps going to a place and plans again once that moved. False while no way leads there.
+pub(crate) fn keep_to<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    to: Vec3,
+    of: Option<i32>,
+    speed: f64,
+) -> bool {
+    let (at, now) = (block_at(to), level.tick());
+    let nav = &mut e.m().nav;
+    let gap = |t: [i32; 3]| (0..3).map(|i| (t[i] - at[i]).pow(2)).sum::<i32>();
+    if !nav.is_done() && nav.aim.is_some_and(|t| gap(t) <= 4) {
+        nav.speed = speed;
+        return nav.path.reached && nav.path.target == at;
+    }
+    if now < nav.rest {
+        return false;
+    }
+    nav.aim = Some(at);
+    if let Some(path) = plan_for(e, level, at, of, 0) {
+        let there = path.reached;
+        follow_path(e, level, path, speed);
+        return there;
+    }
+    // A step in the right direction when no way leads there.
+    let way = to - e.pos;
+    let step = random_pos::pick(
+        e,
+        level,
+        Ground::Solid,
+        |r| random_pos::direction_within(r, (0.0, 10.0), 7, way, random_pos::HALF_PI),
+        |_| 0.0,
+    );
+    let goes = step.is_some_and(|p| {
+        let path = plan_for(e, level, block_at(p), None, 0);
+        path.is_some_and(|p| follow_path(e, level, p, speed))
+    });
+    if !goes {
+        e.m().nav.rest = now + e.rng.next_int(40) as u64;
+    }
+    false
+}
+
 fn block_at(p: Vec3) -> [i32; 3] {
     [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)]
 }
@@ -577,9 +620,6 @@ pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
         climb_on(e);
         return;
     }
-    if e.m().x.steers() {
-        return air_nav::follow(e);
-    }
     let flies = path::style_of(e) == PathStyle::Fly;
     if may_plan(e) {
         follow(e, level);
@@ -600,10 +640,6 @@ pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
         return;
     };
     let mut to = at_node(e, n);
-    if flies {
-        e.m().x.fly_to = Some(to);
-        return;
-    }
     if matches!(path::style_of(e), PathStyle::Ground | PathStyle::Climb) {
         let at = block_at(to);
         if !blocks::is_air_state(level.block(at[0], at[1] - 1, at[2])) {

@@ -40,6 +40,12 @@ pub enum Behaviour {
         /// Block it flies to.
         target: Option<[i32; 3]>,
     },
+    /// Flight of a phantom.
+    Phantom(super::sky::Glide),
+    /// How a blaze keeps above its target.
+    Blaze(super::sky::Hover),
+    /// Prey a frog cannot reach.
+    Frog(super::frog_acts::Lost),
 }
 
 impl Behaviour {
@@ -56,6 +62,9 @@ impl Behaviour {
             "pufferfish" => Behaviour::PufferFish(Default::default()),
             "guardian" | "elder_guardian" => Behaviour::Guardian(Default::default()),
             "bat" => Behaviour::Bat { target: None },
+            "phantom" => Behaviour::Phantom(Default::default()),
+            "blaze" => Behaviour::Blaze(Default::default()),
+            "frog" => Behaviour::Frog(Default::default()),
             "copper_golem" => {
                 Behaviour::CopperGolem(Box::new(super::copper_golem::GolemState::new(rng)))
             }
@@ -168,6 +177,7 @@ impl<P> Entity<P> {
             let heat = DamageSource::plain("minecraft:on_fire").with_cause(hit_cause::MELTING);
             self.hurt(&heat, 1.0, level.tick(), fx);
         }
+        self.tick_vex_life(level.tick(), fx);
         match self.behaviour_ref() {
             Some(Behaviour::Wolf(_)) => {
                 self.wolf_start_shake(fx);
@@ -190,7 +200,10 @@ impl<P> Entity<P> {
                 Behaviour::Drowned { .. }
                 | Behaviour::PufferFish(_)
                 | Behaviour::Guardian(_)
-                | Behaviour::Bat { .. },
+                | Behaviour::Bat { .. }
+                | Behaviour::Phantom(_)
+                | Behaviour::Blaze(_)
+                | Behaviour::Frog(_),
             )
             | None => {}
         }

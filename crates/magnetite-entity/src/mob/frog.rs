@@ -146,8 +146,7 @@ impl<P> Entity<P> {
             c
         };
         let memory = wrap("value", Compound::new());
-        let brain = wrap("memories", wrap(MEMORY, memory));
-        tag.insert("Brain".into(), Tag::Compound(brain));
+        super::memories::remember(tag, wrap(MEMORY, memory));
     }
 
     /// Reads what save_frog wrote.

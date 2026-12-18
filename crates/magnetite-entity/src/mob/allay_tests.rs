@@ -1,6 +1,7 @@
 // Unit tests of allays and the items they bring.
 
 use super::*;
+use crate::gameevent::containing;
 use crate::mob::pickup::tests::{Floor, PLAYER, PLAYER_UUID, dropped, item, mob};
 use crate::nbt::{entity_from_tag, entity_to_nbt};
 use std::convert::Infallible;
@@ -94,12 +95,12 @@ fn it_flies_to_items_it_wants_and_back_to_its_player() {
     level.player.set(Some(far));
     e.age = 20;
     e.allay_ai(&level, &mut Vec::new());
-    assert!(e.m().x.fly_to.is_some_and(|t| t.x > 15.0), "to the player");
+    let goal = |e: &Entity<Infallible>| e.mob().and_then(|m| m.nav.wanted());
+    assert!(goal(&e).is_some_and(|t| t[0] > 15), "to the player");
     let cookie = e.pos + Vec3::new(-6.0, 0.5, 0.0);
     level.lay(50, many("cookie", 1), cookie);
     e.allay_ai(&level, &mut Vec::new());
-    assert_eq!(e.m().x.fly_to, Some(cookie));
-    assert_eq!(e.m().x.fly_speed, FETCH_SPEED);
+    assert_eq!(goal(&e), Some(containing(cookie.to_array())));
 }
 
 #[test]

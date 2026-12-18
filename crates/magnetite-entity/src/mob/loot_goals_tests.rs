@@ -67,7 +67,7 @@ fn a_dolphin_plays_with_items_in_the_water() {
     w.items.borrow_mut()[0].1.in_water = true;
     assert!(g.can_use(&mut d, &w));
     g.start(&mut d, &w, &mut fx);
-    assert_eq!(d.m().x.fly_to, Some(Vec3::new(3.5, 0.0, 0.5)));
+    assert_eq!(d.m().nav.wanted(), Some([3, 0, 0]));
     d.set_equipment(MAINHAND, item("cod"));
     let mut play = LootGoal::DolphinPlay;
     assert!(play.can_use(&mut d, &w));

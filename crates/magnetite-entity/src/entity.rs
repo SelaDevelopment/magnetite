@@ -1028,6 +1028,27 @@ pub enum GameOp {
         /// How blown up it is.
         state: i32,
     },
+    /// An axolotl thanks the player that killed its prey.
+    AxolotlSaves {
+        /// Axolotl id.
+        axolotl: i32,
+        /// Prey id.
+        prey: i32,
+    },
+    /// A frog pulls its prey closer or swallows it.
+    Tongue {
+        /// Frog id.
+        frog: i32,
+        /// Prey id.
+        prey: i32,
+        /// Damage of the bite when it swallows.
+        bite: Option<f32>,
+    },
+    /// A cat hisses at a phantom.
+    Hiss {
+        /// Cat id.
+        cat: i32,
+    },
     /// An elder guardian curses the players around it.
     ElderCurse {
         /// Elder guardian id.

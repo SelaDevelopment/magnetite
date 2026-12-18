@@ -2,6 +2,7 @@
 
 use crate::entity::{Effect, Entity, GameOp, spawned};
 use crate::math::{Rng, Vec3};
+use crate::mob::meadow_tests::{HOME, Meadow, animal, live};
 use crate::mob::new_mob;
 use crate::nbt::{entity_from_nbt, entity_to_nbt};
 use crate::physics::tests::TestWorld;
@@ -63,12 +64,17 @@ fn plugins_may_stop_the_spawn() {
 
 #[test]
 fn it_walks_to_water() {
-    let w = pond(6);
-    let mut e = frog();
+    let mut w = Meadow {
+        player_at: Some(9.0),
+        ..Meadow::default()
+    };
+    w.put([6, -1, 0], "water");
+    let mut e = animal("frog", HOME, 5);
     e.set_pregnant(true);
-    let mut fx = Vec::new();
-    for _ in 0..600 {
-        e.tick_mob(&w, &mut fx);
+    let mut fx = live(&mut e, &w, 300);
+    assert!(e.pos.x > 3.5, "comes close, {:?}", e.pos);
+    for _ in 0..4000 {
+        fx.extend(live(&mut e, &w, 1));
         if !e.pregnant() {
             break;
         }

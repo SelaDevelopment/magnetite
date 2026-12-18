@@ -76,11 +76,15 @@ A fresh flat world chunk is lit once per layout. Later chunks copy that light wh
 - Turtles swim home through water to lay, and drop a scute when they grow up.
 - The mob_drops rule gates armadillo shedding, the turtle scute and breeding experience.
 - Mobs save only permanent attribute modifiers, like vanilla.
-- Mob loot sees the killer, so fire aspect cooks, skeletons make creepers drop discs and frogs make slimes drop slime balls.
+- Mob loot sees the killer, so fire aspect cooks, skeletons make creepers drop discs, frogs make slimes drop slime balls and magma cubes drop the froglight of the frog's variant.
 - Block loot sees the entity that broke the block, be it a player, a mob, a projectile or a blast. Snow and chorus flowers drop nothing without one, and a blast thins its drops through the tables themselves.
 - Players show the armor in their body slot and their saddle to others and drop both when they die.
 - Zombies of every kind trample turtle eggs when mob griefing is on, and hunt villagers, wandering traders, iron golems and baby turtles on land. A drowned goes for a player on land only at night. A hurt zombie calls the others of its kind, never zombified piglins.
 - Drowned head for water by day. At night they swim up to the surface and walk ashore, and they swim freely toward prey in the water.
+- Fish, squid, dolphins, axolotls, nautiluses, bees, parrots, allays, ghasts, blazes, vexes and phantoms steer and glide with their own speeds in water and air, and look for a way around blocks.
+- Axolotls play dead when they are badly hurt, rest for two minutes after a hunt and help the player that killed their prey. The bucket keeps that rest.
+- Phantoms circle above their target, swoop down and stay away from cats.
+- Frogs pull small slimes and magma cubes in with their tongue, leap to lily pads and dripleaves, croak, and look for land when they swim.
 - Zombies, husks, zombie villagers and zombified piglins charge with a spear they hold, run off and come again. The faster they close in, the harder the hit.
 - Zombies walk from one claimed point of a village to the next at night. Some spawn able to break wooden doors, which takes 12 seconds and works only on hard.
 - Leather boots and the powder snow walkable mobs walk on powder snow, scaffolding holds what stands on top until it sneaks, and striders stand on still lava.

@@ -404,9 +404,8 @@ fn the_home_is_saved_and_strolls_stay_inside_it() {
     for t in 1..=400 {
         w.now.set(t);
         n.tick_mob(&w, &mut fx);
-        if let Some(p) = n.mob().and_then(|m| m.x.fly_to) {
-            let b = crate::gameevent::containing(p.to_array());
-            assert!(n.nautilus_within_home(b), "stroll to {p:?}");
+        if let Some(p) = n.mob().and_then(|m| m.nav.wanted()) {
+            assert!(n.nautilus_within_home(p), "stroll to {p:?}");
             picked += 1;
         }
     }

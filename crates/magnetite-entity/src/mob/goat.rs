@@ -1,8 +1,8 @@
 // How goats ram and leap.
 
-use super::breeze::jump_for_angle;
 use super::control::in_block_tag;
 use super::goals::{chosen, halt};
+use super::leap::Leap;
 use super::path::Path;
 use super::random_pos::bottom_center;
 use super::state::MobState;
@@ -15,9 +15,7 @@ use crate::item_fn::members_into;
 use crate::item_nbt::item_from_nbt;
 use crate::math::Vec3;
 use crate::mob::herd::HerdOp;
-use crate::size::pose;
 use crate::{GameOp, entity};
-use magnetite_data::blocks;
 use magnetite_data::entity_data::goat;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -25,8 +23,6 @@ use serde_json::Value;
 
 /// Ticks between two rams of a goat and of one that screams.
 const RAM_PAUSE: [(i32, i32); 2] = [(600, 6000), (100, 300)];
-/// Ticks between two leaps.
-const LEAP_PAUSE: (i32, i32) = (600, 1200);
 /// Blocks between a goat and its prey before it charges.
 const RUN_UP: (i32, i32) = (4, 7);
 /// Ticks a goat lowers its head before it charges.
@@ -39,22 +35,6 @@ const CHARGE_TIME: u32 = 200;
 const CHARGE_SPEED: f64 = 3.0;
 /// How far a goat sees its prey.
 const SIGHT: f64 = 16.0;
-/// Blocks a leap goes at most.
-const LEAP_REACH: i32 = 5;
-/// Ticks a goat crouches before it leaps.
-const CROUCH: u32 = 40;
-/// Ticks a goat flies at most.
-const AIR_TIME: u32 = 100;
-/// Ticks a goat looks for a place to leap to.
-const LEAP_TRIES: i32 = 20;
-/// Paths a goat checks in one tick.
-const MOST_PATHS: i32 = 12;
-// Places it walks to within this many blocks need no leap.
-const SHORT_WAY: f32 = 8.0;
-/// Strength of a leap for each jump strength.
-const LEAP_POWER: f64 = 3.5714288;
-/// Angles of a leap in degrees.
-const ANGLES: [i32; 4] = [65, 70, 75, 80];
 
 /// Goals only goats have.
 #[derive(Debug, Clone)]
@@ -96,27 +76,17 @@ pub(crate) struct Ram {
     asked: Option<i32>,
 }
 
-/// A goat that gets ready to leap.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Leap {
-    // Age from which it leaps again.
-    ready: Option<u32>,
-    from: Vec3,
-    spots: Vec<([i32; 3], i32)>,
-    tries: i32,
-    // Speed of the leap and the place it goes to.
-    jump: Option<(Vec3, Vec3)>,
-    since: u32,
-    aloft: bool,
-}
-
 impl GoatGoal {
     pub(super) fn ram() -> Self {
         GoatGoal::Ram(Ram::default())
     }
 
     pub(super) fn leap() -> Self {
-        GoatGoal::Leap(Leap::default())
+        GoatGoal::Leap(Leap::goat())
+    }
+
+    pub(super) fn frog_leap() -> Self {
+        GoatGoal::Leap(Leap::frog())
     }
 
     /// The Paper VanillaGoal key name of the goal.
@@ -140,7 +110,7 @@ impl GoatGoal {
         matches!(self, GoatGoal::Leap(l) if l.aloft)
     }
 
-    /// Ticks before the goat does this again.
+    /// Ticks before it does this again.
     pub(super) fn pause(&self, what: Pause, age: u32) -> Option<i32> {
         let ready = match (self, what) {
             (GoatGoal::Ram(r), Pause::Ram) => r.ready,
@@ -150,7 +120,7 @@ impl GoatGoal {
         Some(ready.map_or(0, |at| at.saturating_sub(age) as i32))
     }
 
-    /// Sets the ticks before the goat does this again.
+    /// Sets the ticks before it does this again.
     pub(super) fn set_pause(&mut self, what: Pause, age: u32, ticks: i32) {
         let at = Some(age.saturating_add(ticks.max(0) as u32));
         match (self, what) {
@@ -201,14 +171,7 @@ impl GoatGoal {
                 let runs = r.prey.is_some() && alive && e.age.saturating_sub(r.since) <= limit;
                 r.asked.is_some() || runs
             }
-            GoatGoal::Leap(l) => {
-                let ready = l.tries > 0 && (l.jump.is_some() || !l.spots.is_empty());
-                if l.aloft {
-                    !e.on_ground && e.age.saturating_sub(l.since) <= CROUCH + AIR_TIME
-                } else {
-                    ready && e.pos == l.from && !e.in_water
-                }
-            }
+            GoatGoal::Leap(l) => l.can_continue(e),
         }
     }
 
@@ -469,143 +432,6 @@ fn hits_hard_block<P>(e: &Entity<P>, level: &impl Level) -> bool {
     })
 }
 
-impl Leap {
-    fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
-        let pause = e.rng.int_between(LEAP_PAUSE.0, LEAP_PAUSE.1) as u32;
-        let ready = *self.ready.get_or_insert(e.age + pause);
-        if e.age < ready || !e.m().nav.is_done() {
-            return false;
-        }
-        let p = e.block_pos();
-        let here = blocks::block_of_state(level.block(p[0], p[1], p[2]));
-        let sticky = here.is_some_and(|b| b.name == "minecraft:honey_block");
-        if !e.on_ground || e.in_water || e.in_lava || sticky {
-            self.ready = Some(e.age + pause / 2);
-            return false;
-        }
-        true
-    }
-
-    fn start<P>(&mut self, e: &Entity<P>) {
-        const R: i32 = LEAP_REACH;
-        self.from = e.pos;
-        self.tries = LEAP_TRIES;
-        self.jump = None;
-        self.aloft = false;
-        let here = e.block_pos();
-        let around =
-            (-R..=R).flat_map(|z| (-R..=R).flat_map(move |y| (-R..=R).map(move |x| [x, y, z])));
-        self.spots = around
-            .filter(|d| d[0] != 0 || d[2] != 0)
-            .map(|d| {
-                let weight = d.iter().map(|v| v * v).sum();
-                ([here[0] + d[0], here[1] + d[1], here[2] + d[2]], weight)
-            })
-            .collect();
-    }
-
-    fn stop<P>(&mut self, e: &mut Entity<P>, fx: &mut Vec<Effect>) {
-        let pause = e.rng.int_between(LEAP_PAUSE.0, LEAP_PAUSE.1) as u32;
-        self.ready = Some(e.age + if self.aloft { pause } else { pause / 2 });
-        self.spots.clear();
-        self.jump = None;
-        if std::mem::take(&mut self.aloft) {
-            if e.on_ground {
-                e.vel = e
-                    .vel
-                    .multiply(0.10000000149011612, 1.0, 0.10000000149011612);
-                e.play_sound("minecraft:entity.goat.step", 2.0, 1.0, fx);
-            }
-            e.m().x.leaps = false;
-            e.take_pose(pose::STANDING);
-        }
-    }
-
-    fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
-        if self.aloft {
-            return;
-        }
-        let Some((speed, to)) = self.jump else {
-            self.tries -= 1;
-            self.jump = self.pick(e, level);
-            self.since = e.age;
-            return;
-        };
-        e.m().look.look_at_by(to, 45.0, 90.0);
-        if e.age - self.since < CROUCH {
-            return;
-        }
-        e.yaw = e.body_yaw;
-        let boost = 0.1 * f64::from(e.mob_effect_level("jump_boost"));
-        let length = speed.length();
-        e.vel = speed * ((length + boost) / length);
-        e.needs_sync = true;
-        e.m().x.leaps = true;
-        self.aloft = true;
-        e.take_pose(pose::LONG_JUMPING);
-        e.play_sound(e.goat_sound(LEAP), 1.0, 1.0, fx);
-    }
-
-    // Draws places until the goat can leap to one but not walk there.
-    fn pick<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> Option<(Vec3, Vec3)> {
-        let mut paths = 0;
-        while paths < MOST_PATHS {
-            let total: i32 = self.spots.iter().map(|s| s.1).sum();
-            if total <= 0 {
-                break;
-            }
-            let mut left = e.rng.next_int(total);
-            let drawn = self.spots.iter().position(|s| {
-                left -= s.1;
-                left < 0
-            })?;
-            let (p, _) = self.spots.swap_remove(drawn);
-            if !nav::stable(e, level, p) || nav::has_malus(e, level, p) {
-                continue;
-            }
-            let to = bottom_center(p) + Vec3::new(0.0, 0.5, 0.0);
-            let Some(speed) = leap_speed(e, level, to) else {
-                continue;
-            };
-            paths += 1;
-            let way = nav::plan_within(e, level, p, None, 0, SHORT_WAY);
-            if !way.is_some_and(|w| w.reached) {
-                return Some((speed, to));
-            }
-        }
-        None
-    }
-}
-
-// The speed that carries a goat to a place along a free way.
-fn leap_speed<P>(e: &mut Entity<P>, level: &impl Level, to: Vec3) -> Option<Vec3> {
-    let mut angles = ANGLES;
-    for i in (1..angles.len()).rev() {
-        angles.swap(i, e.rng.next_int(i as i32 + 1) as usize);
-    }
-    let max = (e.m().jump_strength * LEAP_POWER) as f32;
-    let gravity = e.m().gravity;
-    angles.into_iter().find_map(|angle| {
-        let speed = jump_for_angle(e.pos, to, max, angle, gravity)?;
-        flies_freely(e, level, speed, to).then_some(speed)
-    })
-}
-
-// True when no block is in the way of a leap.
-fn flies_freely<P>(e: &Entity<P>, level: &impl Level, speed: Vec3, to: Vec3) -> bool {
-    let size = e.size_in(pose::LONG_JUMPING);
-    let gravity = e.mob().map_or(0.08, |m| m.gravity);
-    let across = |v: Vec3| v.horizontal_distance_sqr().sqrt();
-    let real = speed * (1.0 / 0.949999988079071);
-    let ticks = (across(to - e.pos) - 0.5) / across(real);
-    let steps = (ticks * 4.0).ceil().max(1.0) as i32;
-    (1..steps).all(|i| {
-        let t = ticks * f64::from(i) / f64::from(steps);
-        let drop = Vec3::new(0.0, gravity * t * t * 0.5, 0.0);
-        e.no_collision(level, &size.at(e.pos + real * t - drop))
-    })
-}
-
 const PREPARE: [&str; 2] = [
     "minecraft:entity.goat.prepare_ram",
     "minecraft:entity.goat.screaming.prepare_ram",
@@ -614,7 +440,7 @@ const IMPACT: [&str; 2] = [
     "minecraft:entity.goat.ram_impact",
     "minecraft:entity.goat.screaming.ram_impact",
 ];
-const LEAP: [&str; 2] = [
+pub(super) const LEAP: [&str; 2] = [
     "minecraft:entity.goat.long_jump",
     "minecraft:entity.goat.screaming.long_jump",
 ];
@@ -637,7 +463,7 @@ impl<P> Entity<P> {
         self.set_mob_attribute_base("attack_damage", hit);
     }
 
-    fn goat_sound(&self, which: [&'static str; 2]) -> &'static str {
+    pub(super) fn goat_sound(&self, which: [&'static str; 2]) -> &'static str {
         which[usize::from(self.goat_screams())]
     }
 

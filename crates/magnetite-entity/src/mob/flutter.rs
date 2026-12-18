@@ -1,60 +1,13 @@
-// How parrots and bees fly and where they go.
+// Where flying mobs go.
 
-use super::control::{in_block_tag, rotlerp};
+use super::control::in_block_tag;
 use super::nav;
 use super::random_pos::{HALF_PI, bottom_center, direction_within, walk_value};
-use crate::entity::{Effect, Entity, Level};
+use crate::entity::{Entity, Level};
 use crate::gameevent::containing;
 use crate::math::{Vec3, mth};
 use magnetite_data::blocks;
 use magnetite_data::dims::y_range;
-
-/// Movement mode of a mob that flies between places to sit.
-pub(super) const FLUTTERS: u8 = 3;
-
-impl<P> Entity<P> {
-    /// Carries a flying mob along its path.
-    pub(super) fn flutter(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
-        let aim = self.m().x.fly_to.take();
-        let aim = aim.filter(|_| self.is_alive() && !self.is_sitting());
-        let parrot = self.kind.name == "minecraft:parrot";
-        if aim.is_some() && !parrot {
-            self.float_bee();
-        }
-        let usual = self.m().gravity;
-        let mut input = Vec3::ZERO;
-        if let Some(to) = aim {
-            self.m().gravity = 0.0;
-            let way = to - self.pos;
-            if way.length_sqr() >= 2.500000277905201e-7 {
-                let turn = (way.z.atan2(way.x) * 57.2957763671875) as f32 - 90.0;
-                self.yaw = rotlerp(self.yaw, turn, 90.0);
-                let pace = if self.on_ground {
-                    self.m().movement_speed()
-                } else {
-                    self.flying_speed()
-                };
-                let speed = self.m().nav.speed() * pace;
-                self.m().speed = speed as f32;
-                let up = if way.y > 0.0 { speed } else { -speed };
-                input = Vec3::new(0.0, up, speed) * 0.98;
-            }
-        }
-        self.handle_jump(level);
-        self.travel(level, input, tick, fx);
-        self.m().gravity = usual;
-        if parrot && !self.on_ground && self.vel.y < 0.0 {
-            self.vel.y *= 0.6;
-        }
-    }
-
-    fn flying_speed(&self) -> f64 {
-        let own = self.mob().and_then(|m| m.attrs.as_ref());
-        own.map(|a| a.value("flying_speed"))
-            .or_else(|| self.kind.attribute("flying_speed"))
-            .unwrap_or(0.4)
-    }
-}
 
 /// Where a parrot flies next.
 pub(super) fn next_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
@@ -181,8 +134,8 @@ fn air_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
     air_ahead(e, level, way, (8, 4, -2), HALF_PI)
 }
 
-// A free place in the air in a direction.
-fn air_ahead<P>(
+/// A free place in the air in a direction.
+pub(super) fn air_ahead<P>(
     e: &mut Entity<P>,
     level: &impl Level,
     way: Vec3,

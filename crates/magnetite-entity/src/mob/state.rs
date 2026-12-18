@@ -71,12 +71,8 @@ pub struct MobState {
     pub size: i32,
     /// Melee damage.
     pub attack: f32,
-    /// Movement mode.
-    pub fly_mode: u8,
-    /// Point a flying or swimming mob steers toward.
-    pub fly_to: Option<crate::math::Vec3>,
-    /// Part of its speed a flying or swimming mob uses.
-    pub fly_speed: f64,
+    /// How it gets around.
+    pub(super) gait: super::propel::Gait,
     /// The treasure a dolphin leads to.
     pub treasure: super::dolphin::Treasure,
     /// Entity id of the owner of a tamed animal.
@@ -93,6 +89,8 @@ pub struct MobState {
     pub no_ai: bool,
     /// Ticks an axolotl plays dead.
     pub play_dead: i32,
+    /// Ticks until an axolotl hunts again.
+    pub hunt_rest: i32,
     /// What a piglin or hoglin is busy with.
     pub mood: u8,
     /// Bee behaviour state.
@@ -215,9 +213,7 @@ impl MobState {
             anger: super::anger::state_for(name),
             size: 1,
             attack: 2.0,
-            fly_mode: 0,
-            fly_to: None,
-            fly_speed: 1.0,
+            gait: super::propel::gait_of(name),
             treasure: Default::default(),
             owner: None,
             sitting: false,
@@ -226,6 +222,7 @@ impl MobState {
             villager: None,
             no_ai: false,
             play_dead: 0,
+            hunt_rest: 0,
             mood: 0,
             bee: None,
             raid: None,
@@ -361,6 +358,22 @@ pub(crate) fn only_tame(kind: &str) -> bool {
     matches!(
         kind,
         "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
+    )
+}
+
+/// True for mobs whose brain flees for a while.
+pub(crate) fn panics_by_brain(name: &str) -> bool {
+    matches!(
+        name,
+        "allay"
+            | "armadillo"
+            | "camel"
+            | "camel_husk"
+            | "frog"
+            | "goat"
+            | "nautilus"
+            | "sniffer"
+            | "tadpole"
     )
 }
 
@@ -590,65 +603,6 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A frog that ate a magma cube spits out a froglight of its variant.
-    pub(crate) fn drop_froglight(&mut self, fx: &mut Vec<Effect>) {
-        let variant = match self
-            .meta
-            .get(magnetite_data::entity_data::frog::DATA_VARIANT_ID.index)
-        {
-            Some(MetaValue::FrogVariant(v)) => *v as u32,
-            _ => 0,
-        };
-        let reg = magnetite_data::network::registry("minecraft:frog_variant");
-        let is = |n: &str| reg.and_then(|r| r.id_of(n)) == Some(variant);
-        // Temperate frogs give ochre, cold ones verdant and warm ones pearlescent.
-        let name = if is("minecraft:warm") {
-            "pearlescent_froglight"
-        } else if is("minecraft:cold") {
-            "verdant_froglight"
-        } else {
-            "ochre_froglight"
-        };
-        if let Some(id) = magnetite_data::registries::ITEM.id(name) {
-            let it = crate::item::new_item(
-                0,
-                self.pos,
-                magnetite_protocol::types::ItemStack::new(id as i32, 1),
-                None,
-                10,
-                crate::entity::entity_rng(),
-            );
-            fx.push(Effect::Spawn(Box::new(it)));
-        }
-    }
-
-    /// Players near a fighting axolotl get a short regeneration.
-    pub(crate) fn help_regeneration(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let Some(regen) = magnetite_data::registries::MOB_EFFECT.id("regeneration") else {
-            return;
-        };
-        let mut near = Vec::new();
-        level.entities_near(&self.bbox().inflate(16.0, 16.0, 16.0), &mut near);
-        for n in near.iter().filter(|n| n.is_player && n.alive) {
-            fx.push(Effect::MobEffect(crate::potion::EffectApply {
-                target: n.id,
-                spec: crate::potion::EffectSpec {
-                    effect: regen as i32,
-                    amplifier: 0,
-                    duration: 100,
-                    ambient: false,
-                    visible: true,
-                    icon: true,
-                    hidden: None,
-                },
-                scale: 1.0,
-                source: Some(self.id),
-                origin: Some(self.id),
-                cause: crate::entity_events::cause::AXOLOTL,
-            }));
-        }
-    }
-
     /// Sets the frog variant by name.
     pub fn set_frog_variant(&mut self, name: &str) {
         let id = magnetite_data::network::registry("minecraft:frog_variant")
@@ -657,18 +611,6 @@ impl<P> Entity<P> {
             self.meta.set(
                 magnetite_data::entity_data::frog::DATA_VARIANT_ID.index,
                 MetaValue::FrogVariant(id as i32),
-            );
-        }
-    }
-
-    /// A hurt axolotl may play dead for a while and regenerate.
-    pub(crate) fn maybe_play_dead(&mut self) {
-        let m = self.m();
-        if m.x.name == "axolotl" && m.x.play_dead == 0 && m.health < m.max_health * 0.5 {
-            m.x.play_dead = 200;
-            self.meta.set(
-                magnetite_data::entity_data::axolotl::DATA_PLAYING_DEAD.index,
-                MetaValue::Boolean(true),
             );
         }
     }
@@ -826,13 +768,6 @@ impl DamageSource {
     }
 }
 
-impl MobState {
-    /// True for a mob that flies or swims straight to a point.
-    pub(crate) fn steers(&self) -> bool {
-        matches!(self.fly_mode, 1 | 2)
-    }
-}
-
 /// Starts the cooldown after breeding and ends the love state.
 pub fn finish_breeding<P>(e: &mut Entity<P>) {
     e.apply_age(BREED_COOLDOWN);
@@ -854,59 +789,6 @@ impl<P> Entity<P> {
 }
 
 impl<P> Entity<P> {
-    /// Steering for flying and swimming mobs.
-    pub(crate) fn fly_move(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
-        let mode = self.m().x.fly_mode;
-        let alive = self.is_alive();
-        self.flop(fx);
-        let max = (self.kind.attribute("flying_speed").unwrap_or(0.05))
-            .max(self.m().movement_speed())
-            * 1.2
-            * self.m().x.fly_speed;
-        if alive && let Some(t) = self.m().x.fly_to {
-            let d = t - self.pos;
-            let len = d.length();
-            if len < 0.6 {
-                self.m().x.fly_to = None;
-            } else {
-                self.vel = self.vel + d * (max * 0.1 / len);
-            }
-        }
-        let in_fluid = self.in_water;
-        if mode == 2 && !in_fluid {
-            // Water mobs fall and flop out of the water.
-            self.vel.y -= self.gravity();
-            self.vel = self.vel.multiply(0.9, 0.98, 0.9);
-        } else if mode == 2 {
-            self.vel = self.vel * 0.9;
-        } else {
-            self.vel = self.vel * 0.91;
-        }
-        let speed = self.vel.length();
-        if speed > max {
-            self.vel = self.vel * (max / speed);
-        }
-        self.update_fluids(level);
-        let (moved, landed) = self.move_self(level, self.vel, 0.0, true);
-        let landed = self.count_landing(landed, tick);
-        self.landing_events(level, landed, fx);
-        self.movement_events(level, moved.movement, fx);
-        if landed > 3.0 && mode != 2 {
-            self.hurt(
-                &DamageSource::fall(),
-                (landed - 3.0).floor() as f32,
-                tick,
-                fx,
-            );
-        }
-        if self.vel.horizontal_distance_sqr() > 1.0e-4 {
-            let yaw = (-self.vel.x.atan2(self.vel.z) * 57.2957763671875) as f32;
-            self.yaw = crate::math::mth::rotate_towards(self.yaw, yaw, 20.0);
-            self.body_yaw = self.yaw;
-        }
-        self.needs_sync = self.needs_sync || speed > 0.05;
-    }
-
     /// Splits a dead cube mob into smaller ones.
     pub(crate) fn split_cube(&mut self, fx: &mut Vec<Effect>) {
         let (size, dead) = {

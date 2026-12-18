@@ -2,12 +2,9 @@
 
 use super::goals::{go, halt, reduced};
 use super::path::PathKind;
-use super::random_pos::{bottom_center, direction};
 use super::{Species, nav};
 use crate::entity::{Effect, Entity, GameOp, Level, kind_name};
-use crate::gameevent::containing;
 use crate::math::Vec3;
-use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities;
 use magnetite_data::entity_data::entity;
 use magnetite_protocol::types::MetaValue;
@@ -114,7 +111,7 @@ pub(crate) enum HerdGoal {
         delay: i32,
     },
     /// A fish without a leader swims around.
-    Swim { to: Vec3 },
+    Swim { to: Vec3, every: i32 },
     /// A parrot follows another mob.
     FollowMob {
         mob: Option<i32>,
@@ -141,8 +138,11 @@ impl HerdGoal {
         }
     }
 
-    pub(super) fn swim() -> Self {
-        HerdGoal::Swim { to: Vec3::ZERO }
+    pub(super) fn swim(every: i32) -> Self {
+        HerdGoal::Swim {
+            to: Vec3::ZERO,
+            every,
+        }
     }
 
     pub(super) fn follow_mob() -> Self {
@@ -157,6 +157,7 @@ impl HerdGoal {
         match self {
             HerdGoal::Caravan { .. } => "llama_follow_caravan",
             HerdGoal::School { .. } => "schoolable_fish_follow_flock_leader",
+            HerdGoal::Swim { every: 10, .. } => "random_swimming",
             HerdGoal::Swim { .. } => "fish_swim",
             HerdGoal::FollowMob { .. } => "follow_mob",
             HerdGoal::Shoulder => "parrot_land_on_owners_shoulder",
@@ -168,6 +169,7 @@ impl HerdGoal {
         match self {
             HerdGoal::Caravan { .. } => "LlamaFollowCaravanGoal",
             HerdGoal::School { .. } => "FollowFlockLeaderGoal",
+            HerdGoal::Swim { every: 10, .. } => "RandomSwimmingGoal",
             HerdGoal::Swim { .. } => "FishSwimGoal",
             HerdGoal::FollowMob { .. } => "FollowMobGoal",
             HerdGoal::Shoulder => "LandOnOwnersShoulderGoal",
@@ -200,9 +202,9 @@ impl HerdGoal {
                 *wait = Some(school_pause(e));
                 true
             }
-            HerdGoal::Swim { to } => {
-                let rests = e.m().no_action_time >= 100 || e.rng.next_int(reduced(40)) != 0;
-                let spot = (!rests && !e.follows_leader(level)).then(|| swim_spot(e, level));
+            HerdGoal::Swim { to, every } => {
+                let rests = e.m().no_action_time >= 100 || e.rng.next_int(reduced(*every)) != 0;
+                let spot = (!rests && !e.follows_leader(level)).then(|| e.swim_place(level, 10, 7));
                 let Some(spot) = spot.flatten() else {
                     return false;
                 };
@@ -244,7 +246,7 @@ impl HerdGoal {
                 let leader = e.links().ahead.and_then(|id| level.entity(id));
                 leader.is_some_and(|l| l.alive && l.pos.distance_sqr(e.pos) <= SCHOOL_REACH)
             }
-            HerdGoal::Swim { .. } => e.m().x.fly_to.is_some(),
+            HerdGoal::Swim { .. } => !e.m().nav.is_done(),
             HerdGoal::FollowMob { mob, .. } => {
                 let other = mob.and_then(|id| level.entity(id));
                 !e.m().nav.is_done() && other.is_some_and(|n| n.pos.distance_sqr(e.pos) > 9.0)
@@ -269,7 +271,7 @@ impl HerdGoal {
                     gather(e, level, fx);
                 }
             }
-            HerdGoal::Swim { to } => go(e, level, *to, 1.0),
+            HerdGoal::Swim { to, .. } => go(e, level, *to, 1.0),
             HerdGoal::FollowMob { mob, delay } => {
                 *delay = 0;
                 e.m().nav.set_cost(PathKind::Water, Some(0.0));
@@ -439,18 +441,6 @@ fn gather<P>(e: &Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
     for mob in loners.into_iter().take(room).filter(|id| *id != leader) {
         fx.push(Effect::Game(GameOp::Herd(HerdOp::Join { mob, leader })));
     }
-}
-
-// A random place in the water around.
-fn swim_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
-    (0..10).find_map(|_| {
-        let d = direction(&mut e.rng, 10, 7);
-        let at = e.pos + Vec3::new(f64::from(d[0]), f64::from(d[1]), f64::from(d[2]));
-        let p = containing(at.to_array());
-        let state = level.block(p[0], p[1], p[2]);
-        let wet = blocks::fluid(state) == Fluid::Water && !nav::blocked(state);
-        wet.then(|| bottom_center(p))
-    })
 }
 
 // The first mob of another type around that it can see.

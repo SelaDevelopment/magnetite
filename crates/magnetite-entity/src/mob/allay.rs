@@ -1,7 +1,7 @@
 // Allays fetch the item they hold, dance to jukebox music and duplicate with an amethyst shard.
 
 use super::equip::MAINHAND;
-use super::goals::go;
+use super::nav;
 use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearPlayer, TArg};
 use crate::item_info;
@@ -331,7 +331,7 @@ impl<P> Entity<P> {
         let wish = wish.filter(|_| !self.equipment(MAINHAND).is_empty());
         if let Some(i) = wish.as_ref().filter(|_| !rests) {
             self.m().look.set_look_at(i.pos);
-            go(self, level, i.pos, FETCH_SPEED);
+            nav::keep_to(self, level, i.pos, None, FETCH_SPEED);
             return;
         }
         if let Some(to) = deposit {
@@ -342,11 +342,9 @@ impl<P> Entity<P> {
             self.allay().follows = strays || follows;
             if brings || strays || follows {
                 self.m().look.set_look_at(to);
-                go(self, level, to, DELIVER_SPEED);
-                return;
+                nav::keep_to(self, level, to, None, DELIVER_SPEED);
             }
         }
-        self.m().x.fly_speed = 1.0;
     }
 
     // Throws one carried item at a place.

@@ -26,6 +26,16 @@ fn mobs_hold_the_memories_of_their_brain() {
     holds("goat", "long_jump_cooling_down", Memory::Number(90));
     holds("goat", "temptation_cooldown_ticks", Memory::Number(40));
     holds("frog", "temptation_cooldown_ticks", Memory::Number(40));
+    holds("frog", "long_jump_cooling_down", Memory::Number(90));
+    holds("frog", "is_pregnant", Memory::On);
+    holds("axolotl", "play_dead_ticks", Memory::Number(90));
+    holds("axolotl", "has_hunting_cooldown", Memory::On);
+    holds("nautilus", "charge_cooldown_ticks", Memory::Number(9));
+    holds(
+        "zombie_nautilus",
+        "attack_target_cooldown",
+        Memory::Number(9),
+    );
     holds("piglin", "admiring_item", Memory::On);
     holds("piglin", "ate_recently", Memory::On);
     holds("piglin", "angry_at", Memory::Who(WHO));
@@ -48,6 +58,46 @@ fn mobs_without_a_memory_say_so() {
     assert_eq!(e.memory("liked_player"), None);
     assert!(!e.set_memory("liked_player", Memory::Who(WHO)));
     assert!(!mob("allay").set_memory("ram_cooldown_ticks", Memory::Number(3)));
+}
+
+#[test]
+fn brains_keep_their_timers_after_a_restart() {
+    let cases = [
+        ("frog", "long_jump_cooling_down"),
+        ("axolotl", "play_dead_ticks"),
+        ("nautilus", "attack_target_cooldown"),
+        ("zombie_nautilus", "charge_cooldown_ticks"),
+        ("camel", "temptation_cooldown_ticks"),
+    ];
+    for (kind, name) in cases {
+        let mut e = mob(kind);
+        assert!(e.set_memory(name, Memory::Number(80)));
+        let tag = entity_to_nbt(&e).expect("a save");
+        let back = entity_from_tag(&tag, 4).expect(kind);
+        assert_eq!(back.memory(name), Some(Memory::Number(80)), "{kind}");
+    }
+}
+
+#[test]
+fn a_state_that_ends_by_itself_is_saved_with_its_time() {
+    let mut e = mob("axolotl");
+    e.set_memory("has_hunting_cooldown", Memory::Number(700));
+    let tag = entity_to_nbt(&e).expect("a save");
+    let back = entity_from_tag(&tag, 4).expect("an axolotl");
+    assert_eq!(back.memory("has_hunting_cooldown"), Some(Memory::On));
+    assert_eq!(back.mob().map(|m| m.x.hunt_rest), Some(700));
+}
+
+#[test]
+fn a_frog_keeps_its_spawn_beside_its_timers() {
+    let mut e = mob("frog");
+    e.set_memory("long_jump_cooling_down", Memory::Number(80));
+    e.set_pregnant(true);
+    let tag = entity_to_nbt(&e).expect("a save");
+    let back = entity_from_tag(&tag, 4).expect("a frog");
+    assert!(back.pregnant());
+    let left = back.memory("long_jump_cooling_down");
+    assert_eq!(left, Some(Memory::Number(80)));
 }
 
 #[test]

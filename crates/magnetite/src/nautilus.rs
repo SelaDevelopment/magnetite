@@ -22,9 +22,7 @@ fn try_tame(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
         if e.tame(p.id) {
             e.set_owner_uuid(p.uuid);
         }
-        if let Some(m) = e.mob_mut() {
-            m.x.fly_to = None;
-        }
+        e.plugin_stop_path();
         crate::advancements::fire(p, "minecraft:tame_animal", || {
             vec![(
                 "entity",

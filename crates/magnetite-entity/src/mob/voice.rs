@@ -392,6 +392,13 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Hisses like a cat.
+    pub fn hiss(&mut self, fx: &mut Vec<Effect>) {
+        if let Some(sound) = self.set_sound("hiss_sound") {
+            self.speak(sound, fx);
+        }
+    }
+
     /// Plays a sound with the voice of this mob.
     pub(crate) fn speak(&mut self, sound: &str, fx: &mut Vec<Effect>) {
         let volume = if sound == SCREECH_SOUND {
