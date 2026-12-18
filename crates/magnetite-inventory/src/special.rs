@@ -81,7 +81,7 @@ pub fn matches(kind: Special, parts: &Parts, g: &Grid) -> bool {
             for s in &items {
                 if test(parts, "target", s) {
                     target += 1;
-                } else if test(parts, "dye", s) {
+                } else if dyes_with(parts, s).is_some() {
                     dyes += 1;
                 } else {
                     return false;
@@ -130,17 +130,16 @@ pub fn matches(kind: Special, parts: &Parts, g: &Grid) -> bool {
         Special::FireworkStar => {
             let (mut powder, mut dyes, mut shape, mut trail, mut twinkle) = (0, 0, 0, 0, 0);
             for s in &items {
-                let name = stack::item_name(s.item);
-                if test(parts, "fuel", s) {
-                    powder += 1;
-                } else if stack::dye_color(s.item).is_some() {
-                    dyes += 1;
-                } else if shape_of(name).is_some() {
-                    shape += 1;
+                if test(parts, "twinkle", s) {
+                    twinkle += 1;
                 } else if test(parts, "trail", s) {
                     trail += 1;
-                } else if test(parts, "twinkle", s) {
-                    twinkle += 1;
+                } else if test(parts, "fuel", s) {
+                    powder += 1;
+                } else if dyes_with(parts, s).is_some() {
+                    dyes += 1;
+                } else if shape_of(parts, s).is_some() {
+                    shape += 1;
                 } else {
                     return false;
                 }
@@ -152,7 +151,7 @@ pub fn matches(kind: Special, parts: &Parts, g: &Grid) -> bool {
             for s in &items {
                 if test(parts, "target", s) {
                     stars += 1;
-                } else if stack::dye_color(s.item).is_some() {
+                } else if dyes_with(parts, s).is_some() {
                     dyes += 1;
                 } else {
                     return false;
@@ -219,14 +218,20 @@ pub fn matches(kind: Special, parts: &Parts, g: &Grid) -> bool {
     }
 }
 
-fn shape_of(name: &str) -> Option<i32> {
-    match name {
-        "minecraft:fire_charge" => Some(1),
-        "minecraft:gold_nugget" => Some(2),
-        "minecraft:feather" => Some(4),
-        n if n.ends_with("_head") || n.ends_with("_skull") => Some(3),
-        _ => None,
-    }
+/// Firework star shapes in the order of their ids.
+pub(crate) const SHAPES: [&str; 5] = ["small_ball", "large_ball", "star", "creeper", "burst"];
+
+// The shape an ingredient gives a firework star.
+fn shape_of(parts: &Parts, s: &ItemStack) -> Option<i32> {
+    SHAPES
+        .iter()
+        .position(|n| test(parts, n, s))
+        .map(|i| i as i32)
+}
+
+// The color an ingredient dyes with.
+fn dyes_with(parts: &Parts, s: &ItemStack) -> Option<usize> {
+    test(parts, "dye", s).then(|| stack::dye_color(s)).flatten()
 }
 
 fn dye_rgb(items: &[&ItemStack], existing: Option<i32>) -> i32 {
@@ -245,7 +250,7 @@ fn dye_rgb(items: &[&ItemStack], existing: Option<i32>) -> i32 {
         add(e);
     }
     for s in items {
-        if let Some(c) = stack::dye_color(s.item) {
+        if let Some(c) = stack::dye_color(s) {
             add(stack::diffuse_color(c));
         }
     }
@@ -332,15 +337,14 @@ pub fn assemble(kind: Special, parts: &Parts, g: &Grid, result: &ItemStack) -> I
                 has_twinkle: false,
             };
             for s in &items {
-                let name = stack::item_name(s.item);
-                if let Some(c) = stack::dye_color(s.item) {
-                    e.colors.push(stack::firework_color(c));
-                } else if let Some(sh) = shape_of(name) {
+                if let Some(sh) = shape_of(parts, s) {
                     e.shape = sh;
-                } else if test(parts, "trail", s) {
-                    e.has_trail = true;
                 } else if test(parts, "twinkle", s) {
                     e.has_twinkle = true;
+                } else if test(parts, "trail", s) {
+                    e.has_trail = true;
+                } else if let Some(c) = dyes_with(parts, s) {
+                    e.colors.push(stack::firework_color(c));
                 }
             }
             let mut out = result.clone();
@@ -354,7 +358,7 @@ pub fn assemble(kind: Special, parts: &Parts, g: &Grid, result: &ItemStack) -> I
         Special::FireworkStarFade => {
             let colors: Vec<i32> = items
                 .iter()
-                .filter_map(|s| stack::dye_color(s.item))
+                .filter_map(|s| dyes_with(parts, s))
                 .map(stack::firework_color)
                 .collect();
             let star = items.iter().find(|s| test(parts, "target", s)).copied();

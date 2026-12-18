@@ -248,8 +248,10 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
         Role::Payment => in_tag(s.item, "minecraft:beacon_payment_items"),
         Role::Book => is(s, "minecraft:writable_book") || is(s, "minecraft:written_book"),
         Role::Banner => in_tag(s.item, "minecraft:banners"),
-        Role::Dye => stack::dye_color(s.item).is_some(),
-        Role::PatternItem => stack::item_name(s.item).ends_with("banner_pattern"),
+        Role::Dye => in_tag(s.item, "minecraft:loom_dyes") && stack::dye_color(s).is_some(),
+        Role::PatternItem => {
+            in_tag(s.item, "minecraft:loom_patterns") && stack::has(s, "provides_banner_patterns")
+        }
         Role::Map => stack::has(s, "map_id"),
         Role::MapExtra => {
             is(s, "minecraft:paper") || is(s, "minecraft:map") || is(s, "minecraft:glass_pane")

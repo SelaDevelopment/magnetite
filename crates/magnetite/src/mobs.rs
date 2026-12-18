@@ -3,13 +3,14 @@
 use crate::entities::LeaseView;
 use crate::game::{Game, GameEntity, Shared};
 use crate::spawning::groups::{NewMob, rabbit_of};
-use magnetite_block::items::stack::in_tag;
+use magnetite_block::items::stack::{in_tag, item_in_tag};
 use magnetite_data::entity_data::sheep;
 use magnetite_data::registries::ITEM;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::fresh;
+use magnetite_entity::item_info;
 use magnetite_entity::mob::state::LOVE_TICKS;
 use magnetite_entity::mob_hooks;
 use magnetite_entity::{
@@ -420,6 +421,8 @@ pub(crate) fn interact(
             tame: owner.is_some() || e.is_tame(),
             angry: e.anger().is_some_and(|a| a.lasts(shared.world.game_time)),
             creative,
+            entities: shared.entities,
+            tick: shared.tick,
         };
         crate::pets::click(p, e, &click, fx)
     } {
@@ -570,8 +573,8 @@ pub(crate) fn interact(
                 }
             }
         }
-    } else if item.ends_with("_dye") && name == "sheep" {
-        if let Some(c) = dye_color(item)
+    } else if name == "sheep" && item_in_tag("minecraft:sheep_wool_dyes", held.item) {
+        if let Some(c) = item_info::dye(&held)
             && e.mob().is_some_and(|m| !m.sheared && m.sheep_color != c)
         {
             let Some(c) = entity_hooks::dye(e, pid, c) else {
@@ -770,35 +773,10 @@ pub(crate) fn tame_cancelled(e: &GameEntity, owner: i32) -> bool {
         && magnetite_entity::life_events::tame(magnetite_entity::entity_events::Who::of(e), owner)
 }
 
-const DYES: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
-
-// The color of a dye item without its namespace.
-pub(crate) fn dye_color(item: &str) -> Option<u8> {
-    let name = item.strip_suffix("_dye")?;
-    DYES.iter().position(|d| *d == name).map(|c| c as u8)
-}
-
 // The dye two dyes make in a crafting grid.
 fn mixed_dye(a: u8, b: u8) -> Option<u8> {
     let dye = |c: u8| {
-        let id = ITEM.id(&format!("{}_dye", DYES.get(usize::from(c))?))?;
+        let id = ITEM.id(&format!("{}_dye", item_info::DYES.get(usize::from(c))?))?;
         Some(ItemStack::new(id as i32, 1))
     };
     let cells = [dye(a)?, dye(b)?];
@@ -808,7 +786,7 @@ fn mixed_dye(a: u8, b: u8) -> Option<u8> {
         cells: &cells,
     };
     let made = magnetite_inventory::recipes().craft(&grid)?;
-    dye_color(item_name(made.result.item))
+    item_info::dye(&made.result)
 }
 
 /// The baby two animals have where the first one stands.

@@ -542,7 +542,7 @@ fn loom_result(m: &mut Menu, pattern: i32) {
     let mut out = ItemStack::empty();
     if !b.is_empty()
         && !d.is_empty()
-        && let Some(color) = stack::dye_color(d.item)
+        && let Some(color) = stack::dye_color(d)
     {
         out = stack::with_count(b, 1);
         let mut l = match stack::component(&out, "banner_patterns") {

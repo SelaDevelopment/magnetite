@@ -30,11 +30,8 @@ pub fn use_on(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext)
     if ctx.item.is_empty() {
         return UseResult::Pass;
     }
-    if let Some(name) =
-        stack::default_component(&ctx.item, "minecraft:block_transformer").and_then(|v| v.as_str())
-        && !stack::removed(&ctx.item, "minecraft:block_transformer")
-    {
-        let r = transform::apply(level, state, pos, ctx, name);
+    if let Some(name) = stack::entry_of(&ctx.item, "minecraft:block_transformer") {
+        let r = transform::apply(level, state, pos, ctx, &name);
         if r != UseResult::Pass {
             return r;
         }

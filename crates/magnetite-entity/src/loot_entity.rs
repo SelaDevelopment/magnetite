@@ -144,7 +144,7 @@ fn component(read: Read, t: &Tag) -> Option<String> {
         |names: &[&str], i: i64| names.get(usize::try_from(i).ok()?).map(|s| s.to_string());
     match read {
         Read::Name => t.as_str().map(str::to_owned),
-        Read::Dye => ordinal(&crate::mob::DYE_NAMES, t.as_i64()?),
+        Read::Dye => ordinal(&crate::item_info::DYES, t.as_i64()?),
         Read::Ordinal(names) => ordinal(names, t.as_i64()?),
         Read::HorseColor => ordinal(HORSE_COLORS, t.as_i64()? & 255),
         Read::Rabbit => {
@@ -218,7 +218,7 @@ impl<P> Entity<P> {
         };
         e.equipment = SLOTS.iter().map(|&(n, i)| (n, self.equipment(i))).collect();
         if short == "sheep" {
-            let color = crate::mob::DYE_NAMES[m.sheep_color as usize & 15];
+            let color = crate::item_info::DYES[m.sheep_color as usize & 15];
             e.components
                 .push(("minecraft:sheep/color".into(), color.into()));
             e.sheared = Some(m.sheared);

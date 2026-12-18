@@ -3,6 +3,7 @@
 use crate::game::Game;
 use crate::vehicles::golems::{Birth, come_alive};
 use magnetite_block::Level as _;
+use magnetite_block::items::stack::item_in_tag;
 use magnetite_block::pattern::Build;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
@@ -617,10 +618,7 @@ fn golem_click(
     let antenna = e.equipment(magnetite_entity::mob::equip::SADDLE);
     if item_named(held, "minecraft:shears")
         && !antenna.is_empty()
-        && magnetite_block::items::stack::item_in_tag(
-            "minecraft:shearable_from_copper_golem",
-            antenna.item,
-        )
+        && item_in_tag("minecraft:shearable_from_copper_golem", antenna.item)
     {
         gear_sound(e, "minecraft:entity.copper_golem.shear", 7, fx);
         e.set_equipment(
@@ -639,7 +637,7 @@ fn golem_click(
         );
         return Some(worn(e, held, creative));
     }
-    let axe = magnetite_block::items::stack::item_in_tag("minecraft:axes", held.item);
+    let axe = item_in_tag("minecraft:axes", held.item);
     if item_named(held, "minecraft:honeycomb") && !e.golem_waxed() {
         e.set_golem_waxed(true);
         fx.push(Effect::Game(GameOp::LevelEvent {
@@ -710,8 +708,8 @@ fn wolf_click(
         .unwrap_or("")
         .trim_start_matches("minecraft:");
     // Food heals first and collar dyes are their own use.
-    if magnetite_entity::mob::feed::is_food("wolf", item) && health < max || item.ends_with("_dye")
-    {
+    let dyes = item_in_tag("minecraft:wolf_collar_dyes", held.item);
+    if magnetite_entity::mob::feed::is_food("wolf", item) && health < max || dyes {
         return None;
     }
     let fits = magnetite_entity::item_info::equip_slot(held) == Some("body")

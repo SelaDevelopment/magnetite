@@ -1,5 +1,6 @@
 // Recipes loaded from the vanilla data files.
 
+use crate::special::SHAPES;
 use crate::stack::{self, item_id, make};
 use magnetite_data::files;
 use magnetite_protocol::types::{ComponentValue, ItemStack, StewEffect};
@@ -707,7 +708,7 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
                     }
                     "crafting_special_firework_star" => Some((
                         Special::FireworkStar,
-                        vec!["fuel", "trail", "twinkle", "shapes"],
+                        vec!["dye", "fuel", "trail", "twinkle"],
                     )),
                     "crafting_special_firework_star_fade" => {
                         Some((Special::FireworkStarFade, vec!["dye", "target"]))
@@ -728,10 +729,17 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
                 };
                 (
                     special.map(|(s, keys)| {
+                        let shapes = v.get("shapes").and_then(Value::as_object);
+                        let shapes = SHAPES
+                            .iter()
+                            .filter(|_| s == Special::FireworkStar)
+                            .filter(|k| shapes.is_some_and(|s| s.contains_key(**k)))
+                            .map(|k| ((*k).to_owned(), field(&v["shapes"], k)));
                         Kind::Special(
                             s,
                             keys.into_iter()
                                 .map(|k| (k.to_owned(), field(&v, k)))
+                                .chain(shapes)
                                 .collect(),
                         )
                     }),
@@ -1193,6 +1201,33 @@ mod tests {
         let table = vec![p.clone(), p.clone(), p.clone(), p];
         let r = recipes().craft(&grid(&table, 2, 2)).expect("table");
         assert_eq!(stack::item_name(r.result.item), "minecraft:crafting_table");
+    }
+
+    #[test]
+    fn firework_stars_take_the_color_a_dye_carries() {
+        let mut dye = make("minecraft:red_dye", 1);
+        stack::set_component(&mut dye, "dye", ComponentValue::VarInt(5));
+        let shape = make("minecraft:feather", 1);
+        let cells = vec![
+            make("minecraft:gunpowder", 1),
+            dye.clone(),
+            shape,
+            ItemStack::empty(),
+        ];
+        let table = grid(&cells, 2, 2);
+        let star = &recipes().craft(&table).expect("a star").assemble(&table);
+        let Some(ComponentValue::FireworkExplosion(e)) =
+            stack::component(star, "firework_explosion")
+        else {
+            panic!("{star:?}");
+        };
+        assert_eq!((e.shape, &e.colors), (4, &vec![stack::firework_color(5)]));
+        // An item without a color is no dye.
+        dye.components.added.clear();
+        let part = magnetite_data::registries::DATA_COMPONENT_TYPE.id("minecraft:dye");
+        dye.components.removed.push(part.unwrap() as i32);
+        let cells = vec![make("minecraft:gunpowder", 1), dye];
+        assert!(recipes().craft(&grid(&cells, 2, 1)).is_none());
     }
 
     #[test]

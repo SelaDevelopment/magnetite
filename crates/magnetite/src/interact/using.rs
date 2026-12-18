@@ -925,6 +925,7 @@ fn horn_of(item: &ItemStack) -> Option<Horn> {
             let reg = magnetite_data::network::registry("minecraft:instrument")?;
             reg.entries.get(*id as usize)?.id.clone()
         }
+        _ if stack::removed(item, "minecraft:instrument") => return None,
         _ => stack::default_component(item, "minecraft:instrument")?
             .as_str()?
             .to_owned(),
