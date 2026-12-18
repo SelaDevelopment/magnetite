@@ -802,6 +802,8 @@ pub enum LootReq {
     Fish {
         /// Hook position.
         pos: [i32; 3],
+        /// Tool in saved form.
+        tool: Option<magnetite_nbt::Compound>,
         /// Entity running the command.
         by: Option<i32>,
     },

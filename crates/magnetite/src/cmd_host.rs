@@ -579,9 +579,14 @@ impl Game {
                 };
                 let this = by.and_then(|b| self.ent(b)).map(crate::combat::loot_of);
                 let live = crate::item_slots::GameSlots(self);
+                let tool = match req {
+                    LootReq::Fish { tool, .. } => tool.as_ref().and_then(item_from_nbt),
+                    _ => None,
+                };
                 let ctx = LootContext {
                     this: this.as_ref(),
                     origin: Some(origin),
+                    tool: tool.as_ref(),
                     slots: Some(&live),
                     ..Default::default()
                 };

@@ -358,3 +358,27 @@ fn a_wave_turned_ominous_drops_the_gear_it_kept() {
     });
     assert!(dropped, "the kept diamond dropped first");
 }
+
+#[test]
+fn the_tool_of_the_loot_command_keeps_its_enchantments() {
+    let (mut s, pid, y) = world("loot-tool");
+    s.game
+        .run_console_capture(&format!("setblock 3 {y} 3 minecraft:stone"));
+    for (tool, drop) in [
+        ("diamond_pickaxe", "minecraft:cobblestone"),
+        (
+            "diamond_pickaxe[enchantments={silk_touch:1}]",
+            "minecraft:stone",
+        ),
+    ] {
+        s.game.run_console_capture("clear @a");
+        s.game
+            .run_console_capture(&format!("loot give @a mine 3 {y} 3 {tool}"));
+        let p = s.game.ent(pid).and_then(|e| e.player()).expect("a player");
+        let got = magnetite_data::registries::ITEM.id(drop).map(|i| i as i32);
+        assert!(
+            p.inventory.slots.iter().any(|i| Some(i.item) == got),
+            "{drop}"
+        );
+    }
+}

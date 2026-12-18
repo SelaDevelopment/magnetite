@@ -110,6 +110,7 @@ fn reel(e: &mut Entity<()>, fx: &mut Vec<Effect>) -> Reel {
         id: ANGLER,
         pos: Vec3::new(0.5, 66.0, 0.5),
         hand: 0,
+        rod: ItemStack::empty(),
         luck: 0.0,
     };
     e.reel_in(&by, fx)

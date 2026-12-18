@@ -106,7 +106,7 @@ pub(super) fn hand_slot(selected: usize, hand: u8) -> usize {
 }
 
 /// Stack in a hand.
-pub(super) fn held(e: &GameEntity, hand: u8) -> ItemStack {
+pub(crate) fn held(e: &GameEntity, hand: u8) -> ItemStack {
     e.player()
         .map(|p| p.inventory.slots[hand_slot(p.inventory.selected, hand)].clone())
         .unwrap_or_default()

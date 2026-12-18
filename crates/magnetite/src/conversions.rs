@@ -81,7 +81,7 @@ fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let shorn = e.mob_mut().and_then(|m| m.x.equip.shorn.take());
     let drops = shorn.unwrap_or_else(|| {
         let mut rng = Rng::new(e.rng.next_long() as u64);
-        crate::dispense_entity::loot(e, mooshroom_table(e), &mut rng)
+        crate::dispense_entity::loot(e, mooshroom_table(e), None, &mut rng)
     });
     let h = f64::from(e.size().height);
     let at = e.pos + Vec3::new(0.0, h * 0.5, 0.0);

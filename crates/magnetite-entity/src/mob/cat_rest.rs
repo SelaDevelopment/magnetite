@@ -276,7 +276,7 @@ impl<P> Entity<P> {
             f64::from(y),
             f64::from(z) + turn.cos(),
         );
-        self.gift_from("gameplay/cat_morning_gift", at, fx);
+        self.gift_from("gameplay/cat_morning_gift", at, None, fx);
     }
 
     // Lands on the ground below a block when there is room.

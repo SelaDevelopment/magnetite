@@ -128,10 +128,10 @@ fn plugins_change_and_refuse_sheared_drops() {
     let cow = s.game.summon("minecraft:sheep", [2.5, 100.0, 2.5]).unwrap();
     let e = s.game.entities.get_mut(cow).unwrap();
     let mut rng = magnetite_entity::Rng::new(5);
-    let drops = crate::dispense_entity::shear_drops(e, &mut rng);
+    let tool = stack("minecraft:shears");
+    let drops = crate::dispense_entity::shear_drops(e, &tool, &mut rng);
     assert!(!drops.is_empty() && drops.iter().all(|d| !d.is_empty()));
     fake::listen();
-    let tool = stack("minecraft:shears");
     let gold = stack("minecraft:gold_ingot");
     fake::answer_with(ids::SHEAR, 0, |p| {
         p.int(1).item(&gold);

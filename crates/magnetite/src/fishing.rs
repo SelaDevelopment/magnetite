@@ -37,6 +37,7 @@ pub(crate) fn angler(e: &GameEntity, hand: u8) -> Angler {
         id: e.id,
         pos: e.pos,
         hand,
+        rod: crate::interact::held(e, hand),
         luck: crate::combat::attribute(e, "luck") as f32,
     }
 }

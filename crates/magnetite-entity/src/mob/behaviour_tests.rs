@@ -8,7 +8,7 @@ use crate::math::{Rng, Vec3};
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
 use magnetite_protocol::packets::play::{EntityEvent, Sound};
-use magnetite_protocol::types::Holder;
+use magnetite_protocol::types::{Holder, ItemStack};
 use magnetite_protocol::{Decode, Packet, read_varint};
 use std::cell::Cell;
 
@@ -443,7 +443,7 @@ fn armadillo_scutes_fall_off_and_brush_off() {
     );
 
     fx.clear();
-    assert!(e.brush_off_scute(&mut fx));
+    assert!(e.brush_off_scute(&ItemStack::empty(), &mut fx));
     assert!(spawned_item(&fx, "armadillo_scute"));
     assert!(heard(&fx, "minecraft:entity.armadillo.brush"));
     assert_eq!(game_events(&fx, GameEvent::EntityInteract), 1);
@@ -459,7 +459,7 @@ fn armadillo_scutes_fall_off_and_brush_off() {
         !spawned_item(&fx, "armadillo_scute"),
         "babies keep their scutes"
     );
-    assert!(!baby.brush_off_scute(&mut fx));
+    assert!(!baby.brush_off_scute(&ItemStack::empty(), &mut fx));
 }
 
 fn beach(w: &mut World, x0: i32, x1: i32) {
@@ -790,7 +790,10 @@ fn armadillo_shedding_needs_mob_drops_but_brushing_does_not() {
         e.roll_state().unwrap().scute_time <= 0,
         "the timer runs on and waits"
     );
-    assert!(e.brush_off_scute(&mut fx), "a brush ignores the rule");
+    assert!(
+        e.brush_off_scute(&ItemStack::empty(), &mut fx),
+        "a brush ignores the rule"
+    );
     assert!(spawned_item(&fx, "armadillo_scute"));
     fx.clear();
     w.drops = true;

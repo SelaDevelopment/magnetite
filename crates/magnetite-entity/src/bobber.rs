@@ -50,7 +50,7 @@ pub struct Hooked {
 }
 
 /// The player who reels a bobber in.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Angler {
     /// Network id.
     pub id: i32,
@@ -58,6 +58,8 @@ pub struct Angler {
     pub pos: Vec3,
     /// Hand that holds the rod.
     pub hand: u8,
+    /// The rod.
+    pub rod: ItemStack,
     /// Luck attribute.
     pub luck: f32,
 }
@@ -728,6 +730,7 @@ impl<P> Entity<P> {
             let ctx = LootContext {
                 this: Some(&me),
                 origin: Some(self.pos.to_array()),
+                tool: Some(&by.rod),
                 ..Default::default()
             };
             let extra = LootExtra {

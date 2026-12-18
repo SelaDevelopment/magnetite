@@ -57,13 +57,9 @@ pub fn loot(c: &mut Ctx) -> R {
             }
         }
     } else {
-        c.arg("tool").map(|raw| {
-            let id = raw.split(['[', '{']).next().unwrap_or(raw);
-            let mut t = Compound::new();
-            t.insert("id".into(), Tag::String(crate::state::normalize(id)));
-            t.insert("count".into(), Tag::Int(1));
-            t
-        })
+        let tool = c.arg("tool");
+        tool.map(|raw| crate::item_cmd::parse_item(raw, 1))
+            .transpose()?
     };
     let (table, req) = match source_kind {
         "kill" => {
@@ -129,7 +125,7 @@ pub fn loot(c: &mut Ctx) -> R {
             let t = crate::state::normalize(c.arg("loot_table").unwrap_or(""));
             let pos = crate::args::block_pos(c.arg("pos").unwrap_or(""), origin, c.source.rot)?;
             let by = c.source.player;
-            (t, LootReq::Fish { pos, by })
+            (t, LootReq::Fish { pos, tool, by })
         }
         _ => {
             let t = crate::state::normalize(c.arg("loot_table").unwrap_or(""));

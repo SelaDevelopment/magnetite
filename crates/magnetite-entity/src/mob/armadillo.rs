@@ -5,7 +5,7 @@ use crate::gameevent::GameEvent;
 use crate::loot::{LootContext, roll_loot};
 use crate::math::{Rng, Vec3};
 use magnetite_data::entity_data::armadillo::ARMADILLO_STATE;
-use magnetite_protocol::types::MetaValue;
+use magnetite_protocol::types::{ItemStack, MetaValue};
 
 /// Calm and walking about.
 pub const IDLE: i32 = 0;
@@ -332,15 +332,22 @@ impl<P> Entity<P> {
 
     // Drops a gift or interaction table at the feet.
     pub(crate) fn drop_loot_table(&mut self, table: &str, fx: &mut Vec<Effect>) -> bool {
-        self.gift_from(table, self.pos, fx)
+        self.gift_from(table, self.pos, None, fx)
     }
 
     /// Drops the items of a table at a place.
-    pub(crate) fn gift_from(&mut self, table: &str, at: Vec3, fx: &mut Vec<Effect>) -> bool {
+    pub(crate) fn gift_from(
+        &mut self,
+        table: &str,
+        at: Vec3,
+        tool: Option<&ItemStack>,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
         let this = self.loot_entity();
         let ctx = LootContext {
             this: Some(&this),
             origin: Some(self.pos.to_array()),
+            tool,
             ..Default::default()
         };
         let drops = roll_loot(table, &ctx, &mut self.rng);
@@ -353,11 +360,11 @@ impl<P> Entity<P> {
     }
 
     /// Brushes a scute off an adult armadillo. False for babies.
-    pub fn brush_off_scute(&mut self, fx: &mut Vec<Effect>) -> bool {
+    pub fn brush_off_scute(&mut self, brush: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         if self.mob().is_none_or(|m| m.x.age < 0) {
             return false;
         }
-        self.drop_loot_table("brush/armadillo", fx);
+        self.gift_from("brush/armadillo", self.pos, Some(brush), fx);
         self.play_sound("minecraft:entity.armadillo.brush", 1.0, 1.0, fx);
         self.game_event(GameEvent::EntityInteract, fx);
         true
