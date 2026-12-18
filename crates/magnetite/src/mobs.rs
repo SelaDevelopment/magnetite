@@ -596,18 +596,24 @@ pub(crate) fn interact(
     }
     if (held.is_empty() || !matches!(item, "bone" | "cod" | "salmon"))
         && e.mob()
-            .is_some_and(|m| m.x.trading.is_some() && m.x.age >= 0 && m.x.target.is_none())
+            .is_some_and(|m| m.x.trading.is_some() && m.x.target.is_none())
         && e.villager_brain().is_none_or(|b| b.sleeping.is_none())
         // One player trades at a time.
         && e.trading_player().is_none()
-        && let Some(m) = trades(e, p)
     {
-        if m.offers.is_empty() {
-            // A villager with nothing to sell shakes its head.
+        if e.mob().is_some_and(|m| m.x.age < 0) {
             e.villager_no(fx);
-        } else {
-            e.set_trading_player(Some(pid));
-            open = Some(m);
+            used |= e.villager_brain().is_some();
+        } else if let Some(m) = trades(e, p) {
+            crate::stats::custom(p, "minecraft:talked_to_villager", 1);
+            used = true;
+            if m.offers.is_empty() {
+                // A villager with nothing to sell shakes its head.
+                e.villager_no(fx);
+            } else {
+                e.set_trading_player(Some(pid));
+                open = Some(m);
+            }
         }
     }
     if used || open.is_some() {

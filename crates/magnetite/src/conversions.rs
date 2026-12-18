@@ -166,6 +166,10 @@ impl Game {
             return;
         };
         let how = Conversion::Infection { zombie };
+        // A zombie villager keeps the offers.
+        if infects {
+            v.make_offers();
+        }
         let new = infects
             .then(|| v.conversion_of(how, difficulty))
             .flatten()

@@ -157,6 +157,7 @@ impl<P> Entity<P> {
         if held == 0 {
             return;
         }
+        self.make_offers();
         if let Some(t) = self.mob().and_then(|m| m.x.trading.as_deref()) {
             st.display = t
                 .offers

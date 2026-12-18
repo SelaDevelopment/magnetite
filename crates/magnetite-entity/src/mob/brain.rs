@@ -835,7 +835,7 @@ impl<P> Entity<P> {
             && t.profession != profession
         {
             t.profession = profession.to_owned();
-            t.offers.clear();
+            self.set_offers(None);
         }
         self.meta.set(
             index,

@@ -160,7 +160,7 @@ pub(crate) fn click_entity(
             player: p,
             out,
         };
-        crate::containers::open_merchant(&mut ctx, m);
+        crate::containers::show_trades(&mut ctx, m);
     }
 }
 

@@ -5,15 +5,25 @@ use crate::entity::Entity;
 use crate::item_nbt::{uuid_from_tag, uuid_tag};
 use magnetite_data::entity_data::zombie_villager;
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::types::MetaValue;
+use magnetite_protocol::types::{MerchantOffer, MetaValue};
 
-fn offers_tag(offers: &[magnetite_protocol::types::MerchantOffer]) -> Tag {
+// Saved form of the offers.
+pub(super) fn offers_tag(offers: &[MerchantOffer]) -> Tag {
     let mut c = Compound::new();
-    c.insert(
-        "Recipes".into(),
-        Tag::List(offers.iter().map(super::nbt::offer_tag).collect()),
-    );
+    if !offers.is_empty() {
+        let list = offers.iter().map(super::nbt::offer_tag).collect();
+        c.insert("Recipes".into(), Tag::List(list));
+    }
     Tag::Compound(c)
+}
+
+// Saved offers. None when they were never made.
+pub(super) fn offers_of(tag: &Compound) -> Option<Vec<MerchantOffer>> {
+    let c = tag.get("Offers").and_then(Tag::as_compound)?;
+    Some(match c.get("Recipes") {
+        Some(Tag::List(l)) => l.iter().filter_map(super::nbt::offer_of).collect(),
+        _ => Vec::new(),
+    })
 }
 
 impl<P> Entity<P> {
@@ -160,13 +170,7 @@ impl<P> Entity<P> {
             .and_then(Tag::as_i64)
             .is_some_and(|v| v != 0)
             || tag.contains_key("VillagerData");
-        let offers = match tag.get("Offers").and_then(Tag::as_compound) {
-            Some(c) => match c.get("Recipes") {
-                Some(Tag::List(l)) => Some(l.iter().filter_map(super::nbt::offer_of).collect()),
-                _ => Some(Vec::new()),
-            },
-            None => None,
-        };
+        let offers = offers_of(tag);
         let conversion = tag
             .get("ConversionTime")
             .and_then(Tag::as_i64)

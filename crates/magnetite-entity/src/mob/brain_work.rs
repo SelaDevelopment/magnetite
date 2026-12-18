@@ -603,33 +603,41 @@ impl<P> Entity<P> {
         let mut new_day = now > b.last_restock + 12000;
         new_day |= b.last_restock_day > 0 && day > b.last_restock_day;
         b.last_restock_day = day;
-        if new_day && 2 - b.restocks_today > 0 {
-            self.replenish_offers();
-        }
-        let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) else {
-            return false;
-        };
         if new_day {
-            b.last_restock = now;
-            let missed = 2 - b.restocks_today;
-            for _ in 0..missed.max(0) {
-                for o in &mut t.offers {
-                    o.demand += o.uses - (o.max_uses - o.uses);
-                }
+            let missed = (2 - b.restocks_today).max(0);
+            self.make_offers();
+            if missed > 0 {
+                self.replenish_offers();
             }
+            for _ in 0..missed {
+                self.update_demand();
+            }
+            b.last_restock = now;
             b.restocks_today = 0;
+            self.offers_changed();
         }
         let allowed = b.restocks_today == 0 || b.restocks_today < 2 && now > b.last_restock + 2400;
-        allowed && t.offers.iter().any(|o| o.uses > 0)
+        if !allowed {
+            return false;
+        }
+        self.make_offers();
+        let t = self.mob().and_then(|m| m.x.trading.as_deref());
+        t.is_some_and(|t| t.offers.iter().any(|o| o.uses > 0))
     }
 
-    // Refills the offers.
-    pub(super) fn restock(&mut self, b: &mut VillagerBrain, now: i64) {
+    /// Moves the demand of every offer by how often it was used.
+    pub fn update_demand(&mut self) {
+        self.make_offers();
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
             for o in &mut t.offers {
                 o.demand += o.uses - (o.max_uses - o.uses);
             }
         }
+    }
+
+    // Refills the offers.
+    pub(super) fn restock(&mut self, b: &mut VillagerBrain, now: i64) {
+        self.update_demand();
         self.replenish_offers();
         b.last_restock = now;
         b.restocks_today += 1;

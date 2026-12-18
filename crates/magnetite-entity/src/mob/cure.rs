@@ -234,6 +234,7 @@ impl<P> Entity<P> {
                 profession: profession.clone(),
                 level,
                 xp: z.xp,
+                made: z.offers.is_some(),
                 offers: z.offers.unwrap_or_default(),
                 gossips: z.gossips,
                 ..Default::default()
