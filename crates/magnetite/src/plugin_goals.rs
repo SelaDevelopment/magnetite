@@ -28,6 +28,7 @@ struct GoalLevel<'a> {
     tick: u64,
     world: crate::blocks::WorldInfo,
     players: Vec<NearPlayer>,
+    spectators: Vec<i32>,
     near: Vec<NearEntity>,
 }
 
@@ -74,7 +75,7 @@ impl magnetite_entity::Level for GoalLevel<'_> {
     ) -> Option<NearPlayer> {
         self.players
             .iter()
-            .filter(|p| test(p))
+            .filter(|p| !self.spectator(p.id) && test(p))
             .map(|p| (p, p.pos.distance_sqr(pos)))
             .filter(|(_, d)| *d <= range * range)
             .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -83,6 +84,10 @@ impl magnetite_entity::Level for GoalLevel<'_> {
 
     fn player(&self, id: i32) -> Option<NearPlayer> {
         self.players.iter().find(|p| p.id == id).copied()
+    }
+
+    fn spectator(&self, id: i32) -> bool {
+        self.spectators.contains(&id)
     }
 
     fn living(&self, id: i32) -> Option<NearPlayer> {
@@ -178,7 +183,13 @@ fn call_goal(g: &mut Game, id: i32, uid: u32, call: GoalCall) -> Option<bool> {
     let dim = g.dim_of(id);
     g.with_dim(dim, |g| {
         let (players, near) = near_mob(g, id)?;
+        let watches = |p: &NearPlayer| g.ent(p.id).is_some_and(crate::survival::is_spectator);
         let level = GoalLevel {
+            spectators: players
+                .iter()
+                .filter(|p| watches(p))
+                .map(|p| p.id)
+                .collect(),
             reader: crate::explosion::Reader(&g.chunks),
             tick: g.tick,
             world: g.world_info(),
