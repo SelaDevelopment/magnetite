@@ -335,3 +335,16 @@ fn the_off_hand_feeds_and_shears_too() {
     assert_eq!(p.int(), Some(1), "the off hand");
     assert!(mob(&mut s, sheep).mob().expect("a mob").sheared);
 }
+
+#[test]
+fn a_wolf_leaves_the_bowl_of_its_stew() {
+    let (mut s, id) = server("feed-stew");
+    let wolf = near(&mut s, id, "minecraft:wolf");
+    own(&mut s, id, wolf);
+    mob(&mut s, wolf).mob_mut().expect("a mob").health = 5.0;
+    let (_, left) = offer(&mut s, id, wolf, "rabbit_stew");
+    assert_eq!(left, 4);
+    let p = s.game.ent(id).and_then(|e| e.player()).expect("a player");
+    let bowl = item_id("minecraft:bowl");
+    assert!(p.inventory.slots.iter().any(|i| i.item == bowl));
+}

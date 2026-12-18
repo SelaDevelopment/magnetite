@@ -8,7 +8,7 @@ use magnetite_entity::entity_events::{EffectCause, cause};
 use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::mob::HORSES;
 use magnetite_entity::mob::feed::mount_meal;
-use magnetite_entity::{Effect, EffectSpec};
+use magnetite_entity::{Effect, EffectSpec, item_info};
 use magnetite_protocol::types::ItemStack;
 
 // The type name of a mob.
@@ -27,10 +27,19 @@ fn from_bucket(name: &str, held: &ItemStack) -> bool {
     }
 }
 
+/// Takes one of the held item and hands out what it leaves behind.
+pub(crate) fn eat_up(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
+    match item_info::remainder(held) {
+        Some(_) if p.player().is_some_and(|s| s.creative) => {}
+        Some(r) => crate::mobs::filled_result(p, held, r, fx),
+        None => consume(p, held),
+    }
+}
+
 /// The mob eats one of the held item.
 pub(crate) fn use_food(p: &mut GameEntity, e: &GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     if !from_bucket(name_of(e), held) {
-        consume(p, held);
+        eat_up(p, held, fx);
         return;
     }
     if let Some(water) = ITEM.id("water_bucket") {
