@@ -994,13 +994,6 @@ pub(crate) struct MapView<'a> {
     dim: u8,
 }
 
-impl<'a> MapView<'a> {
-    /// The blocks of a dimension.
-    pub(crate) fn new(chunks: &'a magnetite_lattice::ChunkMap, dim: u8) -> Self {
-        Self { chunks, dim }
-    }
-}
-
 impl magnetite_entity::BlockView for MapView<'_> {
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         if !crate::dimension::in_build_height(self.dim, y) {

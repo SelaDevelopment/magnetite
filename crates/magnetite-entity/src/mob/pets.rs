@@ -5,9 +5,9 @@ use super::path::{self, PathKind};
 use super::targets::living;
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::containing;
-use crate::math::{Aabb, Vec3, mth};
+use crate::math::Vec3;
 use crate::physics::BlockView;
-use magnetite_data::{blocks, entity_data as ed};
+use magnetite_data::entity_data as ed;
 use magnetite_protocol::types::MetaValue;
 
 /// Squared distance from which a pet jumps to its owner at once.
@@ -135,17 +135,7 @@ impl<P> Entity<P> {
         }
         let shift = [0, 1, 2].map(|i| f64::from(p[i] - self.block_pos()[i]));
         let b = self.bbox().move_by(Vec3::new(shift[0], shift[1], shift[2]));
-        let cells = |lo: f64, hi: f64| mth::floor(lo)..=mth::floor(hi - 1.0e-7);
-        cells(b.min.x, b.max.x).all(|x| {
-            cells(b.min.y - 1.0, b.max.y).all(|y| {
-                cells(b.min.z, b.max.z).all(|z| {
-                    let at = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
-                    blocks::collision_boxes(level.block(x, y, z))
-                        .iter()
-                        .all(|c| !of_shape(c).move_by(at).intersects(&b))
-                })
-            })
-        })
+        self.no_collision(level, &b)
     }
 
     fn appear_at(&mut self, p: [i32; 3]) -> bool {
@@ -175,10 +165,6 @@ impl<P> Entity<P> {
         self.meta
             .set(ed::wolf::DATA_INTERESTED_ID.index, MetaValue::Boolean(on));
     }
-}
-
-fn of_shape(c: &[f64; 6]) -> Aabb {
-    Aabb::new(Vec3::new(c[0], c[1], c[2]), Vec3::new(c[3], c[4], c[5]))
 }
 
 // True for an item that makes a wolf beg.

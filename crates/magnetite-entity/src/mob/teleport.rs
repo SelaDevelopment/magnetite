@@ -6,6 +6,7 @@ use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3};
 use crate::mob_hooks::{self, escape};
+use crate::physics::Shaper;
 use crate::size::Size;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::shulker;
@@ -54,12 +55,21 @@ pub fn random_landing(
     };
     let at = Vec3::new(to.x, feet, to.z);
     let body = size.at(at);
-    let walled = level.border().is_some_and(|b| b.stops(at.x, at.z, &body));
-    let bad = tag_has(ground, avoid) || walled || !box_clear(level, &body);
+    let bad = tag_has(ground, avoid) || !has_room(level, &Shaper::NONE, at, &body);
     (!bad && !box_has(level, &body, avoid)).then_some((at, ground))
 }
 
-pub(super) fn box_clear(level: &impl Level, b: &Aabb) -> bool {
+/// True when a body fits at a place without touching blocks or fluids or solid entities.
+pub(super) fn has_room(level: &impl Level, who: &Shaper, at: Vec3, body: &Aabb) -> bool {
+    if level.border().is_some_and(|b| b.stops(at.x, at.z, body)) {
+        return false;
+    }
+    let mut others = Vec::new();
+    level.solids(body, who, &mut others);
+    others.is_empty() && box_clear(level, body)
+}
+
+fn box_clear(level: &impl Level, b: &Aabb) -> bool {
     let (x0, x1) = (b.min.x.floor() as i32, (b.max.x - 1.0e-7).floor() as i32);
     let (y0, y1) = (b.min.y.floor() as i32, (b.max.y - 1.0e-7).floor() as i32);
     let (z0, z1) = (b.min.z.floor() as i32, (b.max.z - 1.0e-7).floor() as i32);
@@ -259,7 +269,7 @@ impl<P> Entity<P> {
                 Vec3::new(t[0] as f64 + 1.0, t[1] as f64 + 1.0, t[2] as f64 + 1.0),
             )
             .deflate(1.0e-6);
-            if !box_clear(level, &cell) {
+            if !has_room(level, &self.shaper(), self.pos, &cell) {
                 continue;
             }
             let Some(face) = self.cling_side(level, t) else {
