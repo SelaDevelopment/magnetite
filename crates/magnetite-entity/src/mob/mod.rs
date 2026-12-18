@@ -800,6 +800,8 @@ impl<P> Entity<P> {
     fn tick_mob_body(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let tick = level.tick();
         self.age += 1;
+        let m = self.m();
+        m.invulnerable_time = (m.invulnerable_time - 1).max(0);
         match self.kind.name {
             "minecraft:pufferfish" => self.tick_puff(fx),
             "minecraft:strider" => self.tick_strider(level, fx),
@@ -818,6 +820,7 @@ impl<P> Entity<P> {
             self.base_fluids(level);
         }
         self.drowned_update_swimming(level);
+        self.tick_burning(tick, fx);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
             let amount = crate::void_damage::amount(self.dim);
             self.hurt(&DamageSource::out_of_world(), amount, tick, fx);
@@ -825,6 +828,16 @@ impl<P> Entity<P> {
         if self.is_alive() && !self.passes_blocks() && self.in_wall(level, |s| level.suffocates(s))
         {
             self.hurt(&DamageSource::named("in_wall"), 1.0, tick, fx);
+        }
+        let air = self.air_supply();
+        self.tick_air(level, fx);
+        // Harm from here on meets the shorter protection.
+        let m = self.m();
+        m.hurt_time = (m.hurt_time - 1).max(0);
+        m.damage_cooldown = (m.damage_cooldown - 1).max(0);
+        m.hurt_by_player_time = (m.hurt_by_player_time - 1).max(0);
+        if self.is_alive() {
+            self.tick_gills(air, level, fx);
         }
         let alive = self.is_alive();
         let ambient = {
@@ -841,21 +854,6 @@ impl<P> Entity<P> {
         }
         if alive {
             self.mood_sound(level, fx);
-        }
-        {
-            let m = self.m();
-            if m.hurt_time > 0 {
-                m.hurt_time -= 1;
-            }
-            if m.damage_cooldown > 0 {
-                m.damage_cooldown -= 1;
-            }
-            if m.invulnerable_time > 0 {
-                m.invulnerable_time -= 1;
-            }
-            if m.hurt_by_player_time > 0 {
-                m.hurt_by_player_time -= 1;
-            }
         }
         if self.m().is_dead_or_dying() {
             self.tick_death(fx);

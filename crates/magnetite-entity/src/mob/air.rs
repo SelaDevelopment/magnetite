@@ -172,6 +172,11 @@ impl<P> Entity<P> {
             let air = self.increase_air(before);
             self.set_air_supply(air);
         }
+    }
+
+    /// Dries out a swimmer on land. Takes the air it had when the tick began.
+    pub(crate) fn tick_gills(&mut self, before: i32, level: &impl Level, fx: &mut Vec<Effect>) {
+        let kind = breath(self.kind.name);
         let no_ai = self.mob().is_some_and(|m| m.x.no_ai);
         let dry = match kind {
             Breath::Gills => Some((!self.in_water, "minecraft:drown")),
@@ -191,7 +196,7 @@ impl<P> Entity<P> {
             }
         } else {
             let full = if kind == Breath::Axolotl {
-                max
+                self.max_air_supply()
             } else {
                 TOTAL_AIR
             };
