@@ -7,6 +7,7 @@ use super::nav;
 use crate::entity::{Effect, Entity, Level, Sleeper};
 use crate::gameevent::containing;
 use crate::math::{Aabb, Vec3};
+use crate::physics::Shaper;
 use magnetite_data::blocks;
 use magnetite_data::entity_data::cat::{IS_LYING, RELAX_STATE_ONE};
 use magnetite_protocol::types::MetaValue;
@@ -297,15 +298,9 @@ impl<P> Entity<P> {
         }
         let place = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
         let body = self.size().at(place);
-        if level
-            .border()
-            .is_some_and(|b| b.stops(place.x, place.z, &body))
-        {
-            return false;
-        }
         let ground = level.block(x, y - 1, z);
         if in_block_tag(ground, "minecraft:cat_does_not_teleport_to")
-            || !super::teleport::box_clear(level, &body)
+            || !super::teleport::has_room(level, &Shaper::NONE, place, &body)
         {
             return false;
         }

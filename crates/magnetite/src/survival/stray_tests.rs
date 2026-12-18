@@ -1,5 +1,8 @@
+use super::AVOID;
+use crate::game::test_server::TestServer;
 use crate::mob_world::tests::{of_kind, world};
 use magnetite_entity::Vec3;
+use magnetite_entity::mob::teleport::random_landing;
 
 #[test]
 fn a_mob_strays_to_a_spot_near_it() {
@@ -26,4 +29,20 @@ fn a_rider_gets_off_before_it_strays() {
     let p = s.game.ent(id).expect("a player");
     assert!(p.vehicle.is_none() && p.pos.x != at.x);
     assert!(s.game.ent(boat).expect("the boat").passengers.is_empty());
+}
+
+#[test]
+fn nobody_lands_inside_a_solid_entity() {
+    let (mut s, id, y) = world("stray-solid");
+    let at = s.game.ent(id).expect("a player").pos + Vec3::new(4.5, 0.0, 0.0);
+    let size = s.game.ent(id).expect("a player").size();
+    let spot = |s: &TestServer| {
+        let to = Vec3::new(at.x, f64::from(y), at.z);
+        random_landing(&s.game.settled(), size, 0, to, AVOID)
+    };
+    assert!(spot(&s).is_some());
+    s.game
+        .summon("minecraft:oak_boat", [at.x, f64::from(y), at.z]);
+    s.tick();
+    assert!(spot(&s).is_none());
 }

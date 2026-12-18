@@ -2,6 +2,7 @@
 
 use crate::entities::LeaseView;
 use crate::game::{Game, GameEntity, Shared};
+use crate::settled::Settled;
 use crate::spawning::groups::{NewMob, rabbit_of};
 use magnetite_block::items::stack::{in_tag, item_in_tag};
 use magnetite_data::entity_data::sheep;
@@ -917,7 +918,8 @@ impl Game {
         let Some(to) = owner(self) else {
             return;
         };
-        let view = crate::gameevents::MapView::new(&self.chunks, self.dims.active);
+        let (world, bodies) = (self.world_info(), self.bodies(Some(pet)));
+        let view = Settled::new(&self.chunks, world, self.tick).with_bodies(bodies);
         if let Some(e) = self.entities.get_mut(pet) {
             e.join_owner(&view, to);
         }
