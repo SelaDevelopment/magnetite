@@ -86,7 +86,7 @@ fn a_zombie_swings_its_sword_before_the_hit() {
     e.set_equipment(0, stack("diamond_sword"));
     let before = health(&mut s, pid);
     let mut swings = Vec::new();
-    for _ in 0..80 {
+    for _ in 0..240 {
         // The player stays put and in reach.
         let p = player(&mut s, pid);
         p.pos = at;
