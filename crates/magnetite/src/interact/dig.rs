@@ -4,6 +4,7 @@ use super::adventure::listed;
 use super::player::{self, Me, bpos, me, set_hand, tracking};
 use crate::deeds::Tired;
 use crate::game::GameEntity;
+use crate::mobs::item_name;
 use crate::packets::PlayerCtx;
 use magnetite_block::items::stack;
 use magnetite_block::loot::{LootParams, block_xp, drops_with, pop_xp};
@@ -418,6 +419,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let mut held = player::held(ctx.player, 0);
     let mut tool_after = held.clone();
     let mut broke = false;
+    let mut mined_with = false;
     let mut exhaustion = false;
     let first_sound = ctx.out.blocks.sounds.len();
     let first_item = ctx.out.blocks.items.len();
@@ -525,17 +527,16 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             return true;
         }
         let correct = correct_tool(&held, state);
-        // Mining wears the tool unless the block is instant.
-        if let Some(t) = stack::tool(&held)
-            && block_data::destroy_time(state) != 0.0
-            && t.damage_per_block > 0
-        {
-            broke = magnetite_entity::player_hooks::hurt(
-                m.id,
-                &mut tool_after,
-                t.damage_per_block,
-                &mut |b| level.next_int(b),
-            );
+        if let Some(t) = stack::tool(&held) {
+            mined_with = true;
+            if t.damage_per_block > 0 && wears(&held, state) {
+                broke = magnetite_entity::player_hooks::hurt(
+                    m.id,
+                    &mut tool_after,
+                    t.damage_per_block,
+                    &mut |b| level.next_int(b),
+                );
+            }
         }
         if changed && matches!(name(state), "minecraft:beehive" | "minecraft:bee_nest") {
             let keeps = stack::has_enchant_tag(&held, "minecraft:prevents_bee_spawns_when_mining");
@@ -600,6 +601,9 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     push_break_event(ctx, pos, break_event);
     ask_drops(ctx, first_item, pos, mined_state);
     player::redirect_sounds(ctx.out, first_sound, ctx.id);
+    if mined_with {
+        crate::stats::item(ctx.player, crate::stats::Kind::Used, held.item, 1);
+    }
     if exhaustion {
         crate::stats::mined(ctx.player, mined_state);
         crate::survival::add_exhaustion(ctx.player, 0.005, Tired::Mined);
@@ -631,6 +635,14 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         set_hand(ctx.player, 0, tool_after);
     }
     true
+}
+
+// Shears wear on everything but fire and other tools only on blocks that take time.
+fn wears(held: &ItemStack, state: u32) -> bool {
+    if item_name(held.item) == "shears" {
+        return !magnetite_block::ticking::in_tag(state, "minecraft:fire");
+    }
+    block_data::destroy_time(state) != 0.0
 }
 
 /// Per tick work of the digging state.

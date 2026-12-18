@@ -371,46 +371,6 @@ impl Game {
         }
         self.outbox.push(crate::view::Outgoing::Tracking(id, bytes));
     }
-
-    /// Starts or ends a spectator camera.
-    pub(crate) fn cmd_spectate(&mut self, player: i32, target: Option<i32>) -> bool {
-        let at = match target {
-            Some(t) => match self.peek(t).filter(|e| e.is_alive() && !e.removed) {
-                Some(e) => Some((e.dim, [e.pos.x, e.pos.y, e.pos.z])),
-                None => return false,
-            },
-            None => None,
-        };
-        let old = self
-            .peek(player)
-            .and_then(|e| e.player())
-            .and_then(|p| p.camera);
-        if old == target {
-            return true;
-        }
-        if crate::deeds::spectate(player, old, target) {
-            return false;
-        }
-        if let Some((dim, pos)) = at {
-            if dim == self.dim_of(player) {
-                self.teleport_entity(player, Vec3::from_array(pos));
-            } else {
-                // The camera may sit in another dimension.
-                let rot = self.peek(player).map(|e| [e.yaw, e.pitch]);
-                if !self.teleport_dimension(player, crate::dimension::name(dim), pos, rot) {
-                    return false;
-                }
-            }
-        }
-        let Some(p) = self.entities.get_mut(player).and_then(|e| e.player_mut()) else {
-            return false;
-        };
-        p.camera = target;
-        p.link.send(&magnetite_protocol::packets::play::SetCamera {
-            camera_id: target.unwrap_or(player),
-        });
-        true
-    }
 }
 
 impl Game {

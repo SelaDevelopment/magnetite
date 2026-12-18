@@ -386,7 +386,7 @@ impl Game {
                 })
                 .collect(),
         };
-        if let Some(packet) = suggested(id, text, packet)
+        if let Some(packet) = suggested(id, text, packet).filter(|p| !p.suggestions.is_empty())
             && let Some(v) = self.views.get(&id)
         {
             v.link.send(&packet);
@@ -455,7 +455,8 @@ impl Game {
         }
     }
 
-    fn broadcast_packet<P: magnetite_protocol::Packet>(&self, p: &P) {
+    /// Sends a packet to everyone.
+    pub(crate) fn broadcast_packet<P: magnetite_protocol::Packet>(&self, p: &P) {
         let bytes = Arc::new(p.to_bytes());
         for v in self.views.values() {
             v.link.send_raw(bytes.clone());
@@ -840,6 +841,7 @@ impl Server for Host<'_> {
         pos: [f64; 3],
         rot: Option<[f32; 2]>,
     ) -> bool {
+        self.game.set_camera(id, None);
         let cause = crate::plugin_events::cause::COMMAND;
         let target = crate::dimension::from_name(dim).unwrap_or(0);
         // A plugin may cancel or redirect the teleport.
@@ -861,6 +863,7 @@ impl Server for Host<'_> {
     }
 
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
+        self.game.set_camera(id, None);
         let dim = self.game.dim_of(id);
         let cause = crate::plugin_events::cause::COMMAND;
         match self.game.teleport_event(id, cause, dim, pos, rot) {
@@ -1204,7 +1207,7 @@ impl Server for Host<'_> {
     }
 
     fn spectate(&mut self, player: i32, target: Option<i32>) -> bool {
-        self.game.cmd_spectate(player, target)
+        self.game.set_camera(player, target)
     }
 
     fn block_entity_nbt(&self, pos: [i32; 3]) -> Option<magnetite_nbt::Compound> {

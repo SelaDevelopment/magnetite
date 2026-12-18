@@ -105,8 +105,8 @@ async fn players_go_back_to_configuration_and_join_again() {
             };
             link.send_raw(Arc::new(vec![50, round]));
             assert_eq!(r.next().await.unwrap(), (50, vec![round]));
-            assert!(link.reconfigure());
-            assert!(!link.reconfigure());
+            assert!(link.reconfigure(|| {}));
+            assert!(!link.reconfigure(|| {}));
             assert!(link.is_closed());
             // Nothing follows the switch.
             link.send_raw(Arc::new(vec![50, 9]));
@@ -135,7 +135,7 @@ async fn a_player_who_drops_out_on_the_way_back_counts_as_lost() {
     let (net, addr) = listen().await;
     let (_, mut r, w) = configure_halves(addr, "he_il", &[]).await;
     let link = next_join(&net).await.link;
-    assert!(link.reconfigure());
+    assert!(link.reconfigure(|| {}));
     assert_eq!(r.next().await.unwrap().0, pcb::START_CONFIGURATION);
     link.let_go();
     drop((r, w));

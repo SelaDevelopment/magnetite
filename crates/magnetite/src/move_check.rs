@@ -276,10 +276,9 @@ pub(crate) fn allows(
                 }
             }
             let wrong = bad.wrong && !creative && !grace;
-            if wrong && !forgiven(e, MoveFail::Wrong, at, to) && bad.free {
-                return false;
-            }
-            if bad.clipped && !forgiven(e, MoveFail::Clipped, at, to) {
+            let refused = wrong && !forgiven(e, MoveFail::Wrong, at, to) && bad.free;
+            // Plugins get a second say before the player goes back.
+            if (refused || bad.clipped) && !forgiven(e, MoveFail::Clipped, at, to) {
                 return false;
             }
         }

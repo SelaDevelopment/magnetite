@@ -159,6 +159,23 @@ fn a_hidden_player_leaves_without_a_trace() {
 }
 
 #[test]
+fn players_enter_and_leave_the_world_once() {
+    let mut w = World::new("sight-world", 1);
+    fake::listen();
+    w.join();
+    let id = w.ids[1];
+    let about = |event: u16| {
+        let fired = fake::fired();
+        let same = fired.iter().filter(|(kind, _)| *kind == event);
+        same.filter(|(_, p)| fake::read(p).int() == Some(id))
+            .count()
+    };
+    assert_eq!(about(ids::ADD_TO_WORLD), 1);
+    w.s.game.quit(id);
+    assert_eq!(about(ids::REMOVE_FROM_WORLD), 1);
+}
+
+#[test]
 fn players_that_join_do_not_see_who_is_hidden_by_default() {
     let mut w = World::new("sight-default", 2);
     let (hidden, uuid) = (w.ids[1], w.uuid(1));
@@ -258,6 +275,26 @@ fn plugins_decide_what_a_client_tracks() {
     let again = of(ids::PLAYER_UNTRACK);
     assert!(again.iter().all(|p| entity(p) != b));
     assert!(hooks::listening(ids::PLAYER_TRACK));
+}
+
+#[test]
+fn an_entity_that_goes_before_it_shows_is_untracked_again() {
+    let mut w = World::new("sight-early", 1);
+    let me = w.s.game.ent(w.ids[0]).expect("player").pos;
+    fake::listen();
+    let cow = w.s.game.summon("minecraft:cow", [me.x + 2.0, me.y, me.z]);
+    let cow = cow.expect("a cow");
+    let asked = |w: &mut World| {
+        w.tick();
+        of(ids::PLAYER_TRACK).iter().any(|p| entity(p) == cow)
+    };
+    assert!((0..5).any(|_| asked(&mut w)));
+    assert!(!w.s.game.views[&w.ids[0]].tracks(cow), "not sent yet");
+    w.s.game.remove_entity(cow, magnetite_entity::Gone::Discard);
+    w.tick();
+    let lost = of(ids::PLAYER_UNTRACK);
+    let pairs: Vec<_> = lost.iter().map(|p| (viewer(p), entity(p))).collect();
+    assert_eq!(pairs, [(w.ids[0], cow)]);
 }
 
 #[test]

@@ -857,6 +857,11 @@ impl View {
         self.tracked.keys().copied()
     }
 
+    /// Ids of every entity plugins believe the client has.
+    pub fn promised_entities(&self) -> impl Iterator<Item = i32> + '_ {
+        self.tracked_entities().chain(self.allowed.iter().copied())
+    }
+
     /// True when an entity at a position is in range of the player.
     pub fn reaches(&self, me: Vec3, at: Vec3, kind: &EntityTypeInfo, percent: i32) -> bool {
         let range = kind.client_tracking_range * 16 * percent / 100;
@@ -869,6 +874,11 @@ impl View {
     /// True when the client tracks this entity.
     pub fn tracks(&self, id: i32) -> bool {
         self.tracked.contains_key(&id)
+    }
+
+    /// Takes back the word to plugins that an entity will show. True when it was to show or did.
+    pub fn loses(&mut self, id: i32) -> bool {
+        self.allowed.remove(&id) || self.tracks(id)
     }
 
     /// Forgets a tracked entity so the next publish spawns it again. True when it was tracked.

@@ -1173,7 +1173,7 @@ impl Game {
             }
             rec::CAMERA => {
                 let target = (v >= 0 && v != i64::from(id)).then_some(v as i32);
-                self.cmd_spectate(id, target);
+                self.set_camera(id, target);
                 return;
             }
             rec::VIEW_DISTANCE => {

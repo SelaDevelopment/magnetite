@@ -73,7 +73,10 @@ fn players_walk_but_not_through_walls() {
     );
     assert_eq!(
         check(&mut s, id, &[east(at, 0.1), east(at, 2.0)]),
-        (false, vec!["MOVED_WRONGLY".into()])
+        (
+            false,
+            vec!["MOVED_WRONGLY".into(), "CLIPPED_INTO_BLOCK".into()]
+        )
     );
     // Creative players stop only at what they end up in.
     let e = s.game.entities.get_mut(id).expect("player");
