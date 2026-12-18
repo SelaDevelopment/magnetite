@@ -3,10 +3,10 @@
 use crate::game::test_server::TestServer;
 use crate::stats::{Kind, value_id};
 use magnetite_block::items::stack::damage;
-use magnetite_entity::Pickup;
 use magnetite_entity::mob::crossbow::{charged, pickup_of};
+use magnetite_entity::{Pickup, item_info};
 use magnetite_protocol::packets::play::{self, Inbound, Sound};
-use magnetite_protocol::types::{Holder, ItemStack};
+use magnetite_protocol::types::{BlockPos, Holder, ItemStack};
 use magnetite_protocol::{Decode, Packet};
 
 // Two players next to each other with an item in the hand of the first.
@@ -324,4 +324,61 @@ fn plugins_may_dress_a_mob_without_a_sound() {
         let equip = |h: &(String, f32, i32)| h.0.starts_with("item.armor.equip");
         assert_eq!(sounds(&mut s, 0).iter().any(equip), heard, "{helmet}");
     }
+}
+
+// How many of an item a player carries.
+fn carried(s: &TestServer, id: i32, name: &str) -> i32 {
+    let p = s.game.ent(id).and_then(|e| e.player()).expect("player");
+    let slots = p.inventory.slots.iter();
+    let same = slots.filter(|i| !i.is_empty() && item_info::item_name(i.item) == name);
+    same.map(|i| i.count).sum()
+}
+
+#[test]
+fn a_thrown_item_leaves_its_remainder_and_rests() {
+    let ball = "snowball[use_remainder={id:\"minecraft:stick\"},use_cooldown={seconds:2}] 2";
+    let (mut s, id) = world("remainder", ball);
+    let has = |s: &TestServer| (carried(s, id, "snowball"), carried(s, id, "stick"));
+    use_item(&mut s, id);
+    assert_eq!(has(&s), (1, 1));
+    use_item(&mut s, id);
+    assert_eq!(has(&s), (1, 1), "it rests");
+    for _ in 0..40 {
+        s.tick();
+    }
+    use_item(&mut s, id);
+    assert_eq!(has(&s), (0, 2));
+}
+
+#[test]
+fn a_placed_block_leaves_its_remainder() {
+    let stone = "stone[use_remainder={id:\"minecraft:stick\"}]";
+    let (mut s, id) = world("remainder-block", stone);
+    let at = s.game.ent(id).expect("player").pos;
+    let [x, y, z] = at.to_array().map(|v| v.floor() as i32);
+    let click = play::UseItemOn {
+        hand: 0,
+        pos: BlockPos {
+            x: x + 2,
+            y: y - 1,
+            z,
+        },
+        face: 1,
+        click_x: 0.5,
+        click_y: 1.0,
+        click_z: 0.5,
+        inside: false,
+        world_border: false,
+        sequence: 1,
+    };
+    let bytes = click.to_bytes();
+    let mut r = bytes.as_slice();
+    let packet = magnetite_protocol::read_varint(&mut r).expect("packet id");
+    let inbound = &s.game.views[&id].link.inbound;
+    inbound.push(Inbound::Other(packet, r.to_vec()));
+    s.tick();
+    let there = s.game.bs([x + 2, y, z]);
+    assert_eq!(magnetite_block::state::name(there), "minecraft:stone");
+    assert_eq!(carried(&s, id, "stone"), 0);
+    assert_eq!(carried(&s, id, "stick"), 1);
 }

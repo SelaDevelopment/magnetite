@@ -379,6 +379,22 @@ fn set_cooldown(e: &mut GameEntity, item: &ItemStack, tick: u64) {
     }
 }
 
+/// Hands out what a used up item leaves behind and lets the item rest.
+pub(super) fn after_use(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, before: &ItemStack) {
+    let left = player::held(ctx.player, hand);
+    if let Some(r) = item_info::remainder(before)
+        && !m.creative()
+        && left.count < before.count
+    {
+        if left.is_empty() {
+            set_hand(ctx.player, hand, r);
+        } else {
+            super::actions::give(ctx, r);
+        }
+    }
+    set_cooldown(ctx.player, before, ctx.shared.tick);
+}
+
 // Lets a stack and its group rest. A stopped cooldown ends on the client too.
 fn rest(e: &mut GameEntity, item: &ItemStack, tick: u64, ticks: i32) {
     let (name, group) = cooldown_names(item);
@@ -434,8 +450,8 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let counts = counts_at_once(ctx, &item);
     let before = item.clone();
     let result = use_item(ctx, &m, hand, item);
-    if result == UseResult::Success && use_ticks(&before) == 0 {
-        set_cooldown(ctx.player, &before, tick);
+    if result.consumes() && use_ticks(&before) == 0 {
+        after_use(ctx, &m, hand, &before);
     }
     if result.consumes() && counts {
         crate::stats::item(ctx.player, crate::stats::Kind::Used, used, 1);
@@ -1346,22 +1362,32 @@ pub(super) fn release(ctx: &mut PlayerCtx<'_, '_, '_>) {
     if held.item != u.item.item {
         return;
     }
-    match u.kind {
+    let before = held.clone();
+    let used = match u.kind {
         Kind::Bow => release_bow(ctx, &m, u.hand, held, u.pulled(elapsed)),
         Kind::Trident => release_trident(ctx, &m, u.hand, held, u.pulled(elapsed)),
-        _ => {}
+        _ => false,
+    };
+    if used {
+        after_use(ctx, &m, u.hand, &before);
     }
 }
 
-fn release_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, bow: ItemStack, elapsed: i32) {
+fn release_bow(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    bow: ItemStack,
+    elapsed: i32,
+) -> bool {
     let ammo = find_ammo(ctx.player, &bow);
     if ammo.is_none() && !m.creative() {
-        return;
+        return false;
     }
     let f = elapsed as f32 / 20.0;
     let power = ((f * f + f * 2.0) / 3.0).min(1.0);
     if power < 0.1 {
-        return;
+        return false;
     }
     let real = ammo.is_some();
     let (slot, mut arrow) = ammo.unwrap_or((0, stack::stack_of("minecraft:arrow", 1)));
@@ -1386,7 +1412,7 @@ fn release_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, bow: ItemStack
     let fired = spawn_arrow(ctx, m, fired_arrow, &bow, Some(&shot));
     // A cancelled shot uses no arrow, makes no sound and spares the bow.
     let Some(used) = fired else {
-        return;
+        return false;
     };
     let r = ctx.player.rng.next_float();
     play(
@@ -1402,6 +1428,7 @@ fn release_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, bow: ItemStack
         player::set_slot(ctx.player, slot, arrow);
     }
     hurt_bow(ctx, m, hand, bow);
+    true
 }
 
 // Pulls the string of a crossbow and loads it once it is tight.
@@ -1450,18 +1477,18 @@ fn release_trident(
     hand: u8,
     mut item: ItemStack,
     elapsed: i32,
-) {
+) -> bool {
     let riptide = stack::enchant_level(&item, "minecraft:riptide");
     if elapsed < 10 {
-        return;
+        return false;
     }
     // Riptide needs water or rain and no vehicle.
     if riptide > 0 && !(in_water_or_rain(ctx) && ctx.player.vehicle.is_none()) {
-        return;
+        return false;
     }
     // A trident one use from breaking does nothing.
     if stack::is_damageable(&item) && stack::damage(&item) >= stack::max_damage(&item) - 1 {
-        return;
+        return false;
     }
     crate::stats::item(ctx.player, crate::stats::Kind::Used, item.item, 1);
     if riptide > 0 {
@@ -1470,7 +1497,7 @@ fn release_trident(
         if crate::life_events::riptide_refused(ctx.id, &item, look * speed) {
             crate::player_events::tell_motion(ctx.player);
             crate::player_events::resync_hands(ctx.player);
-            return;
+            return false;
         }
     }
     let whole = item.clone();
@@ -1491,7 +1518,7 @@ fn release_trident(
             _ => "minecraft:item.trident.riptide_3",
         };
         play(ctx, m, sound, 1.0, 1.0);
-        return;
+        return true;
     }
     let trident = ArrowShot {
         name: "minecraft:trident",
@@ -1504,7 +1531,7 @@ fn release_trident(
         },
     };
     let Some(spent) = spawn_arrow(ctx, m, trident, &item, None) else {
-        return;
+        return false;
     };
     play(ctx, m, "minecraft:item.trident.throw", 1.0, 1.0);
     if !spent {
@@ -1513,6 +1540,7 @@ fn release_trident(
     } else if !m.creative() {
         set_hand(ctx.player, hand, ItemStack::empty());
     }
+    true
 }
 
 // Durability loss that stops one short of breaking.
@@ -1575,18 +1603,8 @@ fn finish(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using) {
     if !m.creative() {
         item.count -= 1;
     }
-    set_cooldown(ctx.player, &before, ctx.shared.tick);
-    let remainder = item_info::remainder(&before);
-    if item.is_empty() {
-        set_hand(ctx.player, hand, remainder.unwrap_or_default());
-    } else {
-        set_hand(ctx.player, hand, item);
-        if let Some(r) = remainder
-            && !m.creative()
-        {
-            super::actions::give(ctx, r);
-        }
-    }
+    set_hand(ctx.player, hand, item);
+    after_use(ctx, m, hand, &before);
     // A replacement a listener set takes the place of what the hand would keep.
     if let Some(r) = verdict.replacement {
         set_hand(ctx.player, hand, r);

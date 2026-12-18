@@ -108,6 +108,9 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         if result.consumes() {
             count_use(ctx, &held, pos, clicked, by);
             advancement_hooks(ctx, &held, pos, face, by);
+            if by == By::Item {
+                super::using::after_use(ctx, &m, hand, &held);
+            }
         }
         // The arm rests when the item may not be used.
         if denied.item && result == UseResult::Success {
