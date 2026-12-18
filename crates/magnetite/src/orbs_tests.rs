@@ -1,7 +1,8 @@
 // Tests of experience orbs, trades and what villagers remember.
 
 use super::*;
-use crate::game::test_server::TestServer;
+use crate::entities::LeaseView;
+use crate::game::test_server::{TestServer, on_tile};
 use crate::menu_asks::tests::{beside, got, hold, put, run, send, server};
 use crate::mob_world::tests::of_kind;
 use magnetite_command::rules::{Value, id as rule};
@@ -10,6 +11,7 @@ use magnetite_entity::{DamageSource, Deed, Effect, GameOp, OrbReason};
 use magnetite_inventory::stack::{item_id, make};
 use magnetite_protocol::packets::play::{ContainerClick, MerchantOffers, OpenScreen};
 use magnetite_protocol::types::{HashedStack, ItemCost, MerchantOffer};
+use std::sync::Mutex;
 
 const ORB: &str = "minecraft:experience_orb";
 
@@ -19,6 +21,46 @@ fn orbs(s: &mut TestServer) -> Vec<(i32, i32, OrbOrigin)> {
         .into_iter()
         .filter_map(|id| s.game.ent(id)?.orb().map(|o| (o.value, o.count, o.origin)))
         .collect()
+}
+
+// Ticks an orb on its tile. Returns what plugins heard about its choice of a player.
+fn fly(s: &mut TestServer, player: i32, orb: i32) -> Vec<String> {
+    let heard = Mutex::new(Vec::new());
+    on_tile(s, player, &|lease, shared| {
+        fake::listen();
+        fake::clear_answers();
+        fake::fired();
+        // Safe because the test runs this one tile alone.
+        let e = unsafe { shared.entities.get_unchecked(orb) }.expect("an orb");
+        e.tick_orb(&LeaseView::new(lease, shared), &mut Vec::new());
+        let chosen = fake::fired()
+            .into_iter()
+            .filter(|f| f.0 == ids::ENTITY_TARGET);
+        let told = chosen.map(|f| String::from_utf8_lossy(&f.1).into_owned());
+        heard.lock().unwrap().extend(told);
+    });
+    heard.into_inner().unwrap()
+}
+
+#[test]
+fn an_orb_lets_go_of_a_player_who_turns_into_a_spectator() {
+    let (mut s, id) = server("orb-spectator");
+    let p = s.game.ent(id).expect("player").pos;
+    let at = [p.x + 5.0, p.y, p.z];
+    let orb = s.game.summon(ORB, at).expect("an orb");
+    let why = fly(&mut s, id, orb);
+    assert!(
+        why.len() == 1 && why[0].contains("CLOSEST_PLAYER"),
+        "{why:?}"
+    );
+    assert!(fly(&mut s, id, orb).is_empty());
+    s.game.run_console_capture("gamemode spectator @a");
+    let why = fly(&mut s, id, orb);
+    assert!(
+        why.len() == 1 && why[0].contains("FORGOT_TARGET"),
+        "{why:?}"
+    );
+    assert!(fly(&mut s, id, orb).is_empty());
 }
 
 // A point far from the player who would pick orbs up.

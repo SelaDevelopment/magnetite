@@ -259,6 +259,7 @@ impl<P> Entity<P> {
         let old = self.orb().and_then(|o| o.follows);
         let kept = old
             .and_then(|id| level.player(id))
+            .filter(|p| !level.spectator(p.id))
             .filter(|p| p.pos.distance_sqr(self.pos) <= REACH * REACH);
         let next = kept.or_else(|| level.nearest_player(self.pos, REACH));
         let new = next.as_ref().map(|p| p.id);

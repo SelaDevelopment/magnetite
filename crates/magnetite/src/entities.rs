@@ -132,15 +132,16 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         let mut out = Vec::new();
         for pos in self.lease.tile().lease_chunks() {
             if let Ok(Some(c)) = self.lease.chunk(pos) {
-                out.extend(c.entities.iter().filter_map(|&id| self.living_player(id)));
+                out.extend(c.entities.iter().filter_map(|&id| self.seen_player(id)));
             }
         }
         out
     }
 
-    fn living_player(&self, id: i32) -> Option<NearPlayer> {
+    // A living player that is no spectator.
+    fn seen_player(&self, id: i32) -> Option<NearPlayer> {
         self.state(id)
-            .filter(|s| s.kind == player_type().id && s.alive)
+            .filter(|s| s.kind == player_type().id && s.alive && !self.spectator(id))
             .map(|s| self.near_player(id, &s))
     }
 
@@ -576,7 +577,7 @@ impl Level for LeaseView<'_, '_> {
         } else {
             let mut ids = Vec::new();
             self.ids_near(&Aabb::new(pos, pos).inflate(range, range, range), &mut ids);
-            for p in ids.into_iter().filter_map(|id| self.living_player(id)) {
+            for p in ids.into_iter().filter_map(|id| self.seen_player(id)) {
                 look(p);
             }
         }

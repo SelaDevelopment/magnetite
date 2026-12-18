@@ -11,7 +11,9 @@ use crate::physics::clip_entering;
 use magnetite_data::{entities, registries};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::UpdateMobEffect;
-use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, Particle, ParticleOptions};
+use magnetite_protocol::types::{
+    ComponentValue, EffectDetails, ItemStack, MetaValue, Particle, ParticleOptions,
+};
 use std::convert::Infallible;
 
 const CLOUD_RADIUS: u8 = 8;
@@ -230,6 +232,28 @@ pub fn set_potion_table(f: fn(&str) -> Vec<EffectSpec>) {
 /// The effects of a base potion.
 pub fn base_potion_effects(name: &str) -> Vec<EffectSpec> {
     POTION_TABLE.get().map_or_else(Vec::new, |f| f(name))
+}
+
+/// Every effect a potion item gives to who drinks it.
+pub fn drunk_effects(item: &ItemStack) -> Vec<EffectSpec> {
+    let contents = crate::item_info::potion_contents(item);
+    let name = contents
+        .potion
+        .as_ref()
+        .and_then(|p| magnetite_data::registries::POTION.name(p.0 as u32));
+    let mut out = name.map_or_else(Vec::new, |n| {
+        base_potion_effects(n.strip_prefix("minecraft:").unwrap_or(n))
+    });
+    let custom = contents.custom_effects.iter();
+    out.extend(custom.map(|s| EffectSpec::of_details(s.effect, &s.details)));
+    if let Some(ComponentValue::Float(scale)) =
+        crate::item_info::patched(item, "potion_duration_scale")
+    {
+        for e in out.iter_mut().filter(|e| e.duration > 0) {
+            e.duration = mth::floor(f64::from(e.duration as f32 * scale)).max(1);
+        }
+    }
+    out
 }
 
 /// An area effect cloud.

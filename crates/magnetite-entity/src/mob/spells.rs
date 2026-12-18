@@ -459,14 +459,11 @@ impl<P> Entity<P> {
             let held = self.equipment(super::equip::MAINHAND);
             self.set_equipment(super::equip::MAINHAND, ItemStack::empty());
             let drunk = mob_hooks::witch(self, WitchAct::Drink, held);
-            match potion_of(&drunk).as_deref() {
-                Some("minecraft:healing") => {
-                    self.heal_mob(4.0, crate::entity_events::regain::MAGIC)
+            if magnetite_data::registries::ITEM.id("potion") == Some(drunk.item as u32) {
+                for e in crate::potion::drunk_effects(&drunk) {
+                    let drink = crate::entity_events::cause::ATTACK;
+                    self.add_mob_effect_by(e, crate::entity_events::EffectCause::of(drink));
                 }
-                Some("minecraft:water_breathing") => self.witch_effect("water_breathing", 3600),
-                Some("minecraft:fire_resistance") => self.witch_effect("fire_resistance", 3600),
-                Some("minecraft:swiftness") => self.witch_effect("speed", 3600),
-                _ => {}
             }
             self.game_event(GameEvent::Drink, fx);
             self.set_drink_slowdown(false);
@@ -522,13 +519,6 @@ impl<P> Entity<P> {
         }
     }
 
-    fn witch_effect(&mut self, name: &str, duration: i32) {
-        if let Some(e) = effect(name, duration) {
-            let drink = crate::entity_events::cause::ATTACK;
-            self.add_mob_effect_by(e, crate::entity_events::EffectCause::of(drink));
-        }
-    }
-
     /// Fires a shulker bullet at a target.
     pub(crate) fn shulker_shoot(
         &mut self,
@@ -575,21 +565,6 @@ impl<P> Entity<P> {
             op: ADD_VALUE,
         };
         self.add_mob_modifier("movement_speed", m);
-    }
-}
-
-// Potion id in the potion contents of a stack.
-fn potion_of(stack: &ItemStack) -> Option<String> {
-    if stack.is_empty() {
-        return None;
-    }
-    let tag = crate::item_nbt::item_to_nbt(stack);
-    let comps = tag.get("components")?.as_compound()?;
-    let pc = comps.get("minecraft:potion_contents")?;
-    match pc {
-        Tag::String(s) => Some(s.clone()),
-        Tag::Compound(c) => c.get("potion").and_then(Tag::as_str).map(str::to_owned),
-        _ => None,
     }
 }
 

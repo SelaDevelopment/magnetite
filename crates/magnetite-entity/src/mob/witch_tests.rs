@@ -1,12 +1,12 @@
 // Unit tests of witches healing raiders in a raid and leaving players alone meanwhile.
 
-use super::potion_of;
 use crate::entity::{Effect, Entity, Level, NearEntity, NearPlayer, RaidFacts, spawned};
 use crate::ext::Ext;
 use crate::math::{Rng, Vec3};
 use crate::mob::new_mob;
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
+use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, StatusEffectInstance};
 use std::cell::Cell;
 
 /// Network id of the raider in these tests.
@@ -108,6 +108,12 @@ fn witch() -> Entity<()> {
     w
 }
 
+// The potion of a stack.
+fn potion_of(stack: &ItemStack) -> Option<String> {
+    let id = crate::item_info::potion_contents(stack).potion?.0 as u32;
+    Some(magnetite_data::registries::POTION.name(id)?.to_owned())
+}
+
 // The potion of the first splash potion the witch threw.
 fn thrown(fx: &[Effect]) -> Option<String> {
     fx.iter().find_map(|f| match f {
@@ -129,6 +135,52 @@ fn throw_within(w: &mut Entity<()>, level: &Raid, ticks: u64) -> Option<String> 
         }
     }
     None
+}
+
+// A bottle with effects of its own.
+fn bottle(effects: &[(&str, i32)]) -> ItemStack {
+    let id = magnetite_data::registries::ITEM
+        .id("potion")
+        .expect("a potion");
+    let mut item = ItemStack::new(id as i32, 1);
+    let effect = |&(name, duration): &(&str, i32)| StatusEffectInstance {
+        effect: magnetite_data::registries::MOB_EFFECT
+            .id(name)
+            .expect("an effect") as i32,
+        details: EffectDetails {
+            amplifier: 0,
+            duration,
+            ambient: false,
+            show_particles: true,
+            show_icon: true,
+            hidden: None,
+        },
+    };
+    let mut contents = crate::item_info::potion_contents(&item);
+    contents.custom_effects = effects.iter().map(effect).collect();
+    crate::item_info::set_potion_contents(&mut item, contents);
+    item
+}
+
+#[test]
+fn a_witch_gets_every_effect_of_what_it_drinks() {
+    let level = Raid::new(false, 20.0);
+    let mut w = witch();
+    w.m().health = 10.0;
+    let drink = bottle(&[("instant_health", 1), ("strength", 600)]);
+    w.set_equipment(crate::mob::equip::MAINHAND, drink);
+    w.meta.set(
+        magnetite_data::entity_data::witch::DATA_USING_ITEM.index,
+        MetaValue::Boolean(true),
+    );
+    w.caster().drinking = 0;
+    w.witch_tick(&level, &mut Vec::new());
+    assert!(w.has_mob_effect("instant_health") && w.has_mob_effect("strength"));
+    assert_eq!(w.m().health, 10.0);
+    // The next tick heals and ends it.
+    w.tick_mob_effects(1, &mut Vec::new());
+    assert!(!w.has_mob_effect("instant_health") && w.has_mob_effect("strength"));
+    assert_eq!(w.m().health, 14.0);
 }
 
 #[test]

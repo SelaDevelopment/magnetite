@@ -44,7 +44,7 @@ pub trait Level: BlockView {
     fn game_time(&self) -> i64 {
         self.tick() as i64
     }
-    /// Nearest living player within a range of a point.
+    /// Nearest living player within a range of a point. Never a spectator.
     fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer>;
     /// Squared distance to the nearest player that keeps mobs around. None without one.
     fn nearest_spawner(&self, pos: Vec3) -> Option<f64> {
