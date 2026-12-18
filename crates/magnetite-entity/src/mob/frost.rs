@@ -1,7 +1,7 @@
 // Freezing of mobs in powder snow or under the freezing effect.
 
 use crate::attributes::{ADD_VALUE, Modifier};
-use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity};
 use magnetite_data::entity_data::entity;
 use magnetite_protocol::types::MetaValue;
 
@@ -71,12 +71,12 @@ impl<P> Entity<P> {
     }
 
     /// One tick of freezing in powder snow or under the freezing effect.
-    pub(crate) fn tick_freezing(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+    pub(crate) fn tick_freezing(&mut self, tick: u64, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
         }
         let effect = self.has_mob_effect(FREEZING);
-        let snow = self.in_powder_snow(level);
+        let snow = self.in_powder_snow();
         if !effect && !snow && self.ticks_frozen() == 0 {
             self.remove_mob_modifier("movement_speed", FROST_SPEED_ID);
             return;

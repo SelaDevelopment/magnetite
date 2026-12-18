@@ -39,7 +39,8 @@ fn effect(name: &str, duration: i32) -> EffectSpec {
 fn run(e: &mut Entity<()>, w: &TestWorld, ticks: u32) {
     for _ in 0..ticks {
         e.age += 1;
-        e.tick_freezing(w, u64::from(e.age), &mut Vec::new());
+        e.m().x.in_snow[0] = w.block(0, 0, 0) != 0;
+        e.tick_freezing(u64::from(e.age), &mut Vec::new());
     }
 }
 
@@ -211,7 +212,7 @@ fn held_cold_neither_grows_nor_leaves() {
     cow.freeze_for_ticks(100);
     cow.plugin_state_mut().freeze_locked = true;
     cow.freeze_for_ticks(10);
-    cow.tick_freezing(&TestWorld::default(), 1, &mut Vec::new());
+    cow.tick_freezing(1, &mut Vec::new());
     cow.ignite(40);
     assert_eq!(cow.ticks_frozen(), 100);
 }

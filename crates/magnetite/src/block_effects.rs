@@ -329,9 +329,11 @@ impl Game {
                 } => self.give_by_block(id, effect, ticks, why),
                 Action::Slide { id, pos } => self.slide(id, pos),
                 Action::Chill { id } => {
-                    let player = self.entities.get_mut(id).and_then(|e| e.player_mut());
-                    if let Some(p) = player {
-                        p.survival.snowed = true;
+                    let touched = self.entities.get_mut(id);
+                    match touched.map(|e| &mut e.body) {
+                        Some(Body::Player(p)) => p.survival.snowed = true,
+                        Some(Body::Mob(m)) => m.x.snowed = true,
+                        _ => {}
                     }
                 }
                 Action::Flake { id, y } => self.snowflake(id, y),

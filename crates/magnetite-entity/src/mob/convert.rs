@@ -2,7 +2,7 @@
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::entity_events::{EffectCause, cause};
-use crate::math::{Vec3, mth};
+use crate::math::Vec3;
 use crate::potion::EffectSpec;
 use magnetite_data::entity_data::{
     abstract_piglin, creeper, entity, hoglin, mob, mushroom_cow, skeleton, tadpole, villager,
@@ -275,12 +275,12 @@ impl<P> Entity<P> {
                     converts = self.tick_tracker(wet, t, fx);
                 }
                 if let Some(t) = frost_tracker_of(name).filter(|_| !converts) {
-                    let cold = self.in_powder_snow(level) && !self.wears_freeze_immune();
+                    let cold = self.in_powder_snow() && !self.wears_freeze_immune();
                     self.tick_tracker(cold, t, fx);
                 }
             }
             "skeleton" => {
-                let cold = self.in_powder_snow(level) && !self.wears_freeze_immune();
+                let cold = self.in_powder_snow() && !self.wears_freeze_immune();
                 self.tick_tracker(cold, &FREEZING, fx);
             }
             "piglin" | "piglin_brute" | "hoglin" => self.tick_zombify(level, fx),
@@ -346,12 +346,9 @@ impl<P> Entity<P> {
         })
     }
 
-    /// True when the feet stand in powder snow.
-    pub(crate) fn in_powder_snow(&self, level: &impl Level) -> bool {
-        let x = mth::floor(self.pos.x);
-        let y = mth::floor(self.pos.y);
-        let z = mth::floor(self.pos.z);
-        powder_snow().contains(&level.block(x, y, z))
+    /// True when powder snow touches the mob.
+    pub(crate) fn in_powder_snow(&self) -> bool {
+        self.mob().is_some_and(|m| m.x.in_snow[0])
     }
 
     /// True for a piglin or hoglin in a dimension that zombifies it.

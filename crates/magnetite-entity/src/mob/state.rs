@@ -39,6 +39,10 @@ pub struct MobState {
     pub target: Option<i32>,
     /// Ticks left on fire.
     pub fire_ticks: i32,
+    /// Powder snow touched the mob since its last tick.
+    pub snowed: bool,
+    /// The mob was in powder snow in this tick and the one before.
+    pub in_snow: [bool; 2],
     /// Raising its arms or otherwise attacking.
     pub aggressive: bool,
     /// Creeper fuse counter.
@@ -195,6 +199,8 @@ impl MobState {
             name,
             target: None,
             fire_ticks: 0,
+            snowed: false,
+            in_snow: [false; 2],
             aggressive: false,
             swell: 0,
             swell_dir: -1,
@@ -510,6 +516,7 @@ impl<P> Entity<P> {
         self.resolve_mob_owner(level);
         let (age, love) = {
             let m = self.m();
+            m.x.in_snow = [std::mem::take(&mut m.x.snowed), m.x.in_snow[0]];
             (m.x.age, m.x.love)
         };
         // Only ageable mobs grow up.
@@ -532,7 +539,7 @@ impl<P> Entity<P> {
         self.tick_age_lock(fx);
         self.tick_sparkles(fx);
         self.tick_fire(level, tick, fx);
-        self.tick_freezing(level, tick, fx);
+        self.tick_freezing(tick, fx);
         self.tick_air(level, fx);
         self.tick_special(level, fx);
         self.tick_conversion(level, fx);
@@ -722,12 +729,8 @@ impl<P> Entity<P> {
             crate::math::mth::floor(self.pos.z),
         ];
         let br = level.brightness(eye[0], eye[1], eye[2]);
-        let old = self.old_pos;
-        let was_in_snow = {
-            let p = [old.x, old.y, old.z].map(crate::math::mth::floor);
-            super::convert::powder_snow().contains(&level.block(p[0], p[1], p[2]))
-        };
-        let shaded = self.in_water_or_rain(level) || self.in_powder_snow(level) || was_in_snow;
+        let snow = self.mob().is_some_and(|m| m.x.in_snow != [false; 2]);
+        let shaded = self.in_water_or_rain(level) || snow;
         br > 0.5
             && rng.next_float() * 30.0 < (br - 0.4) * 2.0
             && !shaded

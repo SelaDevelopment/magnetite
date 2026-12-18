@@ -3,6 +3,7 @@
 use super::Conversion;
 use crate::entity::{Effect, Entity, GameOp, NearEntity, spawned};
 use crate::math::{Rng, Vec3};
+use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
 use magnetite_data::entity_data::{abstract_piglin, mushroom_cow, zombie};
 use magnetite_nbt::Tag;
@@ -25,8 +26,10 @@ fn asked(fx: &[Effect]) -> Option<Conversion> {
 
 // Ticks the counters until the mob asks to convert.
 fn ticks_to_convert(e: &mut Entity<()>, w: &TestWorld, max: u32) -> Option<u32> {
+    let snow = super::powder_snow().contains(&w.block(0, 0, 0));
     (1..=max).find(|_| {
         let mut fx = Vec::new();
+        e.m().x.in_snow[0] = snow;
         e.tick_conversion(w, &mut fx);
         asked(&fx).is_some()
     })
