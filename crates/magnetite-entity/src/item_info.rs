@@ -158,6 +158,38 @@ pub fn default_component(stack: &ItemStack, name: &str) -> Option<&'static Value
     defaults(stack.item).get(format!("minecraft:{name}"))
 }
 
+/// Dye colors in the order of their ids.
+pub const DYES: [&str; 16] = [
+    "white",
+    "orange",
+    "magenta",
+    "light_blue",
+    "yellow",
+    "lime",
+    "pink",
+    "gray",
+    "light_gray",
+    "cyan",
+    "purple",
+    "blue",
+    "brown",
+    "green",
+    "red",
+    "black",
+];
+
+/// Dye color id of a stack.
+pub fn dye(stack: &ItemStack) -> Option<u8> {
+    if stack.is_empty() {
+        return None;
+    }
+    if let Some(ComponentValue::VarInt(n)) = patched(stack, "dye") {
+        return u8::try_from(*n).ok().filter(|c| *c < 16);
+    }
+    let name = default_component(stack, "dye")?.as_str()?;
+    DYES.iter().position(|d| *d == name).map(|c| c as u8)
+}
+
 /// Ticks.
 pub type KineticCondition = (i32, f32, f32);
 

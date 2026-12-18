@@ -16,24 +16,7 @@ use magnetite_text::Component;
 use std::sync::OnceLock;
 
 /// Dye colors by number.
-pub(crate) const DYES: &[&str] = &[
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
+pub(crate) const DYES: &[&str] = &crate::item_info::DYES;
 const RARITY: &[&str] = &["common", "uncommon", "rare", "epic"];
 const SHAPES: &[&str] = &["small_ball", "large_ball", "star", "creeper", "burst"];
 const OPERATIONS: &[&str] = &["add_value", "add_multiplied_base", "add_multiplied_total"];

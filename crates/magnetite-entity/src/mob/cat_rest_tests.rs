@@ -113,8 +113,7 @@ fn a_tame_cat_sits_on_a_chest() {
     let mut w = room();
     w.put([1, 10, 2], state("chest"));
     let mut fx = Vec::new();
-    let mut e = cat(true);
-    e.m().x.owner = None;
+    let mut e = cat(false);
     assert!(
         !w.until(&mut e, 2000, &mut fx, |e| e.is_sitting()),
         "strays do not"

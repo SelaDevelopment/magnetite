@@ -7,6 +7,7 @@ use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::entity_events::Who;
 use crate::ext::{Ext, in_entity_tag, make};
 use crate::gameevent::GameEvent;
+use crate::item_info::DYES;
 use crate::math::{Aabb, Axis, Rng, Vec3, mth};
 use crate::physics::{BlockView, Shaper, clip_box, collect_boxes_for};
 use crate::sound::sound_packet;
@@ -1145,25 +1146,6 @@ pub(crate) fn save(m: &Missile, tag: &mut Compound) {
         }
     }
 }
-
-const DYES: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
 
 /// Cushion of a dye color id resting at a point and facing a yaw.
 pub fn new_cushion(id: i32, pos: Vec3, yaw: f32, color: u8, rng: Rng) -> Entity<Infallible> {

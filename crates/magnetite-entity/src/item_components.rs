@@ -1,5 +1,6 @@
 // Saved forms of the item components that need registries, sounds or nested records.
 
+use crate::item_info::DYES;
 use crate::item_nbt::{drop_defaults, text_from_tag};
 use magnetite_data::registries::{BLOCK, ENTITY_TYPE, ITEM, MOB_EFFECT, SOUND_EVENT};
 use magnetite_nbt::{Compound, Tag};
@@ -59,24 +60,6 @@ const FISH: &[&str] = &[
     "blockfish",
     "betty",
     "clayfish",
-];
-const DYES: &[&str] = &[
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
 ];
 
 #[derive(Clone, Copy)]

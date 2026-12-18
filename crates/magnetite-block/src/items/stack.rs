@@ -63,6 +63,20 @@ pub fn default_component(stack: &ItemStack, name: &str) -> Option<&'static Value
     magnetite_data::item_components::by_id(stack.item, name)
 }
 
+/// The entry a component names in the registry of the same name.
+pub fn entry_of(stack: &ItemStack, name: &str) -> Option<String> {
+    match patched(stack, name) {
+        Some(ComponentValue::VarInt(n)) => {
+            let known = magnetite_data::network::registry(name)?;
+            let entry = known.entries.get(usize::try_from(*n).ok()?)?;
+            Some(entry.id.clone())
+        }
+        Some(_) => None,
+        None if removed(stack, name) => None,
+        None => default_component(stack, name)?.as_str().map(str::to_owned),
+    }
+}
+
 /// True when the stack has the component by override or default.
 pub fn has_component(stack: &ItemStack, name: &str) -> bool {
     patched(stack, name).is_some()

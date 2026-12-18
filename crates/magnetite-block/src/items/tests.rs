@@ -172,6 +172,23 @@ fn axe_strips_logs_keeping_the_axis() {
 }
 
 #[test]
+fn any_item_works_blocks_with_the_transformer_it_carries() {
+    const PART: &str = "minecraft:block_transformer";
+    let mut l = TestLevel::new();
+    let log = default_of("minecraft:oak_log");
+    l.put_state([0, 1, 0], log);
+    let known = magnetite_data::network::registry(PART).unwrap();
+    let axe = known.id_of("minecraft:axe").unwrap() as i32;
+    let mut stick = stack::stack_of("minecraft:stick", 1);
+    let mut c = ctx(stick.clone(), Dir::North);
+    assert_eq!(use_on(&mut l, log, [0, 1, 0], &mut c), UseResult::Pass);
+    stack::set_component(&mut stick, PART, ComponentValue::VarInt(axe));
+    let mut c = ctx(stick, Dir::North);
+    assert_eq!(use_on(&mut l, log, [0, 1, 0], &mut c), UseResult::Success);
+    assert_eq!(name(l.block([0, 1, 0])), "minecraft:stripped_oak_log");
+}
+
+#[test]
 fn shovel_makes_paths_and_flint_makes_fire() {
     let mut l = TestLevel::new();
     l.put([0, 1, 0], "minecraft:grass_block");

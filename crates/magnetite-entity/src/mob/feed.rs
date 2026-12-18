@@ -190,11 +190,9 @@ impl<P> Entity<P> {
         self.meta.set(at, MetaValue::Boolean(on));
     }
 
-    /// A pet sits down or stands up and forgets what it was doing.
+    /// Orders a pet to sit or to stand up.
     pub fn order_sit(&mut self, on: bool) {
-        if self.m().x.sitting != on && !crate::body_hooks::sit(self, on) {
-            self.sit(on);
-        }
+        self.m().x.sitting = on;
     }
 
     /// The mob stops where it is.

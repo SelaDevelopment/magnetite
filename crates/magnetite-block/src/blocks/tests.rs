@@ -550,6 +550,33 @@ fn only_written_signs_take_dye() {
 }
 
 #[test]
+fn a_sign_takes_the_color_a_dye_carries() {
+    let mut l = Mem::new();
+    let at = [0, 1, 0];
+    let s = place(&mut l, "minecraft:oak_sign", &ctx(at, Dir::Up, SOUTH)).unwrap();
+    write_sign(&mut l, at, "hello");
+    let mut dye = magnetite_inventory::stack::make("minecraft:red_dye", 1);
+    let part = crate::items::stack::component_id("minecraft:dye");
+    let using = |l: &mut Mem, item: &ItemStack| {
+        let mut u = use_ctx();
+        u.item = item.clone();
+        crate::items::use_on_pre(l, s, at, &mut u)
+    };
+    let lime = magnetite_protocol::types::ComponentValue::VarInt(5);
+    crate::items::stack::set_component(&mut dye, "minecraft:dye", lime);
+    assert!(matches!(using(&mut l, &dye), UseResult::Success));
+    let data = &l.block_entity(at).expect("a sign").data;
+    let colors: Vec<_> = ["front_text", "back_text"]
+        .iter()
+        .filter_map(|side| data.get(*side)?.as_compound()?.get("color")?.as_str())
+        .collect();
+    assert!(colors.contains(&"lime"), "{colors:?}");
+    dye.components.added.clear();
+    dye.components.removed.push(part);
+    assert!(matches!(using(&mut l, &dye), UseResult::TryEmptyHand));
+}
+
+#[test]
 fn cauldron_gives_water_bottles() {
     let mut l = Mem::new();
     let c = place(

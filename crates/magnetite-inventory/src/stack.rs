@@ -274,31 +274,11 @@ pub fn matches_hashed(h: &HashedStack, s: &ItemStack) -> bool {
     crate::hash::matches_hashed(h, s)
 }
 
-/// Dye color names in vanilla color id order.
-pub const DYES: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
+pub use magnetite_entity::item_info::DYES;
 
-/// Dye color id of a dye item.
-pub fn dye_color(item: i32) -> Option<usize> {
-    let n = item_name(item).strip_prefix("minecraft:")?;
-    let c = n.strip_suffix("_dye")?;
-    DYES.iter().position(|d| *d == c)
+/// Dye color id of a stack.
+pub fn dye_color(s: &ItemStack) -> Option<usize> {
+    magnetite_entity::item_info::dye(s).map(usize::from)
 }
 
 /// Firework color rgb of a dye color id.

@@ -1,10 +1,11 @@
 // Dyes, ink and honeycomb on signs.
 
-use super::{consume_held, stack};
+use super::consume_held;
 use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::blocks::{EDIT_RANGE, SIGN_EDITOR, sign_written};
 use crate::level::{Dir, Level, Pos};
 use crate::state;
+use magnetite_entity::item_info::{DYES, dye};
 use magnetite_nbt::{Compound, Tag};
 
 /// Rotation of a sign front in degrees.
@@ -92,10 +93,9 @@ pub(super) fn apply(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContex
     let key = if front { "front_text" } else { "back_text" };
     let (sound, ok) = match class {
         "DyeItem" => {
-            let color = stack::default_component(&ctx.item, "minecraft:dye")
-                .and_then(|v| v.as_str())
-                .unwrap_or("black")
-                .to_owned();
+            let Some(color) = dye(&ctx.item).map(|c| DYES[usize::from(c)].to_owned()) else {
+                return UseResult::TryEmptyHand;
+            };
             let Some(be) = level.block_entity_mut(pos) else {
                 return UseResult::Pass;
             };

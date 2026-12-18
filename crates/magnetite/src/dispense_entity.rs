@@ -8,6 +8,7 @@ use magnetite_data::entity_data::{
 };
 use magnetite_entity::Gone;
 use magnetite_entity::entity_hooks;
+use magnetite_entity::item_info::DYES;
 use magnetite_entity::mob::equip;
 use magnetite_entity::{
     Aabb, Effect, LootContext, Rng, Store, Vec3, entity_rng, item_info, new_item, roll_loot,
@@ -327,25 +328,6 @@ pub(crate) fn drop_at(e: &mut GameEntity, stack: ItemStack, height: f64, fx: &mu
     );
     e.drop_by(it, fx);
 }
-
-const DYES: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
 
 /// Rolls what shearing a ready mob gives.
 pub(crate) fn shear_drops(e: &GameEntity, rng: &mut Rng) -> Vec<ItemStack> {
