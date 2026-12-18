@@ -1,19 +1,14 @@
 // Eating and drinking, food values, consume effects, potions, milk, stew and chorus fruit.
 
 use super::effects::{self, ActiveEffect};
-use super::{food, state};
-use crate::entities::LeaseView;
+use super::food;
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_data::registries::POTION;
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::mob::teleport::{random_landing, trail};
-use magnetite_entity::{
-    Effect, GameOp, Level, PLAYERS, Vec3, item_info, mth, packet_of, sound_packet,
-};
-use magnetite_protocol::packets::play::{EntityEvent, PlayerPosition};
+use magnetite_entity::{Effect, GameOp, PLAYERS, Vec3, item_info, packet_of};
 use magnetite_protocol::types::{
-    ComponentValue, ConsumeEffect, HolderIdSet, ItemStack, PosMoveRot, SoundEvent,
+    ComponentValue, ConsumeEffect, HolderIdSet, ItemStack, SoundEvent,
 };
 
 /// Effects of a vanilla potion by name.
@@ -67,11 +62,6 @@ pub(crate) fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] 
     }
 }
 
-/// Entity event of a random teleport.
-const TELEPORTED: i8 = 46;
-/// Level event of the particles a chorus fruit leaves.
-const CHORUS_TRAIL: i32 = 2017;
-
 /// One effect of something eaten or of a totem.
 enum Fx {
     Apply(Vec<ActiveEffect>, f32),
@@ -113,7 +103,7 @@ fn consume_effects(item: &ItemStack) -> Vec<Fx> {
     }
 }
 
-/// Applies one effect of a totem. Teleports are skipped.
+/// Applies one effect of a totem.
 pub(crate) fn apply_consume_effect(
     e: &mut GameEntity,
     effect: &ConsumeEffect,
@@ -148,9 +138,8 @@ fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Ef
                 }
             }
         }
-        // Clearing every effect has the milk cause.
         Fx::ClearAll => {
-            effects::clear_effects(e, EffectCause::of(cause::MILK));
+            effects::clear_effects(e, why);
         }
         Fx::Sound(sound) => {
             let at = e.pos.to_array().map(|v| v.floor() + 0.5);
@@ -158,79 +147,12 @@ fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Ef
             let packet = packet_of(sound, PLAYERS, pos, 1.0, 1.0, tick as i64);
             fx.push(Effect::Sound { pos, packet });
         }
-        // Teleports need the world and are handled by the caller.
-        Fx::Teleport(..) => {}
+        Fx::Teleport(diameter, directed) => fx.push(Effect::Game(GameOp::Stray {
+            id: e.id,
+            diameter,
+            directed,
+        })),
     }
-}
-
-// Finds a spot.
-fn find_teleport(level: &impl Level, e: &mut GameEntity, diameter: f32) -> Option<Vec3> {
-    let ty = magnetite_data::dims::type_of(e.dim);
-    let (low, top) = (ty.min_y, ty.min_y + ty.logical_height - 1);
-    let avoid = "minecraft:consumable_does_not_teleport_to";
-    let wide = f64::from(diameter);
-    (0..16).find_map(|_| {
-        let x = e.pos.x + (e.rng.next_double() - 0.5) * wide;
-        let y = e.pos.y + (e.rng.next_double() - 0.5) * wide;
-        let z = e.pos.z + (e.rng.next_double() - 0.5) * wide;
-        let to = Vec3::new(x, y.clamp(f64::from(low), f64::from(top)), z);
-        random_landing(level, e.size(), e.dim, to, avoid).map(|l| l.0)
-    })
-}
-
-fn teleport_to(ctx: &mut PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
-    let id = ctx.id;
-    // PlayerTeleportEvent runs on the Server thread through lease lending.
-    let dim = ctx.shared.world.dim;
-    let (yaw, pitch) = (f64::from(ctx.player.yaw), f64::from(ctx.player.pitch));
-    let at = ctx.player.pos;
-    let to = match crate::plugin_events::teleport(
-        id,
-        crate::plugin_events::cause::CONSUMABLE_EFFECT,
-        (dim, [at.x, at.y, at.z, yaw, pitch]),
-        (dim, [to.x, to.y, to.z, yaw, pitch]),
-    ) {
-        Some((d, p)) if d == dim => Vec3::new(p[0], p[1], p[2]),
-        _ => return false,
-    };
-    let target = magnetite_world::ChunkPos::of_block(to.x, to.z);
-    let from = ctx.player.chunk;
-    if target != from {
-        match ctx.lease.chunk_pair_mut(from, target) {
-            Ok(Some((a, b))) => {
-                a.entities.retain(|&x| x != id);
-                b.entities.push(id);
-                ctx.player.chunk = target;
-            }
-            _ => return false,
-        }
-    }
-    let (yaw, pitch) = (ctx.player.yaw, ctx.player.pitch);
-    ctx.player.pos = to;
-    ctx.player.start_way();
-    ctx.player.fall_distance = 0.0;
-    ctx.player.needs_sync = true;
-    let Some(p) = ctx.player.player_mut() else {
-        return true;
-    };
-    p.next_teleport += 1;
-    p.awaiting_teleport = Some(p.next_teleport);
-    p.link.send(&PlayerPosition {
-        teleport_id: p.next_teleport,
-        pos: PosMoveRot {
-            x: to.x,
-            y: to.y,
-            z: to.z,
-            yaw,
-            pitch,
-            ..Default::default()
-        },
-        relative: 0,
-    });
-    if let Some(st) = state(ctx.player) {
-        st.put_at(to);
-    }
-    true
 }
 
 /// Applies a finished food or drink.
@@ -245,58 +167,10 @@ pub(crate) fn consume(ctx: &mut PlayerCtx<'_, '_, '_>, item: &ItemStack) {
     if let Some(f) = item_info::food(item) {
         food::add(ctx.player, f.nutrition, f.saturation);
     }
+    let milk = item_info::item_name(item.item) == "milk_bucket";
+    let why = EffectCause::of(if milk { cause::MILK } else { cause::FOOD });
     for f in consume_effects(item) {
-        if let Fx::Teleport(diameter, directed) = f {
-            let dest = {
-                let view = LeaseView::new(ctx.lease, ctx.shared);
-                find_teleport(&view, ctx.player, diameter)
-            };
-            let from = ctx.player.pos.to_array();
-            let source = crate::gameevents::source_of(ctx.player);
-            if let Some(to) = dest
-                && teleport_to(ctx, to)
-            {
-                ctx.out.effects.push(Effect::GameEvent(Box::new(
-                    magnetite_entity::gameevent::Emission::new(
-                        magnetite_entity::gameevent::GameEvent::Teleport,
-                        from,
-                    )
-                    .by(Some(source)),
-                )));
-                let id = ctx.id;
-                let event = EntityEvent {
-                    entity_id: id,
-                    event: TELEPORTED,
-                };
-                super::send_self(ctx.player, &event);
-                let packet = super::encode(&event);
-                ctx.out.effects.push(Effect::Tracking { id, packet });
-                let here = from.map(mth::floor);
-                if directed {
-                    ctx.out.effects.push(Effect::Game(GameOp::LevelEvent {
-                        event: CHORUS_TRAIL,
-                        pos: here,
-                        data: trail(here, to.to_array().map(mth::floor)),
-                    }));
-                }
-            }
-            if let Some(to) = dest
-                && ctx.player.pos == to
-                && let Some(packet) = sound_packet(
-                    "minecraft:item.chorus_fruit.teleport",
-                    magnetite_entity::PLAYERS,
-                    to,
-                    1.0,
-                    1.0,
-                    tick as i64,
-                )
-            {
-                ctx.out.effects.push(Effect::Sound { pos: to, packet });
-            }
-        } else {
-            let food = EffectCause::of(cause::FOOD);
-            apply(ctx.player, f, food, tick, &mut ctx.out.effects);
-        }
+        apply(ctx.player, f, why, tick, &mut ctx.out.effects);
     }
     potion_and_stew(ctx.player, item, tick, &mut ctx.out.effects);
     if let Some(ComponentValue::VarInt(level)) =

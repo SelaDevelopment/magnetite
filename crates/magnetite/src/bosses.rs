@@ -57,6 +57,11 @@ impl Game {
             GameOp::JoinOwner(pet) => self.join_owner(pet),
             GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
             GameOp::PearlLanded { pearl, owner, to } => self.pearl_landed(pearl, owner, to),
+            GameOp::Stray {
+                id,
+                diameter,
+                directed,
+            } => self.stray(id, diameter, directed),
             GameOp::DealtLess {
                 by,
                 resisted,

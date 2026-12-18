@@ -14,7 +14,6 @@ impl Game {
     /// Moves the owner of a pearl to where it landed.
     pub(crate) fn pearl_landed(&mut self, pearl: i32, owner: i32, to: Vec3) {
         let here = self.dims.active;
-        let from = self.dim_of(owner);
         let Some(e) = self.entities.get_mut(owner) else {
             return;
         };
@@ -23,16 +22,11 @@ impl Game {
             return;
         }
         let (was, yaw, pitch, player) = (e.pos, e.yaw, e.pitch, e.is_player());
-        match self.teleport_event(owner, cause::ENDER_PEARL, here, to.to_array(), None) {
-            None => return,
-            Some((dim, pos, _)) if dim == from => {
-                self.teleport_entity(owner, Vec3::from_array(pos));
-                self.apply_teleports();
-            }
-            Some((dim, pos, turn)) => {
-                self.teleport_dimension(owner, crate::dimension::name(dim), pos, Some(turn));
-            }
-        }
+        let why = cause::ENDER_PEARL;
+        let Some(place) = self.teleport_event(owner, why, here, to.to_array(), None) else {
+            return;
+        };
+        self.put_entity(owner, place);
         if player {
             self.pearl_mite(was, yaw, pitch);
             if self.portal_cooldown(pearl) > 0 {

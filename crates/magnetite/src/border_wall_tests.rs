@@ -90,7 +90,8 @@ fn chorus_fruit_leads_to_places_inside() {
     let fruit = make("minecraft:chorus_fruit", 1);
     let mut moved = false;
     for _ in 0..12 {
-        run(&mut s, id, &|| {}, &|ctx| consume(ctx, &fruit));
+        let (_, out) = run(&mut s, id, &|| {}, &|ctx| consume(ctx, &fruit));
+        s.game.apply_effects(out.effects);
         let to = s.game.ent(id).expect("a player").pos;
         let off = to - at;
         assert!(off.x.abs() <= 2.5 && off.z.abs() <= 2.5, "{off:?}");

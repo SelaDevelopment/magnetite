@@ -2,36 +2,11 @@
 
 use super::Val;
 use crate::game::{Game, GameEntity};
+use crate::settled::Settled;
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::{BlockView, Effect, NearPlayer, Vec3};
+use magnetite_entity::{Effect, NearPlayer, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer, MetaValue};
-
-// Blocks of the active world for the actions that look at them.
-struct HostLevel<'a> {
-    reader: crate::explosion::Reader<'a>,
-    tick: u64,
-}
-
-impl BlockView for HostLevel<'_> {
-    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
-        self.reader.block(x, y, z)
-    }
-}
-
-impl magnetite_entity::Level for HostLevel<'_> {
-    fn tick(&self) -> u64 {
-        self.tick
-    }
-
-    fn nearest_player(&self, _pos: Vec3, _range: f64) -> Option<NearPlayer> {
-        None
-    }
-
-    fn player(&self, _id: i32) -> Option<NearPlayer> {
-        None
-    }
-}
 
 fn kind(e: &GameEntity) -> &'static str {
     e.kind.name.trim_start_matches("minecraft:")
@@ -191,10 +166,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                 }
                 _ => None,
             };
-            let level = HostLevel {
-                reader: crate::explosion::Reader(&g.chunks),
-                tick,
-            };
+            let level = Settled::new(&g.chunks, g.world_info(), tick);
             let e = g.entities.get_mut(id)?;
             if kind(e) != "enderman" {
                 return None;
@@ -237,10 +209,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                 eye_height: t.eye_height(),
                 attackable: true,
             };
-            let level = HostLevel {
-                reader: crate::explosion::Reader(&g.chunks),
-                tick,
-            };
+            let level = Settled::new(&g.chunks, g.world_info(), tick);
             let e = g.entities.get_mut(id)?;
             if !e.is_alive() || !e.ranged_attack(&target, &level, &mut fx) {
                 return None;
@@ -248,10 +217,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             Val::None
         }
         "can_dig" | "dig_spot" => {
-            let level = HostLevel {
-                reader: crate::explosion::Reader(&g.chunks),
-                tick,
-            };
+            let level = Settled::new(&g.chunks, g.world_info(), tick);
             let e = g.entities.get_mut(id)?;
             if kind(e) != "sniffer" {
                 return None;
@@ -290,10 +256,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             yes(e.mob_mut()?.ram(target))
         }
         "sleep" | "wakeup" => {
-            let level = HostLevel {
-                reader: crate::explosion::Reader(&g.chunks),
-                tick,
-            };
+            let level = Settled::new(&g.chunks, g.world_info(), tick);
             let e = g.entities.get_mut(id)?;
             if kind(e) != "villager" {
                 return None;
