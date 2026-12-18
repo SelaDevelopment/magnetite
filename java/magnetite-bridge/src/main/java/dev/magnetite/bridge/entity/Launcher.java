@@ -113,7 +113,7 @@ public final class Launcher {
                 Vector dir = new Vector(-Math.sin(y) * Math.cos(Math.toRadians(pitch)), -Math.sin(p),
                         Math.cos(y) * Math.cos(Math.toRadians(pitch)));
                 motion = shoot(dir, launch.power(), 1.0F);
-                Vector own = self.getVelocity();
+                Vector own = EntityState.movement(self.getEntityId());
                 motion.add(new Vector(own.getX(), self.isOnGround() ? 0 : own.getY(), own.getZ()));
             }
             case 1 -> motion = eye.getDirection().normalize().multiply(launch.power());

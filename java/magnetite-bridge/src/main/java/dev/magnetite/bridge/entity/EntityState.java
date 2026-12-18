@@ -36,6 +36,7 @@ public final class EntityState {
     static final int TAG_ADD = 10;
     static final int TAG_REMOVE = 11;
     static final int VELOCITY_GET = 12;
+    static final int MOVEMENT = 13;
 
     private static final int AMBIENT = 1;
     private static final int PARTICLES = 2;
@@ -174,7 +175,16 @@ public final class EntityState {
 
     /** Reads the motion of an entity. */
     public static Vector velocity(int id) {
-        HostCall.Result r = call(request(id, VELOCITY_GET));
+        return vector(id, VELOCITY_GET);
+    }
+
+    /** Reads how an entity moved last. */
+    static Vector movement(int id) {
+        return vector(id, MOVEMENT);
+    }
+
+    private static Vector vector(int id, int what) {
+        HostCall.Result r = call(request(id, what));
         if (!r.ok()) {
             return new Vector();
         }

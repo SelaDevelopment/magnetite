@@ -109,11 +109,15 @@ pub(crate) fn launch(e: Fresh, player: i32, item: &ItemStack) -> Option<(Fresh, 
     })
 }
 
+/// How an entity moves. A player moves by its client.
+pub(crate) fn movement(e: &GameEntity) -> Vec3 {
+    e.player()
+        .map_or(e.vel, |p| p.survival.melee.known_movement)
+}
+
 /// Gives something a player throws the movement of the player.
 pub(crate) fn carry(p: &GameEntity, thrown: &mut Fresh) {
-    let moved = p
-        .player()
-        .map_or(Vec3::ZERO, |s| s.survival.melee.known_movement);
+    let moved = movement(p);
     let up = if p.on_ground { 0.0 } else { moved.y };
     thrown.vel = thrown.vel + Vec3::new(moved.x, up, moved.z);
 }

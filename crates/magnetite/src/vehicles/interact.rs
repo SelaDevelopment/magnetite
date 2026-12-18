@@ -329,12 +329,9 @@ pub(crate) fn leash_holder(view: &LeaseView<'_, '_>, id: i32) -> Option<magnetit
         return None;
     }
     let k = magnetite_data::entities::by_id(s.kind)?;
-    // A player moves by its client.
     let motion = match view.covered_entity(id) {
         Some(e) if e.mob().is_some_and(|m| m.x.no_ai) => Vec3::ZERO,
-        Some(e) => e
-            .player()
-            .map_or(e.vel, |p| p.survival.melee.known_movement),
+        Some(e) => crate::deeds::movement(e),
         None if k.name == "minecraft:player" => Vec3::ZERO,
         None => Vec3::new(s.vx, s.vy, s.vz),
     };
