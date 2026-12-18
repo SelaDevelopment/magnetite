@@ -115,6 +115,16 @@ fn a_spectator_follows_its_camera_until_it_is_gone() {
 }
 
 #[test]
+fn a_spectator_teleports_to_any_entity() {
+    let (mut s, id, pig) = watched("spectate-any");
+    let uuid = s.game.ent(pig).expect("the pig").uuid;
+    s.game.spectate_teleport(id, &uuid::Uuid::nil().to_string());
+    assert_ne!(place(&s, id), place(&s, pig), "nobody has that id");
+    s.game.spectate_teleport(id, &uuid.to_string());
+    assert_eq!(place(&s, id), place(&s, pig));
+}
+
+#[test]
 fn a_teleport_by_command_ends_the_view_through_another() {
     let (mut s, id, pig) = watched("camera-tp");
     s.game.set_camera(id, Some(pig));
