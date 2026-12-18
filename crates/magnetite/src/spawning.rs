@@ -729,7 +729,7 @@ pub(crate) fn spawn_tile(
     if cats.is_empty() {
         return;
     }
-    for cpos in lease.own_chunks() {
+    for cpos in lease.ready_chunks() {
         let turn = tick.wrapping_add((cpos.x.wrapping_mul(7) ^ cpos.z) as u64);
         if !turn.is_multiple_of(wait)
             || !state.chunk_active(cpos)

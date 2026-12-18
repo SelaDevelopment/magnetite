@@ -6,11 +6,10 @@ use crate::game::test_server::{TestServer, on_tile};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake};
 use magnetite_entity::{DamageSource, Effect, Rng, new_item};
 use magnetite_inventory::stack::item_id;
-use magnetite_world::ChunkPos;
 
 fn server(name: &str) -> (TestServer, i32) {
     let mut s = TestServer::new(name);
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     s.join(0, 1, false);
     s.tick();
     let id = *s.game.views.keys().next().unwrap();

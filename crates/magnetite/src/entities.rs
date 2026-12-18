@@ -1172,7 +1172,7 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         crate::spawning::spawn_tile(&view, lease, shared.spawn, tick, &mut out.effects);
     }
     c.lap(Part::NaturalSpawn);
-    for cpos in lease.own_chunks() {
+    for cpos in lease.ready_chunks() {
         if !shared.sim.contains(&cpos) {
             continue;
         }

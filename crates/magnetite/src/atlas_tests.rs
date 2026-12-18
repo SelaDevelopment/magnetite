@@ -95,7 +95,7 @@ fn maps_to_nowhere_stay_blank() {
 fn treasure_maps_come_out_of_loot() {
     let mut s = server("atlas-loot");
     s.tick();
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     let mut run = |line: &str| s.game.run_console_capture(line);
     let (_, text) = run("loot spawn 0 100 0 loot minecraft:chests/shipwreck_map");
     let map = "minecraft:buried_treasure_map[minecraft:map_id]";

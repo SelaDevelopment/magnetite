@@ -189,7 +189,7 @@ fn plan_random_ticks(lease: &TileLease<'_>, own: &[ChunkPos]) -> Vec<(ChunkPos, 
 pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let _tile = crate::loot_world::enter(shared, lease);
     let own: Vec<ChunkPos> = lease
-        .own_chunks()
+        .ready_chunks()
         .into_iter()
         .filter(|c| shared.sim.contains(c))
         .collect();
