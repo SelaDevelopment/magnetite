@@ -199,6 +199,14 @@ fn quote_if_needed(s: &str) -> String {
     out
 }
 
+// The clock a time command names or the one its world follows.
+fn asked_clock(args: &Args, server: &mut dyn Server) -> Option<usize> {
+    match args.arg("clock") {
+        Some(id) => crate::clock::index_of(&crate::complete::full_id_of(id)),
+        None => crate::clock::default_of(server.cmd().active_border_dim()),
+    }
+}
+
 /// Suggestions of a node that asks the server. False when no provider is known.
 pub fn custom(
     server: &mut dyn Server,
@@ -372,25 +380,13 @@ pub fn custom(
         ("tick", "time") if args.has("sprint") => suggest(["60s", "1d", "3d"], b),
         ("tick", "time") => suggest(["1t", "1s"], b),
         ("time", "timemarker") => {
-            let ids: Vec<String> = crate::clock::markers()
-                .into_iter()
-                .map(|(k, _)| k)
-                .collect();
+            let clock = asked_clock(args, server);
+            let ids = clock.map(crate::clock::shown_markers).unwrap_or_default();
             suggest_resource(&ids, b);
         }
         ("time", "timeline") => {
-            let clock =
-                crate::complete::full_id_of(args.arg("clock").unwrap_or("minecraft:overworld"));
-            let ids: Vec<String> = crate::clock::timelines()
-                .into_iter()
-                .map(|(k, _)| k)
-                .filter(|k| {
-                    let name = k.strip_prefix("minecraft:").unwrap_or(k);
-                    files::data_json(&format!("timeline/{name}.json"))
-                        .and_then(|v| v.get("clock")?.as_str().map(str::to_owned))
-                        .is_none_or(|c| c == clock)
-                })
-                .collect();
+            let clock = asked_clock(args, server);
+            let ids = clock.map(crate::clock::timelines_of).unwrap_or_default();
             suggest_resource(&ids, b);
         }
         ("trigger", "objective") => {

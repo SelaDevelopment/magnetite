@@ -134,7 +134,7 @@ pub(crate) fn special_at(dim: u8, at: Vec3) -> f32 {
             (t.sky.ticks, lived)
         }
         None => {
-            let sky = world_access::game(Game::sky).unwrap_or_else(|| SKY.get());
+            let sky = world_access::game(|g| g.sky(dim)).unwrap_or_else(|| SKY.get());
             let lived = world_access::with_chunk(dim, [p.x, p.z], |c| c.meta.inhabited_time);
             (sky.ticks, lived.ok())
         }
@@ -154,7 +154,7 @@ pub(crate) fn biome_at(dim: u8, p: [i32; 3]) -> Option<u32> {
 
 /// Tests a check in a world the Server thread can read.
 pub(crate) fn check_in(dim: u8, check: &Value, at: Option<[f64; 3]>) -> bool {
-    let sky = world_access::game(Game::sky).unwrap_or_else(|| SKY.get());
+    let sky = world_access::game(|g| g.sky(dim)).unwrap_or_else(|| SKY.get());
     let biome = |p: [i32; 3]| {
         let read = world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| chunk_biome(c, p));
         read.ok().flatten()
@@ -163,11 +163,11 @@ pub(crate) fn check_in(dim: u8, check: &Value, at: Option<[f64; 3]>) -> bool {
 }
 
 impl Game {
-    /// The clock and weather every world shares.
-    pub(crate) fn sky(&self) -> Sky {
-        let w = self.world.weather;
+    /// The clock and weather of a world.
+    pub(crate) fn sky(&self, dim: u8) -> Sky {
+        let w = self.world.sky_of(crate::dimension::name(dim)).1;
         Sky {
-            ticks: self.world.day_time,
+            ticks: self.day_time_of(dim),
             rain: w.rain_level,
             thunder: w.thunder_level,
         }
@@ -175,7 +175,12 @@ impl Game {
 
     /// Clock and weather the active dimension shows its attributes.
     pub(crate) fn moment(&self) -> Moment {
-        self.sky().over(self.dims.active)
+        self.moment_in(self.dims.active)
+    }
+
+    /// Clock and weather a world shows its attributes.
+    pub(crate) fn moment_in(&self, dim: u8) -> Moment {
+        self.sky(dim).over(dim)
     }
 
     /// Tests an environment attribute check at a position in a loaded dimension.
@@ -190,7 +195,7 @@ impl Game {
             // Safe because this runs on the tick thread outside the stages.
             chunk_biome(unsafe { cell.get() }, p)
         };
-        check_holds(check, at, Some((dim, self.sky().over(dim))), &biome)
+        check_holds(check, at, Some((dim, self.sky(dim).over(dim))), &biome)
     }
 }
 

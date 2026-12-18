@@ -691,8 +691,8 @@ impl LootEnv for PluginEnv<'_> {
                     return Some(false);
                 };
                 let time = match c.get("period").and_then(Value::as_i64) {
-                    Some(p) if p != 0 => g.world.day_time % p,
-                    _ => g.world.day_time,
+                    Some(p) if p != 0 => g.day_time_of(self.dim) % p,
+                    _ => g.day_time_of(self.dim),
                 };
                 let range = c.get("value").cloned().unwrap_or(Value::Null);
                 self.in_range(&range, time as i32)
@@ -701,11 +701,10 @@ impl LootEnv for PluginEnv<'_> {
                 let Some(g) = self.game else {
                     return Some(false);
                 };
-                let w = g.world.weather;
-                let here = crate::dimension::has_weather(self.dim);
+                let [raining, thundering] = g.storms_in(self.dim);
                 let want = |k: &str| c.get(k).and_then(Value::as_bool);
-                want("raining").is_none_or(|r| r == (here && w.is_raining()))
-                    && want("thundering").is_none_or(|t| t == (here && w.is_thundering()))
+                want("raining").is_none_or(|r| r == raining)
+                    && want("thundering").is_none_or(|t| t == thundering)
             }
             _ => return self.mob.context_condition(kind, c),
         })

@@ -629,7 +629,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     link.send(&SetSimulationDistance {
         distance: game.player_sim_distance(id),
     });
-    game.send_level_info(&link);
+    game.send_level_info(id, &link);
     game.send_permissions(id, &link);
     if invalid {
         link.send(&GameEvent {

@@ -188,7 +188,7 @@ impl Game {
             entity_id: id,
             event: 24 + level as i8,
         });
-        self.send_level_info(&link);
+        self.send_level_info(id, &link);
         for (i, item) in inventory.into_iter().enumerate() {
             if !item.is_empty() {
                 link.send(&SetPlayerInventory {

@@ -116,3 +116,27 @@ fn path_rules_of_a_mob_change_one_at_a_time() {
     act(&mut s, id, action::PATH_RULE, &[1, 0]);
     assert_eq!(rules(&mut s, id), [1, 0, 1]);
 }
+
+// How many of many asks say that the sun burns a mob.
+fn burns(s: &mut TestServer, id: i32) -> usize {
+    let mut hits = 0;
+    for _ in 0..400 {
+        let out = ask(s, id, query::DAYLIGHT);
+        hits += usize::from(WireReader::new(&out).int() == Some(1));
+    }
+    hits
+}
+
+#[test]
+fn the_sun_burns_a_mob_now_and_then_by_day_under_the_open_sky() {
+    let (mut s, id, at) = zombie("api-daylight");
+    let sunny = burns(&mut s, id);
+    assert!((1..120).contains(&sunny), "{sunny} of 400");
+    s.game.world.set_day_time(18_000);
+    assert_eq!(burns(&mut s, id), 0, "at night");
+    s.game.world.set_day_time(6000);
+    if let Some(e) = s.game.entities.get_mut(id) {
+        e.pos.y = f64::from(at[1]) - 2.0;
+    }
+    assert_eq!(burns(&mut s, id), 0, "under the ground");
+}

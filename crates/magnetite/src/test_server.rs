@@ -100,6 +100,8 @@ impl TestServer {
         };
         edit(&mut config);
         let mut p = crate::prepare(config).expect("game");
+        // Tests start at noon.
+        p.game.world.set_day_time(6000);
         // Players appear on the spawn block itself.
         p.game
             .world

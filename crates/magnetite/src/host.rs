@@ -294,7 +294,7 @@ pub(crate) struct GameHost {
     /// World info record.
     pub world: Mutex<[i64; WORLD_INFO_LEN]>,
     /// World info writes for the commit phase.
-    pub world_writes: Mutex<Vec<(usize, i64)>>,
+    pub world_writes: Mutex<Vec<(u8, usize, i64)>>,
     /// Dimensions whose world is loaded right now.
     pub worlds_loaded: crate::worlds::DimSet,
     /// Every world of the server.
@@ -883,7 +883,7 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn world_info(&self, world: i32) -> Option<[i64; WORLD_INFO_LEN]> {
-        // Every world shares the clock and weather of the world record.
+        // The world record belongs to the overworld.
         let dim = self.world_dim(world)?;
         let own = |h: &Self| {
             h.world_list
@@ -896,10 +896,15 @@ impl magnetite_jvm::Host for GameHost {
             world_access::game_mut(|g| g.ensure_spawn(dim));
         }
         let mut r = *self.world.lock();
-        if dim != 0
-            && let Some(d) = self.ops.lock().difficulties.get(&dim)
-        {
-            r[DIFFICULTY] = *d;
+        if dim != 0 {
+            let ops = self.ops.lock();
+            if let Some(d) = ops.difficulties.get(&dim) {
+                r[DIFFICULTY] = *d;
+            }
+            let sky = ops.skies.get(&dim).copied().unwrap_or_default();
+            for (at, v) in SKY.into_iter().zip(sky) {
+                r[at] = v;
+            }
         }
         if let Some(w) = self.world_list.read().iter().find(|w| w.id == dim) {
             r[8] = w.seed;
@@ -914,12 +919,13 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn set_world_info(&self, world: i32, f: i32, value: i64) -> i32 {
-        if world != 0 {
-            return self.set_own_spawn(world, f, value);
-        }
         let Ok(f) = usize::try_from(f) else {
             return -2;
         };
+        let sky = SKY.iter().position(|s| *s == f);
+        if world != 0 && sky.is_none() {
+            return self.set_own_spawn(world, f as i32, value);
+        }
         let valid = match f {
             0 | 1 | 3 | 5..=7 => true,
             2 => (0..4).contains(&value),
@@ -930,8 +936,26 @@ impl magnetite_jvm::Host for GameHost {
         if !valid {
             return -2;
         }
-        self.world.lock()[f] = value;
-        self.world_writes.lock().push((f, value));
+        let Some(dim) = self.world_dim(world) else {
+            return -1;
+        };
+        // The daylight bit stays until the sky is looked at again.
+        let shown = |old: i64| match f {
+            2 => value | old & crate::skies::BRIGHT,
+            _ => value,
+        };
+        match sky {
+            Some(at) if dim != 0 => {
+                let mut ops = self.ops.lock();
+                let sky = ops.skies.entry(dim).or_default();
+                sky[at] = shown(sky[at]);
+            }
+            _ => {
+                let mut record = self.world.lock();
+                record[f] = shown(record[f]);
+            }
+        }
+        self.world_writes.lock().push((dim, f, value));
         self.settle();
         0
     }
@@ -1151,6 +1175,9 @@ impl GameHost {
 // Place of the difficulty in the world record.
 const DIFFICULTY: usize = 4;
 
+// Places of the glance at the sky in the world record.
+const SKY: [usize; 4] = [1, 2, 3, 12];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1205,7 +1232,7 @@ mod tests {
         assert_eq!(h.set_world_info(0, 8, 5), -2, "seed is read only");
         assert_eq!(h.set_world_info(0, 4, 9), -2, "no such difficulty");
         assert_eq!(h.set_world_info(1, 1, 0), -1, "unknown world");
-        assert_eq!(h.world_writes.lock().as_slice(), &[(1, 13000)]);
+        assert_eq!(h.world_writes.lock().as_slice(), &[(0, 1, 13000)]);
     }
 
     #[test]

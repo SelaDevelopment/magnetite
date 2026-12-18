@@ -1277,7 +1277,7 @@ impl Game {
 
     /// World facts for block code this tick.
     pub(crate) fn world_info(&self) -> WorldInfo {
-        crate::loot_world::note(self.sky(), &self.maps);
+        crate::loot_world::note(self.sky(self.dims.active), &self.maps);
         // Only worlds open to the sky have weather.
         let overworld = crate::dimension::has_weather(self.dims.active);
         let w = self.world.weather;
@@ -1291,8 +1291,8 @@ impl Game {
         // Sky darkening and the sun follow the dimension timelines.
         let dim = self.dims.active;
         let sky_darken =
-            crate::environment::sky_darken(dim, self.world.day_time, rain_level, thunder_level);
-        let sun_angle = crate::environment::sun_angle(dim, self.world.day_time);
+            crate::environment::sky_darken(dim, self.world.day_time(), rain_level, thunder_level);
+        let sun_angle = crate::environment::sun_angle(dim, self.world.day_time());
         use magnetite_command::rules::id as rule;
         let r = &self.world.cmd.rules;
         // Every dimension has its own border.
@@ -1331,7 +1331,7 @@ impl Game {
             border_center: [border.center_x, border.center_z],
             border_size: border.size(),
             dim: self.dims.active,
-            day_time: self.world.day_time,
+            day_time: self.world.day_time(),
             raids: self.raids.facts(self.dims.active),
             seed: self.world_seed(self.dims.active),
             sea: self.sea_level(),

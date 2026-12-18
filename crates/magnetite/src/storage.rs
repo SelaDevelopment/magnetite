@@ -1,6 +1,7 @@
 // World saving and loading in the vanilla layout. All disk writes run on background threads.
 
 use crate::game::{Game, GameEntity};
+use crate::skies;
 use magnetite_anvil::{
     BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot,
     snapshot_owned, stage_of,
@@ -756,32 +757,18 @@ impl WorldStore {
                 w.spawn_rot = [0.0; 2];
             }
         }
-        if let Some(c) = self.clocks.get(OVERWORLD).and_then(Tag::as_compound) {
-            w.day_time = long(c, "total_ticks").unwrap_or(w.day_time);
-            w.clock_paused = c.get("paused").and_then(Tag::as_i64) == Some(1);
-            w.clock_rate = match c.get("rate") {
-                Some(Tag::Float(r)) => *r,
-                _ => 1.0,
-            };
+        if self.clocks.contains_key(OVERWORLD) {
+            w.clocks = skies::read_clocks(&self.clocks);
+        } else {
+            // Older worlds keep the time of day in the level data.
+            w.set_day_time(long(l, "DayTime").unwrap_or(w.game_time));
         }
         // The weather saved data.
-        let keys = if self.weather.is_empty() {
-            (&self.level, ["clearWeatherTime", "rainTime", "thunderTime"])
+        w.weather = if self.weather.is_empty() {
+            skies::read_weather(l, ["clearWeatherTime", "rainTime", "thunderTime"])
         } else {
-            (
-                &self.weather,
-                ["clear_weather_time", "rain_time", "thunder_time"],
-            )
+            skies::read_weather(&self.weather, skies::TIMERS)
         };
-        let (wt, names) = keys;
-        let time = |k: &str| long(wt, k).unwrap_or(0) as i32;
-        let flag = |k: &str| wt.get(k).and_then(Tag::as_i64) == Some(1);
-        w.weather.clear_time = time(names[0]);
-        w.weather.rain_time = time(names[1]);
-        w.weather.thunder_time = time(names[2]);
-        w.weather.raining = flag("raining");
-        w.weather.thundering = flag("thundering");
-        w.weather.prepare();
     }
 
     fn put_level(&mut self, w: &WorldState) {
@@ -869,25 +856,9 @@ impl WorldStore {
     }
 
     fn put_saved_data(&mut self, w: &WorldState) {
-        let wd = w.weather;
-        for (k, v) in [
-            ("clear_weather_time", wd.clear_time),
-            ("rain_time", wd.rain_time),
-            ("thunder_time", wd.thunder_time),
-        ] {
-            self.weather.insert(k.into(), Tag::Int(v));
-        }
-        self.weather.insert("raining".into(), Tag::from(wd.raining));
-        self.weather
-            .insert("thundering".into(), Tag::from(wd.thundering));
-        let mut clock = compound(vec![("total_ticks", Tag::Long(w.day_time))]);
-        if w.clock_paused {
-            clock.insert("paused".into(), Tag::from(true));
-        }
-        if w.clock_rate != 1.0 {
-            clock.insert("rate".into(), Tag::Float(w.clock_rate));
-        }
-        self.clocks.insert(OVERWORLD.into(), Tag::Compound(clock));
+        let (clocks, weather) = w.sky_of(OVERWORLD);
+        skies::write_weather(&weather, &mut self.weather);
+        skies::write_clocks(&clocks, &mut self.clocks);
         self.gen_settings.insert("seed".into(), Tag::Long(w.seed));
         self.gen_settings
             .entry("generate_structures".into())
@@ -2362,6 +2333,7 @@ mod paper_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use magnetite_command::clock::Clock;
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("magnetite-store-{name}-{}", std::process::id()));
@@ -2421,7 +2393,19 @@ mod tests {
         let w = WorldState {
             seed: -77,
             game_time: 1234,
-            day_time: 5678,
+            clocks: [
+                Clock {
+                    ticks: 5678,
+                    rate: 0.5,
+                    paused: true,
+                    ..Clock::default()
+                },
+                Clock {
+                    ticks: 91,
+                    partial: 0.25,
+                    ..Clock::default()
+                },
+            ],
             weather: magnetite_command::WeatherData {
                 clear_time: 7,
                 rain_time: 999,
@@ -2447,7 +2431,7 @@ mod tests {
         again.apply(&mut back);
         assert_eq!(back.seed, -77);
         assert_eq!(back.game_time, 1234);
-        assert_eq!(back.day_time, 5678);
+        assert_eq!(back.clocks, w.clocks);
         let wd = back.weather;
         assert_eq!(
             (

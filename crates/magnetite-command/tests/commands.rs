@@ -360,11 +360,11 @@ fn time_weather_and_difficulty() {
     let mut m = Mock::new("time");
     let console = Source::console();
     d.execute(&mut m, &console, "time set 1000");
-    assert_eq!(m.world.day_time, 1000);
+    assert_eq!(m.world.day_time(), 1000);
     d.execute(&mut m, &console, "time set minecraft:night");
-    assert_eq!(m.world.day_time, 13000);
+    assert_eq!(m.world.day_time(), 13000);
     d.execute(&mut m, &console, "time add 1d");
-    assert_eq!(m.world.day_time, 37000);
+    assert_eq!(m.world.day_time(), 37000);
     d.execute(&mut m, &console, "time query minecraft:day");
     assert_eq!(
         m.lines(None).last().unwrap(),

@@ -203,6 +203,8 @@ final class FakeRust {
     static final Map<String, byte[][]> CONTAINERS = new ConcurrentHashMap<>();
     static final Map<Long, Integer> BLOCKS = new ConcurrentHashMap<>();
     static final long[] WORLD = new long[16];
+    // The ticks, pause and rate bits of each clock.
+    private static final long[][] CLOCKS = {{0, 0, Float.floatToIntBits(1)}, {0, 0, Float.floatToIntBits(1)}};
     static final AtomicInteger NEXT_ENTITY = new AtomicInteger(1_000_000);
     static final List<String> SHUTDOWNS = new CopyOnWriteArrayList<>();
     static final Map<Integer, List<String[]>> LISTS = new ConcurrentHashMap<>();
@@ -650,6 +652,9 @@ final class FakeRust {
             }
             return fill(out, capacity, kinds.toBytes());
         }
+        if (op == HostCall.WORLD_SETTINGS) {
+            return clock(request, out, capacity);
+        }
         if (op == HostCall.SERVER) {
             return server(bytes(in, length), out, capacity);
         }
@@ -663,6 +668,25 @@ final class FakeRust {
         int id = new Wire.Reader(bytes(in, length)).i32();
         byte[] closed = new Wire.Writer().i32(0).i32(0).i32(0).text("").i32(0).i32(0).i32(0).i32(0).i32(0).toBytes();
         return fill(out, capacity, MENU_VIEWS.getOrDefault(id, closed));
+    }
+
+    // Reads or sets a clock. The world record shows the first one.
+    private static int clock(Wire.Reader request, MemorySegment out, int capacity) {
+        int kind = request.i32();
+        if (kind != 4 && kind != 5) {
+            return Abi.UNSUPPORTED;
+        }
+        int index = request.i32();
+        synchronized (WORLD) {
+            long[] clock = CLOCKS[index];
+            clock[0] = index == 0 ? WORLD[Abi.WORLD_DAY_TIME] : clock[0];
+            if (kind == 5) {
+                clock[request.i32()] = request.i64();
+                WORLD[Abi.WORLD_DAY_TIME] = CLOCKS[0][0];
+                return 0;
+            }
+            return fill(out, capacity, new Wire.Writer().i64(clock[0]).i32((int) clock[1]).i32((int) clock[2]).toBytes());
+        }
     }
 
     // Registry entries and the scoreboard of the server.

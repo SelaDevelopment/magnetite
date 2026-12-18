@@ -150,6 +150,7 @@ mod settle;
 mod shared_slots;
 mod shown_rides;
 mod sight;
+mod skies;
 mod snapshots;
 mod spawn_hooks;
 mod spawners;

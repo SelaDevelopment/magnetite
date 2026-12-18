@@ -552,6 +552,7 @@ impl Game {
             }
         };
         self.settle_monsters();
+        self.settle_clocks();
         let mut slot = self.dims.others.swap_remove(at);
         self.swap_with(&mut slot);
         slot.dim = self.dims.active;
@@ -1590,7 +1591,7 @@ impl Game {
             link.send(&SetSimulationDistance {
                 distance: self.player_sim_distance(id),
             });
-            self.send_level_info(&link);
+            self.send_level_info(id, &link);
             self.send_rules(id, &link);
             for (i, item) in inventory.into_iter().enumerate() {
                 if !item.is_empty() {

@@ -262,7 +262,7 @@ fn a_left_out_player_does_not_hold_up_the_night() {
         w.int(rec::FLAGS).long(bit::SLEEP_IGNORED << 1 | 1);
     });
     s.tick();
-    assert!(s.game.world.day_time.rem_euclid(24_000) > 13_000);
+    assert!(s.game.world.day_time().rem_euclid(24_000) > 13_000);
     let at = s.game.ent(sleeper).expect("player").pos;
     let head = [
         at.x.floor() as i32 + 1,
@@ -289,7 +289,10 @@ fn a_left_out_player_does_not_hold_up_the_night() {
     for _ in 0..115 {
         s.tick();
     }
-    assert!(s.game.world.day_time.rem_euclid(24_000) < 1_000, "morning");
+    assert!(
+        s.game.world.day_time().rem_euclid(24_000) < 1_000,
+        "morning"
+    );
 }
 
 #[test]

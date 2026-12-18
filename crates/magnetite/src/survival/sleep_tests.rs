@@ -26,7 +26,7 @@ fn world(name: &str, players: usize) -> (TestServer, Vec<i32>, [i32; 3]) {
     let y = s.game.spawn[1].floor() as i32;
     let head = [0, y, 1];
     put_bed(&mut s, "red_bed", head);
-    s.game.world.day_time = NIGHT;
+    s.game.world.set_day_time(NIGHT);
     for &id in &ids {
         place(&mut s, id, Vec3::new(1.5, f64::from(y), 0.5));
     }
@@ -157,13 +157,13 @@ fn the_night_is_over_after_a_hundred_ticks_in_bed() {
         s.tick();
     }
     assert!(!sleeping(&mut s, ids[0]));
-    assert!(s.game.world.day_time.rem_euclid(24_000) < 200);
+    assert!(s.game.world.day_time().rem_euclid(24_000) < 200);
 }
 
 #[test]
 fn beds_do_not_work_at_noon_but_still_set_the_respawn_point() {
     let (mut s, ids, head) = world("noon", 1);
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     s.tick();
     click(&mut s, ids[0], head);
     assert!(!sleeping(&mut s, ids[0]));

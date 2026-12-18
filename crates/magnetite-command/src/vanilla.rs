@@ -1,8 +1,10 @@
 use crate::args::{self, GameMode};
+use crate::clock;
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{render, text, tr};
 use crate::lists::{Ban, now};
 use crate::server::{Difficulty, ModeChange, Server, SpawnPlace, TitleKind, Weather, changed};
+use crate::state::normalize;
 use crate::util::num;
 use magnetite_text::{Component, NamedColor};
 
@@ -694,7 +696,7 @@ fn difficulty(c: &mut Ctx) -> Result<i32, CommandError> {
 }
 
 fn seed(c: &mut Ctx) -> Result<i32, CommandError> {
-    let seed = c.server.world().seed;
+    let seed = c.server.level_seed();
     let mut value = text(format!("[{seed}]")).color(NamedColor::Green);
     value.style.insertion = Some(seed.to_string());
     c.ok(tr("commands.seed.success", vec![value]), false);
@@ -889,197 +891,138 @@ fn summon(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(1)
 }
 
+fn no_such(id: &str, registry: &str) -> CommandError {
+    tr(
+        "argument.resource.not_found",
+        vec![text(id), text(registry)],
+    )
+    .into()
+}
+
+// The clock a time command names or the one its world follows.
+fn clock_arg(c: &mut Ctx) -> Result<usize, CommandError> {
+    if let Some(id) = c.arg("clock").map(normalize) {
+        return clock::index_of(&id).ok_or_else(|| no_such(&id, "minecraft:world_clock"));
+    }
+    let dim = c.server.world().cmd.active_border_dim().to_owned();
+    clock::default_of(&dim).ok_or_else(|| {
+        let id = magnetite_data::dims::id_of(&dim).unwrap_or_default();
+        let key = magnetite_data::dims::type_of(id).key;
+        tr("commands.time.no_default_clock", vec![text(key)]).into()
+    })
+}
+
+// Command results are ints.
+fn wrap_time(ticks: i64) -> i32 {
+    (ticks % i64::from(i32::MAX)) as i32
+}
+
 fn time(c: &mut Ctx) -> Result<i32, CommandError> {
-    let clock = match c.arg("clock") {
-        Some(id) => {
-            let id = if id.contains(':') {
-                id.to_owned()
-            } else {
-                format!("minecraft:{id}")
-            };
-            if id != "minecraft:overworld" {
-                return Err(text(format!(
-                    "Magnetite only runs the minecraft:overworld clock, not {id}"
-                ))
-                .into());
-            }
-            id
-        }
-        None => "minecraft:overworld".to_owned(),
-    };
-    let clock_text = || text("minecraft:overworld");
+    if c.has("gametime") {
+        let now = c.server.world().game_time;
+        c.ok(tr("commands.time.query.gametime", vec![num(now)]), false);
+        return Ok(wrap_time(now));
+    }
+    let clock = clock_arg(c)?;
+    let name = || text(clock::CLOCKS[clock]);
+    let now = c.server.world().clocks[clock];
     if c.has("query") {
-        let w = c.server.world().clone();
-        if c.has("gametime") {
-            c.ok(
-                tr("commands.time.query.gametime", vec![num(w.game_time)]),
-                false,
-            );
-            return Ok(w.game_time as i32);
+        let Some(id) = c.arg("timeline").map(normalize) else {
+            let shown = vec![name(), num(now.ticks)];
+            c.ok(tr("commands.time.query.absolute", shown), false);
+            return Ok(wrap_time(now.ticks));
+        };
+        let (own, period) =
+            clock::timeline(&id).ok_or_else(|| no_such(&id, "minecraft:timeline"))?;
+        if own != clock::CLOCKS[clock] {
+            let shown = vec![text(&id), name()];
+            return Err(tr("commands.time.wrong_timeline_for_clock", shown).into());
         }
-        if let Some(tl) = c.arg("timeline") {
-            let id = if tl.contains(':') {
-                tl.to_owned()
-            } else {
-                format!("minecraft:{tl}")
-            };
-            let period = crate::clock::timelines()
-                .into_iter()
-                .find(|(k, _)| *k == id)
-                .ok_or_else(|| {
-                    tr(
-                        "commands.time.wrong_timeline_for_clock",
-                        vec![text(&id), clock_text()],
-                    )
-                })?
-                .1;
-            let (at, reps) = match period {
-                Some(p) => (w.day_time % p, w.day_time / p),
-                None => (w.day_time, 0),
-            };
-            if c.has("repetition") {
-                c.ok(
-                    tr(
-                        "commands.time.query.timeline.repetitions",
-                        vec![text(&id), num(reps)],
-                    ),
-                    false,
-                );
-                return Ok(reps as i32);
-            }
-            c.ok(
-                tr("commands.time.query.timeline", vec![text(&id), num(at)]),
-                false,
-            );
-            return Ok(at as i32);
-        }
-        c.ok(
-            tr(
-                "commands.time.query.absolute",
-                vec![text(&clock), num(w.day_time)],
-            ),
-            false,
-        );
-        return Ok(w.day_time as i32);
+        let (at, reps) = period.map_or((now.ticks, 0), |p| (now.ticks % p, now.ticks / p));
+        let (key, value) = if c.has("repetition") {
+            ("commands.time.query.timeline.repetitions", reps)
+        } else {
+            ("commands.time.query.timeline", at)
+        };
+        c.ok(tr(key, vec![text(&id), num(value)]), false);
+        return Ok(wrap_time(value));
     }
     if c.has("pause") || c.has("resume") {
         let pause = c.has("pause");
-        let w = c.server.world();
-        if w.clock_paused == pause {
+        if now.paused == pause {
             let key = if pause {
                 "commands.time.pause.already_paused"
             } else {
                 "commands.time.pause.already_running"
             };
-            return Err(tr(key, vec![clock_text()]).into());
+            return Err(tr(key, vec![name()]).into());
         }
-        w.clock_paused = pause;
-        w.changed |= changed::TIME;
-        c.ok(
-            tr(
-                if pause {
-                    "commands.time.pause"
-                } else {
-                    "commands.time.resume"
-                },
-                vec![clock_text()],
-            ),
-            true,
-        );
+        change_clock(c, clock, |k| k.paused = pause);
+        let key = if pause {
+            "commands.time.pause"
+        } else {
+            "commands.time.resume"
+        };
+        c.ok(tr(key, vec![name()]), true);
         return Ok(1);
     }
     if c.has("rate") {
         let rate: f32 = c.arg("rate").and_then(|r| r.parse().ok()).unwrap_or(1.0);
-        let w = c.server.world();
-        if w.clock_rate == rate {
-            return Err(tr(
-                "commands.time.rate.already_same",
-                vec![clock_text(), num(rate)],
-            )
-            .into());
+        let shown = vec![name(), num(rate)];
+        if now.rate == rate {
+            return Err(tr("commands.time.rate.already_same", shown).into());
         }
-        w.clock_rate = rate;
-        w.changed |= changed::TIME;
-        c.ok(
-            tr("commands.time.rate", vec![clock_text(), num(rate)]),
-            true,
-        );
+        change_clock(c, clock, |k| k.rate = rate);
+        c.ok(tr("commands.time.rate", shown), true);
         return Ok(1);
     }
-    if let Some(marker) = c.arg("timemarker") {
-        let id = if marker.contains(':') {
-            marker.to_owned()
-        } else {
-            format!("minecraft:{marker}")
+    if let Some(id) = c.arg("timemarker").map(normalize) {
+        let shown = vec![name(), text(&id)];
+        let Some(marker) = clock::marker(clock, &id) else {
+            let shown = vec![text(&id), name()];
+            return Err(tr("commands.time.no_time_marker_found", shown).into());
         };
-        let (ticks, period) = crate::clock::markers()
-            .into_iter()
-            .find(|(k, _)| *k == id)
-            .map(|(_, v)| v)
-            .ok_or_else(|| {
-                tr(
-                    "commands.time.no_time_marker_found",
-                    vec![text(&id), clock_text()],
-                )
-            })?;
-        let w = c.server.world();
-        let at = match period {
-            Some(p) => w.day_time % p == ticks,
-            None => w.day_time == ticks,
+        // A cancelled skip leaves the clock where it is.
+        let skip = c
+            .server
+            .time_skip(clock, marker.next(now.ticks) - now.ticks);
+        let Some(skip) = skip.filter(|s| *s != 0) else {
+            return Err(tr("commands.time.set.already_at_time_marker", shown).into());
         };
-        if at {
-            return Err(tr(
-                "commands.time.set.already_at_time_marker",
-                vec![clock_text(), text(&id)],
-            )
-            .into());
-        }
-        let now = w.day_time;
-        let target = match period {
-            Some(p) => {
-                let d = ticks - now % p;
-                now + if d > 0 { d } else { p + d }
-            }
-            None => ticks,
-        };
-        // A cancelled skip keeps the clock.
-        if let Some(skip) = c.server.time_skip(target - now) {
-            let w = c.server.world();
-            w.day_time += skip;
-            w.changed |= changed::TIME;
-        }
-        c.ok(
-            tr(
-                "commands.time.set.time_marker",
-                vec![clock_text(), text(&id)],
-            ),
-            true,
-        );
-        return Ok(1);
+        change_clock(c, clock, |k| k.set(now.ticks + skip));
+        c.ok(tr("commands.time.set.time_marker", shown), true);
+        return Ok(wrap_time(now.ticks + skip));
     }
-    let ticks = c.arg("time").and_then(args::ticks).unwrap_or(0) as i64;
+    let ticks = i64::from(c.arg("time").and_then(args::ticks).unwrap_or(0));
     let add = c.has("add");
+    let skip = if add { ticks } else { ticks - now.ticks };
+    let skip = c.server.time_skip(clock, skip);
+    let total = match skip {
+        Some(skip) => (now.ticks + skip).max(0),
+        None if add => now.ticks,
+        None => ticks,
+    };
+    let shown = vec![name(), num(total)];
+    if !add && total == now.ticks {
+        return Err(tr("commands.time.set.already_at_time", shown).into());
+    }
+    if skip.is_some() {
+        change_clock(c, clock, |k| {
+            if add {
+                k.ticks = total;
+            } else {
+                k.set(total);
+            }
+        });
+    }
+    c.ok(tr("commands.time.set.absolute", shown), true);
+    Ok(wrap_time(total))
+}
+
+fn change_clock(c: &mut Ctx, clock: usize, f: impl FnOnce(&mut clock::Clock)) {
     let w = c.server.world();
-    let now = w.day_time;
-    let total = if add { now + ticks } else { ticks };
-    if !add && total == now {
-        return Err(tr(
-            "commands.time.set.already_at_time",
-            vec![clock_text(), num(total)],
-        )
-        .into());
-    }
-    // A cancelled skip keeps the clock.
-    if let Some(skip) = c.server.time_skip(total - now) {
-        let w = c.server.world();
-        w.day_time = now + skip;
-        w.changed |= changed::TIME;
-    }
-    c.ok(
-        tr("commands.time.set.absolute", vec![clock_text(), num(total)]),
-        true,
-    );
-    Ok(total as i32)
+    f(&mut w.clocks[clock]);
+    w.changed |= changed::TIME;
 }
 
 // Sets the weather.
@@ -1105,13 +1048,12 @@ fn weather(c: &mut Ctx) -> Result<i32, CommandError> {
             range.0 + (t % (range.1 - range.0 + 1) as u32) as i32
         }
     };
-    let w = c.server.world();
+    let s = &mut c.server;
     match kind {
-        Weather::Clear => w.weather.set_parameters(duration, 0, false, false),
-        Weather::Rain => w.weather.set_parameters(0, duration, true, false),
-        Weather::Thunder => w.weather.set_parameters(0, duration, true, true),
+        Weather::Clear => s.set_weather(duration, 0, false, false),
+        Weather::Rain => s.set_weather(0, duration, true, false),
+        Weather::Thunder => s.set_weather(0, duration, true, true),
     }
-    w.changed |= changed::WEATHER;
     c.ok(tr(key, vec![]), true);
     Ok(duration)
 }

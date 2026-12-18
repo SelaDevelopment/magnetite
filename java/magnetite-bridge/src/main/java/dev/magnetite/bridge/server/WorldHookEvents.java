@@ -31,7 +31,6 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Raid;
 import org.bukkit.Registry;
 import org.bukkit.TreeType;
-import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
@@ -378,9 +377,8 @@ final class WorldHookEvents {
     }
 
     // A world clock of the dimension.
-    private static WorldClock clock(EventIn e) {
-        return e.world.getEnvironment() == World.Environment.THE_END ? WorldClocks.THE_END
-                : WorldClocks.OVERWORLD;
+    private static WorldClock clock(int index) {
+        return index == 1 ? WorldClocks.THE_END : WorldClocks.OVERWORLD;
     }
 
     // Sub kind 0 structure grow, 1 portal create, 2 spawn change or 3 time skip.
@@ -415,11 +413,12 @@ final class WorldHookEvents {
                 return NONE;
             }
             default -> {
+                WorldClock clock = clock(e.i32());
                 ClockTimeSkipEvent.SkipReason reason = EventIn.named(
                         ClockTimeSkipEvent.SkipReason.class, e.text(),
                         ClockTimeSkipEvent.SkipReason.CUSTOM);
                 long amount = e.i64();
-                TimeSkipEvent event = new TimeSkipEvent(e.world, clock(e), reason, amount);
+                TimeSkipEvent event = new TimeSkipEvent(e.world, clock, reason, amount);
                 call(e, event);
                 return EventIn.result(event.isCancelled()).i64(event.getSkipAmount()).toBytes();
             }

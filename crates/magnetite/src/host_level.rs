@@ -6,6 +6,8 @@ use crate::host_ops::{NOT_NOW, Pending};
 use crate::world_access;
 use crate::world_tick::TICKING_BLOCK_ENTITIES;
 use magnetite_block::{Dir, Level, Pos};
+use magnetite_command::WeatherData;
+use magnetite_command::clock::{CLOCKS, Clock, Clocks};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::ChunkPos;
@@ -109,8 +111,8 @@ pub(crate) mod settings {
     pub const SET_SPAWN: i32 = 1;
     pub const SAVE: i32 = 2;
     pub const HARDCORE: i32 = 3;
-    pub const CLOCK_RATE: i32 = 4;
-    pub const SET_CLOCK_RATE: i32 = 5;
+    pub const CLOCK: i32 = 4;
+    pub const SET_CLOCK: i32 = 5;
     pub const WEATHER: i32 = 6;
     pub const SET_WEATHER_TIME: i32 = 7;
     pub const TILES: i32 = 8;
@@ -232,7 +234,8 @@ enum Work {
     },
     Save(bool),
     Hardcore(u8, bool),
-    WeatherTime(i32, i32),
+    WeatherTime(u8, i32, i32),
+    Clock(u8, usize, i32, i64),
 }
 
 /// Changes queued for the main window and what plugins read without the game.
@@ -246,7 +249,7 @@ pub(crate) struct LevelOps {
     /// Spawn settings per world as plugins see them.
     spawn: HashMap<u8, SpawnSettings>,
     /// Clear.
-    weather: [i32; 3],
+    skies: HashMap<u8, (Clocks, WeatherData)>,
     /// Worlds plugins took out of the automatic save.
     pub(crate) unsaved: BTreeSet<u8>,
 }
@@ -288,6 +291,23 @@ fn face(i: i32) -> Option<Dir> {
     usize::try_from(i)
         .ok()
         .and_then(|i| Dir::ALL.get(i).copied())
+}
+
+// Sets the ticks, the pause or the rate of a clock.
+fn write_clock(c: &mut Clock, field: i32, value: i64) -> Result<(), i32> {
+    match field {
+        0 => c.set(value.max(0)),
+        1 => c.paused = value != 0,
+        2 => {
+            let rate = f32::from_bits(value as u32);
+            if !rate.is_finite() || rate <= 0.0 {
+                return Err(-1);
+            }
+            c.rate = rate;
+        }
+        _ => return Err(-1),
+    }
+    Ok(())
 }
 
 // Runs a change in the main window now.
@@ -743,6 +763,14 @@ impl GameHost {
         }
     }
 
+    // Clocks and weather of a world as they are now or as last published.
+    fn sky_of(&self, dim: u8) -> (Clocks, WeatherData) {
+        now(|g| g.world.sky_of(crate::dimension::name(dim))).unwrap_or_else(|| {
+            let ops = self.ops.lock();
+            ops.level.skies.get(&dim).copied().unwrap_or_default()
+        })
+    }
+
     fn settings_op(&self, dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         match r.int().ok_or(-1)? {
             settings::SPAWN => {
@@ -790,28 +818,28 @@ impl GameHost {
                     self.queue(Work::Hardcore(dim, on));
                 }
             }
-            // The day clock of the worlds.
-            settings::CLOCK_RATE => {
-                let rate = now(|g| g.world.clock_rate).ok_or(NOT_NOW)?;
-                w.int(rate.to_bits() as i32);
+            settings::CLOCK => {
+                let at = r.int().and_then(|i| usize::try_from(i).ok());
+                let clocks = self.sky_of(dim).0;
+                let c = at.and_then(|i| clocks.get(i)).ok_or(-1)?;
+                w.long(c.ticks).int(i32::from(c.paused));
+                w.int(c.rate.to_bits() as i32);
             }
-            settings::SET_CLOCK_RATE => {
-                let rate = f32::from_bits(r.int().ok_or(-1)? as u32);
-                if !rate.is_finite() || rate < 0.0 {
-                    return Err(-1);
+            settings::SET_CLOCK => {
+                let at = r.int().and_then(|i| usize::try_from(i).ok());
+                let at = at.filter(|i| *i < CLOCKS.len()).ok_or(-1)?;
+                let (field, value) = (r.int().ok_or(-1)?, r.long().ok_or(-1)?);
+                let mut sky = self.sky_of(dim);
+                write_clock(&mut sky.0[at], field, value)?;
+                self.ops.lock().level.skies.insert(dim, sky);
+                if now(|g| g.plugin_clock(dim, at, field, value)).is_none() {
+                    self.queue(Work::Clock(dim, at, field, value));
                 }
-                now(|g| g.world.clock_rate = rate).ok_or(NOT_NOW)?;
             }
             // The clear, rain and thunder timers.
             settings::WEATHER => {
-                let times = now(|g| {
-                    let w = g.world.weather;
-                    [w.clear_time, w.rain_time, w.thunder_time]
-                })
-                .unwrap_or_else(|| self.ops.lock().level.weather);
-                for t in times {
-                    w.int(t);
-                }
+                let s = self.sky_of(dim).1;
+                w.int(s.clear_time).int(s.rain_time).int(s.thunder_time);
             }
             settings::SET_WEATHER_TIME => {
                 let field = r.int().ok_or(-1)?;
@@ -819,9 +847,11 @@ impl GameHost {
                 if !(0..3).contains(&field) {
                     return Err(-1);
                 }
-                self.ops.lock().level.weather[field as usize] = ticks;
-                if now(|g| g.set_weather_time(field, ticks)).is_none() {
-                    self.queue(Work::WeatherTime(field, ticks));
+                let mut sky = self.sky_of(dim);
+                sky.1.set_timer(field, ticks);
+                self.ops.lock().level.skies.insert(dim, sky);
+                if now(|g| g.set_weather_time(dim, field, ticks)).is_none() {
+                    self.queue(Work::WeatherTime(dim, field, ticks));
                 }
             }
             // The block entities of the loaded chunks and how many of them tick.
@@ -1835,14 +1865,13 @@ impl Game {
         }
     }
 
-    // One weather timer.
-    fn set_weather_time(&mut self, field: i32, ticks: i32) {
-        let w = &mut self.world.weather;
-        match field {
-            0 => w.clear_time = ticks,
-            1 => w.rain_time = ticks,
-            _ => w.thunder_time = ticks,
-        }
+    // Lands one field of a clock a plugin wrote.
+    fn plugin_clock(&mut self, dim: u8, clock: usize, field: i32, value: i64) {
+        self.change_clock(dim, clock, |c| {
+            let _ = write_clock(c, field, value);
+        });
+        self.publish_world();
+        self.publish_skies();
     }
 
     // Sets hardcore. The vanilla worlds share the level data.
@@ -1915,7 +1944,12 @@ impl Game {
                     self.save_everything(flush);
                 }
                 Work::Hardcore(dim, on) => self.set_hardcore(dim, on),
-                Work::WeatherTime(field, ticks) => self.set_weather_time(field, ticks),
+                Work::WeatherTime(dim, field, ticks) => {
+                    self.set_weather_time(dim, field, ticks);
+                }
+                Work::Clock(dim, clock, field, value) => {
+                    self.plugin_clock(dim, clock, field, value);
+                }
             }
         }
         if self.tick.is_multiple_of(100) {
@@ -1925,8 +1959,8 @@ impl Game {
 
     /// Publishes the forced chunks of the loaded worlds for reads without the game.
     pub(crate) fn publish_level(&self) {
-        let w = self.world.weather;
-        self.host.ops.lock().level.weather = [w.clear_time, w.rain_time, w.thunder_time];
+        let of = |d: &u8| (*d, self.world.sky_of(crate::dimension::name(*d)));
+        self.host.ops.lock().level.skies = self.worlds.defs.keys().map(of).collect();
         if !self.tick.is_multiple_of(20) && !self.world.cmd.dirty {
             return;
         }

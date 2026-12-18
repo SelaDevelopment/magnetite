@@ -714,7 +714,7 @@ final class HookEventHarness {
             e.setDamage(1.5);
         });
         on(TimeSkipEvent.class, e -> {
-            seen.add("skip " + e.getSkipReason() + " " + e.getSkipAmount());
+            seen.add("skip " + e.getClock().getKey().getKey() + " " + e.getSkipReason() + " " + e.getSkipAmount());
             e.setSkipAmount(100);
         });
         Wire.Writer tp = zombie(new Wire.Writer().i32(0));
@@ -730,9 +730,9 @@ final class HookEventHarness {
                 1.5);
         dbl(hit.i32(-1).text("").i64(0).i64(0).i64(0).text("minecraft:generic"), 4);
         assertEquals(1.5, Double.longBitsToDouble(result(fire(132, hit)).i64()));
-        byte[] skip = fire(136, new Wire.Writer().i32(0).i32(3).text("COMMAND").i64(1000));
+        byte[] skip = fire(136, new Wire.Writer().i32(0).i32(3).i32(1).text("COMMAND").i64(1000));
         assertEquals(100, result(skip).i64());
-        assertEquals(List.of("teleport 70.0", "vehicle OAK_BOAT 4.0 by null", "skip COMMAND 1000"), seen);
+        assertEquals(List.of("teleport 70.0", "vehicle OAK_BOAT 4.0 by null", "skip the_end COMMAND 1000"), seen);
         seen.clear();
     }
 

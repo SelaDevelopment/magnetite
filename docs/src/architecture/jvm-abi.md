@@ -7,7 +7,7 @@ Version 5. Rust and the Java bridge share one native table. Rust allocates it, J
 1. Rust loads jvm.dll or libjvm.so and creates the JVM on the tick thread.
 2. Rust calls the static method dev.magnetite.bridge.Bootstrap.init with the table address and ABI version 5.
 3. Java renames the calling thread to Server thread, binds the downcalls, writes upcall stubs into the table, loads and enables plugins.
-4. Every upcall runs on that same Server thread, except the events ServerListPing, Configure, ConfigureAnswer, Handshake, PreLogin, BeginConfigure, EntryPlace, Query, the structure events and the profile events, which run on workers.
+4. Every upcall runs on that same Server thread, except the events ServerListPing, Configure, ConfigureAnswer, Handshake, PreLogin, Reconfigure, EntryPlace, Query, the structure events and the profile events, which run on workers.
 
 ## Layout
 
@@ -181,7 +181,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target | a mob record for lightning, else the answer |
 | 89 | Chunk | kinds 0 to 15 for forced chunks, plugin tickets, unload, load, inhabited time, load level, persistent data, generation state and sending a chunk again | the answer |
 | 90 | Locate | kind 0 structures, 1 structure type, 2 biome, 3 POI | positions |
-| 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 and 5 clock rate, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks, 8 block entity counts, 9 and 10 automatic save of one world | the answer, for 6 the clear, rain and thunder timers, for 8 all block entities of loaded chunks and those that tick |
+| 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 a clock by its index, 5 set a clock with its index, 0 ticks, 1 pause or 2 rate and the value, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks, 8 block entity counts, 9 and 10 automatic save of one world | the answer, for 4 the ticks, whether it is paused and the rate bits, for 6 the clear, rain and thunder timers, for 8 all block entities of loaded chunks and those that tick |
 | 100 | Paper info | sub op 0 mob caps, 1 chunk info, 2 fixlight with player and radius | counts per category, chunk counts, or relit chunks |
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
 | 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
@@ -453,7 +453,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 133 | VehicleMove | vehicle, from location, to location | queued only |
 | 134 | Hanging | sub 0 place with player, block, face, hand and item; 1 break with cause, remover and damage type | none |
 | 135 | Weather | sub 0 weather or 1 thunder with flag and cause, 2 lightning with the bolt and cause | none |
-| 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 1 portal create with reason, entity and blocks; 2 spawn change with the old spawn; 3 time skip with reason and ticks | blocks, or ticks |
+| 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 1 portal create with reason, entity and blocks; 2 spawn change with the old spawn; 3 time skip with the clock index, reason and ticks | blocks, or ticks |
 | 137 | ServerListPing | address, port, host, host port, client protocol, motd JSON, online, max, version, protocol, favicon, contact, sampled players | bit 2 hides players, then the fields from motd on |
 | 138 | Raid | sub 0 trigger with player, 1 wave with leader and ids, 2 finish with winners, 3 stop with reason, after the raid record | none |
 | 139 | Batch | records as kind and bytes | none |
@@ -825,7 +825,7 @@ player_scoreboard_ops applies a batch of records to one client. Each record is a
 
 ## World
 
-- World 0 is the overworld. Other ids return -1.
+- World 0 is the overworld. Other ids return -1, except in world_info and world_set_info.
 - world_block_states takes x, y and z per position and writes a state id each, minus one when the chunk is not loaded.
 - Chunk data is not safe to read while tile stages run. Rust answers world_block_states only on the Server thread, outside the tile stages or inside a lent lease. A lent read outside that lease stops the other tiles first. Every other call returns -2 and Java falls back.
 - world_set_blocks takes x, y, z and state id per record. Writes are deferred, each sends a BlockUpdate to players that see the chunk, and reads see them at once.
@@ -836,8 +836,8 @@ world_info fills sixteen longs.
 | Field | Value | Writable |
 |---|---|---|
 | 0 | full time | yes |
-| 1 | day time | yes |
-| 2 | weather bits, 1 rain and 2 thunder | yes |
+| 1 | ticks of the clock the world follows, 0 without one | yes |
+| 2 | weather bits, 1 rain, 2 thunder and 4 daylight | the first two |
 | 3 | rain timer, the ticks until rain starts or stops | yes |
 | 4 | difficulty id | yes |
 | 5 to 7 | spawn x, y and z | yes |
@@ -846,7 +846,8 @@ world_info fills sixteen longs.
 | 12 | 1 when the clock is paused | yes |
 | 13 | spawn yaw as float bits | no |
 
-- Game rules are not covered yet, so world_set_info returns -2 for any other field.
+- Other worlds answer with their own clock, weather, difficulty, seed and spawn.
+- world_set_info returns -2 for any other field.
 
 ## Registries and tags
 

@@ -7,6 +7,8 @@ Every world runs in one process and shares the tick, the thread pool and the ent
 - Each world has a small id from the dimension registry. The vanilla three keep ids 0, 1 and 2, data pack dimensions get ids at startup and plugin worlds get them when created. Up to 256 ids exist.
 - The Nether and the End can be turned off under `[worlds]` in magnetite.toml.
 - Each world has its own key, name, generator, seed, spawn, chunks, chunk requests, spawning state, region folders, portal index and forced chunks.
+- Each world has its own game rules, difficulty, border, clocks and weather. The advance_time and advance_weather rules of a world decide whether its clocks and weather move on.
+- A world saved before it had its own clocks and weather starts with those of the overworld.
 - The tick runs the overworld, then each loaded world in turn. A world's state is swapped into the game with a pointer swap that costs microseconds.
 - Entities, views and chunks carry their world, so tracking, sounds, explosions and commands stay inside one world.
 - A world loads when a player travels or logs in there. Only worlds with players, forced chunks or ender pearl tickets tick. An empty world is saved and unloaded after 100 ticks.

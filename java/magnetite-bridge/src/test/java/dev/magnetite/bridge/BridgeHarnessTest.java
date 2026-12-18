@@ -45,6 +45,7 @@ import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
+import io.papermc.paper.world.WorldClocks;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -1462,6 +1463,22 @@ class BridgeHarnessTest {
         ScoreboardHarness.run(BridgeHarnessTest::onServer);
     }
 
+    // A world keeps its own day clock and the clock of the end.
+    private static void clocksRunApart(World world) throws Exception {
+        onServer(() -> {
+            world.setFullTime(WorldClocks.THE_END, 77);
+            world.setClockPaused(WorldClocks.THE_END, true);
+            world.setClockRate(WorldClocks.THE_END, 2.5f);
+            return null;
+        });
+        assertEquals(77, world.getFullTime(WorldClocks.THE_END));
+        assertEquals(13_000, world.getFullTime(WorldClocks.OVERWORLD));
+        assertTrue(world.isClockPaused(WorldClocks.THE_END) && !world.isClockPaused(WorldClocks.OVERWORLD));
+        assertEquals(2.5f, world.getClockRate(WorldClocks.THE_END));
+        assertEquals(1.0f, world.getClockRate(WorldClocks.OVERWORLD));
+        assertThrows(IllegalArgumentException.class, () -> world.setClockRate(WorldClocks.OVERWORLD, 0));
+    }
+
     @Test
     @Order(6)
     @SuppressWarnings({"deprecation", "removal"})
@@ -1473,12 +1490,16 @@ class BridgeHarnessTest {
         assertEquals(12345, world.getSeed());
         assertEquals(Difficulty.NORMAL, world.getDifficulty());
         assertEquals(64, world.getSpawnLocation().getBlockY());
-        onServer(() -> {
-            world.setTime(13_000);
+        HookEventHarness.withHostCalls(() -> {
+            onServer(() -> {
+                world.setTime(13_000);
+                return null;
+            });
+            assertEquals(13_000, FakeRust.WORLD[Abi.WORLD_DAY_TIME]);
+            assertEquals(13_000, world.getTime());
+            clocksRunApart(world);
             return null;
         });
-        assertEquals(13_000, FakeRust.WORLD[Abi.WORLD_DAY_TIME]);
-        assertEquals(13_000, world.getTime());
         world.setStorm(true);
         world.setThundering(true);
         assertEquals(3, FakeRust.WORLD[Abi.WORLD_WEATHER]);
@@ -1501,11 +1522,11 @@ class BridgeHarnessTest {
         assertTrue(world.isChunkLoaded(2, -2));
         assertFalse(world.isChunkLoaded(3, 0));
 
-        onServer(() -> {
+        HookEventHarness.withHostCalls(() -> onServer(() -> {
             world.setTime(6_000);
             world.setDifficulty(Difficulty.NORMAL);
             return null;
-        });
+        }));
         world.setSpawnLocation(new Location(world, 0, 64, 0));
         world.setWeatherDuration(0);
     }

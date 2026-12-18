@@ -241,7 +241,6 @@ pub(crate) struct Game {
     pub(crate) dispatcher: Arc<Dispatcher>,
     pub(crate) lists: Arc<Mutex<Lists>>,
     pub(crate) world: WorldState,
-    pub(crate) day_frac: f64,
     pub(crate) mob_spawn: crate::spawning::SpawnState,
     pub(crate) tps: TpsTracker,
     pub(crate) busy_last: usize,
@@ -378,6 +377,7 @@ impl Game {
         let others = worlds.defs.values().filter(|d| d.id != 0);
         for d in others.filter(|_| store.existed) {
             crate::world_rules::load(&store.files, &store.root, &d.key, true, &mut world);
+            crate::skies::load(&store.files, &store.root, &d.key, true, &mut world);
         }
         let (chunkgen, generator) = match worlds.get(0) {
             Some(d) => crate::worldgen::start(&config, d),
@@ -482,7 +482,6 @@ impl Game {
             dispatcher: Arc::new(Dispatcher::with_options(ping_command, namespaced)),
             lists,
             world,
-            day_frac: 0.0,
             mob_spawn: Default::default(),
             tps: TpsTracker::new(),
             busy_last: 0,
@@ -1771,7 +1770,7 @@ impl Game {
         link.send(&SetSimulationDistance {
             distance: crate::host_world_queries::sim_of(dim, self.config.simulation_distance),
         });
-        self.send_level_info(&link);
+        self.send_level_info(id, &link);
         for bytes in self.world.cmd.scoreboard.join_packets() {
             link.send_raw(Arc::new(bytes));
         }

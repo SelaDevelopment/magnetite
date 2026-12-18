@@ -390,8 +390,8 @@ fn conditions(cx: &Cx, v: &Value, s: &Subject) -> bool {
                 }
                 "killed_by_player" => true,
                 "weather_check" => {
-                    let w = cx.game.world.weather;
-                    let (raining, thunder) = (w.is_raining(), w.is_thundering());
+                    let dim = crate::dimension::from_name(cx.dim).unwrap_or(0);
+                    let [raining, thunder] = cx.game.storms_in(dim);
                     o.get("raining")
                         .and_then(Value::as_bool)
                         .is_none_or(|r| r == raining)

@@ -3,12 +3,12 @@
 use crate::host::GameHost;
 use magnetite_jvm::wire::WireReader;
 use magnetite_protocol::packets::play::{
-    BlockDestruction, BlockEntityData, ClearDialogPlay, ClockUpdate, ContainerSetSlot,
-    CustomChatCompletions, DeleteChat, EntityEvent, GameEvent, HurtAnimation, MapColorPatch,
-    MapDecoration, MapItemData, MessageSignature, OpenBook, OpenSignEditor, PackedSignature,
-    PlayerInfoEntry, PlayerInfoUpdate, RemoveMobEffect, SetBorderCenter, SetBorderLerpSize,
-    SetBorderSize, SetBorderWarningDelay, SetBorderWarningDistance, SetDefaultSpawnPosition,
-    SetEquipment, SetExperience, SetHealth, SetTime, ShowDialogPlay, UpdateMobEffect, info_action,
+    BlockDestruction, BlockEntityData, ClearDialogPlay, ContainerSetSlot, CustomChatCompletions,
+    DeleteChat, EntityEvent, GameEvent, HurtAnimation, MapColorPatch, MapDecoration, MapItemData,
+    MessageSignature, OpenBook, OpenSignEditor, PackedSignature, PlayerInfoEntry, PlayerInfoUpdate,
+    RemoveMobEffect, SetBorderCenter, SetBorderLerpSize, SetBorderSize, SetBorderWarningDelay,
+    SetBorderWarningDistance, SetDefaultSpawnPosition, SetEquipment, SetExperience, SetHealth,
+    ShowDialogPlay, UpdateMobEffect, info_action,
 };
 use magnetite_protocol::types::{BlockPos, ByteArray, GlobalPos, Holder};
 use magnetite_text::Component;
@@ -104,29 +104,6 @@ pub(crate) fn weather_packets(rain: bool, thunder: bool) -> Vec<GameEvent> {
         ]
     } else {
         vec![ev(2, 0.0), ev(7, 0.0), ev(8, 0.0)]
-    }
-}
-
-/// The time packet of a player with a plugin time.
-pub(crate) fn own_time(world: &SetTime, time: (i64, bool)) -> SetTime {
-    let (ticks, relative) = time;
-    SetTime {
-        game_time: world.game_time,
-        clocks: world
-            .clocks
-            .iter()
-            .map(|c| ClockUpdate {
-                clock: c.clock,
-                // Relative time adds to the world clock.
-                total_ticks: if relative {
-                    c.total_ticks + ticks
-                } else {
-                    ticks
-                },
-                partial_tick: c.partial_tick,
-                rate: if relative { c.rate } else { 0.0 },
-            })
-            .collect(),
     }
 }
 
@@ -410,25 +387,8 @@ impl GameHost {
                 // A flag of minus one resets to the world time.
                 let mode = r.int().ok_or(-1)?;
                 let ticks = r.long().ok_or(-1)?;
-                let world = *self.world.lock();
-                let base = SetTime {
-                    game_time: world[0],
-                    clocks: vec![ClockUpdate {
-                        clock: crate::commands::world_clock_id(),
-                        total_ticks: world[1],
-                        partial_tick: 0.0,
-                        rate: if world[12] != 0 { 0.0 } else { 1.0 },
-                    }],
-                };
-                let mut ops = self.player_ops.lock();
-                if mode < 0 {
-                    ops.time.remove(&id);
-                    link.send(&base);
-                } else {
-                    let t = (ticks, mode != 0);
-                    ops.time.insert(id, t);
-                    link.send(&own_time(&base, t));
-                }
+                let own = (mode >= 0).then_some((ticks, mode != 0));
+                self.player_ops.lock().set_time(id, own);
             }
             sub::LEVEL_EVENT => {
                 let kind = r.int().ok_or(-1)?;
@@ -445,18 +405,8 @@ impl GameHost {
             sub::WEATHER => {
                 // Minus one resets to the world weather.
                 let mode = r.int().ok_or(-1)?;
-                let bits = self.world.lock()[2];
-                let mut ops = self.player_ops.lock();
-                let rain = if mode < 0 {
-                    ops.weather.remove(&id);
-                    bits & 1 != 0
-                } else {
-                    ops.weather.insert(id, mode != 0);
-                    mode != 0
-                };
-                for packet in weather_packets(rain, bits & 2 != 0) {
-                    link.send(&packet);
-                }
+                let own = (mode >= 0).then_some(mode != 0);
+                self.player_ops.lock().set_weather(id, own);
             }
             _ => return Err(-1),
         }

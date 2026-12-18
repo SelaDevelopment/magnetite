@@ -10,8 +10,6 @@ use std::sync::Arc;
 /// What the world events saw last.
 #[derive(Debug, Default)]
 pub(crate) struct WorldEvents {
-    // The raining and thundering flags of the weather data.
-    weather: Option<(bool, bool)>,
     spawn: Option<([i32; 3], [f32; 2])>,
 }
 
@@ -52,9 +50,9 @@ fn overworld() -> i32 {
 }
 
 // One rain or thunder flag about to change. True when a listener cancelled it.
-fn flag_cancelled(sub: i32, to: bool, cause: &str) -> bool {
+fn flag_cancelled(dim: u8, sub: i32, to: bool, cause: &str) -> bool {
     cancelled(ev::WEATHER, |w| {
-        w.int(overworld()).int(sub).int(i32::from(to)).str(cause);
+        w.int(i32::from(dim)).int(sub).int(i32::from(to)).str(cause);
     })
 }
 
@@ -75,10 +73,11 @@ pub(crate) fn lightning(dim: u8, id: i32, pos: [f64; 3], cause: &str) -> bool {
     })
 }
 
-/// A jump of the overworld clock. None when cancelled.
-pub(crate) fn time_skip(reason: &str, ticks: i64) -> Option<i64> {
+/// A jump of a clock of a world. None when cancelled.
+pub(crate) fn time_skip(dim: u8, clock: usize, reason: &str, ticks: i64) -> Option<i64> {
     let Some(v) = fire(ev::WORLD_CHANGE, |w| {
-        w.int(overworld()).int(TIME_SKIP).str(reason).long(ticks);
+        w.int(i32::from(dim)).int(TIME_SKIP).int(clock as i32);
+        w.str(reason).long(ticks);
     }) else {
         return Some(ticks);
     };
@@ -101,53 +100,59 @@ fn spawn_changed(prev: [i32; 3], rot: [f32; 2]) {
 }
 
 impl Game {
-    /// Sets the raining flag through the weather event. A cancel keeps the flag.
-    pub(crate) fn set_raining(&mut self, on: bool, cause: &str) {
-        if self.world.weather.raining != on && !flag_cancelled(RAIN, on, cause) {
-            self.world.weather.raining = on;
+    /// Sets the raining flag of a world through the weather event. A cancel keeps the flag.
+    pub(crate) fn set_raining(&mut self, dim: u8, on: bool, cause: &str) -> bool {
+        let key = crate::dimension::name(dim);
+        if self.world.sky_of(key).1.raining != on {
+            if flag_cancelled(dim, RAIN, on, cause) {
+                return false;
+            }
+            self.world.sky_mut(key).1.raining = on;
         }
-        self.note_weather();
+        true
     }
 
-    /// Sets the thundering flag through the thunder event.
-    pub(crate) fn set_thundering(&mut self, on: bool, cause: &str) {
-        if self.world.weather.thundering != on && !flag_cancelled(THUNDER, on, cause) {
-            self.world.weather.thundering = on;
+    /// Sets the thundering flag of a world through the thunder event.
+    pub(crate) fn set_thundering(&mut self, dim: u8, on: bool, cause: &str) -> bool {
+        let key = crate::dimension::name(dim);
+        if self.world.sky_of(key).1.thundering != on {
+            if flag_cancelled(dim, THUNDER, on, cause) {
+                return false;
+            }
+            self.world.sky_mut(key).1.thundering = on;
         }
-        self.note_weather();
+        true
     }
 
-    fn note_weather(&mut self) {
-        let w = self.world.weather;
-        self.world_events.weather = Some((w.raining, w.thundering));
-    }
-
-    /// Clears rain and thunder after a night slept through.
+    /// Clears rain and thunder of the active world after a night slept through.
     pub(crate) fn reset_weather_cycle(&mut self, cause: &str) {
-        self.world.weather.rain_time = 0;
-        self.set_raining(false, cause);
-        self.world.weather.thunder_time = 0;
-        self.set_thundering(false, cause);
-    }
-
-    /// A plugin wrote the weather flags.
-    pub(crate) fn plugin_weather(&mut self, raining: bool, thundering: bool) {
-        self.set_raining(raining, weather_cause::PLUGIN);
-        self.set_thundering(thundering, weather_cause::PLUGIN);
-    }
-
-    /// Notices weather and spawn changes of commands before packets go out. A cancel reverts.
-    pub(crate) fn world_events_check(&mut self) {
-        let w = self.world.weather;
-        if let Some(seen) = self.world_events.weather
-            && seen != (w.raining, w.thundering)
-        {
-            self.world.weather.raining = seen.0;
-            self.world.weather.thundering = seen.1;
-            self.set_raining(w.raining, weather_cause::COMMAND);
-            self.set_thundering(w.thundering, weather_cause::COMMAND);
+        let dim = self.dims.active;
+        if self.set_raining(dim, false, cause) {
+            self.set_weather_time(dim, 1, 0);
         }
-        self.note_weather();
+        if self.set_thundering(dim, false, cause) {
+            self.set_weather_time(dim, 2, 0);
+        }
+    }
+
+    /// The weather command in the active world.
+    pub(crate) fn command_weather(&mut self, clear: i32, rain: i32, raining: bool, thunder: bool) {
+        let dim = self.dims.active;
+        for (field, ticks) in [(0, clear), (1, rain), (2, rain)] {
+            self.set_weather_time(dim, field, ticks);
+        }
+        self.set_raining(dim, raining, weather_cause::COMMAND);
+        self.set_thundering(dim, thunder, weather_cause::COMMAND);
+    }
+
+    /// A plugin wrote the weather flags of a world.
+    pub(crate) fn plugin_weather(&mut self, dim: u8, raining: bool, thundering: bool) {
+        self.set_raining(dim, raining, weather_cause::PLUGIN);
+        self.set_thundering(dim, thundering, weather_cause::PLUGIN);
+    }
+
+    /// Notices spawn changes of commands before packets go out.
+    pub(crate) fn world_events_check(&mut self) {
         let spawn = (self.world.spawn, self.world.spawn_rot);
         if let Some(prev) = self.world_events.spawn
             && prev != spawn
@@ -196,10 +201,10 @@ mod tests {
     #[test]
     fn weather_without_listeners_goes_where_asked() {
         for to in [true, false] {
-            assert!(!flag_cancelled(RAIN, to, weather_cause::COMMAND));
-            assert!(!flag_cancelled(THUNDER, to, weather_cause::NATURAL));
+            assert!(!flag_cancelled(0, RAIN, to, weather_cause::COMMAND));
+            assert!(!flag_cancelled(0, THUNDER, to, weather_cause::NATURAL));
         }
-        assert_eq!(time_skip(skip_reason::COMMAND, 500), Some(500));
+        assert_eq!(time_skip(0, 0, skip_reason::COMMAND, 500), Some(500));
         assert!(!lightning(0, 3, [0.0; 3], STORM));
     }
 }

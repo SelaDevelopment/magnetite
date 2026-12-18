@@ -163,6 +163,8 @@ pub(crate) struct Ops {
     pub rules: HashMap<u8, Vec<String>>,
     /// Difficulty of every world.
     pub difficulties: HashMap<u8, i64>,
+    /// What plugins read of the sky of every world.
+    pub skies: HashMap<u8, crate::skies::Glance>,
     /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks.
     pub border: HashMap<u8, [f64; 9]>,
     pub pending: Vec<Pending>,
@@ -617,6 +619,7 @@ impl Game {
     pub(crate) fn publish_ops(&self) {
         self.publish_mobs();
         self.publish_level();
+        self.publish_skies();
         let mut ops = self.host.ops.lock();
         if self.tick.is_multiple_of(20) || ops.rules.is_empty() {
             let of = |d: &u8| {
