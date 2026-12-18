@@ -524,6 +524,11 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         self.entities
     }
 
+    /// The world of the level.
+    pub fn dim(&self) -> u8 {
+        self.info.dim
+    }
+
     fn schedule(&mut self, pos: Pos, kind: u32, delay: i32, priority: i8, fluid: bool) {
         let due = self.info.game_time + delay.max(0) as i64;
         let sub = self.sub;

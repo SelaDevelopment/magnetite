@@ -654,6 +654,14 @@ fn ids_in<A: ChunkAccess>(level: &GameLevel<'_, A>, min: [f64; 3], max: [f64; 3]
     out
 }
 
+/// True when a boat or another solid entity of a world is in a box.
+pub(crate) fn solid_in(store: &Store<GameEntity>, dim: u8, b: &Aabb) -> bool {
+    store.solid().iter().any(|&id| {
+        let s = store.published(id).map(|p| p.read());
+        s.is_some_and(|s| s.dim == dim && s.contact.solid && s.bbox().intersects(b))
+    })
+}
+
 /// True when a living non spectator player is within range.
 pub(crate) fn player_near<A: ChunkAccess>(
     level: &GameLevel<'_, A>,
@@ -874,6 +882,13 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
     }
 
     fn collides(&self, b: &Aabb) -> bool {
+        if self
+            .level
+            .store()
+            .is_some_and(|s| solid_in(s, self.level.dim(), b))
+        {
+            return true;
+        }
         let (x0, x1) = (mth::floor(b.min.x) - 1, mth::floor(b.max.x) + 1);
         let (y0, y1) = (mth::floor(b.min.y) - 1, mth::floor(b.max.y) + 1);
         let (z0, z1) = (mth::floor(b.min.z) - 1, mth::floor(b.max.z) + 1);
