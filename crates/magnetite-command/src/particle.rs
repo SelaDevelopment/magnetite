@@ -4,7 +4,8 @@ use crate::playsound::{dist2, vec3};
 use crate::util::err;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::LevelParticles;
-use magnetite_protocol::types::Particle;
+use magnetite_protocol::types::{ItemStackTemplate, Particle};
+use serde_json::Value;
 
 type R = Result<i32, CommandError>;
 
@@ -126,6 +127,17 @@ fn block_state(t: &Tag) -> Option<i32> {
     b.state_with(&vals).map(|s| s as i32)
 }
 
+/// A particle from its form in data packs.
+pub fn particle_of_json(v: &Value) -> Option<Particle> {
+    let name = crate::state::normalize(v.get("type")?.as_str()?);
+    let kind = magnetite_data::registries::PARTICLE_TYPE.id(&name)? as i32;
+    let Tag::Compound(data) = crate::util::json_to_nbt(v) else {
+        return None;
+    };
+    let options = particle_options(&name, &data).ok()?;
+    Some(Particle { kind, options })
+}
+
 /// Particle options of a particle name and its saved style data.
 pub fn particle_options(
     name: &str,
@@ -192,15 +204,20 @@ pub fn particle_options(
                 .ok_or_else(bad)?,
         ),
         "item" => {
-            let item = get("item")?.as_compound().ok_or_else(bad)?;
-            let id = item.get("id").and_then(Tag::as_str).ok_or_else(bad)?;
-            let id = magnetite_data::registries::ITEM
-                .id(&crate::state::normalize(id))
-                .ok_or_else(bad)?;
-            let count = item.get("count").and_then(Tag::as_i64).unwrap_or(1) as i32;
-            O::Item(magnetite_protocol::types::ItemStackTemplate::new(
-                id as i32, count,
-            ))
+            let mut saved = match get("item")? {
+                Tag::Compound(c) => c.clone(),
+                Tag::String(id) => Compound::from_iter([("id".into(), Tag::String(id.clone()))]),
+                _ => return Err(bad()),
+            };
+            if let Some(Tag::String(id)) = saved.get_mut("id") {
+                *id = crate::state::normalize(id);
+            }
+            let item = magnetite_entity::item_from_nbt(&saved).ok_or_else(bad)?;
+            O::Item(ItemStackTemplate {
+                item: item.item,
+                count: item.count,
+                components: item.components,
+            })
         }
         "sculk_charge" => O::SculkCharge(float_of(get("roll")?).ok_or_else(bad)?),
         "shriek" => O::Shriek(get("delay")?.as_i64().ok_or_else(bad)? as i32),
@@ -254,4 +271,25 @@ pub fn particle_options(
         }
         _ => O::None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magnetite_protocol::types::ParticleOptions;
+    use serde_json::json;
+
+    #[test]
+    fn data_pack_particles_keep_their_options() {
+        let dust = json!({"type": "dust", "color": [1.0, 0.0, 0.0], "scale": 2.0});
+        let dust = particle_of_json(&dust).expect("dust").options;
+        assert!(matches!(dust, ParticleOptions::Dust { scale, .. } if scale == 2.0));
+        let item = json!({"type": "minecraft:item", "item": {"id": "stone",
+            "components": {"minecraft:max_stack_size": 3}}});
+        let item = particle_of_json(&item).expect("an item").options;
+        assert!(matches!(item, ParticleOptions::Item(i) if i.components.added.len() == 1));
+        let soul = particle_of_json(&json!({"type": "minecraft:soul"})).expect("a soul");
+        assert_eq!(soul.options, ParticleOptions::None);
+        assert!(particle_of_json(&json!({"type": "minecraft:dust"})).is_none());
+    }
 }

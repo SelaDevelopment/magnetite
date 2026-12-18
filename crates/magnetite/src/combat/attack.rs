@@ -46,8 +46,20 @@ fn play(at: Vec3, name: &str, seed: i64, fx: &mut Vec<Effect>) {
 
 /// Sends particles to players near a point.
 pub(crate) fn particles(name: &str, at: Vec3, count: i32, spread: Vec3, speed: f32) -> Effect {
+    let particle = Particle::named(name, ParticleOptions::None);
+    show_particles(particle, at, count, spread, speed)
+}
+
+/// Sends a particle of any kind to players near a point.
+pub(crate) fn show_particles(
+    particle: Particle,
+    at: Vec3,
+    count: i32,
+    spread: Vec3,
+    speed: f32,
+) -> Effect {
     let packet = LevelParticles {
-        particle: Particle::named(name, ParticleOptions::None),
+        particle,
         override_limiter: false,
         always_show: false,
         x: at.x,

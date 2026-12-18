@@ -6,12 +6,13 @@ use crate::wind::{Burst, BurstSpec};
 use magnetite_block::redstone::face_sturdy;
 use magnetite_block::{Dir, flags};
 use magnetite_command::rules::id as rule;
-use magnetite_data::registries::{MOB_EFFECT, PARTICLE_TYPE};
+use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_events::{EffectCause, Who, cause, may_clear};
 use magnetite_entity::{
     Aabb, ExplosionInteraction, Gone, Vec3, entity_rng, lend, new_mob, sound_id,
 };
+use magnetite_protocol::types::{Particle, ParticleOptions};
 
 const SLIMES: usize = 2;
 const SLIME_SIZE: i32 = 2;
@@ -143,7 +144,7 @@ impl Game {
 
     // A gust of wind out of the body.
     fn last_gust(&mut self, at: &Remains) {
-        let particle = |name| PARTICLE_TYPE.id(name).map_or(0, |i| i as i32);
+        let particle = |name| Some(Particle::named(name, ParticleOptions::None));
         let immune = magnetite_data::network::tags()
             .get("minecraft:block")
             .and_then(|t| t.get("minecraft:blocks_wind_charge_explosions"))
@@ -161,6 +162,7 @@ impl Game {
                 sound: sound_id("minecraft:entity.breeze.wind_burst").unwrap_or(0),
                 small: particle("gust_emitter_small"),
                 large: particle("gust_emitter_large"),
+                blocks: Vec::new(),
                 damage: None,
                 immune: Some(immune.unwrap_or_default()),
                 interaction: ExplosionInteraction::Trigger,

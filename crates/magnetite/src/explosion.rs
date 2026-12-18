@@ -161,6 +161,17 @@ fn particle(name: &str) -> Particle {
     }
 }
 
+// What clients show at the blocks an explosion reached.
+fn block_particles() -> Vec<ExplosionBlockParticle> {
+    let of = |name, scaling| ExplosionBlockParticle {
+        particle: particle(name),
+        scaling,
+        speed: 1.0,
+        weight: 1,
+    };
+    vec![of("minecraft:poof", 0.5), of("minecraft:smoke", 1.0)]
+}
+
 /// What an explosion does to the blocks it reached.
 pub(crate) mod outcome {
     /// Every block drops.
@@ -743,6 +754,10 @@ impl Game {
     fn send_explosion(&mut self, ex: &Explosion, count: usize) {
         let small = ex.power < 2.0 || !ex.breaks_blocks;
         let sound = sound_id("minecraft:entity.generic.explode").unwrap_or(0);
+        let silent = ex
+            .direct_source()
+            .and_then(|s| self.ent(s))
+            .is_some_and(|e| e.is_silent());
         for (id, v) in self.world_views() {
             let Some(p) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
@@ -764,8 +779,8 @@ impl Game {
                 } else {
                     "minecraft:explosion_emitter"
                 })),
-                sound: Some(Holder::Reference(sound as i32)),
-                block_particles: Vec::<ExplosionBlockParticle>::new(),
+                sound: (!silent).then_some(Holder::Reference(sound as i32)),
+                block_particles: block_particles(),
             };
             v.link.send(&packet);
         }

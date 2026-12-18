@@ -37,8 +37,12 @@ pub(crate) struct BurstSpec {
     pub radius: f32,
     pub knockback: Option<f32>,
     pub sound: i32,
-    pub small: i32,
-    pub large: i32,
+    /// Shown when it breaks nothing or is small.
+    pub small: Option<Particle>,
+    /// Shown by every other one.
+    pub large: Option<Particle>,
+    /// Particles of the blocks it reaches.
+    pub blocks: Vec<ExplosionBlockParticle>,
     /// Damage it deals to entities.
     pub damage: Option<DamageSource>,
     /// Block ids that stop the rays.
@@ -407,15 +411,16 @@ impl Game {
             "minecraft:gust_emitter_large"
         };
         let particle = match &b.custom {
-            Some(c) => Particle::simple(
-                if radius < 2.0 || c.interaction == ExplosionInteraction::None {
-                    c.small
-                } else {
-                    c.large
-                },
-            ),
-            None => Particle::named(particle, ParticleOptions::None),
+            Some(c) if radius < 2.0 || c.interaction == ExplosionInteraction::None => {
+                c.small.clone()
+            }
+            Some(c) => c.large.clone(),
+            None => Some(Particle::named(particle, ParticleOptions::None)),
         };
+        let blocks = b
+            .custom
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.blocks.clone());
         let silent = self.ent(b.source).is_some_and(|e| {
             matches!(
                 e.meta
@@ -438,9 +443,9 @@ impl Game {
                 },
                 radius,
                 block_count: count as i32,
-                particle: Some(particle.clone()),
+                particle: particle.clone(),
                 sound: (!silent).then_some(Holder::Reference(sound)),
-                block_particles: Vec::<ExplosionBlockParticle>::new(),
+                block_particles: blocks.clone(),
             };
             v.link.send(&packet);
         }
