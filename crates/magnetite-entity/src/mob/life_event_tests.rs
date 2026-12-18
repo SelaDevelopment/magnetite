@@ -117,9 +117,13 @@ fn air_changes_ask_plugins_and_a_cancel_keeps_the_supply() {
     let world = TestWorld::default();
     let mut e = mob(7, "minecraft:cod");
     let full = e.air_supply();
+    let dry = |e: &mut Entity<()>, fx: &mut Vec<Effect>| {
+        let before = e.air_supply();
+        e.tick_gills(before, &world, fx);
+    };
     fake::answer(ids::AIR_CHANGE, vec![CANCELLED]);
     let mut fx = Vec::new();
-    e.tick_air(&world, &mut fx);
+    dry(&mut e, &mut fx);
     assert_eq!(e.air_supply(), full, "the cancel keeps the air");
     let fired = fake::fired();
     assert_eq!(fired.len(), 1);
@@ -129,7 +133,7 @@ fn air_changes_ask_plugins_and_a_cancel_keeps_the_supply() {
     fake::answer_with(ids::AIR_CHANGE, 0, |p| {
         p.int(250);
     });
-    e.tick_air(&world, &mut fx);
+    dry(&mut e, &mut fx);
     assert_eq!(e.air_supply(), 250, "a listener sets the amount");
     fake::fired();
     fake::clear_answers();
@@ -372,4 +376,21 @@ fn teleports_to_another_world_name_both_worlds() {
     assert_eq!(teleport_across(me, from, to, [0, 1]), None);
     fake::fired();
     fake::clear_answers();
+}
+
+#[test]
+fn burning_meets_the_protection_before_it_runs_down() {
+    let world = TestWorld::default();
+    let burnt = |cooldown: i32| {
+        let mut e = mob(7, "minecraft:cow");
+        let m = e.m();
+        (m.damage_cooldown, m.last_hurt, m.x.fire_ticks) = (cooldown, 1.0, 40);
+        let before = m.health;
+        e.tick_mob(&world, &mut Vec::new());
+        let left = if cooldown > 10 { cooldown - 1 } else { 19 };
+        assert_eq!(e.m().damage_cooldown, left);
+        before - e.m().health
+    };
+    assert_eq!(burnt(11), 0.0, "still protected");
+    assert_eq!(burnt(10), 1.0, "half of the time is over");
 }
