@@ -12,7 +12,7 @@ use magnetite_entity::{
     clip_blocks, mth, sound_id,
 };
 use magnetite_lattice::ChunkMap;
-use magnetite_nbt::{Compound, Tag};
+use magnetite_nbt::Compound;
 use magnetite_protocol::packets::play::{
     AddEntityMotion, Explode, ExplosionBlockParticle, WorldVec3,
 };
@@ -428,13 +428,9 @@ impl Game {
                         if magnetite_block::asks::tnt_prime(p, primer) {
                             continue;
                         }
-                        let mut tag = Compound::new();
-                        tag.insert("fuse".into(), Tag::Short((10 + lvl.next_int(20)) as i16));
+                        let fuse = (10 + lvl.next_int(20)) as i16;
                         // Tnt lit by a blast belongs to whoever caused it.
-                        if let Some(u) = cause_uuid {
-                            let ints = [96, 64, 32, 0].map(|s| (u >> s) as u32 as i32);
-                            tag.insert("owner".into(), Tag::IntArray(ints.to_vec()));
-                        }
+                        let tag = magnetite_block::redstone::lit_tnt(lvl, fuse, cause_uuid);
                         lvl.spawn_entity(
                             "minecraft:tnt",
                             [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5],

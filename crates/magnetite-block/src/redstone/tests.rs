@@ -4,6 +4,7 @@ use super::container::{read_items, write_items};
 use super::testlevel::TestLevel;
 use crate::level::Level;
 use magnetite_data::registries::ITEM;
+use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
@@ -299,6 +300,14 @@ fn tnt_primes_when_powered() {
     assert_eq!(l.name([0, 1, 0]), "minecraft:air");
     assert_eq!(l.spawned.len(), 1);
     assert_eq!(l.spawned[0].0, "minecraft:tnt");
+    let Some(Tag::List(hop)) = l.spawned[0].2.get("Motion") else {
+        panic!("lit tnt hops");
+    };
+    let &[Tag::Double(x), Tag::Double(y), Tag::Double(z)] = &hop[..] else {
+        panic!("a speed has three parts");
+    };
+    assert_eq!(y, f64::from(0.2f32));
+    assert!((x.hypot(z) - 0.02).abs() < 1.0e-9);
 }
 
 #[test]
@@ -329,7 +338,7 @@ fn a_burning_projectile_primes_tnt_for_its_owner() {
     assert_eq!(kind, "minecraft:tnt");
     assert_eq!(
         data.get("owner"),
-        Some(&magnetite_nbt::Tag::IntArray(vec![
+        Some(&Tag::IntArray(vec![
             0x0102_0304,
             0x0506_0708,
             0x090a_0b0c,
