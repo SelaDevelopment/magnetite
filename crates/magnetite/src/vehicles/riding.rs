@@ -178,8 +178,8 @@ pub(crate) fn unseat(game: &mut Game, passenger: i32) -> bool {
     take_off(game, passenger).is_some()
 }
 
-// Takes a rider off its vehicle and puts it beside the vehicle.
-fn dismount(game: &mut Game, passenger: i32) -> bool {
+/// Takes a rider off its vehicle and puts it beside the vehicle.
+pub(crate) fn dismount(game: &mut Game, passenger: i32) -> bool {
     let Some(at) = take_off(game, passenger) else {
         return false;
     };

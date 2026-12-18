@@ -13,6 +13,7 @@ pub(crate) mod rules;
 pub(crate) mod sleep;
 mod spot;
 pub(crate) mod steps;
+mod stray;
 pub(crate) mod xp;
 
 pub(crate) mod command;

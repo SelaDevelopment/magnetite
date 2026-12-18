@@ -831,6 +831,15 @@ pub enum GameOp {
         /// Where the owner goes.
         to: Vec3,
     },
+    /// Teleports an entity to a random spot near it.
+    Stray {
+        /// The entity.
+        id: i32,
+        /// Width of the area around it.
+        diameter: f32,
+        /// Particles show the way.
+        directed: bool,
+    },
     /// Something took part of the damage a player dealt.
     DealtLess {
         /// Player that hit.

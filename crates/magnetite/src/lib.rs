@@ -147,6 +147,7 @@ mod scan;
 mod scores;
 mod server_settings;
 mod settle;
+mod settled;
 mod shared_slots;
 mod shown_rides;
 mod sight;

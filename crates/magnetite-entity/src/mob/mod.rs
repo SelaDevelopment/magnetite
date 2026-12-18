@@ -563,16 +563,28 @@ impl<P> Entity<P> {
         self.mob_mut().expect("mob entity")
     }
 
+    // The category its sounds play in.
+    pub(crate) fn sound_source(&self) -> i32 {
+        if self.killer_rabbit() {
+            crate::sound::HOSTILE
+        } else {
+            magnetite_data::entity_facts::of(self.kind.id).source
+        }
+    }
+
+    /// Ends the walk of a mob.
+    pub fn stop_walking(&mut self) {
+        if let Some(m) = self.mob_mut() {
+            m.nav.stop();
+        }
+    }
+
     pub fn play_sound(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
         if self.meta_flag(entity::DATA_SILENT.index) {
             return;
         }
         let seed = self.rng.next_long();
-        let source = if self.killer_rabbit() {
-            crate::sound::HOSTILE
-        } else {
-            magnetite_data::entity_facts::of(self.kind.id).source
-        };
+        let source = self.sound_source();
         if let Some(packet) = sound_packet(name, source, self.pos, volume, pitch, seed) {
             fx.push(Effect::Sound {
                 pos: self.pos,
