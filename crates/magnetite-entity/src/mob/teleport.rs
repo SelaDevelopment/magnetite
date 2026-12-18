@@ -6,15 +6,57 @@ use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3};
 use crate::mob_hooks::{self, escape};
+use crate::size::Size;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::shulker;
 use magnetite_protocol::types::MetaValue;
 
 /// Level event of the particles a shulker leaves on its way.
 const SHULKER_TRAIL: i32 = 2016;
+/// Level event of the particles an enderman leaves on its way.
+const ENDERMAN_TRAIL: i32 = 2018;
 
 fn tag_has(state: u32, tag: &str) -> bool {
     super::control::in_block_tag(state, tag)
+}
+
+/// Packs the way between two blocks for the particles of a teleport.
+pub fn trail(from: [i32; 3], to: [i32; 3]) -> i32 {
+    let [x, y, z] = std::array::from_fn(|i| (to[i] - from[i]).clamp(-127, 127) + 127);
+    x << 16 | y << 8 | z
+}
+
+/// Where a random teleport to a point ends and the ground there. None without room.
+pub fn random_landing(
+    level: &impl Level,
+    size: Size,
+    dim: u8,
+    to: Vec3,
+    avoid: &str,
+) -> Option<(Vec3, u32)> {
+    let to = level.border().map_or(to, |b| b.clamp(to));
+    let [x, mut y, z] = containing(to.to_array());
+    if !level.has_chunk_at(x, z) {
+        return None;
+    }
+    let lowest = magnetite_data::dims::type_of(dim).min_y;
+    let mut feet = to.y;
+    let ground = loop {
+        if y <= lowest {
+            return None;
+        }
+        y -= 1;
+        let s = level.block(x, y, z);
+        if tag_has(s, "minecraft:entities_can_teleport_to") {
+            break s;
+        }
+        feet -= 1.0;
+    };
+    let at = Vec3::new(to.x, feet, to.z);
+    let body = size.at(at);
+    let walled = level.border().is_some_and(|b| b.stops(at.x, at.z, &body));
+    let bad = tag_has(ground, avoid) || walled || !box_clear(level, &body);
+    (!bad && !box_has(level, &body, avoid)).then_some((at, ground))
 }
 
 pub(super) fn box_clear(level: &impl Level, b: &Aabb) -> bool {
@@ -147,32 +189,13 @@ impl<P> Entity<P> {
         fx: &mut Vec<Effect>,
     ) -> bool {
         let old = self.pos;
-        let mut by = y.floor() as i32;
-        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
-        let mut feet = y;
-        let floor = loop {
-            if by <= magnetite_data::dims::type_of(self.dim).min_y {
-                return false;
-            }
-            by -= 1;
-            let s = level.block(bx, by, bz);
-            if !blocks::collision_boxes(s).is_empty() || blocks::fluid(s) != Fluid::None {
-                break s;
-            }
-            feet -= 1.0;
-        };
-        if !tag_has(floor, "minecraft:entities_can_teleport_to")
-            || tag_has(floor, "minecraft:enderman_does_not_teleport_to")
-        {
+        let avoid = "minecraft:enderman_does_not_teleport_to";
+        let to = Vec3::new(x, y, z);
+        let Some((at, ground)) = random_landing(level, self.size(), self.dim, to, avoid) else {
             return false;
-        }
-        let at = Vec3::new(x, feet, z);
-        let b = self.size().at(at);
+        };
         // Never onto water.
-        if !box_clear(level, &b)
-            || box_has(level, &b, "minecraft:enderman_does_not_teleport_to")
-            || blocks::fluid(floor) == Fluid::Water
-        {
+        if blocks::fluid(ground) == Fluid::Water {
             return false;
         }
         // Plugins see both places and may move the target.
@@ -190,6 +213,14 @@ impl<P> Entity<P> {
         self.m().nav.stop();
         self.broadcast_event(46, fx);
         self.game_event_at(GameEvent::Teleport, old.to_array(), None, fx);
+        if !self.is_silent() {
+            let here = containing(old.to_array());
+            fx.push(Effect::Game(GameOp::LevelEvent {
+                event: ENDERMAN_TRAIL,
+                pos: here,
+                data: trail(here, containing(self.pos.to_array())),
+            }));
+        }
         let packet = crate::sound::sound_packet(
             "minecraft:entity.enderman.teleport",
             5,
@@ -218,6 +249,7 @@ impl<P> Entity<P> {
                 old[2] + self.rng.next_int(17) - 8,
             ];
             if t[1] <= magnetite_data::dims::type_of(self.dim).min_y
+                || !level.within_border(t[0], t[2])
                 || !blocks::is_air_state(level.block(t[0], t[1], t[2]))
             {
                 continue;

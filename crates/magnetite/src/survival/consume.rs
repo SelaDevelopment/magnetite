@@ -5,11 +5,13 @@ use super::{food, state};
 use crate::entities::LeaseView;
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
-use magnetite_data::blocks;
 use magnetite_data::registries::POTION;
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{BlockView, Effect, PLAYERS, Vec3, item_info, mth, packet_of, sound_packet};
-use magnetite_protocol::packets::play::PlayerPosition;
+use magnetite_entity::mob::teleport::{random_landing, trail};
+use magnetite_entity::{
+    Effect, GameOp, Level, PLAYERS, Vec3, item_info, mth, packet_of, sound_packet,
+};
+use magnetite_protocol::packets::play::{EntityEvent, PlayerPosition};
 use magnetite_protocol::types::{
     ComponentValue, ConsumeEffect, HolderIdSet, ItemStack, PosMoveRot, SoundEvent,
 };
@@ -65,12 +67,17 @@ pub(crate) fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] 
     }
 }
 
+/// Entity event of a random teleport.
+const TELEPORTED: i8 = 46;
+/// Level event of the particles a chorus fruit leaves.
+const CHORUS_TRAIL: i32 = 2017;
+
 /// One effect of something eaten or of a totem.
 enum Fx {
     Apply(Vec<ActiveEffect>, f32),
     Remove(Vec<i32>, Option<String>),
     ClearAll,
-    Teleport(f32),
+    Teleport(f32, bool),
     Sound(SoundEvent),
 }
 
@@ -91,7 +98,10 @@ fn effect_of(c: &ConsumeEffect) -> Fx {
             Fx::Remove(Vec::new(), Some(t.trim_start_matches('#').to_owned()))
         }
         ConsumeEffect::ClearAllEffects => Fx::ClearAll,
-        ConsumeEffect::TeleportRandomly { diameter, .. } => Fx::Teleport(*diameter),
+        ConsumeEffect::TeleportRandomly {
+            diameter,
+            directional_particles,
+        } => Fx::Teleport(*diameter, *directional_particles),
         ConsumeEffect::PlaySound(sound) => Fx::Sound(sound.clone()),
     }
 }
@@ -149,41 +159,23 @@ fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Ef
             fx.push(Effect::Sound { pos, packet });
         }
         // Teleports need the world and are handled by the caller.
-        Fx::Teleport(_) => {}
+        Fx::Teleport(..) => {}
     }
-}
-
-fn solid(view: &impl BlockView, x: i32, y: i32, z: i32) -> bool {
-    blocks::is_solid(view.block(x, y, z))
-}
-
-fn passable(view: &impl BlockView, x: i32, y: i32, z: i32) -> bool {
-    let s = view.block(x, y, z);
-    !blocks::is_solid(s) && blocks::fluid(s) == blocks::Fluid::None
 }
 
 // Finds a spot.
-fn find_teleport(view: &impl BlockView, e: &mut GameEntity, diameter: f32) -> Option<Vec3> {
+fn find_teleport(level: &impl Level, e: &mut GameEntity, diameter: f32) -> Option<Vec3> {
     let ty = magnetite_data::dims::type_of(e.dim);
-    let (min_y, top) = (ty.min_y, ty.min_y + ty.logical_height - 1);
-    for _ in 0..16 {
-        let x = e.pos.x + (e.rng.next_double() - 0.5) * diameter as f64;
-        let z = e.pos.z + (e.rng.next_double() - 0.5) * diameter as f64;
-        let d = (diameter as i32).max(1);
-        let y = (e.pos.y + (e.rng.next_int(d) - d / 2) as f64).clamp(min_y as f64, top as f64);
-        let (bx, bz) = (mth::floor(x), mth::floor(z));
-        let mut by = mth::floor(y);
-        while by > min_y && !solid(view, bx, by - 1, bz) {
-            by -= 1;
-        }
-        if by <= min_y {
-            continue;
-        }
-        if passable(view, bx, by, bz) && passable(view, bx, by + 1, bz) {
-            return Some(Vec3::new(x, by as f64, z));
-        }
-    }
-    None
+    let (low, top) = (ty.min_y, ty.min_y + ty.logical_height - 1);
+    let avoid = "minecraft:consumable_does_not_teleport_to";
+    let wide = f64::from(diameter);
+    (0..16).find_map(|_| {
+        let x = e.pos.x + (e.rng.next_double() - 0.5) * wide;
+        let y = e.pos.y + (e.rng.next_double() - 0.5) * wide;
+        let z = e.pos.z + (e.rng.next_double() - 0.5) * wide;
+        let to = Vec3::new(x, y.clamp(f64::from(low), f64::from(top)), z);
+        random_landing(level, e.size(), e.dim, to, avoid).map(|l| l.0)
+    })
 }
 
 fn teleport_to(ctx: &mut PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
@@ -254,7 +246,7 @@ pub(crate) fn consume(ctx: &mut PlayerCtx<'_, '_, '_>, item: &ItemStack) {
         food::add(ctx.player, f.nutrition, f.saturation);
     }
     for f in consume_effects(item) {
-        if let Fx::Teleport(diameter) = f {
+        if let Fx::Teleport(diameter, directed) = f {
             let dest = {
                 let view = LeaseView::new(ctx.lease, ctx.shared);
                 find_teleport(&view, ctx.player, diameter)
@@ -271,6 +263,22 @@ pub(crate) fn consume(ctx: &mut PlayerCtx<'_, '_, '_>, item: &ItemStack) {
                     )
                     .by(Some(source)),
                 )));
+                let id = ctx.id;
+                let event = EntityEvent {
+                    entity_id: id,
+                    event: TELEPORTED,
+                };
+                super::send_self(ctx.player, &event);
+                let packet = super::encode(&event);
+                ctx.out.effects.push(Effect::Tracking { id, packet });
+                let here = from.map(mth::floor);
+                if directed {
+                    ctx.out.effects.push(Effect::Game(GameOp::LevelEvent {
+                        event: CHORUS_TRAIL,
+                        pos: here,
+                        data: trail(here, to.to_array().map(mth::floor)),
+                    }));
+                }
             }
             if let Some(to) = dest
                 && ctx.player.pos == to
