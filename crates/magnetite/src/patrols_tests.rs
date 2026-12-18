@@ -11,13 +11,13 @@ const DAY: i64 = 24_000;
 #[test]
 fn a_patrol_comes_with_its_captain_after_five_days() {
     let (mut s, id, y) = world("patrol-comes");
-    s.game.world.day_time = 1000;
+    s.game.world.set_day_time(1000);
     for seed in 0..8 {
         spawn(&mut s.game, &mut Rng::new(seed));
     }
     let pillagers = |s: &mut _| of_kind(s, "minecraft:pillager");
     assert!(pillagers(&mut s).is_empty(), "too early");
-    s.game.world.day_time = DAY * 8 + 1000;
+    s.game.world.set_day_time(DAY * 8 + 1000);
     spawn(&mut s.game, &mut Rng::new(4));
     let patrol = pillagers(&mut s);
     assert!(
@@ -44,7 +44,7 @@ fn a_patrol_comes_with_its_captain_after_five_days() {
 #[test]
 fn patrols_keep_away_from_villages_and_from_spectators() {
     let (mut s, id, _) = world("patrol-village");
-    s.game.world.day_time = DAY * 8 + 1000;
+    s.game.world.set_day_time(DAY * 8 + 1000);
     let at = s.game.entities.get(id).expect("player").pos;
     let at = [at.x, at.y, at.z].map(|v| v.floor() as i32);
     let head = magnetite_block::state::with(

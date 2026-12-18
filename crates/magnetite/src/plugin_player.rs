@@ -246,6 +246,10 @@ enum Write {
     Act(i32, Vec<i64>, Vec<u8>),
     /// The profile properties changed.
     Profile,
+    /// The plugin time changed.
+    Time,
+    /// The plugin weather changed.
+    Weather,
 }
 
 impl PlayerOps {
@@ -293,6 +297,24 @@ impl PlayerOps {
     /// True when changes wait for the main window.
     pub(crate) fn waits(&self) -> bool {
         !self.writes.is_empty() || !self.stats.is_empty()
+    }
+
+    /// Sets or forgets the plugin time of a player.
+    pub(crate) fn set_time(&mut self, id: i32, own: Option<(i64, bool)>) {
+        match own {
+            Some(t) => self.time.insert(id, t),
+            None => self.time.remove(&id),
+        };
+        self.writes.push((id, Write::Time));
+    }
+
+    /// Sets or forgets the plugin weather of a player.
+    pub(crate) fn set_weather(&mut self, id: i32, rain: Option<bool>) {
+        match rain {
+            Some(on) => self.weather.insert(id, on),
+            None => self.weather.remove(&id),
+        };
+        self.writes.push((id, Write::Weather));
     }
 
     /// Sets the profile properties of a player and queues showing them again.
@@ -471,8 +493,7 @@ pub(crate) fn environment(g: &Game, e: &GameEntity) -> i64 {
         out |= bit::CLIMBING;
     }
     // Rain counts once the rain level passes a fifth.
-    let raining = g.world.weather.is_raining() && crate::dimension::has_weather(e.dim);
-    if raining {
+    if g.storms_in(e.dim)[0] {
         let open = |y0: i32| {
             (y0..y0 + 64).all(|y| {
                 let s = view.block(x, y, z);
@@ -1095,6 +1116,12 @@ impl Game {
                     );
                 }
             }
+            Write::Time => {
+                if let Some(v) = self.views.get(&id) {
+                    v.link.send(&self.clock_packet(v.dim, Some(id)));
+                }
+            }
+            Write::Weather => self.show_weather(id),
             Write::Cooldown(group, ticks) => {
                 if let Some(p) = self.entities.get_mut(id).and_then(|e| e.player_mut()) {
                     p.actions.set_cooldown(&group, tick, ticks);

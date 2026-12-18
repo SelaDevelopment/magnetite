@@ -13,7 +13,7 @@ The world folder is named by `level-name` in server.properties, `world` by defau
 | `dimensions/<ns>/<path>/region/r.x.z.mca` | Chunks of each world, such as minecraft/overworld or a data pack or plugin world |
 | `dimensions/<ns>/<path>/entities/r.x.z.mca` | Mobs, items and other entities per chunk |
 | `dimensions/<ns>/<path>/poi/r.x.z.mca` | Points of interest with their free tickets |
-| `dimensions/<ns>/<path>/data/minecraft/*.dat` | World border, forced chunks as chunk_tickets, raids in the overworld, the dragon fight in the end, generator settings for plugin worlds, and the level data Paper keeps for each world |
+| `dimensions/<ns>/<path>/data/minecraft/*.dat` | World border, clocks, weather and game rules, forced chunks as chunk_tickets, raids in the overworld, the dragon fight in the end, generator settings for plugin worlds, and the level data Paper keeps for each world |
 | `dimensions/<ns>/<path>/data/paper/*.dat` | The unique id and plugin data of each world, the spawn of worlds other than the overworld and the overworld settings Paper reads, as Paper writes them |
 | `players/data/<uuid>.dat` | Player position, dimension, inventory, equipment, health, food, experience, effects, the ridden vehicle as RootVehicle and ender pearls in flight |
 | `players/advancements`, `players/stats` | Advancement progress and statistics |

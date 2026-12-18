@@ -810,8 +810,7 @@ impl Cond {
             Cond::Inverted(term) => term.as_ref().is_none_or(|t| !t.test(cx, s)),
             Cond::Chance(p) => magnetite_entity::entity_rng().next_double() < *p,
             Cond::Weather(rain, thunder) => {
-                let w = cx.game.world.weather;
-                let (raining, thundering) = (w.is_raining(), w.is_thundering());
+                let [raining, thundering] = cx.game.storms_in(cx.world);
                 rain.is_none_or(|r| r == raining) && thunder.is_none_or(|r| r == thundering)
             }
             Cond::Attribute(check) => cx.game.attribute_check(cx.world, check, s.origin),

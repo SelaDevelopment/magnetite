@@ -1,4 +1,5 @@
 use crate::args::GameMode;
+use crate::clock::Clocks;
 use crate::lists::Lists;
 use crate::selector::{Source, Target};
 use magnetite_text::Component;
@@ -111,6 +112,15 @@ impl WeatherData {
         self.thundering = thundering;
     }
 
+    /// Sets the clear, rain or thunder timer.
+    pub fn set_timer(&mut self, field: i32, ticks: i32) {
+        match field {
+            0 => self.clear_time = ticks,
+            1 => self.rain_time = ticks,
+            _ => self.thunder_time = ticks,
+        }
+    }
+
     /// Levels that match the flags at once.
     pub fn prepare(&mut self) {
         let rain = if self.raining { 1.0 } else { 0.0 };
@@ -130,7 +140,6 @@ impl WeatherData {
 pub mod changed {
     /// Time or clock rate.
     pub const TIME: u32 = 1;
-    pub const WEATHER: u32 = 2;
     pub const DIFFICULTY: u32 = 4;
     /// World spawn.
     pub const SPAWN: u32 = 8;
@@ -145,14 +154,12 @@ pub struct WorldState {
     pub seed: i64,
     /// Ticks since the world was created.
     pub game_time: i64,
-    /// Overworld clock ticks.
-    pub day_time: i64,
-    /// Whether the clock stands still.
-    pub clock_paused: bool,
-    /// Clock speed.
-    pub clock_rate: f32,
+    /// The clocks of the world.
+    pub clocks: Clocks,
     /// Weather timers, flags and levels.
     pub weather: WeatherData,
+    /// Clocks and weather of the other dimensions by dimension id.
+    pub other_skies: std::collections::BTreeMap<String, (Clocks, WeatherData)>,
     pub difficulty: Difficulty,
     /// Players may no longer change the difficulty.
     pub difficulty_locked: bool,
@@ -196,10 +203,9 @@ impl Default for WorldState {
         Self {
             seed: 0,
             game_time: 0,
-            day_time: 6000,
-            clock_paused: false,
-            clock_rate: 1.0,
+            clocks: Clocks::default(),
             weather: WeatherData::default(),
+            other_skies: Default::default(),
             difficulty: Difficulty::Easy,
             difficulty_locked: false,
             other_difficulties: Default::default(),
@@ -226,10 +232,43 @@ impl WorldState {
         }
         let before = before.to_owned();
         let now = (self.difficulty, self.difficulty_locked);
-        self.other_difficulties.insert(before, now);
+        self.other_difficulties.insert(before.clone(), now);
         let next = self.other_difficulties.remove(dim);
         (self.difficulty, self.difficulty_locked) = next.unwrap_or((self.difficulty, false));
+        let next = self.other_skies.remove(dim).unwrap_or_default();
+        let sky = (
+            std::mem::replace(&mut self.clocks, next.0),
+            std::mem::replace(&mut self.weather, next.1),
+        );
+        self.other_skies.insert(before, sky);
         self.cmd.switch_world(dim);
+    }
+
+    /// Ticks of the overworld clock this world keeps.
+    pub fn day_time(&self) -> i64 {
+        self.clocks[crate::clock::OVERWORLD].ticks
+    }
+
+    /// Moves the overworld clock this world keeps.
+    pub fn set_day_time(&mut self, ticks: i64) {
+        self.clocks[crate::clock::OVERWORLD].set(ticks);
+    }
+
+    /// Clocks and weather of a dimension.
+    pub fn sky_of(&self, dim: &str) -> (Clocks, WeatherData) {
+        if dim == self.cmd.active_border_dim() {
+            return (self.clocks, self.weather);
+        }
+        self.other_skies.get(dim).copied().unwrap_or_default()
+    }
+
+    /// Clocks and weather of a dimension to change.
+    pub fn sky_mut(&mut self, dim: &str) -> (&mut Clocks, &mut WeatherData) {
+        if dim == self.cmd.active_border_dim() {
+            return (&mut self.clocks, &mut self.weather);
+        }
+        let (clocks, weather) = self.other_skies.entry(dim.to_owned()).or_default();
+        (clocks, weather)
     }
 
     /// Difficulty of a dimension and whether it is locked.
@@ -416,9 +455,14 @@ pub trait Server {
     fn set_property(&mut self, key: &str, value: &str);
     /// World settings.
     fn world(&mut self) -> &mut WorldState;
-    /// Asks plugins about a clock jump of the time command. None when cancelled.
-    fn time_skip(&mut self, ticks: i64) -> Option<i64> {
+    /// Asks plugins about a jump of a clock by the time command. None when cancelled.
+    fn time_skip(&mut self, _clock: usize, ticks: i64) -> Option<i64> {
         Some(ticks)
+    }
+    /// Sets the timers and flags of the weather.
+    fn set_weather(&mut self, clear: i32, rain: i32, raining: bool, thundering: bool) {
+        let w = &mut self.world().weather;
+        w.set_parameters(clear, rain, raining, thundering);
     }
     /// Operators, whitelist and bans.
     fn lists(&mut self) -> ListsGuard<'_>;
@@ -681,6 +725,10 @@ pub trait Server {
     /// Dimension id commands currently act on.
     fn current_dimension(&self) -> String {
         "minecraft:overworld".to_owned()
+    }
+    /// Seed of the dimension commands currently act on.
+    fn level_seed(&self) -> i64 {
+        self.world_ref().seed
     }
     /// Makes commands act on the chunks of a dimension.
     fn enter_dimension(&mut self, _dim: &str) -> bool {

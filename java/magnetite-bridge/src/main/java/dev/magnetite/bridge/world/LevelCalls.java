@@ -71,10 +71,10 @@ public final class LevelCalls {
     static final int W_LIGHTNING_ROD = 4;
     /** World action kind. */
     static final int W_LIGHTNING_TARGET = 5;
-    /** Reads the day clock rate. */
-    static final int S_CLOCK_RATE = 4;
-    /** Sets the day clock rate. */
-    static final int S_SET_CLOCK_RATE = 5;
+    /** Reads one clock of a world. */
+    static final int S_CLOCK = 4;
+    /** Sets the ticks, the pause or the rate of one clock. */
+    static final int S_SET_CLOCK = 5;
     /** Reads the clear, rain and thunder timers. */
     static final int S_WEATHER = 6;
     /** Sets one weather timer. */

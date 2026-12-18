@@ -208,8 +208,8 @@ final class ServerEventHarness extends BodyEventHarness {
         Wire.Reader out = rest(answer);
         assertEquals("1 2 1 gallop", out.i32() + " " + out.i32() + " " + out.i32() + " " + out.text());
         assertEquals("", out.text());
-        assertEquals(1, fire(327, world().i32(STEVE).text("/zz").i32(1).i32(2).i32(0))[0], "nothing to send");
-        expect("/ga 2 false", "/zz 0 true");
+        assertEquals(0, fire(327, world().i32(STEVE).text("/zz").i32(1).i32(2).i32(0))[0]);
+        expect("/ga 2 false", "/zz 0 false");
 
         on(AsyncChatCommandDecorateEvent.class, e -> {
             seen.add((e.player() == null ? "nobody" : e.player().getName()) + " " + plain(e.originalMessage()));

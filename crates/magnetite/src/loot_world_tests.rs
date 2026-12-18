@@ -74,7 +74,7 @@ fn rolls_see_the_time_the_weather_and_the_biome() {
     let burn = check("monsters_burn", json!(true));
     let damp = check("increased_fire_burnout", json!(true));
     let sky = |v: f64| check("sky_light_level", json!(v));
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     s.game.world_info();
     world_access::open(&s.game.chunks);
     assert!(rolled(&burn, Some(home)), "monsters burn at noon");
@@ -84,12 +84,12 @@ fn rolls_see_the_time_the_weather_and_the_biome() {
     assert!(!rolled(&burn, None));
     assert!(rolled(&check("monsters_burn", json!(false)), None));
     assert!(rolled(&sky(15.0), None));
-    s.game.world.day_time = MIDNIGHT;
+    s.game.world.set_day_time(MIDNIGHT);
     s.game.world_info();
     assert!(!rolled(&burn, Some(home)), "nothing burns at midnight");
     assert!(rolled(&sky(4.0), None));
     assert!(!rolled(&sky(15.0), None));
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     s.game.world.weather.rain_level = 1.0;
     s.game.world_info();
     assert!(!rolled(&sky(15.0), None), "rain takes light");
@@ -102,10 +102,10 @@ fn rolls_see_the_time_the_weather_and_the_biome() {
 #[test]
 fn tile_workers_judge_by_their_own_world() {
     let (mut s, jungle) = world("attribute-tiles");
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     let world = s.game.world_info();
     // The note of this thread says midnight.
-    s.game.world.day_time = MIDNIGHT;
+    s.game.world.set_day_time(MIDNIGHT);
     s.game.world_info();
     let g = &mut s.game;
     let shared = Shared {
@@ -147,7 +147,7 @@ fn tile_workers_judge_by_their_own_world() {
 #[test]
 fn block_drops_ask_their_level() {
     let (mut s, jungle) = world("attribute-blocks");
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     let barrier = magnetite_data::blocks::default_state("minecraft:barrier").expect("barrier");
     let table = json!({"pools": [{"rolls": 1, "entries": [
         {"type": "minecraft:item", "name": "minecraft:stick"}
@@ -173,7 +173,7 @@ fn block_drops_ask_their_level() {
 #[test]
 fn commands_judge_at_the_place_they_run() {
     let (mut s, jungle) = world("attribute-commands");
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     let mut runs = |key: &str, at: [i32; 3], attribute: &str| {
         let line = format!(
             "execute positioned {} {} {} if predicate {{{key}:\"environment_attribute_check\",attribute:\"gameplay/{attribute}\",value:true}}",
@@ -198,7 +198,7 @@ fn commands_judge_at_the_place_they_run() {
 #[test]
 fn other_dimensions_use_their_own_values() {
     let (mut s, _) = world("attribute-dims");
-    s.game.world.day_time = NOON;
+    s.game.world.set_day_time(NOON);
     assert!(s.game.enter(1), "the nether loads");
     let dry = check("water_evaporates", json!(true));
     s.game.world_info();

@@ -1,5 +1,6 @@
 // The Bukkit and Paper entity API of non player entities.
 
+use crate::blocks::ChunkAccess;
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use crate::host_ops::Pending;
@@ -9,8 +10,10 @@ use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::mob::PluginPath;
 use magnetite_entity::{Effect, GameOp, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_lattice::ChunkMap;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
+use magnetite_world::ChunkPos;
 
 /// Fields of the entity record past the shared player fields.
 pub(crate) mod field {
@@ -140,26 +143,91 @@ fn dimensions(e: &GameEntity) -> ([f64; 6], f64) {
     )
 }
 
-// Daytime sky over the eyes with no rain.
+// The chance of this tick that the sun burns a mob where it stands.
 fn in_daylight(g: &Game, e: &GameEntity) -> bool {
-    use magnetite_entity::BlockView;
-    if !crate::dimension::has_weather(e.dim) && e.dim != 0 {
+    let Some(chunks) = g.chunk_map_of(e.dim) else {
         return false;
+    };
+    let level = Outside {
+        game: g,
+        chunks,
+        dim: e.dim,
+    };
+    e.is_alive() && e.sun_burns(&level, &mut magnetite_entity::entity_rng())
+}
+
+// The blocks and the sky of a loaded world.
+struct Outside<'a> {
+    game: &'a Game,
+    chunks: &'a ChunkMap,
+    dim: u8,
+}
+
+impl Outside<'_> {
+    // Sky light and block light.
+    fn light(&self, p: [i32; 3]) -> Option<(i32, i32)> {
+        let c = self.chunks.chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
+        let (x, z) = ((p[0] & 15) as usize, (p[2] & 15) as usize);
+        let light = [c.light.sky_at(x, p[1], z), c.light.block_at(x, p[1], z)];
+        Some((i32::from(light[0]), i32::from(light[1])))
     }
-    let time = g.world.day_time.rem_euclid(24000);
-    let day = !(12542..23460).contains(&time);
-    if !day || g.world.weather.is_raining() {
-        return false;
+}
+
+impl magnetite_entity::BlockView for Outside<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        let c = self.chunks.chunk(ChunkPos::new(x >> 4, z >> 4));
+        c.map_or(0, |c| c.block((x & 15) as usize, y, (z & 15) as usize))
     }
-    let x = e.pos.x.floor() as i32;
-    let z = e.pos.z.floor() as i32;
-    let y = (e.pos.y + e.eye_height()).floor() as i32;
-    let view = HostLevel::of(g, e.dim);
-    (y + 1..y + 64).all(|yy| {
-        let s = view.block(x, yy, z);
-        !magnetite_data::blocks::is_solid(s)
-            && magnetite_data::blocks::fluid(s) == magnetite_data::blocks::Fluid::None
-    })
+}
+
+impl magnetite_entity::Level for Outside<'_> {
+    fn tick(&self) -> u64 {
+        self.game.tick
+    }
+
+    fn nearest_player(&self, _pos: Vec3, _range: f64) -> Option<magnetite_entity::NearPlayer> {
+        None
+    }
+
+    fn player(&self, _id: i32) -> Option<magnetite_entity::NearPlayer> {
+        None
+    }
+
+    fn sees_sky(&self, x: i32, y: i32, z: i32) -> bool {
+        self.light([x, y, z]).is_some_and(|(sky, _)| sky == 15)
+    }
+
+    fn brightness(&self, x: i32, y: i32, z: i32) -> f32 {
+        let Some((sky, block)) = self.light([x, y, z]) else {
+            return 0.0;
+        };
+        let w = self.game.world.sky_of(crate::dimension::name(self.dim)).1;
+        let storm = if crate::dimension::has_weather(self.dim) {
+            [w.rain_level, w.thunder_level]
+        } else {
+            [0.0; 2]
+        };
+        let day = self.game.day_time_of(self.dim);
+        let dark = crate::environment::sky_darken(self.dim, day, storm[0], storm[1]);
+        crate::entities::brightness_of(self.dim, (sky - dark).max(block))
+    }
+
+    fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let raining = self.game.storms_in(self.dim)[0];
+        crate::blocks::rain_falls(self.chunks, raining, [x, y, z], 63)
+    }
+
+    fn monsters_burn(&self, pos: Vec3) -> bool {
+        let biome = |p: [i32; 3]| {
+            let c = self.chunks.chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
+            crate::spawning::original::chunk_biome(c, p)
+        };
+        let Some(attr) = crate::entities::burn_attribute() else {
+            return self.game.bright_outside(self.dim);
+        };
+        let at = self.game.moment_in(self.dim);
+        crate::environment::flag_at(self.dim, attr, pos.to_array(), at, &biome)
+    }
 }
 
 /// True for a thing that moves without the shared gravity.

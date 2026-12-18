@@ -1450,6 +1450,7 @@ impl crate::game::Game {
         crate::borders::load_one(root, &c.key, &mut self.world.cmd);
         let old = root.join(folder_of_key(&c.key)).join("region").exists();
         crate::world_rules::load(&self.store.files, root, &c.key, old, &mut self.world);
+        crate::skies::load(&self.store.files, root, &c.key, old, &mut self.world);
         // A plugin generator world loads once Java holds its generator.
         if c.plugin == 0 {
             let spawn = self.with_dim(id, |g| {
@@ -1558,6 +1559,7 @@ impl crate::game::Game {
             save_world_data(root, files, d, self.world.game_time, of(&d.key), main);
             if d.id != dims::OVERWORLD {
                 crate::world_rules::save(files, root, &d.key, &self.world);
+                crate::skies::save(files, root, &d.key, &self.world);
             }
         }
     }

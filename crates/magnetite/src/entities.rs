@@ -279,6 +279,22 @@ impl<'a, 'l> LeaseView<'a, 'l> {
     }
 }
 
+/// How bright a light level looks in a world.
+pub(crate) fn brightness_of(dim: u8, light: i32) -> f32 {
+    let v = light as f32 / 15.0;
+    let curved = v / (4.0 - 3.0 * v);
+    let ambient = magnetite_data::dims::type_of(dim).json["ambient_light"]
+        .as_f64()
+        .unwrap_or(0.0) as f32;
+    ambient + (1.0 - ambient) * curved
+}
+
+/// The attribute that lets monsters burn.
+pub(crate) fn burn_attribute() -> Option<usize> {
+    static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+    *ATTR.get_or_init(|| crate::environment::attribute_index("gameplay/monsters_burn"))
+}
+
 /// With more solid entities than this the chunks around are searched.
 const FEW: usize = 32;
 
@@ -794,19 +810,11 @@ impl Level for LeaseView<'_, '_> {
         let Some((sky, block)) = self.chunk_light(x, y, z) else {
             return 0.0;
         };
-        let v = (sky - self.world.sky_darken).max(block) as f32 / 15.0;
-        let curved = v / (4.0 - 3.0 * v);
-        let ambient = magnetite_data::dims::type_of(self.world.dim).json["ambient_light"]
-            .as_f64()
-            .unwrap_or(0.0) as f32;
-        ambient + (1.0 - ambient) * curved
+        brightness_of(self.world.dim, (sky - self.world.sky_darken).max(block))
     }
 
     fn monsters_burn(&self, pos: Vec3) -> bool {
-        static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-        let attr =
-            *ATTR.get_or_init(|| crate::environment::attribute_index("gameplay/monsters_burn"));
-        attr.map_or_else(|| self.is_day(), |a| self.attribute_holds(a, pos))
+        burn_attribute().map_or_else(|| self.is_day(), |a| self.attribute_holds(a, pos))
     }
 
     fn bees_stay(&self, pos: Vec3) -> bool {

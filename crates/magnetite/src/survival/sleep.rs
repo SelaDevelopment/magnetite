@@ -7,7 +7,7 @@ use crate::packets::PlayerCtx;
 use crate::plugin_events::{BedAnswer, BedTry, bed_enter, bed_fail, bed_leave};
 use magnetite_block::blocks::{blow_up_bed, is_bed, is_straw_bed};
 use magnetite_command::GameMode;
-use magnetite_command::server::changed;
+use magnetite_command::clock;
 use magnetite_data::entity_data::living_entity;
 use magnetite_entity::{Aabb, BlockView, Effect, GameOp, Vec3, mth, player_type};
 use magnetite_protocol::packets::play::{Animate, SystemChat};
@@ -493,20 +493,27 @@ pub(crate) fn global_tick(game: &mut Game) {
 // Moves the clock to the morning, gets everyone up and clears the rain.
 fn skip_night(game: &mut Game) {
     use magnetite_command::rules::id;
-    let next = game.world.day_time + 24000;
-    let skip = next - next.rem_euclid(24000) - game.world.day_time;
-    if game.world.cmd.rules.bool(id::ADVANCE_TIME) {
-        // A cancelled night skip keeps the clock and leaves the sleepers in bed.
+    let dim = game.dims.active;
+    let own = clock::default_of(crate::dimension::name(dim));
+    let wake = own.and_then(|i| Some((i, clock::marker(i, clock::WAKE_UP)?)));
+    let mut cancelled = false;
+    if game.world.cmd.rules.bool(id::ADVANCE_TIME)
+        && let Some((i, morning)) = wake
+    {
+        let now = game.world.clocks[i].ticks;
         let reason = crate::world_events::skip_reason::NIGHT_SKIP;
-        let Some(ticks) = crate::world_events::time_skip(reason, skip) else {
-            return;
-        };
-        game.world.day_time += ticks;
-        game.world.changed |= changed::TIME;
+        let skip = crate::world_events::time_skip(dim, i, reason, morning.next(now) - now);
+        match skip {
+            Some(ticks) => game.change_clock(dim, i, |c| c.set(now + ticks)),
+            None => cancelled = true,
+        }
     }
-    let ids: Vec<i32> = game.world_views().map(|(&id, _)| id).collect();
-    for id in ids {
-        wake_up(game, id);
+    // A cancelled night skip leaves the sleepers in bed.
+    if !cancelled {
+        let ids: Vec<i32> = game.world_views().map(|(&id, _)| id).collect();
+        for id in ids {
+            wake_up(game, id);
+        }
     }
     // Rain stops after the night only while the weather cycle runs.
     if game.world.cmd.rules.bool(id::ADVANCE_WEATHER) && game.world.weather.is_raining() {

@@ -1002,11 +1002,25 @@ impl Game {
         });
     }
 
-    fn apply_world_writes(&mut self, writes: Vec<(usize, i64)>) {
-        for (f, v) in writes {
+    fn apply_world_writes(&mut self, writes: Vec<(u8, usize, i64)>) {
+        for (dim, f, v) in writes {
             // Bit one is the raining flag and bit two the thundering flag of the weather data.
             if f == 2 {
-                self.plugin_weather(v & 1 != 0, v & 2 != 0);
+                self.plugin_weather(dim, v & 1 != 0, v & 2 != 0);
+                continue;
+            }
+            if f == 3 {
+                self.set_weather_time(dim, 1, v.clamp(0, i32::MAX as i64) as i32);
+                continue;
+            }
+            if matches!(f, 1 | 12) {
+                let own = magnetite_command::clock::default_of(crate::dimension::name(dim));
+                if let Some(clock) = own {
+                    self.change_clock(dim, clock, |c| match f {
+                        1 => c.set(v),
+                        _ => c.paused = v != 0,
+                    });
+                }
                 continue;
             }
             if f == 4 {
@@ -1016,32 +1030,39 @@ impl Game {
             let w = &mut self.world;
             match f {
                 0 => w.game_time = v,
-                1 => w.day_time = v,
-                3 => w.weather.rain_time = v.clamp(0, i32::MAX as i64) as i32,
                 5..=7 => {
                     w.spawn[f - 5] = v as i32;
                     w.changed |= changed::SPAWN;
                 }
-                12 => w.clock_paused = v != 0,
                 _ => {}
             }
-            if matches!(f, 0 | 1 | 12) {
-                w.changed |= changed::TIME;
+            if f == 0 {
+                self.send_game_time();
             }
         }
         self.apply_world_changes();
         self.publish_world();
+        self.publish_skies();
     }
 
+    /// Publishes the clock and weather of the worlds beside the overworld.
+    pub(crate) fn publish_skies(&self) {
+        let dims = self.worlds.defs.keys().copied();
+        let skies = dims.map(|d| (d, self.glance(d))).collect();
+        self.host.ops.lock().skies = skies;
+    }
+
+    /// Publishes the world record of the overworld.
     pub(crate) fn publish_world(&self) {
         let w = &self.world;
-        let weather = i64::from(w.weather.raining) | i64::from(w.weather.thundering) << 1;
+        let main = crate::dimension::OVERWORLD;
+        let [day_time, weather, rain_time, paused] = self.glance(main);
         let mut r = [0i64; magnetite_jvm::WORLD_INFO_LEN];
         r[0] = w.game_time;
-        r[1] = w.day_time;
+        r[1] = day_time;
         r[2] = weather;
-        r[3] = i64::from(w.weather.rain_time);
-        r[4] = w.difficulty as i64;
+        r[3] = rain_time;
+        r[4] = w.difficulty_of(crate::dimension::name(main)).0 as i64;
         r[5] = w.spawn[0] as i64;
         r[6] = w.spawn[1] as i64;
         r[7] = w.spawn[2] as i64;
@@ -1049,7 +1070,7 @@ impl Game {
         r[9] = 0f64.to_bits() as i64;
         r[10] = 0f64.to_bits() as i64;
         r[11] = 5.9999968e7f64.to_bits() as i64;
-        r[12] = w.clock_paused as i64;
+        r[12] = paused;
         r[13] = w.spawn_rot[0].to_bits() as i64;
         *self.host.world.lock() = r;
     }

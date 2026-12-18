@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.event.brigadier.AsyncPlayerSendCommandsEvent;
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import io.papermc.paper.event.packet.PlayerChunkUnloadEvent;
 import java.util.List;
@@ -23,6 +24,7 @@ final class PlayerEventHarness extends BlockEventHarness {
 
     private static final int TELEPORT = 57;
     private static final int PLAYER_CHUNK = 253;
+    private static final int REMOVE_FROM_WORLD = 162;
     private static final int IDA = 22;
 
     private PlayerEventHarness(HookEventHarness.OnServer server, Plugin plugin) {
@@ -44,6 +46,7 @@ final class PlayerEventHarness extends BlockEventHarness {
     private void aPlayerWhoLeftStillLosesItsChunks() throws Exception {
         on(PlayerQuitEvent.class, e -> seen.add(e.getPlayer().getName() + " quits"));
         on(PlayerChunkUnloadEvent.class, e -> seen.add(e.getPlayer().getName() + " loses " + e.getChunk().getX()));
+        on(EntityRemoveFromWorldEvent.class, e -> seen.add(e.getEntity().getName() + " is gone"));
         FakeRust.PLAYERS.put(IDA, new FakeRust.FakePlayer(IDA, "Ida", UUID.randomUUID(), 0, 64, 0));
         Wire.Writer lost = new Wire.Writer().i32(0).i32(IDA).i32(2).i32(-3).i32(0);
         fire(PLAYER_CHUNK, lost);
@@ -53,7 +56,8 @@ final class PlayerEventHarness extends BlockEventHarness {
             return null;
         });
         fire(PLAYER_CHUNK, lost);
-        expect("Ida loses 2", "Ida quits", "Ida loses 2");
+        fire(REMOVE_FROM_WORLD, new Wire.Writer().i32(0).i32(IDA).text("minecraft:player").i64(0).i64(0).i64(0));
+        expect("Ida loses 2", "Ida quits", "Ida loses 2", "Ida is gone");
         forget();
     }
 

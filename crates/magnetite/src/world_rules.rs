@@ -93,6 +93,9 @@ impl Game {
         if index == rule::SPAWN_MONSTERS {
             self.renew_monsters();
         }
+        if index == rule::ADVANCE_TIME {
+            self.send_clocks(self.dims.active);
+        }
         for (id, v) in self.views.iter().filter(|(_, v)| v.dim == self.dims.active) {
             match index {
                 rule::REDUCED_DEBUG_INFO => v.link.send(&EntityEvent {

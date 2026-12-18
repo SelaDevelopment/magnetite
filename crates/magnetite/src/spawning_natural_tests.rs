@@ -77,7 +77,7 @@ fn natural(s: &mut TestServer, pid: i32, tick: u64) -> Vec<NewMob> {
 #[test]
 fn night_monsters_keep_their_distance_and_their_rules() {
     let (mut s, pid) = world("natural-night");
-    s.game.world.day_time = 18000;
+    s.game.world.set_day_time(18000);
     let player = s.game.entities.get(pid).expect("player").pos;
     let spawn = Vec3::new(s.game.spawn[0], s.game.spawn[1], s.game.spawn[2]);
     let plains = biome_spawns(magnetite_world::biome_id("minecraft:plains"));
@@ -107,7 +107,7 @@ fn night_monsters_keep_their_distance_and_their_rules() {
         assert!(m.kind.name != "minecraft:husk" && m.kind.name != "minecraft:stray");
     }
     // Day light keeps monsters away from the open grass.
-    s.game.world.day_time = 6000;
+    s.game.world.set_day_time(6000);
     let mut day = Vec::new();
     for tick in 1000..1040 {
         day.extend(natural(&mut s, pid, tick));
@@ -124,7 +124,7 @@ fn night_monsters_keep_their_distance_and_their_rules() {
 #[test]
 fn peaceful_and_the_game_rules_stop_monsters() {
     let (mut s, pid) = world("natural-rules");
-    s.game.world.day_time = 18000;
+    s.game.world.set_day_time(18000);
     let mut monsters = |change: fn(&mut Game), from: u64| -> Vec<&'static str> {
         change(&mut s.game);
         (from..from + 60)

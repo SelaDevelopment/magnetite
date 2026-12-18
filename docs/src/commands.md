@@ -46,6 +46,7 @@ In online mode, a name that is neither online nor cached is looked up at Mojang 
 - With `RUST_LOG=info,magnetite::game=debug` the server logs a line every 30 seconds with the average tick time, the slowest tick and its biggest parts, the time per phase and its parts, and the player, entity and chunk counts. It costs nothing when that level is off.
 - `jfr` fails as vanilla does without Flight Recorder, and `test` is not supported.
 - `worldborder` applies to the source's dimension, since each dimension has its own border.
+- `time` and `weather` change only the source's dimension. `time` follows the clock of that dimension and `time of <clock>` names one. The Nether follows no clock.
 - Block position commands use the build height of their own world, including `execute in` and the `from` and `to` worlds of `clone`. An unloaded position is reported before an out of world one, like vanilla.
 - `place` follows vanilla's loaded chunk rule, which tests y 0, so it fails as unloaded in a world whose height leaves out y 0.
 

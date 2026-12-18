@@ -158,7 +158,6 @@ public final class MagnetiteWorld extends CraftWorld {
     private final AtomicBoolean valuesChanged = new AtomicBoolean();
     private volatile boolean valuesRead;
     private final WorldMetadata metadata = new WorldMetadata();
-    private volatile long timeOffset;
     private volatile Difficulty difficulty;
     private volatile boolean storm;
     private volatile boolean thundering;
@@ -1519,11 +1518,6 @@ public final class MagnetiteWorld extends CraftWorld {
         Native.setWorldInfo(id, field, value);
     }
 
-    // Every world shares the weather and the day clock.
-    private static void setShared(int field, long value) {
-        Native.setWorldInfo(0, field, value);
-    }
-
     // Spawn
 
     @Override
@@ -1559,7 +1553,7 @@ public final class MagnetiteWorld extends CraftWorld {
             return 0;
         }
         long[] info = info();
-        return info != null ? info[Abi.WORLD_DAY_TIME] : ticks.getAsLong() + timeOffset;
+        return info != null ? info[Abi.WORLD_DAY_TIME] : ticks.getAsLong();
     }
 
     @Override
@@ -1590,9 +1584,8 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public boolean isDayTime() {
-        long time = getTime();
-        return environment != Environment.NETHER && environment != Environment.THE_END
-                && (time < 12300 || time > 23850);
+        long[] info = info();
+        return info != null ? (info[Abi.WORLD_WEATHER] & 4) != 0 : !isFixedTime() && getTime() < 12300;
     }
 
     // 1 rain and 2 thunder.
@@ -1604,8 +1597,8 @@ public final class MagnetiteWorld extends CraftWorld {
     private void setWeather(long bit, boolean on) {
         long[] info = info();
         if (info != null) {
-            long bits = info[Abi.WORLD_WEATHER];
-            setShared(Abi.WORLD_WEATHER, on ? bits | bit : bits & ~bit);
+            long bits = info[Abi.WORLD_WEATHER] & 3;
+            setInfo(Abi.WORLD_WEATHER, on ? bits | bit : bits & ~bit);
         }
     }
 
@@ -1685,7 +1678,7 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public void setWeatherDuration(int duration) {
-        setShared(Abi.WORLD_WEATHER_DURATION, duration);
+        setInfo(Abi.WORLD_WEATHER_DURATION, duration);
     }
 
     @Override
@@ -2434,7 +2427,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return pois(origin, types, radius, occupancy, false);
     }
 
-    // The day clock.
+    // Clocks
 
     @Override
     public @Nullable WorldClock getDefaultClock() {
@@ -2445,63 +2438,76 @@ public final class MagnetiteWorld extends CraftWorld {
         };
     }
 
-    private void ownClock(WorldClock clock) {
-        if (clock == null || !clock.equals(getDefaultClock())) {
-            throw new IllegalArgumentException("World " + name + " does not keep the clock " + clock);
+    // The ticks, pause and rate of a clock this world keeps.
+    private record ClockState(long ticks, boolean paused, float rate) {
+        private static final ClockState STILL = new ClockState(0, false, 1.0f);
+    }
+
+    // Every world keeps every clock.
+    private static int clockIndex(WorldClock clock) {
+        Preconditions.checkArgument(clock != null, "clock cannot be null");
+        if (clock.equals(WorldClocks.OVERWORLD)) {
+            return 0;
         }
+        if (clock.equals(WorldClocks.THE_END)) {
+            return 1;
+        }
+        throw new IllegalArgumentException("Unknown clock " + clock.getKey());
+    }
+
+    private ClockState clock(WorldClock clock) {
+        HostCall.Result r = call(HostCall.WORLD_SETTINGS,
+                new Wire.Writer().i32(LevelCalls.S_CLOCK).i32(clockIndex(clock)).toBytes(), new int[0]);
+        if (!r.ok()) {
+            return ClockState.STILL;
+        }
+        Wire.Reader in = r.reader();
+        return new ClockState(in.i64(), in.i32() != 0, Float.intBitsToFloat(in.i32()));
+    }
+
+    private void setClock(WorldClock clock, int field, long value) {
+        call(HostCall.WORLD_SETTINGS, new Wire.Writer().i32(LevelCalls.S_SET_CLOCK).i32(clockIndex(clock))
+                .i32(field).i64(value).toBytes(), new int[0]);
     }
 
     @Override
     public long getFullTime(WorldClock clock) {
-        ownClock(clock);
-        return getFullTime();
+        return clock(clock).ticks();
     }
 
     @Override
     public void setFullTime(WorldClock clock, long time) {
-        ownClock(clock);
         Preconditions.checkArgument(time >= 0, "time cannot be negative, was %s", time);
-        long now = getFullTime();
+        long now = getFullTime(clock);
         TimeSkipEvent event = new TimeSkipEvent(this, clock, ClockTimeSkipEvent.SkipReason.CUSTOM, time - now);
         Bukkit.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
             return;
         }
-        long next = Math.max(0, now + event.getSkipAmount());
-        timeOffset = next - ticks.getAsLong();
-        // Every world shares this clock.
-        Native.setWorldInfo(0, Abi.WORLD_DAY_TIME, next);
+        setClock(clock, 0, Math.max(0, now + event.getSkipAmount()));
     }
 
     @Override
     public boolean isClockPaused(WorldClock clock) {
-        ownClock(clock);
-        long[] info = info();
-        return info != null && info[Abi.WORLD_CLOCK_PAUSED] != 0;
+        return clock(clock).paused();
     }
 
     @Override
     public void setClockPaused(WorldClock clock, boolean paused) {
-        ownClock(clock);
-        setShared(Abi.WORLD_CLOCK_PAUSED, paused ? 1 : 0);
+        setClock(clock, 1, paused ? 1 : 0);
     }
 
     @Override
     public float getClockRate(WorldClock clock) {
-        ownClock(clock);
-        HostCall.Result r = call(HostCall.WORLD_SETTINGS, new Wire.Writer().i32(LevelCalls.S_CLOCK_RATE).toBytes(),
-                new int[0]);
-        return r.ok() ? Float.intBitsToFloat(r.reader().i32()) : 1.0f;
+        return clock(clock).rate();
     }
 
     @Override
     public void setClockRate(WorldClock clock, float rate) {
-        ownClock(clock);
-        if (!Float.isFinite(rate) || rate < 0) {
-            throw new IllegalArgumentException("Clock rate must be zero or more, not " + rate);
-        }
-        call(HostCall.WORLD_SETTINGS, new Wire.Writer().i32(LevelCalls.S_SET_CLOCK_RATE)
-                .i32(Float.floatToIntBits(rate)).toBytes(), new int[0]);
+        Preconditions.checkArgument(clock != null, "clock cannot be null");
+        Preconditions.checkArgument(Float.isFinite(rate) && rate > 0.0f,
+                "rate must be positive and finite, was %s", rate);
+        setClock(clock, 2, Float.floatToIntBits(rate) & 0xFFFFFFFFL);
     }
 
     // Generation states, generated for loaded and saved chunks.

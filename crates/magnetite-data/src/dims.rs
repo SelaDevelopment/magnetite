@@ -49,6 +49,8 @@ pub struct DimType {
     pub fixed_time: bool,
     /// The type as data pack JSON.
     pub json: Value,
+    /// Clock the time of day follows.
+    pub default_clock: Option<String>,
     /// Id in the dimension type registry clients get.
     pub network_id: u32,
     /// Network NBT for types the client does not know.
@@ -75,6 +77,13 @@ impl DimType {
                 .unwrap_or(1.0),
             dragon_fight: flag("has_ender_dragon_fight"),
             fixed_time: flag("has_fixed_time"),
+            default_clock: json.get("default_clock").and_then(Value::as_str).map(|c| {
+                if c.contains(':') {
+                    c.to_owned()
+                } else {
+                    format!("minecraft:{c}")
+                }
+            }),
             network_id,
             nbt,
             json,

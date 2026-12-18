@@ -392,7 +392,7 @@ pub fn eval_predicate(
             pseudo_random(t) < chance
         }
         "time_check" => {
-            let day = server.world_ref().day_time;
+            let day = server.world_ref().day_time();
             let t = match v.get("period").and_then(|p| p.as_i64()) {
                 Some(p) if p > 0 => day % p,
                 _ => day,

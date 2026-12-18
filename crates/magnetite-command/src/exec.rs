@@ -1562,7 +1562,7 @@ impl<'a> Runner<'a> {
                 }
             }
             _ => {
-                // Commands that read or write blocks act on the dimension chosen by execute in.
+                // Commands that read or write a world act on the dimension chosen by execute in.
                 let wanted = src.env.dim.to_string();
                 let here = self.server.current_dimension();
                 let switch = wanted != here
@@ -1582,6 +1582,12 @@ impl<'a> Runner<'a> {
                             | "data"
                             | "item"
                             | "worldborder"
+                            | "time"
+                            | "weather"
+                            | "gamerule"
+                            | "difficulty"
+                            | "seed"
+                            | "spreadplayers"
                     )
                     && self.server.enter_dimension(&wanted);
                 let r = self.ctx_run(&cmd, &src, |c| crate::vanilla::run(&name, c));

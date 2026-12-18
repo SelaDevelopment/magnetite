@@ -2,7 +2,9 @@
 
 use crate::game::Game;
 use crate::world_events::weather_cause;
-use magnetite_command::server::{RAIN_DELAY, RAIN_DURATION, THUNDER_DELAY, THUNDER_DURATION};
+use magnetite_command::server::{
+    RAIN_DELAY, RAIN_DURATION, THUNDER_DELAY, THUNDER_DURATION, WeatherData,
+};
 use magnetite_net::Link;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::GameEvent;
@@ -29,11 +31,12 @@ fn sample(range: (i32, i32)) -> i32 {
 }
 
 impl Game {
-    /// One tick of weather. Timers run only when the rule allows.
-    pub(crate) fn advance_weather(&mut self, advance: bool) {
-        let was_raining = self.world.weather.is_raining();
+    /// One tick of the weather of a world. Timers run only when the rule allows.
+    pub(crate) fn advance_weather(&mut self, dim: u8, advance: bool) {
+        let key = crate::dimension::name(dim);
+        let w = self.world.sky_of(key).1;
+        let was_raining = w.is_raining();
         if advance {
-            let w = self.world.weather;
             let (mut clear, mut thunder_time, mut rain_time) =
                 (w.clear_time, w.thunder_time, w.rain_time);
             let (mut thundering, mut raining) = (w.thundering, w.raining);
@@ -65,26 +68,26 @@ impl Game {
                     rain_time = sample(RAIN_DELAY);
                 }
             }
-            let w = &mut self.world.weather;
+            let w = self.world.sky_mut(key).1;
             w.thunder_time = thunder_time;
             w.rain_time = rain_time;
             w.clear_time = clear;
-            self.set_thundering(thundering, weather_cause::NATURAL);
-            self.set_raining(raining, weather_cause::NATURAL);
+            self.set_thundering(dim, thundering, weather_cause::NATURAL);
+            self.set_raining(dim, raining, weather_cause::NATURAL);
         }
-        let w = &mut self.world.weather;
+        let w = self.world.sky_mut(key).1;
         w.o_thunder_level = w.thunder_level;
         let step = if w.thundering { 0.01 } else { -0.01 };
         w.thunder_level = (w.thunder_level + step).clamp(0.0, 1.0);
         w.o_rain_level = w.rain_level;
         let step = if w.raining { 0.01 } else { -0.01 };
         w.rain_level = (w.rain_level + step).clamp(0.0, 1.0);
-        self.send_weather_levels(was_raining);
+        let w = *w;
+        self.send_weather_levels(dim, w, was_raining);
     }
 
     // The level changes and rain start or stop for players. Plugin weather keeps its rain.
-    fn send_weather_levels(&self, was_raining: bool) {
-        let w = self.world.weather;
+    fn send_weather_levels(&self, dim: u8, w: WeatherData, was_raining: bool) {
         let rain = (w.o_rain_level != w.rain_level)
             .then(|| packet(event::RAIN_LEVEL_CHANGE, w.rain_level));
         let thunder = (w.o_thunder_level != w.thunder_level)
@@ -105,10 +108,7 @@ impl Game {
             return;
         }
         let own = self.host.player_ops.lock().weather.clone();
-        for (id, v) in &self.views {
-            if !crate::dimension::has_weather(v.dim) {
-                continue;
-            }
+        for (id, v) in self.views.iter().filter(|(_, v)| v.dim == dim) {
             if let Some(&downfall) = own.get(id) {
                 if downfall && let Some(t) = &thunder {
                     v.link.send_raw(t.clone());
@@ -126,7 +126,7 @@ impl Game {
 
     /// The weather a joining or travelling player gets.
     pub(crate) fn send_weather_info(&self, link: &Link, dim: u8) {
-        let w = self.world.weather;
+        let w = self.world.sky_of(crate::dimension::name(dim)).1;
         if !crate::dimension::has_weather(dim) || !w.is_raining() {
             return;
         }

@@ -7,14 +7,13 @@ use magnetite_command::{
     Difficulty, GameMode, ModeChange, Server, Source, Target, TpsReport, WorldState,
 };
 use magnetite_data::entities as entity_types;
-use magnetite_data::network;
 use magnetite_entity::Vec3;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_net::Link;
 use magnetite_protocol::packets::play::{
-    ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, GameEvent, PlayerInfoEntry,
-    PlayerInfoUpdate, SetActionBarText, SetSubtitleText, SetTime, SetTitleText, SetTitlesAnimation,
-    SuggestionEntry, SystemChat, TransferPlay, info_action,
+    ClearTitles, CommandSuggestions, EntityEvent, GameEvent, PlayerInfoEntry, PlayerInfoUpdate,
+    SetActionBarText, SetSubtitleText, SetTitleText, SetTitlesAnimation, SuggestionEntry,
+    SystemChat, TransferPlay, info_action,
 };
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
@@ -22,8 +21,6 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 use uuid::Uuid;
-
-const OVERWORLD: &str = "minecraft:overworld";
 
 /// Tick timing history for the tps command.
 pub(crate) struct TpsTracker {
@@ -130,17 +127,6 @@ pub(crate) fn initial_world(config: &Config, spawn: [f64; 3]) -> WorldState {
 fn java_string_hash(s: &str) -> i32 {
     s.encode_utf16()
         .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
-}
-
-/// Registry id of the overworld clock the time packet updates.
-pub(crate) fn world_clock_id() -> i32 {
-    clock_id()
-}
-
-fn clock_id() -> i32 {
-    network::registry("minecraft:world_clock")
-        .and_then(|r| r.id_of(OVERWORLD))
-        .unwrap_or(0) as i32
 }
 
 /// The suggestions plugins let a client see. None when they want none sent.
@@ -419,29 +405,15 @@ impl Game {
     }
 
     /// Time, weather, difficulty and spawn for a joining player.
-    pub(crate) fn send_level_info(&self, link: &Link) {
+    pub(crate) fn send_level_info(&self, id: i32, link: &Link) {
         for bytes in self.world.cmd.join_packets() {
             link.send_raw(Arc::new(bytes));
         }
-        link.send(&self.time_packet());
         link.send(&self.difficulty_packet(self.dims.active));
-        self.send_weather_info(link, self.dims.active);
+        self.send_sky(id, link, self.dims.active);
     }
 
-    fn time_packet(&self) -> SetTime {
-        let w = &self.world;
-        SetTime {
-            game_time: w.game_time,
-            clocks: vec![ClockUpdate {
-                clock: clock_id(),
-                total_ticks: w.day_time,
-                partial_tick: self.day_frac as f32,
-                rate: if w.clock_paused { 0.0 } else { w.clock_rate },
-            }],
-        }
-    }
-
-    /// Advances the clock and weather once per tick.
+    /// Advances the clocks and weather once per tick.
     pub(crate) fn tick_world(&mut self) {
         let mut c = crate::tick_detail::Clock::start();
         self.command_tick();
@@ -450,33 +422,12 @@ impl Game {
         c.lap(crate::tick_detail::Part::Advancements);
         self.waypoints_tick();
         c.lap(crate::tick_detail::Part::Waypoints);
-        if !self.world.cmd.tick.runs {
-            self.apply_world_changes();
-            return;
+        if self.world.cmd.tick.runs {
+            self.world.game_time += 1;
+            self.tick_skies();
         }
-        let advance_time = self
-            .world
-            .cmd
-            .rules
-            .bool(magnetite_command::rules::id::ADVANCE_TIME);
-        let advance_weather = self
-            .world
-            .cmd
-            .rules
-            .bool(magnetite_command::rules::id::ADVANCE_WEATHER);
-        let w = &mut self.world;
-        w.game_time += 1;
-        if !w.clock_paused && advance_time {
-            self.day_frac += w.clock_rate as f64;
-            let whole = self.day_frac.floor();
-            w.day_time += whole as i64;
-            self.day_frac -= whole;
-        }
-        // Commands of this tick reach the events before the cycle moves on.
-        self.world_events_check();
-        self.advance_weather(advance_weather);
         if self.tick.is_multiple_of(20) {
-            self.world.changed |= changed::TIME;
+            self.send_game_time();
         }
         self.apply_world_changes();
         c.lap(crate::tick_detail::Part::Clock);
@@ -488,23 +439,8 @@ impl Game {
         // Commands.
         crate::survival::rules::set_difficulty(self.world.difficulty as u8);
         self.settle_monsters();
+        self.settle_clocks();
         let bits = std::mem::take(&mut self.world.changed);
-        // Players with a plugin time keep it.
-        let own_time = self.host.player_ops.lock().time.clone();
-        if bits & changed::TIME != 0 {
-            let p = self.time_packet();
-            if own_time.is_empty() {
-                self.broadcast_packet(&p);
-            } else {
-                let bytes = Arc::new(magnetite_protocol::Packet::to_bytes(&p));
-                for (id, v) in &self.views {
-                    match own_time.get(id) {
-                        Some(t) => v.link.send(&crate::plugin_client::own_time(&p, *t)),
-                        None => v.link.send_raw(bytes.clone()),
-                    }
-                }
-            }
-        }
         if bits & changed::DIFFICULTY != 0 {
             for v in self.views.values() {
                 v.link.send(&self.difficulty_packet(v.dim));
@@ -1019,8 +955,13 @@ impl Server for Host<'_> {
         &mut self.game.world
     }
 
-    fn time_skip(&mut self, ticks: i64) -> Option<i64> {
-        crate::world_events::time_skip(crate::world_events::skip_reason::COMMAND, ticks)
+    fn time_skip(&mut self, clock: usize, ticks: i64) -> Option<i64> {
+        let reason = crate::world_events::skip_reason::COMMAND;
+        crate::world_events::time_skip(self.game.dims.active, clock, reason, ticks)
+    }
+
+    fn set_weather(&mut self, clear: i32, rain: i32, raining: bool, thundering: bool) {
+        self.game.command_weather(clear, rain, raining, thundering);
     }
 
     fn world_ref(&self) -> &WorldState {
@@ -1171,6 +1112,10 @@ impl Server for Host<'_> {
 
     fn current_dimension(&self) -> String {
         crate::dimension::name(self.game.dims.active).to_owned()
+    }
+
+    fn level_seed(&self) -> i64 {
+        self.game.world_seed(self.game.dims.active)
     }
 
     fn enter_dimension(&mut self, dim: &str) -> bool {
