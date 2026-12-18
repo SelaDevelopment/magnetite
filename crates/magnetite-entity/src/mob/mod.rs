@@ -101,7 +101,7 @@ pub mod sulfur_bucket;
 mod sun;
 mod swim;
 pub(crate) mod targets;
-mod teleport;
+pub mod teleport;
 mod tempt;
 mod totem;
 mod trader;
