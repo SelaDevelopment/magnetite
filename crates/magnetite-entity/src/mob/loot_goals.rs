@@ -6,7 +6,6 @@ use super::nav;
 use super::sulfur::item_in_tag;
 use crate::Gone;
 use crate::entity::{Effect, Entity, Level, SeenItem};
-use crate::item_info;
 use crate::math::{Vec3, mth};
 use magnetite_data::entity_data::panda;
 use magnetite_protocol::Packet;
@@ -347,7 +346,8 @@ impl<P> Entity<P> {
             return;
         }
         if eaten > FOX_WAIT {
-            self.set_equipment(MAINHAND, leftover(held));
+            let rest = self.eat_one(held, fx);
+            self.set_equipment(MAINHAND, rest);
             self.m().x.eaten = 0;
         } else if eaten > FOX_WAIT - 40 && self.rng.next_float() < 0.1 {
             self.play_sound("minecraft:entity.fox.eat", 1.0, 1.0, fx);
@@ -509,17 +509,6 @@ impl<P> Entity<P> {
         if bites != self.panda_bites() {
             self.panda_set_bites(bites);
         }
-    }
-}
-
-// What stays of a stack after one of it was eaten.
-fn leftover(mut s: ItemStack) -> ItemStack {
-    let rest = item_info::remainder(&s);
-    s.count -= 1;
-    if s.count > 0 {
-        s
-    } else {
-        rest.unwrap_or_else(ItemStack::empty)
     }
 }
 

@@ -31,6 +31,7 @@ pub mod dolphin;
 mod dragon;
 mod dragon_phases;
 mod drowned;
+mod eat;
 pub mod equip;
 pub mod feed;
 pub mod feud;

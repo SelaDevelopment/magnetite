@@ -326,7 +326,6 @@ fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Eff
     let totem = magnetite_entity::entity_events::EffectCause::of(
         magnetite_entity::entity_events::cause::TOTEM,
     );
-    effects::clear_effects(e, totem);
     for effect in item_info::death_effects(&item).unwrap_or_default() {
         super::consume::apply_consume_effect(e, effect, totem, tick, fx);
     }
