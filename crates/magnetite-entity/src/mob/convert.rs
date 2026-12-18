@@ -701,7 +701,7 @@ impl<P> Entity<P> {
             z.finalized = finalized;
             if let Some(t) = trading {
                 z.gossips = t.gossips.clone();
-                z.offers = Some(t.offers.clone());
+                z.offers = t.made.then(|| t.offers.clone());
                 z.xp = t.xp;
             }
         }

@@ -1364,12 +1364,6 @@ pub(crate) fn open_mount(
     );
 }
 
-/// Opens a merchant trading menu with the offers of a villager.
-pub(crate) fn open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merchant) {
-    crate::stats::custom(ctx.player, "minecraft:talked_to_villager", 1);
-    show_trades(ctx, m);
-}
-
 /// Shows the trades of a villager.
 pub(crate) fn show_trades(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merchant) {
     let mut menu = inv::new_menu(0, Kind::Merchant, m.title);

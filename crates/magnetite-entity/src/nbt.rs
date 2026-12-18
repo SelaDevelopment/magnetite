@@ -1056,6 +1056,13 @@ mod tests {
             ),
             other => panic!("offers {other:?}"),
         }
+        // An empty list is kept and a missing one stays missing.
+        let none = Tag::Compound(Compound::new());
+        let sold_out = parse(&[("Offers", none.clone())], "minecraft:villager");
+        let out = entity_to_nbt(&sold_out).unwrap();
+        assert_eq!(out.get("Offers"), Some(&none));
+        let out = entity_to_nbt(&parse(&[], "minecraft:villager")).unwrap();
+        assert_eq!(out.get("Offers"), None);
         let sheep = parse(&[("Color", Tag::Byte(5))], "minecraft:sheep");
         assert_eq!(
             sheep

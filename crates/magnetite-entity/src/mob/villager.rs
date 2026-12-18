@@ -29,6 +29,8 @@ pub struct Trading {
     pub xp: i32,
     /// Offers so far.
     pub offers: Vec<MerchantOffer>,
+    /// True once the offers were made.
+    pub made: bool,
     /// What the villager heard about players.
     pub gossips: Gossips,
     /// Game time of the last chat with another villager.
@@ -336,20 +338,35 @@ impl<P> Entity<P> {
         }));
     }
 
+    /// Makes the offers of the current level when they are first needed.
+    pub fn make_offers(&mut self) {
+        let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) else {
+            return;
+        };
+        if std::mem::replace(&mut t.made, true) {
+            return;
+        }
+        let (prof, level) = (t.profession.clone(), t.level.max(1));
+        let mut rng = Rng::new(self.rng.next_long() as u64);
+        let merchant = (&self.loot_entity(), self.pos);
+        let offers = level_offers(&prof, level, merchant, &mut rng);
+        let offers = self.acquired(offers);
+        if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
+            t.offers.extend(offers);
+        }
+    }
+
+    /// Replaces the offers. None makes new ones when they are next needed.
+    pub fn set_offers(&mut self, offers: Option<Vec<MerchantOffer>>) {
+        if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
+            t.made = offers.is_some();
+            t.offers = offers.unwrap_or_default();
+        }
+    }
+
     /// Offers, level and experience to show a player.
     pub fn trade_offers(&mut self) -> Option<(Vec<MerchantOffer>, i32, i32)> {
-        let (prof, empty, level) = {
-            let t = self.mob()?.x.trading.as_ref()?;
-            (t.profession.clone(), t.offers.is_empty(), t.level)
-        };
-        if empty {
-            // Missing offers come from the current level.
-            let mut rng = Rng::new(self.rng.next_long() as u64);
-            let merchant = (&self.loot_entity(), self.pos);
-            let offers = level_offers(&prof, level.max(1), merchant, &mut rng);
-            let offers = self.acquired(offers);
-            self.m().x.trading.as_mut()?.offers = offers;
-        }
+        self.make_offers();
         let t = self.mob()?.x.trading.as_ref()?;
         Some((t.offers.clone(), t.level, t.xp))
     }

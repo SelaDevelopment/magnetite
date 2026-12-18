@@ -686,13 +686,8 @@ impl<P> Entity<P> {
             _ => {}
         }
         if let Some(t) = &m.x.trading {
-            if !t.offers.is_empty() {
-                let mut offers = Compound::new();
-                offers.insert(
-                    "Recipes".into(),
-                    Tag::List(t.offers.iter().map(offer_tag).collect()),
-                );
-                tag.insert("Offers".into(), Tag::Compound(offers));
+            if t.made {
+                tag.insert("Offers".into(), super::persist::offers_tag(&t.offers));
             }
             if short(name) == "villager" {
                 tag.insert("Xp".into(), Tag::Int(t.xp));
@@ -883,18 +878,12 @@ impl<P> Entity<P> {
             }
             self.meta.init(index, MetaValue::VillagerData(d));
         }
-        if let Some(tr) = self.m().x.trading.as_mut() {
-            if let Some(xp) = int(tag, "Xp") {
-                tr.xp = xp.max(0);
-            }
-            if let Some(Tag::List(list)) = tag
-                .get("Offers")
-                .and_then(Tag::as_compound)
-                .and_then(|o| o.get("Recipes"))
-            {
-                tr.offers = list.iter().filter_map(offer_of).collect();
-            }
+        if let Some(xp) = int(tag, "Xp")
+            && let Some(tr) = self.m().x.trading.as_mut()
+        {
+            tr.xp = xp.max(0);
         }
+        self.set_offers(super::persist::offers_of(tag));
         for s in slots_of(name) {
             if let Some(t) = tag.get(s.key)
                 && let Some(v) = tag_to_slot(s.field, t, self.meta.get(s.index))

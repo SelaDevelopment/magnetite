@@ -77,13 +77,6 @@ fn add_trades(e: &mut GameEntity, amount: usize) -> Option<bool> {
     Some(true)
 }
 
-fn update_demand(e: &mut GameEntity) -> Option<()> {
-    for o in &mut e.mob_mut()?.x.trading.as_deref_mut()?.offers {
-        o.demand += o.uses - (o.max_uses - o.uses);
-    }
-    Some(())
-}
-
 // Turns a villager into a zombie villager keeping trades and gossip.
 fn zombify(g: &mut Game, id: i32) -> Option<i32> {
     let difficulty = crate::survival::rules::difficulty();
@@ -92,6 +85,7 @@ fn zombify(g: &mut Game, id: i32) -> Option<i32> {
         return None;
     }
     let how = magnetite_entity::mob::convert::Conversion::Infection { zombie: -1 };
+    e.make_offers();
     let new = e.conversion_of(how, difficulty)?;
     let reason = magnetite_entity::life_events::reason::INFECTION;
     let new = crate::conversions::transform(e, reason, new)?;
@@ -332,12 +326,12 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     Val::None
                 }
                 ("update_demand", "villager") => {
-                    update_demand(e)?;
+                    e.update_demand();
                     Val::None
                 }
                 ("restock", "villager") => {
                     // Demand first.
-                    update_demand(e)?;
+                    e.update_demand();
                     let m = e.mob_mut()?;
                     for o in &mut m.x.trading.as_deref_mut()?.offers {
                         o.uses = 0;
@@ -350,14 +344,13 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     Val::None
                 }
                 ("reset_offers", "villager" | "wandering_trader") => {
-                    e.mob_mut()?.x.trading.as_deref_mut()?.offers.clear();
-                    e.trade_offers();
+                    e.set_offers(None);
+                    e.make_offers();
                     Val::None
                 }
                 ("add_trades", "villager") => {
                     let n = usize::try_from(v.int()?).ok().filter(|n| *n > 0)?;
-                    // Offers that were never shown come first.
-                    e.trade_offers();
+                    e.make_offers();
                     yes(add_trades(e, n)?)
                 }
                 ("increase_level", "villager") => {
@@ -367,7 +360,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     if !(1..=5).contains(&target) {
                         return None;
                     }
-                    e.trade_offers();
+                    e.make_offers();
                     let prof = e.mob()?.x.trading.as_deref()?.profession.clone();
                     let has_trades = !matches!(prof.as_str(), "none" | "nitwit");
                     if !has_trades {
@@ -541,7 +534,8 @@ impl crate::host::GameHost {
             }
             match offers.take() {
                 Some(list) => {
-                    e.mob_mut()?.x.trading.as_deref_mut()?.offers = list;
+                    e.make_offers();
+                    e.set_offers(Some(list));
                     Some(Vec::new())
                 }
                 None => e.trade_offers().map(|(o, _, _)| o),

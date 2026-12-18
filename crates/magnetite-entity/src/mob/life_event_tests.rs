@@ -202,6 +202,9 @@ fn villagers_ask_for_new_offers_and_restocks() {
 
     fake::clear_answers();
     let (offers, _, _) = e.trade_offers().unwrap();
+    assert!(offers.is_empty() && fake::fired().is_empty(), "asked once");
+    e.set_offers(None);
+    let (offers, _, _) = e.trade_offers().unwrap();
     assert!(!offers.is_empty());
     fake::fired();
     for o in &mut e.m().x.trading.as_mut().unwrap().offers {
@@ -232,6 +235,29 @@ fn villagers_ask_for_new_offers_and_restocks() {
     assert_eq!(t.offers[0].cost_a.count, 3);
     fake::fired();
     fake::clear_answers();
+}
+
+#[test]
+fn a_villager_makes_its_offers_when_it_checks_its_stock() {
+    fake::listen();
+    let mut e = mob(12, "minecraft:villager");
+    e.set_profession("farmer");
+    let mut brain = super::brain::VillagerBrain::new(&mut Rng::new(4));
+    let world = TestWorld::default();
+    fake::fired();
+    assert!(!e.should_restock(&mut brain, &world, 20), "nothing is used");
+    let asked = |id: u16| fake::fired().iter().filter(|f| f.0 == id).count();
+    let made = asked(ids::VILLAGER_TRADE);
+    assert!(made > 0);
+    assert_eq!(e.trade_offers().unwrap().0.len(), made);
+    // Used offers need a restock and are not made again.
+    e.use_offer(0);
+    assert!(e.should_restock(&mut brain, &world, 40));
+    assert_eq!(asked(ids::VILLAGER_TRADE), 0);
+    // A new profession brings new offers.
+    e.set_profession("mason");
+    assert!(!e.should_restock(&mut brain, &world, 60));
+    assert!(asked(ids::VILLAGER_TRADE) > 0);
 }
 
 #[test]

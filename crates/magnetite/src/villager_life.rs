@@ -441,7 +441,7 @@ mod tests {
                     player: p,
                     out: &mut out,
                 };
-                crate::containers::open_merchant(&mut ctx, m);
+                crate::containers::show_trades(&mut ctx, m);
                 *opened.lock().unwrap() = true;
             }
         });
@@ -482,6 +482,53 @@ mod tests {
         assert!(super::golem_floor(block("stone"), air));
         for ice in ["ice", "frosted_ice", "brittle_ice"] {
             assert!(!super::golem_floor(block(ice), air), "{ice}");
+        }
+    }
+
+    #[test]
+    fn villagers_without_trades_shake_their_heads() {
+        use magnetite_data::entity_data::abstract_villager::DATA_UNHAPPY_COUNTER;
+        use magnetite_protocol::types::MetaValue;
+        let mut s = TestServer::new("villager-unhappy");
+        s.join(0, 1, false);
+        s.ingest();
+        for x in -3..=3 {
+            for z in -3..=3 {
+                s.game.ensure_chunk(ChunkPos::new(x, z));
+            }
+        }
+        let pid = *s.game.views.keys().next().expect("player");
+        let at = s.game.ent(pid).expect("player").pos;
+        let talked = magnetite_data::registries::CUSTOM_STAT.id("minecraft:talked_to_villager");
+        let talks = |s: &TestServer| {
+            let p = s.game.ent(pid).and_then(|e| e.player()).expect("player");
+            p.stats
+                .get(crate::stats::Kind::Custom, talked.expect("the stat") as i32)
+        };
+        let unhappy = |s: &TestServer, id: i32| {
+            let e = s.game.ent(id).expect("the mob");
+            e.meta.get(DATA_UNHAPPY_COUNTER.index) == Some(&MetaValue::Int(40))
+        };
+        // Columns are the kind and the profession and the age and the head shake and the count.
+        for (kind, job, age, shakes, counted) in [
+            ("minecraft:villager", "none", 0, true, 1),
+            ("minecraft:villager", "farmer", -100, true, 0),
+            ("minecraft:wandering_trader", "", 0, false, 1),
+        ] {
+            let spot = [at.x + 2.0, at.y, at.z];
+            let id = s.game.summon(kind, spot).expect("the mob");
+            let e = s.game.entities.get_mut(id).expect("the mob");
+            if job.is_empty() {
+                e.set_offers(Some(Vec::new()));
+            } else {
+                e.set_profession(job);
+            }
+            e.mob_mut().expect("a mob").x.age = age;
+            let before = talks(&s);
+            assert!(!click(&mut s, pid, id), "{kind} {job}");
+            assert_eq!(unhappy(&s, id), shakes, "{kind} {job}");
+            assert_eq!(talks(&s) - before, counted, "{kind} {job}");
+            s.game.remove_entity(id, magnetite_entity::Gone::Quiet);
         }
     }
 
