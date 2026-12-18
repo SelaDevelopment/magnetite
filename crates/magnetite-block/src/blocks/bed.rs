@@ -58,9 +58,9 @@ pub fn break_straw_bed(level: &mut dyn Level, pos: Pos) {
 impl Behaviour for Bed {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let f = ctx.horizontal_facing();
-        let other = level.block(offset(ctx.pos, f));
-        behaviour(other)
-            .can_be_replaced(other, ctx)
+        let head = offset(ctx.pos, f);
+        let other = level.block(head);
+        (behaviour(other).can_be_replaced(other, ctx) && level.in_border(head))
             .then(|| with_dir(default, "facing", f))
     }
     fn placed_by(&self, level: &mut dyn Level, state: u32, pos: Pos, _p: Option<i32>) {
@@ -130,5 +130,36 @@ impl Behaviour for Bed {
     }
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
         default_entity(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::default_of;
+    use crate::ticking::testlevel::TestLevel;
+
+    #[test]
+    fn a_bed_needs_its_head_inside_the_border() {
+        let mut level = TestLevel::default();
+        let bed = default_of("minecraft:red_bed");
+        let at = [0, 64, 3];
+        let ctx = PlaceContext {
+            pos: at,
+            clicked: offset(at, Dir::Down),
+            face: Dir::Up,
+            hit: [0.5, 64.0, 3.5],
+            yaw: 0.0,
+            pitch: 45.0,
+            sneaking: false,
+            replacing_clicked: false,
+            item: Default::default(),
+            player: None,
+        };
+        for (border, fits) in [(4, true), (3, false)] {
+            level.border = Some(border);
+            let state = Bed.placement_state(&level, &ctx, bed);
+            assert_eq!(state.is_some(), fits, "border {border}");
+        }
     }
 }

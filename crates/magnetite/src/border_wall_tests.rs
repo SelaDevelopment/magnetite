@@ -98,3 +98,18 @@ fn chorus_fruit_leads_to_places_inside() {
     }
     assert!(moved);
 }
+
+#[test]
+fn players_respawn_inside_when_the_world_spawn_lies_outside() {
+    let (mut s, _) = server("border-spawn");
+    let inside = |v: f64| (95.0..=105.0).contains(&v);
+    assert!(!inside(s.game.common_spot().1.pos[0]));
+    s.game.run_console_capture("worldborder center 100 100");
+    s.game.run_console_capture("worldborder set 10");
+    let [x, y, z] = s.game.common_spot().1.pos;
+    assert!(inside(x) && inside(z), "{x} {z}");
+    let [mob_x, mob_y, mob_z] = s.game.mob_spot();
+    assert_eq!([mob_x, mob_y, mob_z], [100.5, y, 100.5]);
+    let packet = s.game.spawn_packet().pos.pos;
+    assert_eq!([packet.x, packet.z], [100, 100]);
+}

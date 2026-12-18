@@ -4,6 +4,7 @@ use super::SpawnPoint;
 use crate::game::Game;
 use crate::gameevents::MapView;
 use magnetite_command::GameMode;
+use magnetite_command::border::WorldBorder;
 use magnetite_command::rules::id;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities::EntityTypeInfo;
@@ -45,6 +46,15 @@ fn passable(state: u32) -> bool {
         .iter()
         .any(|class| data.is_a(class))
         || (!blocks::is_solid(state) && blocks::fluid(state) == Fluid::None)
+}
+
+// A block or the middle of a border when the block lies outside of it.
+fn held_by(border: &WorldBorder, pos: [i32; 3]) -> [i32; 3] {
+    if border.within(f64::from(pos[0]), f64::from(pos[2]), 0.0) {
+        return pos;
+    }
+    let [x, z] = [border.center_x, border.center_z].map(mth::floor);
+    [x, pos[1], z]
 }
 
 impl Game {
@@ -119,8 +129,38 @@ impl Game {
         self.spot_around(self.spawn.map(|v| v.floor() as i32), self.world.spawn_rot)
     }
 
+    /// The spawn block of the active world inside its border.
+    pub(crate) fn spawn_block(&self) -> [i32; 3] {
+        self.inside_border(self.spawn.map(|v| v.floor() as i32))
+    }
+
+    // Moves a block outside the border onto the ground in its middle.
+    fn inside_border(&self, pos: [i32; 3]) -> [i32; 3] {
+        let at @ [x, y, z] = held_by(&self.world.cmd.border, pos);
+        if at == pos {
+            return pos;
+        }
+        let top = self.cmd_height("motion_blocking", x, z);
+        [x, top.unwrap_or(y), z]
+    }
+
+    /// The common respawn block inside the border of its world.
+    pub(crate) fn common_spawn(&self) -> (&str, [i32; 3], [f32; 2]) {
+        let (dim, pos, rot) = match &self.world.respawn {
+            Some(r) => (r.dim.as_str(), r.pos, r.rot),
+            None => (
+                crate::dimension::name(crate::dimension::OVERWORLD),
+                self.world.spawn,
+                self.world.spawn_rot,
+            ),
+        };
+        let border = self.world.cmd.border_of(dim);
+        (dim, border.map_or(pos, |b| held_by(b, pos)), rot)
+    }
+
     /// A place around a spawn block of the active world.
     pub(crate) fn spot_around(&mut self, spawn: [i32; 3], [yaw, pitch]: [f32; 2]) -> Spot {
+        let spawn = self.inside_border(spawn);
         let pos = match self.world.default_game_mode {
             GameMode::Spectator => bottom_center(spawn),
             GameMode::Adventure => self.fixed_height(spawn),
@@ -131,7 +171,7 @@ impl Game {
 
     /// Where an entity that is no player appears at the world spawn.
     pub(crate) fn mob_spot(&mut self) -> [f64; 3] {
-        let [x, y, z] = self.spawn.map(|v| v.floor() as i32);
+        let [x, y, z] = self.spawn_block();
         self.ensure_chunk(ChunkPos::new(x >> 4, z >> 4));
         let top = self.cmd_height("motion_blocking_no_leaves", x, z);
         bottom_center([x, top.unwrap_or(y), z])

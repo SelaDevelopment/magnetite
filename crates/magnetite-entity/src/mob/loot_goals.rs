@@ -180,7 +180,7 @@ impl LootGoal {
     pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
         match self {
             LootGoal::Admire => {
-                if let Some(at) = e.admired_item() {
+                if let Some(at) = e.admired_item(level) {
                     e.m().look.set_look_at(at);
                     nav::move_to(e, level, at, 1.0);
                 } else {
