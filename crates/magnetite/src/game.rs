@@ -779,7 +779,7 @@ impl Game {
             .tick
             .store(self.plugin_tick() as i64, Ordering::Relaxed);
         self.plugin_tasks();
-        self.send_gathered();
+        self.sync_plugins(false);
         crate::world_access::unbind();
     }
 
