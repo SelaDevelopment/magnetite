@@ -249,6 +249,10 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             tick_chunk(&mut level, &mut rng, cp, &sections, speed, shared);
         }
         for (pos, kind) in tickers {
+            // Block entities outside the world border rest.
+            if shared.world.outside_border(pos) {
+                continue;
+            }
             if kind == crate::spawning::mob_spawner::KIND {
                 let info = &shared.world;
                 crate::spawning::mob_spawner::tick_block(

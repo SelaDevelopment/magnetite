@@ -1,6 +1,7 @@
 // Firework rockets.
 
 use crate::Gone;
+use crate::edge::Stop;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity};
 use crate::ext::{Ext, make};
 use crate::gameevent::GameEvent;
@@ -116,7 +117,7 @@ impl<P> Entity<P> {
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
         // Where it hit and whether that was an entity.
-        let mut hit: Option<(Vec3, bool)> = None;
+        let mut hit: Option<(Stop, bool)> = None;
         if let Some(target) = d.attached {
             let Some(p) = view.player(target) else {
                 self.remove(Gone::Despawn, fx);
@@ -150,18 +151,18 @@ impl<P> Entity<P> {
         // A cancelled hit is ignored and the rocket flies on.
         let cancelled = match (block, &struck) {
             (_, Some((_, n))) => crate::projectile_hooks::hit(self, Some(n.id), || None),
-            (Some(_), None) => crate::projectile_hooks::hit(self, None, || {
-                crate::projectile_hooks::block_hit(view, from, to)
-            }),
+            (Some(stop), None) => {
+                crate::projectile_hooks::hit(self, None, || stop.block(view, from, to))
+            }
             _ => false,
         };
         match (block, struck) {
             _ if cancelled => {}
-            (_, Some((t, n))) => {
+            (_, Some((at, n))) => {
                 self.redirect_hit(&n, fx);
-                hit = Some((from + movement * t, true));
+                hit = Some((Stop { at, border: None }, true));
             }
-            (Some(t), None) => hit = Some((from + movement * t, false)),
+            (Some(stop), None) => hit = Some((stop, false)),
             _ => {}
         }
         if d.life == 0 {
@@ -187,22 +188,23 @@ impl<P> Entity<P> {
             self.explode_firework(view, d, owner, by_player, fx);
         }
         match hit {
-            Some((at, true)) => {
-                self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+            Some((stop, true)) => {
+                self.game_event_at(GameEvent::ProjectileLand, stop.at.to_array(), None, fx);
             }
-            Some((at, false)) => self.strike_block(view, at, movement, fx),
+            Some((stop, false)) => self.strike_block(view, &stop, movement, fx),
             None => {}
         }
     }
 
-    // How far the block in the way is and the first entity in front of it.
+    // What is in the way and the first entity in front of it with the place of the hit.
     fn rocket_hit(
         &self,
         view: &impl Level,
         to: Vec3,
         shooter: Option<i32>,
-    ) -> (Option<f64>, Option<(f64, NearEntity)>) {
-        let block = self.clip(view, self.pos, to);
+    ) -> (Option<Stop>, Option<(Vec3, NearEntity)>) {
+        let (from, stop) = (self.pos, self.flight_stop(view, self.pos, to));
+        let end = stop.map_or(to, |s| s.at);
         let mut near = Vec::new();
         let area = self.bbox().expand_towards(to - self.pos);
         view.entities_near(&area.inflate(1.0, 1.0, 1.0), &mut near);
@@ -214,14 +216,14 @@ impl<P> Entity<P> {
                 continue;
             }
             let b = n.bbox().inflate(margin, margin, margin);
-            if let Some(t) = clip_entering(self.pos, to, &b)
-                && block.is_none_or(|end| t <= end)
+            if let Some(t) = clip_entering(from, end, &b)
                 && struck.as_ref().is_none_or(|(c, _)| t < *c)
             {
                 struck = Some((t, n));
             }
         }
-        (block, struck)
+        let struck = struck.map(|(t, n)| (from + (end - from) * t, n));
+        (stop, struck)
     }
 
     fn explode_firework(

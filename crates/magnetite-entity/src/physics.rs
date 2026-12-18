@@ -1,3 +1,4 @@
+use crate::edge::Edges;
 use crate::math::{Aabb, Axis, Vec3, mth};
 use magnetite_data::blocks::{self, Fluid};
 use std::ops::Range;
@@ -9,6 +10,10 @@ pub trait BlockView {
     fn block(&self, x: i32, y: i32, z: i32) -> u32;
     /// Adds the boxes of other entities that stop a move.
     fn solids(&self, _area: &Aabb, _who: &Shaper, _out: &mut Vec<Aabb>) {}
+    /// The sides of the world border.
+    fn border(&self) -> Option<Edges> {
+        None
+    }
 }
 
 const EPS: f64 = 1.0e-7;
@@ -333,6 +338,15 @@ pub fn move_box_for(
     let reach = Vec3::new(0.0, f64::from(max_up_step), 0.0);
     let around = aabb.expand_towards(movement).expand_towards(reach);
     view.solids(&around, s, &mut others);
+    if s.entity
+        && let Some(edges) = view.border()
+    {
+        let (x, z) = (
+            (aabb.min.x + aabb.max.x) / 2.0,
+            (aabb.min.z + aabb.max.z) / 2.0,
+        );
+        edges.walls(x, z, &aabb.expand_towards(movement), &mut others);
+    }
     let step = if movement.length_sqr() == 0.0 {
         movement
     } else {
@@ -533,11 +547,15 @@ pub(crate) mod tests {
         pub blocks: HashMap<[i32; 3], u32>,
         pub floor: i32,
         pub solids: Vec<Aabb>,
+        pub border: Option<Edges>,
     }
 
     impl BlockView for TestWorld {
         fn solids(&self, area: &Aabb, _: &Shaper, out: &mut Vec<Aabb>) {
             out.extend(self.solids.iter().filter(|b| b.intersects(area)));
+        }
+        fn border(&self) -> Option<Edges> {
+            self.border
         }
         fn block(&self, x: i32, y: i32, z: i32) -> u32 {
             if let Some(&s) = self.blocks.get(&[x, y, z]) {

@@ -8,7 +8,7 @@ use magnetite_block::state::{name, prop};
 use magnetite_data::packets::play::serverbound as sb;
 
 use magnetite_entity::work_hooks::{MoveFail, fail_move};
-use magnetite_entity::{Aabb, BlockView, Shaper, Vec3, collect_boxes_for, move_box_for};
+use magnetite_entity::{Aabb, BlockView, Edges, Shaper, Vec3, collect_boxes_for, move_box_for};
 use magnetite_lattice::TileLease;
 use magnetite_protocol::read_varint;
 use magnetite_world::ChunkPos;
@@ -114,6 +114,10 @@ struct Near<'a, 'l> {
 }
 
 impl BlockView for Near<'_, '_> {
+    fn border(&self) -> Option<Edges> {
+        self.view.border()
+    }
+
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         if self.gone.contains(&[x, y, z]) {
             return 0;
@@ -147,8 +151,10 @@ fn faults(view: &impl BlockView, e: &GameEntity, shape: &Shaper, from: Vec3, to:
     let size = e.size();
     let (old, new) = (size.at(from), size.at(to));
     let inner = old.deflate(EPS);
+    let way = join(inner, new.deflate(EPS));
+    let walled = |b: &Aabb| view.border().is_some_and(|w| w.stops(from.x, from.z, b));
     // Most moves touch nothing at all.
-    if collect_boxes_for(view, &join(inner, new.deflate(EPS)), shape).is_empty() {
+    if !walled(&way) && collect_boxes_for(view, &way, shape).is_empty() {
         return Faults::default();
     }
     let step = e
@@ -161,7 +167,7 @@ fn faults(view: &impl BlockView, e: &GameEntity, shape: &Shaper, from: Vec3, to:
     pre.bottom = old.min.y;
     Faults {
         wrong: miss.x * miss.x + miss.z * miss.z > MISS,
-        free: collect_boxes_for(view, &inner, shape).is_empty(),
+        free: !walled(&inner) && collect_boxes_for(view, &inner, shape).is_empty(),
         clipped: collect_boxes_for(view, &new.deflate(EPS), &pre)
             .iter()
             .any(|b| !b.intersects(&inner)),

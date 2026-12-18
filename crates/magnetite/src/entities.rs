@@ -334,6 +334,10 @@ impl BlockView for LeaseView<'_, '_> {
         self.each_near(area, add);
     }
 
+    fn border(&self) -> Option<magnetite_entity::Edges> {
+        self.world.edges()
+    }
+
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         match self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)) {
             Ok(Some(c)) => c.block((x & 15) as usize, y, (z & 15) as usize),
@@ -1112,10 +1116,6 @@ impl Level for LeaseView<'_, '_> {
         self.rng
     }
 
-    fn within_border(&self, x: i32, z: i32) -> bool {
-        !self.world.outside_border([x, 0, z])
-    }
-
     fn has_chunk_at(&self, x: i32, z: i32) -> bool {
         // Only a chunk the lease knows to be missing counts as gone.
         !matches!(self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)), Ok(None))
@@ -1450,6 +1450,9 @@ pub(crate) fn attack_target(
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
     let body = shared.dragons.part(target).unwrap_or_else(|| s.bbox());
     let in_reach = body.distance_sqr(eye) < PLAYER_ATTACK_RANGE * PLAYER_ATTACK_RANGE;
+    if shared.world.beyond_border(s.pos()) {
+        return;
+    }
     if !in_reach || !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
         return;
     }

@@ -62,7 +62,7 @@ fn look_through(ctx: &PlayerCtx<'_, '_, '_>, target: i32) {
     let Some(kind) = magnetite_data::entities::by_id(s.kind) else {
         return;
     };
-    if !s.alive || !pickable(kind.name) {
+    if !s.alive || !pickable(kind.name) || ctx.shared.world.beyond_border(s.pos()) {
         return;
     }
     let eye = ctx.player.pos + Vec3::new(0.0, ctx.player.eye_height(), 0.0);

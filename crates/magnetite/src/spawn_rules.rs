@@ -4,7 +4,7 @@ use super::{Count, biome_tagged, block_tagged};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::standing::dangerous;
-use magnetite_entity::{Aabb, Rng, Vec3, mth};
+use magnetite_entity::{Aabb, Edges, Rng, Vec3, mth};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -288,13 +288,8 @@ fn water_block(state: u32) -> bool {
 
 /// True when a block lies inside the world border.
 pub(crate) fn in_border(f: &Facts, p: [i32; 3]) -> bool {
-    let (c, size) = f.border;
-    if size <= 0.0 {
-        return true;
-    }
-    let half = size / 2.0;
-    let (x, z) = (f64::from(p[0]), f64::from(p[2]));
-    x >= c[0] - half && x < c[0] + half && z >= c[1] - half && z < c[1] + half
+    let (center, size) = f.border;
+    Edges::around(center, size).is_none_or(|e| e.holds_block(p[0], p[2]))
 }
 
 /// True when a type may stand at a block.

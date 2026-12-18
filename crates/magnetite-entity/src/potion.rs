@@ -592,7 +592,9 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
         let grace = !self.thing().is_some_and(|t| t.left_owner());
         let forced = self.thing_mut().and_then(|t| t.api.forced_hit.take());
-        let block = self.clip(view, self.pos, to).filter(|_| forced.is_none());
+        let stop = self.flight_stop(view, self.pos, to);
+        let stop = stop.filter(|_| forced.is_none());
+        let end = stop.map_or(to, |s| s.at);
         let mut near = Vec::new();
         let area = Aabb::new(
             Vec3::new(
@@ -621,7 +623,7 @@ impl<P> Entity<P> {
                 continue;
             }
             let b = n.bbox().inflate(margin, margin, margin);
-            if let Some(t) = clip_entering(self.pos, to, &b)
+            if let Some(t) = clip_entering(self.pos, end, &b)
                 && best.as_ref().is_none_or(|(bt, _)| t < *bt)
             {
                 best = Some((t, n));
@@ -630,13 +632,13 @@ impl<P> Entity<P> {
         if let Some(n) = forced {
             best = Some((0.0, n));
         }
-        let hit = match (block, best) {
-            (Some(bt), Some((et, n))) if et <= bt => Some((et, Some(n))),
-            (Some(bt), _) => Some((bt, None)),
-            (None, Some((et, n))) => Some((et, Some(n))),
+        let from = self.pos;
+        let hit = match (best, stop) {
+            (Some((t, n)), _) => Some((from + (end - from) * t, Some(n))),
+            (None, Some(s)) => Some((s.at, None)),
             _ => None,
         };
-        let Some((t, entity)) = hit else {
+        let Some((at, entity)) = hit else {
             self.pos = to;
             let h = self.vel.horizontal_distance_sqr().sqrt();
             self.yaw = self.yaw
@@ -650,22 +652,20 @@ impl<P> Entity<P> {
             self.base_fluids(view);
             return;
         };
-        let from = self.pos;
+        let struck = || stop.and_then(|s| s.block(view, from, to));
         let cancelled = match &entity {
             Some(n) => crate::projectile_hooks::hit(self, Some(n.id), || None),
-            None => crate::projectile_hooks::hit(self, None, || {
-                crate::projectile_hooks::block_hit(view, from, to)
-            }),
+            None => crate::projectile_hooks::hit(self, None, struck),
         };
         if cancelled {
             // A cancelled hit stops the move at the spot and the potion flies on.
-            self.pos = from + (to - from) * t;
+            self.pos = at;
             self.base_fluids(view);
             return;
         }
         // The splash events name the block a potion broke on.
         let block = if entity.is_none() && crate::projectile_hooks::splash_listening() {
-            crate::projectile_hooks::block_hit(view, from, to)
+            struck()
         } else {
             None
         };
@@ -673,10 +673,9 @@ impl<P> Entity<P> {
             self.redirect_hit(n, fx);
         }
         let entity = entity.map(|n| (n.id, n.pos));
-        let at = self.pos + (to - self.pos) * t;
-        match entity {
-            Some(_) => self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx),
-            None => self.strike_block(view, at, to - from, fx),
+        match (entity, stop) {
+            (None, Some(s)) => self.strike_block(view, &s, to - from, fx),
+            _ => self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx),
         }
         // A lingering cloud forms where an entity stood.
         let pos = match (entity, data.lingering) {

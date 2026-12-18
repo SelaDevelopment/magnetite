@@ -11,6 +11,7 @@ use magnetite_api::tick::Phase;
 use magnetite_block::Level;
 use magnetite_chunkgen::ChunkGen;
 use magnetite_data::blocks;
+use magnetite_entity::{Edges, Vec3, mth};
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{
@@ -722,6 +723,7 @@ impl Game {
 
     /// Closest portal block to a position inside a square.
     fn find_portal(&mut self, near: [i32; 3], radius: i32) -> Option<[i32; 3]> {
+        let edges = self.world_info().edges();
         loop {
             let (x0, x1) = ((near[0] - radius) >> 4, (near[0] + radius) >> 4);
             let (z0, z1) = ((near[2] - radius) >> 4, (near[2] + radius) >> 4);
@@ -732,7 +734,10 @@ impl Game {
                         continue;
                     };
                     for &p in list {
-                        if (p[0] - near[0]).abs() > radius || (p[2] - near[2]).abs() > radius {
+                        if (p[0] - near[0]).abs() > radius
+                            || (p[2] - near[2]).abs() > radius
+                            || edges.is_some_and(|b| !b.holds_block(p[0], p[2]))
+                        {
                             continue;
                         }
                         let d: i64 = (0..3).map(|i| ((p[i] - near[i]) as i64).pow(2)).sum();
@@ -814,12 +819,17 @@ impl Game {
         let (min_y, max_y) = y_range(self.dims.active);
         let max_placeable = max_y.min(min_y + logical_height(self.dims.active) - 1);
         self.load_square([origin[0], origin[2]], room + 1);
+        let edges = self.world_info().edges();
         let mut full: Option<([i32; 3], f64)> = None;
         let mut partial: Option<([i32; 3], f64)> = None;
         let dist =
             |p: [i32; 3]| -> f64 { (0..3).map(|i| ((p[i] - origin[i]) as f64).powi(2)).sum() };
         for off in spiral(room) {
             let (x, z) = (origin[0] + off[0], origin[2] + off[1]);
+            let inside = |b: Edges| b.holds_block(x, z) && b.holds_block(x + dir[0], z + dir[1]);
+            if !edges.is_none_or(inside) {
+                continue;
+            }
             let height = max_placeable.min(self.motion_blocking_y(x, z));
             let mut y = height;
             while y >= min_y {
@@ -859,11 +869,12 @@ impl Game {
                 if max_start < min_start {
                     return None;
                 }
-                let p = [
-                    origin[0] - dir[0],
-                    origin[1].clamp(min_start, max_start),
-                    origin[2] - dir[1],
-                ];
+                let p = Vec3::new(
+                    f64::from(origin[0] - dir[0]),
+                    f64::from(origin[1].clamp(min_start, max_start)),
+                    f64::from(origin[2] - dir[1]),
+                );
+                let p = edges.map_or(p, |b| b.clamp(p)).to_array().map(mth::floor);
                 let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
                 for b in -1..2 {
                     for w in 0..2 {

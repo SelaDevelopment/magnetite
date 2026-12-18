@@ -367,6 +367,9 @@ impl<P> Entity<P> {
     }
 
     fn set_disturbance(&mut self, level: &impl Level, pos: [i32; 3]) {
+        if !level.within_border(pos[0], pos[2]) {
+            return;
+        }
         let angry = self.angry_at(level).is_some();
         self.warden_disturb(pos, angry);
     }
@@ -415,11 +418,14 @@ impl<P> Entity<P> {
     pub(crate) fn warden_hear(&mut self, e: &Emission, time: i64, view: &impl BlockView) -> bool {
         self.warden_init();
         let dest = self.listener_pos();
+        let [x, _, z] = containing(e.pos);
+        let inside = view.border().is_none_or(|b| b.holds_block(x, z));
         let no_ai = self.m().x.no_ai;
         let dying = self.m().is_dead_or_dying();
         let hidden = self.warden_hidden();
         let b = self.warden_brain();
-        let able = b.vibration_cooldown <= 0
+        let able = inside
+            && b.vibration_cooldown <= 0
             && !(no_ai || dying || hidden)
             && !e.source.is_some_and(|s| s.living && !s.targetable);
         let mut v = std::mem::take(&mut self.m().x.vibrations).unwrap_or_default();

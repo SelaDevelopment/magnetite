@@ -474,6 +474,7 @@ impl<P> Entity<P> {
         if b.walk.is_none()
             && let Some((id, pos)) = b.wanted_item
             && pos.distance_sqr(self.pos) < 16.0
+            && level.within_border(pos.x.floor() as i32, pos.z.floor() as i32)
         {
             b.look = Some(Track::Mob(id));
             b.set_walk(Track::Mob(id), SPEED, 0);

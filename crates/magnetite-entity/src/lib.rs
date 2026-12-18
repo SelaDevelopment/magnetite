@@ -12,6 +12,7 @@ pub mod dealers;
 pub mod dispense;
 mod display;
 pub mod drop_rules;
+mod edge;
 mod effect_fx;
 pub mod enchant_fx;
 mod entity;
@@ -87,6 +88,7 @@ pub use bobber::{Angler, BobberData, BobberState, FishingApi, Hooked, Reel, new_
 pub use cart::{CartApi, CartData, CartKind, new_minecart};
 pub use damage_source::{HitNote, hit_cause};
 pub use display::decompose as display_decompose;
+pub use edge::Edges;
 pub use effect_fx::{
     added_sound, effect_color, effect_modifier_id, effect_modifiers, effect_particle,
     effect_particles, mix_effects,

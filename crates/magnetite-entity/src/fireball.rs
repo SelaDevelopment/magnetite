@@ -1,6 +1,7 @@
 // Fireballs, small fireballs, dragon fireballs and wither skulls.
 
 use crate::Gone;
+use crate::edge::Stop;
 use crate::entity::{
     DamageSource, Effect, Entity, Explosion, ExplosionInteraction, GameOp, Level, NearEntity,
 };
@@ -186,7 +187,7 @@ impl<P> Entity<P> {
         let hit = self.find_hit(level, to, grace);
         self.point_along_velocity();
         self.pos = match &hit {
-            Some(Hit::Block(t) | Hit::Entity(t, _)) => from + (to - from) * *t,
+            Some(Hit::Block(Stop { at, .. }) | Hit::Entity(at, _)) => *at,
             None => to,
         };
         self.base_fluids(level);
@@ -196,9 +197,9 @@ impl<P> Entity<P> {
         // A cancelled hit leaves the fireball at the spot.
         let cancelled = match &hit {
             Hit::Entity(_, n) => crate::projectile_hooks::hit(self, Some(n.id), || None),
-            Hit::Block(_) => crate::projectile_hooks::hit(self, None, || {
-                crate::projectile_hooks::block_hit(level, from, to)
-            }),
+            Hit::Block(stop) => {
+                crate::projectile_hooks::hit(self, None, || stop.block(level, from, to))
+            }
         };
         if cancelled {
             return;
@@ -234,21 +235,13 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
         let small = !k.skull && k.power == 0.0;
         match &hit {
-            Hit::Block(_) => {
+            Hit::Block(stop) => {
                 // The block hears the hit first.
-                let dir = path.1 - path.0;
-                fx.push(Effect::BlockHit {
-                    hit: self.pos,
-                    dir: dir.normalize(),
-                    speed: dir.length(),
-                    kind: self.kind.name,
-                    owner,
-                    projectile: self.id,
-                });
+                self.jolt_block(stop, path.1 - path.0, fx);
                 if small {
-                    self.kindle(level, path, owner, fx);
+                    self.kindle(level, (stop, path), owner, fx);
                 }
-                self.land_event(level, self.pos, self.vel, fx);
+                self.land_on(level, stop, self.vel, fx);
             }
             Hit::Entity(_, n) => {
                 self.redirect_hit(n, fx);
@@ -332,7 +325,7 @@ impl<P> Entity<P> {
     fn kindle(
         &self,
         level: &impl Level,
-        path: (Vec3, Vec3),
+        (stop, path): (&Stop, (Vec3, Vec3)),
         owner: Option<i32>,
         fx: &mut Vec<Effect>,
     ) {
@@ -342,9 +335,8 @@ impl<P> Entity<P> {
         if mob_owner && !level.mob_griefing() {
             return;
         }
-        let Some((_, normal, cell)) =
-            crate::missile::clip_face(level, path.0, path.1, &self.shaper())
-        else {
+        let face = || crate::missile::clip_face(level, path.0, path.1, &self.shaper());
+        let Some((cell, normal)) = stop.border.or_else(|| face().map(|f| (f.2, f.1))) else {
             return;
         };
         let pos = [

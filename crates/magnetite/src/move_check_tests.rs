@@ -224,3 +224,15 @@ fn block_packets_name_their_block() {
     assert_eq!(block_step(sb::PLAYER_ACTION, &body), None);
     assert_eq!(block_step(sb::USE_ITEM_ON, &body[..4]), None);
 }
+
+#[test]
+fn the_world_border_is_a_wall() {
+    let (mut s, id, at) = ready("move-border");
+    s.game
+        .run_console_capture(&format!("worldborder center {} {}", at[0], at[2]));
+    s.game.run_console_capture("worldborder set 5");
+    assert!(check(&mut s, id, &[east(at, 2.1)]).0);
+    let (ok, why) = check(&mut s, id, &[east(at, 3.0)]);
+    assert!(!ok);
+    assert_eq!(why, ["MOVED_WRONGLY", "CLIPPED_INTO_BLOCK"]);
+}

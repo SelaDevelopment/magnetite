@@ -759,12 +759,9 @@ pub(crate) fn spawn_tile(
 
 // A chunk lies whole inside the world border.
 fn in_border(w: &WorldInfo, c: ChunkPos) -> bool {
-    let (half, at) = (w.border_size / 2.0, w.border_center);
-    let inside = |v: i32, at: f64| {
-        let (min, max) = (f64::from(v * 16), f64::from(v * 16 + 15));
-        min >= at - half && max < at + half
-    };
-    inside(c.x, at[0]) && inside(c.z, at[1])
+    let (x, z) = (c.x * 16, c.z * 16);
+    w.edges()
+        .is_none_or(|e| e.holds_block(x, z) && e.holds_block(x + 15, z + 15))
 }
 
 // The spawn list at a spot.
