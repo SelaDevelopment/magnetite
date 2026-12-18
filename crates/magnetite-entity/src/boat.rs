@@ -398,7 +398,7 @@ impl<P> Entity<P> {
         data: &mut BoatData,
         fx: &mut Vec<Effect>,
     ) {
-        self.old_pos = self.pos;
+        self.start_way();
         data.old_status = data.status;
         data.status = self.boat_status(view, data);
         if matches!(

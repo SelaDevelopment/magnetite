@@ -117,6 +117,14 @@ fn a_refused_cow_stays_and_nothing_is_built() {
 }
 
 #[test]
+fn a_cow_kept_out_of_the_portal_block_never_enters() {
+    let mut w = world("portal-inside");
+    fake::answer(ids::INSIDE_BLOCK, vec![CANCELLED]);
+    assert!(w.step_in("minecraft:end_portal").is_empty());
+    assert_eq!(w.place().0, OVERWORLD);
+}
+
+#[test]
 fn plugins_choose_where_a_portal_leads_and_how_fast_one_leaves_it() {
     let mut w = world("portal-moved");
     let to = [

@@ -463,7 +463,9 @@ fn frozen(e: &mut GameEntity) -> i32 {
 
 fn chill(e: &mut GameEntity, view: &Snow, from: u64, ticks: u64) -> Vec<Effect> {
     let mut fx = Vec::new();
+    let snowed = view.block(0, e.pos.y.floor() as i32, 0) != 0;
     for t in from..from + ticks {
+        crate::survival::state(e).expect("state").snowed = snowed;
         crate::survival::hazards::environment(e, view, t, false, &mut fx);
     }
     fx

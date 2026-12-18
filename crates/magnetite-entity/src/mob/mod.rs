@@ -807,7 +807,7 @@ impl<P> Entity<P> {
         }
         self.make_room(level);
         self.shed_darts();
-        self.old_pos = self.pos;
+        self.start_way();
         self.sync_gear();
         self.tell_equipment();
         self.sound_out_equipment(fx);

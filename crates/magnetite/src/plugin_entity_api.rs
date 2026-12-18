@@ -794,7 +794,7 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
 }
 
 // Vanilla isInvulnerableToBase for a damage type.
-fn invulnerable_to(e: &GameEntity, kind: &str, creative: bool) -> bool {
+pub(crate) fn invulnerable_to(e: &GameEntity, kind: &str, creative: bool) -> bool {
     let mut src = magnetite_entity::DamageSource::plain(kind);
     if src.kind < 0 {
         return false;

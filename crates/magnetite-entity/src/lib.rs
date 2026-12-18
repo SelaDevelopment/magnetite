@@ -28,6 +28,7 @@ pub mod gameevent;
 mod gone;
 mod hanging;
 mod hit;
+mod honey;
 mod item;
 mod item_components;
 pub mod item_fn;
@@ -73,6 +74,7 @@ mod thing;
 pub mod vehicle_events;
 pub mod void_damage;
 mod walls;
+mod way;
 mod wear;
 pub mod work_hooks;
 
@@ -117,6 +119,7 @@ pub use hanging::{
     FrameData, PaintingData, STEPS, frame_box, hangs_on, new_frame, new_knot, new_painting,
     painting_box, pick_painting,
 };
+pub use honey::hangs_at;
 pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
 pub use item_info::Json;
 pub use item_nbt::{
@@ -163,6 +166,7 @@ pub use thing::{
     Pickup, Thing, ThingApi, ThingKind, Throwable, aim_shot, new_fireball, new_static, new_tnt,
     set_thrown_item, shoot_arrow, shot_velocity, throw_item, thrown_item,
 };
+pub use way::{Leg, Way};
 pub use wear::same_item;
 
 use std::cell::UnsafeCell;

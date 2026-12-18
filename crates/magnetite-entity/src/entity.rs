@@ -1563,6 +1563,8 @@ pub struct Entity<P> {
     pub pos: Vec3,
     /// Position at the start of the tick.
     pub old_pos: Vec3,
+    /// How far the last move of this tick wanted to go. Zero for a flight in a line.
+    pub wish: Vec3,
     /// Velocity in blocks per tick.
     pub vel: Vec3,
     /// Yaw in degrees.
@@ -1712,6 +1714,7 @@ fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Resu
         uuid: e.uuid,
         pos: e.pos,
         old_pos: e.old_pos,
+        wish: e.wish,
         vel: e.vel,
         yaw: e.yaw,
         pitch: e.pitch,
@@ -1772,6 +1775,7 @@ impl<P> Entity<P> {
             uuid: Uuid::new_v4(),
             pos,
             old_pos: pos,
+            wish: Vec3::ZERO,
             vel: Vec3::ZERO,
             yaw: 0.0,
             pitch: 0.0,
@@ -2056,6 +2060,7 @@ impl<P> Entity<P> {
         let len = movement.length_sqr();
         if len > 1.0e-7 || delta.length_sqr() - len < 1.0e-7 {
             self.pos = self.pos + movement;
+            self.wish = delta;
         }
         let x_col = !mth::equal(delta.x, movement.x);
         let z_col = !mth::equal(delta.z, movement.z);
@@ -2075,6 +2080,9 @@ impl<P> Entity<P> {
         let mut landed = 0.0;
         if !self.in_water && movement.y < 0.0 {
             self.fall_distance -= movement.y as f32 as f64;
+        }
+        if self.in_lava {
+            self.fall_distance *= 0.5;
         }
         if self.on_ground {
             landed = self.fall_distance;

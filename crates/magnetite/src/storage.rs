@@ -1230,7 +1230,7 @@ pub(crate) fn saved_previous_mode(tag: &Compound) -> i32 {
 /// Puts a joining player where a plugin wants it.
 pub(crate) fn put_player(e: &mut GameEntity, place: magnetite_net::configure::Place) {
     e.pos = Vec3::from_array(place.pos);
-    e.old_pos = e.pos;
+    e.start_way();
     e.chunk = e.chunk_of_pos();
     [e.yaw, e.pitch] = place.turn;
     e.head_yaw = e.yaw;
@@ -1241,7 +1241,7 @@ pub(crate) fn put_player(e: &mut GameEntity, place: magnetite_net::configure::Pl
 pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
     if let Some([x, y, z]) = read3(tag, "Pos") {
         e.pos = Vec3::new(x, y, z);
-        e.old_pos = e.pos;
+        e.start_way();
         e.chunk = e.chunk_of_pos();
     }
     if let Some([x, y, z]) = read3(tag, "Motion") {

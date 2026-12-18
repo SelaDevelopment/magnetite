@@ -111,7 +111,7 @@ impl<P> Entity<P> {
         fx: &mut Vec<Effect>,
     ) {
         self.base_fluids(view);
-        self.old_pos = self.pos;
+        self.start_way();
         let (owner, by_player) = self
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));

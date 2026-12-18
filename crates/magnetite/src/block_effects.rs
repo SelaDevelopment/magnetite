@@ -1,10 +1,17 @@
 // Blocks reacting to entities that touch, stand on or land on them.
 
+use crate::blocks::touched;
 use crate::game::Game;
+use crate::survival::{ActiveEffect, add_effect, hazards};
 use magnetite_block::ticking::effects::{self, Action, Touch};
 use magnetite_block::{EntityRef, Pos};
-use magnetite_entity::{Body, DamageSource, Vec3};
+use magnetite_entity::entity_events::EffectCause;
+use magnetite_entity::{Body, DamageSource, Effect, EffectSpec, Vec3};
+use magnetite_protocol::Packet;
+use magnetite_protocol::packets::play::LevelParticles;
+use magnetite_protocol::types::{Particle, ParticleOptions};
 use parking_lot::Mutex;
+use std::sync::Arc;
 
 // Last horizontal position and the fall distance seen last tick.
 static MEMORY: Mutex<Vec<(i32, [f64; 2])>> = Mutex::new(Vec::new());
@@ -87,7 +94,7 @@ impl Game {
         // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
-            if e.dim != active || !e.feels_blocks() {
+            if e.dim != active || !e.feels_blocks() || crate::survival::is_spectator(e) {
                 return None;
             }
             let s = world.entities().published(id)?.read();
@@ -121,31 +128,17 @@ impl Game {
                 spectator: false,
                 ignores_triggers: false,
             };
-            let hw = f64::from(s.size.width) / 2.0 - 1.0e-5;
-            let (x0, x1) = ((s.x - hw).floor() as i32, (s.x + hw).floor() as i32);
-            let (z0, z1) = ((s.z - hw).floor() as i32, (s.z + hw).floor() as i32);
-            let top = s.y + f64::from(s.size.height) - 1.0e-5;
-            let (y0, y1) = ((s.y + 1.0e-5).floor() as i32, top.floor() as i32);
-            let (low, high) = ([s.x - hw, s.y, s.z - hw], [s.x + hw, top, s.z + hw]);
-            for x in x0..=x1 {
-                for y in y0..=y1 {
-                    for z in z0..=z1 {
-                        let st = world.state([x, y, z]);
-                        if effects::is_touch_block(st) && effects::reaches(st, [x, y, z], low, high)
-                        {
-                            f.touches.push(Contact {
-                                pos: [x, y, z],
-                                state: st,
-                                entity: me(),
-                                vel: [s.vx, s.vy, s.vz],
-                                moved,
-                                careful,
-                                burning: burning(e),
-                                player: e.player().map(|_| e.uuid),
-                            });
-                        }
-                    }
-                }
+            for (pos, state) in touched(e, now, |p| world.state(p), effects::is_touch_block) {
+                f.touches.push(Contact {
+                    pos,
+                    state,
+                    entity: me(),
+                    vel: [s.vx, s.vy, s.vz],
+                    moved,
+                    careful,
+                    burning: burning(e),
+                    player: e.player().map(|_| e.uuid),
+                });
             }
             if s.on_ground {
                 let below = [
@@ -204,11 +197,10 @@ impl Game {
         for f in found {
             memory.push(f.memory);
             for c in f.touches {
-                let may = c.burning
-                    && match c.player {
-                        Some(u) => !self.spawn_protected(u, c.pos),
-                        None => griefing,
-                    };
+                let may = match c.player {
+                    Some(u) => c.burning && !self.spawn_protected(u, c.pos),
+                    None => griefing,
+                };
                 touches.push((c, may));
             }
             steps.extend(f.step);
@@ -239,6 +231,7 @@ impl Game {
                     moved: c.moved,
                     burning: c.burning,
                     may_change: *may_change,
+                    player: c.player.is_some(),
                     careful: c.careful,
                 };
                 effects::touch(level, c.state, c.pos, &t, &mut out);
@@ -250,6 +243,7 @@ impl Game {
                     moved: c.moved,
                     burning: false,
                     may_change: false,
+                    player: c.player.is_some(),
                     careful: c.careful,
                 };
                 effects::step_on(c.state, c.pos, &t, &mut out);
@@ -303,10 +297,13 @@ impl Game {
                             let by = magnetite_entity::entity_events::Burner::Block(pos);
                             e.combust_mob(ticks, by);
                         }
-                    } else if let Some(e) = self.entities.get_mut(id) {
+                    } else if let Some(e) = self.entities.get_mut(id).filter(|e| e.is_player()) {
                         if kettle {
-                            crate::survival::hazards::touch_lava(e, pos);
+                            hazards::touch_lava(e, pos);
+                        } else if !lava {
+                            hazards::touch_fire(e, pos);
                         }
+                    } else if let Some(e) = self.entities.get_mut(id) {
                         let by = magnetite_entity::entity_events::Burner::Block(pos);
                         e.combust_thing(ticks, by, lava);
                     }
@@ -324,14 +321,115 @@ impl Game {
                         e.fall_distance = 0.0;
                     }
                 }
+                Action::Give {
+                    id,
+                    effect,
+                    ticks,
+                    why,
+                } => self.give_by_block(id, effect, ticks, why),
+                Action::Slide { id, pos } => self.slide(id, pos),
+                Action::Chill { id } => {
+                    let player = self.entities.get_mut(id).and_then(|e| e.player_mut());
+                    if let Some(p) = player {
+                        p.survival.snowed = true;
+                    }
+                }
+                Action::Flake { id, y } => self.snowflake(id, y),
             }
         }
+    }
+
+    // A block gives an effect to what touches it.
+    fn give_by_block(&mut self, id: i32, effect: &str, ticks: i32, why: &'static str) {
+        let now = self.tick;
+        let wither = effect == "wither";
+        if crate::survival::rules::difficulty() == 0 {
+            return;
+        }
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let spared = wither && crate::plugin_entity_api::invulnerable_to(e, "wither", false);
+        if spared || !wither && e.has_mob_effect(effect) {
+            return;
+        }
+        let why = EffectCause::of(why);
+        let mut fx = Vec::new();
+        if e.is_player() {
+            if let Some(new) = ActiveEffect::named(effect, 0, ticks) {
+                add_effect(e, new, why, now, &mut fx);
+            }
+        } else if let Some(new) = EffectSpec::named(effect, 0, ticks) {
+            e.add_mob_effect_by(new, why);
+        }
+        self.apply_effects(fx);
+    }
+
+    // An entity slides down a honey block.
+    fn slide(&mut self, id: i32, pos: Pos) {
+        let mut fx = Vec::new();
+        let second = self.tick.is_multiple_of(20);
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let slides = if e.is_player() {
+            hazards::slide(e, pos, second, &mut fx)
+        } else {
+            e.slide_down(pos)
+        };
+        if slides && !e.is_player() {
+            e.slide_effects(&mut fx);
+        }
+        self.apply_effects(fx);
+    }
+
+    // Snow flies up where an entity wades through it.
+    fn snowflake(&mut self, id: i32, y: f64) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let mut side = || (e.rng.next_float() * 2.0 - 1.0) * 0.083_333_336;
+        let (x_max_speed, z_max_speed) = (side(), side());
+        let pos = Vec3::new(e.pos.x, y, e.pos.z);
+        let Some(kind) = magnetite_data::registries::PARTICLE_TYPE.id("minecraft:snowflake") else {
+            return;
+        };
+        let packet = LevelParticles {
+            particle: Particle {
+                kind: kind as i32,
+                options: ParticleOptions::None,
+            },
+            override_limiter: false,
+            always_show: false,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            x_dist: 0.0,
+            y_dist: 0.0,
+            z_dist: 0.0,
+            x_max_speed,
+            y_max_speed: 0.05,
+            z_max_speed,
+            count: 1,
+            randomization: 1,
+        };
+        self.apply_effects(vec![Effect::Sound {
+            pos,
+            packet: Arc::new(packet.to_bytes()),
+        }]);
     }
 }
 
 #[cfg(test)]
 #[path = "block_effects_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "block_feel_tests.rs"]
+mod feel_tests;
+#[cfg(test)]
+#[path = "way_tests.rs"]
+mod way_tests;
 
 #[cfg(test)]
 #[path = "item_fire_tests.rs"]

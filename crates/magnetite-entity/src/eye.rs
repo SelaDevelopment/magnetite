@@ -104,7 +104,7 @@ impl<P> Entity<P> {
     /// One tick of an eye of ender.
     pub(crate) fn tick_eye(&mut self, level: &impl Level, d: &mut EyeData, fx: &mut Vec<Effect>) {
         self.base_fluids(level);
-        self.old_pos = self.pos;
+        self.start_way();
         let next = self.pos + self.vel;
         if let Some(t) = d.target {
             self.vel = steer(self.vel, next, t);

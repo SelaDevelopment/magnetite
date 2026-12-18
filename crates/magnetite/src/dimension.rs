@@ -212,39 +212,28 @@ fn ids() -> &'static BlockIds {
     })
 }
 
-// Finds the portal block an entity touches.
-fn touching_portal(e: &GameEntity, bs: impl Fn([i32; 3]) -> u32) -> Option<(PortalKind, [i32; 3])> {
-    let size = e.size();
-    let (hw, h) = (f64::from(size.width) / 2.0 - 1.0e-5, f64::from(size.height));
-    let (x0, x1) = ((e.pos.x - hw).floor() as i32, (e.pos.x + hw).floor() as i32);
-    let (z0, z1) = ((e.pos.z - hw).floor() as i32, (e.pos.z + hw).floor() as i32);
-    let (y0, y1) = (
-        (e.pos.y + 1.0e-5).floor() as i32,
-        (e.pos.y + h - 1.0e-5).floor() as i32,
-    );
-    let end = ids().end_portal;
-    for x in x0..=x1 {
-        for y in y0..=y1 {
-            for z in z0..=z1 {
-                let st = bs([x, y, z]);
-                if st == 0 {
-                    continue;
-                }
-                let id = magnetite_block::state::block_id(st);
-                if id == ids().nether_portal {
-                    return Some((PortalKind::Nether, [x, y, z]));
-                }
-                if id == ids().end_gateway {
-                    return Some((PortalKind::Gateway, [x, y, z]));
-                }
-                // The end portal shape is three quarters of a block high.
-                if id == end && e.pos.y < y as f64 + 0.75 {
-                    return Some((PortalKind::End, [x, y, z]));
-                }
-            }
-        }
+// Finds the portal blocks an entity touches.
+fn touched_portals(
+    e: &GameEntity,
+    tick: u64,
+    bs: impl Fn([i32; 3]) -> u32,
+) -> Vec<(PortalKind, [i32; 3])> {
+    crate::blocks::touched(e, tick, bs, |st| portal_kind(st).is_some())
+        .into_iter()
+        .filter_map(|(at, st)| Some((portal_kind(st)?, at)))
+        .collect()
+}
+
+/// The kind of portal a block is.
+pub(crate) fn portal_kind(st: u32) -> Option<PortalKind> {
+    let id = magnetite_block::state::block_id(st);
+    if id == ids().nether_portal {
+        Some(PortalKind::Nether)
+    } else if id == ids().end_gateway {
+        Some(PortalKind::Gateway)
+    } else {
+        (id == ids().end_portal).then_some(PortalKind::End)
     }
-    None
 }
 
 // False for entities no portal takes.
@@ -252,6 +241,7 @@ fn uses_portals(e: &GameEntity) -> bool {
     match e.kind.name {
         "minecraft:wither" => e.plugin_state().is_some_and(|p| p.portals),
         "minecraft:ender_dragon" | "minecraft:fishing_bobber" => false,
+        "minecraft:creaking" => e.creaking_home().is_none(),
         _ => e.player().is_none_or(|p| p.survival.sleeping.is_none()),
     }
 }
@@ -1179,6 +1169,7 @@ impl Game {
     /// Runs portal contact.
     pub(crate) fn portal_tick(&mut self) {
         let dim = self.dims.active;
+        let now = self.tick;
         let mut go: Vec<(i32, PortalKind, [i32; 3])> = Vec::new();
         let mut procs = std::mem::take(&mut self.dims.procs);
         let ids = self.entities.ids();
@@ -1189,21 +1180,44 @@ impl Game {
             if e.dim != dim || e.removed {
                 return None;
             }
-            let touch = if e.is_alive() && e.vehicle.is_none() && uses_portals(e) {
-                touching_portal(e, |p| world.state(p))
+            let feels = e.is_alive() && e.feels_blocks() && !crate::survival::is_spectator(e);
+            let touched = if feels {
+                touched_portals(e, now, |p| world.state(p))
             } else {
-                None
+                Vec::new()
             };
-            Some((id, touch))
+            Some((id, touched))
         });
-        for (id, touch) in touches {
+        let rule = magnetite_command::rules::id::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY;
+        let quick = self.world.cmd.rules.int(rule) == 0;
+        for (id, touched) in &touches {
+            // A player falls anew behind a portal that takes it at once.
+            if touched.iter().any(|t| t.0 != PortalKind::Nether || quick)
+                && let Some(e) = self.entities.get_mut(*id)
+                && e.is_player()
+            {
+                e.fall_distance = 0.0;
+            }
+        }
+        for (id, touched) in touches {
             let Some(e) = self.ent(id) else {
                 continue;
             };
             let player = e.is_player();
             let waiting = procs.get(&id).is_some_and(|p| p.cooldown > 0 || p.time > 0);
-            if touch.is_none() && !waiting {
+            if touched.is_empty() && !waiting {
                 continue;
+            }
+            let mut touch = None;
+            for (kind, at) in touched {
+                let free = !portal_hooks::inside(e, at);
+                if free
+                    && e.vehicle.is_none()
+                    && uses_portals(e)
+                    && !portal_hooks::enter(e, kind.code(), at)
+                {
+                    touch = touch.or(Some((kind, at)));
+                }
             }
             let delay = if player { 10 } else { 300 };
             let won = e.player().is_some_and(|p| p.travel.won_game);
@@ -1219,7 +1233,6 @@ impl Game {
             }
             if let Some((kind, at)) = touch
                 && !won
-                && !portal_hooks::enter(e, kind.code(), at)
             {
                 if p.cooldown > 0 {
                     p.cooldown = delay;
@@ -1425,8 +1438,11 @@ impl Game {
             e.pos.x += dx;
             e.pos.y += dy;
             e.pos.z += dz;
-            e.old_pos = e.pos;
-            e.fall_distance = 0.0;
+            let to = e.pos;
+            e.start_way();
+            if let Some(st) = crate::survival::state(e) {
+                st.put_at(to);
+            }
             if g == id {
                 e.yaw += a.yaw;
                 e.head_yaw = e.yaw;

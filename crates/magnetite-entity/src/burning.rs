@@ -149,7 +149,7 @@ impl<P> Entity<P> {
 
     /// True when the blocks around this entity act on it.
     pub fn feels_blocks(&self) -> bool {
-        !STILL.contains(&self.kind.name)
+        !STILL.contains(&self.kind.name) && !self.passes_blocks()
     }
 }
 

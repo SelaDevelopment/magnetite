@@ -539,6 +539,7 @@ impl Game {
         let by = Vec3::from_array(pos) - e.pos;
         let mut riders = e.passengers.clone();
         e.pos = Vec3::from_array(pos);
+        e.start_way();
         if let Some([yaw, pitch]) = rot {
             e.yaw = yaw;
             e.pitch = pitch;
@@ -558,6 +559,7 @@ impl Game {
                 continue;
             };
             e.pos = e.pos + by;
+            e.start_way();
             riders.extend(e.passengers.iter().copied());
             let state = e.pub_state();
             self.rehome(rider);

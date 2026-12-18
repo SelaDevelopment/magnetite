@@ -215,6 +215,7 @@ fn teleport_to(ctx: &mut PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
     }
     let (yaw, pitch) = (ctx.player.yaw, ctx.player.pitch);
     ctx.player.pos = to;
+    ctx.player.start_way();
     ctx.player.fall_distance = 0.0;
     ctx.player.needs_sync = true;
     let Some(p) = ctx.player.player_mut() else {
@@ -235,7 +236,7 @@ fn teleport_to(ctx: &mut PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
         relative: 0,
     });
     if let Some(st) = state(ctx.player) {
-        st.last_pos = Some(to);
+        st.put_at(to);
     }
     true
 }

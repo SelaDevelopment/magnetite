@@ -168,7 +168,7 @@ impl<P> Entity<P> {
         {
             i.pickup_delay -= 1;
         }
-        self.old_pos = self.pos;
+        self.start_way();
         let old_vel = self.vel;
         if self.in_water && self.water_height > 0.1f32 as f64 {
             self.fluid_movement(0.9900000095367432);

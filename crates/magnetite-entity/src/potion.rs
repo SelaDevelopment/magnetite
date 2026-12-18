@@ -556,7 +556,7 @@ impl<P> Entity<P> {
         data: &mut PotionData,
         fx: &mut Vec<Effect>,
     ) {
-        self.old_pos = self.pos;
+        self.start_way();
         if crate::void_damage::below_world(self.dim, self.pos.y) {
             self.remove(Gone::OutOfWorld, fx);
             return;
@@ -679,7 +679,7 @@ impl<P> Entity<P> {
         c: &mut CloudData,
         fx: &mut Vec<Effect>,
     ) {
-        self.old_pos = self.pos;
+        self.start_way();
         let age = self.thing().map_or(0, |t| t.age);
         if c.duration != -1 && age - c.wait_time >= c.duration {
             self.remove(Gone::Despawn, fx);

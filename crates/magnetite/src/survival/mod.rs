@@ -166,6 +166,10 @@ pub(crate) struct PlayerState {
     pub motion: crate::player_events::MotionDue,
     /// Stands in powder snow.
     pub in_powder: bool,
+    /// A block said so since the last tick.
+    pub snowed: bool,
+    /// Change of height in the last tick.
+    pub fell: f64,
 }
 
 impl Default for PlayerState {
@@ -220,11 +224,19 @@ impl Default for PlayerState {
             melee: Default::default(),
             motion: Default::default(),
             in_powder: false,
+            snowed: false,
+            fell: 0.0,
         }
     }
 }
 
 impl PlayerState {
+    /// Notes where a teleport put the player.
+    pub(crate) fn put_at(&mut self, at: Vec3) {
+        self.last_pos = Some(at);
+        self.melee.last_pos = Some(at);
+    }
+
     /// Maximum health from the attributes.
     pub fn max_health(&self) -> f32 {
         self.attrs.value("max_health") as f32
@@ -385,7 +397,8 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         let view = crate::entities::LeaseView::new(ctx.lease, ctx.shared);
         crate::gameevents::equip_events(ctx.player, &mut ctx.out.effects);
         equip::sync(ctx.player);
-        hazards::movement(ctx.player, &view, tick, &mut ctx.out.effects);
+        let quick = ctx.shared.world.rules.is_some_and(|r| r.quick_portals);
+        hazards::movement(ctx.player, &view, tick, quick, &mut ctx.out.effects);
         effects::tick(ctx.player, tick, &mut ctx.out.effects);
         hazards::environment(
             ctx.player,

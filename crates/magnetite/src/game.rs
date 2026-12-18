@@ -103,10 +103,12 @@ pub(crate) fn teleport(e: &mut GameEntity, to: [f64; 3]) {
 /// Moves a player while the client keeps what the relative flags name.
 pub(crate) fn teleport_keeping(e: &mut GameEntity, to: [f64; 3], relative: i32) {
     e.pos = Vec3::from_array(to);
+    e.start_way();
     let (yaw, pitch) = (e.yaw, e.pitch);
     let Some(p) = e.player_mut() else {
         return;
     };
+    p.survival.put_at(Vec3::from_array(to));
     p.next_teleport += 1;
     p.awaiting_teleport = Some(p.next_teleport);
     p.link.send(&PlayerPosition {

@@ -584,7 +584,7 @@ impl<P> Entity<P> {
         data: &mut CartData,
         fx: &mut Vec<Effect>,
     ) {
-        self.old_pos = self.pos;
+        self.start_way();
         let yaw_o = self.yaw;
         if data.hurt_time > 0 {
             data.hurt_time -= 1;

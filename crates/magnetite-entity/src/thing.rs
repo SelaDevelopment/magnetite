@@ -600,7 +600,7 @@ impl<P> Entity<P> {
 
     /// One tick of a projectile or primed tnt.
     pub fn tick_thing(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        self.old_pos = self.pos;
+        self.start_way();
         self.age += 1;
         self.t().age += 1;
         self.tick_burn(level, fx);

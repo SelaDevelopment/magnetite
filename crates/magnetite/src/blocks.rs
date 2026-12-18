@@ -1,13 +1,13 @@
 // Block behaviour on the game world.
 
 use crate::environment::Moment;
-use crate::game::Game;
+use crate::game::{Game, GameEntity};
 use magnetite_block::{BeesOut, Dir, Level, Pos};
 use magnetite_data::blocks::default_state;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::Fresh;
-use magnetite_entity::{Rng, Vec3, new_item, sound_packet};
+use magnetite_entity::{Aabb, Rng, Vec3, Way, new_item, sound_packet};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_light::BlockChange;
 use magnetite_nbt::{Compound, Tag};
@@ -46,6 +46,8 @@ pub(crate) struct BlockRules {
     pub elytra_check: bool,
     /// How many entities may touch before they get hurt.
     pub max_cramming: i32,
+    /// Nether portals take players at once.
+    pub quick_portals: bool,
     /// Angry neutral mobs go for every player.
     pub universal_anger: bool,
     /// Blocks drop items.
@@ -1240,18 +1242,34 @@ fn ignores_triggers(e: &crate::game::GameEntity) -> bool {
     ) || e.is_marker()
 }
 
-// Whether an entity is low or high enough to touch a tripwire. Other blocks fill their space.
-fn reaches(state: u32, pos: Pos, feet: f64, top: f64) -> bool {
-    if !magnetite_block::state::is(state, "minecraft:tripwire") {
-        return true;
-    }
-    let (lo, hi) = if magnetite_block::state::flag(state, "attached") {
-        (1.0 / 16.0, 2.5 / 16.0)
+/// The wanted blocks an entity touched on its way in this tick.
+pub(crate) fn touched(
+    e: &GameEntity,
+    tick: u64,
+    state: impl Fn(Pos) -> u32,
+    wanted: impl Fn(u32) -> bool,
+) -> Vec<(Pos, u32)> {
+    let mut found: Vec<(Pos, u32)> = Vec::new();
+    let way = if e.is_player() || e.last_tick == tick {
+        e.way()
     } else {
-        (0.0, 8.0 / 16.0)
+        Way::straight(e.pos, e.pos, e.size())
     };
-    let y = f64::from(pos[1]);
-    feet < y + hi && top > y + lo
+    way.cells(|pos, leg| {
+        let s = state(pos);
+        if s == 0 || !wanted(s) || found.iter().any(|f| f.0 == pos) {
+            return;
+        }
+        let meets = magnetite_block::ticking::effects::content(s).is_none_or(|c| {
+            let at = Vec3::from_array(pos.map(f64::from));
+            let [low, high] = c.map(|v| at + Vec3::from_array(v));
+            way.meets(leg, &Aabb::new(low, high))
+        });
+        if meets {
+            found.push((pos, s));
+        }
+    });
+    found
 }
 
 #[derive(Default)]
@@ -1306,6 +1324,7 @@ impl Game {
                 spread_vines: r.bool(rule::SPREAD_VINES),
                 mob_griefing: r.bool(rule::MOB_GRIEFING),
                 max_cramming: r.int(rule::MAX_ENTITY_CRAMMING),
+                quick_portals: r.int(rule::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY) == 0,
                 movement_check: r.bool(rule::PLAYER_MOVEMENT_CHECK),
                 elytra_check: r.bool(rule::ELYTRA_MOVEMENT_CHECK),
                 entity_drops: r.bool(rule::ENTITY_DROPS),
@@ -1655,6 +1674,7 @@ impl Game {
     /// Tells entity sensitive blocks like plates and tripwires about entities standing in them.
     pub(crate) fn entity_block_hooks(&mut self) {
         let active = self.dims.active;
+        let now = self.tick;
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let ids = self.entities.ids();
         // Each entity reads only the world.
@@ -1668,13 +1688,15 @@ impl Game {
                 return None;
             }
             let kind = magnetite_data::entities::by_id(s.kind)?;
-            let spectator = crate::survival::is_spectator(e);
+            if !e.feels_blocks() || crate::survival::is_spectator(e) {
+                return None;
+            }
             let me = || magnetite_block::EntityRef {
                 id,
                 kind: kind.name.to_owned(),
                 pos: [s.x, s.y, s.z],
                 living: kind.is_living(),
-                spectator,
+                spectator: false,
                 ignores_triggers: ignores_triggers(e),
             };
             let mut f = HookScan::default();
@@ -1700,26 +1722,13 @@ impl Game {
                     f.sculk = Some((below, crate::gameevents::source_of(e), me()));
                 }
             }
-            let hw = f64::from(s.size.width) / 2.0 - 1.0e-5;
-            let low = [s.x - hw, s.y + 1.0e-5, s.z - hw].map(|v| v.floor() as i32);
-            let top = s.y + f64::from(s.size.height) - 1.0e-5;
-            let high = [s.x + hw, top, s.z + hw].map(|v| v.floor() as i32);
-            for x in low[0]..=high[0] {
-                for y in low[1]..=high[1] {
-                    for z in low[2]..=high[2] {
-                        let state = world.state([x, y, z]);
-                        if state == 0
-                            || !magnetite_block::behaviour(state).is_entity_sensitive(state)
-                        {
-                            continue;
-                        }
-                        // A leaf only gives way under what stands on it.
-                        let leaf = magnetite_block::state::is(state, "minecraft:big_dripleaf");
-                        if (s.on_ground || !leaf) && reaches(state, [x, y, z], s.y, top) {
-                            f.hits.push(([x, y, z], me()));
-                        }
-                    }
-                }
+            let sensitive = |state: u32| {
+                // A leaf only gives way under what stands on it.
+                magnetite_block::behaviour(state).is_entity_sensitive(state)
+                    && (s.on_ground || !magnetite_block::state::is(state, "minecraft:big_dripleaf"))
+            };
+            for (pos, _) in touched(e, now, |p| world.state(p), sensitive) {
+                f.hits.push((pos, me()));
             }
             (f.ore.is_some() || f.sculk.is_some() || !f.hits.is_empty()).then_some(f)
         });
