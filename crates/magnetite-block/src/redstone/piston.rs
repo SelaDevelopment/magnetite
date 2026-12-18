@@ -64,7 +64,7 @@ pub fn is_pushable(
 ) -> bool {
     let ty = level.dim_type();
     let (min_y, max_y) = (ty.min_y, ty.max_y());
-    if pos[1] < min_y || pos[1] > max_y {
+    if pos[1] < min_y || pos[1] > max_y || !level.in_border(pos) {
         return false;
     }
     if state::is_air(s) {

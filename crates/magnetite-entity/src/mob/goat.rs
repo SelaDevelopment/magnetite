@@ -371,6 +371,7 @@ fn prey<P>(e: &Entity<P>, level: &impl Level, n: &NearEntity) -> bool {
         && n.kind != e.kind.id
         && entity::is_living_kind(n.kind)
         && (name != "minecraft:armor_stand" || level.mob_griefing())
+        && level.border_holds(&n.bbox())
         && targets::sees(
             e,
             level,

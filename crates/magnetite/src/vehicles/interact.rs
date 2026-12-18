@@ -128,6 +128,10 @@ pub(crate) fn click_entity(
 ) {
     use crate::advancements::{Arg, EntF, ItemF, fire, listens};
     let id = p.id;
+    let spot = shared.entities.published(target).map(|s| s.read().pos());
+    if spot.is_some_and(|at| shared.world.beyond_border(at)) {
+        return;
+    }
     let used = held(p).0;
     let note = |p: &mut GameEntity| {
         const TRIGGER: &str = "minecraft:player_interacted_with_entity";
@@ -1033,7 +1037,7 @@ pub(crate) fn use_on_block(
         "item_frame" | "glow_item_frame" => {
             let ok = {
                 let lv = level(ctx);
-                magnetite_entity::Entity::<()>::can_hang(&BlockAdapter(&lv), at, face, None)
+                magnetite_entity::Entity::<()>::can_hang(&BlockAdapter(&lv, None), at, face, None)
             };
             let area = magnetite_entity::frame_box(at, face, false);
             if !ok || crowded(ctx, &area, face, false, true) {
@@ -1055,7 +1059,7 @@ pub(crate) fn use_on_block(
             let mut fits = Vec::new();
             {
                 let lv = level(ctx);
-                let view = BlockAdapter(&lv);
+                let view = BlockAdapter(&lv, None);
                 for &(vid, size) in &variants {
                     if magnetite_entity::Entity::<()>::can_hang(&view, at, face, Some(size)) {
                         fits.push((vid, size));
@@ -1116,14 +1120,22 @@ pub(crate) fn use_on_block(
 struct Calm<'a, V>(&'a V);
 
 impl<V: magnetite_entity::BlockView> magnetite_entity::BlockView for Calm<'_, V> {
+    fn border(&self) -> Option<magnetite_entity::Edges> {
+        self.0.border()
+    }
+
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         self.0.block(x, y, z)
     }
 }
 
-struct BlockAdapter<'a, L: Level>(&'a L);
+struct BlockAdapter<'a, L: Level>(&'a L, Option<magnetite_entity::Edges>);
 
 impl<L: Level> magnetite_entity::BlockView for BlockAdapter<'_, L> {
+    fn border(&self) -> Option<magnetite_entity::Edges> {
+        self.1
+    }
+
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         self.0.block([x, y, z])
     }
@@ -1220,7 +1232,7 @@ pub(crate) fn use_boat(
     let to = from + mth::view_vector(yaw, pitch) * reach;
     let hit = {
         let lv = level(ctx);
-        clip_with_fluids(&BlockAdapter(&lv), from, to)
+        clip_with_fluids(&BlockAdapter(&lv, None), from, to)
     };
     let Some((cell, face, at)) = hit else {
         return Some(false);
@@ -1242,8 +1254,9 @@ pub(crate) fn use_boat(
     let e = new_boat(id, item, at, yaw, entity_rng());
     // Fails when the new boat would sit inside blocks.
     let free = {
+        let edges = ctx.shared.world.edges();
         let lv = level(ctx);
-        e.no_collision(&BlockAdapter(&lv), &e.bbox())
+        e.no_collision(&BlockAdapter(&lv, edges), &e.bbox())
     };
     if !free || stands_in(ctx, &e.bbox()) {
         return Some(false);

@@ -412,8 +412,12 @@ pub trait Level: BlockView {
         None
     }
     /// True when a block column lies inside the world border.
-    fn within_border(&self, _x: i32, _z: i32) -> bool {
-        true
+    fn within_border(&self, x: i32, z: i32) -> bool {
+        self.border().is_none_or(|b| b.holds_block(x, z))
+    }
+    /// True when a whole box lies inside the world border.
+    fn border_holds(&self, b: &Aabb) -> bool {
+        self.border().is_none_or(|e| e.holds_box(b))
     }
     /// True when the chunk column holding a block is loaded.
     fn has_chunk_at(&self, _x: i32, _z: i32) -> bool {
@@ -2232,8 +2236,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True if the box overlaps no block and no solid entity.
+    /// True if the box overlaps no block, no solid entity and not the world border.
     pub fn no_collision(&self, view: &impl BlockView, area: &Aabb) -> bool {
+        let out = |b: crate::edge::Edges| b.stops(self.pos.x, self.pos.z, area);
+        if view.border().is_some_and(out) {
+            return false;
+        }
         let shaper = self.shaper();
         let mut others = Vec::new();
         view.solids(area, &shaper, &mut others);

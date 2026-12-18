@@ -313,7 +313,10 @@ impl<'a, V: BlockView> Ground<'a, V> {
 
     fn collides(&self, b: &Aabb) -> bool {
         let view = self.blocks.view;
-        if !physics::collect_boxes_for(view, b, &self.mob.shaper).is_empty() {
+        let at = self.mob.pos;
+        if view.border().is_some_and(|e| e.stops(at.x, at.z, b))
+            || !physics::collect_boxes_for(view, b, &self.mob.shaper).is_empty()
+        {
             return true;
         }
         let mut solid = Vec::new();

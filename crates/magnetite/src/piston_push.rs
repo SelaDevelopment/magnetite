@@ -3,7 +3,9 @@
 use crate::explosion::Reader;
 use crate::game::{Game, GameEntity};
 use magnetite_block::{Dir, PistonPush};
-use magnetite_entity::{Aabb, Vec3, collect_boxes_for, collide_with_shapes, move_box_for, mth};
+use magnetite_entity::{
+    Aabb, BlockView, Edges, Vec3, collect_boxes_for, collide_with_shapes, move_box_for, mth,
+};
 use magnetite_world::ChunkPos;
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -13,6 +15,19 @@ type Delta = (i32, [f64; 3]);
 
 // Piston movement each entity already got this tick per axis.
 static DELTAS: Mutex<(u64, Vec<Delta>)> = Mutex::new((0, Vec::new()));
+
+// Blocks inside a world border.
+struct Fenced<'a>(Reader<'a>, Option<Edges>);
+
+impl BlockView for Fenced<'_> {
+    fn border(&self) -> Option<Edges> {
+        self.1
+    }
+
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        self.0.block(x, y, z)
+    }
+}
 
 fn aabb(b: &[f64; 6]) -> Aabb {
     Aabb::new(Vec3::new(b[0], b[1], b[2]), Vec3::new(b[3], b[4], b[5]))
@@ -165,7 +180,8 @@ impl Game {
 
     // Moves an entity as far as the blocks around let it.
     fn carry(&mut self, id: i32, want: Vec3) {
-        let reader = Reader(&self.chunks);
+        let edges = self.world_info().edges();
+        let reader = Fenced(Reader(&self.chunks), edges);
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
@@ -181,7 +197,11 @@ impl Game {
         let got = if living {
             move_box_for(&reader, b, want, e.on_ground, 0.6, &shaper)
         } else {
-            let boxes = collect_boxes_for(&reader, &b.expand_towards(want), &shaper);
+            let reach = b.expand_towards(want);
+            let mut boxes = collect_boxes_for(&reader, &reach, &shaper);
+            if let Some(w) = edges {
+                w.walls(e.pos.x, e.pos.z, &reach, &mut boxes);
+            }
             collide_with_shapes(want, b, &boxes)
         };
         e.pos = e.pos + got;

@@ -7,7 +7,7 @@ use magnetite_data::blocks::default_state;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::Fresh;
-use magnetite_entity::{Aabb, Rng, Vec3, Way, new_item, sound_packet};
+use magnetite_entity::{Aabb, Edges, Rng, Vec3, Way, mth, new_item, sound_packet};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_light::BlockChange;
 use magnetite_nbt::{Compound, Tag};
@@ -147,12 +147,17 @@ impl WorldInfo {
 
     /// True when a block is outside the world border.
     pub fn outside_border(&self, pos: [i32; 3]) -> bool {
-        if self.border_size <= 0.0 {
-            return false;
-        }
-        let half = self.border_size / 2.0;
-        let (x, z) = (pos[0] as f64 + 0.5, pos[2] as f64 + 0.5);
-        (x - self.border_center[0]).abs() > half || (z - self.border_center[1]).abs() > half
+        self.edges().is_some_and(|e| !e.holds_block(pos[0], pos[2]))
+    }
+
+    /// True when a point lies in a block outside the world border.
+    pub fn beyond_border(&self, at: Vec3) -> bool {
+        self.outside_border(at.to_array().map(mth::floor))
+    }
+
+    /// The sides of the world border.
+    pub fn edges(&self) -> Option<Edges> {
+        Edges::around(self.border_center, self.border_size)
     }
 }
 

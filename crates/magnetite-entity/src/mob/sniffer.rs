@@ -204,7 +204,7 @@ impl<P> Entity<P> {
             };
             let b = block_of(p);
             let below = [b[0], b[1] - 1, b[2]];
-            if self.diggable(level, below) {
+            if level.within_border(below[0], below[2]) && self.diggable(level, below) {
                 return Some(below);
             }
         }

@@ -470,9 +470,13 @@ impl<P> Entity<P> {
             return Some(Hit::Entity { at: from, who });
         }
         let mut to = from + self.vel;
-        let block = clip_face(level, from, to, &self.shaper());
+        let mut block = clip_face(level, from, to, &self.shaper());
         if let Some((t, _, _)) = block {
             to = from + self.vel * t;
+        }
+        let border = crate::edge::border_stop(level, from, to);
+        if let Some(stop) = border {
+            (block, to) = (None, stop.at);
         }
         let margin = self.hit_margin();
         let area = shot_box(self, from)
@@ -510,6 +514,12 @@ impl<P> Entity<P> {
                 at: from + dir * dist.sqrt(),
                 who,
             });
+        }
+        if let Some(stop) = border
+            && let Some((cell, normal)) = stop.border
+        {
+            let at = stop.at;
+            return Some(Hit::Block { at, normal, cell });
         }
         block.map(|(t, normal, cell)| Hit::Block {
             at: from + self.vel * t,
@@ -550,16 +560,19 @@ impl<P> Entity<P> {
         cell: [i32; 3],
         fx: &mut Vec<Effect>,
     ) {
-        let (owner, _) = self.owner_info();
-        fx.push(Effect::BlockHit {
-            hit: at,
-            dir: self.vel.normalize(),
-            speed: self.vel.length(),
-            kind: self.kind.name,
-            owner,
-            projectile: self.id,
-        });
         let state = level.block(cell[0], cell[1], cell[2]);
+        // Only the world border stops it in the air.
+        if !magnetite_data::blocks::is_air_state(state) {
+            let (owner, _) = self.owner_info();
+            fx.push(Effect::BlockHit {
+                hit: at,
+                dir: self.vel.normalize(),
+                speed: self.vel.length(),
+                kind: self.kind.name,
+                owner,
+                projectile: self.id,
+            });
+        }
         self.game_event_at(
             GameEvent::ProjectileLand,
             crate::gameevent::center(cell),

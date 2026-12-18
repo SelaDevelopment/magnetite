@@ -2,6 +2,7 @@
 
 use crate::Gone;
 use crate::birth::SpawnReason;
+use crate::edge::Stop;
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -478,9 +479,16 @@ impl Default for Thing {
     }
 }
 
+/// What the world border leaves of the speed of arrows and bobbers.
+pub(crate) const BORDER_BOUNCE: Vec3 = Vec3 {
+    x: 0.2,
+    y: 0.2,
+    z: 0.2,
+};
+
 pub(crate) enum Hit {
-    Block(f64),
-    Entity(f64, NearEntity),
+    Block(Stop),
+    Entity(Vec3, NearEntity),
 }
 
 impl<P> Entity<P> {
@@ -525,9 +533,10 @@ impl<P> Entity<P> {
         let margin = self.hit_margin();
         let from = self.pos;
         if let Some(n) = self.thing_mut().and_then(|t| t.api.forced_hit.take()) {
-            return Some(Hit::Entity(0.0, n));
+            return Some(Hit::Entity(from, n));
         }
-        let block = self.clip(level, from, to).map(Hit::Block);
+        let stop = self.flight_stop(level, from, to);
+        let end = stop.map_or(to, |s| s.at);
         let mut near = Vec::new();
         let area = Aabb::new(
             Vec3::new(from.x.min(to.x), from.y.min(to.y), from.z.min(to.z)),
@@ -580,21 +589,15 @@ impl<P> Entity<P> {
             }
             let b = n.bbox().inflate(margin, margin, margin);
             // A projectile that starts inside a box flies on out of it.
-            if let Some(t) = clip_entering(from, to, &b)
+            if let Some(t) = clip_entering(from, end, &b)
                 && best.as_ref().is_none_or(|(bt, _)| t < *bt)
             {
                 best = Some((t, n));
             }
         }
-        match (block, best) {
-            (Some(Hit::Block(bt)), Some((et, n))) => Some(if et <= bt {
-                Hit::Entity(et, n)
-            } else {
-                Hit::Block(bt)
-            }),
-            (Some(b), None) => Some(b),
-            (None, Some((t, n))) => Some(Hit::Entity(t, n)),
-            _ => None,
+        match best {
+            Some((t, n)) => Some(Hit::Entity(from + (end - from) * t, n)),
+            None => stop.map(Hit::Block),
         }
     }
 
@@ -761,8 +764,7 @@ impl<P> Entity<P> {
             false => self.find_hit(level, to, grace),
         };
         match hit {
-            Some(Hit::Entity(t, n)) => {
-                let hit_pos = self.pos + (to - self.pos) * t;
+            Some(Hit::Entity(hit_pos, n)) => {
                 self.pos = hit_pos;
                 // A cancelled hit leaves the arrow at the spot and flying.
                 if crate::projectile_hooks::hit(self, Some(n.id), || None) {
@@ -781,17 +783,22 @@ impl<P> Entity<P> {
                 self.arrow_hits_entity(n, fx);
                 return;
             }
-            Some(Hit::Block(t)) => {
-                let delta = to - self.pos;
+            Some(Hit::Block(stop)) => {
                 let from = self.pos;
-                let block = || crate::projectile_hooks::block_hit(level, from, to);
-                if crate::projectile_hooks::hit(self, None, block) {
-                    self.pos = from + delta * t;
+                let delta = to - from;
+                if crate::projectile_hooks::hit(self, None, || stop.block(level, from, to)) {
+                    self.pos = stop.at;
                     self.arrow_inertia();
                     return;
                 }
-                self.strike_block(level, self.pos + delta * t, delta, fx);
-                self.pos = self.pos + delta * t - delta.normalize() * 0.05;
+                if stop.border.is_some() {
+                    self.pos = stop.at;
+                    self.reverse(BORDER_BOUNCE);
+                    self.arrow_inertia();
+                    return;
+                }
+                self.strike_block(level, &stop, delta, fx);
+                self.pos = stop.at - delta.normalize() * 0.05;
                 self.vel = Vec3::ZERO;
                 self.set_in_ground(true);
                 if let ThingKind::Arrow { shake, crit, .. } = &mut self.t().kind {
@@ -1004,20 +1011,20 @@ impl<P> Entity<P> {
         let hit = self.find_hit(level, to, grace);
         let cancelled = match &hit {
             Some(Hit::Entity(_, n)) => crate::projectile_hooks::hit(self, Some(n.id), || None),
-            Some(Hit::Block(_)) => crate::projectile_hooks::hit(self, None, || {
-                crate::projectile_hooks::block_hit(level, from, to)
-            }),
+            Some(Hit::Block(stop)) => {
+                crate::projectile_hooks::hit(self, None, || stop.block(level, from, to))
+            }
             None => false,
         };
-        if cancelled && let Some(Hit::Entity(t, _) | Hit::Block(t)) = hit {
+        if cancelled && let Some(Hit::Entity(at, _) | Hit::Block(Stop { at, .. })) = hit {
             // A cancelled hit stops the move at the spot and the item flies on.
-            self.pos = from + (to - from) * t;
+            self.pos = at;
             self.base_fluids(level);
             return;
         }
         match hit {
-            Some(Hit::Entity(t, n)) => {
-                self.pos = self.pos + (to - self.pos) * t;
+            Some(Hit::Entity(at, n)) => {
+                self.pos = at;
                 if self.deflected_by(&n, fx) {
                     return;
                 }
@@ -1025,11 +1032,10 @@ impl<P> Entity<P> {
                 self.game_event_at(GameEvent::ProjectileLand, self.pos.to_array(), None, fx);
                 self.thrown_hit(what, Some(n), None, fx);
             }
-            Some(Hit::Block(t)) => {
-                let delta = to - self.pos;
-                self.strike_block(level, self.pos + delta * t, delta, fx);
-                self.pos = self.pos + delta * t;
-                let block = crate::projectile_hooks::block_hit(level, from, to);
+            Some(Hit::Block(stop)) => {
+                self.strike_block(level, &stop, to - from, fx);
+                self.pos = stop.at;
+                let block = stop.block(level, from, to);
                 self.thrown_hit(what, None, block, fx);
             }
             None => {
@@ -1258,19 +1264,38 @@ impl<P> Entity<P> {
     pub(crate) fn strike_block(
         &self,
         level: &impl Level,
-        hit: Vec3,
+        stop: &Stop,
         dir: Vec3,
         fx: &mut Vec<Effect>,
     ) {
+        self.jolt_block(stop, dir, fx);
+        self.land_on(level, stop, dir, fx);
+    }
+
+    // Lets a block feel the hit. The air at the world border feels nothing.
+    pub(crate) fn jolt_block(&self, stop: &Stop, dir: Vec3, fx: &mut Vec<Effect>) {
+        if stop.border.is_some() {
+            return;
+        }
         fx.push(Effect::BlockHit {
-            hit,
+            hit: stop.at,
             dir: dir.normalize(),
             speed: dir.length(),
             kind: self.kind.name,
             owner: self.owner_info().0,
             projectile: self.id,
         });
-        self.land_event(level, hit, dir, fx);
+    }
+
+    // The landing on a block or at the world border.
+    pub(crate) fn land_on(&self, level: &impl Level, stop: &Stop, dir: Vec3, fx: &mut Vec<Effect>) {
+        let Some((cell, _)) = stop.border else {
+            self.land_event(level, stop.at, dir, fx);
+            return;
+        };
+        let state = level.block(cell[0], cell[1], cell[2]);
+        let at = crate::gameevent::center(cell);
+        self.game_event_at(GameEvent::ProjectileLand, at, Some(state), fx);
     }
 
     // A projectile hit a block.

@@ -6,7 +6,9 @@ use magnetite_block::state::{flag, name};
 use magnetite_block::ticking::in_tag;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::mob::nbt::is_animal;
-use magnetite_entity::{Aabb, BlockView, Ext, Shaper, Size, Vec3, collect_boxes_for, mth, pose};
+use magnetite_entity::{
+    Aabb, BlockView, Edges, Ext, Shaper, Size, Vec3, collect_boxes_for, mth, pose,
+};
 use magnetite_protocol::types::MetaValue;
 
 // Steps to the south and then clockwise.
@@ -54,22 +56,12 @@ pub(super) struct Landing {
 
 struct Ground<'a> {
     view: View<'a>,
-    center: [f64; 2],
-    size: f64,
+    edges: Option<Edges>,
 }
 
 impl Ground<'_> {
     fn inside_border(&self, area: &Aabb) -> bool {
-        if self.size <= 0.0 {
-            return true;
-        }
-        let half = self.size / 2.0;
-        let holds = |v: f64, c: f64| v >= c - half && v < c + half;
-        let edge = 1.0e-5;
-        holds(area.min.x, self.center[0])
-            && holds(area.min.z, self.center[1])
-            && holds(area.max.x - edge, self.center[0])
-            && holds(area.max.z - edge, self.center[1])
+        self.edges.is_none_or(|e| e.holds_box(area))
     }
 
     fn fits(&self, at: Vec3, width: f32, height: f32, s: &Shaper) -> bool {
@@ -406,13 +398,11 @@ pub(super) fn landing(game: &mut Game, vehicle: i32, rider: i32) -> Option<Landi
         left_handed: left_handed(p),
         shaper: crate::entities::shaper_of(p),
     };
-    let info = game.world_info();
-    let (center, side) = (info.border_center, info.border_size);
+    let edges = game.world_info().edges();
     let found = game.with_level(|l| {
         let ground = Ground {
             view: View(&*l),
-            center,
-            size: side,
+            edges,
         };
         let [x, y, z] = cell(ride.pos.x, ride.pos.y, ride.pos.z);
         if gone || in_tag(ground.view.block(x, y, z), "minecraft:portals") {

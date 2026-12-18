@@ -33,6 +33,10 @@ struct GoalLevel<'a> {
 }
 
 impl BlockView for GoalLevel<'_> {
+    fn border(&self) -> Option<magnetite_entity::Edges> {
+        self.world.edges()
+    }
+
     fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         self.reader.block(x, y, z)
     }

@@ -10,7 +10,7 @@ use crate::math::{Rng, Vec3, mth};
 use crate::orb::{Award, OrbReason};
 use crate::player_hooks::{self, fish_state};
 use crate::projectile_hooks;
-use crate::thing::{Hit, Thing, ThingKind};
+use crate::thing::{BORDER_BOUNCE, Hit, Thing, ThingKind};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::fishing_hook;
 use magnetite_data::registries::ITEM;
@@ -405,7 +405,7 @@ impl<P> Entity<P> {
         let (from, to) = (self.pos, self.pos + self.vel);
         let grace = self.thing().is_some_and(|t| !t.left_owner());
         match self.find_hit(level, to, grace) {
-            Some(Hit::Entity(t, n)) => {
+            Some(Hit::Entity(at, n)) => {
                 // A cancelled hit leaves the bobber flying.
                 if projectile_hooks::hit(self, Some(n.id), || None) || self.deflected_by(&n, fx) {
                     return;
@@ -413,18 +413,21 @@ impl<P> Entity<P> {
                 self.redirect_hit(&n, fx);
                 let item = is_item(n.kind);
                 self.hook_entity(Some(Hooked { id: n.id, item }));
-                let at = from + (to - from) * t;
                 self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
             }
-            Some(Hit::Block(t)) => {
-                let block = || projectile_hooks::block_hit(level, from, to);
-                let cancelled = projectile_hooks::hit(self, None, block);
-                let way = self.vel;
-                let at = from + way * t;
+            Some(Hit::Block(stop)) => {
+                let cancelled = projectile_hooks::hit(self, None, || stop.block(level, from, to));
+                let (way, at) = (self.vel, stop.at);
+                if stop.border.is_some() {
+                    if !cancelled {
+                        self.reverse(BORDER_BOUNCE);
+                    }
+                    return;
+                }
                 if cancelled {
                     self.land_event(level, at, way, fx);
                 } else {
-                    self.strike_block(level, at, way, fx);
+                    self.strike_block(level, &stop, way, fx);
                 }
                 self.vel = way.normalize() * at.distance_sqr(from);
             }
