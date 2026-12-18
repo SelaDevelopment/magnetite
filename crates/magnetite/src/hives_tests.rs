@@ -20,7 +20,7 @@ fn hive(name: &str, dim: u8, bees: &[&str]) -> TestServer {
     };
     cmd(&mut s, "forceload add 0 0");
     s.game
-        .with_dim(dim, |g| g.ensure_chunk(ChunkPos::new(0, 0)));
+        .with_dim(dim, |g| crate::cmd_host::bounds_tests::load_square(g, 1));
     cmd(&mut s, "fill 2 69 1 6 74 6 air");
     let list: Vec<String> = bees
         .iter()

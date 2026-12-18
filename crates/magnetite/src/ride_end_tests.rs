@@ -4,11 +4,10 @@ use crate::game::test_server::TestServer;
 use magnetite_entity::plugin_hooks::{fake, ids};
 use magnetite_entity::vehicle_events::sub;
 use magnetite_entity::{Effect, Gone, VehicleOp};
-use magnetite_world::ChunkPos;
 
 fn seated(name: &str, told: bool) -> (TestServer, i32, i32) {
     let mut s = TestServer::new(name);
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     let at = [2.5, 100.0, 2.5];
     let vehicle = s.game.summon("minecraft:spider", at).expect("spider");
     let passenger = s.game.summon("minecraft:skeleton", at).expect("skeleton");

@@ -78,7 +78,7 @@ fn a_hit_creaking_starts_the_hurt_call_of_its_heart() {
 #[test]
 fn a_creaking_without_a_heart_does_not_twitch() {
     let mut s = TestServer::new("creaking-free");
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     let y = s.game.spawn[1];
     let id = s
         .game

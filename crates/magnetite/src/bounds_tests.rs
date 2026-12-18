@@ -178,7 +178,7 @@ fn mobs_of_a_structure_stand_where_it_puts_them() {
     use magnetite_worldgen::structure::level::{EntitySpawn, Placed};
     let mut s = TestServer::new("placed-mobs");
     s.game.run_console_capture("forceload add 0 0");
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    load_square(&mut s.game, 1);
     let mut exact = EntitySpawn::mob("minecraft:cow", (8, 70, 8));
     let spot = [8.25, 70.0, 8.75].map(Tag::Double).to_vec();
     let nbt = exact.nbt.as_mut().expect("data");

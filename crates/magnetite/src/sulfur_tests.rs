@@ -4,7 +4,6 @@ use super::click;
 use crate::game::GameEntity;
 use crate::game::test_server::TestServer;
 use magnetite_protocol::types::ItemStack;
-use magnetite_world::ChunkPos;
 
 fn stack(name: &str, count: i32) -> ItemStack {
     let id = magnetite_data::registries::ITEM
@@ -37,7 +36,7 @@ fn count_of(p: &GameEntity, item: i32) -> i32 {
 #[test]
 fn an_empty_bucket_scoops_up_an_adult_sulfur_cube() {
     let mut s = TestServer::new("sulfur-bucket");
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     s.join(0, 1, false);
     s.ingest();
     let pid = *s.game.views.keys().next().expect("player");

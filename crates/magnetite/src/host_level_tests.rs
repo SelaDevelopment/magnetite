@@ -787,7 +787,7 @@ fn forceload_works_on_the_dimension_of_its_source() {
 #[test]
 fn commands_see_entities_by_the_name_they_show() {
     let mut s = TestServer::new("entity-names");
-    s.game.ensure_chunk(magnetite_world::ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     let mut run = |line: &str| s.game.run_console_capture(line);
     let (n, out) = run("summon minecraft:cow 8 200 8 {CustomName:\"Old Cow\",NoAI:1b}");
     assert_eq!((n, out.trim()), (1, "Summoned new Old Cow"));

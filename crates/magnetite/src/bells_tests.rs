@@ -4,7 +4,6 @@ use crate::game::test_server::TestServer;
 use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::plugin_hooks::{fake, ids};
-use magnetite_world::ChunkPos;
 
 const BELL: [i32; 3] = [4, 70, 4];
 
@@ -34,7 +33,7 @@ fn belfry(name: &str) -> TestServer {
     let mut s = TestServer::new(name);
     // No player keeps the chunk loaded.
     s.game.run_console_capture("forceload add 0 0");
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     s.game.run_console_capture("fill 1 69 1 14 69 14 stone");
     s.game.run_console_capture("setblock 4 70 4 bell");
     s

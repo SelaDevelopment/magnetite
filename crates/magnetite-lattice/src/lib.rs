@@ -143,6 +143,26 @@ impl<'a> TileLease<'a> {
             .collect()
     }
 
+    /// Chunks of the tile with every chunk around them loaded. Only they may tick.
+    pub fn ready_chunks(&self) -> Vec<ChunkPos> {
+        const SIDE: i32 = TILE_CHUNKS + 2;
+        let first = ChunkPos::new(self.tile.x * TILE_CHUNKS - 1, self.tile.z * TILE_CHUNKS - 1);
+        let mut loaded = 0u64;
+        for i in 0..SIDE * SIDE {
+            let at = ChunkPos::new(first.x + i / SIDE, first.z + i % SIDE);
+            loaded |= u64::from(self.chunks.contains_key(&at)) << i;
+        }
+        // The nine chunks of a square with its corner at the lowest bit.
+        let square = 0b111 | 0b111 << SIDE | 0b111 << (2 * SIDE);
+        self.tile
+            .chunks()
+            .filter(|p| {
+                let corner = (p.x - 1 - first.x) * SIDE + p.z - 1 - first.z;
+                loaded >> corner & square == square
+            })
+            .collect()
+    }
+
     /// Defers work to the commit phase.
     pub fn escape(&mut self, f: impl FnOnce(&mut ChunkMap) + Send + 'static) {
         self.escapes.push(Box::new(f));
@@ -379,6 +399,25 @@ mod tests {
         });
         assert_eq!(count.load(Ordering::Relaxed), chunks.len());
         assert!(chunks.values_mut().all(|c| c.inner_mut().entities == [1]));
+    }
+
+    #[test]
+    fn chunks_wait_for_the_ones_around_them() {
+        let lattice = Lattice::new(2);
+        let mut chunks = map(4);
+        chunks.remove(&ChunkPos::new(1, 1));
+        let tiles = lattice.colorize(chunks.keys().map(|&p| TilePos::of_chunk(p)));
+        let ready = Mutex::new(Vec::new());
+        lattice.run_stage(&mut chunks, &tiles, |lease| {
+            ready.lock().extend(lease.ready_chunks());
+        });
+        let mut ready = ready.into_inner();
+        ready.sort_by_key(|p| (p.x, p.z));
+        let inner = (-3..3).flat_map(|x| (-3..3).map(move |z| ChunkPos::new(x, z)));
+        let wanted: Vec<_> = inner
+            .filter(|p| !(0..=2).contains(&p.x) || !(0..=2).contains(&p.z))
+            .collect();
+        assert_eq!(ready, wanted);
     }
 
     #[test]

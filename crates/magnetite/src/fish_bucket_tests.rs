@@ -8,7 +8,6 @@ use magnetite_entity::player_hooks::ids;
 use magnetite_entity::plugin_hooks::{CANCELLED, fake};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
-use magnetite_world::ChunkPos;
 
 fn stack(name: &str, count: i32) -> ItemStack {
     let id = magnetite_data::registries::ITEM
@@ -47,7 +46,7 @@ fn fishes(s: &mut TestServer) -> Vec<i32> {
 #[test]
 fn a_tropical_fish_goes_into_a_bucket_and_comes_back_the_same() {
     let mut s = TestServer::new("fish-bucket");
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     s.join(0, 1, false);
     s.ingest();
     let pid = *s.game.views.keys().next().expect("player");
@@ -121,7 +120,7 @@ fn a_tropical_fish_goes_into_a_bucket_and_comes_back_the_same() {
 #[test]
 fn a_cancelled_bucket_entity_event_leaves_the_fish() {
     let mut s = TestServer::new("fish-bucket-cancel");
-    s.game.ensure_chunk(ChunkPos::new(0, 0));
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 1);
     s.join(0, 1, false);
     s.ingest();
     let pid = *s.game.views.keys().next().expect("player");

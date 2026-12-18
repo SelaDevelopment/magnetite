@@ -262,9 +262,9 @@ impl LevelOps {
 }
 
 /// Chunks plugin tickets keep loaded.
-pub(crate) fn ticket_area(tickets: &BTreeMap<ChunkPos, BTreeSet<String>>) -> HashSet<ChunkPos> {
+pub(crate) fn ticket_area(tickets: impl Iterator<Item = ChunkPos>) -> HashSet<ChunkPos> {
     let mut out = HashSet::new();
-    for c in tickets.keys() {
+    for c in tickets {
         for dx in -2..=2 {
             for dz in -2..=2 {
                 out.insert(ChunkPos::new(c.x + dx, c.z + dz));

@@ -1266,15 +1266,12 @@ impl Game {
             &mut self.sim_set,
         );
         let mut tiles: HashSet<TilePos> = area.tiles().collect();
-        for f in &self.dims.cur.forced {
-            let p = ChunkPos::new(f[0], f[1]);
-            if !self.chunks.contains_key(&p) {
-                self.load_requests.lock().insert(p);
-            }
-        }
-        // A pearl or plugin ticket loads its chunk and two rings around it.
+        // A forced chunk or a ticket loads its chunk and two rings around it.
+        let forced = self.dims.cur.forced.iter();
+        let forced = forced.map(|f| ChunkPos::new(f[0], f[1]));
         let tickets = self.dims.cur.pearl_tickets.keys();
-        for c in tickets.chain(self.dims.cur.plugin_tickets.keys()) {
+        let tickets = tickets.chain(self.dims.cur.plugin_tickets.keys());
+        for c in tickets.copied().chain(forced) {
             for dx in -2..=2 {
                 for dz in -2..=2 {
                     let p = ChunkPos::new(c.x + dx, c.z + dz);
@@ -1308,20 +1305,15 @@ impl Game {
         let centers = self.player_chunks();
         // Bucketed centers keep this linear in chunks and players.
         let near = crate::area::Near::new(centers.iter().copied(), vd);
-        let plugin_held = crate::host_level::ticket_area(&self.dims.cur.plugin_tickets);
+        let cur = &self.dims.cur;
+        let forced = cur.forced.iter().map(|f| ChunkPos::new(f[0], f[1]));
+        let held = forced.chain(cur.plugin_tickets.keys().copied());
+        let held = crate::host_level::ticket_area(held.chain(cur.pearl_tickets.keys().copied()));
         let far: Vec<ChunkPos> = self
             .chunks
             .iter_mut()
             .filter_map(|(pos, _)| {
-                let far = !near.near(*pos)
-                    && !self.dims.cur.forced.contains(&[pos.x, pos.z])
-                    && !plugin_held.contains(pos)
-                    && !self
-                        .dims
-                        .cur
-                        .pearl_tickets
-                        .keys()
-                        .any(|c| c.distance(*pos) <= 2);
+                let far = !near.near(*pos) && !held.contains(pos);
                 far.then_some(*pos)
             })
             .collect();
@@ -3046,6 +3038,10 @@ pub(crate) mod test_server;
 #[cfg(test)]
 #[path = "generated_chunk_tests.rs"]
 mod generated_chunk_tests;
+
+#[cfg(test)]
+#[path = "surroundings_tests.rs"]
+mod surroundings_tests;
 
 #[cfg(test)]
 #[path = "teleport_tests.rs"]
