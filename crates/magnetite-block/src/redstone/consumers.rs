@@ -201,13 +201,22 @@ fn uuid_ints(uuid: u128) -> Tag {
 // Primed tnt that remembers who lit it.
 fn spawn_owned_tnt(level: &mut dyn Level, pos: Pos, fuse: i16, owner: Option<u128>) {
     let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
+    let data = lit_tnt(level, fuse, owner);
+    level.spawn_entity("minecraft:tnt", at, data);
+    level.sound(at, "minecraft:entity.tnt.primed", 1.0, 1.0);
+}
+
+/// Saved form of tnt that hops up after it was lit.
+pub fn lit_tnt(level: &mut dyn Level, fuse: i16, owner: Option<u128>) -> Compound {
+    let turn = level.next_double() * std::f64::consts::TAU;
+    let hop = [-turn.sin() * 0.02, f64::from(0.2f32), -turn.cos() * 0.02];
     let mut data = Compound::new();
+    data.insert("Motion".into(), Tag::List(hop.map(Tag::Double).to_vec()));
     data.insert("fuse".into(), Tag::Short(fuse));
     if let Some(u) = owner {
         data.insert("owner".into(), uuid_ints(u));
     }
-    level.spawn_entity("minecraft:tnt", at, data);
-    level.sound(at, "minecraft:entity.tnt.primed", 1.0, 1.0);
+    data
 }
 
 /// Primes the tnt block at a position without removing it.

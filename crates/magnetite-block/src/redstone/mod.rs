@@ -37,8 +37,8 @@ mod tests;
 mod touch_tests;
 
 pub use consumers::{
-    bell_shaking, crafter_front, crafter_signal, crafter_start_crafting, prime_tnt, ring_bell,
-    set_crafter_hook, step_on_ore,
+    bell_shaking, crafter_front, crafter_signal, crafter_start_crafting, lit_tnt, prime_tnt,
+    ring_bell, set_crafter_hook, step_on_ore,
 };
 pub use data::{Push, instrument, push_reaction};
 pub use dispenser::dispense_now;
