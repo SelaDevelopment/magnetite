@@ -145,10 +145,12 @@ pub(crate) fn kept_speed(e: &GameEntity, rot: [f32; 2], relative: i32) -> Vec3 {
 pub(crate) fn teleport_keeping(e: &mut GameEntity, to: [f64; 3], rot: [f32; 2], relative: i32) {
     let pos = relative_place(e, to, rot, relative);
     e.pos = Vec3::from_array(to);
+    e.start_way();
     [e.yaw, e.pitch] = rot;
     let Some(p) = e.player_mut() else {
         return;
     };
+    p.survival.put_at(Vec3::from_array(to));
     p.next_teleport += 1;
     p.awaiting_teleport = Some(p.next_teleport);
     p.link.send(&PlayerPosition {

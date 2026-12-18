@@ -39,6 +39,14 @@ fn read_dim(a: &mut Answer) -> Option<u8> {
     u8::try_from(a.int()?).ok()
 }
 
+/// An entity is inside a portal block. True when cancelled.
+pub(crate) fn inside(e: &GameEntity, at: [i32; 3]) -> bool {
+    hooks::cancelled(ids::INSIDE_BLOCK, |p| {
+        who(p, e);
+        p.pos(at);
+    })
+}
+
 /// An entity stands in a portal. True when cancelled.
 pub(crate) fn enter(e: &GameEntity, kind: i32, at: [i32; 3]) -> bool {
     hooks::cancelled(ids::PORTAL_ENTER, |p| {

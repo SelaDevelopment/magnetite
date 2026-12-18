@@ -3,13 +3,14 @@
 use super::damage::{hurt_simple, mode_of};
 use super::{effects, food, is_dead, set_flag_bit, state};
 use crate::deeds::Tired;
+use crate::dimension::{PortalKind, portal_kind};
 use crate::game::GameEntity;
 use crate::host::flag;
-use magnetite_block::state as bstate;
+use magnetite_block::ticking::in_tag;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{BlockView, DamageSource, Effect, mth};
+use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Vec3, hangs_at, mth};
 
 /// Fall damage for a landing.
 fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
@@ -62,40 +63,72 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
     }
 }
 
-// A player sliding down the side of a honey block earns slide_down_block.
-fn honey_slide(e: &mut GameEntity, view: &impl BlockView) {
-    if !crate::advancements::listens(e, "minecraft:slide_down_block") {
-        return;
+/// A player slides down the side of a honey block. True when it does.
+pub(crate) fn slide(e: &mut GameEntity, at: [i32; 3], second: bool, fx: &mut Vec<Effect>) -> bool {
+    let fell = state(e).map_or(0.0, |st| st.fell);
+    if e.on_ground || fell >= -0.08 || !hangs_at(e.pos, e.size().width, at) {
+        return false;
     }
-    let b = e.bbox();
-    let half = (b.max.x - b.min.x) / 2.0;
-    for x in mth::floor(b.min.x)..=mth::floor(b.max.x) {
-        for y in mth::floor(b.min.y)..=mth::floor(b.max.y) {
-            for z in mth::floor(b.min.z)..=mth::floor(b.max.z) {
-                if bstate::name(view.block(x, y, z)) != "minecraft:honey_block"
-                    || e.pos.y > f64::from(y) + 0.9375 - 1.0e-7
-                {
-                    continue;
-                }
-                let dist_x = (f64::from(x) + 0.5 - e.pos.x).abs();
-                let dist_z = (f64::from(z) + 0.5 - e.pos.z).abs();
-                let reach = 0.4375 + half;
-                if dist_x + 1.0e-7 > reach || dist_z + 1.0e-7 > reach {
-                    crate::advancements::fire(e, "minecraft:slide_down_block", || {
-                        vec![(
-                            "block",
-                            crate::advancements::Arg::Str("minecraft:honey_block".into()),
-                        )]
-                    });
-                    return;
-                }
-            }
+    if second && crate::advancements::listens(e, "minecraft:slide_down_block") {
+        crate::advancements::fire(e, "minecraft:slide_down_block", || {
+            vec![(
+                "block",
+                crate::advancements::Arg::Str("minecraft:honey_block".into()),
+            )]
+        });
+    }
+    e.fall_distance = 0.0;
+    if e.rng.next_int(5) == 0 {
+        super::play(e, "minecraft:block.honey_block.slide", 1.0, fx);
+    }
+    if e.rng.next_int(5) == 0 {
+        e.broadcast_status(53, fx);
+    }
+    true
+}
+
+// What a falling player passes on the way down.
+#[derive(Default)]
+struct Passed {
+    // Something that starts the fall anew.
+    hold: bool,
+    water: bool,
+}
+
+fn way_down(e: &GameEntity, view: &impl BlockView, quick_portals: bool) -> Passed {
+    let mut found = Passed::default();
+    let way = e.way();
+    way.cells(|c, leg| {
+        let s = view.block(c[0], c[1], c[2]);
+        if s == 0 {
+            return;
         }
-    }
+        let portal = match portal_kind(s) {
+            Some(PortalKind::Nether) => quick_portals,
+            Some(_) => true,
+            None => false,
+        };
+        found.hold |= portal || in_tag(s, "minecraft:fall_damage_resetting") && way.passes(leg, c);
+        found.water |= blocks::fluid(s) == Fluid::Water && way.meets(leg, &surface(s, c));
+    });
+    found
+}
+
+// The box the fluid of a block fills.
+fn surface(s: u32, c: [i32; 3]) -> Aabb {
+    let low = Vec3::from_array(c.map(f64::from));
+    let high = f64::from(blocks::fluid_own_height(s));
+    Aabb::new(low, low + Vec3::new(1.0, high, 1.0))
 }
 
 /// Movement driven work, fall distance, exhaustion from moving and jumping.
-pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<Effect>) {
+pub(crate) fn movement(
+    e: &mut GameEntity,
+    view: &impl BlockView,
+    tick: u64,
+    quick_portals: bool,
+    fx: &mut Vec<Effect>,
+) {
     let pos = e.pos;
     let on_ground = e.on_ground;
     let sprinting = e.player().is_some_and(|p| p.sprinting);
@@ -108,12 +141,8 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
     let was_ground = std::mem::replace(&mut st.last_ground, on_ground);
     let d = pos - last;
     st.moved = (d.x.abs(), d.z.abs());
-    if d.length_sqr() > 64.0 {
-        // A teleport.
-        e.fall_distance = 0.0;
-        crate::advancements::fall_abort(e);
-        return;
-    }
+    st.fell = 0.0;
+    (e.old_pos, e.wish) = (last, d);
     e.update_fluids(view);
     super::steps::walked(e, view, d);
     if mode == GameMode::Spectator {
@@ -144,10 +173,20 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         e.fall_distance = 0.0;
     }
     if !e.in_water && d.y < 0.0 {
+        let passed = way_down(e, view, quick_portals);
+        if passed.hold {
+            e.fall_distance = 0.0;
+        }
         e.fall_distance -= d.y as f32 as f64;
+        if passed.water {
+            e.fall_distance = 0.0;
+        }
     }
-    if !on_ground && d.y < -0.08 {
-        honey_slide(e, view);
+    if e.in_lava && d != Vec3::ZERO {
+        e.fall_distance *= 0.5;
+    }
+    if let Some(st) = state(e) {
+        st.fell = d.y;
     }
     let landed = on_ground.then(|| e.count_landing(e.fall_distance, tick));
     if (e.in_water || climbing)
@@ -215,6 +254,11 @@ fn ignite_from(e: &mut GameEntity, seconds: f32, block: [i32; 3], ask: bool) {
     ignite(e, seconds);
 }
 
+/// Sets a player that stands in fire on fire.
+pub(crate) fn touch_fire(e: &mut GameEntity, at: [i32; 3]) {
+    ignite_from(e, 8.0, at, true);
+}
+
 /// Sets a player in lava on fire. Only one that does not burn yet asks plugins.
 pub(crate) fn touch_lava(e: &mut GameEntity, at: [i32; 3]) {
     if let Some(burns) = state(e).map(|st| st.fire_ticks > 0) {
@@ -235,59 +279,6 @@ fn freeze_immune(e: &GameEntity) -> bool {
                 )
         })
     })
-}
-
-// Harmful blocks the player overlaps or stands on.
-fn contact(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<Effect>) {
-    let b = e.bbox().deflate(1.0e-5);
-    let mut hits: Vec<(&'static str, u32, [i32; 3])> = Vec::new();
-    for x in mth::floor(b.min.x)..=mth::floor(b.max.x) {
-        for y in mth::floor(b.min.y)..=mth::floor(b.max.y) {
-            for z in mth::floor(b.min.z)..=mth::floor(b.max.z) {
-                let s = view.block(x, y, z);
-                if blocks::is_air_state(s) {
-                    continue;
-                }
-                let n = bstate::name(s);
-                if matches!(
-                    n,
-                    "minecraft:fire"
-                        | "minecraft:soul_fire"
-                        | "minecraft:cactus"
-                        | "minecraft:sweet_berry_bush"
-                        | "minecraft:campfire"
-                        | "minecraft:soul_campfire"
-                        | "minecraft:wither_rose"
-                        | "minecraft:powder_snow"
-                ) {
-                    hits.push((n, s, [x, y, z]));
-                }
-            }
-        }
-    }
-    let mut powder = false;
-    // Cactus, campfire, berry bush and magma use block reactions.
-    for (n, _s, at) in hits {
-        match n {
-            "minecraft:fire" | "minecraft:soul_fire" => ignite_from(e, 8.0, at, true),
-            "minecraft:wither_rose" => {
-                if super::rules::difficulty() != 0
-                    && let Some(w) = effects::ActiveEffect::named("wither", 0, 40)
-                {
-                    let rose = magnetite_entity::entity_events::EffectCause::of(
-                        magnetite_entity::entity_events::cause::WITHER_ROSE,
-                    );
-                    effects::add_effect(e, w, rose, tick, fx);
-                }
-            }
-            "minecraft:powder_snow" => powder = true,
-            _ => {}
-        }
-    }
-    if let Some(st) = state(e) {
-        st.in_powder = powder;
-    }
-    freezing(e, powder, tick, fx);
 }
 
 fn freezing(e: &mut GameEntity, in_powder: bool, tick: u64, fx: &mut Vec<Effect>) {
@@ -353,6 +344,11 @@ pub(crate) fn environment(
     raining: bool,
     fx: &mut Vec<Effect>,
 ) {
+    // Blocks say each tick whether the player stands in powder snow.
+    let powder = state(e).is_some_and(|st| {
+        st.in_powder = std::mem::take(&mut st.snowed);
+        st.in_powder
+    });
     if mode_of(e) == GameMode::Spectator {
         return;
     }
@@ -400,7 +396,7 @@ pub(crate) fn environment(
     if is_dead(e) {
         return;
     }
-    contact(e, view, tick, fx);
+    freezing(e, powder, tick, fx);
 }
 
 // Sets the air of a player.

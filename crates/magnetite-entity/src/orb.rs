@@ -289,7 +289,7 @@ impl<P> Entity<P> {
             return;
         }
         self.base_fluids(level);
-        self.old_pos = self.pos;
+        self.start_way();
         let b = self.bbox();
         let colliding = !self.no_collision(level, &b);
         if self.in_water {

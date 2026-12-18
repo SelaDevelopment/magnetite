@@ -547,7 +547,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     };
     e.dead = false;
     e.pos = Vec3::from_array(pos);
-    e.old_pos = e.pos;
+    e.start_way();
     e.vel = Vec3::ZERO;
     e.fall_distance = 0.0;
     e.yaw = at.yaw;

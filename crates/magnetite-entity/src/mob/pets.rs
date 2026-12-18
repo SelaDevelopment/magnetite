@@ -165,6 +165,7 @@ impl<P> Entity<P> {
             return false;
         };
         self.pos = Vec3::new(to[0], to[1], to[2]);
+        self.start_way();
         self.needs_sync = true;
         self.m().nav.stop();
         true

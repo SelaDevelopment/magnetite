@@ -471,7 +471,7 @@ fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
         }
         MobWrite::Teleport(to, pos, rot, _) if to == dim => {
             e.pos = Vec3::from_array(pos);
-            e.old_pos = e.pos;
+            e.start_way();
             [e.yaw, e.pitch] = rot;
             (e.head_yaw, e.body_yaw) = (e.yaw, e.yaw);
         }

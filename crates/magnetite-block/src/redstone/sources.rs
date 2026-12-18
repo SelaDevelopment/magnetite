@@ -317,7 +317,7 @@ impl Behaviour for Button {
     }
 
     fn is_entity_sensitive(&self, _s: u32) -> bool {
-        self.arrows
+        true
     }
 
     fn entity_inside(&self, level: &mut dyn Level, s: u32, pos: Pos, _e: &EntityRef) {

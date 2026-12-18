@@ -193,6 +193,7 @@ impl<P> Entity<P> {
         self.pitch = pitch;
         self.needs_sync = true;
         self.pos = pos;
+        self.start_way();
     }
 }
 

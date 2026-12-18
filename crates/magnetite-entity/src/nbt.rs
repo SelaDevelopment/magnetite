@@ -844,7 +844,7 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
             );
         }
     }
-    e.old_pos = e.pos;
+    e.start_way();
 }
 
 #[cfg(test)]

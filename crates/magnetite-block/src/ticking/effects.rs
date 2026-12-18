@@ -1,9 +1,9 @@
 // What blocks do to entities that touch them, step on them or land on them.
 
 use crate::level::{EntityRef, Level, Pos};
-use crate::plugin::{Who, entity_change_block};
 use crate::state::{self, name};
 use magnetite_data::blocks::STATE_COUNT;
+use magnetite_entity::entity_events::{Who, cause, change_block, change_block_as};
 use std::sync::OnceLock;
 
 /// Something the game should do to an entity after a block reacted.
@@ -50,6 +50,36 @@ pub enum Action {
         /// True for a web.
         web: bool,
     },
+    /// Gives a status effect.
+    Give {
+        /// Entity.
+        id: i32,
+        /// Effect without namespace.
+        effect: &'static str,
+        /// Ticks the effect lasts.
+        ticks: i32,
+        /// Why the effect comes.
+        why: &'static str,
+    },
+    /// Slides down the side of a honey block.
+    Slide {
+        /// Entity.
+        id: i32,
+        /// The honey block.
+        pos: Pos,
+    },
+    /// Stands in powder snow.
+    Chill {
+        /// Entity.
+        id: i32,
+    },
+    /// Throws up a snowflake.
+    Flake {
+        /// Entity.
+        id: i32,
+        /// Height of the snow.
+        y: f64,
+    },
 }
 
 /// An entity touching a block with what the block needs to know.
@@ -64,6 +94,8 @@ pub struct Touch<'a> {
     pub burning: bool,
     /// Allowed to change the block.
     pub may_change: bool,
+    /// Moves by a player.
+    pub player: bool,
     /// Stepping carefully.
     pub careful: bool,
 }
@@ -83,6 +115,10 @@ fn table() -> &'static [u8] {
                     | "bubble_column" => TOUCH,
                     "sweet_berry_bush" | "campfire" | "soul_campfire" => TOUCH,
                     "water_cauldron" | "powder_snow_cauldron" | "lava_cauldron" => TOUCH,
+                    "wheat" | "carrots" | "potatoes" | "beetroots" => TOUCH,
+                    "torchflower_crop" | "pitcher_crop" | "lily_pad" | "frogspawn" => TOUCH,
+                    "open_eyeblossom" | "closed_eyeblossom" | "wither_rose" => TOUCH,
+                    "honey_block" => TOUCH,
                     "magma_block" => STEP,
                     "farmland" => LAND,
                     _ => 0,
@@ -107,20 +143,27 @@ pub fn is_land_block(state: u32) -> bool {
     table().get(state as usize).is_some_and(|f| f & LAND != 0)
 }
 
-/// Whether a box reaches what fills a block.
-pub fn reaches(s: u32, pos: Pos, low: [f64; 3], high: [f64; 3]) -> bool {
-    let top = match name(s) {
-        "minecraft:lava_cauldron" => 15.0,
+/// The two corners of what an entity has to touch in a block. None when that is the whole block.
+pub fn content(s: u32) -> Option<[[f64; 3]; 2]> {
+    let (side, low, high) = match name(s) {
+        "minecraft:lava_cauldron" => (2.0, 4.0, 15.0),
         "minecraft:water_cauldron" | "minecraft:powder_snow_cauldron" => {
-            6.0 + 3.0 * f64::from(state::int(s, "level"))
+            (2.0, 4.0, 6.0 + 3.0 * f64::from(state::int(s, "level")))
         }
-        _ => return true,
+        "minecraft:end_portal" => (0.0, 6.0, 12.0),
+        "minecraft:tripwire" if state::flag(s, "attached") => (0.0, 1.0, 2.5),
+        "minecraft:tripwire" => (0.0, 0.0, 8.0),
+        _ => return None,
     };
-    let content = [[2.0, 14.0], [4.0, top], [2.0, 14.0]];
-    (0..3).all(|i| {
-        let [from, to] = content[i].map(|v| f64::from(pos[i]) + v / 16.0);
-        low[i] < to && high[i] > from
-    })
+    Some([[side, low, side], [16.0 - side, high, 16.0 - side]].map(|c| c.map(|v| v / 16.0)))
+}
+
+fn who(e: &EntityRef) -> Who<'_> {
+    Who {
+        id: e.id,
+        kind: &e.kind,
+        pos: e.pos,
+    }
 }
 
 // Slows an entity down unless nothing of the kind holds it.
@@ -169,19 +212,54 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             let feet = t.entity.pos.map(|v| v.floor() as i32);
             if !t.entity.living || name(level.block(feet)) == "minecraft:powder_snow" {
                 out.extend(stick(t, "powder_snow", [0.9, 1.5, 0.9]));
+                if t.moved && level.next_int(2) == 0 {
+                    let y = f64::from(pos[1] + 1);
+                    out.push(Action::Flake { id, y });
+                }
             }
             if t.burning {
-                let by = Who {
-                    id,
-                    kind: &t.entity.kind,
-                    pos: t.entity.pos,
-                };
-                if t.may_change && !entity_change_block(by, pos, 0) {
+                let asks = t.may_change || !t.player;
+                if asks && !change_block_as(who(t.entity), pos, 0, !t.may_change) {
                     crate::destroy_block(level, pos, false, 512);
                 }
                 out.push(Action::PutOut { id });
             }
+            out.push(Action::Chill { id });
         }
+        "wheat" | "carrots" | "potatoes" | "beetroots" | "torchflower_crop" | "pitcher_crop"
+            if t.entity.kind == "minecraft:ravager" =>
+        {
+            let kept = change_block_as(who(t.entity), pos, 0, !t.may_change);
+            if !kept {
+                crate::update::destroy_block_by(level, pos, true, Some(id), 512);
+            }
+        }
+        "lily_pad"
+            if ["_boat", "_raft"]
+                .iter()
+                .any(|k| t.entity.kind.ends_with(k)) =>
+        {
+            let kept = change_block(who(t.entity), pos, 0);
+            if !kept {
+                crate::update::destroy_block_by(level, pos, true, Some(id), 512);
+            }
+        }
+        "frogspawn" if t.entity.kind == "minecraft:falling_block" => {
+            crate::destroy_block(level, pos, false, 512);
+        }
+        "open_eyeblossom" if t.entity.kind == "minecraft:bee" => out.push(Action::Give {
+            id,
+            effect: "poison",
+            ticks: 25,
+            why: cause::UNKNOWN,
+        }),
+        "wither_rose" if t.entity.living => out.push(Action::Give {
+            id,
+            effect: "wither",
+            ticks: 40,
+            why: cause::WITHER_ROSE,
+        }),
+        "honey_block" => out.push(Action::Slide { id, pos }),
         "water_cauldron" | "powder_snow_cauldron" if t.burning && t.may_change => {
             let wet = crate::blocks::quench(level, s, pos, id);
             out.extend(wet.then_some(Action::PutOut { id }));
@@ -301,6 +379,7 @@ mod tests {
             moved,
             burning: false,
             may_change: true,
+            player: false,
             careful: false,
         };
         let mut out = Vec::new();
@@ -336,12 +415,44 @@ mod tests {
             moved,
             burning: false,
             may_change: true,
+            player: false,
             careful: false,
         };
         touch(&mut l, bush, [0, 1, 0], &t(false), &mut out);
         assert_eq!(out.len(), 1);
         touch(&mut l, bush, [0, 1, 0], &t(true), &mut out);
         assert!(out.iter().any(|a| matches!(a, Action::Hurt { .. })));
+    }
+
+    #[test]
+    fn falling_blocks_break_frogspawn_and_boats_break_lily_pads() {
+        let left = |block: &str, kind: &str| {
+            let mut l = TestLevel::new();
+            let at = [0, 1, 0];
+            l.put(at, block);
+            let e = EntityRef {
+                kind: kind.into(),
+                living: false,
+                ..mob()
+            };
+            let t = Touch {
+                entity: &e,
+                vel: [0.0; 3],
+                moved: false,
+                burning: false,
+                may_change: true,
+                player: false,
+                careful: false,
+            };
+            let s = l.block(at);
+            touch(&mut l, s, at, &t, &mut Vec::new());
+            l.block(at) == s
+        };
+        let (eggs, pad) = ("minecraft:frogspawn", "minecraft:lily_pad");
+        assert!(!left(eggs, "minecraft:falling_block"));
+        assert!(left(eggs, "minecraft:item"));
+        assert!(!left(pad, "minecraft:bamboo_raft"));
+        assert!(left(pad, "minecraft:falling_block"));
     }
 
     #[test]
@@ -381,6 +492,7 @@ mod tests {
                     moved: false,
                     burning,
                     may_change,
+                    player: false,
                     careful: false,
                 };
                 let mut acts = Vec::new();
@@ -399,11 +511,13 @@ mod tests {
         let one = state::with_int(wet, "level", 1);
         let full = state::with_int(wet, "level", 3);
         let lava = crate::state::default_of("minecraft:lava_cauldron");
-        let held = |s, y: f64| reaches(s, [0, 0, 0], [0.3, y, 0.3], [0.7, y + 1.0, 0.7]);
-        assert!(held(one, 0.3) && !held(one, 0.6));
-        assert!(held(full, 0.9) && !held(full, 0.95));
-        assert!(held(lava, 0.9) && !held(lava, 0.94));
-        assert!(held(crate::state::default_of("minecraft:cactus"), 0.99));
+        let top = |s| content(s).map(|c| c[1][1] * 16.0);
+        assert_eq!(
+            [one, full, lava].map(top),
+            [Some(9.0), Some(15.0), Some(15.0)]
+        );
+        assert_eq!(content(one).map(|c| c[0]), Some([0.125, 0.25, 0.125]));
+        assert_eq!(content(crate::state::default_of("minecraft:cactus")), None);
     }
 
     #[test]
@@ -418,6 +532,7 @@ mod tests {
             moved: false,
             burning: false,
             may_change: true,
+            player: false,
             careful: false,
         };
         let mut out = Vec::new();

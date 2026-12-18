@@ -560,6 +560,7 @@ impl Game {
         let turn = [yaw - e.yaw, pitch - e.pitch];
         let told = crate::game::relative_place(e, pos, [yaw, pitch], keep);
         e.pos = Vec3::from_array(pos);
+        e.start_way();
         (e.yaw, e.pitch, e.head_yaw) = (yaw, pitch, yaw);
         e.needs_sync = true;
         e.teleported = true;
@@ -576,6 +577,7 @@ impl Game {
                 continue;
             };
             e.pos = e.pos + by;
+            e.start_way();
             if !e.is_player() {
                 e.yaw += turn[0];
                 e.pitch = (e.pitch + turn[1]).clamp(-90.0, 90.0);

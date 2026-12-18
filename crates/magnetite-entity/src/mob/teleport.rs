@@ -185,6 +185,7 @@ impl<P> Entity<P> {
             return false;
         };
         self.pos = Vec3::new(to[0], to[1], to[2]);
+        self.start_way();
         self.needs_sync = true;
         self.m().nav.stop();
         self.broadcast_event(46, fx);
@@ -249,6 +250,7 @@ impl<P> Entity<P> {
             let t = [to[0].floor(), to[1].floor(), to[2].floor()];
             self.play_sound("minecraft:entity.shulker.teleport", 1.0, 1.0, fx);
             self.pos = Vec3::new(t[0] + 0.5, t[1], t[2] + 0.5);
+            self.start_way();
             self.needs_sync = true;
             self.game_event_at(GameEvent::Teleport, crate::gameevent::center(old), None, fx);
             let now = containing(self.pos.to_array());
