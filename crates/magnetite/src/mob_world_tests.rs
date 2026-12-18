@@ -424,8 +424,8 @@ fn structure_mobs_come_with_gear_and_stay() {
     let ids = placed(&mut s, &template("minecraft:piglin_brute", None), 1);
     assert_eq!(hand(&mut s, ids[0]), "golden_axe");
     let crossbow = template("minecraft:piglin", Some("minecraft:crossbow"));
-    let ids = placed(&mut s, &crossbow, 60);
-    assert_eq!(ids.len(), 60);
+    let ids = placed(&mut s, &crossbow, 250);
+    assert_eq!(ids.len(), 250);
     let mut helmets = 0;
     for id in ids {
         assert_eq!(hand(&mut s, id), "crossbow");
@@ -433,7 +433,7 @@ fn structure_mobs_come_with_gear_and_stay() {
         assert!(!e.is_young(), "bastions hold no babies");
         helmets += usize::from(!e.equipment(5).is_empty());
     }
-    assert!((1..30).contains(&helmets), "{helmets} of 60 wear a helmet");
+    assert!((1..80).contains(&helmets), "{helmets} of 250 wear a helmet");
 }
 
 #[test]
