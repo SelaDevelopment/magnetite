@@ -19,6 +19,12 @@ pub(crate) fn is_bell(block: u32) -> bool {
         .is_some_and(|s| magnetite_block::state::block_id(s) == block)
 }
 
+/// True for the entity type id of a villager.
+pub(crate) fn is_villager(kind: u32) -> bool {
+    static VILLAGER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    kind == *VILLAGER.get_or_init(|| kind_id("minecraft:villager"))
+}
+
 fn kind_id(name: &str) -> u32 {
     magnetite_data::entities::by_name(name).map_or(u32::MAX, |k| k.id)
 }
@@ -212,24 +218,6 @@ impl Game {
             }
         }
         out
-    }
-
-    /// A bell rang.
-    pub(crate) fn bell_heard(&mut self, pos: [i32; 3]) {
-        let now = self.world.game_time;
-        let c = Vec3::new(
-            pos[0] as f64 + 0.5,
-            pos[1] as f64 + 0.5,
-            pos[2] as f64 + 0.5,
-        );
-        let area = Aabb::new(c, c).inflate(48.5, 48.5, 48.5);
-        for id in self.villagers_in(&area) {
-            if let Some(v) = self.entities.get_mut(id)
-                && v.pos.distance_sqr(c) < 32.0 * 32.0
-            {
-                v.villager_note(Note::Bell(now));
-            }
-        }
     }
 
     // Two villagers eat and make a baby that gets the bed.

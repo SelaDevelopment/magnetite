@@ -186,6 +186,16 @@ fn wanted(item: i32) -> bool {
     name == "bone" || super::feed::is_food("wolf", name)
 }
 
+// A pet sits on order and while its owner is not in its world.
+fn sits_down<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
+    let (ordered, owner) = (e.m().x.sitting, e.m().x.owner);
+    if !ordered && !e.is_tame() || e.in_water || !e.on_ground {
+        return false;
+    }
+    let here = |id: i32| level.player(id).is_some() || level.place_of(id).is_some();
+    !owner.is_some_and(here) || ordered && !owner_in_danger(e, level)
+}
+
 // A pet does not sit down while its owner close by is hurt.
 fn owner_in_danger<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
     let Some(o) = e.m().x.owner.and_then(|id| level.player(id)) else {
@@ -202,7 +212,7 @@ fn owner_in_danger<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
 /// Vanilla canUse of a pet goal.
 pub(crate) fn can_use<P>(g: &mut PetGoal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
-        PetGoal::Sit => e.m().x.sitting && !e.in_water && e.on_ground && !owner_in_danger(e, level),
+        PetGoal::Sit => sits_down(e, level),
         PetGoal::Follow { from, .. } => {
             let range = *from * *from;
             e.owner_to_follow(level)
@@ -250,7 +260,10 @@ pub(crate) fn can_continue<P>(g: &mut PetGoal, e: &mut Entity<P>, level: &impl L
 /// Vanilla start of a pet goal.
 pub(crate) fn start<P>(g: &mut PetGoal, e: &mut Entity<P>, level: &impl Level) {
     match g {
-        PetGoal::Sit => e.m().nav.stop(),
+        PetGoal::Sit => {
+            e.m().nav.stop();
+            e.sit_pose(true);
+        }
         PetGoal::Follow { delay, .. } => {
             *delay = 0;
             e.m().nav.set_cost(PathKind::Water, Some(0.0));
@@ -270,7 +283,7 @@ pub(crate) fn start<P>(g: &mut PetGoal, e: &mut Entity<P>, level: &impl Level) {
 /// Vanilla stop of a pet goal.
 pub(crate) fn stop<P>(g: &mut PetGoal, e: &mut Entity<P>) {
     match g {
-        PetGoal::Sit => {}
+        PetGoal::Sit => e.sit_pose(false),
         PetGoal::Follow { .. } => {
             e.m().nav.stop();
             e.m().nav.set_cost(PathKind::Water, None);

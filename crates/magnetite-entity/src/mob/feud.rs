@@ -292,12 +292,15 @@ impl<P> Entity<P> {
             return;
         };
         f.count_down();
+        self.settle_down();
+        let Some(f) = self.feud_mut() else {
+            return;
+        };
         let struck = f.struck.take();
         let calls = std::mem::take(&mut f.calls);
         let looks = (level.tick() + self.id as u64).is_multiple_of(LOOK_EVERY);
         if looks {
             self.recall_enemy(level);
-            self.settle_down();
             let seen = self.size_up_all(level);
             if let Some(f) = self.feud_mut() {
                 f.seen = seen;

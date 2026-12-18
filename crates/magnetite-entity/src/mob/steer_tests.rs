@@ -5,7 +5,9 @@ use crate::entity::{Effect, Entity};
 use crate::math::{Rng, Vec3};
 use crate::mob::nav;
 use crate::mob::new_mob;
+use crate::mob::path::Walker;
 use crate::physics::tests::TestWorld;
+use crate::plugin_hooks::{fake, ids};
 use std::convert::Infallible;
 
 fn mob(id: i32, name: &str) -> Entity<Infallible> {
@@ -34,6 +36,29 @@ fn slimes_and_raiders_on_ravagers_lead_nobody() {
     assert!(!leads(kind("slime"), kind("spider")));
     assert!(!leads(kind("pillager"), kind("ravager")));
     assert!(leads(kind("zombie"), kind("ravager")));
+}
+
+#[test]
+fn a_rider_plans_with_the_body_of_its_mount() {
+    let w = TestWorld::default();
+    let (mut rider, mut mount) = pair();
+    let wide = |e: &Entity<Infallible>| Walker::of(e, &w).size[0];
+    let plans = |e: &mut Entity<Infallible>| {
+        fake::listen();
+        fake::fired();
+        assert!(nav::move_to(e, &w, Vec3::new(8.5, 0.0, 0.5), 1.0));
+        let heard = fake::fired()
+            .into_iter()
+            .find(|(id, _)| *id == ids::PATHFIND);
+        fake::read(&heard.expect("an event").1).int()
+    };
+    assert_eq!((wide(&rider), plans(&mut rider)), (1, Some(1)));
+    rider.steer(&mut mount);
+    rider.mob_mut().expect("a mob").nav.stop();
+    assert_eq!((wide(&rider), plans(&mut rider)), (2, Some(2)));
+    assert_eq!(Walker::of(&rider, &w).pos, mount.pos);
+    rider.vehicle = None;
+    assert_eq!(wide(&rider), 1);
 }
 
 #[test]

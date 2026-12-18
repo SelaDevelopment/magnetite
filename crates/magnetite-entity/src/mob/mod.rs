@@ -18,6 +18,7 @@ mod brain_work;
 mod breeze;
 mod camel;
 mod cat_rest;
+mod climb;
 pub(crate) mod control;
 pub mod convert;
 pub mod copper_golem;
@@ -54,6 +55,7 @@ pub mod happy_ghast;
 pub mod herd;
 mod hoglin;
 pub mod horse_trap;
+mod idle;
 pub mod infested;
 pub mod kinds;
 mod lava_walk;
@@ -360,25 +362,6 @@ fn temperate_sheep_color(rng: &mut Rng) -> u8 {
     }
 }
 
-pub(crate) const DYE_NAMES: [&str; 16] = [
-    "white",
-    "orange",
-    "magenta",
-    "light_blue",
-    "yellow",
-    "lime",
-    "pink",
-    "gray",
-    "light_gray",
-    "cyan",
-    "purple",
-    "blue",
-    "brown",
-    "green",
-    "red",
-    "black",
-];
-
 /// New mob of a supported type.
 pub fn new_mob(
     id: i32,
@@ -487,10 +470,6 @@ pub fn new_mob(
         "ender_dragon" => m.x.dragon = Some(Box::new(Dragon::new())),
         _ => {}
     }
-    if short == "drowned" && rng.next_float() < 0.0625 {
-        m.x.trident = true;
-        m.goals.add_trident();
-    }
     let mut size = 0;
     if species == Species::Cube {
         size = 1 << rng.next_int(3);
@@ -551,6 +530,19 @@ fn encode<T: Packet>(p: &T) -> Arc<Vec<u8>> {
 }
 
 impl<P> Entity<P> {
+    // Runs the goals every other tick and the quick ones every tick.
+    fn run_goals(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let mut goals = std::mem::take(&mut self.m().goals);
+        goals.set_led(self.m().x.led);
+        let id_tick = self.age as i64 + self.id as i64;
+        if id_tick % 2 != 0 && self.age > 1 {
+            goals.tick_running(self, level, false, fx);
+        } else {
+            goals.tick(self, level, fx);
+        }
+        self.m().goals = goals;
+    }
+
     /// Mob data.
     pub fn mob(&self) -> Option<&Mob> {
         match &self.body {
@@ -897,6 +889,7 @@ impl<P> Entity<P> {
         if !self.removed && self.kind.name == "minecraft:shulker" {
             self.tick_shulker(level, fx);
         }
+        self.feel_wall();
         self.tick_spear(fx);
         self.after_ai_step(level, fx);
         if !self.removed && self.hops() {
@@ -1046,17 +1039,14 @@ impl<P> Entity<P> {
         if self.m().x.name == "axolotl" && self.plays_dead(level) {
             return;
         }
-        // Pets that sit keep looking around.
-        let sits = self.m().x.sitting && !super::mob::state::only_tame(self.kind.name);
-        if sits || self.m().x.no_ai || !self.plugin_aware() {
+        if self.m().x.no_ai || !self.plugin_aware() {
             let m = self.m();
             m.nav.stop();
             m.zza = 0.0;
             m.jumping = false;
             return;
         }
-        if self.m().x.name == "sulfur_cube" {
-            self.sulfur_ai(level, fx);
+        if self.m().x.name == "sulfur_cube" && self.sulfur_rests() {
             let m = self.m();
             m.jumping = m.jump_requested;
             m.jump_requested = false;
@@ -1113,15 +1103,7 @@ impl<P> Entity<P> {
             }
             self.sync_door_goal();
             self.sync_weapon_goal();
-            let mut goals = std::mem::take(&mut self.m().goals);
-            goals.set_led(self.m().x.led);
-            let id_tick = self.age as i64 + self.id as i64;
-            if id_tick % 2 != 0 && self.age > 1 {
-                goals.tick_running(self, level, false, fx);
-            } else {
-                goals.tick(self, level, fx);
-            }
-            self.m().goals = goals;
+            self.run_goals(level, fx);
         }
         self.caster_tick(level, fx);
         if self.m().x.name == "bee" {
@@ -1135,9 +1117,6 @@ impl<P> Entity<P> {
         }
         if self.m().x.name == "blaze" {
             self.blaze_hover(level);
-        }
-        if self.m().x.name == "pufferfish" {
-            self.puff_ai(level);
         }
         if self.m().x.name == "allay" {
             self.allay_ai(level, fx);
@@ -1155,7 +1134,7 @@ impl<P> Entity<P> {
             self.ocelot_stance();
         }
         if !leads {
-            if self.hops() {
+            if self.m().species == Species::Cube {
                 self.cube_steer(fx);
             } else if self.kind.name == "minecraft:rabbit" {
                 self.rabbit_steer(level, fx);

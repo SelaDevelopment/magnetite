@@ -366,8 +366,8 @@ impl<P> Entity<P> {
     }
 
     /// Rearing countdown and taming rides of horses.
-    pub(crate) fn tick_horse(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        self.tick_horse_trap(level, fx);
+    pub(crate) fn tick_horse(&mut self, fx: &mut Vec<Effect>) {
+        self.tick_horse_trap(fx);
         if self.removed {
             return;
         }

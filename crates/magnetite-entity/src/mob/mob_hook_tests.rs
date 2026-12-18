@@ -492,12 +492,13 @@ fn a_trap_springs_for_the_players_around_it() {
     fake::listen();
     refuse(ids::HORSE_TRAP);
     let mut fx = Vec::new();
-    e.tick_horse_trap(&w, &mut fx);
+    assert!(e.trap_bait(&w));
+    e.spring_trap(&w, &mut fx);
     assert!(e.is_horse_trap() && fx.is_empty());
     let mut r = first(ids::HORSE_TRAP);
     assert_eq!((r.int(), r.int()), (Some(1), Some(PLAYER)));
     fake::clear_answers();
-    e.tick_horse_trap(&w, &mut fx);
+    e.spring_trap(&w, &mut fx);
     assert!(!e.is_horse_trap());
     fake::fired();
 }

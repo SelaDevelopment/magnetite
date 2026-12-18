@@ -1,9 +1,11 @@
 // What a search has to know about the mob it runs for.
 
 use super::kind::{ALL, Costs, PathKind};
+use crate::Size;
 use crate::entity::{Entity, Level};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::Shaper;
+use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_facts::{self, PathStyle};
 
 /// A mob that looks for a way.
@@ -39,9 +41,58 @@ pub(crate) struct Walker {
     pub rng: Rng,
 }
 
+/// The body a way has to fit. Mobs that lead a mount plan with the one of the mount.
+#[derive(Debug, Clone)]
+pub(crate) struct Frame {
+    pub id: i32,
+    pub kind: &'static EntityTypeInfo,
+    pub pos: Vec3,
+    pub range: f32,
+    size: Size,
+    bbox: Aabb,
+    on_ground: bool,
+    in_water: bool,
+    step: f32,
+    floats: bool,
+    opens_doors: bool,
+    passes_doors: bool,
+    costs: Vec<(PathKind, f32)>,
+    shaper: Shaper,
+}
+
+impl Frame {
+    /// The body of an entity itself.
+    pub fn own<P>(e: &Entity<P>) -> Self {
+        let m = e.mob();
+        let nav = m.map(|m| &m.nav);
+        Self {
+            id: e.id,
+            kind: e.kind,
+            pos: e.pos,
+            range: m.map_or(0.0, |m| m.follow_range) as f32,
+            size: e.size(),
+            bbox: e.bbox(),
+            on_ground: e.on_ground,
+            in_water: e.in_water,
+            step: m.map_or(0.0, |m| m.step_height()),
+            floats: nav.is_some_and(|n| n.floats),
+            opens_doors: nav.is_some_and(|n| n.opens_doors),
+            passes_doors: nav.is_none_or(|n| n.passes_doors),
+            costs: nav.map_or_else(Vec::new, |n| n.costs.clone()),
+            shaper: e.shaper(),
+        }
+    }
+
+    /// The body of a mob or of the mount it leads.
+    pub fn of<P>(e: &Entity<P>) -> Self {
+        e.led_frame().cloned().unwrap_or_else(|| Self::own(e))
+    }
+}
+
 /// How a mob gets around.
 pub(crate) fn style_of<P>(e: &Entity<P>) -> PathStyle {
-    entity_facts::of(e.kind.id).path_style
+    let kind = e.led_frame().map_or(e.kind, |f| f.kind);
+    entity_facts::of(kind.id).path_style
 }
 
 /// Costs of a mob right now. A mob on a strider shares the costs of the strider.
@@ -50,53 +101,60 @@ pub(crate) fn costs<P>(e: &Entity<P>, level: &impl Level) -> Costs {
         let kind = e.vehicle.and_then(|v| level.kind_of(v))?;
         (crate::entity::kind_name(kind) == "minecraft:strider").then_some(kind)
     };
-    let mut costs = entity_facts::of(strider().unwrap_or(e.kind.id)).path_costs;
-    if let Some(m) = e.mob() {
-        for (kind, cost) in &m.nav.costs {
-            costs[*kind as usize] = *cost;
-        }
+    let changed = e.mob().map_or(&[][..], |m| &m.nav.costs);
+    own_costs(strider().unwrap_or(e.kind.id), changed)
+}
+
+// Costs of a type with some changed ones.
+fn own_costs(kind: u32, changed: &[(PathKind, f32)]) -> Costs {
+    let mut costs = entity_facts::of(kind).path_costs;
+    for (kind, cost) in changed {
+        costs[*kind as usize] = *cost;
     }
     costs
 }
 
 impl Walker {
     pub fn of<P>(e: &Entity<P>, level: &impl Level) -> Self {
-        let facts = entity_facts::of(e.kind.id);
-        let size = e.size();
+        let leads = e.led_frame().is_some();
+        let f = Frame::of(e);
+        let facts = entity_facts::of(f.kind.id);
+        let size = f.size;
         let wide = (size.width + 1.0).floor() as i32;
-        let m = e.mob();
-        let nav = m.map(|m| &m.nav);
-        let step = m.map_or(0.0, |m| m.step_height());
-        let mut costs = costs(e, level);
+        let mut costs = if leads {
+            own_costs(f.kind.id, &f.costs)
+        } else {
+            costs(e, level)
+        };
         // A sniffer that burns or swims looks for ways through water.
         if e.kind.name == "minecraft:sniffer"
-            && (e.in_water || m.is_some_and(|m| m.x.fire_ticks > 0))
+            && (e.in_water || e.mob().is_some_and(|m| m.x.fire_ticks > 0))
         {
             costs[PathKind::Water as usize] = 0.0;
         }
         Self {
-            name: e.kind.name,
-            style: style_of(e),
-            pos: e.pos,
-            block: [e.pos.x, e.pos.y, e.pos.z].map(mth::floor),
-            bbox: e.bbox(),
+            name: f.kind.name,
+            style: facts.path_style,
+            pos: f.pos,
+            block: [f.pos.x, f.pos.y, f.pos.z].map(mth::floor),
+            bbox: f.bbox,
             width: size.width,
             height: size.height,
             size: [wide, (size.height + 1.0).floor() as i32, wide],
-            on_ground: e.on_ground,
-            in_water: e.in_water,
+            on_ground: f.on_ground,
+            in_water: f.in_water,
             costs,
-            floats: nav.is_some_and(|n| n.floats),
-            opens_doors: nav.is_some_and(|n| n.opens_doors),
-            passes_doors: nav.is_none_or(|n| n.passes_doors),
+            floats: f.floats,
+            opens_doors: f.opens_doors,
+            passes_doors: f.passes_doors,
             over_fences: facts.over_fences,
-            lava_walker: e.kind.name == "minecraft:strider",
-            step,
-            fall: dares(e, level),
+            lava_walker: f.kind.name == "minecraft:strider",
+            step: f.step,
+            fall: if leads { SAFE } else { dares(e, level) },
             min_y: magnetite_data::dims::y_range(e.dim).0,
             sea: level.sea_level(),
             home: e.creaking_home(),
-            shaper: e.shaper(),
+            shaper: f.shaper,
             rng: e.rng.clone(),
         }
     }
@@ -120,9 +178,11 @@ impl Walker {
     }
 }
 
+// Blocks every mob dares to fall.
+const SAFE: i32 = 3;
+
 // How many blocks a mob falls on purpose. One with a target risks some health.
 fn dares<P>(e: &Entity<P>, level: &impl Level) -> i32 {
-    const SAFE: i32 = 3;
     let Some(m) = e.mob().filter(|m| m.x.target.is_some()) else {
         return SAFE;
     };

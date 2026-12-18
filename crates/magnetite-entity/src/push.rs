@@ -185,8 +185,7 @@ impl<P> Entity<P> {
         }
         near.retain(|n| level.may_push(self.id, n.id));
         self.suffer_crowd(level, &near, fx);
-        let at = self.block_pos();
-        let climbs = crate::gameevent::climbable(level.block(at[0], at[1], at[2]));
+        let climbs = self.on_climbable(level);
         let moves = me.pushable && !me.carries && !climbs;
         let parrot = self.kind.name == "minecraft:parrot";
         for n in &near {

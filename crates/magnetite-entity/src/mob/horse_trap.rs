@@ -32,9 +32,11 @@ impl<P> Entity<P> {
         h.trap = trap;
     }
 
-    /// The trap goal and the despawn timer.
-    pub(crate) fn tick_horse_trap(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        if !self.is_horse_trap() {
+    /// The goal and the despawn timer of a trap.
+    pub(crate) fn tick_horse_trap(&mut self, fx: &mut Vec<Effect>) {
+        let trap = self.is_horse_trap();
+        self.m().goals.set_trap(trap);
+        if !trap {
             return;
         }
         let persistent = self.mob().is_some_and(|m| m.x.persistent);
@@ -46,12 +48,17 @@ impl<P> Entity<P> {
         };
         if !persistent && time >= TRAP_MAX_LIFE {
             self.remove(Gone::Despawn, fx);
-            return;
         }
-        if self.m().x.no_ai {
-            return;
-        }
-        if level.nearest_player(self.pos, TRAP_RANGE).is_none() {
+    }
+
+    /// True when a player is close enough to spring the trap.
+    pub(super) fn trap_bait(&self, level: &impl Level) -> bool {
+        self.is_horse_trap() && level.nearest_player(self.pos, TRAP_RANGE).is_some()
+    }
+
+    /// Springs the trap unless a plugin keeps it.
+    pub(super) fn spring_trap(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        if !self.is_horse_trap() {
             return;
         }
         let mut near = Vec::new();

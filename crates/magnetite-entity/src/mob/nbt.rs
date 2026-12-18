@@ -870,10 +870,7 @@ impl<P> Entity<P> {
             if let Some(u) = owner {
                 self.set_owner_uuid(u);
             }
-            if flag(tag, "Sitting") == Some(true) {
-                self.m().x.sitting = true;
-                self.set_tamable_flag(1, true);
-            }
+            self.sit(flag(tag, "Sitting") == Some(true));
         }
         if let Some(index) = villager_data_slot(name)
             && let Some(t) = tag.get("VillagerData")
@@ -914,13 +911,6 @@ impl<P> Entity<P> {
                     .init(pufferfish::PUFF_STATE.index, MetaValue::Int(state));
             }
             _ => {}
-        }
-        if short(name) == "drowned"
-            && crate::item_info::item_name(self.m().x.equip.slots[0].item) == "trident"
-            && !self.m().x.trident
-        {
-            self.m().x.trident = true;
-            self.m().goals.add_trident();
         }
         self.load_species_fields(tag);
         self.load_warden(tag);

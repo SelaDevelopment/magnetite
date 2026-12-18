@@ -66,6 +66,11 @@ pub(crate) fn teams_allow(teams: &Scoreboard, a: &GameEntity, b: &GameEntity) ->
     mine.friendly_fire || team(Some(teams), b) != Some(mine.name.as_str())
 }
 
+/// True for an entity in a team.
+pub(crate) fn teamed(teams: &Scoreboard, e: &GameEntity) -> bool {
+    team(Some(teams), e).is_some()
+}
+
 /// Whether the collision rules of two teams let their members push each other.
 pub(crate) fn teams_push(teams: &Scoreboard, a: &GameEntity, b: &GameEntity) -> bool {
     let (a, b) = (teams.team_of(&holder(a)), teams.team_of(&holder(b)));

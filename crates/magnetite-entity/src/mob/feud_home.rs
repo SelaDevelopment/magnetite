@@ -6,7 +6,6 @@ use super::nav;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::gameevent::containing;
 use crate::item_nbt::{uuid_from_tag, uuid_tag};
-use crate::math::Vec3;
 use magnetite_data::dims;
 use magnetite_nbt::{Compound, Tag};
 
@@ -14,10 +13,6 @@ use magnetite_nbt::{Compound, Tag};
 pub(super) const UNSEEN: i32 = 0;
 /// Ticks between two looks at the same step of a path.
 const DOOR_PAUSE: i32 = 20;
-/// How far a brute strays before it goes home.
-const STRAYS: f64 = 5.0;
-/// Distance at which a brute gives up on its home.
-const LOST: f64 = 100.0;
 
 /// The doors a mob opened and the step it looked at last.
 #[derive(Debug, Clone, Default)]
@@ -103,18 +98,6 @@ impl<P> Entity<P> {
         {
             f.home = Some(here);
         }
-    }
-
-    /// A place near home where a brute walks next.
-    pub(super) fn way_home(&mut self, level: &impl Level) -> Option<Vec3> {
-        let (dim, home) = self.feud()?.home?;
-        if dim != self.dim || !near_center(home, self.pos, LOST) {
-            return None;
-        }
-        if near_center(home, self.pos, STRAYS) && self.rng.next_int(2) == 0 {
-            return nav::random_pos(self, level, 8, 6, true);
-        }
-        (!near_center(home, self.pos, 2.0)).then(|| super::random_pos::bottom_center(home))
     }
 
     /// Finds the enemy a loaded mob remembers.

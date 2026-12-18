@@ -1,6 +1,6 @@
 // Unit tests of the drowned goals.
 
-use super::super::{kinds::Behaviour, new_mob};
+use super::super::{equip::MAINHAND, kinds::Behaviour, new_mob};
 use super::{SWIMMING, ok_target};
 use crate::entity::{Entity, Level, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
@@ -112,6 +112,8 @@ fn a_drowned_has_the_vanilla_goals() {
     let goals = e.mob().unwrap().goal_infos();
     for (key, priority) in [
         ("drowned_go_to_water", 1),
+        ("drowned_trident_attack", 2),
+        ("drowned_attack", 2),
         ("drowned_go_to_beach", 5),
         ("drowned_swim_up", 6),
         ("random_stroll", 7),
@@ -181,6 +183,22 @@ fn daylight_spares_dry_prey() {
     w.wet = false;
     w.day = false;
     assert!(ok_target(0, &w, PREY));
+}
+
+#[test]
+fn it_throws_only_a_trident_it_holds() {
+    let w = lake(false);
+    let item = |name: &str| {
+        let id = magnetite_data::registries::ITEM.id(name).unwrap();
+        magnetite_protocol::types::ItemStack::new(id as i32, 1)
+    };
+    for (held, throws) in [("trident", true), ("fishing_rod", false)] {
+        let mut e = drowned(Vec3::new(0.5, 11.0, 12.5), 3);
+        e.set_equipment(MAINHAND, item(held));
+        e.mob_mut().unwrap().x.target = Some(PREY);
+        let raised = until(&mut e, &w, 20, Entity::using_item);
+        assert_eq!(raised.is_some(), throws, "{held}");
+    }
 }
 
 #[test]

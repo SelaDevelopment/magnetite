@@ -47,6 +47,8 @@ pub enum Action {
         id: i32,
         /// Multipliers per axis.
         mult: [f64; 3],
+        /// True for a web.
+        web: bool,
     },
 }
 
@@ -121,6 +123,21 @@ pub fn reaches(s: u32, pos: Pos, low: [f64; 3], high: [f64; 3]) -> bool {
     })
 }
 
+// Slows an entity down unless nothing of the kind holds it.
+fn stick(t: &Touch, block: &str, mult: [f64; 3]) -> Option<Action> {
+    let free = match t.entity.kind.as_str() {
+        "minecraft:wither" => true,
+        "minecraft:spider" | "minecraft:cave_spider" => block == "cobweb",
+        "minecraft:frostbite" => block == "powder_snow",
+        _ => false,
+    };
+    (!free).then_some(Action::Stick {
+        id: t.entity.id,
+        mult,
+        web: block == "cobweb",
+    })
+}
+
 /// An entity overlaps a block.
 pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<Action>) {
     let id = t.entity.id;
@@ -136,10 +153,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             pos,
         }),
         "sweet_berry_bush" if state::int(s, "age") > 0 && t.entity.kind != "minecraft:fox" => {
-            out.push(Action::Stick {
-                id,
-                mult: [0.8, 0.75, 0.8],
-            });
+            out.extend(stick(t, "sweet_berry_bush", [0.8, 0.75, 0.8]));
             if t.entity.living && t.moved {
                 out.push(Action::Hurt {
                     id,
@@ -149,17 +163,12 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
                 });
             }
         }
-        "cobweb" => out.push(Action::Stick {
-            id,
-            mult: [0.25, 0.05, 0.25],
-        }),
-        // Frostbites wade through powder snow.
+        "cobweb" => out.extend(stick(t, "cobweb", [0.25, 0.05, 0.25])),
         "powder_snow" => {
-            if t.entity.kind != "minecraft:frostbite" {
-                out.push(Action::Stick {
-                    id,
-                    mult: [0.9, 1.5, 0.9],
-                });
+            // Only the feet of a living entity sink in.
+            let feet = t.entity.pos.map(|v| v.floor() as i32);
+            if !t.entity.living || name(level.block(feet)) == "minecraft:powder_snow" {
+                out.extend(stick(t, "powder_snow", [0.9, 1.5, 0.9]));
             }
             if t.burning {
                 let by = Who {

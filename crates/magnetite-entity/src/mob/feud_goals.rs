@@ -13,8 +13,6 @@ pub(super) const STROLL: f64 = 0.6;
 pub(super) const GRAZE: f64 = 0.4;
 /// Distance at which a piglin looks at a player with something it loves.
 const ENVY: f64 = 14.0;
-/// One in this many ticks a brute thinks of its home.
-const HOMESICK: i32 = 120;
 
 /// Goals of the feuds.
 #[derive(Debug, Clone)]
@@ -45,11 +43,6 @@ pub(crate) enum FeudGoal {
     Envy,
     /// A young piglin runs to a young hoglin it wants to ride.
     Pony,
-    /// A brute stays around its home.
-    Home {
-        /// Where it walks.
-        to: Vec3,
-    },
 }
 
 impl FeudGoal {
@@ -60,7 +53,6 @@ impl FeudGoal {
             FeudGoal::Flee { .. } | FeudGoal::Shun { .. } | FeudGoal::Shy { .. } => "avoid_entity",
             FeudGoal::Party => "move_to_block",
             FeudGoal::Envy => "look_at_player",
-            FeudGoal::Home { .. } => "move_towards_restriction",
             FeudGoal::Pony => "move_towards_target",
         }
     }
@@ -74,7 +66,6 @@ impl FeudGoal {
             }
             FeudGoal::Party => "MoveToBlockGoal",
             FeudGoal::Envy => "LookAtPlayerGoal",
-            FeudGoal::Home { .. } => "MoveTowardsRestrictionGoal",
             FeudGoal::Pony => "MoveTowardsTargetGoal",
         }
     }
@@ -112,16 +103,6 @@ impl FeudGoal {
             FeudGoal::Party => no_enemy(e) && misses_party(e),
             FeudGoal::Envy => envied(e, level).is_some(),
             FeudGoal::Pony => e.wanted_ride(level).is_some(),
-            FeudGoal::Home { to } => {
-                if !e.at_ease() || e.rng.next_int(super::goals::reduced(HOMESICK)) != 0 {
-                    return false;
-                }
-                let spot = e.way_home(level);
-                if let Some(spot) = spot {
-                    *to = spot;
-                }
-                spot.is_some()
-            }
         }
     }
 
@@ -140,9 +121,7 @@ impl FeudGoal {
                 let ahead = (*to - e.pos).dot(s.at - e.pos) > 0.0;
                 !e.m().nav.is_done() && !ahead
             }
-            FeudGoal::Shun { .. } | FeudGoal::Shy { .. } | FeudGoal::Home { .. } => {
-                !e.m().nav.is_done() && no_enemy(e)
-            }
+            FeudGoal::Shun { .. } | FeudGoal::Shy { .. } => !e.m().nav.is_done() && no_enemy(e),
             FeudGoal::Party => !e.m().nav.is_done() && no_enemy(e) && misses_party(e),
             FeudGoal::Envy => envied(e, level).is_some(),
             FeudGoal::Pony => e.wanted_ride(level).is_some(),
@@ -166,9 +145,6 @@ impl FeudGoal {
             }
             FeudGoal::Shy { to } => {
                 nav::move_to(e, level, *to, GRAZE);
-            }
-            FeudGoal::Home { to } => {
-                nav::move_to(e, level, *to, STROLL);
             }
             FeudGoal::Party => {
                 let Some((at, _, speed)) = party(e) else {
@@ -245,6 +221,13 @@ fn misses_party<P>(e: &Entity<P>) -> bool {
 }
 
 // The player a piglin envies.
+impl<P> Entity<P> {
+    /// True while a player holds something it loves.
+    pub(super) fn envies(&self, level: &impl Level) -> bool {
+        self.feud().is_some() && envied(self, level).is_some()
+    }
+}
+
 fn envied<P>(e: &Entity<P>, level: &impl Level) -> Option<NearPlayer> {
     if !no_enemy(e) || e.scared() || e.admiring() {
         return None;

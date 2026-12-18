@@ -138,3 +138,41 @@ fn removed_vanilla_goals_come_back_with_a_new_priority() {
     // A goal that is still there is not added twice.
     assert!(!c.mob_mut().unwrap().restore_goal(float.uid, 1));
 }
+
+fn keys(kind: &str) -> Vec<&'static str> {
+    let k = magnetite_data::entities::by_name(kind).expect("a type");
+    let mut e: Entity<()> = spawned(new_mob(1, k, Vec3::ZERO, Rng::new(1)).expect("a mob"));
+    let mut keys: Vec<_> = e.m().goals.infos(kind).iter().map(|g| g.key).collect();
+    keys.sort_unstable();
+    keys
+}
+
+#[test]
+fn plugins_see_goals_but_not_what_a_brain_does() {
+    for brain in ["goat", "villager", "piglin", "warden", "sniffer"] {
+        assert!(keys(brain).is_empty(), "{brain}");
+    }
+    assert_eq!(keys("tadpole"), ["avoid_entity", "fish_swim", "panic"]);
+    let ghast = [
+        "happy_ghast_float",
+        "random_float_around",
+        "tempt_for_non_pathfinders",
+    ];
+    assert_eq!(keys("happy_ghast"), ghast);
+    let cube = keys("sulfur_cube");
+    assert!(cube.contains(&"sulfur_cube_tempt") && cube.contains(&"sulfur_cube_search_for_items"));
+    assert!(keys("bee").contains(&"bee_become_angry"));
+    assert!(!keys("wolf").contains(&"reset_universal_anger"));
+}
+
+#[test]
+fn a_young_happy_ghast_has_no_goals() {
+    let k = magnetite_data::entities::by_name("happy_ghast").expect("a type");
+    let mut e: Entity<()> = spawned(new_mob(1, k, Vec3::ZERO, Rng::new(1)).expect("a mob"));
+    let own = e.m().goals.add_plugin(9, 1, MOVE);
+    e.apply_age(-100);
+    assert!(e.m().goals.infos("happy_ghast").is_empty());
+    e.apply_age(0);
+    let now = e.m().goals.infos("happy_ghast");
+    assert!(now.len() == 3 && now.iter().all(|g| g.uid != own));
+}

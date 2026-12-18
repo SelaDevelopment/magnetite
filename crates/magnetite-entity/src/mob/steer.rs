@@ -1,6 +1,7 @@
 // Mobs in the front seat that lead the mob they ride.
 
 use super::control::Op;
+use super::path::Frame;
 use crate::entity::Entity;
 use magnetite_data::entities::EntityTypeInfo;
 
@@ -17,7 +18,13 @@ pub fn leads(rider: &EntityTypeInfo, mount: &EntityTypeInfo) -> bool {
 impl<P> Entity<P> {
     /// True while a mob leads the mob it rides instead of walking on its own.
     pub(super) fn leads_mount(&self) -> bool {
-        self.vehicle.is_some() && self.mob().is_some_and(|m| m.x.leads)
+        self.led_frame().is_some()
+    }
+
+    /// The body of the mob it leads.
+    pub(crate) fn led_frame(&self) -> Option<&Frame> {
+        self.vehicle?;
+        self.mob()?.x.leads.as_deref()
     }
 
     /// True when the mob thinks for itself.
@@ -37,10 +44,14 @@ impl<P> Entity<P> {
 
     /// A rider hands the way it planned to its mount and learns how far that got.
     pub fn steer<Q>(&mut self, mount: &mut Entity<Q>) {
+        let frame = Frame::own(mount);
         let (Some(r), Some(m)) = (self.mob_mut(), mount.mob_mut()) else {
             return;
         };
-        r.x.leads = true;
+        match &mut r.x.leads {
+            Some(old) => **old = frame,
+            none => *none = Some(Box::new(frame)),
+        }
         r.nav.share(&mut m.nav);
         if r.move_ctl.op == Op::MoveTo {
             m.move_ctl

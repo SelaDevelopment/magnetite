@@ -424,11 +424,17 @@ impl AngerGoal {
     }
 
     /// The Paper VanillaGoal key name of the goal.
-    pub(crate) fn paper_key(self) -> &'static str {
+    pub(crate) fn paper_key(self, mob: &str) -> &'static str {
         match self {
+            AngerGoal::Hunt { .. } if mob == "bee" => "bee_become_angry",
             AngerGoal::Hunt { .. } => "nearest_attackable",
             AngerGoal::Universal { .. } => "reset_universal_anger",
         }
+    }
+
+    /// True when plugins get to see it. Endermen look for players with another goal.
+    pub(crate) fn shown(self, mob: &str) -> bool {
+        matches!(self, AngerGoal::Hunt { .. }) && mob != "enderman"
     }
 
     /// The class name for the goal selector debug value.

@@ -53,7 +53,7 @@ fn tamed_horses_and_horses_led_by_a_mob_stay_calm() {
         let goals = e.mob().expect("a mob").goal_infos();
         goals
             .iter()
-            .any(|g| g.running && g.key == "run_around_like_crazy")
+            .any(|g| g.running && g.key == "horse_run_around_like_crazy")
     };
     let runs = |e: &mut Entity<Infallible>| {
         (0..100).any(|_| {

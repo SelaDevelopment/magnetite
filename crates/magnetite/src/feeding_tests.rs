@@ -148,8 +148,9 @@ fn seeds_tame_a_parrot_and_a_cookie_kills_it() {
     let (fired, fx, left) = offer_with(&mut s, id, bird, "cookie", &|| ());
     assert_eq!(left, 4);
     assert!(says(&fired, ids::POTION_EFFECT, "FOOD"));
+    assert!(health(&mut s, bird) <= 0.0, "before the poison hurts");
+    assert!(fired.iter().any(|(id, _)| *id == ids::KNOCKBACK));
     s.game.apply_effects(fx);
-    assert!(health(&mut s, bird) <= 0.0);
 }
 
 #[test]

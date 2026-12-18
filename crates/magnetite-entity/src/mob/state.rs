@@ -79,8 +79,6 @@ pub struct MobState {
     pub owner: Option<i32>,
     /// Sitting tamed animal.
     pub sitting: bool,
-    /// Drowned that throws tridents.
-    pub trident: bool,
     /// Trading state of villagers.
     pub trading: Option<Box<super::villager::Trading>>,
     /// Brain of villagers.
@@ -101,8 +99,8 @@ pub struct MobState {
     pub outside_raid: i32,
     /// A mob in the front seat leads this mob.
     pub led: bool,
-    /// Leads the mob it rides.
-    pub leads: bool,
+    /// The body of the mob it rides and leads.
+    pub(crate) leads: Option<Box<super::path::Frame>>,
     /// The wave a raider fights in has no leader.
     pub leaderless: bool,
     /// What a piglin remembers about items.
@@ -217,7 +215,6 @@ impl MobState {
             treasure: Default::default(),
             owner: None,
             sitting: false,
-            trident: false,
             trading: None,
             villager: None,
             no_ai: false,
@@ -228,7 +225,7 @@ impl MobState {
             raid: None,
             outside_raid: 0,
             led: false,
-            leads: false,
+            leads: None,
             leaderless: false,
             piglin: (name == "piglin").then(Box::default),
             feud: super::feud::state_for(name),
@@ -377,11 +374,31 @@ pub(crate) fn panics_by_brain(name: &str) -> bool {
     )
 }
 
-/// True for mobs whose brain walks after a grown one.
-pub(crate) fn follows_by_brain(name: &str) -> bool {
+/// True for mobs that decide with a brain instead of goals.
+pub(crate) fn has_brain(name: &str) -> bool {
     matches!(
         name,
-        "goat" | "camel" | "camel_husk" | "armadillo" | "axolotl" | "hoglin"
+        "allay"
+            | "armadillo"
+            | "axolotl"
+            | "breeze"
+            | "camel"
+            | "camel_husk"
+            | "copper_golem"
+            | "creaking"
+            | "frog"
+            | "goat"
+            | "happy_ghast"
+            | "hoglin"
+            | "nautilus"
+            | "piglin"
+            | "piglin_brute"
+            | "sniffer"
+            | "tadpole"
+            | "villager"
+            | "warden"
+            | "zoglin"
+            | "zombie_nautilus"
     )
 }
 
@@ -554,7 +571,7 @@ impl<P> Entity<P> {
             "zombie_villager" => self.tick_zombie_villager(level, fx),
             n if super::mount::HORSES.contains(&n) => {
                 self.tick_stable(level);
-                self.tick_horse(level, fx);
+                self.tick_horse(fx);
             }
             "pig" | "strider" => self.tick_boost(level.tick()),
             "cod" | "salmon" | "tropical_fish" => self.tick_school(level),
@@ -687,8 +704,15 @@ impl<P> Entity<P> {
         }
     }
 
-    // True on a tick the sun may burn the mob.
     fn sun_burn_tick(&mut self, level: &impl Level) -> bool {
+        let mut rng = self.rng.clone();
+        let burns = self.sun_burns(level, &mut rng);
+        self.rng = rng;
+        burns
+    }
+
+    /// True on a tick the sun may burn the mob.
+    pub fn sun_burns(&self, level: &impl Level, rng: &mut Rng) -> bool {
         if !level.monsters_burn(self.pos) {
             return false;
         }
@@ -705,7 +729,7 @@ impl<P> Entity<P> {
         };
         let shaded = self.in_water_or_rain(level) || self.in_powder_snow(level) || was_in_snow;
         br > 0.5
-            && self.rng.next_float() * 30.0 < (br - 0.4) * 2.0
+            && rng.next_float() * 30.0 < (br - 0.4) * 2.0
             && !shaded
             && level.sees_sky(eye[0], eye[1], eye[2])
     }
@@ -907,9 +931,11 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Shows a pet sitting without an order to sit.
-    pub(super) fn sit_pose(&mut self, on: bool) {
-        self.set_tamable_flag(1, on);
+    /// Shows a pet sitting or standing unless plugins refuse.
+    pub fn sit_pose(&mut self, on: bool) {
+        if !crate::body_hooks::sit(self, on) {
+            self.set_tamable_flag(1, on);
+        }
     }
 
     /// True for a pet that shows its sitting pose.
@@ -931,25 +957,22 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Toggles sitting of a tamed animal unless plugins refuse.
+    /// Orders a standing pet to sit and a sitting one to stand.
     pub fn toggle_sit(&mut self) {
-        let sit = !self.m().x.sitting;
-        if !crate::body_hooks::sit(self, sit) {
-            self.sit(sit);
-        }
+        let on = !self.m().x.sitting;
+        self.order_sit(on);
     }
 
     // Wolves and parrots and pandas stand up when something hurts them.
     pub(super) fn stand_when_hurt(&mut self) {
-        let (name, sitting) = (self.m().x.name, self.m().x.sitting);
-        match name {
+        match self.m().x.name {
             "panda" => self.panda_set_sitting(false),
-            "wolf" | "parrot" if sitting => self.toggle_sit(),
+            "wolf" | "parrot" => self.order_sit(false),
             _ => {}
         }
     }
 
-    /// Sits a tamed animal down or lets it stand.
+    /// Puts a pet into a saved pose.
     pub fn sit(&mut self, on: bool) {
         self.m().x.sitting = on;
         self.set_tamable_flag(1, on);

@@ -3,6 +3,7 @@
 use super::*;
 use crate::entity::{NearEntity, NearPlayer};
 use crate::math::Aabb;
+use crate::mob::goals::GoalSelector;
 use crate::mob::new_mob;
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
@@ -558,8 +559,8 @@ fn piglins_open_doors_and_shut_them_behind() {
         let shut = walled(false);
         let mut e = mob(name);
         e.m().nav.opens_doors = true;
-        // An idle mob takes no strolls.
-        e.m().no_action_time = 200;
+        // A mob without goals only walks this way.
+        e.m().goals = GoalSelector::default();
         let there = Vec3::new(9.5, 0.0, 0.5);
         assert!(crate::mob::nav::move_to(&mut e, &shut, there, 0.6));
         let mut found = Vec::new();
@@ -593,10 +594,6 @@ fn brutes_walk_back_to_where_they_came_to_life() {
     let mut e = mob("piglin_brute");
     w.run(&mut e, 20);
     assert_eq!(e.feud().expect("feuds").home, Some((e.dim, [0, 0, 0])));
-    e.pos = Vec3::new(30.5, 0.0, 0.5);
-    assert_eq!(e.way_home(&w), Some(Vec3::new(0.5, 0.0, 0.5)));
-    e.pos = Vec3::new(130.5, 0.0, 0.5);
-    assert_eq!(e.way_home(&w), None);
     e.pos = Vec3::new(30.5, 0.0, 0.5);
     w.live(&mut e, 2400);
     assert!(e.pos.x < 20.0, "it is still at {}", e.pos.x);

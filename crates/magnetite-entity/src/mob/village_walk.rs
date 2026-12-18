@@ -382,6 +382,17 @@ impl<P> Entity<P> {
         m.goals.set_weapon(shoots);
     }
 
+    /// False for a drowned without a trident in its main hand.
+    pub(super) fn can_throw(&self) -> bool {
+        static TRIDENT: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        if self.kind.name != "minecraft:drowned" {
+            return true;
+        }
+        let trident = *TRIDENT.get_or_init(|| magnetite_data::registries::ITEM.id("trident"));
+        let held = self.mob().map(|m| &m.x.equip.slots[super::equip::MAINHAND]);
+        held.is_some_and(|s| !s.is_empty() && Some(s.item as u32) == trident)
+    }
+
     /// True for the rabbit that bites.
     pub(super) fn killer_rabbit(&self) -> bool {
         self.kind.name == "minecraft:rabbit"

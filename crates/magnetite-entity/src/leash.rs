@@ -168,6 +168,9 @@ impl<P> Entity<P> {
                 self.happy_ghast_wait();
             }
             self.stop_grazing();
+            if self.is_camel() {
+                self.pull_up_camel();
+            }
         }
         self.yaw -= self.leash_spin;
         let friction = if self.on_ground { 0.6 * 0.91 } else { 0.91 };

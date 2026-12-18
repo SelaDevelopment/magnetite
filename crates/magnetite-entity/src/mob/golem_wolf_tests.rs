@@ -357,7 +357,7 @@ fn scutes_mend_the_armor_of_a_sitting_wolf() {
     wolf.set_equipment(BODY, armor);
     let mut fx = Vec::new();
     assert!(!wolf.repair_wolf_armor(&item("armadillo_scute", 1), &mut fx));
-    wolf.toggle_sit();
+    wolf.sit(true);
     assert!(!wolf.repair_wolf_armor(&item("bone", 1), &mut fx));
     assert!(wolf.repair_wolf_armor(&item("armadillo_scute", 1), &mut fx));
     assert_eq!(crate::item_info::damage(&wolf.equipment(BODY)), 22);
@@ -383,8 +383,10 @@ fn trap_horse_springs_when_a_player_comes() {
         eye_height: 1.62,
         attackable: true,
     });
-    w.now.set(2);
-    h.tick_mob(&w, &mut fx);
+    for t in 2..5 {
+        w.now.set(t);
+        h.tick_mob(&w, &mut fx);
+    }
     assert_eq!(work(&fx), vec![MobWork::SkeletonTrap { horse: 5 }]);
     assert!(!h.is_horse_trap());
     let mut tag = magnetite_nbt::Compound::new();

@@ -45,7 +45,7 @@ impl<P> Entity<P> {
 
     /// Finds the owner of a tamed animal by its saved uuid.
     pub(crate) fn resolve_mob_owner(&mut self, level: &impl Level) {
-        if !self.age.is_multiple_of(RETRY) {
+        if self.age > 1 && !self.age.is_multiple_of(RETRY) {
             return;
         }
         if self.kind.name == "minecraft:vex" {
@@ -57,16 +57,13 @@ impl<P> Entity<P> {
         let Some(u) = self.owner_uuid() else {
             return;
         };
-        let pos = self.pos;
         let Some(m) = self.mob_mut() else {
             return;
         };
         if m.x.owner.is_some_and(|o| level.player(o).is_some()) {
             return;
         }
-        if let Some(id) = level.find_uuid(pos, u)
-            && level.player(id).is_some()
-        {
+        if let Some(id) = level.online(u) {
             m.x.owner = Some(id);
         }
     }

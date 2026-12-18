@@ -95,22 +95,24 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Looks for danger around a puffer fish.
-    pub(crate) fn puff_ai(&mut self, level: &impl Level) {
+    /// True with someone near that a puffer fish fears.
+    pub(super) fn puff_scared(&self, level: &impl Level) -> bool {
         let mut near = Vec::new();
         let area = self.bbox().inflate(SCARE_RANGE, SCARE_RANGE, SCARE_RANGE);
         level.entities_near(&area, &mut near);
         let id = self.id;
-        let danger = near
-            .iter()
-            .any(|n| scary(id, n) && n.bbox().intersects(&area));
-        let Some(p) = self.puff() else {
-            return;
-        };
-        if danger && p.danger == 0 {
-            *p = Puff { danger: 1, calm: 0 };
-        } else if !danger {
-            p.danger = 0;
+        near.iter()
+            .any(|n| scary(id, n) && n.bbox().intersects(&area))
+    }
+
+    /// Starts or ends the fear of a puffer fish.
+    pub(super) fn puff_fear(&mut self, scared: bool) {
+        if let Some(p) = self.puff() {
+            if scared {
+                *p = Puff { danger: 1, calm: 0 };
+            } else {
+                p.danger = 0;
+            }
         }
     }
 

@@ -103,8 +103,7 @@ impl<P> Entity<P> {
     /// A scute mends a damaged wolf armor of a sitting wolf by an eighth. True when used.
     pub fn repair_wolf_armor(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         let mut armor = self.equipment(BODY);
-        let sitting = self.mob().is_some_and(|m| m.x.sitting);
-        if !sitting || !is_wolf_armor(&armor) || damage(&armor) <= 0 {
+        if !self.is_sitting() || !is_wolf_armor(&armor) || damage(&armor) <= 0 {
             return false;
         }
         if item.is_empty() || !crate::item_info::repairs(&armor, item.item) {
