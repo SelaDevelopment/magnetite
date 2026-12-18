@@ -4,7 +4,7 @@ use crate::game::test_server::TestServer;
 use crate::stats::{Kind, value_id};
 use magnetite_block::items::stack::damage;
 use magnetite_entity::mob::crossbow::{charged, pickup_of};
-use magnetite_entity::{Pickup, item_info};
+use magnetite_entity::{Pickup, Vec3, item_info};
 use magnetite_protocol::packets::play::{self, Inbound, Sound};
 use magnetite_protocol::types::{BlockPos, Holder, ItemStack};
 use magnetite_protocol::{Decode, Packet};
@@ -381,4 +381,36 @@ fn a_placed_block_leaves_its_remainder() {
     assert_eq!(magnetite_block::state::name(there), "minecraft:stone");
     assert_eq!(carried(&s, id, "stone"), 0);
     assert_eq!(carried(&s, id, "stick"), 1);
+}
+
+// The velocity of something a moving player just threw or shot.
+fn thrown(s: &mut TestServer, id: i32, kind: &str, on_ground: bool) -> Vec3 {
+    let e = s.game.entities.get_mut(id).expect("player");
+    (e.yaw, e.pitch, e.on_ground) = (0.0, 0.0, on_ground);
+    let p = e.player_mut().expect("player");
+    p.survival.melee.known_movement = Vec3::new(0.5, 0.4, 0.0);
+    use_item(s, id);
+    let all = crate::mob_world::tests::of_kind(s, kind);
+    s.game
+        .ent(*all.last().expect("thrown"))
+        .expect("thrown")
+        .vel
+}
+
+#[test]
+fn a_throw_takes_the_movement_of_the_player_along() {
+    let cases = [
+        ("snowball", "snowball", 1.5),
+        ("wind_charge", "wind_charge", 1.5),
+        ("splash_potion", "splash_potion", 0.5),
+    ];
+    for (item, kind, power) in cases {
+        let (mut s, id) = world(&format!("carry-{item}"), item);
+        let v = thrown(&mut s, id, &format!("minecraft:{kind}"), true);
+        assert!((v.x - 0.5).abs() < 0.06 * power, "{item} {v:?}");
+        assert!(v.y < 0.4, "{item} {v:?}");
+    }
+    let (mut s, id) = world("carry-air", "snowball");
+    let v = thrown(&mut s, id, "minecraft:snowball", false);
+    assert!((v.y - 0.4).abs() < 0.2, "{v:?}");
 }

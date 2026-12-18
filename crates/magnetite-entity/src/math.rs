@@ -493,6 +493,14 @@ pub mod mth {
         super::Vec3::new(i * j, -k, h * j)
     }
 
+    /// Direction of a throw whose height follows a pitch turned by some degrees.
+    pub fn throw_vector(yaw: f32, pitch: f32, turn: f32) -> super::Vec3 {
+        let [y, p, t] = [yaw, pitch, pitch + turn].map(|v| f64::from(v * DEG_TO_RAD));
+        let side = -sin(y) * cos(p);
+        let ahead = cos(y) * cos(p);
+        super::Vec3::new(f64::from(side), f64::from(-sin(t)), f64::from(ahead))
+    }
+
     /// Floor to an integer.
     pub fn floor(v: f64) -> i32 {
         v.floor() as i32

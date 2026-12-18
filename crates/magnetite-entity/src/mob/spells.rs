@@ -417,17 +417,8 @@ impl<P> Entity<P> {
         let h = vel.horizontal_distance_sqr().sqrt();
         let yaw = (vel.x.atan2(vel.z) * 57.2957763671875) as f32;
         let pitch = (vel.y.atan2(h) * 57.2957763671875) as f32;
-        let mut e = crate::potion::throw_potion(
-            0,
-            item,
-            false,
-            from,
-            -yaw,
-            -pitch,
-            Some(self.id),
-            false,
-            rng,
-        );
+        let mut e =
+            crate::potion::throw_potion(0, item, false, from, dir, Some(self.id), false, rng);
         e.vel = vel;
         e.yaw = yaw;
         e.pitch = pitch;

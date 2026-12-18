@@ -6,6 +6,7 @@ use crate::edge::Stop;
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::missile::shoot_velocity;
 use crate::mob_hooks::Hatch;
 use crate::physics::clip_entering;
 use crate::sound::{NEUTRAL, sound_packet};
@@ -275,21 +276,9 @@ fn set_rotation(e: &mut Entity<Infallible>, v: Vec3) {
 
 /// Sets a projectile off in a direction.
 pub fn aim_shot(e: &mut Entity<Infallible>, dir: Vec3, power: f32, uncertainty: f32) {
-    let vel = shot_velocity(&mut e.rng, dir, power, uncertainty);
+    let vel = shoot_velocity(&mut e.rng, dir, power, uncertainty);
     e.vel = vel;
     set_rotation(e, vel);
-}
-
-/// Velocity of a shot.
-pub fn shot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
-    let d = dir.normalize();
-    let spread = 0.0075 * uncertainty as f64;
-    let v = Vec3::new(
-        d.x + rng.next_gaussian() * spread,
-        d.y + rng.next_gaussian() * spread,
-        d.z + rng.next_gaussian() * spread,
-    );
-    v * power as f64
 }
 
 /// Arrow, spectral arrow or trident fired from a position.
@@ -307,7 +296,7 @@ pub fn shoot_arrow(
     crit: bool,
     mut rng: Rng,
 ) -> Entity<Infallible> {
-    let vel = shot_velocity(&mut rng, dir, power, uncertainty);
+    let vel = shoot_velocity(&mut rng, dir, power, uncertainty);
     let trident = name.ends_with("trident");
     let mut e = Entity::new(kind_of(name), id, pos, rng, Body::Thing(Box::default()));
     e.vel = vel;
@@ -367,7 +356,7 @@ pub fn throw_item_along(
     by_player: bool,
     mut rng: Rng,
 ) -> Entity<Infallible> {
-    let vel = shot_velocity(&mut rng, dir, power, uncertainty);
+    let vel = shoot_velocity(&mut rng, dir, power, uncertainty);
     let mut e = Entity::new(
         kind_of(what.entity_name()),
         id,

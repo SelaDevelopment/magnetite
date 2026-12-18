@@ -139,8 +139,7 @@ pub use math::{Aabb, Axis, Rng, Vec3, mth};
 pub use meta::Meta;
 pub use missile::{
     BulletData, FangsData, Missile, ShotData, WindData, cushion_color, cushion_fits, new_cushion,
-    new_fangs, new_llama_spit, new_shulker_bullet, new_wind_charge, shoot_velocity,
-    throw_wind_charge,
+    new_fangs, new_llama_spit, new_shulker_bullet, new_wind_charge, throw_wind_charge,
 };
 pub use mob::nbt::saved_effect;
 pub use mob::villager::Trading;
@@ -166,7 +165,7 @@ pub use stand::{StandUse, new_stand, slot_for_item};
 pub use strike::Strike;
 pub use thing::{
     Pickup, Thing, ThingApi, ThingKind, Throwable, aim_shot, new_fireball, new_static, new_tnt,
-    set_thrown_item, shoot_arrow, shot_velocity, throw_item, thrown_item,
+    set_thrown_item, shoot_arrow, throw_item, throw_item_along, thrown_item,
 };
 pub use way::{Leg, Way};
 pub use wear::same_item;

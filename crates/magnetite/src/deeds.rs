@@ -109,6 +109,15 @@ pub(crate) fn launch(e: Fresh, player: i32, item: &ItemStack) -> Option<(Fresh, 
     })
 }
 
+/// Gives something a player throws the movement of the player.
+pub(crate) fn carry(p: &GameEntity, thrown: &mut Fresh) {
+    let moved = p
+        .player()
+        .map_or(Vec3::ZERO, |s| s.survival.melee.known_movement);
+    let up = if p.on_ground { 0.0 } else { moved.y };
+    thrown.vel = thrown.vel + Vec3::new(moved.x, up, moved.z);
+}
+
 /// A player is about to use a rocket while gliding.
 pub(crate) fn boost(e: Fresh, player: i32, item: &ItemStack, hand: u8) -> Option<(Fresh, bool)> {
     thrown(e, ids::ELYTRA_BOOST, |p| {
