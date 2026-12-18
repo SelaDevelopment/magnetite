@@ -43,15 +43,21 @@ pub struct EffectSpec {
 impl EffectSpec {
     /// New visible effect by name.
     pub fn named(name: &str, amplifier: i32, duration: i32) -> Option<Self> {
-        Some(Self {
-            effect: magnetite_data::registries::MOB_EFFECT.id(name)? as i32,
+        let id = magnetite_data::registries::MOB_EFFECT.id(name)?;
+        Some(Self::new(id as i32, amplifier, duration))
+    }
+
+    /// New visible effect by registry id.
+    pub fn new(effect: i32, amplifier: i32, duration: i32) -> Self {
+        Self {
+            effect,
             amplifier: amplifier.clamp(0, 255),
             duration,
             ambient: false,
             visible: true,
             icon: true,
             hidden: None,
-        })
+        }
     }
 
     /// An effect of an item or a save with everything it hides.

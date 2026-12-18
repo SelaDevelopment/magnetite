@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::entity::GameOp;
+use crate::item_info;
 use crate::mob::equip::ominous_banner;
 use crate::mob::pickup::tests::{Floor, dropped, item, mob};
 
