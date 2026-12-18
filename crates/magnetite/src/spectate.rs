@@ -170,12 +170,8 @@ impl Game {
         {
             return;
         }
-        let Some(target) = self
-            .views
-            .iter()
-            .find(|(_, v)| v.link.uuid() == uuid)
-            .map(|(&t, _)| t)
-        else {
+        let wanted = |t: &i32| self.ent(*t).is_some_and(|e| e.uuid == uuid && !e.removed);
+        let Some(target) = self.entities.ids().into_iter().find(wanted) else {
             return;
         };
         self.set_camera(id, None);
