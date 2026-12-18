@@ -316,9 +316,12 @@ impl Game {
                         crate::vehicles::put_out(e);
                     }
                 }
-                Action::Stick { id, mult } => {
+                Action::Stick { id, mult, web } => {
                     if let Some(e) = self.entities.get_mut(id) {
-                        e.stuck = Vec3::new(mult[0], mult[1], mult[2]);
+                        let weaves = web && e.has_mob_effect("weaving");
+                        let mult = if weaves { [0.5, 0.25, 0.5] } else { mult };
+                        e.stuck = Vec3::from_array(mult);
+                        e.fall_distance = 0.0;
                     }
                 }
             }

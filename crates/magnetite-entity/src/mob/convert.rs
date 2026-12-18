@@ -656,18 +656,6 @@ impl<P> Entity<P> {
         };
         let mut to = self.converted(into, keep_equipment, keep_pickup)?;
         match (how, short(into)) {
-            (Conversion::Drowned, "drowned") => {
-                let trident =
-                    crate::item_info::item_name(to.equipment(super::equip::MAINHAND).item)
-                        == "trident";
-                if let Some(t) = to.mob_mut()
-                    && trident
-                    && !t.x.trident
-                {
-                    t.x.trident = true;
-                    t.goals.add_trident();
-                }
-            }
             (Conversion::Zombified, _) => {
                 if let Some(n) = effect("minecraft:nausea", NAUSEA_TICKS) {
                     to.add_mob_effect(n);

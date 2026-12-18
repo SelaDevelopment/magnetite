@@ -103,6 +103,11 @@ impl<P> Entity<P> {
         if self.has_mob_effect("slow_falling") || self.has_mob_effect("levitation") {
             self.fall_distance = 0.0;
         }
+        let mut input = input;
+        if self.is_camel() && self.on_ground && self.camel_refuses_to_move(level.game_time()) {
+            self.vel = self.vel.multiply(0.0, 1.0, 0.0);
+            input = input.multiply(0.0, 1.0, 0.0);
+        }
         if (self.in_water || self.in_lava) && !self.stands_on_fluid(level) {
             self.travel_in_fluid(level, input, tick, fx);
         } else {
@@ -162,7 +167,10 @@ impl<P> Entity<P> {
         };
         let speed = self.friction_speed(block_friction);
         self.move_relative(speed, input);
+        self.hold_on(level);
+        let from = self.bbox();
         self.living_move(level, tick, fx);
+        self.climb_up(level, &from);
         let m = self.vel;
         let my = match self.mob_effect_level("levitation") {
             0 => m.y - self.felt_gravity(),
@@ -235,6 +243,7 @@ impl<P> Entity<P> {
             }
             self.move_relative(speed, input);
             self.living_move(level, tick, fx);
+            self.climb_from_water(level);
             let slow = f64::from(slow);
             let m = self.vel.multiply(slow, 0.800000011920929, slow);
             self.vel = fluid_falling(gravity, falling, m);
@@ -985,6 +994,9 @@ impl<P> Entity<P> {
         if self.m().x.name == "phantom" {
             self.head_yaw = self.body_yaw;
             self.body_yaw = self.yaw;
+            return;
+        }
+        if self.is_camel() && self.camel_refuses_to_move(level.game_time()) {
             return;
         }
         let rider = self.passengers.first().and_then(|id| level.entity(*id));

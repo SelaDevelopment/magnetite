@@ -166,6 +166,7 @@ impl Navigation {
         if std::mem::take(&mut self.news) {
             mount.path.clone_from(&self.path);
             mount.index = self.index;
+            mount.climb_to = self.climb_to;
             mount.reset_timeout();
         } else if mount.path.nodes.is_empty() {
             self.path = Path::default();
@@ -302,8 +303,11 @@ fn step_over_cauldrons(level: &impl Level, path: &mut Path) {
 
 // Longest way a mob looks for.
 fn path_length<P>(e: &Entity<P>) -> f32 {
-    let range = e.mob().map_or(0.0, |m| m.follow_range) as f32;
-    range.max(entity_facts::of(e.kind.id).path_length)
+    let (kind, range) = match e.led_frame() {
+        Some(f) => (f.kind, f.range),
+        None => (e.kind, e.mob().map_or(0.0, |m| m.follow_range) as f32),
+    };
+    range.max(entity_facts::of(kind.id).path_length)
 }
 
 // The way to one of several blocks that plugins agree to.
@@ -319,6 +323,8 @@ fn find<P>(
     if targets.is_empty() || e.pos.y < f64::from(min_y) || !may_plan(e) {
         return None;
     }
+    // A brain only thinks of the place.
+    let of = of.filter(|_| !e.mob().is_some_and(|m| super::state::has_brain(m.x.name)));
     let nav = &e.mob()?.nav;
     if !nav.is_done() && targets.contains(&nav.path.target) {
         return Some(nav.path.clone());

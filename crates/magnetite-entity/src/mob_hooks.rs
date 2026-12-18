@@ -23,7 +23,13 @@ pub(crate) fn jump<P>(e: &Entity<P>) -> bool {
 /// A mob looks for a path to a place or an entity. True when cancelled.
 pub(crate) fn pathfind<P>(e: &Entity<P>, to: Vec3, target: Option<i32>) -> bool {
     hooks::cancelled(ids::PATHFIND, |p| {
-        put(p, e);
+        // A rider looks for a way for the mount it leads.
+        match e.led_frame() {
+            Some(f) => {
+                p.entity(f.id, f.kind.name, f.pos.to_array());
+            }
+            None => put(p, e),
+        }
         p.vec(to.to_array()).int(target.unwrap_or(-1));
     })
 }

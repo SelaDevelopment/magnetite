@@ -1,6 +1,7 @@
 // Goals, steering and swimming of drowned.
 
 use super::control::{self, Op, rotlerp};
+use super::goals::{JUMP, MOVE};
 use super::grief::{MoveTo, Walk};
 use super::nav;
 use super::random_pos::{self, Ground, HALF_PI, bottom_center};
@@ -50,14 +51,14 @@ pub(crate) enum DrownedGoal {
 }
 
 impl DrownedGoal {
-    /// The goals with their priority and whether they walk.
-    pub(crate) fn all() -> [(i32, bool, Self); 4] {
+    /// The goals with their priority and flags.
+    pub(crate) fn all() -> [(i32, u8, Self); 4] {
         let wanted = Vec3::ZERO;
         [
-            (1, true, DrownedGoal::GoToWater { wanted }),
-            (5, true, DrownedGoal::GoToBeach(MoveTo::default())),
-            (6, false, DrownedGoal::SwimUp { stuck: false }),
-            (7, true, DrownedGoal::Stroll { wanted }),
+            (1, MOVE, DrownedGoal::GoToWater { wanted }),
+            (5, MOVE | JUMP, DrownedGoal::GoToBeach(MoveTo::default())),
+            (6, 0, DrownedGoal::SwimUp { stuck: false }),
+            (7, MOVE, DrownedGoal::Stroll { wanted }),
         ]
     }
 

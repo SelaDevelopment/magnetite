@@ -77,6 +77,8 @@ pub(crate) struct LeaseView<'a, 'l> {
     players: Option<&'a OnceCell<Vec<NearPlayer>>>,
     /// Players that keep mobs around.
     spawn: &'a crate::spawning::SpawnState,
+    /// Every player of the server.
+    host: &'a crate::host::GameHost,
 }
 
 impl<'a, 'l> LeaseView<'a, 'l> {
@@ -93,6 +95,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             dragons: shared.dragons,
             players: None,
             spawn: shared.spawn,
+            host: shared.host,
         }
     }
 
@@ -156,9 +159,12 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         let (mut love, mut adult, mut attackable) = (false, true, true);
         if covered
             // Safe because entities in covered chunks are only read in this stage.
-            && let Some(m) = unsafe { self.entities.get_shared(id) }.and_then(|e| e.mob())
+            && let Some(e) = unsafe { self.entities.get_shared(id) }
+            && let Some(m) = e.mob()
         {
-            love = m.x.love > 0;
+            // A wolf that sits does not take part.
+            let sits = m.x.name == "wolf" && e.is_sitting();
+            love = m.x.love > 0 && !sits;
             adult = m.x.age >= 0;
             attackable = !m.invulnerable;
         }
@@ -476,6 +482,11 @@ impl Level for LeaseView<'_, '_> {
 
     fn max_cramming(&self) -> i32 {
         self.world.rules.map_or(24, |r| r.max_cramming)
+    }
+
+    fn teamed(&self, id: i32) -> bool {
+        self.covered_entity(id)
+            .is_some_and(|e| crate::combat::teamed(self.teams, e))
     }
 
     fn teams_allow(&self, a: i32, b: i32) -> bool {
@@ -948,6 +959,12 @@ impl Level for LeaseView<'_, '_> {
                 // Safe because entities in covered chunks are only read in this stage.
                 && unsafe { self.entities.get_shared(id) }.is_some_and(|e| e.uuid == uuid)
         })
+    }
+
+    fn online(&self, uuid: uuid::Uuid) -> Option<i32> {
+        let players = self.host.players.read();
+        let mut all = players.iter();
+        all.find_map(|(id, p)| (p.link.profile.id == uuid).then_some(*id))
     }
 
     fn knockback_resistance(&self, id: i32) -> f64 {

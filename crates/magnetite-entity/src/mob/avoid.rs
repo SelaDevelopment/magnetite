@@ -78,7 +78,7 @@ pub(super) fn goals_for(name: &str) -> Vec<(i32, Avoid)> {
         }
         "spider" | "cave_spider" => vec![(2, a(Threat::Armadillo, 6.0, 1.0, 1.2))],
         "wolf" => vec![(3, a(Threat::Llama, 24.0, 1.5, 1.5))],
-        "cod" | "salmon" | "tropical_fish" | "pufferfish" => {
+        "cod" | "salmon" | "tropical_fish" | "pufferfish" | "tadpole" => {
             vec![(2, a(Threat::Player, 8.0, 1.6, 1.4))]
         }
         "dolphin" => {

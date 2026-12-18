@@ -519,7 +519,7 @@ impl<P> Entity<P> {
     }
 
     /// Draws one of some weighted parts and removes it.
-    pub(super) fn draw_part(&mut self, parts: &mut Vec<(i32, u8)>) -> u8 {
+    pub(super) fn draw_part<T>(&mut self, parts: &mut Vec<(i32, T)>) -> T {
         let all: i32 = parts.iter().map(|p| p.0).sum();
         let mut roll = self.rng.next_int(all);
         let at = parts.iter().position(|p| {

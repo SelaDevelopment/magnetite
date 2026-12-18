@@ -117,7 +117,7 @@ fn a_frostbite_without_an_ice_ball_closes_in_and_swings() {
         .collect();
     goals.sort_by_key(|g| g.0);
     assert_eq!(goals[0], (1, "ranged_zombie_ranged_attack"));
-    assert_eq!(goals[1], (2, "ranged_zombie_melee_attack"));
+    assert_eq!(goals[1], (2, "zombie_ranged_zombie_melee_attack"));
     assert_eq!(goals[2].0, 3);
 }
 

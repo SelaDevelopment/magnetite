@@ -281,6 +281,34 @@ fn pets_follow_their_owner_and_sit_on_order() {
 }
 
 #[test]
+fn pets_sit_while_their_owner_is_away() {
+    fake::listen();
+    for name in ["wolf", "cat", "parrot"] {
+        let mut pet = owned(name);
+        run(&mut pet, &World::default(), 40);
+        assert!(pet.is_sitting() && !pet.m().x.sitting, "{name}");
+        assert!(fake::fired().iter().any(|f| f.0 == ids::SIT), "{name}");
+        let back = World::of(vec![near(PLAYER, "player", at(1.5))]);
+        run(&mut pet, &back, 4);
+        assert!(!pet.is_sitting(), "{name} stands up again");
+        pet.order_sit(true);
+        run(&mut pet, &back, 4);
+        assert!(pet.is_sitting(), "{name} sits on order");
+    }
+}
+
+#[test]
+fn plugins_may_keep_a_pet_on_its_feet() {
+    fake::listen();
+    fake::answer(ids::SIT, vec![CANCELLED]);
+    let mut pet = owned("wolf");
+    pet.order_sit(true);
+    run(&mut pet, &World::default(), 40);
+    assert!(!pet.is_sitting());
+    fake::clear_answers();
+}
+
+#[test]
 fn a_pet_appears_next_to_its_owner() {
     let w = World::default();
     let mut pet = owned("wolf");
@@ -421,7 +449,7 @@ fn skeletons_fight_with_what_they_hold() {
     let shoots = |e: &mut Entity<()>| {
         let all = e.m().goals.infos("skeleton");
         let has = |key: &str| all.iter().any(|g| g.key == key);
-        (has("ranged_bow_attack"), has("melee_attack"))
+        (has("ranged_bow_attack"), has("skeleton_melee"))
     };
     run(&mut s, &w, 2);
     assert_eq!(shoots(&mut s), (false, true));

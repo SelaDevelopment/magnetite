@@ -1,5 +1,6 @@
 // Happy ghasts and ghastlings.
 
+use super::tempt::Lure;
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Aabb, Vec3, mth};
 use magnetite_data::entity_data::happy_ghast::{IS_LEASH_HOLDER, STAYS_STILL};
@@ -28,8 +29,6 @@ pub struct GhastState {
     yya: f32,
     /// Home block and radius.
     pub home: Option<([i32; 3], i32)>,
-    tempt: Option<i32>,
-    calm_down: i32,
     look_cooldown: i32,
     look_at: Vec3,
     baby: BabyBrain,
@@ -52,6 +51,98 @@ struct Walk {
     speed: f64,
     close: i32,
     follow: Option<i32>,
+}
+
+/// Goals of a grown happy ghast.
+#[derive(Debug, Clone)]
+pub(crate) enum GhastGoal {
+    /// Stays above water.
+    Float,
+    /// Follows a player with food.
+    Lure(Lure),
+    /// Floats around.
+    Drift,
+}
+
+impl GhastGoal {
+    pub(crate) fn paper_key(&self) -> &'static str {
+        match self {
+            Self::Float => "happy_ghast_float",
+            Self::Lure(_) => "tempt_for_non_pathfinders",
+            Self::Drift => "random_float_around",
+        }
+    }
+
+    pub(crate) fn debug_name(&self) -> &'static str {
+        match self {
+            Self::Float => "HappyGhastFloatGoal",
+            Self::Lure(_) => "ForNonPathfinders",
+            Self::Drift => "RandomFloatAroundGoal",
+        }
+    }
+
+    pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
+        match self {
+            Self::Float => {
+                let wet = e.water_height > e.fluid_jump_threshold() || e.in_lava;
+                wet && !e.happy_ghast_still()
+            }
+            Self::Lure(lure) => {
+                let food_only = e.wears_harness();
+                lure.pulls(e, level, &|item| tempts(item, food_only))
+            }
+            // A new point is due once the old one is reached or far.
+            Self::Drift => e.ghast().wanted.is_none_or(|(to, _)| {
+                let far = to.distance_sqr(e.pos);
+                !(1.0..=3600.0).contains(&far)
+            }),
+        }
+    }
+
+    pub(crate) fn can_continue<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
+        !matches!(self, Self::Drift) && self.can_use(e, level)
+    }
+
+    pub(crate) fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level) {
+        if matches!(self, Self::Drift) {
+            let to = e.fly_to_position(level, WANDER_GROUND_DISTANCE);
+            e.ghast().wanted = Some((to, 1.0));
+        }
+    }
+
+    pub(crate) fn stop<P>(&mut self, e: &mut Entity<P>) {
+        if let Self::Lure(lure) = self {
+            lure.lose();
+            e.ghast().wanted = None;
+        }
+    }
+
+    pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level) {
+        match self {
+            Self::Float => {
+                if e.rng.next_float() < 0.8 {
+                    e.m().jump_requested = true;
+                }
+            }
+            Self::Lure(lure) => {
+                let Some(p) = lure.player(level) else {
+                    return;
+                };
+                let eye = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
+                let g = e.ghast();
+                g.look_at = eye;
+                g.look_cooldown = 2;
+                let to = if e.pos.distance_sqr(p.pos) < 49.0 {
+                    None
+                } else {
+                    let part = e.rng.next_double();
+                    Some((e.pos + (eye - e.pos) * part, 1.0))
+                };
+                e.ghast().wanted = to;
+            }
+            Self::Drift => {}
+        }
+    }
 }
 
 /// True for items that tempt a happy ghast.
@@ -222,13 +313,13 @@ impl<P> Entity<P> {
         let baby = self.is_baby();
         let g = self.ghast();
         g.wanted = None;
-        g.tempt = None;
         g.baby = BabyBrain::default();
         g.yya = 0.0;
         if baby {
             g.still_timeout = 0;
             self.meta.set(STAYS_STILL.index, MetaValue::Boolean(false));
         }
+        self.m().goals.grow_ghast(baby);
     }
 
     // Players above the ghast who are not riding one.
@@ -328,81 +419,19 @@ impl<P> Entity<P> {
     }
 
     /// Server AI of a happy ghast.
-    pub(crate) fn happy_ghast_ai(&mut self, level: &impl Level, _fx: &mut Vec<Effect>) {
+    pub(crate) fn happy_ghast_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let baby = self.is_baby();
         if baby {
             self.ghastling_brain(level);
         }
         self.check_restriction();
+        self.run_goals(level, fx);
         if !baby {
-            let full = (self.age as i64 + self.id as i64) % 2 == 0 || self.age <= 1;
-            self.adult_goals(level, full);
             self.ghast_move_control(level);
             self.ghast_look_control();
         } else {
             self.flying_move_control();
             super::control::look_tick(self);
-        }
-    }
-
-    // Float, tempt and float around goals of the adult.
-    fn adult_goals(&mut self, level: &impl Level, full: bool) {
-        let still = self.happy_ghast_still();
-        // The float goal keeps it above water unless it stands still.
-        if !still
-            && (self.water_height > self.fluid_jump_threshold() || self.in_lava)
-            && self.rng.next_float() < 0.8
-        {
-            self.m().jump_requested = true;
-        }
-        // The tempt goal locks movement while it runs and updates on full goal ticks.
-        let food_only = self.wears_harness();
-        let running = self.ghast().tempt.is_some();
-        if !full {
-            return;
-        }
-        let calm = self.ghast().calm_down;
-        let player = if calm > 0 {
-            self.ghast().calm_down = calm - 1;
-            None
-        } else {
-            self.tempting_player(level, &|item| tempts(item, food_only))
-        };
-        match player {
-            Some(p) => {
-                self.ghast().tempt = Some(p.id);
-                let eye = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
-                let g = self.ghast();
-                g.look_at = eye;
-                g.look_cooldown = 2;
-                if self.pos.distance_sqr(p.pos) < 49.0 {
-                    self.ghast().wanted = None;
-                } else {
-                    let k = self.rng.next_double();
-                    let to = self.pos + (eye - self.pos) * k;
-                    self.ghast().wanted = Some((to, 1.0));
-                }
-                return;
-            }
-            None if running => {
-                let g = self.ghast();
-                g.tempt = None;
-                g.calm_down = 50;
-                g.wanted = None;
-            }
-            None => {}
-        }
-        // Float around picks a new point once the old one is reached or far.
-        let pick = match self.ghast().wanted {
-            None => true,
-            Some((w, _)) => {
-                let d = w.distance_sqr(self.pos);
-                !(1.0..=3600.0).contains(&d)
-            }
-        };
-        if pick {
-            let to = self.fly_to_position(level, WANDER_GROUND_DISTANCE);
-            self.ghast().wanted = Some((to, 1.0));
         }
     }
 

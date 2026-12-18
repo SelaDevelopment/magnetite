@@ -70,6 +70,9 @@ pub(crate) fn move_tick<P>(e: &mut Entity<P>, level: &impl Level) {
         e.m().zza = 0.0;
         return;
     }
+    if e.is_camel() && e.m().move_ctl.op == Op::MoveTo && e.leash.is_none() {
+        e.camel_gets_up(level);
+    }
     walk_tick(e, level);
 }
 
@@ -135,6 +138,8 @@ pub(crate) struct LookControl {
     pub cooldown: i32,
     /// Most degrees of turn and tilt a tick of its type.
     pub usual: (f32, f32),
+    /// What caught the eye of a mob with a brain.
+    pub interest: Option<super::idle::Interest>,
 }
 
 impl LookControl {

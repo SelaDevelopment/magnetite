@@ -257,7 +257,7 @@ pub(crate) fn read(game: &Game, e: &GameEntity, key: &str) -> Option<Val> {
         "owner" if tamable(e) => {
             Val::Text(e.owner_uuid().map_or_else(String::new, |u| u.to_string()))
         }
-        "sitting" if tamable(e) => bool_val(m?.x.sitting),
+        "sitting" if tamable(e) => bool_val(e.is_sitting()),
         "collar_color" if name == "wolf" => {
             Val::Long(i64::from(meta_int(e, wolf::DATA_COLLAR_COLOR.index, 14)))
         }
@@ -621,9 +621,9 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
             }
         },
         "sitting" if tamable(e) => {
-            if e.mob()?.x.sitting != v.flag()? {
-                e.toggle_sit();
-            }
+            let on = v.flag()?;
+            e.sit_pose(on);
+            e.order_sit(on);
         }
         "collar_color" if matches!(name, "wolf" | "cat") => {
             let c = v.int()?.clamp(0, 15);

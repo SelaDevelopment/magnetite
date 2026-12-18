@@ -137,6 +137,10 @@ pub trait Level: BlockView {
     fn can_harm_player(&self, _attacker: i32, _victim: i32) -> bool {
         true
     }
+    /// True for an entity in a team.
+    fn teamed(&self, _id: i32) -> bool {
+        false
+    }
     /// False when two entities share a team without friendly fire.
     fn teams_allow(&self, _a: i32, _b: i32) -> bool {
         true
@@ -253,6 +257,10 @@ pub trait Level: BlockView {
     }
     /// Id of an entity with a UUID near a point.
     fn find_uuid(&self, _near: Vec3, _uuid: Uuid) -> Option<i32> {
+        None
+    }
+    /// The player with this uuid in any world.
+    fn online(&self, _uuid: Uuid) -> Option<i32> {
         None
     }
     /// Knockback resistance of a living entity.

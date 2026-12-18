@@ -3,8 +3,10 @@
 use super::Species;
 use super::control::rotlerp;
 use super::goals::{cube_wanders, line_of_sight, live_target, reduced, within_reach};
+use super::sulfur::item_in_tag;
+use super::tempt::Lure;
 use crate::entity::{Effect, Entity, GameOp, Level};
-use crate::math::mth;
+use crate::math::{Vec3, mth};
 use crate::mob_hooks::{self, CubeMove};
 
 /// Where a cube mob is heading and when it hops next.
@@ -12,13 +14,13 @@ use crate::mob_hooks::{self, CubeMove};
 pub(crate) struct CubeSteer {
     want_yaw: f32,
     aggressive: bool,
-    wanted: Option<f64>,
+    pub(super) wanted: Option<f64>,
     jump_delay: i32,
     grounded: bool,
 }
 
 /// What a cube mob decides to do.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) enum CubeGoal {
     /// Swims up in liquids.
     Float,
@@ -28,6 +30,10 @@ pub(crate) enum CubeGoal {
     Turn { next: i32, chosen: Option<f32> },
     /// Hops along.
     Hop,
+    /// A sulfur cube follows a player with a block it can swallow.
+    Lure(Lure),
+    /// A sulfur cube goes for an item it can swallow.
+    Search(Option<Vec3>),
 }
 
 impl CubeGoal {
@@ -41,6 +47,8 @@ impl CubeGoal {
             Self::Attack { .. } => "cube_mob_attack",
             Self::Turn { .. } => "cube_mob_random_direction",
             Self::Hop => "cube_mob_keep_on_jumping",
+            Self::Lure(_) => "sulfur_cube_tempt",
+            Self::Search(_) => "sulfur_cube_search_for_items",
         }
     }
 
@@ -50,6 +58,8 @@ impl CubeGoal {
             Self::Attack { .. } => "SlimeAttackGoal",
             Self::Turn { .. } => "SlimeRandomDirectionGoal",
             Self::Hop => "SlimeKeepOnJumpingGoal",
+            Self::Lure(_) => "SulfurCubeTemptGoal",
+            Self::Search(_) => "SulfurCubeSearchForItemsGoal",
         }
     }
 }
@@ -80,6 +90,14 @@ pub(crate) fn can_use<P>(g: &mut CubeGoal, e: &mut Entity<P>, level: &impl Level
                 && cube_wanders(e)
                 && mob_hooks::cube_move(e, CubeMove::Wander).is_some()
         }
+        CubeGoal::Lure(lure) => {
+            let food = e.sulfur_food();
+            lure.pulls(e, level, &|item| item_in_tag(food, item))
+        }
+        CubeGoal::Search(item) => {
+            *item = e.sulfur_prey(level);
+            item.is_some()
+        }
     }
 }
 
@@ -97,6 +115,13 @@ pub(crate) fn start(g: &mut CubeGoal) {
     }
 }
 
+pub(crate) fn stop<P>(g: &mut CubeGoal, e: &mut Entity<P>) {
+    if let CubeGoal::Lure(lure) = g {
+        lure.lose();
+        e.cube().wanted = Some(0.0);
+    }
+}
+
 pub(crate) fn tick<P>(g: &mut CubeGoal, e: &mut Entity<P>, level: &impl Level) {
     match g {
         CubeGoal::Float => {
@@ -107,14 +132,10 @@ pub(crate) fn tick<P>(g: &mut CubeGoal, e: &mut Entity<P>, level: &impl Level) {
         }
         CubeGoal::Attack { .. } => {
             if let Some(t) = live_target(e, level) {
-                let d = t.pos - e.pos;
-                let yaw = (d.z.atan2(d.x) * 57.2957763671875) as f32 - 90.0;
-                e.yaw = mth::rotate_if_necessary(e.yaw, yaw, 10.0);
+                e.cube_face(t.pos);
             }
-            let (yaw, aggressive) = (e.yaw, e.cube_hurts());
-            let c = e.cube();
-            c.want_yaw = yaw;
-            c.aggressive = aggressive;
+            let aggressive = e.cube_hurts();
+            e.cube_head_on(aggressive);
         }
         CubeGoal::Turn { next, chosen } => {
             *next -= 1;
@@ -135,11 +156,28 @@ pub(crate) fn tick<P>(g: &mut CubeGoal, e: &mut Entity<P>, level: &impl Level) {
             c.aggressive = false;
         }
         CubeGoal::Hop => e.cube().wanted = Some(1.0),
+        CubeGoal::Lure(lure) => {
+            let Some(p) = lure.player(level) else {
+                return;
+            };
+            if e.pos.distance_sqr(p.pos) < 1.0 {
+                e.cube().wanted = Some(0.0);
+            } else {
+                e.cube_face(p.pos);
+                e.cube_head_on(true);
+            }
+        }
+        CubeGoal::Search(item) => {
+            if let Some(at) = *item {
+                e.cube_face(at);
+                e.cube_head_on(true);
+            }
+        }
     }
 }
 
 impl<P> Entity<P> {
-    fn cube(&mut self) -> &mut CubeSteer {
+    pub(super) fn cube(&mut self) -> &mut CubeSteer {
         let yaw = self.yaw;
         self.m().x.cube.get_or_insert_with(|| {
             Box::new(CubeSteer {
@@ -147,6 +185,21 @@ impl<P> Entity<P> {
                 ..CubeSteer::default()
             })
         })
+    }
+
+    // Turns toward a place.
+    fn cube_face(&mut self, at: Vec3) {
+        let d = at - self.pos;
+        let yaw = (d.z.atan2(d.x) * 57.2957763671875) as f32 - 90.0;
+        self.yaw = mth::rotate_if_necessary(self.yaw, yaw, 10.0);
+    }
+
+    // Keeps going where it faces.
+    fn cube_head_on(&mut self, aggressive: bool) {
+        let yaw = self.yaw;
+        let c = self.cube();
+        c.want_yaw = yaw;
+        c.aggressive = aggressive;
     }
 
     /// True for slimes and magma cubes.
@@ -171,6 +224,10 @@ impl<P> Entity<P> {
         let size = self.cube_size();
         let name = match (self.kind.name, what) {
             ("minecraft:magma_cube", "jump") => "minecraft:entity.magma_cube.jump",
+            ("minecraft:sulfur_cube", "jump") if size <= 1 => {
+                "minecraft:entity.sulfur_cube.small.jump"
+            }
+            ("minecraft:sulfur_cube", "jump") => "minecraft:entity.sulfur_cube.jump",
             ("minecraft:magma_cube", _) if size <= 1 => "minecraft:entity.magma_cube.squish_small",
             ("minecraft:magma_cube", _) => "minecraft:entity.magma_cube.squish",
             (_, "jump") if size <= 1 => "minecraft:entity.slime.jump_small",

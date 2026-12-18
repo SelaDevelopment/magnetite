@@ -63,6 +63,14 @@ impl Level for World {
     fn entity(&self, id: i32) -> Option<NearEntity> {
         self.near.iter().copied().find(|n| n.id == id)
     }
+    fn living(&self, id: i32) -> Option<NearPlayer> {
+        self.entity(id).map(|n| NearPlayer {
+            id,
+            pos: n.pos,
+            eye_height: f64::from(n.size.height) * 0.85,
+            attackable: n.attackable,
+        })
+    }
 }
 
 fn nautilus(name: &str, id: i32, pos: Vec3) -> Entity<()> {
@@ -277,6 +285,8 @@ fn nautiluses_in_love_swim_together_and_breed() {
     let mut bred = false;
     for t in 1..=120 {
         w.now.set(t);
+        // Both rise in the water.
+        w.near[0].pos.y = n.pos.y;
         n.tick_mob(&w, &mut fx);
         if fx.iter().any(|f| matches!(f, Effect::Breed { a: 1, b: 2 })) {
             bred = true;

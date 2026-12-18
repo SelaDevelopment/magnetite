@@ -1,13 +1,16 @@
 // Clicks on wolves, cats, parrots and ocelots.
 
 use crate::advancements::{Arg, EntF};
+use crate::combat::hurt_victim;
 use crate::feeding::{feed, use_food};
 use crate::game::GameEntity;
-use crate::mobs::{consume, dye_color, item_name, tame_cancelled};
-use magnetite_block::items::stack::in_tag;
+use crate::mobs::{consume, item_name, tame_cancelled};
+use magnetite_block::items::stack::{in_tag, item_in_tag};
 use magnetite_data::entity_data::{cat, wolf};
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{DamageSource, Effect, EffectSpec, entity_hooks, sound_packet};
+use magnetite_entity::{
+    DamageSource, Effect, EffectSpec, Store, entity_hooks, item_info, sound_packet,
+};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
 /// Sound category of players.
@@ -26,6 +29,8 @@ pub(crate) struct Click<'a> {
     /// True while it is angry.
     pub angry: bool,
     pub creative: bool,
+    pub entities: &'a Store<GameEntity>,
+    pub tick: u64,
 }
 
 // Where a pet keeps the color of its collar.
@@ -118,8 +123,12 @@ fn heal(p: &mut GameEntity, e: &mut GameEntity, c: &Click<'_>, by: f32, fx: &mut
 
 // Dyes the collar. None when the dye changes nothing.
 fn dye_collar(p: &mut GameEntity, e: &mut GameEntity, c: &Click<'_>) -> Option<bool> {
-    let slot = collar_slot(e.mob()?.x.name)?;
-    let color = dye_color(item_name(c.held.item)).filter(|d| *d != collar_color(e, slot))?;
+    let name = e.mob()?.x.name;
+    let slot = collar_slot(name)?;
+    if !item_in_tag(&format!("minecraft:{name}_collar_dyes"), c.held.item) {
+        return None;
+    }
+    let color = item_info::dye(c.held).filter(|d| *d != collar_color(e, slot))?;
     let Some(color) = entity_hooks::dye(e, p.id, color) else {
         crate::player_events::resync_hands(p);
         return Some(false);
@@ -216,11 +225,12 @@ fn parrot(p: &mut GameEntity, e: &mut GameEntity, c: &Click<'_>, fx: &mut Vec<Ef
         e.add_mob_effect_by(poison, EffectCause::of(cause::FOOD));
     }
     if c.creative || e.mob().is_some_and(|m| !m.invulnerable) {
-        fx.push(Effect::Hurt {
-            target: e.id,
-            src: DamageSource::player_attack(p.id, p.pos),
-            amount: f32::MAX,
-        });
+        let src = DamageSource {
+            creative: c.creative,
+            ..DamageSource::player_attack(p.id, p.pos)
+        };
+        let me = crate::combat::loot_of(p);
+        hurt_victim((c.entities, c.tick), (p, &me), e, src, f32::MAX, fx);
     }
     true
 }

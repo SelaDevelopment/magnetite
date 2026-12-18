@@ -13,7 +13,7 @@ use magnetite_data::entity_facts::PathStyle;
 pub(crate) use kind::{PathKind, numbered};
 pub(crate) use search::Path;
 pub(crate) use walk::floor_level;
-pub(crate) use walker::{Walker, costs, style_of};
+pub(crate) use walker::{Frame, Walker, costs, style_of};
 
 use search::Wish;
 

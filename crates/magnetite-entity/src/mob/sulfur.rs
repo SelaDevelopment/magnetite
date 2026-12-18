@@ -237,22 +237,6 @@ pub struct SulfurState {
     pub arche: Option<Archetype>,
     /// Item id the archetype was made for.
     body: i32,
-    /// Direction the cube faces and hops toward.
-    want_yaw: f32,
-    /// Hops quickly toward a lure.
-    aggressive: bool,
-    /// Speed share of a wanted move this tick.
-    wanted: Option<f64>,
-    /// Ticks until the next hop.
-    jump_delay: i32,
-    /// Ticks until a new random direction.
-    next_turn: i32,
-    /// Random direction in degrees.
-    chosen: f32,
-    /// Ticks the tempt goal rests after losing its player.
-    calm_down: i32,
-    /// The tempt goal runs.
-    tempted: bool,
     /// Eye and look of the last player hit.
     pub aim: Option<(Vec3, Vec3)>,
     /// A picked up item waits for its absorb sound.
@@ -295,9 +279,6 @@ impl<P> Entity<P> {
             .init(sulfur_cube::MAX_FUSE.index, MetaValue::Int(-1));
         let baby = self.m().x.age < 0;
         self.set_cube_size(if baby { 1 } else { 2 });
-        let yaw = self.yaw;
-        let s = self.sulfur();
-        s.want_yaw = yaw;
     }
 
     // Refreshes the archetype after the body slot changed.
@@ -312,8 +293,7 @@ impl<P> Entity<P> {
         s.body = id;
         s.arche = arche;
         if id != 0 {
-            s.wanted = None;
-            s.tempted = false;
+            self.cube().wanted = None;
             let m = self.m();
             m.speed = 0.0;
             m.zza = 0.0;
@@ -584,20 +564,18 @@ impl<P> Entity<P> {
         true
     }
 
-    /// One sulfur cube AI step.
-    pub(crate) fn sulfur_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        if self.sulfur_full() {
-            // A full cube keeps a square facing.
-            let close = wrap90(self.yaw);
-            self.yaw -= close;
-            self.head_yaw = self.yaw;
-            let m = self.m();
-            m.zza = 0.0;
-            m.speed = 0.0;
-            return;
+    /// A full sulfur cube keeps a square facing and does nothing else.
+    pub(crate) fn sulfur_rests(&mut self) -> bool {
+        if !self.sulfur_full() {
+            return false;
         }
-        self.sulfur_goals(level);
-        self.sulfur_move(fx);
+        let close = wrap90(self.yaw);
+        self.yaw -= close;
+        self.head_yaw = self.yaw;
+        let m = self.m();
+        m.zza = 0.0;
+        m.speed = 0.0;
+        true
     }
 
     /// The parts of a sulfur cube tick that run without AI.
@@ -617,149 +595,28 @@ impl<P> Entity<P> {
         self.sulfur_touch_players(level, fx);
     }
 
-    // The cube goals, float, tempt, item search, random turns and hopping.
-    fn sulfur_goals(&mut self, level: &impl Level) {
-        let baby = self.m().x.age < 0;
-        let in_liquid = self.in_water || self.in_lava;
-        let mut look_done = false;
-        // Tempt.
-        let calm = self.sulfur().calm_down;
-        if calm > 0 {
-            self.sulfur().calm_down = calm - 1;
+    /// The item tag a sulfur cube follows.
+    pub(super) fn sulfur_food(&self) -> &'static str {
+        if self.is_young() {
+            "minecraft:sulfur_cube_food"
         } else {
-            let lure = if baby {
-                "minecraft:sulfur_cube_food"
-            } else {
-                "minecraft:sulfur_cube_swallowable"
-            };
-            let player = self.tempting_player(level, &|item| item_in_tag(lure, item));
-            match player {
-                Some(p) => {
-                    self.sulfur().tempted = true;
-                    let eye = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
-                    if self.pos.distance_sqr(p.pos) < 1.0 {
-                        self.sulfur().wanted = Some(0.0);
-                    } else {
-                        self.cube_face(eye);
-                        let yaw = self.yaw;
-                        let s = self.sulfur();
-                        s.want_yaw = yaw;
-                        s.aggressive = true;
-                    }
-                    look_done = true;
-                }
-                None => {
-                    if self.sulfur().tempted {
-                        let s = self.sulfur();
-                        s.tempted = false;
-                        s.calm_down = 100;
-                        s.wanted = Some(0.0);
-                    }
-                }
-            }
-        }
-        // Item search.
-        if !look_done && !baby && self.sulfur().pickup_timer <= 0 {
-            let mut items = Vec::new();
-            level.items_near(&self.bbox().inflate(8.0, 8.0, 8.0), &mut items);
-            let pos = self.pos;
-            let best = items
-                .iter()
-                .filter(|(_, _, item)| item_in_tag("minecraft:sulfur_cube_swallowable", *item))
-                .min_by(|a, b| a.1.distance_sqr(pos).total_cmp(&b.1.distance_sqr(pos)));
-            if let Some((_, at, _)) = best {
-                self.cube_face(*at);
-                let yaw = self.yaw;
-                let s = self.sulfur();
-                s.want_yaw = yaw;
-                s.aggressive = true;
-                look_done = true;
-            }
-        }
-        // The float.
-        let wanders = super::goals::cube_wanders(self);
-        // Random direction.
-        if wanders && !look_done && (self.on_ground || in_liquid) {
-            let left = self.sulfur().next_turn - 1;
-            self.sulfur().next_turn = left;
-            if left <= 0 {
-                let next = 40 + self.rng.next_int(60);
-                let chosen = self.rng.next_int(360) as f32;
-                let s = self.sulfur();
-                s.next_turn = next;
-                s.chosen = chosen;
-            }
-            let s = self.sulfur();
-            s.want_yaw = s.chosen;
-            s.aggressive = false;
-        }
-        // Float in liquids.
-        if !wanders {
-            return;
-        }
-        if in_liquid {
-            if self.rng.next_float() < 0.8 {
-                self.m().jump_requested = true;
-            }
-            self.sulfur().wanted = Some(1.2);
-        } else if self.vehicle.is_none() {
-            self.sulfur().wanted = Some(1.0);
+            "minecraft:sulfur_cube_swallowable"
         }
     }
 
-    // Turns the cube toward a point.
-    fn cube_face(&mut self, at: Vec3) {
-        let d = at - self.pos;
-        let yaw = (d.z.atan2(d.x) * 57.2957763671875) as f32 - 90.0;
-        self.yaw = mth::rotate_if_necessary(self.yaw, yaw, 10.0);
-    }
-
-    // Vanilla CubeMobMoveControl tick.
-    fn sulfur_move(&mut self, fx: &mut Vec<Effect>) {
-        let want = self.sulfur().want_yaw;
-        self.yaw = rotlerp(self.yaw, want, 90.0);
-        self.head_yaw = self.yaw;
-        self.body_yaw = self.yaw;
-        let wanted = self.sulfur().wanted.take();
-        let base = self.m().movement_speed();
-        let Some(speed_mod) = wanted else {
-            self.m().zza = 0.0;
-            return;
-        };
-        let speed = (speed_mod * base) as f32;
-        if !self.on_ground {
-            let m = self.m();
-            m.speed = speed;
-            m.zza = speed;
-            return;
+    /// The closest item a sulfur cube wants to swallow.
+    pub(super) fn sulfur_prey(&mut self, level: &impl Level) -> Option<Vec3> {
+        if self.is_young() || self.sulfur().pickup_timer > 0 {
+            return None;
         }
-        let m = self.m();
-        m.speed = speed;
-        m.zza = speed;
-        let delay = self.sulfur().jump_delay;
-        self.sulfur().jump_delay = delay - 1;
-        if delay <= 0 {
-            let mut next = self.rng.next_int(20) + 10;
-            if self.sulfur().aggressive {
-                next /= 3;
-            }
-            self.sulfur().jump_delay = next;
-            self.m().jump_requested = true;
-            let tiny = self.mob().is_some_and(|m| m.x.size <= 1);
-            let sound = if tiny {
-                "minecraft:entity.sulfur_cube.small.jump"
-            } else {
-                "minecraft:entity.sulfur_cube.jump"
-            };
-            let volume = 0.4 * self.mob().map_or(1, |m| m.x.size) as f32;
-            let p = self.cube_pitch();
-            self.play_sound(sound, volume, p, fx);
-        } else {
-            let m = self.m();
-            m.xxa = 0.0;
-            m.zza = 0.0;
-            m.speed = 0.0;
-        }
+        let mut items = Vec::new();
+        level.items_near(&self.bbox().inflate(8.0, 8.0, 8.0), &mut items);
+        let far = |at: &Vec3| at.distance_sqr(self.pos);
+        items
+            .iter()
+            .filter(|(_, _, item)| item_in_tag("minecraft:sulfur_cube_swallowable", *item))
+            .map(|(_, at, _)| *at)
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
     // Players touching a filled cube push it and take its contact damage.
@@ -907,17 +764,6 @@ fn wrap90(a: f32) -> f32 {
     }
     if r < -45.0 {
         r += 90.0;
-    }
-    r
-}
-
-fn rotlerp(a: f32, b: f32, max: f32) -> f32 {
-    let diff = mth::wrap_degrees(b - a).clamp(-max, max);
-    let mut r = a + diff;
-    if r < 0.0 {
-        r += 360.0;
-    } else if r > 360.0 {
-        r -= 360.0;
     }
     r
 }

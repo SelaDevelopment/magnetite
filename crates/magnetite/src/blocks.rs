@@ -1582,7 +1582,6 @@ impl Game {
                 self.lid_heard(pos, b1);
             }
             if handled && b0 == 1 && crate::villager_life::is_bell(block) {
-                self.bell_heard(pos);
                 self.bell_rang(pos);
             }
             self.apply_block_out(out);

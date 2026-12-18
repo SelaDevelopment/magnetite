@@ -1,6 +1,7 @@
 // Camels and camel husks sit, stand up and dash.
 
 use crate::entity::{Effect, Entity, Level};
+use crate::math::mth;
 use magnetite_data::entity_data::{camel, entity};
 use magnetite_protocol::types::MetaValue;
 
@@ -10,8 +11,8 @@ const SIT_TICKS: i64 = 40;
 const STAND_TICKS: i64 = 52;
 /// Least time in a pose before a camel changes it on its own.
 const MIN_POSE_TICKS: i64 = 20 * 20;
-/// Ticks one idle behaviour of the camel brain runs before another is picked.
-const IDLE_BEHAVIOUR: i32 = 60;
+/// Degrees a sitting camel turns its head.
+const HEAD_TURN: f32 = 30.0;
 /// Pose ids.
 const STANDING: i32 = 0;
 const SITTING: i32 = 10;
@@ -25,8 +26,10 @@ pub struct CamelState {
     pub dashing: bool,
     /// Game time the dash flag went up.
     dash_since: i64,
-    /// Ticks left of the idle behaviour the brain picked.
-    idle: i32,
+    /// Sounds and vibrations of a pose it changed outside of its own tick.
+    rises: bool,
+    /// Game time of its last tick.
+    now: i64,
 }
 
 impl<P> Entity<P> {
@@ -173,36 +176,59 @@ impl<P> Entity<P> {
         if self.camel_sitting() && self.in_water {
             self.stand_up_instantly(now, fx);
         }
-        let refuse = self.camel_refuses_to_move(now);
-        self.m().x.sitting = refuse;
-        let controlled =
-            !self.passengers.is_empty() && (!self.player_rider || self.camel_saddled());
-        let idle = {
-            let c = self.camel();
-            c.idle -= 1;
-            c.idle
-        };
-        if idle > 0 || !self.m().nav.is_done() {
-            return;
+        self.camel().now = now;
+        if std::mem::take(&mut self.camel().rises) {
+            self.stand_up(now, fx);
         }
-        self.camel().idle = IDLE_BEHAVIOUR;
-        // The idle brain picks one of four behaviours.
-        if self.rng.next_int(4) != 2 {
-            return;
+        // Its head stays in front while it sits.
+        if self.camel_refuses_to_move(now) {
+            let off = mth::wrap_degrees(self.head_yaw - self.body_yaw);
+            self.head_yaw = self.body_yaw + off.clamp(-HEAD_TURN, HEAD_TURN);
         }
-        let ready = !self.in_water
-            && self.pose_time(now) >= MIN_POSE_TICKS
+    }
+
+    /// True when a camel may sit down or stand up on its own.
+    pub(super) fn camel_may_change(&self, level: &impl Level) -> bool {
+        let driven = !self.passengers.is_empty() && (!self.player_rider || self.camel_saddled());
+        self.is_camel()
+            && !self.in_water
+            && self.pose_time(level.game_time()) >= MIN_POSE_TICKS
             && self.leash.is_none()
             && self.on_ground
-            && !controlled
-            && self.can_change_pose(level);
-        if !ready {
-            return;
-        }
+            && !driven
+            && self.can_change_pose(level)
+    }
+
+    /// A camel sits down or stands up.
+    pub(super) fn change_camel_pose(&mut self, now: i64, fx: &mut Vec<Effect>) {
         if self.camel_sitting() {
             self.stand_up(now, fx);
-        } else if self.m().hurt_time == 0 {
+        } else {
             self.sit_down(now, fx);
+        }
+    }
+
+    /// A camel with somewhere to go stands up.
+    pub(super) fn camel_gets_up(&mut self, level: &impl Level) {
+        let settled = !self.in_pose_transition(level.game_time());
+        if self.camel_sitting() && settled && self.can_change_pose(level) {
+            self.camel().rises = true;
+        }
+    }
+
+    /// A camel jumps to its feet when something hurts it.
+    pub(super) fn startle_camel(&mut self, fx: &mut Vec<Effect>) {
+        if self.is_camel() {
+            let now = self.camel().now;
+            self.stand_up_instantly(now, fx);
+        }
+    }
+
+    /// A lead pulls a sitting camel to its feet.
+    pub(crate) fn pull_up_camel(&mut self) {
+        let now = self.camel().now;
+        if self.camel_sitting() && !self.in_pose_transition(now) {
+            self.camel().rises = true;
         }
     }
 }

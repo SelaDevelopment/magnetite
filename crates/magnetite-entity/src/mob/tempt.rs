@@ -54,6 +54,44 @@ impl Tempt {
     }
 }
 
+/// A player with food that a flying or hopping mob follows.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Lure {
+    player: Option<i32>,
+    calm: i32,
+}
+
+impl Lure {
+    /// Looks for a player with the food. Rests first after the last one was gone.
+    pub(super) fn pulls<P>(
+        &mut self,
+        e: &Entity<P>,
+        level: &impl Level,
+        food: &dyn Fn(i32) -> bool,
+    ) -> bool {
+        if self.calm > 0 {
+            self.calm -= 1;
+            return false;
+        }
+        self.player = e.tempting_player(level, food).map(|p| p.id);
+        self.player.is_some()
+    }
+
+    /// The player it follows.
+    pub(super) fn player(&self, level: &impl Level) -> Option<NearPlayer> {
+        let id = self.player?;
+        level.player(id).or_else(|| level.living(id))
+    }
+
+    /// The player is gone.
+    pub(super) fn lose(&mut self) {
+        *self = Self {
+            player: None,
+            calm: reduced(100),
+        };
+    }
+}
+
 /// The Paper VanillaGoal key name of the goal.
 pub(super) fn paper_key(mob: &str) -> &'static str {
     match mob {

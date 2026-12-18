@@ -111,6 +111,8 @@ pub(crate) enum When {
     Dark,
     /// With the name Johnny.
     Johnny,
+    /// In a team.
+    Teamed,
 }
 
 /// A hunt for the nearest entity of a kind.
@@ -173,6 +175,7 @@ impl Hunt {
             When::Grown | When::Young => e.m().x.age >= 0,
             When::Dark => light_here(e, level) < SPIDER_BRIGHT,
             When::Johnny => e.is_johnny(),
+            When::Teamed => level.teamed(e.id),
         }
     }
 
@@ -283,6 +286,7 @@ impl TargetGoal {
                 When::Young => "polar_bear_attack_players",
                 When::Dark => "spider",
                 When::Johnny => "vindicator_johnny_attack",
+                When::Teamed => "shulker_defense_attack",
                 _ if h.prey == Prey::WildWolf => "llama_attack_wolf",
                 _ => "nearest_attackable",
             },
@@ -296,6 +300,18 @@ impl TargetGoal {
             TargetGoal::Village { .. } => "iron_golem_defend_village",
             TargetGoal::Dive { .. } => "phantom_attack_player",
         }
+    }
+
+    /// True when plugins get to see it.
+    pub(crate) fn shown(&self) -> bool {
+        !matches!(
+            self,
+            TargetGoal::Dive { .. }
+                | TargetGoal::ForOwner {
+                    side: Side::Summoner,
+                    ..
+                }
+        )
     }
 
     /// The vanilla class name.
@@ -452,7 +468,12 @@ fn nearest<P>(e: &mut Entity<P>, level: &impl Level, prey: Prey, reach: f64) -> 
     if prey == Prey::Player {
         return nearest_player(e, level, range).map(|p| p.id);
     }
-    let area = e.bbox().inflate(range, range, range);
+    // A shulker does not look far from its wall.
+    let mut sides = [range; 3];
+    if e.kind.name == "minecraft:shulker" {
+        sides[[1, 2, 0][usize::from(e.attach_face() / 2) % 3]] = 4.0;
+    }
+    let area = e.bbox().inflate(sides[0], sides[1], sides[2]);
     let mut near = Vec::new();
     level.entities_near(&area, &mut near);
     near.retain(|n| {

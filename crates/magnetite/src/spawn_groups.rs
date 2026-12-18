@@ -949,7 +949,8 @@ fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
             m.x.equip.drop[OFFHAND] = 2.0;
         }
     }
-    let trident = mob.mob().is_some_and(|m| m.x.trident && m.x.age >= 0);
+    let grown = mob.mob().is_some_and(|m| m.x.age >= 0);
+    let trident = grown && mob.equipment(MAINHAND).item == stack("trident").item;
     let wild = matches!(cx.reason, Reason::Natural | Reason::Structure);
     if !wild || !trident || cx.rng.next_float() >= 0.5 {
         return;
