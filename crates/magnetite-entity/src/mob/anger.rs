@@ -100,6 +100,11 @@ impl<P> Entity<P> {
         self.anger().is_some_and(|a| a.lasts(level.game_time()))
     }
 
+    /// True while a neutral mob shows its anger.
+    pub(crate) fn angry_now(&self) -> bool {
+        self.anger().is_some_and(|a| a.at.is_some())
+    }
+
     /// True when a neutral mob goes for a player.
     pub fn rages_at(&self, player: i32, uuid: Uuid, universal: bool, now: i64) -> bool {
         self.anger().is_some_and(|a| match a.at {

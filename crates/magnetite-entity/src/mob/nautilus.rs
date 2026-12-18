@@ -28,6 +28,10 @@ pub struct NautilusState {
     pub dash_cooldown: i32,
     /// Block and radius it stays within.
     pub home: Option<([i32; 3], i32)>,
+    /// Ticks until it looks for other mobs to attack.
+    pub peace: i32,
+    /// Ticks until it may charge again.
+    pub charge_rest: i32,
 }
 
 fn dist_sqr(a: [i32; 3], b: [i32; 3]) -> i64 {
@@ -164,6 +168,31 @@ impl<P> Entity<P> {
             .map_or(0, |s| s.dash_cooldown)
     }
 
+    /// Ticks until a nautilus may charge again.
+    pub(super) fn charge_rest(&self) -> i32 {
+        let state = self.mob().and_then(|m| m.x.nautilus.as_ref());
+        state.map_or(0, |s| s.charge_rest)
+    }
+
+    /// Keeps a nautilus from charging for some ticks.
+    pub(super) fn rest_from_charge(&mut self, ticks: i32) {
+        self.nautilus().charge_rest = ticks;
+    }
+
+    /// Makes a nautilus leave other mobs alone for a while.
+    pub fn calm_nautilus(&mut self) {
+        self.nautilus().peace = 2400 + self.rng.next_int(1201);
+    }
+
+    /// True once in a while when a nautilus looks for other mobs to attack.
+    pub(super) fn nautilus_hunts(&mut self) -> bool {
+        let hunts = self.nautilus().peace <= 0;
+        if hunts {
+            self.calm_nautilus();
+        }
+        hunts
+    }
+
     /// The rider started a jump.
     pub fn nautilus_start_dash(&mut self, data: i32, fx: &mut Vec<Effect>) -> bool {
         if !self.is_nautilus() || !self.nautilus_saddled() || data <= 0 {
@@ -247,6 +276,9 @@ impl<P> Entity<P> {
     pub(crate) fn tick_nautilus(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         // The home check runs ahead of the brain.
         self.nautilus_check_restriction();
+        let s = self.nautilus();
+        s.peace = (s.peace - 1).max(0);
+        s.charge_rest = (s.charge_rest - 1).max(0);
         if self.player_rider
             && let Some(&rider) = self.passengers.first()
         {

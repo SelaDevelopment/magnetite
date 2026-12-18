@@ -106,6 +106,7 @@ fn an_axolotl_keeps_its_variant_and_age() {
     let mut a = mob("axolotl");
     a.meta.set(axolotl::DATA_VARIANT.index, MetaValue::Int(4));
     a.apply_age(-1200);
+    a.m().x.hunt_rest = 900;
     let bucket = fish_bucket(&a).expect("a bucket");
     assert_eq!(bucket.item, item("axolotl_bucket"));
     assert_eq!(
@@ -121,6 +122,7 @@ fn an_axolotl_keeps_its_variant_and_age() {
         Some(&MetaValue::Int(4))
     );
     assert_eq!(back.mob().unwrap().x.age, -1200);
+    assert_eq!(back.mob().unwrap().x.hunt_rest, 900);
     assert_eq!(
         back.meta.get(axolotl::FROM_BUCKET.index),
         Some(&MetaValue::Boolean(true))

@@ -1,11 +1,11 @@
 mod age_lock;
 mod air;
-mod air_nav;
 mod allay;
 pub mod anger;
 mod armadillo;
 mod attrs;
 mod avoid;
+mod axolotl;
 mod bat;
 pub mod bee;
 mod bee_goals;
@@ -41,6 +41,7 @@ mod flutter;
 pub mod fox;
 mod fox_hunt;
 pub mod frog;
+mod frog_acts;
 pub mod frost;
 pub mod frostbite;
 mod goals;
@@ -56,6 +57,7 @@ pub mod horse_trap;
 pub mod infested;
 pub mod kinds;
 mod lava_walk;
+mod leap;
 mod living;
 mod loot_goals;
 mod mannequin;
@@ -74,12 +76,15 @@ mod pets;
 pub mod pickup;
 pub mod piglin;
 mod plugin_api;
+mod propel;
 mod pufferfish;
 mod rabbit;
 pub mod raider;
 mod random_pos;
 mod ravager;
 mod shulker;
+mod sky;
+mod sky_body;
 pub mod sniffer;
 pub mod spear;
 mod spells;
@@ -92,6 +97,7 @@ mod strider;
 pub mod sulfur;
 pub mod sulfur_bucket;
 mod sun;
+mod swim;
 pub(crate) mod targets;
 mod teleport;
 mod tempt;
@@ -199,6 +205,7 @@ pub struct Mob {
     no_jump_delay: i32,
     pub(crate) speed: f32,
     pub(crate) zza: f32,
+    pub(crate) yya: f32,
     xxa: f32,
     /// Ticks of the red hurt tint left.
     pub hurt_time: i32,
@@ -440,7 +447,7 @@ pub fn new_mob(
         fall_immune,
         goals: GoalSelector::for_species(species, short),
         move_ctl: MoveControl::default(),
-        look: LookControl::default(),
+        look: LookControl::of(short),
         body_rot: BodyRotation::default(),
         nav: Navigation::new(kind.id),
         jump_requested: false,
@@ -448,6 +455,7 @@ pub fn new_mob(
         no_jump_delay: 0,
         speed: 0.0,
         zza: 0.0,
+        yya: 0.0,
         xxa: 0.0,
         hurt_time: 0,
         damage_cooldown: 0,
@@ -479,14 +487,6 @@ pub fn new_mob(
         "ender_dragon" => m.x.dragon = Some(Box::new(Dragon::new())),
         _ => {}
     }
-    m.x.fly_mode = match species {
-        Species::Flyer if short == "bee" => flutter::FLUTTERS,
-        Species::Flyer if short != "bat" => 1,
-        Species::Boss if short == "wither" => 1,
-        Species::Animal if short == "parrot" => flutter::FLUTTERS,
-        Species::Swimmer => 2,
-        _ => 0,
-    };
     if short == "drowned" && rng.next_float() < 0.0625 {
         m.x.trident = true;
         m.goals.add_trident();
@@ -903,7 +903,7 @@ impl<P> Entity<P> {
             self.cube_touch(level, fx);
         }
         if !self.is_dragon() {
-            self.tick_body_rotation();
+            self.tick_body_rotation(level);
         }
     }
 
@@ -935,6 +935,7 @@ impl<P> Entity<P> {
                 m.no_jump_delay -= 1;
             }
         }
+        self.lift(level, fx);
         let v = self.vel;
         self.vel = Vec3::new(
             if v.x.abs() < 0.003 { 0.0 } else { v.x },
@@ -964,20 +965,8 @@ impl<P> Entity<P> {
             self.happy_ghast_travel(level, tick, fx);
             return;
         }
-        if self.m().x.fly_mode == flutter::FLUTTERS {
-            self.flutter(level, tick, fx);
-            return;
-        }
         if matches!(self.m().x.name, "squid" | "glow_squid") {
             self.squid_swim(level, tick, fx);
-            return;
-        }
-        if self.m().x.boss.is_some() {
-            self.wither_travel(level, tick, fx);
-            return;
-        }
-        if self.m().x.fly_mode != 0 {
-            self.fly_move(level, tick, fx);
             return;
         }
         // An immovable mannequin stays where it was put and a shulker clings to its block.
@@ -997,9 +986,14 @@ impl<P> Entity<P> {
         }
         let input = {
             let m = self.m();
-            Vec3::new(m.xxa as f64, 0.0, m.zza as f64)
+            Vec3::new(f64::from(m.xxa), f64::from(m.yya), f64::from(m.zza))
         };
-        self.travel(level, input, tick, fx);
+        if !self.propel(level, input, tick, fx) {
+            self.travel(level, input, tick, fx);
+        }
+        if self.m().x.name == "parrot" && !self.on_ground && self.vel.y < 0.0 {
+            self.vel.y *= 0.6;
+        }
         if self.m().species == Species::Chicken {
             if !self.on_ground && self.vel.y < 0.0 {
                 self.vel.y *= 0.6;
@@ -1049,18 +1043,7 @@ impl<P> Entity<P> {
 
     fn server_ai_step(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.m().no_action_time += 1;
-        if self.m().x.play_dead > 0 {
-            let left = self.m().x.play_dead - 1;
-            self.m().x.play_dead = left;
-            if left == 0 {
-                self.meta.set(
-                    magnetite_data::entity_data::axolotl::DATA_PLAYING_DEAD.index,
-                    MetaValue::Boolean(false),
-                );
-            } else if left % 20 == 0 {
-                self.heal_mob(2.0, crate::entity_events::regain::MAGIC_REGEN);
-            }
-            self.m().x.fly_to = None;
+        if self.m().x.name == "axolotl" && self.plays_dead(level) {
             return;
         }
         // Pets that sit keep looking around.
@@ -1140,7 +1123,7 @@ impl<P> Entity<P> {
             }
             self.m().goals = goals;
         }
-        self.caster_tick(level, level.tick(), fx);
+        self.caster_tick(level, fx);
         if self.m().x.name == "bee" {
             self.bee_ai(level, fx);
         }
@@ -1149,6 +1132,9 @@ impl<P> Entity<P> {
         }
         if self.m().x.name == "bat" {
             self.bat_ai(level, fx);
+        }
+        if self.m().x.name == "blaze" {
+            self.blaze_hover(level);
         }
         if self.m().x.name == "pufferfish" {
             self.puff_ai(level);
@@ -1173,7 +1159,9 @@ impl<P> Entity<P> {
                 self.cube_steer(fx);
             } else if self.kind.name == "minecraft:rabbit" {
                 self.rabbit_steer(level, fx);
-            } else if self.kind.name != "minecraft:fox" || !self.fox_stays() {
+            } else if (self.kind.name != "minecraft:fox" || !self.fox_stays())
+                && !self.steer_body(level)
+            {
                 control::move_tick(self, level);
             }
         }

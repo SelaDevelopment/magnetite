@@ -30,6 +30,8 @@ pub(super) struct Meadow {
     pub wet: bool,
     /// Squared distance to the closest player.
     pub player_at: Option<f64>,
+    /// Sizes of slimes.
+    pub sizes: HashMap<i32, i32>,
 }
 
 impl BlockView for Meadow {
@@ -65,12 +67,19 @@ impl Level for Meadow {
     fn kind_of(&self, id: i32) -> Option<u32> {
         self.entity(id).map(|n| n.kind)
     }
+    fn meta_of(&self, id: i32, _: u8) -> Option<MetaValue> {
+        self.sizes.get(&id).map(|n| MetaValue::Int(*n))
+    }
     fn traveller(&self, id: i32) -> Option<Traveller> {
         self.entity(id)?;
         Some(self.herd.get(&id).copied().unwrap_or_default())
     }
     fn carries_parrots(&self, id: i32) -> bool {
         self.hosts.contains(&id)
+    }
+    fn in_water(&self, id: i32) -> bool {
+        let sea = f64::from(self.sea);
+        self.wet && self.entity(id).is_some_and(|n| n.pos.y < sea)
     }
     fn nearest_spawner(&self, _: Vec3) -> Option<f64> {
         self.player_at

@@ -2,12 +2,9 @@
 
 use super::nav;
 use super::path::Path;
-use super::random_pos::{HALF_PI, bottom_center};
 use super::targets::{living, may_fight, sees};
 use crate::entity::{Entity, Level, NearEntity, NearPlayer, kind_name};
 use crate::gameevent::containing;
-use crate::math::Vec3;
-use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_data::{entity_data as ed, entity_facts};
 use magnetite_protocol::types::MetaValue;
 
@@ -40,7 +37,6 @@ pub(crate) struct Avoid {
     sprint: f64,
     from: Option<i32>,
     path: Path,
-    to: Vec3,
 }
 
 impl Avoid {
@@ -52,7 +48,6 @@ impl Avoid {
             sprint,
             from: None,
             path: Path::default(),
-            to: Vec3::ZERO,
         }
     }
 
@@ -157,17 +152,6 @@ impl<P> Entity<P> {
             Threat::WildWolf => kind_name(n.kind) == "minecraft:wolf" && !level.tamed(n.id),
         }
     }
-
-    // Where a swimmer flees to.
-    fn swim_away(&mut self, level: &impl Level, from: Vec3) -> Option<Vec3> {
-        (0..10).find_map(|_| {
-            let d = self.offset_toward(16, 7, self.pos - from, HALF_PI)?;
-            let at = self.pos + Vec3::new(f64::from(d[0]), f64::from(d[1]), f64::from(d[2]));
-            let p = containing(at.to_array());
-            let wet = fluid(level.block(p[0], p[1], p[2])) == Fluid::Water;
-            wet.then(|| bottom_center(p))
-        })
-    }
 }
 
 // The nearest threat a mob notices.
@@ -202,23 +186,15 @@ pub(crate) fn can_use<P>(g: &mut Avoid, e: &mut Entity<P>, level: &impl Level) -
     let Some(t) = nearest(g, e, level) else {
         return false;
     };
-    let swims = e.m().x.fly_mode != 0;
-    let spot = if swims {
-        e.swim_away(level, t.pos)
-    } else {
-        e.spot_toward(level, 16, 7, e.pos - t.pos)
-    };
+    let spot = e.spot_toward(level, 16, 7, e.pos - t.pos);
     let Some(to) = spot.filter(|to| t.pos.distance_sqr(*to) >= t.pos.distance_sqr(e.pos)) else {
         return false;
     };
-    if !swims {
-        let Some(path) = nav::plan(e, level, containing(to.to_array()), 0) else {
-            return false;
-        };
-        g.path = path;
-    }
+    let Some(path) = nav::plan(e, level, containing(to.to_array()), 0) else {
+        return false;
+    };
+    g.path = path;
     g.from = Some(t.id);
-    g.to = to;
     // A wolf only fears llamas that look strong to it.
     g.threat != Threat::Llama || {
         let at = ed::llama::DATA_STRENGTH_ID.index;
@@ -235,22 +211,13 @@ pub(crate) fn can_continue<P>(e: &mut Entity<P>) -> bool {
     if e.m().x.name == "ocelot" && e.trusts_players() {
         return false;
     }
-    if e.m().x.fly_mode != 0 {
-        e.m().x.fly_to.is_some()
-    } else {
-        !e.m().nav.is_done()
-    }
+    !e.m().nav.is_done()
 }
 
 /// Vanilla start of an avoid goal.
 pub(crate) fn start<P>(g: &mut Avoid, e: &mut Entity<P>, level: &impl Level) {
     forget_prey(g, e, level);
-    if e.m().x.fly_mode != 0 {
-        e.m().x.fly_to = Some(g.to);
-        e.m().x.fly_speed = g.walk;
-    } else {
-        nav::follow_path(e, level, std::mem::take(&mut g.path), g.walk);
-    }
+    nav::follow_path(e, level, std::mem::take(&mut g.path), g.walk);
 }
 
 // A wolf that flees from a llama no longer hunts.
@@ -261,9 +228,8 @@ fn forget_prey<P>(g: &Avoid, e: &mut Entity<P>, level: &impl Level) {
 }
 
 /// Vanilla stop of an avoid goal.
-pub(crate) fn stop<P>(g: &mut Avoid, e: &mut Entity<P>) {
+pub(crate) fn stop(g: &mut Avoid) {
     g.from = None;
-    e.m().x.fly_speed = 1.0;
 }
 
 /// Vanilla tick of an avoid goal.
@@ -274,9 +240,5 @@ pub(crate) fn tick<P>(g: &mut Avoid, e: &mut Entity<P>, level: &impl Level) {
         .and_then(|id| living(level, id))
         .is_some_and(|t| t.pos.distance_sqr(e.pos) < CLOSE);
     let speed = if close { g.sprint } else { g.walk };
-    if e.m().x.fly_mode != 0 {
-        e.m().x.fly_speed = speed;
-    } else {
-        e.m().nav.set_speed(speed);
-    }
+    e.m().nav.set_speed(speed);
 }

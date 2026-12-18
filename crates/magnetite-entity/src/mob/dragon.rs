@@ -373,7 +373,7 @@ impl<P> Entity<P> {
         self.body_yaw = self.yaw;
         let old = self.d().parts;
         self.dragon_parts();
-        self.tick_body_rotation();
+        self.turn_body(false);
         let hurt = self.m().hurt_time > 0;
         let now = self.d().parts.unwrap_or_default();
         let old = old.unwrap_or(now);

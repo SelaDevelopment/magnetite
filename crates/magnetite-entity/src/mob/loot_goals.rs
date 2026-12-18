@@ -161,7 +161,7 @@ impl LootGoal {
             LootGoal::DolphinFetch { wait } => {
                 *wait = 0;
                 if let Some(i) = nearest(e, level, 8.0, swims_free) {
-                    e.m().x.fly_to = Some(i.pos);
+                    nav::move_to(e, level, i.pos, FETCH_SPEED);
                     e.play_sound("minecraft:entity.dolphin.play", 1.0, 1.0, fx);
                 }
             }
@@ -195,7 +195,7 @@ impl LootGoal {
             LootGoal::FoxSearch => walk_to(e, level, |i| !i.waits),
             LootGoal::DolphinFetch { .. } => {
                 if let Some(i) = nearest(e, level, 8.0, swims_free) {
-                    e.m().x.fly_to = Some(i.pos);
+                    nav::move_to(e, level, i.pos, FETCH_SPEED);
                 }
             }
             LootGoal::DolphinPlay => {
@@ -215,7 +215,6 @@ impl LootGoal {
             LootGoal::Admire | LootGoal::FoxSearch => {}
             LootGoal::Banner { banner, .. } => *banner = None,
             LootGoal::DolphinFetch { wait } => {
-                e.m().x.fly_to = None;
                 if e.dolphin_throw(fx) {
                     *wait = level.tick() + e.rng.next_int(100) as u64;
                 }

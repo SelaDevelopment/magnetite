@@ -294,6 +294,7 @@ impl<P> Entity<P> {
                     m.x.owner = Some(self.id);
                 }
                 vex.caster().life = Some(life);
+                vex.bind_vex(p);
                 vex.set_kept("owner", Some(uuid_tag(&self.uuid)));
                 vex.birth.reason = SpawnReason::Spell;
                 fx.push(Effect::Spawn(Box::new(vex)));
@@ -955,8 +956,6 @@ pub(crate) fn tick<P>(
             *see_time = if seen { *see_time + 1 } else { 0 };
             if d2 <= *radius * *radius && *see_time >= 5 {
                 super::goals::halt(e);
-            } else if e.m().x.steers() {
-                super::goals::go(e, level, t.pos, *speed);
             } else if e.m().nav.is_done() || e.age.is_multiple_of(10) {
                 super::nav::chase(e, level, &t, *speed);
             }
@@ -1065,7 +1064,7 @@ impl<P> Entity<P> {
     }
 
     /// Per tick upkeep of spells, potions, vex life and queued shell sounds.
-    pub(crate) fn caster_tick(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+    pub(crate) fn caster_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let name = self.m().x.name;
         if self.mob().is_none_or(|m| m.x.caster.is_none()) && name != "witch" {
             return;
@@ -1080,10 +1079,8 @@ impl<P> Entity<P> {
         if s.spell_ticks > 0 {
             s.spell_ticks -= 1;
         }
-        match name {
-            "witch" => self.witch_tick(level, fx),
-            "vex" => self.tick_vex_life(tick, fx),
-            _ => {}
+        if name == "witch" {
+            self.witch_tick(level, fx);
         }
     }
 }

@@ -193,7 +193,10 @@ fn a_dolphin_leaps_where_the_surface_is_free() {
     let (mut top, mut ticks) = (e.pos.y, 0);
     while g.can_continue(&mut e, &sea) {
         g.tick(&mut e, &sea, &mut fx);
-        e.fly_move(&sea, ticks, &mut fx);
+        e.in_water = e.pos.y < 20.0;
+        if !e.propel(&sea, Vec3::ZERO, ticks, &mut fx) {
+            e.travel(&sea, Vec3::ZERO, ticks, &mut fx);
+        }
         top = top.max(e.pos.y);
         ticks += 1;
         assert!(ticks < 100, "comes down again");
@@ -221,8 +224,25 @@ fn a_dolphin_follows_a_boat() {
     assert!(!DolphinGoal::follow(true).can_use(&mut e, &sea));
     g.start(&mut e, &sea, &mut Vec::new());
     g.tick(&mut e, &sea, &mut Vec::new());
-    assert_eq!(e.mob().unwrap().x.fly_to, Some(Vec3::new(4.0, 11.0, -1.0)));
+    assert_eq!(e.mob().unwrap().nav.wanted(), Some([4, 11, -1]));
     assert!(g.can_continue(&mut e, &sea));
     sea.boat = false;
     assert!(!g.can_continue(&mut e, &sea));
+}
+
+#[test]
+fn a_beached_dolphin_heads_for_water() {
+    let mut land = Sea::default();
+    land.blocks
+        .blocks
+        .insert([2, -1, 0], blocks::default_state("water").unwrap());
+    let mut e = dolphin(0.0);
+    e.on_ground = true;
+    let mut g = DolphinGoal::FindWater;
+    assert!(g.can_use(&mut e, &land));
+    g.start(&mut e, &land, &mut Vec::new());
+    let wanted = e.mob().unwrap().move_ctl.wanted;
+    assert_eq!(containing(wanted.to_array()), [2, -1, 0]);
+    e.pos = Vec3::new(2.5, -0.5, 0.5);
+    assert!(!g.can_use(&mut e, &land), "it is back in water");
 }

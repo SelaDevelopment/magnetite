@@ -79,7 +79,12 @@ impl<P> Entity<P> {
             self.m().step_height()
         };
         let (moved, landed) = self.move_self(level, self.vel, step, true);
-        let landed = self.count_landing(landed, tick);
+        let landed = if super::propel::lands_softly(self.m().x.name) {
+            self.fall_distance = 0.0;
+            0.0
+        } else {
+            self.count_landing(landed, tick)
+        };
         if landed > 0.0 {
             self.cause_fall_damage(level, landed, tick, fx);
         }
@@ -249,7 +254,8 @@ impl<P> Entity<P> {
         self.sulfur_float();
         // Jump out of the fluid onto a ledge.
         let v = self.vel;
-        if self.horizontal_collision {
+        let m = self.m();
+        if (m.jumping || m.x.led) && self.horizontal_collision {
             let shifted = self.bbox().move_by(Vec3::new(
                 v.x,
                 v.y + 0.6000000238418579 - self.pos.y + old_y,
@@ -321,6 +327,7 @@ impl<P> Entity<P> {
             return false;
         }
         self.startle_bee();
+        self.may_play_dead(src, amount);
         // Plugin hooks see mobs, things and items. Players go through the hurt effect and the game.
         let hooks = crate::entity::hurt_hooks()
             .filter(|_| matches!(self.body, Body::Mob(_) | Body::Thing(_) | Body::Item(_)));
@@ -638,7 +645,6 @@ impl<P> Entity<P> {
                 self.shulker_hurt_note(src);
             }
         }
-        self.maybe_play_dead();
         self.squid_hurt(fx);
         if self.m().is_dead_or_dying() && !self.totem_saves(src, fx) {
             self.die(src, full, fx);
@@ -975,11 +981,23 @@ impl<P> Entity<P> {
     }
 
     // Body follows head or movement.
-    pub(crate) fn tick_body_rotation(&mut self) {
+    pub(crate) fn tick_body_rotation(&mut self, level: &impl Level) {
+        if self.m().x.name == "phantom" {
+            self.head_yaw = self.body_yaw;
+            self.body_yaw = self.yaw;
+            return;
+        }
+        let rider = self.passengers.first().and_then(|id| level.entity(*id));
+        let rider = rider.and_then(|r| magnetite_data::entities::by_id(r.kind));
+        self.turn_body(rider.is_some_and(|k| super::Species::of(k).is_some()));
+    }
+
+    /// Turns the body after the head. A mob that carries another mob keeps its head still.
+    pub(super) fn turn_body(&mut self, carries: bool) {
         let moving = (self.pos.x - self.old_pos.x).powi(2) + (self.pos.z - self.old_pos.z).powi(2)
             > 2.500000277905201e-7;
         let mut body = std::mem::take(&mut self.m().body_rot);
-        body.tick(self, moving);
+        body.tick(self, moving, carries);
         self.m().body_rot = body;
     }
 }

@@ -16,6 +16,8 @@ pub mod pose {
     pub const SPIN_ATTACK: i32 = 4;
     pub const CROUCHING: i32 = 5;
     pub const LONG_JUMPING: i32 = 6;
+    pub const CROAKING: i32 = 8;
+    pub const USING_TONGUE: i32 = 9;
     pub const DYING: i32 = 7;
     pub const SITTING: i32 = 10;
     pub const EMERGING: i32 = 13;

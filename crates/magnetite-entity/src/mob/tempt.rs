@@ -98,7 +98,7 @@ pub(super) fn goals_for(name: &str) -> Vec<(i32, Tempt)> {
         ),
         "goat" => one(2, Tempt::new(1.25, "#minecraft:goat_food")),
         "frog" | "tadpole" => one(4, Tempt::new(1.25, "#minecraft:frog_food")),
-        "axolotl" => one(4, Tempt::new(1.0, "#minecraft:axolotl_food")),
+        "axolotl" => one(4, Tempt::new(0.5, "#minecraft:axolotl_food")),
         "nautilus" => one(
             3,
             Tempt::new(1.3, "#minecraft:nautilus_food").stops_at(3.5, 2.5),
@@ -224,11 +224,9 @@ pub(crate) fn tick<P>(g: &mut Tempt, e: &mut Entity<P>, level: &impl Level) {
     };
     if e.pos.distance_sqr(p.pos) < close * close {
         halt(e);
-    } else if e.m().x.steers() {
-        e.m().x.fly_to = Some(p.pos + Vec3::new(0.0, p.eye_height * 0.5, 0.0));
-        e.m().x.fly_speed = g.speed;
     } else {
-        nav::move_to(e, level, p.pos, g.speed);
+        let speed = e.wet_pace(g.speed);
+        nav::move_to(e, level, p.pos, speed);
     }
     if e.m().x.name != "cat" {
         return;

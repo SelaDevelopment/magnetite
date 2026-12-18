@@ -6,15 +6,18 @@ use super::super::crossbow::CrossbowAttack;
 use super::super::dolphin::DolphinGoal;
 use super::super::feud_goals::{FeudGoal, GRAZE, STROLL};
 use super::super::fox_hunt::FoxGoal;
+use super::super::frog_acts::FrogGoal;
 use super::super::goat::GoatGoal;
 use super::super::golem_walks::GolemWalk;
 use super::super::herd::HerdGoal;
 use super::super::lava_walk::LavaWalk;
 use super::super::panda;
 use super::super::pets::PetGoal;
+use super::super::sky::SkyGoal;
 use super::super::spells::{BLIND, FANGS, MIRROR, SUMMON_VEX, SpellGoal, WOLOLO};
 use super::super::squid::SquidGoal;
 use super::super::sun::SunGoal;
+use super::super::swim::SwimGoal;
 use super::super::targets::{AXOLOTL, Hunt, IRON_GOLEM, Prey, Side, TargetGoal, When};
 use super::super::village_walk::BreakDoor;
 use super::super::{Species, avoid, raider, tempt};
@@ -33,13 +36,22 @@ fn stroll(speed: f64) -> Kind {
     stroll_every(speed, 120, true)
 }
 
-fn look_often(range: f64, probability: f32) -> Kind {
+fn gaze(gaze: Gaze, range: f64, probability: f32) -> Kind {
     Kind::LookAtPlayer {
         range,
         probability,
         target: None,
         look_time: 0,
+        gaze,
     }
+}
+
+fn look_often(range: f64, probability: f32) -> Kind {
+    gaze(Gaze::Players, range, probability)
+}
+
+fn look_at_mobs(range: f64) -> Kind {
+    gaze(Gaze::Mobs, range, 0.02)
 }
 
 fn look(range: f64) -> Kind {
@@ -80,6 +92,7 @@ fn panic(speed: f64) -> Kind {
     Kind::Panic {
         speed,
         target: Vec3::ZERO,
+        left: 0,
     }
 }
 
@@ -110,16 +123,8 @@ fn bow(speed: f64, interval: i32, radius: f64) -> Kind {
     }
 }
 
-fn bite(reach_sqr: f64, damage: f32) -> Kind {
-    Kind::Bite {
-        reach_sqr,
-        damage,
-        cd: 0,
-    }
-}
-
-fn wander() -> Kind {
-    Kind::Wander { wait: 0 }
+fn swim_on(speed: f64) -> Kind {
+    Kind::Swim(SwimGoal::stroll(speed))
 }
 
 // The nearest player it sees.
@@ -137,10 +142,6 @@ fn hunt(h: Hunt) -> Kind {
 
 fn nearest(prey: Prey, must_see: bool) -> Kind {
     hunt(Hunt::new(prey, 10, must_see))
-}
-
-fn prey_near(range: f64, prey: &'static [&'static str]) -> Kind {
-    Kind::Hunt { range, prey }
 }
 
 fn for_owner(side: Side) -> Kind {
@@ -171,17 +172,6 @@ const ILLAGERS: [&str; 4] = [
     "minecraft:illusioner",
     "minecraft:pillager",
     "minecraft:vindicator",
-];
-
-const AXOLOTL_PREY: [&str; 8] = [
-    "minecraft:cod",
-    "minecraft:salmon",
-    "minecraft:tropical_fish",
-    "minecraft:pufferfish",
-    "minecraft:squid",
-    "minecraft:glow_squid",
-    "minecraft:drowned",
-    "minecraft:guardian",
 ];
 
 impl GoalSelector {
@@ -478,6 +468,8 @@ impl GoalSelector {
                 self.add(7, MOVE, stroll_every(1.0, 60, false));
                 self.add(8, LOOK, look(8.0));
                 self.add(8, BOTH, around());
+                let kin = gaze(Gaze::Only("minecraft:strider"), 8.0, 0.02);
+                self.add(9, LOOK, kin);
             }
             "armadillo" => {
                 self.add(0, JUMP, Kind::Float);
@@ -489,16 +481,15 @@ impl GoalSelector {
                 self.add(8, BOTH, around());
             }
             "frog" => {
-                self.add(0, JUMP, Kind::Float);
                 self.add(1, MOVE, panic(2.0));
+                self.add(1, TARGET, Kind::Frog(FrogGoal::Prey { next: 0 }));
+                self.add(2, BOTH, Kind::Frog(FrogGoal::tongue()));
+                self.add(3, BOTH, Kind::FindShore(Default::default()));
                 self.add(3, BOTH, breed(1.0));
-                self.add(4, BOTH, Kind::FindShore(Default::default()));
-                self.add(6, MOVE, stroll(1.0));
-                self.add(7, LOOK, look(6.0));
-                self.add(8, BOTH, around());
-                let prey = &["minecraft:slime", "minecraft:magma_cube"];
-                self.add(2, TARGET, prey_near(10.0, prey));
-                self.add(3, BOTH, bite(6.0, 1000.0));
+                self.add(5, BOTH | JUMP, Kind::Goat(GoatGoal::frog_leap()));
+                self.add(6, MOVE, Kind::Frog(FrogGoal::land()));
+                self.add(7, MOVE, Kind::Frog(FrogGoal::idle()));
+                self.add(8, LOOK, look(6.0));
             }
             _ => return false,
         }
@@ -682,7 +673,7 @@ impl GoalSelector {
                 self.add(3, BOTH, crossbow());
                 self.add(8, MOVE, stroll(0.6));
                 self.add(9, LOOK, look_often(15.0, 1.0));
-                self.add(10, LOOK, look(15.0));
+                self.add(10, LOOK, look_at_mobs(15.0));
                 self.raider_targets(false, false);
             }
             "vindicator" => {
@@ -690,7 +681,7 @@ impl GoalSelector {
                 self.add(5, BOTH, melee(1.0, false));
                 self.add(8, MOVE, stroll(0.6));
                 self.add(9, LOOK, look_often(3.0, 1.0));
-                self.add(10, LOOK, look(8.0));
+                self.add(10, LOOK, look_at_mobs(8.0));
                 self.raider_targets(true, false);
                 let johnny = Hunt::new(Prey::Anyone, 0, true).when(When::Johnny);
                 self.add(4, TARGET, hunt(johnny));
@@ -700,7 +691,7 @@ impl GoalSelector {
                 self.add(4, BOTH, melee(1.0, true));
                 self.add(5, MOVE, stroll(0.4));
                 self.add(6, LOOK, look(6.0));
-                self.add(10, LOOK, look(8.0));
+                self.add(10, LOOK, look_at_mobs(8.0));
                 self.add(2, TARGET, revenge());
                 self.add(3, TARGET, players());
                 self.add(4, TARGET, nearest(Prey::GrownVillager, true));
@@ -720,7 +711,7 @@ impl GoalSelector {
                 }
                 self.add(8, MOVE, stroll(0.6));
                 self.add(9, LOOK, look_often(3.0, 1.0));
-                self.add(10, LOOK, look(8.0));
+                self.add(10, LOOK, look_at_mobs(8.0));
                 self.raider_targets(false, true);
             }
             _ => return false,
@@ -773,7 +764,7 @@ impl GoalSelector {
         match name {
             "cod" | "salmon" | "tropical_fish" | "pufferfish" => {
                 self.add(0, MOVE, panic(1.25));
-                self.add(4, MOVE, Kind::Herd(HerdGoal::swim()));
+                self.add(4, MOVE, Kind::Herd(HerdGoal::swim(40)));
                 if name != "pufferfish" {
                     self.add(5, 0, Kind::Herd(HerdGoal::school()));
                 }
@@ -784,18 +775,18 @@ impl GoalSelector {
                 self.add(0, 0, own(DolphinGoal::FindWater));
                 self.add(1, BOTH, own(DolphinGoal::Lead { stuck: false }));
                 self.add(2, BOTH, own(DolphinGoal::Escort { player: None }));
-                self.add(4, MOVE, wander());
+                self.add(4, MOVE, Kind::Herd(HerdGoal::swim(10)));
                 self.add(4, BOTH, around());
                 self.add(5, LOOK, look(6.0));
                 self.add(5, MOVE | JUMP, own(DolphinGoal::Leap { breached: false }));
                 self.add(8, 0, own(DolphinGoal::follow(false)));
                 self.add(8, 0, own(DolphinGoal::follow(true)));
-                self.add(6, BOTH, bite(2.5, 3.0));
+                self.add(6, BOTH, melee(1.2000000476837158, true));
                 self.add(1, TARGET, revenge());
             }
             "tadpole" => {
                 self.add(0, MOVE, panic(2.0));
-                self.add(5, MOVE, wander());
+                self.add(5, MOVE, swim_on(0.5));
                 self.add(6, LOOK, look(6.0));
             }
             "squid" | "glow_squid" => {
@@ -810,26 +801,33 @@ impl GoalSelector {
                 self.add(5, BOTH, own(GuardianGoal::GoHome { to }));
                 self.add(7, BOTH, own(GuardianGoal::Roam { to }));
                 self.add(8, LOOK, look(8.0));
+                let kin = gaze(Gaze::Only("minecraft:guardian"), 12.0, 0.01);
+                self.add(8, LOOK, kin);
                 self.add(9, LOOK, around());
                 self.add(1, TARGET, nearest(Prey::Swimmer, true));
             }
             "axolotl" => {
-                self.add(2, BOTH, breed(1.0));
-                self.add(2, TARGET, prey_near(8.0, &AXOLOTL_PREY));
-                self.add(3, BOTH, bite(4.0, 2.0));
-                self.add(5, 0, parent(1.0));
-                self.add(6, MOVE, wander());
+                self.add(1, BOTH, breed(0.2));
+                self.add(2, TARGET, Kind::Swim(SwimGoal::Prey { next: 0 }));
+                let fight = SwimGoal::Fight {
+                    wait: 0,
+                    lost: None,
+                };
+                self.add(3, BOTH, Kind::Swim(fight));
+                self.add(5, 0, parent(0.6));
+                let to = Vec3::ZERO;
+                self.add(5, MOVE, Kind::Swim(SwimGoal::Shore { to, next: 0 }));
+                self.add(6, MOVE, swim_on(0.5));
                 self.add(7, LOOK, look(6.0));
             }
-            // A hurt nautilus charges its attacker.
             "nautilus" | "zombie_nautilus" => {
                 if name == "nautilus" {
-                    self.add(1, BOTH, breed(1.0));
+                    self.add(0, MOVE, panic(1.6));
+                    self.add(1, BOTH, breed(0.4));
                 }
-                self.add(2, BOTH, bite(4.0, 3.0));
-                self.add(5, MOVE, wander());
-                self.add(6, LOOK, look(8.0));
-                self.add(1, TARGET, revenge());
+                self.add(2, TARGET, Kind::Swim(SwimGoal::Prey { next: 0 }));
+                self.add(4, BOTH, Kind::Swim(SwimGoal::charge()));
+                self.add(5, MOVE, swim_on(1.0));
             }
             _ => return false,
         }
@@ -837,36 +835,49 @@ impl GoalSelector {
     }
 
     fn flyers(&mut self, name: &str) -> bool {
-        let fly = |style: FlyStyle| Kind::Fly {
-            style,
-            cd: -20,
-            shots: 0,
-            retreat: 0,
-            hover: 0,
-        };
+        let own = Kind::Sky;
         match name {
             "ghast" => {
-                self.add(5, MOVE, wander());
-                self.add(7, BOTH, fly(FlyStyle::Ghast));
+                self.add(5, MOVE, own(SkyGoal::Float));
+                self.add(7, LOOK, own(SkyGoal::Face));
+                self.add(7, 0, own(SkyGoal::Shoot { charge: 0 }));
                 self.add(1, TARGET, players());
             }
             "blaze" => {
-                self.add(4, BOTH, fly(FlyStyle::Blaze));
-                self.add(7, MOVE, wander());
+                let burn = SkyGoal::Burn {
+                    step: 0,
+                    wait: 0,
+                    unseen: 0,
+                };
+                self.add(4, BOTH, own(burn));
+                self.add(7, MOVE, stroll(1.0));
                 self.add(8, LOOK, look(8.0));
+                self.add(8, BOTH, around());
                 self.add(1, TARGET, revenge());
                 self.add(2, TARGET, players());
             }
             "phantom" => {
-                self.add(2, BOTH, fly(FlyStyle::Charge));
-                self.add(3, MOVE, wander());
+                self.add(1, 0, own(SkyGoal::Plan { next: 0 }));
+                let dive = SkyGoal::Dive {
+                    look: 0,
+                    scared: false,
+                };
+                self.add(2, MOVE, own(dive));
+                let circle = SkyGoal::Circle {
+                    angle: 0.0,
+                    distance: 0.0,
+                    height: 0.0,
+                    clockwise: 0.0,
+                };
+                self.add(3, MOVE, own(circle));
                 self.add(1, TARGET, Kind::Seek(TargetGoal::Dive { wait: 10 }));
             }
             "vex" => {
-                self.add(4, MOVE, fly(FlyStyle::Charge));
-                self.add(8, MOVE, wander());
+                self.add(0, JUMP, Kind::Float);
+                self.add(4, MOVE, own(SkyGoal::Charge));
+                self.add(8, MOVE, own(SkyGoal::Roam));
                 self.add(9, LOOK, look_often(3.0, 1.0));
-                self.add(10, LOOK, look(8.0));
+                self.add(10, LOOK, look_at_mobs(8.0));
                 self.add(1, TARGET, revenge());
                 self.add(2, TARGET, for_owner(Side::Summoner));
                 self.add(3, TARGET, players());
@@ -890,8 +901,10 @@ impl GoalSelector {
                 self.add_anger(2, 3, true);
             }
             "allay" => {
-                self.add(5, MOVE, wander());
-                self.add(6, LOOK, look(8.0));
+                self.add(0, JUMP, Kind::Float);
+                self.add(0, MOVE, panic(2.5));
+                self.add(5, MOVE, Kind::Swim(SwimGoal::Hover { to: None, left: 0 }));
+                self.add(6, LOOK, gaze(Gaze::Living, 6.0, 0.02));
             }
             // Bats steer themselves.
             "bat" => {}

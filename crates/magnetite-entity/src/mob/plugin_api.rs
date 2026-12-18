@@ -520,6 +520,13 @@ impl<P> Entity<P> {
     }
 
     /// Stops walking the current path.
+    /// The player behind the last hit it took.
+    pub fn last_player_to_hit(&self) -> Option<i32> {
+        let (src, _) = self.mob()?.last_damage?;
+        src.attacker.filter(|_| src.by_player)
+    }
+
+    /// Ends the path it follows.
     pub fn plugin_stop_path(&mut self) {
         if let Some(m) = self.mob_mut() {
             m.nav.stop();

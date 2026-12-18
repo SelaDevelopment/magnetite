@@ -1,7 +1,8 @@
 // What dolphins do. They breathe, leap, escort swimmers and lead them to treasure.
 
 use super::goals::reduced;
-use super::random_pos::direction_within;
+use super::nav;
+use super::random_pos::{self, Ground, direction_within};
 use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
 use crate::entity_events::cause;
@@ -152,7 +153,10 @@ impl DolphinGoal {
     /// Starts the goal.
     pub(crate) fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
         match self {
-            Self::Breathe => find_air(e, level),
+            Self::Breathe => {
+                e.m().nav.stop();
+                find_air(e, level);
+            }
             Self::FindWater => {
                 let [x, y, z] = e.block_pos();
                 let found = (z - 2..=z + 2)
@@ -160,12 +164,13 @@ impl DolphinGoal {
                     .flat_map(|(y, z)| (x - 2..=x + 2).map(move |x| [x, y, z]))
                     .find(|&p| water_source(level, p));
                 if let Some(p) = found {
-                    e.m().x.fly_to = Some(Vec3::from_array(p.map(f64::from)));
+                    let to = Vec3::from_array(p.map(f64::from));
+                    e.m().move_ctl.set_wanted(to, 1.0);
                 }
             }
             Self::Lead { stuck } => {
                 *stuck = false;
-                e.m().x.fly_to = None;
+                e.m().nav.stop();
                 e.m().x.treasure = Treasure::Searching;
                 fx.push(Effect::Game(GameOp::FindTreasure(e.id)));
             }
@@ -173,7 +178,7 @@ impl DolphinGoal {
             Self::Leap { .. } => {
                 let (dx, dz) = facing(e.yaw);
                 e.vel = e.vel + Vec3::new(f64::from(dx) * 0.6, 0.7, f64::from(dz) * 0.6);
-                e.m().x.fly_to = None;
+                e.m().nav.stop();
             }
             Self::Follow {
                 nautilus,
@@ -190,7 +195,10 @@ impl DolphinGoal {
     /// Runs the goal.
     pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
         match self {
-            Self::Breathe => find_air(e, level),
+            Self::Breathe => {
+                find_air(e, level);
+                e.push_along(level, 0.02, fx);
+            }
             Self::FindWater => {}
             Self::Lead { stuck } => lead(e, level, stuck, fx),
             Self::Escort { player } => {
@@ -199,9 +207,9 @@ impl DolphinGoal {
                 };
                 look_at(e, &p);
                 if p.pos.distance_sqr(e.pos) < 6.25 {
-                    e.m().x.fly_to = None;
+                    e.m().nav.stop();
                 } else {
-                    swim_to(e, p.pos, ESCORT_SPEED);
+                    nav::chase(e, level, &p, ESCORT_SPEED);
                 }
                 if level.swimming(p.id) && e.rng.next_int(6) == 0 {
                     grace(e, Some(p.id), fx);
@@ -229,6 +237,7 @@ impl DolphinGoal {
                 recalc,
                 ..
             } => {
+                e.push_along(level, if *ahead { 0.01 } else { 0.015 }, fx);
                 *recalc -= 1;
                 let Some(p) = pilot.and_then(|id| level.pilot(id)) else {
                     return;
@@ -242,7 +251,7 @@ impl DolphinGoal {
                 let steps = if *ahead { 10 } else { -1 };
                 let [x, y, z] = containing(p.pos.to_array());
                 let to = [x + dx * steps, y - 1, z + dz * steps];
-                swim_to(e, Vec3::from_array(to.map(f64::from)), 1.0);
+                nav::move_to(e, level, Vec3::from_array(to.map(f64::from)), 1.0);
                 if *ahead && far > 12.0 || !*ahead && far < 4.0 {
                     *ahead = !*ahead;
                     *recalc = 0;
@@ -254,8 +263,7 @@ impl DolphinGoal {
     /// Stops the goal.
     pub(crate) fn stop<P>(&mut self, e: &mut Entity<P>) {
         match self {
-            Self::FindWater => {}
-            Self::Breathe => e.m().x.fly_to = None,
+            Self::FindWater | Self::Breathe => {}
             Self::Lead { stuck } => {
                 let done = match e.m().x.treasure {
                     Treasure::At(p) => arrived(e, p) || *stuck,
@@ -264,37 +272,20 @@ impl DolphinGoal {
                 if done {
                     e.set_got_fish(false);
                 }
-                calm(e);
             }
             Self::Escort { player } => {
                 *player = None;
-                calm(e);
+                e.m().nav.stop();
             }
             Self::Leap { .. } => e.pitch = 0.0,
-            Self::Follow { pilot, .. } => {
-                *pilot = None;
-                calm(e);
-            }
+            Self::Follow { pilot, .. } => *pilot = None,
         }
     }
 }
 
-fn calm<P>(e: &mut Entity<P>) {
-    let x = &mut e.m().x;
-    x.fly_to = None;
-    x.fly_speed = 1.0;
-}
-
-fn swim_to<P>(e: &mut Entity<P>, to: Vec3, speed: f64) {
-    let x = &mut e.m().x;
-    x.fly_to = Some(to);
-    x.fly_speed = speed;
-}
-
 fn look_at<P>(e: &mut Entity<P>, p: &NearPlayer) {
-    e.m()
-        .look
-        .set_look_at(p.pos + Vec3::new(0.0, p.eye_height, 0.0));
+    let eyes = p.pos + Vec3::new(0.0, p.eye_height, 0.0);
+    e.m().look.look_at_by(eyes, 21.0, 1.0);
 }
 
 fn water(level: &impl Level, p: [i32; 3]) -> bool {
@@ -303,7 +294,7 @@ fn water(level: &impl Level, p: [i32; 3]) -> bool {
 
 fn water_source(level: &impl Level, p: [i32; 3]) -> bool {
     let state = level.block(p[0], p[1], p[2]);
-    blocks::fluid(state) == Fluid::Water && blocks::fluid_property(state, "level").unwrap_or(0) == 0
+    blocks::fluid(state) == Fluid::Water && blocks::fluid_property(state, "source") == Some(1)
 }
 
 // The step in front of a yaw.
@@ -334,17 +325,23 @@ fn may_leap<P>(e: &Entity<P>, level: &impl Level) -> bool {
 
 // Swims up to the first block that gives air.
 fn find_air<P>(e: &mut Entity<P>, level: &impl Level) {
+    const COLUMNS: [(i32, i32); 5] = [(0, 0), (0, -1), (1, 0), (0, 1), (-1, 0)];
     let [x, y, z] = e.block_pos();
-    let gives_air = |y: &i32| {
-        let state = level.block(x, *y, z);
+    let gives_air = |p: &[i32; 3]| {
+        let state = level.block(p[0], p[1], p[2]);
         let bubbles =
             blocks::block_of_state(state).is_some_and(|b| b.name == "minecraft:bubble_column");
-        bubbles || blocks::fluid(state) == Fluid::None && !blocks::is_solid(state)
+        bubbles || blocks::fluid(state) == Fluid::None && !nav::blocked(state)
     };
-    let top = (y..=y + 8).find(gives_air).unwrap_or(y + 8);
-    swim_to(
+    let found = COLUMNS
+        .iter()
+        .flat_map(|(dx, dz)| (y..=y + 8).map(move |y| [x + dx, y, z + dz]))
+        .find(gives_air);
+    let [x, y, z] = found.unwrap_or([x, y + 8, z]);
+    nav::move_to(
         e,
-        Vec3::from_array([x, top + 1, z].map(f64::from)) + Vec3::new(0.5, 0.0, 0.5),
+        level,
+        Vec3::from_array([x, y + 1, z].map(f64::from)),
         1.0,
     );
 }
@@ -354,8 +351,8 @@ fn arrived<P>(e: &Entity<P>, p: [i32; 3]) -> bool {
     Vec3::from_array(at.map(|c| f64::from(c) + 0.5)).distance_sqr(e.pos) < ARRIVED * ARRIVED
 }
 
-// A way through water in the direction of the treasure.
-fn swim_spot<P>(
+// A place in the direction of the treasure.
+fn spot_toward<P>(
     e: &mut Entity<P>,
     level: &impl Level,
     (h, v): (i32, i32),
@@ -363,14 +360,13 @@ fn swim_spot<P>(
     angle: f64,
 ) -> Option<Vec3> {
     let dir = to - e.pos;
-    (0..10).find_map(|_| {
-        let d = direction_within(&mut e.rng, (0.0, f64::from(h)), v, dir, angle)?;
-        let at = e.block_pos();
-        let p = [at[0] + d[0], at[1] + d[1], at[2] + d[2]];
-        let state = level.block(p[0], p[1], p[2]);
-        let free = water(level, p) && !blocks::is_solid(state);
-        free.then(|| Vec3::from_array(p.map(f64::from)) + Vec3::new(0.5, 0.0, 0.5))
-    })
+    random_pos::pick(
+        e,
+        level,
+        Ground::Solid,
+        |r| direction_within(r, (0.0, f64::from(h)), v, dir, angle),
+        |_| 0.0,
+    )
 }
 
 fn lead<P>(e: &mut Entity<P>, level: &impl Level, stuck: &mut bool, fx: &mut Vec<Effect>) {
@@ -378,20 +374,34 @@ fn lead<P>(e: &mut Entity<P>, level: &impl Level, stuck: &mut bool, fx: &mut Vec
     let Treasure::At(p) = e.m().x.treasure else {
         return;
     };
-    let close = |to: Vec3| to.distance_sqr(e.pos) < 144.0;
-    if !e.mob().and_then(|m| m.x.fly_to).is_none_or(close) {
+    let goal = e
+        .m()
+        .nav
+        .wanted()
+        .filter(|_| !e.mob().is_none_or(|m| m.nav.is_done()));
+    let close = |p: [i32; 3]| {
+        let middle = Vec3::from_array(p.map(|c| f64::from(c) + 0.5));
+        middle.distance_sqr(e.pos) < 144.0
+    };
+    if !goal.is_none_or(close) {
         return;
     }
     let to = Vec3::from_array(p.map(|c| f64::from(c) + 0.5));
-    let next = swim_spot(e, level, (16, 1), to, FRAC_PI_8)
-        .or_else(|| swim_spot(e, level, (8, 4), to, FRAC_PI_2))
-        .or_else(|| swim_spot(e, level, (8, 5), to, FRAC_PI_2));
+    let mut next = spot_toward(e, level, (16, 1), to, FRAC_PI_8)
+        .or_else(|| spot_toward(e, level, (8, 4), to, FRAC_PI_2));
+    let wet = |p: Vec3| {
+        let p = containing(p.to_array());
+        water(level, p) && !nav::blocked(level.block(p[0], p[1], p[2]))
+    };
+    if next.is_some_and(|p| !wet(p)) {
+        next = spot_toward(e, level, (8, 5), to, FRAC_PI_2);
+    }
     let Some(next) = next else {
         *stuck = true;
         return;
     };
-    e.m().look.set_look_at(next);
-    swim_to(e, next, LEAD_SPEED);
+    e.m().look.look_at_by(next, 21.0, 1.0);
+    nav::move_to(e, level, next, LEAD_SPEED);
     if e.rng.next_int(reduced(80)) == 0 {
         e.broadcast_event(HAPPY, fx);
     }

@@ -471,7 +471,7 @@ impl<P> Entity<P> {
         self.ghast().float_duration += extra;
         let travel = to - self.pos;
         if self.can_reach(level, travel) {
-            let speed = self.kind.attribute("flying_speed").unwrap_or(0.05) * 5.0 / 3.0;
+            let speed = self.flying_speed() * 5.0 / 3.0;
             self.vel = self.vel + travel.normalize() * speed;
         } else {
             self.ghast().wanted = None;
@@ -535,7 +535,7 @@ impl<P> Entity<P> {
         let base = if self.on_ground {
             self.m().movement_speed()
         } else {
-            self.kind.attribute("flying_speed").unwrap_or(0.05)
+            self.flying_speed()
         };
         let speed = (speed_mod * base) as f32;
         let m = self.m();
@@ -559,7 +559,7 @@ impl<P> Entity<P> {
         if self.m().jump_requested_now() && (self.in_water || self.in_lava) {
             self.vel.y += 0.039_999_999_105_930_33;
         }
-        let speed = (self.kind.attribute("flying_speed").unwrap_or(0.05) * 5.0 / 3.0) as f32;
+        let speed = (self.flying_speed() * 5.0 / 3.0) as f32;
         let input = {
             let yya = self.ghast().yya;
             let m = self.m();

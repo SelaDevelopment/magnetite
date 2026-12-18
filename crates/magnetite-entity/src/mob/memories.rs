@@ -11,12 +11,37 @@ use magnetite_data::dims;
 use magnetite_nbt::{Compound, Tag};
 use uuid::Uuid;
 
-/// The timers a goat keeps when its chunk unloads.
-pub(super) const GOAT_TIMERS: [&str; 3] = [
-    "ram_cooldown_ticks",
-    "long_jump_cooling_down",
-    "temptation_cooldown_ticks",
-];
+/// The timers a mob keeps when its chunk unloads.
+pub(super) fn timers(kind: &str) -> &'static [&'static str] {
+    const FOOD: &str = "temptation_cooldown_ticks";
+    match kind {
+        "goat" => &["ram_cooldown_ticks", "long_jump_cooling_down", FOOD],
+        "frog" => &["long_jump_cooling_down", FOOD],
+        "axolotl" => &["play_dead_ticks", "has_hunting_cooldown", FOOD],
+        "nautilus" | "zombie_nautilus" => {
+            &["charge_cooldown_ticks", "attack_target_cooldown", FOOD]
+        }
+        "armadillo" => &["danger_detected_recently", FOOD],
+        "camel" | "camel_husk" | "tadpole" => &[FOOD],
+        _ => &[],
+    }
+}
+
+/// Adds memories to the saved brain of a mob.
+pub(super) fn remember(tag: &mut Compound, all: Compound) {
+    let brain = tag
+        .entry("Brain".into())
+        .or_insert_with(|| Tag::Compound(Compound::new()));
+    if let Tag::Compound(brain) = brain {
+        let old = brain
+            .entry("memories".into())
+            .or_insert_with(|| Tag::Compound(Compound::new()));
+        if let Tag::Compound(old) = old {
+            old.extend(all);
+        }
+    }
+}
+
 /// Mobs that remember food and fear.
 const TEMPTED: [&str; 9] = [
     "goat",
@@ -95,11 +120,28 @@ impl<P> Entity<P> {
             ("goat", "ram_cooldown_ticks") => {
                 return goals.goat_pause(Pause::Ram, self.age).map(Memory::ticks);
             }
-            ("goat", "long_jump_cooling_down") => {
+            ("goat" | "frog", "long_jump_cooling_down") => {
                 return goals.goat_pause(Pause::Leap, self.age).map(Memory::ticks);
             }
-            ("goat", "long_jump_mid_jump") => return Some(Memory::on(goals.leaps())),
+            ("goat" | "frog", "long_jump_mid_jump") => return Some(Memory::on(goals.leaps())),
             _ => {}
+        }
+        match (x.name, name) {
+            ("frog", "is_pregnant") => return Some(Memory::on(x.pregnant)),
+            ("axolotl", "play_dead_ticks") => return Some(Memory::ticks(x.play_dead)),
+            ("axolotl", "has_hunting_cooldown") => return Some(Memory::on(x.hunt_rest > 0)),
+            _ => {}
+        }
+        if matches!(x.name, "nautilus" | "zombie_nautilus") {
+            let (peace, rest) = x
+                .nautilus
+                .as_deref()
+                .map_or((0, 0), |n| (n.peace, n.charge_rest));
+            match name {
+                "charge_cooldown_ticks" => return Some(Memory::ticks(rest)),
+                "attack_target_cooldown" => return Some(Memory::ticks(peace)),
+                _ => {}
+            }
         }
         if x.feud.is_some()
             && let Some(m) = self.feud_memory(name)
@@ -189,7 +231,27 @@ impl<P> Entity<P> {
         let Some(m) = self.mob_mut() else {
             return false;
         };
-        if m.x.name == "goat" && m.goals.set_goat_pause(name, age, to.left()) {
+        if matches!(m.x.name, "goat" | "frog") && m.goals.set_goat_pause(name, age, to.left()) {
+            return true;
+        }
+        let own = match (m.x.name, name) {
+            ("frog", "is_pregnant") => {
+                m.x.pregnant = to != Memory::Nothing;
+                return true;
+            }
+            ("axolotl", "play_dead_ticks") => Some(&mut m.x.play_dead),
+            ("axolotl", "has_hunting_cooldown") => Some(&mut m.x.hunt_rest),
+            ("nautilus" | "zombie_nautilus", "charge_cooldown_ticks") => {
+                let n = m.x.nautilus.get_or_insert_with(Box::default);
+                Some(&mut n.charge_rest)
+            }
+            ("nautilus" | "zombie_nautilus", "attack_target_cooldown") => {
+                Some(&mut m.x.nautilus.get_or_insert_with(Box::default).peace)
+            }
+            _ => None,
+        };
+        if let Some(t) = own {
+            *t = to.left();
             return true;
         }
         if let Some(p) = m.x.piglin.as_deref_mut() {
@@ -283,12 +345,23 @@ impl<P> Entity<P> {
             };
             let mut c = Compound::new();
             c.insert("value".into(), value);
+            if let Some(left) = self.memory_ends(name) {
+                c.insert("ttl".into(), Tag::Long(left));
+            }
             all.insert(format!("minecraft:{name}"), Tag::Compound(c));
         }
         if !all.is_empty() {
-            let mut brain = Compound::new();
-            brain.insert("memories".into(), Tag::Compound(all));
-            tag.insert("Brain".into(), Tag::Compound(brain));
+            remember(tag, all);
+        }
+    }
+
+    // Ticks until a state ends by itself.
+    fn memory_ends(&self, name: &str) -> Option<i64> {
+        let x = &self.mob()?.x;
+        match (name, x.behaviour.as_deref()) {
+            ("has_hunting_cooldown", _) => Some(i64::from(x.hunt_rest)),
+            ("danger_detected_recently", Some(Behaviour::Armadillo(r))) => r.danger,
+            _ => None,
         }
     }
 
@@ -299,8 +372,17 @@ impl<P> Entity<P> {
             return;
         };
         for name in names {
-            let found = inside(&all, &format!("minecraft:{name}"));
-            if let Some(m) = found.and_then(|c| read(c.get("value")?)) {
+            let Some(found) = inside(&all, &format!("minecraft:{name}")) else {
+                continue;
+            };
+            let left = found.get("ttl").and_then(Tag::as_i64);
+            let value = match found.get("value").and_then(read) {
+                Some(Memory::On) if left.is_some() => {
+                    left.map(|t| Memory::Number(t.clamp(0, i64::from(i32::MAX)) as i32))
+                }
+                other => other,
+            };
+            if let Some(m) = value {
                 self.set_memory(name, m);
             }
         }

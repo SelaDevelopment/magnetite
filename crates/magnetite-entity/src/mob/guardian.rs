@@ -106,7 +106,7 @@ impl GuardianGoal {
         match self {
             Self::Laser { .. } => live_target(e, level)
                 .is_some_and(|t| e.is_elder() || t.pos.distance_sqr(e.pos) > CLOSE),
-            Self::GoHome { .. } | Self::Roam { .. } => e.m().x.fly_to.is_some(),
+            Self::GoHome { .. } | Self::Roam { .. } => !e.m().nav.is_done(),
         }
     }
 
@@ -273,6 +273,16 @@ impl<P> Entity<P> {
             .set(DATA_ID_ATTACK_TARGET.index, MetaValue::Int(id));
     }
 
+    /// Shows that a guardian swims on.
+    pub(super) fn guardian_moves(&mut self, on: bool) {
+        self.meta.set(DATA_ID_MOVING.index, MetaValue::Boolean(on));
+    }
+
+    /// True while a guardian swims on.
+    pub(super) fn guardian_moving(&self) -> bool {
+        self.meta.get(DATA_ID_MOVING.index) == Some(&MetaValue::Boolean(true))
+    }
+
     // It swims off at the next chance.
     fn grow_restless(&mut self) {
         if let Some(l) = self.lair() {
@@ -285,20 +295,13 @@ impl<P> Entity<P> {
         if self.lair().is_none() {
             return;
         }
-        let moving = self.m().x.fly_to.is_some();
-        self.meta
-            .set(DATA_ID_MOVING.index, MetaValue::Boolean(moving));
         if self.is_elder() && self.lair_home().is_none() {
             let here = self.my_block();
             if let Some(l) = self.lair() {
                 l.home = Some((here, HOME_RADIUS));
             }
         }
-        if self.in_water {
-            if !moving && self.m().x.target.is_none() {
-                self.vel.y -= 0.005;
-            }
-        } else if self.on_ground {
+        if !self.in_water && self.on_ground {
             // It flops about on land.
             let x = f64::from((self.rng.next_float() * 2.0 - 1.0) * 0.4);
             let z = f64::from((self.rng.next_float() * 2.0 - 1.0) * 0.4);
@@ -318,7 +321,7 @@ impl<P> Entity<P> {
 
     /// The spikes prick whoever touches a guardian that holds still.
     pub(crate) fn guardian_hurt_note(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
-        let moving = self.meta.get(DATA_ID_MOVING.index) == Some(&MetaValue::Boolean(true));
+        let moving = self.guardian_moving();
         // Arrows and the like are not alive.
         let body = src.attacker.filter(|a| src.direct_entity() == Some(*a));
         if let Some(target) = body
