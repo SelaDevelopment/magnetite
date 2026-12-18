@@ -3,6 +3,7 @@
 use crate::deeds::Tired;
 use crate::game::{Game, GameEntity};
 use magnetite_block::flags;
+use magnetite_command::particle::particle_of_json;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::enchant_fx::{Fired, level_field};
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
@@ -10,6 +11,7 @@ use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_entity::{
     Aabb, BlockView, DamageSource, Effect, EffectApply, EffectSpec, Rng, Vec3, mth, sound_packet,
 };
+use magnetite_protocol::packets::play::ExplosionBlockParticle;
 use serde_json::Value;
 
 /// Java Math round of a float.
@@ -310,18 +312,23 @@ fn sound(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     }
 }
 
+// A weighted particle of the blocks an explosion reaches.
+fn block_particle(v: &Value) -> Option<ExplosionBlockParticle> {
+    let info = v.get("data").unwrap_or(v);
+    let num = |k: &str| info.get(k).and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    Some(ExplosionBlockParticle {
+        particle: particle_of_json(info.get("particle")?)?,
+        scaling: num("scaling"),
+        speed: num("speed"),
+        weight: v.get("weight").and_then(Value::as_i64).unwrap_or(1) as i32,
+    })
+}
+
 // One particle around the entity.
 fn particles(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
-    let Some(p) = effect.get("particle").and_then(Value::as_object) else {
+    let Some(particle) = effect.get("particle").and_then(particle_of_json) else {
         return;
     };
-    let Some(name) = p.get("type").and_then(Value::as_str) else {
-        return;
-    };
-    // Particles with options are left out.
-    if p.len() > 1 || magnetite_data::registries::PARTICLE_TYPE.id(name).is_none() {
-        return;
-    }
     let Some(e) = game.entities.get(f.target) else {
         return;
     };
@@ -369,7 +376,8 @@ fn particles(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let dy = velocity(vv, moved.y, rng);
     let dz = velocity(hv, moved.z, rng);
     let speed = float_provider(effect.get("speed"), rng);
-    let fx = super::attack::particles(name, Vec3::new(x, y, z), 0, Vec3::new(dx, dy, dz), speed);
+    let (at, spread) = (Vec3::new(x, y, z), Vec3::new(dx, dy, dz));
+    let fx = super::attack::show_particles(particle, at, 0, spread, speed);
     game.apply_effects(vec![fx]);
 }
 
@@ -613,16 +621,8 @@ fn explode(game: &mut Game, effect: &Value, f: &Fired) {
     let knockback = effect
         .get("knockback_multiplier")
         .map(|_| level_field(effect, "knockback_multiplier", f.level));
-    let particle = |k: &str| {
-        let name = effect
-            .get(k)
-            .and_then(|p| p.get("type"))
-            .and_then(Value::as_str)
-            .unwrap_or("minecraft:explosion");
-        magnetite_data::registries::PARTICLE_TYPE
-            .id(name)
-            .map_or(0, |i| i as i32)
-    };
+    let particle = |k: &str| effect.get(k).and_then(particle_of_json);
+    let blocks = effect.get("block_particles").and_then(Value::as_array);
     let sound = effect
         .get("sound")
         .and_then(|s| {
@@ -669,6 +669,11 @@ fn explode(game: &mut Game, effect: &Value, f: &Fired) {
             sound,
             small: particle("small_particle"),
             large: particle("large_particle"),
+            blocks: blocks
+                .into_iter()
+                .flatten()
+                .filter_map(block_particle)
+                .collect(),
             damage,
             immune: effect.get("immune_blocks").map(block_ids),
             interaction,

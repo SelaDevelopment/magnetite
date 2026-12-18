@@ -8,6 +8,8 @@ use magnetite_block::Level as _;
 use magnetite_entity::{DamageSource, Explosion, ExplosionInteraction, Vec3};
 use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::WireReader;
+use magnetite_protocol::packets::play::Explode;
+use magnetite_protocol::{Decode, Packet, read_varint};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -194,4 +196,23 @@ fn plugins_hear_wind_charges() {
     }
     s.game.wind_burst(burst);
     assert!(pressed(&mut s));
+}
+
+#[test]
+fn clients_see_smoke_at_the_blocks_an_explosion_reached() {
+    let (mut s, id, _) = world("explosion-smoke");
+    let at = s.game.ent(id).expect("a player").pos + Vec3::new(6.0, 0.0, 0.0);
+    s.drain();
+    s.game.explode(blast(at, 2.0));
+    let seen: Vec<Explode> = s
+        .packets(0)
+        .iter()
+        .filter_map(|p| {
+            let mut r = p.as_slice();
+            (read_varint(&mut r).ok()? == Explode::ID).then(|| Explode::decode(&mut r).ok())?
+        })
+        .collect();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].block_particles.len(), 2);
+    assert!(seen[0].sound.is_some());
 }
