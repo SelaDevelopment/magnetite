@@ -9,7 +9,9 @@ use magnetite_data::blocks;
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_entity::IdBuild;
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::{Aabb, BlockView, Effect, Level, Rng, Vec3, collect_boxes, mth, new_mob};
+use magnetite_entity::{
+    Aabb, BlockView, Effect, Level, Rng, Shaper, Vec3, collect_boxes, mth, new_mob,
+};
 use magnetite_lattice::TileLease;
 use magnetite_world::{Chunk, ChunkPos};
 use parking_lot::{Mutex, RwLock};
@@ -610,7 +612,9 @@ impl SpawnLevel for NaturalLevel<'_, '_, '_> {
     }
 
     fn collides(&self, b: &Aabb) -> bool {
-        !collect_boxes(self.view, b).is_empty()
+        let mut solid = Vec::new();
+        self.view.solids(b, &Shaper::NONE, &mut solid);
+        !solid.is_empty() || !collect_boxes(self.view, b).is_empty()
     }
 
     fn in_structure(&self, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -> bool {

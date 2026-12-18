@@ -3,6 +3,7 @@
 use crate::blocks::ChunkAccess;
 use crate::game::Game;
 use crate::spawning::groups::{self, Ctx, Group, NewMob};
+use crate::spawning::mob_spawner::solid_in;
 use crate::spawning::rules::{Facts, Reason, SpawnLevel};
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::birth::SpawnReason;
@@ -118,7 +119,8 @@ impl SpawnLevel for GameSpawn<'_> {
         false
     }
     fn collides(&self, b: &Aabb) -> bool {
-        !magnetite_entity::collect_boxes(self, b).is_empty()
+        solid_in(&self.game.entities, self.game.dims.active, b)
+            || !magnetite_entity::collect_boxes(self, b).is_empty()
     }
     fn in_structure(&self, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -> bool {
         structure_piece_at(self.game, p, accept)

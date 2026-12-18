@@ -237,6 +237,27 @@ fn a_spawner_block_spawns_near_a_player_and_waits_again() {
 }
 
 #[test]
+fn a_boat_in_the_way_stops_a_spawner() {
+    let (mut s, _, y) = world("boat");
+    let at = [2, y, 2];
+    let spot = [4.5, f64::from(y), 4.5];
+    let mut data = ready("pig");
+    if let Some(Tag::Compound(d)) = data.get_mut("SpawnData")
+        && let Some(Tag::Compound(e)) = d.get_mut("entity")
+    {
+        let pos = spot.iter().map(|&c| Tag::Double(c)).collect();
+        e.insert("Pos".into(), Tag::List(pos));
+    }
+    place(&mut s, at, data);
+    let boat = s.game.summon("minecraft:oak_boat", spot).expect("a boat");
+    tick(&mut s, at);
+    assert_eq!(count(&mut s, "minecraft:pig"), 0, "the boat is in the way");
+    s.game.remove_entity(boat, magnetite_entity::Gone::Quiet);
+    tick(&mut s, at);
+    assert!(count(&mut s, "minecraft:pig") > 0);
+}
+
+#[test]
 fn far_players_rules_and_crowds_stop_a_spawner() {
     let (mut s, _, y) = world("stops");
     let mut far = ready("pig");
