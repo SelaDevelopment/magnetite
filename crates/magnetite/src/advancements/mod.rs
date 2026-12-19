@@ -110,6 +110,14 @@ impl PlayerAdv {
     }
 }
 
+/// Whether a player finished an advancement or one criterion of it.
+pub(crate) fn earned(e: &GameEntity, a: &adv::Advancement, criterion: Option<&str>) -> bool {
+    e.player().is_some_and(|p| match criterion {
+        Some(c) => p.adv.progress.has(&a.id, c),
+        None => p.adv.progress.is_done(a),
+    })
+}
+
 /// Writes the progress of one advancement for plugins.
 pub(crate) fn progress_of(
     e: &GameEntity,

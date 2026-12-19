@@ -16,6 +16,7 @@ mod chat;
 mod cmd_host;
 mod combat;
 mod command_blocks;
+mod command_facts;
 mod commands;
 mod compass;
 mod conduit;

@@ -711,7 +711,7 @@ impl NativeServer {
         players_only: bool,
         single: bool,
     ) -> magnetite_native::Resolved {
-        use magnetite_command::selector::{Lookup, Selector, Source as CmdSource};
+        use magnetite_command::selector::{Selector, Source as CmdSource};
         use magnetite_native::Resolved;
         let Ok(sel) = Selector::parse(text) else {
             return Resolved::Failed;
@@ -725,11 +725,8 @@ impl NativeServer {
             SourceKind::CommandBlock => 2,
             _ => 4,
         };
-        // The same checks as vanilla entity arguments.
-        let refused = (text.starts_with('@') && level < 2)
-            || (single && sel.multiple())
-            || (players_only && !sel.players_only() && !sel.is_self());
-        if refused {
+        let allowed = magnetite_command::argument::entity(&sel, single, players_only);
+        if allowed.is_err() || text.starts_with('@') && level < 2 {
             return Resolved::Failed;
         }
         let at = source
@@ -748,25 +745,10 @@ impl NativeServer {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.as_nanos() as u64);
         let found = crate::world_access::game(|g| {
-            let players = sel.players_only() || players_only;
-            let mut ids: Vec<i32> = if players {
-                g.views.keys().copied().collect()
-            } else {
-                g.entities.ids()
-            };
-            ids.sort_unstable();
-            // Position filters keep a selector in the world of the source.
-            let all: Vec<magnetite_command::Target> = ids
-                .into_iter()
-                .filter(|&id| !sel.world_limited() || g.dim_of(id) == dim)
-                .filter_map(|id| g.command_target(id))
-                .collect();
-            let nbt = |id| g.command_nbt(id);
-            let lookup = Lookup {
-                cmd: &g.world.cmd,
-                nbt: &nbt,
-            };
-            let hits = sel.resolve_in(&src, &all, seed, lookup);
+            let world = crate::dimension::name(dim);
+            let all = g.command_look(sel.players_only(), &|b| sel.may_match(b, &src, world));
+            let mut hits = sel.resolve(&src, &all, seed, g);
+            hits.retain(|t| t.is_player() || !players_only);
             hits.into_iter()
                 .filter_map(|t| self.handle_in(g, t.id))
                 .collect::<Vec<EntityHandle>>()

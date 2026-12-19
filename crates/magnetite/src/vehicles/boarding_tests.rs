@@ -32,14 +32,12 @@ fn a_goat_that_joins_a_player_in_a_boat_counts_for_the_player() {
     let (mut s, id, y) = world("board-goat");
     let boat = near(&mut s, "minecraft:oak_boat", y);
     let goat = near(&mut s, "minecraft:goat", y);
+    s.tick();
     assert!(board(&mut s, id, boat, false) && board(&mut s, goat, boat, false));
     let test = "execute if entity @a[advancements={husbandry/ride_a_boat_with_a_goat=true}]";
     (0..3).for_each(|_| s.tick());
-    assert!(
-        run(&mut s, test).contains("passed"),
-        "{}",
-        run(&mut s, test)
-    );
+    let out = run(&mut s, test);
+    assert!(out.contains("passed"), "{out}");
 }
 
 #[test]

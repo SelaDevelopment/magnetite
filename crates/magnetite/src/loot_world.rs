@@ -162,6 +162,20 @@ pub(crate) fn check_in(dim: u8, check: &Value, at: Option<[f64; 3]>) -> bool {
     check_holds(check, at, Some((dim, sky.over(dim))), &biome)
 }
 
+/// A world of the game for rolls between the stages.
+pub(crate) struct GameWorld<'a>(pub &'a Game, pub u8);
+
+impl magnetite_entity::loot::LootWorld for GameWorld<'_> {
+    fn biome(&self, pos: [i32; 3]) -> Option<String> {
+        let id = self.0.biome_in(self.1, pos)?;
+        magnetite_data::biomes::name_of(id).map(magnetite_data::biomes::full)
+    }
+
+    fn attribute_check(&self, check: &Value, at: Option<[f64; 3]>) -> Option<bool> {
+        Some(self.0.attribute_check(self.1, check, at))
+    }
+}
+
 impl Game {
     /// The clock and weather of a world.
     pub(crate) fn sky(&self, dim: u8) -> Sky {
@@ -183,18 +197,21 @@ impl Game {
         self.sky(dim).over(dim)
     }
 
+    // Id of the biome at a position in a loaded dimension.
+    fn biome_in(&self, dim: u8, p: [i32; 3]) -> Option<u32> {
+        if dim == self.dims.active {
+            let zoom = magnetite_worldgen::biome::obfuscate_seed(self.world_seed(dim));
+            return self.level_biome(zoom, p);
+        }
+        let (chunks, _) = self.peek_world_gen(dim)?;
+        let cell = chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
+        // Safe because this runs on the tick thread outside the stages.
+        chunk_biome(unsafe { cell.get() }, p)
+    }
+
     /// Tests an environment attribute check at a position in a loaded dimension.
     pub(crate) fn attribute_check(&self, dim: u8, check: &Value, at: Option<[f64; 3]>) -> bool {
-        let zoom = magnetite_worldgen::biome::obfuscate_seed(self.world_seed(dim));
-        let biome = |p: [i32; 3]| {
-            if dim == self.dims.active {
-                return self.level_biome(zoom, p);
-            }
-            let (chunks, _) = self.peek_world_gen(dim)?;
-            let cell = chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
-            // Safe because this runs on the tick thread outside the stages.
-            chunk_biome(unsafe { cell.get() }, p)
-        };
+        let biome = |p: [i32; 3]| self.biome_in(dim, p);
         check_holds(check, at, Some((dim, self.sky(dim).over(dim))), &biome)
     }
 }

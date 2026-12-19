@@ -1,7 +1,9 @@
 use crate::Config;
 use crate::game::{Game, GameEntity};
+use magnetite_command::advancement::Advancement;
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::lang::{render, tr};
+use magnetite_command::selector::{Brief, Facts};
 use magnetite_command::server::{SlotHolder, TitleKind, changed};
 use magnetite_command::{
     Difficulty, GameMode, ModeChange, Server, Source, Target, TpsReport, WorldState,
@@ -620,10 +622,6 @@ impl Game {
     pub(crate) fn command_target(&self, id: i32) -> Option<Target> {
         let g = self;
         let s = g.entities.published(id)?.read();
-        // Commands still reach players on the death screen.
-        if !s.alive && !g.views.contains_key(&id) {
-            return None;
-        }
         // Safe because commands run in the main window while no stage touches entities.
         let e = unsafe { g.entities.get_shared(id) }?;
         let (name, kind, mode) = match (g.views.get(&id), e.player()) {
@@ -689,6 +687,22 @@ impl Server for Host<'_> {
         let mut ids: Vec<i32> = self.game.views.keys().copied().collect();
         ids.sort_unstable();
         ids.into_iter().filter_map(|id| self.target(id)).collect()
+    }
+
+    fn look(&self, players_only: bool, keep: &dyn Fn(&Brief) -> bool) -> Vec<Target> {
+        self.game.command_look(players_only, keep)
+    }
+
+    fn body(&self, t: &Target) -> [[f64; 3]; 2] {
+        Facts::body(&*self.game, t)
+    }
+
+    fn xp_level(&self, player: i32) -> i32 {
+        self.game.level(player)
+    }
+
+    fn adv_earned(&self, player: i32, advancement: &Advancement, criterion: Option<&str>) -> bool {
+        self.game.earned(player, advancement, criterion)
     }
 
     fn is_living(&self, id: i32) -> bool {
@@ -989,9 +1003,14 @@ impl Server for Host<'_> {
         self.game.cmd_biome_at(pos)
     }
 
-    fn attribute_check(&self, check: &serde_json::Value, pos: [f64; 3]) -> bool {
+    fn test_condition(
+        &self,
+        condition: &serde_json::Value,
+        this: Option<i32>,
+        pos: [f64; 3],
+    ) -> bool {
         let dim = self.game.dims.active;
-        self.game.attribute_check(dim, check, Some(pos))
+        self.game.command_condition(dim, condition, this, pos)
     }
 
     fn summon_with(

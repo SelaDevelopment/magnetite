@@ -75,8 +75,8 @@ fn read_items(r: &mut WireReader) -> Option<Vec<ItemStack>> {
     Some(out)
 }
 
-// A random like the one of a level.
-fn fresh() -> Rng {
+/// A random like the one of a level.
+pub(crate) fn fresh() -> Rng {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64);
