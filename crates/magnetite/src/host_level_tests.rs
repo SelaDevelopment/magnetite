@@ -1,6 +1,7 @@
 // Host operations of the general World, Block and Chunk API.
 
 use crate::game::test_server::TestServer;
+use magnetite_entity::Vec3;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::Tag;
 
@@ -723,10 +724,7 @@ fn lightning_finds_rods_topping_their_column_and_points_of_interest() {
         Some([rod[0], rod[1] + 1, rod[2]])
     );
     let far = [at[0] + 400, at[1] + 30, at[2]];
-    assert_eq!(
-        spot(&mut s, super::world::LIGHTNING_TARGET, far),
-        Some([far[0], at[1], far[2]])
-    );
+    assert_eq!(spot(&mut s, super::world::LIGHTNING_TARGET, far), None);
     // A rod with a block over it no longer tops its column.
     set(&mut s, [rod[0], rod[1] + 3, rod[2]], "stone");
     assert_eq!(spot(&mut s, super::world::LIGHTNING_ROD, at), None);
@@ -838,4 +836,35 @@ fn plugins_leave_an_unloaded_chunk_unsaved() {
     };
     assert!(!left(1), "the block was never saved");
     assert!(left(0));
+}
+
+#[test]
+fn storms_strike_rods_and_living_things_under_the_sky() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("storm-target");
+    let y = f64::from(y);
+    let mut run = |line: &str| s.game.run_console_capture(line);
+    run("weather thunder");
+    run("gamemode spectator @a");
+    for _ in 0..120 {
+        s.tick();
+    }
+    let (column, top) = ([40.0, 0.0, 40.0], [40.5, y, 40.5]);
+    s.game.ensure_chunk(crate::dimension::chunk_of([40, 0, 40]));
+    s.game.teleport_entity(pid, Vec3::new(41.5, y, 41.5));
+    assert_eq!(s.game.storm_strike(column).map(|f| f.0), Some(top));
+    // Things in other worlds are far away.
+    let stand = s.game.summon("minecraft:armor_stand", [42.5, y, 40.5]);
+    let stand = stand.expect("a stand");
+    let strike = |s: &mut TestServer| s.game.storm_strike(column).map(|f| f.0);
+    assert_eq!(strike(&mut s), Some([42.5, y, 40.5]));
+    s.game.entities.get_mut(stand).expect("a stand").dim = magnetite_data::dims::END;
+    assert_eq!(strike(&mut s), Some(top));
+    let rod = format!("setblock 50 {} 50 lightning_rod", y as i32);
+    s.game.run_console_capture(&rod);
+    assert_eq!(strike(&mut s), Some([50.5, y + 1.0, 50.5]));
+    s.game.run_console_capture("weather clear");
+    for _ in 0..120 {
+        s.tick();
+    }
+    assert_eq!(strike(&mut s), None, "no storm without rain");
 }

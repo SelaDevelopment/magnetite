@@ -581,7 +581,7 @@ impl GameHost {
                         .int(i32::from(d.x))
                         .int(i32::from(d.y))
                         .int(i32::from(d.rot))
-                        .str(d.name.as_deref().unwrap_or(""));
+                        .str(&d.name.map_or_else(String::new, |n| n.to_json().to_string()));
                 }
             }
         }
