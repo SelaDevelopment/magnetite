@@ -499,6 +499,17 @@ impl<P> Entity<P> {
         fx.push(Effect::GameEvent(Box::new(e.by(by.map(Source::by_id)))));
     }
 
+    /// Plays the sound of hanging it up.
+    pub fn play_place_sound(&mut self, fx: &mut Vec<Effect>) {
+        let name = match self.ext() {
+            Some(Ext::Frame(f)) if f.glow => "minecraft:entity.glow_item_frame.place",
+            Some(Ext::Frame(_)) => "minecraft:entity.item_frame.place",
+            Some(Ext::Painting(_)) => "minecraft:entity.painting.place",
+            _ => return,
+        };
+        self.play_hanging_sound(name, fx);
+    }
+
     fn play_hanging_sound(&mut self, name: &str, fx: &mut Vec<Effect>) {
         let seed = self.rng.next_long();
         if let Some(packet) =
