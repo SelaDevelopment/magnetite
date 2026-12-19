@@ -9,6 +9,8 @@ use magnetite_protocol::types::MetaValue;
 
 /// Still ticks after a rider leaves or a player stands on top.
 const MAX_STILL_TIMEOUT: i32 = 10;
+/// How far riders sit from the feet of what carries them.
+const RIDER_REACH: f64 = 8.0;
 /// Ticks after loading before the still countdown runs.
 const STILL_GRACE: u32 = 60;
 /// Blocks a wandering adult keeps near the ground.
@@ -320,8 +322,8 @@ impl<P> Entity<P> {
         self.m().goals.grow_ghast(baby);
     }
 
-    // Players above the ghast who are not riding one.
-    fn player_above(&self, level: &impl Level) -> bool {
+    // Players above the ghast by foot or on something else than a happy ghast.
+    pub(super) fn player_above(&self, level: &impl Level) -> bool {
         let b = self.bbox();
         let area = Aabb::new(
             Vec3::new(
@@ -336,18 +338,20 @@ impl<P> Entity<P> {
             ),
         );
         let mut near = Vec::new();
-        level.entities_near(&area, &mut near);
-        near.iter().any(|n| {
-            n.is_player
-                && !level.spectator(n.id)
-                && !level.player_motion(n.id).is_some_and(|(_, rides)| rides)
-                && n.pos.x >= area.min.x
-                && n.pos.x < area.max.x
-                && n.pos.y >= area.min.y
-                && n.pos.y < area.max.y
-                && n.pos.z >= area.min.z
-                && n.pos.z < area.max.z
-        })
+        // Riders sit higher than what carries them.
+        level.entities_near(
+            &area.inflate(RIDER_REACH, RIDER_REACH, RIDER_REACH),
+            &mut near,
+        );
+        near.iter()
+            .filter(|n| n.is_player && !level.spectator(n.id))
+            .any(|n| {
+                let (at, kind) = level.carrier(n.id).unwrap_or((n.pos, n.kind));
+                kind != self.kind.id
+                    && (area.min.x..area.max.x).contains(&at.x)
+                    && (area.min.y..area.max.y).contains(&at.y)
+                    && (area.min.z..area.max.z).contains(&at.z)
+            })
     }
 
     /// The server half of vanilla HappyGhast tick.
