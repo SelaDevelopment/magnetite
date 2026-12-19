@@ -94,6 +94,19 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Plays the sound of a hit by a lava block.
+    pub fn lava_hiss(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
+        if src.note.block.is_none() || src.kind != DamageSource::kind_of("minecraft:lava") {
+            return;
+        }
+        // An item that lasts hisses only now and then.
+        if self.item().is_some_and(|i| i.health > 0) && !self.age.is_multiple_of(10) {
+            return;
+        }
+        let pitch = 2.0 + self.rng.next_float() * 0.4;
+        self.play_sound("minecraft:entity.generic.burn", 0.4, pitch, fx);
+    }
+
     /// True when the kind of entity takes no harm from a kind of damage.
     pub fn unharmed_by(&self, src: &DamageSource) -> bool {
         src.is("minecraft:is_fire") && self.fireproof()

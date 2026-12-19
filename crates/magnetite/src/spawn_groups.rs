@@ -795,6 +795,10 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
         }
         "strider" => strider_step(mob, group, cx),
         "hoglin" if cx.rng.next_float() < 0.2 => make_baby(mob),
+        "zoglin" if cx.rng.next_float() < 0.2 => mob.zoglin_born_young(),
+        "copper_golem" => {
+            mob.play_sound("minecraft:entity.copper_golem.spawn", 1.0, 1.0, &mut cx.out);
+        }
         _ => {}
     }
     if ageable(mob.kind) {

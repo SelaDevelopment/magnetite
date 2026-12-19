@@ -65,6 +65,7 @@ mod potion;
 pub mod pre_spawn;
 pub mod projectile_hooks;
 pub mod push;
+mod ray;
 mod ride;
 mod seqlock;
 pub mod shift;
@@ -164,6 +165,7 @@ pub use potion::{
     CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, effect_acts,
     new_cloud, set_potion_table, throw_potion,
 };
+pub use ray::{Meeting, clip_shape, walk_cells};
 pub use ride::VehicleOp;
 pub use seqlock::{EntityPub, PubState};
 pub use sight::{visibility_percent, worn_visibility};

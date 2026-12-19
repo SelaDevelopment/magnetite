@@ -28,6 +28,8 @@ pub struct HitNote {
     pub part: Option<u8>,
     /// Flat motion of the projectile that hit.
     pub flight: Option<[f64; 2]>,
+    /// A large fireball that a player sent back.
+    pub returned: bool,
 }
 
 /// Bukkit causes that a damage type alone does not tell.

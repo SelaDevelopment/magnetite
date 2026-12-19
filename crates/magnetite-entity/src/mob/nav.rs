@@ -698,27 +698,22 @@ fn goes_straight<P>(e: &Entity<P>, level: &impl Level, from: Vec3, to: Vec3) -> 
 
 // True when a line passes through a fluid.
 fn crosses_fluid(level: &impl Level, from: Vec3, to: Vec3) -> bool {
-    let (a, b) = (block_at(from), block_at(to));
-    let range = |i: usize| a[i].min(b[i])..=a[i].max(b[i]);
-    range(0).any(|x| {
-        range(1).any(|y| {
-            range(2).any(|z| {
-                let state = level.block(x, y, z);
-                if blocks::fluid(state) == Fluid::None {
-                    return false;
-                }
-                let above = blocks::fluid(level.block(x, y + 1, z)) == blocks::fluid(state);
-                let top = if above {
-                    1.0
-                } else {
-                    f64::from(blocks::fluid_own_height(state))
-                };
-                let low = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
-                let filled = Aabb::new(low, low + Vec3::new(1.0, top, 1.0));
-                crate::physics::clip_box(from, to, &filled).is_some()
-            })
-        })
-    })
+    let hit = crate::ray::walk_cells(from, to, |[x, y, z]| {
+        let state = level.block(x, y, z);
+        if blocks::fluid(state) == Fluid::None {
+            return None;
+        }
+        let above = blocks::fluid(level.block(x, y + 1, z)) == blocks::fluid(state);
+        let top = if above {
+            1.0
+        } else {
+            f64::from(blocks::fluid_own_height(state))
+        };
+        let low = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
+        let filled = Aabb::new(low, low + Vec3::new(1.0, top, 1.0));
+        crate::ray::clip_shape(from, to, std::iter::once(filled))
+    });
+    hit.is_some()
 }
 
 // True when a mob may head for the node after the next one.

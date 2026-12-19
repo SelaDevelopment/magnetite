@@ -18,7 +18,7 @@ mod throw;
 mod water;
 
 pub(crate) use interact::{attack, chest_read, chest_write, open_container, packet, use_on_block};
-pub(crate) use interact::{bind_to_knot, consume_one, painting_variants, tick_leashed};
+pub(crate) use interact::{bind_to_knot, painting_variants, tick_leashed};
 pub(crate) use interact::{click_entity, hand_of, with_hand};
 pub(crate) use rider_effects::Ridden;
 pub(crate) use riding::{apply, dismount, part, place_riders, tick, unseat};

@@ -1,7 +1,7 @@
 // Unit tests of the sounds of mobs and of the experience they give.
 
 use super::Voice;
-use crate::entity::{Effect, Entity, spawned};
+use crate::entity::{DamageSource, Effect, Entity, spawned};
 use crate::math::{Rng, Vec3};
 use crate::mob::new_mob;
 use crate::physics::tests::{TestWorld, item};
@@ -241,4 +241,92 @@ fn experience_follows_the_type_the_age_and_the_gear() {
     let mut hoglin = mob("minecraft:hoglin");
     hoglin.make_baby();
     assert_eq!((hoglin.gives_xp(), hoglin.base_xp()), (true, 3));
+}
+
+#[test]
+fn an_iron_golem_clanks_when_it_cracks_further() {
+    let mut golem = mob("minecraft:iron_golem");
+    let src = DamageSource::plain("minecraft:cactus");
+    for (tick, (amount, clanks)) in [
+        (20.0, false),
+        (10.0, true),
+        (10.0, false),
+        (15.0, true),
+        (30.0, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        golem.m().damage_cooldown = 0;
+        let mut fx = Vec::new();
+        assert!(golem.hurt(&src, amount, tick as u64, &mut fx));
+        let heard = played(&fx);
+        let clank = |s: &(&str, i32, f32, f32)| s.0 == "minecraft:entity.iron_golem.damage";
+        assert_eq!(heard.iter().any(clank), clanks, "hit {tick}");
+    }
+}
+
+#[test]
+fn each_mount_jumps_with_its_own_sound() {
+    for (kind, wet, sound) in [
+        ("horse", false, "horse.jump"),
+        ("donkey", false, "donkey.jump"),
+        ("mule", true, "mule.jump"),
+        ("skeleton_horse", false, "horse.jump"),
+        ("skeleton_horse", true, "skeleton_horse.jump_water"),
+    ] {
+        let mut m = mob(&format!("minecraft:{kind}"));
+        m.in_water = wet;
+        let mut fx = Vec::new();
+        m.horse_start_jump(100, &mut fx);
+        let heard = played(&fx);
+        let names: Vec<&str> = heard.iter().map(|s| s.0).collect();
+        assert_eq!(names, [format!("minecraft:entity.{sound}")]);
+        assert_eq!((heard[0].2, heard[0].3), (0.4, 1.0));
+    }
+}
+
+#[test]
+fn a_skeleton_horse_walks_on_the_ground_of_a_lake() {
+    let mut h = mob("minecraft:skeleton_horse");
+    let sound = |name: &str| format!("minecraft:entity.skeleton_horse.{name}");
+    assert_eq!(h.bone_swim(0.2).0, sound("step_water"));
+    h.passengers.push(3);
+    let heard: Vec<_> = (0..7).map(|_| h.bone_swim(0.2)).collect();
+    assert!(heard.iter().all(|s| s.1 == 0.3));
+    assert!(heard[..5].iter().all(|s| s.0 == sound("step_water")));
+    assert_eq!(heard[5].0, sound("gallop_water"));
+    assert_eq!(heard[6].0, sound("swim"));
+    h.on_ground = false;
+    assert_eq!(h.bone_swim(0.2), (&*sound("swim"), 0.1));
+    assert_eq!(h.bone_swim(0.0).1, 0.0);
+}
+
+#[test]
+fn a_lava_block_hisses_when_it_hurts() {
+    let hisses = |fx: &[Effect]| {
+        let burn = |s: &(&str, i32, f32, f32)| {
+            s.0 == "minecraft:entity.generic.burn" && s.2 == 0.4 && (2.0..2.4).contains(&s.3)
+        };
+        played(fx).iter().filter(|s| burn(s)).count()
+    };
+    let lava = DamageSource::plain("minecraft:lava");
+    let block = lava.by_block([0; 3]);
+    for (src, count) in [(lava, 0), (block, 1)] {
+        let mut fx = Vec::new();
+        assert!(mob("minecraft:cow").hurt(&src, 4.0, 1, &mut fx));
+        assert_eq!(hisses(&fx), count);
+    }
+    // An item hisses every half second and when it is gone.
+    for (age, lasting) in [(1, 0), (10, 1)] {
+        let stone = item("stone");
+        let mut i: Entity<Infallible> =
+            crate::new_item(8, Vec3::ZERO, stone, None, 10, Rng::new(1));
+        i.age = age;
+        for count in [lasting, 1] {
+            let mut fx = Vec::new();
+            i.hurt(&block, 4.0, 1, &mut fx);
+            assert_eq!(hisses(&fx), count);
+        }
+    }
 }
