@@ -163,6 +163,14 @@ const GUARDED: [&str; 6] = [
     "trial_spawner",
 ];
 
+/// True when the block entity data of an item has a field.
+pub fn holds(stack: &ItemStack, field: &str) -> bool {
+    matches!(
+        super::stack::patched(stack, "minecraft:block_entity_data"),
+        Some(ComponentValue::TypedData(d)) if matches!(&d.tag, Tag::Compound(c) if c.contains_key(field))
+    )
+}
+
 /// Merges the block entity data component of an item into a block entity of its type.
 pub fn apply_entity_data(be: &mut BlockEntity, stack: &ItemStack, trusted: bool) {
     let own = magnetite_data::registries::BLOCK_ENTITY_TYPE.id(&be.kind);
