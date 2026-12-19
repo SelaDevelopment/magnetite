@@ -405,12 +405,9 @@ pub(crate) fn load(
 ) -> Option<Entity<Infallible>> {
     use magnetite_nbt::Tag;
     let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
+    let number = |k: &str| tag.get(k).and_then(Tag::as_f64);
     let yaw = match tag.get("Rotation") {
-        Some(Tag::List(l)) => match l.first() {
-            Some(Tag::Float(f)) => *f,
-            Some(Tag::Double(d)) => *d as f32,
-            _ => 0.0,
-        },
+        Some(Tag::List(l)) => l.first().and_then(Tag::as_f64).unwrap_or(0.0) as f32,
         _ => 0.0,
     };
     let num = |k: &str| tag.get(k).and_then(Tag::as_i64);
@@ -432,10 +429,7 @@ pub(crate) fn load(
             if let Some(v) = num("fuse") {
                 c.fuse = v as i32;
             }
-            let flt = |k: &str| match tag.get(k) {
-                Some(Tag::Float(f)) => Some(f.clamp(0.0, 128.0)),
-                _ => None,
-            };
+            let flt = |k: &str| number(k).map(|f| (f as f32).clamp(0.0, 128.0));
             if let Some(p) = flt("explosion_power") {
                 c.power = p;
             }
@@ -445,11 +439,11 @@ pub(crate) fn load(
             if let Some(v) = num("Enabled") {
                 c.enabled = v != 0;
             }
-            if let Some(Tag::Double(x)) = tag.get("PushX") {
-                c.push.x = *x;
+            if let Some(x) = number("PushX") {
+                c.push.x = x;
             }
-            if let Some(Tag::Double(z)) = tag.get("PushZ") {
-                c.push.z = *z;
+            if let Some(z) = number("PushZ") {
+                c.push.z = z;
             }
             let (command, spawner) = (
                 c.kind == crate::CartKind::CommandBlock,
@@ -485,12 +479,16 @@ pub(crate) fn load(
             .and_then(|t| t.as_compound())
             .and_then(crate::item_nbt::item_from_nbt)
     };
+    let plain = |name: &str| {
+        let item = magnetite_data::registries::ITEM.id(name);
+        magnetite_protocol::types::ItemStack::new(item.unwrap_or(0) as i32, 1)
+    };
     if let Some(e) = crate::missile::load(short, pos, tag, id) {
         return Some(e);
     }
     match short {
         "splash_potion" | "lingering_potion" => {
-            let item = stack("Item")?;
+            let item = stack("Item").unwrap_or_else(|| plain(short));
             Some(crate::potion::throw_potion(
                 id,
                 item,
@@ -505,7 +503,8 @@ pub(crate) fn load(
         "eye_of_ender" => Some(crate::eye::load_eye(id, pos, stack("Item"))),
         "ominous_item_spawner" => Some(crate::item_spawner::load(id, pos, tag)),
         "firework_rocket" => {
-            let item = stack("FireworksItem")?;
+            let item = stack("FireworksItem").unwrap_or_else(|| plain(short));
+            let angled = num("ShotAtAngle").is_some_and(|v| v != 0);
             let mut e = crate::firework::new_firework(
                 id,
                 item,
@@ -518,11 +517,13 @@ pub(crate) fn load(
             );
             if let Some(Ext::Firework(f)) = e.ext_mut() {
                 f.life = num("Life").unwrap_or(0) as i32;
-                if let Some(l) = num("LifeTime") {
-                    f.lifetime = l as i32;
-                }
-                f.shot_at_angle = num("ShotAtAngle").is_some_and(|v| v != 0);
+                f.lifetime = num("LifeTime").unwrap_or(0) as i32;
+                f.shot_at_angle = angled;
             }
+            e.meta.init(
+                crate::firework::SHOT_AT_ANGLE,
+                magnetite_protocol::types::MetaValue::Boolean(angled),
+            );
             Some(e)
         }
         "area_effect_cloud" => {
@@ -543,10 +544,7 @@ pub(crate) fn load(
                 victims: Vec::new(),
                 particle: 0,
             };
-            let flt = |k: &str, d: f32| match tag.get(k) {
-                Some(Tag::Float(f)) => *f,
-                _ => d,
-            };
+            let flt = |k: &str, d: f32| number(k).map_or(d, |f| f as f32);
             data.radius = flt("Radius", 3.0);
             data.duration = num("Duration").map_or(600, |v| v as i32);
             data.wait_time = num("WaitTime").map_or(20, |v| v as i32);
@@ -618,8 +616,8 @@ pub(crate) fn load(
                 f.rotation = num("ItemRotation").unwrap_or(0) as i32 % 8;
                 f.invisible = num("Invisible").is_some_and(|v| v != 0);
                 f.fixed = num("Fixed").is_some_and(|v| v != 0);
-                if let Some(Tag::Float(d)) = tag.get("ItemDropChance") {
-                    f.drop_chance = *d;
+                if let Some(d) = number("ItemDropChance") {
+                    f.drop_chance = d as f32;
                 }
                 item = Some((f.item.clone(), f.rotation));
                 if f.invisible {

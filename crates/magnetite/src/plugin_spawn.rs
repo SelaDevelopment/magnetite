@@ -147,6 +147,13 @@ impl GameHost {
             tag.insert("Rotation".into(), Tag::List(turn.map(Tag::Float).into()));
         }
         let at = Vec3::from_array(pos);
+        if kind == "minecraft:firework_rocket" && !tag.contains_key("LifeTime") {
+            let item = tag.get("FireworksItem").and_then(Tag::as_compound);
+            let item = item.and_then(magnetite_entity::item_from_nbt);
+            let mut rng = magnetite_entity::entity_rng();
+            let time = magnetite_entity::flight_time(&item.unwrap_or_default(), &mut rng);
+            tag.insert("LifeTime".into(), Tag::Int(time));
+        }
         if kind == "minecraft:falling_block" && !falls {
             // It takes the looks of the block at its place.
             let block = pos.map(|c| c.floor() as i32);

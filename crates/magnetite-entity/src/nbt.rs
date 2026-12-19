@@ -55,11 +55,7 @@ fn read_doubles<const N: usize>(tag: &Compound, key: &str) -> Option<[f64; N]> {
         return None;
     }
     for (o, t) in out.iter_mut().zip(l) {
-        *o = match t {
-            Tag::Double(d) => *d,
-            Tag::Float(f) => *f as f64,
-            other => other.as_i64()? as f64,
-        };
+        *o = t.as_f64()?;
     }
     Some(out)
 }
@@ -73,11 +69,7 @@ fn int(tag: &Compound, key: &str) -> Option<i32> {
 }
 
 fn float(tag: &Compound, key: &str) -> Option<f32> {
-    match tag.get(key)? {
-        Tag::Float(f) => Some(*f),
-        Tag::Double(d) => Some(*d as f32),
-        other => other.as_i64().map(|v| v as f32),
-    }
+    tag.get(key)?.as_f64().map(|v| v as f32)
 }
 
 fn block_pos(tag: &Compound, key: &str) -> Option<BlockPos> {
@@ -525,10 +517,10 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
             {
                 *power = p as f32;
             }
-            if let Some(Tag::Double(a)) = tag.get("acceleration_power")
+            if let Some(a) = tag.get("acceleration_power").and_then(Tag::as_f64)
                 && let Some(ThingKind::Fireball { accel, .. }) = e.thing_mut().map(|t| &mut t.kind)
             {
-                *accel = *a;
+                *accel = a;
             }
             if flag(tag, "dangerous") == Some(true) {
                 e.meta
@@ -771,11 +763,7 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     if let Some(u) = tag.get("UUID").and_then(uuid_from_tag) {
         e.uuid = u;
     }
-    if let Some(f) = tag.get("fall_distance").and_then(|t| match t {
-        Tag::Double(d) => Some(*d),
-        Tag::Float(f) => Some(*f as f64),
-        _ => None,
-    }) {
+    if let Some(f) = tag.get("fall_distance").and_then(Tag::as_f64) {
         e.fall_distance = f;
     }
     e.leash_save = match tag.get("leash") {

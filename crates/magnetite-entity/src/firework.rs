@@ -14,7 +14,7 @@ use std::convert::Infallible;
 
 const ITEM: u8 = 8;
 const ATTACHED: u8 = 9;
-const SHOT_AT_ANGLE: u8 = 10;
+pub(crate) const SHOT_AT_ANGLE: u8 = 10;
 
 /// State of a rocket.
 #[derive(Debug, Clone)]
@@ -32,17 +32,22 @@ pub struct FireworkData {
 }
 
 fn explosions(item: &ItemStack) -> usize {
-    match crate::item_info::patched(item, "fireworks") {
+    match crate::item_info::component(item, "fireworks") {
         Some(ComponentValue::Fireworks(f)) => f.explosions.len(),
         _ => 0,
     }
 }
 
 fn flight(item: &ItemStack) -> i32 {
-    match crate::item_info::patched(item, "fireworks") {
+    match crate::item_info::component(item, "fireworks") {
         Some(ComponentValue::Fireworks(f)) => f.flight_duration,
         _ => 0,
     }
+}
+
+/// Ticks a fresh rocket of an item flies.
+pub fn flight_time(item: &ItemStack, rng: &mut Rng) -> i32 {
+    10 * (1 + flight(item)) + rng.next_int(6) + rng.next_int(7)
 }
 
 fn triangle(rng: &mut Rng, center: f64, spread: f64) -> f64 {
@@ -61,7 +66,7 @@ pub fn new_firework(
     shot: Option<(Vec3, f32)>,
     mut rng: Rng,
 ) -> Entity<Infallible> {
-    let lifetime = 10 * (1 + flight(&item)) + rng.next_int(6) + rng.next_int(7);
+    let lifetime = flight_time(&item, &mut rng);
     let vel = match shot {
         Some((dir, power)) => crate::missile::shoot_velocity(&mut rng, dir, power, 1.0),
         None => Vec3::new(
