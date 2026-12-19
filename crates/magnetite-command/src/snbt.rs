@@ -1,278 +1,33 @@
 use crate::lang::text;
+use crate::reader::{ReadResult, Reader};
+use crate::snbt_grammar;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_text::{Component, NamedColor};
 
 /// Parses a whole text as one tag.
-pub fn parse(s: &str) -> Result<Tag, String> {
-    let mut p = Parser { s, i: 0 };
-    let t = p.value()?;
-    p.ws();
-    if p.i < s.len() {
-        return Err(format!("Trailing data at {}", p.i));
+pub fn parse(s: &str) -> ReadResult<Tag> {
+    let mut r = Reader::new(s, 0);
+    let tag = snbt_grammar::read(&mut r)?;
+    r.skip_ws();
+    if r.can_read() {
+        return Err(r.error("argument.nbt.trailing"));
     }
-    Ok(t)
+    Ok(tag)
 }
 
 /// Parses a whole text as a compound.
-pub fn parse_compound(s: &str) -> Result<Compound, String> {
+pub fn parse_compound(s: &str) -> ReadResult<Compound> {
     match parse(s)? {
         Tag::Compound(c) => Ok(c),
-        _ => Err("Expected compound".into()),
+        _ => Err(Reader::new(s, s.len()).error("argument.nbt.expected.compound")),
     }
 }
 
-struct Parser<'a> {
-    s: &'a str,
-    i: usize,
-}
-
-fn unquoted_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+')
-}
-
-impl Parser<'_> {
-    fn peek(&self) -> Option<char> {
-        self.s[self.i..].chars().next()
-    }
-
-    fn ws(&mut self) {
-        while self.peek().is_some_and(char::is_whitespace) {
-            self.i += 1;
-        }
-    }
-
-    fn eat(&mut self, c: char) -> bool {
-        self.ws();
-        if self.peek() == Some(c) {
-            self.i += c.len_utf8();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expect(&mut self, c: char) -> Result<(), String> {
-        if self.eat(c) {
-            Ok(())
-        } else {
-            Err(format!("Expected '{c}' at {}", self.i))
-        }
-    }
-
-    fn value(&mut self) -> Result<Tag, String> {
-        self.ws();
-        match self.peek() {
-            Some('{') => self.compound().map(Tag::Compound),
-            Some('[') => self.list(),
-            Some('"' | '\'') => self.quoted().map(Tag::String),
-            Some(_) => {
-                let start = self.i;
-                while self.peek().is_some_and(unquoted_char) {
-                    self.i += 1;
-                }
-                if start == self.i {
-                    return Err(format!("Unexpected character at {}", self.i));
-                }
-                Ok(scalar(&self.s[start..self.i]))
-            }
-            None => Err("Expected value".into()),
-        }
-    }
-
-    fn quoted(&mut self) -> Result<String, String> {
-        let q = self.peek().unwrap_or('"');
-        self.i += 1;
-        let mut out = String::new();
-        loop {
-            let c = self.peek().ok_or("Unclosed string")?;
-            self.i += c.len_utf8();
-            if c == q {
-                return Ok(out);
-            }
-            if c != '\\' {
-                out.push(c);
-                continue;
-            }
-            let e = self.peek().ok_or("Unclosed string")?;
-            self.i += e.len_utf8();
-            match e {
-                'n' => out.push('\n'),
-                't' => out.push('\t'),
-                'r' => out.push('\r'),
-                'b' => out.push('\u{8}'),
-                'f' => out.push('\u{c}'),
-                's' => out.push(' '),
-                'x' | 'u' | 'U' => {
-                    let n = match e {
-                        'x' => 2,
-                        'u' => 4,
-                        _ => 8,
-                    };
-                    let hex = self.s.get(self.i..self.i + n).ok_or("Bad escape")?;
-                    let v = u32::from_str_radix(hex, 16).map_err(|_| "Bad escape")?;
-                    out.push(char::from_u32(v).ok_or("Bad escape")?);
-                    self.i += n;
-                }
-                '\\' | '"' | '\'' => out.push(e),
-                _ => return Err(format!("Invalid escape '{e}'")),
-            }
-        }
-    }
-
-    fn key(&mut self) -> Result<String, String> {
-        self.ws();
-        match self.peek() {
-            Some('"' | '\'') => self.quoted(),
-            _ => {
-                let start = self.i;
-                while self.peek().is_some_and(unquoted_char) {
-                    self.i += 1;
-                }
-                if start == self.i {
-                    return Err(format!("Expected key at {}", self.i));
-                }
-                Ok(self.s[start..self.i].to_owned())
-            }
-        }
-    }
-
-    fn compound(&mut self) -> Result<Compound, String> {
-        self.expect('{')?;
-        let mut out = Compound::new();
-        if self.eat('}') {
-            return Ok(out);
-        }
-        loop {
-            let k = self.key()?;
-            self.expect(':')?;
-            let v = self.value()?;
-            out.insert(k, v);
-            if self.eat(',') {
-                if self.eat('}') {
-                    return Ok(out);
-                }
-                continue;
-            }
-            self.expect('}')?;
-            return Ok(out);
-        }
-    }
-
-    fn list(&mut self) -> Result<Tag, String> {
-        self.expect('[')?;
-        let save = self.i;
-        self.ws();
-        let kind = match self.s[self.i..].chars().next() {
-            Some(c @ ('B' | 'I' | 'L')) if self.s[self.i + 1..].trim_start().starts_with(';') => {
-                Some(c)
-            }
-            _ => None,
-        };
-        if let Some(k) = kind {
-            self.i += 1;
-            self.expect(';')?;
-            let mut items = Vec::new();
-            if !self.eat(']') {
-                loop {
-                    items.push(self.value()?);
-                    if self.eat(',') {
-                        if self.eat(']') {
-                            break;
-                        }
-                        continue;
-                    }
-                    self.expect(']')?;
-                    break;
-                }
-            }
-            let bad = || "Invalid array element".to_owned();
-            return match k {
-                'B' => items
-                    .iter()
-                    .map(|t| t.as_i64().map(|v| v as i8).ok_or_else(bad))
-                    .collect::<Result<_, _>>()
-                    .map(Tag::ByteArray),
-                'I' => items
-                    .iter()
-                    .map(|t| t.as_i64().map(|v| v as i32).ok_or_else(bad))
-                    .collect::<Result<_, _>>()
-                    .map(Tag::IntArray),
-                _ => items
-                    .iter()
-                    .map(|t| t.as_i64().ok_or_else(bad))
-                    .collect::<Result<_, _>>()
-                    .map(Tag::LongArray),
-            };
-        }
-        self.i = save;
-        let mut items = Vec::new();
-        if self.eat(']') {
-            return Ok(Tag::List(items));
-        }
-        loop {
-            items.push(self.value()?);
-            if self.eat(',') {
-                if self.eat(']') {
-                    break;
-                }
-                continue;
-            }
-            self.expect(']')?;
-            break;
-        }
-        Ok(Tag::List(items))
-    }
-}
-
-// Number with suffix, boolean, or plain string for an unquoted token.
-fn scalar(t: &str) -> Tag {
-    match t {
-        "true" => return Tag::Byte(1),
-        "false" => return Tag::Byte(0),
-        _ => {}
-    }
-    number(t).unwrap_or_else(|| Tag::String(t.to_owned()))
-}
-
-fn number(t: &str) -> Option<Tag> {
-    let clean: String = t.chars().filter(|&c| c != '_').collect();
-    let (sign, body) = match clean.strip_prefix('-') {
-        Some(r) => (-1i64, r),
-        None => (1, clean.strip_prefix('+').unwrap_or(&clean)),
-    };
-    if !body.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
-        return None;
-    }
-    let last = body.chars().last()?;
-    let (main, suffix) = if "bBsSlLfFdD".contains(last) && body.len() > 1 {
-        (&body[..body.len() - 1], Some(last.to_ascii_lowercase()))
-    } else {
-        (body, None)
-    };
-    let is_float = main.contains('.') || main.contains(['e', 'E']);
-    if is_float || matches!(suffix, Some('f' | 'd')) {
-        let v: f64 = main.parse().ok()?;
-        let v = v * sign as f64;
-        return match suffix {
-            Some('f') => Some(Tag::Float(v as f32)),
-            Some('d') | None => Some(Tag::Double(v)),
-            _ => None,
-        };
-    }
-    let (digits, radix) = if let Some(h) = main.strip_prefix("0x").or(main.strip_prefix("0X")) {
-        (h, 16)
-    } else if let Some(b) = main.strip_prefix("0b").or(main.strip_prefix("0B")) {
-        (b, 2)
-    } else {
-        (main, 10)
-    };
-    let v = i64::from_str_radix(digits, radix).ok()?.checked_mul(sign)?;
-    match suffix {
-        Some('b') => i8::try_from(v).ok().map(Tag::Byte),
-        Some('s') => i16::try_from(v).ok().map(Tag::Short),
-        Some('l') => Some(Tag::Long(v)),
-        None => i32::try_from(v).ok().map(Tag::Int),
-        _ => None,
+/// Reads a compound and leaves the cursor behind it.
+pub fn read_compound(r: &mut Reader) -> ReadResult<Compound> {
+    match snbt_grammar::read(r)? {
+        Tag::Compound(c) => Ok(c),
+        _ => Err(r.error("argument.nbt.expected.compound")),
     }
 }
 
@@ -493,6 +248,69 @@ mod tests {
         assert_eq!(c["j"], Tag::Byte(1));
         assert!(parse("{a:").is_err());
         assert_eq!(parse("hello").unwrap(), Tag::String("hello".into()));
+    }
+
+    #[test]
+    fn numbers_may_name_their_kind_and_base() {
+        let read = |s: &str| parse(s).ok();
+        assert_eq!(read("200ub"), Some(Tag::Byte(-56)));
+        assert_eq!(read("-5sb"), Some(Tag::Byte(-5)));
+        assert_eq!(read("0xFFFFFFFF"), Some(Tag::Int(-1)));
+        assert_eq!(read("0b101s"), Some(Tag::Short(5)));
+        assert_eq!(read("0b"), Some(Tag::Byte(0)));
+        assert_eq!(read("1_000"), Some(Tag::Int(1000)));
+        assert_eq!(read("1e3"), Some(Tag::Double(1000.0)));
+        assert_eq!(read(".5f"), Some(Tag::Float(0.5)));
+        assert_eq!(read("3."), Some(Tag::Double(3.0)));
+        for wrong in ["007", "1_", "200b", "-0x5", "1e999", "+abc", "3x"] {
+            assert_eq!(read(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn operations_make_flags_and_ids() {
+        let read = |s: &str| parse(s).ok();
+        assert_eq!(read("bool(0.5)"), Some(Tag::Byte(1)));
+        assert_eq!(read("bool(false)"), Some(Tag::Byte(0)));
+        let id = read("uuid('0-0-1-0-2')");
+        assert_eq!(id, Some(Tag::IntArray(vec![0, 1, 0, 2])));
+        assert_eq!(read("True"), Some(Tag::Byte(1)));
+        assert_eq!(read("uuid(5)"), None);
+        assert_eq!(read("size(1)"), None);
+    }
+
+    #[test]
+    fn lists_and_strings_follow_the_grammar() {
+        let read = |s: &str| parse(s).ok();
+        let longs = Some(Tag::LongArray(vec![1, 2, 3]));
+        assert_eq!(read("[L; 1b, 2s, 3L,]"), longs);
+        assert_eq!(read("[B;1s]"), None);
+        assert_eq!(read("[B]"), Some(Tag::List(vec![Tag::from("B")])));
+        assert_eq!(read("[]"), Some(Tag::List(vec![])));
+        assert_eq!(read("[1,a]").map(|t| matches!(t, Tag::List(_))), Some(true));
+        assert_eq!(read(r#"'\x41\u00e9\s"\''"#), Some(Tag::from("A\u{e9} \"'")));
+        assert_eq!(read(r"'\q'"), None);
+        assert_eq!(read("{'':1}"), None);
+    }
+
+    #[test]
+    fn errors_point_at_the_furthest_place() {
+        let at = |s: &str| {
+            let e = parse(s).unwrap_err();
+            (e.at, e.to_string())
+        };
+        let shown = |n, t: &str| (Some(n), t.to_owned());
+        assert_eq!(at("{a:}"), shown(3, "Expected a valid unquoted string"));
+        assert_eq!(at("{a:1} x"), shown(6, "Unexpected trailing data"));
+        assert_eq!(at("{a 1}"), shown(3, "Expected literal :"));
+        assert_eq!(at("'a").0, Some(2));
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error() {
+        let deep = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        assert!(parse(&deep(500)).is_ok());
+        assert!(parse(&deep(100_000)).is_err());
     }
 
     #[test]
