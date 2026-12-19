@@ -241,7 +241,7 @@ final class MobEventHarness extends BlockEventHarness {
         return record(id, kind, uuid, id == 70 ? -1 : 70);
     }
 
-    private static byte[] record(int id, String kind, UUID uuid, int parent) {
+    static byte[] record(int id, String kind, UUID uuid, int parent) {
         Wire.Writer w = new Wire.Writer().i32(id).text(kind);
         w.i64(uuid.getMostSignificantBits()).i64(uuid.getLeastSignificantBits()).i32(0);
         for (double v : new double[] {1.5, 80, 2.5, 0, 0, 0, 0, 0, 150, 200}) {

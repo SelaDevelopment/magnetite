@@ -15,6 +15,7 @@ import io.papermc.paper.event.entity.EntityMoveEvent;
 import io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent;
 import io.papermc.paper.event.entity.EntityToggleSitEvent;
 import java.util.List;
+import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Entity;
@@ -33,6 +34,7 @@ class BodyEventHarness extends BlockEventHarness {
         BodyEventHarness h = new BodyEventHarness(server, Bukkit.getPluginManager().getPlugin("AdapterBase"));
         try {
             h.amounts();
+            HookEventHarness.withHostCalls(h::places);
             h.states();
             h.attacks();
             h.meetings();
@@ -64,6 +66,27 @@ class BodyEventHarness extends BlockEventHarness {
 
     static String place(Location at) {
         return at.getX() + " " + at.getY() + " " + at.getZ() + " " + at.getYaw() + " " + at.getPitch();
+    }
+
+    // An entity stands where its event says until the event ends.
+    private Void places() throws Exception {
+        FakeRust.mobs = (op, in) -> op == HostCall.MOB_GET
+                ? MobEventHarness.record(in.i32(), "minecraft:cow", new UUID(6, 94), -1) : null;
+        try {
+            Entity[] cow = new Entity[1];
+            on(EntityLandEvent.class, e -> {
+                cow[0] = e.getEntity();
+                Location into = new Location(null, 0, 0, 0);
+                seen.add(place(e.getEntity().getLocation()) + " " + place(e.getEntity().getLocation(into)));
+            });
+            Wire.Writer at = doubles(new Wire.Writer().i32(0).i32(94).text("minecraft:cow"), 7, 8, 9);
+            fire(286, doubles(at.i32(4).i32(5).i32(6), 8));
+            expect("COW on 4 5 6 from 8.0", "7.0 8.0 9.0 0.0 0.0 7.0 8.0 9.0 0.0 0.0");
+            assertEquals("1.5 80.0 2.5 0.0 0.0", server.run(() -> place(cow[0].getLocation())));
+        } finally {
+            FakeRust.mobs = (op, in) -> null;
+        }
+        return null;
     }
 
     private void amounts() throws Exception {
