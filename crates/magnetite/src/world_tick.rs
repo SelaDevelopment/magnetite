@@ -302,31 +302,9 @@ fn tick_chunk<A: ChunkAccess>(
     let (min_x, min_z) = (cp.x * 16, cp.z * 16);
     if shared.world.raining && shared.world.thundering && level.next_int(100_000) == 0 {
         let p = rng.next(min_x, 0, min_z, 15);
-        let y = level.motion_blocking_y(p[0], p[2]);
-        let target = [p[0], y, p[2]];
-        if level.is_raining_at(target) {
-            // The strike may leave a skeleton horse trap.
-            let d = crate::mob_world::effective_difficulty(
-                shared.world.dim,
-                shared.world.day_time,
-                level.inhabited(target),
-            );
-            let spawn_mobs = shared.world.rules.is_none_or(|r| r.spawn_mobs);
-            let below = level.block([target[0], y - 1, target[2]]);
-            let roll = f64::from(level.next_float());
-            let mut data = Compound::new();
-            if crate::mob_world::trap_roll(spawn_mobs, d, roll, below) {
-                data.insert(
-                    magnetite_entity::mob::horse_trap::TRAP_ROLL_KEY.into(),
-                    magnetite_nbt::Tag::from(true),
-                );
-            }
-            level.spawn_entity(
-                "minecraft:lightning_bolt",
-                [target[0] as f64 + 0.5, y as f64, target[2] as f64 + 0.5],
-                data,
-            );
-        }
+        // The game looks for the rod or living thing it strikes.
+        let column = [f64::from(p[0]), 0.0, f64::from(p[2])];
+        level.spawn_entity("minecraft:lightning_bolt", column, Compound::new());
     }
     for _ in 0..speed {
         if level.next_int(48) == 0 {

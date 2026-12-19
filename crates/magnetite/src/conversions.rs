@@ -202,6 +202,7 @@ impl Game {
         match e.kind.name {
             "minecraft:mooshroom" => e.mooshroom_struck(uuid, &mut fx),
             "minecraft:creeper" => e.charge_creeper(strike),
+            "minecraft:copper_golem" => e.golem_struck(uuid),
             "minecraft:pig" | "minecraft:villager" => {
                 let pig = e.kind.name == "minecraft:pig";
                 let Some(new) = e.conversion_of(how, difficulty) else {

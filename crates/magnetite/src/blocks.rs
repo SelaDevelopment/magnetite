@@ -1903,30 +1903,19 @@ impl Game {
         let mut pos = pos;
         let mut data = data;
         let unfinished = data.shift_remove(UNFINISHED).is_some();
-        // A strike that may leave a skeleton trap does so unless a rod takes it.
-        let trap = kind == "minecraft:lightning_bolt"
-            && data
-                .shift_remove(magnetite_entity::mob::horse_trap::TRAP_ROLL_KEY)
-                .is_some();
         let bolt = kind == "minecraft:lightning_bolt";
-        let rod = if bolt {
-            self.find_lightning_rod([pos[0].floor() as i32, pos[1] as i32, pos[2].floor() as i32])
-        } else {
-            None
-        };
-        if let Some(rod) = rod {
-            pos = [
-                rod[0] as f64 + 0.5,
-                rod[1] as f64 + 1.0,
-                rod[2] as f64 + 0.5,
-            ];
-        }
-        if trap && rod.is_none() {
-            crate::mob_world::spawn_trap_horse(self, pos);
-            data.insert(
-                magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY.into(),
-                Tag::from(true),
-            );
+        if bolt {
+            let Some((at, trap)) = self.storm_strike(pos) else {
+                return;
+            };
+            pos = at;
+            if trap {
+                crate::mob_world::spawn_trap_horse(self, pos);
+                data.insert(
+                    magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY.into(),
+                    Tag::from(true),
+                );
+            }
         }
         // A cancelled storm bolt never strikes.
         let bolt_id = bolt.then(|| {
@@ -1976,52 +1965,6 @@ impl Game {
         {
             self.set_portal_cooldown(id, t as i32);
         }
-    }
-
-    /// Nearest lightning rod within 128 blocks that is the top block of its column.
-    fn find_lightning_rod(&self, near: Pos) -> Option<Pos> {
-        let is_rod = |st: u32| magnetite_block::state::name(st).ends_with("lightning_rod");
-        let (cx, cz) = (near[0] >> 4, near[2] >> 4);
-        let mut best: Option<(i64, Pos)> = None;
-        for dx in -8..=8 {
-            for dz in -8..=8 {
-                let Some(cell) = self.chunks.get(&ChunkPos::new(cx + dx, cz + dz)) else {
-                    continue;
-                };
-                // Safe because this runs on the tick thread outside the stages.
-                let c = unsafe { cell.get() };
-                for (si, sec) in c.sections.iter().enumerate() {
-                    if sec.is_empty() || !sec.blocks.maybe_has(is_rod) {
-                        continue;
-                    }
-                    let base = c.section_y(si);
-                    for y in 0..16 {
-                        for z in 0..16 {
-                            for x in 0..16 {
-                                if !is_rod(sec.get(x, y, z)) {
-                                    continue;
-                                }
-                                let p = [
-                                    (c.pos.x << 4) + x as i32,
-                                    base + y as i32,
-                                    (c.pos.z << 4) + z as i32,
-                                ];
-                                let (ddx, ddz) = ((p[0] - near[0]) as i64, (p[2] - near[2]) as i64);
-                                let d = ddx * ddx + ddz * ddz;
-                                if d > 128 * 128 || best.is_some_and(|(bd, _)| bd <= d) {
-                                    continue;
-                                }
-                                let top = (p[1] + 1..=c.max_y()).all(|yy| c.block(x, yy, z) == 0);
-                                if top {
-                                    best = Some((d, p));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        best.map(|(_, p)| p)
     }
 
     /// Places a configured feature.

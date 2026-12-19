@@ -1138,6 +1138,12 @@ impl Level for LeaseView<'_, '_> {
         Some(((dx * dx + dz * dz).sqrt(), e.vehicle.is_some()))
     }
 
+    fn carrier(&self, id: i32) -> Option<(Vec3, u32)> {
+        let root = self.ride_root(id);
+        let s = self.state(root).filter(|_| root != id)?;
+        Some((state_pos(&s), s.kind))
+    }
+
     fn move_intent(&self, id: i32) -> Vec3 {
         self.player_near(id)
             .map_or(Vec3::ZERO, crate::deeds::move_intent)

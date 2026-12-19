@@ -6,6 +6,7 @@ use crate::math::{Aabb, Vec3, mth};
 use magnetite_data::entity_data::copper_golem::{COPPER_GOLEM_STATE, DATA_WEATHER_STATE};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
+use uuid::Uuid;
 
 /// Standing about.
 pub const IDLE: i32 = 0;
@@ -118,6 +119,7 @@ pub struct GolemState {
     unreachable: Vec<[i32; 3]>,
     memory_until: u64,
     idle: i32,
+    last_bolt: Option<Uuid>,
 }
 
 impl Default for GolemState {
@@ -134,6 +136,7 @@ impl Default for GolemState {
             unreachable: Vec::new(),
             memory_until: 0,
             idle: 0,
+            last_bolt: None,
         }
     }
 }
@@ -277,6 +280,15 @@ impl<P> Entity<P> {
         self.golem().next_weather_age = UNSET;
         self.set_golem_weather(stage - 1);
         true
+    }
+
+    /// Lightning struck it. Every bolt takes off one stage unless wax protects it.
+    pub fn golem_struck(&mut self, bolt: Uuid) {
+        let g = self.golem();
+        let again = g.last_bolt.replace(bolt) == Some(bolt);
+        if !again && g.next_weather_age != WAXED {
+            self.scrape_golem();
+        }
     }
 
     /// Oxidation over time and the statue it becomes.
