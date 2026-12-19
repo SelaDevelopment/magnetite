@@ -83,7 +83,7 @@ pub fn posteffect(c: &mut Ctx) -> R {
     }
     let one = changed.len() == 1;
     args.push(if one {
-        c.named(&changed[0])
+        c.named(changed[0])
     } else {
         num(changed.len())
     });

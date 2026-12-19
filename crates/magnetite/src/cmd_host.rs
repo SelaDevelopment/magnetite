@@ -1,6 +1,7 @@
 // Game side of the command Server trait that reads and writes world data as methods on Game.
 
 use crate::game::{Game, GameEntity};
+use crate::host::right;
 use crate::host_loot_env::{Damage, Facts, Who};
 use crate::plugin_events::Dropped;
 use magnetite_command::server::{LootReq, SlotHolder};
@@ -644,7 +645,8 @@ impl Game {
         use magnetite_command::rules::{GameRules, index_of};
         let Some(v) = self.views.get(&id) else { return };
         let (uuid, name) = (v.link.uuid(), v.link.profile.name.clone());
-        if self.lists.lock().level(uuid) < 2 {
+        let op = self.lists.lock().level(uuid) >= 2;
+        if !op && !self.has_right(id, right::GAME_RULES, false) {
             tracing::warn!("Player {name} tried to use game rules without permission");
             return;
         }

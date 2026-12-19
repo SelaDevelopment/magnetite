@@ -45,6 +45,7 @@ impl Mock {
             name: p.name.clone(),
             uuid: Some(p.uuid),
             level,
+            selectors: false,
             pos: p.pos,
             rot: p.rot,
         }

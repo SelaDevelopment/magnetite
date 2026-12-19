@@ -93,7 +93,7 @@ pub fn advancement(c: &mut Ctx) -> R {
     let one = changed.len() == 1;
     let mut args = args_head;
     args.push(if one {
-        c.named(&changed[0])
+        c.named(changed[0])
     } else {
         who(changed.len())
     });

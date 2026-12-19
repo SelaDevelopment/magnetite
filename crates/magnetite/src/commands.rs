@@ -1,7 +1,9 @@
 use crate::Config;
 use crate::game::{Game, GameEntity};
+use crate::host::right;
 use magnetite_command::advancement::Advancement;
 use magnetite_command::dispatch::CommandError;
+use magnetite_command::fetchprofile::ProfileAsk;
 use magnetite_command::lang::{render, tr};
 use magnetite_command::selector::{Brief, Facts};
 use magnetite_command::server::{Scene, SlotHolder, TitleKind, changed};
@@ -11,6 +13,7 @@ use magnetite_command::{
 use magnetite_data::entities as entity_types;
 use magnetite_entity::Vec3;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
+use magnetite_nbt::Tag;
 use magnetite_net::Link;
 use magnetite_protocol::packets::play::{
     ClearTitles, CommandSuggestions, EntityEvent, GameEvent, PlayerInfoEntry, PlayerInfoUpdate,
@@ -171,9 +174,16 @@ impl Game {
             name: v.link.profile.name.clone(),
             uuid: Some(v.link.uuid()),
             level: self.lists.lock().level(v.link.uuid()),
+            selectors: self.has_right(id, right::SELECTORS, false),
             pos: [s.x, s.y, s.z],
             rot: [s.yaw, s.pitch],
         })
+    }
+
+    /// True when plugins gave a player a right. The fallback holds until they told any.
+    pub(crate) fn has_right(&self, player: i32, right: u32, otherwise: bool) -> bool {
+        let p = self.host.player(player);
+        p.map_or(otherwise, |p| p.may(right, otherwise))
     }
 
     /// Runs a command line for a player or the console.
@@ -279,6 +289,7 @@ impl Game {
                 .to_owned(),
             uuid: Some(e.uuid),
             level: 2,
+            selectors: true,
             pos: [e.pos.x, e.pos.y, e.pos.z],
             rot: [e.yaw, e.pitch],
         };
@@ -1062,6 +1073,11 @@ impl Server for Host<'_> {
         self.game.shown_name_of(who)
     }
 
+    fn hears_admins(&mut self, player: &Target) -> bool {
+        let op = self.game.lists.lock().level(player.uuid) > 0;
+        self.game.has_right(player.id, right::FEEDBACK, op)
+    }
+
     fn attribute_number(&self, id: &str, pos: [f64; 3]) -> Option<f32> {
         self.game.attribute_number(id, pos)
     }
@@ -1290,6 +1306,14 @@ impl Server for Host<'_> {
 
     fn lists(&mut self) -> magnetite_command::ListsGuard<'_> {
         Box::new(self.game.lists.lock())
+    }
+
+    fn fetch_profile(&mut self, ask: ProfileAsk, to: Option<i32>) {
+        self.game.ask_profile(ask, to);
+    }
+
+    fn avatar_profile(&self, who: &Target) -> Option<Tag> {
+        self.game.avatar_profile(who.id)
     }
 
     fn profile_by_name(&mut self, name: &str) -> magnetite_command::usercache::NameLookup {

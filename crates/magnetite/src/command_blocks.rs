@@ -1,7 +1,8 @@
 // Command blocks and minecarts on the main thread.
 
 use crate::blocks::{BlockOut, GameLevel, WorldInfo};
-use crate::game::Game;
+use crate::game::{Game, PlayerSim};
+use crate::host::right;
 use crate::packets::PlayerCtx;
 use magnetite_block::blocks::{self as cb, COMMAND_BLOCK, CommandMode};
 use magnetite_block::{Dir, Level, Pos, offset};
@@ -345,6 +346,7 @@ fn perform_block(game: &mut Game, pos: Pos) -> bool {
             name,
             uuid: None,
             level: 2,
+            selectors: true,
             pos: [
                 pos[0] as f64 + 0.5,
                 pos[1] as f64 + 0.5,
@@ -408,6 +410,7 @@ pub(crate) fn perform_cart(game: &mut Game, cart: i32) {
             name,
             uuid: Some(uuid),
             level: 2,
+            selectors: true,
             pos: at,
             rot,
         };
@@ -506,12 +509,14 @@ pub(crate) fn loaded(game: &mut Game, pos: Pos, old: &Compound) {
     }
 }
 
-// True for an operator in creative.
+// True for a player in creative with the level or the permission for command blocks.
 fn game_master(game: &mut Game, player: i32) -> bool {
     let Some(e) = game.entities.get(player) else {
         return false;
     };
-    e.player().is_some_and(|p| p.creative) && game.lists.lock().level(e.uuid) >= 2
+    let op = game.lists.lock().level(e.uuid) >= 2;
+    let may = |p: &PlayerSim| p.creative && (op || p.host.may(right::COMMAND_BLOCKS, false));
+    e.player().is_some_and(may)
 }
 
 fn tell(game: &Game, player: i32, message: Component) {
@@ -631,7 +636,7 @@ pub(crate) fn open_editor(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
         return;
     };
     let op = ctx.shared.lists.lock().level(ctx.player.uuid) >= 2;
-    if !p.creative || !op {
+    if !p.creative || !(op || p.host.may(right::COMMAND_BLOCKS, false)) {
         return;
     }
     let Ok(Some(c)) = ctx.lease.chunk(ChunkPos::new(pos[0] >> 4, pos[2] >> 4)) else {

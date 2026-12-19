@@ -1,7 +1,7 @@
 // Host side of the native Rust plugin API. Rust listeners run before Java ones.
 
 use crate::game::Game;
-use crate::host::{GameHost, field};
+use crate::host::{GameHost, field, right};
 use magnetite_api::command::{CommandSource, SourceKind};
 use magnetite_api::entity::{Entity, EntityHandle, EntityId, GameMode, Hand, Player, PlayerHandle};
 use magnetite_api::event::{
@@ -726,7 +726,10 @@ impl NativeServer {
             _ => 4,
         };
         let allowed = magnetite_command::argument::entity(&sel, single, players_only);
-        if allowed.is_err() || text.starts_with('@') && level < 2 {
+        let by = player.as_ref().map(|p| p.id().index() as i32);
+        let by = by.and_then(|id| self.host.player(id));
+        let selectors = level >= 2 || by.is_some_and(|p| p.may(right::SELECTORS, false));
+        if allowed.is_err() || text.starts_with('@') && !selectors {
             return Resolved::Failed;
         }
         let at = source
@@ -737,6 +740,7 @@ impl NativeServer {
             name: source.name().to_owned(),
             uuid: player.as_ref().map(|p| p.uuid()),
             level,
+            selectors,
             pos: at.map_or([0.0; 3], |l| [l.position.x, l.position.y, l.position.z]),
             rot: at.map_or([0.0; 2], |l| [l.yaw, l.pitch]),
         };

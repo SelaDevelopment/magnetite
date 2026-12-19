@@ -233,7 +233,7 @@ fn expand(c: &Ctx, message: &str) -> Result<Component, CommandError> {
     let mut r = crate::reader::Reader::new(message, 0);
     let mut out = text("");
     let mut read = 0;
-    for (start, end, selector) in crate::argument::message(&mut r, c.source.level >= 2)? {
+    for (start, end, selector) in crate::argument::message(&mut r, c.source.may_select())? {
         let found = selector.find(&*c.server, c.source, &c.env.dim)?;
         if read < start {
             out = out.append(text(&message[read..start]));

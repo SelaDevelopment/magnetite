@@ -14,6 +14,7 @@ use magnetite_protocol::packets::play::{SetExperience, SetHeldSlot, SetPlayerInv
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 fn parse_item(bytes: &[u8]) -> magnetite_protocol::types::ItemStack {
     crate::plugin_events::parse_item(bytes)
@@ -394,6 +395,8 @@ const VISIBLE: char = '\u{1}';
 const USABLE: char = '\u{2}';
 /// Present when Java decided the vanilla commands of the player.
 const DECIDED: char = '\u{3}';
+/// Leads the rights of the player.
+const RIGHTS: char = '\u{5}';
 // The list comes later.
 const WAITING: char = '\u{4}';
 /// What Java answers when no plugin handled a completion.
@@ -487,8 +490,11 @@ impl Game {
     fn listed_tree(&self, id: i32, level: u8, raw: Vec<String>) -> Arc<Vec<u8>> {
         let mut labels = Vec::new();
         let mut marks = Vec::new();
+        let mut rights = 0;
         for l in raw {
-            if l.starts_with([VISIBLE, USABLE, DECIDED]) {
+            if let Some(told) = l.strip_prefix(RIGHTS) {
+                rights = told.parse().unwrap_or(0);
+            } else if l.starts_with([VISIBLE, USABLE, DECIDED]) {
                 marks.push(l);
             } else if !l.is_empty() && !l.contains(' ') {
                 labels.push(l);
@@ -502,6 +508,7 @@ impl Game {
             let mut all = labels.clone();
             all.extend(marks.iter().cloned());
             *p.labels.lock() = all;
+            p.rights.store(rights, Ordering::Relaxed);
         }
         let visible = root_set(&self.dispatcher, &marks, VISIBLE);
         let tree = self.dispatcher.player_tree(level, visible.as_ref());

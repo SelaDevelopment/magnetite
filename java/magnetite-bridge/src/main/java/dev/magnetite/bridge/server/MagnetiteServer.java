@@ -107,6 +107,7 @@ import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
@@ -269,6 +270,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             new YamlConfiguration();
     // The settings call of the host and its field that changes nothing.
     private static final int SETTINGS = 16;
+    private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final int NO_SETTING = -1;
 
     private volatile int reloadCount;
@@ -2374,6 +2376,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public boolean dispatchCommand(CommandSender sender, String commandLine) {
+        Preconditions.checkArgument(sender != null, "sender cannot be null");
+        Preconditions.checkArgument(commandLine != null, "commandLine cannot be null");
+        return runCommand(sender, SPACES.matcher(commandLine.strip()).replaceAll(" "));
+    }
+
+    /** Runs a line as it was typed. */
+    boolean runCommand(CommandSender sender, String commandLine) {
         if (!isPrimaryThread()) {
             throw new IllegalStateException("Command dispatched off the Server thread " + commandLine);
         }

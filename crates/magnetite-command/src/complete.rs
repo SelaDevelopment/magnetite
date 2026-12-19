@@ -503,7 +503,7 @@ pub fn complete(
         let env = Env {
             rules: Rules {
                 server: Some(&*server),
-                selectors: source.level >= 2,
+                selectors: source.may_select(),
             },
             tree,
             input: line,

@@ -41,6 +41,7 @@ mod entities;
 mod environment;
 mod explosion;
 mod feeding;
+mod fetch_profile;
 mod fireballs;
 mod fish_bucket;
 mod fishing;

@@ -8,7 +8,7 @@ use std::str::FromStr;
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseError {
     /// What is wrong.
-    pub message: Component,
+    pub message: Box<Component>,
     /// Byte offset of the problem or nothing for errors without a place.
     pub at: Option<usize>,
 }
@@ -20,7 +20,7 @@ impl ParseError {
     /// An error with a translated message.
     pub fn new(at: usize, key: &str, args: Vec<Component>) -> Self {
         Self {
-            message: tr(key, args),
+            message: Box::new(tr(key, args)),
             at: Some(at),
         }
     }
@@ -28,7 +28,7 @@ impl ParseError {
     /// An error without a place.
     pub fn plain(key: &str, args: Vec<Component>) -> Self {
         Self {
-            message: tr(key, args),
+            message: Box::new(tr(key, args)),
             at: None,
         }
     }
@@ -52,7 +52,7 @@ impl fmt::Display for ParseError {
 
 impl From<ParseError> for CommandError {
     fn from(e: ParseError) -> Self {
-        e.message.into()
+        (*e.message).into()
     }
 }
 
@@ -262,11 +262,7 @@ impl<'a> Reader<'a> {
                 '[' => open.push(']'),
                 '{' => open.push('}'),
                 '(' => open.push(')'),
-                ']' | '}' | ')' => {
-                    if open.pop() != Some(c) {
-                        return false;
-                    }
-                }
+                ']' | '}' | ')' if open.pop() != Some(c) => return false,
                 _ => {}
             }
             self.skip();

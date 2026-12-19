@@ -62,6 +62,7 @@ impl Game {
             GameOp::PlaceSnow { pos, by } => self.place_snow(pos, by),
             GameOp::JoinOwner(pet) => self.join_owner(pet),
             GameOp::OpenBook { player, hand } => self.open_book(player, hand),
+            GameOp::ShowProfile { player, avatar } => self.show_profile(player, avatar),
             GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
             GameOp::PearlLanded { pearl, owner, to } => self.pearl_landed(pearl, owner, to),
             GameOp::Stray {
