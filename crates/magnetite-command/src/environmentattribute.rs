@@ -10,7 +10,7 @@ const REGISTRY: &str = "minecraft:environment_attribute";
 /// Prints an environment attribute and each of its layers.
 pub fn environmentattribute(c: &mut Ctx) -> R {
     let raw = c.arg("attribute").unwrap_or("");
-    if !crate::complete::valid_identifier(raw) {
+    if !crate::reader::valid_identifier(raw) {
         return Err(tr("argument.id.invalid", vec![]).into());
     }
     let id = crate::state::normalize(raw);

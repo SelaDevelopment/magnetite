@@ -148,7 +148,8 @@ fn resolve(cx: &Cx, v: &Value, dir: &str) -> NumResult<Value> {
 }
 
 fn cond(cx: &Cx, v: &Value) -> bool {
-    crate::cond::eval_predicate(cx.server, cx.source, v, 0)
+    let at = cx.source;
+    cx.server.test_condition(v, at.player, at.pos)
 }
 
 // The entry of a weighted list picked by weight.

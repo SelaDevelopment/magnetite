@@ -1,8 +1,9 @@
 // Item predicate arguments with component tests.
 
 use crate::dispatch::CommandError;
-use crate::lang::text;
-use crate::util::{definition_field, failed};
+use crate::item_cmd::is_component;
+use crate::reader::{ReadResult, Reader, ident_char};
+use crate::util::definition_field;
 use magnetite_nbt::{Compound, Tag};
 use serde_json::Value;
 
@@ -31,7 +32,7 @@ pub struct ItemPred {
 }
 
 // Sub predicate kinds of the data component predicate registry.
-const SUB: [&str; 15] = [
+pub(crate) const SUB: [&str; 15] = [
     "attribute_modifiers",
     "bundle_contents",
     "container",
@@ -49,139 +50,176 @@ const SUB: [&str; 15] = [
     "written_book_content",
 ];
 
+/// What could stand at a place of an item predicate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Offer {
+    Items,
+    Tags,
+    Sign(&'static str),
+    Tests,
+    Components,
+}
+
+/// What could stand at the furthest place that was reached.
+#[derive(Debug, Default)]
+pub(crate) struct Offers {
+    /// Byte offset of the place.
+    pub at: usize,
+    /// What fits there.
+    pub list: Vec<Offer>,
+}
+
+impl Offers {
+    fn reach(&mut self, at: usize) {
+        if at > self.at {
+            self.at = at;
+            self.list.clear();
+        }
+    }
+
+    fn offer(&mut self, at: usize, what: &[Offer]) {
+        self.reach(at);
+        if at == self.at {
+            self.list.extend_from_slice(what);
+        }
+    }
+
+    // Takes a sign or notes that it could stand here.
+    fn sign(&mut self, r: &mut Reader, sign: &'static str) -> bool {
+        r.skip_ws();
+        let found = r.eat(sign.chars().next().unwrap_or_default());
+        if !found {
+            self.offer(r.pos, &[Offer::Sign(sign)]);
+        }
+        found
+    }
+}
+
 fn full(id: &str) -> String {
     crate::state::normalize(id)
 }
 
-fn is_component(id: &str) -> bool {
-    magnetite_data::registries::DATA_COMPONENT_TYPE
-        .id(id)
-        .is_some()
+// Reads one test with the value behind its sign.
+fn test(r: &mut Reader, offers: &mut Offers) -> ReadResult<Test> {
+    r.skip_ws();
+    offers.offer(r.pos, &[Offer::Tests, Offer::Components]);
+    let id = named(r)?;
+    let short = id.strip_prefix("minecraft:").unwrap_or(&id);
+    let counts = id == "minecraft:count";
+    let component = counts || is_component(&id);
+    let end = r.pos;
+    if (component || SUB.contains(&short)) && offers.sign(r, "~") {
+        r.skip_ws();
+        offers.reach(r.pos);
+        let v = definition_field(&id, &crate::snbt_grammar::read(r)?);
+        return Ok(if counts {
+            Test::Count(v)
+        } else if SUB.contains(&short) {
+            Test::Sub(short.to_owned(), v)
+        } else {
+            Test::Has(id)
+        });
+    }
+    if !component {
+        r.pos = end;
+        return Err(r.error_with("arguments.item.component.unknown", &id));
+    }
+    if !offers.sign(r, "=") {
+        r.pos = end;
+        return Ok(if counts {
+            Test::Count(Value::Null)
+        } else {
+            Test::Has(id)
+        });
+    }
+    r.skip_ws();
+    offers.reach(r.pos);
+    let v = crate::snbt_grammar::read(r)?;
+    Ok(if counts {
+        Test::Count(definition_field(&id, &v))
+    } else {
+        Test::Equals(id, v)
+    })
 }
 
-// Splits at a separator outside quotes and brackets.
-fn split(s: &str, sep: char) -> Vec<&str> {
-    let mut out = Vec::new();
-    let (mut depth, mut quote, mut start, mut esc) = (0i32, None::<char>, 0usize, false);
-    for (i, ch) in s.char_indices() {
-        if let Some(q) = quote {
-            if esc {
-                esc = false;
-            } else if ch == '\u{5c}' {
-                esc = true;
-            } else if ch == q {
-                quote = None;
-            }
-            continue;
+// Reads an id that can't be empty.
+fn named(r: &mut Reader) -> ReadResult<String> {
+    if !r.peek().is_some_and(ident_char) {
+        return Err(r.error("argument.id.invalid"));
+    }
+    r.identifier()
+}
+
+/// Reads an item predicate and leaves the cursor behind it.
+pub fn read(r: &mut Reader) -> ReadResult<ItemPred> {
+    read_steps(r, &mut Offers::default())
+}
+
+/// Reads an item predicate and notes what could stand where reading stopped.
+pub(crate) fn read_steps(r: &mut Reader, offers: &mut Offers) -> ReadResult<ItemPred> {
+    r.skip_ws();
+    let base = if r.eat('*') {
+        Base::Any
+    } else if r.eat('#') {
+        r.skip_ws();
+        offers.offer(r.pos, &[Offer::Tags]);
+        let tag = named(r)?;
+        if !crate::cond::tag_known("item", &tag) {
+            return Err(r.error_with("arguments.item.tag.unknown", &tag));
         }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            '[' | '{' | '(' => depth += 1,
-            ']' | '}' | ')' => depth -= 1,
-            c if c == sep && depth == 0 => {
-                out.push(&s[start..i]);
-                start = i + 1;
+        Base::Tag(tag)
+    } else {
+        let start = [Offer::Items, Offer::Sign("#"), Offer::Sign("*")];
+        offers.offer(r.pos, &start);
+        let id = named(r)?;
+        if magnetite_data::registries::ITEM.id(&id).is_none() {
+            return Err(r.error_with("argument.item.id.invalid", &id));
+        }
+        Base::Item(id)
+    };
+    let mut groups = Vec::new();
+    let end = r.pos;
+    if !offers.sign(r, "[") {
+        r.pos = end;
+        return Ok(ItemPred { base, groups });
+    }
+    r.skip_ws();
+    if r.peek() != Some(']') {
+        offers.offer(r.pos, &[Offer::Sign("]")]);
+        loop {
+            groups.push(alternatives(r, offers)?);
+            if !offers.sign(r, ",") {
+                break;
             }
-            _ => {}
         }
     }
-    out.push(&s[start..]);
-    out
+    if !offers.sign(r, "]") {
+        return Err(r.error_with("argument.literal.incorrect", "]"));
+    }
+    offers.reach(r.pos);
+    Ok(ItemPred { base, groups })
 }
 
-// The value after an equals or tilde sign.
-fn value(raw: &str, key: &str, id: &str) -> Result<Tag, CommandError> {
-    crate::snbt::parse(raw.trim())
-        .map_err(|e| crate::lang::tr(key, vec![text(id), text(&e)]).into())
-}
-
-fn test(raw: &str) -> Result<Test, CommandError> {
-    let raw = raw.trim();
-    let cut = raw.find(['=', '~']);
-    let (id, op, rest) = match cut {
-        Some(i) => (&raw[..i], &raw[i..=i], &raw[i + 1..]),
-        None => (raw, "", ""),
-    };
-    let id = full(id.trim());
-    match op {
-        "~" => {
-            let v = definition_field(
-                &id,
-                &value(rest, "arguments.item.predicate.malformed", &id)?,
-            );
-            if id == "minecraft:count" {
-                return Ok(Test::Count(v));
-            }
-            let short = id.strip_prefix("minecraft:").unwrap_or(&id);
-            if SUB.contains(&short) {
-                return Ok(Test::Sub(short.to_owned(), v));
-            }
-            if is_component(&id) {
-                return Ok(Test::Has(id));
-            }
-            Err(failed("arguments.item.predicate.unknown", text(&id)))
-        }
-        "=" => {
-            let v = value(rest, "arguments.item.component.malformed", &id)?;
-            if id == "minecraft:count" {
-                return Ok(Test::Count(definition_field(&id, &v)));
-            }
-            if !is_component(&id) {
-                return Err(failed("arguments.item.component.unknown", text(&id)));
-            }
-            Ok(Test::Equals(id, v))
-        }
-        _ => {
-            if id == "minecraft:count" {
-                return Ok(Test::Count(Value::Null));
-            }
-            if !is_component(&id) {
-                return Err(failed("arguments.item.component.unknown", text(&id)));
-            }
-            Ok(Test::Has(id))
+// Reads tests of which one has to hold.
+fn alternatives(r: &mut Reader, offers: &mut Offers) -> ReadResult<Vec<(bool, Test)>> {
+    let mut out = Vec::new();
+    loop {
+        let not = offers.sign(r, "!");
+        out.push((not, test(r, offers)?));
+        if !offers.sign(r, "|") {
+            return Ok(out);
         }
     }
 }
 
 /// Reads an item predicate argument.
 pub fn parse(raw: &str) -> Result<ItemPred, CommandError> {
-    let head_end = raw.find('[').unwrap_or(raw.len());
-    let head = &raw[..head_end];
-    let base = if head == "*" {
-        Base::Any
-    } else if let Some(tag) = head.strip_prefix('#') {
-        let tag = full(tag);
-        if !crate::cond::tag_known("item", &tag) {
-            return Err(failed("arguments.item.tag.unknown", text(&tag)));
-        }
-        Base::Tag(tag)
-    } else {
-        let id = full(head);
-        if magnetite_data::registries::ITEM.id(&id).is_none() {
-            return Err(failed("argument.item.id.invalid", text(&id)));
-        }
-        Base::Item(id)
-    };
-    let mut groups = Vec::new();
-    if let Some(inner) = raw[head_end..]
-        .strip_prefix('[')
-        .and_then(|r| r.strip_suffix(']'))
-        .filter(|r| !r.trim().is_empty())
-    {
-        for group in split(inner, ',') {
-            let mut alts = Vec::new();
-            for alt in split(group, '|') {
-                let alt = alt.trim();
-                let (neg, body) = match alt.strip_prefix('!') {
-                    Some(b) => (true, b),
-                    None => (false, alt),
-                };
-                alts.push((neg, test(body)?));
-            }
-            groups.push(alts);
-        }
+    let mut r = Reader::new(raw, 0);
+    let found = read(&mut r)?;
+    if r.can_read() {
+        return Err(r.error("command.expected.separator").into());
     }
-    Ok(ItemPred { base, groups })
+    Ok(found)
 }
 
 fn count(item: &Compound) -> i64 {

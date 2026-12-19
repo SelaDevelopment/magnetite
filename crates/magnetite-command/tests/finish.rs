@@ -482,9 +482,11 @@ fn position_filters_limit_selectors_to_the_source_world() {
     run(
         &mut m,
         &d,
-        "execute in minecraft:the_nether as @e[x=0,dx=50] run scoreboard players add #nether n 1",
+        "execute in minecraft:the_nether as @e[x=0,y=64,z=3,dx=50] run scoreboard players add #nether n 1",
     );
     assert_eq!(m.world.cmd.scoreboard.value("#nether", "n"), 1);
+    let low = "execute in minecraft:the_nether as @e[x=0,dx=50] run say hi";
+    assert_eq!(run(&mut m, &d, low), 0, "the box is one block high");
 }
 
 #[test]

@@ -228,34 +228,35 @@ fn list(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(players.len() as i32)
 }
 
-// Replaces selectors in a message with the names they match.
-fn expand(c: &Ctx, message: &str) -> String {
-    if c.source.level < 2 || !message.contains('@') {
-        return message.to_owned();
+// A message with the names its selectors match.
+fn expand(c: &Ctx, message: &str) -> Result<Component, CommandError> {
+    let mut r = crate::reader::Reader::new(message, 0);
+    let mut out = text("");
+    let mut read = 0;
+    for (start, end, selector) in crate::argument::message(&mut r, c.source.level >= 2)? {
+        let found = selector.find(&*c.server, c.source, &c.env.dim)?;
+        if read < start {
+            out = out.append(text(&message[read..start]));
+        }
+        for (i, t) in found.iter().enumerate() {
+            if i > 0 {
+                out = out.append(text(", ").color(NamedColor::Gray));
+            }
+            out = out.append(text(&t.name));
+        }
+        read = end;
     }
-    message
-        .split(' ')
-        .map(|w| {
-            if !w.starts_with('@') {
-                return w.to_owned();
-            }
-            let Ok(sel) = crate::selector::Selector::parse(w) else {
-                return w.to_owned();
-            };
-            let all = crate::dispatch::candidates(&*c.server, &sel, false, &c.env.dim);
-            let names: Vec<String> = sel
-                .resolve(c.source, &all, 7)
-                .into_iter()
-                .map(|t| t.name)
-                .collect();
-            if names.is_empty() {
-                w.to_owned()
-            } else {
-                names.join(", ")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    Ok(match read {
+        0 => text(message),
+        _ if read < message.len() => out.append(text(&message[read..])),
+        _ => out,
+    })
+}
+
+// The reason argument as plain text.
+fn reason(c: &Ctx) -> Result<Option<String>, CommandError> {
+    let given = c.arg("reason").map(|r| expand(c, r)).transpose()?;
+    Ok(given.map(|r| render(&r)))
 }
 
 fn broadcast(c: &mut Ctx, msg: Component) {
@@ -266,20 +267,20 @@ fn broadcast(c: &mut Ctx, msg: Component) {
 }
 
 /// The message of a chat command after plugins decorated it.
-pub(crate) fn said(c: &Ctx, arg: &str) -> Component {
-    let message = text(expand(c, c.arg(arg).unwrap_or("")));
-    crate::events::decorated(c.source.player, message)
+pub(crate) fn said(c: &Ctx, arg: &str) -> Result<Component, CommandError> {
+    let message = expand(c, c.arg(arg).unwrap_or(""))?;
+    Ok(crate::events::decorated(c.source.player, message))
 }
 
 fn me(c: &mut Ctx) -> Result<i32, CommandError> {
-    let action = said(c, "action");
+    let action = said(c, "action")?;
     let msg = tr("chat.type.emote", vec![text(&c.source.name), action]);
     broadcast(c, msg);
     Ok(1)
 }
 
 fn say(c: &mut Ctx) -> Result<i32, CommandError> {
-    let message = said(c, "message");
+    let message = said(c, "message")?;
     let msg = tr(
         "chat.type.announcement",
         vec![text(&c.source.name), message],
@@ -290,7 +291,7 @@ fn say(c: &mut Ctx) -> Result<i32, CommandError> {
 
 fn msg(c: &mut Ctx) -> Result<i32, CommandError> {
     let targets = c.targets("targets", true, false)?;
-    let message = said(c, "message");
+    let message = said(c, "message")?;
     for t in &targets {
         let incoming = tr(
             "commands.message.display.incoming",
@@ -313,7 +314,7 @@ fn msg(c: &mut Ctx) -> Result<i32, CommandError> {
 fn kick(c: &mut Ctx) -> Result<i32, CommandError> {
     let targets = c.targets("targets", true, false)?;
     let reason = match c.arg("reason") {
-        Some(r) => text(expand(c, r)),
+        Some(r) => expand(c, r)?,
         None => tr("multiplayer.disconnect.kicked", vec![]),
     };
     for t in &targets {
@@ -365,7 +366,7 @@ fn op(c: &mut Ctx, add: bool) -> Result<i32, CommandError> {
 
 fn ban(c: &mut Ctx) -> Result<i32, CommandError> {
     let profiles = c.profiles("targets")?;
-    let reason = c.arg("reason").map(|r| expand(c, r));
+    let reason = reason(c)?;
     let mut n = 0;
     for p in profiles {
         let entry = Ban {
@@ -415,9 +416,7 @@ fn ban_ip(c: &mut Ctx) -> Result<i32, CommandError> {
             None => return Err(tr("commands.banip.invalid", vec![]).into()),
         }
     };
-    let reason = c
-        .arg("reason")
-        .map_or_else(|| "Banned by an operator.".into(), |r| expand(c, r));
+    let reason = reason(c)?.unwrap_or_else(|| "Banned by an operator.".into());
     let entry = Ban {
         profile: None,
         ip: Some(ip.clone()),
@@ -1145,47 +1144,13 @@ fn spawnpoint(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(targets.len() as i32)
 }
 
-// Parses a block state such as stone or oak_log with axis set to y.
-fn block_state(raw: &str) -> Result<u32, CommandError> {
-    let (id, props) = match raw.split_once('[') {
-        Some((id, rest)) => (id, rest.trim_end_matches(']')),
-        None => (raw, ""),
-    };
-    let name = id.strip_prefix("minecraft:").unwrap_or(id);
-    let block = magnetite_data::blocks::by_name(name)
-        .ok_or_else(|| tr("argument.block.id.invalid", vec![text(id)]))?;
-    let mut pairs = Vec::new();
-    for kv in props.split(',').filter(|s| !s.trim().is_empty()) {
-        let (k, v) = kv
-            .split_once('=')
-            .ok_or_else(|| tr("argument.block.property.unclosed", vec![]))?;
-        let (k, v) = (k.trim(), v.trim());
-        if !block.properties.iter().any(|(n, _)| *n == k) {
-            return Err(tr("argument.block.property.unknown", vec![text(id), text(k)]).into());
-        }
-        pairs.push((k, v));
-    }
-    let state = block.state_with(&pairs).ok_or_else(|| {
-        tr(
-            "argument.block.property.invalid",
-            vec![text(id), text(props), text("")],
-        )
-    })?;
-    Ok(state)
-}
-
 /// A block argument with its state and the block entity data after it.
 pub(crate) fn block_input(
     raw: &str,
 ) -> Result<(u32, Option<magnetite_nbt::Compound>), CommandError> {
-    match raw.find('{') {
-        Some(i) => {
-            let tag = crate::snbt::parse_compound(&raw[i..])
-                .map_err(|e| tr("argument.nbt.invalid", vec![text(e)]))?;
-            Ok((block_state(&raw[..i])?, Some(tag)))
-        }
-        None => Ok((block_state(raw)?, None)),
-    }
+    let block = crate::argument::block(&mut crate::reader::Reader::new(raw, 0), false)?;
+    let state = block.state().unwrap_or_default();
+    Ok((state, block.nbt))
 }
 
 /// Loads block entity data into the block entity at a position.

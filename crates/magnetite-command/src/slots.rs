@@ -31,8 +31,7 @@ pub fn parse(server: &dyn Server, raw: &str) -> Result<SlotArg, CommandError> {
     }
     // Anything that reads as an identifier is a registry id.
     if raw.starts_with(['{', '[', '"', '\'']) {
-        let tag = crate::snbt::parse(raw)
-            .map_err(|e| failed("argument.resource_or_id.failed_to_parse", text(&e)))?;
+        let tag = crate::snbt::parse(raw)?;
         let source = SlotSource::parse(&crate::util::definition_json(&tag))
             .map_err(|e| failed("argument.resource_or_id.failed_to_parse", text(&e)))?;
         return Ok(SlotArg { source, name: None });

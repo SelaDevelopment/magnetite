@@ -223,6 +223,7 @@ impl Parsed {
                 end: self.walk.end,
                 consumed: true,
                 executable: true,
+                errors: Vec::new(),
             },
             level: self.level,
         })
@@ -844,15 +845,7 @@ impl<'a> Runner<'a> {
 
     /// Resolves entities for a selector text.
     pub fn select(&mut self, s: &ExecSource, t: &str) -> Result<Vec<Target>, CommandError> {
-        let sel = Selector::parse(t)?;
-        if t.starts_with('@') && s.src.level < 2 {
-            return Err(err("argument.entity.selector.not_allowed"));
-        }
-        let all = crate::dispatch::candidates(&*self.server, &sel, false, &s.env.dim);
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_nanos() as u64);
-        Ok(sel.resolve_with(&s.src, &all, seed, &*self.server))
+        Selector::parse(t)?.find(&*self.server, &s.src, &s.env.dim)
     }
 
     fn origin(&self, s: &ExecSource) -> [f64; 3] {
@@ -1204,12 +1197,8 @@ impl<'a> Runner<'a> {
             "predicate" => {
                 let name = p.text(i + 2);
                 let v = self.load_predicate(name)?;
-                Ok(Outcome::Bool(cond::eval_predicate(
-                    &*self.server,
-                    &s.src,
-                    &v,
-                    0,
-                )))
+                let holds = self.server.test_condition(&v, s.src.player, s.src.pos);
+                Ok(Outcome::Bool(holds))
             }
             "stopwatch" => {
                 let id = crate::state::normalize(p.text(i + 2));
@@ -1292,14 +1281,10 @@ impl<'a> Runner<'a> {
         if name.starts_with('{') || name.starts_with('[') {
             return crate::snbt::parse(name)
                 .map(|t| crate::util::definition_json(&t))
-                .map_err(|e| tr("argument.resource_or_id.failed_to_parse", vec![text(&e)]).into());
+                .map_err(CommandError::from);
         }
         let id = crate::state::normalize(name);
-        if let Some(v) = self.server.cmd().library.json("predicate", &id) {
-            return Ok(v.clone());
-        }
-        let path = id.strip_prefix("minecraft:").unwrap_or(&id);
-        magnetite_data::files::data_json(&format!("predicate/{path}.json"))
+        cond::predicate(self.server.cmd(), &id)
             .ok_or_else(|| tr("argument.predicate.unknown", vec![text(&id)]).into())
     }
 

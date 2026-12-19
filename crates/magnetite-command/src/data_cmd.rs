@@ -38,7 +38,7 @@ fn numeric(t: &Tag) -> Option<f64> {
 }
 
 fn parse_nbt_value(s: &str) -> Result<Tag, CommandError> {
-    snbt::parse(s).map_err(|e| tr("argument.nbt.invalid", vec![text(e)]).into())
+    Ok(snbt::parse(s)?)
 }
 
 pub fn data(c: &mut Ctx) -> R {
@@ -46,8 +46,7 @@ pub fn data(c: &mut Ctx) -> R {
     match lits.get(1).copied().unwrap_or("") {
         "merge" => {
             let t = target(c, 2)?;
-            let nbt = snbt::parse_compound(c.at(4))
-                .map_err(|e| CommandError::from(tr("argument.nbt.invalid", vec![text(e)])))?;
+            let nbt = snbt::parse_compound(c.at(4))?;
             let old = t.get(&*c.server)?;
             if snbt::too_deep(&Tag::Compound(nbt.clone()), 0) {
                 return Err(err("arguments.nbtpath.too_deep"));

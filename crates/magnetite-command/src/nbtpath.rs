@@ -1,5 +1,6 @@
 use crate::dispatch::CommandError;
 use crate::lang::{text, tr};
+use crate::reader::{ReadResult, Reader};
 use crate::snbt;
 use magnetite_nbt::{Compound, Tag};
 
@@ -30,121 +31,31 @@ fn name_char(c: char) -> bool {
     !matches!(c, ' ' | '"' | '\'' | '[' | ']' | '.' | '{' | '}')
 }
 
-// Reads a balanced brace block starting at the cursor.
-fn brace_block(s: &str, from: usize) -> Option<usize> {
-    let mut depth = 0i32;
-    let mut quote: Option<char> = None;
-    let mut esc = false;
-    for (i, c) in s[from..].char_indices() {
-        if let Some(q) = quote {
-            if esc {
-                esc = false;
-            } else if c == '\\' {
-                esc = true;
-            } else if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' => quote = Some(c),
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(from + i + 1);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 impl NbtPath {
     /// Parses a path argument text.
     pub fn parse(s: &str) -> Result<NbtPath, CommandError> {
+        let mut r = Reader::new(s, 0);
+        let found = Self::read(&mut r)?;
+        if r.can_read() {
+            return Err(r.error("command.expected.separator").into());
+        }
+        Ok(found)
+    }
+
+    /// Reads a path up to the next space.
+    pub fn read(r: &mut Reader) -> ReadResult<NbtPath> {
+        let start = r.pos;
         let mut nodes = Vec::new();
         let mut ends = Vec::new();
-        let mut i = 0;
-        let mut first = true;
-        let pattern = |i: &mut usize| -> Result<Tag, CommandError> {
-            let end = brace_block(s, *i).ok_or_else(|| err("arguments.nbtpath.node.invalid"))?;
-            let t = snbt::parse(&s[*i..end]).map_err(|_| err("arguments.nbtpath.node.invalid"))?;
-            *i = end;
-            Ok(t)
-        };
-        while i < s.len() && !s[i..].starts_with(' ') {
-            let c = s[i..].chars().next().unwrap_or(' ');
-            let node = match c {
-                '"' | '\'' => {
-                    let mut r = crate::reader::Reader::new(s, i);
-                    let name = r
-                        .string()
-                        .ok_or_else(|| err("arguments.nbtpath.node.invalid"))?;
-                    i = r.pos;
-                    object_node(s, &mut i, name, &pattern)?
-                }
-                '[' => {
-                    i += 1;
-                    match s[i..].chars().next() {
-                        Some('{') => {
-                            let p = pattern(&mut i)?;
-                            if !s[i..].starts_with(']') {
-                                return Err(err("arguments.nbtpath.node.invalid"));
-                            }
-                            i += 1;
-                            Node::MatchElement(p)
-                        }
-                        Some(']') => {
-                            i += 1;
-                            Node::All
-                        }
-                        _ => {
-                            let end = s[i..].find(']').map_or(s.len(), |e| i + e);
-                            let n: i32 = s[i..end]
-                                .parse()
-                                .map_err(|_| err("arguments.nbtpath.node.invalid"))?;
-                            i = (end + 1).min(s.len());
-                            Node::Index(n)
-                        }
-                    }
-                }
-                '{' => {
-                    if !first {
-                        return Err(err("arguments.nbtpath.node.invalid"));
-                    }
-                    Node::Root(pattern(&mut i)?)
-                }
-                _ => {
-                    let start = i;
-                    while s[i..].chars().next().is_some_and(name_char) {
-                        i += s[i..].chars().next().map_or(1, char::len_utf8);
-                    }
-                    if start == i {
-                        return Err(err("arguments.nbtpath.node.invalid"));
-                    }
-                    {
-                        let name = s[start..i].to_owned();
-                        object_node(s, &mut i, name, &pattern)?
-                    }
-                }
-            };
-            nodes.push(node);
-            ends.push(i);
-            first = false;
-            if i < s.len() {
-                let n = s[i..].chars().next().unwrap_or(' ');
-                if n != ' ' && n != '[' && n != '{' {
-                    if n != '.' {
-                        return Err(err("arguments.nbtpath.node.invalid"));
-                    }
-                    i += 1;
-                }
+        while let Some(c) = r.peek().filter(|&c| c != ' ') {
+            nodes.push(read_node(r, c, nodes.is_empty())?);
+            ends.push(r.pos - start);
+            if !matches!(r.peek(), None | Some(' ' | '[' | '{')) {
+                r.expect('.')?;
             }
         }
         Ok(NbtPath {
-            original: s[..i].to_owned(),
+            original: r.s[start..r.pos].to_owned(),
             nodes,
             ends,
         })
@@ -318,21 +229,40 @@ impl NbtPath {
     }
 }
 
-fn object_node(
-    s: &str,
-    i: &mut usize,
-    name: String,
-    pattern: &dyn Fn(&mut usize) -> Result<Tag, CommandError>,
-) -> Result<Node, CommandError> {
+fn read_node(r: &mut Reader, next: char, first: bool) -> ReadResult<Node> {
+    let pattern = |r: &mut Reader| snbt::read_compound(r).map(Tag::Compound);
+    let name = match next {
+        '"' | '\'' => r.string()?,
+        '[' => {
+            r.skip();
+            return Ok(match r.peek() {
+                Some('{') => {
+                    let wanted = pattern(r)?;
+                    r.expect(']')?;
+                    Node::MatchElement(wanted)
+                }
+                Some(']') => {
+                    r.skip();
+                    Node::All
+                }
+                _ => {
+                    let index = r.number("int")?;
+                    r.expect(']')?;
+                    Node::Index(index)
+                }
+            });
+        }
+        '{' if first => return pattern(r).map(Node::Root),
+        '{' => String::new(),
+        _ => r.read_while(name_char).to_owned(),
+    };
     if name.is_empty() {
-        return Err(err("arguments.nbtpath.node.invalid"));
+        return Err(r.error("arguments.nbtpath.node.invalid"));
     }
-    if s[*i..].starts_with('{') {
-        let p = pattern(i)?;
-        Ok(Node::MatchChild(name, p))
-    } else {
-        Ok(Node::Child(name))
+    if r.peek() == Some('{') {
+        return Ok(Node::MatchChild(name, pattern(r)?));
     }
+    Ok(Node::Child(name))
 }
 
 // The tag created for a missing parent of this node.

@@ -207,15 +207,9 @@ fn compile(cmd: &str) -> Result<Walk, String> {
     let level = FUNCTION_LEVEL.load(std::sync::atomic::Ordering::Relaxed);
     let tree = crate::dispatch::level_tree(level);
     let w = walk(tree, cmd);
-    if w.consumed && w.executable {
-        Ok(w)
-    } else if w.steps.is_empty() || w.consumed {
-        Err("Unknown or incomplete command".into())
-    } else {
-        Err(format!(
-            "Incorrect argument for command at position {}",
-            w.end
-        ))
+    match w.error() {
+        None => Ok(w),
+        Some(e) => Err(e.line(cmd)),
     }
 }
 
