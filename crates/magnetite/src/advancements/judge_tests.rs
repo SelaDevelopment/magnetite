@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::game::test_server::TestServer;
+use magnetite_entity::loot::LootEntity;
 use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -177,7 +178,10 @@ fn value(rng: &mut Rng, kind: usize, words: &[String], y: f64) -> Arg {
         1 => Arg::Item(item(rng, words)),
         2 => Arg::Items((0..rng.next(6)).map(|_| item(rng, words)).collect()),
         3 => Arg::Entity(EntF {
-            kind: rng.pick(words).clone(),
+            seen: LootEntity {
+                kind: rng.pick(words).clone(),
+                ..Default::default()
+            },
             pos: pos(rng),
             ..Default::default()
         }),

@@ -1,16 +1,17 @@
 // The loot context of a plugin as a roll environment.
 
+use crate::advancements::{EntF, entity_from};
 use crate::game::Game;
 use magnetite_block::items::blockentity;
 use magnetite_entity::item_fn::json_to_nbt;
 use magnetite_entity::loot::{LootEntity, LootEnv, LootSlots, block_matches, item_predicate};
 use magnetite_entity::slot_source::{SlotOwner, SlotStore};
-use magnetite_entity::{item_from_nbt, item_to_nbt};
+use magnetite_entity::{item_from_nbt, item_sub, item_to_nbt};
 use magnetite_jvm::wire::WireReader;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// An entity of a plugin context.
 #[derive(Debug, Clone, Default)]
@@ -252,37 +253,14 @@ impl PluginEnv<'_> {
 
     // An entity predicate.
     fn entity_matches(&self, e: &LootEntity, p: &Value) -> bool {
-        let Some(parts) = p.as_object() else {
-            return true;
-        };
-        let (live, own): (serde_json::Map<_, _>, serde_json::Map<_, _>) =
-            parts.clone().into_iter().partition(|(k, _)| {
-                matches!(
-                    short(k),
-                    "location" | "distance" | "stepping_on" | "effects" | "passenger"
-                )
-            });
-        if !e.matches(&Value::Object(own)) {
-            return false;
+        let live = self.game.and_then(|g| Some((g, g.ent(e.id)?)));
+        match live {
+            Some((g, who)) => {
+                let who = EntF::rolled(who, e);
+                entity_from(g, self.dim, p, &who, self.facts.origin)
+            }
+            None => e.matches(p),
         }
-        if live.is_empty() {
-            return true;
-        }
-        let Some((g, who)) = self.game.and_then(|g| Some((g, g.ent(e.id)?))) else {
-            return false;
-        };
-        let measured = live.keys().any(|k| short(k) == "distance");
-        let from = self.facts.origin;
-        if measured && from.is_none() {
-            return false;
-        }
-        crate::advancements::entity_from(
-            g,
-            self.dim,
-            &Value::Object(live),
-            who,
-            from.unwrap_or_default(),
-        )
     }
 
     // The block condition on the state and the block entity.
@@ -290,34 +268,16 @@ impl PluginEnv<'_> {
         let Some(state) = self.facts.state else {
             return false;
         };
-        let mut p = c.clone();
-        let nbt = p.as_object_mut().and_then(|o| o.remove("nbt"));
-        let components = p.as_object_mut().and_then(|o| o.remove("components"));
-        if !block_matches(&p, state) {
+        let Some(parts) = c.as_object() else {
             return false;
-        }
+        };
+        let (data, block): (Map<_, _>, Map<_, _>) = parts
+            .clone()
+            .into_iter()
+            .partition(|(k, _)| matches!(k.as_str(), "nbt" | "components" | "predicates"));
         let be = self.facts.block_entity.as_ref();
-        if let Some(want) = nbt {
-            let want = want
-                .as_str()
-                .and_then(|s| magnetite_command::snbt::parse(s).ok());
-            let have = be.map(|(b, at)| Tag::Compound(full_data(b, *at)));
-            let same = want.is_some_and(|w| {
-                have.is_some() && magnetite_entity::item_sub::nbt_matches(&w, have.as_ref())
-            });
-            if !same {
-                return false;
-            }
-        }
-        components
-            .and_then(|c| c.as_object().cloned())
-            .is_none_or(|want| {
-                be.is_some_and(|(b, _)| {
-                    let held = blockentity::components(b);
-                    want.iter()
-                        .all(|(k, v)| blockentity::component(&held, k) == Some(&json_to_nbt(v)))
-                })
-            })
+        block_matches(&Value::Object(block), state)
+            && holds_data(&Value::Object(data), be.map(|(b, at)| (b, *at)))
     }
 
     // Scores of an entity inside the wanted ranges.
@@ -429,17 +389,8 @@ impl PluginEnv<'_> {
 
     // Components an entity gives.
     fn entity_components(&self, target: &str, e: &LootEntity) -> Compound {
-        let mut out = Compound::new();
-        if let Some(nbt) = self.entity_nbt(target) {
-            if let Some(t) = nbt.get("CustomName") {
-                out.insert("minecraft:custom_name".into(), t.clone());
-            }
-            if let Some(Tag::Compound(d)) = nbt.get("data")
-                && !d.is_empty()
-            {
-                out.insert("minecraft:custom_data".into(), Tag::Compound(d.clone()));
-            }
-        }
+        let nbt = self.entity_nbt(target);
+        let mut out = nbt.map_or_else(Compound::new, |n| common_components(&n));
         for (id, value) in &e.components {
             out.insert(id.clone(), Tag::String(value.clone()));
         }
@@ -499,6 +450,48 @@ impl PluginEnv<'_> {
             }
         });
     }
+}
+
+/// Whether a block entity has some saved data and components.
+pub(crate) fn holds_data(want: &Value, be: Option<(&BlockEntity, [i32; 3])>) -> bool {
+    let nbt = want.get("nbt").is_none_or(|w| {
+        let w = match w {
+            Value::String(s) => magnetite_command::snbt::parse(s).ok(),
+            w => Some(json_to_nbt(w)),
+        };
+        let have = be.map(|(b, at)| Tag::Compound(full_data(b, at)));
+        w.is_some_and(|w| have.is_some() && item_sub::nbt_matches(&w, have.as_ref()))
+    });
+    let parts = ["components", "predicates"].map(|k| want.get(k).and_then(Value::as_object));
+    let [exact, partial] = parts;
+    if !nbt || exact.is_none() && partial.is_none() {
+        return nbt;
+    }
+    let Some((b, _)) = be else {
+        return false;
+    };
+    let held = Tag::Compound(blockentity::components(b));
+    let held = Compound::from_iter([("components".to_owned(), held)]);
+    let all = |list: Option<&Map<String, Value>>, f: &dyn Fn(&str, &Value) -> bool| {
+        list.into_iter().flatten().all(|(k, v)| f(short(k), v))
+    };
+    all(exact, &|k, v| {
+        item_sub::component_is(&held, k, &json_to_nbt(v))
+    }) && all(partial, &|k, v| item_sub::test(k, v, &held))
+}
+
+/// Components every entity has from its saved data.
+pub(crate) fn common_components(nbt: &Compound) -> Compound {
+    let mut out = Compound::new();
+    if let Some(t) = nbt.get("CustomName") {
+        out.insert("minecraft:custom_name".into(), t.clone());
+    }
+    if let Some(Tag::Compound(d)) = nbt.get("data")
+        && !d.is_empty()
+    {
+        out.insert("minecraft:custom_data".into(), Tag::Compound(d.clone()));
+    }
+    out
 }
 
 // Sets or removes a component.

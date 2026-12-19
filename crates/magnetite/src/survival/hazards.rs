@@ -2,6 +2,7 @@
 
 use super::damage::{hurt_simple, mode_of};
 use super::{effects, food, is_dead, set_flag_bit, state};
+use crate::advancements::{Arg, LocF};
 use crate::deeds::Tired;
 use crate::dimension::{PortalKind, portal_kind};
 use crate::game::GameEntity;
@@ -73,6 +74,8 @@ fn safe_fall(e: &mut GameEntity) -> f64 {
     state(e).map_or(3.0, |s| s.attrs.value("safe_fall_distance"))
 }
 
+const HONEY: &str = "minecraft:honey_block";
+
 /// A player slides down the side of a honey block. True when it does.
 pub(crate) fn slide(e: &mut GameEntity, at: [i32; 3], second: bool, fx: &mut Vec<Effect>) -> bool {
     let fell = state(e).map_or(0.0, |st| st.fell);
@@ -81,10 +84,15 @@ pub(crate) fn slide(e: &mut GameEntity, at: [i32; 3], second: bool, fx: &mut Vec
     }
     if second && crate::advancements::listens(e, "minecraft:slide_down_block") {
         crate::advancements::fire(e, "minecraft:slide_down_block", || {
-            vec![(
-                "block",
-                crate::advancements::Arg::Str("minecraft:honey_block".into()),
-            )]
+            let place = LocF {
+                pos: at,
+                state: magnetite_block::state::default_of(HONEY),
+                tool: None,
+            };
+            vec![
+                ("blocks", Arg::Str(HONEY.into())),
+                ("state", Arg::Loc(place)),
+            ]
         });
     }
     e.fall_distance = 0.0;

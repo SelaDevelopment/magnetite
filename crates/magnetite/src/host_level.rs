@@ -8,6 +8,7 @@ use crate::world_tick::TICKING_BLOCK_ENTITIES;
 use magnetite_block::{Dir, Level, Pos};
 use magnetite_command::WeatherData;
 use magnetite_command::clock::{CLOCKS, Clock, Clocks};
+use magnetite_entity::mob::horse_trap;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::ChunkPos;
@@ -480,10 +481,10 @@ impl GameHost {
         )
         .ok_or(-1)?;
         if visual {
-            bolt.nbt_rest.get_or_insert_with(Default::default).insert(
-                magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY.into(),
-                Tag::from(true),
-            );
+            let keys = bolt.nbt_rest.get_or_insert_with(Default::default);
+            for key in [horse_trap::VISUAL_ONLY_KEY, horse_trap::EFFECT_ONLY_KEY] {
+                keys.insert(key.into(), Tag::from(true));
+            }
         }
         let mut e: crate::game::GameEntity = magnetite_entity::spawned(bolt);
         e.dim = dim;

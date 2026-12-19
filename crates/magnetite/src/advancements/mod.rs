@@ -1,5 +1,6 @@
 // Advancements, triggers at gameplay hooks, progress files, rewards and client updates.
 
+mod checks;
 mod facts;
 #[cfg(test)]
 mod flush_tests;
@@ -7,9 +8,8 @@ mod hooks;
 mod index;
 #[cfg(test)]
 mod judge_tests;
+mod looking;
 mod pred;
-#[cfg(test)]
-mod pred_oracle;
 
 pub(crate) use facts::{Arg, DmgF, EntF, Event, ItemF, LocF};
 pub(crate) use pred::{entity_from, location_at};
@@ -517,12 +517,6 @@ pub(crate) fn structure_in(
     })
 }
 
-// Whether a structure id predicate holds at a block position.
-#[cfg(test)]
-pub(crate) fn structure_at(game: &Game, want: &serde_json::Value, pos: [i32; 3]) -> bool {
-    structure_in(&referenced_starts(game, game.dims.active, pos), want, pos)
-}
-
 /// Criteria conditions of one registry.
 struct Compiled {
     ver: u64,
@@ -550,7 +544,7 @@ fn compiled(reg: &Arc<Registry>) -> Arc<Compiled> {
                 .map(|(a_id, crit)| {
                     let a = reg.map.get(a_id)?;
                     let c = a.criteria.iter().find(|c| &c.name == crit)?;
-                    Some(pred::TriggerP::of(&c.conditions))
+                    Some(pred::TriggerP::of(trigger, &c.conditions))
                 })
                 .collect();
             (trigger.clone(), index::Table::new(preds))
@@ -916,8 +910,8 @@ impl Game {
                     *a = Arg::Ents(ids.iter().filter_map(|i| ent(*i)).collect());
                 }
                 Arg::Dmg(d) => {
-                    d.source_f = d.source.and_then(ent);
-                    d.direct_f = d.direct.and_then(ent);
+                    d.source_f = d.source_f.take().or_else(|| d.source.and_then(ent));
+                    d.direct_f = d.direct_f.take().or_else(|| d.direct.and_then(ent));
                 }
                 _ => {}
             }
@@ -931,14 +925,20 @@ impl Game {
         trigger: &'static str,
         args: Vec<(&'static str, magnetite_entity::TArg)>,
     ) {
-        let Some(e) = self.entities.get_mut(player) else {
-            return;
-        };
-        if !listens(e, trigger) {
+        if !self
+            .entities
+            .get(player)
+            .is_some_and(|e| listens(e, trigger))
+        {
             return;
         }
         let args = args.into_iter().map(|(k, a)| (k, Arg::from_t(a))).collect();
-        push(e, Event { trigger, args });
+        let mut event = Event { trigger, args };
+        // Entities are seen as they are now.
+        self.adv_resolve(&mut event);
+        if let Some(e) = self.entities.get_mut(player) {
+            push(e, event);
+        }
     }
 
     // The criteria the events earn in award order.

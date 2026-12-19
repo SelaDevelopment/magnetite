@@ -1017,12 +1017,7 @@ impl Game {
         };
         let parent_f = crate::advancements::EntF::of(ea);
         let partner_f = crate::advancements::EntF::of(eb);
-        let child_f = child.as_ref().map(|c| crate::advancements::EntF {
-            kind: c.kind.name.to_owned(),
-            pos: c.pos.to_array(),
-            baby: true,
-            ..Default::default()
-        });
+        let child_f = child.as_ref().map(crate::advancements::EntF::unborn);
         let reason = SpawnReason::Breeding;
         let child = child.and_then(|c| crate::plugin_events::spawn(c, reason, Some(ea.dim)));
         for id in [a, b] {

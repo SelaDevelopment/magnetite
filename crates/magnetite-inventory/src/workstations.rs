@@ -78,6 +78,14 @@ pub fn stonecutter_take(m: &mut Menu, taken: &ItemStack) {
     if !taken.is_empty() {
         m.events.push(Event::Made(taken.clone()));
     }
+    let picked = usize::try_from(m.x.selected).ok();
+    let used = picked
+        .and_then(|i| m.x.options.get(i))
+        .and_then(|&i| recipes().all.get(i));
+    if let Some(r) = used {
+        let items = vec![m.own[0].clone()];
+        m.events.push(Event::Crafted(r.id.clone(), items));
+    }
     take_one(m, 0);
     m.events.push(Event::Sound(
         "minecraft:ui.stonecutter.take_result",
@@ -146,6 +154,10 @@ fn trim_result(base: &ItemStack, material: &ItemStack, pattern: &str, copy: bool
 pub fn smithing_take(m: &mut Menu, taken: &ItemStack) {
     if !taken.is_empty() {
         m.events.push(Event::Made(taken.clone()));
+    }
+    let (t, b, a) = smith_inputs(m);
+    if let Some(r) = recipes().smith(&t, &b, &a) {
+        m.events.push(Event::Crafted(r.id.clone(), vec![t, b, a]));
     }
     for i in 0..3 {
         take_one(m, i);

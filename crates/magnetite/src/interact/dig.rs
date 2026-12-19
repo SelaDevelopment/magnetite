@@ -553,14 +553,15 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
                 Some(magnetite_nbt::Tag::List(l)) if keeps => l.len(),
                 _ => 0,
             };
-            let at = player::center(pos);
             level.trigger(
-                m.id,
-                at,
-                0.0,
+                magnetite_block::Audience::Player(m.id),
                 "minecraft:bee_nest_destroyed",
                 vec![
-                    ("block", magnetite_entity::TArg::Str(name(state).to_owned())),
+                    (
+                        "blocks",
+                        magnetite_entity::TArg::Str(name(state).to_owned()),
+                    ),
+                    ("state", magnetite_entity::TArg::Loc(pos, state)),
                     ("item", magnetite_entity::TArg::Item(held.clone())),
                     ("num_bees_inside", magnetite_entity::TArg::Num(bees as f64)),
                 ],

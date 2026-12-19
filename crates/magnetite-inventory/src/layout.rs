@@ -399,7 +399,7 @@ fn craft_take(m: &mut Menu, _i: usize, taken: &ItemStack) {
         }
         m.put_quiet(s, cur);
     }
-    m.events.push(Event::Crafted(id));
+    m.events.push(Event::Crafted(id, cells));
     m.events.push(Event::Made(taken.clone()));
     m.slots_changed();
 }

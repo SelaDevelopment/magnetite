@@ -242,7 +242,7 @@ pub(crate) fn flying(e: &GameEntity) -> bool {
     flag_on(e, crate::host::flag::FLYING)
 }
 
-fn mode_name(m: GameMode) -> &'static str {
+pub(crate) fn mode_name(m: GameMode) -> &'static str {
     match m {
         GameMode::Survival => "survival",
         GameMode::Creative => "creative",

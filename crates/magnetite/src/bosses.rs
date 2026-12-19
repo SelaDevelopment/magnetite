@@ -91,8 +91,13 @@ impl Game {
             GameOp::Graze { pos } => self.graze(pos),
             GameOp::Channel { pos, owner } => self.channel(pos, owner),
             GameOp::LightningEnd { bolt, pos } => self.lightning_end(bolt, pos),
-            GameOp::LightningFire { bolt, pos, first } => {
-                self.lightning_fire(bolt, pos.to_array(), first);
+            GameOp::LightningFire {
+                bolt,
+                pos,
+                first,
+                lights,
+            } => {
+                self.lightning_fire(bolt, pos.to_array(), first, lights);
             }
             GameOp::EyeOfEnder { player, hand } => self.eye_request(player, hand),
             GameOp::CureZombieVillager { zombie } => self.cure_zombie_villager(zombie),
