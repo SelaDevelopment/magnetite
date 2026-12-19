@@ -211,11 +211,11 @@ pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(),
     let id = r.int().ok_or(-1)?;
     let any = r.int() == Some(1);
     let (kind, tag) = world_access::game_mut(|g| {
-        // An entity spawned this tick goes into the world first.
-        g.land_spawns(&[id]);
+        let Some(e) = g.ent(id) else {
+            return crate::host_entity_state::waiting_data(g, id, any);
+        };
         if any {
-            let kind = g.ent(id)?.kind.name.to_owned();
-            return Some((kind, g.entity_any_nbt(id)?));
+            return Some((e.kind.name.to_owned(), g.entity_any_nbt(id)?));
         }
         g.entity_data(id)
     })
