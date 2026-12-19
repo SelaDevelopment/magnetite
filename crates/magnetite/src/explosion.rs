@@ -591,6 +591,11 @@ impl Game {
         if let Some((pos, state)) = ex.block {
             src = src.by_gone_block(pos, state);
         }
+        src.note.returned = crate::fireballs::sent_back(self, &src);
+        // The loot of a kill sees everyone behind the blast.
+        let behind = [src.attacker, src.direct].into_iter().flatten();
+        let behind = behind.filter_map(|id| self.ent(id).map(crate::cmd_host::killer_gear));
+        let known = magnetite_entity::loot::know_killers(behind.collect());
         let dealers = crate::plugin_events::dealers(&self.entities, &src);
         let tick = self.tick;
         let spares = self.spares(ex);
@@ -602,7 +607,9 @@ impl Game {
             if spare_source && bomb == Some(id) {
                 continue;
             }
-            let spared = friends.contains(&id) || crate::bosses::wither_spared(self, id, &src);
+            let spared = friends.contains(&id)
+                || crate::bosses::wither_spared(self, id, &src)
+                || crate::wind::breeze_immune(self, id, &src);
             let Some(e) = self.entities.get_mut(id) else {
                 continue;
             };
@@ -692,6 +699,7 @@ impl Game {
                 p.publish(&state);
             }
         }
+        drop(known);
         self.apply_effects(fx);
         for k in players {
             if let Some(v) = self.views.get(&k.player) {

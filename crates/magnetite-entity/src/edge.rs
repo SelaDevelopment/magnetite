@@ -114,7 +114,7 @@ impl Stop {
 }
 
 // The direction closest to a way.
-fn nearest_direction(way: Vec3) -> Vec3 {
+pub(crate) fn nearest_direction(way: Vec3) -> Vec3 {
     let sides = [
         Vec3::new(0.0, -1.0, 0.0),
         Vec3::new(0.0, 1.0, 0.0),

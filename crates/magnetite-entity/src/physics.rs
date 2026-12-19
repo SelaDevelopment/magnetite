@@ -168,6 +168,27 @@ fn may_change(state: u32) -> bool {
     sp.snow.contains(&state) || sp.scaffolding.contains(&state) || state == sp.lava_source
 }
 
+/// Collision boxes of the block in a cell for an entity.
+pub(crate) fn cell_boxes(
+    view: &impl BlockView,
+    cell: [i32; 3],
+    s: &Shaper,
+) -> impl Iterator<Item = Aabb> + Clone {
+    let [x, y, z] = cell;
+    let state = view.block(x, y, z);
+    let shape = shaped_boxes(view, state, cell, s);
+    let mut base = Vec3::from_array(cell.map(f64::from));
+    if !shape.is_empty() && shape != [FULL] {
+        base = base + crate::shift::collision_shift(state, x, z);
+    }
+    shape.iter().map(move |b| {
+        Aabb::new(
+            base + Vec3::new(b[0], b[1], b[2]),
+            base + Vec3::new(b[3], b[4], b[5]),
+        )
+    })
+}
+
 // True when two boxes share more than a sliver.
 fn overlaps(a: &Aabb, b: &Aabb) -> bool {
     [Axis::X, Axis::Y, Axis::Z]
@@ -506,15 +527,7 @@ pub fn clip_blocks(view: &impl BlockView, from: Vec3, to: Vec3) -> Option<f64> {
 
 /// Fraction along a segment where it first hits a block shaped for an entity.
 pub fn clip_blocks_for(view: &impl BlockView, from: Vec3, to: Vec3, s: &Shaper) -> Option<f64> {
-    let area = Aabb::new(
-        Vec3::new(from.x.min(to.x), from.y.min(to.y), from.z.min(to.z)),
-        Vec3::new(from.x.max(to.x), from.y.max(to.y), from.z.max(to.z)),
-    )
-    .inflate(1.0e-3, 1.0e-3, 1.0e-3);
-    collect_boxes_for(view, &area, s)
-        .iter()
-        .filter_map(|b| clip_box(from, to, b))
-        .min_by(f64::total_cmp)
+    crate::ray::first_block(view, from, to, s).map(|(hit, _)| hit.at)
 }
 
 /// Outcome of one move.
