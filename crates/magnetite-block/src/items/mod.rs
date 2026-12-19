@@ -13,7 +13,7 @@ pub(crate) mod transform;
 
 pub use clone_item::clone_item;
 
-use crate::behaviour::{UseContext, UseResult};
+use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Level, Pos};
 use magnetite_data::item_components;
 use magnetite_entity::player_hooks;
@@ -218,7 +218,10 @@ pub(crate) fn hurt_held(level: &mut dyn Level, ctx: &mut UseContext, amount: i32
     if ctx.creative {
         return;
     }
-    wear_item(level, ctx.player, &mut ctx.item, amount);
+    let (item, hand) = (ctx.item.item, ctx.hand);
+    if wear_item(level, ctx.player, &mut ctx.item, amount) {
+        ctx.actions.push(UseAction::Broke { item, hand });
+    }
 }
 
 /// The trigger of a placed block or fluid.
@@ -247,7 +250,8 @@ pub fn wear_item(
     amount: i32,
 ) -> bool {
     let before = item.clone();
-    let worn = player_hooks::hurt(player, item, amount, &mut |b| level.next_int(b));
+    let mut rng = magnetite_entity::Rng::new(level.next_int(i32::MAX) as u64);
+    let worn = player_hooks::wear(player, item, amount, &mut rng);
     if worn.change != 0 {
         let who = crate::Audience::Player(player);
         level.trigger(who, player_hooks::WEAR_TRIGGER, worn.facts(before));

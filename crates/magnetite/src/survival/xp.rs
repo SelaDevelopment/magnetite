@@ -2,7 +2,9 @@
 
 use super::state;
 use crate::game::GameEntity;
-use magnetite_entity::{Effect, item_info, sound_packet};
+use magnetite_entity::enchant_fx::{SLOTS, count_in_slot};
+use magnetite_entity::enchant_values::repaired;
+use magnetite_entity::{Effect, Rng, item_info, sound_packet};
 use magnetite_protocol::packets::play::SetPlayerInventory;
 use magnetite_protocol::types::ComponentValue;
 
@@ -116,25 +118,31 @@ pub(crate) fn repair_with_xp(e: &mut GameEntity, mut amount: i32, orb: (i32, [f6
         };
         let sel = p.inventory.selected;
         let slots = [sel, 40, 36, 37, 38, 39];
+        // An item counts once for each enchantment that repairs it.
         let candidates: Vec<usize> = slots
             .into_iter()
-            .filter(|&i| {
+            .zip(SLOTS)
+            .flat_map(|(i, slot)| {
                 let s = &p.inventory.slots[i];
-                !s.is_empty()
-                    && item_info::damage(s) > 0
-                    && item_info::enchantment_level(s, "mending") > 0
+                let hurt = !s.is_empty() && item_info::damage(s) > 0;
+                let times = if hurt {
+                    count_in_slot(s, "repair_with_xp", slot)
+                } else {
+                    0
+                };
+                std::iter::repeat_n(i, times)
             })
             .collect();
         if candidates.is_empty() {
             return amount;
         }
         let pick = candidates[e.rng.next_int(candidates.len() as i32) as usize];
+        let mut rng = Rng::new(e.rng.next_long() as u64);
         let Some(p) = e.player_mut() else {
             return amount;
         };
         let stack = &mut p.inventory.slots[pick];
-        // Mending turns one point into two durability.
-        let to_repair = amount * 2;
+        let to_repair = repaired(stack, amount, &mut rng);
         let mut repair = to_repair.min(item_info::damage(stack));
         if crate::player_events::mend_listening() {
             let consumed = if repair > 0 {

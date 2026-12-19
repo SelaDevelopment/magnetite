@@ -144,29 +144,10 @@ pub fn enchant_level(stack: &ItemStack, enchantment: &str) -> i32 {
     }
 }
 
-/// Takes durability damage with Unbreaking.
-pub fn hurt(stack: &mut ItemStack, amount: i32, rand: &mut dyn FnMut(i32) -> i32) -> bool {
-    if !is_damageable(stack) || amount <= 0 {
-        return false;
-    }
-    let unbreaking = enchant_level(stack, "minecraft:unbreaking");
-    let mut taken = 0;
-    for _ in 0..amount {
-        if unbreaking > 0 && rand(unbreaking + 1) != 0 {
-            continue;
-        }
-        taken += 1;
-    }
-    if taken == 0 {
-        return false;
-    }
-    let new = damage(stack) + taken;
-    if new >= max_damage(stack) {
-        stack.count = 0;
-        return true;
-    }
-    set_damage(stack, new);
-    false
+/// Takes durability damage after the enchantments of the stack. True when it broke.
+pub fn hurt(stack: &mut ItemStack, amount: i32, level: &mut dyn crate::Level) -> bool {
+    let mut rng = magnetite_entity::Rng::new(level.next_int(i32::MAX) as u64);
+    magnetite_entity::enchant_fx::wear(stack, amount, &mut rng)
 }
 
 /// Tag membership of a registry id.

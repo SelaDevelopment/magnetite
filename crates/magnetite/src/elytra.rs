@@ -2,6 +2,7 @@
 
 use crate::game::GameEntity;
 use crate::player_pose::{gliding, set_gliding};
+use magnetite_entity::Effect;
 use magnetite_entity::item_info;
 use magnetite_inventory::stack as istack;
 use magnetite_protocol::types::ItemStack;
@@ -51,7 +52,7 @@ pub(crate) fn try_start(e: &mut GameEntity) {
 }
 
 /// One tick of gliding.
-pub(crate) fn tick(e: &mut GameEntity) {
+pub(crate) fn tick(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     if !gliding(e) {
         if let Some(p) = e.player_mut() {
             p.actions.glide = 0;
@@ -70,23 +71,22 @@ pub(crate) fn tick(e: &mut GameEntity) {
     if ticks % 10 != 0 || (ticks / 10) % 2 != 0 || creative {
         return;
     }
-    let slots: Vec<usize> = {
+    let slots: Vec<(usize, &'static str)> = {
         let Some(p) = e.player() else {
             return;
         };
         player_slots(e)
             .into_iter()
             .filter(|(i, slot)| glides_with(&p.inventory.slots[*i], slot))
-            .map(|(i, _)| i)
             .collect()
     };
     if slots.is_empty() {
         return;
     }
-    let pick = slots[e.rng.next_int(slots.len() as i32) as usize];
+    let (pick, slot) = slots[e.rng.next_int(slots.len() as i32) as usize];
     let Some(mut item) = e.player().map(|p| p.inventory.slots[pick].clone()) else {
         return;
     };
-    crate::wear::hurt(e, &mut item, 1);
+    crate::wear::hurt(e, &mut item, 1, slot, fx);
     crate::mobs::set_slot(e, pick, item);
 }

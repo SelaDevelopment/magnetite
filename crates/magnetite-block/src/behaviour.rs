@@ -133,6 +133,13 @@ pub enum UseAction {
     },
     /// Gives an item to the player.
     Give(ItemStack),
+    /// Shows the held item breaking.
+    Broke {
+        /// The item that broke.
+        item: i32,
+        /// The hand that held it.
+        hand: u8,
+    },
     /// Awards experience points.
     Experience(i32),
     /// Eats food like cake.
