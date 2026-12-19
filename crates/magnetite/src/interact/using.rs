@@ -16,8 +16,8 @@ use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::mob::crossbow;
 use magnetite_entity::projectile_hooks::{self as hooks, Loosed, Named};
 use magnetite_entity::{
-    Effect, NEUTRAL, PLAYERS, Pickup, RECORDS, ThingKind, Throwable, Vec3, entity_rng, item_info,
-    mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
+    Effect, GameOp, NEUTRAL, PLAYERS, Pickup, RECORDS, ThingKind, Throwable, Vec3, entity_rng,
+    item_info, mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
 };
 use magnetite_inventory::stack::same_stack;
 use magnetite_nbt::Tag;
@@ -472,6 +472,11 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
         "EnderEyeItem" => return ender_eye(ctx, m, hand, item),
         "BottleItem" => return crate::bottles::fill(ctx, m, hand, &item),
         "KnowledgeBookItem" => return knowledge_book(ctx, m, hand, item),
+        "WrittenBookItem" | "WritableBookItem" => {
+            let open = GameOp::OpenBook { player: m.id, hand };
+            ctx.out.effects.push(Effect::Game(open));
+            return UseResult::Success;
+        }
         "FoodOnAStickItem" => return food_on_a_stick(ctx, hand, item),
         _ => {}
     }
