@@ -26,10 +26,7 @@ fn self_holder(c: &Ctx) -> Result<Holder, CommandError> {
         .entities()
         .into_iter()
         .find(|e| e.id == id)
-        .map(|e| Holder {
-            name: crate::util::holder_name(&e),
-            display: text(&e.name),
-        })
+        .map(|e| Holder::of(&*c.server, &e))
         .ok_or_else(|| err("permissions.requires.entity"))
 }
 
@@ -174,7 +171,7 @@ fn team_modify(c: &mut Ctx, lits: &[&str]) -> R {
     let n = t.name.clone();
     match opt {
         "displayName" => {
-            let d = component(&value);
+            let d = c.filled("displayName")?;
             if t.display_name == d {
                 return Err(err("commands.team.option.name.unchanged"));
             }
@@ -305,7 +302,7 @@ fn team_modify(c: &mut Ctx, lits: &[&str]) -> R {
             Ok(0)
         }
         "prefix" | "suffix" => {
-            let d = component(&value);
+            let d = c.filled(opt)?;
             let pre = opt == "prefix";
             let d2 = d.clone();
             c.server
