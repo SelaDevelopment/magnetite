@@ -1,5 +1,7 @@
+use crate::argument::Rules;
 use crate::lang::{render, text, tr};
 use crate::lists::Profile;
+use crate::reader::ParseError;
 use crate::selector::{Selector, Source, Target};
 use crate::server::Server;
 use crate::tree::Tree;
@@ -441,17 +443,10 @@ impl Dispatcher {
         line: &str,
     ) -> i32 {
         let tree = self.tree(source.src.level);
-        let w = walk(tree, line);
-        if !(w.consumed && w.executable) {
-            let key = if w.steps.is_empty() || w.consumed {
-                "command.unknown.command"
-            } else {
-                "command.unknown.argument"
-            };
-            let cursor = if w.steps.is_empty() { 0 } else { w.end };
+        let w = parse(&*server, &source.src, tree, line);
+        if let Some(e) = w.error() {
             let env = source.env.clone();
-            let usual = [tr(key, vec![]), context(line, cursor)];
-            let shown = crate::events::unknown_command(source.src.player, line, usual);
+            let shown = crate::events::unknown_command(source.src.player, line, shown(line, &e));
             let mut ctx = Ctx::build(server, &source.src, env, tree, &w, line);
             shown.into_iter().for_each(|m| ctx.fail(m));
             return 0;
@@ -472,16 +467,9 @@ impl Dispatcher {
         line: &str,
         tree: &Tree,
     ) -> i32 {
-        let w = walk(tree, line);
-        if !(w.consumed && w.executable) {
-            let key = if w.steps.is_empty() || w.consumed {
-                "command.unknown.command"
-            } else {
-                "command.unknown.argument"
-            };
-            let cursor = if w.steps.is_empty() { 0 } else { w.end };
-            let usual = [tr(key, vec![]), context(line, cursor)];
-            let shown = crate::events::unknown_command(source.player, line, usual);
+        let w = parse(&*server, source, tree, line);
+        if let Some(e) = w.error() {
+            let shown = crate::events::unknown_command(source.player, line, shown(line, &e));
             let mut ctx = Ctx::build(server, source, Default::default(), tree, &w, line);
             shown.into_iter().for_each(|m| ctx.fail(m));
             return 0;
@@ -524,40 +512,29 @@ impl Dispatcher {
     }
 }
 
-/// Entities a selector may match.
-pub(crate) fn candidates(
-    server: &dyn Server,
-    sel: &Selector,
-    players_only: bool,
-    dim: &str,
-) -> Vec<Target> {
-    let mut all = if sel.players_only() || players_only {
-        server.players()
-    } else {
-        server.entities()
+fn parse(server: &dyn Server, source: &Source, tree: &Tree, line: &str) -> Walk {
+    let rules = Rules {
+        server: Some(server),
+        selectors: source.level >= 2,
     };
-    if sel.living_only() {
-        all.retain(|t| server.is_living(t.id));
-    }
-    if sel.world_limited() {
-        all.retain(|t| server.dimension_of(t.id) == dim);
-    }
-    all
+    crate::walk::walk_for(&rules, tree, line)
+}
+
+// The message of a problem and the line that points at its place.
+fn shown(line: &str, e: &ParseError) -> Vec<Component> {
+    let place = e.at.map(|at| context(line, at));
+    std::iter::once(e.message.clone()).chain(place).collect()
 }
 
 // The vanilla error context line ending in here.
 fn context(input: &str, cursor: usize) -> Component {
     let cursor = cursor.min(input.len());
     let mut c = text("").color(NamedColor::Gray);
-    if cursor > 10 {
+    let (cut, before) = crate::reader::before(input, cursor);
+    if cut {
         c = c.append(text("..."));
     }
-    let from = input[..cursor]
-        .char_indices()
-        .rev()
-        .nth(9)
-        .map_or(0, |(i, _)| i);
-    c = c.append(text(&input[from..cursor]));
+    c = c.append(text(before));
     if cursor < input.len() {
         let mut rest = text(&input[cursor..]).color(NamedColor::Red);
         rest.style.underlined = Some(true);
@@ -734,40 +711,19 @@ impl<'a> Ctx<'a> {
         players_only: bool,
         single: bool,
     ) -> Result<Vec<Target>, CommandError> {
-        let t = self.arg(name).unwrap_or("@s");
-        let sel = Selector::parse(t)?;
-        if t.starts_with('@') && self.source.level < 2 {
-            return Err(tr("argument.entity.selector.not_allowed", vec![]).into());
+        let sel = Selector::parse(self.arg(name).unwrap_or("@s"))?;
+        crate::argument::entity(&sel, single, players_only)?;
+        let mut found = sel.find(&*self.server, self.source, &self.env.dim)?;
+        if players_only {
+            found.retain(Target::is_player);
         }
-        if single && sel.multiple() {
-            return Err(tr(
-                if players_only {
-                    "argument.player.toomany"
-                } else {
-                    "argument.entity.toomany"
-                },
-                vec![],
-            )
-            .into());
-        }
-        if players_only && !sel.players_only() && !sel.is_self() {
-            return Err(tr("argument.player.entities", vec![]).into());
-        }
-        let all = candidates(&*self.server, &sel, players_only, &self.env.dim);
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_nanos() as u64);
-        let found = sel.resolve_with(self.source, &all, seed, &*self.server);
         if found.is_empty() {
-            return Err(tr(
-                if players_only {
-                    "argument.entity.notfound.player"
-                } else {
-                    "argument.entity.notfound.entity"
-                },
-                vec![],
-            )
-            .into());
+            let key = if players_only {
+                "argument.entity.notfound.player"
+            } else {
+                "argument.entity.notfound.entity"
+            };
+            return Err(tr(key, vec![]).into());
         }
         Ok(found)
     }

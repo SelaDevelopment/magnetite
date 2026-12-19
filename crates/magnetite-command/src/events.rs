@@ -56,20 +56,20 @@ pub fn difficulty_change(by: Option<i32>, difficulty: i32) {
 pub(crate) fn unknown_command(
     by: Option<i32>,
     line: &str,
-    usual: [Component; 2],
+    usual: Vec<Component>,
 ) -> Vec<Component> {
     let asked = hooks::fire(ids::UNKNOWN_COMMAND, |p| {
         p.int(by.unwrap_or(CONSOLE)).str(line);
-        for message in &usual {
-            p.str(&message.to_json().to_string());
-        }
+        let json = |c: &Component| c.to_json().to_string();
+        p.str(&usual.first().map_or_else(String::new, json));
+        p.str(&usual.get(1).map_or_else(String::new, json));
     });
     match asked {
         Some(mut a) if a.has(CHANGED) => {
             let chosen = a.str().filter(|j| !j.is_empty());
             chosen.iter().map(|j| Component::from_json_str(j)).collect()
         }
-        _ => usual.into(),
+        _ => usual,
     }
 }
 
@@ -151,7 +151,7 @@ mod tests {
         fake::answer(ids::GAME_RULE, vec![1]);
         assert_eq!(rule_change(Some(3), rule, Value::Bool(true)), None);
 
-        let usual = || [text("Unknown"), text("here")];
+        let usual = || vec![text("Unknown"), text("here")];
         assert_eq!(unknown_command(None, "fly", usual()).len(), 2);
         fake::answer_with(ids::UNKNOWN_COMMAND, CHANGED, |p| {
             p.str("\"No such thing\"");

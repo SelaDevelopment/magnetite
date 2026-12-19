@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.block.sign.Side;
 import org.bukkit.command.CommandSender;
@@ -158,8 +159,13 @@ public final class ServerHooks {
     private static byte[] unknownCommand(EventIn in) {
         CommandSender sender = sender(in, in.i32());
         String line = in.text();
-        Component usual = Component.text().color(NamedTextColor.RED).append(Text.fromJson(in.text()))
-                .append(Component.newline()).append(Text.fromJson(in.text())).build();
+        TextComponent.Builder message = Component.text().color(NamedTextColor.RED);
+        message.append(Text.fromJson(in.text()));
+        String place = in.text();
+        if (!place.isEmpty()) {
+            message.append(Component.newline()).append(Text.fromJson(place));
+        }
+        Component usual = message.build();
         if (sender == null) {
             return EventIn.result(false).toBytes();
         }
