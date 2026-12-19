@@ -121,12 +121,12 @@ pub(crate) fn ask(mut e: Fresh, dim: u8) -> Option<Fresh> {
             e
         }
         Event::Bolt => {
-            let cause = bolt_cause(e.birth.reason);
+            let cause = bolt_cause(e.birth.heard());
             let cancelled = crate::world_events::lightning(dim, e.id, e.pos.to_array(), cause);
             (!cancelled).then_some(e)
         }
         Event::Spawn => {
-            let reason = e.birth.reason;
+            let reason = e.birth.heard();
             match e.birth.trial.take() {
                 Some(at) => crate::plugin_events::spawned_by(e, dim, reason, at).ok(),
                 None => crate::plugin_events::spawn(e, reason, Some(dim)),

@@ -1453,6 +1453,7 @@ impl Game {
         let id = self.entities.reserve_for(kind);
         let mut e = entity_from_tag(tag, id)?;
         resolve_cloud_potion(&mut e, tag);
+        e.guess_spawn_reason();
         let company = match fresh {
             Some(_) => crate::mob_world::finalize_mob(
                 self,
