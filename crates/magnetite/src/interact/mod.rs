@@ -8,6 +8,8 @@ mod click_tests;
 mod dig;
 mod inv;
 #[cfg(test)]
+mod item_use_tests;
+#[cfg(test)]
 mod pick_tests;
 pub(crate) mod place;
 mod player;
@@ -21,8 +23,8 @@ use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
 
-pub(crate) use player::held;
-pub(crate) use using::{disable_shield, in_water_or_rain, use_ticks, vibrate};
+pub(crate) use player::{Me, held};
+pub(crate) use using::{aimed_water, disable_shield, in_water_or_rain, use_ticks, vibrate};
 #[cfg(test)]
 pub(crate) use using::{hold_use, is_blocking, raise_shield};
 

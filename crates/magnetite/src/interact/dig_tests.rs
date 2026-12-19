@@ -5,6 +5,7 @@ use crate::menu_asks::tests::{beside, hold, run, server};
 use crate::plugin_events::fake;
 use crate::stats::Kind;
 use magnetite_block::state::default_of;
+use magnetite_entity::enchant_fx::enchanted_stack;
 use magnetite_inventory::stack::{damage, make};
 use magnetite_jvm::events::BLOCK_BREAK;
 use magnetite_jvm::wire::WireReader;
@@ -30,6 +31,25 @@ fn mining_is_slow_with_the_eyes_anywhere_in_deep_water() {
         }
         ctx.player.pos.y = feet;
     });
+}
+
+#[test]
+fn efficiency_speeds_mining_up_once() {
+    let (mut s, id) = server("dig-fast");
+    let stone = default_of("minecraft:stone");
+    let mut speed = |enchants: &[(&str, i32)]| {
+        hold(&mut s, id, enchanted_stack("diamond_pickaxe", enchants));
+        s.tick();
+        let found = Cell::new(0.0);
+        let e = s.game.entities.get_mut(id).expect("a player");
+        e.on_ground = true;
+        let who = me(e).expect("a player");
+        let held = crate::interact::held(e, 0);
+        found.set(progress_in(&|_| 0, e, &who, &held, stone));
+        found.get()
+    };
+    let (plain, fast) = (speed(&[]), speed(&[("efficiency", 5)]));
+    assert!((fast / plain - 34.0 / 8.0).abs() < 1.0e-3, "{plain} {fast}");
 }
 
 #[test]

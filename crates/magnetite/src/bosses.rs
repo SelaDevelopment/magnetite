@@ -47,6 +47,12 @@ impl Game {
         match op {
             GameOp::DragonKilled(uuid) => self.fight_dragon_died(uuid),
             GameOp::Award(award) => self.award(award),
+            GameOp::SkullDropped(creeper) => {
+                let creeper = self.entities.get_mut(creeper);
+                if let Some(m) = creeper.and_then(|e| e.mob_mut()) {
+                    m.x.skull_dropped = true;
+                }
+            }
             GameOp::Reputation { villager, by, deed } => self.reputation(villager, by, deed),
             GameOp::CrystalBroke { id, uuid, pos, src } => {
                 self.crystal_broke((id, uuid), pos, &src);

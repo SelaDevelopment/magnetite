@@ -6,7 +6,7 @@ use crate::deeds::Tired;
 use crate::game::GameEntity;
 use crate::mobs::item_name;
 use crate::packets::PlayerCtx;
-use magnetite_block::items::stack;
+use magnetite_block::items::{debug_stick, stack};
 use magnetite_block::loot::{LootParams, block_xp, drops_with, pop_xp};
 use magnetite_block::state::{block_id, is_air, name};
 use magnetite_block::{BeesOut, Dir, Level, Pos, behaviour, flags, set_block};
@@ -409,6 +409,16 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         return false;
     };
     let mut held = player::held(ctx.player, 0);
+    let stick = stack::is_item(&held, "minecraft:debug_stick");
+    if stick && m.game_master(ctx.shared) {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let state = level.block(pos);
+        let note = debug_stick::select(state, m.sneaking, &mut held);
+        player::set_hand(ctx.player, 0, held.clone());
+        if let Some((key, texts)) = note {
+            super::actions::overlay(ctx, key, texts);
+        }
+    }
     let mut tool_after = held.clone();
     let mut broke = false;
     let mut mined_with = false;
@@ -416,8 +426,9 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let first_item = ctx.out.blocks.items.len();
     // Java BlockBreakEvent verdict.
     let (mut plugin_drops, mut plugin_xp) = (true, None);
-    // Swords and the like break nothing in creative mode unless a plugin lets them.
-    let mut spared = m.creative() && stack::tool(&held).is_some_and(|t| !t.creative_destroy);
+    // Debug sticks and swords in creative mode break nothing unless a plugin lets them.
+    let blunt = m.creative() && stack::tool(&held).is_some_and(|t| !t.creative_destroy);
+    let mut spared = stick || blunt;
     if crate::plugin_events::listening(magnetite_jvm::events::BLOCK_BREAK) {
         let (state, xp) = {
             let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);

@@ -29,7 +29,7 @@ pub(super) fn level<'a, 'l>(
 
 /// Facts about a player the interaction code reads.
 #[derive(Debug, Clone)]
-pub(super) struct Me {
+pub(crate) struct Me {
     pub id: i32,
     pub uuid: uuid::Uuid,
     pub pos: [f64; 3],
