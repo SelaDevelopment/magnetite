@@ -651,6 +651,15 @@ impl<P> Entity<P> {
                 target,
             }));
         }
+        if src.by_player && src.attacker.is_some() {
+            fx.push(Effect::HitLanded(Box::new(crate::HitLanded {
+                victim: self.id,
+                src: *src,
+                dealt: raw,
+                taken: size,
+                blocked: false,
+            })));
+        }
         true
     }
 

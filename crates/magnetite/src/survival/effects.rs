@@ -265,7 +265,10 @@ pub(crate) fn add_effect(
     apply_modifiers(e, &applied);
     on_start(e, &applied);
     sync_flags(e);
-    crate::advancements::effect_changed(e, applied.name(), true, tick);
+    if added && applied.name() == "levitation" {
+        crate::advancements::levitates(e, Some(tick));
+    }
+    crate::advancements::effect_changed(e, why.source);
     true
 }
 
@@ -334,7 +337,10 @@ fn take_effect(e: &mut GameEntity, id: i32) -> bool {
     remove_modifiers(e, fx.name());
     cap_health(e);
     sync_flags(e);
-    crate::advancements::effect_changed(e, fx.name(), false, 0);
+    if fx.name() == "levitation" {
+        crate::advancements::levitates(e, None);
+    }
+    crate::advancements::effect_changed(e, None);
     true
 }
 

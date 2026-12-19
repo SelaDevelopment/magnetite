@@ -4,7 +4,7 @@ use crate::game::{Game, GameEntity};
 use crate::host_loot_env::common_components;
 use magnetite_entity::loot::LootEntity;
 use magnetite_entity::nbt::entity_to_nbt;
-use magnetite_entity::{EffectSpec, Entity, item_to_nbt};
+use magnetite_entity::{DamageSource, EffectSpec, Entity, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 
@@ -156,7 +156,7 @@ pub(crate) struct LocF {
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum Arg {
     Item(ItemF),
-    Items(Vec<ItemF>),
+    Items(std::sync::Arc<[ItemF]>),
     Entity(EntF),
     Loc(LocF),
     Num(f64),
@@ -183,6 +183,18 @@ pub(crate) struct DmgF {
     pub direct: Option<i32>,
     pub source_f: Option<EntF>,
     pub direct_f: Option<EntF>,
+}
+
+impl DmgF {
+    /// What a damage source tells before its entities are looked up.
+    pub(crate) fn of(src: &DamageSource) -> DmgF {
+        DmgF {
+            kind: src.type_name().to_owned(),
+            source: src.attacker,
+            direct: src.direct_entity(),
+            ..Default::default()
+        }
+    }
 }
 
 /// A trigger firing with its facts.

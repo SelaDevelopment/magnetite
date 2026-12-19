@@ -138,7 +138,7 @@ fn one_item_must_be_the_changed_one() {
     let holds = |want: Value, changed: ItemF| {
         let args = vec![
             ("item", Arg::Item(changed)),
-            ("items", Arg::Items(have.clone())),
+            ("items", Arg::Items(have.clone().into())),
         ];
         judged(&s, id, json!({ "items": want }), args)
     };
@@ -163,7 +163,7 @@ fn each_ingredient_counts_once() {
     let (s, id) = server("pred-ingredients");
     let holds = |want: Value| {
         let used = vec![item("stick", 1), item("stick", 1), item("coal", 1)];
-        let args = vec![("ingredients", Arg::Items(used))];
+        let args = vec![("ingredients", Arg::Items(used.into()))];
         judged(&s, id, json!({ "ingredients": want }), args)
     };
     let stick = json!({"items": "minecraft:stick"});

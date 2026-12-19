@@ -20,6 +20,8 @@ static MEMORY: Mutex<Vec<(i32, [f64; 2])>> = Mutex::new(Vec::new());
 struct Scan {
     memory: (i32, [f64; 2]),
     touches: Vec<Contact>,
+    // Blocks an advancement of the player may wait for.
+    passed: Vec<(Pos, u32)>,
     step: Option<Contact>,
     land: Option<(Pos, u32, f64, EntityRef)>,
     brittle: Option<(Pos, EntityRef, Option<uuid::Uuid>)>,
@@ -110,6 +112,7 @@ impl Game {
             let mut f = Scan {
                 memory: (id, [s.x, s.z]),
                 touches: Vec::new(),
+                passed: Vec::new(),
                 step: None,
                 land: None,
                 brittle: None,
@@ -128,7 +131,15 @@ impl Game {
                 spectator: false,
                 ignores_triggers: false,
             };
-            for (pos, state) in touched(e, now, |p| world.state(p), effects::is_touch_block) {
+            let counts = crate::advancements::listens(e, "minecraft:enter_block");
+            let wanted = |s| counts || effects::is_touch_block(s);
+            for (pos, state) in touched(e, now, |p| world.state(p), wanted) {
+                if counts && !magnetite_data::blocks::is_air_state(state) {
+                    f.passed.push((pos, state));
+                }
+                if !effects::is_touch_block(state) {
+                    continue;
+                }
                 f.touches.push(Contact {
                     pos,
                     state,
@@ -194,6 +205,11 @@ impl Game {
         memory.reserve(found.len());
         for f in found {
             memory.push(f.memory);
+            if !f.passed.is_empty()
+                && let Some(e) = self.entities.get_mut(f.memory.0)
+            {
+                crate::advancements::entered(e, &f.passed);
+            }
             for c in f.touches {
                 let may = match c.player {
                     Some(u) => c.burning && !self.spawn_protected(u, c.pos),

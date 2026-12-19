@@ -98,6 +98,7 @@ pub use effect_fx::{
 };
 pub use entity::ContainerFacts;
 pub use entity::ExplosionInteraction;
+pub use entity::HitLanded;
 pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{

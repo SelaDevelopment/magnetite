@@ -735,6 +735,8 @@ pub enum Effect {
     Enchanted(Box<crate::enchant_fx::Fired>),
     /// A projectile hit whose item enchantments run once it hurt a living target.
     ItemHit(Box<ItemHit>),
+    /// A hit landed and may count for advancements.
+    HitLanded(Box<HitLanded>),
     /// Mobs without a target take on the one a neighbour of their kind was hurt by.
     AlertOthers {
         /// The mob that calls.
@@ -744,6 +746,21 @@ pub enum Effect {
         /// Mobs that may answer.
         mobs: Vec<i32>,
     },
+}
+
+/// A hit that got past everything that stops one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HitLanded {
+    /// Entity that was hit.
+    pub victim: i32,
+    /// Where the hit came from.
+    pub src: DamageSource,
+    /// Damage before anything took from it.
+    pub dealt: f32,
+    /// Damage a shield let through.
+    pub taken: f32,
+    /// A shield stopped at least a part.
+    pub blocked: bool,
 }
 
 /// A hit by a projectile with its item.

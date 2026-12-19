@@ -478,8 +478,7 @@ pub(crate) fn interact(
             consume(p);
         } else if !creative {
             let mut s = held.clone();
-            let rng = &mut p.rng;
-            magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+            crate::wear::hurt(p, &mut s, 1);
             set_slot(p, selected, s);
         }
     } else if name == "tadpole" && e.feed_tadpole(&held, fx) {
@@ -510,8 +509,7 @@ pub(crate) fn interact(
         if item == "brush" && e.brush_off_scute(&held, fx) {
             if !creative {
                 let mut s = held.clone();
-                let rng = &mut p.rng;
-                magnetite_entity::player_hooks::hurt(pid, &mut s, 16, &mut |b| rng.next_int(b));
+                crate::wear::hurt(p, &mut s, 16);
                 set_slot(p, selected, s);
             }
         } else {
@@ -543,8 +541,7 @@ pub(crate) fn interact(
         );
         if !creative {
             let mut s = held.clone();
-            let rng = &mut p.rng;
-            magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+            crate::wear::hurt(p, &mut s, 1);
             set_slot(p, selected, s);
         }
     } else if item == "bucket" && matches!(name, "cow" | "mooshroom" | "goat") {

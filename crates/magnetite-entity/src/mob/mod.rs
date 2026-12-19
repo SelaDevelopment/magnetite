@@ -223,7 +223,8 @@ pub struct Mob {
     dead: bool,
     /// Ticks since death.
     pub death_time: i32,
-    pub(crate) last_damage: Option<(DamageSource, u64)>,
+    /// The last hit with the tick it landed.
+    pub last_damage: Option<(DamageSource, u64)>,
     /// Living entity that hurt this mob last with the tick.
     pub last_hurt_by: Option<(i32, u64)>,
     /// Living entity this mob hit last with the tick.

@@ -310,26 +310,6 @@ impl Cond {
     }
 }
 
-// Whether a sculk catalyst sits within eight blocks of a point.
-fn catalyst_near(cx: &Cx, pos: [f64; 3]) -> bool {
-    let c = pos.map(|v| v.floor() as i32);
-    for x in c[0] - 8..=c[0] + 8 {
-        for y in c[1] - 8..=c[1] + 8 {
-            for z in c[2] - 8..=c[2] + 8 {
-                let [dx, dy, dz] = [0, 1, 2].map(|i| f64::from([x, y, z][i]) + 0.5 - pos[i]);
-                if dx * dx + dy * dy + dz * dz <= 64.0
-                    && cx.block([x, y, z]).is_some_and(|s| {
-                        magnetite_block::state::name(s) == "minecraft:sculk_catalyst"
-                    })
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
 enum TrigCheck {
     Player(Cond),
     /// Effects of the player.
@@ -483,7 +463,7 @@ impl TrigCheck {
     fn holds(&self, cx: &Cx, ev: &Event) -> bool {
         let arg = |k: &str| ev.args.iter().find(|(n, _)| *n == k).map(|(_, a)| a);
         let items = |k: &str| match arg(k) {
-            Some(Arg::Items(list)) => list.as_slice(),
+            Some(Arg::Items(list)) => &list[..],
             _ => &[],
         };
         let damage = |k: &str, f: &dyn Fn(&DmgF) -> bool| match arg(k) {
@@ -629,12 +609,6 @@ impl TriggerP {
 
     /// Whether the conditions hold for an event.
     pub(crate) fn matches(&self, cx: &Cx, ev: &Event) -> bool {
-        let dead = ev.args.iter().find(|(n, _)| *n == "entity");
-        if ev.trigger == "minecraft:kill_mob_near_sculk_catalyst"
-            && !matches!(dead, Some((_, Arg::Entity(e))) if catalyst_near(cx, e.pos))
-        {
-            return false;
-        }
         self.0.iter().all(|c| c.holds(cx, ev))
     }
 }

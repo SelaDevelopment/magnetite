@@ -72,8 +72,7 @@ pub(crate) fn click(
             consume(p);
         } else if !creative {
             let mut s = held.clone();
-            let (pid, rng) = (p.id, &mut p.rng);
-            magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+            crate::wear::hurt(p, &mut s, 1);
             crate::mobs::set_slot(p, selected, s);
         }
         crate::stats::item(p, crate::stats::Kind::Used, held.item, 1);
@@ -84,8 +83,7 @@ pub(crate) fn click(
         crate::gameevents::emit(fx, GameEvent::Shear, e.pos.to_array(), Some(p.id));
         if !creative {
             let mut s = held.clone();
-            let (pid, rng) = (p.id, &mut p.rng);
-            magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+            crate::wear::hurt(p, &mut s, 1);
             crate::mobs::set_slot(p, selected, s);
         }
         return Some(true);

@@ -165,7 +165,7 @@ pub(crate) fn movement(
     super::steps::walked(e, view, d);
     if mode == GameMode::Spectator {
         e.fall_distance = 0.0;
-        crate::advancements::fall_abort(e);
+        crate::advancements::track_fall(e);
         return;
     }
     let creative_flying = e.player().is_some_and(|p| {
@@ -173,7 +173,7 @@ pub(crate) fn movement(
     });
     if creative_flying {
         e.fall_distance = 0.0;
-        crate::advancements::fall_abort(e);
+        crate::advancements::track_fall(e);
         return;
     }
     if was_ground && !on_ground && d.y > 0.0 {

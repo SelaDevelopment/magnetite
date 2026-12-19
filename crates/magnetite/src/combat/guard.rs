@@ -94,7 +94,6 @@ impl Guard {
 
     /// Wears the item by the damage it took.
     pub(crate) fn wear(&self, e: &mut GameEntity, blocked: f32) {
-        let id = e.id;
         let rule = &self.rules.item_damage;
         let wear = if blocked < rule.threshold {
             0
@@ -106,8 +105,7 @@ impl Guard {
         };
         let item = now.item;
         if wear > 0 {
-            let rng = &mut e.rng;
-            magnetite_entity::player_hooks::hurt(id, &mut now, wear, &mut |n| rng.next_int(n));
+            crate::wear::hurt(e, &mut now, wear);
             let Some(p) = e.player_mut() else {
                 return;
             };
