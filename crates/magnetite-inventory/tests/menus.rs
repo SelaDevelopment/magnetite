@@ -376,8 +376,12 @@ fn crafter_previews_and_toggles_slots() {
     m.own[3] = make("minecraft:oak_planks", 1);
     m.slots_changed();
     assert_eq!(stack::item_name(m.own[9].item), "minecraft:stick");
+    // Only an empty slot can be turned off.
     m.slot_state(3, false);
-    assert_eq!(stack::item_name(m.own[9].item), "minecraft:oak_button");
+    assert!(!m.x.disabled[3]);
+    assert!(!m.events.contains(&Event::CrafterSlot));
+    m.slot_state(1, false);
+    assert!(m.x.disabled[1]);
     assert!(m.events.contains(&Event::CrafterSlot));
 }
 
