@@ -136,13 +136,15 @@ fn furnace(level: &mut dyn Level, pos: [i32; 3], kind: u8) {
 /// The key of the brewed ingredient in the saved data of a stand.
 const INGREDIENT: &str = "ingredient_item";
 
+// Block state flags of the three bottle slots.
+const BOTTLES: [&str; 3] = ["has_bottle_0", "has_bottle_1", "has_bottle_2"];
+
 fn brewing_stand(level: &mut dyn Level, pos: [i32; 3]) {
     let mut asks = Asks::new(level, pos);
     let Some(be) = level.block_entity_mut(pos) else {
         return;
     };
     let mut b = Brewing::load(&be.data);
-    let before = b.bottles();
     // The ingredient being brewed is kept in the data so it survives between ticks.
     b.ingredient = be.data.get(INGREDIENT).and_then(Tag::as_i64).unwrap_or(0) as i32;
     let t = b.tick_with(&mut asks);
@@ -154,12 +156,13 @@ fn brewing_stand(level: &mut dyn Level, pos: [i32; 3]) {
     if t.finished {
         level.level_event(1035, pos, 0);
     }
-    let after = b.bottles();
-    if before != after || t.finished {
-        let mut st = level.block(pos);
-        for (i, on) in after.iter().enumerate() {
-            st = bs::with_flag(st, &format!("has_bottle_{i}"), *on);
-        }
+    // The stand shows the bottles it holds.
+    let shown = level.block(pos);
+    let mut st = shown;
+    for (key, on) in BOTTLES.iter().zip(b.bottles()) {
+        st = bs::with_flag(st, key, on);
+    }
+    if st != shown {
         magnetite_block::set_block(level, pos, st, flags::CLIENTS);
     }
 }

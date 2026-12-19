@@ -148,3 +148,28 @@ fn a_cancelled_brew_keeps_its_ingredients() {
     assert_eq!(b.items[3].count, 1);
     assert!(magnetite_block::blocks::is_water_potion(&b.items[0]));
 }
+
+#[test]
+fn brewing_stands_show_the_bottles_they_hold() {
+    let mut s = server("brewing-bottles");
+    let g = &mut s.game;
+    let mut items = vec![ItemStack::empty(); 5];
+    items[1] = make("minecraft:glass_bottle", 1);
+    let stand = Brewing {
+        items,
+        ..Default::default()
+    };
+    put(g, "minecraft:brewing_stand", |d| stand.save(d));
+    run(g, "minecraft:brewing_stand", 1);
+    let shown = g.bs(AT);
+    let flags = BOTTLES.map(|key| bs::flag(shown, key));
+    assert_eq!(flags, [false, true, false]);
+    let empty = Brewing::default();
+    g.with_level(|l| {
+        let be = l.block_entity_mut(AT).expect("a stand");
+        empty.save(&mut be.data);
+    });
+    run(g, "minecraft:brewing_stand", 1);
+    let shown = g.bs(AT);
+    assert!(BOTTLES.iter().all(|key| !bs::flag(shown, key)));
+}

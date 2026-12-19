@@ -156,6 +156,12 @@ fn int_or(data: &Compound, k: &str, default: i32) -> i32 {
         .map_or(default, |v| v as i32)
 }
 
+fn speed_of(data: &Compound) -> f32 {
+    data.get("speed_multiplier")
+        .and_then(Tag::as_f64)
+        .map_or(1.0, |v| v as f32)
+}
+
 impl Furnace {
     /// Reads a furnace from block entity data.
     pub fn load(data: &Compound) -> Furnace {
@@ -172,15 +178,8 @@ impl Furnace {
             lit_total: int(data, "lit_total_time"),
             cook: int(data, "cooking_time_spent"),
             cook_total: int(data, "cooking_total_time"),
-            own_speed: match data.get("Paper.CookSpeedMultiplier") {
-                Some(Tag::Double(v)) => Some(*v),
-                _ => None,
-            },
-            speed: match data.get("speed_multiplier") {
-                Some(Tag::Float(f)) => *f,
-                Some(Tag::Double(f)) => *f as f32,
-                _ => 1.0,
-            },
+            own_speed: data.get("Paper.CookSpeedMultiplier").and_then(Tag::as_f64),
+            speed: speed_of(data),
             used,
         }
     }
@@ -424,11 +423,7 @@ impl Brewing {
             ingredient: 0,
             total: int_or(data, "total_brew_time", BREW_TICKS),
             total_fuel: int_or(data, "total_fuel", FUEL_USES),
-            speed: match data.get("speed_multiplier") {
-                Some(Tag::Float(f)) => *f,
-                Some(Tag::Double(d)) => *d as f32,
-                _ => 1.0,
-            },
+            speed: speed_of(data),
         }
     }
 
