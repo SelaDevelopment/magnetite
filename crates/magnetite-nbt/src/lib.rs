@@ -101,6 +101,15 @@ impl Tag {
             _ => None,
         }
     }
+
+    /// Value of any number widened to f64.
+    pub fn as_f64(&self) -> Option<f64> {
+        match *self {
+            Tag::Float(v) => Some(f64::from(v)),
+            Tag::Double(v) => Some(v),
+            _ => self.as_i64().map(|v| v as f64),
+        }
+    }
 }
 
 macro_rules! from_impl {

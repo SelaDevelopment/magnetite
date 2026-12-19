@@ -1373,11 +1373,7 @@ impl<P> Entity<P> {
 /// Entity of this module from saved data.
 pub(crate) fn load(short: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<Infallible>> {
     let num = |k: &str| tag.get(k).and_then(Tag::as_i64);
-    let dbl = |k: &str| match tag.get(k) {
-        Some(Tag::Double(d)) => Some(*d),
-        Some(Tag::Float(f)) => Some(*f as f64),
-        _ => None,
-    };
+    let dbl = |k: &str| tag.get(k).and_then(Tag::as_f64);
     let left = num("LeftOwner").is_some_and(|v| v != 0);
     let rng = crate::entity_rng();
     let mut e = match short {
