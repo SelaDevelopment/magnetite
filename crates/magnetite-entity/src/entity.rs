@@ -846,6 +846,13 @@ pub enum GameOp {
     },
     /// A pet jumps to its owner far away.
     JoinOwner(i32),
+    /// A player opens the written book in a hand.
+    OpenBook {
+        /// Who reads.
+        player: i32,
+        /// Zero for the main hand and one for the off hand.
+        hand: u8,
+    },
     /// A dolphin looks for treasure.
     FindTreasure(i32),
     /// An ender pearl landed.

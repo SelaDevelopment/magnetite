@@ -66,7 +66,7 @@ pub fn give(c: &mut Ctx) -> Result<i32, CommandError> {
     let msg = if players.len() == 1 {
         tr(
             "commands.give.success.single",
-            vec![num(count), display(&id), text(&players[0].name)],
+            vec![num(count), display(&id), c.named(&players[0])],
         )
     } else {
         tr(
@@ -98,7 +98,7 @@ pub fn clear(c: &mut Ctx) -> Result<i32, CommandError> {
     let test = max == 0;
     if total == 0 {
         let msg = if players.len() == 1 {
-            tr("clear.failed.single", vec![text(&players[0].name)])
+            tr("clear.failed.single", vec![c.named(&players[0])])
         } else {
             tr("clear.failed.multiple", vec![num(players.len())])
         };
@@ -107,7 +107,7 @@ pub fn clear(c: &mut Ctx) -> Result<i32, CommandError> {
     let msg = match (test, players.len() == 1) {
         (true, true) => tr(
             "commands.clear.test.single",
-            vec![num(total), text(&players[0].name)],
+            vec![num(total), c.named(&players[0])],
         ),
         (true, false) => tr(
             "commands.clear.test.multiple",
@@ -115,7 +115,7 @@ pub fn clear(c: &mut Ctx) -> Result<i32, CommandError> {
         ),
         (false, true) => tr(
             "commands.clear.success.single",
-            vec![num(total), text(&players[0].name)],
+            vec![num(total), c.named(&players[0])],
         ),
         (false, false) => tr(
             "commands.clear.success.multiple",
@@ -149,7 +149,7 @@ pub fn recipe(c: &mut Ctx) -> Result<i32, CommandError> {
     let msg = if players.len() == 1 {
         tr(
             &format!("commands.recipe.{what}.success.single"),
-            vec![num(total), text(&players[0].name)],
+            vec![num(total), c.named(&players[0])],
         )
     } else {
         tr(

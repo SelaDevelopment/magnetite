@@ -38,12 +38,12 @@ pub(crate) fn call(dim: Option<u8>, r: &mut WireReader, w: &mut WireWriter) -> R
             let facts = Facts::read(r).ok_or(-1)?;
             let dim = dim.ok_or(-1)?;
             let rolled = crate::world_access::game_mut(|g| {
-                g.with_dim(dim, |g| roll(Some(g), dim, &table, &facts, random))
+                g.with_dim(dim, |g| roll_named(Some(g), dim, &table, &facts, random))
             });
             // Inside a tile stage only blocks and biomes can be read, entities keep id and type.
             let stacks = match rolled {
                 Some(s) => s.ok_or(-1)?,
-                None => roll(None, dim, &table, &facts, random),
+                None => roll_named(None, dim, &table, &facts, random),
             };
             items(w, &stacks);
             Ok(())
@@ -84,16 +84,24 @@ pub(crate) fn fresh() -> Rng {
 }
 
 // Rolls a table with a plugin context.
-fn roll(
+fn roll_named(
     g: Option<&Game>,
     dim: u8,
     table: &str,
     facts: &Facts,
     random: Option<JavaRandom>,
 ) -> Vec<ItemStack> {
-    let Some(t) = loot_table(table) else {
-        return Vec::new();
-    };
+    loot_table(table).map_or_else(Vec::new, |t| roll(g, dim, &t, facts, random))
+}
+
+/// Rolls a table with every fact of its context.
+pub(crate) fn roll(
+    g: Option<&Game>,
+    dim: u8,
+    t: &Value,
+    facts: &Facts,
+    random: Option<JavaRandom>,
+) -> Vec<ItemStack> {
     let people = People::of(facts, g);
     let person = |n: &str| people.get(n).cloned();
     let kill = LootAttack {
@@ -137,13 +145,13 @@ fn roll(
             random,
             head: None,
         };
-        roll_table_raw(env, &t, &mut out);
+        roll_table_raw(env, t, &mut out);
     };
     if random.is_some() {
         // Every draw goes to the plugin random.
         run(&mut Rng::new(0));
     } else {
-        Source::default().with(&t, &mut fresh, &mut run);
+        Source::default().with(t, &mut fresh, &mut run);
     }
     split_stacks(out)
 }

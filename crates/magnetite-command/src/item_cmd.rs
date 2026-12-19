@@ -3,7 +3,7 @@ use crate::lang::{text, tr};
 use crate::loot::item_display;
 use crate::reader::{ParseError, ReadResult, Reader};
 use crate::selector::Source;
-use crate::server::Server;
+use crate::server::{Scene, Server};
 use crate::slots::{CmdStore, SlotArg};
 use crate::util::{err, failed, num};
 use magnetite_entity::slot_source::{Provider, Sel, SlotOwner, is_empty};
@@ -150,8 +150,12 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_> {
     }
 
     fn condition(&mut self, cond: &serde_json::Value) -> bool {
-        let at = self.source;
-        self.server.test_condition(cond, at.player, at.pos)
+        let scene = Scene {
+            this: self.source.player,
+            pos: self.source.pos,
+            ..Default::default()
+        };
+        self.server.test_condition(cond, &scene)
     }
 
     fn named(&self, id: &str) -> Option<serde_json::Value> {
@@ -172,6 +176,15 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_> {
 
     fn player_name(&self) -> Option<String> {
         self.source.player.map(|_| self.source.name.clone())
+    }
+
+    fn fill_text(&self, who: &str, text: &Component) -> Option<Component> {
+        let who = self.source.player.filter(|_| who == "this")?;
+        let by = Source::acting(&self.server.entity(who)?, 2);
+        let dim = self.server.dimension_of(who);
+        crate::resolve::Resolver::new(&self.server, &by, &dim)
+            .fill(text)
+            .ok()
     }
 
     fn parse_snbt(&self, s: &str) -> Option<Compound> {
@@ -249,7 +262,7 @@ fn access(c: &Ctx, lit: &str, arg: &str) -> Result<Access, CommandError> {
     Ok(Access::Entities(
         c.targets(arg, false, false)?
             .into_iter()
-            .map(|t| (t.id, text(&t.name)))
+            .map(|t| (t.id, c.named(&t)))
             .collect(),
     ))
 }

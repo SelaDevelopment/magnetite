@@ -77,9 +77,11 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
     };
     let by_skeleton = s
         .game
-        .cmd_loot("minecraft:entities/creeper", &kill(Some(skeleton)));
+        .cmd_loot(&"minecraft:entities/creeper".into(), &kill(Some(skeleton)));
     assert!(disc(&by_skeleton), "{:?}", names(&by_skeleton));
-    let by_console = s.game.cmd_loot("minecraft:entities/creeper", &kill(None));
+    let by_console = s
+        .game
+        .cmd_loot(&"minecraft:entities/creeper".into(), &kill(None));
     assert!(!disc(&by_console), "{:?}", names(&by_console));
     // The command source counts through execute as.
     s.game.run_command(
@@ -108,7 +110,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
         killer: Some(pid),
         at,
     };
-    let drops = s.game.cmd_loot("minecraft:entities/cow", &cow_kill);
+    let drops = s.game.cmd_loot(&"minecraft:entities/cow".into(), &cow_kill);
     assert!(
         count_of(&drops, "minecraft:cooked_beef") > 0,
         "{:?}",
@@ -122,7 +124,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
     let (mut most_console, mut rods_by_mob) = (0, 0);
     for _ in 0..40 {
         let p = s.game.cmd_loot(
-            "minecraft:entities/blaze",
+            &"minecraft:entities/blaze".into(),
             &LootReq::Entity {
                 id: blaze,
                 killer: Some(pid),
@@ -132,7 +134,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
         most = most.max(count_of(&p, "minecraft:blaze_rod"));
         rods += count_of(&p, "minecraft:blaze_rod");
         let c = s.game.cmd_loot(
-            "minecraft:entities/blaze",
+            &"minecraft:entities/blaze".into(),
             &LootReq::Entity {
                 id: blaze,
                 killer: None,
@@ -141,7 +143,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
         );
         most_console = most_console.max(count_of(&c, "minecraft:blaze_rod"));
         let m = s.game.cmd_loot(
-            "minecraft:entities/blaze",
+            &"minecraft:entities/blaze".into(),
             &LootReq::Entity {
                 id: blaze,
                 killer: Some(skeleton),

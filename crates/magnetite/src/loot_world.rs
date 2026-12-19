@@ -12,6 +12,7 @@ use magnetite_entity::enchant_fx::EnchantContext;
 use magnetite_entity::loot::{LootEnv, LootExtra, mob_env};
 use magnetite_entity::{LootContext, Vec3};
 use magnetite_lattice::{LeaseChunks, TileLease};
+use magnetite_text::Component;
 use magnetite_world::ChunkPos;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -176,6 +177,10 @@ impl magnetite_entity::loot::LootWorld for GameWorld<'_> {
 
     fn attribute_check(&self, check: &Value, at: Option<[f64; 3]>) -> Option<bool> {
         Some(self.0.attribute_check(self.1, check, at))
+    }
+
+    fn fill_text(&self, who: i32, text: &Component) -> Option<Component> {
+        self.0.fill_text_for(who, text)
     }
 
     fn condition(

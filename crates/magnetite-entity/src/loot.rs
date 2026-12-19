@@ -4,6 +4,7 @@ use crate::math::Rng;
 use magnetite_data::files;
 use magnetite_data::registries::ITEM;
 use magnetite_protocol::types::{ComponentValue, ItemStack};
+use magnetite_text::Component;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -51,6 +52,10 @@ pub trait LootWorld {
         _ctx: &crate::enchant_fx::EnchantContext<'_>,
         _level: i32,
     ) -> Option<bool> {
+        None
+    }
+    /// A text with its parts filled in for an entity.
+    fn fill_text(&self, _who: i32, _text: &Component) -> Option<Component> {
         None
     }
 }
@@ -136,6 +141,10 @@ pub trait LootEnv {
     /// Enchant functions may add a trade cost to the item.
     fn additional_cost(&self) -> bool {
         false
+    }
+    /// A text with its parts filled in for an entity of the context.
+    fn fill_text(&self, _who: &str, _text: &Component) -> Option<Component> {
+        None
     }
 }
 
@@ -1165,6 +1174,10 @@ impl crate::item_fn::FnEnv for Bridge<'_> {
     fn additional_cost(&self) -> bool {
         self.env.additional_cost()
     }
+
+    fn fill_text(&self, who: &str, text: &Component) -> Option<Component> {
+        self.env.fill_text(who, text)
+    }
 }
 
 // Runs one of the shared item functions on the saved form of the stack.
@@ -1249,7 +1262,25 @@ pub fn mob_env<'a>(
     }
 }
 
+impl MobEnv<'_, '_> {
+    // An entity of the roll by its name in the context.
+    fn party(&self, name: &str) -> Option<&LootEntity> {
+        let kill = self.kill;
+        match name {
+            "this" => self.ctx.this,
+            "attacker" => kill.and_then(|k| k.attacker.as_ref()),
+            "direct_attacker" => kill.and_then(|k| k.direct_attacker.as_ref()),
+            "attacking_player" => kill.and_then(|k| k.player.as_ref()),
+            _ => None,
+        }
+    }
+}
+
 impl LootEnv for MobEnv<'_, '_> {
+    fn fill_text(&self, who: &str, text: &Component) -> Option<Component> {
+        self.ctx.world?.fill_text(self.party(who)?.id, text)
+    }
+
     fn next_int(&mut self, bound: i32) -> i32 {
         self.rng.next_int(bound)
     }
@@ -1279,14 +1310,8 @@ impl LootEnv for MobEnv<'_, '_> {
         Some(match kind {
             "killed_by_player" => self.ctx.killed_by_player,
             "entity_properties" => {
-                let kill = self.kill;
-                let who = match c.get("entity").and_then(Value::as_str) {
-                    Some("this") => self.ctx.this,
-                    Some("attacker") => kill.and_then(|k| k.attacker.as_ref()),
-                    Some("direct_attacker") => kill.and_then(|k| k.direct_attacker.as_ref()),
-                    Some("attacking_player") => kill.and_then(|k| k.player.as_ref()),
-                    _ => None,
-                };
+                let who = c.get("entity").and_then(Value::as_str);
+                let who = who.and_then(|who| self.party(who));
                 // No predicate holds for anyone.
                 c.get("predicate")
                     .is_none_or(|p| who.is_some_and(|e| e.matches(p)))
