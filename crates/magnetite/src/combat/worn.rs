@@ -349,9 +349,22 @@ fn mob_sync(
     (!idle).then_some(w)
 }
 
+// What the block in a sulfur cube does where the cube goes.
+fn cube_place(e: &mut GameEntity, view: &impl BlockView, fx: &mut Vec<Effect>) {
+    let mut who = super::loot_of(e);
+    who.below = Some(below(view, e.pos));
+    let mut rng = Rng::new(e.rng.next_long() as u64);
+    let mut out = Vec::new();
+    e.sulfur_place(&who, &mut rng, &mut out);
+    mob_apply(e, out, fx);
+}
+
 /// Per tick enchantment work of a mob after movement. Mobs without enchanted gear cost little.
 pub(crate) fn mob_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Vec<Effect>) {
     let (pos, on_ground, alive) = (e.pos, e.on_ground, e.is_alive());
+    if alive && e.sulfur_arrived() {
+        cube_place(e, view, fx);
+    }
     let Some(m) = e.mob_mut() else {
         return;
     };

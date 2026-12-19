@@ -74,3 +74,61 @@ fn an_empty_bucket_scoops_up_an_adult_sulfur_cube() {
         "the bucket keeps the cube health"
     );
 }
+
+#[test]
+fn a_cube_with_blue_ice_freezes_the_water_around_it() {
+    let (mut s, _, y) = crate::mob_world::tests::world("sulfur-cold");
+    let mut run = |line: &str| s.game.run_console_capture(line);
+    let floor = y - 1;
+    run(&format!("fill 4 {floor} 4 8 {floor} 8 water"));
+    run(&format!("setblock 6 {floor} 6 stone"));
+    let body = "equipment:{body:{id:\"minecraft:blue_ice\"}}";
+    run(&format!("summon sulfur_cube 6.5 {y} 6.5 {{{body}}}"));
+    for _ in 0..3 {
+        s.tick();
+    }
+    let name = |s: &TestServer, x: i32, z: i32| {
+        magnetite_block::state::name(s.game.bs([x, floor, z])).to_owned()
+    };
+    assert_eq!(name(&s, 7, 6), "minecraft:frosted_ice");
+    assert_eq!(name(&s, 6, 6), "minecraft:stone");
+}
+
+#[test]
+fn burning_arrows_light_explosive_cubes() {
+    use magnetite_entity::{DamageSource, Effect, GameOp, Vec3};
+    let (mut s, _, y) = crate::mob_world::tests::world("sulfur-arrow");
+    let at = [6.5, f64::from(y), 6.5];
+    let cube = s.game.summon("minecraft:sulfur_cube", at).expect("cube");
+    let e = s.game.entities.get_mut(cube).expect("cube");
+    e.set_equipment(magnetite_entity::mob::equip::BODY, stack("tnt", 1));
+    assert!(e.sulfur_swallow(&stack("tnt", 1), &mut Vec::new()) || e.sulfur_full());
+    for burning in [false, true] {
+        let mut src = DamageSource::projectile("minecraft:arrow", None, false, Vec3::ZERO);
+        src.note.burning = burning;
+        let mut fx = Vec::new();
+        e.hurt(&src, 1.0, 100, &mut fx);
+        let lit = |f: &Effect| {
+            matches!(
+                f,
+                Effect::Game(GameOp::PrimeSulfur {
+                    imminent: false,
+                    powered_only: false,
+                    ..
+                })
+            )
+        };
+        assert_eq!(fx.iter().any(lit), burning);
+    }
+}
+
+#[test]
+fn a_bite_takes_a_tenth_of_the_time_to_grow() {
+    let (mut s, _, y) = crate::mob_world::tests::world("sulfur-bite");
+    let at = [6.5, f64::from(y), 6.5];
+    let cube = s.game.summon("minecraft:sulfur_cube", at).expect("cube");
+    let e = s.game.entities.get_mut(cube).expect("cube");
+    e.apply_age(-24000);
+    assert!(e.sulfur_feed(&mut Vec::new()));
+    assert_eq!(e.mob().expect("a mob").x.age, -21600);
+}
