@@ -1,9 +1,10 @@
 // Triggers that need the world after the commit phase.
 
 use super::{Arg, ItemF};
-use crate::game::Game;
+use crate::game::{Game, GameEntity};
+use magnetite_block::Audience;
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::{Thing, ThingKind};
+use magnetite_entity::{Aabb, Thing, ThingKind};
 
 impl Game {
     /// Queues enter_block for the blocks a player stands in.
@@ -30,11 +31,11 @@ impl Game {
                         trigger: "minecraft:enter_block",
                         args: vec![
                             (
-                                "block",
+                                "blocks",
                                 Arg::Str(magnetite_block::state::name(state).to_owned()),
                             ),
                             (
-                                "block_state",
+                                "state",
                                 Arg::Loc(super::LocF {
                                     pos: [x, y, z],
                                     state,
@@ -51,28 +52,27 @@ impl Game {
         }
     }
 
-    /// Delivers a trigger a block asked for to its player or the players near a point.
+    /// Delivers a trigger a block of the active world asked for.
     pub(crate) fn block_trigger(&mut self, t: crate::blocks::BlockTrigger) {
-        let (player, at, half, trigger, args) = t;
-        if player >= 0 {
-            self.adv_trigger(player, trigger, args);
-            return;
+        let (who, trigger, args) = t;
+        match who {
+            Audience::Player(id) => self.adv_trigger(id, trigger, args),
+            Audience::Area(area) => {
+                for id in self.players_touching(&area) {
+                    self.adv_trigger(id, trigger, args.clone());
+                }
+            }
         }
-        let near: Vec<i32> = self
-            .views
-            .keys()
-            .copied()
-            .filter(|id| {
-                self.entities.get(*id).is_some_and(|p| {
-                    (p.pos.x - at[0]).abs() <= half
-                        && (p.pos.y - at[1]).abs() <= half
-                        && (p.pos.z - at[2]).abs() <= half
-                })
-            })
-            .collect();
-        for p in near {
-            self.adv_trigger(p, trigger, args.clone());
-        }
+    }
+
+    // The players of the active world in an area. Spectators do not count.
+    fn players_touching(&self, area: &Aabb) -> Vec<i32> {
+        let inside = |id: &i32| {
+            self.adv_peek(*id)
+                .is_some_and(|p| !crate::survival::is_spectator(p) && p.bbox().intersects(area))
+        };
+        let ids = self.world_views().map(|(id, _)| *id);
+        ids.filter(inside).collect()
     }
 
     /// A channeling trident hit.
@@ -103,42 +103,32 @@ impl Game {
 
     /// A bolt finished.
     pub(crate) fn lightning_end(&mut self, bolt: i32, pos: magnetite_entity::Vec3) {
-        let Some(dim) = self.entities.get(bolt).map(|e| e.dim) else {
+        const TRIGGER: &str = "minecraft:lightning_strike";
+        let near = |id: &i32| {
+            self.adv_peek(*id).is_some_and(|e| {
+                e.pos.distance_sqr(pos) < 256.0 * 256.0 && super::listens(e, TRIGGER)
+            })
+        };
+        let players = self.world_views().map(|(id, _)| *id);
+        let players: Vec<i32> = players.filter(near).collect();
+        if players.is_empty() {
             return;
-        };
-        let hit = |p: magnetite_entity::Vec3| {
-            (p.x - pos.x).abs() <= 3.0 && (p.y - pos.y).abs() <= 9.0 && (p.z - pos.z).abs() <= 3.0
-        };
-        let around: Vec<i32> = self
-            .entities
-            .ids()
-            .into_iter()
-            .filter(|id| {
-                *id != bolt
-                    && self.entities.get(*id).is_some_and(|e| {
-                        e.dim == dim
-                            && e.is_alive()
-                            && (e.pos.x - pos.x).abs() <= 15.0
-                            && (e.pos.y - pos.y).abs() <= 21.0
-                            && (e.pos.z - pos.z).abs() <= 15.0
-                            && !hit(e.pos)
-                    })
-            })
-            .collect();
-        let players: Vec<i32> = self
-            .views
-            .keys()
-            .copied()
-            .filter(|id| {
-                self.entities
-                    .get(*id)
-                    .is_some_and(|e| e.dim == dim && e.pos.distance_sqr(pos) < 256.0 * 256.0)
-            })
-            .collect();
+        }
+        let struck = self.adv_peek(bolt).and_then(|e| e.thing());
+        let struck = struck.map_or_else(Vec::new, |t| t.api.struck.clone());
+        let area = Aabb::new(
+            pos - magnetite_entity::Vec3::new(15.0, 15.0, 15.0),
+            pos + magnetite_entity::Vec3::new(15.0, 21.0, 15.0),
+        );
+        let mut around = self.ids_in(&area);
+        around.retain(|id| {
+            let sees = |e: &GameEntity| e.is_alive() && e.bbox().intersects(&area);
+            *id != bolt && !struck.contains(id) && self.adv_peek(*id).is_some_and(sees)
+        });
         for p in players {
             self.adv_trigger(
                 p,
-                "minecraft:lightning_strike",
+                TRIGGER,
                 vec![
                     ("lightning", magnetite_entity::TArg::Ent(bolt)),
                     ("bystander", magnetite_entity::TArg::Ents(around.clone())),
@@ -147,25 +137,18 @@ impl Game {
         }
     }
 
-    /// Fires summoned_entity for players near a new golem or boss.
+    /// Fires summoned_entity for the players near a new golem or boss of the active world.
     pub(crate) fn summoned_near(&mut self, entity: i32, range: f64) {
-        let Some(at) = self.entities.get(entity).map(|e| (e.pos, e.dim)) else {
+        let Some(e) = self.adv_peek(entity) else {
             return;
         };
-        let near: Vec<i32> = self
-            .views
-            .keys()
-            .copied()
-            .filter(|id| {
-                self.entities.get(*id).is_some_and(|p| {
-                    p.dim == at.1
-                        && (p.pos.x - at.0.x).abs() <= range
-                        && (p.pos.y - at.0.y).abs() <= range
-                        && (p.pos.z - at.0.z).abs() <= range
-                })
-            })
-            .collect();
-        for p in near {
+        let near = self.players_touching(&e.bbox().inflate(range, range, range));
+        self.summoned_for(entity, &near);
+    }
+
+    /// Fires summoned_entity for some players.
+    pub(crate) fn summoned_for(&mut self, entity: i32, players: &[i32]) {
+        for &p in players {
             self.adv_trigger(
                 p,
                 "minecraft:summoned_entity",
