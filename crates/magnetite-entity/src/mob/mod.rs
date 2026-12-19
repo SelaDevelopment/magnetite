@@ -538,7 +538,7 @@ impl<P> Entity<P> {
     // Runs the goals every other tick and the quick ones every tick.
     fn run_goals(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let mut goals = std::mem::take(&mut self.m().goals);
-        if self.age % 5 == 0 {
+        if self.age.is_multiple_of(5) {
             goals.stunned = false;
         }
         goals.set_led(self.m().x.led);

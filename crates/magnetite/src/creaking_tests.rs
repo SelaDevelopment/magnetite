@@ -14,6 +14,8 @@ fn grove(name: &str) -> (TestServer, i32, i32, [i32; 3]) {
     }
     s.join(0, 1, false);
     s.ingest();
+    // By day the heart would take its creaking away.
+    s.game.run_console_capture("time set 18000");
     let pid = *s.game.views.keys().next().expect("player");
     let y = s.game.spawn[1];
     let id = s
@@ -249,4 +251,54 @@ fn flint_and_steel_makes_the_player_own_the_tnt() {
         }
     }
     assert_eq!(owner, Some((pid, true)), "the lighter owns the blast");
+}
+
+#[test]
+fn a_heart_brings_its_creaking_at_night() {
+    let mut s = TestServer::new("creaking-rise");
+    crate::cmd_host::bounds_tests::load_square(&mut s.game, 2);
+    s.join(0, 1, false);
+    s.ingest();
+    let y = s.game.spawn[1] as i32;
+    let heart = [4, y + 1, 4];
+    s.game.run_console_capture("time set 18000");
+    for (dy, block) in [
+        (0, "pale_oak_log"),
+        (2, "pale_oak_log"),
+        (1, "creaking_heart"),
+    ] {
+        let line = format!("setblock 4 {} 4 {block}", y + dy);
+        assert_eq!(s.game.run_console_capture(&line).0, 1, "{line}");
+    }
+    for _ in 0..40 {
+        s.tick();
+        s.drain();
+    }
+    let mut found = Vec::new();
+    for i in s.game.entities.ids() {
+        if let Some(e) = s.game.entities.get(i)
+            && e.kind.name == "minecraft:creaking"
+        {
+            found.push((e.id, e.uuid.as_u128(), e.creaking_home(), e.is_alive()));
+        }
+    }
+    let [(id, uuid, home, alive)] = found[..] else {
+        panic!("one creaking, not {found:?}");
+    };
+    assert_eq!(home, Some(heart));
+    assert!(alive);
+    let known = s.game.with_level(|l| {
+        use magnetite_block::Level;
+        let at = l.tracked_entity(id, uuid).expect("the creaking").pos;
+        let away = (0..3).map(|i| (at[i] - f64::from(heart[i])).abs());
+        away.fold(0.0, f64::max)
+    });
+    assert!(known < 20.0, "it rose near its heart");
+    // The day takes it away again.
+    s.game.run_console_capture("time set 6000");
+    for _ in 0..40 {
+        s.tick();
+        s.drain();
+    }
+    assert!(s.game.entities.get(id).is_none_or(|e| e.removed));
 }

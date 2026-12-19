@@ -2,18 +2,21 @@
 
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext};
-use crate::level::{Dir, Level, Pos, offset};
+use crate::level::{Dir, Level, Pos, TrackedEntity, center, offset};
 use crate::state::{prop, with};
 use magnetite_entity::Gone;
-use magnetite_entity::birth::{SpawnReason, spawn_reason};
-use magnetite_entity::pre_spawn::{PreSpawn, pre_spawn};
+use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{Particle, ParticleOptions};
+use std::sync::OnceLock;
 
 const PLAYER_RANGE: f64 = 32.0;
 const TOO_FAR: f64 = 34.0;
 const SPAWN_XZ: i32 = 16;
 const SPAWN_Y: i32 = 8;
+const SPAWN_TRIES: i32 = 5;
+const PLAYER_HEIGHT: f64 = 1.8;
 /// Ticks a heart calls out after its creaking was hit.
 const HURT_CALL_TICKS: i32 = 100;
 /// Ticks between two hurt calls.
@@ -30,6 +33,24 @@ const CREAKING_SIZE: [f64; 2] = [0.9, 2.7];
 const HURT_CALL: &str = "hurt_call";
 /// Where the hurt call last found the creaking.
 const HURT_CALL_TARGET: &str = "hurt_call_target";
+/// Game time of the next look at the logs and the creaking.
+const DUE: &str = "mm_due";
+/// Ticks between two looks before the random part.
+const LOOK_TICKS: i64 = 22;
+/// Random part of the ticks between two looks.
+const LOOK_SPREAD: i32 = 5;
+/// Last known entity id of the creaking.
+const CREAKING_ID: &str = "mm_creaking";
+/// Ticks the creaking was not found.
+const LOST: &str = "mm_lost";
+/// Ticks after which a creaking that is gone is forgotten.
+const LOST_TICKS: i64 = 30;
+/// Looks in a row that found a player inside the creaking.
+const STUCK: &str = "mm_stuck";
+/// Looks with a player inside that a creaking endures.
+const STUCK_LOOKS: i64 = 4;
+/// Comparator signal told to the neighbours.
+const SIGNAL: &str = "mm_signal";
 
 fn axis_dirs(state: u32) -> [Dir; 2] {
     match prop(state, "axis") {
@@ -44,34 +65,60 @@ pub fn has_required_logs(level: &dyn Level, state: u32, pos: Pos) -> bool {
     let axis = prop(state, "axis");
     axis_dirs(state).iter().all(|&d| {
         let n = level.block(offset(pos, d));
-        in_tag(n, "minecraft:pale_oak_logs") && prop(n, "axis") == axis
+        in_tag(n, "minecraft:pale_oak_logs") && prop(n, "axis").is_none_or(|a| Some(a) == axis)
     })
 }
 
-/// True during the night of the overworld.
-pub fn creaking_active(level: &dyn Level) -> bool {
-    if !matches!(
-        level.dim_type().key,
-        "minecraft:overworld" | "minecraft:overworld_caves"
-    ) {
-        return false;
-    }
-    let t = level.day_time().rem_euclid(24000);
-    (12600..23401).contains(&t)
+/// True while creakings are active at a heart.
+fn creaking_active(level: &dyn Level, pos: Pos) -> bool {
+    static CHECK: OnceLock<serde_json::Value> = OnceLock::new();
+    let check = CHECK.get_or_init(
+        || serde_json::json!({"attribute": "minecraft:gameplay/creaking_active", "value": true}),
+    );
+    // A level without its rules only knows the time of day.
+    level
+        .attribute_check(check, center(pos))
+        .unwrap_or_else(|| (12600..23401).contains(&level.day_time().rem_euclid(24000)))
+}
+
+fn lively(level: &dyn Level, state: u32, pos: Pos) -> u32 {
+    let s = if creaking_active(level, pos) {
+        "awake"
+    } else {
+        "dormant"
+    };
+    with(state, "creaking_heart_state", s)
 }
 
 fn updated(level: &dyn Level, state: u32, pos: Pos) -> u32 {
     if has_required_logs(level, state, pos)
         && prop(state, "creaking_heart_state") == Some("uprooted")
     {
-        let s = if creaking_active(level) {
-            "awake"
-        } else {
-            "dormant"
-        };
-        return with(state, "creaking_heart_state", s);
+        return lively(level, state, pos);
     }
     state
+}
+
+// A number the heart keeps for itself.
+fn kept(level: &dyn Level, pos: Pos, key: &str) -> i64 {
+    level
+        .block_entity(pos)
+        .and_then(|be| be.data.get(key))
+        .and_then(Tag::as_i64)
+        .unwrap_or(0)
+}
+
+fn keep(level: &mut dyn Level, pos: Pos, key: &str, value: i64) {
+    if kept(level, pos, key) == value {
+        return;
+    }
+    if let Some(be) = level.block_entity_quiet(pos) {
+        if value == 0 {
+            be.data.shift_remove(key);
+        } else {
+            be.data.insert(key.into(), Tag::Long(value));
+        }
+    }
 }
 
 fn creaking_uuid(level: &dyn Level, pos: Pos) -> Option<u128> {
@@ -106,21 +153,39 @@ pub fn set_creaking(level: &mut dyn Level, pos: Pos, uuid: Option<u128>) {
             be.data.shift_remove("creaking");
         }
     }
+    for key in [CREAKING_ID, LOST, STUCK] {
+        be.data.shift_remove(key);
+    }
 }
 
-// The guarding creaking with its id and position.
-fn protector(level: &dyn Level, pos: Pos) -> Option<(i32, [f64; 3])> {
+// The creaking that guards a heart.
+fn protector(level: &dyn Level, pos: Pos) -> Option<TrackedEntity> {
     let uuid = creaking_uuid(level, pos)?;
-    let r = TOO_FAR + 16.0;
-    let c = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
-    level
-        .entity_uuids_in_box(
-            [c[0] - r, c[1] - r, c[2] - r],
-            [c[0] + r, c[1] + r, c[2] + r],
-        )
-        .into_iter()
-        .find(|(u, e)| *u == uuid && e.kind == "minecraft:creaking")
-        .map(|(_, e)| (e.id, e.pos))
+    let id = kept(level, pos, CREAKING_ID) as i32;
+    if let Some(e) = (id > 0).then(|| level.tracked_entity(id, uuid)).flatten() {
+        return Some(e);
+    }
+    let found = level.find_uuids(&[uuid]).into_iter().next().flatten();
+    found.filter(|e| e.kind == "minecraft:creaking")
+}
+
+// The guarding creaking once more. One that stays away is forgotten.
+fn look_for_protector(level: &mut dyn Level, pos: Pos) -> Option<TrackedEntity> {
+    creaking_uuid(level, pos)?;
+    let found = protector(level, pos);
+    let lost = match &found {
+        Some(e) => {
+            keep(level, pos, CREAKING_ID, i64::from(e.id));
+            0
+        }
+        None => kept(level, pos, LOST) + 1,
+    };
+    if lost > LOST_TICKS {
+        set_creaking(level, pos, None);
+    } else {
+        keep(level, pos, LOST, lost);
+    }
+    found
 }
 
 fn distance(pos: Pos, at: [f64; 3]) -> f64 {
@@ -130,8 +195,8 @@ fn distance(pos: Pos, at: [f64; 3]) -> f64 {
 
 /// Crumbles the guarding creaking away and forgets it.
 pub fn remove_protector(level: &mut dyn Level, pos: Pos) {
-    if let Some((id, at)) = protector(level, pos) {
-        let center = [at[0], at[1] + 1.35, at[2]];
+    if let Some(TrackedEntity { id, pos: at, .. }) = protector(level, pos) {
+        let center = creaking_center(at);
         let wood = crate::state::default_of("minecraft:pale_oak_wood");
         let heart = with(
             crate::state::default_of("minecraft:creaking_heart"),
@@ -141,7 +206,8 @@ pub fn remove_protector(level: &mut dyn Level, pos: Pos) {
         let spread = [0.27, 0.81, 0.27];
         level.particles(crumble(wood), center, 100, spread, 0.0);
         level.particles(crumble(heart), center, 10, spread, 0.0);
-        level.sound(at, "minecraft:entity.creaking.death", 1.0, 1.0);
+        let pitch = (level.next_float() - level.next_float()) * 0.2 + 1.0;
+        level.sound(at, "minecraft:entity.creaking.death", 1.0, pitch);
         level.discard_entity(id, Gone::Quiet);
     }
     set_creaking(level, pos, None);
@@ -154,153 +220,161 @@ fn crumble(state: u32) -> Particle {
     )
 }
 
-// A free spot on top of a collider near the heart.
-fn spawn_spot(level: &mut dyn Level, pos: Pos) -> Option<[f64; 3]> {
-    for _ in 0..5 {
-        let x = pos[0] + level.next_int(2 * SPAWN_XZ + 1) - SPAWN_XZ;
-        let z = pos[2] + level.next_int(2 * SPAWN_XZ + 1) - SPAWN_XZ;
-        let mut y = pos[1] + SPAWN_Y;
-        while y >= pos[1] - SPAWN_Y {
-            let here = level.block([x, y, z]);
+// The first spot with a full top below and room above in a column near the heart.
+fn spot_in_column(level: &dyn Level, x: i32, top: i32, z: i32) -> Option<Pos> {
+    use magnetite_data::blocks::{collision_boxes, face_full};
+    (0..=2 * SPAWN_Y)
+        .map(|down| [x, top - down, z])
+        .find(|&[x, y, z]| {
             let below = level.block([x, y - 1, z]);
-            let free = magnetite_data::blocks::collision_boxes(here).is_empty()
-                && magnetite_data::blocks::collision_boxes(level.block([x, y + 1, z])).is_empty()
-                && magnetite_data::blocks::collision_boxes(level.block([x, y + 2, z])).is_empty();
-            let solid_top = !magnetite_data::blocks::collision_boxes(below).is_empty()
-                && !in_tag(below, "minecraft:leaves");
-            if free && solid_top {
-                match pre_spawn("minecraft:creaking", [x, y, z], SpawnReason::Default, None) {
-                    PreSpawn::Try => {}
-                    PreSpawn::Cancelled => break,
-                    PreSpawn::Abort => return None,
-                }
-                return Some([x as f64 + 0.5, y as f64, z as f64 + 0.5]);
-            }
-            y -= 1;
-        }
-    }
-    None
+            collision_boxes(level.block([x, y, z])).is_empty()
+                && !in_tag(below, "minecraft:leaves")
+                && face_full(below, 1)
+        })
 }
 
-fn nearest_player_within(level: &dyn Level, pos: Pos, range: f64) -> bool {
-    let c = [
-        pos[0] as f64 + 0.5,
-        pos[1] as f64 + 0.5,
-        pos[2] as f64 + 0.5,
-    ];
+fn player_near(level: &dyn Level, pos: Pos) -> bool {
+    let c = pos.map(f64::from);
+    let r = PLAYER_RANGE;
     level
-        .entities_in_box(
-            [c[0] - range, c[1] - range, c[2] - range],
-            [c[0] + range, c[1] + range, c[2] + range],
-        )
+        .entities_in_box(c.map(|v| v - r), c.map(|v| v + r))
         .iter()
-        .any(|e| {
-            e.kind == "minecraft:player" && !e.spectator && {
-                let d = (0..3).map(|i| (e.pos[i] - c[i]).powi(2)).sum::<f64>();
-                d <= range * range
-            }
-        })
+        .filter(|e| e.kind == "minecraft:player" && !e.spectator)
+        .any(|e| (0..3).map(|i| (e.pos[i] - c[i]).powi(2)).sum::<f64>() < r * r)
 }
 
 /// Spawns the creaking of a heart close by and returns its uuid.
 pub fn spawn_creaking(level: &mut dyn Level, pos: Pos) -> Option<u128> {
-    let at = spawn_spot(level, pos)?;
-    let uuid = ((level.next_int(i32::MAX) as u128) << 64)
-        | ((level.next_int(i32::MAX) as u128) << 32)
-        | level.next_int(i32::MAX) as u128
-        | 0x4000_0000_0000_0000_8000_0000_0000_0000;
-    let mut data = magnetite_nbt::Compound::new();
-    let u = vec![
-        (uuid >> 96) as u32 as i32,
-        (uuid >> 64) as u32 as i32,
-        (uuid >> 32) as u32 as i32,
-        uuid as u32 as i32,
-    ];
-    data.insert("UUID".into(), Tag::IntArray(u));
-    data.insert("home_pos".into(), Tag::IntArray(pos.to_vec()));
-    spawn_reason(&mut data, SpawnReason::Default);
-    level.spawn_entity("minecraft:creaking", at, data);
-    set_creaking(level, pos, Some(uuid));
-    level.sound(at, "minecraft:entity.creaking.spawn", 1.0, 1.0);
-    let c = [
-        pos[0] as f64 + 0.5,
-        pos[1] as f64 + 0.5,
-        pos[2] as f64 + 0.5,
-    ];
-    level.sound(c, "minecraft:block.creaking_heart.spawn", 1.0, 1.0);
-    crate::game_event_at(level, crate::GameEvent::EntityPlace, at, None, None);
-    Some(uuid)
+    let [w, h] = CREAKING_SIZE;
+    for _ in 0..SPAWN_TRIES {
+        let x = pos[0] + level.next_int(2 * SPAWN_XZ + 1) - SPAWN_XZ;
+        let z = pos[2] + level.next_int(2 * SPAWN_XZ + 1) - SPAWN_XZ;
+        if !level.in_border([x, pos[1] + SPAWN_Y, z]) {
+            continue;
+        }
+        let Some(spot) = spot_in_column(level, x, pos[1] + SPAWN_Y, z) else {
+            continue;
+        };
+        let at = [x as f64 + 0.5, spot[1] as f64, z as f64 + 0.5];
+        let low = [at[0] - w / 2.0, at[1], at[2] - w / 2.0];
+        let high = [at[0] + w / 2.0, at[1] + h, at[2] + w / 2.0];
+        if super::trial::collides(level, low, high) {
+            continue;
+        }
+        // A refused spot ends the search.
+        if !pre_spawn("minecraft:creaking", spot, SpawnReason::Default, None).allowed() {
+            return None;
+        }
+        let Some((id, uuid)) = level.spawn_creaking(at, pos) else {
+            continue;
+        };
+        set_creaking(level, pos, Some(uuid));
+        keep(level, pos, CREAKING_ID, i64::from(id));
+        level.sound(
+            center(pos),
+            "minecraft:block.creaking_heart.spawn",
+            1.0,
+            1.0,
+        );
+        return Some(uuid);
+    }
+    None
+}
+
+// True when the eyes of a player sit inside the creaking.
+fn player_inside(level: &dyn Level, feet: [f64; 3]) -> bool {
+    let [w, h] = CREAKING_SIZE;
+    let low = [feet[0] - w / 2.0, feet[1], feet[2] - w / 2.0];
+    let high = [feet[0] + w / 2.0, feet[1] + h, feet[2] + w / 2.0];
+    let reach = [low[0], low[1] - PLAYER_HEIGHT, low[2]];
+    level
+        .entities_in_box(reach, high)
+        .iter()
+        .filter(|e| e.kind == "minecraft:player" && !e.spectator)
+        .filter_map(|e| level.player_facts(e.id))
+        .any(|f| (0..3).all(|i| f.eye[i] >= low[i] && f.eye[i] < high[i]))
 }
 
 /// One tick of a creaking heart block entity.
 pub fn tick_creaking_heart(level: &mut dyn Level, pos: Pos) {
-    hurt_call_step(level, pos);
     let state = level.block(pos);
     if prop(state, "creaking_heart_state").is_none_or(|s| s == "uprooted") {
         return;
     }
-    // The vanilla ticker waits twenty to twenty four ticks between updates.
-    let phase = (pos[0] * 31 + pos[1] * 17 + pos[2] * 7).rem_euclid(20) as i64;
-    if (level.game_time() + phase).rem_euclid(20) != 0 {
+    let found = look_for_protector(level, pos);
+    let signal = found.map_or(0, |e| signal_at(distance(pos, e.pos)));
+    if kept(level, pos, SIGNAL) != i64::from(signal) {
+        keep(level, pos, SIGNAL, i64::from(signal));
+        crate::update::update_neighbour_for_output_signal(level, pos, state);
+    }
+    hurt_call_step(level, pos);
+    let now = level.game_time();
+    let wait = kept(level, pos, DUE) - now;
+    if (1..LOOK_TICKS + i64::from(LOOK_SPREAD)).contains(&wait) {
         return;
     }
+    let next = now + LOOK_TICKS + i64::from(level.next_int(LOOK_SPREAD));
+    keep(level, pos, DUE, next);
+    look(level, pos, state);
+}
+
+// A look at the logs and the creaking.
+fn look(level: &mut dyn Level, pos: Pos, state: u32) {
     let has_creaking = creaking_uuid(level, pos).is_some();
-    let mut s = state;
-    if !has_required_logs(level, state, pos) && !has_creaking {
-        s = with(state, "creaking_heart_state", "uprooted");
+    let uprooted = !has_creaking && !has_required_logs(level, state, pos);
+    let s = if uprooted {
+        with(state, "creaking_heart_state", "uprooted")
     } else {
-        let st = if creaking_active(level) {
-            "awake"
-        } else {
-            "dormant"
-        };
-        s = with(s, "creaking_heart_state", st);
-    }
+        lively(level, state, pos)
+    };
     if s != state {
         set(level, pos, s);
-        if prop(s, "creaking_heart_state") == Some("uprooted") {
-            return;
-        }
     }
-    crate::update::update_neighbour_for_output_signal(level, pos, state);
+    if uprooted {
+        return;
+    }
     if !has_creaking {
         let awake = prop(s, "creaking_heart_state") == Some("awake");
         if awake
             && level.rule("spawn_monsters") != 0
-            && nearest_player_within(level, pos, PLAYER_RANGE)
+            && level.rule("difficulty") != 0
+            && player_near(level, pos)
         {
             spawn_creaking(level, pos);
         }
         return;
     }
-    match protector(level, pos) {
-        Some((_, at)) => {
-            let active = prop(s, "creaking_heart_state") == Some("awake");
-            if !active || distance(pos, at) > TOO_FAR {
-                remove_protector(level, pos);
-            }
-        }
-        None => {
-            // A creaking that did not come back within the grace period is forgotten.
-            if level.game_time() % 40 == 0 {
-                set_creaking(level, pos, None);
-            }
-        }
+    let Some(e) = protector(level, pos) else {
+        return;
+    };
+    let asleep = !creaking_active(level, pos) && !e.persistent;
+    if asleep || distance(pos, e.pos) > TOO_FAR || stuck(level, pos, e.pos) {
+        remove_protector(level, pos);
     }
 }
 
+// Counts the looks that found a player inside the creaking.
+fn stuck(level: &mut dyn Level, pos: Pos, feet: [f64; 3]) -> bool {
+    let looks = if player_inside(level, feet) {
+        kept(level, pos, STUCK) + 1
+    } else {
+        0
+    };
+    keep(level, pos, STUCK, looks);
+    looks > STUCK_LOOKS
+}
+
 /// Comparator signal of a heart.
-pub fn heart_signal(level: &dyn Level, state: u32, pos: Pos) -> i32 {
+fn heart_signal(level: &dyn Level, state: u32, pos: Pos) -> i32 {
     if prop(state, "creaking_heart_state").is_none_or(|s| s == "uprooted") {
         return 0;
     }
-    match protector(level, pos) {
-        Some((_, at)) => {
-            let d = distance(pos, at).clamp(0.0, 32.0) / 32.0;
-            15 - (d * 15.0).floor() as i32
-        }
-        None => 0,
-    }
+    kept(level, pos, SIGNAL) as i32
+}
+
+// Signal of a creaking this far from its heart.
+fn signal_at(distance: f64) -> i32 {
+    15 - (distance.clamp(0.0, 32.0) / 32.0 * 15.0).floor() as i32
 }
 
 // Center of the box of a creaking standing at a point.
@@ -390,7 +464,7 @@ fn hurt_call_step(level: &mut dyn Level, pos: Pos) {
     let mut target = hurt_call_target(level, pos);
     let at_call = left % HURT_CALL_INTERVAL == 0;
     let creaking = if left > HURT_CALL_PARTICLE_TICKS || at_call {
-        protector(level, pos).map(|(_, feet)| feet)
+        protector(level, pos).map(|e| e.pos)
     } else {
         None
     };
@@ -418,7 +492,7 @@ fn hurt_call_step(level: &mut dyn Level, pos: Pos) {
 
 /// A creaking hit by a player makes its heart call out with trails and resin.
 pub fn creaking_hurt(level: &mut dyn Level, pos: Pos) {
-    let Some((_, feet)) = protector(level, pos) else {
+    let Some(feet) = protector(level, pos).map(|e| e.pos) else {
         return;
     };
     if hurt_call_left(level, pos) > 0 {
@@ -443,8 +517,8 @@ pub fn creaking_hurt(level: &mut dyn Level, pos: Pos) {
 
 /// The creaking of a heart a player breaks or a blast destroys twitches to death.
 pub fn twitch_protector(level: &mut dyn Level, pos: Pos, player: Option<i32>, explosion: bool) {
-    if let Some((id, _)) = protector(level, pos) {
-        level.creaking_twitch(id, player, explosion);
+    if let Some(e) = protector(level, pos) {
+        level.creaking_twitch(e.id, player, explosion);
     }
     set_creaking(level, pos, None);
 }

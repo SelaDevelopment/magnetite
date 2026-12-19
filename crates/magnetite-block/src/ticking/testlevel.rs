@@ -203,6 +203,10 @@ impl Level for TestLevel {
         self.time
     }
 
+    fn day_time(&self) -> i64 {
+        self.time
+    }
+
     fn next_int(&mut self, bound: i32) -> i32 {
         (self.rand() >> 33) as i32 % bound.max(1)
     }

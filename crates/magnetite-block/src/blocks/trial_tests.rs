@@ -186,6 +186,7 @@ impl World {
             kind: e.kind.clone(),
             pos: e.pos,
             alive: e.alive,
+            persistent: false,
         }
     }
 }

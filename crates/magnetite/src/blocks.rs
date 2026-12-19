@@ -365,6 +365,7 @@ fn tracked(e: &crate::game::GameEntity) -> magnetite_block::TrackedEntity {
         kind: e.kind.name.to_owned(),
         pos: [e.pos.x, e.pos.y, e.pos.z],
         alive: e.is_alive(),
+        persistent: e.mob().is_some_and(|m| m.x.persistent),
     }
 }
 
@@ -839,6 +840,18 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         Some(id)
     }
 
+    fn spawn_creaking(&mut self, at: [f64; 3], heart: Pos) -> Option<(i32, u128)> {
+        let known = mob_spawner::facts(&self.info, self.spawn?);
+        let (e, along) = mob_spawner::heart_creaking(self, known, at, heart)?;
+        let born = (e.id, e.uuid.as_u128());
+        // The heart waits a while for one that plugins refused.
+        if let Some(e) = crate::spawn_hooks::ask(e, self.info.dim) {
+            self.out.fresh.push(e);
+            self.out.along.extend(along);
+        }
+        Some(born)
+    }
+
     fn drop_preserved_equipment(&mut self, id: i32) {
         if !self.out.preserved_drops.contains(&id) {
             self.out.preserved_drops.push(id);
@@ -852,7 +865,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     fn tracked_entity(&self, id: i32, uuid: u128) -> Option<magnetite_block::TrackedEntity> {
         // Safe because entities do not change while block code runs.
         let e = unsafe { self.entities?.get_shared(id) }?;
-        (e.uuid.as_u128() == uuid && e.dim == self.info.dim).then(|| tracked(e))
+        (!e.removed && e.uuid.as_u128() == uuid && e.dim == self.info.dim).then(|| tracked(e))
     }
 
     fn find_uuids(&self, uuids: &[u128]) -> Vec<Option<magnetite_block::TrackedEntity>> {
@@ -866,7 +879,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
             let Some(e) = (unsafe { store.get_shared(id) }) else {
                 continue;
             };
-            if e.dim != self.info.dim {
+            if e.removed || e.dim != self.info.dim {
                 continue;
             }
             if let Some(i) = uuids.iter().position(|u| *u == e.uuid.as_u128()) {
