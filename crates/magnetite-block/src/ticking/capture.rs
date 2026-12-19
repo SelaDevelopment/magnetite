@@ -350,6 +350,10 @@ impl Level for Capture<'_> {
         self.inner.will_tick_this_tick(pos, block)
     }
 
+    fn handling_tick(&self) -> bool {
+        self.inner.handling_tick()
+    }
+
     fn is_thundering(&self) -> bool {
         self.inner.is_thundering()
     }

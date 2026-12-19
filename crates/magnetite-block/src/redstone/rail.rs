@@ -2,6 +2,7 @@
 
 use super::{face_rigid, has_neighbor_signal};
 use crate::behaviour::{Behaviour, PlaceContext, behaviour};
+use crate::blocks::util::water_at;
 use crate::level::{Dir, EntityRef, Level, Pos, offset};
 use crate::state::{self, block_id, default_of};
 use crate::update::{
@@ -567,8 +568,7 @@ impl Rail {
 impl Behaviour for Rail {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let ew = matches!(ctx.horizontal_facing(), Dir::East | Dir::West);
-        let water = magnetite_data::blocks::fluid(level.block(ctx.pos))
-            == magnetite_data::blocks::Fluid::Water;
+        let water = water_at(level, ctx.pos);
         Some(state::with_flag(
             state::with(
                 default,

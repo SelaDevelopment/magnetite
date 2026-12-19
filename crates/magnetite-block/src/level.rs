@@ -612,6 +612,10 @@ pub trait Level {
     fn will_tick_this_tick(&self, _pos: Pos, _block: u32) -> bool {
         false
     }
+    /// True while the world runs its block ticks and block events.
+    fn handling_tick(&self) -> bool {
+        false
+    }
     /// True when it thunders.
     fn is_thundering(&self) -> bool {
         false
