@@ -10,8 +10,11 @@ use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::work_hooks::{MoveFail, fail_move};
 use magnetite_entity::{Aabb, BlockView, Edges, Shaper, Vec3, collect_boxes_for, move_box_for};
 use magnetite_lattice::TileLease;
+use magnetite_nbt::Tag;
+use magnetite_protocol::packets::play::{BlockEntityData, BlockUpdate};
 use magnetite_protocol::read_varint;
-use magnetite_world::ChunkPos;
+use magnetite_protocol::types::BlockPos;
+use magnetite_world::{Chunk, ChunkPos};
 use std::sync::atomic::Ordering;
 
 /// Squared blocks a move may miss its target by.
@@ -171,6 +174,57 @@ fn faults(view: &impl BlockView, e: &GameEntity, shape: &Shaper, from: Vec3, to:
         clipped: collect_boxes_for(view, &new.deflate(EPS), &pre)
             .iter()
             .any(|b| !b.intersects(&inner)),
+    }
+}
+
+/// Sends the blocks below a player again that stands on nothing.
+pub(crate) fn show_ground(
+    view: &impl BlockView,
+    lease: &TileLease<'_>,
+    tick: u64,
+    e: &mut GameEntity,
+) {
+    const PAUSE: u64 = 200;
+    let due = e.player().is_some_and(|p| p.ground_due <= tick);
+    if !due || !e.on_ground || e.vehicle.is_some() || crate::survival::is_spectator(e) {
+        return;
+    }
+    let body = e.bbox();
+    let mut below = body;
+    (below.min.y, below.max.y) = (body.min.y - EPS, body.min.y);
+    if !collect_boxes_for(view, &below, &shaper_of(e)).is_empty() {
+        return;
+    }
+    let Some(p) = e.player_mut() else {
+        return;
+    };
+    p.ground_due = tick + PAUSE;
+    let low = body.min.y - 9.999999747378752e-6;
+    let mut sent = Vec::with_capacity(4);
+    for (x, z) in [
+        (body.min.x, body.min.z),
+        (body.max.x, body.min.z),
+        (body.min.x, body.max.z),
+        (body.max.x, body.max.z),
+    ] {
+        let at = [x, low, z].map(|v| v.floor() as i32);
+        let chunk = lease.chunk(ChunkPos::new(at[0] >> 4, at[2] >> 4));
+        let Some(chunk) = chunk.ok().flatten().filter(|_| !sent.contains(&at)) else {
+            continue;
+        };
+        sent.push(at);
+        let state = chunk.block((at[0] & 15) as usize, at[1], (at[2] & 15) as usize);
+        let [x, y, z] = at;
+        let pos = BlockPos { x, y, z };
+        p.link.send(&BlockUpdate {
+            pos,
+            state: state as i32,
+        });
+        let tile = chunk.block_entity(at[0] & 15, at[1], at[2] & 15);
+        if let Some((kind, tag)) = tile.and_then(|be| Chunk::block_entity_update(be, state)) {
+            let tag = Tag::Compound(tag);
+            p.link.send(&BlockEntityData { pos, kind, tag });
+        }
     }
 }
 
