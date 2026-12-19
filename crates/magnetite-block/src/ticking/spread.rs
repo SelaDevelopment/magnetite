@@ -17,7 +17,7 @@ mod spread_ice;
 #[path = "spread_tests.rs"]
 mod tests;
 
-pub(crate) use spread_drip::landing_event as stalactite_landing_event;
+pub(crate) use spread_drip::{drips_on, landing_event as stalactite_landing_event};
 pub use spread_ice::{brittle_ice_step_on, ice_player_destroy, is_brittle_ice};
 
 use super::fluid::fluid_of;
@@ -76,6 +76,19 @@ pub(crate) fn bonemeal(level: &mut dyn Level, pos: Pos, state: u32) -> Option<bo
                     "minecraft:pale_moss_patch_bonemeal"
                 };
                 level.place_feature(id, above_pos);
+            }
+            Some(valid)
+        }
+        "mangrove_leaves" => {
+            let below_pos = below(pos);
+            let valid = is_air(level.block(below_pos));
+            if valid {
+                let hanging = with_flag(
+                    crate::dflt!("minecraft:mangrove_propagule"),
+                    "hanging",
+                    true,
+                );
+                set_block(level, below_pos, hanging, flags::CLIENTS);
             }
             Some(valid)
         }
