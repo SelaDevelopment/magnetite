@@ -115,6 +115,9 @@ pub fn smithing_changed(m: &mut Menu) {
         _ => ItemStack::empty(),
     });
     m.own[3] = result.unwrap_or_else(ItemStack::empty);
+    // The client crosses out the arrow when three items make nothing.
+    let full = m.own[..3].iter().all(|s| !s.is_empty());
+    m.data[0] = (full && m.own[3].is_empty()).into();
 }
 
 // A recipe that does not copy components trims a plain item of the base type.

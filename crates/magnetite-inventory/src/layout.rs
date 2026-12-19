@@ -89,6 +89,7 @@ pub fn new_menu(id: i32, kind: Kind, title: Component) -> Menu {
             add(&mut m, Loc::Own(1), Role::Base);
             add(&mut m, Loc::Own(2), Role::Addition);
             add(&mut m, Loc::Own(3), Role::Result);
+            m.data = vec![0];
         }
         Kind::Anvil | Kind::Grindstone | Kind::Cartography => {
             m.own = vec![ItemStack::empty(); 3];
