@@ -149,8 +149,8 @@ pub enum UseAction {
         /// Saturation points.
         saturation: f32,
     },
-    /// Shows a translated message above the hotbar.
-    Overlay(&'static str),
+    /// Shows a translated message with its texts above the hotbar.
+    Overlay(&'static str, Vec<String>),
     /// Swaps a powered shelf chain with the hotbar.
     ShelfSwap {
         /// Shelf the player used.

@@ -5,7 +5,8 @@ use crate::game::{GameEntity, PlayerSim};
 use crate::herds::scare;
 use crate::packets::PlayerCtx;
 use magnetite_block::items::stack;
-use magnetite_block::{Level, UseContext, UseResult};
+use magnetite_block::ticking::fluid_at;
+use magnetite_block::{Level, Pos, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
 use magnetite_entity::enchant_fx;
@@ -15,10 +16,11 @@ use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::mob::crossbow;
 use magnetite_entity::projectile_hooks::{self as hooks, Loosed, Named};
 use magnetite_entity::{
-    Effect, PLAYERS, Pickup, RECORDS, ThingKind, Throwable, Vec3, entity_rng, item_info, mth,
-    new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
+    Effect, NEUTRAL, PLAYERS, Pickup, RECORDS, ThingKind, Throwable, Vec3, entity_rng, item_info,
+    mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
 };
 use magnetite_inventory::stack::same_stack;
+use magnetite_nbt::Tag;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::EntityHand;
 use magnetite_protocol::packets::play::UseItem;
@@ -468,6 +470,8 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
         "WindChargeItem" => return wind_charge(ctx, m, hand, item),
         "CrossbowItem" if charged(&item) => return shoot_crossbow(ctx, m, hand, item),
         "EnderEyeItem" => return ender_eye(ctx, m, hand, item),
+        "BottleItem" => return crate::bottles::fill(ctx, m, hand, &item),
+        "KnowledgeBookItem" => return knowledge_book(ctx, m, hand, item),
         "FoodOnAStickItem" => return food_on_a_stick(ctx, hand, item),
         _ => {}
     }
@@ -516,7 +520,34 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
         });
     }
     raised(ctx, hand);
+    if is_spyglass(&player::held(ctx.player, hand)) {
+        let name = "minecraft:item.spyglass.use";
+        play_others(ctx, m, (name, PLAYERS), 1.0, 1.0);
+    }
     UseResult::Consume
+}
+
+/// Takes water from the block a player looks at. True when there was some.
+pub(crate) fn aimed_water(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    item: &ItemStack,
+) -> bool {
+    let look = player::air_use(ctx, m, hand, item.clone());
+    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    let hit = magnetite_block::items::bucket::raycast(&level, &look, true);
+    let wet = |pos: &Pos| fluid_at(&level, *pos).is_some_and(|f| f.is_water());
+    let Some(pos) = hit.map(|h| h.0).filter(wet) else {
+        return false;
+    };
+    drop(level);
+    if !player::may_interact(ctx, pos) {
+        return false;
+    }
+    let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    magnetite_block::game_event(&mut level, GameEvent::FluidPickup, pos, Some(m.id), None);
+    true
 }
 
 // Items whose use makes vibrations.
@@ -525,6 +556,44 @@ fn use_vibrations(item: &ItemStack) -> bool {
         item_info::component(item, "use_effects"),
         Some(ComponentValue::UseEffects(u)) if u.interact_vibrations
     )
+}
+
+// Teaches the recipes a knowledge book holds. A book without them is spent too.
+fn knowledge_book(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    mut item: ItemStack,
+) -> UseResult {
+    let known = magnetite_inventory::recipe::recipes();
+    let names: Option<Vec<String>> = match item_info::component(&item, "recipes") {
+        Some(ComponentValue::Nbt(Tag::List(all))) => {
+            let names = all.iter().map(|t| t.as_str().map(full_name));
+            let known = |n: &String| known.get(n).is_some();
+            names.map(|n| n.filter(known)).collect()
+        }
+        _ => None,
+    };
+    if !m.creative() {
+        item.count -= 1;
+        set_hand(ctx.player, hand, item);
+    }
+    match names {
+        Some(names) if !names.is_empty() => {
+            crate::containers::set_recipes(ctx.player, true, &names);
+            UseResult::Success
+        }
+        _ => UseResult::Fail,
+    }
+}
+
+// A name with its namespace.
+fn full_name(name: &str) -> String {
+    if name.contains(':') {
+        name.to_owned()
+    } else {
+        format!("minecraft:{name}")
+    }
 }
 
 // Using an empty map makes a filled map around the player.
@@ -661,36 +730,16 @@ fn throw(
     mut item: ItemStack,
     class: &str,
 ) -> UseResult {
-    let (what, power, offset, sound, pitch_base) = match class {
-        "SnowballItem" => (
-            Throwable::Snowball,
-            1.5,
-            0.0,
-            "minecraft:entity.snowball.throw",
-            0.4,
-        ),
-        "EggItem" => (Throwable::Egg, 1.5, 0.0, "minecraft:entity.egg.throw", 0.4),
-        "IceBallItem" => (
-            Throwable::IceBall,
-            1.5,
-            0.0,
-            "minecraft:entity.ice_ball.throw",
-            0.4,
-        ),
-        "EnderpearlItem" => (
-            Throwable::EnderPearl,
-            1.5,
-            0.0,
-            "minecraft:entity.ender_pearl.throw",
-            0.4,
-        ),
-        _ => (
-            Throwable::ExperienceBottle,
-            0.7,
-            -20.0,
-            "minecraft:entity.experience_bottle.throw",
-            0.4,
-        ),
+    let (what, sound, source) = match class {
+        "SnowballItem" => (Throwable::Snowball, "snowball", NEUTRAL),
+        "EggItem" => (Throwable::Egg, "egg", PLAYERS),
+        "IceBallItem" => (Throwable::IceBall, "ice_ball", PLAYERS),
+        "EnderpearlItem" => (Throwable::EnderPearl, "ender_pearl", NEUTRAL),
+        _ => (Throwable::ExperienceBottle, "experience_bottle", NEUTRAL),
+    };
+    let (power, offset) = match what {
+        Throwable::ExperienceBottle => (0.7, -20.0),
+        _ => (1.5, 0.0),
     };
     let id = ctx.shared.entities.reserve_id();
     let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
@@ -716,11 +765,11 @@ fn throw(
     ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     let r = ctx.player.rng.next_float();
     if let Some(packet) = sound_packet(
-        sound,
-        7,
+        &format!("minecraft:entity.{sound}.throw"),
+        source,
         Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
         0.5,
-        pitch_base / (r * 0.4 + 0.8),
+        0.4 / (r * 0.4 + 0.8),
         ctx.shared.tick as i64,
     ) {
         ctx.out.effects.push(Effect::Sound {
@@ -1270,6 +1319,18 @@ fn shoot_crossbow(
     UseResult::Consume
 }
 
+// The sound of a spyglass that comes down.
+fn lower_spyglass(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, item: &ItemStack) {
+    if is_spyglass(item) {
+        let name = "minecraft:item.spyglass.stop_using";
+        play_others(ctx, m, (name, PLAYERS), 1.0, 1.0);
+    }
+}
+
+fn is_spyglass(item: &ItemStack) -> bool {
+    item_components::info(item.item).is_some_and(|i| i.class == "SpyglassItem")
+}
+
 /// Releases a drawn bow or trident or cancels eating.
 pub(super) fn release(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(u) = ctx.player.player().and_then(|p| p.actions.using.clone()) else {
@@ -1286,6 +1347,7 @@ pub(super) fn release(ctx: &mut PlayerCtx<'_, '_, '_>) {
     if held.item != u.item.item {
         return;
     }
+    lower_spyglass(ctx, &m, &held);
     let before = held.clone();
     let used = match u.kind {
         Kind::Bow => release_bow(ctx, &m, u.hand, held, u.pulled(elapsed)),
@@ -1573,6 +1635,7 @@ pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     if u.kind != Kind::Consume {
         if elapsed >= u.duration {
             stop(ctx.player, &mut ctx.out.effects);
+            lower_spyglass(ctx, &m, &held);
         }
         return;
     }

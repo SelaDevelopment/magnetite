@@ -694,7 +694,7 @@ fn entity_item(
         ctx,
         name,
         clicked,
-        uctx.face.id() as u8,
+        (uctx.face.id() as u8, uctx.hit),
         uctx.hand,
         &uctx.item,
     ) {
@@ -837,22 +837,10 @@ fn collision_hit(state: u32, pos: Pos, from: Vec3, to: Vec3) -> Option<(Dir, [f6
         let corner = |i: usize| Vec3::new(x + b[i], y + b[i + 1], z + b[i + 2]);
         Aabb::new(corner(0), corner(3))
     });
-    let (t, area) = boxes
-        .filter_map(|b| Some((magnetite_entity::clip_box(from, to, &b)?, b)))
-        .min_by(|a, b| a.0.total_cmp(&b.0))?;
-    let hit = from + (to - from) * t;
-    let sides = [
-        (hit.x - area.min.x, Dir::West),
-        (hit.x - area.max.x, Dir::East),
-        (hit.y - area.min.y, Dir::Down),
-        (hit.y - area.max.y, Dir::Up),
-        (hit.z - area.min.z, Dir::North),
-        (hit.z - area.max.z, Dir::South),
-    ];
-    let near = sides
-        .into_iter()
-        .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
-    near.map(|(_, face)| (face, hit.to_array()))
+    let hit = magnetite_entity::clip_shape(from, to, boxes)?;
+    let way = hit.normal.to_array().map(|c| c as i32);
+    let face = Dir::ALL.into_iter().find(|d| d.step() == way)?;
+    Some((face, (from + (to - from) * hit.at).to_array()))
 }
 
 // Sets a cushion on top of the clicked block.

@@ -322,6 +322,7 @@ impl Behaviour for Tnt {
         } else if level.rule("tnt_explodes") == 0 {
             ctx.actions.push(crate::behaviour::UseAction::Overlay(
                 "block.minecraft.tnt.disabled",
+                Vec::new(),
             ));
             return UseResult::Pass;
         }

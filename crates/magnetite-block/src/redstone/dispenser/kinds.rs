@@ -9,6 +9,7 @@ use super::{
 };
 use crate::asks::{Holder, Primer};
 use crate::behaviour::{PlaceContext, behaviour};
+use crate::items::bottle::{holds_water, splash, turns_to_mud};
 use crate::items::bucket::{self, Content};
 use crate::items::transform;
 use crate::level::{BeesOut, Dir, EntityUse, Level, Pos, center, flags, offset};
@@ -21,7 +22,7 @@ use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_entity::dispense::{Kind, Shoot, projectile_data, projectile_entity};
 use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::types::{ComponentValue, ItemStack, VarInt};
+use magnetite_protocol::types::{ComponentValue, ItemStack};
 
 // Where one dispense acts.
 struct At {
@@ -178,16 +179,6 @@ fn full_hive(ts: u32) -> bool {
         && state::int(ts, "honey_level") >= 5
 }
 
-// True for a stack holding a potion of water.
-fn holds_water(item: &ItemStack) -> bool {
-    let water = magnetite_data::registries::POTION
-        .id("minecraft:water")
-        .map(|w| VarInt(w as i32));
-    item.components.added.iter().any(|c| {
-        matches!(&c.value, ComponentValue::PotionContents(p) if p.potion.is_some() && p.potion == water)
-    })
-}
-
 fn brush_armadillo(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
     if !pass(level, at.pos, at.s, me, slot, [0.0; 3]) {
         return Outcome::Success;
@@ -233,28 +224,14 @@ fn charge_respawn_anchor(level: &mut dyn Level, at: &At, me: &mut Cont, slot: us
 
 fn convert_to_mud(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
     let ts = level.block(at.target);
-    if !holds_water(&me.items[slot]) || !crate::ticking::in_tag(ts, "minecraft:convertible_to_mud")
-    {
+    if !holds_water(&me.items[slot]) || !turns_to_mud(ts) {
         return Outcome::Failure;
     }
     if !pass(level, at.pos, at.s, me, slot, [0.0; 3]) {
         return Outcome::Success;
     }
-    let splash = magnetite_protocol::types::Particle {
-        kind: magnetite_data::registries::PARTICLE_TYPE
-            .id("minecraft:splash")
-            .unwrap_or(0) as i32,
-        options: magnetite_protocol::types::ParticleOptions::None,
-    };
     let pos = at.pos;
-    for _ in 0..5 {
-        let p = [
-            pos[0] as f64 + level.next_double(),
-            pos[1] as f64 + 1.0,
-            pos[2] as f64 + level.next_double(),
-        ];
-        level.particles(splash.clone(), p, 1, [0.0; 3], 1.0);
-    }
+    splash(level, pos);
     level.sound(center(pos), "minecraft:item.bottle.empty", 1.0, 1.0);
     crate::game_event(level, crate::GameEvent::FluidPlace, pos, None, None);
     set_block(level, at.target, default_of("minecraft:mud"), 3);
