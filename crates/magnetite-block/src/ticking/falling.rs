@@ -377,7 +377,8 @@ impl Behaviour for Falling {
 /// Scaffolding with its stability distance.
 struct Scaffolding;
 
-fn scaffold_distance(level: &dyn Level, pos: Pos) -> i32 {
+/// Steps from a scaffolding block to the nearest one that stands on the ground.
+pub fn scaffold_distance(level: &dyn Level, pos: Pos) -> i32 {
     let below = offset(pos, Dir::Down);
     let bs = level.block(below);
     let mut distance = 7;
@@ -403,9 +404,13 @@ fn scaffold_bottom(level: &dyn Level, pos: Pos, distance: i32) -> bool {
 }
 
 impl Behaviour for Scaffolding {
+    fn can_be_replaced(&self, _state: u32, ctx: &PlaceContext) -> bool {
+        crate::items::stack::item_name(ctx.item.item) == "minecraft:scaffolding"
+    }
+
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let distance = scaffold_distance(level, ctx.pos);
-        let water = fluid_of(level.block(ctx.pos)).is_some_and(|f| f.is_water());
+        let water = fluid_of(level.block(ctx.pos)).is_some_and(|f| f.is_water() && f.source);
         let s = state::with_flag(default, "waterlogged", water);
         let s = state::with_int(s, "distance", distance);
         Some(state::with_flag(

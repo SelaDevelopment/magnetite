@@ -45,6 +45,7 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
             UseAction::OpenCommandBlock { pos } => crate::command_blocks::open_editor(ctx, pos),
             UseAction::Stat(name) => crate::stats::custom(ctx.player, name, 1),
             UseAction::Overlay(key, texts) => overlay(ctx, key, texts),
+            UseAction::TooHigh(limit) => super::place::build_limit_message(ctx.player, true, limit),
         }
     }
 }
