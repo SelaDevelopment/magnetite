@@ -855,3 +855,43 @@ fn a_frame_takes_fire_at_its_sides_and_top() {
     l.write([1, 5, 0], 0);
     assert!(!crate::ticking::fire_can_be_lit_at(&l, [1, 4, 0]));
 }
+
+#[test]
+fn doors_stand_only_on_sturdy_blocks() {
+    let mut l = Mem::new();
+    for (below, stands) in [("stone", true), ("oak_leaves", false), ("glass", true)] {
+        l.put([0, 1, 0], &format!("minecraft:{below}"));
+        l.write([0, 2, 0], 0);
+        let door = place(
+            &mut l,
+            "minecraft:oak_door",
+            &ctx([0, 2, 0], Dir::Up, SOUTH),
+        );
+        assert_eq!(door.is_some(), stands, "{below}");
+        l.write([0, 2, 0], 0);
+        l.write([0, 3, 0], 0);
+    }
+}
+
+#[test]
+fn only_source_water_fills_blocks() {
+    let at = [0, 1, 0];
+    for block in [
+        "rail",
+        "lightning_rod",
+        "sculk_sensor",
+        "sculk_shrieker",
+        "scaffolding",
+    ] {
+        for (level, wet) in [(0, true), (3, false)] {
+            let mut l = Mem::new();
+            l.write(
+                at,
+                state::with_int(default_of("minecraft:water"), "level", level),
+            );
+            let name = format!("minecraft:{block}");
+            let s = place(&mut l, &name, &ctx(at, Dir::Up, SOUTH)).expect("placed");
+            assert_eq!(flag(s, "waterlogged"), wet, "{block} in water {level}");
+        }
+    }
+}

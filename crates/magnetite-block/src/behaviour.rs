@@ -151,6 +151,8 @@ pub enum UseAction {
     },
     /// Shows a translated message with its texts above the hotbar.
     Overlay(&'static str, Vec<String>),
+    /// Tells the player that a build went past the top of the world.
+    TooHigh(i32),
     /// Swaps a powered shelf chain with the hotbar.
     ShelfSwap {
         /// Shelf the player used.
