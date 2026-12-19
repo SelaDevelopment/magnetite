@@ -2095,9 +2095,10 @@ impl Game {
         }
     }
 
-    /// Spawns an entity like the summon command.
+    /// A plain entity of a type with the same looks every time.
+    #[cfg(test)]
     pub(crate) fn summon(&mut self, kind: &str, pos: [f64; 3]) -> Option<i32> {
-        self.spawn_kind(kind, pos, SpawnReason::Command)
+        self.spawn_plain(kind, pos, SpawnReason::Command)
     }
 
     /// Spawns an entity of a type at a position with the world paused.
@@ -2107,6 +2108,24 @@ impl Game {
         pos: [f64; 3],
         reason: SpawnReason,
     ) -> Option<i32> {
+        let e = self.fresh_kind(kind, pos, reason)?;
+        crate::mob_world::add_finished(self, e)
+    }
+
+    /// Spawns an entity without rolling the looks of a mob.
+    pub(crate) fn spawn_plain(
+        &mut self,
+        kind: &str,
+        pos: [f64; 3],
+        reason: SpawnReason,
+    ) -> Option<i32> {
+        let e = self.fresh_kind(kind, pos, reason)?;
+        let id = self.add_entity(spawned(e));
+        self.entities.get(id).map(|_| id)
+    }
+
+    // A new entity of a type that is not in the world yet.
+    fn fresh_kind(&mut self, kind: &str, pos: [f64; 3], reason: SpawnReason) -> Option<Fresh> {
         let info = entity_types::by_name(kind)?;
         let p = Vec3::from_array(pos);
         let in_bounds = pos.iter().all(|v| v.is_finite())
@@ -2130,9 +2149,7 @@ impl Game {
             e.summon_awake();
             (e.yaw, e.head_yaw, e.body_yaw) = (0.0, 0.0, 0.0);
         }
-        let id = self.add_entity(spawned(e));
-        self.entities.get(id)?;
-        Some(id)
+        Some(e)
     }
 
     /// A mob plugins let a block pattern turn into. The caller adds it.

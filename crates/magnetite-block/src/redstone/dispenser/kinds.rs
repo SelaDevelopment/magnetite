@@ -11,6 +11,7 @@ use crate::asks::{Holder, Primer};
 use crate::behaviour::{PlaceContext, behaviour};
 use crate::items::bottle::{holds_water, splash, turns_to_mud};
 use crate::items::bucket::{self, Content};
+use crate::items::egg::{may_exist, stand_offset};
 use crate::items::transform;
 use crate::level::{BeesOut, Dir, EntityUse, Level, Pos, center, flags, offset};
 use crate::pattern::Build;
@@ -19,7 +20,7 @@ use crate::update::set_block;
 use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_data::registries::ITEM;
 use magnetite_entity::Trust;
-use magnetite_entity::birth::{SpawnReason, spawn_reason};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::dispense::{Kind, Shoot, projectile_data, projectile_entity};
 use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_nbt::{Compound, Tag};
@@ -810,13 +811,17 @@ fn spawn_mob(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outc
     if !pass(level, at.pos, at.s, me, slot, [0.0; 3]) {
         return Outcome::Success;
     }
-    if !pre_spawn(kind, at.target, SpawnReason::DispenseEgg, None).allowed() {
+    let reason = SpawnReason::DispenseEgg;
+    if !may_exist(kind, level.rule("difficulty"))
+        || !pre_spawn(kind, at.target, reason, None).allowed()
+    {
         return Outcome::Failure;
     }
-    let mut data = Compound::new();
-    magnetite_entity::dress(&mut data, &me.items[slot], kind, Trust::NOBODY);
-    spawn_reason(&mut data, SpawnReason::DispenseEgg);
-    level.spawn_entity(kind, bottom_center(at.target), data);
+    let mut spot = bottom_center(at.target);
+    if at.dir != Dir::Up {
+        spot[1] += stand_offset(level, at.target, kind, false);
+    }
+    level.spawn_mob(kind, spot, reason, &me.items[slot]);
     crate::game_event(level, crate::GameEvent::EntityPlace, at.pos, None, None);
     shrink(me, slot);
     Outcome::Success

@@ -2,6 +2,7 @@
 
 use super::util::*;
 use crate::behaviour::{Behaviour, UseContext, UseResult};
+use crate::items::egg::UNFINISHED;
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, flag, with, with_flag};
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
@@ -233,6 +234,7 @@ pub fn portal_random_tick(level: &mut dyn Level, mut pos: Pos) {
     }
     let mut data = magnetite_nbt::Compound::new();
     data.insert("PortalCooldown".into(), magnetite_nbt::Tag::Int(300));
+    data.insert(UNFINISHED.into(), magnetite_nbt::Tag::from(true));
     spawn_reason(&mut data, SpawnReason::NetherPortal);
     let at = [
         pos[0] as f64 + 0.5,

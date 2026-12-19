@@ -248,9 +248,13 @@ pub(crate) fn valid_spawn(state: u32, kind: &EntityTypeInfo) -> bool {
 
 /// A block a mob may stand in.
 pub(crate) fn empty_spawn_block(state: u32, kind: &EntityTypeInfo) -> bool {
+    blocks::fluid(state) == Fluid::None && open_spawn_block(state, kind)
+}
+
+// A block a mob may stand in even when it is under water.
+fn open_spawn_block(state: u32, kind: &EntityTypeInfo) -> bool {
     !full_block(state)
         && !magnetite_block::behaviour(state).is_signal_source(state)
-        && blocks::fluid(state) == Fluid::None
         && !block_tagged(state, "minecraft:prevent_mob_spawning_inside")
         && !dangerous(state, kind)
 }
@@ -823,6 +827,15 @@ pub(crate) fn obstruction_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec
                 && (block_name(under) == "grass_block" || block_tagged(under, "minecraft:leaves"))
         }
         "warden" => free() && !any_liquid(l, &b) && !l.collides(&b),
+        "iron_golem" => {
+            let p = [mth::floor(at.x), mth::floor(at.y), mth::floor(at.z)];
+            let room = |up: i32| empty_spawn_block(l.state([p[0], p[1] + up, p[2]]), kind);
+            blocks::face_full(l.state(below(p)), 1)
+                && open_spawn_block(l.state(p), kind)
+                && room(1)
+                && room(2)
+                && free()
+        }
         _ => free() && !any_liquid(l, &b),
     }
 }

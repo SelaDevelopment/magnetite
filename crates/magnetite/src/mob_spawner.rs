@@ -9,10 +9,11 @@ use magnetite_block::{GameEvent, Gear, Level, Pos, TrialMob};
 use magnetite_data::entities;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::loot::roll_equipment;
-use magnetite_entity::{Aabb, Effect, Ext, LootContext, Rng, Store, Vec3, VehicleOp, mth};
+use magnetite_entity::{Aabb, Effect, Ext, LootContext, Rng, Store, Trust, Vec3, VehicleOp, mth};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::EntityEvent;
+use magnetite_protocol::types::ItemStack;
 use magnetite_world::ChunkPos;
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -1017,6 +1018,51 @@ pub(crate) fn trial_mob<A: ChunkAccess>(
         }
         put_gear(&mut e, mob.gear);
     }
+    Some((e, along))
+}
+
+/// What an egg brings into a world.
+pub(crate) struct Hatch<'a> {
+    pub kind: &'a str,
+    pub at: [f64; 3],
+    pub reason: SpawnReason,
+    /// The item that may name or change it.
+    pub egg: &'a ItemStack,
+    pub trust: Trust,
+}
+
+/// The entity of an egg with rolled looks and gear and what comes along.
+pub(crate) fn hatch<A: ChunkAccess>(
+    level: &mut GameLevel<'_, A>,
+    known: Facts,
+    what: Hatch<'_>,
+) -> Option<(NewMob, Vec<Effect>)> {
+    let store = level.store()?;
+    let at = Vec3::from_array(what.at);
+    let id = store.reserve_for(what.kind);
+    let mut e = magnetite_entity::nbt::entity_from_nbt(what.kind, at, &Compound::new(), id)?;
+    let mut along = Vec::new();
+    if e.mob().is_some() {
+        let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
+        let mut fx = Vec::new();
+        let w = World::new(level, known, Holder::Block, &mut fx);
+        let reserve = || store.reserve_id();
+        let mut cx = Ctx {
+            level: &w,
+            reason: Reason::Command,
+            rng: &mut rng,
+            reserve: &reserve,
+            out: Vec::new(),
+        };
+        groups::finalize(&mut e, &mut Group::None, &mut cx);
+        along = cx.out;
+        let here = what.at.map(|v| v.floor() as i32);
+        let special = rules::special_multiplier(&w, here);
+        e.finalize_equipment(known.difficulty, special);
+    }
+    let mut e = crate::interact::place::item_config(e, what.egg, what.trust);
+    e.birth.reason = what.reason;
+    e.first_voice(&mut along);
     Some((e, along))
 }
 

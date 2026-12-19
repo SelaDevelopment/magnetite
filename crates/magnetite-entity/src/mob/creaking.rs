@@ -72,8 +72,7 @@ impl<P> Entity<P> {
 
     /// The sounds and the puff of a creaking its heart made.
     pub fn creaking_rises(&mut self, fx: &mut Vec<Effect>) {
-        let [ambient, ..] = self.voices();
-        self.speak(ambient, fx);
+        self.first_voice(fx);
         self.game_event(GameEvent::EntityPlace, fx);
         self.broadcast_event(60, fx);
         self.creaking_sound("minecraft:entity.creaking.spawn", fx);
