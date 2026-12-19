@@ -18,6 +18,7 @@ use crate::state::{self, default_of};
 use crate::update::set_block;
 use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_data::registries::ITEM;
+use magnetite_entity::Trust;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_entity::dispense::{Kind, Shoot, projectile_data, projectile_entity};
 use magnetite_entity::pre_spawn::pre_spawn;
@@ -142,7 +143,7 @@ fn rotation_segment(dir: Dir) -> i32 {
 fn place_with_data(level: &mut dyn Level, target: Pos, block: u32, item: &ItemStack, flag: u32) {
     set_block(level, target, block, flag);
     if let Some(be) = level.block_entity_mut(target) {
-        crate::items::blockentity::apply_entity_data(be, item);
+        crate::items::blockentity::apply_entity_data(be, item, false);
         crate::items::blockentity::apply_item(be, item);
         level.texts_changed(target, None);
     }
@@ -456,7 +457,7 @@ fn place_armor_stand(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize)
     }
     let tc = bottom_center(at.target);
     let mut data = rotation(at.dir);
-    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, Trust::NOBODY);
     level.spawn_entity(kind, tc, data);
     level.sound(tc, "minecraft:entity.armor_stand.place", 0.75, 0.8);
     shrink(me, slot);
@@ -492,7 +493,7 @@ fn place_boat(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Out
         return Outcome::Success;
     };
     let mut data = rotation(at.dir);
-    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, Trust::NOBODY);
     level.spawn_entity(kind, p, data);
     shrink(me, slot);
     Outcome::Success
@@ -528,7 +529,7 @@ fn place_minecart(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) ->
         return Outcome::Success;
     };
     let mut data = Compound::new();
-    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, Trust::NOBODY);
     level.spawn_entity(kind, p, data);
     shrink(me, slot);
     Outcome::Success
@@ -820,7 +821,7 @@ fn spawn_mob(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outc
         return Outcome::Failure;
     }
     let mut data = Compound::new();
-    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, Trust::NOBODY);
     spawn_reason(&mut data, SpawnReason::DispenseEgg);
     level.spawn_entity(kind, bottom_center(at.target), data);
     crate::game_event(level, crate::GameEvent::EntityPlace, at.pos, None, None);

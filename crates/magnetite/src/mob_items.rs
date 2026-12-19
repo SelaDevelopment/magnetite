@@ -6,7 +6,7 @@ use magnetite_data::entity_data::entity;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::item_info::patched;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
-use magnetite_entity::{Effect, entity_rng, is_living_kind, new_mob};
+use magnetite_entity::{Effect, Trust, entity_rng, is_living_kind, new_mob};
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue};
 use magnetite_text::Component;
 
@@ -67,7 +67,12 @@ pub(crate) fn age_lock_stopped(player: i32, e: &GameEntity, held: &ItemStack) ->
 }
 
 /// A spawn egg on a mob of its own kind brings a baby. False when it has none.
-pub(crate) fn egg_baby(e: &GameEntity, egg: &ItemStack, op: bool, fx: &mut Vec<Effect>) -> bool {
+pub(crate) fn egg_baby(
+    e: &GameEntity,
+    egg: &ItemStack,
+    trust: Trust,
+    fx: &mut Vec<Effect>,
+) -> bool {
     if egg_kind(egg) != Some(e.kind.name) || e.kind.name == "minecraft:parrot" {
         return false;
     }
@@ -81,7 +86,7 @@ pub(crate) fn egg_baby(e: &GameEntity, egg: &ItemStack, op: bool, fx: &mut Vec<E
     child.pos = e.pos;
     child.yaw = 0.0;
     child.pitch = 0.0;
-    let mut child = item_config(child, egg, op);
+    let mut child = item_config(child, egg, trust);
     child.birth.reason = SpawnReason::SpawnerEgg;
     if let Some(child) = crate::spawn_hooks::ask(child, e.dim) {
         fx.push(Effect::Spawn(Box::new(child)));

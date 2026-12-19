@@ -131,11 +131,11 @@ pub use hanging::{
 };
 pub use honey::hangs_at;
 pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
-pub use item_entity::dress;
+pub use item_entity::{Trust, dress};
 pub use item_info::Json;
 pub use item_nbt::{
     component_from_nbt, component_to_nbt, default_components, item_from_nbt, item_to_nbt,
-    put_component, tag_to_json, text_from_tag,
+    profile_to_nbt, put_component, tag_to_json, text_from_tag,
 };
 pub use landing::{Landing, landing};
 pub use leash::{Holder, link_packet, quad_leash_holder};

@@ -401,8 +401,8 @@ pub(crate) fn interact(
     let mut used = true;
     // Eggs and flowers and gear come before what the mob does with the item.
     if item.ends_with("_spawn_egg") && {
-        let op = shared.lists.lock().level(p.uuid) > 0;
-        crate::mob_items::egg_baby(e, &held, op, fx)
+        let own = crate::interact::place::trust(shared, p);
+        crate::mob_items::egg_baby(e, &held, own, fx)
     } {
         consume(p);
     } else if item == "golden_dandelion" && e.takes_golden_dandelion() {

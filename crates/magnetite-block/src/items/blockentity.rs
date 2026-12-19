@@ -153,10 +153,23 @@ pub fn apply_data(be: &mut BlockEntity, data: &Compound) {
     }
 }
 
-/// Merges the block entity data component of an item into a block entity.
-pub fn apply_entity_data(be: &mut BlockEntity, stack: &ItemStack) {
+// Types whose saved data only game masters may place.
+const GUARDED: [&str; 6] = [
+    "command_block",
+    "hanging_sign",
+    "lectern",
+    "mob_spawner",
+    "sign",
+    "trial_spawner",
+];
+
+/// Merges the block entity data component of an item into a block entity of its type.
+pub fn apply_entity_data(be: &mut BlockEntity, stack: &ItemStack, trusted: bool) {
+    let own = magnetite_data::registries::BLOCK_ENTITY_TYPE.id(&be.kind);
     if let Some(ComponentValue::TypedData(d)) =
         super::stack::patched(stack, "minecraft:block_entity_data")
+        && own.is_some_and(|id| id as i32 == d.kind)
+        && (trusted || !GUARDED.contains(&short(&be.kind)))
         && let Tag::Compound(c) = &d.tag
     {
         apply_data(be, c);
