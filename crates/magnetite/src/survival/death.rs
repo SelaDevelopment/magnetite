@@ -584,6 +584,7 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     // A vanilla respawn makes a new player entity.
     e.age = 0;
     e.birth.lived = 0;
+    crate::advancements::reborn(e);
     let Some(p) = e.player_mut() else {
         return;
     };

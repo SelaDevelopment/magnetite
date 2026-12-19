@@ -224,7 +224,10 @@ pub(crate) fn wear_slot(
     }
     let item = stack.item;
     let broke = if player_slot.is_some() {
-        magnetite_entity::player_hooks::wear(e.id, &mut stack, amount, rng)
+        let before = crate::wear::before(e, &stack);
+        let worn = magnetite_entity::player_hooks::wear(e.id, &mut stack, amount, rng);
+        crate::wear::count(e, before, worn);
+        worn.broke
     } else {
         enchant_fx::wear_of(e, &mut stack, amount, rng)
     };

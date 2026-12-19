@@ -637,8 +637,12 @@ impl Game {
                 if consumed {
                     break;
                 }
-                // The advancement module awards kill mob near sculk catalyst itself.
                 let bloom = self.with_level(|level| sculk::catalyst_hear(level, pos, &e));
+                if bloom.is_some_and(|b| b.took_xp)
+                    && let Some(dead) = &e.source
+                {
+                    self.fed_catalyst(dead.id);
+                }
                 consumed |= bloom.is_some();
                 sections.clear();
             }

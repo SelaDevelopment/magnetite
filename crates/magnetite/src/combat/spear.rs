@@ -253,6 +253,7 @@ pub(crate) fn stab_attack(
     if victim.kind.name == "minecraft:interaction" {
         let time = a.tick as i64;
         crate::relations::note_interaction(victim, "attack", p.uuid, time);
+        crate::advancements::hit_interaction(p, victim);
         return false;
     }
     let done = stab_victim(a, p, (victim, part), s, fx);
@@ -338,7 +339,7 @@ fn stab_victim(
     let held = (&weapon, s.slot, hurt, false);
     attack::item_attack(a, p, victim, held, (&them, &melee), &mut rng, fx);
     if part.is_none() {
-        attack::hearts(p, victim, &src, old_health, fx);
+        attack::hearts(p, victim, old_health, fx);
     }
     crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
     true

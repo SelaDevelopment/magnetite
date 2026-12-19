@@ -1,6 +1,5 @@
 // Credit for a death.
 
-use crate::advancements::{Arg, DmgF, EntF};
 use crate::combat::is_tame;
 use crate::game::{Game, GameEntity};
 use crate::names::{display_name, holder};
@@ -51,20 +50,6 @@ fn pet_death(pet: &GameEntity, message: Component) -> Option<Component> {
     Some(a.str().map_or(message, |s| Component::from_json_str(&s)))
 }
 
-// What the kill triggers read.
-fn facts(other: &GameEntity, src: &DamageSource) -> Vec<(&'static str, Arg)> {
-    let blow = DmgF {
-        kind: crate::survival::info::damage_info(src.kind).name,
-        source: src.attacker,
-        direct: src.direct_entity(),
-        ..Default::default()
-    };
-    vec![
-        ("entity", Arg::Entity(EntF::of(other))),
-        ("killing_blow", Arg::Dmg(blow)),
-    ]
-}
-
 impl Game {
     /// Credits a death to everyone behind it.
     pub(crate) fn credit_kill(&mut self, kill: Kill) {
@@ -87,11 +72,8 @@ impl Game {
             }
             if id != kill.victim {
                 if player {
-                    self.kill_trigger(
-                        "minecraft:entity_killed_player",
-                        (kill.victim, id),
-                        &kill.src,
-                    );
+                    let ends = (kill.victim, id);
+                    self.killing_blow("minecraft:entity_killed_player", ends, &kill.src);
                 }
                 if by_player {
                     self.score_kill((id, &killer_name), (kill.victim, player, &name), &kill.src);
@@ -135,31 +117,7 @@ impl Game {
         }
         team_kill(board, "teamkill", killer_name, name);
         team_kill(board, "killedByTeam", name, killer_name);
-        for trigger in [
-            "minecraft:player_killed_entity",
-            "minecraft:kill_mob_near_sculk_catalyst",
-        ] {
-            self.kill_trigger(trigger, (killer, victim), src);
-        }
-    }
-
-    // Fires a kill trigger of a player with the entity on the other side.
-    fn kill_trigger(
-        &mut self,
-        trigger: &'static str,
-        (player, other): (i32, i32),
-        src: &DamageSource,
-    ) {
-        let waits = |e: &GameEntity| crate::advancements::listens(e, trigger);
-        if !self.entities.get(player).is_some_and(waits) {
-            return;
-        }
-        let Some(args) = self.entities.get(other).map(|o| facts(o, src)) else {
-            return;
-        };
-        if let Some(e) = self.entities.get_mut(player) {
-            crate::advancements::fire(e, trigger, || args);
-        }
+        self.killing_blow("minecraft:player_killed_entity", (killer, victim), src);
     }
 
     // Shows a death message to the players the team of the dead one lets see it.

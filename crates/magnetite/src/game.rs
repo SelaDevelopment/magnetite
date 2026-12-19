@@ -1504,6 +1504,7 @@ impl Game {
                 Effect::GameEvent(e) => self.queue_game_event(*e),
                 Effect::Enchanted(f) => crate::combat::apply_fired(self, *f),
                 Effect::ItemHit(h) => crate::combat::item_hit(self, *h),
+                Effect::HitLanded(h) => self.hit_landed(&h),
                 Effect::Strike(s) => crate::combat::strike(self, *s),
                 Effect::AlertOthers { from, target, mobs } => {
                     self.alert_others(from, target, mobs);
@@ -2675,6 +2676,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         crate::plugin_player::player_tick(&mut ctx);
         crate::mobs::apply_trades(&mut ctx);
         crate::containers::tick_player(&mut ctx);
+        crate::advancements::watch(ctx.player);
         c.lap(Part::PlayerOther);
     }
     let mut c = Clock::start();

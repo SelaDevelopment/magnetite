@@ -761,6 +761,7 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     s.menus.plugin = from_plugin.then_some(open.menu.id);
     crate::plugin_menus::publish(&s.host, &open.menu, behind(&open), open.merchant);
     s.menus.open = Some(open);
+    crate::advancements::menu_opened(s);
 }
 
 // Applies a menu record queued by a plugin.

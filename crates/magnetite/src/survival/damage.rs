@@ -166,7 +166,6 @@ fn hurt_armor(e: &mut GameEntity, src: &DamageSource, amount: f32, slots: Range<
         return;
     }
     let wear = ((amount / 4.0) as i32).max(1);
-    let id = e.id;
     for slot in slots {
         let Some(stack) = e.player().map(|p| p.inventory.slots[slot].clone()) else {
             return;
@@ -175,8 +174,7 @@ fn hurt_armor(e: &mut GameEntity, src: &DamageSource, amount: f32, slots: Range<
             continue;
         }
         let mut now = stack;
-        let rng = &mut e.rng;
-        magnetite_entity::player_hooks::hurt(id, &mut now, wear, &mut |n| rng.next_int(n));
+        crate::wear::hurt(e, &mut now, wear);
         let Some(p) = e.player_mut() else {
             return;
         };
@@ -483,21 +481,6 @@ pub(crate) fn hurt_blocking(
             .by(Some(crate::gameevents::source_of(e))),
         )));
     }
-    crate::advancements::fire(e, "minecraft:entity_hurt_player", || {
-        let kind = info::damage_info(src.kind).name.clone();
-        vec![(
-            "damage",
-            crate::advancements::Arg::Dmg(crate::advancements::DmgF {
-                dealt: f64::from(original),
-                taken: f64::from(damage),
-                blocked: *blocked,
-                kind,
-                source: src.attacker,
-                direct: src.attacker,
-                ..Default::default()
-            }),
-        )]
-    });
     let (age, alive, water) = (e.age, !is_dead(e), e.in_water);
     if dealt > 0.0
         && let Some(st) = state(e)
@@ -570,6 +553,15 @@ pub(crate) fn hurt_blocking(
     }
     if through && effects::has_effect(e, "infested") {
         infested_hurt(e, fx);
+    }
+    if crate::advancements::hit_counts(e, &src) {
+        fx.push(Effect::HitLanded(Box::new(magnetite_entity::HitLanded {
+            victim: id,
+            src,
+            dealt: original,
+            taken: damage,
+            blocked: *blocked,
+        })));
     }
     through
 }

@@ -424,7 +424,7 @@ pub(crate) fn player_attack(
             let held = (&weapon, slot, true, smashes);
             item_attack(a, p, victim, held, (&them, &attack), &mut rng, fx);
             if part.is_none() {
-                hearts(p, victim, &src, old_health, fx);
+                hearts(p, victim, old_health, fx);
             }
             crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
         } else {
@@ -440,7 +440,6 @@ pub(crate) fn player_attack(
 pub(super) fn hearts(
     p: &mut GameEntity,
     victim: &GameEntity,
-    src: &DamageSource,
     old_health: f32,
     fx: &mut Vec<Effect>,
 ) {
@@ -450,7 +449,6 @@ pub(super) fn hearts(
     let actual = old_health - health_of(victim);
     if actual > 0.0 {
         crate::stats::damage(p, "minecraft:damage_dealt", actual);
-        hurt_entity_trigger(p, victim, src, actual);
     }
     if actual > 2.0 {
         let count = (f64::from(actual) * 0.5) as i32;
@@ -542,7 +540,6 @@ fn sweep_attack(
             ..Default::default()
         };
         let amount = enchant_fx::modify_value("damage", weapon, ctx, damage, rng) * s.strength;
-        let before = health_of(other);
         let (hurt, _) = hurt_victim((a.entities, a.tick), (p, me), other, swept, amount, fx);
         if hurt {
             let why = Push::new(Some(p.id), "SWEEP_ATTACK");
@@ -556,10 +553,6 @@ fn sweep_attack(
             };
             for f in enchant_fx::post_attack(&hit, Some(weapon), rng) {
                 fx.push(Effect::Enchanted(Box::new(f)));
-            }
-            let lost = before - health_of(other);
-            if lost > 0.0 {
-                hurt_entity_trigger(p, other, &s.src, lost);
             }
         }
         publish(a, other);
@@ -799,41 +792,4 @@ pub(super) fn post_piercing(
     {
         fx.push(Effect::Enchanted(Box::new(f)));
     }
-}
-
-/// Fires player_hurt_entity for a hit that cost the victim health.
-pub(crate) fn hurt_entity_trigger(
-    p: &mut GameEntity,
-    victim: &GameEntity,
-    src: &DamageSource,
-    lost: f32,
-) {
-    use crate::advancements::{Arg, DmgF, EntF, Event};
-    if !crate::advancements::listens(p, "minecraft:player_hurt_entity") {
-        return;
-    }
-    let player = EntF::of(p);
-    let args = vec![
-        ("entity", Arg::Entity(EntF::of(victim))),
-        (
-            "damage",
-            Arg::Dmg(DmgF {
-                dealt: f64::from(lost),
-                taken: f64::from(lost),
-                kind: src.type_name().to_owned(),
-                source: Some(p.id),
-                direct: Some(p.id),
-                source_f: Some(player.clone()),
-                direct_f: Some(player),
-                ..Default::default()
-            }),
-        ),
-    ];
-    crate::advancements::push(
-        p,
-        Event {
-            trigger: "minecraft:player_hurt_entity",
-            args,
-        },
-    );
 }

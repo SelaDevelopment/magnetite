@@ -7,51 +7,6 @@ use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Aabb, Thing, ThingKind};
 
 impl Game {
-    /// Queues enter_block for the blocks a player stands in.
-    pub(crate) fn adv_inside(&mut self, id: i32) {
-        let Some(e) = self.entities.get(id) else {
-            return;
-        };
-        let b = e.bbox();
-        let (lo, hi) = (
-            [b.min.x + 1.0e-5, b.min.y + 1.0e-5, b.min.z + 1.0e-5],
-            [b.max.x - 1.0e-5, b.max.y - 1.0e-5, b.max.z - 1.0e-5],
-        );
-        let mut events = Vec::new();
-        for x in lo[0].floor() as i32..=hi[0].floor() as i32 {
-            for y in lo[1].floor() as i32..=hi[1].floor() as i32 {
-                for z in lo[2].floor() as i32..=hi[2].floor() as i32 {
-                    let Some(state) = self.cmd_block([x, y, z]) else {
-                        continue;
-                    };
-                    if magnetite_data::blocks::is_air_state(state) {
-                        continue;
-                    }
-                    events.push(super::Event {
-                        trigger: "minecraft:enter_block",
-                        args: vec![
-                            (
-                                "blocks",
-                                Arg::Str(magnetite_block::state::name(state).to_owned()),
-                            ),
-                            (
-                                "state",
-                                Arg::Loc(super::LocF {
-                                    pos: [x, y, z],
-                                    state,
-                                    tool: None,
-                                }),
-                            ),
-                        ],
-                    });
-                }
-            }
-        }
-        if let Some(a) = self.adv_state(id) {
-            a.pending.extend(events);
-        }
-    }
-
     /// Delivers a trigger a block of the active world asked for.
     pub(crate) fn block_trigger(&mut self, t: crate::blocks::BlockTrigger) {
         let (who, trigger, args) = t;
