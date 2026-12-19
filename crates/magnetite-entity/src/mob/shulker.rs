@@ -78,6 +78,11 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Holds on to the ground below.
+    pub fn cling_to_ground(&mut self) {
+        self.set_attach_face(0);
+    }
+
     pub(super) fn set_attach_face(&mut self, face: u8) {
         let face = MetaValue::Direction(i32::from(face));
         self.meta.set(shulker::DATA_ATTACH_FACE_ID.index, face);

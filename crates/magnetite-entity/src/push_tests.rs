@@ -312,3 +312,20 @@ fn a_fast_cart_takes_a_boat_but_no_golem() {
     let fx = met(&mut rolling(0.3), vec![touch(&golem)]);
     assert!(boarded(&fx).is_empty() && pushed(&fx).len() == 1);
 }
+
+#[test]
+fn paddles_sound_while_a_player_uses_them() {
+    let sounds = |rider: bool, left: bool| {
+        let mut b = boat(1, at(0.5));
+        b.set_paddles(left, false);
+        b.player_rider = rider;
+        let heard = (0..64).map(|_| {
+            let fx = met(&mut b, Vec::new());
+            let sounds = fx.iter().filter(|f| matches!(f, Effect::Sound { .. }));
+            sounds.count()
+        });
+        heard.sum::<usize>()
+    };
+    assert!((4..=8).contains(&sounds(true, true)));
+    assert_eq!((sounds(true, false), sounds(false, true)), (0, 0));
+}

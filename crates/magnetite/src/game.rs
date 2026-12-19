@@ -230,7 +230,7 @@ pub(crate) struct Game {
     /// Lit sulfur cubes with the ticks left on their fuse.
     pub(crate) sulfur_fuses: Vec<(i32, i32)>,
     /// Vehicles with riders and the passenger list clients last saw.
-    pub(crate) ridden: HashMap<i32, Vec<i32>>,
+    pub(crate) ridden: HashMap<i32, crate::vehicles::Ridden>,
     /// Weather and spawn the world events saw last.
     pub(crate) world_events: crate::world_events::WorldEvents,
     /// Chunks inside simulation distance and the player chunks they came from.

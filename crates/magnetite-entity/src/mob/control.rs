@@ -256,6 +256,14 @@ fn look_afloat<P>(e: &mut Entity<P>, most: f32) {
     }
 }
 
+impl<P> Entity<P> {
+    /// Turns the head back until the neck reaches it.
+    pub(crate) fn head_follows_body(&mut self) {
+        let most = head_turn(self);
+        self.head_yaw = mth::rotate_if_necessary(self.head_yaw, self.body_yaw, most);
+    }
+}
+
 /// How far a mob turns its head from its body.
 pub(super) fn head_turn<P>(e: &Entity<P>) -> f32 {
     match e.mob().map_or("", |m| m.x.name) {

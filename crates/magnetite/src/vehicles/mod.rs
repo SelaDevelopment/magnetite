@@ -1,6 +1,8 @@
 // Riding, vehicles, hanging entities and thrown potions on the game side.
 
 #[cfg(test)]
+mod boarding_tests;
+#[cfg(test)]
 mod boat_tests;
 mod carts;
 mod dismount;
@@ -9,6 +11,7 @@ mod end_tests;
 pub(crate) mod golems;
 mod interact;
 pub(crate) mod potions;
+mod rider_effects;
 mod riding;
 mod spin;
 mod throw;
@@ -17,6 +20,7 @@ mod water;
 pub(crate) use interact::{attack, chest_read, chest_write, open_container, packet, use_on_block};
 pub(crate) use interact::{bind_to_knot, consume_one, painting_variants, tick_leashed};
 pub(crate) use interact::{click_entity, hand_of, with_hand};
+pub(crate) use rider_effects::Ridden;
 pub(crate) use riding::{apply, dismount, part, tick, unseat};
 #[cfg(test)]
 pub(crate) use spin::tick as spin_tick;

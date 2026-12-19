@@ -2,8 +2,10 @@
 
 use crate::entity::Entity;
 use crate::ext::Ext;
-use crate::math::Vec3;
+use crate::math::{Vec3, mth};
+use crate::physics::BlockView;
 use crate::size::{age_scale, baby_size, short};
+use magnetite_data::blocks::Fluid;
 use magnetite_data::entities::EntityTypeInfo;
 
 /// Riding change applied in the commit phase.
@@ -193,6 +195,67 @@ impl<P> Entity<P> {
         }
     }
 
+    /// True when one more rider may get on.
+    pub fn takes_rider(&self, view: &impl BlockView) -> bool {
+        let on = self.passengers.len();
+        match short(self.kind) {
+            "marker" => false,
+            "camel" | "camel_husk" => on <= 2,
+            "strider" => on == 0 && !self.eyes_in(view, Fluid::Lava),
+            _ if matches!(self.ext(), Some(Ext::Boat(_))) => {
+                on < self.max_passengers() && !self.eyes_in(view, Fluid::Water)
+            }
+            _ => on < self.max_passengers(),
+        }
+    }
+
+    /// True for bosses and wardens that only ride when forced.
+    pub fn rides_only_forced(&self) -> bool {
+        matches!(short(self.kind), "ender_dragon" | "wither" | "warden")
+    }
+
+    /// Turns a rider with the boat it sits in.
+    pub fn turn_in_boat(&mut self, boat_yaw: f32, full: bool) {
+        if crate::ext::in_entity_tag(self.kind.id, "minecraft:can_turn_in_boats") {
+            return;
+        }
+        // Animals in a full boat face sideways.
+        let side = match self.id % 2 {
+            _ if !full || !crate::mob::nbt::is_animal(self.kind.name) => 0.0,
+            0 => 90.0,
+            _ => 270.0,
+        };
+        self.body_yaw = boat_yaw + side;
+        if self.mob().is_some() {
+            self.yaw = self.body_yaw;
+            self.head_follows_body();
+        } else {
+            self.yaw = mth::rotate_if_necessary(self.yaw, self.body_yaw, 105.0);
+        }
+    }
+
+    /// True for the horse family.
+    pub fn is_horse(&self) -> bool {
+        matches!(
+            short(self.kind),
+            "horse"
+                | "donkey"
+                | "mule"
+                | "skeleton_horse"
+                | "zombie_horse"
+                | "llama"
+                | "trader_llama"
+                | "camel"
+                | "camel_husk"
+        )
+    }
+
+    /// Faces the way of the horse it got on.
+    pub fn face_with(&mut self, yaw: f32, pitch: f32) {
+        self.yaw = yaw;
+        self.pitch = pitch;
+    }
+
     /// True if this entity type may carry riders at all.
     pub fn can_carry(&self) -> bool {
         !matches!(short(self.kind), "marker" | "ominous_item_spawner")
@@ -208,7 +271,7 @@ impl<P> Entity<P> {
 
     /// Where a passenger sits relative to this vehicle's feet.
     fn passenger_attachment(&self, passenger: &EntityTypeInfo, index: usize) -> Vec3 {
-        let animal = passenger.category == "creature";
+        let animal = crate::mob::nbt::is_animal(passenger.name);
         match self.ext() {
             Some(Ext::Boat(b)) => {
                 let h = self.kind.height as f64;

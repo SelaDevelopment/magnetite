@@ -65,10 +65,22 @@ pub struct BoatData {
     pub above_bubble: bool,
     /// The column pulls down.
     pub bubble_down: bool,
+    /// How far each paddle has turned.
+    pub paddles: [f32; 2],
     /// Chest contents.
     pub items: Vec<ItemStack>,
     /// Bukkit boat fields.
     pub api: BoatApi,
+}
+
+impl BoatData {
+    /// True below the surface.
+    pub fn sunk(&self) -> bool {
+        matches!(
+            self.status,
+            BoatStatus::UnderWater | BoatStatus::UnderFlowingWater
+        )
+    }
 }
 
 /// The legacy Bukkit boat fields with their CraftBukkit defaults.
@@ -116,6 +128,7 @@ pub fn new_boat(id: i32, name: &str, pos: Vec3, yaw: f32, rng: Rng) -> Entity<In
         bubble_time: 0,
         above_bubble: false,
         bubble_down: false,
+        paddles: [0.0; 2],
         items: if chest {
             vec![ItemStack::empty(); 27]
         } else {
@@ -345,37 +358,24 @@ impl<P> Entity<P> {
     }
 
     // A bubble column under the surface pulls or lifts the boat after a delay.
-    fn bubble_column(&mut self, view: &impl BlockView, data: &mut BoatData, fx: &mut Vec<Effect>) {
-        let (x, y, z) = (
-            mth::floor(self.pos.x),
-            mth::floor(self.pos.y),
-            mth::floor(self.pos.z),
-        );
-        let here = view.block(x, y, z);
-        let is_column =
-            blocks::block_of_state(here).is_some_and(|b| b.name == "minecraft:bubble_column");
-        if is_column && blocks::is_air_state(view.block(x, y + 1, z)) {
-            data.above_bubble = true;
-            data.bubble_down = prop(here, "drag") == Some("true");
-            if data.bubble_time == 0 {
-                data.bubble_time = 60;
-            }
-        }
+    fn bubble_column(&mut self, data: &mut BoatData, fx: &mut Vec<Effect>) {
         if !data.above_bubble {
             data.bubble_time = 0;
         }
         if data.bubble_time > 0 {
             data.bubble_time -= 1;
             if data.bubble_time == 0 {
-                if data.bubble_down {
+                let down = data.bubble_down;
+                if down {
                     fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
-                    self.broadcast_event(71, fx);
-                    self.vel.y += -0.7;
-                } else {
-                    self.broadcast_event(72, fx);
+                }
+                self.broadcast_event(if down { 71 } else { 72 }, fx);
+                // The client of a driver lifts the boat itself.
+                if down {
+                    self.vel.y -= 0.7;
+                } else if !self.player_rider {
                     self.vel.y = 0.6;
                 }
-                self.sync_velocity = true;
             }
             data.above_bubble = false;
         }
@@ -402,10 +402,7 @@ impl<P> Entity<P> {
         self.start_way();
         data.old_status = data.status;
         data.status = self.boat_status(view, data);
-        if matches!(
-            data.status,
-            BoatStatus::UnderWater | BoatStatus::UnderFlowingWater
-        ) {
+        if data.sunk() {
             data.out_of_control += 1.0;
         } else {
             data.out_of_control = 0.0;
@@ -439,9 +436,43 @@ impl<P> Entity<P> {
             self.movement_events(view, moved.movement, fx);
             self.needs_sync = self.needs_sync || self.vel.length_sqr() > 1.0e-4;
         }
-        self.bubble_column(view, data, fx);
+        self.bubble_column(data, fx);
+        self.paddle(data, fx);
         self.boat_crowd(view, data, fx);
         self.shoved_by_living(view, false);
+    }
+
+    // Turns the paddles in use and lets them sound once per round.
+    fn paddle(&mut self, data: &mut BoatData, fx: &mut Vec<Effect>) {
+        use std::f32::consts::{FRAC_PI_4, FRAC_PI_8, TAU};
+        let shown = |index| self.meta.get(index) == Some(&MetaValue::Boolean(true));
+        let used = [shown(PADDLE_LEFT), shown(PADDLE_RIGHT)].map(|on| on && self.player_rider);
+        for (side, used) in used.into_iter().enumerate() {
+            if !used {
+                data.paddles[side] = 0.0;
+                continue;
+            }
+            let at = data.paddles[side];
+            let sound = match data.status {
+                BoatStatus::OnLand => Some("minecraft:entity.boat.paddle_land"),
+                BoatStatus::InAir => None,
+                _ => Some("minecraft:entity.boat.paddle_water"),
+            };
+            let turned = at % TAU <= FRAC_PI_4 && (at + FRAC_PI_8) % TAU >= FRAC_PI_4;
+            if let Some(sound) = sound.filter(|_| turned && !self.is_silent()) {
+                let view = mth::view_vector(self.yaw, self.pitch);
+                let out = if side == 1 { 1.0 } else { -1.0 };
+                let pos = self.pos + Vec3::new(-view.z * out, 0.0, view.x * out);
+                let pitch = 0.8 + 0.4 * self.rng.next_float();
+                let seed = self.rng.next_long();
+                if let Some(packet) =
+                    crate::sound::sound_packet(sound, crate::sound::NEUTRAL, pos, 1.0, pitch, seed)
+                {
+                    fx.push(Effect::Sound { pos, packet });
+                }
+            }
+            data.paddles[side] += FRAC_PI_8;
+        }
     }
 
     // Takes mobs aboard and pushes everything else away.
