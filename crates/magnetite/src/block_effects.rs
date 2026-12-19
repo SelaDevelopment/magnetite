@@ -309,6 +309,9 @@ impl Game {
                     let at = magnetite_block::state::name(self.bs(pos));
                     let lava = matches!(at, "minecraft:lava" | "minecraft:lava_cauldron");
                     let kettle = at == "minecraft:lava_cauldron";
+                    if let Some(e) = self.entities.get_mut(id) {
+                        hazards::warm(e);
+                    }
                     // An armor stand burns too.
                     if let Some(e) = self.entities.get_mut(id)
                         && let Some(fire) = e.stand_fire()

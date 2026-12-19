@@ -246,6 +246,15 @@ fn ignite(e: &mut GameEntity, seconds: f32) {
     thaw(e);
 }
 
+/// Fire and lava warm everyone who touches them.
+pub(crate) fn warm(e: &mut GameEntity) {
+    if e.is_player() {
+        thaw(e);
+    } else if e.mob().is_some() {
+        e.thaw();
+    }
+}
+
 // Fire takes all cold away unless a plugin holds it.
 fn thaw(e: &mut GameEntity) {
     if !crate::plugin_player::freeze_locked(e)

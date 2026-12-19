@@ -55,7 +55,7 @@ pub(crate) fn mob_griefing() -> bool {
 
 impl<P> Entity<P> {
     /// An item that carries the name of the entity.
-    pub(crate) fn own_item(&self, name: &str) -> Option<ItemStack> {
+    pub fn own_item(&self, name: &str) -> Option<ItemStack> {
         let id = magnetite_data::registries::ITEM.id(name)?;
         let mut stack = ItemStack::new(id as i32, 1);
         if let Some(MetaValue::OptionalComponent(Some(title))) =

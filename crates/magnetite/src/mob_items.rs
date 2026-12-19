@@ -1,7 +1,7 @@
 // Items a player uses on any mob and not on one kind alone.
 
 use crate::game::GameEntity;
-use crate::interact::place::{egg_kind, egg_stack_config};
+use crate::interact::place::{egg_kind, item_config};
 use magnetite_data::entity_data::entity;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::item_info::patched;
@@ -81,7 +81,7 @@ pub(crate) fn egg_baby(e: &GameEntity, egg: &ItemStack, op: bool, fx: &mut Vec<E
     child.pos = e.pos;
     child.yaw = 0.0;
     child.pitch = 0.0;
-    let mut child = egg_stack_config(child, egg, e.kind.name, op);
+    let mut child = item_config(child, egg, op);
     child.birth.reason = SpawnReason::SpawnerEgg;
     if let Some(child) = crate::spawn_hooks::ask(child, e.dim) {
         fx.push(Effect::Spawn(Box::new(child)));

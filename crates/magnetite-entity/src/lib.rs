@@ -34,6 +34,7 @@ mod hit;
 mod honey;
 mod item;
 mod item_components;
+mod item_entity;
 pub mod item_fn;
 pub mod item_info;
 pub mod item_names;
@@ -128,6 +129,7 @@ pub use hanging::{
 };
 pub use honey::hangs_at;
 pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
+pub use item_entity::dress;
 pub use item_info::Json;
 pub use item_nbt::{
     component_from_nbt, component_to_nbt, default_components, item_from_nbt, item_to_nbt,

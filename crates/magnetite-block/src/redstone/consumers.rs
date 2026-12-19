@@ -147,7 +147,7 @@ impl Behaviour for Note {
         // Heads go on top instead.
         let head = crate::items::stack::in_tag(
             "minecraft:item",
-            "minecraft:note_block_top_instruments",
+            "minecraft:noteblock_top_instruments",
             ctx.item.item,
         );
         if ctx.item.count > 0 && head && ctx.face == Dir::Up {

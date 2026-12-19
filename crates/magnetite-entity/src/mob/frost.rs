@@ -52,7 +52,7 @@ impl<P> Entity<P> {
     }
 
     /// Takes all cold away.
-    pub(crate) fn thaw(&mut self) {
+    pub fn thaw(&mut self) {
         if !self.cold_held() {
             self.set_ticks_frozen(0);
         }
