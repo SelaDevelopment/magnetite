@@ -1,28 +1,37 @@
 // Spectator mode, camera on an entity and teleport to a player.
 
-use crate::game::Game;
+use crate::entities::LeaseView;
+use crate::game::{Game, GameEntity};
+use crate::mounts::in_entity_tag;
 use crate::packets::PlayerCtx;
+use crate::survival::is_spectator;
 use magnetite_data::packets::play::serverbound as sb;
-use magnetite_entity::Vec3;
+use magnetite_entity::{Ext, Vec3};
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{SetCamera, SpectatorAction, TeleportToEntity};
 use std::sync::atomic::Ordering;
 
-// Entities a spectator cannot look through.
-pub(crate) fn pickable(name: &str) -> bool {
-    !matches!(
-        name,
-        "minecraft:item"
-            | "minecraft:experience_orb"
-            | "minecraft:area_effect_cloud"
-            | "minecraft:marker"
-            | "minecraft:arrow"
-            | "minecraft:spectral_arrow"
-            | "minecraft:trident"
-            | "minecraft:fishing_bobber"
-            | "minecraft:lightning_bolt"
-            | "minecraft:interaction"
-    )
+/// True for entities a player can aim at.
+pub(crate) fn pickable(e: &GameEntity) -> bool {
+    let name = e.kind.name.trim_start_matches("minecraft:");
+    if e.kind.is_living() {
+        return name != "ender_dragon" && !e.is_marker() && !is_spectator(e);
+    }
+    matches!(e.ext(), Some(Ext::Boat(_) | Ext::Cart(_)))
+        || matches!(
+            name,
+            "end_crystal"
+                | "item_frame"
+                | "glow_item_frame"
+                | "painting"
+                | "leash_knot"
+                | "cushion"
+                | "interaction"
+                | "falling_block"
+                | "tnt"
+                | "shulker_bullet"
+        )
+        || in_entity_tag(e.kind.id, "minecraft:redirectable_projectile")
 }
 
 /// Handles the spectator packets.
@@ -59,10 +68,9 @@ fn look_through(ctx: &PlayerCtx<'_, '_, '_>, target: i32) {
     let Some(s) = ctx.shared.entities.published(target).map(|p| p.read()) else {
         return;
     };
-    let Some(kind) = magnetite_data::entities::by_id(s.kind) else {
-        return;
-    };
-    if !s.alive || !pickable(kind.name) || ctx.shared.world.beyond_border(s.pos()) {
+    let view = LeaseView::new(ctx.lease, ctx.shared);
+    let aimed = view.covered_entity(target).is_some_and(pickable);
+    if !s.alive || !aimed || ctx.shared.world.beyond_border(s.pos()) {
         return;
     }
     let eye = ctx.player.pos + Vec3::new(0.0, ctx.player.eye_height(), 0.0);

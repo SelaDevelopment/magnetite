@@ -133,3 +133,57 @@ fn a_teleport_by_command_ends_the_view_through_another() {
     s.game.run_console_capture(&format!("tp @a {x} {y} {z}"));
     assert_eq!((camera(&s, id), place(&s, id)), (None, to));
 }
+
+#[test]
+fn only_what_a_player_can_aim_at_takes_the_camera() {
+    let (mut s, id, _) = watched("spectate-aim");
+    let at = place(&s, id).to_array();
+    let mut aimed = |kind: &str| {
+        let e = s.game.summon(kind, at);
+        let e = e.unwrap_or_else(|| panic!("no {kind}"));
+        let yes = super::pickable(s.game.ent(e).expect("an entity"));
+        s.game.remove_entity(e, magnetite_entity::Gone::Quiet);
+        yes
+    };
+    for kind in [
+        "pig",
+        "armor_stand",
+        "interaction",
+        "oak_boat",
+        "tnt_minecart",
+        "end_crystal",
+        "wind_charge",
+        "shulker_bullet",
+    ] {
+        assert!(aimed(&format!("minecraft:{kind}")), "{kind}");
+    }
+    for kind in [
+        "ender_dragon",
+        "snowball",
+        "egg",
+        "experience_orb",
+        "firework_rocket",
+        "area_effect_cloud",
+        "block_display",
+        "marker",
+    ] {
+        assert!(!aimed(&format!("minecraft:{kind}")), "{kind}");
+    }
+}
+
+#[test]
+fn every_summonable_kind_can_be_summoned() {
+    let (mut s, id, _) = watched("summon-all");
+    let at = place(&s, id).to_array();
+    let mut missing = Vec::new();
+    for kind in magnetite_data::entities::ENTITY_TYPES
+        .iter()
+        .filter(|k| k.summonable)
+    {
+        match s.game.summon(kind.name, at) {
+            Some(e) => s.game.remove_entity(e, magnetite_entity::Gone::Quiet),
+            None => missing.push(kind.name),
+        }
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
