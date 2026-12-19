@@ -25,7 +25,7 @@ pub fn rotate(c: &mut Ctx) -> R {
         c.server.rotate(t.id, t.pos, r);
     }
     let who = if targets.len() == 1 {
-        crate::lang::text(&targets[0].name)
+        c.named(&targets[0])
     } else {
         num(targets.len())
     };

@@ -242,7 +242,7 @@ fn expand(c: &Ctx, message: &str) -> Result<Component, CommandError> {
             if i > 0 {
                 out = out.append(text(", ").color(NamedColor::Gray));
             }
-            out = out.append(text(&t.name));
+            out = out.append(c.named(t));
         }
         read = end;
     }
@@ -274,17 +274,14 @@ pub(crate) fn said(c: &Ctx, arg: &str) -> Result<Component, CommandError> {
 
 fn me(c: &mut Ctx) -> Result<i32, CommandError> {
     let action = said(c, "action")?;
-    let msg = tr("chat.type.emote", vec![text(&c.source.name), action]);
+    let msg = tr("chat.type.emote", vec![c.own_name(), action]);
     broadcast(c, msg);
     Ok(1)
 }
 
 fn say(c: &mut Ctx) -> Result<i32, CommandError> {
     let message = said(c, "message")?;
-    let msg = tr(
-        "chat.type.announcement",
-        vec![text(&c.source.name), message],
-    );
+    let msg = tr("chat.type.announcement", vec![c.own_name(), message]);
     broadcast(c, msg);
     Ok(1)
 }
@@ -295,14 +292,14 @@ fn msg(c: &mut Ctx) -> Result<i32, CommandError> {
     for t in &targets {
         let incoming = tr(
             "commands.message.display.incoming",
-            vec![text(&c.source.name), message.clone()],
+            vec![c.own_name(), message.clone()],
         )
         .color(NamedColor::Gray)
         .italic(true);
         c.server.tell(t.id, incoming);
         let outgoing = tr(
             "commands.message.display.outgoing",
-            vec![text(&t.name), message.clone()],
+            vec![c.named(t), message.clone()],
         )
         .color(NamedColor::Gray)
         .italic(true);
@@ -318,9 +315,10 @@ fn kick(c: &mut Ctx) -> Result<i32, CommandError> {
         None => tr("multiplayer.disconnect.kicked", vec![]),
     };
     for t in &targets {
+        let name = c.named(t);
         c.server.kick(t.id, reason.clone(), "KICKED");
         c.ok(
-            tr("commands.kick.success", vec![text(&t.name), reason.clone()]),
+            tr("commands.kick.success", vec![name, reason.clone()]),
             true,
         );
     }
@@ -650,7 +648,7 @@ fn gamemode(c: &mut Ctx) -> Result<i32, CommandError> {
             c.ok(
                 tr(
                     "commands.gamemode.success.other",
-                    vec![text(&t.name), mode.display()],
+                    vec![c.named(&t), mode.display()],
                 ),
                 true,
             );
@@ -751,12 +749,12 @@ fn teleport(c: &mut Ctx) -> Result<i32, CommandError> {
         let msg = if targets.len() == 1 {
             tr(
                 "commands.teleport.success.entity.single",
-                vec![text(&targets[0].name), text(&dest.name)],
+                vec![c.named(&targets[0]), c.named(&dest)],
             )
         } else {
             tr(
                 "commands.teleport.success.entity.multiple",
-                vec![num(targets.len()), text(&dest.name)],
+                vec![num(targets.len()), c.named(&dest)],
             )
         };
         c.ok(msg, true);
@@ -804,7 +802,7 @@ fn teleport(c: &mut Ctx) -> Result<i32, CommandError> {
         tr(
             "commands.teleport.success.location.single",
             vec![
-                text(&targets[0].name),
+                c.named(&targets[0]),
                 coord_text(pos[0]),
                 coord_text(pos[1]),
                 coord_text(pos[2]),
@@ -840,11 +838,12 @@ fn kill(c: &mut Ctx) -> Result<i32, CommandError> {
     } else {
         vec![c.player()?]
     };
+    let first = c.named(&targets[0]);
     for t in &targets {
         c.server.kill(t.id);
     }
     let msg = if targets.len() == 1 {
-        tr("commands.kill.success.single", vec![text(&targets[0].name)])
+        tr("commands.kill.success.single", vec![first])
     } else {
         tr("commands.kill.success.multiple", vec![num(targets.len())])
     };
@@ -878,13 +877,8 @@ fn summon(c: &mut Ctx) -> Result<i32, CommandError> {
             .map_err(|_| CommandError::from(tr("argument.nbt.invalid", vec![text("")])))?,
         None => Default::default(),
     };
-    let named = nbt.contains_key("CustomName");
     let made = c.server.summon_with(&kind, pos, &nbt)?;
-    let name = if named {
-        text(&made.name)
-    } else {
-        tr(&format!("entity.{}", kind.replace(':', ".")), vec![])
-    };
+    let name = c.named(&made);
     c.ok(tr("commands.summon.success", vec![name]), true);
     // A summon counts once whatever it made.
     Ok(1)
@@ -1134,7 +1128,7 @@ fn spawnpoint(c: &mut Ctx) -> Result<i32, CommandError> {
         text("minecraft:overworld"),
     ];
     let key = if targets.len() == 1 {
-        a.push(text(&targets[0].name));
+        a.push(c.named(&targets[0]));
         "commands.spawnpoint.success.single"
     } else {
         a.push(num(targets.len()));
@@ -1279,9 +1273,9 @@ fn fill(c: &mut Ctx) -> Result<i32, CommandError> {
 
 fn tellraw(c: &mut Ctx) -> Result<i32, CommandError> {
     let targets = c.targets("targets", true, false)?;
-    let msg = crate::util::component(c.arg("message").unwrap_or(""));
     for t in &targets {
-        c.server.tell(t.id, msg.clone());
+        let msg = c.filled_for("message", t)?;
+        c.server.tell(t.id, msg);
     }
     Ok(targets.len() as i32)
 }
@@ -1289,30 +1283,36 @@ fn tellraw(c: &mut Ctx) -> Result<i32, CommandError> {
 fn title(c: &mut Ctx) -> Result<i32, CommandError> {
     let targets = c.targets("targets", true, false)?;
     let (kind, key) = if c.has("clear") {
-        (TitleKind::Clear, "commands.title.cleared")
+        (Some(TitleKind::Clear), "commands.title.cleared")
     } else if c.has("reset") {
-        (TitleKind::Reset, "commands.title.reset")
+        (Some(TitleKind::Reset), "commands.title.reset")
     } else if c.has("times") {
         let t = |n: &str| c.arg(n).and_then(args::ticks).unwrap_or(0);
         (
-            TitleKind::Times(t("fadeIn"), t("stay"), t("fadeOut")),
+            Some(TitleKind::Times(t("fadeIn"), t("stay"), t("fadeOut"))),
             "commands.title.times",
         )
     } else {
-        let comp = crate::util::component(c.arg("title").unwrap_or(""));
-        if c.has("subtitle") {
-            (TitleKind::Subtitle(comp), "commands.title.show.subtitle")
+        let (make, key): (fn(Component) -> TitleKind, _) = if c.has("subtitle") {
+            (TitleKind::Subtitle, "commands.title.show.subtitle")
         } else if c.has("actionbar") {
-            (TitleKind::ActionBar(comp), "commands.title.show.actionbar")
+            (TitleKind::ActionBar, "commands.title.show.actionbar")
         } else {
-            (TitleKind::Title(comp), "commands.title.show.title")
+            (TitleKind::Title, "commands.title.show.title")
+        };
+        for t in &targets {
+            let shown = c.filled_for("title", t)?;
+            c.server.title(t.id, make(shown));
         }
+        (None, key)
     };
     for t in &targets {
-        c.server.title(t.id, kind.clone());
+        if let Some(kind) = &kind {
+            c.server.title(t.id, kind.clone());
+        }
     }
     let (suffix, arg) = if targets.len() == 1 {
-        (".single", text(&targets[0].name))
+        (".single", c.named(&targets[0]))
     } else {
         (".multiple", num(targets.len()))
     };
@@ -1332,7 +1332,7 @@ fn transfer(c: &mut Ctx) -> Result<i32, CommandError> {
         c.server.transfer(t.id, &host, port);
     }
     let (key, arg) = if targets.len() == 1 {
-        ("commands.transfer.success.single", text(&targets[0].name))
+        ("commands.transfer.success.single", c.named(&targets[0]))
     } else {
         ("commands.transfer.success.multiple", num(targets.len()))
     };
@@ -1385,7 +1385,7 @@ fn random(c: &mut Ctx) -> Result<i32, CommandError> {
     if c.has("roll") {
         let msg = tr(
             "commands.random.roll",
-            vec![text(&c.source.name), num(v), num(min), num(max)],
+            vec![c.own_name(), num(v), num(min), num(max)],
         );
         broadcast(c, msg);
     } else {

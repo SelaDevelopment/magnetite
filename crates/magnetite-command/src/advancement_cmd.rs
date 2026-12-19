@@ -63,7 +63,7 @@ pub fn advancement(c: &mut Ctx) -> R {
     }
     let who = |n: usize| -> Component {
         if n == 1 && players.len() == 1 {
-            text(&players[0].name)
+            c.named(&players[0])
         } else {
             num(n)
         }
@@ -84,7 +84,7 @@ pub fn advancement(c: &mut Ctx) -> R {
         let one = players.len() == 1;
         let mut args = args_head;
         args.push(if one {
-            text(&players[0].name)
+            c.named(&players[0])
         } else {
             num(players.len())
         });
@@ -93,7 +93,7 @@ pub fn advancement(c: &mut Ctx) -> R {
     let one = changed.len() == 1;
     let mut args = args_head;
     args.push(if one {
-        text(&changed[0].name)
+        c.named(&changed[0])
     } else {
         who(changed.len())
     });

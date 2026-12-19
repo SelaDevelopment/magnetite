@@ -529,3 +529,94 @@ fn environment_attribute_lists_layers_for_game_masters() {
             .any(|l| l == "minecraft:gameplay/sky_light_level = minecraft:gameplay/sky_light_level at 0.5 64 0.5")
     );
 }
+
+#[test]
+fn texts_of_commands_fill_in_their_parts() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("texts");
+    let con = Source::console();
+    d.execute(&mut m, &con, "scoreboard objectives add kills dummy");
+    d.execute(&mut m, &con, "scoreboard players set Steve kills 4");
+    d.execute(&mut m, &con, "scoreboard players set Alex kills 9");
+    m.out.clear();
+    let line = "tellraw @a [{selector:\"@a\"},\" \",{score:{name:\"*\",objective:\"kills\"}}]";
+    assert_eq!(d.execute(&mut m, &con, line), 2);
+    assert_eq!(m.lines(Some(1)), ["Steve, Alex 4"]);
+    assert_eq!(m.lines(Some(2)), ["Steve, Alex 9"]);
+    let line = "bossbar add test:bar {score:{name:\"Alex\",objective:\"kills\"}}";
+    d.execute(&mut m, &con, line);
+    let bar = m.cmd().bossbars.get("test:bar").unwrap();
+    assert_eq!(render(&bar.name), "9");
+}
+
+#[test]
+fn feedback_goes_to_who_ran_the_command() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("receiver");
+    let con = Source::console();
+    d.execute(&mut m, &con, "op Steve");
+    d.execute(&mut m, &con, "op Alex");
+    m.out.clear();
+    let steve = m.source(1);
+    d.execute(&mut m, &steve, "execute as Alex run time set 100");
+    assert_eq!(m.lines(Some(1)).len(), 1);
+    assert!(!m.lines(Some(1))[0].starts_with('['));
+    assert!(m.lines(Some(2))[0].starts_with("[Alex: "));
+    m.out.clear();
+    d.execute(
+        &mut m,
+        &steve,
+        "execute as Alex run data get storage a:b nope",
+    );
+    assert_eq!((m.lines(Some(1)).len(), m.lines(Some(2)).len()), (0, 0));
+    m.out.clear();
+    d.execute(&mut m, &con, "execute as Steve run time set 200");
+    assert_eq!(m.lines(None).len(), 1);
+    assert!(m.lines(Some(1))[0].starts_with("[Steve: "));
+}
+
+#[test]
+fn score_holders_take_the_name_of_the_player() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("holders");
+    let con = Source::console();
+    d.execute(&mut m, &con, "scoreboard objectives add kills dummy");
+    d.execute(&mut m, &con, "scoreboard players set sTEVE kills 4");
+    d.execute(&mut m, &con, "scoreboard players set #steve kills 5");
+    let board = &m.cmd().scoreboard;
+    assert_eq!(board.value("Steve", "kills"), 4);
+    assert!(board.get("sTEVE", "kills").is_none());
+    assert_eq!(board.value("#steve", "kills"), 5);
+    d.execute(&mut m, &con, "scoreboard players reset *");
+    assert_eq!(d.execute(&mut m, &con, "scoreboard players reset *"), 0);
+    assert_eq!(
+        m.lines(None).last().unwrap(),
+        "No relevant score holders could be found"
+    );
+}
+
+#[test]
+fn data_modify_stores_computed_numbers() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("computed");
+    let con = Source::console();
+    d.execute(&mut m, &con, "scoreboard objectives add kills dummy");
+    d.execute(&mut m, &con, "scoreboard players set Alex kills 9");
+    let mut put = |line: &str| {
+        let line = format!("data modify storage a:b {line}");
+        d.execute(&mut m, &con, &line);
+        let data = m.cmd().storage_get("a:b");
+        magnetite_nbt::Tag::Compound(data).to_string()
+    };
+    let sum = "n set compute default integer {type:\"add\",inputs:[2,3]}";
+    assert_eq!(put(sum), "{n:5}");
+    let half = "n set compute default float {type:\"div\",left:1,right:2}";
+    assert_eq!(put(half), "{n:0.5f}");
+    let zero = "n set compute default integer {type:\"div\",left:1,right:0}";
+    assert_eq!(put(zero), "{n:0}");
+    let target = "n set compute entity Alex integer \
+                  {type:\"score\",target:\"target_entity\",score:\"kills\"}";
+    assert_eq!(put(target), "{n:9}");
+    let list = "l append compute block 0 0 0 integer {type:\"constant\",value:4}";
+    assert_eq!(put(list), "{n:9,l:[4]}");
+}

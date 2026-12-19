@@ -267,7 +267,7 @@ pub fn experience(c: &mut Ctx) -> Result<i32, CommandError> {
         c.ok(
             tr(
                 &format!("commands.experience.query.{kind}"),
-                vec![text(&t.name), num(v)],
+                vec![c.named(&t), num(v)],
             ),
             false,
         );
@@ -307,7 +307,7 @@ pub fn experience(c: &mut Ctx) -> Result<i32, CommandError> {
     let msg = if targets.len() == 1 {
         tr(
             &format!("commands.experience.{verb}.{kind}.success.single"),
-            vec![num(amount), text(&targets[0].name)],
+            vec![num(amount), c.named(&targets[0])],
         )
     } else {
         tr(
@@ -354,7 +354,7 @@ pub fn damage(c: &mut Ctx) -> Result<i32, CommandError> {
     c.ok(
         tr(
             "commands.damage.success",
-            vec![fmt(amount as f64), text(&target.name)],
+            vec![fmt(amount as f64), c.named(&target)],
         ),
         true,
     );
@@ -388,7 +388,7 @@ pub fn attribute(c: &mut Ctx) -> Result<i32, CommandError> {
             c.ok(
                 tr(
                     "commands.attribute.modifier.add.success",
-                    vec![text(&id), attr_text, text(&target.name)],
+                    vec![text(&id), attr_text, c.named(&target)],
                 ),
                 true,
             );
@@ -403,7 +403,7 @@ pub fn attribute(c: &mut Ctx) -> Result<i32, CommandError> {
             c.ok(
                 tr(
                     "commands.attribute.modifier.remove.success",
-                    vec![text(&id), attr_text, text(&target.name)],
+                    vec![text(&id), attr_text, c.named(&target)],
                 ),
                 true,
             );
@@ -418,7 +418,7 @@ pub fn attribute(c: &mut Ctx) -> Result<i32, CommandError> {
         c.ok(
             tr(
                 "commands.attribute.modifier.value.get.success",
-                vec![text(&id), attr_text, text(&target.name), fmt(v)],
+                vec![text(&id), attr_text, c.named(&target), fmt(v)],
             ),
             false,
         );
@@ -441,7 +441,7 @@ pub fn attribute(c: &mut Ctx) -> Result<i32, CommandError> {
             } else {
                 "commands.attribute.base_value.reset.success"
             };
-            c.ok(tr(key, vec![attr_text, text(&target.name), fmt(v)]), true);
+            c.ok(tr(key, vec![attr_text, c.named(&target), fmt(v)]), true);
             return Ok(1);
         }
         let v = c.server.survival(SurvivalOp::AttributeGet {
@@ -453,7 +453,7 @@ pub fn attribute(c: &mut Ctx) -> Result<i32, CommandError> {
         c.ok(
             tr(
                 "commands.attribute.base_value.get.success",
-                vec![attr_text, text(&target.name), fmt(v)],
+                vec![attr_text, c.named(&target), fmt(v)],
             ),
             false,
         );
@@ -468,7 +468,7 @@ pub fn attribute(c: &mut Ctx) -> Result<i32, CommandError> {
     c.ok(
         tr(
             "commands.attribute.value.get.success",
-            vec![attr_text, text(&target.name), fmt(v)],
+            vec![attr_text, c.named(&target), fmt(v)],
         ),
         false,
     );

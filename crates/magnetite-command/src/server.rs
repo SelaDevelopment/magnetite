@@ -608,18 +608,25 @@ pub trait Server {
     fn biome_at(&self, _pos: [i32; 3]) -> Option<String> {
         None
     }
-    /// Whether a loot condition holds for an entity at a position in this world.
-    fn test_condition(
-        &self,
-        condition: &serde_json::Value,
-        _this: Option<i32>,
-        pos: [f64; 3],
-    ) -> bool {
-        crate::cond::bare(condition, pos)
+    /// Whether a loot condition holds in this world.
+    fn test_condition(&self, condition: &serde_json::Value, at: &Scene) -> bool {
+        crate::cond::bare(condition, at.pos)
     }
     /// One entity by id.
     fn entity(&self, id: i32) -> Option<Target> {
         self.entities().into_iter().find(|t| t.id == id)
+    }
+    /// The name messages show for an entity.
+    fn shown_name(&self, who: &Target) -> magnetite_text::Component {
+        crate::lang::text(&who.name)
+    }
+    /// Whether a player hears what other operators do.
+    fn hears_admins(&mut self, player: &Target) -> bool {
+        self.lists().level(player.uuid) > 0
+    }
+    /// A number an environment attribute has at a position.
+    fn attribute_number(&self, _id: &str, _pos: [f64; 3]) -> Option<f32> {
+        None
     }
     /// Entities related to an entity.
     fn relation(&self, _id: i32, _relation: &str) -> Vec<i32> {
@@ -757,8 +764,12 @@ pub trait Server {
     fn environment_attribute(&self, _id: &str, _pos: [f64; 3]) -> Option<AttributeLayers> {
         None
     }
-    /// Rolls a loot table and returns the stacks in saved form.
-    fn roll_loot(&mut self, _table: &str, _req: &LootReq) -> Vec<magnetite_nbt::Compound> {
+    /// Rolls an inline or named loot table and returns the stacks in saved form.
+    fn roll_loot(
+        &mut self,
+        _table: &serde_json::Value,
+        _req: &LootReq,
+    ) -> Vec<magnetite_nbt::Compound> {
         Vec::new()
     }
     /// Places a feature, structure or template.
@@ -802,6 +813,19 @@ pub struct AttributeLayer {
     pub value: String,
     /// Whether the layer is switched off.
     pub disabled: bool,
+}
+
+/// What a loot condition of a command looks at.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Scene {
+    /// Entity running the command.
+    pub this: Option<i32>,
+    /// Where it runs.
+    pub pos: [f64; 3],
+    /// Entity a compute command names.
+    pub target: Option<i32>,
+    /// Block a compute command names.
+    pub block: Option<[i32; 3]>,
 }
 
 /// An environment attribute value and the layers that made it.

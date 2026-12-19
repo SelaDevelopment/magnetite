@@ -157,7 +157,7 @@ impl Server for W {
     fn set_item_slot(&mut self, _: SlotOwner, _: i32, _: &Compound) -> bool {
         true
     }
-    fn roll_loot(&mut self, _: &str, _: &LootReq) -> Vec<Compound> {
+    fn roll_loot(&mut self, _: &serde_json::Value, _: &LootReq) -> Vec<Compound> {
         let mut c = Compound::new();
         c.insert("id".into(), Tag::String("minecraft:stone".into()));
         c.insert("count".into(), Tag::Int(1));

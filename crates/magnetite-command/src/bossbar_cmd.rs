@@ -1,6 +1,6 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
-use crate::util::{component, err, join, num};
+use crate::util::{err, join, num};
 use magnetite_text::Component;
 
 type R = Result<i32, CommandError>;
@@ -23,7 +23,7 @@ pub fn bossbar(c: &mut Ctx) -> R {
             if c.server.cmd().bossbars.get(&id).is_some() {
                 return Err(tr("commands.bossbar.create.failed", vec![text(&id)]).into());
             }
-            let name = component(c.arg("name").unwrap_or(""));
+            let name = c.filled("name")?;
             c.server.cmd_mut().bossbars.create(&id, name);
             let b = bar(c)?;
             c.ok(
@@ -95,7 +95,7 @@ pub fn bossbar(c: &mut Ctx) -> R {
                             .players()
                             .iter()
                             .filter(|p| b.players.contains(&p.uuid))
-                            .map(|p| text(&p.name))
+                            .map(|p| c.named(p))
                             .collect();
                         c.ok(
                             tr(
@@ -119,7 +119,7 @@ fn bossbar_set(c: &mut Ctx, lits: &[&str], id: &str) -> R {
     let last = c.last().to_owned();
     match lits.get(3).copied().unwrap_or("") {
         "name" => {
-            let n = component(&last);
+            let n = c.filled("name")?;
             if b.name == n {
                 return Err(err("commands.bossbar.set.name.unchanged"));
             }
@@ -216,7 +216,7 @@ fn bossbar_set(c: &mut Ctx, lits: &[&str], id: &str) -> R {
                     true,
                 );
             } else {
-                let names = join(targets.iter().map(|t| text(&t.name)).collect());
+                let names = join(targets.iter().map(|t| c.named(t)).collect());
                 c.ok(
                     tr(
                         "commands.bossbar.set.players.success.some",

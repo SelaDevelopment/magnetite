@@ -88,6 +88,8 @@ pub mod providers;
 pub mod reader;
 /// The reload command.
 pub mod reload;
+/// Score, selector and NBT parts of texts.
+pub mod resolve;
 /// The ride command.
 pub mod ride;
 /// The rotate command.

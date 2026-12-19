@@ -30,7 +30,7 @@ pub fn waypoint(c: &mut Ctx) -> R {
         let names: Vec<Component> = list
             .iter()
             .map(|p| {
-                let mut n = text(&p.name);
+                let mut n = c.named(p);
                 if let Some((Some(rgb), _)) = c.server.cmd().waypoint_icons.get(&p.uuid) {
                     n = n.color(magnetite_text::Color::Rgb(*rgb as u32 & 0xff_ffff));
                 }

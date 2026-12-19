@@ -163,9 +163,15 @@ fn field_json(key: &str, t: &Tag, in_map: bool) -> Value {
         Tag::List(l) => Value::Array(l.iter().map(|e| field_json(key, e, in_map)).collect()),
         Tag::Compound(c) => {
             let in_map = in_map || FLAG_MAPS.contains(&key);
+            // The sides of a calculation are numbers and no keys of an input.
+            let typed = c.contains_key("type");
+            let name = |k: &str| match k {
+                "left" | "right" if typed => String::new(),
+                _ => k.to_owned(),
+            };
             Value::Object(
                 c.iter()
-                    .map(|(k, v)| (k.clone(), field_json(k, v, in_map)))
+                    .map(|(k, v)| (k.clone(), field_json(&name(k), v, in_map)))
                     .collect(),
             )
         }
