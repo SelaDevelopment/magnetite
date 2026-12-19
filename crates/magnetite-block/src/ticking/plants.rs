@@ -16,6 +16,8 @@ use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, is_air, prop, with, with_flag};
 use crate::update::set_block;
 use magnetite_data::blocks::collision_boxes;
+use magnetite_protocol::types::{Particle, ParticleOptions};
+use std::sync::OnceLock;
 
 // Short name of the block of a state.
 pub(super) fn short(state: u32) -> &'static str {
@@ -209,19 +211,35 @@ static EYEBLOSSOM: Eye = Eye(Veg {
 
 struct Eye(Veg);
 
-// Ticks into the current day.
-fn day_ticks(level: &dyn Level) -> i64 {
-    level.day_time().rem_euclid(24000)
+/// Trail color of a flower that opens.
+const OPEN_TRAIL: i32 = 16545810;
+/// Trail color of a flower that closes.
+const CLOSED_TRAIL: i32 = 6250335;
+
+// Whether an eyeblossom wants to be open here.
+fn wants_open(level: &dyn Level, pos: Pos, open: bool) -> bool {
+    static CHECKS: OnceLock<[serde_json::Value; 2]> = OnceLock::new();
+    let checks = CHECKS.get_or_init(|| {
+        ["true", "false"].map(
+            |v| serde_json::json!({"attribute": "minecraft:gameplay/eyeblossom_open", "value": v}),
+        )
+    });
+    let at = crate::level::center(pos);
+    match checks.each_ref().map(|c| level.attribute_check(c, at)) {
+        [Some(true), _] => true,
+        [_, Some(true)] => false,
+        [Some(_), _] => open,
+        // A level without its rules only knows the time of day.
+        _ => (12600..23401).contains(&level.day_time().rem_euclid(24000)),
+    }
 }
 
 impl Eye {
-    // Opens or closes the flower when the time of day asks for it.
-    fn change(&self, level: &mut dyn Level, state: u32, pos: Pos) -> bool {
-        let t = day_ticks(level);
-        let should_open = (12600..23401).contains(&t);
+    // Opens or closes the flower when its place asks for it.
+    fn change(&self, level: &mut dyn Level, state: u32, pos: Pos, long: bool) {
         let open = short(state) == "open_eyeblossom";
-        if should_open == open {
-            return false;
+        if wants_open(level, pos, open) == open {
+            return;
         }
         let to = if open {
             "minecraft:closed_eyeblossom"
@@ -230,6 +248,23 @@ impl Eye {
         };
         set(level, pos, state::default_of(to));
         crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(state));
+        let at = crate::level::center(pos);
+        let life = 0.5 + level.next_double();
+        let drift = [-0.5, 1.0, -0.5].map(|from| level.next_double() + from);
+        let trail = ParticleOptions::Trail {
+            x: at[0] + drift[0] * life,
+            y: at[1] + drift[1] * life,
+            z: at[2] + drift[2] * life,
+            color: if open { CLOSED_TRAIL } else { OPEN_TRAIL },
+            duration: (20.0 * life) as i32,
+        };
+        level.particles(
+            Particle::named("minecraft:trail", trail),
+            at,
+            1,
+            [0.0; 3],
+            0.0,
+        );
         let id = bid(state);
         for dx in -3..=3 {
             for dy in -2..=2 {
@@ -245,22 +280,13 @@ impl Eye {
                 }
             }
         }
-        let sound = if should_open {
-            "block.eyeblossom.open"
-        } else {
-            "block.eyeblossom.close"
+        let sound = match (open, long) {
+            (false, true) => "minecraft:block.eyeblossom.open_long",
+            (false, false) => "minecraft:block.eyeblossom.open",
+            (true, true) => "minecraft:block.eyeblossom.close_long",
+            (true, false) => "minecraft:block.eyeblossom.close",
         };
-        level.sound(
-            [
-                pos[0] as f64 + 0.5,
-                pos[1] as f64 + 0.5,
-                pos[2] as f64 + 0.5,
-            ],
-            sound,
-            1.0,
-            1.0,
-        );
-        true
+        level.sound(at, sound, 1.0, 1.0);
     }
 }
 
@@ -286,11 +312,11 @@ impl Behaviour for Eye {
     }
 
     fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        self.change(level, state, pos);
+        self.change(level, state, pos, true);
     }
 
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        self.change(level, state, pos);
+        self.change(level, state, pos, false);
     }
 }
 static WITHER_ROSE: Veg = Veg {
