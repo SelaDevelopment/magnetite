@@ -166,7 +166,7 @@ fn riders_of_a_vanished_vehicle_hear_an_exit_they_cannot_cancel() {
     if let Some(r) = s.game.entities.get_mut(rider) {
         r.vehicle = Some(boat);
     }
-    s.game.ridden.insert(boat, vec![rider]);
+    s.game.ridden.entry(boat).or_default().riders.push(rider);
     fake::listen();
     fake::answer(
         magnetite_entity::plugin_hooks::ids::VEHICLE,

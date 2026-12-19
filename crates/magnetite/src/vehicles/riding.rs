@@ -5,6 +5,7 @@ use crate::game::{Game, GameEntity};
 use crate::host::flag;
 use crate::view::Outgoing;
 use magnetite_entity::Gone;
+use magnetite_entity::entity_hooks;
 use magnetite_entity::vehicle_events::{self, Ref};
 use magnetite_entity::{BlockView, Vec3, VehicleOp};
 use magnetite_protocol::Packet;
@@ -103,18 +104,14 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool, told: bool)
     let (p_vehicle, p_removed, cooldown, p_sneak) =
         (p.vehicle, p.removed, p.boarding_cooldown, sneaking(p));
     let p_player = p.is_player();
-    let p_mob_blocked = p.is_vehicle();
     if p_removed || v.removed || p_vehicle == Some(vehicle) || !v.can_carry() {
         return;
     }
-    let refused = v.carries_only_forced()
-        || v.passengers.len() >= v.max_passengers()
-        || cooldown > 0
-        || p_sneak;
-    if !force && refused {
-        return;
-    }
-    if p_mob_blocked && !p_player && !force {
+    let refused = || {
+        let full = v.carries_only_forced() || !v.takes_rider(&game.settled());
+        full || p.rides_only_forced() || cooldown > 0 || p_sneak
+    };
+    if !force && refused() {
         return;
     }
     // A vehicle cannot ride its own rider.
@@ -146,15 +143,54 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool, told: bool)
     }
     game.ridden.entry(vehicle).or_default();
     crate::mob_gear::ghast_boarded(game, vehicle, first);
-    if p_player {
-        game.adv_trigger(passenger, "minecraft:started_riding", Vec::new());
+    sit(game, passenger, vehicle);
+    if told {
+        let event = magnetite_entity::gameevent::GameEvent::EntityMount;
+        ride_event(game, passenger, vehicle, event);
+        for id in everyone_on(game, vehicle) {
+            if game.views.contains_key(&id) {
+                game.adv_trigger(id, "minecraft:started_riding", Vec::new());
+            }
+        }
     }
-    ride_event(
-        game,
-        passenger,
-        vehicle,
-        magnetite_entity::gameevent::GameEvent::EntityMount,
-    );
+}
+
+// Everyone who rides an entity at any height.
+fn everyone_on(game: &Game, vehicle: i32) -> Vec<i32> {
+    let mut all = vec![vehicle];
+    let mut next = 0;
+    while let Some(&id) = all.get(next) {
+        all.extend(peek(game, id).iter().flat_map(|v| &v.passengers));
+        next += 1;
+    }
+    all.remove(0);
+    all
+}
+
+// What changes about somebody who just got on.
+fn sit(game: &mut Game, passenger: i32, vehicle: i32) {
+    let horse = peek(game, vehicle)
+        .filter(|v| v.is_horse())
+        .map(|v| (v.head_yaw, v.pitch));
+    let mut fx = Vec::new();
+    let Some(p) = game.entities.get_mut(passenger) else {
+        return;
+    };
+    crate::player_pose::set_pose(p, magnetite_entity::size::pose::STANDING);
+    if p.mob().is_some() {
+        if p.kind.name == "minecraft:shulker" {
+            p.cling_to_ground();
+        }
+        if let Some((yaw, pitch)) = horse {
+            p.face_with(yaw, pitch);
+        }
+        if p.leash.is_some()
+            && let Some(drop) = entity_hooks::unleash(p, "UNKNOWN", None, true)
+        {
+            p.unleash(drop, &mut fx);
+        }
+    }
+    game.apply_effects(fx);
 }
 
 // Mount and dismount events sit at the vehicle.
@@ -322,6 +358,7 @@ pub(crate) fn tick(game: &mut Game) {
         }
         steer(game, vid);
         position_riders(game, vid);
+        super::rider_effects::tell(game, vid);
         send_passengers(game, vid);
     }
 }
@@ -378,15 +415,7 @@ fn position_riders(game: &mut Game, vid: i32) {
             p.vel = Vec3::ZERO;
             p.fall_distance = 0.0;
             if boat && !player {
-                // Animals in a full boat face sideways.
-                let side = if p.kind.category == "creature" && full {
-                    if pid % 2 == 0 { 90.0 } else { 270.0 }
-                } else {
-                    0.0
-                };
-                p.yaw = vyaw + side;
-                p.head_yaw = p.yaw;
-                p.body_yaw = p.yaw;
+                p.turn_in_boat(vyaw, full);
             }
         }
         game.rehome(pid);
@@ -402,7 +431,7 @@ fn send_passengers(game: &mut Game, vid: i32) {
     let Some(last) = game.ridden.get_mut(&vid) else {
         return;
     };
-    if *last != now {
+    if last.riders != now {
         let packet = SetPassengers {
             vehicle: vid,
             passengers: now.iter().map(|&p| VarInt(p)).collect(),
@@ -413,7 +442,7 @@ fn send_passengers(game: &mut Game, vid: i32) {
         }
         game.outbox
             .push(Outgoing::Tracking(vid, Arc::new(packet.to_bytes())));
-        *last = now.clone();
+        last.riders = now.clone();
     }
     if now.is_empty() {
         game.ridden.remove(&vid);

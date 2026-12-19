@@ -330,18 +330,19 @@ impl Game {
         if p.dim != v.dim {
             return Err("commands.ride.mount.failure.wrong_dimension");
         }
-        if v.passengers.len() >= v.max_passengers() {
-            return Err("commands.ride.mount.failure.too_many_passengers");
-        }
         crate::vehicles::apply(
             self,
             magnetite_entity::VehicleOp::Mount {
                 passenger,
                 vehicle,
-                force: false,
+                force: true,
             },
         );
-        if self.entities.get(passenger).and_then(|e| e.vehicle) == Some(vehicle) {
+        if self
+            .entities
+            .get(passenger)
+            .is_some_and(|e| e.vehicle.is_some())
+        {
             Ok(())
         } else {
             Err("commands.ride.mount.failure.generic")

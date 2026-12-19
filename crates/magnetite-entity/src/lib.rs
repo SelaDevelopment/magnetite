@@ -4,6 +4,7 @@ mod block_predicate;
 mod boat;
 mod bobber;
 pub mod body_hooks;
+mod bubbles;
 mod burning;
 mod cart;
 mod currents;
@@ -86,6 +87,7 @@ pub use attributes::{
 };
 pub use boat::{BoatApi, BoatData, BoatStatus, new_boat};
 pub use bobber::{Angler, BobberData, BobberState, FishingApi, Hooked, Reel, new_bobber};
+pub use bubbles::Column;
 pub use cart::{CartApi, CartData, CartKind, new_minecart};
 pub use damage_source::{HitNote, hit_cause};
 pub use display::decompose as display_decompose;

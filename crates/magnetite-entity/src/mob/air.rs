@@ -90,17 +90,22 @@ impl<P> Entity<P> {
 
     /// True when the eyes are in water.
     pub fn eyes_in_water(&self, view: &impl BlockView) -> bool {
+        self.eyes_in(view, Fluid::Water)
+    }
+
+    /// True when the eyes are in a fluid.
+    pub fn eyes_in(&self, view: &impl BlockView, fluid: Fluid) -> bool {
         let eye = self.pos.y + self.eye_height();
         let (x, z) = (mth::floor(self.pos.x), mth::floor(self.pos.z));
         let y = mth::floor(eye);
         // The eyes may sit on the top of a full block of water below.
         [y, y - 1].into_iter().any(|by| {
             let state = view.block(x, by, z);
-            if blocks::fluid(state) != Fluid::Water {
+            if blocks::fluid(state) != fluid {
                 return false;
             }
             let above = view.block(x, by + 1, z);
-            let full = blocks::fluid(above) == Fluid::Water
+            let full = blocks::fluid(above) == fluid
                 || blocks::fluid_own_height(state) >= 8.0 / 9.0 && sturdy_bottom(above);
             let top = if full {
                 1.0
