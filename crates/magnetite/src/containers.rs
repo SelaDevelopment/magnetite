@@ -92,6 +92,20 @@ struct Open {
     pos: Option<[i32; 3]>,
     merchant: i32,
     dim: String,
+    // A spectator looks inside without opening the lid.
+    quiet: bool,
+}
+
+impl Open {
+    // The blocks whose lids the menu holds open.
+    fn lids(&self) -> Vec<[i32; 3]> {
+        match &self.backing {
+            _ if self.quiet => Vec::new(),
+            Backing::Chest(list) => list.clone(),
+            Backing::Ender => self.pos.into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// A trade a player made.
@@ -803,6 +817,7 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
                     pos: None,
                     merchant: 0,
                     dim: String::new(),
+                    quiet: false,
                 },
             );
             if let Some(s) = sim(ctx) {
@@ -959,6 +974,7 @@ fn plugin_run_menu(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             pos: None,
             merchant: 0,
             dim,
+            quiet: false,
         },
     );
     if let Some(s) = sim(ctx) {
@@ -1007,6 +1023,7 @@ fn plugin_open_station(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             pos: (reach != 0).then_some(pos),
             merchant: 0,
             dim,
+            quiet: false,
         },
     );
 }
@@ -1073,6 +1090,7 @@ fn plugin_open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             pos: None,
             merchant: 0,
             dim: String::new(),
+            quiet: false,
         },
     );
 }
@@ -1111,8 +1129,10 @@ fn open_block_as(
     let state = with_level(ctx, |l| l.block(pos));
     let name = bs::name(state);
     let short = name.trim_start_matches("minecraft:");
+    let spectator = crate::survival::is_spectator(ctx.player);
     if view.is_none() {
-        if short.ends_with("shulker_box") && !crate::box_lids::lid_free(ctx, pos, state) {
+        let boxed = !spectator && short.ends_with("shulker_box");
+        if boxed && !crate::box_lids::lid_free(ctx, pos, state) {
             return;
         }
         // Both halves of a double chest must unlock.
@@ -1124,9 +1144,11 @@ fn open_block_as(
         if !halves.into_iter().all(|p| unlocks(ctx, p, short)) {
             return;
         }
-        crate::stats::opened(ctx.player, short);
-        if short.ends_with("chest") || short.ends_with("shulker_box") || short == "barrel" {
-            rob(ctx);
+        if !spectator {
+            crate::stats::opened(ctx.player, short);
+            if short.ends_with("chest") || short.ends_with("shulker_box") || short == "barrel" {
+                rob(ctx);
+            }
         }
     }
     let mut backing = Backing::None;
@@ -1244,6 +1266,12 @@ fn open_block_as(
             list.iter()
                 .any(|&p| l.block_entity(p).is_some_and(unrolled))
         }) {
+            // Looking inside rolls no loot.
+            if spectator {
+                let key = "container.spectatorCantOpen";
+                crate::interact::place::red_overlay(ctx.player, key, Vec::new());
+                return;
+            }
             let who = crate::cmd_host::killer_gear(ctx.player);
             with_level(ctx, |l| {
                 for &p in list {
@@ -1276,6 +1304,7 @@ fn open_block_as(
     }
     let dim = with_level(ctx, |l| l.dimension().to_owned());
     let lids: Vec<[i32; 3]> = match &backing {
+        _ if spectator => Vec::new(),
         Backing::Chest(list) => list.clone(),
         Backing::Ender => vec![pos],
         _ => Vec::new(),
@@ -1296,6 +1325,7 @@ fn open_block_as(
             pos: view.is_none_or(|v| v.2).then_some(pos),
             merchant: 0,
             dim,
+            quiet: spectator,
         },
     );
 }
@@ -1353,6 +1383,7 @@ pub(crate) fn open_entity_chest(
             pos: None,
             merchant: 0,
             dim: String::new(),
+            quiet: false,
         },
     );
 }
@@ -1377,6 +1408,7 @@ pub(crate) fn open_mount(
             pos: None,
             merchant: 0,
             dim: String::new(),
+            quiet: false,
         },
     );
 }
@@ -1400,6 +1432,7 @@ pub(crate) fn show_trades(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merch
             pos: None,
             merchant: m.id,
             dim: String::new(),
+            quiet: false,
         },
     );
 }
@@ -1434,11 +1467,7 @@ fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool, reason: i32) {
             std::mem::take(&mut s.menus.ender)
         };
     }
-    let list: Vec<[i32; 3]> = match &open.backing {
-        Backing::Chest(l) => l.clone(),
-        Backing::Ender => open.pos.into_iter().collect(),
-        _ => Vec::new(),
-    };
+    let list = open.lids();
     if !list.is_empty() {
         let dim = open.dim.clone();
         let who = ctx.id;
@@ -2125,6 +2154,7 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
             pos: None,
             merchant: 0,
             dim: String::new(),
+            quiet: false,
         }
     } else if s
         .menus
@@ -2223,6 +2253,7 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             pos: None,
             merchant: 0,
             dim: String::new(),
+            quiet: false,
         }
     } else {
         s.menus.open.take().expect("checked")
@@ -3411,17 +3442,8 @@ pub(crate) fn release_viewers(e: &mut GameEntity) -> Released {
     let mut out = Released::default();
     let mut menus: Vec<Menu> = Vec::new();
     if let Some(open) = p.menus.open.take() {
-        match &open.backing {
-            Backing::Chest(l) => out.viewers = l.iter().map(|&q| (open.dim.clone(), q)).collect(),
-            Backing::Ender => {
-                out.viewers = open
-                    .pos
-                    .into_iter()
-                    .map(|q| (open.dim.clone(), q))
-                    .collect();
-            }
-            _ => {}
-        }
+        let lids = open.lids().into_iter();
+        out.viewers = lids.map(|q| (open.dim.clone(), q)).collect();
         menus.push(open.menu);
     }
     if let Some(base) = p.menus.base.take() {

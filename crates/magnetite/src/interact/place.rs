@@ -20,11 +20,12 @@ use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::pre_spawn::pre_spawn;
-use magnetite_entity::{Aabb, Trust, Vec3};
+use magnetite_entity::{Aabb, Effect, GameOp, Trust, Vec3};
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Decode;
-use magnetite_protocol::packets::play::UseItemOn;
+use magnetite_protocol::packets::play::{SystemChat, UseItemOn};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
+use magnetite_text::{Component, NamedColor};
 use magnetite_world::BlockEntity;
 
 type Lvl<'a, 'l> = GameLevel<'a, TileLease<'l>>;
@@ -211,14 +212,17 @@ fn advancement_hooks(
 
 // A filled map used on a banner adds or removes its marker.
 fn map_on_banner(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos) -> Option<UseResult> {
-    let mid = crate::maps::map_id(held)?;
-    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-    let block = magnetite_block::state::name(level.block(pos));
-    if !block.ends_with("_banner") {
+    if held.is_empty() || stack::item_name(held.item) != "minecraft:filled_map" {
         return None;
     }
     let maps = ctx.player.player()?.maps.clone();
-    Some(if crate::maps::toggle_banner(&maps, mid, pos, block) {
+    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    let state = level.block(pos);
+    if !magnetite_block::ticking::in_tag(state, "minecraft:banners") {
+        return None;
+    }
+    let (map, be) = (crate::maps::map_id(held), level.block_entity(pos));
+    Some(if crate::maps::toggle_banner(&maps, map, pos, state, be) {
         UseResult::Success
     } else {
         UseResult::Fail
@@ -245,6 +249,27 @@ pub(super) fn punch(ctx: &mut PlayerCtx<'_, '_, '_>) {
     ctx.out.effects.push(tracking(ctx.id, &packet));
 }
 
+// Spectators only look into containers and go through portals.
+fn look_inside(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> UseResult {
+    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+        .with_entities(ctx.shared.entities);
+    let state = level.block(pos);
+    if crate::dimension::portal_kind(state).is_some() {
+        let (player, at) = (ctx.id, pos);
+        let click = GameOp::ClickPortal { player, at };
+        ctx.out.effects.push(Effect::Game(click));
+        return UseResult::Consume;
+    }
+    let chest = block_data::is_a(state, "ChestBlock");
+    if !crate::containers::has_menu(state)
+        || chest && magnetite_block::blocks::chest_shut(&level, state, pos)
+    {
+        return UseResult::Pass;
+    }
+    crate::containers::open_block(ctx, pos);
+    UseResult::Consume
+}
+
 fn interact(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
@@ -255,7 +280,7 @@ fn interact(
     inside: bool,
 ) -> (UseResult, By) {
     if m.spectator() {
-        return (UseResult::Pass, By::Nothing);
+        return (look_inside(ctx, pos), By::Nothing);
     }
     // Native plugin interact event first.
     if let Some(n) = crate::native_plugins::current()
@@ -1065,16 +1090,16 @@ pub(crate) fn build_limit_message(p: &crate::game::GameEntity, too_high: bool, l
     } else {
         "build.tooLow"
     };
+    red_overlay(p, key, vec![Component::text(limit.to_string())]);
+}
+
+/// Shows a translated message in red above the hotbar.
+pub(crate) fn red_overlay(p: &GameEntity, key: &str, args: Vec<Component>) {
     if let Some(pl) = p.player() {
-        pl.link
-            .send(&magnetite_protocol::packets::play::SystemChat {
-                message: magnetite_text::Component::translate(
-                    key,
-                    vec![magnetite_text::Component::text(limit.to_string())],
-                )
-                .color(magnetite_text::NamedColor::Red),
-                overlay: true,
-            });
+        pl.link.send(&SystemChat {
+            message: Component::translate(key, args).color(NamedColor::Red),
+            overlay: true,
+        });
     }
 }
 
