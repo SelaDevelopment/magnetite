@@ -222,9 +222,6 @@ impl Level for World {
     fn world_seed(&self) -> i64 {
         self.world_seed
     }
-    fn equip_entity(&mut self, id: i32, gear: Gear) {
-        self.equips.push((id, gear));
-    }
     fn drop_preserved_equipment(&mut self, id: i32) {
         // Gear drops before the mob goes.
         assert!(self.ents.iter().any(|e| e.id == id));
@@ -261,8 +258,10 @@ impl Level for World {
     fn spawn_item(&mut self, _pos: [f64; 3], _item: ItemStack) {
         self.items += 1;
     }
-    fn spawn_entity(&mut self, _k: &str, _p: [f64; 3], _d: Compound) {}
-    fn spawn_entity_tracked(&mut self, kind: &str, pos: [f64; 3], data: Compound) -> Option<i32> {
+    fn spawn_entity(&mut self, kind: &str, _p: [f64; 3], _d: Compound) {
+        self.items += usize::from(kind == "minecraft:item");
+    }
+    fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
         if self.cancel {
             return None;
         }
@@ -272,11 +271,14 @@ impl Level for World {
         };
         one.data.insert(
             "current_mobs".into(),
-            Tag::List(vec![data.get("UUID").cloned().expect("a uuid")]),
+            Tag::List(vec![mob.data.get("UUID").cloned().expect("a uuid")]),
         );
         let uuid = uuids(&one, "current_mobs")[0];
-        let id = self.mob(uuid, pos);
-        self.ents.last_mut().expect("mob").kind = kind.to_owned();
+        let id = self.mob(uuid, mob.at);
+        self.ents.last_mut().expect("mob").kind = mob.kind.to_owned();
+        if !mob.gear.is_empty() {
+            self.equips.push((id, mob.gear));
+        }
         Some(id)
     }
     fn place_feature(&mut self, _f: &str, _p: Pos) -> bool {

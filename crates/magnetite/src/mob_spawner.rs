@@ -5,7 +5,7 @@ use super::rules::{self, Facts, Reason, SpawnLevel};
 use super::{SpawnState, blocks_building};
 use crate::blocks::{ChunkAccess, GameLevel, WorldInfo};
 use crate::game::{Game, GameEntity};
-use magnetite_block::{GameEvent, Level, Pos};
+use magnetite_block::{GameEvent, Gear, Level, Pos, TrialMob};
 use magnetite_data::entities;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::loot::roll_equipment;
@@ -481,7 +481,7 @@ impl BaseSpawner {
             }
             None => {
                 let mut rng = std::mem::replace(&mut w.rng, Rng::new(0));
-                let ok = rules::rules_ok_as(&*w, kind, block, &mut rng, true);
+                let ok = rules::rules_ok_as(&*w, kind, block, &mut rng, Reason::Spawner);
                 w.rng = rng;
                 if !ok {
                     return Try::Skip;
@@ -605,9 +605,16 @@ fn equip(mob: &mut NewMob, table: &Compound, rng: &mut Rng) {
         t => num(t).map(|v| v as f32),
     };
     let mut loot_rng = Rng::new(rng.next_long() as u64);
-    for (slot, item) in roll_equipment(name, &LootContext::default(), &mut loot_rng) {
+    let gear = roll_equipment(name, &LootContext::default(), &mut loot_rng);
+    let gear = gear.into_iter().map(|(slot, s)| (slot, s, chance(slot)));
+    put_gear(mob, gear.collect());
+}
+
+// Gear by slot with the chance to drop it.
+fn put_gear(mob: &mut NewMob, gear: Gear) {
+    for (slot, item, chance) in gear {
         mob.set_equipment(slot, item);
-        if let Some(c) = chance(slot)
+        if let Some(c) = chance
             && let Some(m) = mob.mob_mut()
             && let Some(d) = m.x.equip.drop.get_mut(slot)
         {
@@ -956,6 +963,61 @@ pub(crate) fn tick_block<A: ChunkAccess>(
     if let Some(be) = be {
         sp.save(&mut be.data);
     }
+}
+
+/// True when the rules of a type let a trial spawner use a block.
+pub(crate) fn trial_spot<A: ChunkAccess>(
+    level: &mut GameLevel<'_, A>,
+    known: Facts,
+    kind: &str,
+    block: Pos,
+) -> bool {
+    let Some(kind) = entities::by_name(kind) else {
+        return false;
+    };
+    let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
+    let mut fx = Vec::new();
+    let w = World::new(level, known, Holder::Block, &mut fx);
+    rules::rules_ok_as(&w, kind, block, &mut rng, Reason::TrialSpawner)
+}
+
+/// The mob of a trial spawner with what comes along. None when something is in its way.
+pub(crate) fn trial_mob<A: ChunkAccess>(
+    level: &mut GameLevel<'_, A>,
+    known: Facts,
+    mob: TrialMob<'_>,
+) -> Option<(NewMob, Vec<Effect>)> {
+    let store = level.store()?;
+    let at = Vec3::from_array(mob.at);
+    let id = store.reserve_for(mob.kind);
+    let mut e = magnetite_entity::nbt::entity_from_nbt(mob.kind, at, &mob.data, id)?;
+    let mut along = Vec::new();
+    if e.mob().is_some() {
+        let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
+        let mut fx = Vec::new();
+        let w = World::new(level, known, Holder::Block, &mut fx);
+        if !rules::obstruction_ok(&w, e.kind, at) {
+            return None;
+        }
+        if mob.plain {
+            let reserve = || store.reserve_id();
+            let mut cx = Ctx {
+                level: &w,
+                reason: Reason::TrialSpawner,
+                rng: &mut rng,
+                reserve: &reserve,
+                out: Vec::new(),
+            };
+            groups::finalize(&mut e, &mut Group::None, &mut cx);
+            along = cx.out;
+        }
+        if let Some(m) = e.mob_mut() {
+            m.x.equip.done = true;
+            m.x.persistent = true;
+        }
+        put_gear(&mut e, mob.gear);
+    }
+    Some((e, along))
 }
 
 /// One tick of a spawner minecart on the main thread.

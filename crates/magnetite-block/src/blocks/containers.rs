@@ -165,7 +165,8 @@ fn blocked_above(level: &dyn Level, pos: Pos) -> bool {
     magnetite_data::block_data::is_redstone_conductor(level.block(offset(pos, Dir::Up)))
 }
 
-fn cat_above(level: &dyn Level, pos: Pos) -> bool {
+/// True when a cat sits on a chest.
+pub(crate) fn cat_above(level: &dyn Level, pos: Pos) -> bool {
     let lo = offset(pos, Dir::Up).map(f64::from);
     level.cat_sits_in(lo, lo.map(|v| v + 1.0))
 }

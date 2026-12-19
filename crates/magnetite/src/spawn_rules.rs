@@ -17,6 +17,8 @@ pub(crate) enum Reason {
     ChunkGen,
     /// A mob spawner block or minecart.
     Spawner,
+    /// A trial spawner.
+    TrialSpawner,
     /// A mob a structure placed.
     Structure,
     /// A mob of a command or a plugin.
@@ -339,8 +341,8 @@ fn mob_rule(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3]) -> bool {
     valid_spawn(l.state(below(p)), kind)
 }
 
-fn animal_rule(l: &impl SpawnLevel, p: [i32; 3]) -> bool {
-    block_tagged(l.state(below(p)), "minecraft:animals_spawnable_on") && bright(l, p)
+fn animal_rule(l: &impl SpawnLevel, p: [i32; 3], any_light: bool) -> bool {
+    block_tagged(l.state(below(p)), "minecraft:animals_spawnable_on") && (any_light || bright(l, p))
 }
 
 // Sea and the sky above the water.
@@ -545,17 +547,19 @@ pub(crate) fn rules_ok(
     p: [i32; 3],
     rng: &mut Rng,
 ) -> bool {
-    rules_ok_as(l, kind, p, rng, false)
+    rules_ok_as(l, kind, p, rng, Reason::Natural)
 }
 
-/// The spawn predicate with the spawner reason or not.
+/// The spawn predicate of a type for a spawn reason.
 pub(crate) fn rules_ok_as(
     l: &impl SpawnLevel,
     kind: &EntityTypeInfo,
     p: [i32; 3],
     rng: &mut Rng,
-    spawner: bool,
+    reason: Reason,
 ) -> bool {
+    let trial = reason == Reason::TrialSpawner;
+    let spawner = trial || reason == Reason::Spawner;
     let peaceful = l.facts().difficulty == 0;
     if peaceful && !allowed_in_peaceful(kind) {
         return false;
@@ -565,14 +569,16 @@ pub(crate) fn rules_ok_as(
     };
     let under = l.state(below(p));
     let mob_rule = |l: &_, kind, p| spawner || mob_rule(l, kind, p);
+    // Trial spawners ignore the light.
+    let dark_enough = |l: &_, p, rng: &mut Rng| trial || dark_enough(l, p, rng);
     match rule {
         Rule::Mob | Rule::AnyLightMonster => mob_rule(l, kind, p),
         Rule::Monster => dark_enough(l, p, rng) && mob_rule(l, kind, p),
         Rule::SurfaceMonster => {
             dark_enough(l, p, rng) && mob_rule(l, kind, p) && (spawner || sees_sky(l, p))
         }
-        Rule::Animal if spawner && short(kind) == "skeleton_horse" => bright(l, p),
-        Rule::Animal => animal_rule(l, p),
+        Rule::Animal if spawner && short(kind) == "skeleton_horse" => trial || bright(l, p),
+        Rule::Animal => animal_rule(l, p, trial),
         Rule::OnTag(tag) => block_tagged(under, tag) && bright(l, p),
         Rule::SurfaceWater(deep, shallow) => surface_water(l, p, deep, shallow),
         Rule::Axolotl => block_tagged(under, "minecraft:axolotls_spawnable_on"),
@@ -639,7 +645,7 @@ pub(crate) fn rules_ok_as(
             if alternate {
                 bright(l, p) && block_tagged(under, "minecraft:polar_bears_spawnable_on_alternate")
             } else {
-                animal_rule(l, p)
+                animal_rule(l, p, trial)
             }
         }
         Rule::Slime if spawner => !peaceful,
