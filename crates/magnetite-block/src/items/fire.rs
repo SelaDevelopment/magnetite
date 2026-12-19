@@ -146,7 +146,8 @@ pub(super) fn shears(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseConte
         return UseResult::Pass;
     }
     count_use(level, USED_ON, ctx.player, pos, &ctx.item);
-    level.sound(center(pos), "minecraft:block.growing_plant.crop", 1.0, 1.0);
+    let cropped = "minecraft:block.growing_plant.crop";
+    level.sound_by(Some(ctx.player), center(pos), cropped, 1.0, 1.0);
     let cut = state::with(s, "age", max);
     crate::set_block(level, pos, cut, flags::ALL);
     crate::game_event(
@@ -190,8 +191,10 @@ pub(super) fn honeycomb(
         Some(ctx.player),
         Some(new),
     );
-    level.level_event(3003, pos, 0);
-    level.sound(center(pos), "minecraft:item.honeycomb.wax_on", 1.0, 1.0);
+    let by = Some(ctx.player);
+    let wax = "minecraft:item.honeycomb.wax_on";
+    level.level_event_by(by, 3003, pos, 0);
+    level.sound_by(by, center(pos), wax, 1.0, 1.0);
     // Both halves of a double copper chest are waxed together.
     if state::name(s).ends_with("copper_chest")
         && matches!(state::prop(s, "type"), Some("left" | "right"))
@@ -208,10 +211,9 @@ pub(super) fn honeycomb(
             crate::set_block(level, other, w, flags::ALL_IMMEDIATE);
         }
         let now = level.block(other);
-        let by = Some(ctx.player);
         crate::game_event(level, crate::GameEvent::BlockChange, other, by, Some(now));
-        level.level_event(3003, other, 0);
-        level.sound(center(pos), "minecraft:item.honeycomb.wax_on", 1.0, 1.0);
+        level.level_event_by(by, 3003, other, 0);
+        level.sound_by(by, center(pos), wax, 1.0, 1.0);
     }
     UseResult::Success
 }

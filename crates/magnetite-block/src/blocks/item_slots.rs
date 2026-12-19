@@ -175,6 +175,10 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
                 return true;
             }
             if let Some(be) = level.block_entity_mut(pos) {
+                let was_empty = container_slot(be, slot).is_none_or(|s| s.is_empty());
+                if item.is_empty() && was_empty {
+                    return true;
+                }
                 write_slot(be, slot, &item);
                 be.data
                     .insert("last_interacted_slot".into(), Tag::Int(slot as i32));
@@ -190,8 +194,16 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
             }
             if new != s {
                 crate::update::set_block(level, pos, new, crate::flags::ALL);
-                crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(new));
             }
+            crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(new));
+        }
+        "shelf" => {
+            if let Some(be) = level.block_entity_mut(pos) {
+                write_slot(be, slot, &item);
+            }
+            let shown = level.block(pos);
+            let what = crate::GameEvent::BlockActivate;
+            crate::game_event(level, what, pos, None, Some(shown));
         }
         "furnace" | "blast_furnace" | "smoker" => {
             let Some(be) = level.block_entity_mut(pos) else {

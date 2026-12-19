@@ -1,7 +1,7 @@
 // Pillars, facing blocks, slabs, stairs, snow, carpets and other shape only blocks.
 
 use super::util::*;
-use crate::behaviour::{Behaviour, PlaceContext};
+use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, prop, with, with_flag};
 
@@ -68,6 +68,41 @@ impl Behaviour for Waterlogged {
     ) -> u32 {
         keep_water(level, state, pos);
         state
+    }
+}
+
+/// Light blocks of game masters.
+pub struct Light;
+
+impl Behaviour for Light {
+    fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
+        Waterlogged.placement_state(level, ctx, default)
+    }
+    fn update_shape(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        dir: Dir,
+        npos: Pos,
+        n: u32,
+    ) -> u32 {
+        Waterlogged.update_shape(level, state, pos, dir, npos, n)
+    }
+    fn use_without_item(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        ctx: &mut UseContext,
+    ) -> UseResult {
+        if !ctx.clicker.master {
+            return UseResult::Consume;
+        }
+        let next = (state::int(state, "level") + 1) % 16;
+        let new = state::with_int(state, "level", next);
+        crate::update::set_block(level, pos, new, crate::level::flags::CLIENTS);
+        UseResult::Success
     }
 }
 

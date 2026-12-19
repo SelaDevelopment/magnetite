@@ -48,6 +48,7 @@ pub fn use_on(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext)
         "BrushItem" => UseResult::Consume,
         "BoneMealItem" => bone_meal(level, state, pos, ctx),
         "CompassItem" => compass(level, state, pos, ctx),
+        "EnderEyeItem" => crate::blocks::portal::insert_eye(level, state, pos, ctx),
         "BucketItem" | "MobBucketItem" | "SolidBucketItem" => {
             bucket::use_on(level, state, pos, ctx)
         }

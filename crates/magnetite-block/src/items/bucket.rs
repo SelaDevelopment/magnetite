@@ -62,7 +62,7 @@ fn replaceable_by_fluid(s: u32) -> bool {
     state::is_replaceable(s) || !is_solid(s)
 }
 
-fn play_empty(level: &mut dyn Level, pos: Pos, content: Content) {
+fn play_empty(level: &mut dyn Level, by: Option<i32>, pos: Pos, content: Content) {
     let name = match content {
         Content::Lava => "item.bucket.empty_lava",
         Content::PowderSnow => "item.bucket.empty_powder_snow",
@@ -70,7 +70,7 @@ fn play_empty(level: &mut dyn Level, pos: Pos, content: Content) {
         Content::Water(Some(mob)) => magnetite_entity::mob::fish_bucket::empty_sound(mob),
         _ => "item.bucket.empty",
     };
-    level.sound(center(pos), name, 1.0, 1.0);
+    level.sound_by(by, center(pos), name, 1.0, 1.0);
 }
 
 /// Puts the fluid of a filled bucket into the world.
@@ -141,7 +141,8 @@ fn empty_contents_by(
                     return false;
                 }
                 crate::ticking::util::set(level, pos, default_of("minecraft:powder_snow"));
-                level.sound(center(pos), "item.bucket.empty_powder_snow", 1.0, 1.0);
+                let sound = "item.bucket.empty_powder_snow";
+                level.sound_by(by, center(pos), sound, 1.0, 1.0);
                 placed_ok(level, pos);
                 return true;
             }
@@ -153,7 +154,7 @@ fn empty_contents_by(
             if vetoed(pos) {
                 return false;
             }
-            play_empty(level, pos, content);
+            play_empty(level, by, pos, content);
             return true;
         }
     };
@@ -174,12 +175,12 @@ fn empty_contents_by(
         && kind == FluidKind::Water
     {
         let pitch = 2.6 + (level.next_float() - level.next_float()) * 0.8;
-        level.sound(center(pos), "block.fire.extinguish", 0.5, pitch);
+        level.sound_by(by, center(pos), "block.fire.extinguish", 0.5, pitch);
         return true;
     }
     if is_container(s) && kind == FluidKind::Water {
         place_liquid(level, pos, s, FluidState::source(FluidKind::Water));
-        play_empty(level, pos, content);
+        play_empty(level, by, pos, content);
         placed_ok(level, pos);
         return true;
     }
@@ -191,7 +192,7 @@ fn empty_contents_by(
     if !changed && !fluid_of(s).is_some_and(|f| f.source) {
         return false;
     }
-    play_empty(level, pos, content);
+    play_empty(level, by, pos, content);
     placed_ok(level, pos);
     true
 }
@@ -365,7 +366,7 @@ pub fn use_item(level: &mut dyn Level, ctx: &mut UseContext) -> UseResult {
         return match pickup(level, pos) {
             Some((bucket, sound)) => {
                 let bucket = given.unwrap_or(bucket);
-                level.sound(center(pos), sound, 1.0, 1.0);
+                level.sound_by(Some(ctx.player), center(pos), sound, 1.0, 1.0);
                 crate::game_event(
                     level,
                     crate::GameEvent::FluidPickup,
@@ -504,7 +505,7 @@ fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -
         return UseResult::Success;
     }
     swap_held(ctx, left);
-    play_empty(level, pos, content);
+    play_empty(level, None, pos, content);
     crate::game_event(
         level,
         crate::GameEvent::FluidPlace,
@@ -536,7 +537,8 @@ pub fn use_on(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> 
         return UseResult::Fail;
     }
     crate::update::set_block(level, target, placed, flags::ALL);
-    level.sound(center(target), "item.bucket.empty_powder_snow", 1.0, 1.0);
+    let sound = "item.bucket.empty_powder_snow";
+    level.sound_by(Some(ctx.player), center(target), sound, 1.0, 1.0);
     crate::game_event(
         level,
         crate::GameEvent::FluidPlace,
@@ -616,6 +618,7 @@ mod tests {
             eye: [0.5, 2.62, 0.5],
             reach: 4.5,
             actions: Vec::new(),
+            clicker: Default::default(),
         };
         assert_eq!(
             content_of(full.item),

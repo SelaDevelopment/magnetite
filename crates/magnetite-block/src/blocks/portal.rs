@@ -309,40 +309,42 @@ impl Behaviour for EndPortalFrame {
         let s = with_dir(default, "facing", ctx.horizontal_facing().opposite());
         Some(with_flag(s, "eye", false))
     }
-    fn use_item_on(
-        &self,
-        level: &mut dyn Level,
-        state: u32,
-        pos: Pos,
-        ctx: &mut UseContext,
-    ) -> UseResult {
-        if !item_is(&ctx.item, "minecraft:ender_eye") || flag(state, "eye") {
-            return UseResult::TryEmptyHand;
-        }
-        set(level, pos, with_flag(state, "eye", true));
-        if !ctx.creative {
-            ctx.item.count -= 1;
-        }
-        level.level_event(1503, pos, 0);
-        let mut offs = Vec::new();
-        for k in -1..=1 {
-            offs.extend([[k, -2], [k, 2], [-2, k], [2, k]]);
-        }
-        for o in offs {
-            let c = [pos[0] - o[0], pos[1], pos[2] - o[1]];
-            if ring_ok(level, c) {
-                let portal = state::default_of("minecraft:end_portal");
-                for dx in -1..=1 {
-                    for dz in -1..=1 {
-                        let p = [c[0] + dx, c[1], c[2] + dz];
-                        crate::update::destroy_block(level, p, true, flags::LIMIT);
-                        crate::update::set_block(level, p, portal, flags::CLIENTS);
-                    }
-                }
-                level.level_event(1038, c, 0);
-                break;
-            }
-        }
-        UseResult::Success
+}
+
+/// Puts an eye of ender into an end portal frame.
+pub(crate) fn insert_eye(
+    level: &mut dyn Level,
+    state: u32,
+    pos: Pos,
+    ctx: &mut UseContext,
+) -> UseResult {
+    if !state::is(state, "minecraft:end_portal_frame") || flag(state, "eye") {
+        return UseResult::Pass;
     }
+    let filled = with_flag(state, "eye", true);
+    level.push_entities_up(pos, state, filled);
+    crate::update::set_block(level, pos, filled, flags::CLIENTS);
+    crate::update::update_neighbour_for_output_signal(level, pos, state::block_id(filled));
+    ctx.item.count -= 1;
+    level.level_event(1503, pos, 0);
+    let mut offs = Vec::new();
+    for k in -1..=1 {
+        offs.extend([[k, -2], [k, 2], [-2, k], [2, k]]);
+    }
+    for o in offs {
+        let c = [pos[0] - o[0], pos[1], pos[2] - o[1]];
+        if ring_ok(level, c) {
+            let portal = state::default_of("minecraft:end_portal");
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let p = [c[0] + dx, c[1], c[2] + dz];
+                    crate::update::destroy_block(level, p, true, flags::LIMIT);
+                    crate::update::set_block(level, p, portal, flags::CLIENTS);
+                }
+            }
+            level.level_event(1038, c, 0);
+            break;
+        }
+    }
+    UseResult::Success
 }

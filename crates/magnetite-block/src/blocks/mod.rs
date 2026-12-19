@@ -17,7 +17,7 @@ mod infested;
 mod item_slots;
 mod multiface;
 mod plants;
-mod portal;
+pub(crate) mod portal;
 mod pumpkin;
 mod shelf;
 mod simple;
@@ -84,6 +84,7 @@ static COMMAND: command::CommandBlock = command::CommandBlock;
 static SPAWNER: command::SpawnerBlock = command::SpawnerBlock;
 static PILLAR: simple::Pillar = simple::Pillar;
 static WATERLOGGED: simple::Waterlogged = simple::Waterlogged;
+static LIGHT: simple::Light = simple::Light;
 static CONDUIT: simple::Conduit = simple::Conduit;
 static SLAB: simple::Slab = simple::Slab;
 static STAIRS: simple::Stairs = simple::Stairs;
@@ -166,8 +167,8 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
         "BarrierBlock"
         | "HeavyCoreBlock"
         | "WaterloggedTransparentBlock"
-        | "MangroveRootsBlock"
-        | "LightBlock" => &WATERLOGGED,
+        | "MangroveRootsBlock" => &WATERLOGGED,
+        "LightBlock" => &LIGHT,
         "ConduitBlock" => &CONDUIT,
         "SlabBlock" => &SLAB,
         "StairBlock" => &STAIRS,

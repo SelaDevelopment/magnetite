@@ -107,6 +107,7 @@ fn use_ctx(creative: bool) -> UseContext {
         eye: [0.5, 1.6, 0.5],
         reach: 4.5,
         actions: Vec::new(),
+        clicker: Default::default(),
     }
 }
 

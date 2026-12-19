@@ -2,7 +2,7 @@
 
 use super::stack;
 use crate::behaviour::{UseContext, UseResult, behaviour};
-use crate::level::{Dir, Level, Pos, flags, offset};
+use crate::level::{Dir, Level, Pos, center, flags, offset};
 use crate::loot::{LootParams, roll_path};
 use crate::state;
 use magnetite_protocol::types::ItemStack;
@@ -176,12 +176,17 @@ pub(crate) fn transform(
             ..Default::default()
         };
         let items = roll_path(level, &path, old, pos, &params);
+        let from_face = t["drop_strategy"].as_str() == Some("clicked_face");
         for item in items {
-            crate::pop_resource(level, pos, item);
+            if from_face {
+                crate::registry::pop_from_face(level, pos, face, &item);
+            } else {
+                crate::pop_resource(level, pos, item);
+            }
         }
     }
-    let stackable = magnetite_data::items::max_stack_size(user.item.item) > 1
-        && !stack::is_damageable(&*user.item);
+    let stackable = magnetite_inventory::stack::max_stack(user.item) > 1
+        && (!stack::is_damageable(&*user.item) || stack::damage(&*user.item) == 0);
     if stackable {
         if t["consume_on_use"].as_bool().unwrap_or(true) && !user.creative {
             user.item.count -= 1;
@@ -206,22 +211,33 @@ pub(crate) fn transform(
         Some(new),
     );
     if let Some(sound) = t["sound"].as_str() {
-        level.sound(
-            [
-                pos[0] as f64 + 0.5,
-                pos[1] as f64 + 0.5,
-                pos[2] as f64 + 0.5,
-            ],
-            sound,
-            1.0,
-            1.0,
-        );
+        level.sound_by(user.player, center(pos), sound, 1.0, 1.0);
     }
-    match t["particle"].as_str().unwrap_or("none") {
-        "scrape" => level.level_event(3005, pos, 0),
-        "wax_on" => level.level_event(3003, pos, 0),
-        "wax_off" => level.level_event(3004, pos, 0),
-        _ => {}
+    let particle = match t["particle"].as_str().unwrap_or("none") {
+        "scrape" => Some(3005),
+        "wax_on" => Some(3003),
+        "wax_off" => Some(3004),
+        _ => None,
+    };
+    if let Some(kind) = particle {
+        level.level_event_by(user.player, kind, pos, 0);
+    }
+    // The other half of a copper chest changes too.
+    if t["transform_type"].as_str() == Some("copper_chest")
+        && magnetite_data::block_data::is_a(old, "CopperChestBlock")
+        && let Some(half) = crate::redstone::container::chest_partner(old, pos)
+    {
+        let shown = level.block(half);
+        crate::game_event(
+            level,
+            crate::GameEvent::BlockChange,
+            half,
+            user.player,
+            Some(shown),
+        );
+        if let Some(kind) = particle {
+            level.level_event_by(user.player, kind, half, 0);
+        }
     }
     true
 }
@@ -233,6 +249,11 @@ pub(super) fn apply(
     ctx: &mut UseContext,
     name: &str,
 ) -> UseResult {
+    // A shield in the other hand goes first unless the player sneaks.
+    let shield = magnetite_inventory::stack::has(&ctx.clicker.other, "blocks_attacks");
+    if ctx.hand == 0 && shield && !ctx.sneaking {
+        return UseResult::Pass;
+    }
     let Some(table) = table(&Value::String(name.to_owned())) else {
         return UseResult::Pass;
     };

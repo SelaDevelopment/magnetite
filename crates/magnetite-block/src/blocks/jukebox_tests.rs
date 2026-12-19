@@ -147,6 +147,7 @@ fn use_ctx(item: ItemStack) -> UseContext {
         eye: [0.5, 1.6, 0.5],
         reach: 4.5,
         actions: Vec::new(),
+        clicker: Default::default(),
     }
 }
 

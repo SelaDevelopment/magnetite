@@ -185,6 +185,16 @@ fn write(level: &mut dyn Level, pos: Pos, items: &[ItemStack; 3]) {
     crate::update::update_neighbour_for_output_signal(level, pos, id);
 }
 
+/// True when a swap with a hotbar of these filled slots would move an item.
+pub(super) fn would_swap(level: &dyn Level, pos: Pos, hotbar: u16) -> bool {
+    let chain = connected(level, pos);
+    let first = 9 - chain.len() * 3;
+    let held = (first..9).any(|i| hotbar & (1 << i) != 0);
+    held || chain
+        .iter()
+        .any(|&p| read(level, p).iter().any(|s| s.count > 0))
+}
+
 /// Swaps a powered shelf chain with the end of the hotbar.
 pub fn swap_hotbar(level: &mut dyn Level, pos: Pos, hotbar: &mut [ItemStack]) -> bool {
     let chain = connected(level, pos);
@@ -205,6 +215,14 @@ pub fn swap_hotbar(level: &mut dyn Level, pos: Pos, hotbar: &mut [ItemStack]) ->
             }
         }
         write(level, p, &items);
+        let shown = level.block(p);
+        crate::game_event(
+            level,
+            crate::GameEvent::EntityInteract,
+            p,
+            None,
+            Some(shown),
+        );
     }
     if any {
         let c = [

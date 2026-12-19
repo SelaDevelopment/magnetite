@@ -58,6 +58,12 @@ impl Behaviour for Shelf {
                 "minecraft:block.shelf.deactivate"
             };
             play(level, pos, sound, 1.0, 1.0);
+            let event = if signal {
+                crate::GameEvent::BlockActivate
+            } else {
+                crate::GameEvent::BlockDeactivate
+            };
+            crate::game_event(level, event, pos, None, Some(s));
         }
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
@@ -94,6 +100,9 @@ impl Behaviour for Shelf {
             return UseResult::Pass;
         }
         if flag(state, "powered") {
+            if !super::shelf::would_swap(level, pos, ctx.clicker.hotbar) {
+                return UseResult::Consume;
+            }
             ctx.actions.push(UseAction::ShelfSwap { pos });
             return UseResult::Success;
         }
@@ -111,6 +120,15 @@ impl Behaviour for Shelf {
             .position(|(s, _)| *s == slot)
             .map(|i| items.remove(i).1);
         let removed = old.as_ref().and_then(magnetite_entity::item_from_nbt);
+        let next = match &removed {
+            Some(r) => r.clone(),
+            None if ctx.creative => ctx.item.clone(),
+            None => ItemStack::empty(),
+        };
+        if !magnetite_entity::item_info::uses_quietly(&next) {
+            let done = crate::GameEvent::ItemInteractFinish;
+            crate::game_event(level, done, pos, None, Some(state));
+        }
         if removed.is_none() && ctx.item.count <= 0 {
             return UseResult::Pass;
         }
@@ -126,11 +144,7 @@ impl Behaviour for Shelf {
             _ => "minecraft:block.shelf.place_item",
         };
         play(level, pos, sound, 1.0, 1.0);
-        match removed {
-            Some(r) => ctx.item = r,
-            None if !ctx.creative => ctx.item = magnetite_protocol::types::ItemStack::empty(),
-            None => {}
-        }
+        ctx.item = next;
         UseResult::Success
     }
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
@@ -524,6 +538,11 @@ impl Behaviour for RespawnAnchor {
             }
             return UseResult::Success;
         }
+        // The other hand charges it.
+        let other = item_is(&ctx.clicker.other, "minecraft:glowstone");
+        if ctx.hand == 0 && other && int(state, "charges") < 4 {
+            return UseResult::Pass;
+        }
         UseResult::TryEmptyHand
     }
     fn use_without_item(
@@ -542,6 +561,9 @@ impl Behaviour for RespawnAnchor {
         {
             anchor_explode(level, pos);
             return UseResult::Success;
+        }
+        if ctx.clicker.respawn == Some(pos) {
+            return UseResult::Consume;
         }
         ctx.actions.push(UseAction::SetSpawn { pos });
         UseResult::Success
