@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::game::test_server::{TestServer, on_tile};
-use crate::menu_asks::tests::{Fired, put, server};
+use crate::menu_asks::tests::{Fired, got, put, server};
 use magnetite_command::rules::{Value, id as rule};
 use magnetite_entity::plugin_hooks::{fake, ids};
 use magnetite_protocol::packets::play::{Inbound, MovePlayer};
@@ -235,4 +235,31 @@ fn the_world_border_is_a_wall() {
     let (ok, why) = check(&mut s, id, &[east(at, 3.0)]);
     assert!(!ok);
     assert_eq!(why, ["MOVED_WRONGLY", "CLIPPED_INTO_BLOCK"]);
+}
+
+#[test]
+fn the_ground_is_sent_again_to_a_player_who_stands_on_nothing() {
+    let (mut s, id, at) = ready("move-ground");
+    let shown = |s: &mut TestServer| {
+        s.drain();
+        on_tile(s, id, &|lease, shared| {
+            // Safe because the test runs this one tile alone.
+            let e = unsafe { shared.entities.get_unchecked(id) }.expect("player");
+            show_ground(&LeaseView::new(lease, shared), lease, shared.tick, e);
+        });
+        let sent = got::<BlockUpdate>(s).into_iter();
+        sent.map(|b| [b.pos.x, b.pos.y, b.pos.z])
+            .collect::<Vec<_>>()
+    };
+    assert!(shown(&mut s).is_empty(), "the floor holds");
+    let high = [at[0], at[1] + 3.0, at[2]];
+    s.game.entities.get_mut(id).expect("player").pos = Vec3::from_array(high);
+    let below = [at[0], at[1] + 2.0, at[2]].map(|v| v.floor() as i32);
+    assert_eq!(shown(&mut s), [below]);
+    assert!(shown(&mut s).is_empty(), "not again at once");
+    s.game.tick += 200;
+    assert_eq!(shown(&mut s), [below]);
+    s.game.tick += 200;
+    s.game.entities.get_mut(id).expect("player").on_ground = false;
+    assert!(shown(&mut s).is_empty(), "it falls");
 }
