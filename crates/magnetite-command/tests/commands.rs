@@ -62,6 +62,7 @@ impl Mock {
             name: p.name.clone(),
             uuid: Some(p.uuid),
             level: self.lists.level(p.uuid),
+            selectors: false,
             pos: p.pos,
             rot: p.rot,
         }

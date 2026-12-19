@@ -516,7 +516,7 @@ impl Dispatcher {
 fn parse(server: &dyn Server, source: &Source, tree: &Tree, line: &str) -> Walk {
     let rules = Rules {
         server: Some(server),
-        selectors: source.level >= 2,
+        selectors: source.may_select(),
     };
     crate::walk::walk_for(&rules, tree, line)
 }
@@ -524,7 +524,7 @@ fn parse(server: &dyn Server, source: &Source, tree: &Tree, line: &str) -> Walk 
 // The message of a problem and the line that points at its place.
 fn shown(line: &str, e: &ParseError) -> Vec<Component> {
     let place = e.at.map(|at| context(line, at));
-    std::iter::once(e.message.clone()).chain(place).collect()
+    std::iter::once((*e.message).clone()).chain(place).collect()
 }
 
 // The vanilla error context line ending in here.

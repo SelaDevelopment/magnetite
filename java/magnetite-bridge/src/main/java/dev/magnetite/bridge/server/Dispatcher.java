@@ -26,6 +26,7 @@ import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
+import dev.magnetite.bridge.command.VanillaRights;
 import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.NameCache;
@@ -361,7 +362,7 @@ public final class Dispatcher implements UpcallHandler {
             return 0;
         }
         server.getLogger().info(player.getName() + " issued server command: /" + text);
-        server.dispatchCommand(player, text);
+        server.runCommand(player, text);
         return 1;
     }
 
@@ -390,6 +391,9 @@ public final class Dispatcher implements UpcallHandler {
 
     /** The last line of a command list. */
     public static final String DECIDED = "\u0003";
+
+    /** Leads the rights of the player in the list. */
+    public static final char RIGHTS = '\u0005';
 
     /** The whole list while a worker still tells plugins about it. */
     public static final String WAITING = "\u0004";
@@ -469,6 +473,7 @@ public final class Dispatcher implements UpcallHandler {
             server.commands().sendTree(playerId, root, eventLabels(root, before, labels, placed, usable, plugin, seen));
         }
         List<String> out = new ArrayList<>(plugin);
+        out.add(RIGHTS + Integer.toString(VanillaRights.of(player)));
         out.addAll(seen);
         if (decided) {
             for (String label : usable) {
@@ -670,12 +675,12 @@ public final class Dispatcher implements UpcallHandler {
         }
         String command = event.getCommand();
         if (hasJavaCommand(command)) {
-            server.dispatchCommand(console, command);
+            server.runCommand(console, command);
             return 1;
         }
         if (!command.equals(line)) {
             // A listener turned the line into another vanilla command.
-            server.dispatchCommand(console, command);
+            server.runCommand(console, command);
             return 1;
         }
         return 0;

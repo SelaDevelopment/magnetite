@@ -18,7 +18,9 @@ use magnetite_text::Component;
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
@@ -57,6 +59,39 @@ pub(crate) type Payload = (i32, String, Vec<u8>);
 /// Encoded command trees by operator level and plugin labels.
 type TreeCache = HashMap<(u8, Vec<String>, Vec<u8>), Arc<Vec<u8>>>;
 
+/// Rights a player has by permission.
+pub(crate) mod right {
+    /// Plugins told the rights of this player.
+    pub const TOLD: u32 = 1;
+    /// Uses entity selectors.
+    pub const SELECTORS: u32 = 1 << 1;
+    /// Uses command blocks in creative.
+    pub const COMMAND_BLOCKS: u32 = 1 << 2;
+    /// Uses the debug stick in creative.
+    pub const DEBUG_STICK: u32 = 1 << 3;
+    /// Uses the debug stick in every game mode.
+    pub const DEBUG_STICK_ALWAYS: u32 = 1 << 4;
+    /// Places blocks with guarded data in creative.
+    pub const PLACE_DATA: u32 = 1 << 5;
+    /// Copies the data of blocks in creative.
+    pub const COPY_DATA: u32 = 1 << 6;
+    /// Hears what commands of others do.
+    pub const FEEDBACK: u32 = 1 << 7;
+    /// Changes game rules.
+    pub const GAME_RULES: u32 = 1 << 8;
+    /// Changes the own game mode.
+    pub const GAME_MODE: u32 = 1 << 9;
+}
+
+/// True when plugins gave a right. The fallback holds until they told any.
+pub(crate) fn given(rights: u32, right: u32, otherwise: bool) -> bool {
+    if rights & right::TOLD == 0 {
+        otherwise
+    } else {
+        rights & right != 0
+    }
+}
+
 /// Online player as seen by plugins.
 pub(crate) struct HostPlayer {
     pub link: Arc<Link>,
@@ -86,6 +121,8 @@ pub(crate) struct HostPlayer {
     pub list_name: Mutex<Option<Component>>,
     /// Plugin command labels in the last command tree.
     pub labels: Mutex<Vec<String>>,
+    /// Rights by permission as plugins told them last.
+    pub rights: AtomicU32,
     /// Plugin messages for the main window.
     pub inbox: Arc<SegQueue<Payload>>,
     /// The open menu as typed plugin views read it.
@@ -158,6 +195,7 @@ impl HostPlayer {
             tab: Mutex::new((Component::text(""), Component::text(""))),
             list_name: Mutex::new(None),
             labels: Mutex::new(Vec::new()),
+            rights: AtomicU32::new(0),
             inbox,
             menu: Mutex::new(Default::default()),
             grid: Mutex::new(vec![ItemStack::empty(); 5]),
@@ -173,6 +211,11 @@ impl HostPlayer {
         s[field::FLAGS] = self.flags.load(Ordering::Relaxed);
         s[field::HELD_SLOT] = self.held.load(Ordering::Relaxed) as i64;
         s
+    }
+
+    /// True when plugins gave a right. The fallback holds until they told any.
+    pub fn may(&self, right: u32, otherwise: bool) -> bool {
+        given(self.rights.load(Ordering::Relaxed), right, otherwise)
     }
 
     /// Sets or clears flag bits.
@@ -1256,3 +1299,7 @@ mod tests {
         assert_eq!(h.block_states(5, &[0, 0, 0], &mut out), -1);
     }
 }
+
+#[cfg(test)]
+#[path = "rights_tests.rs"]
+mod rights_tests;

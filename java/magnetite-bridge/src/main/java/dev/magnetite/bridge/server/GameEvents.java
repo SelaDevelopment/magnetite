@@ -300,7 +300,7 @@ final class GameEvents {
             result = CANCELLED;
         } else if (!label.isEmpty() && VanillaCommand.notVanilla(server.getCommandMap().getCommand(label)) != null) {
             result = 2;
-            if (server.dispatchCommand(sender, command)) {
+            if (server.runCommand(sender, command)) {
                 result |= 4;
             }
         }

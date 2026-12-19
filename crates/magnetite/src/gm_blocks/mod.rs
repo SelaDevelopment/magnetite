@@ -9,6 +9,7 @@ mod test_blocks;
 mod tests;
 
 use crate::game::Game;
+use crate::host::right;
 use crate::packets::PlayerCtx;
 use magnetite_block::Pos;
 use magnetite_block::blocks::MasterCall;
@@ -181,8 +182,13 @@ pub(crate) fn denied(
     player: &crate::game::GameEntity,
     state: u32,
 ) -> bool {
-    is_game_master_block(state)
-        && !player
-            .player()
-            .is_some_and(|p| p.creative && shared.lists.lock().level(p.link.uuid()) >= GAMEMASTER)
+    if !is_game_master_block(state) {
+        return false;
+    }
+    let Some(p) = player.player().filter(|p| p.creative) else {
+        return true;
+    };
+    let command = magnetite_block::state::name(state).ends_with("command_block");
+    let given = command && p.host.may(right::COMMAND_BLOCKS, false);
+    !given && shared.lists.lock().level(p.link.uuid()) < GAMEMASTER
 }

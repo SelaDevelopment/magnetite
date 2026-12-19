@@ -45,6 +45,8 @@ pub struct Source {
     pub uuid: Option<Uuid>,
     /// Permission level from zero to four.
     pub level: u8,
+    /// May use selectors below the level for them.
+    pub selectors: bool,
     /// Position.
     pub pos: [f64; 3],
     /// Yaw and pitch.
@@ -59,6 +61,7 @@ impl Source {
             name: "Server".into(),
             uuid: None,
             level: 4,
+            selectors: true,
             pos: [0.0; 3],
             rot: [0.0; 2],
         }
@@ -71,9 +74,15 @@ impl Source {
             name: who.name.clone(),
             uuid: Some(who.uuid),
             level,
+            selectors: false,
             pos: who.pos,
             rot: who.rot,
         }
+    }
+
+    /// True when the source may use entity selectors.
+    pub fn may_select(&self) -> bool {
+        self.level >= 2 || self.selectors
     }
 }
 
@@ -738,15 +747,10 @@ impl Selector {
     /// Fails when the source may not use this selector.
     pub fn allowed(&self, source: &Source) -> Result<(), CommandError> {
         let by_name = self.name.is_some() || self.uuid.is_some();
-        if source.level < 2 && !by_name {
+        if !source.may_select() && !by_name {
             return Err(tr("argument.entity.selector.not_allowed", vec![]).into());
         }
         Ok(())
-    }
-
-    /// True when the selector can only find players.
-    pub fn only_players(&self) -> bool {
-        !self.entities
     }
 
     fn center(&self, source: &Source) -> [f64; 3] {

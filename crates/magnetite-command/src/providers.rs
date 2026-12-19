@@ -250,7 +250,7 @@ pub fn custom(
     let cmd = args.command();
     if matches!(parser, ArgumentParser::ScoreHolder { .. }) {
         let names = server.known_names(source);
-        let out = fill_selector(b, source.level >= 2, &names);
+        let out = fill_selector(b, source.may_select(), &names);
         b.add(out);
         return true;
     }
@@ -584,7 +584,7 @@ fn suggest_kinds(b: &mut Builder, trace: &Trace) {
 
 /// Suggestions of a vanilla argument type.
 pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser, b: &mut Builder) {
-    let allow = source.level >= 2;
+    let allow = source.may_select();
     match parser {
         ArgumentParser::Entity { .. } | ArgumentParser::ScoreHolder { .. } => {
             let names = server.known_names(source);
@@ -799,7 +799,7 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
         }
         PlainParser::GameProfile => {
             let names = server.known_names(source);
-            let out = fill_selector(b, source.level >= 2, &names);
+            let out = fill_selector(b, source.may_select(), &names);
             b.add(out);
         }
         PlainParser::BlockPos => coordinates(b, true, true),

@@ -1,8 +1,10 @@
 use crate::advancement::Advancement;
 use crate::args::GameMode;
 use crate::clock::Clocks;
+use crate::fetchprofile::ProfileAsk;
 use crate::lists::Lists;
 use crate::selector::{Brief, Source, Target};
+use magnetite_nbt::Tag;
 use magnetite_text::Component;
 use uuid::Uuid;
 
@@ -504,6 +506,12 @@ pub trait Server {
     }
     /// Operators, whitelist and bans.
     fn lists(&mut self) -> ListsGuard<'_>;
+    /// Looks a profile up and answers the player or the console later.
+    fn fetch_profile(&mut self, _ask: ProfileAsk, _to: Option<i32>) {}
+    /// The profile of a player or a mannequin in its saved form.
+    fn avatar_profile(&self, _who: &Target) -> Option<Tag> {
+        None
+    }
     /// The account a profile argument name stands for.
     fn profile_by_name(&mut self, name: &str) -> crate::usercache::NameLookup {
         use crate::usercache::NameLookup;

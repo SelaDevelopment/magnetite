@@ -1524,7 +1524,8 @@ impl Game {
             self.spawn_from_blocks(&kind, pos, data, id);
         }
         for e in out.fresh {
-            self.add_entity(magnetite_entity::spawned(e));
+            let id = self.add_entity(magnetite_entity::spawned(e));
+            crate::combat::shot(self, id);
         }
         for award in out.awards {
             self.award(award);

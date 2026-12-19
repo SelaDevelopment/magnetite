@@ -24,7 +24,7 @@ pub fn spectate(c: &mut Ctx) -> R {
     if let Some(t) = &target
         && magnetite_data::entities::by_name(&t.kind).is_some_and(|k| k.client_tracking_range == 0)
     {
-        return Err(failed("commands.spectate.cannot_spectate", c.named(&t)));
+        return Err(failed("commands.spectate.cannot_spectate", c.named(t)));
     }
     if !c.server.spectate(player.id, target.as_ref().map(|t| t.id)) {
         return Err(err("argument.entity.notfound.entity"));
@@ -32,7 +32,7 @@ pub fn spectate(c: &mut Ctx) -> R {
     match &target {
         None => c.ok(tr("commands.spectate.success.stopped", vec![]), false),
         Some(t) => c.ok(
-            tr("commands.spectate.success.started", vec![c.named(&t)]),
+            tr("commands.spectate.success.started", vec![c.named(t)]),
             false,
         ),
     }

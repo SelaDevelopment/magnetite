@@ -22,7 +22,7 @@ const MASTER: u8 = 2;
 impl Lookup for Game {
     fn find(&self, s: &Selector, by: &Source, dim: &str) -> Result<Vec<Target>, CommandError> {
         s.allowed(by)?;
-        let near = self.command_look(s.only_players(), &|b| s.may_match(b, by, dim));
+        let near = self.command_look(s.players_only(), &|b| s.may_match(b, by, dim));
         Ok(s.resolve(by, &near, magnetite_command::selector::fresh_seed(), self))
     }
 

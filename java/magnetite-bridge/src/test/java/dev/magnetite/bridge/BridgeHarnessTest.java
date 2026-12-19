@@ -419,6 +419,9 @@ class BridgeHarnessTest {
         assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("demo ping")));
         assertTrue(FakeRust.LOGS.subList(before, FakeRust.LOGS.size()).stream().anyMatch(l -> l.contains("pong tick=")),
                 "console output goes to the log");
+        int told = FakeRust.messages(STEVE).size();
+        assertTrue(onServer(() -> Bukkit.dispatchCommand(steve, "  demo   ping ")), "plugins may leave extra spaces");
+        assertTrue(FakeRust.messages(STEVE).size() > told);
         assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("/demo ping")),
                 "Rust took the one slash off, a second one belongs to the label");
         assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("/demowand")), "a slash label runs");
@@ -888,6 +891,7 @@ class BridgeHarnessTest {
                     Bukkit.getPluginManager().getPermission("minecraft.command.gamemode").getDefault());
             List<String> lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertEquals("\u0003", lines.getLast(), lines.toString());
+            assertTrue(lines.contains("\u000565"), "everyone copies block data " + lines);
             assertTrue(lines.containsAll(List.of("\u0001msg", "\u0002msg", "\u0001minecraft:msg", "\u0002minecraft:msg")),
                     lines.toString());
             assertFalse(lines.contains("\u0001gamemode") || lines.contains("\u0002gamemode"), "level two needs op");
@@ -905,6 +909,7 @@ class BridgeHarnessTest {
             assertTrue(FakeRust.COMMAND_REFRESHES.get() > refreshes, "recalculatePermissions refreshes the tree");
             lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertTrue(lines.contains("\u0001gamemode") && lines.contains("\u0002gamemode"), lines.toString());
+            assertTrue(lines.contains("\u0005577"), "the game mode keys work too " + lines);
 
             // PlayerCommandSendEvent hides a command.
             onServer(() -> {

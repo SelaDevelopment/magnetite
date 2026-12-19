@@ -90,6 +90,8 @@ public final class VanillaCommands {
         }
         DefaultPermissions.registerPermission("minecraft.command.selector", "Allows the user to use entity selectors",
                 PermissionDefault.OP, commands);
+        DefaultPermissions.registerPermission("minecraft.admin.command_feedback",
+                "Receive command broadcasts when sendCommandFeedback is true", PermissionDefault.OP, commands);
         DefaultPermissions.registerPermission("minecraft.nbt.place",
                 "Gives the user the ability to place restricted blocks with NBT in creative", PermissionDefault.OP, parent);
         DefaultPermissions.registerPermission("minecraft.nbt.copy",

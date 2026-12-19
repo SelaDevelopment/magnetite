@@ -103,8 +103,10 @@ fn kinds_of_selectors_pick_their_entities() {
 
 #[test]
 fn filters_look_at_the_entity() {
-    let mut w = World::default();
-    w.level = 7;
+    let mut w = World {
+        level: 7,
+        ..World::default()
+    };
     w.cmd
         .set_tags(Uuid::from_u128(1), ["marked".to_owned()].into());
     assert_eq!(pick(&w, "@e[tag=marked]"), [1]);
