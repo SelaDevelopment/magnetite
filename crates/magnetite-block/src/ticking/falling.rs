@@ -208,7 +208,7 @@ pub enum Landing {
     Wait,
 }
 
-/// Lands a falling block.
+/// Lands a falling block. Only one that drops its item makes the sound of breaking.
 pub fn land(
     level: &mut dyn Level,
     pos: Pos,
@@ -216,6 +216,7 @@ pub fn land(
     state: u32,
     stuck_in_water: bool,
     cancel_drop: bool,
+    drops: bool,
 ) -> Landing {
     let current = level.block(pos);
     if state::is(current, "moving_piston") {
@@ -237,20 +238,17 @@ pub fn land(
         }
         // A forbidden landing breaks the block without a drop.
         if !by.kind.is_empty() && crate::plugin::entity_change_block(by, pos, placed) {
-            falling_block_broke(level, pos, state);
             return Landing::Gone;
         }
         if crate::update::set_block(level, pos, placed, flags::ALL) {
             falling_block_landed(level, pos, placed, current);
-            Landing::Placed
-        } else {
-            falling_block_broke(level, pos, state);
-            Landing::Broke
+            return Landing::Placed;
         }
-    } else {
-        falling_block_broke(level, pos, state);
-        Landing::Broke
     }
+    if drops {
+        falling_block_broke(level, pos, state);
+    }
+    Landing::Broke
 }
 
 fn behaviour_survives(level: &dyn Level, state: u32, pos: Pos) -> bool {
@@ -526,7 +524,30 @@ mod tests {
             kind: "",
             pos: [0.5, 1.0, 0.5],
         };
-        assert_eq!(land(&mut l, pos, who, sand, false, false), Landing::Placed);
+        let landed = land(&mut l, pos, who, sand, false, false, true);
+        assert_eq!(landed, Landing::Placed);
         assert_eq!(l.block(pos), sand);
+    }
+
+    #[test]
+    fn an_anvil_breaks_aloud_only_when_it_drops() {
+        let who = crate::plugin::Who {
+            id: -1,
+            kind: "",
+            pos: [0.5, 1.0, 0.5],
+        };
+        let anvil = default_of("minecraft:anvil");
+        // Columns are the lost block and the drop and the sound and what became of it.
+        for (lost, drops, aloud, end) in [
+            (false, true, true, Landing::Broke),
+            (false, false, false, Landing::Broke),
+            (true, false, true, Landing::Gone),
+        ] {
+            let mut l = TestLevel::new();
+            l.put([0, 1, 0], "minecraft:stone");
+            let landed = land(&mut l, [0, 1, 0], who, anvil, false, lost, drops);
+            assert_eq!(landed, end);
+            assert_eq!(l.events.iter().any(|e| e.0 == 1029), aloud);
+        }
     }
 }
