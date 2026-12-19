@@ -369,6 +369,7 @@ fn place_at(pos: Pos, clicked: Pos, face: Dir, pitch: f32) -> PlaceContext {
         replacing_clicked: false,
         item: ItemStack::empty(),
         player: Some(7),
+        dispensed: None,
     }
 }
 

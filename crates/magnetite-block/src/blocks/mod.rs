@@ -69,9 +69,9 @@ pub use item_slots::{
 };
 pub(crate) use plants::plant_of_pot;
 pub use plants::{compost_chance, place_double};
-pub use portal::light_portal;
 #[cfg(test)]
 pub(crate) use portal::portal_random_tick;
+pub use portal::{light_portal, portal_waits};
 
 /// True for shelf blocks.
 pub fn util_is_shelf(s: u32) -> bool {

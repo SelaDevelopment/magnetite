@@ -88,6 +88,7 @@ fn place_ctx(face: Dir, yaw: f32, item: ItemStack) -> PlaceContext {
         replacing_clicked: false,
         item,
         player: Some(7),
+        dispensed: None,
     }
 }
 

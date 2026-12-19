@@ -26,8 +26,8 @@ pub use falling::{
     falling_block_landed, is_free, land, state_to_nbt,
 };
 pub use fire::{
-    can_be_placed_at as fire_can_be_placed_at, fire_state, ignite_odds, ignited_by_lava,
-    is_flammable,
+    can_be_lit_at as fire_can_be_lit_at, can_be_placed_at as fire_can_be_placed_at, fire_state,
+    ignite_odds, ignited_by_lava, is_flammable,
 };
 pub use fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of, place_liquid};
 pub use spread::{

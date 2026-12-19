@@ -158,8 +158,8 @@ pub use mob::{
 };
 pub use orb::{Award, ORB_LIFETIME, OrbData, OrbOrigin, OrbReason, new_orb, orb_value};
 pub use physics::{
-    BlockView, MoveResult, Shaper, clip_blocks, clip_blocks_for, clip_box, collect_boxes,
-    collect_boxes_for, collide_with_shapes, move_box, move_box_for, shaped_boxes,
+    BlockView, MoveResult, Shaper, clip_blocks, clip_blocks_for, clip_box, clip_entering,
+    collect_boxes, collect_boxes_for, collide_with_shapes, move_box, move_box_for, shaped_boxes,
 };
 pub use potion::{
     CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, effect_acts,

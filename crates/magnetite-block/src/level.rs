@@ -497,10 +497,8 @@ pub trait Level {
     fn skull_placed(&mut self, _pos: Pos) {}
     /// Turns the bad omen of a player into trial omen.
     fn trial_omen(&mut self, _player: i32) {}
-    /// Living entities in a box with their uuids.
-    fn entity_uuids_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<(u128, EntityRef)> {
-        Vec::new()
-    }
+    /// Counts a custom statistic for a player.
+    fn award_stat(&mut self, _player: i32, _stat: &'static str) {}
     /// The entity with a uuid under an id it had before. None once it is gone.
     fn tracked_entity(&self, _id: i32, _uuid: u128) -> Option<TrackedEntity> {
         None

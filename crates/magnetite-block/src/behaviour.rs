@@ -235,6 +235,7 @@ impl UseContext {
                 replacing_clicked: pos == clicked,
                 item: self.item.clone(),
                 player: Some(self.player),
+                dispensed: None,
             };
             let there = level.block(pos);
             behaviour(there).can_be_replaced(there, &place)
@@ -265,6 +266,8 @@ pub struct PlaceContext {
     pub item: ItemStack,
     /// Player entity id.
     pub player: Option<i32>,
+    /// Facing of the dispenser that places the block.
+    pub dispensed: Option<Dir>,
 }
 
 impl PlaceContext {
@@ -273,8 +276,29 @@ impl PlaceContext {
         Dir::from_yaw(self.yaw)
     }
 
-    /// Directions ordered by how directly the player looks along them.
+    /// Directions a block tries to attach to. The clicked block comes first.
     pub fn nearest_looking_directions(&self) -> [Dir; 6] {
+        let mut order = self.looks();
+        if !self.replacing_clicked {
+            let clicked = self.face.opposite();
+            let at = order.iter().position(|&d| d == clicked).unwrap_or(0);
+            order[..=at].rotate_right(1);
+        }
+        order
+    }
+
+    // Directions ordered by how directly the player looks along them.
+    fn looks(&self) -> [Dir; 6] {
+        use Dir::{Down, East, North, South, Up, West};
+        match self.dispensed {
+            Some(Down) => return [Down, North, East, South, West, Up],
+            Some(Up) => return [Down, Up, North, East, South, West],
+            Some(North) => return [Down, North, East, West, Up, South],
+            Some(South) => return [Down, South, East, West, Up, North],
+            Some(West) => return [Down, West, South, Up, North, East],
+            Some(East) => return [Down, East, South, Up, North, West],
+            None => {}
+        }
         let pitch = self.pitch.to_radians();
         let yaw = -self.yaw.to_radians();
         let (sp, cp) = (pitch.sin(), pitch.cos());
@@ -308,8 +332,9 @@ impl PlaceContext {
         }
     }
 
+    /// The direction the player looks along most directly.
     pub fn nearest_looking_direction(&self) -> Dir {
-        self.nearest_looking_directions()[0]
+        self.looks()[0]
     }
 
     /// Nearest looking vertical direction.

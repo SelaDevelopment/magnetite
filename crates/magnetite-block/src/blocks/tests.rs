@@ -124,6 +124,7 @@ fn ctx(pos: Pos, face: Dir, yaw: f32) -> PlaceContext {
         replacing_clicked: false,
         item: ItemStack::empty(),
         player: Some(1),
+        dispensed: None,
     }
 }
 
@@ -801,4 +802,56 @@ fn creative_players_get_full_hives_and_shulker_boxes_back() {
             assert!(parts.is_none_or(|n| n > 0), "the item keeps the contents");
         }
     }
+}
+
+#[test]
+fn blocks_attach_to_the_clicked_side_first() {
+    use crate::behaviour::PlaceContext;
+    let at = [0, 1, 0];
+    let mut l = Mem::new();
+    l.write([0, 1, -1], default_of("minecraft:stone"));
+    l.write([0, 0, 0], default_of("minecraft:stone"));
+    // The player looks down and clicks the side of the stone.
+    let steep = PlaceContext {
+        pitch: 80.0,
+        ..ctx(at, Dir::South, 180.0)
+    };
+    assert_eq!(steep.nearest_looking_directions()[0], Dir::North);
+    assert_eq!(steep.nearest_looking_directions()[1], Dir::Down);
+    assert_eq!(steep.nearest_looking_direction(), Dir::Down);
+    for block in ["minecraft:lever", "minecraft:stone_button"] {
+        let s = place(&mut l, block, &steep).expect("placed");
+        assert_eq!(prop(s, "face"), Some("wall"), "{block}");
+        assert_eq!(prop(s, "facing"), Some("south"), "{block}");
+        l.write(at, 0);
+    }
+    // A replaced block has no clicked side.
+    let inside = PlaceContext {
+        replacing_clicked: true,
+        ..steep
+    };
+    let s = place(&mut l, "minecraft:lever", &inside).expect("placed");
+    assert_eq!(prop(s, "face"), Some("floor"));
+}
+
+#[test]
+fn a_frame_takes_fire_at_its_sides_and_top() {
+    let portal = |l: &Mem| state::is(l.block([1, 2, 0]), "minecraft:nether_portal");
+    // The side of a frame block that looks into the frame is clicked.
+    for (clicked, face) in [([0, 3, 0], Dir::East), ([1, 5, 0], Dir::Down)] {
+        let mut l = Mem::new();
+        obsidian_frame(&mut l);
+        let mut c = use_ctx();
+        c.item = crate::blocks::util::stack("minecraft:flint_and_steel", 1);
+        c.face = face;
+        let s = l.block(clicked);
+        assert!(state::is(s, "minecraft:obsidian"), "{clicked:?}");
+        crate::items::use_on(&mut l, s, clicked, &mut c);
+        assert!(portal(&l), "{clicked:?}");
+    }
+    // A broken frame takes no fire in the air.
+    let mut l = Mem::new();
+    obsidian_frame(&mut l);
+    l.write([1, 5, 0], 0);
+    assert!(!crate::ticking::fire_can_be_lit_at(&l, [1, 4, 0]));
 }

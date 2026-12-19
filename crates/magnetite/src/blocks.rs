@@ -189,6 +189,8 @@ pub(crate) struct BlockOut {
     pub fresh: Vec<Fresh>,
     /// Experience that becomes orbs.
     pub awards: Vec<magnetite_entity::Award>,
+    /// Custom statistics of players.
+    pub stats: Vec<(i32, &'static str)>,
     /// Features to place with the whole world.
     pub features: Vec<(String, Pos, magnetite_block::plugin::Grower)>,
     /// Bone meal uses that placed features.
@@ -273,6 +275,7 @@ impl BlockOut {
             && self.explosions.is_empty()
             && self.bee_releases.is_empty()
             && self.awards.is_empty()
+            && self.stats.is_empty()
             && self.triggers.is_empty()
             && self.skulls.is_empty()
             && self.omens.is_empty()
@@ -1037,22 +1040,8 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         }
     }
 
-    fn entity_uuids_in_box(
-        &self,
-        min: [f64; 3],
-        max: [f64; 3],
-    ) -> Vec<(u128, magnetite_block::EntityRef)> {
-        let Some(store) = self.entities else {
-            return Vec::new();
-        };
-        self.entities_in_box(min, max)
-            .into_iter()
-            .filter_map(|r| {
-                // Safe because entities do not change while block code runs.
-                let e = unsafe { store.get_shared(r.id) }?;
-                (e.is_alive() && !e.is_player()).then(|| (e.uuid.as_u128(), r))
-            })
-            .collect()
+    fn award_stat(&mut self, player: i32, stat: &'static str) {
+        self.out.stats.push((player, stat));
     }
 
     fn creaking_twitch(&mut self, id: i32, player: Option<i32>, explosion: bool) {
@@ -1603,6 +1592,11 @@ impl Game {
         self.apply_effects(out.along);
         for award in out.awards {
             self.award(award);
+        }
+        for (player, stat) in out.stats {
+            if let Some(p) = self.entities.get_mut(player).filter(|e| e.is_player()) {
+                crate::stats::custom(p, stat, 1);
+            }
         }
         for (feature, pos, by) in out.features {
             self.grow_feature(&feature, pos, by);

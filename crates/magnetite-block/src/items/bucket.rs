@@ -322,9 +322,15 @@ impl Outlines for Seen<'_> {
     }
 }
 
-fn look(seen: &Seen<'_>, ctx: &UseContext, wet: Wet) -> Option<(Pos, Dir)> {
+// Eye of a player and the end of its reach.
+fn sight(ctx: &UseContext) -> (Vec3, Vec3) {
     let from = Vec3::from_array(ctx.eye);
     let to = from + mth::view_vector(ctx.yaw, ctx.pitch) * ctx.reach;
+    (from, to)
+}
+
+fn look(seen: &Seen<'_>, ctx: &UseContext, wet: Wet) -> Option<(Pos, Dir)> {
+    let (from, to) = sight(ctx);
     ray(seen, from, to, wet).map(|h| (h.cell, h.face))
 }
 
@@ -334,9 +340,11 @@ pub fn raycast(level: &dyn Level, ctx: &UseContext, sources: bool) -> Option<(Po
     look(&Seen(level, false), ctx, wet)
 }
 
-/// The first block in the view of a player that stops a body.
-pub fn raycast_solid(level: &dyn Level, ctx: &UseContext) -> Option<(Pos, Dir)> {
-    look(&Seen(level, true), ctx, Wet::None)
+/// The first block in the view of a player that stops a body and where the look meets it.
+pub fn raycast_solid(level: &dyn Level, ctx: &UseContext) -> Option<(Pos, Dir, Vec3)> {
+    let (from, to) = sight(ctx);
+    let h = ray(&Seen(level, true), from, to, Wet::None)?;
+    Some((h.cell, h.face, h.point(from, to)))
 }
 
 /// Uses a bucket held in the air.
