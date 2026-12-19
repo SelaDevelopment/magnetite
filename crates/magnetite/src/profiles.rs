@@ -6,6 +6,7 @@ use crate::management::Call;
 use crate::plugin_profile::write_properties;
 use crate::profile_events::ProfileEvents;
 use crate::remote::RconCommand;
+use magnetite_command::fetchprofile::ProfileAsk;
 use magnetite_command::lists::{Profile, now_ms};
 use magnetite_command::usercache::{NameLookup, UserCache, name_key, valid_player_name};
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -56,8 +57,8 @@ impl<T: Clone> Flight<T> {
         self.done.notify_all();
     }
 
-    // The answer once the service gave one.
-    fn finished(&self) -> Option<Option<T>> {
+    /// The answer once the service gave one.
+    pub(crate) fn finished(&self) -> Option<Option<T>> {
         self.result.lock().clone()
     }
 
@@ -323,6 +324,22 @@ impl Profiles {
         let found = self.fetch(id).wait()?;
         self.add(account(&found));
         Some(found)
+    }
+
+    /// Looks up a profile with its textures.
+    pub(crate) fn whole(self: &Arc<Self>, ask: &ProfileAsk) -> Arc<Flight<GameProfile>> {
+        let name = match ask {
+            ProfileAsk::Id(id) => return self.fetch(*id),
+            ProfileAsk::Name(n) => n.clone(),
+        };
+        let flight = Arc::new(Flight::new());
+        let (me, f) = (self.clone(), flight.clone());
+        self.runtime.spawn_blocking(move || {
+            let valid = valid_player_name(&name);
+            let id = valid.then(|| me.resolve_blocking(&name)).flatten();
+            f.finish(id.and_then(|p| me.fetch(p.uuid).wait()));
+        });
+        flight
     }
 
     // A name for work that cannot wait.
@@ -603,6 +620,7 @@ impl Game {
             }
             *p.answers.lock() = None;
         }
+        self.tell_profiles();
         p.flush();
     }
 
