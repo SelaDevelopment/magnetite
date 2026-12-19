@@ -147,17 +147,16 @@ impl Behaviour for Composter {
     ) -> crate::behaviour::UseResult {
         use crate::behaviour::UseResult;
         let lvl = int(state, "level");
-        let chance = (ctx.item.count > 0)
-            .then(|| compost_chance(&ctx.item))
-            .flatten();
         if lvl < 8
-            && let Some(chance) = chance
+            && ctx.item.count > 0
+            && magnetite_inventory::stack::has(&ctx.item, "compostable")
         {
             if lvl < 7 {
-                let add = lvl == 0 || level.next_int(100) < chance;
+                let by = Some(ctx.player);
+                let layers = crate::loot::compost_layers(level, state, pos, &ctx.item, by);
                 let mut one = ctx.item.clone();
                 one.count = 1;
-                let asked = crate::asks::compost(pos, &one, i32::from(add), Some(ctx.player));
+                let asked = crate::asks::compost(pos, &one, layers.unwrap_or(0).max(0), by);
                 let Some(levels) = asked else {
                     return UseResult::Pass;
                 };

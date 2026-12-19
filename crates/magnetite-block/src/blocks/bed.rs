@@ -91,7 +91,7 @@ impl Behaviour for Bed {
         level: &mut dyn Level,
         state: u32,
         pos: Pos,
-        _player: i32,
+        player: i32,
         creative: bool,
     ) {
         if creative && prop(state, "part") == Some("foot") {
@@ -99,7 +99,7 @@ impl Behaviour for Bed {
             let h = level.block(head);
             if same_block(h, state) && prop(h, "part") == Some("head") {
                 crate::update::set_block(level, head, 0, 35);
-                level.level_event(2001, head, h as i32);
+                level.level_event_by(Some(player), 2001, head, h as i32);
             }
         }
     }

@@ -967,7 +967,8 @@ impl Behaviour for Beehive {
             }
             crate::items::hurt_held(level, ctx, 1);
         } else if name == "minecraft:glass_bottle" {
-            play(level, pos, "minecraft:item.bottle.fill", 1.0, 1.0);
+            let fill = "minecraft:item.bottle.fill";
+            level.sound_by(Some(ctx.player), center(pos), fill, 1.0, 1.0);
             crate::game_event(
                 level,
                 crate::GameEvent::FluidPickup,

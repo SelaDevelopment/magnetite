@@ -761,6 +761,11 @@ fn set_lit(level: &mut dyn Level, state: u32, pos: Pos) {
 }
 
 fn eat_cake(level: &mut dyn Level, pos: Pos, state: u32, ctx: &mut UseContext) -> UseResult {
+    if ctx.clicker.sated {
+        return UseResult::Pass;
+    }
+    ctx.actions
+        .push(UseAction::Stat("minecraft:eat_cake_slice"));
     ctx.actions.push(UseAction::Eat {
         nutrition: 2,
         saturation: 0.1,
@@ -825,6 +830,13 @@ impl Behaviour for Cake {
                 }
                 play(level, pos, "minecraft:block.cake.add_candle", 1.0, 1.0);
                 set(level, pos, s);
+                crate::game_event(
+                    level,
+                    crate::GameEvent::BlockChange,
+                    pos,
+                    Some(ctx.player),
+                    None,
+                );
                 return UseResult::Success;
             }
         }
@@ -884,6 +896,13 @@ impl Behaviour for CandleCake {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
+        // These light the candle instead.
+        if matches!(
+            item_name(&ctx.item),
+            "minecraft:flint_and_steel" | "minecraft:fire_charge"
+        ) {
+            return UseResult::Pass;
+        }
         if ctx.hit[1] - pos[1] as f64 > 0.5 && ctx.item.count <= 0 && flag(state, "lit") {
             extinguish(level, state, pos);
             return UseResult::Success;
@@ -899,6 +918,9 @@ impl Behaviour for CandleCake {
     ) -> UseResult {
         let cake = block_default("minecraft:cake");
         let r = eat_cake(level, pos, cake, ctx);
+        if !r.consumes() {
+            return r;
+        }
         // The candle drops and the cake is gone.
         let be = level.block_entity(pos).cloned();
         for item in crate::registry::drops(level, state, pos, be.as_ref()) {
@@ -960,28 +982,46 @@ impl Behaviour for Campfire {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        let name = item_name(&ctx.item);
-        if name.ends_with("shovel") && flag(state, "lit") {
+        if let Some(recipe) = magnetite_inventory::furnace::campfire_recipe(&ctx.item)
+            && let Some(be) = level.block_entity_mut(pos)
+        {
+            let mut fire = magnetite_inventory::furnace::Campfire::load(&be.data);
+            // A full campfire takes the click anyway.
+            let Some(slot) = fire.place(&ctx.item) else {
+                return UseResult::Consume;
+            };
+            let ticks = fire.totals[slot];
+            let mut one = ctx.item.clone();
+            one.count = 1;
+            fire.totals[slot] = crate::asks::cook_start(pos, &one, recipe, ticks);
+            fire.save(&mut be.data);
+            if !ctx.creative {
+                ctx.item.count -= 1;
+            }
+            let player = Some(ctx.player);
+            crate::game_event(
+                level,
+                crate::GameEvent::BlockChange,
+                pos,
+                player,
+                Some(state),
+            );
+            ctx.actions
+                .push(UseAction::Stat("minecraft:interact_with_campfire"));
+            return UseResult::Success;
+        }
+        if flag(state, "lit") && in_item_tag(item_name(&ctx.item), "minecraft:douses_campfires") {
             level.level_event(1009, pos, 0);
+            crate::game_event(
+                level,
+                crate::GameEvent::BlockChange,
+                pos,
+                Some(ctx.player),
+                None,
+            );
             set(level, pos, with_flag(state, "lit", false));
             crate::items::hurt_held(level, ctx, 1);
             return UseResult::Success;
-        }
-        if let Some(be) = level.block_entity_mut(pos) {
-            let mut fire = magnetite_inventory::furnace::Campfire::load(&be.data);
-            if let Some(slot) = fire.place(&ctx.item) {
-                let recipe = magnetite_inventory::furnace::campfire_recipe(&ctx.item);
-                let ticks = fire.totals[slot];
-                let mut one = ctx.item.clone();
-                one.count = 1;
-                fire.totals[slot] =
-                    crate::asks::cook_start(pos, &one, recipe.unwrap_or_default(), ticks);
-                fire.save(&mut be.data);
-                if !ctx.creative {
-                    ctx.item.count -= 1;
-                }
-                return UseResult::Success;
-            }
         }
         UseResult::TryEmptyHand
     }

@@ -217,10 +217,10 @@ pub fn play(level: &mut dyn Level, pos: Pos, sound: &str, volume: f32, pitch: f3
     );
 }
 
-/// Plays a sound with the pitch of vanilla doors and gates.
-pub fn play_varied(level: &mut dyn Level, pos: Pos, sound: &str) {
+/// Plays the sound of a door or gate for everyone but who used it.
+pub fn play_varied(level: &mut dyn Level, by: Option<i32>, pos: Pos, sound: &str) {
     let pitch = level.next_float() * 0.1 + 0.9;
-    play(level, pos, sound, 1.0, pitch);
+    level.sound_by(by, crate::level::center(pos), sound, 1.0, pitch);
 }
 
 /// Sets a block with neighbour and client updates.

@@ -308,7 +308,7 @@ impl Behaviour for FenceGate {
             let s = with_flag(with_flag(state, "powered", power), "open", power);
             set_quiet(level, pos, s);
             if flag(state, "open") != power {
-                play_varied(level, pos, &gate_sound(state, power));
+                play_varied(level, None, pos, &gate_sound(state, power));
                 crate::game_event(level, open_event(power), pos, None, None);
             }
         }
@@ -331,7 +331,8 @@ impl Behaviour for FenceGate {
             s = with_flag(s, "open", true);
         }
         crate::update::set_block(level, pos, s, flags::CLIENTS | flags::IMMEDIATE);
-        play_varied(level, pos, &gate_sound(s, flag(s, "open")));
+        let sound = gate_sound(s, flag(s, "open"));
+        play_varied(level, Some(ctx.player), pos, &sound);
         crate::game_event(
             level,
             open_event(flag(s, "open")),
@@ -347,11 +348,11 @@ impl Behaviour for FenceGate {
 pub struct Trapdoor;
 
 impl Trapdoor {
-    fn toggle(level: &mut dyn Level, state: u32, pos: Pos) {
+    fn toggle(level: &mut dyn Level, state: u32, pos: Pos, by: Option<i32>) {
         let s = cycle(state, "open");
         set_quiet(level, pos, s);
         keep_water(level, s, pos);
-        play_varied(level, pos, &trapdoor_sound(s, flag(s, "open")));
+        play_varied(level, by, pos, &trapdoor_sound(s, flag(s, "open")));
     }
 }
 
@@ -400,7 +401,7 @@ impl Behaviour for Trapdoor {
             let mut s = state;
             if flag(s, "open") != signal {
                 s = with_flag(s, "open", signal);
-                play_varied(level, pos, &trapdoor_sound(s, signal));
+                play_varied(level, None, pos, &trapdoor_sound(s, signal));
                 crate::game_event(level, open_event(signal), pos, None, None);
             }
             set_quiet(level, pos, with_flag(s, "powered", signal));
@@ -417,7 +418,7 @@ impl Behaviour for Trapdoor {
         if !opens_by_hand(state) {
             return UseResult::Pass;
         }
-        Self::toggle(level, state, pos);
+        Self::toggle(level, state, pos, Some(ctx.player));
         let open = !flag(state, "open");
         crate::game_event(level, open_event(open), pos, Some(ctx.player), None);
         UseResult::Success
@@ -483,7 +484,7 @@ impl Door {
     fn set_open(level: &mut dyn Level, state: u32, pos: Pos, open: bool, by: Option<i32>) {
         if flag(state, "open") != open {
             set_block_flags(level, pos, with_flag(state, "open", open));
-            play_varied(level, pos, &door_sound(state, open));
+            play_varied(level, by, pos, &door_sound(state, open));
             crate::game_event(level, open_event(open), pos, by, None);
         }
     }
@@ -564,7 +565,7 @@ impl Behaviour for Door {
             && opens(level, pos, Some(offset(pos, other)), signal)
         {
             if signal != flag(state, "open") {
-                play_varied(level, pos, &door_sound(state, signal));
+                play_varied(level, None, pos, &door_sound(state, signal));
                 crate::game_event(level, open_event(signal), pos, None, None);
             }
             let s = with_flag(with_flag(state, "powered", signal), "open", signal);
@@ -576,11 +577,11 @@ impl Behaviour for Door {
         level: &mut dyn Level,
         state: u32,
         pos: Pos,
-        _player: i32,
+        player: i32,
         creative: bool,
     ) {
         if creative && prop(state, "half") == Some("upper") {
-            prevent_bottom_drop(level, state, pos);
+            prevent_bottom_drop(level, state, pos, player);
         }
     }
     fn use_without_item(
@@ -595,7 +596,8 @@ impl Behaviour for Door {
         }
         let s = cycle(state, "open");
         set_block_flags(level, pos, s);
-        play_varied(level, pos, &door_sound(s, flag(s, "open")));
+        let sound = door_sound(s, flag(s, "open"));
+        play_varied(level, Some(ctx.player), pos, &sound);
         crate::game_event(
             level,
             open_event(flag(s, "open")),
@@ -617,7 +619,7 @@ fn open_event(open: bool) -> crate::GameEvent {
 }
 
 /// Removes the lower half without drops when a creative player breaks the upper half.
-pub fn prevent_bottom_drop(level: &mut dyn Level, state: u32, pos: Pos) {
+pub fn prevent_bottom_drop(level: &mut dyn Level, state: u32, pos: Pos, by: i32) {
     let below = offset(pos, Dir::Down);
     let b = level.block(below);
     if same_block(b, state) && prop(b, "half") == Some("lower") {
@@ -627,7 +629,7 @@ pub fn prevent_bottom_drop(level: &mut dyn Level, state: u32, pos: Pos) {
             0
         };
         crate::update::set_block(level, below, rest, 35);
-        level.level_event(2001, below, b as i32);
+        level.level_event_by(Some(by), 2001, below, b as i32);
     }
 }
 
@@ -643,7 +645,7 @@ pub fn wind_toggle(level: &mut dyn Level, pos: Pos) -> bool {
     }
     if magnetite_data::block_data::is_a(s, "TrapDoorBlock") {
         if wind_opens && !flag(s, "powered") {
-            Trapdoor::toggle(level, s, pos);
+            Trapdoor::toggle(level, s, pos, None);
         }
         return true;
     }
@@ -652,7 +654,7 @@ pub fn wind_toggle(level: &mut dyn Level, pos: Pos) -> bool {
             let open = flag(s, "open");
             let n = with_flag(s, "open", !open);
             crate::update::set_block(level, pos, n, flags::ALL);
-            play_varied(level, pos, &gate_sound(s, !open));
+            play_varied(level, None, pos, &gate_sound(s, !open));
             crate::game_event(level, open_event(!open), pos, None, Some(s));
         }
         return true;
