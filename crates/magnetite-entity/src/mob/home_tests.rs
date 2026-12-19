@@ -169,3 +169,20 @@ fn the_spin_of_a_lead_fades_by_the_ground() {
     w.blocks.blocks.insert([0, -1, 0], ice);
     assert!((spin(&w, true, false) - 0.98 * 0.91).abs() < 1e-6);
 }
+
+#[test]
+fn a_passenger_that_gets_a_lead_stops_riding() {
+    use crate::VehicleOp;
+    let mut e = mob("cow");
+    let mut fx = Vec::new();
+    e.leash_to(60, &mut fx);
+    let off = |f: &Effect| matches!(f, Effect::Vehicle(VehicleOp::Dismount { passenger: 7 }));
+    assert!(!fx.iter().any(off));
+    e.vehicle = Some(90);
+    fx.clear();
+    e.leash_to(61, &mut fx);
+    assert!(fx.iter().any(off));
+    // The old knot checks whether it still holds something.
+    let left = |f: &Effect| matches!(f, Effect::Vehicle(VehicleOp::KnotCheck { knot: 60 }));
+    assert!(fx.iter().any(left));
+}

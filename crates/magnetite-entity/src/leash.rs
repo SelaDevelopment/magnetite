@@ -59,10 +59,16 @@ pub fn link_packet(source: i32, dest: i32) -> Arc<Vec<u8>> {
 const DEG: f32 = 0.017_453_292;
 
 impl<P> Entity<P> {
-    /// Ties this entity to a holder and tells trackers.
+    /// Ties this entity to a holder and tells trackers. It stops riding.
     pub fn leash_to(&mut self, holder: i32, fx: &mut Vec<Effect>) {
-        self.leash = Some(holder);
+        if let Some(old) = self.leash.replace(holder).filter(|&old| old != holder) {
+            fx.push(Effect::Vehicle(VehicleOp::KnotCheck { knot: old }));
+        }
         self.leash_spin = 0.0;
+        if self.vehicle.is_some() {
+            let passenger = self.id;
+            fx.push(Effect::Vehicle(VehicleOp::Dismount { passenger }));
+        }
         fx.push(Effect::Tracking {
             id: self.id,
             packet: link_packet(self.id, holder),
