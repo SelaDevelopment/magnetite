@@ -386,6 +386,8 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
     // The player whose action runs on this level.
     acting: Option<magnetite_entity::loot::KillerGear>,
     due: std::collections::HashSet<(Pos, u32)>,
+    // True while block ticks and block events run.
+    ticking: bool,
     // An open shulker box and its closed end.
     lid: Option<(Pos, Dir)>,
     /// Side effects for the commit phase.
@@ -412,6 +414,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
             maps: None,
             acting: None,
             due: Default::default(),
+            ticking: false,
             lid: None,
             out,
         }
@@ -452,6 +455,11 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
     pub fn with_spawn(mut self, spawn: &'a crate::spawning::SpawnState) -> Self {
         self.spawn = Some(spawn);
         self
+    }
+
+    /// Says whether block ticks and block events run on this level.
+    pub fn set_ticking(&mut self, ticking: bool) {
+        self.ticking = ticking;
     }
 
     /// Ticks due this tick that have not run yet.
@@ -1289,6 +1297,10 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.info.sky_darken
     }
 
+    fn handling_tick(&self) -> bool {
+        self.ticking
+    }
+
     fn sun_angle(&self) -> f32 {
         self.info.sun_angle
     }
@@ -1677,6 +1689,7 @@ impl Game {
             let (handled, owned) = {
                 let mut level = GameLevel::new(&mut self.chunks, info, self.tick, &mut out)
                     .with_entities(&self.entities);
+                level.set_ticking(true);
                 let s = level.block(pos);
                 if magnetite_block::state::block_id(s) == block {
                     (

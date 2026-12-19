@@ -233,6 +233,7 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             .with_entities(shared.entities)
             .with_spawn(shared.spawn)
             .with_maps(shared.maps);
+        level.set_ticking(true);
         level.set_due(block_due.iter().map(|t| (t.3, t.4)));
         for (_, _, _, pos, kind) in block_due {
             level.ran(pos, kind);
@@ -249,6 +250,7 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         for (cp, sections) in plan {
             tick_chunk(&mut level, &mut rng, cp, &sections, speed, shared);
         }
+        level.set_ticking(false);
         for (pos, kind) in tickers {
             // Block entities outside the world border rest.
             if shared.world.outside_border(pos) {

@@ -42,6 +42,8 @@ pub struct TestLevel {
     pub raining: bool,
     /// Light level reported everywhere.
     pub light: i32,
+    /// Sky light before the night darkens it.
+    pub sky: i32,
     /// Dimension name.
     pub dim: Option<&'static str>,
     /// Entities loot tables find by id.
@@ -70,6 +72,7 @@ impl TestLevel {
             rules: HashMap::new(),
             raining: false,
             light: 15,
+            sky: 0,
             dim: None,
             party: Vec::new(),
             sounds: Vec::new(),
@@ -271,6 +274,10 @@ impl Level for TestLevel {
 
     fn raw_brightness(&self, _pos: Pos) -> i32 {
         self.light
+    }
+
+    fn sky_light(&self, _pos: Pos) -> i32 {
+        self.sky
     }
 
     fn is_raining_at(&self, _pos: Pos) -> bool {

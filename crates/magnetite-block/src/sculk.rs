@@ -1,6 +1,7 @@
 // Sculk shriekers, sculk catalysts and the sculk spreader.
 
 use crate::behaviour::{Behaviour, PlaceContext};
+use crate::blocks::util::{is_water_source, water_at};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, block_id};
 use crate::update::set_block;
@@ -241,8 +242,7 @@ pub fn reset_warning(level: &mut dyn Level, pos: Pos) {
 
 impl Behaviour for Shrieker {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
-        let water = magnetite_data::blocks::fluid(level.block(ctx.pos))
-            == magnetite_data::blocks::Fluid::Water;
+        let water = water_at(level, ctx.pos);
         Some(state::with_flag(default, "waterlogged", water))
     }
 
@@ -587,10 +587,6 @@ fn has_fluid(s: u32) -> bool {
     magnetite_data::blocks::fluid(s) != magnetite_data::blocks::Fluid::None
 }
 
-fn water_fluid(s: u32) -> bool {
-    magnetite_data::blocks::fluid(s) == magnetite_data::blocks::Fluid::Water
-}
-
 fn can_attach(level: &dyn Level, pos: Pos, d: Dir) -> bool {
     let n = level.block(offset(pos, d));
     crate::ticking::face_sturdy(n, d.opposite())
@@ -630,7 +626,7 @@ fn vein_replaceable(level: &dyn Level, source: Pos, at: Pos, dir: Dir, existing:
             return false;
         }
     }
-    if has_fluid(existing) && !water_fluid(existing) {
+    if has_fluid(existing) && !is_water_source(existing) {
         return false;
     }
     if crate::ticking::in_tag(existing, "minecraft:fire") {
@@ -735,7 +731,7 @@ fn attempt_spread_vein(
             spread_all(level, here, pos, &ORDER_SAME) > 0
         }
         (Kind::Default, Some(f)) if !f.is_empty() => {
-            if !is_air(s) && !water_fluid(s) {
+            if !is_air(s) && !is_water_source(s) {
                 false
             } else {
                 regrow(level, pos, s, f)
@@ -772,7 +768,7 @@ fn on_discharged(level: &mut dyn Level, k: Kind, s: u32, pos: Pos) {
 
 fn can_place_growth(level: &dyn Level, pos: Pos) -> bool {
     let above = level.block(offset(pos, Dir::Up));
-    if !(is_air(above) || state::is(above, "minecraft:water") && water_fluid(above)) {
+    if !(is_air(above) || water_source(above)) {
         return false;
     }
     let mut count = 0;

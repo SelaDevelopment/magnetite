@@ -2,6 +2,7 @@
 
 use super::signal;
 use crate::behaviour::{Behaviour, PlaceContext};
+use crate::blocks::util::water_at;
 use crate::level::{Dir, EntityRef, Level, Pos, offset};
 use crate::sculk::{block_center, listener_ready, send_vibration_particle};
 use crate::state::{self, block_id};
@@ -249,8 +250,7 @@ fn resonate(level: &mut dyn Level, pos: Pos, freq: i32, source: Option<Source>) 
 
 impl Behaviour for Sensor {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
-        let water = magnetite_data::blocks::fluid(level.block(ctx.pos))
-            == magnetite_data::blocks::Fluid::Water;
+        let water = water_at(level, ctx.pos);
         let mut s = state::with_flag(default, "waterlogged", water);
         if self.calibrated {
             s = state::with(s, "facing", ctx.horizontal_facing().name());

@@ -564,3 +564,36 @@ fn hopper_chain_moves_one_item_per_cooldown() {
     let chest = read_items(l.block_entity([3, 1, 0]).unwrap(), 27);
     assert_eq!(chest.iter().map(|s| s.count).sum::<i32>(), 4);
 }
+
+#[test]
+fn pulses_that_end_in_the_block_ticks_drop_the_block() {
+    for (busy, event) in [(true, 2), (false, 1)] {
+        let mut l = stone_world();
+        l.put([1, 1, 0], "stone", &[]);
+        l.put([0, 1, 0], "sticky_piston", &[("facing", "east")]);
+        l.put([0, 1, 1], "redstone_block", &[]);
+        let halfway = |l: &TestLevel| {
+            let moving = l.block_entity([2, 1, 0]);
+            moving.is_some_and(|m| m.data.get("progress") == Some(&Tag::Float(0.5)))
+        };
+        while !halfway(&l) {
+            l.run(1);
+        }
+        assert_eq!(l.name([2, 1, 0]), "minecraft:moving_piston");
+        l.wait();
+        l.busy = busy;
+        l.put([0, 1, 1], "air", &[]);
+        assert_eq!(l.waiting_events().last(), Some(&event));
+    }
+}
+
+#[test]
+fn pistons_break_blocks_with_a_vibration() {
+    let mut l = stone_world();
+    l.put([1, 1, 0], "torch", &[]);
+    l.put([0, 1, 0], "piston", &[("facing", "east")]);
+    l.put([0, 1, 1], "redstone_block", &[]);
+    l.run(1);
+    let gone = crate::GameEvent::BlockDestroy;
+    assert!(l.vibes.iter().any(|v| v.event == gone));
+}

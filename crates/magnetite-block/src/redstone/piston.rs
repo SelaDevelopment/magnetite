@@ -555,7 +555,9 @@ impl Base {
                 && facing(pushed) == dir
                 && let Some(m) = read_moving(level, pushed_pos)
                 && m.extending
-                && (m.progress_o < 0.5 || level.game_time() == last_ticked(level, pushed_pos))
+                && (m.progress_o < 0.5
+                    || level.game_time() == last_ticked(level, pushed_pos)
+                    || level.handling_tick())
             {
                 event = 2;
             }
@@ -591,6 +593,7 @@ impl Base {
             let s = level.block(p);
             crate::update::drop_broken(level, s, p, piston);
             set_block(level, p, 0, 18);
+            crate::game_event(level, crate::GameEvent::BlockDestroy, p, None, Some(s));
             updated.push(s);
         }
         let moving = default_of("minecraft:moving_piston");

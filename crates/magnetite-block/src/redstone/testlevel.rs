@@ -70,6 +70,8 @@ pub struct TestLevel {
     pub successes: Vec<(i32, i32)>,
     /// A cat sits on every block.
     pub cat: bool,
+    /// Block ticks and block events are running.
+    pub busy: bool,
     /// Statistics given to players.
     pub stats: Vec<(i32, &'static str)>,
 }
@@ -188,6 +190,16 @@ impl TestLevel {
             self.tick();
         }
     }
+
+    /// First number of every block event that waits.
+    pub fn waiting_events(&self) -> Vec<u8> {
+        self.events.iter().map(|e| e.2).collect()
+    }
+
+    /// Moves the clock on without any ticks.
+    pub fn wait(&mut self) {
+        self.time += 1;
+    }
 }
 
 impl Level for TestLevel {
@@ -222,6 +234,10 @@ impl Level for TestLevel {
 
     fn game_time(&self) -> i64 {
         self.time
+    }
+
+    fn handling_tick(&self) -> bool {
+        self.busy
     }
 
     fn max_chained_neighbor_updates(&self) -> i32 {

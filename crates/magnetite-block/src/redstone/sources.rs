@@ -2,6 +2,7 @@
 
 use super::{face_center, face_rigid};
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseContext, UseResult};
+use crate::blocks::util::water_at;
 use crate::level::{Dir, EntityRef, Level, Pos, center, offset};
 use crate::plugin::kinds;
 use crate::state::{self, block_id};
@@ -738,8 +739,7 @@ pub fn lightning_rod_struck(level: &mut dyn Level, pos: Pos) {
 
 impl Behaviour for Rod {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
-        let water = magnetite_data::blocks::fluid(level.block(ctx.pos))
-            == magnetite_data::blocks::Fluid::Water;
+        let water = water_at(level, ctx.pos);
         Some(state::with_flag(
             state::with(default, "facing", ctx.face.name()),
             "waterlogged",
