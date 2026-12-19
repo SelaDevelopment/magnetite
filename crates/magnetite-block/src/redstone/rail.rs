@@ -456,15 +456,44 @@ fn source_is_signal(source: u32) -> bool {
     behaviour(d).is_signal_source(d)
 }
 
-fn minecart_inside(level: &dyn Level, pos: Pos) -> bool {
-    let p = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
-    level
-        .entities_in_box(
-            [p[0] + 0.2, p[1], p[2] + 0.2],
-            [p[0] + 0.8, p[1] + 0.8, p[2] + 0.8],
-        )
+// Part of a detector rail where carts count.
+fn cart_box(pos: Pos) -> [[f64; 3]; 2] {
+    let p = pos.map(f64::from);
+    [
+        [p[0] + 0.2, p[1], p[2] + 0.2],
+        [p[0] + 0.8, p[1] + 0.8, p[2] + 0.8],
+    ]
+}
+
+fn carts_inside(level: &dyn Level, pos: Pos) -> Vec<EntityRef> {
+    let [min, max] = cart_box(pos);
+    let mut all = level.entities_in_box(min, max);
+    all.retain(|e| e.kind.ends_with("minecart"));
+    all
+}
+
+/// Rolls the loot of the carts a comparator reads on a detector rail.
+pub(crate) fn unpack_carts(level: &mut dyn Level, pos: Pos) {
+    for cart in carts_inside(level, pos) {
+        level.unpack_container_entity(cart.id);
+    }
+}
+
+// Comparators read command block carts first and then carts with a container.
+fn cart_signal(level: &dyn Level, pos: Pos) -> i32 {
+    let carts = carts_inside(level, pos);
+    let command = carts
         .iter()
-        .any(|e| e.kind.ends_with("minecart"))
+        .find(|e| e.kind == "minecraft:command_block_minecart");
+    if let Some(cart) = command {
+        return level.cart_success(cart.id);
+    }
+    let [min, max] = cart_box(pos);
+    level
+        .container_entities_in_box(min, max)
+        .iter()
+        .find(|(id, _)| carts.iter().any(|c| c.id == *id))
+        .map_or(0, |(_, items)| super::container::signal_of(items))
 }
 
 impl Rail {
@@ -508,7 +537,7 @@ impl Rail {
             return;
         }
         let was = state::flag(s, "powered");
-        let mut should = minecart_inside(level, pos);
+        let mut should = !carts_inside(level, pos).is_empty();
         if should != was && !crate::plugin::switches(pos, should) {
             should = was;
         }
@@ -557,7 +586,10 @@ impl Behaviour for Rail {
 
     fn on_place(&self, level: &mut dyn Level, s: u32, pos: Pos, old: u32, moved: bool) {
         if block_id(old) != block_id(s) {
-            self.update_state_full(level, s, pos, moved);
+            let new = self.update_state_full(level, s, pos, moved);
+            if self.kind == Kind::Detector {
+                self.check_pressed(level, pos, new);
+            }
         }
     }
 
@@ -623,7 +655,11 @@ impl Behaviour for Rail {
         }
     }
 
-    fn analog_output(&self, _level: &dyn Level, _s: u32, _pos: Pos) -> Option<i32> {
-        (self.kind == Kind::Detector).then_some(0)
+    fn analog_output(&self, level: &dyn Level, s: u32, pos: Pos) -> Option<i32> {
+        if self.kind != Kind::Detector {
+            return None;
+        }
+        let powered = state::flag(s, "powered");
+        Some(if powered { cart_signal(level, pos) } else { 0 })
     }
 }

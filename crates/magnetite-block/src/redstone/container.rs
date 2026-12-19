@@ -143,11 +143,13 @@ impl Cont {
         {
             let os = level.block(other);
             if block_id(os) == block_id(s)
-                && (override_blocked || !chest_blocked(level, other))
                 && state::prop(os, "type") != state::prop(s, "type")
                 && state::prop(os, "type") != Some("single")
                 && let Some(ob) = level.block_entity(other)
             {
+                if !override_blocked && chest_blocked(level, other) {
+                    return None;
+                }
                 let oitems = read_items(ob, size);
                 if state::prop(s, "type") == Some("right") {
                     items.extend(oitems);
@@ -470,17 +472,22 @@ impl Cont {
 
     /// Redstone signal from how full the container is.
     pub fn signal(&self) -> i32 {
-        let mut total = 0.0f32;
-        let mut count = 0;
-        for s in &self.items {
-            if s.count > 0 {
-                total += s.count as f32 / max_stack(s) as f32;
-                count += 1;
-            }
-        }
-        total /= self.items.len() as f32;
-        (total * 14.0).floor() as i32 + i32::from(count > 0)
+        signal_of(&self.items)
     }
+}
+
+/// Redstone signal from how full slots are.
+pub fn signal_of(items: &[ItemStack]) -> i32 {
+    let mut total = 0.0f32;
+    let mut count = 0;
+    for s in items {
+        if s.count > 0 {
+            total += s.count as f32 / max_stack(s) as f32;
+            count += 1;
+        }
+    }
+    total /= items.len() as f32;
+    (total * 14.0).floor() as i32 + i32::from(count > 0)
 }
 
 /// Registry name of an item id.
@@ -498,6 +505,7 @@ pub fn comparator_signal(level: &dyn Level, pos: Pos) -> Option<i32> {
     Some(Cont::open(level, pos, false).map_or(0, |c| c.signal()))
 }
 
+// A block or a sitting cat keeps the lid shut.
 fn chest_blocked(level: &dyn Level, pos: Pos) -> bool {
-    super::is_conductor(level.block(offset(pos, Dir::Up)))
+    super::is_conductor(level.block(offset(pos, Dir::Up))) || crate::blocks::cat_above(level, pos)
 }
