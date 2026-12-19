@@ -803,33 +803,71 @@ pub fn location_changed(
             continue;
         }
         for (index, entry) in effects(&def, "location_changed").iter().enumerate() {
-            let Some(effect) = entry.get("effect") else {
-                continue;
-            };
-            let at = active
-                .iter()
-                .position(|a| a.slot == w.slot && a.enchantment == name && a.index == index);
-            let ctx = EnchantContext {
-                this: Some(w.who),
-                origin: Some(w.pos.to_array()),
-                active: Some(at.is_some()),
-                ..Default::default()
-            };
-            if requirements_hold(entry, ctx, level, rng) {
-                if at.is_none() {
-                    active.push(ActiveEffect {
-                        slot: w.slot,
-                        enchantment: name.clone(),
-                        index,
-                        level,
-                    });
-                }
-                location_effect(effect, (level, item.item), w, true, at.is_none(), out);
-            } else if let Some(i) = at {
-                let gone = active.remove(i);
-                location_effect(effect, (gone.level, item.item), w, false, false, out);
-            }
+            let key = (name.as_str(), index);
+            location_entry(entry, key, (level, item.item), w, active, rng, out);
         }
+    }
+}
+
+// Runs one location effect or ends it by its conditions.
+fn location_entry(
+    entry: &Value,
+    (name, index): (&str, usize),
+    (level, item): (i32, i32),
+    w: Wearer<'_>,
+    active: &mut Vec<ActiveEffect>,
+    rng: &mut Rng,
+    out: &mut Vec<LocationOut>,
+) {
+    let Some(effect) = entry.get("effect") else {
+        return;
+    };
+    let at = active
+        .iter()
+        .position(|a| a.slot == w.slot && a.enchantment == name && a.index == index);
+    let ctx = EnchantContext {
+        this: Some(w.who),
+        origin: Some(w.pos.to_array()),
+        active: Some(at.is_some()),
+        ..Default::default()
+    };
+    if requirements_hold(entry, ctx, level, rng) {
+        if at.is_none() {
+            active.push(ActiveEffect {
+                slot: w.slot,
+                enchantment: name.to_owned(),
+                index,
+                level,
+            });
+        }
+        location_effect(effect, (level, item), w, true, at.is_none(), out);
+    } else if let Some(i) = at {
+        let gone = active.remove(i);
+        location_effect(effect, (gone.level, item), w, false, false, out);
+    }
+}
+
+/// A location effect that an archetype gives by its name and index.
+pub(crate) type GivenEffect = (&'static str, usize, &'static Value);
+
+/// Runs the location effects a swallowed block gives and ends those of the block before.
+pub(crate) fn given_effects(
+    given: &[GivenEffect],
+    item: i32,
+    w: Wearer<'_>,
+    active: &mut Vec<ActiveEffect>,
+    rng: &mut Rng,
+    out: &mut Vec<LocationOut>,
+) {
+    for &(name, index, entry) in given {
+        location_entry(entry, (name, index), (1, item), w, active, rng, out);
+    }
+}
+
+/// Ends active effects that a swallowed block gave.
+pub(crate) fn end_given(old: &[GivenEffect], w: Wearer<'_>, out: &mut Vec<LocationOut>) {
+    for effect in old.iter().filter_map(|(_, _, entry)| entry.get("effect")) {
+        location_effect(effect, (1, 0), w, false, false, out);
     }
 }
 

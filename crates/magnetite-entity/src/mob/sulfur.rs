@@ -1,11 +1,14 @@
 // Sulfur cubes, the blocks they swallow, their archetype physics, pushing and knockback.
 
 use super::equip::BODY;
+use crate::enchant_fx::{self, ActiveEffect, GivenEffect, LocationOut, Wearer};
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::entity_hooks::{self, Push};
-use crate::math::{Vec3, mth};
+use crate::loot::LootEntity;
+use crate::math::{Rng, Vec3, mth};
 use magnetite_data::entity_data::sulfur_cube;
 use magnetite_protocol::types::{ItemStack, MetaValue};
+use serde_json::Value;
 use std::sync::OnceLock;
 
 /// Ticks a sheared sulfur cube waits before it swallows again.
@@ -15,7 +18,9 @@ const PUSH_DISTANCE: f64 = 1.2999999523162842;
 /// One sulfur cube archetype.
 #[derive(Debug, Clone)]
 struct ArcheDef {
+    name: &'static str,
     tag: String,
+    location: Vec<Value>,
     mods: Vec<(&'static str, u8, f64)>,
     buoyant: bool,
     explosion: Option<(i32, f32, bool)>,
@@ -41,6 +46,7 @@ fn archetypes() -> &'static [ArcheDef] {
         let mut out = Vec::new();
         for name in [
             "bouncy",
+            "cold",
             "explosive",
             "fast_flat",
             "fast_sliding",
@@ -96,7 +102,10 @@ fn archetypes() -> &'static [ArcheDef] {
             });
             let k = &j["knockback_modifiers"];
             let s = &j["sound_settings"];
+            let location = j["location_based_effects"].as_array();
             out.push(ArcheDef {
+                name,
+                location: location.cloned().unwrap_or_default(),
                 tag: j["items"]
                     .as_str()
                     .unwrap_or("")
@@ -168,6 +177,8 @@ pub struct Archetype {
     pub push_cooldown: f32,
     /// Push speed above which the push sound plays.
     pub push_threshold: f32,
+    /// What the cube does to the blocks where it goes.
+    pub(crate) location: Vec<GivenEffect>,
 }
 
 fn attribute(base: f64, mods: &[(f64, u8)], lo: f64, hi: f64) -> f64 {
@@ -223,6 +234,10 @@ pub fn archetype_of(item: &ItemStack) -> Option<Archetype> {
         push_sound: last.sounds.1.clone(),
         push_cooldown: last.sounds.2,
         push_threshold: last.sounds.3,
+        location: matching
+            .iter()
+            .flat_map(|a| a.location.iter().enumerate().map(|(i, e)| (a.name, i, e)))
+            .collect(),
     })
 }
 
@@ -241,6 +256,12 @@ pub struct SulfurState {
     pub aim: Option<(Vec3, Vec3)>,
     /// A picked up item waits for its absorb sound.
     absorbed: bool,
+    /// Location effects of the swallowed block that are on.
+    active: Vec<ActiveEffect>,
+    /// Effects of blocks that left the cube.
+    ended: Vec<GivenEffect>,
+    /// Where it looked at its effects last and if it stood there.
+    stood: Option<([i32; 3], bool)>,
 }
 
 impl<P> Entity<P> {
@@ -291,12 +312,44 @@ impl<P> Entity<P> {
         let arche = archetype_of(&body);
         let s = self.sulfur();
         s.body = id;
-        s.arche = arche;
+        let old = std::mem::replace(&mut s.arche, arche);
+        for effect in old.into_iter().flat_map(|a| a.location) {
+            let on = |a: &ActiveEffect| a.enchantment == effect.0 && a.index == effect.1;
+            if s.active.iter().any(on) {
+                s.ended.push(effect);
+            }
+        }
+        s.active.clear();
+        s.stood = None;
         if id != 0 {
             self.cube().wanted = None;
             let m = self.m();
             m.speed = 0.0;
             m.zza = 0.0;
+        }
+    }
+
+    /// True when the swallowed block has something to do at a new place.
+    pub fn sulfur_arrived(&mut self) -> bool {
+        let here = (self.block_pos(), self.on_ground);
+        let Some(s) = self.mob_mut().and_then(|m| m.x.sulfur.as_deref_mut()) else {
+            return false;
+        };
+        let before = s.stood.replace(here);
+        let landed = |(_, ground): ([i32; 3], bool)| here.1 && !ground;
+        let arrived = before.is_none_or(|b| b.0 != here.0 || landed(b));
+        let gives = s.arche.as_ref().is_some_and(|a| !a.location.is_empty());
+        arrived && (gives || !s.ended.is_empty())
+    }
+
+    /// Runs what the swallowed block does where the cube is.
+    pub fn sulfur_place(&mut self, who: &LootEntity, rng: &mut Rng, out: &mut Vec<LocationOut>) {
+        let (slot, pos) = ("body", self.pos);
+        let w = Wearer { slot, who, pos };
+        let s = self.sulfur();
+        enchant_fx::end_given(&std::mem::take(&mut s.ended), w, out);
+        if let Some(a) = &s.arche {
+            enchant_fx::given_effects(&a.location, s.body, w, &mut s.active, rng, out);
         }
     }
 
@@ -436,14 +489,11 @@ impl<P> Entity<P> {
 
     /// A baby sulfur cube eats a slime ball and grows.
     pub fn sulfur_feed(&mut self, fx: &mut Vec<Effect>) -> bool {
-        let age = self.m().x.age;
-        if age >= 0 {
+        if !self.can_age_up() {
             return false;
         }
-        let grow = (-age) / 20 * 2 / 10;
-        let new_age = (age + grow * 20).min(0);
-        self.apply_age(new_age);
-        if new_age >= 0 {
+        self.age_up(self.bite_seconds(), true);
+        if self.m().x.age >= 0 {
             self.set_cube_size(2);
         }
         let pitch = self.cube_pitch();
@@ -475,7 +525,7 @@ impl<P> Entity<P> {
             return false;
         }
         if self.sulfur_can_explode() {
-            if src.is("minecraft:is_fire") {
+            if src.is("minecraft:is_fire") || src.note.burning {
                 self.sulfur_prime(false, false, fx);
             } else if src.is("minecraft:is_explosion") {
                 self.sulfur_prime(true, false, fx);
@@ -615,6 +665,7 @@ impl<P> Entity<P> {
         items
             .iter()
             .filter(|(_, _, item)| item_in_tag("minecraft:sulfur_cube_swallowable", *item))
+            .filter(|(id, ..)| level.seen_item(*id).is_some_and(|i| !i.waits))
             .map(|(_, at, _)| *at)
             .min_by(|a, b| far(a).total_cmp(&far(b)))
     }

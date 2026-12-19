@@ -150,6 +150,7 @@ impl<P> Entity<P> {
             .flying(self.vel);
         src.note.crit = *crit;
         src.note.pierces = *pierce > 0;
+        src.note.burning = self.projectile_burning();
         let mut strike = Strike {
             arrow: self.id,
             target: n.id,

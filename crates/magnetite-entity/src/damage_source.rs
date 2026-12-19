@@ -20,6 +20,8 @@ pub struct HitNote {
     pub bullet: bool,
     /// A critical hit.
     pub crit: bool,
+    /// The arrow or trident that hit was on fire.
+    pub burning: bool,
     /// No raised item stops the hit.
     pub pierces: bool,
     /// The hit pushes players even without damage.
