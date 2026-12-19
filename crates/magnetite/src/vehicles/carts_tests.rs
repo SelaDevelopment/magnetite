@@ -1,6 +1,7 @@
 // Hopper minecarts that pull items in.
 
 use crate::game::test_server::TestServer;
+use crate::mob_world::tests::{of_kind, world};
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::plugin_hooks::{fake, ids};
 
@@ -52,4 +53,35 @@ fn plugins_keep_an_item_out_of_a_cart() {
     fake::clear_answers();
     super::suck(&mut s.game, id);
     assert_eq!(held(&mut s, id), 3);
+}
+
+// Where a resting cart goes when its rider holds some keys for a second.
+fn driven(name: &str, rail: &str, keys: u8) -> f64 {
+    let (mut s, id, y) = world(name);
+    run(
+        &mut s,
+        &format!("fill 2 {y} 4 12 {y} 4 {rail}[shape=east_west]"),
+    );
+    let at = [7.5, f64::from(y) + 0.0625, 4.5];
+    s.game.summon("minecraft:minecart", at).expect("a minecart");
+    let cart = of_kind(&mut s, "minecraft:minecart")[0];
+    run(&mut s, "ride @a[limit=1] mount @e[type=minecart,limit=1]");
+    let e = s.game.entities.get_mut(id).expect("a player");
+    assert_eq!(e.vehicle, Some(cart));
+    e.player_mut().expect("a player").plugin.input = keys;
+    (0..20).for_each(|_| {
+        let e = s.game.entities.get_mut(id).expect("a player");
+        e.yaw = -90.0;
+        s.tick();
+    });
+    s.game.ent(cart).expect("the cart").pos.x - 7.5
+}
+
+#[test]
+fn a_rider_gets_a_resting_cart_going() {
+    assert_eq!(driven("cart-still", "rail", 0), 0.0);
+    assert!(driven("cart-forward", "rail", 1) > 0.01);
+    assert!(driven("cart-back", "rail", 2) < -0.01);
+    assert_eq!(driven("cart-both", "rail", 3), 0.0);
+    assert!(driven("cart-brake", "powered_rail", 1) > 0.01);
 }

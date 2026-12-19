@@ -458,6 +458,15 @@ impl<P> Entity<P> {
         let pow = movement.horizontal_distance_sqr().sqrt().min(2.0);
         movement = Vec3::new(pow * xd / length, movement.y, pow * zd / length);
         self.vel = movement;
+        // The rider gets a slow cart going.
+        let wish = self
+            .passengers
+            .first()
+            .map_or(Vec3::ZERO, |&r| view.move_intent(r));
+        if wish.length_sqr() > 0.0 && self.vel.horizontal_distance_sqr() < 0.01 {
+            self.vel = self.vel + Vec3::new(wish.x * 0.001, 0.0, wish.z * 0.001);
+            halt_track = false;
+        }
         if halt_track {
             let speed = self.vel.horizontal_distance_sqr().sqrt();
             self.vel = if speed < 0.03 {

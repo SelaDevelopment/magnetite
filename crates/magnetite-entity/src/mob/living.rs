@@ -22,7 +22,7 @@ fn modified_friction(friction: f32, modifier: f32) -> f32 {
 }
 
 /// The input turned by the yaw and scaled by speed.
-pub(crate) fn input_vector(input: Vec3, speed: f32, yaw: f32) -> Vec3 {
+pub fn input_vector(input: Vec3, speed: f32, yaw: f32) -> Vec3 {
     let len = input.length_sqr();
     if len < 1.0e-7 {
         return Vec3::ZERO;

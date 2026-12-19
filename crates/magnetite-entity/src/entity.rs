@@ -280,6 +280,10 @@ pub trait Level: BlockView {
     fn player_motion(&self, _id: i32) -> Option<(f64, bool)> {
         None
     }
+    /// Where the keys of a player point.
+    fn move_intent(&self, _id: i32) -> Vec3 {
+        Vec3::ZERO
+    }
     /// Health of a living entity in loaded chunks the caller owns.
     fn health_of(&self, _id: i32) -> Option<f32> {
         None
