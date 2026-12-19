@@ -101,7 +101,7 @@ fn a_turtle_from_a_command_lives_where_its_data_says() {
             s.tick();
         }
         s.game
-            .run_console_capture(&format!("summon turtle {x} {y} {z} {data}"));
+            .run_console_capture(format!("summon turtle {x} {y} {z} {data}").trim());
         s.game
             .run_console_capture("data get entity @e[type=turtle,limit=1] home_pos")
             .1
