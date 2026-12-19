@@ -530,12 +530,8 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         if let Some(t) = stack::tool(&held) {
             mined_with = true;
             if t.damage_per_block > 0 && wears(&held, state) {
-                broke = magnetite_entity::player_hooks::hurt(
-                    m.id,
-                    &mut tool_after,
-                    t.damage_per_block,
-                    &mut |b| level.next_int(b),
-                );
+                let wear = t.damage_per_block;
+                broke = magnetite_block::items::wear_item(&mut level, m.id, &mut tool_after, wear);
             }
         }
         if changed && matches!(name(state), "minecraft:beehive" | "minecraft:bee_nest") {

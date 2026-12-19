@@ -162,6 +162,9 @@ pub(crate) fn transform(
     } else {
         new
     };
+    if let Some(player) = user.player {
+        super::count_use(level, super::USED_ON, player, pos, user.item);
+    }
     if let Some(loot) = t["loot"].as_str() {
         let path = format!(
             "loot_table/{}.json",
@@ -185,13 +188,12 @@ pub(crate) fn transform(
         }
     } else if !user.creative {
         let dmg = t["item_damage_per_use"].as_i64().unwrap_or(0) as i32;
-        let mut roll = |b: i32| level.next_int(b);
         match user.player {
             Some(p) => {
-                magnetite_entity::player_hooks::hurt(p, user.item, dmg, &mut roll);
+                super::wear_item(level, p, user.item, dmg);
             }
             None => {
-                stack::hurt(user.item, dmg, &mut roll);
+                stack::hurt(user.item, dmg, &mut |b| level.next_int(b));
             }
         }
     }
