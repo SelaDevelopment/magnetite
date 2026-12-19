@@ -700,6 +700,13 @@ fn lid_event(level: &mut dyn Level, pos: [i32; 3], count: i32, opened: bool, by:
                 c[0] += f64::from(other[0] - pos[0]) * 0.5;
                 c[2] += f64::from(other[2] - pos[2]) * 0.5;
             }
+            // Barrels sound from their lid.
+            if name.contains("barrel")
+                && let Some(lid) = bs::prop(state, "facing").and_then(Dir::from_name)
+            {
+                let step = lid.step();
+                c = std::array::from_fn(|i| c[i] + f64::from(step[i]) * 0.5);
+            }
             let pitch = 0.9 + level.next_float() * 0.1;
             level.sound(c, if opened { open } else { close }, 0.5, pitch);
         }
