@@ -4,7 +4,6 @@ use super::equip::SADDLE;
 use super::sulfur::item_in_tag;
 use crate::entity::{Effect, Entity, Level};
 use crate::gameevent::GameEvent;
-use crate::math::Vec3;
 use crate::potion::{EffectApply, EffectSpec};
 use magnetite_data::entity_data::{abstract_nautilus, tamable_animal};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -18,16 +17,11 @@ const BREATH_TICKS: i32 = 60;
 /// Game ticks between two refreshes of the breath effect.
 const BREATH_REFRESH: i64 = 40;
 
-/// Radius of the home of a leashed mob.
-const LEASH_HOME: i32 = 5;
-
-/// Dash cooldown and home of a nautilus.
+/// Dash and charge cooldowns of a nautilus.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NautilusState {
     /// Ticks until the nautilus may dash again.
     pub dash_cooldown: i32,
-    /// Block and radius it stays within.
-    pub home: Option<([i32; 3], i32)>,
     /// Ticks until it looks for other mobs to attack.
     pub peace: i32,
     /// Ticks until it may charge again.
@@ -204,34 +198,6 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Home block and radius of a nautilus.
-    pub fn nautilus_home(&self) -> Option<([i32; 3], i32)> {
-        self.mob()?.x.nautilus.as_ref()?.home
-    }
-
-    /// Sets or clears the home of a nautilus.
-    pub fn set_nautilus_home(&mut self, home: Option<([i32; 3], i32)>) {
-        if home.is_none() && self.nautilus_home().is_none() {
-            return;
-        }
-        self.nautilus().home = home;
-    }
-
-    /// True when a block lies inside the home radius or there is no home.
-    pub fn nautilus_within_home(&self, p: [i32; 3]) -> bool {
-        self.nautilus_home()
-            .is_none_or(|(h, r)| dist_sqr(h, p) < i64::from(r) * i64::from(r))
-    }
-
-    /// True when the home is near enough to limit a random spot.
-    pub fn nautilus_restricted(&self, horizontal: f64) -> bool {
-        self.nautilus_home().is_some_and(|(h, r)| {
-            let c = Vec3::new(h[0] as f64 + 0.5, h[1] as f64 + 0.5, h[2] as f64 + 0.5);
-            let d = f64::from(r) + horizontal + 1.0;
-            c.distance_sqr(self.pos) < d * d
-        })
-    }
-
     // Radius of the home a tamed nautilus keeps.
     fn nautilus_restriction_radius(&self) -> i32 {
         if !self.nautilus_baby() && !self.nautilus_saddled() {
@@ -249,26 +215,9 @@ impl<P> Entity<P> {
         let radius = self.nautilus_restriction_radius();
         let here = crate::gameevent::containing(self.pos.to_array());
         let near = |h: [i32; 3]| dist_sqr(h, here) < i64::from(radius + 8).pow(2);
-        let keep = self
-            .nautilus_home()
-            .is_some_and(|(h, r)| near(h) && r == radius);
+        let keep = self.mob_home().is_some_and(|(h, r)| near(h) && r == radius);
         if !keep {
-            self.set_nautilus_home(Some((here, radius)));
-        }
-    }
-
-    /// A leashed nautilus stays near the holder.
-    pub(crate) fn nautilus_leashed_to(&mut self, holder: Vec3) {
-        if self.is_nautilus() {
-            let at = crate::gameevent::containing(holder.to_array());
-            self.set_nautilus_home(Some((at, LEASH_HOME)));
-        }
-    }
-
-    /// A nautilus let off the lead has no home until it settles again.
-    pub(crate) fn nautilus_unleashed(&mut self) {
-        if self.is_nautilus() {
-            self.set_nautilus_home(None);
+            self.set_mob_home(Some((here, radius)));
         }
     }
 

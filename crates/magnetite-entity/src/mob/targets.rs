@@ -683,7 +683,9 @@ pub(crate) fn can_use<P>(g: &mut TargetGoal, e: &mut Entity<P>, level: &impl Lev
                 return false;
             }
             let kind = level.kind_of(id).map(kind_name);
-            !kind.is_some_and(|k| forgives(e.m().x.name, k)) && may_fight(e, level, id)
+            !kind.is_some_and(|k| forgives(e.m().x.name, k))
+                && may_fight(e, level, id)
+                && e.home_holds(level, id)
         }
         TargetGoal::Nearest(h) => h.can_use(e, level),
         TargetGoal::ForOwner {
@@ -711,6 +713,7 @@ pub(crate) fn can_use<P>(g: &mut TargetGoal, e: &mut Entity<P>, level: &impl Lev
             }
             at != *timestamp
                 && may_fight(e, level, id)
+                && e.home_holds(level, id)
                 && living(level, id).is_some_and(|t| sees(e, level, &t))
                 && (trusted || *side == Side::Trader || e.wants_to_attack(level, id, lead))
         }

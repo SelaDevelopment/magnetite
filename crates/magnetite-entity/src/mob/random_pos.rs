@@ -76,25 +76,26 @@ fn settle<P>(
     }
 }
 
-/// The best of ten random positions.
+/// The best of ten random positions up to a distance to the sides.
 pub(crate) fn pick<P>(
     e: &mut Entity<P>,
     level: &impl Level,
     ground: Ground,
+    reach: f64,
     mut direction: impl FnMut(&mut Rng) -> Option<[i32; 3]>,
     mut weight: impl FnMut([i32; 3]) -> f64,
 ) -> Option<Vec3> {
     let mut best: Option<[i32; 3]> = None;
     let mut best_weight = f64::NEG_INFINITY;
+    let limited = e.home_limits(reach);
     for _ in 0..10 {
         let Some(d) = direction(&mut e.rng) else {
             continue;
         };
-        let at = containing([
-            f64::from(d[0]) + e.pos.x,
-            f64::from(d[1]) + e.pos.y,
-            f64::from(d[2]) + e.pos.z,
-        ]);
+        let at = e.step_to(reach, d);
+        if limited && !e.within_home(at) {
+            continue;
+        }
         let Some(p) = settle(e, level, at, ground) else {
             continue;
         };
@@ -156,6 +157,7 @@ pub(crate) fn land_away<P>(
         e,
         level,
         Ground::Land,
+        range.1,
         |r| direction_within(r, range, v, away, HALF_PI),
         |p| monster_value(level, p),
     )

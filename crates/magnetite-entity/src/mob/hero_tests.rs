@@ -627,7 +627,7 @@ fn a_trader_stays_while_trading_and_keeps_its_home() {
     let town = Town::new();
     let mut t = mob("minecraft:wandering_trader", 23);
     t.set_trader_plan(2, None);
-    t.set_trader_home(Some(([4, 0, 4], 16)));
+    t.set_mob_home(Some(([4, 0, 4], 16)));
     t.set_trading_player(Some(PLAYER));
     town.screen.set(Some((PLAYER, t.id)));
     town.put_player(PLAYER, Vec3::new(1.5, 0.0, 0.5));
@@ -636,12 +636,7 @@ fn a_trader_stays_while_trading_and_keeps_its_home() {
     assert!(!t.removed, "no leaving mid trade");
     let tag = crate::nbt::entity_to_nbt(&t).unwrap();
     let back = crate::nbt::entity_from_tag(&tag, 2).unwrap();
-    let home = back
-        .mob()
-        .and_then(|m| m.x.trading.as_deref())
-        .unwrap()
-        .home;
-    assert_eq!(home, Some(([4, 0, 4], 16)));
+    assert_eq!(back.mob_home(), Some(([4, 0, 4], 16)));
     town.screen.set(None);
     tick_trader(&mut t, &town, 3, &mut fx);
     assert!(t.removed, "leaves once the trade ends");

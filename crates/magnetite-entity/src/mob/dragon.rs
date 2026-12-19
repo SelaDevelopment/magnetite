@@ -663,11 +663,8 @@ impl<P> Entity<P> {
         d.death = int("DragonDeathTime").unwrap_or(0);
         let dying = d.death > 0 || int("DragonPhase") == Some(Phase::Dying as i32);
         d.worth = int("Bukkit.expToDrop").filter(|_| dying);
-        d.sitting_damage = match tag.get("sitting_damage_received") {
-            Some(magnetite_nbt::Tag::Float(v)) => *v,
-            Some(t) => t.as_i64().map_or(0.0, |v| v as f32),
-            None => 0.0,
-        };
+        let hurt = tag.get("sitting_damage_received");
+        d.sitting_damage = hurt.and_then(|t| t.as_f64()).unwrap_or(0.0) as f32;
         if let Some(id) = int("DragonPhase") {
             self.enter_phase(Phase::of(id).unwrap_or(Phase::Hold));
         }

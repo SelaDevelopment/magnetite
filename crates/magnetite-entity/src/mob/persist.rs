@@ -52,11 +52,6 @@ impl<P> Entity<P> {
             if let Some(w) = t.wander_target {
                 tag.insert("wander_target".into(), Tag::IntArray(w.to_vec()));
             }
-            // The home restriction.
-            if let Some((h, r)) = t.home {
-                tag.insert("home_radius".into(), Tag::Int(r));
-                tag.insert("home_pos".into(), Tag::IntArray(h.to_vec()));
-            }
         }
         if let Some(z) = &m.x.zombie_villager {
             tag.insert("VillagerDataFinalized".into(), Tag::from(z.finalized));
@@ -73,11 +68,7 @@ impl<P> Entity<P> {
             }
             tag.insert("Xp".into(), Tag::Int(z.xp));
         }
-        // The home of a nautilus.
-        if let Some((h, r)) = self.nautilus_home() {
-            tag.insert("home_radius".into(), Tag::Int(r));
-            tag.insert("home_pos".into(), Tag::IntArray(h.to_vec()));
-        }
+        self.save_home(tag);
         if m.x.name == "allay" {
             self.save_allay(tag);
         }
@@ -103,6 +94,7 @@ impl<P> Entity<P> {
             Some(m) => m.x.name,
             None => return,
         };
+        self.load_home(tag);
         self.load_conversion(tag);
         self.load_grief(tag);
         self.load_anger(tag);
@@ -133,20 +125,6 @@ impl<P> Entity<P> {
                 _ => None,
             };
             self.set_trader_plan(delay, target);
-            let radius = tag.get("home_radius").and_then(Tag::as_i64).unwrap_or(-1) as i32;
-            let home = match tag.get("home_pos") {
-                Some(Tag::IntArray(a)) if a.len() == 3 && radius >= 0 => Some([a[0], a[1], a[2]]),
-                _ => None,
-            };
-            self.set_trader_home(home.map(|h| (h, radius)));
-        }
-        if matches!(name, "nautilus" | "zombie_nautilus") {
-            let radius = tag.get("home_radius").and_then(Tag::as_i64).unwrap_or(-1) as i32;
-            let home = match tag.get("home_pos") {
-                Some(Tag::IntArray(a)) if a.len() == 3 && radius >= 0 => Some([a[0], a[1], a[2]]),
-                _ => None,
-            };
-            self.set_nautilus_home(home.map(|h| (h, radius)));
         }
         if name == "allay" {
             self.load_allay(tag);

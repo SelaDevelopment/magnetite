@@ -435,7 +435,7 @@ impl MoveTo {
                     let mut z = if x < r && x > -r { r } else { 0 };
                     while z <= r {
                         let p = [m[0] + x, m[1] + y - 1, m[2] + z];
-                        if valid(p) {
+                        if e.within_home(p) && valid(p) {
                             self.target = p;
                             return true;
                         }

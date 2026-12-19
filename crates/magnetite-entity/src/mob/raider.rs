@@ -172,6 +172,7 @@ fn spot_toward<P>(
         e,
         level,
         Ground::Solid,
+        range.1,
         |r| random_pos::direction_within(r, range, v, dir, spread),
         |p| {
             if calm {

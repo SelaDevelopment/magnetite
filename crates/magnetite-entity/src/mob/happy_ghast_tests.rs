@@ -222,10 +222,10 @@ fn home_radius_depends_on_age_and_harness() {
     let w = World::new();
     let mut g = ghast(Vec3::new(0.5, 40.0, 0.5));
     run(&mut g, &w, 1);
-    assert_eq!(g.ghast_state().unwrap().home.map(|h| h.1), Some(64));
+    assert_eq!(g.mob_home().map(|h| h.1), Some(64));
     g.set_equipment(BODY, item("white_harness"));
     run(&mut g, &w, 1);
-    assert_eq!(g.ghast_state().unwrap().home.map(|h| h.1), Some(32));
+    assert_eq!(g.mob_home().map(|h| h.1), Some(32));
 }
 
 #[test]

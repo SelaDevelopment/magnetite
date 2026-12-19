@@ -364,6 +364,7 @@ fn spot_toward<P>(
         e,
         level,
         Ground::Solid,
+        f64::from(h),
         |r| direction_within(r, (0.0, f64::from(h)), v, dir, angle),
         |_| 0.0,
     )

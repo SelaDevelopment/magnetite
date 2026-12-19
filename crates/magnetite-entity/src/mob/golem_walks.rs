@@ -84,6 +84,7 @@ fn land_toward<P>(e: &mut Entity<P>, level: &impl Level, to: Vec3) -> Option<Vec
         e,
         level,
         Ground::Land,
+        10.0,
         |r| random_pos::direction_within(r, (0.0, 10.0), 7, dir, HALF_PI),
         |_| 0.0,
     )

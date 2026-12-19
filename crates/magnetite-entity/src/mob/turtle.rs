@@ -5,7 +5,7 @@ use super::nav;
 use super::random_pos::{self, bottom_center};
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, center, containing};
-use crate::math::{Vec3, mth};
+use crate::math::Vec3;
 use crate::mob_hooks::{TurtleAct, turtle};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::turtle::{HAS_EGG, LAYING_EGG};
@@ -152,7 +152,7 @@ fn find_block<P>(e: &Entity<P>, g: &TurtleGoal, level: &impl Level) -> Option<[i
                 let mut z = if x < r && x > -r { r } else { 0 };
                 while z <= r {
                     let p = [m[0] + x, m[1] + y - 1, m[2] + z];
-                    if valid_target(g, level, p) {
+                    if e.within_home(p) && valid_target(g, level, p) {
                         return Some(p);
                     }
                     z = if z > 0 { -z } else { 1 - z };
@@ -189,18 +189,15 @@ fn pos_towards<P>(
     let dir = to - e.pos;
     let going_home = e.home_state().is_some_and(|h| h.going_home);
     let mut best: Option<([i32; 3], f64)> = None;
+    let limited = e.home_limits(f64::from(h));
     for _ in 0..10 {
         let within = (0.0, f64::from(h));
         let Some(d) = random_pos::direction_within(&mut e.rng, within, v, dir, max_rad) else {
             continue;
         };
-        let p = [
-            mth::floor(d[0] as f64 + e.pos.x),
-            mth::floor(d[1] as f64 + e.pos.y),
-            mth::floor(d[2] as f64 + e.pos.z),
-        ];
+        let p = e.step_to(f64::from(h), d);
         let (min_y, max_y) = magnetite_data::dims::y_range(e.dim);
-        if p[1] < min_y || p[1] > max_y {
+        if p[1] < min_y || p[1] > max_y || limited && !e.within_home(p) {
             continue;
         }
         if !nav::stable(e, level, p) || nav::has_malus(e, level, p) {

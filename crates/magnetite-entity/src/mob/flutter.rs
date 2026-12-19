@@ -88,7 +88,7 @@ fn best_of_ten<P>(
     best.1.map(bottom_center)
 }
 
-// A random block in a direction within the height of the world.
+// A random block in a direction inside the world and the home.
 fn ahead<P>(
     e: &mut Entity<P>,
     way: Vec3,
@@ -96,10 +96,10 @@ fn ahead<P>(
     turn: f64,
 ) -> Option<[i32; 3]> {
     let d = direction_within(&mut e.rng, (0.0, f64::from(h)), v, way, turn)?;
-    let off = Vec3::new(f64::from(d[0]), f64::from(d[1] + rise), f64::from(d[2]));
-    let p = containing((e.pos + off).to_array());
+    let p = e.step_to(f64::from(h), [d[0], d[1] + rise, d[2]]);
     let (low, high) = y_range(e.dim);
-    (low..=high).contains(&p[1]).then_some(p)
+    let outside = e.home_limits(f64::from(h)) && !e.within_home(p);
+    (!outside && (low..=high).contains(&p[1])).then_some(p)
 }
 
 // A place a little above the ground ahead.

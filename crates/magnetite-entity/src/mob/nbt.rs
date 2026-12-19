@@ -23,11 +23,7 @@ fn flag(tag: &Compound, key: &str) -> Option<bool> {
 }
 
 fn float(tag: &Compound, key: &str) -> Option<f32> {
-    match tag.get(key)? {
-        Tag::Float(f) => Some(*f),
-        Tag::Double(d) => Some(*d as f32),
-        other => other.as_i64().map(|v| v as f32),
-    }
+    tag.get(key)?.as_f64().map(|v| v as f32)
 }
 
 fn short(name: &str) -> &str {

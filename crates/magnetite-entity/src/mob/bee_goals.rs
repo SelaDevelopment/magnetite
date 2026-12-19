@@ -164,6 +164,9 @@ impl BeeGoal {
             }
             Self::GoHome(_) => may_go_home(e, level),
             Self::GoToFlower { .. } => {
+                if e.mob_home().is_some() {
+                    return false;
+                }
                 let st = e.bee_state();
                 let known = st.flower.filter(|_| st.dry() > HUNGRY);
                 known.is_some_and(|f| !closer(e, f, 2))
@@ -395,7 +398,7 @@ fn may_go_home<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
     let Some(h) = e.bee_state().hive else {
         return false;
     };
-    hive_valid(e, level) && !closer(e, h, 2) && wants_home(e, level)
+    e.mob_home().is_none() && hive_valid(e, level) && !closer(e, h, 2) && wants_home(e, level)
 }
 
 fn go_home<P>(t: &mut Trip, e: &mut Entity<P>, level: &impl Level) {

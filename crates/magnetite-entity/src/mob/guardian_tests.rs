@@ -157,12 +157,12 @@ fn an_elder_returns_to_its_home() {
     let mut e = swimmer("minecraft:elder_guardian");
     let mut fx = Vec::new();
     step(&mut e, &w, &mut fx);
-    assert_eq!(e.lair_home(), Some(([0, 40, 0], 16)));
+    assert_eq!(e.mob_home(), Some(([0, 40, 0], 16)));
     let mut tag = Compound::default();
-    e.save_lair(&mut tag);
+    e.save_home(&mut tag);
     let mut other = swimmer("minecraft:elder_guardian");
-    other.load_lair(&tag);
-    assert_eq!(other.lair_home(), e.lair_home());
+    other.load_home(&tag);
+    assert_eq!(other.mob_home(), e.mob_home());
     e.pos = Vec3::new(40.5, 40.0, 0.5);
     let mut moved = false;
     for _ in 0..600 {

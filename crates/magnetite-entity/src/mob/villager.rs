@@ -47,8 +47,6 @@ pub struct Trading {
     pub last_traded: Option<i32>,
     /// Counts the offer changes a trading player is told about.
     pub changes: u32,
-    /// Block and radius a wandering trader stays near.
-    pub home: Option<([i32; 3], i32)>,
     /// Ticks left of the drink a wandering trader holds.
     pub using: i32,
     /// Set when a plugin keeps a trader from its potion and its milk.
@@ -397,13 +395,6 @@ impl<P> Entity<P> {
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
             t.despawn_delay = despawn_delay;
             t.wander_target = wander_target;
-        }
-    }
-
-    /// Keeps a wandering trader near a block.
-    pub fn set_trader_home(&mut self, home: Option<([i32; 3], i32)>) {
-        if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
-            t.home = home;
         }
     }
 
