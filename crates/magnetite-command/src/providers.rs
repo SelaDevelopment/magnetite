@@ -1,10 +1,17 @@
+use crate::args::GameMode;
+use crate::argument::{
+    BlockNext, BlockText, HEIGHTMAPS, MIRRORS, OPERATIONS, SWINGS, TEAM_COLORS, TURNS,
+};
 use crate::complete::{
-    Builder, GAME_MODES, HEIGHTMAPS, OPERATIONS, SELECTOR_OPTIONS, SelState, TEAM_COLORS,
-    display_slots, selector_state, slot_names, suggest, suggest_resource,
+    Builder, display_slots, filter_resources, full_id_of, slot_names, suggest, suggest_resource,
     suggest_resource_prefixed, tr_tip,
 };
-use crate::selector::{Selector, Source, Target};
+use crate::item_cmd::ItemNext;
+use crate::item_pred::{Offer, Offers, SUB};
+use crate::reader::Reader;
+use crate::selector::{Given, OPTIONS, SORTS, SelState, Selector, Source, Target, Trace};
 use crate::server::Server;
+use magnetite_data::blocks::BlockInfo;
 use magnetite_data::files;
 use magnetite_protocol::types::command::{
     ArgumentParser, ContextKind, CoordKind, CustomSuggestion, PlainParser,
@@ -30,6 +37,34 @@ pub fn registry(server: &dyn Server, key: &str) -> (Vec<String>, Vec<String>) {
         tags.extend(m.keys().cloned());
     }
     (ids.into_iter().collect(), tags.into_iter().collect())
+}
+
+/// Whether a registry has an element or a tag as far as that can be told.
+pub fn known(server: Option<&dyn Server>, key: &str, id: &str, tag: bool) -> bool {
+    let path = key.strip_prefix("minecraft:").unwrap_or(key);
+    let name = id.strip_prefix("minecraft:").unwrap_or(id);
+    if !tag && let Some(names) = static_names(path) {
+        return names.contains(&id) || names.contains(&name);
+    }
+    let Some(server) = server else {
+        return true;
+    };
+    match path {
+        // Plugins add recipes the data files don't know.
+        "recipe" => return true,
+        "advancement" => return crate::advancement::registry().map.contains_key(id),
+        "worldgen/biome" if !tag => return magnetite_data::biomes::id_of(id).is_some(),
+        _ => {}
+    }
+    let lib = &server.cmd().library;
+    if tag {
+        return files::data(&format!("tags/{path}/{name}.json")).is_some()
+            || lib.pack_tags.get(path).is_some_and(|m| m.contains_key(id));
+    }
+    files::data(&format!("{path}/{name}.json")).is_some()
+        || lib.json.get(path).is_some_and(|m| m.contains_key(id))
+        || lib.ids.get(path).is_some_and(|m| m.contains(id))
+        || registry(server, key).0.is_empty()
 }
 
 // Built-in registries some commands name.
@@ -157,12 +192,8 @@ impl Args<'_> {
 // Entities an entity argument picks.
 fn resolve(server: &dyn Server, source: &Source, text: &str, players: bool) -> Option<Vec<Target>> {
     let sel = Selector::parse(text).ok()?;
-    if text.starts_with('@') && source.level < 2 {
-        return None;
-    }
-    let dim = server.current_dimension();
-    let all = crate::dispatch::candidates(server, &sel, players, &dim);
-    let found = sel.resolve_with(source, &all, 1, server);
+    let mut found = sel.find(server, source, &server.current_dimension()).ok()?;
+    found.retain(|t| t.is_player() || !players);
     (!found.is_empty()).then_some(found)
 }
 
@@ -219,7 +250,7 @@ pub fn custom(
     let cmd = args.command();
     if matches!(parser, ArgumentParser::ScoreHolder { .. }) {
         let names = server.known_names(source);
-        let out = fill_selector(&*server, b, source.level >= 2, &names, true);
+        let out = fill_selector(b, source.level >= 2, &names);
         b.add(out);
         return true;
     }
@@ -437,7 +468,7 @@ pub fn templates(server: &dyn Server) -> Vec<String> {
                             .and_then(|r| r.strip_suffix(".nbt"))
                         {
                             let rel = rel.replace('\\', "/");
-                            if crate::complete::valid_identifier(&format!("{ns_name}:{rel}")) {
+                            if crate::reader::valid_identifier(&format!("{ns_name}:{rel}")) {
                                 out.insert(format!("{ns_name}:{rel}"));
                             }
                         }
@@ -466,34 +497,10 @@ fn selector_tips(b: &mut Builder) {
     }
 }
 
-// Option keys that may be given only once.
-const ONCE: &[&str] = &[
-    "distance",
-    "level",
-    "x",
-    "y",
-    "z",
-    "dx",
-    "dy",
-    "dz",
-    "x_rotation",
-    "y_rotation",
-    "limit",
-    "sort",
-    "scores",
-    "advancements",
-];
-
-fn option_keys(b: &mut Builder, used: &[String], is_self: bool) {
+fn option_keys(b: &mut Builder, trace: &Trace) {
     let lower = b.lower();
-    for key in SELECTOR_OPTIONS {
-        if ONCE.contains(key) && used.iter().any(|u| u == key) {
-            continue;
-        }
-        if is_self && matches!(*key, "limit" | "sort") {
-            continue;
-        }
-        if key.starts_with(&lower) {
+    for key in OPTIONS {
+        if trace.usable(key) && key.starts_with(&lower) {
             b.tip(
                 &format!("{key}="),
                 tr_tip(&format!("argument.entity.options.{key}.description")),
@@ -502,18 +509,11 @@ fn option_keys(b: &mut Builder, used: &[String], is_self: bool) {
     }
 }
 
-/// EntitySelectorParser.fillSuggestions over an argument that starts at the builder start.
-pub fn fill_selector<'a>(
-    server: &dyn Server,
-    b: &Builder<'a>,
-    allow: bool,
-    names: &[String],
-    _holders: bool,
-) -> Builder<'a> {
-    let (cursor, state, used) = selector_state(b.input, b.start, allow);
-    let is_self = b.input[b.start..].starts_with("@s");
+/// Suggestions for a name or selector that starts at the builder start.
+pub fn fill_selector<'a>(b: &Builder<'a>, allow: bool, names: &[String]) -> Builder<'a> {
+    let (cursor, trace) = crate::selector::trace(b.input, b.start, allow);
     let mut out = b.offset(cursor);
-    match state {
+    match trace.state {
         SelState::NameOrSelector => {
             suggest(names, &mut out);
             if allow {
@@ -531,49 +531,55 @@ pub fn fill_selector<'a>(
             out.add(sub);
         }
         SelState::OpenOptions => out.suggest("["),
-        SelState::KeyOrClose => {
-            out.suggest("]");
-            option_keys(&mut out, &used, is_self);
-        }
-        SelState::Key => option_keys(&mut out, &used, is_self),
+        SelState::Key => option_keys(&mut out, &trace),
         SelState::NextOrClose => {
             out.suggest(",");
             out.suggest("]");
         }
-        SelState::Value(key) => match key.as_str() {
-            "sort" => suggest(["nearest", "furthest", "random", "arbitrary"], &mut out),
-            "gamemode" => {
-                let mut prefix = out.lower();
-                let (mut normal, mut inverted) = (true, true);
-                if let Some(rest) = prefix.strip_prefix('!') {
-                    normal = false;
-                    prefix = rest.to_owned();
-                } else if !prefix.is_empty() {
-                    inverted = false;
-                }
-                for m in GAME_MODES {
-                    if m.starts_with(&prefix) {
-                        if inverted {
-                            out.suggest(&format!("!{m}"));
-                        }
-                        if normal {
-                            out.suggest(m);
-                        }
-                    }
-                }
-            }
-            "type" => {
-                let (ids, tags) = registry(server, "minecraft:entity_type");
-                suggest_resource_prefixed(&ids, &mut out, "!");
-                suggest_resource(&ids, &mut out);
-                suggest_resource_prefixed(&tags, &mut out, "#");
-                suggest_resource_prefixed(&tags, &mut out, "!#");
-            }
-            _ => {}
-        },
-        SelState::Nothing => {}
+        SelState::Value("sort") => suggest(SORTS.map(|(name, _)| name), &mut out),
+        SelState::Value("gamemode") => suggest_modes(&mut out, trace.modes),
+        SelState::Value("type") => suggest_kinds(&mut out, &trace),
+        SelState::Value(_) | SelState::Nothing => {}
     }
     out
+}
+
+fn suggest_modes(b: &mut Builder, given: Given) {
+    let typed = b.lower();
+    let (prefix, turned) = match typed.strip_prefix('!') {
+        Some(rest) => (rest, true),
+        None => (typed.as_str(), false),
+    };
+    let normal = !turned && given.fits(false);
+    let inverted = (turned || prefix.is_empty()) && given.fits(true);
+    for mode in GameMode::ALL.map(GameMode::name) {
+        if !mode.starts_with(prefix) {
+            continue;
+        }
+        if inverted {
+            b.suggest(&format!("!{mode}"));
+        }
+        if normal {
+            b.suggest(mode);
+        }
+    }
+}
+
+fn suggest_kinds(b: &mut Builder, trace: &Trace) {
+    let names = magnetite_data::registries::ENTITY_TYPE.names;
+    if trace.kinds.fits(true) {
+        suggest_resource_prefixed(names, b, "!");
+    }
+    if trace.kinds.fits(false) {
+        suggest_resource(names, b);
+    }
+    if trace.kinds.fits(true) {
+        let mut tags = file_ids("tags/entity_type", ".json");
+        tags.retain(|t| !trace.tags.contains(t));
+        let tags: Vec<String> = tags.into_iter().collect();
+        suggest_resource_prefixed(&tags, b, "#");
+        suggest_resource_prefixed(&tags, b, "!#");
+    }
 }
 
 /// Suggestions of a vanilla argument type.
@@ -582,7 +588,7 @@ pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser
     match parser {
         ArgumentParser::Entity { .. } | ArgumentParser::ScoreHolder { .. } => {
             let names = server.known_names(source);
-            let out = fill_selector(&*server, b, allow, &names, false);
+            let out = fill_selector(b, allow, &names);
             b.add(out);
         }
         ArgumentParser::Time { .. } => {
@@ -603,14 +609,7 @@ pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser
         }
         ArgumentParser::Coords { kind, .. } => coordinates(b, *kind == CoordKind::Vec3, false),
         ArgumentParser::Contextual { kind, .. } => {
-            let reg = match kind {
-                ContextKind::LootTable => "minecraft:loot_table",
-                ContextKind::LootPredicate => "minecraft:predicate",
-                ContextKind::LootModifier => "minecraft:item_modifier",
-                ContextKind::ContextFloatProvider => "minecraft:context_float_provider",
-                ContextKind::ContextIntProvider => "minecraft:context_int_provider",
-                ContextKind::SlotSource => "minecraft:slot_source",
-            };
+            let reg = crate::argument::context_registry(*kind);
             // Slot sources offer the slot range names first.
             if *kind == ContextKind::SlotSource {
                 let mut sub = b.offset(b.start);
@@ -628,7 +627,8 @@ fn coordinates(b: &mut Builder, three: bool, int: bool) {
     let rem = b.remaining().to_owned();
     let local = rem.starts_with('^');
     let c = if local { "^" } else { "~" };
-    let valid = |s: &str| crate::complete::coords_valid(s, if three { 3 } else { 2 }, int);
+    let axes = if three { 3 } else { 2 };
+    let valid = |s: &str| crate::argument::coords(&mut Reader::new(s, 0), axes, int).is_ok();
     let mut out = Vec::new();
     let mut fields: Vec<&str> = rem.split(' ').collect();
     // Java split drops trailing empty parts.
@@ -669,6 +669,124 @@ fn coordinates(b: &mut Builder, three: bool, int: bool) {
     suggest(out, b);
 }
 
+// Signs that may stand at an empty place.
+fn signs(b: &mut Builder, signs: &[(&str, bool)]) {
+    if b.remaining().is_empty() {
+        let fitting = signs.iter().filter(|(_, fits)| *fits);
+        fitting.for_each(|(sign, _)| b.suggest(sign));
+    }
+}
+
+// What may follow in a block argument.
+fn suggest_block(server: &dyn Server, tags: bool, b: &mut Builder) {
+    let mut r = Reader::new(b.input, b.start);
+    let mut t = BlockText::default();
+    let _ = crate::argument::read_block(&mut r, tags, &mut t);
+    let mut sub = b.offset(r.pos);
+    let blocks = match t.next {
+        BlockNext::Name | BlockNext::Tag | BlockNext::Nothing => Vec::new(),
+        _ => t.blocks(),
+    };
+    let data = |b: &&BlockInfo| magnetite_data::block_data::block_entity(b.default_state).is_some();
+    let data = blocks.iter().any(data);
+    let given = |key: &str| t.properties.iter().any(|(k, _)| k == key);
+    let all = || blocks.iter().flat_map(|b| b.properties);
+    match t.next {
+        BlockNext::Name => suggest_registry(server, "minecraft:block", tags, true, &mut sub),
+        BlockNext::Tag => suggest_registry(server, "minecraft:block", true, false, &mut sub),
+        BlockNext::Open => {
+            let props = all().next().is_some();
+            signs(&mut sub, &[("[", props), ("{", data)]);
+        }
+        BlockNext::Key | BlockNext::KeyOrEnd => {
+            signs(&mut sub, &[("]", t.next == BlockNext::KeyOrEnd)]);
+            let typed = sub.lower();
+            for (key, _) in all().filter(|(k, _)| k.starts_with(&typed) && !given(k)) {
+                sub.suggest(&format!("{key}="));
+            }
+        }
+        BlockNext::Equals => signs(&mut sub, &[("=", true)]),
+        BlockNext::Value => {
+            for (_, values) in all().filter(|(k, _)| *k == t.key) {
+                values.iter().for_each(|v| sub.suggest(v));
+            }
+            if t.tag {
+                if all().any(|(k, _)| !given(k)) {
+                    sub.suggest(",");
+                }
+                sub.suggest("]");
+            }
+        }
+        BlockNext::NextOrEnd => {
+            signs(
+                &mut sub,
+                &[("]", true), (",", all().any(|(k, _)| !given(k)))],
+            );
+        }
+        BlockNext::Data => signs(&mut sub, &[("{", data)]),
+        BlockNext::Nothing => {}
+    }
+    b.add(sub);
+}
+
+// Suggests item components with a text behind them.
+fn suggest_components(b: &mut Builder, behind: &str) {
+    let all = &magnetite_data::registries::DATA_COMPONENT_TYPE.names;
+    let mut found = Vec::new();
+    filter_resources(all.iter().copied(), &b.lower(), |id| {
+        let id = full_id_of(id);
+        if crate::item_cmd::is_component(&id) {
+            found.push(format!("{id}{behind}"));
+        }
+    });
+    found.iter().for_each(|f| b.suggest(f));
+}
+
+// What may follow in an item argument.
+fn suggest_item(server: &dyn Server, b: &mut Builder) {
+    let mut r = Reader::new(b.input, b.start);
+    let mut next = ItemNext::default();
+    let _ = crate::item_cmd::read_item_steps(&mut r, &mut next);
+    let mut sub = b.offset(r.pos);
+    match next {
+        ItemNext::Item => suggest_registry(server, "minecraft:item", false, true, &mut sub),
+        ItemNext::Open => signs(&mut sub, &[("[", true)]),
+        ItemNext::Entry => {
+            sub.suggest("!");
+            suggest_components(&mut sub, "=");
+        }
+        ItemNext::Removed => suggest_components(&mut sub, ""),
+        ItemNext::Equals => signs(&mut sub, &[("=", true)]),
+        ItemNext::NextOrEnd => signs(&mut sub, &[(",", true), ("]", true)]),
+        ItemNext::Nothing => {}
+    }
+    b.add(sub);
+}
+
+// What may follow in an item predicate.
+fn suggest_item_test(server: &dyn Server, b: &mut Builder) {
+    let mut r = Reader::new(b.input, b.start);
+    let mut offers = Offers::default();
+    let _ = crate::item_pred::read_steps(&mut r, &mut offers);
+    let mut sub = b.offset(offers.at.max(b.start));
+    for offer in offers.list {
+        match offer {
+            Offer::Items => suggest_registry(server, "minecraft:item", false, true, &mut sub),
+            Offer::Tags => suggest_resource(&registry(server, "minecraft:item").1, &mut sub),
+            Offer::Sign(sign) => suggest([sign], &mut sub),
+            Offer::Tests => {
+                suggest_resource(&["minecraft:count"], &mut sub);
+                suggest_resource(&SUB, &mut sub);
+            }
+            Offer::Components => {
+                suggest_resource(&["minecraft:count"], &mut sub);
+                suggest_components(&mut sub, "");
+            }
+        }
+    }
+    b.add(sub);
+}
+
 fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Builder) {
     match p {
         PlainParser::Bool => {
@@ -681,7 +799,7 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
         }
         PlainParser::GameProfile => {
             let names = server.known_names(source);
-            let out = fill_selector(&*server, b, source.level >= 2, &names, false);
+            let out = fill_selector(b, source.level >= 2, &names);
             b.add(out);
         }
         PlainParser::BlockPos => coordinates(b, true, true),
@@ -701,30 +819,20 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
         PlainParser::TeamColor => suggest(TEAM_COLORS, b),
         PlainParser::HexColor => suggest(["F00", "FF0000"], b),
         PlainParser::EntityAnchor => suggest(["feet", "eyes"], b),
-        PlainParser::Gamemode => suggest(GAME_MODES, b),
-        PlainParser::TemplateMirror => suggest(["none", "left_right", "front_back"], b),
-        PlainParser::TemplateRotation => {
-            suggest(["none", "clockwise_90", "180", "counterclockwise_90"], b)
-        }
+        PlainParser::Gamemode => suggest(GameMode::ALL.map(GameMode::name), b),
+        PlainParser::TemplateMirror => suggest(MIRRORS, b),
+        PlainParser::TemplateRotation => suggest(TURNS, b),
         PlainParser::Heightmap => suggest(HEIGHTMAPS, b),
-        PlainParser::SwingAnimation => suggest(["none", "whack", "stab"], b),
+        PlainParser::SwingAnimation => suggest(SWINGS, b),
         PlainParser::ItemSlot => suggest(slot_names(true), b),
         PlainParser::ItemSlots => suggest(slot_names(false), b),
         PlainParser::Particle => {
             suggest_registry(&*server, "minecraft:particle_type", false, true, b)
         }
-        PlainParser::BlockState | PlainParser::BlockPredicate
-            if !b.remaining().contains(['[', '{']) =>
-        {
-            let tags = p == PlainParser::BlockPredicate;
-            suggest_registry(&*server, "minecraft:block", tags, true, b);
-        }
-        PlainParser::ItemStack | PlainParser::ItemPredicate
-            if !b.remaining().contains(['[', '{']) =>
-        {
-            let tags = p == PlainParser::ItemPredicate;
-            suggest_registry(&*server, "minecraft:item", tags, true, b);
-        }
+        PlainParser::BlockState => suggest_block(&*server, false, b),
+        PlainParser::BlockPredicate => suggest_block(&*server, true, b),
+        PlainParser::ItemStack => suggest_item(&*server, b),
+        PlainParser::ItemPredicate => suggest_item_test(&*server, b),
         PlainParser::Dialog => suggest_registry(&*server, "minecraft:dialog", false, true, b),
         PlainParser::Feature => {
             suggest_registry(&*server, "minecraft:worldgen/feature", false, true, b)
