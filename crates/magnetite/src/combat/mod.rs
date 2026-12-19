@@ -165,6 +165,13 @@ pub(crate) fn aimed_block(
     })
 }
 
+/// True when an entity stands between the eye of a player and a point.
+pub(crate) fn entity_before(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
+    in_lease(ctx.lease, ctx.shared, |a| {
+        aim::entity_before(a, ctx.player, to)
+    })
+}
+
 /// The stab action of a spear.
 pub(crate) fn stab_action(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     let (player, effects) = (&mut *ctx.player, &mut ctx.out.effects);

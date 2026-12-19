@@ -457,3 +457,48 @@ fn another_slot_stops_the_item_in_use() {
     s.tick();
     assert!(!using(&mut s, id));
 }
+
+#[test]
+fn a_mob_in_the_way_stops_a_brush() {
+    let (mut s, id) = world("brush", "brush");
+    let at = s.game.entities.get(id).expect("player").pos;
+    let click = |s: &mut TestServer| {
+        s.game.entities.get_mut(id).expect("player").pitch = 90.0;
+        let packet = play::UseItemOn {
+            hand: 0,
+            pos: BlockPos {
+                x: at.x.floor() as i32,
+                y: at.y.floor() as i32 - 1,
+                z: at.z.floor() as i32,
+            },
+            face: 1,
+            click_x: 0.5,
+            click_y: 1.0,
+            click_z: 0.5,
+            inside: false,
+            world_border: false,
+            sequence: 1,
+        };
+        let bytes = packet.to_bytes();
+        let mut r = bytes.as_slice();
+        let packet = magnetite_protocol::read_varint(&mut r).expect("packet id");
+        let inbound = &s.game.views[&id].link.inbound;
+        inbound.push(Inbound::Other(packet, r.to_vec()));
+        s.tick();
+    };
+    click(&mut s);
+    assert!(using(&mut s, id));
+    s.tick();
+    assert!(using(&mut s, id));
+    let pig = s
+        .game
+        .summon("minecraft:pig", at.to_array())
+        .expect("a pig");
+    s.tick();
+    assert!(!using(&mut s, id), "the pig is in the way");
+    click(&mut s);
+    assert!(!using(&mut s, id));
+    s.game.remove_entity(pig, magnetite_entity::Gone::Quiet);
+    click(&mut s);
+    assert!(using(&mut s, id));
+}
