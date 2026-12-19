@@ -57,6 +57,14 @@ pub fn patched<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValu
         .map(|c| &c.value)
 }
 
+/// True when the use effects of an item keep its uses quiet.
+pub fn uses_quietly(stack: &ItemStack) -> bool {
+    matches!(
+        component(stack, "use_effects"),
+        Some(ComponentValue::UseEffects(u)) if !u.interact_vibrations
+    )
+}
+
 /// Component value of a stack with the defaults of its item.
 pub fn component<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValue> {
     if let Some(value) = patched(stack, name) {

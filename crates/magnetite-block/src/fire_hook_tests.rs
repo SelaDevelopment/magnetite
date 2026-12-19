@@ -145,6 +145,7 @@ fn ctx(item: &str) -> UseContext {
         eye: [0.5, 2.6, 0.5],
         reach: 4.5,
         actions: Vec::new(),
+        clicker: Default::default(),
     }
 }
 

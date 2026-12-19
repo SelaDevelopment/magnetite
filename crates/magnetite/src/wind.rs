@@ -223,6 +223,12 @@ impl Game {
                     magnetite_block::redstone::explosion_hit(lvl, p);
                 }
             });
+            // Bees mind the wind on their hive.
+            for p in cells {
+                if magnetite_data::block_data::is_a(self.bs(p), "BeehiveBlock") {
+                    self.anger_bees(p);
+                }
+            }
         }
         self.send_burst(&b, radius, count);
     }

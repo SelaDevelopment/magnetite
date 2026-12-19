@@ -120,6 +120,14 @@ impl Level for Capture<'_> {
         self.inner.sound(pos, sound, volume, pitch);
     }
 
+    fn sound_by(&mut self, by: Option<i32>, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        self.inner.sound_by(by, pos, sound, volume, pitch);
+    }
+
+    fn level_event_by(&mut self, by: Option<i32>, event: i32, pos: Pos, data: i32) {
+        self.inner.level_event_by(by, event, pos, data);
+    }
+
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack) {
         self.inner.spawn_item(pos, item);
     }

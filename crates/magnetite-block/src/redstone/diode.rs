@@ -348,13 +348,14 @@ impl Behaviour for Diode {
         level: &mut dyn Level,
         s: u32,
         pos: Pos,
-        _ctx: &mut UseContext,
+        ctx: &mut UseContext,
     ) -> UseResult {
         if self.comparator {
             let subtract = state::prop(s, "mode") != Some("subtract");
             let new = state::with(s, "mode", if subtract { "subtract" } else { "compare" });
             let pitch = if subtract { 0.55 } else { 0.5 };
-            level.sound(
+            level.sound_by(
+                Some(ctx.player),
                 [
                     pos[0] as f64 + 0.5,
                     pos[1] as f64 + 0.5,

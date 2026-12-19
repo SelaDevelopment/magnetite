@@ -232,6 +232,7 @@ fn flint_and_steel_makes_the_player_own_the_tnt() {
             eye: [0.0; 3],
             reach: 4.5,
             actions: Vec::new(),
+            clicker: Default::default(),
         };
         let st = magnetite_block::Level::block(lvl, at);
         magnetite_block::behaviour(st).use_item_on(lvl, st, at, &mut ctx);

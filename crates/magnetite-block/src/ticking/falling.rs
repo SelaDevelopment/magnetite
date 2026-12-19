@@ -274,6 +274,7 @@ impl Falling {
             let test = [pos[0] + dx, pos[1] + dy, pos[2] + dz];
             if is_air(level.block(test))
                 && !is_air(level.block(offset(test, Dir::Down)))
+                && level.dim_type().holds_height(test[1])
                 && level.is_loaded(test)
                 && level.in_border(test)
             {

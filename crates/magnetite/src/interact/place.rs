@@ -272,23 +272,11 @@ fn interact(
     let off = player::held(ctx.player, 1);
     let suppress = m.sneaking && (!main.is_empty() || !off.is_empty());
     let mut uctx = UseContext {
-        player: m.id,
-        hand,
-        item: item.clone(),
-        creative: m.creative(),
-        may_build: m.may_build(),
-        sneaking: m.sneaking,
         face,
         hit,
         inside,
-        yaw: m.yaw,
-        pitch: m.pitch,
-        eye: m.eye,
-        reach: m.reach,
-        actions: Vec::new(),
+        ..player::air_use(ctx, m, hand, item.clone())
     };
-    let sounds_from = ctx.out.blocks.sounds.len();
-    let events_from = ctx.out.blocks.level_events.len();
     let mut by = By::Nothing;
     let clicked =
         player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos);
@@ -321,8 +309,6 @@ fn interact(
             vec![("location", crate::advancements::Arg::Loc(place))]
         });
     }
-    player::redirect_sounds(ctx.out, sounds_from, ctx.id);
-    player::redirect_events(ctx.out, events_from, ctx.id);
     let result = if result == UseResult::Pass && !item_denied {
         by = By::Item;
         entity_item(ctx, m, &mut uctx, pos)
@@ -634,7 +620,8 @@ fn place_block_item(
         }
     }
     let sound = block_data::sound(placed);
-    level.sound(
+    level.sound_by(
+        Some(m.id),
         player::center(at),
         sound.place,
         (sound.volume + 1.0) / 2.0,
@@ -905,23 +892,7 @@ pub(super) fn place_on_water(
     hand: u8,
     item: ItemStack,
 ) -> UseResult {
-    let mut uctx = UseContext {
-        player: m.id,
-        hand,
-        item: item.clone(),
-        creative: m.creative(),
-        may_build: m.may_build(),
-        sneaking: m.sneaking,
-        face: Dir::Up,
-        hit: m.eye,
-        inside: false,
-        yaw: m.yaw,
-        pitch: m.pitch,
-        eye: m.eye,
-        reach: m.reach,
-        actions: Vec::new(),
-    };
-    let sounds_from = ctx.out.blocks.sounds.len();
+    let mut uctx = player::air_use(ctx, m, hand, item.clone());
     let allowed = |ctx: &PlayerCtx<'_, '_, '_>, pos: Pos| player::may_interact(ctx, pos);
     let aim = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
@@ -939,7 +910,6 @@ pub(super) fn place_on_water(
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         place_block_item(&mut level, ctx.shared, m, &mut uctx, place_at)
     };
-    player::redirect_sounds(ctx.out, sounds_from, ctx.id);
     if uctx.item != item {
         set_hand(ctx.player, hand, uctx.item);
     }
@@ -1186,22 +1156,7 @@ pub(super) fn spawn_egg_on_water(
     hand: u8,
     item: ItemStack,
 ) -> UseResult {
-    let mut uctx = UseContext {
-        player: m.id,
-        hand,
-        item: item.clone(),
-        creative: m.creative(),
-        may_build: m.may_build(),
-        sneaking: m.sneaking,
-        face: Dir::Up,
-        hit: m.eye,
-        inside: false,
-        yaw: m.yaw,
-        pitch: m.pitch,
-        eye: m.eye,
-        reach: m.reach,
-        actions: Vec::new(),
-    };
+    let mut uctx = player::air_use(ctx, m, hand, item.clone());
     let (aim, liquid) = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         let aim = items::bucket::raycast(&level, &uctx, true);

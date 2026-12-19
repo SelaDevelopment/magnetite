@@ -430,7 +430,7 @@ impl Game {
     }
 
     // Bees around a robbed hive go for players around it.
-    fn anger_bees(&mut self, pos: [i32; 3]) {
+    pub(crate) fn anger_bees(&mut self, pos: [i32; 3]) {
         let low = Vec3::from_array(pos.map(f64::from));
         let area = Aabb::new(low, low + Vec3::new(1.0, 1.0, 1.0)).inflate(8.0, 6.0, 8.0);
         let bee = magnetite_data::entities::by_name("bee").map(|k| k.id);

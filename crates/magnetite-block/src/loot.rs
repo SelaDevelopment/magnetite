@@ -141,6 +141,31 @@ pub fn roll_path_with(
     split_stacks(out)
 }
 
+/// Layers one item adds to a composter. None for items that do not rot.
+pub(crate) fn compost_layers(
+    level: &mut dyn Level,
+    state: u32,
+    pos: Pos,
+    item: &ItemStack,
+    by: Option<i32>,
+) -> Option<i32> {
+    use magnetite_protocol::types::ResolvableInt;
+    let found = magnetite_entity::item_info::component(item, "compostable");
+    let Some(ComponentValue::ResolvableInt(layers)) = found else {
+        return None;
+    };
+    let provider = match layers {
+        ResolvableInt::Constant(n) => return Some(*n),
+        ResolvableInt::Reference(name) => Value::String(name.clone()),
+    };
+    let params = LootParams {
+        interacting: by,
+        ..Default::default()
+    };
+    let mut cx = Cx::new(level, state, pos, &params, &Value::Null);
+    Some(magnetite_entity::loot::int_value(&mut cx, &provider))
+}
+
 struct Cx<'a, 'b> {
     level: &'a mut dyn Level,
     state: u32,

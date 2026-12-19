@@ -248,17 +248,6 @@ impl Behaviour for Fire {
         schedule_self_for(level, state, pos, delay);
     }
 
-    fn player_will_destroy(
-        &self,
-        level: &mut dyn Level,
-        _state: u32,
-        pos: Pos,
-        _player: i32,
-        _creative: bool,
-    ) {
-        level.level_event(1009, pos, 0);
-    }
-
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
         let delay = 30 + level.next_int(10);
         schedule_self_for(level, state, pos, delay);
@@ -376,17 +365,6 @@ impl Behaviour for SoulFire {
 
     fn on_place(&self, level: &mut dyn Level, state: u32, pos: Pos, old: u32, _moved: bool) {
         place_check(level, state, pos, old);
-    }
-
-    fn player_will_destroy(
-        &self,
-        level: &mut dyn Level,
-        _state: u32,
-        pos: Pos,
-        _player: i32,
-        _creative: bool,
-    ) {
-        level.level_event(1009, pos, 0);
     }
 }
 

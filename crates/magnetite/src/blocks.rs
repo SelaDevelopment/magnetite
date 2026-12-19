@@ -688,6 +688,23 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.sounds.push((pos, sound.to_owned(), volume, pitch));
     }
 
+    fn sound_by(&mut self, by: Option<i32>, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        match by {
+            Some(id) => {
+                let heard = (pos, sound.to_owned(), volume, pitch, id);
+                self.out.sounds_except.push(heard);
+            }
+            None => self.sound(pos, sound, volume, pitch),
+        }
+    }
+
+    fn level_event_by(&mut self, by: Option<i32>, event: i32, pos: Pos, data: i32) {
+        match by {
+            Some(id) => self.out.events_except.push((event, pos, data, id)),
+            None => self.level_event(event, pos, data),
+        }
+    }
+
     fn game_event(&mut self, e: magnetite_entity::gameevent::Emission) {
         self.out.vibes.events.push(e);
     }
@@ -1438,6 +1455,10 @@ impl Game {
             self.creaking_twitch(id, player, explosion);
         }
         for (event, pos, data) in out.level_events {
+            if event == PORTAL_OPENS {
+                self.global_level_event(event, Vec3::from_array(pos.map(f64::from)));
+                continue;
+            }
             let packet = Arc::new(
                 LevelEvent {
                     kind: event,
@@ -1464,11 +1485,6 @@ impl Game {
             }
         }
         for (kind, pos, data, skip) in out.events_except {
-            if kind == PORTAL_OPENS {
-                let at = Vec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
-                self.global_level_event(kind, at);
-                continue;
-            }
             let packet = Arc::new(
                 LevelEvent {
                     kind,

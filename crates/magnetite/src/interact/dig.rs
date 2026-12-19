@@ -384,13 +384,9 @@ fn remainder(state: u32) -> u32 {
 }
 
 // Break particles and sound for everyone but the breaker.
-fn push_break_event(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, state: Option<u32>) {
-    if let Some(s) = state {
-        ctx.out
-            .blocks
-            .events_except
-            .push((2001, pos, s as i32, ctx.id));
-    }
+fn push_break_event(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, state: u32) {
+    let event = (2001, pos, state as i32, ctx.id);
+    ctx.out.blocks.events_except.push(event);
 }
 
 // Asks plugins about the items that came out of a broken block.
@@ -421,9 +417,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let mut broke = false;
     let mut mined_with = false;
     let mut exhaustion = false;
-    let first_sound = ctx.out.blocks.sounds.len();
     let first_item = ctx.out.blocks.items.len();
-    let mut break_event: Option<u32> = None;
     // Java BlockBreakEvent verdict.
     let (mut plugin_drops, mut plugin_xp) = (true, None);
     // Swords and the like break nothing in creative mode unless a plugin lets them.
@@ -469,7 +463,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             tool_after.clone_from(&held);
         }
     }
-    let mined_state;
+    let (mined_state, shown);
     {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
             .acting_for(ctx.player);
@@ -515,14 +509,11 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             Some(state),
         );
         let state = magnetite_block::blocks::cracked_by(&mut level, state, pos, &held);
-        let fire = matches!(name(state), "minecraft:fire" | "minecraft:soul_fire");
         let changed = set_block(&mut level, pos, remainder(state), flags::ALL);
-        if !fire {
-            break_event = Some(state);
-        }
+        shown = state;
         if m.creative() {
             drop(level);
-            push_break_event(ctx, pos, break_event);
+            push_break_event(ctx, pos, shown);
             ask_drops(ctx, first_item, pos, mined_state);
             return true;
         }
@@ -595,9 +586,8 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             magnetite_block::ticking::fewer_eggs(&mut level, pos, state);
         }
     }
-    push_break_event(ctx, pos, break_event);
+    push_break_event(ctx, pos, shown);
     ask_drops(ctx, first_item, pos, mined_state);
-    player::redirect_sounds(ctx.out, first_sound, ctx.id);
     if mined_with {
         crate::stats::item(ctx.player, crate::stats::Kind::Used, held.item, 1);
     }

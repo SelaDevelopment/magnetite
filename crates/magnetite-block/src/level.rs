@@ -364,6 +364,14 @@ pub trait Level {
     fn block_event(&mut self, pos: Pos, block: u32, b0: u8, b1: u8);
     /// Sound at a point by sound event name.
     fn sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32);
+    /// Sound for everyone but the player who caused it and already heard it.
+    fn sound_by(&mut self, _by: Option<i32>, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        self.sound(pos, sound, volume, pitch);
+    }
+    /// Level event for everyone but the player who caused it and already saw it.
+    fn level_event_by(&mut self, _by: Option<i32>, event: i32, pos: Pos, data: i32) {
+        self.level_event(event, pos, data);
+    }
     /// Drops an item entity.
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack);
     /// Spawns an entity by type name with saved data. The data may name the spawn reason.

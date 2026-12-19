@@ -450,7 +450,6 @@ impl Game {
                         magnetite_block::set_block(lvl, p, 0, flags::ALL);
                         continue;
                     }
-                    magnetite_block::redstone::explosion_hit(lvl, p);
                     magnetite_block::blocks::heart_exploded(lvl, p, blamed);
                     let state = lvl.block(p);
                     let be = lvl.block_entity(p).cloned();

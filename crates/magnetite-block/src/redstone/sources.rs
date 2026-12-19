@@ -148,7 +148,7 @@ fn pull_lever_by(level: &mut dyn Level, s: u32, pos: Pos, by: Option<i32>) {
     } else {
         0.5
     };
-    level.sound(center(pos), "minecraft:block.lever.click", 0.3, pitch);
+    level.sound_by(by, center(pos), "minecraft:block.lever.click", 0.3, pitch);
     crate::game_event(
         level,
         activation(state::flag(new, "powered")),
@@ -214,7 +214,7 @@ impl Button {
         set_block(level, pos, state::with_flag(s, "powered", true), 3);
         attached_neighbors(level, s, pos);
         level.schedule_tick(pos, block_id(s), self.ticks, 0);
-        level.sound(center(pos), self.on, 0.3, 0.6);
+        level.sound_by(by, center(pos), self.on, 0.3, 0.6);
         crate::game_event(level, crate::GameEvent::BlockActivate, pos, by, None);
     }
 

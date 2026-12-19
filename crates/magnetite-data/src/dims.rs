@@ -116,6 +116,11 @@ impl DimType {
     pub fn max_y(&self) -> i32 {
         self.min_y + self.height - 1
     }
+
+    /// True when blocks can stand at a height.
+    pub fn holds_height(&self, y: i32) -> bool {
+        (self.min_y..=self.max_y()).contains(&y)
+    }
 }
 
 /// A registered dimension.

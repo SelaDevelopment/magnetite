@@ -457,6 +457,7 @@ fn use_ctx() -> crate::UseContext {
         eye: [0.5, 3.0, 0.5],
         reach: 4.5,
         actions: Vec::new(),
+        clicker: Default::default(),
     }
 }
 

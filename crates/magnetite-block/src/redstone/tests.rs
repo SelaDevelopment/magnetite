@@ -274,6 +274,7 @@ fn button_pulses() {
         eye: [0.0; 3],
         reach: 4.5,
         actions: Vec::new(),
+        clicker: Default::default(),
     };
     crate::behaviour(s).use_without_item(&mut l, s, [0, 1, 0], &mut ctx);
     assert_eq!(l.prop([0, 1, 0], "powered"), Some("true"));

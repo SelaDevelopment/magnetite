@@ -69,6 +69,7 @@ fn use_key(g: &mut Game, player: i32, at: [i32; 3], item: ItemStack) -> (UseResu
         eye: at.map(f64::from),
         reach: 4.5,
         actions: Vec::new(),
+        clicker: Default::default(),
     };
     let used = g.with_level(|l| {
         let block = l.block(at);
