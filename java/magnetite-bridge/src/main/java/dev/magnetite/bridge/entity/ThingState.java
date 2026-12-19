@@ -119,7 +119,7 @@ final class ThingState {
 
     private static HostCall.Result call(int id, String key, boolean write, @Nullable Object value) {
         Wire.Writer w = new Wire.Writer().i32(id).text(key).i32(write ? 1 : 0);
-        return HostCall.call(HostCall.THING_STATE, 0, value(w, value).toBytes());
+        return Unspawned.ask(HostCall.THING_STATE, value(w, value).toBytes());
     }
 
     /** Reads one property. */

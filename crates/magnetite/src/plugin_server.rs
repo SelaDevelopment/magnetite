@@ -43,6 +43,7 @@ pub(crate) mod sub {
     pub const BOOTSTRAP: i32 = 28;
     pub const CHANNELS: i32 = 29;
     pub const WORLD_DATA: i32 = 30;
+    pub const KEPT: i32 = 31;
 }
 
 /// Server settings of a settings write.
@@ -496,6 +497,7 @@ impl GameHost {
                 }
             },
             sub::SHARED => shared_slots(&self.shared_menus, r, w)?,
+            sub::KEPT => self.kept_op(r, w)?,
             sub::RESPAWN_SPOT => respawn_spot(r, w)?,
             sub::BOARD => self.board_op(r, w)?,
             sub::LOOT_RULES => {

@@ -660,14 +660,11 @@ impl<P> Entity<P> {
             };
             let facts = old.as_ref().map(EffectFacts::of);
             let next = EffectFacts::of(&new);
-            match potion_effect(
-                Who::of(self),
-                how,
-                why,
-                facts.as_ref(),
-                Some(&next),
-                overrides,
-            ) {
+            let me = Who::named(crate::projectile_hooks::Named::of(self));
+            let verdict = crate::lend(self, || {
+                potion_effect(me, how, why, facts.as_ref(), Some(&next), overrides)
+            });
+            match verdict {
                 None => return false,
                 Some(false) if old.is_some() => return false,
                 Some(_) => {}

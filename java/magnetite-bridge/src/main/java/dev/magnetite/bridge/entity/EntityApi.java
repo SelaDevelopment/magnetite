@@ -649,19 +649,28 @@ final class EntityApi {
                 return null;
             }
             case "spawnAt" -> {
-                if (id() >= 0) {
-                    throw new IllegalStateException("Entity has already been spawned");
-                }
                 Location at = (Location) arg;
                 CreatureSpawnEvent.SpawnReason why = a.length > 1
                         ? (CreatureSpawnEvent.SpawnReason) a[1] : CreatureSpawnEvent.SpawnReason.DEFAULT;
-                return MagnetiteMob.spawn(at, owner.type(), why) != null;
+                if (id() < 0) {
+                    return MagnetiteMob.spawn(at, owner.type(), why) != null;
+                }
+                Entity self = self(proxy);
+                if (Unspawned.waits(self)) {
+                    Unspawned.join(self, at, why);
+                    return self.isValid();
+                }
+                // One that is there already only moves.
+                if (self.isValid() && at.getWorld() == self.getWorld()) {
+                    owner.move(at, 0);
+                }
+                return false;
             }
             case "getSpawnCategory" -> {
                 return spawnCategory(facts().category());
             }
             case "getEntitySpawnReason" -> {
-                return MagnetiteMob.spawnReason(MobState.text(id(), "spawn_reason"));
+                return Unspawned.blank(id()) ? null : MagnetiteMob.spawnReason(MobState.text(id(), "spawn_reason"));
             }
             case "fromMobSpawner" -> {
                 return MobState.num(id(), "from_spawner", 0) != 0;

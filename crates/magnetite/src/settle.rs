@@ -121,12 +121,10 @@ impl GameHost {
 
     // True when some plugin change still waits.
     fn waits(&self) -> bool {
+        let held = self.held();
         let ops = {
             let o = self.ops.lock();
-            !o.pending.is_empty()
-                || !o.world.biomes.is_empty()
-                || o.level.waits()
-                || o.world_queries.waits()
+            o.ready() || !o.world.biomes.is_empty() || o.level.waits() || o.world_queries.waits()
         };
         ops || self.loose_blocks()
             || !self.pending.lock().is_empty()
@@ -136,9 +134,9 @@ impl GameHost {
             || !self.spawn_writes.lock().is_empty()
             || !self.menu_ops.lock().is_empty()
             || !self.plugin_commands.lock().is_empty()
-            || self.entity_ops.lock().waits()
+            || self.entity_ops.lock().waits(&held)
             || self.player_ops.lock().waits()
-            || self.entity_api.lock().waits()
+            || self.entity_api.lock().waits(&held)
             || self.server_ops.lock().waits()
             || self.signed.lock().waits()
     }
@@ -170,11 +168,21 @@ impl GameHost {
         let mut ops = self.ops.lock();
         ops.pending.retain(|p| match p {
             Pending::Spawn(_, e) => e.id != id,
-            Pending::Mob(of, _) | Pending::Company { of, .. } => *of != id,
+            Pending::Away(of)
+            | Pending::Mob(of, _)
+            | Pending::MobState(of, ..)
+            | Pending::Thing(of, ..)
+            | Pending::Company { of, .. } => *of != id,
             Pending::Riders { vehicle, .. } => *vehicle != id,
             _ => true,
         });
         ops.mobs.remove(id);
+        ops.asking.retain(|a| *a != id);
+        ops.kept.remove(&id);
+        ops.twins.remove(&id);
+        drop(ops);
+        self.entity_ops.lock().forget(id);
+        self.entity_api.lock().forget(id);
     }
 
     /// The inventory of a player as it is now. None outside the main window.

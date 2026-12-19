@@ -1358,30 +1358,15 @@ impl crate::host::GameHost {
             read_now(self, id, &key, &v)?.write(w);
             return Ok(());
         }
-        {
-            let mut ops = self.ops.lock();
-            let queued = ops
-                .pending
-                .iter()
-                .any(|p| matches!(p, Pending::Spawn(_, e) if e.id == id));
-            if queued {
-                // An entity spawned this tick takes plain writes at once.
-                let ctx = crate::world_access::game(|g| Ctx::of(g, &key, &v)).ok_or(-2)?;
-                let e = ops.pending.iter_mut().find_map(|p| match p {
-                    Pending::Spawn(dim, e) if e.id == id => Some((*dim, e)),
-                    _ => None,
-                });
-                let out = e
-                    .and_then(|(dim, e)| {
-                        match crate::plugin_entity_ext::act_queued(e, dim, &key, &v) {
-                            Some(done) => done,
-                            None => apply_to(e, &key, &v, &ctx),
-                        }
-                    })
-                    .ok_or(-1)?;
-                out.write(w);
-                return Ok(());
-            }
+        if self.ops.lock().waits_for(id) {
+            // An entity spawned this tick takes plain writes at once.
+            let ctx = crate::world_access::game(|g| Ctx::of(g, &key, &v)).ok_or(-2)?;
+            let out = self.change_queued(id, |dim, e| {
+                crate::plugin_entity_ext::act_queued(e, dim, &key, &v)
+                    .unwrap_or_else(|| apply_to(e, &key, &v, &ctx))
+            });
+            out.flatten().ok_or(-1)?.write(w);
+            return Ok(());
         }
         match crate::world_access::game_mut(|g| apply(g, id, &key, &v)) {
             Some(Some(out)) => {
@@ -1459,20 +1444,13 @@ impl crate::host::GameHost {
         let stack = parse_item(r.bytes().ok_or(-1)?);
         let key = format!("slot_{slot}");
         let v = Prop::Item(stack);
-        {
-            // A container spawned this tick takes its slots at once.
-            let mut ops = self.ops.lock();
-            let queued = ops.pending.iter_mut().find_map(|p| match p {
-                Pending::Spawn(_, e) if e.id == id => Some(e),
-                _ => None,
-            });
-            if let Some(e) = queued {
-                let ctx = Ctx {
-                    other: None,
-                    players: Vec::new(),
-                };
-                return apply_to(e, &key, &v, &ctx).map(|_| ()).ok_or(-1);
-            }
+        let ctx = Ctx {
+            other: None,
+            players: Vec::new(),
+        };
+        // A container spawned this tick takes its slots at once.
+        if let Some(done) = self.change_queued(id, |_, e| apply_to(e, &key, &v, &ctx)) {
+            return done.map(|_| ()).ok_or(-1);
         }
         match crate::world_access::game_mut(|g| apply(g, id, &key, &v)) {
             Some(Some(_)) => Ok(()),

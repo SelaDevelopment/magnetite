@@ -69,6 +69,11 @@ final class SpeciesCommon {
         return ((Entity) self).getType().getKey().getKey();
     }
 
+    private static boolean ride(int vehicle, Entity rider) {
+        Unspawned.rides(vehicle, rider);
+        return set(vehicle, "ride", rider.getEntityId());
+    }
+
     private static List<Entity> passengers(int id) {
         List<Entity> out = new ArrayList<>();
         for (String part : text(id, "passengers").split(",")) {
@@ -110,12 +115,12 @@ final class SpeciesCommon {
             return list.isEmpty() ? null : list.get(0);
         });
         on(Entity.class, "isEmpty", 0, (id, s, a) -> passengers(id).isEmpty());
-        on(Entity.class, "addPassenger", 1, (id, s, a) -> set(id, "ride", ((Entity) a[0]).getEntityId()));
+        on(Entity.class, "addPassenger", 1, (id, s, a) -> ride(id, (Entity) a[0]));
         on(Entity.class, "removePassenger", 1, (id, s, a) -> set(id, "unride", ((Entity) a[0]).getEntityId()));
         on(Entity.class, "eject", 0, (id, s, a) -> !passengers(id).isEmpty() && set(id, "eject", null));
         on(Entity.class, "setPassenger", 1, (id, s, a) -> {
             set(id, "eject", null);
-            return a[0] != null && set(id, "ride", ((Entity) a[0]).getEntityId());
+            return a[0] != null && ride(id, (Entity) a[0]);
         });
         on(Entity.class, "getVehicle", 0, (id, s, a) -> MobState.entity(num(id, "vehicle", -1)));
         on(Entity.class, "isInsideVehicle", 0, (id, s, a) -> num(id, "vehicle", -1) >= 0);

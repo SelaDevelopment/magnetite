@@ -69,6 +69,7 @@ mod host_world_queries;
 mod interact;
 mod item_meta;
 mod item_slots;
+mod kept;
 mod kills;
 mod last_effects;
 mod legacy_blocks;

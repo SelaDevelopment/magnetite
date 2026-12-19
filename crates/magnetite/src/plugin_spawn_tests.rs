@@ -74,3 +74,39 @@ fn a_spawned_item_is_a_stone_to_pick_up_soon() {
     let h = host("spawn-item");
     assert!(spawn(&h, "minecraft:item", false).is_some());
 }
+
+#[test]
+fn things_without_a_side_ignore_the_direction_of_their_place() {
+    let h = host("spawn-turn");
+    let turn = |kind: &str| spawn(&h, kind, true).map(|e| [e.yaw, e.pitch]);
+    for kind in [
+        "minecraft:chest_minecart",
+        "minecraft:arrow",
+        "minecraft:marker",
+    ] {
+        assert_eq!(turn(kind), Some([0.0; 2]), "{kind}");
+    }
+    for kind in [
+        "minecraft:oak_boat",
+        "minecraft:text_display",
+        "minecraft:cow",
+    ] {
+        assert_eq!(turn(kind), Some([90.0, 10.0]), "{kind}");
+    }
+}
+
+#[test]
+fn a_waiting_entity_has_no_spawn_reason_yet() {
+    let h = host("spawn-blank");
+    let mut w = WireWriter::new();
+    w.str("minecraft:pig").double(1.5).double(64.0).double(1.5);
+    w.bytes(&[]).str("CUSTOM").int(flag::RANDOM | flag::KEPT);
+    let mut out = WireWriter::new();
+    let bytes = w.finish();
+    h.mob_spawn(0, &mut WireReader::new(&bytes), &mut out)
+        .expect("a pig");
+    let Some(Pending::Spawn(_, e)) = h.ops.lock().pending.pop() else {
+        panic!("nothing waits");
+    };
+    assert_eq!(e.birth.reason, SpawnReason::Default);
+}

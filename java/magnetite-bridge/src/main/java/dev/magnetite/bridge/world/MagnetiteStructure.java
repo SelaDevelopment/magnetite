@@ -1,7 +1,7 @@
 package dev.magnetite.bridge.world;
 
 import com.google.common.base.Preconditions;
-import dev.magnetite.bridge.generator.GenEntity;
+import dev.magnetite.bridge.entity.Unspawned;
 import dev.magnetite.bridge.generator.RegionPlacer;
 import dev.magnetite.bridge.generator.TileKinds;
 import dev.magnetite.bridge.nbt.Nbt;
@@ -23,6 +23,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.structure.Mirror;
 import org.bukkit.block.structure.StructureRotation;
 import org.bukkit.entity.Entity;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.structure.Palette;
@@ -108,7 +109,7 @@ public final class MagnetiteStructure implements Structure {
         for (StructureTemplates.EntityInfo e : info.entities()) {
             Map<String, Object> data = Nbt.decodeCompound(e.nbt());
             data.put("Pos", new ArrayList<>(List.of(e.pos()[0], e.pos()[1], e.pos()[2])));
-            Entity entity = GenEntity.unspawned(world, data);
+            Entity entity = Unspawned.make(world, data);
             if (entity != null) {
                 out.add(entity);
             }
@@ -333,9 +334,9 @@ public final class MagnetiteStructure implements Structure {
                     new byte[0], 0, 0, false, request.seed()));
         }
         for (byte[] tag : done.entities()) {
-            Entity e = GenEntity.unspawned(world, Nbt.decodeCompound(tag));
+            Entity e = Unspawned.make(world, Nbt.decodeCompound(tag));
             if (e != null && allowed(region, e, entityTransformers)) {
-                GenEntity.add(e, world);
+                Unspawned.join(e, CreatureSpawnEvent.SpawnReason.CUSTOM);
             }
         }
     }

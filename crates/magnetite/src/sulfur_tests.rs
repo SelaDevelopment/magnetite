@@ -101,8 +101,7 @@ fn burning_arrows_light_explosive_cubes() {
     let at = [6.5, f64::from(y), 6.5];
     let cube = s.game.summon("minecraft:sulfur_cube", at).expect("cube");
     let e = s.game.entities.get_mut(cube).expect("cube");
-    e.set_equipment(magnetite_entity::mob::equip::BODY, stack("tnt", 1));
-    assert!(e.sulfur_swallow(&stack("tnt", 1), &mut Vec::new()) || e.sulfur_full());
+    assert!(e.sulfur_swallow(&stack("tnt", 1), &mut Vec::new()));
     for burning in [false, true] {
         let mut src = DamageSource::projectile("minecraft:arrow", None, false, Vec3::ZERO);
         src.note.burning = burning;

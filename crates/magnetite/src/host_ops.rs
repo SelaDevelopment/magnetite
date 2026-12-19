@@ -11,7 +11,7 @@ use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Operation numbers of the host call.
 pub(crate) mod op {
@@ -112,6 +112,8 @@ pub(crate) enum Pending {
     },
     Mob(i32, crate::host_mobs::MobWrite),
     Spawn(u8, Box<crate::game::GameEntity>),
+    /// The place of a waiting entity while a change holds it.
+    Away(i32),
     /// Saved passengers to load onto an entity spawned just before.
     Riders {
         dim: u8,
@@ -168,8 +170,12 @@ pub(crate) struct Ops {
     /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks.
     pub border: HashMap<u8, [f64; 9]>,
     pub pending: Vec<Pending>,
-    /// Entities whose spawn event runs.
+    /// Entities whose spawn event runs and those no world has yet.
     pub asking: Vec<i32>,
+    /// Entities a plugin made that wait until it adds them.
+    pub kept: HashSet<i32>,
+    /// Waiting entities whose uuid a copy of them has too.
+    pub twins: HashSet<i32>,
     /// Non player entities as of the last refresh.
     pub mobs: crate::host_mobs::Mirror,
     /// How many entities had joined when the mirror was built.
@@ -664,7 +670,7 @@ impl Game {
     /// Applies the work plugins queued through the host call.
     pub(crate) fn apply_host_ops(&mut self) {
         self.apply_attribute_writes();
-        let pending = std::mem::take(&mut self.host.ops.lock().pending);
+        let pending = self.host.ops.lock().take_ready();
         for p in pending {
             match p {
                 Pending::Rule(dim, i, v) => {
@@ -683,6 +689,7 @@ impl Game {
                 p @ (Pending::Slot { .. } | Pending::BlockEntity { .. }) => self.land_tile(p),
                 Pending::Mob(id, w) => self.apply_mob_write(id, w),
                 Pending::Spawn(dim, e) => self.spawn_pending(dim, e),
+                Pending::Away(_) => {}
                 Pending::Riders { dim, vehicle, tags } => {
                     self.with_dim(dim, |g| {
                         // A cancelled spawn leaves nothing to ride.
@@ -743,9 +750,11 @@ impl Game {
     pub(crate) fn land_spawns(&mut self, ids: &[i32]) {
         let taken: Vec<Pending> = {
             let mut ops = self.host.ops.lock();
-            let (mine, rest): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut ops.pending)
+            let all = std::mem::take(&mut ops.pending);
+            let now = |id: &i32| ids.contains(id) && !ops.kept.contains(id);
+            let (mine, rest): (Vec<Pending>, Vec<Pending>) = all
                 .into_iter()
-                .partition(|p| matches!(p, Pending::Spawn(_, e) if ids.contains(&e.id)));
+                .partition(|p| matches!(p, Pending::Spawn(_, e) if now(&e.id)));
             ops.pending = rest;
             mine
         };

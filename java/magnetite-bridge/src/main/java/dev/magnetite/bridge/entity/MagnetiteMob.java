@@ -60,6 +60,9 @@ public final class MagnetiteMob implements InvocationHandler {
     private static final int FLAG_GROUND = 16;
     private static final int FLAG_LIVING = 32;
     private static final int FLAG_JOINING = 64;
+    private static final int RANDOM = 1;
+    private static final int KEPT = 2;
+    private static final int SAVED = 4;
 
     private static final int W_HEALTH = 0;
     private static final int W_TARGET = 1;
@@ -180,7 +183,9 @@ public final class MagnetiteMob implements InvocationHandler {
         Entity made = (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
         if (!snapshot) {
             while (DROPPED.poll() instanceof Known old) {
-                LIVE.remove(old.id, old);
+                if (LIVE.remove(old.id, old)) {
+                    Unspawned.dropped(old.id);
+                }
             }
             LIVE.put(rec.id(), new Known(made, handler));
         }
@@ -320,12 +325,22 @@ public final class MagnetiteMob implements InvocationHandler {
         return spawn(at, typeKey, data, CreatureSpawnEvent.SpawnReason.CUSTOM, false);
     }
 
+    /** Makes an entity that waits until it is added to a world. */
+    static @Nullable Entity make(Location at, String typeKey, byte @Nullable [] data) {
+        return spawn(at, typeKey, data, CreatureSpawnEvent.SpawnReason.DEFAULT, data == null ? RANDOM | KEPT : KEPT | SAVED);
+    }
+
     private static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data,
             CreatureSpawnEvent.SpawnReason reason, boolean randomize) {
+        return spawn(at, typeKey, data, reason, randomize ? RANDOM : 0);
+    }
+
+    private static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data,
+            CreatureSpawnEvent.SpawnReason reason, int flags) {
         World w = at.getWorld();
         Wire.Writer in = new Wire.Writer().text(typeKey);
         dbl(dbl(dbl(in, at.getX()), at.getY()), at.getZ());
-        in.bytes(data == null ? new byte[0] : data).text(reason.name()).i32(randomize ? 1 : 0);
+        in.bytes(data == null ? new byte[0] : data).text(reason.name()).i32(flags);
         dbl(dbl(in, at.getYaw()), at.getPitch());
         HostCall.Result r = HostCall.call(HostCall.MOB_SPAWN, w == null ? 0 : dimOf(w), in.toBytes());
         return r.ok() ? make(Rec.read(r.reader()), false) : null;
@@ -416,6 +431,13 @@ public final class MagnetiteMob implements InvocationHandler {
         if (kind == W_TELEPORT) {
             place = null;
         }
+    }
+
+    /** Puts the entity at a place. */
+    void move(Location to, int keep) {
+        Wire.Writer body = new Wire.Writer();
+        dbl(dbl(dbl(dbl(dbl(body, to.getX()), to.getY()), to.getZ()), to.getYaw()), to.getPitch());
+        write(W_TELEPORT, dimOf(to.getWorld()), body.i32(keep));
     }
 
     private World world() {
@@ -703,7 +725,8 @@ public final class MagnetiteMob implements InvocationHandler {
                 Preconditions.checkArgument(target.getWorld() != null, "Target world cannot be null");
                 target.checkFinite();
                 Entity self = (Entity) proxy;
-                if (self.isDead()) {
+                // Nothing moves before it joined its world.
+                if (!self.isValid()) {
                     return false;
                 }
                 Location to = Teleports.ask(self, target);
@@ -714,9 +737,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 boolean position = target.getWorld() == self.getWorld() && !self.isInsideVehicle();
                 // A listener that moved the target leaves nothing relative.
                 int keep = to.equals(target) ? Teleports.bits(Teleports.relative(flags, position)) : 0;
-                Wire.Writer body = new Wire.Writer();
-                dbl(dbl(dbl(dbl(dbl(body, to.getX()), to.getY()), to.getZ()), to.getYaw()), to.getPitch());
-                write(W_TELEPORT, dimOf(to.getWorld()), body.i32(keep));
+                move(to, keep);
                 return true;
             }
             case "getHealth" -> {
@@ -794,15 +815,12 @@ public final class MagnetiteMob implements InvocationHandler {
                 return null;
             }
             case "createSnapshot" -> {
-                return MagnetiteEntitySnapshot.of(id, type);
+                return MagnetiteEntitySnapshot.of(id, type, false);
             }
             case "copy" -> {
-                // The copy spawns with all the data.
-                EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type);
-                if (copy == null) {
-                    throw new IllegalArgumentException("Cannot copy " + type);
-                }
-                return copy.createEntity(count == 1 ? (Location) a[0] : ((Entity) proxy).getLocation());
+                EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type, true);
+                Preconditions.checkArgument(copy != null, "Error creating new entity.");
+                return count == 1 ? copy.createEntity((Location) a[0]) : copy.createEntity(((Entity) proxy).getWorld());
             }
             case "isOnGround" -> {
                 return rec().has(FLAG_GROUND);
@@ -901,7 +919,8 @@ public final class MagnetiteMob implements InvocationHandler {
                 return proxy == a[0] || id >= 0 && a[0] instanceof Entity other && other.getEntityId() == id;
             }
             case "toString" -> {
-                return "MagnetiteMob{" + type.getKey() + " #" + id + "}";
+                Class<?> kind = type.getEntityClass();
+                return "Craft" + (kind == null ? "Entity" : kind.getSimpleName()) + "{uuid=" + rec().uuid() + "}";
             }
             default -> {
                 Object state = MobState.invoke(id, proxy, method, a);

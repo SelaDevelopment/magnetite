@@ -10,7 +10,7 @@ use crate::spawning::rules::Reason;
 use crate::world_access::game_mut;
 use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::falling_state_tag;
-use magnetite_entity::{Effect, OrbOrigin, OrbReason, Rng, Vec3, mth};
+use magnetite_entity::{Effect, OrbOrigin, OrbReason, Rng, Vec3};
 use magnetite_jvm::Host;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -18,6 +18,16 @@ use std::sync::OnceLock;
 
 // Ticks before a spawned item can be picked up.
 const PICKUP_DELAY: i16 = 10;
+
+/// Bits of a spawn request.
+pub(crate) mod flag {
+    /// Its looks and gear are rolled.
+    pub const RANDOM: i32 = 1;
+    /// It waits until the plugin adds it to a world.
+    pub const KEPT: i32 = 2;
+    /// Its data remembers how it first spawned.
+    pub const SAVED: i32 = 4;
+}
 
 /// The data a new entity of a type saves.
 pub(crate) fn defaults(kind: u32) -> &'static Compound {
@@ -57,6 +67,28 @@ pub(crate) fn defaults(kind: u32) -> &'static Compound {
     })
 }
 
+// The way something faces that a plugin spawns at a place with a direction.
+fn first_turn(kind: &str, turn: [f32; 2], rng: &mut Rng) -> [f32; 2] {
+    let name = kind.strip_prefix("minecraft:").unwrap_or(kind);
+    match name {
+        "item" | "experience_orb" => [rng.next_float() * 360.0, 0.0],
+        "evoker_fangs" => [turn[0], 0.0],
+        "arrow" | "spectral_arrow" | "trident" | "ender_pearl" | "experience_bottle" | "egg"
+        | "snowball" | "ice_ball" | "eye_of_ender" | "splash_potion" | "lingering_potion"
+        | "end_crystal" | "lightning_bolt" | "cushion" | "marker" | "interaction" | "tnt"
+        | "falling_block" | "firework_rocket" | "leash_knot" => [0.0; 2],
+        _ if name.ends_with("minecart") => [0.0; 2],
+        _ => turn,
+    }
+}
+
+// The exact direction a place faces.
+fn direction(yaw: f32, pitch: f32) -> Vec3 {
+    let (yaw, pitch) = (f64::from(yaw).to_radians(), f64::from(pitch).to_radians());
+    let flat = pitch.cos();
+    Vec3::new(-flat * yaw.sin(), -pitch.sin(), flat * yaw.cos())
+}
+
 // The motion something starts with that faces a direction.
 fn start_motion(kind: &str, yaw: f32, pitch: f32, random: bool, rng: &mut Rng) -> Option<Vec3> {
     let mut side = |size: f64| rng.next_double() * size * 2.0 - size;
@@ -66,7 +98,7 @@ fn start_motion(kind: &str, yaw: f32, pitch: f32, random: bool, rng: &mut Rng) -
         | "minecraft:dragon_fireball"
         | "minecraft:wither_skull"
         | "minecraft:wind_charge"
-        | "minecraft:breeze_wind_charge" => mth::view_vector(yaw, pitch),
+        | "minecraft:breeze_wind_charge" => direction(yaw, pitch),
         "minecraft:firework_rocket" if !random => Vec3::new(0.0, 0.05, 0.0),
         "minecraft:firework_rocket" => {
             let mut drift = || rng.triangle(0.0, 0.002297);
@@ -77,7 +109,7 @@ fn start_motion(kind: &str, yaw: f32, pitch: f32, random: bool, rng: &mut Rng) -
         "minecraft:experience_orb" => Vec3::new(side(0.2), side(0.2).abs() * 2.0, side(0.2)),
         "minecraft:tnt" => {
             let turn = rng.next_double() * std::f64::consts::TAU;
-            Vec3::new(-turn.sin() * 0.02, 0.2, -turn.cos() * 0.02)
+            Vec3::new(-turn.sin() * 0.02, f64::from(0.2f32), -turn.cos() * 0.02)
         }
         _ => return None,
     })
@@ -125,7 +157,8 @@ impl GameHost {
             Some(name) => SpawnReason::by_name(name).unwrap_or_default(),
             None => SpawnReason::Custom,
         };
-        let random = r.int().is_some_and(|v| v != 0);
+        let flags = r.int().unwrap_or(0);
+        let (random, kept) = (flags & flag::RANDOM != 0, flags & flag::KEPT != 0);
         let painting = kind == "minecraft:painting";
         // A hanging entity turns with its wall.
         let hanging = painting || kind.ends_with("item_frame");
@@ -134,8 +167,13 @@ impl GameHost {
             r.double(),
             hanging || tag.contains_key("Rotation"),
         ) {
-            let turn = [yaw as f32, pitch as f32];
             let mut rng = magnetite_entity::entity_rng();
+            let turn = [yaw as f32, pitch as f32];
+            let turn = if tag.contains_key("Motion") {
+                turn
+            } else {
+                first_turn(&kind, turn, &mut rng)
+            };
             if !tag.contains_key("Motion")
                 && let Some(v) = start_motion(&kind, turn[0], turn[1], random, &mut rng)
             {
@@ -174,29 +212,48 @@ impl GameHost {
             o.origin.reason = OrbReason::Custom;
         }
         if let Some(m) = e.mob_mut() {
-            m.x.equip.done = !random;
+            m.x.equip.done = !random || kept;
             m.x.equip.pickup = matches!(tag.get("CanPickUpLoot"), Some(Tag::Byte(1)));
         }
-        let company = if random {
+        let company = if random && !kept {
             roll(dim, &mut e)
         } else {
             Vec::new()
         };
         let mut e = magnetite_entity::spawned(e);
         e.dim = dim;
-        e.birth = Birth {
-            reason,
-            ..Birth::default()
+        if flags & flag::SAVED != 0 {
+            e.guess_spawn_reason();
+            e.birth.told = Some(reason);
+        } else {
+            // One that waits gets its reason when it joins.
+            let reason = if kept { SpawnReason::Default } else { reason };
+            e.birth = Birth {
+                reason,
+                ..Birth::default()
+            };
+        }
+        let rec = MobRec {
+            joining: kept,
+            ..MobRec::of(&e)
         };
-        let rec = MobRec::of(&e);
         rec.write(w);
         // Passengers load after their vehicle and ride it at once.
         let tags: Vec<Compound> = match tag.get("Passengers") {
             Some(Tag::List(l)) => l.iter().filter_map(|t| t.as_compound().cloned()).collect(),
             _ => Vec::new(),
         };
+        let names = crate::storage::read_tags(&tag);
+        if !names.is_empty() {
+            self.entity_ops.lock().add_tags(id, names);
+        }
         let mut ops = self.ops.lock();
         ops.mobs.insert(id, rec);
+        if kept {
+            ops.copied(e.uuid);
+            ops.kept.insert(id);
+            ops.asking.push(id);
+        }
         ops.pending.push(Pending::Spawn(dim, Box::new(e)));
         if !company.is_empty() {
             ops.pending.push(Pending::Company {
