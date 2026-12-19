@@ -255,10 +255,12 @@ fn take(
         hurt_armor(e, src, parts.on_armor(), 36..40, fx);
     }
     let blocked = parts.blocked();
+    if parts.base > 0.0
+        && let Some(g) = guard.filter(|g| g.tries(src))
+    {
+        g.wear(e, blocked, fx);
+    }
     if blocked > 0.0 {
-        if let Some(g) = guard {
-            g.wear(e, blocked, fx);
-        }
         crate::stats::damage(e, "minecraft:damage_blocked_by_shield", blocked);
     }
     let resisted = parts.resisted();
@@ -447,10 +449,12 @@ pub(crate) fn hurt_blocking(
     let stopped = math.blocks(if damage > 0.0 { damage } else { 1.0 }) > 0.0;
     // Plugins never hear of a hit the last one protects from.
     if math.safe(damage) {
-        if stopped && let Some(g) = &guard {
+        if damage > 0.0
+            && let Some(g) = guard.filter(|g| g.tries(&src))
+        {
             g.wear(e, math.blocks(damage), fx);
-            *blocked = true;
         }
+        *blocked |= stopped;
         return false;
     }
     // Sleeping players wake up when hurt.

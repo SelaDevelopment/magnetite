@@ -66,10 +66,15 @@ impl Guard {
         (up >= delay.max(0) as u64).then_some(guard)
     }
 
+    /// True when the item tries to block a hit whatever its angle.
+    pub(crate) fn tries(&self, src: &DamageSource) -> bool {
+        let bypassed = self.rules.bypassed_by.as_ref();
+        !src.note.pierces && !bypassed.is_some_and(|set| holds(set, src))
+    }
+
     /// Shares the item takes from a hit on its holder.
     pub(crate) fn shares(&self, e: &GameEntity, src: &DamageSource) -> Vec<Share> {
-        let bypassed = self.rules.bypassed_by.as_ref();
-        if src.note.pierces || bypassed.is_some_and(|set| holds(set, src)) {
+        if !self.tries(src) {
             return Vec::new();
         }
         let angle = src.source_pos.map_or(std::f64::consts::PI, |from| {

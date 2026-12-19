@@ -466,6 +466,34 @@ fn a_sword_does_not_disable_a_shield() {
 }
 
 #[test]
+fn a_raised_shield_counts_hits_from_every_side() {
+    use crate::stats::Kind;
+    let (mut s, ids, y) = world("shield-back", 2);
+    settle(&mut s);
+    let (a, b) = (ids[0], ids[1]);
+    let sword = enchanted_stack("diamond_sword", &[]);
+    let shield = enchanted_stack("shield", &[]);
+    let item = shield.item;
+    ready(&mut s, a, Vec3::new(0.5, y, 0.5), sword);
+    ready(&mut s, b, Vec3::new(2.5, y, 0.5), shield);
+    let used = |s: &mut TestServer| {
+        let p = player(s, b).player().expect("a player");
+        p.stats.get(Kind::Used, item)
+    };
+    for (yaw, hurt) in [(90.0, false), (-90.0, true)] {
+        let tick = s.game.tick;
+        let p = player(&mut s, b);
+        p.yaw = yaw;
+        crate::survival::state(p).expect("state").invul = 0;
+        crate::interact::raise_shield(p, tick.saturating_sub(10));
+        let (count, before) = (used(&mut s), health(&mut s, b));
+        hit(&mut s, a, b);
+        assert_eq!(used(&mut s), count + 1, "turned to {yaw}");
+        assert_eq!(health(&mut s, b) < before, hurt, "turned to {yaw}");
+    }
+}
+
+#[test]
 fn a_hit_a_shield_only_halves_pushes_its_holder() {
     let (mut s, names, y) = world("shield-half", 2);
     settle(&mut s);
