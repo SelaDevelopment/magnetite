@@ -372,6 +372,8 @@ pub trait Level {
     fn level_event_by(&mut self, _by: Option<i32>, event: i32, pos: Pos, data: i32) {
         self.level_event(event, pos, data);
     }
+    /// The saved texts of a block entity changed and need their parts filled in.
+    fn texts_changed(&mut self, _pos: Pos, _by: Option<i32>) {}
     /// Drops an item entity.
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack);
     /// Spawns an entity by type name with saved data. The data may name the spawn reason.

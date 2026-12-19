@@ -228,6 +228,8 @@ pub(crate) struct BlockOut {
     pub command_blocks: Vec<crate::command_blocks::Work>,
     /// Commands of clicked signs with the player and the sign.
     pub sign_commands: Vec<(i32, Pos, String)>,
+    /// Block entities whose texts need filling in with who changed them.
+    pub texts: Vec<(Pos, Option<i32>)>,
     /// Structure, jigsaw and test block work and their packets.
     pub master: Vec<crate::gm_blocks::Work>,
     /// Positions neighbor updates touched while an operator watches them.
@@ -277,6 +279,7 @@ impl BlockOut {
             && self.vibes.is_empty()
             && self.command_blocks.is_empty()
             && self.sign_commands.is_empty()
+            && self.texts.is_empty()
             && self.master.is_empty()
     }
 }
@@ -775,6 +778,10 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: Compound) {
         self.out.entities.push((kind.to_owned(), pos, data, 0));
+    }
+
+    fn texts_changed(&mut self, pos: Pos, by: Option<i32>) {
+        self.out.texts.push((pos, by));
     }
 
     fn award_xp(&mut self, award: magnetite_entity::Award) {
@@ -1424,6 +1431,9 @@ impl Game {
             return;
         }
         self.note_portal_writes(&out.changes);
+        for (pos, by) in &out.texts {
+            self.fill_block_texts(*pos, *by);
+        }
         if self.gathered.on {
             let unsent = self.gathered.worlds.entry(self.dims.active).or_default();
             unsent.changes.extend(&out.changes);

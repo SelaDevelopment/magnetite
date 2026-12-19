@@ -7,6 +7,7 @@ use super::checks::{
 use super::facts::{Arg, DmgF, EntF, Event, ItemF};
 use crate::game::{Game, GameEntity};
 use magnetite_command::cond::predicate;
+use magnetite_command::server::Scene;
 use magnetite_entity::item_sub;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::Chunk;
@@ -290,9 +291,12 @@ impl Cond {
                 holds
             }
             Cond::Other(v) => {
-                let this = s.this.map(|e| e.seen.id);
-                let at = s.origin.unwrap_or_else(|| cx.player_pos());
-                cx.game.command_condition(cx.world, v, this, at)
+                let scene = Scene {
+                    this: s.this.map(|e| e.seen.id),
+                    pos: s.origin.unwrap_or_else(|| cx.player_pos()),
+                    ..Default::default()
+                };
+                cx.game.command_condition(cx.world, v, &scene)
             }
         }
     }

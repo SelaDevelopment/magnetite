@@ -144,6 +144,7 @@ fn place_with_data(level: &mut dyn Level, target: Pos, block: u32, item: &ItemSt
     if let Some(be) = level.block_entity_mut(target) {
         crate::items::blockentity::apply_entity_data(be, item);
         crate::items::blockentity::apply_item(be, item);
+        level.texts_changed(target, None);
     }
 }
 

@@ -164,6 +164,7 @@ mod structure_events;
 mod sulfur;
 mod survival;
 mod tablist;
+mod texts;
 mod textsave;
 mod tick_detail;
 mod tile_defaults;

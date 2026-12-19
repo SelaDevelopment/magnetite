@@ -1334,6 +1334,7 @@ impl Game {
             c.inner_mut().entities.push(id);
         }
         crate::dispense_entity::resume_fuse(self, id);
+        self.fill_display(id, None);
         // Plugins hear about a player once its view exists.
         if self.entities.get(id).is_some_and(|e| !e.is_player()) {
             self.tell_added(id);

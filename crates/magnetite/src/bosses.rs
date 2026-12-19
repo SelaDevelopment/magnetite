@@ -61,6 +61,7 @@ impl Game {
             GameOp::GlobalEvent { event, pos } => self.global_level_event(event, pos),
             GameOp::PlaceSnow { pos, by } => self.place_snow(pos, by),
             GameOp::JoinOwner(pet) => self.join_owner(pet),
+            GameOp::OpenBook { player, hand } => self.open_book(player, hand),
             GameOp::FindTreasure(dolphin) => self.find_treasure(dolphin),
             GameOp::PearlLanded { pearl, owner, to } => self.pearl_landed(pearl, owner, to),
             GameOp::Stray {
