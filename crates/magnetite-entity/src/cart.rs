@@ -3,6 +3,7 @@
 use crate::Gone;
 use crate::entity::{DamageSource, Effect, Entity, Explosion, Level};
 use crate::ext::{Ext, make, prop};
+use crate::fall::{BLAST_FALL, blast_speed};
 use crate::math::{Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::ride::VehicleOp;
@@ -489,9 +490,7 @@ impl<P> Entity<P> {
             0.0,
             (scale * m.z).clamp(-max, max),
         );
-        let (_, landed) = self.move_self(view, step, 0.0, false);
-        let landed = self.count_landing(landed, view.tick());
-        self.touch_events(view, landed, out);
+        self.move_cart(view, data, step, out);
         let (fx, fz) = (
             mth::floor(self.pos.x) - pos[0],
             mth::floor(self.pos.z) - pos[2],
@@ -553,7 +552,47 @@ impl<P> Entity<P> {
         }
     }
 
-    fn come_off_track(&mut self, view: &impl Level, data: &CartData, out: &mut Vec<Effect>) {
+    // A cart ends the fall before a move and then the fall of the move.
+    fn move_cart(
+        &mut self,
+        view: &impl Level,
+        data: &mut CartData,
+        step: Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
+        let (before, from) = (self.fall_distance, self.pos.y);
+        self.move_self(view, step, 0.0, false);
+        let slows = match (self.in_water, self.in_lava) {
+            (true, _) => 0.0,
+            (_, true) => 0.5,
+            _ => 1.0,
+        };
+        self.fall_distance = before * slows;
+        self.land_cart(view, data, fx);
+        self.fall_distance += (from - self.pos.y).max(0.0);
+        self.fall_distance *= slows;
+        self.land_cart(view, data, fx);
+    }
+
+    fn land_cart(&mut self, view: &impl Level, data: &mut CartData, fx: &mut Vec<Effect>) {
+        if !self.on_ground || self.removed {
+            return;
+        }
+        let fall = std::mem::take(&mut self.fall_distance);
+        let fall = self.count_landing(fall, view.tick());
+        if fall > 0.0
+            && let Some(f) = self.fall_on(view, fall, fx)
+        {
+            let far = f.landing.distance;
+            if data.kind == CartKind::Tnt && far >= BLAST_FALL {
+                self.explode_cart(data, blast_speed(far), None, fx);
+            }
+            self.pass_fall(f, fx);
+        }
+        self.touch_events(view, fall, fx);
+    }
+
+    fn come_off_track(&mut self, view: &impl Level, data: &mut CartData, out: &mut Vec<Effect>) {
         let max = self.cart_max_speed(data);
         let v = self.vel;
         self.vel = Vec3::new(v.x.clamp(-max, max), v.y, v.z.clamp(-max, max));
@@ -561,10 +600,7 @@ impl<P> Entity<P> {
             let d = data.api.derailed;
             self.vel = self.vel.multiply(d.x, d.y, d.z);
         }
-        let m = self.vel;
-        let (_, landed) = self.move_self(view, m, 0.0, false);
-        let landed = self.count_landing(landed, view.tick());
-        self.touch_events(view, landed, out);
+        self.move_cart(view, data, self.vel, out);
         if !self.on_ground {
             let f = data.api.flying;
             self.vel = self.vel.multiply(f.x, f.y, f.z);
