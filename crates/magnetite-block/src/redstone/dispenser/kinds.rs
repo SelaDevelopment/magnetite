@@ -477,7 +477,9 @@ fn place_armor_stand(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize)
         return Outcome::Success;
     }
     let tc = bottom_center(at.target);
-    level.spawn_entity(kind, tc, rotation(at.dir));
+    let mut data = rotation(at.dir);
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    level.spawn_entity(kind, tc, data);
     level.sound(tc, "minecraft:entity.armor_stand.place", 0.75, 0.8);
     shrink(me, slot);
     Outcome::Success
@@ -511,7 +513,9 @@ fn place_boat(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Out
     let Some((p, _, _)) = gate(level, at.pos, at.s, me, slot, [sx, sy + y_offset, sz]) else {
         return Outcome::Success;
     };
-    level.spawn_entity(kind, p, rotation(at.dir));
+    let mut data = rotation(at.dir);
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    level.spawn_entity(kind, p, data);
     shrink(me, slot);
     Outcome::Success
 }
@@ -545,7 +549,9 @@ fn place_minecart(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) ->
     let Some((p, _, _)) = gate(level, at.pos, at.s, me, slot, [sx, sy + y_offset, sz]) else {
         return Outcome::Success;
     };
-    level.spawn_entity(kind, p, Compound::new());
+    let mut data = Compound::new();
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
+    level.spawn_entity(kind, p, data);
     shrink(me, slot);
     Outcome::Success
 }
@@ -836,6 +842,7 @@ fn spawn_mob(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outc
         return Outcome::Failure;
     }
     let mut data = Compound::new();
+    magnetite_entity::dress(&mut data, &me.items[slot], kind, false);
     spawn_reason(&mut data, SpawnReason::DispenseEgg);
     level.spawn_entity(kind, bottom_center(at.target), data);
     crate::game_event(level, crate::GameEvent::EntityPlace, at.pos, None, None);

@@ -19,7 +19,8 @@ pub fn place_double(level: &mut dyn Level, state: u32, lower: Pos, fl: u32) {
 /// Potted plants and the empty pot.
 pub struct FlowerPot;
 
-fn plant_of_pot(state: u32) -> Option<&'static str> {
+/// The plant a flower pot holds.
+pub(crate) fn plant_of_pot(state: u32) -> Option<&'static str> {
     let n = short(state);
     let p = n.strip_prefix("potted_")?;
     Some(match p {

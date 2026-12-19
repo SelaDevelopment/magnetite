@@ -769,6 +769,7 @@ fn entity_item(
         return UseResult::Pass;
     };
     if kind == "minecraft:armor_stand" {
+        e = item_config(e, &uctx.item, operator(ctx));
         let yaw = magnetite_entity::mth::wrap_degrees(m.yaw - 180.0);
         e.yaw = ((yaw + 22.5) / 45.0).floor() * 45.0;
         e.head_yaw = e.yaw;
@@ -828,6 +829,32 @@ impl magnetite_entity::BlockView for Cells<'_> {
     }
 }
 
+// Face and point where a line enters the collision shape of a block.
+fn collision_hit(state: u32, pos: Pos, from: Vec3, to: Vec3) -> Option<(Dir, [f64; 3])> {
+    let [x, y, z] = pos.map(f64::from);
+    let boxes = magnetite_data::blocks::collision_boxes(state).iter();
+    let boxes = boxes.map(|b| {
+        let corner = |i: usize| Vec3::new(x + b[i], y + b[i + 1], z + b[i + 2]);
+        Aabb::new(corner(0), corner(3))
+    });
+    let (t, area) = boxes
+        .filter_map(|b| Some((magnetite_entity::clip_box(from, to, &b)?, b)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+    let hit = from + (to - from) * t;
+    let sides = [
+        (hit.x - area.min.x, Dir::West),
+        (hit.x - area.max.x, Dir::East),
+        (hit.y - area.min.y, Dir::Down),
+        (hit.y - area.max.y, Dir::Up),
+        (hit.z - area.min.z, Dir::North),
+        (hit.z - area.max.z, Dir::South),
+    ];
+    let near = sides
+        .into_iter()
+        .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
+    near.map(|(_, face)| (face, hit.to_array()))
+}
+
 // Sets a cushion on top of the clicked block.
 fn place_cushion(
     ctx: &mut PlayerCtx<'_, '_, '_>,
@@ -836,7 +863,19 @@ fn place_cushion(
     clicked: Pos,
     color: u8,
 ) -> UseResult {
-    if uctx.face != Dir::Up {
+    let mut spot = (uctx.face, uctx.hit);
+    {
+        // Some blocks are soft to the look but not to a cushion.
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let state = level.block(clicked);
+        if magnetite_block::ticking::in_tag(state, "minecraft:cushion_uses_collision_shape") {
+            let (eye, to) = (Vec3::from_array(m.eye), Vec3::from_array(uctx.hit));
+            let past = to + (to - eye).normalize() * 0.001;
+            spot = collision_hit(state, clicked, eye, past).unwrap_or(spot);
+        }
+    }
+    let (face, hit) = spot;
+    if face != Dir::Up {
         return UseResult::Fail;
     }
     let (at, ok, taken) = {
@@ -847,7 +886,7 @@ fn place_cushion(
         } else {
             offset(clicked, Dir::Up)
         };
-        let at = Vec3::new(cell[0] as f64 + 0.5, uctx.hit[1], cell[2] as f64 + 0.5);
+        let at = Vec3::new(cell[0] as f64 + 0.5, hit[1], cell[2] as f64 + 0.5);
         let ok = magnetite_entity::cushion_fits(&Cells(&level), at, &suffocating);
         let lo = [at.x - 0.5, at.y, at.z - 0.5];
         let hi = [at.x + 0.5, at.y + 0.25, at.z + 0.5];
@@ -863,6 +902,9 @@ fn place_cushion(
     let id = ctx.shared.entities.reserve_id();
     let yaw = ((m.yaw + 45.0).rem_euclid(360.0) / 90.0).floor() * 90.0;
     let e = magnetite_entity::new_cushion(id, at, yaw, color, magnetite_entity::entity_rng());
+    let mut e = item_config(e, &uctx.item, operator(ctx));
+    e.pos = at;
+    e.yaw = yaw;
     let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, uctx.face, uctx.hand)
     else {
         return UseResult::Fail;
@@ -974,6 +1016,11 @@ pub(crate) fn build_limit_message(p: &crate::game::GameEntity, too_high: bool, l
     }
 }
 
+/// True for a listed operator.
+pub(crate) fn operator(ctx: &PlayerCtx<'_, '_, '_>) -> bool {
+    ctx.shared.lists.lock().level(ctx.player.uuid) > 0
+}
+
 /// The entity type a spawn egg brings.
 pub(crate) fn egg_kind(egg: &ItemStack) -> Option<&'static str> {
     const DATA: &str = "minecraft:entity_data";
@@ -998,7 +1045,7 @@ fn spawn_egg(
         return UseResult::Pass;
     };
     // An egg on a mob or trial spawner sets what it spawns.
-    let op = ctx.shared.lists.lock().level(ctx.player.uuid) > 0;
+    let op = operator(ctx);
     let data = match stack::patched(&uctx.item, "minecraft:entity_data") {
         Some(ComponentValue::TypedData(d)) if op => d.tag.as_compound().cloned(),
         _ => None,
@@ -1047,7 +1094,7 @@ fn spawn_egg(
     else {
         return UseResult::Fail;
     };
-    let mut e = egg_stack_config(e, &uctx.item, kind, op);
+    let mut e = item_config(e, &uctx.item, op);
     e.birth.reason = SpawnReason::SpawnerEgg;
     let Some(e) = crate::spawn_hooks::ask(e, ctx.player.dim) else {
         return UseResult::Fail;
@@ -1071,81 +1118,27 @@ fn spawn_egg(
     UseResult::Success
 }
 
-// Types whose entity data only operators may set.
-const OP_ONLY_DATA: [&str; 3] = [
-    "minecraft:falling_block",
-    "minecraft:command_block_minecart",
-    "minecraft:spawner_minecart",
-];
-
-/// What the egg stack gives the new entity.
-pub(crate) fn egg_stack_config(
-    mut e: magnetite_entity::Entity<std::convert::Infallible>,
+/// An entity with what the item that places it says about it.
+pub(crate) fn item_config(
+    e: magnetite_entity::Entity<std::convert::Infallible>,
     item: &ItemStack,
-    kind: &str,
     op: bool,
 ) -> magnetite_entity::Entity<std::convert::Infallible> {
-    use magnetite_data::entity_data::{entity, mannequin};
-    use magnetite_protocol::types::MetaValue;
-    if let Some(ComponentValue::Text(name)) = stack::patched(item, "minecraft:custom_name") {
-        e.meta.set(
-            entity::DATA_CUSTOM_NAME.index,
-            MetaValue::OptionalComponent(Some(name.clone())),
-        );
-    }
-    if let Some(ComponentValue::Nbt(data)) = stack::patched(item, "minecraft:custom_data") {
-        e.nbt_rest
-            .get_or_insert_with(Default::default)
-            .insert("data".into(), data.clone());
-    }
-    if kind == "minecraft:mannequin"
-        && let Some(ComponentValue::Profile(p)) = stack::patched(item, "minecraft:profile")
-    {
-        e.meta.set(
-            mannequin::DATA_PROFILE.index,
-            MetaValue::ResolvableProfile(p.clone()),
-        );
-    }
-    let data = match stack::patched(item, "minecraft:entity_data") {
-        Some(ComponentValue::TypedData(d)) => d,
-        _ => return e,
-    };
-    let same = u32::try_from(data.kind)
-        .ok()
-        .and_then(magnetite_data::entities::by_id)
-        .is_some_and(|k| k.name == kind);
-    let Some(extra) = data.tag.as_compound() else {
+    let kind = e.kind.name;
+    let Some(mut saved) = magnetite_entity::nbt::entity_to_nbt(&e) else {
         return e;
     };
-    if !same || OP_ONLY_DATA.contains(&kind) && !op {
+    if !magnetite_entity::dress(&mut saved, item, kind, op) {
         return e;
     }
-    let Some(mut merged) = magnetite_entity::nbt::entity_to_nbt(&e) else {
-        return e;
-    };
-    merge_tag(&mut merged, extra);
-    merged.shift_remove("id");
-    let at = magnetite_entity::nbt::entity_pos(&merged).unwrap_or(e.pos);
-    match magnetite_entity::nbt::entity_from_nbt(kind, at, &merged, e.id) {
+    saved.shift_remove("id");
+    let at = magnetite_entity::nbt::entity_pos(&saved).unwrap_or(e.pos);
+    match magnetite_entity::nbt::entity_from_nbt(kind, at, &saved, e.id) {
         Some(mut loaded) => {
             loaded.uuid = e.uuid;
             loaded
         }
         None => e,
-    }
-}
-
-// Merges one compound into another.
-fn merge_tag(into: &mut magnetite_nbt::Compound, other: &magnetite_nbt::Compound) {
-    for (k, v) in other {
-        match (into.get_mut(k), v) {
-            (Some(magnetite_nbt::Tag::Compound(a)), magnetite_nbt::Tag::Compound(b)) => {
-                merge_tag(a, b)
-            }
-            _ => {
-                into.insert(k.clone(), v.clone());
-            }
-        }
     }
 }
 

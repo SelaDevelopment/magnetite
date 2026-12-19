@@ -4,6 +4,7 @@ use crate::blocks::GameLevel;
 use crate::combat::{click_reach, clip_with_fluids};
 use crate::entities::{LeaseView, TileOut};
 use crate::game::{GameEntity, Shared};
+use crate::interact::place::{item_config, operator};
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{RightClick, right_click};
 use crate::survival::is_spectator;
@@ -20,7 +21,7 @@ use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{
     MoveVehicle, MoveVehicleIn, PaddleBoat, SetPlayerInventory,
 };
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{ComponentValue, Holder, ItemStack};
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
 
@@ -992,6 +993,28 @@ fn crowded(
     })
 }
 
+fn in_border(ctx: &PlayerCtx<'_, '_, '_>, area: &Aabb) -> bool {
+    ctx.shared.world.edges().is_none_or(|e| e.holds_box(area))
+}
+
+// Puts a frame or painting into the world.
+fn hang_up(ctx: &mut PlayerCtx<'_, '_, '_>, mut e: magnetite_entity::fresh::Fresh) {
+    let fx = &mut ctx.out.effects;
+    e.play_place_sound(fx);
+    crate::gameevents::emit(fx, GameEvent::EntityPlace, e.pos.to_array(), Some(ctx.id));
+    fx.push(Effect::Spawn(Box::new(e)));
+}
+
+// Size of any painting variant.
+fn painting_size(variant: i32) -> Option<[i32; 2]> {
+    let reg = magnetite_data::network::registry("minecraft:painting_variant")?;
+    let name = &reg.entries.get(usize::try_from(variant).ok()?)?.id;
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    let d = magnetite_data::files::data_json(&format!("painting_variant/{short}.json"))?;
+    let side = |key: &str| d[key].as_i64().unwrap_or(1) as i32;
+    Some([side("width"), side("height")])
+}
+
 /// Places a boat, minecart, item frame or painting from an item. None for other items.
 pub(crate) fn use_on_block(
     ctx: &mut PlayerCtx<'_, '_, '_>,
@@ -1023,6 +1046,7 @@ pub(crate) fn use_on_block(
         );
         let id = ctx.shared.entities.reserve_id();
         let e = new_minecart(id, item, pos, 0.0, entity_rng())?;
+        let e = item_config(e, stack, operator(ctx));
         // A cancelled event keeps the item.
         let side = magnetite_block::Dir::ALL[face as usize];
         let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, side, hand) else {
@@ -1054,15 +1078,18 @@ pub(crate) fn use_on_block(
                 magnetite_entity::Entity::<()>::can_hang(&BlockAdapter(&lv, None), at, face, None)
             };
             let area = magnetite_entity::frame_box(at, face, false);
-            if !ok || crowded(ctx, &area, face, false, true) {
+            let (low, high) = magnetite_data::dims::y_range(ctx.player.dim);
+            let inside = (low..=high).contains(&at[1]) && in_border(ctx, &area);
+            if !ok || !inside || crowded(ctx, &area, face, false, true) {
                 return Some(false);
             }
             let id = ctx.shared.entities.reserve_id();
             let e = new_frame(id, short == "glow_item_frame", at, face, entity_rng());
+            let e = item_config(e, stack, operator(ctx));
             let Some(e) = hang_fresh(e, ctx.id, clicked, face, hand, stack) else {
                 return Some(false);
             };
-            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+            hang_up(ctx, e);
             Some(true)
         }
         "painting" => {
@@ -1084,16 +1111,34 @@ pub(crate) fn use_on_block(
                 .into_iter()
                 .filter(|&(_, size)| {
                     let b = magnetite_entity::painting_box(at, face, size[0], size[1]);
-                    !crowded(ctx, &b, face, true, false)
+                    in_border(ctx, &b) && !crowded(ctx, &b, face, true, false)
                 })
                 .collect();
-            let (vid, size) = pick_painting(&fits, &mut ctx.player.rng)?;
+            let Some((mut vid, mut size)) = pick_painting(&fits, &mut ctx.player.rng) else {
+                return Some(false);
+            };
+            // An item with a picture hangs that one or none.
+            let picture = magnetite_entity::item_info::component(stack, "painting/variant");
+            if let Some(ComponentValue::PaintingVariant(Holder::Reference(wanted))) = picture {
+                let found = painting_size(*wanted)?;
+                let fits = {
+                    let lv = level(ctx);
+                    let view = BlockAdapter(&lv, None);
+                    magnetite_entity::Entity::<()>::can_hang(&view, at, face, Some(found))
+                };
+                let area = magnetite_entity::painting_box(at, face, found[0], found[1]);
+                if !fits || !in_border(ctx, &area) || crowded(ctx, &area, face, true, false) {
+                    return Some(false);
+                }
+                (vid, size) = (*wanted, found);
+            }
             let id = ctx.shared.entities.reserve_id();
             let e = new_painting(id, at, face, vid, size, entity_rng());
+            let e = item_config(e, stack, operator(ctx));
             let Some(e) = hang_fresh(e, ctx.id, clicked, face, hand, stack) else {
                 return Some(false);
             };
-            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+            hang_up(ctx, e);
             Some(true)
         }
         "firework_rocket" => {
@@ -1265,7 +1310,12 @@ pub(crate) fn use_boat(
         return Some(false);
     }
     let id = ctx.shared.entities.reserve_id();
-    let e = new_boat(id, item, at, yaw, entity_rng());
+    let mut e = item_config(
+        new_boat(id, item, at, yaw, entity_rng()),
+        held,
+        operator(ctx),
+    );
+    e.yaw = yaw;
     // Fails when the new boat would sit inside blocks.
     let free = {
         let edges = ctx.shared.world.edges();

@@ -2434,6 +2434,10 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
                     None => be.data.shift_remove("secondary_effect"),
                 };
             }
+            if beam_clear(l, pos) {
+                let at = pos.map(|v| f64::from(v) + 0.5);
+                l.sound(at, "minecraft:block.beacon.power_select", 1.0, 1.0);
+            }
         });
     }
     close_open(ctx, true, CloseReason::Player as i32);

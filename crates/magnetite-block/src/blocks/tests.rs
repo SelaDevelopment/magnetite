@@ -468,7 +468,20 @@ fn cake_is_eaten_in_bites() {
     let mut u = use_ctx();
     behaviour(c).use_without_item(&mut l, c, [0, 1, 0], &mut u);
     assert_eq!(int(l.block([0, 1, 0]), "bites"), 1);
-    assert!(matches!(u.actions[0], UseAction::Eat { .. }));
+    assert!(matches!(
+        u.actions[..],
+        [
+            UseAction::Stat("minecraft:eat_cake_slice"),
+            UseAction::Eat { .. }
+        ]
+    ));
+    // A full player leaves it alone.
+    let mut u = use_ctx();
+    u.clicker.sated = true;
+    let cake = l.block([0, 1, 0]);
+    let r = behaviour(cake).use_without_item(&mut l, cake, [0, 1, 0], &mut u);
+    assert_eq!(r, UseResult::Pass);
+    assert_eq!(int(l.block([0, 1, 0]), "bites"), 1);
 }
 
 #[test]
@@ -748,7 +761,11 @@ fn eyes_complete_the_end_portal() {
     l.blocks.insert(p, s);
     let mut u = use_ctx();
     u.item = crate::blocks::util::stack("minecraft:ender_eye", 1);
-    behaviour(s).use_item_on(&mut l, s, p, &mut u);
+    assert_eq!(
+        crate::items::use_on(&mut l, s, p, &mut u),
+        UseResult::Success
+    );
+    assert!(u.item.is_empty());
     assert!(state::is(l.block([0, 1, 0]), "minecraft:end_portal"));
     assert!(state::is(l.block([1, 1, 1]), "minecraft:end_portal"));
 }

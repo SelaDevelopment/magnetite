@@ -67,6 +67,7 @@ pub use item_slots::{
     container_slot, item_container_size, plugin_slot, put_container_slot, set_container_slot,
     slot_count,
 };
+pub(crate) use plants::plant_of_pot;
 pub use plants::{compost_chance, place_double};
 pub use portal::light_portal;
 #[cfg(test)]
