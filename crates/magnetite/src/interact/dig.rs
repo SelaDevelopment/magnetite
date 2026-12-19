@@ -13,8 +13,9 @@ use magnetite_block::{BeesOut, Dir, Level, Pos, behaviour, flags, set_block};
 use magnetite_command::GameMode;
 use magnetite_data::block_data;
 use magnetite_data::blocks::{Fluid, fluid};
-use magnetite_entity::{BlockView, Effect, Vec3, entity_rng, new_item, sound_packet};
-use magnetite_protocol::packets::play::{BlockDestruction, EntityEvent};
+use magnetite_entity::enchant_fx::attribute_mods;
+use magnetite_entity::{BlockView, Effect, Vec3, entity_rng, new_item};
+use magnetite_protocol::packets::play::BlockDestruction;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
@@ -84,18 +85,13 @@ fn destroy_speed(
     state: u32,
 ) -> f32 {
     let attribute = |name| p.player().map_or(0.0, |s| s.survival.attrs.value(name)) as f32;
-    let mut speed = tool_speed(held, state, true);
+    let mut speed = tool_speed(held, state, false);
     if speed > 1.0 {
         speed += attribute("mining_efficiency");
     }
     speed *= crate::survival::dig_speed_factor(p) * attribute("block_break_speed");
     if p.eyes_in_water(&Blocks(block)) {
-        let head = p
-            .player()
-            .map(|s| s.inventory.slots[39].clone())
-            .unwrap_or_default();
-        let affinity = stack::enchant_level(&head, "minecraft:aqua_affinity") > 0;
-        speed *= attribute("submerged_mining_speed") * if affinity { 5.0 } else { 1.0 };
+        speed *= attribute("submerged_mining_speed");
     }
     if !me.on_ground {
         speed /= 5.0;
@@ -103,15 +99,15 @@ fn destroy_speed(
     speed
 }
 
-/// Mining speed of a tool on a block.
+/// Mining speed of a tool on a block with or without its enchantments.
 pub(super) fn tool_speed(held: &ItemStack, state: u32, enchanted: bool) -> f32 {
     let speed = stack::tool(held).map_or(1.0, |t| t.speed(block_id(state)));
-    let eff = stack::enchant_level(held, "minecraft:efficiency");
-    if enchanted && speed > 1.0 && eff > 0 {
-        speed + (eff * eff + 1) as f32
-    } else {
-        speed
+    if !enchanted || speed <= 1.0 {
+        return speed;
     }
+    let faster = attribute_mods(held, "mainhand").into_iter();
+    let faster = faster.filter(|m| m.attribute == "mining_efficiency");
+    speed + faster.map(|m| m.amount as f32).sum::<f32>()
 }
 
 /// True when the tool gets drops from the block.
@@ -596,28 +592,8 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         crate::survival::add_exhaustion(ctx.player, 0.005, Tired::Mined);
     }
     if broke {
-        crate::stats::item(ctx.player, crate::stats::Kind::Broken, held.item, 1);
         set_hand(ctx.player, 0, ItemStack::empty());
-        ctx.out.effects.push(tracking(
-            ctx.id,
-            &EntityEvent {
-                entity_id: ctx.id,
-                event: 47,
-            },
-        ));
-        if let Some(packet) = sound_packet(
-            "minecraft:entity.item.break",
-            7,
-            Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
-            0.8,
-            0.8,
-            ctx.shared.tick as i64,
-        ) {
-            ctx.out.effects.push(Effect::Sound {
-                pos: Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
-                packet,
-            });
-        }
+        crate::wear::broke(ctx.player, held.item, "mainhand", &mut ctx.out.effects);
     } else if tool_after != held {
         set_hand(ctx.player, 0, tool_after);
     }
