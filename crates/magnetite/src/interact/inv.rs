@@ -5,10 +5,11 @@ use crate::life_events::Pick;
 use crate::packets::PlayerCtx;
 use crate::plugin_events::Dropped;
 use magnetite_block::Level;
-use magnetite_block::items::{blockentity, stack};
+use magnetite_block::items::{self, blockentity, stack};
+use magnetite_data::entities;
 use magnetite_data::registries::{BLOCK_ENTITY_TYPE, ITEM};
-use magnetite_data::{block_data, entities};
-use magnetite_entity::{Effect, Vec3};
+use magnetite_entity::item_info::DYES;
+use magnetite_entity::{Effect, Ext, Missile, Vec3};
 use magnetite_inventory::menu::OFFHAND;
 use magnetite_nbt::Tag;
 use magnetite_protocol::Decode;
@@ -203,10 +204,7 @@ pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         }
         (level.block(pos), level.block_entity(pos).cloned())
     };
-    let Some(name) = block_data::item(state) else {
-        return;
-    };
-    let mut picked = stack::stack_of(name, 1);
+    let mut picked = items::clone_item(state, be.as_ref(), include);
     if picked.is_empty() {
         return;
     }
@@ -232,26 +230,40 @@ pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
 
 // Item that picks an entity.
 fn pick_result(ctx: &PlayerCtx<'_, '_, '_>, id: i32, kind: &str, chunk: ChunkPos) -> ItemStack {
-    if kind == "minecraft:item" && ctx.lease.covers(chunk) {
-        // Safe because the entity is in this lease and is not the player.
-        if let Some(e) = unsafe { ctx.shared.entities.get_unchecked(id) }
-            && let Some(item) = e.item()
-        {
-            return item.stack.clone();
-        }
-        return ItemStack::empty();
-    }
     let base = kind.strip_prefix("minecraft:").unwrap_or(kind);
-    let candidates = [
-        format!("minecraft:{base}_spawn_egg"),
-        format!("minecraft:{base}"),
-    ];
-    for c in candidates {
-        if let Some(i) = ITEM.id(&c) {
-            return ItemStack::new(i as i32, 1);
+    let mut color = "white";
+    if ctx.lease.covers(chunk) {
+        // Safe because the entity is in this lease and is not the player.
+        let there = unsafe { ctx.shared.entities.get_unchecked(id) };
+        match there.as_ref().and_then(|e| e.ext()) {
+            Some(Ext::Frame(f)) if !f.item.is_empty() => return f.item.clone(),
+            Some(Ext::Frame(_)) => {
+                let own = there.and_then(|e| e.own_item(kind));
+                return own.unwrap_or_else(ItemStack::empty);
+            }
+            Some(Ext::Missile(m)) => {
+                if let Missile::Cushion(c) = **m {
+                    color = DYES.get(usize::from(c)).copied().unwrap_or(color);
+                }
+            }
+            _ => {}
         }
     }
-    ItemStack::empty()
+    let egg = ITEM.id(&format!("minecraft:{base}_spawn_egg"));
+    let own = match base {
+        "spawner_minecart" => "minecart".to_owned(),
+        "leash_knot" => "lead".to_owned(),
+        "cushion" => format!("{color}_cushion"),
+        "armor_stand" | "end_crystal" | "painting" | "item_frame" | "glow_item_frame" => {
+            base.to_owned()
+        }
+        _ if base.ends_with("boat") || base.ends_with("raft") || base.ends_with("minecart") => {
+            base.to_owned()
+        }
+        _ => String::new(),
+    };
+    let found = egg.or_else(|| ITEM.id(&format!("minecraft:{own}")));
+    found.map_or_else(ItemStack::empty, |i| ItemStack::new(i as i32, 1))
 }
 
 /// Handles pick entity.
@@ -269,7 +281,8 @@ pub(super) fn pick_entity(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         return;
     };
     let eye = Vec3::new(m.eye[0], m.eye[1], m.eye[2]);
-    if !s.alive || s.bbox().distance_sqr(eye) >= 36.0 {
+    let reach = crate::combat::click_reach(ctx.player).1 + 3.0;
+    if !s.alive || s.bbox().distance_sqr(eye) >= reach * reach {
         return;
     }
     let picked = pick_result(ctx, pkt.id, kind.name, ChunkPos::new(s.chunk_x, s.chunk_z));

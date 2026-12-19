@@ -3,12 +3,15 @@
 pub mod blockentity;
 pub mod brush;
 pub mod bucket;
+mod clone_item;
 mod fire;
 mod signs;
 pub mod stack;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transform;
+
+pub use clone_item::clone_item;
 
 use crate::behaviour::{UseContext, UseResult};
 use crate::level::{Level, Pos};

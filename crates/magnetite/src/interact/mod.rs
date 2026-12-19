@@ -7,6 +7,8 @@ mod click;
 mod click_tests;
 mod dig;
 mod inv;
+#[cfg(test)]
+mod pick_tests;
 pub(crate) mod place;
 mod player;
 mod sign;
