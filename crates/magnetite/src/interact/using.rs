@@ -6,7 +6,7 @@ use crate::herds::scare;
 use crate::packets::PlayerCtx;
 use magnetite_block::items::stack;
 use magnetite_block::ticking::fluid_at;
-use magnetite_block::{Level, Pos, UseContext, UseResult};
+use magnetite_block::{Dir, Level, Pos, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
 use magnetite_entity::enchant_fx;
@@ -130,8 +130,21 @@ fn raised(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
     }
 }
 
+// The block a brush works on. None when an entity is in the way.
+fn brushed(ctx: &mut PlayerCtx<'_, '_, '_>, uctx: &UseContext) -> Option<([i32; 3], Dir)> {
+    let (pos, face, at) = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        magnetite_block::items::bucket::raycast_solid(&level, uctx)?
+    };
+    (!crate::combat::entity_before(ctx, at)).then_some((pos, face))
+}
+
 /// Starts brushing with the item in a hand.
-pub(super) fn start_brush(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: ItemStack) {
+pub(super) fn start_brush(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) {
+    let uctx = player::air_use(ctx, m, hand, item.clone());
+    if brushed(ctx, &uctx).is_none() {
+        return;
+    }
     let tick = ctx.shared.tick;
     if let Some(p) = ctx.player.player_mut() {
         p.actions.using = Some(Using {
@@ -158,33 +171,21 @@ fn wear_hand(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, mut item: ItemStack, amo
 fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, held: ItemStack) {
     let uctx = player::air_use(ctx, m, u.hand, held.clone());
     let now = ctx.shared.tick as i64;
-    let mut finished = None;
-    let aimed = {
-        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
-            .acting_for(ctx.player);
-        match magnetite_block::items::bucket::raycast_solid(&level, &uctx) {
-            Some((pos, face)) => {
-                if (elapsed + 1) % 10 == 5 {
-                    let s = level.block(pos);
-                    let (sound, _) = magnetite_block::items::brush::sounds(s);
-                    level.sound_by(Some(ctx.id), player::center(pos), sound, 1.0, 1.0);
-                    finished = magnetite_block::items::brush::brush(
-                        &mut level,
-                        (pos, face),
-                        &held,
-                        ctx.id,
-                        now,
-                    );
-                }
-                true
-            }
-            None => false,
-        }
-    };
-    if !aimed {
+    let Some(aimed) = brushed(ctx, &uctx) else {
         stop(ctx.player, &mut ctx.out.effects);
         return;
+    };
+    if (elapsed + 1) % 10 != 5 {
+        return;
     }
+    let finished = {
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+            .acting_for(ctx.player);
+        let s = level.block(aimed.0);
+        let (sound, _) = magnetite_block::items::brush::sounds(s);
+        level.sound_by(Some(ctx.id), player::center(aimed.0), sound, 1.0, 1.0);
+        magnetite_block::items::brush::brush(&mut level, aimed, &held, ctx.id, now)
+    };
     if finished == Some(true) && !m.creative() {
         wear_hand(ctx, u.hand, held, 1);
     }

@@ -5,7 +5,7 @@ use super::spear::root_vehicle;
 use crate::game::GameEntity;
 use magnetite_block::ray::{Outlines, Wet, ray};
 use magnetite_block::{Dir, Pos};
-use magnetite_entity::{Aabb, BlockView, Vec3, clip_box, mth};
+use magnetite_entity::{Aabb, BlockView, Vec3, clip_box, clip_entering, mth};
 
 /// The first thing along the look of a player.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,15 +53,35 @@ pub(super) fn clip_blocks(
     clip(blocks, from, to, Wet::None)
 }
 
-// True for entities a click can land on.
-fn clickable(a: &Arena<'_>, clicker: &GameEntity, target: &GameEntity) -> bool {
+// True for entities a look stops at.
+fn pickable(target: &GameEntity) -> bool {
     if target.removed || !target.is_alive() || crate::survival::is_spectator(target) {
         return false;
     }
-    let body = attack::is_living(target)
+    attack::is_living(target)
         || target.kind.name == "minecraft:interaction"
-        || !target.kind.is_living() && magnetite_entity::fireball_hittable(target.kind.id);
-    body && root_vehicle(a, clicker, clicker.id) != root_vehicle(a, target, clicker.id)
+        || !target.kind.is_living() && magnetite_entity::fireball_hittable(target.kind.id)
+}
+
+// True for entities a click can land on.
+fn clickable(a: &Arena<'_>, clicker: &GameEntity, target: &GameEntity) -> bool {
+    pickable(target) && root_vehicle(a, clicker, clicker.id) != root_vehicle(a, target, clicker.id)
+}
+
+/// True when an entity stands between the eye of a player and a point.
+pub(super) fn entity_before(a: &Arena<'_>, e: &GameEntity, to: Vec3) -> bool {
+    let eye = e.pos + Vec3::new(0.0, e.eye_height(), 0.0);
+    let search = Aabb::new(eye, eye)
+        .expand_towards(to - eye)
+        .inflate(1.0, 1.0, 1.0);
+    (a.near)(&search).into_iter().any(|id| {
+        if id == e.id || !(a.ours)(id) {
+            return false;
+        }
+        // Safe because only the player is borrowed mutably and this is another entity of the arena.
+        let other = unsafe { a.entities.get_shared(id) };
+        other.is_some_and(|t| pickable(t) && clip_entering(eye, to, &t.bbox()).is_some())
+    })
 }
 
 /// The nearest block or entity a player looks at.

@@ -165,13 +165,16 @@ fn summon(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
         .entities
         .get(f.target)
         .map_or((0.0, 0.0), |e| (e.yaw, e.pitch));
+    let mut fx = Vec::new();
     if let Some(e) = game.entities.get_mut(id) {
+        e.first_voice(&mut fx);
         (e.yaw, e.pitch) = (yaw, pitch);
         if let Some(t) = e.thing_mut().filter(|_| bolt && caller.is_some()) {
             t.owner = caller;
             t.owner_is_player = true;
         }
     }
+    game.apply_effects(fx);
     if effect.get("join_team").and_then(Value::as_bool) == Some(true) {
         join_team(game, id, f.target);
     }
