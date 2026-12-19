@@ -70,6 +70,8 @@ pub struct TestLevel {
     pub successes: Vec<(i32, i32)>,
     /// A cat sits on every block.
     pub cat: bool,
+    /// Statistics given to players.
+    pub stats: Vec<(i32, &'static str)>,
 }
 
 impl TestLevel {
@@ -114,6 +116,7 @@ impl TestLevel {
                 replacing_clicked: false,
                 item: ItemStack::empty(),
                 player: None,
+                dispensed: None,
             };
             state = behaviour(state)
                 .placement_state(self, &ctx, state)
@@ -265,6 +268,10 @@ impl Level for TestLevel {
 
     fn has_scheduled_tick(&self, pos: Pos, block: u32) -> bool {
         self.ticks.iter().any(|t| t.pos == pos && t.block == block)
+    }
+
+    fn award_stat(&mut self, player: i32, stat: &'static str) {
+        self.stats.push((player, stat));
     }
 
     fn level_event(&mut self, event: i32, pos: Pos, data: i32) {

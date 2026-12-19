@@ -397,7 +397,7 @@ fn ignite(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome
     let lit = if level.use_on_entity(at.pos, target, &item, EntityUse::Ignite) {
         // An explosive sulfur cube was lit.
         true
-    } else if crate::ticking::fire_can_be_placed_at(level, target) {
+    } else if crate::ticking::fire_can_be_lit_at(level, target) {
         // A cancelled ignite still wears the flint and steel.
         let cause = crate::plugin::cause::FLINT_AND_STEEL;
         if !crate::plugin::ignite(target, cause, Some(at.pos), None) {
@@ -661,6 +661,7 @@ fn place_block(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Ou
         replacing_clicked: true,
         item: one.clone(),
         player: None,
+        dispensed: Some(at.dir),
     };
     let existing = level.block(target);
     if !level.in_build_height(target[1]) || !behaviour(existing).can_be_replaced(existing, &ctx) {
