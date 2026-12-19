@@ -245,6 +245,10 @@ impl Level for Capture<'_> {
         self.inner.spawn_trial_mob(mob)
     }
 
+    fn spawn_creaking(&mut self, at: [f64; 3], heart: Pos) -> Option<(i32, u128)> {
+        self.inner.spawn_creaking(at, heart)
+    }
+
     fn drop_preserved_equipment(&mut self, id: i32) {
         self.inner.drop_preserved_equipment(id);
     }

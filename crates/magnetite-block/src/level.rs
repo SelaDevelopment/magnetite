@@ -225,6 +225,8 @@ pub struct TrackedEntity {
     pub pos: [f64; 3],
     /// Alive.
     pub alive: bool,
+    /// Never despawns on its own.
+    pub persistent: bool,
 }
 
 /// What trial spawners need to know about a player.
@@ -514,6 +516,10 @@ pub trait Level {
     fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
         self.spawn_entity(mob.kind, mob.at, mob.data);
         Some(0)
+    }
+    /// Makes the creaking of a heart and returns its id and uuid. None when something is in its way.
+    fn spawn_creaking(&mut self, _at: [f64; 3], _heart: Pos) -> Option<(i32, u128)> {
+        None
     }
     /// Drops the gear a mob keeps on death.
     fn drop_preserved_equipment(&mut self, _id: i32) {}

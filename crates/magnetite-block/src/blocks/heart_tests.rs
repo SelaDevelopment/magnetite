@@ -22,6 +22,13 @@ struct Grove {
     sounds: Vec<(String, [f64; 3], f32)>,
     trails: Vec<i32>,
     twitches: Vec<(i32, Option<i32>, bool)>,
+    day: bool,
+    persistent: bool,
+    /// Feet of the player.
+    player: Option<[f64; 3]>,
+    /// Where hearts asked for a creaking.
+    risen: Vec<[f64; 3]>,
+    discarded: Vec<i32>,
 }
 
 impl Level for Grove {
@@ -92,23 +99,50 @@ impl Level for Grove {
         self.l.is_raining_at(pos)
     }
     fn game_event(&mut self, _e: Emission) {}
-    fn entity_uuids_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<(u128, EntityRef)> {
-        self.creaking
-            .map(|pos| {
-                (
-                    UUID,
-                    EntityRef {
-                        id: CREAKING,
-                        kind: "minecraft:creaking".into(),
-                        pos,
-                        living: true,
-                        spectator: false,
-                        ignores_triggers: false,
-                    },
-                )
-            })
-            .into_iter()
-            .collect()
+    fn day_time(&self) -> i64 {
+        if self.day { 6000 } else { 18000 }
+    }
+    fn entities_in_box(&self, min: [f64; 3], max: [f64; 3]) -> Vec<EntityRef> {
+        let inside = |p: &[f64; 3]| (0..3).all(|i| p[i] >= min[i] && p[i] <= max[i]);
+        let player = self.player.filter(inside).map(|pos| EntityRef {
+            id: 7,
+            kind: "minecraft:player".into(),
+            pos,
+            living: true,
+            spectator: false,
+            ignores_triggers: false,
+        });
+        player.into_iter().collect()
+    }
+    fn tracked_entity(&self, id: i32, uuid: u128) -> Option<TrackedEntity> {
+        let found = self.find_uuids(&[uuid]).pop().flatten();
+        found.filter(|e| e.id == id)
+    }
+    fn find_uuids(&self, uuids: &[u128]) -> Vec<Option<TrackedEntity>> {
+        let find = |uuid: &u128| {
+            self.creaking
+                .filter(|_| *uuid == UUID)
+                .map(|pos| TrackedEntity {
+                    id: CREAKING,
+                    kind: "minecraft:creaking".into(),
+                    pos,
+                    alive: true,
+                    persistent: self.persistent,
+                })
+        };
+        uuids.iter().map(find).collect()
+    }
+    fn spawn_creaking(&mut self, at: [f64; 3], _heart: Pos) -> Option<(i32, u128)> {
+        self.risen.push(at);
+        self.creaking = Some(at);
+        Some((CREAKING, UUID))
+    }
+    fn discard_entity(&mut self, id: i32, _why: magnetite_entity::Gone) {
+        self.discarded.push(id);
+        self.creaking = None;
+    }
+    fn rule(&self, name: &str) -> i32 {
+        self.l.rule(name)
     }
     fn particles(&mut self, particle: Particle, _pos: [f64; 3], _c: i32, _s: [f32; 3], _v: f32) {
         if let ParticleOptions::Trail { color, .. } = particle.options {
@@ -123,7 +157,7 @@ impl Level for Grove {
             uuid: 9,
             creative: false,
             spectator: false,
-            eye: [0.0; 3],
+            eye: self.player.map_or([0.0; 3], |p| [p[0], p[1] + 1.62, p[2]]),
             trial_omen: false,
             bad_omen: None,
         })
@@ -155,7 +189,29 @@ fn grove() -> Grove {
         sounds: Vec::new(),
         trails: Vec::new(),
         twitches: Vec::new(),
+        day: false,
+        persistent: false,
+        player: None,
+        risen: Vec::new(),
+        discarded: Vec::new(),
     }
+}
+
+// Ticks the heart for a while.
+fn pass(g: &mut Grove, ticks: i32) {
+    for _ in 0..ticks {
+        g.l.time += 1;
+        tick_creaking_heart(g, HEART);
+    }
+}
+
+fn bound(g: &Grove) -> bool {
+    g.block_entity(HEART)
+        .is_some_and(|b| b.data.contains_key("creaking"))
+}
+
+fn mood(g: &Grove) -> Option<&'static str> {
+    prop(g.block(HEART), "creaking_heart_state")
 }
 
 fn hurt_calls(g: &Grove) -> Vec<([f64; 3], f32)> {
@@ -243,4 +299,114 @@ fn breaking_the_heart_makes_its_creaking_twitch() {
     let mut g = grove();
     remove_protector(&mut g, HEART);
     assert!(g.twitches.is_empty(), "without a cause it crumbles at once");
+}
+
+#[test]
+fn a_heart_looks_at_its_creaking_every_so_often() {
+    let mut g = grove();
+    pass(&mut g, 1);
+    g.day = true;
+    pass(&mut g, 21);
+    assert!(bound(&g), "no look for twenty two ticks");
+    assert_eq!(mood(&g), Some("awake"));
+    pass(&mut g, 5);
+    assert_eq!(mood(&g), Some("dormant"));
+    assert_eq!(g.discarded, [CREAKING], "it crumbles when the day comes");
+    assert!(!bound(&g));
+}
+
+#[test]
+fn a_creaking_that_stays_keeps_guarding_by_day() {
+    let mut g = grove();
+    g.day = true;
+    g.persistent = true;
+    pass(&mut g, 60);
+    assert!(g.discarded.is_empty() && bound(&g));
+    // Too far from its heart it crumbles anyway.
+    g.creaking = Some([35.0, 5.0, 0.5]);
+    pass(&mut g, 30);
+    assert_eq!(g.discarded, [CREAKING]);
+}
+
+#[test]
+fn a_creaking_around_a_player_crumbles_after_five_looks() {
+    let mut g = grove();
+    let feet = [10.5, 1.0, 0.5];
+    g.player = Some(feet);
+    pass(&mut g, 4 * 22);
+    assert!(g.discarded.is_empty());
+    pass(&mut g, 40);
+    assert_eq!(g.discarded, [CREAKING]);
+    // A step aside starts the count again.
+    let mut g = grove();
+    for _ in 0..6 {
+        g.player = Some(feet);
+        pass(&mut g, 60);
+        g.player = Some([12.5, 1.0, 0.5]);
+        pass(&mut g, 30);
+    }
+    assert!(g.discarded.is_empty());
+}
+
+#[test]
+fn a_heart_forgets_a_creaking_that_is_gone() {
+    let mut g = grove();
+    pass(&mut g, 1);
+    g.creaking = None;
+    pass(&mut g, 30);
+    assert!(bound(&g), "it waits for the creaking");
+    pass(&mut g, 1);
+    assert!(!bound(&g));
+}
+
+#[test]
+fn comparators_read_how_near_the_creaking_is() {
+    let mut g = grove();
+    let signal = |g: &Grove| CreakingHeart.analog_output(g, g.block(HEART), HEART);
+    assert_eq!(signal(&g), Some(0), "nothing was measured yet");
+    pass(&mut g, 1);
+    // Ten blocks of thirty two.
+    assert_eq!(signal(&g), Some(10));
+    g.creaking = Some([0.5, 5.0, 0.5]);
+    pass(&mut g, 1);
+    assert_eq!(signal(&g), Some(15));
+    g.creaking = None;
+    pass(&mut g, 1);
+    assert_eq!(signal(&g), Some(0));
+}
+
+#[test]
+fn a_lonely_heart_calls_a_creaking_for_a_player_at_night() {
+    let lonely = || {
+        let mut g = grove();
+        g.creaking = None;
+        set_creaking(&mut g, HEART, None);
+        g.player = Some([20.0, 1.0, 0.0]);
+        g
+    };
+    let mut g = lonely();
+    pass(&mut g, 1);
+    assert_eq!(g.risen.len(), 1);
+    let at = g.risen[0];
+    assert_eq!(at[1], 1.0, "on top of the ground");
+    assert!((at[0] - 0.5).abs() <= 16.0 && (at[2] - 0.5).abs() <= 16.0);
+    assert!(bound(&g));
+    let cry = "minecraft:block.creaking_heart.spawn";
+    assert!(g.sounds.iter().any(|(s, ..)| s == cry));
+    for stop in 0..4 {
+        let mut g = lonely();
+        match stop {
+            0 => g.day = true,
+            1 => g.player = Some([32.0, 5.0, 0.0]),
+            2 => drop(g.l.rules.insert("difficulty".into(), 0)),
+            _ => drop(g.l.rules.insert("spawn_monsters".into(), 0)),
+        }
+        pass(&mut g, 60);
+        assert!(g.risen.is_empty(), "case {stop}");
+    }
+    // Leaves and low ceilings leave no room.
+    let mut g = lonely();
+    g.l.fill([-20, 1, -20], [20, 1, 20], "minecraft:oak_leaves");
+    pass(&mut g, 60);
+    assert!(g.risen.is_empty());
 }

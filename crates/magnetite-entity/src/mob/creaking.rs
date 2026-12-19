@@ -24,7 +24,6 @@ pub struct CreakingBrain {
     idle_wait: i32,
     attack_cooling: i32,
     invulnerable: i32,
-    stuck: i32,
 }
 
 impl<P> Entity<P> {
@@ -69,6 +68,15 @@ impl<P> Entity<P> {
 
     pub(super) fn creaking_active(&self) -> bool {
         self.creaking_flag(creaking::IS_ACTIVE.index)
+    }
+
+    /// The sounds and the puff of a creaking its heart made.
+    pub fn creaking_rises(&mut self, fx: &mut Vec<Effect>) {
+        let [ambient, ..] = self.voices();
+        self.speak(ambient, fx);
+        self.game_event(GameEvent::EntityPlace, fx);
+        self.broadcast_event(60, fx);
+        self.creaking_sound("minecraft:entity.creaking.spawn", fx);
     }
 
     /// Damage reaction of a creaking bound to a heart.
@@ -185,10 +193,6 @@ impl<P> Entity<P> {
             let b = self.creaking();
             b.invulnerable = (b.invulnerable - 1).max(0);
             b.attack_cooling = (b.attack_cooling - 1).max(0);
-        }
-        if self.creaking_home().is_some() && self.creaking_player_stuck(level) {
-            self.creaking_tear_down(fx);
-            return;
         }
         let could = self.creaking_can_move();
         let can = self.creaking_check_move(level, fx);
@@ -385,27 +389,6 @@ impl<P> Entity<P> {
         m.death_time += 1;
         if m.death_time > TWITCH_DEATH_TICKS && !self.removed {
             self.creaking_tear_down(fx);
-        }
-    }
-
-    /// True when the eyes of a player sit inside a creaking for a few checks.
-    fn creaking_player_stuck(&mut self, level: &impl Level) -> bool {
-        let b = self.bbox();
-        let inside = level.nearest_player(self.pos, 4.0).is_some_and(|p| {
-            let eye = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
-            eye.x >= b.min.x
-                && eye.x <= b.max.x
-                && eye.y >= b.min.y
-                && eye.y <= b.max.y
-                && eye.z >= b.min.z
-                && eye.z <= b.max.z
-        });
-        if inside {
-            self.creaking().stuck += 1;
-            self.creaking().stuck > 4
-        } else {
-            self.creaking().stuck = 0;
-            false
         }
     }
 }

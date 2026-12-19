@@ -1008,7 +1008,7 @@ impl Tick<'_> {
 }
 
 // A block collision box overlaps the box.
-fn collides(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
+pub(super) fn collides(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
     let (x0, y0, z0) = (
         lo[0].floor() as i32 - 1,
         lo[1].floor() as i32 - 1,
