@@ -279,9 +279,14 @@ pub fn spawn_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack
         magnetite_entity::mob::fish_bucket::fish_bucket_spawn_data(name, bucket, &mut roll)
     };
     spawn_reason(&mut data, SpawnReason::Bucket);
+    let lift = super::egg::stand_offset(level, pos, name, false);
     level.spawn_entity(
         name,
-        [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5],
+        [
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + lift,
+            pos[2] as f64 + 0.5,
+        ],
         data,
     );
 }
@@ -290,9 +295,14 @@ pub fn spawn_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack
 pub fn spawn_bucket_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack) {
     let mut data = magnetite_entity::mob::sulfur_bucket::sulfur_bucket_spawn_data(bucket);
     spawn_reason(&mut data, SpawnReason::Bucket);
+    let lift = super::egg::stand_offset(level, pos, name, false);
     level.spawn_entity(
         name,
-        [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5],
+        [
+            pos[0] as f64 + 0.5,
+            pos[1] as f64 + lift,
+            pos[2] as f64 + 0.5,
+        ],
         data,
     );
 }

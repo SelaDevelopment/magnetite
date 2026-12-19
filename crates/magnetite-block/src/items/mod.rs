@@ -8,6 +8,7 @@ pub mod brush;
 pub mod bucket;
 mod clone_item;
 pub mod debug_stick;
+pub mod egg;
 mod fire;
 mod signs;
 pub mod stack;
