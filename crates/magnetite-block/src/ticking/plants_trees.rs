@@ -1,7 +1,8 @@
 // Saplings with their tree growers, azalea, mushrooms, huge mushroom blocks and fungus.
 
 use super::{
-    Sup, air_at, at, dn, inside_build, may_place_on, short, up, water_source_at, water_tick,
+    Sup, air_at, at, dn, full_light, inside_build, may_place_on, short, up, water_source_at,
+    water_tick,
 };
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, flags};
@@ -347,7 +348,7 @@ fn can_spread_to(level: &dyn Level, pos: Pos) -> bool {
         && (in_tag(
             level.block(dn(pos)),
             "minecraft:overrides_mushroom_light_requirement",
-        ) || level.raw_brightness(pos) < 13 && supported(level, pos))
+        ) || full_light(level, pos) < 13 && supported(level, pos))
 }
 
 // True when at most four of the same mushroom grow around a position.
