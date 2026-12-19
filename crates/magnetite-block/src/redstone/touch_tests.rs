@@ -1,7 +1,7 @@
 // Plugin events of blocks that react to power or to a touch.
 
 use super::testlevel::TestLevel;
-use crate::level::{EntityRef, Level, Pos};
+use crate::level::{Dir, EntityRef, Level, Pos};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 
 const AT: Pos = [0, 1, 0];
@@ -237,4 +237,26 @@ fn a_dripleaf_gives_way_under_an_entity() {
     assert_eq!(l.prop(AT, "tilt"), Some("unstable"));
     l.run(40);
     assert_eq!(l.prop(AT, "tilt"), Some("full"));
+}
+
+#[test]
+fn a_shot_at_a_bell_counts_for_its_player() {
+    let at = [0, 1, 0];
+    let mut l = TestLevel::default();
+    let bell = crate::state::default_of("minecraft:bell");
+    l.write(at, bell);
+    let shot = crate::behaviour::Shot {
+        owner: Some((7, 70)),
+        ..crate::behaviour::Shot::of("minecraft:arrow")
+    };
+    let side = [0.5, 1.5, 0.0];
+    let b = crate::behaviour(bell);
+    // The bell only rings from its open sides.
+    for face in [Dir::East, Dir::North] {
+        l.stats.clear();
+        b.projectile_hit(&mut l, bell, at, side, face, &shot);
+        let rung = l.sounds.iter().any(|s| s == "minecraft:block.bell.use");
+        assert_eq!(!l.stats.is_empty(), rung, "{face:?}");
+    }
+    assert_eq!(l.stats, [(7, "minecraft:bell_ring")]);
 }
