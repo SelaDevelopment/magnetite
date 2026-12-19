@@ -441,7 +441,13 @@ impl Behaviour for Coral {
     }
 
     fn on_place(&self, level: &mut dyn Level, st: u32, pos: Pos, _old: u32, _moved: bool) {
-        if self.live {
+        if self.live && self.kind != Ck::Block {
+            self.try_schedule_die(level, st, pos);
+        }
+    }
+
+    fn placed_by(&self, level: &mut dyn Level, st: u32, pos: Pos, _player: Option<i32>) {
+        if self.live && self.kind == Ck::Block {
             self.try_schedule_die(level, st, pos);
         }
     }

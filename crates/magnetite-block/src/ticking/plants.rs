@@ -159,9 +159,14 @@ pub(super) fn may_place_on(sup: Sup, level: &dyn Level, st: u32, pos: Pos) -> bo
     }
 }
 
+// Light at a position without the darkness of night and storms.
+pub(super) fn full_light(level: &dyn Level, pos: Pos) -> i32 {
+    level.sky_light(pos).max(level.block_light(pos))
+}
+
 // Light needed by crops to survive.
 pub(super) fn sufficient_light(level: &dyn Level, pos: Pos) -> bool {
-    level.raw_brightness(pos) >= 8
+    full_light(level, pos) >= 8
 }
 
 const VEGETATION: Sup = Sup::Tag("minecraft:supports_vegetation");
