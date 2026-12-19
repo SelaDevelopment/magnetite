@@ -204,9 +204,25 @@ impl Game {
         });
     }
 
-    /// Lights the ground a bolt struck. The first flash also lights around it and charges the rod below.
-    pub(crate) fn lightning_fire(&mut self, bolt: i32, at: [f64; 3], first: bool) {
-        use magnetite_command::Difficulty;
+    // Whether fire may spread around a block of the active world.
+    fn fire_spreads(&self, pos: [i32; 3]) -> bool {
+        let rules = &self.world.cmd.rules;
+        let radius = rules.int(magnetite_command::rules::id::FIRE_SPREAD_RADIUS_AROUND_PLAYER);
+        let at = Vec3::from_array(pos.map(f64::from));
+        let near = |e: &crate::game::GameEntity| {
+            !crate::survival::is_spectator(e) && e.pos.distance_sqr(at) < f64::from(radius).powi(2)
+        };
+        radius == -1
+            || self
+                .world_views()
+                .any(|(id, _)| self.ent(*id).is_some_and(near))
+    }
+
+    /// The flash of a bolt. The first one also charges the rod below.
+    pub(crate) fn lightning_fire(&mut self, bolt: i32, at: [f64; 3], first: bool, lights: bool) {
+        if lights {
+            self.lightning_lights(bolt, at, first);
+        }
         if first {
             let below = [at[0], at[1] - 1.0e-6, at[2]].map(|c| c.floor() as i32);
             self.with_level(|level| {
@@ -214,20 +230,26 @@ impl Game {
                 magnetite_block::ticking::lightning_cleans(level, below);
             });
         }
+    }
+
+    // Lights the ground a bolt struck. The first flash also lights around it.
+    fn lightning_lights(&mut self, bolt: i32, at: [f64; 3], first: bool) {
+        use magnetite_command::Difficulty;
         // Later flashes light fires on every difficulty.
         if first && !matches!(self.world.difficulty, Difficulty::Normal | Difficulty::Hard) {
             return;
         }
         let center = at.map(|c| c.floor() as i32);
+        if !self.fire_spreads(center) {
+            return;
+        }
         let who = self
             .entities
             .get(bolt)
             .map(|e| (bolt, [e.pos.x, e.pos.y, e.pos.z]));
-        self.with_level(|lvl| {
+        let lit = self.with_level(|lvl| {
             use magnetite_block::Level;
-            if lvl.rule("fire_spread_radius_around_player") == 0 {
-                return;
-            }
+            let mut lit = 0;
             for i in 0..if first { 5 } else { 1 } {
                 let p = if i == 0 {
                     center
@@ -251,8 +273,14 @@ impl Game {
                 }
                 let fire = magnetite_block::ticking::fire_state(lvl, p);
                 magnetite_block::set_block(lvl, p, fire, magnetite_block::flags::ALL);
+                lit += 1;
             }
+            lit
         });
+        let bolt = self.entities.get_mut(bolt).and_then(|e| e.thing_mut());
+        if let Some(t) = bolt {
+            t.api.fires += lit;
+        }
     }
 
     /// What a block hook knows of a projectile that hit the block at a position.
