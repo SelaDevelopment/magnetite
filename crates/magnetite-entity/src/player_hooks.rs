@@ -220,18 +220,52 @@ fn apply_wear(player: i32, stack: &mut ItemStack, change: i32, shrink_one: bool)
     true
 }
 
-/// Wears a player item like hurt_and_break with the damage and break events. True when it broke.
+/// The advancement trigger of wear.
+pub const WEAR_TRIGGER: &str = "minecraft:item_durability_changed";
+
+/// What wear did to an item of a player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Worn {
+    /// The item broke.
+    pub broke: bool,
+    /// Durability the item lost.
+    pub change: i32,
+}
+
+impl Worn {
+    /// What the wear trigger reads with the item as it was before.
+    pub fn facts(&self, before: ItemStack) -> Vec<(&'static str, crate::TArg)> {
+        let left = item_info::max_damage(&before) - item_info::damage(&before) - self.change;
+        vec![
+            ("item", crate::TArg::Item(before)),
+            ("durability", crate::TArg::Num(f64::from(left))),
+            ("delta", crate::TArg::Num(f64::from(-self.change))),
+        ]
+    }
+}
+
+// Applies the wear plugins agreed to.
+fn worn(player: i32, stack: &mut ItemStack, wear: i32, amount: i32, shrink_one: bool) -> Worn {
+    let agreed = if wear_listening() {
+        damage_event(player, stack, wear, amount)
+    } else {
+        Some(wear)
+    };
+    agreed.map_or(Worn::default(), |change| Worn {
+        broke: apply_wear(player, stack, change, shrink_one),
+        change,
+    })
+}
+
+/// Wears a player item like hurt_and_break with the damage and break events.
 pub fn hurt(
     player: i32,
     stack: &mut ItemStack,
     amount: i32,
     roll: &mut dyn FnMut(i32) -> i32,
-) -> bool {
-    if !wear_listening() {
-        return item_info::hurt_and_break(stack, amount, roll);
-    }
+) -> Worn {
     if !crate::enchant_fx::damageable(stack) || amount <= 0 {
-        return false;
+        return Worn::default();
     }
     let unbreaking = item_info::enchantment_level(stack, "unbreaking");
     let mut wear = 0;
@@ -240,23 +274,14 @@ pub fn hurt(
             wear += 1;
         }
     }
-    match damage_event(player, stack, wear, amount) {
-        Some(change) => apply_wear(player, stack, change, false),
-        None => false,
-    }
+    worn(player, stack, wear, amount, false)
 }
 
-/// Wears a player item like enchant_fx wear with the damage and break events. True if it broke.
-pub fn wear(player: i32, item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
-    if !wear_listening() {
-        return crate::enchant_fx::wear(item, amount, rng);
-    }
+/// Wears a player item like enchant_fx wear with the damage and break events.
+pub fn wear(player: i32, item: &mut ItemStack, amount: i32, rng: &mut Rng) -> Worn {
     if !crate::enchant_fx::damageable(item) {
-        return false;
+        return Worn::default();
     }
     let change = crate::enchant_fx::durability_change(item, amount, rng);
-    match damage_event(player, item, change, amount) {
-        Some(change) => apply_wear(player, item, change, true),
-        None => false,
-    }
+    worn(player, item, change, amount, true)
 }
