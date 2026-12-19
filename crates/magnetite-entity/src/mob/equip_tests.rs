@@ -66,3 +66,29 @@ fn hard_places_enchant_the_gear_mobs_spawn_with() {
     let easy = enchanted("pillager", 0.0);
     assert!((1..20).contains(&easy), "{easy}");
 }
+
+#[test]
+fn gear_drops_worn_out_unless_the_mob_picked_it_up() {
+    let blow = crate::DamageSource::player_attack(40, Vec3::ZERO);
+    let drop = |seed: u64, chance: f32, item: ItemStack, by_player: bool| {
+        let mut e = fresh("zombie", seed);
+        e.set_equipment(HEAD, item);
+        e.m().x.equip.drop[HEAD] = chance;
+        let mut out = Vec::new();
+        e.drop_equipment(by_player, &blow, &mut out);
+        out.first().map(item_info::damage)
+    };
+    let mut wear = Vec::new();
+    for seed in 0..200 {
+        let worn = drop(seed, 1.0, stack("iron_helmet"), true);
+        wear.push(worn.expect("a helmet"));
+        assert_eq!(drop(seed, 1.0, stack("iron_helmet"), false), None);
+        assert_eq!(drop(seed, 2.0, stack("iron_helmet"), false), Some(0));
+        let cursed = enchant_fx::enchanted_stack("iron_helmet", &[("vanishing_curse", 1)]);
+        assert_eq!(drop(seed, 2.0, cursed, true), None);
+    }
+    assert!(wear.iter().all(|d| (4..=165).contains(d)));
+    wear.sort_unstable();
+    wear.dedup();
+    assert!(wear.len() > 50);
+}

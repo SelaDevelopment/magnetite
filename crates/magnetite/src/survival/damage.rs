@@ -9,6 +9,7 @@ use crate::names::{display_name, renamed_item};
 use magnetite_command::GameMode;
 use magnetite_command::score::Scoreboard;
 use magnetite_entity::entity_hooks::{self, Push};
+use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::loot::{KillerGear, with_killers};
 use magnetite_entity::{
     DamageSource, Effect, HitMath, HitParts, Plating, Store, Vec3, item_info,
@@ -289,16 +290,18 @@ fn totem_slot(e: &GameEntity) -> Option<usize> {
 }
 
 // Takes one totem from a slot and returns what it was.
-fn spend_totem(e: &mut GameEntity, slot: usize) -> ItemStack {
+fn spend_totem(e: &mut GameEntity, slot: usize, fx: &mut Vec<Effect>) -> ItemStack {
     let item = e
         .player()
         .map_or_else(ItemStack::empty, |p| p.inventory.slots[slot].clone());
+    crate::stats::item(e, crate::stats::Kind::Used, item.item, 1);
     crate::advancements::fire(e, "minecraft:used_totem", || {
         vec![(
             "item",
             crate::advancements::Arg::Item(crate::advancements::ItemF::of(&item)),
         )]
     });
+    crate::interact::vibrate(e, &item, GameEvent::ItemInteractFinish, fx);
     if let Some(p) = e.player_mut() {
         let stack = &mut p.inventory.slots[slot];
         stack.count -= 1;
@@ -327,7 +330,7 @@ fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Eff
         return false;
     }
     let item = match slot {
-        Some(slot) => spend_totem(e, slot),
+        Some(slot) => spend_totem(e, slot, fx),
         // A plugin saved a player without a totem.
         None => ItemStack::new(item_id("minecraft:totem_of_undying"), 1),
     };
@@ -575,6 +578,9 @@ pub(crate) fn hurt_blocking(
             taken: damage,
             blocked: *blocked,
         })));
+    }
+    if through {
+        e.lava_hiss(&src, fx);
     }
     through
 }

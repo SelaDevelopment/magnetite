@@ -1,6 +1,7 @@
 // Mob equipment, spawn gear by difficulty, armor, drops and picking up items.
 
 use crate::attributes::{ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Modifier};
+use crate::enchant_fx;
 use crate::entity::{Effect, Entity};
 use crate::gameevent::GameEvent;
 use crate::item_fn::{FnEnv, apply};
@@ -697,15 +698,16 @@ impl<P> Entity<P> {
         (value("armor").floor(), value("armor_toughness"))
     }
 
-    /// Drops worn gear on death with the vanilla chance when a player killed the mob.
+    /// Drops worn gear on death by chance when a player killed the mob.
     pub(crate) fn drop_equipment(
         &mut self,
         by_player: bool,
+        src: &crate::entity::DamageSource,
         out: &mut Vec<ItemStack>,
     ) -> Vec<usize> {
         let mut gone = Vec::new();
         for slot in 0..6 {
-            let (stack, chance) = {
+            let (mut stack, chance) = {
                 let m = self.m();
                 (m.x.equip.slots[slot].clone(), m.x.equip.drop[slot])
             };
@@ -713,8 +715,19 @@ impl<P> Entity<P> {
                 continue;
             }
             let kept = chance > 1.0;
-            if !(by_player || kept) || self.rng.next_float() >= chance {
+            if !(by_player || kept) || enchant_fx::has_component(&stack, "prevent_equipment_drop") {
                 continue;
+            }
+            let chance = self.gear_drop_chance(src, chance);
+            if self.rng.next_float() >= chance {
+                continue;
+            }
+            // Gear a mob spawned with drops worn out.
+            if !kept && enchant_fx::damageable(&stack) {
+                let most = item_info::max_damage(&stack);
+                let left = self.rng.next_int((most - 3).max(1));
+                let left = self.rng.next_int(1 + left);
+                enchant_fx::set_damage(&mut stack, most - left);
             }
             out.push(stack);
             gone.push(slot);

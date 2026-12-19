@@ -51,10 +51,10 @@ fn storm(s: &mut TestServer, on: bool) {
 }
 
 // Counts the bolts after a trident with channeling came down on a cow.
-fn struck(name: &str, thunder: bool, roof: bool) -> (Vec<i32>, TestServer, i32) {
+fn struck(name: &str, thunder: bool, roof: bool) -> (Vec<(i32, Option<i32>)>, i32) {
     let (mut s, ids, y) = world(name, 1);
     storm(&mut s, thunder);
-    let cow = mob(&mut s, "minecraft:cow", Vec3::new(8.5, y, 8.5));
+    mob(&mut s, "minecraft:cow", Vec3::new(8.5, y, 8.5));
     if roof {
         let top = y as i32 + 6;
         let line = format!("fill 4 {top} 4 12 {top} 12 minecraft:stone");
@@ -73,22 +73,21 @@ fn struck(name: &str, thunder: bool, roof: bool) -> (Vec<i32>, TestServer, i32) 
     let mut seen = Vec::new();
     for _ in 0..5 {
         s.tick();
-        seen.extend(bolts(&s));
+        for id in bolts(&s) {
+            let caller = s.game.ent(id).and_then(|e| e.thing()).map(|t| t.owner);
+            seen.push((id, caller.flatten()));
+        }
     }
     seen.sort_unstable();
     seen.dedup();
-    let _ = cow;
-    (seen, s, player)
+    (seen, player)
 }
 
 #[test]
 fn channeling_calls_lightning_only_in_a_storm_under_the_sky() {
-    let (seen, s, player) = struck("shots-storm", true, false);
-    assert_eq!(seen.len(), 1);
-    let bolt = s.game.ent(seen[0]).and_then(|e| e.thing());
-    if let Some(t) = bolt {
-        assert_eq!((t.owner, t.owner_is_player), (Some(player), true));
-    }
+    let (seen, player) = struck("shots-storm", true, false);
+    let callers: Vec<_> = seen.iter().map(|s| s.1).collect();
+    assert_eq!(callers, [Some(player)]);
     assert!(struck("shots-calm", false, false).0.is_empty());
     assert!(struck("shots-roof", true, true).0.is_empty());
 }

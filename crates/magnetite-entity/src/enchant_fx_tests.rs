@@ -314,3 +314,23 @@ fn unbreaking_spares_wear_like_vanilla_odds() {
     assert!(wear(&mut sword, 1, &mut rng));
     assert!(sword.is_empty());
 }
+
+#[test]
+fn looting_of_a_player_makes_gear_drop_more_often() {
+    let victim = mob("zombie");
+    let chance = |mut killer: LootEntity, slot: &'static str| {
+        let sword = enchanted_stack("diamond_sword", &[("looting", 3)]);
+        killer.equipment = vec![(slot, sword)];
+        let attack = melee(&killer);
+        let ctx = EnchantContext {
+            this: Some(&victim),
+            attack: Some(&attack),
+            origin: Some([0.0; 3]),
+            ..Default::default()
+        };
+        equipment_drop_chance(ctx, 0.085, &mut Rng::new(1))
+    };
+    assert!((chance(player(), "mainhand") - 0.115).abs() < 1.0e-6);
+    assert_eq!(chance(player(), "offhand"), 0.085);
+    assert_eq!(chance(mob("skeleton"), "mainhand"), 0.085);
+}

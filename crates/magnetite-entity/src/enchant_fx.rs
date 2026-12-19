@@ -277,6 +277,33 @@ pub fn modify_worn_value(
     value
 }
 
+/// Chance of a worn item to drop after the enchantments of both sides of a kill.
+pub fn equipment_drop_chance(ctx: EnchantContext<'_>, mut chance: f32, rng: &mut Rng) -> f32 {
+    let killer = ctx.attack.and_then(|a| a.attacker.as_ref());
+    let Some(killer) = killer.filter(|k| k.living) else {
+        return chance;
+    };
+    let victim = ctx.this.map(|v| ("victim", v));
+    for (side, who) in victim.into_iter().chain([("attacker", killer)]) {
+        for (slot, item) in &who.equipment {
+            for (name, level) in item_info::enchantments(item) {
+                let Some(def) = definition(&name).filter(|d| works_in(d, slot)) else {
+                    continue;
+                };
+                for entry in effects(&def, "equipment_drops") {
+                    if entry.get("enchanted").and_then(Value::as_str) == Some(side)
+                        && requirements_hold(entry, ctx, level, rng)
+                        && let Some(e) = entry.get("effect")
+                    {
+                        chance = process(e, level, chance, rng);
+                    }
+                }
+            }
+        }
+    }
+    chance
+}
+
 /// True when a worn enchantment makes the wearer immune to a hit.
 pub fn immune(
     equipment: &[(&'static str, ItemStack)],
@@ -885,6 +912,37 @@ impl<P> crate::entity::Entity<P> {
     fn damage_ctx_of(&self, src: &crate::entity::DamageSource) -> (LootEntity, LootAttack) {
         let gear = src.attacker.and_then(loot::killer_gear);
         (self.loot_entity(), loot::kill_attack(src, gear.as_ref()))
+    }
+
+    /// Chance of a worn item to drop at a death by this blow.
+    pub(crate) fn gear_drop_chance(
+        &mut self,
+        src: &crate::entity::DamageSource,
+        chance: f32,
+    ) -> f32 {
+        let (who, attack) = self.damage_ctx_of(src);
+        let ctx = EnchantContext {
+            this: Some(&who),
+            attack: Some(&attack),
+            origin: Some(self.pos.to_array()),
+            ..Default::default()
+        };
+        equipment_drop_chance(ctx, chance, &mut self.rng)
+    }
+
+    /// Experience of this mob after the enchantments of its killer.
+    pub(crate) fn worth_to(&mut self, killer: &LootEntity, worth: i32) -> i32 {
+        if !killer.living {
+            return worth;
+        }
+        let who = self.loot_entity();
+        let ctx = EnchantContext {
+            this: Some(&who),
+            origin: Some(self.pos.to_array()),
+            ..Default::default()
+        };
+        let gear = &killer.equipment;
+        modify_worn_value("mob_experience", gear, ctx, worth as f32, &mut self.rng) as i32
     }
 
     /// Protection points of a mob's enchanted gear against a hit.

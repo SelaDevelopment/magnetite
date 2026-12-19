@@ -401,6 +401,9 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         equip::sync(ctx.player);
         let quick = ctx.shared.world.rules.is_some_and(|r| r.quick_portals);
         hazards::movement(ctx.player, &view, tick, quick, &mut ctx.out.effects);
+        if ctx.player.pos != ctx.player.old_pos {
+            crate::move_check::show_ground(&view, ctx.lease, tick, ctx.player);
+        }
         effects::tick(ctx.player, tick, &mut ctx.out.effects);
         hazards::environment(
             ctx.player,
