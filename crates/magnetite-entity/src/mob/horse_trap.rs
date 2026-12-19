@@ -10,8 +10,6 @@ pub const TRAP_MAX_LIFE: i32 = 18_000;
 /// Distance at which a player springs the trap.
 const TRAP_RANGE: f64 = 10.0;
 
-/// Nbt key a natural lightning bolt carries when its strike may leave a trap.
-pub const TRAP_ROLL_KEY: &str = "magnetite:skeleton_trap";
 /// Nbt key of a lightning bolt that only flashes.
 pub const VISUAL_ONLY_KEY: &str = "magnetite:visual_only";
 

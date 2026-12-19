@@ -157,8 +157,18 @@ fn wax_stops_weathering_and_axe_and_lightning_scrape() {
     g.set_golem_weather(2);
     assert!(g.scrape_golem());
     assert_eq!(g.golem_weather(), 1);
-    let bolt = DamageSource::plain("minecraft:lightning_bolt");
-    g.hurt(&bolt, 5.0, 1, &mut fx);
+    let bolt = |n: u64| uuid::Uuid::from_u64_pair(7, n);
+    g.set_golem_weather(3);
+    g.golem_struck(bolt(1));
+    g.golem_struck(bolt(1));
+    assert_eq!(g.golem_weather(), 2, "one stage for each bolt");
+    g.set_golem_waxed(true);
+    g.golem_struck(bolt(2));
+    assert_eq!(g.golem_weather(), 2, "wax protects it");
+    g.set_golem_waxed(false);
+    for n in 3..6 {
+        g.golem_struck(bolt(n));
+    }
     assert_eq!(g.golem_weather(), 0);
     assert!(!g.scrape_golem());
 }

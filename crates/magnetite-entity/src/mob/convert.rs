@@ -776,7 +776,7 @@ impl<P> Entity<P> {
                 (on, on)
             }
             "minecraft:mooshroom" => (true, true),
-            "minecraft:creeper" => (true, false),
+            "minecraft:creeper" | "minecraft:copper_golem" => (true, false),
             _ => (false, false),
         };
         if reacts {
