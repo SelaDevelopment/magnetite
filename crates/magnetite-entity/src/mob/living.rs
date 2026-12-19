@@ -519,12 +519,6 @@ impl<P> Entity<P> {
         if self.removed || self.m().is_dead_or_dying() {
             return false;
         }
-        // Lightning scrapes a copper golem one stage back.
-        if src.kind == DamageSource::kind_of("minecraft:lightning_bolt")
-            && self.kind.name == "minecraft:copper_golem"
-        {
-            self.scrape_golem();
-        }
         if matches!(self.m().x.name, "guardian" | "elder_guardian") {
             self.guardian_hurt_note(src, fx);
         }

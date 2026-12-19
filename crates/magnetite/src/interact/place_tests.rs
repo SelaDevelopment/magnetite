@@ -169,3 +169,97 @@ fn operators_place_lecterns_with_their_book() {
         );
     }
 }
+
+fn opened(s: &mut TestServer) -> usize {
+    let all = s.packets(0);
+    let ids = all
+        .iter()
+        .map(|p| magnetite_protocol::read_varint(&mut p.as_slice()).ok());
+    ids.filter(|id| *id == Some(play::OpenScreen::ID)).count()
+}
+
+#[test]
+fn spectators_look_into_chests_without_a_sound() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-spectator");
+    let p = s.game.ent(pid).expect("a player").pos;
+    // Other tests count viewers at the usual places.
+    let (x, z) = (p.x.floor() as i32 - 2, p.z.floor() as i32 - 3);
+    run(&mut s, "gamemode spectator @a");
+    let full = "{LootTable:\"minecraft:chests/simple_dungeon\"}";
+    for (data, opens) in [("", 1), (full, 0)] {
+        run(&mut s, &format!("setblock {x} {y} {z} air"));
+        run(&mut s, &format!("setblock {x} {y} {z} chest{data}"));
+        s.packets(0);
+        click(&mut s, pid, [x, y, z], 1);
+        let sent = s.packets(0);
+        let has = |id: i32| {
+            let first = |p: &[u8]| magnetite_protocol::read_varint(&mut { p }).ok();
+            sent.iter().filter(|p| first(p) == Some(id)).count()
+        };
+        assert_eq!(has(play::OpenScreen::ID), opens, "{data}");
+        assert_eq!(has(play::BlockEvent::ID), 0, "the lid stays shut");
+        let watched = crate::containers::viewer_count("minecraft:overworld", [x, y, z]);
+        assert_eq!(watched, 0);
+    }
+    let left = s.game.block_entity_at([x, y, z]).expect("a chest");
+    assert!(left.data.contains_key("LootTable"), "the loot waits");
+    // A stone on the chest keeps it shut.
+    run(&mut s, &format!("setblock {x} {y} {z} air"));
+    run(&mut s, &format!("setblock {x} {y} {z} chest"));
+    run(&mut s, &format!("setblock {x} {} {z} stone", y + 1));
+    s.packets(0);
+    click(&mut s, pid, [x, y, z], 4);
+    assert_eq!(opened(&mut s), 0);
+}
+
+#[test]
+fn spectators_go_through_portals_they_click() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-portal");
+    let p = s.game.ent(pid).expect("a player").pos;
+    let (x, z) = (p.x.floor() as i32 + 2, p.z.floor() as i32);
+    run(&mut s, "gamemode spectator @a");
+    run(&mut s, &format!("setblock {x} {y} {z} end_portal"));
+    click(&mut s, pid, [x, y, z], 1);
+    let dim = s.game.ent(pid).expect("a player").dim;
+    assert_eq!(dim, magnetite_data::dims::END);
+}
+
+#[test]
+fn map_markers_keep_the_name_of_their_banner() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-banner");
+    let p = s.game.ent(pid).expect("a player").pos;
+    let (x, z) = (p.x.floor() as i32 + 2, p.z.floor() as i32);
+    run(
+        &mut s,
+        &format!("setblock {x} {y} {z} red_banner{{CustomName:\"Home\"}}"),
+    );
+    let id = {
+        let mut maps = s.game.maps.lock();
+        let at = (f64::from(x), f64::from(z));
+        maps.add(crate::maps::MapData::fresh(
+            at.0,
+            at.1,
+            0,
+            true,
+            false,
+            "minecraft:overworld",
+        ))
+    };
+    run(
+        &mut s,
+        &format!("item replace entity @a weapon.mainhand with filled_map[map_id={id}]"),
+    );
+    let marks = |s: &TestServer| {
+        let mut maps = s.game.maps.lock();
+        let map = maps.get(id).expect("a map");
+        let all = map.decorations().into_iter();
+        let banners = all.filter(|d| d.name.is_some());
+        banners
+            .map(|d| d.name.map(|n| n.plain_text()))
+            .collect::<Vec<_>>()
+    };
+    click(&mut s, pid, [x, y, z], 1);
+    assert_eq!(marks(&s), [Some("Home".to_owned())]);
+    click(&mut s, pid, [x, y, z], 1);
+    assert!(marks(&s).is_empty(), "a second click takes it off");
+}

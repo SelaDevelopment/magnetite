@@ -280,6 +280,10 @@ pub trait Level: BlockView {
     fn player_motion(&self, _id: i32) -> Option<(f64, bool)> {
         None
     }
+    /// Place and type of the lowest vehicle under an entity.
+    fn carrier(&self, _id: i32) -> Option<(Vec3, u32)> {
+        None
+    }
     /// Where the keys of a player point.
     fn move_intent(&self, _id: i32) -> Vec3 {
         Vec3::ZERO
@@ -1052,6 +1056,13 @@ pub enum GameOp {
         player: i32,
         /// Head half of the bed.
         bed: [i32; 3],
+    },
+    /// A spectator clicked a portal.
+    ClickPortal {
+        /// Player entity id.
+        player: i32,
+        /// The portal block.
+        at: [i32; 3],
     },
     /// A player used a bed somebody sleeps in.
     BedTaken {

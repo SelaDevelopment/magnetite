@@ -41,7 +41,7 @@ pub use command::{
     schedule_command_block, set_command_auto, set_command_success,
 };
 pub use containers::{
-    block_entity_gone, chest_state_at, drop_items, jukebox_eject, jukebox_playing,
+    block_entity_gone, chest_shut, chest_state_at, drop_items, jukebox_eject, jukebox_playing,
     jukebox_playlist_mode, jukebox_playlist_position, jukebox_reload, jukebox_start, jukebox_stop,
     saved_items, tick_jukebox, viewers_changed,
 };

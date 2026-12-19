@@ -1293,6 +1293,23 @@ impl Game {
         }
     }
 
+    /// Takes a spectator through a portal it clicked.
+    pub(crate) fn click_portal(&mut self, id: i32, at: [i32; 3]) {
+        let Some(kind) = portal_kind(self.bs(at)) else {
+            return;
+        };
+        let from = self.dims.active;
+        let arrival = self.portal_arrival(id, kind, at);
+        self.enter(from);
+        if let Some(arrival) = arrival {
+            self.set_camera(id, None);
+            self.portal_teleport(id, kind, at, arrival);
+            self.enter(from);
+        } else if let Some(e) = self.ent(id) {
+            crate::interact::place::red_overlay(e, "spectator.cannot_teleport", Vec::new());
+        }
+    }
+
     /// Takes an entity through the portal it stands in.
     fn portal_travel(&mut self, id: i32, kind: PortalKind, entry: [i32; 3]) {
         let from = self.dims.active;

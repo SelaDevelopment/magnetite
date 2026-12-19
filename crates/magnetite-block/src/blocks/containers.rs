@@ -171,6 +171,15 @@ pub(crate) fn cat_above(level: &dyn Level, pos: Pos) -> bool {
     level.cat_sits_in(lo, lo.map(|v| v + 1.0))
 }
 
+/// True when something on a chest or its other half keeps it shut.
+pub fn chest_shut(level: &dyn Level, state: u32, pos: Pos) -> bool {
+    let other = prop(state, "type")
+        .filter(|&t| t != "single")
+        .map(|_| offset(pos, chest_connected(state)));
+    let shut = |p: Pos| blocked_above(level, p) || cat_above(level, p);
+    shut(pos) || other.is_some_and(shut)
+}
+
 impl Container {
     fn items(level: &dyn Level, pos: Pos) -> Vec<ItemStack> {
         level
@@ -319,15 +328,7 @@ impl Behaviour for Container {
     ) -> UseResult {
         match self.0 {
             Kind::EnderChest if blocked_above(level, pos) => return UseResult::Success,
-            Kind::Chest => {
-                let other = prop(state, "type")
-                    .filter(|&t| t != "single")
-                    .map(|_| offset(pos, chest_connected(state)));
-                let shut = |p: Pos| blocked_above(level, p) || cat_above(level, p);
-                if shut(pos) || other.is_some_and(shut) {
-                    return UseResult::Success;
-                }
-            }
+            Kind::Chest if chest_shut(level, state, pos) => return UseResult::Success,
             Kind::Shulker if !shulker_can_open(level, state, pos) => {
                 return UseResult::Success;
             }

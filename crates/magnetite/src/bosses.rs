@@ -160,6 +160,7 @@ impl Game {
             GameOp::LieDown { player, bed } => self.lie_down(player, bed),
             GameOp::LeaveBed { player, bed } => self.leave_bed(player, bed),
             GameOp::BedTaken { player, bed } => self.bed_taken(player, bed),
+            GameOp::ClickPortal { player, at } => self.click_portal(player, at),
             GameOp::CreakingHurt { heart } => self.with_level(|lvl| {
                 magnetite_block::blocks::creaking_hurt(lvl, heart);
             }),
