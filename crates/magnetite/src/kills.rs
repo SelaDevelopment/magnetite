@@ -238,3 +238,7 @@ impl Game {
         self.apply_effects(fx);
     }
 }
+
+#[cfg(test)]
+#[path = "kills_tests.rs"]
+mod tests;

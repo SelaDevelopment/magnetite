@@ -1947,6 +1947,8 @@ pub struct KillerGear {
     pub slots: Option<Arc<crate::SlotSnapshot>>,
     /// The account of a player.
     pub player: Option<uuid::Uuid>,
+    /// A charged creeper that has not made a skull yet.
+    pub makes_skull: bool,
 }
 
 impl KillerGear {
@@ -1984,10 +1986,38 @@ pub fn with_killer_gear<R>(gear: KillerGear, hit: impl FnOnce() -> R) -> R {
 
 /// Runs a hit with everyone behind it known.
 pub fn with_killers<R>(gear: Vec<KillerGear>, hit: impl FnOnce() -> R) -> R {
-    let before = KILLERS.replace(gear);
-    let out = hit();
-    KILLERS.set(before);
-    out
+    let _known = know_killers(gear);
+    hit()
+}
+
+/// Everyone behind the hits of this thread until the value is dropped.
+#[must_use = "dropping it forgets them"]
+pub struct KnownKillers(Vec<KillerGear>);
+
+impl Drop for KnownKillers {
+    fn drop(&mut self) {
+        KILLERS.set(std::mem::take(&mut self.0));
+    }
+}
+
+/// Makes everyone behind the next hits known.
+pub fn know_killers(gear: Vec<KillerGear>) -> KnownKillers {
+    KnownKillers(KILLERS.replace(gear))
+}
+
+/// True while a kill by this creeper makes a skull.
+pub(crate) fn makes_skull(killer: i32) -> bool {
+    KILLERS.with_borrow(|k| k.iter().any(|g| g.entity.id == killer && g.makes_skull))
+}
+
+/// A creeper made its one skull.
+pub(crate) fn skull_made(killer: i32) {
+    KILLERS.with_borrow_mut(|k| {
+        let creeper = k.iter_mut().find(|g| g.entity.id == killer);
+        if let Some(g) = creeper {
+            g.makes_skull = false;
+        }
+    });
 }
 
 /// The gear of an attacker while its hit runs.

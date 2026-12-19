@@ -41,6 +41,13 @@ fn alive(e: &GameEntity) -> bool {
     }
 }
 
+/// True when a player sent back the large fireball behind a hit.
+pub(crate) fn sent_back(game: &Game, src: &DamageSource) -> bool {
+    let ball = src.direct.filter(|_| src.by_player);
+    ball.and_then(|id| game.ent(id))
+        .is_some_and(|e| e.kind.name == "minecraft:fireball")
+}
+
 impl Game {
     /// Carries out the fireball work an entity tick asked for.
     pub(crate) fn fireball_op(&mut self, op: GameOp) {
