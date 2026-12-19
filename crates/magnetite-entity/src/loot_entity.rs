@@ -22,7 +22,7 @@ pub struct WorldFacts {
 
 // How a component value is read from the saved form of its synched data field.
 #[derive(Clone, Copy)]
-enum Read {
+pub(crate) enum Read {
     // The saved string as it is.
     Name,
     // A dye color saved as a byte.
@@ -36,7 +36,7 @@ enum Read {
 }
 
 // Entity components read from synched data.
-const SYNCHED: &[(&str, &[&str], &str, Read)] = &[
+pub(crate) const SYNCHED: &[(&str, &[&str], &str, Read)] = &[
     ("wolf/variant", &["wolf"], "variant", Read::Name),
     ("wolf/sound_variant", &["wolf"], "sound_variant", Read::Name),
     ("wolf/collar", &["wolf"], "CollarColor", Read::Dye),
@@ -86,7 +86,7 @@ const SYNCHED: &[(&str, &[&str], &str, Read)] = &[
     ("rabbit/variant", &["rabbit"], "RabbitType", Read::Rabbit),
 ];
 
-const HORSE_COLORS: &[&str] = &[
+pub(crate) const HORSE_COLORS: &[&str] = &[
     "white",
     "creamy",
     "chestnut",
@@ -96,7 +96,7 @@ const HORSE_COLORS: &[&str] = &[
     "dark_brown",
 ];
 
-const RABBITS: &[(i64, &str)] = &[
+pub(crate) const RABBITS: &[(i64, &str)] = &[
     (0, "brown"),
     (1, "white"),
     (2, "black"),
