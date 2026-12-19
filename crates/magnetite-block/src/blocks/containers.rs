@@ -7,7 +7,7 @@ use crate::level::{BeesOut, Dir, Level, Pos, center, offset};
 use crate::state::{self, flag, int, prop, with};
 use magnetite_entity::loot_refill::{forget_table, sealed};
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{ComponentValue, Holder, ItemStack};
 use magnetite_world::BlockEntity;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -475,7 +475,7 @@ impl Behaviour for Jukebox {
     }
     fn analog_output(&self, level: &dyn Level, _state: u32, pos: Pos) -> Option<i32> {
         let song = record_of(level, pos).and_then(|d| song_of(&d));
-        Some(song.map_or(0, |s| song_facts(&s).1))
+        Some(song.map_or(0, |s| s.signal))
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
         pop_out(level, pos);
@@ -593,21 +593,40 @@ fn next_playlist_position(items: &[ItemStack], start: i32) -> Option<usize> {
         .find(|&slot| is_music_disc(&items[slot]))
 }
 
+// What a jukebox plays.
+struct Song {
+    // Number in the registry. Songs written into the disc have none.
+    id: i32,
+    ticks: i64,
+    signal: i32,
+}
+
+fn song_ticks(seconds: f32) -> i64 {
+    (seconds * 20.0).ceil() as i64
+}
+
 // Song a disc plays.
-fn song_of(disc: &ItemStack) -> Option<String> {
-    if let Some(magnetite_protocol::types::ComponentValue::Jukebox(h)) =
-        crate::items::stack::patched(disc, "minecraft:jukebox_playable")
-        && let magnetite_protocol::types::Holder::Reference(id) = h
-    {
-        let reg = magnetite_data::network::registry("minecraft:jukebox_song")?;
-        return reg.entries.get(*id as usize).map(|e| e.id.clone());
-    }
-    if crate::items::stack::removed(disc, "minecraft:jukebox_playable") {
-        return None;
-    }
-    crate::items::stack::default_component(disc, "minecraft:jukebox_playable")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned)
+fn song_of(disc: &ItemStack) -> Option<Song> {
+    let songs = magnetite_data::network::registry("minecraft:jukebox_song");
+    let name = match crate::items::stack::patched(disc, "minecraft:jukebox_playable") {
+        Some(ComponentValue::Jukebox(Holder::Direct(song))) => {
+            return Some(Song {
+                id: -1,
+                ticks: song_ticks(song.length_in_seconds),
+                signal: song.comparator_output,
+            });
+        }
+        Some(ComponentValue::Jukebox(Holder::Reference(id))) => {
+            songs?.entries.get(*id as usize).map(|e| e.id.clone())?
+        }
+        _ if crate::items::stack::removed(disc, "minecraft:jukebox_playable") => return None,
+        _ => crate::items::stack::default_component(disc, "minecraft:jukebox_playable")?
+            .as_str()?
+            .to_owned(),
+    };
+    let (ticks, signal) = song_facts(&name);
+    let id = songs.and_then(|r| r.id_of(&name)).unwrap_or(0) as i32;
+    Some(Song { id, ticks, signal })
 }
 
 // Song length in ticks and comparator output.
@@ -627,7 +646,7 @@ fn song_facts(song: &str) -> (i64, i32) {
         .as_ref()
         .and_then(|j| j["comparator_output"].as_i64())
         .unwrap_or(0);
-    let facts = ((secs as f32 * 20.0).ceil() as i64, comparator as i32);
+    let facts = (song_ticks(secs as f32), comparator as i32);
     if let Ok(mut c) = cache.lock() {
         c.insert(song.to_owned(), facts);
     }
@@ -730,14 +749,11 @@ pub(super) fn set_the_item(level: &mut dyn Level, pos: Pos, item: ItemStack) {
 }
 
 // Starts the song of a disc.
-fn play_song(level: &mut dyn Level, pos: Pos, song: &str) {
-    let id = magnetite_data::network::registry("minecraft:jukebox_song")
-        .and_then(|r| r.id_of(song))
-        .unwrap_or(0) as i32;
+fn play_song(level: &mut dyn Level, pos: Pos, song: &Song) {
     if let Some(be) = level.block_entity_mut(pos) {
         be.data.insert(SONG_TICKS.into(), Tag::Long(0));
     }
-    level.level_event(1010, pos, id);
+    level.level_event(1010, pos, song.id);
     on_song_changed(level, pos);
 }
 
@@ -828,7 +844,7 @@ fn tick_song(level: &mut dyn Level, pos: Pos, state: u32) {
     };
     let length = record_of(level, pos)
         .and_then(|d| song_of(&d))
-        .map_or(0, |s| song_facts(&s).0);
+        .map_or(0, |s| s.ticks);
     if ticks >= length + 20 {
         stop_song(level, pos);
         return;
