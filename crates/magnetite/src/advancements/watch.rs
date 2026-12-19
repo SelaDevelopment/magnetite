@@ -12,7 +12,7 @@ const SHOWN: usize = 36;
 /// Runs the triggers of a player tick and looks for changed inventory slots.
 pub(crate) fn watch(e: &mut GameEntity) {
     fire(e, "minecraft:tick", Vec::new);
-    if e.age % 20 == 0 {
+    if e.age.is_multiple_of(20) {
         fire(e, "minecraft:location", Vec::new);
     }
     let counts = listens(e, CHANGED);

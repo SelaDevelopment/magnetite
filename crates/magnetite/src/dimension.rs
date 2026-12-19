@@ -134,6 +134,8 @@ pub(crate) struct PlayerTravel {
     pub seen_credits: bool,
     /// The credits are on screen and the client will ask to respawn.
     pub won_game: bool,
+    /// The next change of the world ends the credits.
+    pub credits_end: bool,
 }
 
 /// Where an entity goes.
@@ -1558,7 +1560,10 @@ impl Game {
             return;
         };
         let at = [e.pos.x, e.pos.y, e.pos.z];
-        if changed {
+        let credits = e.player_mut();
+        if credits.is_some_and(|p| std::mem::take(&mut p.travel.credits_end)) {
+            crate::advancements::won(e);
+        } else if changed {
             let main = (main_of(old), main_of(e.dim));
             crate::advancements::changed_dimension(e, main);
             if main != (old, e.dim) {
@@ -1644,7 +1649,11 @@ impl Game {
             .entities
             .get_mut(id)
             .and_then(|e| e.player_mut())
-            .is_some_and(|p| std::mem::take(&mut p.travel.won_game));
+            .is_some_and(|p| {
+                let won = std::mem::take(&mut p.travel.won_game);
+                p.travel.credits_end = won;
+                won
+            });
         if !ok {
             return;
         }
