@@ -31,8 +31,8 @@ pub use behaviour::{
 };
 pub use breaking::{Breaking, break_naturally};
 pub use level::{
-    BeesOut, Dir, EntityRef, EntityUse, Fertilize, Gear, Level, PistonPush, PlayerFacts, Pos,
-    TrackedEntity, default_rule, flags, offset,
+    Audience, BeesOut, Dir, EntityRef, EntityUse, Fertilize, Gear, Level, PistonPush, PlayerFacts,
+    Pos, TrackedEntity, default_rule, flags, offset,
 };
 pub use registry::{drops, pop_resource};
 pub use update::{

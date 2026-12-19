@@ -134,13 +134,11 @@ impl Level for Capture<'_> {
 
     fn trigger(
         &mut self,
-        player: i32,
-        at: [f64; 3],
-        half: f64,
+        who: crate::Audience,
         trigger: &'static str,
         args: Vec<(&'static str, magnetite_entity::TArg)>,
     ) {
-        self.inner.trigger(player, at, half, trigger, args);
+        self.inner.trigger(who, trigger, args);
     }
 
     fn place_feature(&mut self, feature: &str, pos: Pos) -> bool {
@@ -257,6 +255,10 @@ impl Level for Capture<'_> {
         max: [f64; 3],
     ) -> Vec<(i32, Vec<ItemStack>)> {
         self.inner.container_entities_in_box(min, max)
+    }
+
+    fn player_within(&self, pos: Pos, distance: i32) -> bool {
+        self.inner.player_within(pos, distance)
     }
 
     fn player_near_for_spawning(&self, pos: Pos) -> bool {

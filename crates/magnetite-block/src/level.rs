@@ -5,6 +5,15 @@ use magnetite_world::BlockEntity;
 /// Block position.
 pub type Pos = [i32; 3];
 
+/// The players a trigger of a block is for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Audience {
+    /// One player.
+    Player(i32),
+    /// Every player that touches an area.
+    Area(magnetite_entity::Aabb),
+}
+
 /// The six directions in vanilla id order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Dir {
@@ -368,12 +377,10 @@ pub trait Level {
             self.spawn_entity("minecraft:experience_orb", award.pos.to_array(), data);
         }
     }
-    /// Queues an advancement trigger. A negative player id targets players near a point.
+    /// Queues an advancement trigger.
     fn trigger(
         &mut self,
-        _player: i32,
-        _at: [f64; 3],
-        _half: f64,
+        _who: Audience,
         _trigger: &'static str,
         _args: Vec<(&'static str, magnetite_entity::TArg)>,
     ) {
@@ -503,6 +510,10 @@ pub trait Level {
         _max: [f64; 3],
     ) -> Vec<(i32, Vec<ItemStack>)> {
         Vec::new()
+    }
+    /// True when a player that is not spectating is nearer to a block than a distance.
+    fn player_within(&self, _pos: Pos, _distance: i32) -> bool {
+        true
     }
     /// True when a player that is not spectating is close enough to a chunk for spawning.
     fn player_near_for_spawning(&self, _pos: Pos) -> bool {
