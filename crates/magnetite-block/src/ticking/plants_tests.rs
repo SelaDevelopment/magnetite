@@ -311,3 +311,37 @@ fn random_ticking_matches_data() {
     }
     assert!(bad.is_empty(), "{bad:?}");
 }
+
+// One random tick of a block.
+fn grow(l: &mut TestLevel, at: Pos) {
+    let state = l.block(at);
+    crate::behaviour(state).random_tick(l, state, at);
+}
+
+#[test]
+fn eyeblossoms_open_at_night_and_tell_their_neighbours() {
+    let mut l = TestLevel::new();
+    for x in 0..3 {
+        l.put([x, 0, 0], "minecraft:pale_moss_block");
+        l.put([x, 1, 0], "minecraft:closed_eyeblossom");
+    }
+    let at = [0, 1, 0];
+    grow(&mut l, at);
+    assert_eq!(state::name(l.block(at)), "minecraft:closed_eyeblossom");
+    l.time = 18000;
+    grow(&mut l, at);
+    assert_eq!(state::name(l.block(at)), "minecraft:open_eyeblossom");
+    assert_eq!(l.sounds, ["minecraft:block.eyeblossom.open_long"]);
+    assert_eq!(l.block_ticks.len(), 2, "both neighbours follow");
+    l.run(60);
+    assert_eq!(state::name(l.block([2, 1, 0])), "minecraft:open_eyeblossom");
+    let short = "minecraft:block.eyeblossom.open";
+    assert_eq!(l.sounds.iter().filter(|s| *s == short).count(), 2);
+    l.time = 24000 + 6000;
+    grow(&mut l, at);
+    assert_eq!(state::name(l.block(at)), "minecraft:closed_eyeblossom");
+    assert_eq!(
+        l.sounds.last().map(String::as_str),
+        Some("minecraft:block.eyeblossom.close_long")
+    );
+}
