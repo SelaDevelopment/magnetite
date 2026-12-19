@@ -1,7 +1,9 @@
 // The game side of villager brains.
 
 use crate::game::Game;
-use crate::plugin_events::{PreSpawn, pre_spawn};
+use crate::mob_world::GameSpawn;
+use crate::plugin_events::pre_spawn;
+use crate::spawning::rules::obstruction_ok;
 use magnetite_data::entity_data::villager as vdata;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
@@ -61,15 +63,6 @@ fn golem_floor(state: u32, above: u32) -> bool {
 }
 
 // A block a spawning mob fits in.
-fn empty_spawn_block(state: u32, check_fluid: bool) -> bool {
-    let boxes = magnetite_data::blocks::collision_boxes(state);
-    let full = boxes.iter().any(|b| {
-        b[0] <= 0.0 && b[1] <= 0.0 && b[2] <= 0.0 && b[3] >= 1.0 && b[4] >= 1.0 && b[5] >= 1.0
-    });
-    let fluid = magnetite_data::blocks::fluid(state) != magnetite_data::blocks::Fluid::None;
-    !full && (!check_fluid || !fluid)
-}
-
 /// True while a trading screen may stay open.
 pub(crate) fn still_trading(
     ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
@@ -376,22 +369,15 @@ impl Game {
             let Some(at) = found else {
                 continue;
             };
-            let fits = empty_spawn_block(self.bs(at), false)
-                && (1..3).all(|dy| empty_spawn_block(self.bs([at[0], at[1] + dy, at[2]]), true));
-            if !fits {
-                continue;
-            }
-            match pre_spawn(kind.name, at, SpawnReason::VillageDefense, None) {
-                PreSpawn::Try => {}
-                PreSpawn::Cancelled => continue,
-                PreSpawn::Abort => return false,
+            if !pre_spawn(kind.name, at, SpawnReason::VillageDefense, None).allowed() {
+                return false;
             }
             let pos = Vec3::new(at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
-            if let Some(mut golem) = new_mob(0, kind, pos, entity_rng()) {
-                golem.birth.reason = SpawnReason::VillageDefense;
-                let id = self.add_entity(spawned(golem));
-                return self.entities.get(id).is_some();
+            if !obstruction_ok(&GameSpawn::new(self), kind, pos) {
+                continue;
             }
+            let reason = SpawnReason::VillageDefense;
+            return self.spawn_kind(kind.name, pos.to_array(), reason).is_some();
         }
         false
     }
