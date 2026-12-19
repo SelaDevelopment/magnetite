@@ -432,10 +432,6 @@ fn is_door(state: u32) -> bool {
     magnetite_data::block_data::is_a(state, "DoorBlock")
 }
 
-fn full_collision_face(state: u32) -> bool {
-    face_covers_part(state, Dir::Up, 0, 0, 16, 16) && full_collision(state)
-}
-
 fn hinge(level: &dyn Level, ctx: &PlaceContext) -> &'static str {
     let pos = ctx.pos;
     let place = ctx.horizontal_facing();
@@ -540,7 +536,7 @@ impl Behaviour for Door {
     fn can_survive(&self, level: &dyn Level, state: u32, pos: Pos) -> bool {
         let below = level.block(offset(pos, Dir::Down));
         if prop(state, "half") == Some("lower") {
-            full_collision_face(below) || face_sturdy(below, Dir::Up)
+            face_sturdy(below, Dir::Up)
         } else {
             same_block(below, state)
         }

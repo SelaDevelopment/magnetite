@@ -189,34 +189,40 @@ pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::lev
             .biome(at)
             .is_some_and(|b| b.trim_start_matches("minecraft:") == "warm_ocean");
         if warm {
-            let picked = if i == 0 && face.is_horizontal() {
-                tag_block(level, "minecraft:wall_corals")
+            if i == 0 && face.is_horizontal() {
+                place = tag_block(level, "minecraft:wall_corals").unwrap_or(place);
+                if crate::state::has(place, "facing") {
+                    place = crate::state::with(place, "facing", face.name());
+                }
             } else if level.next_int(4) == 0 {
-                tag_block(level, "minecraft:underwater_bonemeals")
-            } else {
-                None
-            };
-            if let Some(p) = picked {
-                place = p;
+                place = tag_block(level, "minecraft:underwater_bonemeals").unwrap_or(place);
             }
         }
-        if crate::state::has(place, "facing") && crate::state::name(place).contains("wall_fan") {
+        if crate::state::has(place, "facing")
+            && crate::ticking::in_tag(place, "minecraft:wall_corals")
+        {
             for _ in 0..4 {
-                let dir = crate::level::Dir::HORIZONTAL[level.next_int(4) as usize];
-                place = crate::state::with(place, "facing", dir.name());
                 if crate::behaviour(place).can_survive(level, place, at) {
                     break;
                 }
+                let dir = crate::level::Dir::HORIZONTAL[level.next_int(4) as usize];
+                place = crate::state::with(place, "facing", dir.name());
             }
         }
-        if is_source(level.block(at)) && crate::behaviour(place).can_survive(level, place, at) {
-            let waterlogged = crate::state::has(place, "waterlogged");
-            let place = if waterlogged {
-                crate::state::with_flag(place, "waterlogged", true)
-            } else {
-                place
-            };
+        if !crate::behaviour(place).can_survive(level, place, at) {
+            continue;
+        }
+        let here = level.block(at);
+        if is_source(here) {
             crate::set_block(level, at, place, crate::level::flags::ALL);
+        } else if crate::state::is(here, "seagrass")
+            && crate::state::is(
+                level.block(crate::level::offset(at, crate::level::Dir::Up)),
+                "water",
+            )
+            && level.next_int(10) == 0
+        {
+            crate::ticking::bonemeal(level, at);
         }
     }
     true
