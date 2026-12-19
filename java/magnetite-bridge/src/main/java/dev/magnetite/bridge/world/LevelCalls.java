@@ -114,6 +114,8 @@ public final class LevelCalls {
     static final int C_VALUES = 12;
     /** Writes the plugin data. */
     static final int C_SET_VALUES = 13;
+    /** Lets a chunk go that a plugin loaded. */
+    static final int C_LET_GO = 16;
     /** Tells whether a chunk was generated. */
     static final int C_GENERATED = 14;
     /** Sends a chunk again to the players who see it. */

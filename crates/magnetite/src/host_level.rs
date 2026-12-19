@@ -96,6 +96,15 @@ pub(crate) mod chunk {
     pub const SET_VALUES: i32 = 13;
     pub const GENERATED: i32 = 14;
     pub const RESEND: i32 = 15;
+    pub const LET_GO: i32 = 16;
+}
+
+/// Flags of a chunk load.
+mod load {
+    /// Makes the chunk when no save has it.
+    pub const GENERATE: i32 = 1;
+    /// Keeps it loaded for a while.
+    pub const KEEP: i32 = 2;
 }
 
 /// Kinds of the locate operation.
@@ -676,9 +685,12 @@ impl GameHost {
                 }
             }
             chunk::LOAD => {
-                let generate = r.int().ok_or(-1)? != 0;
-                let loaded = now(|g| g.plugin_load(dim, cpos, generate)).ok_or(NOT_NOW)?;
+                let flags = r.int().ok_or(-1)?;
+                let loaded = now(|g| g.plugin_load(dim, cpos, flags)).ok_or(NOT_NOW)?;
                 w.int(i32::from(loaded));
+            }
+            chunk::LET_GO => {
+                now(|g| g.with_dim(dim, |g| g.dims.cur.left.let_go(cpos)));
             }
             chunk::GENERATED => {
                 let loaded = world_access::with_chunk(dim, at, |_| ()).is_ok();
@@ -1749,6 +1761,7 @@ impl Game {
             if !g.chunks.contains_key(&at) {
                 return true;
             }
+            g.dims.cur.left.let_go(at);
             if g.chunk_held(at) {
                 return false;
             }
@@ -1780,17 +1793,17 @@ impl Game {
     }
 
     // Loads a chunk now.
-    fn plugin_load(&mut self, dim: u8, at: ChunkPos, generate: bool) -> bool {
+    fn plugin_load(&mut self, dim: u8, at: ChunkPos, flags: i32) -> bool {
         self.with_dim(dim, |g| {
-            if g.chunks.contains_key(&at) {
-                return true;
+            let mut loaded = g.chunks.contains_key(&at);
+            if !loaded && (flags & load::GENERATE != 0 || g.store.chunks.exists(at)) {
+                g.ensure_chunk(at);
+                loaded = g.chunks.contains_key(&at);
+                g.mirror_loaded(dim, at, loaded);
             }
-            if !generate && !g.store.chunks.exists(at) {
-                return false;
+            if loaded && flags & load::KEEP != 0 {
+                g.dims.cur.left.ask(at, g.tick);
             }
-            g.ensure_chunk(at);
-            let loaded = g.chunks.contains_key(&at);
-            g.mirror_loaded(dim, at, loaded);
             loaded
         })
         .unwrap_or(false)

@@ -80,3 +80,22 @@ fn a_beacon_goes_out_with_its_chunk() {
     let out = told.iter().filter(|(k, _)| *k == ids::BEACON_STATE);
     assert_eq!(out.count(), 1, "only the chunk with the beacon tells of it");
 }
+
+#[test]
+fn a_chunk_a_plugin_loaded_stays_until_its_time_is_up() {
+    let mut left = Left::default();
+    left.ask(at(50), 0);
+    left.ask(at(60), 0);
+    let far = vec![at(50), at(60)];
+    assert!(left.due(far.clone(), around(&[]), 599).is_empty());
+    left.let_go(at(60));
+    assert!(!left.holds(at(60)));
+    assert_eq!(left.due(far, around(&[]), 599), vec![at(60)]);
+    assert_eq!(left.due(vec![at(50)], around(&[]), 600), vec![at(50)]);
+    // One players just left keeps its own wait.
+    left.due(vec![], around(&[at(1)]), 600);
+    left.ask(at(1), 600);
+    assert!(left.due(vec![at(1)], around(&[]), 640).is_empty());
+    assert!(left.due(vec![at(1)], around(&[]), 1199).is_empty());
+    assert_eq!(left.due(vec![at(1)], around(&[]), 1200), vec![at(1)]);
+}

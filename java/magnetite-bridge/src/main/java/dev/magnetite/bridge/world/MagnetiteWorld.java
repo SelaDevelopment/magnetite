@@ -140,6 +140,8 @@ public final class MagnetiteWorld extends CraftWorld {
     /** Name of the only world. */
     public static final String NAME = "world";
 
+    private static final int LOAD_GENERATE = 1;
+    private static final int LOAD_KEEP = 2;
     private static final int WORLD_DATA = 30;
     private static final int DATA_ID = 0;
     private static final int DATA_VALUES = 1;
@@ -329,7 +331,7 @@ public final class MagnetiteWorld extends CraftWorld {
         }
         boolean any = false;
         for (long key : chunks) {
-            any |= loadChunk((int) (key >> 32), (int) key, true);
+            any |= bring((int) (key >> 32), (int) key, LOAD_GENERATE);
         }
         return any;
     }
@@ -1200,7 +1202,7 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public Chunk getChunkAt(int x, int z) {
         if (ServerThread.isCurrent()) {
-            loadChunk(x, z, true);
+            bring(x, z, LOAD_GENERATE);
         } else {
             SyncLoadFinder.check(this, x, z);
         }
@@ -1225,11 +1227,16 @@ public final class MagnetiteWorld extends CraftWorld {
     // Loads the chunk now like a Paper sync load. Without generation only saved chunks load.
     @Override
     public boolean loadChunk(int x, int z, boolean generate) {
+        // A chunk a plugin loads stays for a while.
+        return bring(x, z, generate ? LOAD_GENERATE | LOAD_KEEP : LOAD_KEEP);
+    }
+
+    private boolean bring(int x, int z, int flags) {
         SyncLoadFinder.check(this, x, z);
-        if (isChunkLoaded(x, z)) {
+        if ((flags & LOAD_KEEP) == 0 && isChunkLoaded(x, z)) {
             return true;
         }
-        HostCall.Result r = LevelCalls.chunk(this, LevelCalls.C_LOAD, x, z, new Wire.Writer().i32(generate ? 1 : 0));
+        HostCall.Result r = LevelCalls.chunk(this, LevelCalls.C_LOAD, x, z, new Wire.Writer().i32(flags));
         // The loaded list of this tick is stale now.
         chunks = null;
         return r.ok() && r.reader().i32() != 0;
@@ -1254,6 +1261,7 @@ public final class MagnetiteWorld extends CraftWorld {
     // Rust unloads chunks nothing holds on its own.
     @Override
     public boolean unloadChunkRequest(int x, int z) {
+        LevelCalls.chunk(this, LevelCalls.C_LET_GO, x, z, null);
         return true;
     }
 
@@ -1291,7 +1299,11 @@ public final class MagnetiteWorld extends CraftWorld {
         }
         HostCall.Result r = LevelCalls.chunk(this, LevelCalls.C_TICKET_ADD, x, z,
                 new Wire.Writer().text(plugin.getName()));
-        return r.ok() && r.reader().i32() != 0;
+        boolean added = r.ok() && r.reader().i32() != 0;
+        if (added) {
+            getChunkAt(x, z);
+        }
+        return added;
     }
 
     @Override
