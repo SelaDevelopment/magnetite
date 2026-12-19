@@ -123,6 +123,7 @@ fn place(r: &mut Rig, pos: Pos, name: &str) -> u32 {
         replacing_clicked: false,
         item: ItemStack::empty(),
         player: Some(1),
+        dispensed: None,
     };
     let s = behaviour(default)
         .placement_state(r, &ctx, default)
@@ -409,4 +410,30 @@ fn a_jukebox_item_with_a_disc_places_with_the_record_flag() {
     );
     behaviour(j).placed_by(&mut r, j, JUKEBOX, Some(1));
     assert!(flag(r.block(JUKEBOX), "has_record"));
+}
+
+#[test]
+fn a_song_written_into_the_disc_plays_for_its_own_time() {
+    use magnetite_protocol::types::JukeboxSongDef;
+    let mut r = rig();
+    place(&mut r, JUKEBOX, "minecraft:jukebox");
+    let mut own = disc("cat");
+    let song = JukeboxSongDef {
+        sound: magnetite_entity::any_sound("test:tune"),
+        description: "Tune".into(),
+        length_in_seconds: 2.0,
+        comparator_output: 11,
+    };
+    let song = ComponentValue::Jukebox(Holder::Direct(song));
+    crate::items::stack::set_component(&mut own, "minecraft:jukebox_playable", song);
+    insert(&mut r, own);
+    assert!(r.l.events.iter().any(|e| e.0 == 1010 && e.2 == -1));
+    let j = r.block(JUKEBOX);
+    assert_eq!(behaviour(j).analog_output(&r, j, JUKEBOX), Some(11));
+    for _ in 0..60 {
+        tick_jukebox(&mut r, JUKEBOX);
+    }
+    assert!(is_playing(&r, JUKEBOX));
+    tick_jukebox(&mut r, JUKEBOX);
+    assert!(!is_playing(&r, JUKEBOX));
 }
