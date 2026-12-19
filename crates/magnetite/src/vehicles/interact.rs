@@ -886,7 +886,14 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     };
     // The client of the driver sees the entities in the way.
     let calm = Calm(&view);
+    // The fall of a driven mount counts after the checks.
+    let fallen = if v.mob().is_some() && v.on_climbable(&view) {
+        0.0
+    } else {
+        v.fall_distance
+    };
     v.move_self(&calm, delta, step, false);
+    v.fall_distance = fallen;
     let landed = v.vertical_collision && delta.y < 0.0;
     let moved = v.pos;
     let miss = Vec3::new(target.x - moved.x, 0.0, target.z - moved.z);
@@ -920,6 +927,7 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
         v.movement_events(&view, target - old, &mut ctx.out.effects);
     }
     v.on_ground = p.on_ground;
+    v.driven_fall(&view, target - old, ctx.shared.tick, &mut ctx.out.effects);
     v.vel = Vec3::ZERO;
     v.needs_sync = true;
     // A driven vehicle moves here.

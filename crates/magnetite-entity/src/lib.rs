@@ -21,6 +21,7 @@ pub mod entity_hooks;
 mod entity_slots;
 mod ext;
 mod eye;
+mod fall;
 mod falling;
 mod fireball;
 mod firework;
@@ -106,6 +107,7 @@ pub use entity::{
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
 pub use eye::{EyeData, new_eye};
+pub use fall::Fall;
 pub use fireball::hittable as fireball_hittable;
 pub use hit::{HitMath, HitParts, Plating, Share};
 pub use loan::{Loan, lend, set_lender};

@@ -61,7 +61,7 @@ fn holds(level: &impl BlockView, [x, y, z]: [i32; 3]) -> bool {
 
 impl<P> Entity<P> {
     /// True when a mob holds on to a block or a wall.
-    pub(crate) fn on_climbable(&self, level: &impl BlockView) -> bool {
+    pub fn on_climbable(&self, level: &impl BlockView) -> bool {
         let kind = self.kind.name;
         if spider(kind) {
             return self.on_wall();

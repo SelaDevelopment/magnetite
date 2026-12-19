@@ -79,15 +79,12 @@ impl<P> Entity<P> {
             self.m().step_height()
         };
         let (moved, landed) = self.move_self(level, self.vel, step, true);
-        let landed = if super::propel::lands_softly(self.m().x.name) {
+        let landed = if self.lands_softly() {
             self.fall_distance = 0.0;
             0.0
         } else {
-            self.count_landing(landed, tick)
+            self.end_fall(level, landed, tick, fx)
         };
-        if landed > 0.0 {
-            self.cause_fall_damage(level, landed, tick, fx);
-        }
         self.landing_events(level, landed, fx);
         self.movement_events(level, moved.movement, fx);
     }
@@ -293,35 +290,6 @@ impl<P> Entity<P> {
             }
         }
         true
-    }
-
-    fn cause_fall_damage(
-        &mut self,
-        level: &impl BlockView,
-        distance: f64,
-        tick: u64,
-        fx: &mut Vec<Effect>,
-    ) {
-        let at = self.on_pos(0.2);
-        let land = crate::landing::landing(level.block(at[0], at[1], at[2]), distance);
-        let m = self.m();
-        if m.fall_immune {
-            return;
-        }
-        let damage = land.damage(m.safe_fall, m.fall_multiplier) - m.x.sure_feet();
-        if damage <= 0 {
-            return;
-        }
-        let facts = magnetite_data::entity_facts::of(self.kind.id);
-        let sound = if damage > 4 {
-            facts.big_fall
-        } else {
-            facts.small_fall
-        };
-        self.play_sound(sound, 1.0, 1.0, fx);
-        let block = magnetite_data::block_data::sound(level.block(at[0], at[1], at[2]));
-        self.play_sound(block.fall, block.volume * 0.5, block.pitch * 0.75, fx);
-        self.hurt(&land.source(at), damage as f32, tick, fx);
     }
 
     /// Damages the entity. Returns true if it took damage.

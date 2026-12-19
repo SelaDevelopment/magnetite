@@ -5,6 +5,7 @@ pub(crate) mod damage;
 pub(crate) mod death;
 pub(crate) mod effects;
 pub(crate) mod equip;
+mod falls;
 pub(crate) mod food;
 pub(crate) mod hazards;
 pub(crate) mod info;
