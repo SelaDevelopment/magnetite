@@ -20,12 +20,16 @@ pub enum Action {
         /// The block that hurts.
         pos: Pos,
     },
-    /// Adds velocity.
-    Push {
+    /// A bubble column lifts the entity or drags it down.
+    Bubbles {
         /// Entity.
         id: i32,
-        /// Added velocity.
-        vel: [f64; 3],
+        /// A block of the column.
+        pos: Pos,
+        /// It drags down.
+        down: bool,
+        /// Air sits on top of it.
+        open: bool,
     },
     /// Sets the entity on fire.
     Ignite {
@@ -86,8 +90,6 @@ pub enum Action {
 #[derive(Debug, Clone)]
 pub struct Touch<'a> {
     pub entity: &'a EntityRef,
-    /// Velocity.
-    pub vel: [f64; 3],
     /// Moved horizontally since the last check.
     pub moved: bool,
     /// On fire.
@@ -300,18 +302,11 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             });
         }
         "bubble_column" => {
-            let drag = state::flag(s, "drag");
-            let above = is_clear_above(level, pos);
-            let vy = t.vel[1];
-            let target = match (above, drag) {
-                (true, true) => (vy - 0.03).max(-0.9),
-                (true, false) => (vy + 0.1).min(1.8),
-                (false, true) => (vy - 0.03).max(-0.3),
-                (false, false) => (vy + 0.06).min(0.7),
-            };
-            out.push(Action::Push {
+            out.push(Action::Bubbles {
                 id,
-                vel: [0.0, target - vy, 0.0],
+                pos,
+                down: state::flag(s, "drag"),
+                open: is_clear_above(level, pos),
             });
         }
         _ => {}
@@ -375,7 +370,6 @@ mod tests {
         let e = mob();
         let t = Touch {
             entity: &e,
-            vel: [0.0; 3],
             moved,
             burning: false,
             may_change: true,
@@ -411,7 +405,6 @@ mod tests {
         let mut out = Vec::new();
         let t = |moved| Touch {
             entity: &e,
-            vel: [0.0; 3],
             moved,
             burning: false,
             may_change: true,
@@ -437,7 +430,6 @@ mod tests {
             };
             let t = Touch {
                 entity: &e,
-                vel: [0.0; 3],
                 moved: false,
                 burning: false,
                 may_change: true,
@@ -488,7 +480,6 @@ mod tests {
                 let e = mob();
                 let t = Touch {
                     entity: &e,
-                    vel: [0.0; 3],
                     moved: false,
                     burning,
                     may_change,
@@ -528,7 +519,6 @@ mod tests {
         let e = mob();
         let mut t = Touch {
             entity: &e,
-            vel: [0.0; 3],
             moved: false,
             burning: false,
             may_change: true,

@@ -48,7 +48,6 @@ struct Contact {
     pos: Pos,
     state: u32,
     entity: EntityRef,
-    vel: [f64; 3],
     moved: bool,
     careful: bool,
     burning: bool,
@@ -134,7 +133,6 @@ impl Game {
                     pos,
                     state,
                     entity: me(),
-                    vel: [s.vx, s.vy, s.vz],
                     moved,
                     careful,
                     burning: burning(e),
@@ -153,7 +151,6 @@ impl Game {
                         pos: below,
                         state: st,
                         entity: me(),
-                        vel: [s.vx, s.vy, s.vz],
                         moved,
                         careful,
                         burning: false,
@@ -228,7 +225,6 @@ impl Game {
                 }
                 let t = Touch {
                     entity: &c.entity,
-                    vel: c.vel,
                     moved: c.moved,
                     burning: c.burning,
                     may_change: *may_change,
@@ -240,7 +236,6 @@ impl Game {
             for c in &steps {
                 let t = Touch {
                     entity: &c.entity,
-                    vel: c.vel,
                     moved: c.moved,
                     burning: false,
                     may_change: false,
@@ -273,7 +268,27 @@ impl Game {
                     amount,
                     pos,
                 } => self.hurt_entity(id, DamageSource::named(damage).by_block(pos), amount),
-                Action::Push { id, vel } => self.push_entity(id, Vec3::new(vel[0], vel[1], vel[2])),
+                Action::Bubbles {
+                    id,
+                    pos,
+                    down,
+                    open,
+                } => {
+                    let column = magnetite_entity::Column {
+                        at: pos,
+                        down,
+                        open,
+                    };
+                    let mut fx = Vec::new();
+                    if let Some(e) = self
+                        .entities
+                        .get_mut(id)
+                        .filter(|e| !crate::combat::flying(e))
+                    {
+                        e.ride_bubbles(column, &mut fx);
+                    }
+                    self.apply_effects(fx);
+                }
                 Action::Ignite { id, ticks, pos } => {
                     let at = magnetite_block::state::name(self.bs(pos));
                     let lava = matches!(at, "minecraft:lava" | "minecraft:lava_cauldron");
