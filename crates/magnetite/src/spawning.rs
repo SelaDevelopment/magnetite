@@ -112,6 +112,16 @@ impl Players {
         Some(best)
     }
 
+    // Whether a player is nearer than a distance.
+    fn within(&self, at: Vec3, distance: f64) -> bool {
+        let near = distance * distance;
+        if distance <= f64::from(1 << PLAYER_CELL) {
+            return self.nearest(at).is_some_and(|d| d < near);
+        }
+        let mut all = self.cells.values().flatten();
+        all.any(|p| at.distance_sqr(Vec3::from_array(*p)) < near)
+    }
+
     // Far enough from players and the world spawn.
     fn right_distance(&self, d2: f64, at: Vec3) -> bool {
         if d2 <= 576.0 {
@@ -205,6 +215,12 @@ impl SpawnState {
         });
         self.spawnable.store(set.len() as i32, Ordering::Relaxed);
         changes
+    }
+
+    /// Whether a player that counts is nearer to a block than a distance.
+    pub fn player_within(&self, pos: [i32; 3], distance: i32) -> bool {
+        let at = Vec3::from_array(pos.map(f64::from));
+        self.players.read().within(at, f64::from(distance))
     }
 
     /// Squared distance to the nearest player that counts. None without one.

@@ -208,7 +208,7 @@ pub(crate) struct BlockOut {
     pub explosions: Vec<BlockExplosion>,
     /// Hives whose bees leave.
     pub bee_releases: Vec<(Pos, BeesOut)>,
-    /// Advancement triggers for a player or the players near a point.
+    /// Advancement triggers for a player or the players in an area.
     pub triggers: Vec<BlockTrigger>,
     /// Wither skulls that were placed.
     pub skulls: Vec<Pos>,
@@ -239,9 +239,7 @@ pub(crate) type BlockExplosion = ([f64; 3], f32, bool, &'static str, Option<Pos>
 
 /// One advancement trigger a block asked for.
 pub(crate) type BlockTrigger = (
-    i32,
-    [f64; 3],
-    f64,
+    magnetite_block::Audience,
     &'static str,
     Vec<(&'static str, magnetite_entity::TArg)>,
 );
@@ -1066,6 +1064,10 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         out
     }
 
+    fn player_within(&self, pos: Pos, distance: i32) -> bool {
+        self.spawn.is_none_or(|s| s.player_within(pos, distance))
+    }
+
     fn player_near_for_spawning(&self, pos: Pos) -> bool {
         self.spawn.is_none_or(|s| s.chunk_active(chunk_of(pos)))
     }
@@ -1131,13 +1133,11 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn trigger(
         &mut self,
-        player: i32,
-        at: [f64; 3],
-        half: f64,
+        who: magnetite_block::Audience,
         trigger: &'static str,
         args: Vec<(&'static str, magnetite_entity::TArg)>,
     ) {
-        self.out.triggers.push((player, at, half, trigger, args));
+        self.out.triggers.push((who, trigger, args));
     }
 
     fn release_bees(&mut self, pos: Pos, out: BeesOut) {

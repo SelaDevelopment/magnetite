@@ -110,8 +110,10 @@ fn soul_base(state: u32) -> bool {
     in_tag(state, "minecraft:soul_fire_base_blocks")
 }
 
-fn spread_allowed(level: &dyn Level) -> bool {
-    level.rule("fire_spread_radius_around_player") != 0
+// Fire only spreads near players unless the rule lets it spread everywhere.
+fn spread_allowed(level: &dyn Level, pos: Pos) -> bool {
+    let radius = level.rule("fire_spread_radius_around_player");
+    radius == -1 || radius > 0 && level.player_within(pos, radius)
 }
 
 fn near_rain(level: &dyn Level, pos: Pos) -> bool {
@@ -260,7 +262,7 @@ impl Behaviour for Fire {
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
         let delay = 30 + level.next_int(10);
         schedule_self_for(level, state, pos, delay);
-        if !spread_allowed(level) {
+        if !spread_allowed(level, pos) {
             return;
         }
         let mut state = state;
@@ -394,7 +396,7 @@ fn lava_flammable(level: &dyn Level, pos: Pos) -> bool {
 
 /// Random tick of a lava block.
 pub(crate) fn lava_random_tick(level: &mut dyn Level, pos: Pos) {
-    if !spread_allowed(level) {
+    if !spread_allowed(level, pos) {
         return;
     }
     let passes = level.next_int(3);
