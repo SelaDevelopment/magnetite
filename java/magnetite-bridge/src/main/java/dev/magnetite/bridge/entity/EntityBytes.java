@@ -4,7 +4,6 @@ import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.generator.GenEntity;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.nbt.NbtFiles;
 import dev.magnetite.bridge.world.StructureTemplates;
@@ -37,16 +36,6 @@ public final class EntityBytes {
         Preconditions.checkNotNull(entity, "null cannot be serialized");
         Set<EntitySerializationFlag> set = Set.of(flags);
         boolean force = set.contains(EntitySerializationFlag.FORCE);
-        Map<String, Object> unspawned = GenEntity.dataOf(entity);
-        if (unspawned != null) {
-            // An entity no world holds is not valid.
-            Preconditions.checkArgument(force, "Cannot serialize invalid or non-persistent entity %s(%s) without the FORCE flag",
-                    entity.getType().getKey().getKey(), entity.getUniqueId());
-            if (!set.contains(EntitySerializationFlag.PASSENGERS)) {
-                unspawned.remove("Passengers");
-            }
-            return stamp(unspawned, dataVersion);
-        }
         Preconditions.checkArgument(entity.getEntityId() >= 0, "Only CraftEntities can be serialized");
         int bits = (set.contains(EntitySerializationFlag.PASSENGERS) ? PASSENGERS : 0) | (force ? FORCE : 0)
                 | (set.contains(EntitySerializationFlag.MISC) ? MISC : 0)
@@ -99,7 +88,7 @@ public final class EntityBytes {
         if (!preserveUuid) {
             forget(tag);
         }
-        Entity e = GenEntity.unspawned(world, tag);
+        Entity e = Unspawned.make(world, tag);
         if (e == null) {
             throw new IllegalArgumentException("An ID was not found for the data. Did you downgrade?");
         }

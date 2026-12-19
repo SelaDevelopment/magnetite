@@ -892,7 +892,8 @@ pub(crate) fn uuid_tag(id: &uuid::Uuid) -> Tag {
     ])
 }
 
-pub(crate) fn uuid_from_tag(t: &Tag) -> Option<uuid::Uuid> {
+/// Reads a uuid from its four numbers.
+pub fn uuid_from_tag(t: &Tag) -> Option<uuid::Uuid> {
     let Tag::IntArray(a) = t else { return None };
     if a.len() != 4 {
         return None;

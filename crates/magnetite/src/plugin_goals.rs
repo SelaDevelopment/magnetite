@@ -2,7 +2,6 @@
 
 use crate::game::Game;
 use crate::host::GameHost;
-use crate::host_ops::Pending;
 use magnetite_entity::mob::GoalCall;
 use magnetite_entity::{Aabb, BlockView, Effect, Mob, NearEntity, NearPlayer, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -242,14 +241,8 @@ impl GameHost {
             .flatten()
             .ok_or(-1);
         }
-        let mut ops = self.ops.lock();
-        ops.pending
-            .iter_mut()
-            .find_map(|p| match p {
-                Pending::Spawn(_, e) if e.id == id => e.mob_mut(),
-                _ => None,
-            })
-            .map(f)
+        self.change_queued(id, |_, e| e.mob_mut().map(f))
+            .flatten()
             .ok_or(-1)
     }
 

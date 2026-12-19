@@ -116,7 +116,7 @@ pub use eye::{EyeData, new_eye};
 pub use fall::Fall;
 pub use fireball::hittable as fireball_hittable;
 pub use hit::{HitMath, HitParts, Plating, Share};
-pub use loan::{Loan, lend, set_lender};
+pub use loan::{Loan, apart, lend, set_lender};
 pub use passing::{DeathCry, Passing, thorns_sound};
 pub mod explore;
 mod loan;
@@ -135,7 +135,7 @@ pub use item_entity::{Trust, dress};
 pub use item_info::Json;
 pub use item_nbt::{
     component_from_nbt, component_to_nbt, default_components, item_from_nbt, item_to_nbt,
-    profile_to_nbt, put_component, tag_to_json, text_from_tag,
+    profile_to_nbt, put_component, tag_to_json, text_from_tag, uuid_from_tag,
 };
 pub use landing::{Landing, landing};
 pub use leash::{Holder, link_packet, quad_leash_holder};

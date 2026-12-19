@@ -4,8 +4,7 @@ use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
-use magnetite_entity::Gone;
-use magnetite_entity::{Effect, Vec3};
+use magnetite_entity::{Effect, Gone, Vec3, entity_hooks};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_text::Component;
@@ -72,7 +71,8 @@ impl MobRec {
             dim: e.dim,
             pos: e.pos.to_array(),
             vel: e.vel.to_array(),
-            rot: [e.yaw, e.pitch],
+            // A mob looks where its head turns.
+            rot: [mob.map_or(e.yaw, |_| e.head_yaw), e.pitch],
             health: mob.map_or_else(|| e.stand_health().unwrap_or(0.0), |m| m.health),
             max_health: mob.map_or_else(|| e.stand_max_health().unwrap_or(0.0), |m| m.max_health),
             alive: e.is_alive() && !e.removed,
@@ -205,8 +205,8 @@ pub(crate) enum MobWrite {
 }
 
 impl MobWrite {
-    // Shows a change that still waits in what plugins read.
-    fn show(&self, rec: &mut MobRec) {
+    /// Shows a change that still waits in what plugins read.
+    pub(crate) fn show(&self, rec: &mut MobRec) {
         match self {
             Self::Health(h) => {
                 rec.health = h.clamp(0.0, rec.max_health);
@@ -231,6 +231,25 @@ impl MobWrite {
     }
 }
 
+impl crate::host_ops::Ops {
+    // Records of the entities that still wait.
+    fn queued_records(&self) -> Vec<(i32, MobRec)> {
+        let queued = self.pending.iter().filter_map(|p| match p {
+            Pending::Spawn(_, e) => Some(e),
+            _ => None,
+        });
+        queued
+            .map(|e| {
+                let rec = MobRec {
+                    joining: self.asking.contains(&e.id),
+                    ..MobRec::of(e)
+                };
+                (e.id, rec)
+            })
+            .collect()
+    }
+}
+
 impl crate::host::GameHost {
     // Rebuilds the mirror in the main window when entities joined since it was made.
     fn refresh_mobs(&self) {
@@ -250,11 +269,7 @@ impl crate::host::GameHost {
         if let Some(Some((joined, mut mobs))) = fresh {
             let mut ops = self.ops.lock();
             // Entities whose spawn event runs are still queued.
-            for p in &ops.pending {
-                if let Pending::Spawn(_, e) = p {
-                    mobs.insert(e.id, MobRec::of(e));
-                }
-            }
+            mobs.extend(ops.queued_records());
             ops.mobs = mobs.into();
             ops.mobs_joined = joined;
         }
@@ -262,7 +277,8 @@ impl crate::host::GameHost {
 
     // The record of an entity as it is now. None outside the main window.
     fn live_mob(&self, id: i32) -> Option<Option<MobRec>> {
-        if let Some(rec) = crate::lent::with(id, |e| MobRec::of(e)) {
+        if let Some(mut rec) = crate::lent::with(id, |e| MobRec::of(e)) {
+            rec.joining = self.ops.lock().asking.contains(&id);
             return Some(Some(self.with_writes(rec)));
         }
         if !world_access::in_main_window() {
@@ -368,6 +384,8 @@ impl crate::host::GameHost {
                     self.refresh_mobs();
                     self.ops.lock().mobs.find(uuid).map(|r| r.id)
                 });
+                // Nobody finds an entity that no world has yet.
+                let known = known.filter(|id| !self.ops.lock().kept.contains(id));
                 known.ok_or(-1)?
             }
         };
@@ -435,23 +453,23 @@ impl crate::host::GameHost {
             _ => return Err(-1),
         };
         self.relearn(id);
-        let mut ops = self.ops.lock();
-        w.show(ops.mobs.recs.get_mut(&id).ok_or(-1)?);
-        // An entity that still waits to spawn takes the write at once.
-        let queued = ops.pending.iter_mut().find_map(|p| match p {
-            Pending::Spawn(dim, e) if e.id == id => Some((*dim, e)),
-            _ => None,
-        });
-        let w = match queued {
-            Some((dim, e)) => write_queued(e, dim, w),
-            None => Some(w),
+        let kept = {
+            let mut ops = self.ops.lock();
+            w.show(ops.mobs.recs.get_mut(&id).ok_or(-1)?);
+            ops.kept.contains(&id)
         };
-        drop(ops);
-        let Some(w) = w else {
+        if kept && matches!(w, MobWrite::Remove) {
+            // No world ever sees it.
+            self.change_queued(id, |_, e| entity_hooks::gone(e, Gone::Plugin));
+            self.drop_spawn(id);
             return Ok(());
-        };
-        // So does one the running event is about.
+        }
+        // An entity that still waits to spawn takes the write at once.
         let mut w = Some(w);
+        self.change_queued(id, |dim, e| {
+            w = w.take().and_then(|w| write_queued(e, dim, w));
+        });
+        // So does one the running event is about.
         crate::lent::with(id, |e| w = w.take().and_then(|w| write_fields(e, w)));
         if let Some(w) = w {
             self.ops.lock().pending.push(Pending::Mob(id, w));
@@ -460,8 +478,8 @@ impl crate::host::GameHost {
     }
 }
 
-// Writes to an entity that is in no world yet. Returns what has to wait until it is.
-fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
+/// Writes to an entity that is in no world yet. Returns what has to wait until it is.
+pub(crate) fn write_queued(e: &mut GameEntity, dim: u8, w: MobWrite) -> Option<MobWrite> {
     match w {
         MobWrite::Remove => {
             // It leaves right after it joined.
@@ -566,8 +584,9 @@ impl Game {
         if !self.host.ops.lock().mobs_queried {
             return;
         }
-        let mobs = self.mob_records(None);
+        let mut mobs = self.mob_records(None);
         let mut ops = self.host.ops.lock();
+        mobs.extend(ops.queued_records());
         ops.mobs = mobs.into();
         ops.mobs_joined = Some(self.entities.joined());
     }

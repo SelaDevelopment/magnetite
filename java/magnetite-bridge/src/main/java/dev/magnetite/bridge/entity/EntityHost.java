@@ -71,7 +71,7 @@ final class EntityHost {
 
     /** Reads the record of an entity. */
     static long @Nullable [] read(int id) {
-        HostCall.Result r = HostCall.call(READ, 0, new Wire.Writer().i32(id).toBytes());
+        HostCall.Result r = Unspawned.ask(READ, new Wire.Writer().i32(id).toBytes());
         if (!r.ok()) {
             return null;
         }
@@ -85,7 +85,7 @@ final class EntityHost {
 
     /** Writes one field and returns true when the entity took it. */
     static boolean write(int id, int field, long value) {
-        return HostCall.call(WRITE, 0, new Wire.Writer().i32(id).i32(field).i64(value).toBytes()).ok();
+        return Unspawned.ask(WRITE, new Wire.Writer().i32(id).i32(field).i64(value).toBytes()).ok();
     }
 
     /** Sets or clears one bit of a flags field. */
@@ -109,7 +109,7 @@ final class EntityHost {
 
     /** Runs a query and returns the answer. */
     static HostCall.Result ask(Wire.Writer w) {
-        return HostCall.call(QUERY, 0, w.toBytes());
+        return Unspawned.ask(QUERY, w.toBytes());
     }
 
     static long bits(double v) {

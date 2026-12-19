@@ -6,17 +6,13 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import dev.magnetite.bridge.entity.EntityTypeFacts;
-import dev.magnetite.bridge.entity.HeldSpawn;
-import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.server.Text;
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +22,8 @@ import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
-import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
-import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Zombie;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
@@ -41,23 +35,12 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public final class GenEntity implements InvocationHandler {
 
-    private final Home region;
+    private final GenLimitedRegion region;
     private final EntityType type;
     private final RegionStore.Saved saved;
     private @Nullable MagnetitePersistentDataContainer pdc;
-    // The entity in the world once an unspawned entity was added.
-    private volatile @Nullable Entity live;
 
-    /** Where an entity that is not in a world yet belongs. */
-    interface Home {
-        /** Returns the world the entity belongs to. */
-        World getWorld();
-
-        /** Tells whether the entity may move to a location. */
-        boolean isInRegion(Location to);
-    }
-
-    private GenEntity(Home region, EntityType type, RegionStore.Saved saved) {
+    private GenEntity(GenLimitedRegion region, EntityType type, RegionStore.Saved saved) {
         this.region = region;
         this.type = type;
         this.saved = saved;
@@ -65,20 +48,6 @@ public final class GenEntity implements InvocationHandler {
 
     /** Wraps saved data as an entity of its type. */
     static @Nullable Entity of(GenLimitedRegion region, RegionStore.Saved saved) {
-        return of(new Home() {
-            @Override
-            public World getWorld() {
-                return region.getWorld();
-            }
-
-            @Override
-            public boolean isInRegion(Location to) {
-                return region.isInRegion(to);
-            }
-        }, saved);
-    }
-
-    private static @Nullable Entity of(Home region, RegionStore.Saved saved) {
         NamespacedKey key = saved.data.get("id") instanceof String s ? NamespacedKey.fromString(s) : null;
         EntityType type = key == null ? null : typeOf(key);
         Class<? extends Entity> shape = type == null ? null : type.getEntityClass();
@@ -354,22 +323,6 @@ public final class GenEntity implements InvocationHandler {
     public @Nullable Object invoke(Object self, Method method, Object @Nullable [] args) throws Throwable {
         Object[] a = args == null ? new Object[0] : args;
         String n = method.getName();
-        Entity now = live;
-        if (now != null && !n.equals("hashCode") && !n.equals("equals")) {
-            try {
-                return method.invoke(now, args);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
-        }
-        if (n.equals("spawnAt") && region instanceof Unspawned) {
-            Location at = (Location) a[0];
-            if (at.getWorld() == null) {
-                throw new IllegalArgumentException("Location has no world");
-            }
-            moveTo(at);
-            return spawnIn(at.getWorld()) != null;
-        }
         switch (n) {
             case "getType" -> {
                 return type;
@@ -610,91 +563,5 @@ public final class GenEntity implements InvocationHandler {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> cast(Map<?, ?> m) {
         return (Map<String, Object>) m;
-    }
-
-    /** The home of an entity a plugin made without adding it. */
-    private static final class Unspawned implements Home {
-        private final World world;
-
-        private Unspawned(World world) {
-            this.world = world;
-        }
-
-        @Override
-        public World getWorld() {
-            return world;
-        }
-
-        // It may move anywhere before it is added.
-        @Override
-        public boolean isInRegion(Location to) {
-            return true;
-        }
-    }
-
-    /** Makes an entity in no world yet. */
-    public static Entity unspawned(World world, EntityType type, Location at) {
-        Entity e = of(new Unspawned(world), fresh(type, at));
-        if (e == null) {
-            throw new IllegalArgumentException("Cannot create an entity of type " + type);
-        }
-        return e;
-    }
-
-    /** Wraps saved entity data with its id as an entity in no world yet. */
-    public static @Nullable Entity unspawned(World world, Map<String, Object> data) {
-        return of(new Unspawned(world), new RegionStore.Saved(data));
-    }
-
-    /** Tells whether an object is an entity no world holds yet. */
-    public static boolean isUnspawned(Object entity) {
-        return Proxy.isProxyClass(entity.getClass()) && Proxy.getInvocationHandler(entity) instanceof GenEntity g
-                && g.region instanceof Unspawned && g.live == null;
-    }
-
-    /** Copies the saved data of an entity no world holds yet. */
-    public static @Nullable Map<String, Object> dataOf(Object entity) {
-        if (!isUnspawned(entity)) {
-            return null;
-        }
-        RegionStore.Saved s = savedOf(entity);
-        return s == null ? null : Nbt.decodeCompound(Nbt.encode(s.data));
-    }
-
-    /** Adds an unspawned entity to a world at its own position. */
-    public static @Nullable Entity add(Object entity, World world) {
-        if (!(Proxy.isProxyClass(entity.getClass()) && Proxy.getInvocationHandler(entity) instanceof GenEntity g)
-                || !(g.region instanceof Unspawned)) {
-            return null;
-        }
-        return g.spawnIn(world);
-    }
-
-    // Spawns the saved data in a world.
-    private synchronized @Nullable Entity spawnIn(World world) {
-        Entity now = live;
-        if (now != null) {
-            return now;
-        }
-        if (saved.removed) {
-            return null;
-        }
-        Location at = location();
-        at.setWorld(world);
-        Map<String, Object> data = new LinkedHashMap<>(saved.data);
-        data.remove("id");
-        live = HeldSpawn.spawn(() -> MagnetiteMob.spawn(at, type.getKey().toString(), Nbt.encode(data)), this::dress);
-        return live;
-    }
-
-    // Puts the saved equipment on the entity.
-    private void dress(Entity e) {
-        if (e instanceof LivingEntity le && le.getEquipment() != null) {
-            EquipmentSlot[] slots = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.FEET,
-                EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
-            for (Map.Entry<Integer, ItemStack> slot : saved.equipment.entrySet()) {
-                le.getEquipment().setItem(slots[slot.getKey()], slot.getValue());
-            }
-        }
     }
 }

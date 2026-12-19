@@ -370,6 +370,14 @@ fn ride(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
                 force: true,
             }]
         }
+        "seat" => {
+            let passenger = v.int()?;
+            game.entities.get(passenger)?;
+            vec![VehicleOp::Seat {
+                passenger,
+                vehicle: id,
+            }]
+        }
         "unride" => {
             let passenger = v.int()?;
             let rides = game
@@ -431,13 +439,13 @@ impl Ctx {
 
 /// True for the properties that change who rides what.
 pub(crate) fn riding(key: &str) -> bool {
-    matches!(key, "ride" | "unride" | "eject" | "leave")
+    matches!(key, "ride" | "seat" | "unride" | "eject" | "leave")
 }
 
 /// The riding change a write asks for.
 pub(crate) fn ride_of(id: i32, key: &str, v: &Val) -> Option<Ride> {
     Some(match key {
-        "ride" => Ride::Mount {
+        "ride" | "seat" => Ride::Mount {
             rider: v.int()?,
             vehicle: id,
         },
@@ -789,33 +797,21 @@ impl crate::host::GameHost {
             FX.with(|f| f.borrow_mut().clear());
             return done.ok_or(-1);
         }
-        {
+        if riding(&key) {
+            let other = matches!(key.as_str(), "ride" | "unride")
+                .then(|| v.int())
+                .flatten();
             let mut ops = self.ops.lock();
-            let queued = |p: &Pending, x: i32| matches!(p, Pending::Spawn(_, e) if e.id == x);
-            let other = if matches!(key.as_str(), "ride" | "unride") {
-                v.int()
-            } else {
-                None
-            };
-            let waiting = ops
-                .pending
-                .iter()
-                .any(|p| queued(p, id) || other.is_some_and(|o| queued(p, o)));
-            if waiting {
-                // A queued entity takes its own writes at once.
-                if let (false, Some(ctx)) = (riding(&key), &ctx) {
-                    let e = ops.pending.iter_mut().find_map(|p| match p {
-                        Pending::Spawn(_, e) if e.id == id => Some(e),
-                        _ => None,
-                    });
-                    let done = e.and_then(|e| apply_to(e, &key, &v, ctx));
-                    // An entity that is not in the world yet makes no sound.
-                    FX.with(|f| f.borrow_mut().clear());
-                    return done.ok_or(-1);
-                }
+            if ops.waits_for(id) || other.is_some_and(|o| ops.waits_for(o)) {
                 ops.pending.push(Pending::MobState(id, key, v));
                 return Ok(());
             }
+        } else if let Some(ctx) = &ctx
+            && let Some(done) = self.change_queued(id, |_, e| apply_to(e, &key, &v, ctx))
+        {
+            // An entity that is not in the world yet makes no sound.
+            FX.with(|f| f.borrow_mut().clear());
+            return done.ok_or(-1);
         }
         // In the main window the write lands at once.
         match crate::world_access::game_mut(|g| apply(g, id, &key, &v)) {

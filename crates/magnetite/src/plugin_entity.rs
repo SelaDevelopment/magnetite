@@ -4,11 +4,12 @@ use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use crate::world_access;
 use magnetite_data::registries::MOB_EFFECT;
+use magnetite_entity::entity_events::{EffectCause, cause};
 use magnetite_entity::{DamageSource, EffectSpec, Modifier, Vec3};
 use magnetite_inventory::PluginRecipe;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Sub operations of the entity host call.
 pub(crate) mod sub {
@@ -157,8 +158,52 @@ pub(crate) struct EntityOps {
 
 impl EntityOps {
     /// True when changes wait for the main window.
-    pub(crate) fn waits(&self) -> bool {
-        !self.writes.is_empty() || !self.player.is_empty()
+    pub(crate) fn waits(&self, held: &HashSet<i32>) -> bool {
+        !self.player.is_empty() || self.writes.iter().any(|(id, _)| !held.contains(id))
+    }
+
+    /// Gives an entity command tags once it is there.
+    pub(crate) fn add_tags(&mut self, id: i32, names: impl IntoIterator<Item = String>) {
+        let tags = names.into_iter().map(|n| (id, EntityWrite::TagAdd(n)));
+        self.writes.extend(tags);
+    }
+
+    /// Drops the changes of an entity.
+    pub(crate) fn forget(&mut self, id: i32) {
+        self.writes.retain(|(of, _)| *of != id);
+    }
+
+    /// Shows the changes that wait in the saved form of an entity.
+    pub(crate) fn show_saved(&self, id: i32, tag: &mut Compound) {
+        let named = |t: &Tag, name: &str| {
+            let of = t.as_compound().and_then(|c| c.get("id")?.as_str());
+            of.map(short) == Some(short(name))
+        };
+        for (_, w) in self.writes.iter().filter(|(of, _)| *of == id) {
+            match w {
+                EntityWrite::EffectAdd(spec) => edit_list(tag, "active_effects", |list| {
+                    let new = spec.to_nbt();
+                    let name = new.get("id").and_then(Tag::as_str).unwrap_or("");
+                    list.retain(|t| !named(t, name));
+                    list.push(Tag::Compound(new));
+                }),
+                EntityWrite::EffectRemove(name) => edit_list(tag, "active_effects", |list| {
+                    list.retain(|t| !name.is_empty() && !named(t, name));
+                }),
+                EntityWrite::TagAdd(name) => edit_list(tag, "Tags", |list| {
+                    if !list.iter().any(|t| t.as_str() == Some(name)) {
+                        list.push(Tag::from(name.as_str()));
+                    }
+                }),
+                EntityWrite::TagRemove(name) => edit_list(tag, "Tags", |list| {
+                    list.retain(|t| t.as_str() != Some(name));
+                }),
+                EntityWrite::Velocity(v) => {
+                    tag.insert("Motion".into(), Tag::List(v.map(Tag::Double).into()));
+                }
+                _ => {}
+            }
+        }
     }
 }
 
@@ -186,6 +231,18 @@ enum EntityWrite {
 enum PlayerWrite {
     Recipes(bool, Vec<String>),
     Advancement(bool, String, String),
+}
+
+// Changes a list of saved data. An empty one leaves.
+fn edit_list(tag: &mut Compound, key: &str, change: impl FnOnce(&mut Vec<Tag>)) {
+    let mut list = match tag.shift_remove(key) {
+        Some(Tag::List(list)) => list,
+        _ => Vec::new(),
+    };
+    change(&mut list);
+    if !list.is_empty() {
+        tag.insert(key.into(), Tag::List(list));
+    }
 }
 
 fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
@@ -437,6 +494,19 @@ impl GameHost {
             sub::TAG_REMOVE => EntityWrite::TagRemove(text(r)?),
             _ => return Err(-1),
         };
+        if let EntityWrite::EffectRemove(name) = &write {
+            let why = EffectCause::of(cause::PLUGIN);
+            let fresh = self.change_queued(id, |_, e| {
+                if name.is_empty() {
+                    e.clear_mob_effects_by(why);
+                } else {
+                    e.remove_mob_effect_by(name, why);
+                }
+            });
+            if fresh.is_some() {
+                return Ok(());
+            }
+        }
         if !write.is_attribute() {
             self.entity_ops.lock().writes.push((id, write));
             return Ok(());
@@ -462,6 +532,16 @@ impl GameHost {
     // Gives an effect and answers whether it changed anything.
     fn add_effect(&self, id: i32, w: &mut WireWriter, spec: EffectSpec) -> Result<(), i32> {
         let may = world_access::entity(id, |_, e| e.can_be_affected(spec.effect));
+        let why = EffectCause::of(cause::PLUGIN);
+        // One that is in no world yet takes it at once.
+        let fresh = self.change_queued(id, |_, e| {
+            let mob = e.mob().is_some();
+            mob.then(|| e.add_mob_effect_by(spec.clone(), why))
+        });
+        if let Some(took) = fresh.flatten() {
+            w.int(i32::from(took));
+            return Ok(());
+        }
         let mut changed = may.flatten() != Some(false);
         if let Ok(m) = self.shown_entity(id, Want::Effects)
             && let Some(old) = m.effects.iter().find(|f| f.id == spec.effect)
@@ -765,15 +845,15 @@ impl Game {
         // Recipe book writes name recipes of the new list.
         self.resend_recipes();
         self.apply_attribute_writes();
+        let held = self.host.held();
         let (writes, player) = {
             let mut ops = self.host.entity_ops.lock();
             if ops.writes.is_empty() && ops.player.is_empty() {
                 return;
             }
-            (
-                std::mem::take(&mut ops.writes),
-                std::mem::take(&mut ops.player),
-            )
+            let player = std::mem::take(&mut ops.player);
+            let writes = crate::kept::split_ready(&mut ops.writes, &held);
+            (writes, player)
         };
         for (id, w) in writes {
             self.apply_entity_write(id, w);

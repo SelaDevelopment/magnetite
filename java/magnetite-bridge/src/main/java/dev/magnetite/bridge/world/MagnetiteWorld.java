@@ -9,7 +9,7 @@ import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.HeldSpawn;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.SpawnTypes;
-import dev.magnetite.bridge.generator.GenEntity;
+import dev.magnetite.bridge.entity.Unspawned;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.generator.PopulatorList;
 import dev.magnetite.bridge.generator.VanillaBiomes;
@@ -1059,7 +1059,13 @@ public final class MagnetiteWorld extends CraftWorld {
         if (location == null || clazz == null) {
             throw new IllegalArgumentException("Location and entity class cannot be null");
         }
-        return clazz.cast(GenEntity.unspawned(this, SpawnTypes.of(clazz), location));
+        Location at = location.clone();
+        at.setWorld(this);
+        Entity made = Unspawned.make(at, SpawnTypes.of(clazz));
+        if (made == null) {
+            throw new IllegalArgumentException("Cannot spawn an entity for " + clazz.getName());
+        }
+        return clazz.cast(made);
     }
 
     @Override
@@ -1067,11 +1073,15 @@ public final class MagnetiteWorld extends CraftWorld {
         if (entity == null) {
             throw new IllegalArgumentException("Entity cannot be null");
         }
-        if (!GenEntity.isUnspawned(entity)) {
+        if (entity.isInWorld()) {
             throw new IllegalArgumentException("Entity has already been added to a world");
         }
-        if (GenEntity.add(entity, this) == null) {
-            throw new IllegalArgumentException("Could not add " + entity.getType() + " to " + name);
+        if (entity.getWorld() != this) {
+            throw new IllegalArgumentException(entity + " wasn't created with this world, you must create the entity"
+                    + " with the world you want to add it to.");
+        }
+        if (Unspawned.waits(entity)) {
+            Unspawned.join(entity, CreatureSpawnEvent.SpawnReason.CUSTOM);
         }
         return entity;
     }

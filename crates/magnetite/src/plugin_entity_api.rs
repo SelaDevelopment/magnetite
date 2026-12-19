@@ -14,6 +14,7 @@ use magnetite_lattice::ChunkMap;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
+use std::collections::HashSet;
 
 /// Fields of the entity record past the shared player fields.
 pub(crate) mod field {
@@ -97,8 +98,13 @@ pub(crate) struct ApiOps {
 
 impl ApiOps {
     /// True when changes wait for the main window.
-    pub(crate) fn waits(&self) -> bool {
-        !self.queued.is_empty()
+    pub(crate) fn waits(&self, held: &HashSet<i32>) -> bool {
+        self.queued.iter().any(|(id, _)| !held.contains(id))
+    }
+
+    /// Drops the changes of an entity.
+    pub(crate) fn forget(&mut self, id: i32) {
+        self.queued.retain(|(of, _)| *of != id);
     }
 }
 
@@ -703,7 +709,8 @@ impl Game {
 
     /// Applies the entity writes and actions plugins queued.
     pub(crate) fn apply_entity_api_ops(&mut self) {
-        let queued = std::mem::take(&mut self.host.entity_api.lock().queued);
+        let held = self.host.held();
+        let queued = crate::kept::split_ready(&mut self.host.entity_api.lock().queued, &held);
         for (id, op) in queued {
             match op {
                 Op::Field(f, v) => {
@@ -828,6 +835,21 @@ impl GameHost {
         .ok_or(-1)
     }
 
+    // Ties or frees an entity that is in no world yet. False when there is none.
+    fn lead_waiting(&self, id: i32, holder: i32) -> bool {
+        let save = crate::world_access::game(|g| g.lead_save(holder)).flatten();
+        self.change_queued(id, |_, e| {
+            let mut fx = Vec::new();
+            if holder < 0 {
+                e.unleash(false, &mut fx);
+            } else {
+                e.leash_to(holder, &mut fx);
+                e.leash_save = save;
+            }
+        })
+        .is_some()
+    }
+
     // Changes an entity a plugin spawned this tick or one an event is about.
     pub(crate) fn edit_queued<R>(
         &self,
@@ -839,15 +861,7 @@ impl GameHost {
         if let Some(r) = lent {
             return r;
         }
-        let f = f?;
-        let mut ops = self.ops.lock();
-        ops.pending
-            .iter_mut()
-            .find_map(|p| match p {
-                Pending::Spawn(dim, e) if e.id == id => Some((*dim, e)),
-                _ => None,
-            })
-            .map(|(dim, e)| f(dim, e))
+        self.change_queued(id, f?)
     }
 
     /// Ops 121 to 124.
@@ -893,6 +907,9 @@ impl GameHost {
                     args.push(r.long().ok_or(-1)?);
                 }
                 let item = r.bytes().unwrap_or_default().to_vec();
+                if kind == action::LEASH && self.lead_waiting(id, arg(&args, 0) as i32) {
+                    return Ok(());
+                }
                 // State actions land at once.
                 if immediate(kind) {
                     let queued = self.edit_queued(id, |dim, e| {

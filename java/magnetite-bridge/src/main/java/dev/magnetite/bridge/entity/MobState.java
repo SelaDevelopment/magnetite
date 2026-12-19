@@ -154,7 +154,7 @@ final class MobState {
 
     /** Reads one property as a Long, Double or String. */
     static @Nullable Object get(int id, String key) {
-        HostCall.Result r = HostCall.call(HostCall.MOB_STATE, 0,
+        HostCall.Result r = Unspawned.ask(HostCall.MOB_STATE,
                 new Wire.Writer().i32(id).text(key).i32(0).toBytes());
         if (!r.ok()) {
             return null;
@@ -191,7 +191,7 @@ final class MobState {
     /** Writes one property and returns true when the entity took it. */
     static boolean set(int id, String key, @Nullable Object value) {
         Wire.Writer w = value(new Wire.Writer().i32(id).text(key).i32(1), value);
-        return HostCall.call(HostCall.MOB_STATE, 0, w.toBytes()).ok();
+        return Unspawned.ask(HostCall.MOB_STATE, w.toBytes()).ok();
     }
 
     /** Runs an entity action in the main window through HostCall.MOB_ACTION. */
