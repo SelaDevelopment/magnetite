@@ -151,9 +151,9 @@ pub fn parse_target(
         }
         "entity" => {
             let sel = crate::selector::Selector::parse(arg)?;
-            let all = crate::dispatch::candidates(server, &sel, false, dim);
-            let found = sel.resolve_with(src, &all, 1, server);
-            let t = found
+            crate::argument::entity(&sel, true, false)?;
+            let t = sel
+                .find(server, src, dim)?
                 .into_iter()
                 .next()
                 .ok_or_else(|| CommandError::from(tr("argument.entity.notfound.entity", vec![])))?;

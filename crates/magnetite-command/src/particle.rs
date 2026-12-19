@@ -12,11 +12,7 @@ type R = Result<i32, CommandError>;
 pub fn particle(c: &mut Ctx) -> R {
     let raw = c.arg("name").unwrap_or("");
     let (head, data) = match raw.find('{') {
-        Some(i) => (
-            &raw[..i],
-            crate::snbt::parse_compound(&raw[i..])
-                .map_err(|e| CommandError::from(tr("particle.invalidOptions", vec![text(e)])))?,
-        ),
+        Some(i) => (&raw[..i], crate::snbt::parse_compound(&raw[i..])?),
         None => (raw, Default::default()),
     };
     let name = crate::state::normalize(head);

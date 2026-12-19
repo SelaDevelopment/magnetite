@@ -509,7 +509,7 @@ fn environment_attribute_lists_layers_for_game_masters() {
         "environmentattribute minecraft:visual/nope get",
     );
     assert_eq!(
-        m.lines(None).last().unwrap(),
+        m.lines(None).iter().rev().nth(1).unwrap(),
         "Can't find element 'minecraft:visual/nope' of type 'minecraft:environment_attribute'"
     );
     d.execute(&mut m, &console, "op Steve");

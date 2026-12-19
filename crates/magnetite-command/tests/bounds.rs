@@ -237,6 +237,11 @@ fn last(w: &W) -> String {
     w.out.last().cloned().unwrap_or_default()
 }
 
+// The message above the line that shows the place of an error.
+fn before_last(w: &W) -> &str {
+    w.out.iter().rev().nth(1).map_or("", String::as_str)
+}
+
 #[test]
 fn setblock_and_fill_follow_the_world_height() {
     let d = Dispatcher::new();
@@ -370,11 +375,11 @@ fn place_checks_ids_and_positions_in_vanilla_order() {
     // Feature, structure and pool ids come first.
     assert_eq!(run(&mut w, &d, "place feature minecraft:nope 0 999 0"), 0);
     assert_eq!(
-        last(&w),
+        before_last(&w),
         "Can't find element 'minecraft:nope' in registry 'minecraft:worldgen/feature'"
     );
     assert_eq!(run(&mut w, &d, "place structure minecraft:nope 0 999 0"), 0);
-    assert!(last(&w).contains("minecraft:nope"), "{}", last(&w));
+    assert!(before_last(&w).contains("minecraft:nope"));
     assert_eq!(
         run(
             &mut w,
@@ -383,7 +388,7 @@ fn place_checks_ids_and_positions_in_vanilla_order() {
         ),
         0
     );
-    assert!(last(&w).contains("minecraft:nope"), "{}", last(&w));
+    assert!(before_last(&w).contains("minecraft:nope"));
     // Then the given position.
     for line in [
         "place feature minecraft:oak 0 320 0",

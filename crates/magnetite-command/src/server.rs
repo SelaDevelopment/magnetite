@@ -1,7 +1,8 @@
+use crate::advancement::Advancement;
 use crate::args::GameMode;
 use crate::clock::Clocks;
 use crate::lists::Lists;
-use crate::selector::{Source, Target};
+use crate::selector::{Brief, Source, Target};
 use magnetite_text::Component;
 use uuid::Uuid;
 
@@ -373,6 +374,43 @@ pub trait Server {
     fn is_living(&self, _id: i32) -> bool {
         true
     }
+    /// Entities that pass a first look.
+    fn look(&self, players_only: bool, keep: &dyn Fn(&Brief) -> bool) -> Vec<Target> {
+        let mut all = if players_only {
+            self.players()
+        } else {
+            self.entities()
+        };
+        all.retain(|t| {
+            keep(&Brief {
+                id: t.id,
+                uuid: t.uuid,
+                kind: &t.kind,
+                pos: t.pos,
+                alive: self.is_living(t.id),
+                dim: &self.dimension_of(t.id),
+            })
+        });
+        all
+    }
+    /// Lowest and highest corner of an entity.
+    fn body(&self, t: &Target) -> [[f64; 3]; 2] {
+        let [x, y, z] = t.pos;
+        [[x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]]
+    }
+    /// Experience level of a player.
+    fn xp_level(&self, _player: i32) -> i32 {
+        0
+    }
+    /// Whether a player finished an advancement or one criterion of it.
+    fn adv_earned(
+        &self,
+        _player: i32,
+        _advancement: &Advancement,
+        _criterion: Option<&str>,
+    ) -> bool {
+        false
+    }
     /// Sends a system message to a player.
     fn tell(&mut self, player: i32, msg: Component);
     /// Writes a line to the console.
@@ -570,9 +608,14 @@ pub trait Server {
     fn biome_at(&self, _pos: [i32; 3]) -> Option<String> {
         None
     }
-    /// Tests an environment attribute check at a position.
-    fn attribute_check(&self, _check: &serde_json::Value, _pos: [f64; 3]) -> bool {
-        false
+    /// Whether a loot condition holds for an entity at a position in this world.
+    fn test_condition(
+        &self,
+        condition: &serde_json::Value,
+        _this: Option<i32>,
+        pos: [f64; 3],
+    ) -> bool {
+        crate::cond::bare(condition, pos)
     }
     /// One entity by id.
     fn entity(&self, id: i32) -> Option<Target> {

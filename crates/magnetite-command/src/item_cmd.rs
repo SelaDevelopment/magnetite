@@ -1,6 +1,7 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
 use crate::loot::item_display;
+use crate::reader::{ParseError, ReadResult, Reader};
 use crate::selector::Source;
 use crate::server::Server;
 use crate::slots::{CmdStore, SlotArg};
@@ -11,72 +12,116 @@ use magnetite_text::Component;
 
 type R = Result<i32, CommandError>;
 
-// Splits at top level commas.
-fn split_top(s: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0usize);
-    let mut esc = false;
-    for (i, ch) in s.char_indices() {
-        if let Some(q) = quote {
-            if esc {
-                esc = false;
-            } else if ch == '\u{5c}' {
-                esc = true;
-            } else if ch == q {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            '[' | '{' | '(' => depth += 1,
-            ']' | '}' | ')' => depth -= 1,
-            ',' if depth == 0 => {
-                out.push(&s[start..i]);
-                start = i + 1;
-            }
-            _ => {}
+/// Whether an id names a component that can be saved.
+pub(crate) fn is_component(id: &str) -> bool {
+    const UNSAVED: [&str; 3] = [
+        "minecraft:creative_slot_lock",
+        "minecraft:additional_trade_cost",
+        "minecraft:map_post_processing",
+    ];
+    let known = &magnetite_data::registries::DATA_COMPONENT_TYPE;
+    known.id(id).is_some() && !UNSAVED.contains(&id)
+}
+
+/// What may follow the part of an item argument that was read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ItemNext {
+    #[default]
+    Item,
+    Open,
+    Entry,
+    Removed,
+    Equals,
+    NextOrEnd,
+    Nothing,
+}
+
+/// Reads an item with its components as a stack of one in saved form.
+pub fn read_item(r: &mut Reader) -> ReadResult<Compound> {
+    read_item_steps(r, &mut ItemNext::default())
+}
+
+/// Reads an item and tells what may follow where reading stopped.
+pub(crate) fn read_item_steps(r: &mut Reader, next: &mut ItemNext) -> ReadResult<Compound> {
+    let start = r.pos;
+    let id = r.identifier()?;
+    if magnetite_data::registries::ITEM.id(&id).is_none() {
+        return Err(r.error_at(start, "argument.item.id.invalid", id));
+    }
+    let mut stack = Compound::new();
+    stack.insert("id".into(), Tag::String(id));
+    stack.insert("count".into(), Tag::Int(1));
+    *next = ItemNext::Open;
+    if r.eat('[') {
+        let components = read_components(r, next)?;
+        *next = ItemNext::Nothing;
+        if !components.is_empty() {
+            stack.insert("components".into(), Tag::Compound(components));
         }
     }
-    if start < s.len() {
-        out.push(&s[start..]);
+    Ok(stack)
+}
+
+fn read_components(r: &mut Reader, next: &mut ItemNext) -> ReadResult<Compound> {
+    let mut out = Compound::new();
+    *next = ItemNext::Entry;
+    while r.can_read() && r.peek() != Some(']') {
+        r.skip_ws();
+        let removed = r.eat('!');
+        if removed {
+            *next = ItemNext::Removed;
+        }
+        let id = component_type(r)?;
+        let other = format!("!{id}");
+        if out.contains_key(&id) || out.contains_key(&other) {
+            let wrong = "arguments.item.component.repeated";
+            return Err(ParseError::plain(wrong, vec![text(id)]));
+        }
+        r.skip_ws();
+        if removed {
+            out.insert(other, Tag::Compound(Compound::new()));
+        } else {
+            *next = ItemNext::Equals;
+            r.expect('=')?;
+            *next = ItemNext::Nothing;
+            r.skip_ws();
+            out.insert(id, crate::snbt_grammar::read(r)?);
+            r.skip_ws();
+        }
+        *next = ItemNext::NextOrEnd;
+        if !r.eat(',') {
+            break;
+        }
+        r.skip_ws();
+        *next = ItemNext::Entry;
+        if !r.can_read() {
+            return Err(r.error("arguments.item.component.expected"));
+        }
     }
-    out
+    r.expect(']')?;
+    Ok(out)
+}
+
+fn component_type(r: &mut Reader) -> ReadResult<String> {
+    if !r.can_read() {
+        return Err(r.error("arguments.item.component.expected"));
+    }
+    let start = r.pos;
+    let id = r.identifier()?;
+    if !is_component(&id) {
+        return Err(r.error_at(start, "arguments.item.component.unknown", id));
+    }
+    Ok(id)
 }
 
 /// A stack from an item argument such as stone[damage=3] in saved form.
 pub fn parse_item(raw: &str, count: i32) -> Result<Compound, CommandError> {
-    let head = raw.split(['[', '{']).next().unwrap_or("");
-    let id = crate::state::normalize(head);
-    if magnetite_data::registries::ITEM.id(&id).is_none() {
-        return Err(failed("argument.item.id.invalid", text(&id)));
+    let mut r = Reader::new(raw, 0);
+    let mut stack = read_item(&mut r)?;
+    if r.can_read() {
+        return Err(r.error("command.expected.separator").into());
     }
-    let mut stack = Compound::new();
-    stack.insert("id".into(), Tag::String(id));
     stack.insert("count".into(), Tag::Int(count));
-    let rest = &raw[head.len()..];
-    if let Some(inner) = rest.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
-        let mut comps = Compound::new();
-        for part in split_top(inner) {
-            let part = part.trim();
-            if let Some(name) = part.strip_prefix('!') {
-                comps.insert(
-                    format!("!{}", crate::state::normalize(name)),
-                    Tag::Compound(Compound::new()),
-                );
-                continue;
-            }
-            let Some((k, v)) = part.split_once('=') else {
-                return Err(failed("arguments.item.malformed_component", text(part)));
-            };
-            let value = crate::snbt::parse(v.trim())
-                .map_err(|_| failed("arguments.item.malformed_component", text(part)))?;
-            comps.insert(crate::state::normalize(k.trim()), value);
-        }
-        if !comps.is_empty() {
-            stack.insert("components".into(), Tag::Compound(comps));
-        }
-    }
     Ok(stack)
 }
 
@@ -105,7 +150,8 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_> {
     }
 
     fn condition(&mut self, cond: &serde_json::Value) -> bool {
-        crate::cond::eval_predicate(self.server, self.source, cond, 0)
+        let at = self.source;
+        self.server.test_condition(cond, at.player, at.pos)
     }
 
     fn named(&self, id: &str) -> Option<serde_json::Value> {
@@ -161,7 +207,7 @@ fn load_modifier(c: &Ctx, raw: &str) -> Result<serde_json::Value, CommandError> 
     if raw.starts_with('{') || raw.starts_with('[') {
         return crate::snbt::parse(raw)
             .map(|t| crate::util::definition_json(&t))
-            .map_err(|e| failed("argument.resource_or_id.failed_to_parse", text(&e)));
+            .map_err(CommandError::from);
     }
     let id = crate::state::normalize(raw);
     c.server

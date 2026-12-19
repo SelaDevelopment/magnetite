@@ -47,6 +47,18 @@ impl GameMode {
     }
 }
 
+/// Reads a UUID as Java does with parts of any length.
+pub fn uuid(t: &str) -> Option<Uuid> {
+    let parts: Vec<&str> = t.split('-').collect();
+    if t.len() > 36 || parts.len() != 5 {
+        return None;
+    }
+    let part = |i: usize| i64::from_str_radix(parts[i], 16).ok().map(|v| v as u64);
+    let high = (part(0)? & 0xffff_ffff) << 32 | (part(1)? & 0xffff) << 16 | part(2)? & 0xffff;
+    let low = (part(3)? & 0xffff) << 48 | part(4)? & 0xffff_ffff_ffff;
+    Some(Uuid::from_u64_pair(high, low))
+}
+
 /// One coordinate of a position argument.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Coord {
@@ -179,14 +191,7 @@ fn local(origin: [f64; 3], rot: [f32; 2], left: f64, up: f64, fwd: f64) -> [f64;
 
 /// Parses a duration with an optional d, s or t unit into ticks.
 pub fn ticks(t: &str) -> Option<i32> {
-    let (num, unit) = match t.chars().last()? {
-        'd' => (&t[..t.len() - 1], 24000.0),
-        's' => (&t[..t.len() - 1], 20.0),
-        't' => (&t[..t.len() - 1], 1.0),
-        _ => (t, 1.0),
-    };
-    let v: f32 = num.parse().ok()?;
-    (v >= 0.0 || unit == 1.0).then(|| (v * unit).round() as i32)
+    crate::argument::time(&mut crate::reader::Reader::new(t, 0), None, None).ok()
 }
 
 /// Offline mode UUID for a player name.
