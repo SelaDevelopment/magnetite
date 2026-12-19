@@ -489,8 +489,7 @@ fn worn(
         return Held::Keep;
     }
     let mut s = held.clone();
-    let (pid, rng) = (e.id, &mut e.rng);
-    magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+    crate::wear::hurt(e, &mut s, 1);
     Held::Replace(s)
 }
 

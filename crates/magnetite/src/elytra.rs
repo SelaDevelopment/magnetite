@@ -87,7 +87,6 @@ pub(crate) fn tick(e: &mut GameEntity) {
     let Some(mut item) = e.player().map(|p| p.inventory.slots[pick].clone()) else {
         return;
     };
-    let (pid, rng) = (e.id, &mut e.rng);
-    magnetite_entity::player_hooks::hurt(pid, &mut item, 1, &mut |b| rng.next_int(b));
+    crate::wear::hurt(e, &mut item, 1);
     crate::mobs::set_slot(e, pick, item);
 }

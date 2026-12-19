@@ -192,8 +192,7 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
     }
     if finished == Some(true) && !m.creative() {
         let mut item = held;
-        let rng = &mut ctx.player.rng;
-        let broke = player_hooks::hurt(ctx.id, &mut item, 1, &mut |b| rng.next_int(b));
+        let broke = crate::wear::hurt(ctx.player, &mut item, 1);
         if broke {
             crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
         }
@@ -665,15 +664,6 @@ fn bucket(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) ->
     }
     if r.consumes() && uctx.item != item {
         set_hand(ctx.player, hand, uctx.item.clone());
-        if !uctx.item.is_empty() {
-            let filled = uctx.item.clone();
-            crate::advancements::fire(ctx.player, "minecraft:filled_bucket", || {
-                vec![(
-                    "item",
-                    crate::advancements::Arg::Item(crate::advancements::ItemF::of(&filled)),
-                )]
-            });
-        }
     }
     let actions = std::mem::take(&mut uctx.actions);
     super::actions::run(ctx, actions);
@@ -852,9 +842,8 @@ fn food_on_a_stick(
         crate::stats::item(ctx.player, crate::stats::Kind::Used, item.item, 1);
         return UseResult::Pass;
     }
-    let rng = &mut ctx.player.rng;
     // Creative players keep their stick undamaged.
-    if !creative && player_hooks::hurt(ctx.id, &mut item, cost, &mut |b| rng.next_int(b)) {
+    if !creative && crate::wear::hurt(ctx.player, &mut item, cost) {
         crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
         // A worn out stick leaves its fishing rod.
         let rod = magnetite_data::registries::ITEM
@@ -1233,8 +1222,7 @@ fn hurt_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemSta
     if m.creative() {
         return;
     }
-    let rng = &mut ctx.player.rng;
-    let broke = player_hooks::hurt(ctx.id, &mut item, 1, &mut |b| rng.next_int(b));
+    let broke = crate::wear::hurt(ctx.player, &mut item, 1);
     if broke {
         crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
     }
@@ -1332,8 +1320,7 @@ fn shoot_crossbow(
             continue;
         }
         let wear = if is_rocket(ammo) { 3 } else { 1 };
-        let rng = &mut ctx.player.rng;
-        if player_hooks::hurt(ctx.id, &mut item, wear, &mut |b| rng.next_int(b)) {
+        if crate::wear::hurt(ctx.player, &mut item, wear) {
             crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
             item = ItemStack::empty();
             break;

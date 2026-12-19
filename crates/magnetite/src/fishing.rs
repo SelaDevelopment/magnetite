@@ -31,6 +31,26 @@ pub(crate) fn cast_bobber(ctx: &PlayerCtx<'_, '_, '_>) -> Option<i32> {
     })
 }
 
+// What a bobber holds with its stack when it is an item. A free bobber stands for itself.
+fn on_hook(ctx: &PlayerCtx<'_, '_, '_>, bobber: &GameEntity) -> (EntF, Option<ItemF>) {
+    let hooked = match bobber.thing().map(|t| &t.kind) {
+        Some(ThingKind::Bobber(b)) => b.hooked.map(|h| h.id),
+        _ => None,
+    };
+    let view = LeaseView::new(ctx.lease, ctx.shared);
+    let mut ids = Vec::new();
+    view.ids_near(&bobber.bbox().inflate(8.0, 8.0, 8.0), &mut ids);
+    let hooked = hooked.filter(|id| ids.contains(id) && *id != ctx.id);
+    // Safe because the hooked entity is in this lease and is neither the player nor the bobber.
+    match hooked.and_then(|id| unsafe { view.entities.get_unchecked(id) }) {
+        Some(e) => {
+            let dropped = (e.kind.name == "minecraft:item").then(|| e.slot_item(0));
+            (EntF::of(e), dropped.flatten().map(|s| ItemF::of(&s)))
+        }
+        None => (EntF::of(bobber), None),
+    }
+}
+
 /// The player who reels a bobber in.
 pub(crate) fn angler(e: &GameEntity, hand: u8) -> Angler {
     Angler {
@@ -69,18 +89,18 @@ pub(crate) fn use_rod(
         let reel = match unsafe { ctx.shared.entities.get_unchecked(bid) } {
             Some(b) => {
                 if advancements::listens(ctx.player, "minecraft:fishing_rod_hooked") {
-                    hooked = Some(EntF::of(b));
+                    hooked = Some(on_hook(ctx, b));
                 }
                 b.reel_in(&by, &mut ctx.out.effects)
             }
             None => Reel::default(),
         };
-        if let (Some(bobber), Some(catch)) = (hooked, &reel.catch) {
-            let items = catch.iter().map(ItemF::of).collect();
+        if let (Some((entity, dropped)), Some(catch)) = (hooked, &reel.catch) {
+            let items = catch.iter().map(ItemF::of).chain(dropped).collect();
             advancements::fire(ctx.player, "minecraft:fishing_rod_hooked", || {
                 vec![
                     ("rod", Arg::Item(ItemF::of(item))),
-                    ("entity", Arg::Entity(bobber)),
+                    ("entity", Arg::Entity(entity)),
                     ("item", Arg::Items(items)),
                 ]
             });
@@ -159,7 +179,6 @@ fn wear_rod(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: &ItemStack, wear: i
     }
     let slot = if hand == 0 { p.inventory.selected } else { 40 };
     let mut s = item.clone();
-    let mut rng = magnetite_entity::Rng::new(ctx.shared.tick ^ ctx.id as u64);
-    player_hooks::hurt(ctx.id, &mut s, wear, &mut |n| rng.next_int(n));
+    crate::wear::hurt(ctx.player, &mut s, wear);
     crate::mobs::set_slot(ctx.player, slot, s);
 }

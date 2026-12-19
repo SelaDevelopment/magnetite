@@ -308,7 +308,8 @@ fn plugins_may_dress_a_mob_without_a_sound() {
     const HEAD: usize = 5;
     let (mut s, id) = world("dress", "stick");
     let at = s.game.ent(id).expect("a player").pos.to_array();
-    let cow = s.game.summon("minecraft:zombie", at).expect("a zombie");
+    // The sun would wear the helmet of a zombie.
+    let cow = s.game.summon("minecraft:husk", at).expect("a husk");
     s.tick();
     s.tick();
     s.drain();

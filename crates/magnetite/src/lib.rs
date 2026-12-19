@@ -176,6 +176,7 @@ mod view;
 mod villager_life;
 mod villagers;
 mod waypoints;
+mod wear;
 mod weather;
 mod wind;
 mod world_access;
