@@ -247,6 +247,11 @@ fn save_shared<P>(entity: &Entity<P>, tag: &mut Compound) {
     tag.insert("OnGround".into(), Tag::from(entity.on_ground));
     entity.birth.save(tag, entity.dim);
     crate::birth::save_lived(tag, entity.lived());
+    // Paper reads some fields only next to this.
+    tag.insert("Bukkit.updateLevel".into(), Tag::Int(2));
+    if entity.mob().is_some() {
+        tag.insert("Bukkit.Aware".into(), Tag::from(true));
+    }
     if let Some(state) = entity.plugin_state() {
         state.save(tag);
     }

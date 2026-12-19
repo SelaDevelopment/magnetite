@@ -88,10 +88,19 @@ impl EffectSpec {
 
     fn details_nbt(&self) -> Compound {
         let mut c = Compound::new();
-        c.insert("amplifier".into(), Tag::Byte(self.amplifier as i8));
-        c.insert("duration".into(), Tag::Int(self.duration));
-        c.insert("ambient".into(), Tag::from(self.ambient));
-        c.insert("show_particles".into(), Tag::from(self.visible));
+        // Values a reader takes anyway are left out.
+        if self.amplifier != 0 {
+            c.insert("amplifier".into(), Tag::Byte(self.amplifier as i8));
+        }
+        if self.duration != 0 {
+            c.insert("duration".into(), Tag::Int(self.duration));
+        }
+        if self.ambient {
+            c.insert("ambient".into(), Tag::from(true));
+        }
+        if !self.visible {
+            c.insert("show_particles".into(), Tag::from(false));
+        }
         c.insert("show_icon".into(), Tag::from(self.icon));
         if let Some(h) = &self.hidden {
             c.insert("hidden_effect".into(), Tag::Compound(h.details_nbt()));
