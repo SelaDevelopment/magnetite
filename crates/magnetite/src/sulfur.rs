@@ -72,7 +72,7 @@ pub(crate) fn click(
             consume(p);
         } else if !creative {
             let mut s = held.clone();
-            crate::wear::hurt(p, &mut s, 1);
+            crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(selected), fx);
             crate::mobs::set_slot(p, selected, s);
         }
         crate::stats::item(p, crate::stats::Kind::Used, held.item, 1);
@@ -84,7 +84,7 @@ pub(crate) fn click(
         crate::gameevents::emit(fx, GameEvent::Shear, e.pos.to_array(), Some(p.id));
         if !creative {
             let mut s = held.clone();
-            crate::wear::hurt(p, &mut s, 1);
+            crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(selected), fx);
             crate::mobs::set_slot(p, selected, s);
         }
         fx.push(Effect::Trigger {

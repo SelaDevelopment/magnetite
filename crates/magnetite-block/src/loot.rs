@@ -3,6 +3,7 @@
 use crate::items::{blockentity, stack};
 use crate::level::{Level, Pos};
 use magnetite_data::files;
+use magnetite_entity::enchant_values::block_experience;
 use magnetite_entity::loot::{
     KillerGear, LootEnv, roll_table_raw, roll_with_sequence, split_stacks, tool_matches,
 };
@@ -73,10 +74,9 @@ pub fn block_xp(level: &mut dyn Level, state: u32, tool: &ItemStack) -> i32 {
     let Some((min, max)) = magnetite_data::item_components::block_xp(name) else {
         return 0;
     };
-    if crate::items::stack::enchant_level(tool, "minecraft:silk_touch") > 0 {
-        return 0;
-    }
-    min + level.next_int(max - min + 1)
+    let points = min + level.next_int(max - min + 1);
+    let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
+    block_experience(tool, points, &mut rng).max(0)
 }
 
 /// Drops the experience of a broken block in its middle.

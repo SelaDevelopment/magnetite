@@ -289,14 +289,7 @@ fn shears_take_off_saddles_and_golem_poppies() {
         .expect("horse")
         .set_equipment(SADDLE, stack("saddle", 1));
     let (h, fx) = click(&mut s, pid, horse, &shears, false);
-    let Some(Held::Replace(worn)) = h else {
-        panic!("the shears were used, got {h:?}");
-    };
-    assert_eq!(
-        magnetite_entity::item_info::damage(&worn),
-        1,
-        "one use of wear"
-    );
+    assert_eq!(h, Some(Held::Wear));
     assert_eq!(dropped(&fx), ["minecraft:saddle"]);
     assert!(
         s.game
@@ -319,7 +312,7 @@ fn shears_take_off_saddles_and_golem_poppies() {
         .expect("golem")
         .set_equipment(SADDLE, stack("poppy", 1));
     let (h, fx) = click(&mut s, pid, golem, &shears, true);
-    assert_eq!(h, Some(Held::Keep));
+    assert_eq!(h, Some(Held::Wear));
     assert_eq!(dropped(&fx), ["minecraft:poppy"]);
     assert!(
         s.game
@@ -353,7 +346,7 @@ fn honeycomb_waxes_a_copper_golem_and_axes_scrape_it() {
     );
     let axe = stack("iron_axe", 1);
     let (h, _) = click(&mut s, pid, golem, &axe, false);
-    assert!(matches!(h, Some(Held::Replace(_))));
+    assert_eq!(h, Some(Held::Wear));
     let g = s.game.entities.get_mut(golem).expect("golem");
     assert!(!g.golem_waxed(), "the wax came off first");
     assert_eq!(g.golem_weather(), 2);

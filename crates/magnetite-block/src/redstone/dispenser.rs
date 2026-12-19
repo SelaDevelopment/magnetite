@@ -269,7 +269,7 @@ fn consume_with_remainder(
 
 // Damages a dispensed tool.
 fn hurt_tool(level: &mut dyn Level, me: &mut Cont, slot: usize, amount: i32) {
-    crate::items::stack::hurt(&mut me.items[slot], amount, &mut |b| level.next_int(b));
+    crate::items::stack::hurt(&mut me.items[slot], amount, level);
 }
 
 // Drops one item.

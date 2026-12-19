@@ -8,8 +8,9 @@ use crate::herds::scare;
 use crate::life_events::Respawning;
 use magnetite_command::GameMode;
 use magnetite_data::entity_data::{entity, living_entity};
+use magnetite_entity::enchant_fx::has_component;
 use magnetite_entity::{
-    Attributes, DeathCry, Effect, GameOp, Kill, PLAYERS, Passing, Vec3, item_info, new_item,
+    Attributes, DeathCry, Effect, GameOp, Kill, PLAYERS, Passing, Vec3, new_item,
 };
 use magnetite_protocol::packets::play::{
     EntityEvent, GameEvent, PlayerCombatKill, PlayerPosition, Respawn, SetChunkCacheRadius,
@@ -205,7 +206,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, loud: bool, fx: &mut Vec<Effect
             .slots
             .iter()
             .chain(&p.menus.worn_extra)
-            .filter(|s| !s.is_empty() && item_info::enchantment_level(s, "vanishing_curse") == 0)
+            .filter(|s| !s.is_empty() && !has_component(s, "prevent_equipment_drop"))
             .cloned()
             .collect(),
         _ => Vec::new(),

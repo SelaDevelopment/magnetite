@@ -161,7 +161,13 @@ pub(crate) fn tick_cooldowns(e: &mut GameEntity) {
 }
 
 // Wears worn items by the damage of a hit.
-fn hurt_armor(e: &mut GameEntity, src: &DamageSource, amount: f32, slots: Range<usize>) {
+fn hurt_armor(
+    e: &mut GameEntity,
+    src: &DamageSource,
+    amount: f32,
+    slots: Range<usize>,
+    fx: &mut Vec<Effect>,
+) {
     if amount <= 0.0 {
         return;
     }
@@ -174,7 +180,8 @@ fn hurt_armor(e: &mut GameEntity, src: &DamageSource, amount: f32, slots: Range<
             continue;
         }
         let mut now = stack;
-        crate::wear::hurt(e, &mut now, wear);
+        const NAMES: [&str; 4] = ["feet", "legs", "chest", "head"];
+        crate::wear::hurt(e, &mut now, wear, NAMES[slot - 36], fx);
         let Some(p) = e.player_mut() else {
             return;
         };
@@ -233,17 +240,23 @@ fn hit_math(e: &mut GameEntity, src: &DamageSource, guard: Option<&Guard>) -> Hi
 }
 
 // Takes the parts of a hit from a player and returns the health it lost.
-fn take(e: &mut GameEntity, src: &DamageSource, parts: &HitParts, guard: Option<&Guard>) -> f32 {
+fn take(
+    e: &mut GameEntity,
+    src: &DamageSource,
+    parts: &HitParts,
+    guard: Option<&Guard>,
+    fx: &mut Vec<Effect>,
+) -> f32 {
     if src.is("minecraft:damages_helmet") {
-        hurt_armor(e, src, parts.on_helmet(), 39..40);
+        hurt_armor(e, src, parts.on_helmet(), 39..40, fx);
     }
     if !src.is("minecraft:bypasses_armor") {
-        hurt_armor(e, src, parts.on_armor(), 36..40);
+        hurt_armor(e, src, parts.on_armor(), 36..40, fx);
     }
     let blocked = parts.blocked();
     if blocked > 0.0 {
         if let Some(g) = guard {
-            g.wear(e, blocked);
+            g.wear(e, blocked, fx);
         }
         crate::stats::damage(e, "minecraft:damage_blocked_by_shield", blocked);
     }
@@ -432,7 +445,7 @@ pub(crate) fn hurt_blocking(
     // Plugins never hear of a hit the last one protects from.
     if math.safe(damage) {
         if stopped && let Some(g) = &guard {
-            g.wear(e, math.blocks(damage));
+            g.wear(e, math.blocks(damage), fx);
             *blocked = true;
         }
         return false;
@@ -459,7 +472,7 @@ pub(crate) fn hurt_blocking(
     damage = parts.size();
     let full = math.last.is_none();
     parts.tell_dealer(&src, 0.0, fx);
-    let dealt = take(e, &src, &parts, guard.as_ref());
+    let dealt = take(e, &src, &parts, guard.as_ref(), fx);
     let immunity = crate::plugin_player::max_no_damage(e);
     if let Some(st) = state(e) {
         st.last_hurt = damage;

@@ -7,6 +7,7 @@ use magnetite_block::items::stack::item_in_tag;
 use magnetite_block::pattern::Build;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::enchant_fx::has_component;
 use magnetite_entity::{Effect, Vec3};
 
 // Shared read of an entity.
@@ -473,24 +474,12 @@ pub(crate) enum Held {
     Consume,
     /// The stack becomes this one.
     Replace(magnetite_protocol::types::ItemStack),
+    /// The tool wears by one point.
+    Wear,
 }
 
 fn item_named(stack: &magnetite_protocol::types::ItemStack, name: &str) -> bool {
     !stack.is_empty() && magnetite_data::registries::ITEM.name(stack.item as u32) == Some(name)
-}
-
-// One point of wear on the used tool.
-fn worn(
-    e: &mut crate::game::GameEntity,
-    held: &magnetite_protocol::types::ItemStack,
-    creative: bool,
-) -> Held {
-    if creative {
-        return Held::Keep;
-    }
-    let mut s = held.clone();
-    crate::wear::hurt(e, &mut s, 1);
-    Held::Replace(s)
 }
 
 fn gear_sound(e: &mut crate::game::GameEntity, name: &str, category: i32, fx: &mut Vec<Effect>) {
@@ -515,7 +504,6 @@ const SHEAR_ORDER: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 fn shear_gear(
     p: &crate::game::GameEntity,
     e: &mut crate::game::GameEntity,
-    held: &magnetite_protocol::types::ItemStack,
     creative: bool,
     fx: &mut Vec<Effect>,
 ) -> Option<Held> {
@@ -540,9 +528,7 @@ fn shear_gear(
         if !wear.can_be_sheared {
             continue;
         }
-        let locked = magnetite_entity::item_info::enchantments(&stack)
-            .iter()
-            .any(|(n, _)| n == "binding_curse");
+        let locked = has_component(&stack, "prevent_armor_change");
         if locked && !creative {
             continue;
         }
@@ -580,7 +566,7 @@ fn shear_gear(
             let packet = magnetite_entity::packet_of(sound, source, e.pos, 1.0, 1.0, seed);
             fx.push(Effect::Sound { pos: e.pos, packet });
         }
-        return Some(worn(e, held, creative));
+        return Some(Held::Wear);
     }
     None
 }
@@ -590,7 +576,6 @@ fn golem_click(
     p: &crate::game::GameEntity,
     e: &mut crate::game::GameEntity,
     held: &magnetite_protocol::types::ItemStack,
-    creative: bool,
     fx: &mut Vec<Effect>,
 ) -> Option<Held> {
     use magnetite_entity::GameOp;
@@ -634,7 +619,7 @@ fn golem_click(
             e.pos.to_array(),
             Some(p.id),
         );
-        return Some(worn(e, held, creative));
+        return Some(Held::Wear);
     }
     let axe = item_in_tag("minecraft:axes", held.item);
     if item_named(held, "minecraft:honeycomb") && !e.golem_waxed() {
@@ -671,7 +656,7 @@ fn golem_click(
             pos,
             data: 0,
         }));
-        return Some(worn(e, held, creative));
+        return Some(Held::Wear);
     }
     if axe && e.scrape_golem() {
         gear_sound(
@@ -685,7 +670,7 @@ fn golem_click(
             pos,
             data: 0,
         }));
-        return Some(worn(e, held, creative));
+        return Some(Held::Wear);
     }
     None
 }
@@ -741,12 +726,12 @@ pub(crate) fn click(
 ) -> Option<Held> {
     if item_named(held, "minecraft:shears")
         && !sneaking
-        && let Some(h) = shear_gear(p, e, held, creative, fx)
+        && let Some(h) = shear_gear(p, e, creative, fx)
     {
         return Some(h);
     }
     match e.mob()?.x.name {
-        "copper_golem" => golem_click(p, e, held, creative, fx),
+        "copper_golem" => golem_click(p, e, held, fx),
         "wolf" => wolf_click(p, e, held, fx),
         _ => None,
     }

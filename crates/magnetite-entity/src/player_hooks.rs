@@ -194,7 +194,7 @@ fn damage_event(player: i32, stack: &mut ItemStack, damage: i32, original: i32) 
 }
 
 // Applies wear. True when it broke.
-fn apply_wear(player: i32, stack: &mut ItemStack, change: i32, shrink_one: bool) -> bool {
+fn apply_wear(player: i32, stack: &mut ItemStack, change: i32) -> bool {
     if change == 0 {
         return false;
     }
@@ -208,14 +208,9 @@ fn apply_wear(player: i32, stack: &mut ItemStack, change: i32, shrink_one: bool)
             p.int(player).item(stack);
         });
     }
-    // The hurt variant keeps the item id with no count.
-    if shrink_one {
-        stack.count -= 1;
-        if stack.count <= 0 {
-            *stack = ItemStack::empty();
-        }
-    } else {
-        stack.count = 0;
+    stack.count -= 1;
+    if stack.count <= 0 {
+        *stack = ItemStack::empty();
     }
     true
 }
@@ -244,44 +239,43 @@ impl Worn {
     }
 }
 
-// Applies the wear plugins agreed to.
-fn worn(player: i32, stack: &mut ItemStack, wear: i32, amount: i32, shrink_one: bool) -> Worn {
-    let agreed = if wear_listening() {
-        damage_event(player, stack, wear, amount)
-    } else {
-        Some(wear)
-    };
-    agreed.map_or(Worn::default(), |change| Worn {
-        broke: apply_wear(player, stack, change, shrink_one),
-        change,
-    })
-}
-
-/// Wears a player item like hurt_and_break with the damage and break events.
-pub fn hurt(
-    player: i32,
-    stack: &mut ItemStack,
-    amount: i32,
-    roll: &mut dyn FnMut(i32) -> i32,
-) -> Worn {
-    if !crate::enchant_fx::damageable(stack) || amount <= 0 {
-        return Worn::default();
-    }
-    let unbreaking = item_info::enchantment_level(stack, "unbreaking");
-    let mut wear = 0;
-    for _ in 0..amount {
-        if unbreaking <= 0 || roll(unbreaking + 1) == 0 {
-            wear += 1;
-        }
-    }
-    worn(player, stack, wear, amount, false)
-}
-
-/// Wears a player item like enchant_fx wear with the damage and break events.
+/// Wears an item of a player after its enchantments and plugins.
 pub fn wear(player: i32, item: &mut ItemStack, amount: i32, rng: &mut Rng) -> Worn {
     if !crate::enchant_fx::damageable(item) {
         return Worn::default();
     }
     let change = crate::enchant_fx::durability_change(item, amount, rng);
-    worn(player, item, change, amount, true)
+    let agreed = if wear_listening() {
+        damage_event(player, item, change, amount)
+    } else {
+        Some(change)
+    };
+    agreed.map_or(Worn::default(), |change| Worn {
+        broke: apply_wear(player, item, change),
+        change,
+    })
+}
+
+/// Wears an item of a player that stops one point before it breaks.
+pub fn wear_safely(player: i32, item: &mut ItemStack, amount: i32, rng: &mut Rng) -> Worn {
+    if !crate::enchant_fx::damageable(item) {
+        return Worn::default();
+    }
+    let (had, last) = (item_info::damage(item), item_info::max_damage(item) - 1);
+    let lost = crate::enchant_fx::durability_change(item, amount, rng);
+    let mut change = (had + lost).min(last) - had;
+    if lost == 0 {
+        return Worn::default();
+    }
+    if change > 0 && wear_listening() {
+        let Some(agreed) = damage_event(player, item, change, change).filter(|c| *c != 0) else {
+            return Worn::default();
+        };
+        change = (had + agreed).min(last) - had;
+    }
+    crate::enchant_fx::set_damage(item, had + change);
+    Worn {
+        broke: false,
+        change,
+    }
 }

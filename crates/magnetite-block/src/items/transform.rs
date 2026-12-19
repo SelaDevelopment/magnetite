@@ -1,7 +1,7 @@
 // Block transformers, the data driven hoe, axe and shovel uses.
 
 use super::stack;
-use crate::behaviour::{UseContext, UseResult, behaviour};
+use crate::behaviour::{UseAction, UseContext, UseResult, behaviour};
 use crate::level::{Dir, Level, Pos, center, flags, offset};
 use crate::loot::{LootParams, roll_path};
 use crate::state;
@@ -198,7 +198,7 @@ pub(crate) fn transform(
                 super::wear_item(level, p, user.item, dmg);
             }
             None => {
-                stack::hurt(user.item, dmg, &mut |b| level.next_int(b));
+                stack::hurt(user.item, dmg, level);
             }
         }
     }
@@ -257,12 +257,17 @@ pub(super) fn apply(
     let Some(table) = table(&Value::String(name.to_owned())) else {
         return UseResult::Pass;
     };
+    let tool = stack::is_damageable(&ctx.item).then_some(ctx.item.item);
     let user = User {
         player: Some(ctx.player),
         creative: ctx.creative,
         item: &mut ctx.item,
     };
     if transform(level, old, pos, ctx.face, &table, user) {
+        if let Some(item) = tool.filter(|_| ctx.item.is_empty()) {
+            let hand = ctx.hand;
+            ctx.actions.push(UseAction::Broke { item, hand });
+        }
         UseResult::Success
     } else {
         UseResult::Pass

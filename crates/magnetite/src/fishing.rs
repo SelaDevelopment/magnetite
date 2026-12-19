@@ -179,6 +179,7 @@ fn wear_rod(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: &ItemStack, wear: i
     }
     let slot = if hand == 0 { p.inventory.selected } else { 40 };
     let mut s = item.clone();
-    crate::wear::hurt(ctx.player, &mut s, wear);
+    let name = crate::wear::hand_slot(slot);
+    crate::wear::hurt(ctx.player, &mut s, wear, name, &mut ctx.out.effects);
     crate::mobs::set_slot(ctx.player, slot, s);
 }
