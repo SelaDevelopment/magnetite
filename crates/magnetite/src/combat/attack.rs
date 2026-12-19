@@ -550,6 +550,8 @@ fn sweep_attack(
                 attack: &attack,
                 attacker: Some((p.id, p.pos)),
                 direct: Some((p.id, p.pos)),
+                lone: false,
+                world: None,
             };
             for f in enchant_fx::post_attack(&hit, Some(weapon), rng) {
                 fx.push(Effect::Enchanted(Box::new(f)));
@@ -646,6 +648,8 @@ pub(super) fn item_attack(
         attack,
         attacker: Some((p.id, p.pos)),
         direct: Some((p.id, p.pos)),
+        lone: false,
+        world: None,
     };
     if apply {
         for f in enchant_fx::post_attack(&hit, Some(weapon), rng) {

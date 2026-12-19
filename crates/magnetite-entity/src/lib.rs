@@ -16,6 +16,7 @@ pub mod drop_rules;
 mod edge;
 mod effect_fx;
 pub mod enchant_fx;
+pub mod enchant_values;
 mod entity;
 pub mod entity_events;
 pub mod entity_hooks;

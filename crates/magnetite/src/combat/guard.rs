@@ -93,7 +93,7 @@ impl Guard {
     }
 
     /// Wears the item by the damage it took.
-    pub(crate) fn wear(&self, e: &mut GameEntity, blocked: f32) {
+    pub(crate) fn wear(&self, e: &mut GameEntity, blocked: f32, fx: &mut Vec<Effect>) {
         let rule = &self.rules.item_damage;
         let wear = if blocked < rule.threshold {
             0
@@ -105,7 +105,7 @@ impl Guard {
         };
         let item = now.item;
         if wear > 0 {
-            crate::wear::hurt(e, &mut now, wear);
+            crate::wear::hurt(e, &mut now, wear, crate::wear::hand_slot(self.slot), fx);
             let Some(p) = e.player_mut() else {
                 return;
             };

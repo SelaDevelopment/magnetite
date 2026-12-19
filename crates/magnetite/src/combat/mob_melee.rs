@@ -4,6 +4,7 @@ use super::attack::{self, Arena};
 use super::spear::Stab;
 use super::weapon;
 use crate::game::Game;
+use crate::loot_world::GameWorld;
 use crate::mob_world::difficulty_at;
 use magnetite_data::entity_data::living_entity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
@@ -89,16 +90,17 @@ impl Blow {
             living: attack::is_living(t),
             damage,
         };
-        blow.damage = blow.modify("damage", damage);
+        blow.damage = blow.modify(game, "damage", damage);
         Some(blow)
     }
 
     // A value with the weapon enchantments applied.
-    fn modify(&mut self, effect: &str, base: f32) -> f32 {
+    fn modify(&mut self, game: &Game, effect: &str, base: f32) -> f32 {
         let ctx = EnchantContext {
             this: Some(&self.them),
             attack: Some(&self.attack),
             origin: Some(self.victim_pos.to_array()),
+            world: Some(&GameWorld(game, game.dims.active)),
             ..Default::default()
         };
         enchant_fx::modify_value(effect, &self.weapon, ctx, base, &mut self.rng)
@@ -112,7 +114,7 @@ impl Blow {
                 .or_else(|| a.kind.attribute("attack_knockback"))
                 .unwrap_or(0.0)
         });
-        self.modify("knockback", base as f32) / 2.0
+        self.modify(game, "knockback", base as f32) / 2.0
     }
 
     // Deals the damage.
@@ -158,6 +160,8 @@ impl Blow {
             attack: &self.attack,
             attacker,
             direct: attacker,
+            lone: false,
+            world: Some(&GameWorld(game, game.dims.active)),
         };
         enchant_fx::post_attack(&hit, Some(&self.weapon), &mut self.rng)
             .into_iter()
@@ -201,7 +205,7 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
     let smashes = weapon::smashes(&blow.weapon, a, t);
     let fall = a.fall_distance;
     if smashes {
-        let per = blow.modify("smash_damage_per_fallen_block", 0.0);
+        let per = blow.modify(game, "smash_damage_per_fallen_block", 0.0);
         blow.damage += weapon::smash_bonus(a, per);
     }
     let kb = blow.knockback(game);

@@ -2,6 +2,7 @@
 
 use super::attack;
 use crate::game::Game;
+use crate::loot_world::GameWorld;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
 use magnetite_entity::loot::{LootAttack, LootEntity};
 use magnetite_entity::{DamageSource, Effect, ItemHit, Rng, Vec3};
@@ -14,6 +15,8 @@ pub(super) struct Sides {
     attack: LootAttack,
     attacker: Option<(i32, Vec3)>,
     direct: Option<(i32, Vec3)>,
+    /// The item works even when nobody threw it.
+    pub(super) lone: bool,
 }
 
 impl Sides {
@@ -48,14 +51,16 @@ impl Sides {
             },
             attacker: owner.map(|o| (o.0, o.1)),
             direct: shot.map(|b| (b.0, b.1)),
+            lone: false,
         })
     }
 
-    pub(super) fn context(&self) -> EnchantContext<'_> {
+    pub(super) fn context<'a>(&'a self, world: &'a GameWorld<'a>) -> EnchantContext<'a> {
         EnchantContext {
             this: Some(&self.them),
             attack: Some(&self.attack),
             origin: Some(self.at.to_array()),
+            world: Some(world),
             ..Default::default()
         }
     }
@@ -68,6 +73,8 @@ impl Sides {
             attack: &self.attack,
             attacker: self.attacker,
             direct: self.direct,
+            lone: self.lone,
+            world: Some(&GameWorld(game, game.dims.active)),
         };
         let fx = enchant_fx::post_attack(&hit, item, rng)
             .into_iter()

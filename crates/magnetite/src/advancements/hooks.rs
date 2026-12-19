@@ -3,7 +3,6 @@
 use super::{Arg, ItemF};
 use crate::game::{Game, GameEntity};
 use magnetite_block::Audience;
-use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::{Aabb, Thing, ThingKind};
 
 impl Game {
@@ -28,32 +27,6 @@ impl Game {
         };
         let ids = self.world_views().map(|(id, _)| *id);
         ids.filter(inside).collect()
-    }
-
-    /// A channeling trident hit.
-    pub(crate) fn channel(&mut self, pos: magnetite_entity::Vec3, owner: i32) {
-        if !self.world.weather.is_thundering() {
-            return;
-        }
-        let top = self.motion_blocking_y(pos.x.floor() as i32, pos.z.floor() as i32);
-        if pos.y < f64::from(top) - 1.0 {
-            return;
-        }
-        let bolt = self.spawn_kind(
-            "minecraft:lightning_bolt",
-            pos.to_array(),
-            SpawnReason::Enchantment,
-        );
-        if let Some(id) = bolt
-            && let Some(Thing {
-                owner: o,
-                owner_is_player,
-                ..
-            }) = self.entities.get_mut(id).and_then(|e| e.thing_mut())
-        {
-            *o = Some(owner);
-            *owner_is_player = true;
-        }
     }
 
     /// A bolt finished.

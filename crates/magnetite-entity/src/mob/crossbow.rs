@@ -3,10 +3,11 @@
 use super::equip::{MAINHAND, OFFHAND};
 use super::goals::{halt, line_of_sight, live_target};
 use super::nav;
+use crate::enchant_values;
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::entity_events::reason;
 use crate::fresh::Fresh;
-use crate::item_info::{self, enchantment_level, item_name};
+use crate::item_info::{self, item_name};
 use crate::item_nbt::put_component;
 use crate::math::{Rng, Vec3};
 use crate::plugin_hooks::{self as hooks, ids};
@@ -16,10 +17,6 @@ use magnetite_data::entity_data::{piglin, pillager};
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
 use magnetite_protocol::types::{ComponentValue, ItemStack, ItemStackTemplate, MetaValue};
 
-/// Ticks to load a crossbow without enchantments.
-const LOAD_TICKS: i32 = 25;
-/// Ticks each level of quick charge saves.
-const QUICKER: i32 = 5;
 /// How far a crossbow shoots.
 const RANGE: f64 = 8.0;
 /// A piglin stops this much earlier.
@@ -32,8 +29,6 @@ const BACK_UP: f64 = 0.75;
 const SEEN: i32 = 5;
 /// Power of a shot.
 const POWER: f32 = 1.6;
-/// Degrees between the arrows of a multishot.
-const SPREAD: f64 = 10.0;
 /// Event of a mob whose main hand item broke.
 const BROKE: i8 = 47;
 
@@ -118,7 +113,7 @@ impl CrossbowAttack {
             Load::Charging { ticks } => {
                 *ticks += 1;
                 let bow = e.equipment(MAINHAND);
-                let full = load_ticks(&bow);
+                let full = enchant_values::load_ticks(&bow, &mut e.rng);
                 e.charging_sound(&bow, *ticks - 1, full, fx);
                 if *ticks >= full {
                     e.load_crossbow(bow, fx);
@@ -186,11 +181,6 @@ impl CrossbowAttack {
     }
 }
 
-/// Ticks to load a crossbow.
-pub fn load_ticks(bow: &ItemStack) -> i32 {
-    (LOAD_TICKS - QUICKER * enchantment_level(bow, "quick_charge")).max(0)
-}
-
 /// What a crossbow is loaded with.
 pub fn charged(bow: &ItemStack) -> Vec<ItemStack> {
     let Some(ComponentValue::TemplateList(l)) = item_info::patched(bow, "charged_projectiles")
@@ -222,22 +212,23 @@ pub fn set_charged(bow: &mut ItemStack, with: Vec<ItemStack>) {
     put_component(bow, kind as i32, ComponentValue::TemplateList(list));
 }
 
-/// The items a weapon draws from one piece of ammo.
-pub fn drawn(bow: &ItemStack, ammo: &ItemStack, spent: bool) -> Vec<ItemStack> {
-    let one = ItemStack {
-        count: 1,
-        ..ammo.clone()
+/// The projectiles a weapon draws from its ammo. The first one costs some of it.
+pub fn drawn(ammo: &ItemStack, cost: i32, count: i32) -> Vec<ItemStack> {
+    let one = |cost: i32| {
+        let mut one = ItemStack {
+            count: cost.max(1),
+            ..ammo.clone()
+        };
+        if cost <= 0
+            && let Some(kind) = DATA_COMPONENT_TYPE.id("intangible_projectile")
+        {
+            put_component(&mut one, kind as i32, ComponentValue::Unit);
+        }
+        one
     };
-    let mut copy = one.clone();
-    if let Some(kind) = DATA_COMPONENT_TYPE.id("intangible_projectile") {
-        put_component(&mut copy, kind as i32, ComponentValue::Unit);
-    }
-    let more = 2 * enchantment_level(bow, "multishot").max(0) as usize;
-    let mut out = vec![copy; more + 1];
-    if spent {
-        out[0] = one;
-    }
-    out
+    let cost = |i: i32| if i == 0 { cost } else { 0 };
+    let costs = (0..count).map(cost).filter(|c| *c <= ammo.count);
+    costs.map(one).collect()
 }
 
 /// Who may pick up an arrow made from this item.
@@ -257,25 +248,22 @@ pub fn shot_pitch(rng: &mut Rng, index: usize) -> f32 {
     1.0 / (rng.next_float() * 0.5 + 1.8) + more
 }
 
-/// The sound a string makes after it was pulled for some ticks.
-pub fn creak(bow: &ItemStack, held: i32, full: i32) -> Option<String> {
+/// The sounds a string makes after it was pulled for some ticks.
+pub fn creaks(bow: &ItemStack, held: i32, full: i32) -> Vec<String> {
     let passes = |part: f32| {
         let at = |t: i32| t as f32 / full.max(1) as f32 >= part;
         at(held) && (held == 0 || !at(held - 1))
     };
-    let quick = enchantment_level(bow, "quick_charge").min(3);
-    let name = match quick {
-        n if n > 0 && passes(0.2) => format!("quick_charge_{n}"),
-        0 if passes(0.2) => "loading_start".to_owned(),
-        0 if passes(0.5) => "loading_middle".to_owned(),
-        _ => return None,
-    };
-    Some(format!("minecraft:item.crossbow.{name}"))
-}
-
-/// Degrees a weapon spreads a volley to each side.
-pub fn spread(bow: &ItemStack) -> f64 {
-    SPREAD * f64::from(enchantment_level(bow, "multishot"))
+    let (start, mid) = (passes(0.2), passes(0.5));
+    if !start && !mid {
+        return Vec::new();
+    }
+    let sounds = enchant_values::load_sounds(bow);
+    let start = sounds.start.filter(|_| start);
+    start
+        .into_iter()
+        .chain(sounds.mid.filter(|_| mid))
+        .collect()
 }
 
 /// The angle of one of several projectiles.
@@ -322,7 +310,7 @@ impl<P> Entity<P> {
 
     // The creaks of a string that is pulled.
     fn charging_sound(&mut self, bow: &ItemStack, held: i32, full: i32, fx: &mut Vec<Effect>) {
-        if let Some(sound) = creak(bow, held, full) {
+        for sound in creaks(bow, held, full) {
             self.crossbow_sound(&sound, crate::sound::PLAYERS, (0.5, 1.0), fx);
         }
     }
@@ -372,9 +360,20 @@ impl<P> Entity<P> {
         if ammo.is_empty() {
             return;
         }
-        let loads = drawn(&bow, &ammo, uses);
-        if held && uses {
-            ammo.count -= 1;
+        let who = self.loot_entity();
+        let rng = &mut self.rng;
+        let count = enchant_values::projectile_count(&bow, &who, self.pos, rng);
+        let cost = if uses {
+            enchant_values::ammo_use(&bow, &ammo, rng)
+        } else {
+            0
+        };
+        let loads = drawn(&ammo, cost, count);
+        if loads.is_empty() {
+            return;
+        }
+        if held && cost > 0 {
+            ammo.count -= cost;
             let left = if ammo.count > 0 {
                 ammo
             } else {
@@ -383,15 +382,12 @@ impl<P> Entity<P> {
             self.leave_equipment(OFFHAND, left);
         }
         set_charged(&mut bow, loads);
-        self.set_equipment(MAINHAND, bow);
+        self.set_equipment(MAINHAND, bow.clone());
         let pitch = 1.0 / (self.rng.next_float() * 0.5 + 1.0) + 0.2;
         let source = magnetite_data::entity_facts::of(self.kind.id).source;
-        self.crossbow_sound(
-            "minecraft:item.crossbow.loading_end",
-            source,
-            (1.0, pitch),
-            fx,
-        );
+        if let Some(sound) = enchant_values::load_sounds(&bow).end {
+            self.crossbow_sound(&sound, source, (1.0, pitch), fx);
+        }
     }
 
     // One projectile of a loaded crossbow on its way to a target.
@@ -442,11 +438,7 @@ impl<P> Entity<P> {
             false,
             rng,
         );
-        if let Some(thing) = e.thing_mut() {
-            thing.fire_from(bow);
-            thing.shot_as(ammo);
-        }
-        e.show_flame();
+        e.shot_from(bow, Some(ammo));
         e
     }
 
@@ -470,7 +462,8 @@ impl<P> Entity<P> {
         let at = Vec3::new(t.pos.x, t.pos.y + tall / 3.0, t.pos.z);
         let source = magnetite_data::entity_facts::of(self.kind.id).source;
         let count = loads.len();
-        let wide = spread(&bow);
+        let who = self.loot_entity();
+        let wide = enchant_values::projectile_spread(&bow, &who, self.pos, &mut self.rng);
         for (i, ammo) in loads.iter().enumerate() {
             let shot = self.crossbow_projectile(&bow, ammo, (at, angle(i, count, wide)), level);
             let pitch = shot_pitch(&mut self.rng, i);
@@ -500,10 +493,9 @@ impl<P> Entity<P> {
             } else {
                 1
             };
-            let rng = &mut self.rng;
-            if item_info::hurt_and_break(&mut bow, wear, &mut |n| rng.next_int(n)) {
+            let mut rng = Rng::new(self.rng.next_long() as u64);
+            if crate::enchant_fx::wear_of(self, &mut bow, wear, &mut rng) {
                 self.broadcast_event(BROKE, fx);
-                bow = ItemStack::empty();
                 break;
             }
         }

@@ -261,5 +261,5 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
     dig::tick(ctx);
     using::tick(ctx);
-    crate::elytra::tick(ctx.player);
+    crate::elytra::tick(ctx.player, &mut ctx.out.effects);
 }

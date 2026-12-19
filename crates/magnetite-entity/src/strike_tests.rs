@@ -69,16 +69,11 @@ fn a_stray_tips_its_arrows() {
 #[test]
 fn a_skeleton_uses_the_enchantments_of_its_bow() {
     let a = arrow_of("minecraft:skeleton", &bow(&[("flame", 1), ("punch", 2)]));
-    let Some(ThingKind::Arrow {
-        flame,
-        punch,
-        base_damage,
-        ..
-    }) = a.thing().map(|t| &t.kind)
-    else {
+    let Some(ThingKind::Arrow { base_damage, .. }) = a.thing().map(|t| &t.kind) else {
         panic!("an arrow");
     };
-    assert!(*flame && *punch == 2);
     assert!((1.4..=2.9).contains(base_damage), "{base_damage}");
-    assert!(a.projectile_burning());
+    let items = a.shot_items();
+    let names: Vec<&str> = items.iter().map(|i| item_info::item_name(i.item)).collect();
+    assert_eq!(names, ["arrow", "bow"]);
 }

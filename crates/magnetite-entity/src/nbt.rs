@@ -613,9 +613,6 @@ fn load_arrow(e: &mut Entity<Infallible>, tag: &Compound) {
         dealt,
         weapon,
         killed,
-        flame,
-        punch,
-        loyalty,
         ..
     }) = e.thing_mut().map(|t| &mut t.kind)
     else {
@@ -638,14 +635,6 @@ fn load_arrow(e: &mut Entity<Infallible>, tag: &Compound) {
         .and_then(item_from_nbt);
     let pickup_item = if *trident { None } else { item.clone() };
     *weapon = if *trident { item } else { fired }.map(Box::new);
-    if let Some(w) = weapon.as_deref() {
-        let level = |n: &str| crate::item_info::enchantment_level(w, n);
-        *flame = level("flame") > 0;
-        *punch = level("punch");
-        if *trident {
-            *loyalty = level("loyalty");
-        }
-    }
     let sound = tag
         .get("SoundEvent")
         .and_then(Tag::as_str)
@@ -657,6 +646,7 @@ fn load_arrow(e: &mut Entity<Infallible>, tag: &Compound) {
         t.api.hit_sound = sound;
         t.api.glow_ticks = glow.filter(|_| spectral);
     }
+    e.read_trident();
 }
 
 const STAND_FLAGS: u8 = 15;

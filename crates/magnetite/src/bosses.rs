@@ -89,7 +89,6 @@ impl Game {
                 crate::mob_world::reinforce(self, zombie, target);
             }
             GameOp::Graze { pos } => self.graze(pos),
-            GameOp::Channel { pos, owner } => self.channel(pos, owner),
             GameOp::LightningEnd { bolt, pos } => self.lightning_end(bolt, pos),
             GameOp::LightningFire {
                 bolt,

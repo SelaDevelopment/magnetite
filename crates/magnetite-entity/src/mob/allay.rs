@@ -402,7 +402,7 @@ impl<P> Entity<P> {
         let carried = self.carried_items().unwrap_or_default();
         out.extend(carried.into_iter().filter(|s| !s.is_empty()));
         let held = self.equipment(MAINHAND);
-        let vanishes = item_info::enchantment_level(&held, "vanishing_curse") > 0;
+        let vanishes = crate::enchant_fx::has_component(&held, "prevent_equipment_drop");
         if !held.is_empty() && !vanishes && !worn.contains(&MAINHAND) {
             out.push(held);
             worn.push(MAINHAND);

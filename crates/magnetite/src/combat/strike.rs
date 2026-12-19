@@ -3,6 +3,7 @@
 use super::attack;
 use super::item_hit::{Sides, take};
 use crate::game::{Game, GameEntity};
+use crate::loot_world::GameWorld;
 use crate::survival::{set_meta, state};
 use crate::vehicles::potions::{color_of, effects_of};
 use magnetite_data::entity_data::{arrow, living_entity};
@@ -25,19 +26,17 @@ pub(crate) fn strike(game: &mut Game, s: Strike) {
     let living = part.is_none() && attack::is_living(t);
     let enderman = t.kind.name == "minecraft:enderman";
     let fire = fire_ticks(t);
-    let Some(sides) = Sides::of(game, whole, &s.src, s.arrow) else {
+    let Some(mut sides) = Sides::of(game, whole, &s.src, s.arrow) else {
         return;
     };
+    sides.lone = s.trident;
+    let world = GameWorld(game, game.dims.active);
     let mut modified = |component: &str, value: f32| match s.weapon.as_deref() {
-        Some(w) => modify_value(component, w, sides.context(), value, &mut rng),
+        Some(w) => modify_value(component, w, sides.context(&world), value, &mut rng),
         None => value,
     };
     let base = modified("damage", s.base as f32);
-    let punch = if s.weapon.is_some() {
-        modified("knockback", 0.0)
-    } else {
-        s.punch as f32
-    };
+    let punch = modified("knockback", 0.0);
     let mut amount = if s.trident {
         base
     } else {
@@ -58,8 +57,11 @@ pub(crate) fn strike(game: &mut Game, s: Strike) {
                 stick(game, s.target, living_entity::DATA_ARROW_COUNT_ID.index);
             }
             push(game, &s, punch);
-            let weapon = s.weapon.as_deref().filter(|_| !s.trident);
-            sides.after(game, weapon, &mut rng);
+        }
+        if living || s.trident {
+            sides.after(game, s.weapon.as_deref(), &mut rng);
+        }
+        if living {
             tip(game, &s);
             ring(game, &s);
         }

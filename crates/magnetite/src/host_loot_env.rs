@@ -3,6 +3,7 @@
 use crate::advancements::{EntF, entity_from};
 use crate::game::Game;
 use magnetite_block::items::blockentity;
+use magnetite_entity::enchant_fx::EnchantContext;
 use magnetite_entity::item_fn::json_to_nbt;
 use magnetite_entity::loot::{LootEntity, LootEnv, LootSlots, block_matches, item_predicate};
 use magnetite_entity::slot_source::{SlotOwner, SlotStore};
@@ -205,6 +206,22 @@ impl People {
                 .filter_map(|(n, w)| Some((n, facts_of(w.as_ref()?, g))))
                 .collect(),
         )
+    }
+
+    /// The sides of a hit an enchantment looks at.
+    pub(crate) fn of_hit(ctx: &EnchantContext<'_>) -> People {
+        let a = ctx.attack;
+        let named = [
+            ("this", ctx.this),
+            ("attacker", a.and_then(|a| a.attacker.as_ref())),
+            (
+                "direct_attacker",
+                a.and_then(|a| a.direct_attacker.as_ref()),
+            ),
+            ("attacking_player", a.and_then(|a| a.player.as_ref())),
+        ];
+        let known = named.into_iter();
+        People(known.filter_map(|(n, e)| Some((n, e?.clone()))).collect())
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&LootEntity> {

@@ -1454,7 +1454,8 @@ impl Game {
                 Effect::Killed(k) => self.credit_kill(*k),
                 Effect::Respawn(id) => crate::survival::respawn_player(self, id),
                 Effect::Spawn(e) => {
-                    self.add_entity(spawned(*e));
+                    let id = self.add_entity(spawned(*e));
+                    crate::combat::shot(self, id);
                 }
                 Effect::Toss { player, item } => self.toss(player, *item),
                 Effect::Remove(id, why) => self.remove_entity(id, why),

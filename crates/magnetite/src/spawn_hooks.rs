@@ -85,6 +85,7 @@ fn bolt_cause(reason: SpawnReason) -> &'static str {
         | SpawnReason::Custom
         | SpawnReason::Spawner
         | SpawnReason::Trap
+        | SpawnReason::Trident
         | SpawnReason::Enchantment => reason.name(),
         _ => "UNKNOWN",
     }

@@ -90,8 +90,6 @@ pub enum ThingKind {
         life: i32,
         /// Thrown trident.
         trident: bool,
-        /// Knockback level from Punch.
-        punch: i32,
         /// Entities it may still pass through.
         pierce: i32,
         /// Sets targets on fire.
@@ -320,7 +318,6 @@ pub fn shoot_arrow(
             shake: 0,
             life: 0,
             trident,
-            punch: 0,
             pierce: 0,
             flame: false,
             loyalty: 0,

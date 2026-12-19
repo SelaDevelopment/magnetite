@@ -9,13 +9,14 @@ use magnetite_block::{Level, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
 use magnetite_entity::enchant_fx;
+use magnetite_entity::enchant_values;
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::mob::crossbow;
 use magnetite_entity::projectile_hooks::{self as hooks, Loosed, Named};
 use magnetite_entity::{
-    Effect, PLAYERS, Pickup, RECORDS, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info,
-    mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
+    Effect, PLAYERS, Pickup, RECORDS, ThingKind, Throwable, Vec3, entity_rng, item_info, mth,
+    new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
 };
 use magnetite_inventory::stack::same_stack;
 use magnetite_protocol::Decode;
@@ -142,6 +143,15 @@ pub(super) fn start_brush(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: ItemS
     raised(ctx, hand);
 }
 
+// Wears the item in a hand and puts back what is left. True when it broke.
+fn wear_hand(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, mut item: ItemStack, amount: i32) -> bool {
+    let slot = if hand == 1 { "offhand" } else { "mainhand" };
+    let fx = &mut ctx.out.effects;
+    let broke = crate::wear::hurt(ctx.player, &mut item, amount, slot, fx);
+    set_hand(ctx.player, hand, item);
+    broke
+}
+
 // One tick of brushing.
 fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, held: ItemStack) {
     let uctx = player::air_use(ctx, m, u.hand, held.clone());
@@ -174,16 +184,7 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
         return;
     }
     if finished == Some(true) && !m.creative() {
-        let mut item = held;
-        let broke = crate::wear::hurt(ctx.player, &mut item, 1);
-        if broke {
-            crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
-        }
-        set_hand(
-            ctx.player,
-            u.hand,
-            if broke { ItemStack::empty() } else { item },
-        );
+        wear_hand(ctx, u.hand, held, 1);
     }
 }
 
@@ -467,7 +468,7 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
         "WindChargeItem" => return wind_charge(ctx, m, hand, item),
         "CrossbowItem" if charged(&item) => return shoot_crossbow(ctx, m, hand, item),
         "EnderEyeItem" => return ender_eye(ctx, m, hand, item),
-        "FoodOnAStickItem" => return food_on_a_stick(ctx, hand, item, m.creative()),
+        "FoodOnAStickItem" => return food_on_a_stick(ctx, hand, item),
         _ => {}
     }
     let how = use_kind(&item);
@@ -492,8 +493,13 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
         Kind::Bow | Kind::Crossbow if !m.creative() && find_ammo(ctx.player, &item).is_none() => {
             return UseResult::Fail;
         }
-        Kind::Trident if stack::damage(&item) >= stack::max_damage(&item) - 1 => {
-            return UseResult::Fail;
+        Kind::Trident => {
+            let worn =
+                stack::is_damageable(&item) && stack::damage(&item) >= stack::max_damage(&item) - 1;
+            let spins = enchant_values::spin_strength(&item, &mut ctx.player.rng) > 0.0;
+            if worn || spins && !in_water_or_rain(ctx) {
+                return UseResult::Fail;
+            }
         }
         _ => {}
     }
@@ -769,12 +775,7 @@ fn wind_charge(
 }
 
 // A carrot or warped fungus on a stick boosts the pig or strider it steers.
-fn food_on_a_stick(
-    ctx: &mut PlayerCtx<'_, '_, '_>,
-    hand: u8,
-    mut item: ItemStack,
-    creative: bool,
-) -> UseResult {
+fn food_on_a_stick(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: ItemStack) -> UseResult {
     let (mount, cost) = if stack::is_item(&item, "minecraft:carrot_on_a_stick") {
         ("minecraft:pig", 7)
     } else {
@@ -806,19 +807,14 @@ fn food_on_a_stick(
         crate::stats::item(ctx.player, crate::stats::Kind::Used, item.item, 1);
         return UseResult::Pass;
     }
-    // Creative players keep their stick undamaged.
-    if !creative && crate::wear::hurt(ctx.player, &mut item, cost) {
-        crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
+    let parts = item.components.clone();
+    if wear_hand(ctx, hand, item, cost) {
         // A worn out stick leaves its fishing rod.
-        let rod = magnetite_data::registries::ITEM
-            .id("minecraft:fishing_rod")
-            .unwrap_or(0) as i32;
-        let mut left = ItemStack::new(rod, 1);
-        left.components = item.components.clone();
-        magnetite_inventory::stack::clear_component(&mut left, "damage");
-        item = left;
+        let mut rod = stack::stack_of("minecraft:fishing_rod", 1);
+        rod.components = parts;
+        magnetite_inventory::stack::clear_component(&mut rod, "damage");
+        set_hand(ctx.player, hand, rod);
     }
-    set_hand(ctx.player, hand, item);
     super::place::swing(ctx, hand);
     UseResult::Pass
 }
@@ -967,15 +963,6 @@ struct BowShot<'a> {
     hand: u8,
     force: f32,
     ammo: &'a ItemStack,
-    consume: bool,
-}
-
-// The arrow a weapon fires.
-struct ArrowShot<'a> {
-    name: &'a str,
-    power: f32,
-    crit: bool,
-    pickup: Pickup,
 }
 
 // Asks plugins about one shot projectile. None when cancelled.
@@ -1017,105 +1004,132 @@ fn shoot_bow_event(
     loosed
 }
 
-// Fires an arrow or three with Multishot. The shoot bow event runs per arrow.
-fn spawn_arrow(
+// What a shot draws from the ammo of a player. The first one costs some of it.
+fn draw(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    weapon: &ItemStack,
+    ammo: &ItemStack,
+    cost: i32,
+) -> Vec<ItemStack> {
+    let who = crate::combat::loot_of(ctx.player);
+    let at = ctx.player.pos;
+    let count = enchant_values::projectile_count(weapon, &who, at, &mut ctx.player.rng);
+    crossbow::drawn(ammo, cost, count)
+}
+
+// How far a volley of a player spreads.
+fn volley_spread(ctx: &mut PlayerCtx<'_, '_, '_>, weapon: &ItemStack) -> f64 {
+    let who = crate::combat::loot_of(ctx.player);
+    let at = ctx.player.pos;
+    enchant_values::projectile_spread(weapon, &who, at, &mut ctx.player.rng)
+}
+
+// Leaves an arrow only creative players may take.
+fn spare(e: &mut Fresh) {
+    if let Some(ThingKind::Arrow { pickup, .. }) = e.thing_mut().map(|t| &mut t.kind)
+        && *pickup == Pickup::Yes
+    {
+        *pickup = Pickup::CreativeOnly;
+    }
+}
+
+// Shoots the arrows a bow drew. Returns whether they cost ammo and none when plugins stopped the first.
+fn shoot_bow(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
-    arrow: ArrowShot<'_>,
-    weapon: &ItemStack,
-    shot: Option<&BowShot<'_>>,
+    (hand, bow): (u8, &mut ItemStack),
+    loads: &[ItemStack],
+    (power, costs): (f32, bool),
 ) -> Option<bool> {
-    let ArrowShot {
-        name,
-        power,
-        crit,
-        pickup,
-    } = arrow;
-    let multishot = stack::enchant_level(weapon, "minecraft:multishot") > 0;
-    let offsets: &[f32] = if multishot {
-        &[0.0, -10.0, 10.0]
-    } else {
-        &[0.0]
-    };
-    let mut used = shot.is_some_and(|s| s.consume);
-    for (i, off) in offsets.iter().enumerate() {
-        let id = ctx.shared.entities.reserve_id();
-        let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
-        let dir = mth::view_vector(m.yaw + off, m.pitch);
-        let pick = if i == 0 { pickup } else { Pickup::CreativeOnly };
+    let wide = volley_spread(ctx, bow);
+    let mut used = costs;
+    for (i, ammo) in loads.iter().enumerate() {
+        let turn = crossbow::angle(i, loads.len(), wide) as f32;
         let mut e = shoot_arrow(
-            id,
-            name,
-            pos,
-            dir,
-            power,
+            ctx.shared.entities.reserve_id(),
+            arrow_entity(ammo),
+            Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]),
+            mth::view_vector(m.yaw + turn, m.pitch),
+            power * 3.0,
             1.0,
             Some(m.id),
             true,
-            pick,
-            crit,
+            crossbow::pickup_of(ammo, Pickup::Yes),
+            power >= 1.0,
             entity_rng(),
         );
         crate::deeds::carry(ctx.player, &mut e);
-        if let Some(t) = e.thing_mut() {
-            t.fire_from(weapon);
-            if let Some(s) = shot {
-                t.shot_as(s.ammo);
-            }
-        }
-        e.show_flame();
-        if let Some(s) = shot {
-            // A cancel stops this arrow and the ones after it.
-            let Some(Loosed {
-                projectile,
-                consume,
-            }) = shoot_bow_event(m, weapon, s, e, s.consume && i == 0)
-            else {
-                if i == 0 {
-                    return None;
-                }
-                break;
-            };
-            if i == 0 {
-                used = consume;
-            }
-            // Another projectile took the place of this one.
-            let Some(shot) = projectile else {
-                continue;
-            };
-            e = shot;
-            if i == 0 {
-                // Ammo a listener spares leaves an arrow only creative players may take.
-                if !consume
-                    && let Some(Thing {
-                        kind: ThingKind::Arrow { pickup, .. },
-                        ..
-                    }) = e.thing_mut()
-                    && *pickup == Pickup::Yes
-                {
-                    *pickup = Pickup::CreativeOnly;
-                }
-            }
-        }
-        // A cancelled launch acts like a cancelled shot and keeps the ammo.
-        let flies = if name == "minecraft:trident" {
-            crate::deeds::launch(e, ctx.id, weapon).map(|(e, spent)| {
-                used = spent;
-                e
-            })
-        } else {
-            crate::spawn_hooks::launch_now(e)
-        };
-        let Some(e) = flies else {
-            if i == 0 {
-                crate::player_events::resync_hands(ctx.player);
+        e.shot_from(bow, Some(ammo));
+        let force = power;
+        let shot = BowShot { hand, force, ammo };
+        // A cancel stops this arrow and the ones after it.
+        let loosed = shoot_bow_event(m, bow, &shot, e, costs && i == 0);
+        let first = i == 0;
+        let Some(loosed) = loosed else {
+            if first {
                 return None;
             }
             break;
         };
-        ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+        if first {
+            used = loosed.consume;
+        }
+        if let Some(mut e) = loosed.projectile {
+            if first && !used {
+                spare(&mut e);
+            }
+            // A cancelled launch acts like a cancelled shot and keeps the ammo.
+            let Some(e) = crate::spawn_hooks::launch_now(e) else {
+                if first {
+                    crate::player_events::resync_hands(ctx.player);
+                    return None;
+                }
+                break;
+            };
+            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+        }
+        let slot = if hand == 1 { "offhand" } else { "mainhand" };
+        if crate::wear::hurt(ctx.player, bow, 1, slot, &mut ctx.out.effects) {
+            break;
+        }
     }
     Some(used)
+}
+
+// Throws a trident. Returns whether it leaves the hand and none when plugins stopped it.
+fn throw_trident(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, item: &ItemStack) -> Option<bool> {
+    let pickup = if m.creative() {
+        Pickup::CreativeOnly
+    } else {
+        Pickup::Yes
+    };
+    let at = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
+    let mut e = shoot_arrow(
+        ctx.shared.entities.reserve_id(),
+        "minecraft:trident",
+        at,
+        mth::view_vector(m.yaw, m.pitch),
+        2.5,
+        1.0,
+        Some(m.id),
+        true,
+        pickup,
+        false,
+        entity_rng(),
+    );
+    crate::deeds::carry(ctx.player, &mut e);
+    e.shot_from(item, None);
+    let Some((e, spent)) = crate::deeds::launch(e, ctx.id, item) else {
+        crate::player_events::resync_hands(ctx.player);
+        return None;
+    };
+    ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    let sound = enchant_values::trident_sound(item);
+    let seed = ctx.shared.tick as i64;
+    if let Some(packet) = sound_packet(&sound, PLAYERS, at, 1.0, 1.0, seed) {
+        ctx.out.effects.push(Effect::Sound { pos: at, packet });
+    }
+    Some(spent)
 }
 
 fn play(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, name: &str, volume: f32, pitch: f32) {
@@ -1145,41 +1159,20 @@ fn play_others(
     }
 }
 
-// True when a shot uses up its arrow.
-fn takes_ammo(m: &Me, bow: &ItemStack, arrow: &ItemStack) -> bool {
-    let infinite = stack::enchant_level(bow, "minecraft:infinity") > 0
-        && stack::is_item(arrow, "minecraft:arrow");
-    !m.creative() && !infinite
-}
-
-// Takes one arrow from its slot.
-fn use_ammo(
-    ctx: &mut PlayerCtx<'_, '_, '_>,
-    m: &Me,
-    bow: &ItemStack,
-    slot: usize,
-    mut arrow: ItemStack,
-) {
-    if !takes_ammo(m, bow, &arrow) {
-        return;
-    }
-    arrow.count -= 1;
-    player::set_slot(ctx.player, slot, arrow);
-}
-
-fn hurt_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemStack) {
+// How much of its ammo a shot of a player uses up.
+fn ammo_cost(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, weapon: &ItemStack, ammo: &ItemStack) -> i32 {
     if m.creative() {
-        return;
+        return 0;
     }
-    let broke = crate::wear::hurt(ctx.player, &mut item, 1);
-    if broke {
-        crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
+    enchant_values::ammo_use(weapon, ammo, &mut ctx.player.rng)
+}
+
+// Takes what a shot cost from the slot of its ammo.
+fn use_ammo(ctx: &mut PlayerCtx<'_, '_, '_>, slot: usize, mut ammo: ItemStack, cost: i32) {
+    if cost > 0 {
+        ammo.count -= cost;
+        player::set_slot(ctx.player, slot, ammo);
     }
-    set_hand(
-        ctx.player,
-        hand,
-        if broke { ItemStack::empty() } else { item },
-    );
 }
 
 // One projectile of a loaded crossbow on its way.
@@ -1216,11 +1209,7 @@ fn bolt(
         true,
         rng,
     );
-    if let Some(t) = e.thing_mut() {
-        t.fire_from(bow);
-        t.shot_as(ammo);
-    }
-    e.show_flame();
+    e.shot_from(bow, Some(ammo));
     e
 }
 
@@ -1242,7 +1231,7 @@ fn shoot_crossbow(
         3.15
     };
     crossbow::set_charged(&mut item, Vec::new());
-    let wide = crossbow::spread(&item);
+    let wide = volley_spread(ctx, &item);
     for (i, ammo) in loads.iter().enumerate() {
         let turn = crossbow::angle(i, loads.len(), wide);
         let e = bolt(ctx, m, &item, ammo, (power, turn));
@@ -1252,7 +1241,6 @@ fn shoot_crossbow(
             hand,
             force: 1.0,
             ammo,
-            consume: true,
         };
         // A cancelled shot or launch ends the volley and leaves the crossbow empty.
         let Some(loosed) = shoot_bow_event(m, &item, &shot, e, true) else {
@@ -1265,13 +1253,10 @@ fn shoot_crossbow(
             };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
         }
-        if m.creative() {
-            continue;
-        }
         let wear = if is_rocket(ammo) { 3 } else { 1 };
-        if crate::wear::hurt(ctx.player, &mut item, wear) {
-            crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
-            item = ItemStack::empty();
+        let slot = if hand == 1 { "offhand" } else { "mainhand" };
+        let fx = &mut ctx.out.effects;
+        if crate::wear::hurt(ctx.player, &mut item, wear, slot, fx) {
             break;
         }
     }
@@ -1316,7 +1301,7 @@ fn release_bow(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
     hand: u8,
-    bow: ItemStack,
+    mut bow: ItemStack,
     elapsed: i32,
 ) -> bool {
     let ammo = find_ammo(ctx.player, &bow);
@@ -1329,30 +1314,23 @@ fn release_bow(
         return false;
     }
     let real = ammo.is_some();
-    let (slot, mut arrow) = ammo.unwrap_or((0, stack::stack_of("minecraft:arrow", 1)));
-    let held = arrow.clone();
-    let shot = BowShot {
-        hand,
-        force: power,
-        ammo: &held,
-        consume: real && takes_ammo(m, &bow, &arrow),
+    let (slot, arrow) = ammo.unwrap_or((0, stack::stack_of("minecraft:arrow", 1)));
+    let cost = if real {
+        ammo_cost(ctx, m, &bow, &arrow)
+    } else {
+        0
     };
-    let fired_arrow = ArrowShot {
-        name: arrow_entity(&arrow),
-        power: power * 3.0,
-        crit: power >= 1.0,
-        pickup: if m.creative() {
-            Pickup::CreativeOnly
-        } else {
-            Pickup::Yes
-        },
-    };
+    let loads = draw(ctx, &bow, &arrow, cost);
     crate::stats::item(ctx.player, crate::stats::Kind::Used, bow.item, 1);
-    let fired = spawn_arrow(ctx, m, fired_arrow, &bow, Some(&shot));
-    // A cancelled shot uses no arrow, makes no sound and spares the bow.
-    let Some(used) = fired else {
-        return false;
-    };
+    let mut used = false;
+    if !loads.is_empty() {
+        let fired = shoot_bow(ctx, m, (hand, &mut bow), &loads, (power, cost > 0));
+        // A cancelled shot uses no arrow, makes no sound and spares the bow.
+        let Some(spent) = fired else {
+            return false;
+        };
+        used = spent;
+    }
     let r = ctx.player.rng.next_float();
     play(
         ctx,
@@ -1362,11 +1340,10 @@ fn release_bow(
         1.0 / (r * 0.4 + 1.2) + power * 0.5,
     );
     // The shoot bow listeners decide whether the arrow is used.
-    if real && used && !m.creative() {
-        arrow.count -= 1;
-        player::set_slot(ctx.player, slot, arrow);
+    if used {
+        use_ammo(ctx, slot, arrow, cost);
     }
-    hurt_bow(ctx, m, hand, bow);
+    set_hand(ctx.player, hand, bow);
     true
 }
 
@@ -1378,8 +1355,8 @@ fn pull_crossbow(
     mut item: ItemStack,
     elapsed: i32,
 ) {
-    let need = crossbow::load_ticks(&item);
-    if let Some(sound) = crossbow::creak(&item, elapsed, need) {
+    let need = enchant_values::load_ticks(&item, &mut ctx.player.rng);
+    for sound in crossbow::creaks(&item, elapsed, need) {
         play(ctx, m, &sound, 0.5, 1.0);
     }
     if elapsed < need.max(1) || charged(&item) {
@@ -1394,12 +1371,18 @@ fn pull_crossbow(
         return;
     }
     let (slot, arrow) = ammo.unwrap_or((0, stack::stack_of("minecraft:arrow", 1)));
-    let spent = consume && takes_ammo(m, &item, &arrow);
-    let loads = crossbow::drawn(&item, &arrow, spent);
-    crossbow::set_charged(&mut item, loads);
-    if spent {
-        use_ammo(ctx, m, &item, slot, arrow);
+    let cost = if consume {
+        ammo_cost(ctx, m, &item, &arrow)
+    } else {
+        0
+    };
+    let loads = draw(ctx, &item, &arrow, cost);
+    if loads.is_empty() {
+        return;
     }
+    crossbow::set_charged(&mut item, loads);
+    use_ammo(ctx, slot, arrow, cost);
+    let click = enchant_values::load_sounds(&item).end;
     set_hand(ctx.player, hand, item);
     // Paper leaves out the sound when the ammo is spared.
     if !consume {
@@ -1407,7 +1390,9 @@ fn pull_crossbow(
         return;
     }
     let pitch = 1.0 / (ctx.player.rng.next_float() * 0.5 + 1.0) + 0.2;
-    play(ctx, m, "minecraft:item.crossbow.loading_end", 1.0, pitch);
+    if let Some(sound) = click {
+        play(ctx, m, &sound, 1.0, pitch);
+    }
 }
 
 fn release_trident(
@@ -1417,12 +1402,13 @@ fn release_trident(
     mut item: ItemStack,
     elapsed: i32,
 ) -> bool {
-    let riptide = stack::enchant_level(&item, "minecraft:riptide");
     if elapsed < 10 {
         return false;
     }
-    // Riptide needs water or rain and no vehicle.
-    if riptide > 0 && !(in_water_or_rain(ctx) && ctx.player.vehicle.is_none()) {
+    let strength = enchant_values::spin_strength(&item, &mut ctx.player.rng);
+    let spins = strength > 0.0;
+    // A spin needs water or rain and no vehicle.
+    if spins && !(in_water_or_rain(ctx) && ctx.player.vehicle.is_none()) {
         return false;
     }
     // A trident one use from breaking does nothing.
@@ -1430,49 +1416,31 @@ fn release_trident(
         return false;
     }
     crate::stats::item(ctx.player, crate::stats::Kind::Used, item.item, 1);
-    if riptide > 0 {
-        let speed = 0.75 * f64::from(riptide + 1);
-        let look = magnetite_entity::mth::view_vector(ctx.player.yaw, ctx.player.pitch);
-        if crate::life_events::riptide_refused(ctx.id, &item, look * speed) {
+    if spins {
+        let push = mth::view_vector(ctx.player.yaw, ctx.player.pitch) * f64::from(strength);
+        if crate::life_events::riptide_refused(ctx.id, &item, push) {
             crate::player_events::tell_motion(ctx.player);
             crate::player_events::resync_hands(ctx.player);
             return false;
         }
     }
     let whole = item.clone();
-    if !m.creative() {
-        hurt_without_breaking(ctx, &mut item);
-    }
-    if riptide > 0 {
+    crate::wear::hurt_safely(ctx.player, &mut item, 1);
+    if spins {
         // The client launches itself along the view.
         let spun = item.clone();
+        let sound = enchant_values::trident_sound(&item);
         if !m.creative() {
             set_hand(ctx.player, hand, item);
         }
         crate::vehicles::start_spin(ctx.player, ctx.shared.tick + 20, spun, hand);
         scare(ctx.player, &mut ctx.out.effects);
-        let sound = match riptide {
-            1 => "minecraft:item.trident.riptide_1",
-            2 => "minecraft:item.trident.riptide_2",
-            _ => "minecraft:item.trident.riptide_3",
-        };
-        play(ctx, m, sound, 1.0, 1.0);
+        play(ctx, m, &sound, 1.0, 1.0);
         return true;
     }
-    let trident = ArrowShot {
-        name: "minecraft:trident",
-        power: 2.5,
-        crit: false,
-        pickup: if m.creative() {
-            Pickup::CreativeOnly
-        } else {
-            Pickup::Yes
-        },
-    };
-    let Some(spent) = spawn_arrow(ctx, m, trident, &item, None) else {
+    let Some(spent) = throw_trident(ctx, m, &item) else {
         return false;
     };
-    play(ctx, m, "minecraft:item.trident.throw", 1.0, 1.0);
     if !spent {
         set_hand(ctx.player, hand, whole);
         crate::player_events::resync_hands(ctx.player);
@@ -1480,19 +1448,6 @@ fn release_trident(
         set_hand(ctx.player, hand, ItemStack::empty());
     }
     true
-}
-
-// Durability loss that stops one short of breaking.
-fn hurt_without_breaking(ctx: &mut PlayerCtx<'_, '_, '_>, item: &mut ItemStack) {
-    let before = stack::damage(item);
-    let max = stack::max_damage(item);
-    let mut copy = item.clone();
-    let rng = &mut ctx.player.rng;
-    let broke = stack::hurt(&mut copy, 1, &mut |b| rng.next_int(b));
-    let after = if broke { max } else { stack::damage(&copy) };
-    if after != before {
-        stack::set_damage(item, after.min(max - 1));
-    }
 }
 
 /// Water at the player or rain at the feet or the head block.

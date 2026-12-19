@@ -901,13 +901,6 @@ pub enum GameOp {
         /// The golem.
         by: i32,
     },
-    /// A channeling trident hit.
-    Channel {
-        /// Hit position.
-        pos: Vec3,
-        /// Player that threw the trident.
-        owner: i32,
-    },
     /// A lightning bolt lights the ground and charges what it struck.
     LightningFire {
         /// Bolt entity id.
