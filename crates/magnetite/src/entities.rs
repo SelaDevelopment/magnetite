@@ -683,6 +683,7 @@ impl Level for LeaseView<'_, '_> {
             stack: d.stack.clone(),
             waits: d.pickup_delay > 0,
             in_water: e.in_water,
+            thrower: d.thrower,
         })
     }
 

@@ -323,6 +323,7 @@ fn take_banner<P>(e: &mut Entity<P>, level: &impl Level, id: i32, fx: &mut Vec<E
         return;
     }
     e.take_pickup(&plan, &i.stack, level, fx);
+    super::pickup::count_thrown(level, e.id, (&i.stack, i.thrower), fx);
     let take = TakeItemEntity {
         item_id: id,
         collector_id: e.id,
