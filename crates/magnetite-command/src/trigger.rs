@@ -1,5 +1,5 @@
 use crate::dispatch::{CommandError, Ctx};
-use crate::lang::{text, tr};
+use crate::lang::tr;
 use crate::scoreboard::objective;
 use crate::util::{err, num};
 
@@ -32,10 +32,11 @@ pub fn trigger(c: &mut Ctx) -> R {
         Some("add") => (cur.wrapping_add(v), "commands.trigger.add.success", Some(v)),
         _ => (cur.wrapping_add(1), "commands.trigger.simple.success", None),
     };
+    let shown = c.named(&p);
     c.server
         .cmd_mut()
         .scoreboard
-        .set_score(&p.name, &o.name, new, Some(text(&p.name)));
+        .set_score(&p.name, &o.name, new, Some(shown));
     let mut a = vec![o.formatted()];
     a.extend(arg.map(num));
     c.ok(tr(key, a), true);

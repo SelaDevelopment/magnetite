@@ -1,51 +1,88 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
-use crate::util::{component, err, join, num};
+use crate::selector::{Selector, Source, Target};
+use crate::server::Server;
+use crate::util::{err, join, num};
 use magnetite_protocol::packets::play::ScoreNumberFormat;
-use magnetite_text::Component;
+use magnetite_text::{Component, HoverEvent};
 
 type R = Result<i32, CommandError>;
 
+#[derive(Clone)]
 pub(crate) struct Holder {
     pub(crate) name: String,
+    /// The name feedback shows.
     pub(crate) display: Component,
+    /// The display name of an entity.
+    pub(crate) shown: Option<Component>,
+}
+
+impl Holder {
+    /// A holder that is only a name.
+    pub(crate) fn plain(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            display: text(name),
+            shown: None,
+        }
+    }
+
+    /// An entity as a score holder.
+    pub(crate) fn of(server: &dyn Server, who: &Target) -> Self {
+        let name = crate::util::holder_name(who);
+        let shown = server.shown_name(who);
+        let mut display = shown.clone();
+        display.style.hover = Some(Box::new(HoverEvent::Text(text(&name))));
+        Self {
+            name,
+            display,
+            shown: Some(shown),
+        }
+    }
+}
+
+/// Score holders an argument names.
+pub(crate) fn find_holders(
+    server: &dyn Server,
+    source: &Source,
+    dim: &str,
+    t: &str,
+    wildcard: bool,
+) -> Result<Vec<Holder>, CommandError> {
+    if t == "*" {
+        if !wildcard {
+            return Ok(vec![Holder::plain("*")]);
+        }
+        let all = server.cmd().scoreboard.tracked_players();
+        if all.is_empty() {
+            return Err(err("argument.scoreHolder.empty"));
+        }
+        return Ok(all.iter().map(|n| Holder::plain(n)).collect());
+    }
+    if t.starts_with('@') {
+        let list = Selector::parse(t)?.find(server, source, dim)?;
+        if list.is_empty() {
+            return Err(err("argument.entity.notfound.entity"));
+        }
+        return Ok(list.iter().map(|e| Holder::of(server, e)).collect());
+    }
+    if t.starts_with('#') {
+        return Ok(vec![Holder::plain(t)]);
+    }
+    let known = match uuid::Uuid::parse_str(t) {
+        Ok(id) => server.look(false, &|b| b.uuid == id).into_iter().next(),
+        Err(_) => server
+            .players()
+            .into_iter()
+            .find(|p| p.name.eq_ignore_ascii_case(t)),
+    };
+    let holder = known.map_or_else(|| Holder::plain(t), |e| Holder::of(server, &e));
+    Ok(vec![holder])
 }
 
 pub(crate) fn holders(c: &mut Ctx, arg: &str, wildcard: bool) -> Result<Vec<Holder>, CommandError> {
     let t = c.arg(arg).unwrap_or("");
-    if t == "*" {
-        return Ok(if wildcard {
-            c.server
-                .cmd()
-                .scoreboard
-                .tracked_players()
-                .into_iter()
-                .map(|n| Holder {
-                    display: text(&n),
-                    name: n,
-                })
-                .collect()
-        } else {
-            vec![Holder {
-                name: "*".into(),
-                display: text("*"),
-            }]
-        });
-    }
-    if t.starts_with('@') {
-        let list = c.targets(arg, false, false)?;
-        return Ok(list
-            .iter()
-            .map(|e| Holder {
-                name: crate::util::holder_name(e),
-                display: text(&e.name),
-            })
-            .collect());
-    }
-    Ok(vec![Holder {
-        name: t.to_owned(),
-        display: text(t),
-    }])
+    find_holders(&*c.server, c.source, &c.env.dim, t, wildcard)
 }
 
 pub(crate) fn objective(
@@ -106,17 +143,17 @@ impl Tracker {
     }
 }
 
-fn parse_format(c: &Ctx) -> Option<ScoreNumberFormat> {
+fn parse_format(c: &Ctx) -> Result<Option<ScoreNumberFormat>, CommandError> {
     let lits = c.lits();
-    if lits.contains(&"blank") {
+    Ok(if lits.contains(&"blank") {
         Some(ScoreNumberFormat::Blank)
     } else if lits.contains(&"fixed") {
-        Some(ScoreNumberFormat::Fixed(component(c.last())))
+        Some(ScoreNumberFormat::Fixed(c.filled("contents")?))
     } else if lits.contains(&"styled") {
         crate::util::parse_style(c.last()).map(ScoreNumberFormat::Styled)
     } else {
         None
-    }
+    })
 }
 
 pub fn scoreboard(c: &mut Ctx) -> R {
@@ -164,7 +201,9 @@ fn objectives(c: &mut Ctx, lits: &[&str]) -> R {
             if c.server.cmd().scoreboard.objective(&name).is_some() {
                 return Err(err("commands.scoreboard.objectives.add.duplicate"));
             }
-            let display = c.arg("displayName").map_or_else(|| text(&name), component);
+            let display = c
+                .arg("displayName")
+                .map_or_else(|| Ok(text(&name)), |_| c.filled("displayName"))?;
             c.server
                 .cmd_mut()
                 .scoreboard
@@ -246,7 +285,7 @@ fn modify_objective(c: &mut Ctx, lits: &[&str]) -> R {
     let o = objective(c, "objective", false)?;
     match lits.get(3).copied().unwrap_or("") {
         "displayname" => {
-            let d = component(c.last());
+            let d = c.filled("displayName")?;
             if o.display_name != d {
                 c.server.cmd_mut().scoreboard.set_display_name(&o.name, d);
                 let n = c.server.cmd().scoreboard.objective(&o.name).cloned();
@@ -291,7 +330,7 @@ fn modify_objective(c: &mut Ctx, lits: &[&str]) -> R {
             }
         }
         _ => {
-            let f = parse_format(c);
+            let f = parse_format(c)?;
             let set = f.is_some();
             c.server.cmd_mut().scoreboard.set_format(&o.name, f);
             let key = if set {
@@ -437,12 +476,10 @@ fn players(c: &mut Ctx, lits: &[&str]) -> R {
                     "add" => cur.wrapping_add(value),
                     _ => cur.wrapping_sub(value),
                 };
-                c.server.cmd_mut().scoreboard.set_score(
-                    &h.name,
-                    &o.name,
-                    new,
-                    Some(h.display.clone()),
-                );
+                c.server
+                    .cmd_mut()
+                    .scoreboard
+                    .set_score(&h.name, &o.name, new, h.shown.clone());
                 t.track(i, if sub == "set" { value } else { new });
             }
             let key = format!("commands.scoreboard.players.{sub}.success");
@@ -577,13 +614,13 @@ fn players(c: &mut Ctx, lits: &[&str]) -> R {
                 c.server
                     .cmd_mut()
                     .scoreboard
-                    .set_score(&h.name, &to.name, a, None);
+                    .set_score(&h.name, &to.name, a, h.shown.clone());
                 for s in &src {
                     let b = c.server.cmd().scoreboard.value(&s.name, &so.name);
                     c.server
                         .cmd_mut()
                         .scoreboard
-                        .set_score(&s.name, &so.name, b, None);
+                        .set_score(&s.name, &so.name, b, s.shown.clone());
                     match op.as_str() {
                         "=" => a = b,
                         "+=" => a = a.wrapping_add(b),
@@ -602,10 +639,12 @@ fn players(c: &mut Ctx, lits: &[&str]) -> R {
                         "<" => a = a.min(b),
                         ">" => a = a.max(b),
                         "><" => {
-                            c.server
-                                .cmd_mut()
-                                .scoreboard
-                                .set_score(&s.name, &so.name, a, None);
+                            c.server.cmd_mut().scoreboard.set_score(
+                                &s.name,
+                                &so.name,
+                                a,
+                                s.shown.clone(),
+                            );
                             a = b;
                         }
                         _ => return Err(err("arguments.operation.invalid")),
@@ -613,7 +652,7 @@ fn players(c: &mut Ctx, lits: &[&str]) -> R {
                     c.server
                         .cmd_mut()
                         .scoreboard
-                        .set_score(&h.name, &to.name, a, None);
+                        .set_score(&h.name, &to.name, a, h.shown.clone());
                 }
                 t.track(i, a);
             }
@@ -646,7 +685,7 @@ fn display(c: &mut Ctx, lits: &[&str]) -> R {
     let mut t = Tracker::new();
     let mut post = vec![];
     let key = if lits.get(3) == Some(&"name") {
-        let d = c.arg("name").map(component);
+        let d = c.arg("name").map(|_| c.filled("name")).transpose()?;
         for (i, h) in hs.iter().enumerate() {
             c.server
                 .cmd_mut()
@@ -661,7 +700,7 @@ fn display(c: &mut Ctx, lits: &[&str]) -> R {
             "commands.scoreboard.players.display.name.clear.success"
         }
     } else {
-        let f = parse_format(c);
+        let f = parse_format(c)?;
         for (i, h) in hs.iter().enumerate() {
             c.server
                 .cmd_mut()

@@ -44,7 +44,7 @@ pub fn tag(c: &mut Ctx) -> R {
                 c.ok(
                     tr(
                         &format!("{base}.single"),
-                        vec![text(&name), text(&targets[0].name)],
+                        vec![text(&name), c.named(&targets[0])],
                     ),
                     true,
                 );
@@ -66,7 +66,7 @@ pub fn tag(c: &mut Ctx) -> R {
             }
             let single = targets.len() == 1;
             let who = if single {
-                text(&targets[0].name)
+                c.named(&targets[0])
             } else {
                 num(targets.len())
             };

@@ -3,7 +3,7 @@ use crate::args::GameMode;
 use crate::dispatch::CommandError;
 use crate::lang::tr;
 use crate::reader::{ParseError, ReadResult, Reader};
-use crate::server::Server;
+use crate::server::{Scene, Server};
 use crate::util::holder_name;
 use magnetite_nbt::{Compound, Tag};
 use uuid::Uuid;
@@ -63,6 +63,18 @@ impl Source {
             rot: [0.0; 2],
         }
     }
+
+    /// An entity at its own position with a permission level.
+    pub fn acting(who: &Target, level: u8) -> Self {
+        Self {
+            player: Some(who.id),
+            name: who.name.clone(),
+            uuid: Some(who.uuid),
+            level,
+            pos: who.pos,
+            rot: who.rot,
+        }
+    }
 }
 
 type Bounds<T> = (Option<T>, Option<T>);
@@ -84,6 +96,13 @@ pub trait Facts {
 }
 
 struct Seen<'a>(&'a dyn Server);
+
+/// A new seed for selectors that pick at random.
+pub fn fresh_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+}
 
 impl Facts for Seen<'_> {
     fn cmd(&self) -> &crate::state::CommandState {
@@ -108,7 +127,12 @@ impl Facts for Seen<'_> {
 
     fn holds(&self, predicate: &str, t: &Target) -> Option<bool> {
         let condition = crate::cond::predicate(self.cmd(), predicate)?;
-        Some(self.0.test_condition(&condition, Some(t.id), t.pos))
+        let scene = Scene {
+            this: Some(t.id),
+            pos: t.pos,
+            ..Default::default()
+        };
+        Some(self.0.test_condition(&condition, &scene))
     }
 }
 
@@ -706,15 +730,23 @@ impl Selector {
         source: &Source,
         dim: &str,
     ) -> Result<Vec<Target>, CommandError> {
+        self.allowed(source)?;
+        let all = server.look(!self.entities, &|b| self.may_match(b, source, dim));
+        Ok(self.resolve(source, &all, fresh_seed(), &Seen(server)))
+    }
+
+    /// Fails when the source may not use this selector.
+    pub fn allowed(&self, source: &Source) -> Result<(), CommandError> {
         let by_name = self.name.is_some() || self.uuid.is_some();
         if source.level < 2 && !by_name {
             return Err(tr("argument.entity.selector.not_allowed", vec![]).into());
         }
-        let all = server.look(!self.entities, &|b| self.may_match(b, source, dim));
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_nanos() as u64);
-        Ok(self.resolve(source, &all, seed, &Seen(server)))
+        Ok(())
+    }
+
+    /// True when the selector can only find players.
+    pub fn only_players(&self) -> bool {
+        !self.entities
     }
 
     fn center(&self, source: &Source) -> [f64; 3] {
