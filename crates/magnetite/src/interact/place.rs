@@ -608,6 +608,7 @@ fn place_block_item(
         if let Some(be) = level.block_entity_mut(at) {
             blockentity::apply_entity_data(be, &item);
             blockentity::apply_item(be, &item);
+            level.texts_changed(at, None);
         }
         behaviour(placed).placed_by(level, placed, at, Some(m.id));
         items::count_use(level, items::PLACED, m.id, at, &uctx.item);

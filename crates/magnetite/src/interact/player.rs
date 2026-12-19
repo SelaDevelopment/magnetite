@@ -135,7 +135,7 @@ pub(super) fn set_slot(e: &mut GameEntity, slot: usize, mut stack: ItemStack) {
 }
 
 /// Writes the stack of a hand.
-pub(super) fn set_hand(e: &mut GameEntity, hand: u8, stack: ItemStack) {
+pub(crate) fn set_hand(e: &mut GameEntity, hand: u8, stack: ItemStack) {
     let selected = e.player().map_or(0, |p| p.inventory.selected);
     set_slot(e, hand_slot(selected, hand), stack);
 }
