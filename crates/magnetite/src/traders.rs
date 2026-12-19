@@ -2,9 +2,10 @@
 
 use crate::dimension::OVERWORLD;
 use crate::game::Game;
+use crate::mob_world::add_finished;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::pre_spawn::pre_spawn;
-use magnetite_entity::{Rng, Vec3, entity_rng, new_mob, spawned};
+use magnetite_entity::{Rng, Vec3, entity_rng, new_mob};
 use magnetite_nbt::{Compound, Tag};
 use std::path::{Path, PathBuf};
 
@@ -222,10 +223,12 @@ fn spawn(game: &mut Game) -> bool {
     trader.set_trader_plan(48000, Some(reference));
     trader.set_mob_home(Some((reference, 16)));
     trader.birth.reason = SpawnReason::Natural;
-    let trader_id = game.add_entity(spawned(trader));
-    if game.entities.get(trader_id).is_none() {
+    let mut fx = Vec::new();
+    trader.first_voice(&mut fx);
+    let Some(trader_id) = add_finished(game, trader) else {
         return false;
-    }
+    };
+    game.apply_effects(fx);
     for _ in 0..2 {
         let Some(spot) = find_spot(game, at, 4) else {
             continue;
@@ -238,8 +241,11 @@ fn spawn(game: &mut Game) -> bool {
         }
         if let Some(mut llama) = new_mob(0, lk, bottom(spot), entity_rng()) {
             llama.birth.reason = SpawnReason::Natural;
-            let id = game.add_entity(spawned(llama));
             let mut fx = Vec::new();
+            llama.first_voice(&mut fx);
+            let Some(id) = add_finished(game, llama) else {
+                continue;
+            };
             let save = game.lead_save(trader_id);
             if let Some(l) = game.entities.get_mut(id) {
                 l.leash_to(trader_id, &mut fx);
