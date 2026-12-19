@@ -4,7 +4,7 @@ use crate::game::Game;
 use crate::mob_world::{GameSpawn, close_to_village, difficulty_at};
 use crate::spawning::rules::{self, SpawnLevel};
 use magnetite_entity::birth::SpawnReason;
-use magnetite_entity::{Rng, Vec3, entity_rng, new_mob, spawned};
+use magnetite_entity::{Rng, Vec3, entity_rng, new_mob};
 use magnetite_world::ChunkPos;
 
 /// Attribute of places patrols come to.
@@ -52,7 +52,7 @@ fn member(game: &mut Game, at: [i32; 3], leader: bool, rng: &mut Rng) -> bool {
         e.find_patrol_target();
     }
     e.pos = Vec3::from_array(at.map(f64::from));
-    game.add_entity(spawned(e));
+    crate::mob_world::add_finished(game, e);
     true
 }
 
