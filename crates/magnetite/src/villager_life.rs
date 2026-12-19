@@ -433,7 +433,8 @@ mod tests {
             // Safe because the test runs this one tile alone.
             let p = unsafe { shared.entities.get_unchecked(pid) }.expect("player");
             let mut out = TileOut::new(2, lease.tile());
-            if let Some(m) = crate::mobs::interact(lease, shared, p, vid, &mut out.effects) {
+            let done = crate::mobs::interact(lease, shared, p, vid, &mut out.effects);
+            if let Some(m) = done.and_then(|c| c.open) {
                 let mut ctx = crate::packets::PlayerCtx {
                     lease,
                     shared,

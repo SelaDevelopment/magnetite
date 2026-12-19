@@ -8,7 +8,7 @@ use magnetite_entity::entity_hooks;
 use magnetite_entity::gameevent::{Emission, GameEvent};
 use magnetite_entity::mob::equip::BODY;
 use magnetite_entity::work_hooks::{self, Swallow};
-use magnetite_entity::{Effect, GameOp, Vec3, mth};
+use magnetite_entity::{Effect, GameOp, TArg, Vec3, mth};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
 fn held_in(tag: &str, held: &ItemStack) -> bool {
@@ -79,6 +79,7 @@ pub(crate) fn click(
         return Some(true);
     }
     if item == "shears" && e.sulfur_full() {
+        let cut = e.equipment(BODY);
         e.sulfur_shear(fx);
         crate::gameevents::emit(fx, GameEvent::Shear, e.pos.to_array(), Some(p.id));
         if !creative {
@@ -86,6 +87,11 @@ pub(crate) fn click(
             crate::wear::hurt(p, &mut s, 1);
             crate::mobs::set_slot(p, selected, s);
         }
+        fx.push(Effect::Trigger {
+            player: p.id,
+            trigger: "minecraft:player_sheared_equipment",
+            args: vec![("item", TArg::Item(cut)), ("entity", TArg::Ent(e.id))],
+        });
         return Some(true);
     }
     if magnetite_entity::mob::sulfur::swallowable(held) {
