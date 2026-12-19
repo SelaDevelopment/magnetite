@@ -356,6 +356,22 @@ pub(crate) fn particles(
     speed: f32,
     fx: &mut Vec<Effect>,
 ) {
+    spread_particles(name, at, count, [spread; 3], speed, fx);
+}
+
+/// Shows one particle that may rise.
+pub(crate) fn rising_particles(name: &str, at: Vec3, rise: f32, speed: f32, fx: &mut Vec<Effect>) {
+    spread_particles(name, at, 1, [0.0, rise, 0.0], speed, fx);
+}
+
+fn spread_particles(
+    name: &str,
+    at: Vec3,
+    count: i32,
+    spread: [f32; 3],
+    speed: f32,
+    fx: &mut Vec<Effect>,
+) {
     let packet = LevelParticles {
         particle: Particle::named(name, ParticleOptions::None),
         override_limiter: false,
@@ -363,9 +379,9 @@ pub(crate) fn particles(
         x: at.x,
         y: at.y,
         z: at.z,
-        x_dist: spread,
-        y_dist: spread,
-        z_dist: spread,
+        x_dist: spread[0],
+        y_dist: spread[1],
+        z_dist: spread[2],
         x_max_speed: speed,
         y_max_speed: speed,
         z_max_speed: speed,
