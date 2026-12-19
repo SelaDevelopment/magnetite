@@ -179,6 +179,16 @@ pub(crate) fn changed_dimension(e: &mut GameEntity, (from, to): (u8, u8)) {
     });
 }
 
+/// Counts the way home after the credits whatever world it leads to.
+pub(crate) fn won(e: &mut GameEntity) {
+    use magnetite_data::dims::{END, OVERWORLD};
+    if let Some(p) = e.player_mut() {
+        p.adv.nether_start = None;
+    }
+    watch::reborn(e);
+    changed_dimension(e, (END, OVERWORLD));
+}
+
 /// Tracks the way into the nether and fires nether_travel on the way back.
 pub(crate) fn nether_travel(e: &mut GameEntity, (from, to): (u8, u8), root: [f64; 3]) {
     use magnetite_data::dims::{NETHER, OVERWORLD};
