@@ -7,9 +7,10 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{
     AttackRange, BannerPatternDef, BlocksAttacks, ComponentValue as V, Consumable, ConsumeEffect,
     DamageReduction, Equippable, FuelProperties, Holder, HolderIdSet, InstrumentDef,
-    ItemDamageFunction, KineticCondition, KineticWeapon, MobVisibility, PiercingWeapon,
-    ResolvableFloat, ResolvableInt, SignLines, SignText, SoundDef, StatusEffectInstance,
-    SwingAnimation, Tool, ToolRule, TrimMaterialDef, TrimPatternDef, UseEffects, Weapon,
+    ItemDamageFunction, JukeboxSongDef, KineticCondition, KineticWeapon, MobVisibility,
+    PiercingWeapon, ResolvableFloat, ResolvableInt, SignLines, SignText, SoundDef,
+    StatusEffectInstance, SwingAnimation, Tool, ToolRule, TrimMaterialDef, TrimPatternDef,
+    UseEffects, Weapon,
 };
 use magnetite_text::Component;
 
@@ -954,6 +955,31 @@ pub(crate) fn instrument_from_nbt(c: &Compound) -> Option<InstrumentDef> {
         range: float(c, "range", 1.0),
         durability_damage: i32_of(c, "durability_damage").unwrap_or(0),
         description: text_from_tag(c.get("description")?),
+    })
+}
+
+/// Saved form of a jukebox song written inline.
+pub(crate) fn song_to_nbt(d: &JukeboxSongDef) -> Option<Tag> {
+    Some(Tag::Compound(pairs(vec![
+        ("sound_event", sound_to_nbt(&d.sound)?),
+        ("description", d.description.to_nbt()),
+        ("length_in_seconds", Tag::Float(d.length_in_seconds)),
+        ("comparator_output", Tag::Int(d.comparator_output)),
+    ])))
+}
+
+/// Reads an inline jukebox song. None when its length or signal is out of range.
+pub(crate) fn song_from_nbt(c: &Compound) -> Option<JukeboxSongDef> {
+    let length_in_seconds = float(c, "length_in_seconds", 0.0);
+    let comparator_output = i32_of(c, "comparator_output")?;
+    if length_in_seconds <= 0.0 || !(0..=15).contains(&comparator_output) {
+        return None;
+    }
+    Some(JukeboxSongDef {
+        sound: sound_from_nbt(c.get("sound_event")?)?,
+        description: text_from_tag(c.get("description")?),
+        length_in_seconds,
+        comparator_output,
     })
 }
 

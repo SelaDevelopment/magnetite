@@ -464,13 +464,6 @@ fn entity_data_from_nbt(t: &Tag, registry_is_entity: bool) -> Option<TypedEntity
     })
 }
 
-fn holder_name(h: &Holder<impl Sized>, key: &str) -> Option<Tag> {
-    match h {
-        Holder::Reference(id) => reg_name(key, *id).map(Tag::String),
-        Holder::Direct(_) => None,
-    }
-}
-
 fn global_pos_to_nbt(g: &GlobalPos) -> Tag {
     Tag::Compound(
         [
@@ -772,7 +765,10 @@ pub fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
             Holder::Reference(i) => Tag::String(reg_name("minecraft:instrument", *i)?),
             Holder::Direct(d) => crate::item_components::instrument_to_nbt(d)?,
         },
-        V::Jukebox(h) => holder_name(h, "minecraft:jukebox_song")?,
+        V::Jukebox(h) => match h {
+            Holder::Reference(i) => Tag::String(reg_name("minecraft:jukebox_song", *i)?),
+            Holder::Direct(d) => crate::item_components::song_to_nbt(d)?,
+        },
         V::Lodestone(l) => {
             let mut c = Compound::new();
             if let Some(t) = &l.target {
@@ -1200,7 +1196,11 @@ pub fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
             t,
             crate::item_components::instrument_from_nbt,
         )?),
-        "jukebox_playable" => V::Jukebox(ref_holder("minecraft:jukebox_song", t)?),
+        "jukebox_playable" => V::Jukebox(holder_or_direct(
+            "minecraft:jukebox_song",
+            t,
+            crate::item_components::song_from_nbt,
+        )?),
         "lodestone_tracker" => {
             let c = c?;
             V::Lodestone(LodestoneTracker {
@@ -1292,10 +1292,6 @@ fn holder_or_direct<T>(
         Tag::Compound(c) => direct(c).map(Holder::Direct),
         _ => None,
     }
-}
-
-fn ref_holder<T>(key: &str, t: &Tag) -> Option<Holder<T>> {
-    reg_id(key, t.as_str()?).map(Holder::Reference)
 }
 
 /// The saved form of a profile.
@@ -1655,6 +1651,15 @@ mod tests {
                     range: 64.0,
                     durability_damage: 1,
                     description: Component::text("Horn"),
+                })),
+            ),
+            named(
+                "minecraft:jukebox_playable",
+                V::Jukebox(Holder::Direct(JukeboxSongDef {
+                    sound: sound("minecraft:entity.generic.eat"),
+                    description: Component::text("Tune"),
+                    length_in_seconds: 2.5,
+                    comparator_output: 11,
                 })),
             ),
             named(
