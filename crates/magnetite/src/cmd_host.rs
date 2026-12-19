@@ -148,7 +148,29 @@ impl Game {
         true
     }
 
-    /// Spawns an entity and loads saved data into it.
+    /// True when an entity of the world has one of the uuids.
+    pub(crate) fn knows_uuid(&self, dim: u8, uuids: &[uuid::Uuid]) -> bool {
+        let same = |e: &GameEntity| e.dim == dim && !e.removed && uuids.contains(&e.uuid);
+        !uuids.is_empty() && {
+            let ids = self.entities.ids();
+            ids.into_iter().any(|id| self.ent(id).is_some_and(same))
+        }
+    }
+
+    /// True when saved data or its riders name the uuid of an entity in the active world.
+    pub(crate) fn names_known_uuid(&self, nbt: &Compound) -> bool {
+        let mut uuids = Vec::new();
+        let mut left = vec![nbt];
+        while let Some(tag) = left.pop() {
+            uuids.extend(tag.get("UUID").and_then(magnetite_entity::uuid_from_tag));
+            if let Some(Tag::List(list)) = tag.get("Passengers") {
+                left.extend(list.iter().filter_map(Tag::as_compound));
+            }
+        }
+        self.knows_uuid(self.dims.active, &uuids)
+    }
+
+    /// Spawns an entity with its riders and loads saved data into them.
     pub(crate) fn cmd_summon_with(
         &mut self,
         kind: &str,
@@ -158,6 +180,13 @@ impl Game {
         if nbt.is_empty() {
             return self.spawn_kind(kind, pos, SpawnReason::Command);
         }
+        let id = self.summon_saved(kind, pos, nbt)?;
+        crate::vehicles::place_riders(self, id);
+        Some(id)
+    }
+
+    // Adds one entity with data and then everything that rides it.
+    fn summon_saved(&mut self, kind: &str, pos: [f64; 3], nbt: &Compound) -> Option<i32> {
         let info = magnetite_data::entities::by_name(kind)?;
         if !info.summonable || pos.iter().any(|v| !v.is_finite()) {
             return None;
@@ -192,6 +221,20 @@ impl Game {
                 .collect();
             if let Some(u) = self.entities.get(id).map(|e| e.uuid) {
                 self.world.cmd.set_tags(u, set);
+            }
+        }
+        if let Some(Tag::List(riders)) = tag.get("Passengers") {
+            for rider in riders.iter().filter_map(Tag::as_compound) {
+                let kind = rider.get("id").and_then(Tag::as_str).unwrap_or("");
+                let Some(on) = self.summon_saved(kind, pos, rider) else {
+                    continue;
+                };
+                if let Some(e) = self.entities.get_mut(on) {
+                    e.vehicle = Some(id);
+                }
+                if let Some(e) = self.entities.get_mut(id) {
+                    e.passengers.push(on);
+                }
             }
         }
         Some(id)

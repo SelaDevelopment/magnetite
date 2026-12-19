@@ -476,3 +476,24 @@ fn a_stopped_zap_spares_the_pig_and_hurts_the_villager() {
     assert!(health(&mut s, pig) > -4.0, "only the fire burns it");
     assert!(health(&mut s, villager) <= -4.0);
 }
+
+#[test]
+fn summoned_data_brings_its_riders() {
+    let (mut s, _, y) = crate::mob_world::tests::world("summon-riders");
+    let at = format!("6.5 {y} 6.5");
+    let uuid = "UUID:[I;1,2,3,4]";
+    let line = format!(
+        "summon minecraft:axolotl {at} {{{uuid},Passengers:[{{id:\"minecraft:axolotl\",Tags:[\"top\"]}}]}}"
+    );
+    assert_eq!(s.game.run_console_capture(&line).0, 1);
+    let top = s
+        .game
+        .run_console_capture("execute as @e[tag=top] on vehicle if entity @s");
+    assert_eq!(top.0, 1, "{}", top.1);
+    // The same uuid comes only once.
+    let again = s
+        .game
+        .run_console_capture(&format!("summon minecraft:axolotl {at} {{{uuid}}}"));
+    assert!(again.1.contains("duplicate UUIDs"), "{}", again.1);
+    assert_eq!(all(&mut s, "minecraft:axolotl").len(), 2);
+}

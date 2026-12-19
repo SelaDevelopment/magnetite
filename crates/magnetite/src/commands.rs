@@ -1153,6 +1153,9 @@ impl Server for Host<'_> {
         pos: [f64; 3],
         nbt: &magnetite_nbt::Compound,
     ) -> Result<Target, CommandError> {
+        if self.game.names_known_uuid(nbt) {
+            return Err(tr("commands.summon.failed.uuid", vec![]).into());
+        }
         let id = self
             .game
             .cmd_summon_with(kind, pos, nbt)
