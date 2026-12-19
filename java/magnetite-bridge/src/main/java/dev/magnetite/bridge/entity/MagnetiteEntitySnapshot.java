@@ -3,7 +3,6 @@ package dev.magnetite.bridge.entity;
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.generator.GenEntity;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.nbt.Snbt;
 import java.util.List;
@@ -16,6 +15,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
+import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.jspecify.annotations.Nullable;
 
 /** The saved data of an entity with passengers but no uuids. */
@@ -31,9 +31,10 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         this.data = data;
     }
 
-    /** Saves a live entity. */
-    static @Nullable EntitySnapshot of(int entityId, EntityType type) {
-        HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0, new Wire.Writer().i32(entityId).toBytes());
+    /** Saves an entity. Some types are only saved when asked for any. */
+    static @Nullable MagnetiteEntitySnapshot of(int entityId, EntityType type, boolean any) {
+        HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0,
+                new Wire.Writer().i32(entityId).i32(any ? 1 : 0).toBytes());
         if (!r.ok()) {
             return null;
         }
@@ -41,22 +42,13 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         String kind = in.text();
         Map<String, Object> data = Nbt.decodeCompound(in.bytes());
         forget(data);
-        data.remove("Pos");
         return new MagnetiteEntitySnapshot(type, kind, data);
     }
 
     /** Returns the data of any live entity as text. */
     static @Nullable String text(int entityId, EntityType type) {
-        HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0, new Wire.Writer().i32(entityId).i32(1).toBytes());
-        if (!r.ok()) {
-            return null;
-        }
-        Wire.Reader in = r.reader();
-        String kind = in.text();
-        Map<String, Object> data = Nbt.decodeCompound(in.bytes());
-        forget(data);
-        data.remove("Pos");
-        return new MagnetiteEntitySnapshot(type, kind, data).getAsString();
+        MagnetiteEntitySnapshot saved = of(entityId, type, true);
+        return saved == null ? null : saved.getAsString();
     }
 
     /** Wraps saved entity data that names its type. */
@@ -82,10 +74,11 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         return out;
     }
 
-    // Drops the uuids of the entity and every passenger.
+    // Drops the uuid and the place of the entity and every passenger.
     @SuppressWarnings("unchecked")
     private static void forget(Map<String, Object> tag) {
         tag.remove("UUID");
+        tag.remove("Pos");
         if (tag.get("Passengers") instanceof List<?> riders) {
             for (Object rider : riders) {
                 if (rider instanceof Map<?, ?> m) {
@@ -97,9 +90,12 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
 
     @Override
     public Entity createEntity(World world) {
-        Map<String, Object> tag = toTag();
+        return make(world, toTag());
+    }
+
+    private Entity make(World world, Map<String, Object> tag) {
         tag.put("UUID", Nbt.uuid(UUID.randomUUID()));
-        Entity entity = GenEntity.unspawned(world, tag);
+        Entity entity = Unspawned.make(world, tag);
         if (entity == null) {
             throw new IllegalArgumentException("Could not create an entity from the snapshot of " + typeKey);
         }
@@ -109,10 +105,10 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
     @Override
     public Entity createEntity(Location to) {
         Preconditions.checkArgument(to.getWorld() != null, "Location has no world");
-        Entity entity = MagnetiteMob.spawn(to, typeKey, Nbt.encode(data));
-        if (entity == null) {
-            throw new IllegalArgumentException("Could not create an entity from the snapshot of " + typeKey);
-        }
+        Map<String, Object> tag = toTag();
+        tag.put("Pos", List.of(to.getX(), to.getY(), to.getZ()));
+        Entity entity = make(to.getWorld(), tag);
+        Unspawned.join(entity, CreatureSpawnEvent.SpawnReason.CUSTOM);
         return entity;
     }
 

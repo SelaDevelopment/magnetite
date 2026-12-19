@@ -2,7 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
-use crate::host_ops::NOT_NOW;
+use crate::host_ops::{NOT_NOW, Ops};
 use crate::survival::{CombatEntry, Striker};
 use crate::world_access;
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -207,7 +207,23 @@ fn refusal(e: &GameEntity, flags: i32) -> i32 {
 
 // The saved form of an entity a plugin spawned in this window.
 fn serialize_queued(g: &Game, id: i32, flags: i32) -> Option<(i32, Option<Compound>)> {
-    let ops = g.host.ops.lock();
+    queued_nbt(g, &g.host.ops.lock(), id, flags)
+}
+
+/// Type and saved data of an entity that did not join its world yet.
+pub(crate) fn waiting_data(g: &Game, id: i32, any: bool) -> Option<(String, Compound)> {
+    let misc = if any { flag::MISC } else { 0 };
+    let (_, tag) = serialize_queued(g, id, flag::FORCE | flag::PASSENGERS | misc)?;
+    let mut tag = tag?;
+    let kind = tag.shift_remove("id")?.as_str()?.to_owned();
+    Some((kind, tag))
+}
+
+fn queued_nbt(g: &Game, ops: &Ops, id: i32, flags: i32) -> Option<(i32, Option<Compound>)> {
+    // An entity no world has is not valid.
+    if ops.kept.contains(&id) && flags & flag::FORCE == 0 {
+        return Some((refuse::NOT_PERSISTENT, None));
+    }
     let e = ops.pending.iter().find_map(|p| match p {
         crate::host_ops::Pending::Spawn(_, e) if e.id == id => Some(e),
         _ => None,
@@ -225,6 +241,17 @@ fn serialize_queued(g: &Game, id: i32, flags: i32) -> Option<(i32, Option<Compou
     for (k, v) in tag {
         if k != "id" && k != "Passengers" {
             out.insert(k, v);
+        }
+    }
+    g.host.entity_ops.lock().show_saved(id, &mut out);
+    if flags & flag::PASSENGERS != 0 {
+        let riders = ops.riders_of(id).into_iter();
+        let riders: Vec<Tag> = riders
+            .filter_map(|rider| queued_nbt(g, ops, rider, flags)?.1)
+            .map(Tag::Compound)
+            .collect();
+        if !riders.is_empty() {
+            out.insert("Passengers".into(), Tag::List(riders));
         }
     }
     Some((0, Some(out)))
