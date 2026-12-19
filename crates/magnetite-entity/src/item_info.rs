@@ -123,6 +123,16 @@ pub fn resists(stack: &ItemStack, src: &crate::entity::DamageSource) -> bool {
     }
 }
 
+/// True when an item shows the glint of an enchanted one.
+pub fn shines(item: &ItemStack) -> bool {
+    match patched(item, "enchantment_glint_override") {
+        Some(ComponentValue::Bool(shines)) => *shines,
+        _ => default_component(item, "enchantment_glint_override")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| !enchantments(item).is_empty()),
+    }
+}
+
 /// The potion contents an item carries.
 pub fn potion_contents(item: &ItemStack) -> PotionContents {
     match patched(item, "potion_contents") {
@@ -450,35 +460,6 @@ pub fn damage(stack: &ItemStack) -> i32 {
         Some(ComponentValue::VarInt(v)) => *v,
         _ => 0,
     }
-}
-
-/// Adds wear to a stack and returns true when the item broke. Unbreaking is applied.
-pub fn hurt_and_break(
-    stack: &mut ItemStack,
-    amount: i32,
-    roll: &mut dyn FnMut(i32) -> i32,
-) -> bool {
-    let max = max_damage(stack);
-    if max <= 0 || amount <= 0 || patched(stack, "unbreakable").is_some() {
-        return false;
-    }
-    let unbreaking = enchantment_level(stack, "unbreaking");
-    let mut wear = 0;
-    for _ in 0..amount {
-        // Vanilla keeps wear with a one in level plus one chance for armor and tools.
-        if unbreaking <= 0 || roll(unbreaking + 1) == 0 {
-            wear += 1;
-        }
-    }
-    let total = damage(stack) + wear;
-    if total >= max {
-        stack.count = 0;
-        return true;
-    }
-    if let Some(id) = component_id("damage") {
-        crate::item_nbt::put_component(stack, id, ComponentValue::VarInt(total));
-    }
-    false
 }
 
 /// The swing of a hand with the attack or interact animation of a stack.
