@@ -30,6 +30,10 @@ pub trait FnEnv {
     fn additional_cost(&self) -> bool {
         false
     }
+    /// A text with its parts filled in for an entity of the context.
+    fn fill_text(&self, _who: &str, _text: &Component) -> Option<Component> {
+        None
+    }
     /// Reads a compound from text in the string notation.
     fn parse_snbt(&self, _s: &str) -> Option<Compound> {
         None
@@ -126,6 +130,14 @@ fn id_of(item: &Compound) -> String {
 
 fn text(v: &Value) -> Tag {
     Component::from_json(v).to_nbt()
+}
+
+// A text of a function that may name whose view fills it in.
+fn own_text(env: &dyn FnEnv, f: &Value, v: &Value) -> Tag {
+    let plain = Component::from_json(v);
+    let who = f.get("entity").and_then(Value::as_str);
+    let filled = who.and_then(|who| env.fill_text(who, &plain));
+    filled.unwrap_or(plain).to_nbt()
 }
 
 fn num(env: &mut dyn FnEnv, v: Option<&Value>) -> f64 {
@@ -609,20 +621,20 @@ fn set_contents(env: &mut dyn FnEnv, f: &Value, item: &mut Compound, depth: u32)
     set_comp(item, &key, Tag::List(list));
 }
 
-fn set_name(f: &Value, item: &mut Compound) {
+fn set_name(env: &dyn FnEnv, f: &Value, item: &mut Compound) {
     let Some(n) = f.get("name") else { return };
     let key = match f.get("target").and_then(Value::as_str).map(short) {
         Some("item_name") => "minecraft:item_name",
         _ => "minecraft:custom_name",
     };
-    set_comp(item, key, text(n));
+    set_comp(item, key, own_text(env, f, n));
 }
 
-fn set_lore(f: &Value, item: &mut Compound) {
+fn set_lore(env: &dyn FnEnv, f: &Value, item: &mut Compound) {
     let new: Vec<Tag> = f
         .get("lore")
         .and_then(Value::as_array)
-        .map(|l| l.iter().map(text).collect())
+        .map(|l| l.iter().map(|line| own_text(env, f, line)).collect())
         .unwrap_or_default();
     let cur = tag_list(comp(item, "minecraft:lore"));
     set_comp(item, "minecraft:lore", Tag::List(list_op(cur, f, new)));
@@ -1226,8 +1238,8 @@ fn one(env: &mut dyn FnEnv, kind: &str, f: &Value, item: &mut Compound, depth: u
                 item.insert("id".into(), Tag::String(full(i)));
             }
         }
-        "set_name" => set_name(f, item),
-        "set_lore" => set_lore(f, item),
+        "set_name" => set_name(env, f, item),
+        "set_lore" => set_lore(env, f, item),
         "set_damage" => set_damage(env, f, item),
         "set_components" => {
             if let Some(Value::Object(cs)) = f.get("components") {

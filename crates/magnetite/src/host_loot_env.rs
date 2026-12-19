@@ -11,6 +11,7 @@ use magnetite_entity::{item_from_nbt, item_sub, item_to_nbt};
 use magnetite_jvm::wire::WireReader;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
+use magnetite_text::Component;
 use magnetite_world::BlockEntity;
 use serde_json::{Map, Value, json};
 
@@ -616,6 +617,10 @@ impl SlotStore for Slots<'_> {
 }
 
 impl LootEnv for PluginEnv<'_> {
+    fn fill_text(&self, who: &str, text: &Component) -> Option<Component> {
+        self.game?.fill_text_for(self.people.get(who)?.id, text)
+    }
+
     fn next_int(&mut self, bound: i32) -> i32 {
         match self.random {
             Some(r) => r.next_int(bound),

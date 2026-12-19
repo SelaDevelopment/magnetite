@@ -1,15 +1,20 @@
 // Game side of the command Server trait that reads and writes world data as methods on Game.
 
 use crate::game::{Game, GameEntity};
+use crate::host_loot_env::{Damage, Facts, Who};
 use crate::plugin_events::Dropped;
-use magnetite_command::server::SlotHolder;
+use magnetite_command::server::{LootReq, SlotHolder};
 use magnetite_entity::birth::{Birth, SpawnReason};
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{Body, Vec3, spawned};
 use magnetite_entity::{item_from_nbt, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_world::{ChunkPos, height};
+use serde_json::Value;
+
+// Entity data index of the text of a text display.
+const TEXT: u8 = magnetite_data::entity_data::display_text_display::DATA_TEXT_ID.index;
 
 // Owner of the slots of a command holder.
 fn owner_of(holder: &SlotHolder) -> magnetite_entity::slot_source::SlotOwner {
@@ -92,6 +97,12 @@ impl Game {
         let (vehicle, passengers, rider) = (e.vehicle, e.passengers.clone(), e.player_rider);
         let (dim, age) = (e.dim, e.age);
         let mut meta = e.meta.clone();
+        let shown = match meta.get(TEXT) {
+            Some(MetaValue::Component(text)) if kind == "minecraft:text_display" => {
+                Some(text.clone())
+            }
+            _ => None,
+        };
         let pos = magnetite_entity::nbt::entity_pos(tag).unwrap_or(e.pos);
         let mut tag = tag.clone();
         tag.shift_remove("UUID");
@@ -132,6 +143,7 @@ impl Game {
         ) {
             p.publish(&state);
         }
+        self.fill_display(id, shown);
         true
     }
 
@@ -511,6 +523,16 @@ impl Game {
         Some(value_per_layer(dim, attr, pos, self.moment(), &biome_at).describe())
     }
 
+    /// The number an environment attribute has at a position.
+    pub(crate) fn attribute_number(&self, id: &str, pos: [f64; 3]) -> Option<f32> {
+        use crate::environment::{attribute_index, value_per_layer};
+        let attr = attribute_index(id)?;
+        let dim = self.dims.active;
+        let zoom = magnetite_worldgen::biome::obfuscate_seed(self.world_seed(dim));
+        let biome_at = |p: [i32; 3]| self.level_biome(zoom, p);
+        value_per_layer(dim, attr, pos, self.moment(), &biome_at).number()
+    }
+
     fn locate_biome(&self, id: &str, origin: [i32; 3]) -> Option<([i32; 3], String)> {
         let cg = self.chunkgen.as_ref()?;
         let g = cg.generator();
@@ -559,97 +581,56 @@ pub(crate) fn killer_gear(e: &GameEntity) -> magnetite_entity::loot::KillerGear 
 
 impl Game {
     /// Rolls a loot table for the loot command.
-    pub(crate) fn cmd_loot(
-        &mut self,
-        table: &str,
-        req: &magnetite_command::server::LootReq,
-    ) -> Vec<Compound> {
-        use magnetite_command::server::LootReq;
-        use magnetite_entity::{LootContext, Rng, roll_loot};
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |d| d.as_nanos() as u64);
-        let mut rng = Rng::new(seed);
-        let short = table.strip_prefix("minecraft:").unwrap_or(table).to_owned();
-        let stacks: Vec<ItemStack> = match req {
-            LootReq::Plain { by, .. } | LootReq::Fish { by, .. } => {
-                let origin = match req {
-                    LootReq::Fish { pos, .. } => pos.map(|v| f64::from(v) + 0.5),
-                    LootReq::Plain { pos, .. } => *pos,
-                    _ => [0.0; 3],
-                };
-                let this = by.and_then(|b| self.ent(b)).map(crate::combat::loot_of);
-                let live = crate::item_slots::GameSlots(self);
-                let tool = match req {
-                    LootReq::Fish { tool, .. } => tool.as_ref().and_then(item_from_nbt),
-                    _ => None,
-                };
-                let ctx = LootContext {
-                    this: this.as_ref(),
-                    origin: Some(origin),
-                    tool: tool.as_ref(),
-                    slots: Some(&live),
-                    ..Default::default()
-                };
-                roll_loot(&short, &ctx, &mut rng)
+    pub(crate) fn cmd_loot(&mut self, table: &Value, req: &LootReq) -> Vec<Compound> {
+        let who = |id: i32| {
+            let kind = self.ent(id)?.kind.name.to_owned();
+            Some(Who { id, kind })
+        };
+        let held = |tool: &Option<Compound>| tool.as_ref().and_then(item_from_nbt);
+        let mut facts = Facts::default();
+        match req {
+            LootReq::Plain { pos, by } => {
+                facts.origin = Some(*pos);
+                facts.this = by.and_then(who);
+            }
+            LootReq::Fish { pos, tool, by } => {
+                facts.origin = Some(pos.map(|v| f64::from(v) + 0.5));
+                facts.this = by.and_then(who);
+                facts.tool = held(tool);
             }
             LootReq::Entity { id, killer, at } => {
-                let Some(target) = self.ent(*id) else {
-                    return Vec::new();
-                };
-                let this = crate::combat::loot_of(target);
-                // The source entity kills with magic and no luck.
-                let attacker = killer.and_then(|k| self.ent(k)).map(crate::combat::loot_of);
-                let attack = magnetite_entity::loot::LootAttack {
-                    damage: "minecraft:magic".into(),
-                    source: None,
+                let killer = killer.and_then(who);
+                facts.origin = Some(*at);
+                facts.this = who(*id);
+                facts.attacker = killer.clone();
+                facts.direct_attacker = killer.clone();
+                facts.last_player = killer.filter(|k| k.kind == "minecraft:player");
+                // The source entity kills with magic.
+                facts.damage = Some(Damage {
+                    kind: "minecraft:magic".into(),
+                    causing: None,
                     direct: None,
-                    player: attacker.clone().filter(|a| a.kind == "minecraft:player"),
-                    direct_attacker: attacker.clone(),
-                    attacker,
-                };
-                let live = crate::item_slots::GameSlots(self);
-                let ctx = LootContext {
-                    killed_by_player: attack.player.is_some(),
-                    this: Some(&this),
-                    origin: Some(*at),
-                    slots: Some(&live),
-                    ..Default::default()
-                };
-                magnetite_entity::loot::roll_kill_loot(
-                    &short,
-                    &ctx,
-                    &magnetite_entity::loot::LootExtra::default(),
-                    &attack,
-                    &mut rng,
-                )
+                });
             }
             LootReq::Block { pos, tool, by } => {
                 let Some(state) = self.cmd_block(*pos) else {
                     return Vec::new();
                 };
-                let tool = tool.as_ref().and_then(item_from_nbt);
-                let be = self
-                    .chunks
-                    .get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
-                    .and_then(|cell| {
-                        // Safe because commands run in the main window while no stage holds chunks.
-                        let chunk = unsafe { cell.get() };
-                        chunk
-                            .block_entities
-                            .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))
-                            .cloned()
-                    });
-                let params = magnetite_block::loot::LootParams {
-                    tool: tool.as_ref(),
-                    entity: *by,
-                    be: be.as_ref(),
-                    ..Default::default()
-                };
-                self.with_level(|l| magnetite_block::loot::drops_with(l, state, *pos, &params))
+                facts.origin = Some(pos.map(|v| f64::from(v) + 0.5));
+                facts.this = by.and_then(who);
+                facts.tool = held(tool);
+                facts.state = Some(state);
+                facts.block_entity = self.block_entity_at(*pos).map(|be| (be, *pos));
             }
+        }
+        let table = match table {
+            Value::String(id) => magnetite_entity::loot::loot_table(id),
+            inline => Some(std::sync::Arc::new(inline.clone())),
         };
-        stacks
+        let Some(table) = table else {
+            return Vec::new();
+        };
+        crate::host_loot::roll(Some(self), self.dims.active, &table, &facts, None)
             .iter()
             .filter(|s| !s.is_empty())
             .map(item_to_nbt)

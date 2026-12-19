@@ -82,7 +82,7 @@ pub fn loot(c: &mut Ctx) -> R {
                         .is_none()
                         && magnetite_entity::pack_loot_table(&format!("entities/{name}")).is_none()
                     {
-                        return Err(failed("commands.drop.no_loot_table.entity", text(&t.name)));
+                        return Err(failed("commands.drop.no_loot_table.entity", c.named(&t)));
                     }
                     format!("minecraft:entities/{name}")
                 }
@@ -122,32 +122,33 @@ pub fn loot(c: &mut Ctx) -> R {
             )
         }
         "fish" => {
-            let t = crate::state::normalize(c.arg("loot_table").unwrap_or(""));
+            let t = c.arg("loot_table").unwrap_or("").to_owned();
             let pos = crate::args::block_pos(c.arg("pos").unwrap_or(""), origin, c.source.rot)?;
             let by = c.source.player;
             (t, LootReq::Fish { pos, tool, by })
         }
         _ => {
-            let t = crate::state::normalize(c.arg("loot_table").unwrap_or(""));
+            let t = c.arg("loot_table").unwrap_or("").to_owned();
             let by = c.source.player;
             (t, LootReq::Plain { pos: origin, by })
         }
     };
-    let short = table
-        .strip_prefix("minecraft:")
-        .unwrap_or(&table)
-        .to_owned();
-    if matches!(source_kind, "loot" | "fish")
-        && magnetite_data::files::data(&format!("loot_table/{short}.json")).is_none()
-        && magnetite_entity::pack_loot_table(&table).is_none()
-    {
-        return Err(failed("argument.id.unknown", text(&table)));
-    }
+    // A table may stand in the command itself.
+    let json = if table.starts_with('{') {
+        let tag = crate::snbt::parse(&table).map_err(CommandError::from)?;
+        crate::util::definition_json(&tag)
+    } else {
+        let id = crate::state::normalize(&table);
+        if magnetite_entity::loot::loot_table(&id).is_none() {
+            return Err(failed("argument.id.unknown", text(&id)));
+        }
+        serde_json::Value::String(id)
+    };
     // The fishing spot is checked after its table.
     if let LootReq::Fish { pos, .. } = &req {
         crate::util::loaded_pos(&*c.server, &c.env.dim, *pos)?;
     }
-    let drops = c.server.roll_loot(&table, &req);
+    let drops = c.server.roll_loot(&json, &req);
     let mut used: Vec<Compound> = Vec::new();
     match target_kind {
         "replace" => {
