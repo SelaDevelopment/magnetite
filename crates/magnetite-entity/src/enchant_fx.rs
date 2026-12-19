@@ -47,13 +47,15 @@ pub fn definition(name: &str) -> Option<Arc<Value>> {
         .clone()
 }
 
+/// One effect component of a definition as it is written.
+pub fn component<'v>(def: &'v Value, name: &str) -> Option<&'v Value> {
+    let e = def.get("effects")?;
+    e.get(format!("minecraft:{name}")).or_else(|| e.get(name))
+}
+
 /// The entries of one effect component of a definition.
-pub fn effects<'v>(def: &'v Value, component: &str) -> &'v [Value] {
-    let Some(e) = def.get("effects") else {
-        return &[];
-    };
-    e.get(format!("minecraft:{component}"))
-        .or_else(|| e.get(component))
+pub fn effects<'v>(def: &'v Value, name: &str) -> &'v [Value] {
+    component(def, name)
         .and_then(Value::as_array)
         .map_or(&[], Vec::as_slice)
 }
@@ -74,17 +76,20 @@ pub fn works_in(def: &Value, slot: &str) -> bool {
 }
 
 /// True when any enchantment of a stack has an effect component.
-pub fn has_component(stack: &ItemStack, component: &str) -> bool {
-    let has = |def: &Value| {
-        let effects = def.get("effects");
-        effects.is_some_and(|e| {
-            e.get(format!("minecraft:{component}")).is_some() || e.get(component).is_some()
-        })
-    };
+pub fn has_component(stack: &ItemStack, name: &str) -> bool {
     !stack.is_empty()
         && item_info::enchantments(stack)
             .into_iter()
-            .any(|(n, _)| definition(&n).is_some_and(|d| has(&d)))
+            .any(|(n, _)| definition(&n).is_some_and(|d| component(&d, name).is_some()))
+}
+
+/// How many enchantments of a stack have an effect component and work in a slot.
+pub fn count_in_slot(stack: &ItemStack, name: &str, slot: &str) -> usize {
+    let works = |d: &Value| component(d, name).is_some() && works_in(d, slot);
+    item_info::enchantments(stack)
+        .into_iter()
+        .filter(|(n, _)| definition(n).is_some_and(|d| works(&d)))
+        .count()
 }
 
 /// What the conditions of an enchantment effect may read.
@@ -100,6 +105,8 @@ pub struct EnchantContext<'a> {
     pub active: Option<bool>,
     /// The enchanted item.
     pub tool: Option<&'a ItemStack>,
+    /// The block a projectile hit.
+    pub state: Option<u32>,
     /// The world around the origin.
     pub world: Option<&'a dyn LootWorld>,
 }
@@ -124,6 +131,10 @@ impl LootEnv for Env<'_, '_> {
     }
 
     fn context_condition(&mut self, kind: &str, c: &Value) -> Option<bool> {
+        let world = self.ctx.world;
+        if let Some(holds) = world.and_then(|w| w.condition(kind, c, &self.ctx, self.level)) {
+            return Some(holds);
+        }
         let a = self.ctx.attack;
         Some(match kind {
             "entity_properties" => {
@@ -419,6 +430,8 @@ pub struct Fired {
     pub owner: Option<i32>,
     /// Slot of the enchanted item.
     pub slot: Option<&'static str>,
+    /// The enchanted item.
+    pub item: i32,
 }
 
 /// The parties of a hit for its post attack effects.
@@ -434,6 +447,10 @@ pub struct HitParties<'a> {
     pub attacker: Option<(i32, Vec3)>,
     /// Direct attacker id and position.
     pub direct: Option<(i32, Vec3)>,
+    /// The weapon also works without an attacker.
+    pub lone: bool,
+    /// The world around the victim.
+    pub world: Option<&'a dyn LootWorld>,
 }
 
 impl HitParties<'_> {
@@ -442,6 +459,7 @@ impl HitParties<'_> {
             this: Some(self.victim),
             attack: Some(self.attack),
             origin: Some(self.victim_pos.to_array()),
+            world: self.world,
             ..Default::default()
         }
     }
@@ -458,7 +476,7 @@ impl HitParties<'_> {
 // An enchanted item on one side of a hit.
 struct Side<'a> {
     item: &'a ItemStack,
-    slot: &'static str,
+    slot: Option<&'static str>,
     owner: Option<i32>,
     side: Target,
 }
@@ -466,7 +484,8 @@ struct Side<'a> {
 // The targeted entries of one item for one side of a hit.
 fn post_attack_item(s: &Side<'_>, hit: &HitParties<'_>, rng: &mut Rng, out: &mut Vec<Fired>) {
     for (name, level) in item_info::enchantments(s.item) {
-        let Some(def) = definition(&name).filter(|d| works_in(d, s.slot)) else {
+        let works = |d: &Value| s.slot.is_none_or(|slot| works_in(d, slot));
+        let Some(def) = definition(&name).filter(|d| works(d)) else {
             continue;
         };
         for entry in effects(&def, "post_attack") {
@@ -487,7 +506,8 @@ fn post_attack_item(s: &Side<'_>, hit: &HitParties<'_>, rng: &mut Rng, out: &mut
                     target,
                     pos,
                     owner: s.owner,
-                    slot: Some(s.slot),
+                    slot: s.slot,
+                    item: s.item.item,
                 });
             }
         }
@@ -503,7 +523,7 @@ pub fn post_attack(hit: &HitParties<'_>, weapon: Option<&ItemStack>, rng: &mut R
             if let Some((_, item)) = worn.find(|(s, i)| *s == slot && !i.is_empty()) {
                 let side = Side {
                     item,
-                    slot,
+                    slot: Some(slot),
                     owner: Some(hit.victim.id),
                     side: Target::Victim,
                 };
@@ -511,13 +531,12 @@ pub fn post_attack(hit: &HitParties<'_>, weapon: Option<&ItemStack>, rng: &mut R
             }
         }
     }
-    if let Some(w) = weapon.filter(|w| !w.is_empty())
-        && hit.attack.attacker.as_ref().is_some_and(|a| a.living)
-    {
+    let held = hit.attack.attacker.as_ref().is_some_and(|a| a.living);
+    if let Some(w) = weapon.filter(|w| !w.is_empty() && (held || hit.lone)) {
         let side = Side {
             item: w,
-            slot: "mainhand",
-            owner: hit.attacker.map(|a| a.0),
+            slot: held.then_some("mainhand"),
+            owner: hit.attacker.filter(|_| held).map(|a| a.0),
             side: Target::Attacker,
         };
         post_attack_item(&side, hit, rng, &mut out);
@@ -534,14 +553,41 @@ pub fn entity_effects(
     pos: Vec3,
     rng: &mut Rng,
 ) -> Vec<Fired> {
-    let mut out = Vec::new();
     let ctx = EnchantContext {
         this: Some(who),
         origin: Some(pos.to_array()),
         ..Default::default()
     };
+    gather(component, item, Some(slot), ctx, Some(who.id), rng)
+}
+
+/// Plain entity effects of one component on an item that is in no slot.
+pub fn loose_effects(
+    component: &str,
+    item: &ItemStack,
+    ctx: EnchantContext<'_>,
+    owner: Option<i32>,
+    rng: &mut Rng,
+) -> Vec<Fired> {
+    gather(component, item, None, ctx, owner, rng)
+}
+
+// The effects on the this entity of a context at its origin.
+fn gather(
+    component: &str,
+    item: &ItemStack,
+    slot: Option<&'static str>,
+    ctx: EnchantContext<'_>,
+    owner: Option<i32>,
+    rng: &mut Rng,
+) -> Vec<Fired> {
+    let mut out = Vec::new();
+    let (Some(who), Some(at)) = (ctx.this, ctx.origin) else {
+        return out;
+    };
     for (name, level) in item_info::enchantments(item) {
-        let Some(def) = definition(&name).filter(|d| works_in(d, slot)) else {
+        let works = |d: &Value| slot.is_none_or(|slot| works_in(d, slot));
+        let Some(def) = definition(&name).filter(|d| works(d)) else {
             continue;
         };
         for entry in effects(&def, component) {
@@ -552,9 +598,10 @@ pub fn entity_effects(
                     effect: e.clone(),
                     level,
                     target: who.id,
-                    pos,
-                    owner: Some(who.id),
-                    slot: Some(slot),
+                    pos: Vec3::from_array(at),
+                    owner,
+                    slot,
+                    item: item.item,
                 });
             }
         }
@@ -673,7 +720,7 @@ pub struct Wearer<'a> {
 // A location effect turned on or changed block.
 fn location_effect(
     effect: &Value,
-    level: i32,
+    (level, item): (i32, i32),
     w: Wearer<'_>,
     on: bool,
     became: bool,
@@ -687,7 +734,7 @@ fn location_effect(
                 .into_iter()
                 .flatten()
             {
-                location_effect(e, level, w, on, became, out);
+                location_effect(e, (level, item), w, on, became, out);
             }
         }
         "attribute" => {
@@ -706,6 +753,7 @@ fn location_effect(
             pos: w.pos,
             owner: Some(w.who.id),
             slot: Some(w.slot),
+            item,
         })),
         _ => {}
     }
@@ -749,10 +797,10 @@ pub fn location_changed(
                         level,
                     });
                 }
-                location_effect(effect, level, w, true, at.is_none(), out);
+                location_effect(effect, (level, item.item), w, true, at.is_none(), out);
             } else if let Some(i) = at {
                 let gone = active.remove(i);
-                location_effect(effect, gone.level, w, false, false, out);
+                location_effect(effect, (gone.level, item.item), w, false, false, out);
             }
         }
     }
@@ -771,7 +819,7 @@ fn stop_one(
             return true;
         }
         if let Some(e) = list.get(a.index).and_then(|e| e.get("effect")) {
-            location_effect(e, a.level, w, false, false, out);
+            location_effect(e, (a.level, 0), w, false, false, out);
         }
         false
     });

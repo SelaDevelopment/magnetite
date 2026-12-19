@@ -416,6 +416,11 @@ pub(crate) fn interact(
             crate::mob_gear::Held::Keep => {}
             crate::mob_gear::Held::Consume => consume(p),
             crate::mob_gear::Held::Replace(s) => set_slot(p, selected, s),
+            crate::mob_gear::Held::Wear => {
+                let mut s = held.clone();
+                crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(selected), fx);
+                set_slot(p, selected, s);
+            }
         }
     } else if e.is_nautilus() {
         let sneak = sneaking(p);
@@ -487,7 +492,7 @@ pub(crate) fn interact(
             consume(p);
         } else if !creative {
             let mut s = held.clone();
-            crate::wear::hurt(p, &mut s, 1);
+            crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(selected), fx);
             set_slot(p, selected, s);
         }
     } else if name == "tadpole" && e.feed_tadpole(&held, fx) {
@@ -518,7 +523,7 @@ pub(crate) fn interact(
         if item == "brush" && e.brush_off_scute(&held, fx) {
             if !creative {
                 let mut s = held.clone();
-                crate::wear::hurt(p, &mut s, 16);
+                crate::wear::hurt(p, &mut s, 16, crate::wear::hand_slot(selected), fx);
                 set_slot(p, selected, s);
             }
         } else {
@@ -550,7 +555,7 @@ pub(crate) fn interact(
         );
         if !creative {
             let mut s = held.clone();
-            crate::wear::hurt(p, &mut s, 1);
+            crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(selected), fx);
             set_slot(p, selected, s);
         }
     } else if name == "sheep" && item == "shears" {

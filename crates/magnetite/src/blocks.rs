@@ -1680,6 +1680,7 @@ impl Game {
             (magnetite_block::state::name(after) == "minecraft:target")
                 .then(|| magnetite_block::state::int(after, "power"))
         });
+        crate::combat::struck_block(self, projectile, hit, p);
         if let (Some(power), Some(owner)) = (power, owner) {
             if let Some(p) = self.entities.get_mut(owner).filter(|p| p.is_player()) {
                 crate::stats::custom(p, "minecraft:target_hit", 1);

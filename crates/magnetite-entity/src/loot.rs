@@ -43,6 +43,16 @@ pub trait LootWorld {
     fn attribute_check(&self, _check: &Value, _at: Option<[f64; 3]>) -> Option<bool> {
         None
     }
+    /// Tests a condition of an enchantment. None when this world does not know it.
+    fn condition(
+        &self,
+        _kind: &str,
+        _condition: &Value,
+        _ctx: &crate::enchant_fx::EnchantContext<'_>,
+        _level: i32,
+    ) -> Option<bool> {
+        None
+    }
 }
 
 /// Tests an environment attribute check in the world this thread works in.

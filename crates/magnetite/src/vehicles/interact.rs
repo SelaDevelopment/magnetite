@@ -454,7 +454,7 @@ fn knot_use(
             if !creative {
                 let slot = p.player().map_or(0, |s| s.inventory.selected);
                 let mut s = item.clone();
-                crate::wear::hurt(p, &mut s, 1);
+                crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(slot), &mut out.effects);
                 set_slot(p, slot, s);
             }
             return true;
@@ -532,7 +532,7 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
         if !creative {
             let slot = p.player().map_or(0, |s| s.inventory.selected);
             let mut s = item.clone();
-            crate::wear::hurt(p, &mut s, 1);
+            crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(slot), &mut out.effects);
             set_slot(p, slot, s);
         }
         return true;

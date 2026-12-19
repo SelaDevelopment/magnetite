@@ -22,6 +22,10 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
             })),
             UseAction::SetSpawn { pos } => crate::survival::set_spawn(ctx, pos, "RESPAWN_ANCHOR"),
             UseAction::Give(item) => give(ctx, item),
+            UseAction::Broke { item, hand } => {
+                let slot = if hand == 1 { "offhand" } else { "mainhand" };
+                crate::wear::broke(ctx.player, item, slot, &mut ctx.out.effects);
+            }
             UseAction::Experience(n) => {
                 let tick = ctx.shared.tick;
                 crate::survival::give_experience_points(ctx.player, n, tick, &mut ctx.out.effects);

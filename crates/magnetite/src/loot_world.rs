@@ -4,10 +4,13 @@ use crate::blocks::WorldInfo;
 use crate::environment::{Moment, check_holds};
 use crate::game::{Game, Shared};
 use crate::host::GameHost;
+use crate::host_loot_env::{Damage, Facts, People, PluginEnv};
 use crate::maps::Maps;
 use crate::spawning::original::chunk_biome;
 use crate::world_access;
-use magnetite_entity::Vec3;
+use magnetite_entity::enchant_fx::EnchantContext;
+use magnetite_entity::loot::{LootEnv, LootExtra, mob_env};
+use magnetite_entity::{LootContext, Vec3};
 use magnetite_lattice::{LeaseChunks, TileLease};
 use magnetite_world::ChunkPos;
 use serde_json::Value;
@@ -173,6 +176,46 @@ impl magnetite_entity::loot::LootWorld for GameWorld<'_> {
 
     fn attribute_check(&self, check: &Value, at: Option<[f64; 3]>) -> Option<bool> {
         Some(self.0.attribute_check(self.1, check, at))
+    }
+
+    fn condition(
+        &self,
+        kind: &str,
+        condition: &Value,
+        ctx: &EnchantContext<'_>,
+        level: i32,
+    ) -> Option<bool> {
+        let facts = Facts {
+            origin: ctx.origin,
+            damage: ctx.attack.map(|a| Damage {
+                kind: a.damage.clone(),
+                causing: None,
+                direct: None,
+            }),
+            tool: ctx.tool.cloned(),
+            state: ctx.state,
+            enchantment_level: Some(level),
+            enchantment_active: ctx.active,
+            ..Default::default()
+        };
+        let roll = LootContext {
+            this: ctx.this,
+            origin: ctx.origin,
+            world: Some(self),
+            ..Default::default()
+        };
+        let mut rng = crate::host_loot::fresh();
+        let extra = LootExtra::default();
+        let mut env = PluginEnv {
+            mob: &mut mob_env(&roll, &extra, ctx.attack, &mut rng),
+            facts: &facts,
+            people: &People::of_hit(ctx),
+            game: Some(self.0),
+            dim: self.1,
+            random: None,
+            head: None,
+        };
+        env.context_condition(kind, condition)
     }
 }
 

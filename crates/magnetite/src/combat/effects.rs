@@ -4,6 +4,7 @@ use crate::deeds::Tired;
 use crate::game::{Game, GameEntity};
 use magnetite_block::flags;
 use magnetite_command::particle::particle_of_json;
+use magnetite_command::util::holder_name;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::enchant_fx::{Fired, level_field};
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
@@ -128,23 +129,64 @@ fn run(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
         "replace_disk" => replace_disk(game, effect, f, rng),
         "replace_block" | "set_block_properties" => replace_block(game, effect, f, rng),
         "explode" => explode(game, effect, f),
-        "summon_entity" => {
-            let kinds = names("entity_type", effect.get("entity"));
-            if kinds.is_empty() {
-                return;
-            }
-            let pick = &kinds[rng.next_int(kinds.len() as i32) as usize];
-            let (reason, at) = (SpawnReason::Enchantment, f.pos.to_array());
-            if pre_spawn(pick, at.map(|v| v.floor() as i32), reason, None).allowed() {
-                game.spawn_kind(pick, at, reason);
-            }
-        }
+        "summon_entity" => summon(game, effect, f, rng),
         "run_function" => {
             if let Some(func) = effect.get("function").and_then(Value::as_str) {
                 game.run_entity_command(f.target, &format!("function {func}"));
             }
         }
         _ => {}
+    }
+}
+
+// Summons one of the entities. Lightning strikes in the name of the player behind it.
+fn summon(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
+    let kinds = names("entity_type", effect.get("entity"));
+    if kinds.is_empty() {
+        return;
+    }
+    let pick = &kinds[rng.next_int(kinds.len() as i32) as usize];
+    let bolt = pick == "minecraft:lightning_bolt";
+    let trident = magnetite_data::registries::ITEM.name(f.item as u32) == Some("minecraft:trident");
+    let reason = if bolt && trident {
+        SpawnReason::Trident
+    } else {
+        SpawnReason::Enchantment
+    };
+    let at = f.pos.to_array();
+    if !pre_spawn(pick, at.map(|v| v.floor() as i32), reason, None).allowed() {
+        return;
+    }
+    let Some(id) = game.spawn_kind(pick, at, reason) else {
+        return;
+    };
+    let caller = f.owner.filter(|o| game.views.contains_key(o));
+    let (yaw, pitch) = game
+        .entities
+        .get(f.target)
+        .map_or((0.0, 0.0), |e| (e.yaw, e.pitch));
+    if let Some(e) = game.entities.get_mut(id) {
+        (e.yaw, e.pitch) = (yaw, pitch);
+        if let Some(t) = e.thing_mut().filter(|_| bolt && caller.is_some()) {
+            t.owner = caller;
+            t.owner_is_player = true;
+        }
+    }
+    if effect.get("join_team").and_then(Value::as_bool) == Some(true) {
+        join_team(game, id, f.target);
+    }
+}
+
+// Puts an entity on the team of another one.
+fn join_team(game: &mut Game, id: i32, leader: i32) {
+    let holder = |id: i32| game.command_target(id).map(|t| holder_name(&t));
+    let (Some(one), Some(leader)) = (holder(id), holder(leader)) else {
+        return;
+    };
+    let board = &mut game.world.cmd.scoreboard;
+    let team = board.team_of(&leader).map(|t| t.name.clone());
+    if let Some(team) = team {
+        board.join_team(&one, &team);
     }
 }
 
@@ -210,6 +252,11 @@ pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
         return;
     }
     if e.stand_ignite(mth::floor(f64::from(seconds * 20.0))) {
+        return;
+    }
+    if let Some(burns) = e.burn_ticks() {
+        let ticks = mth::floor(f64::from(seconds * 20.0));
+        e.set_burn(ticks.max(burns));
         return;
     }
     crate::vehicles::potions::ignite(game, target, seconds);

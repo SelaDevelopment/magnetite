@@ -139,6 +139,8 @@ fn fire_aspect_and_bane_fire_after_a_direct_hit() {
         attack: &attack,
         attacker: Some((1, Vec3::ZERO)),
         direct: Some((1, Vec3::ZERO)),
+        lone: false,
+        world: None,
     };
     let sword = enchanted_stack(
         "iron_sword",
@@ -186,6 +188,8 @@ fn wind_burst_needs_a_fall() {
             attack: &attack,
             attacker: Some((1, Vec3::ZERO)),
             direct: Some((1, Vec3::ZERO)),
+            lone: false,
+            world: None,
         };
         post_attack(&hit, Some(&mace), &mut Rng::new(2))
     };

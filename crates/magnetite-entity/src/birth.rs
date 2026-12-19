@@ -88,6 +88,7 @@ reasons! {
     Duplication = "DUPLICATION",
     Command = "COMMAND",
     Enchantment = "ENCHANTMENT",
+    Trident = "TRIDENT",
     OminousItemSpawner = "OMINOUS_ITEM_SPAWNER",
     Bucket = "BUCKET",
     PotionEffect = "POTION_EFFECT",

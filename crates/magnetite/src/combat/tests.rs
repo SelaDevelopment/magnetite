@@ -895,6 +895,7 @@ fn blast(s: &mut TestServer, by: i32, at: Vec3, extra: serde_json::Value) {
         pos: at,
         owner: Some(by),
         slot: Some("mainhand"),
+        item: 0,
     };
     crate::combat::apply_fired(&mut s.game, fired);
 }

@@ -761,16 +761,7 @@ impl<P> Entity<P> {
             false,
             crate::entity::entity_rng(),
         );
-        if let Some(crate::thing::Thing {
-            kind: crate::thing::ThingKind::Arrow {
-                loyalty, weapon, ..
-            },
-            ..
-        }) = trident.thing_mut()
-        {
-            *loyalty = crate::item_info::enchantment_level(&item, "loyalty");
-            *weapon = Some(Box::new(item));
-        }
+        trident.shot_from(&item, None);
         fx.push(Effect::Spawn(Box::new(trident)));
         let pitch = 1.0 / (self.rng.next_float() * 0.4 + 0.8);
         self.play_sound("minecraft:entity.drowned.shoot", 1.0, pitch, fx);

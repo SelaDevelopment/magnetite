@@ -2,10 +2,10 @@
 
 use crate::Gone;
 use crate::attributes::Attributes;
+use crate::enchant_fx::has_component;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::gameevent::GameEvent;
-use crate::item_info::enchantment_level;
 use crate::math::{Rng, Vec3};
 use crate::passing::{DeathCry, Passing};
 use crate::wear::{event_of, same_item};
@@ -424,7 +424,7 @@ impl<P> Entity<P> {
             drops.push(stack);
         }
         let own = drops.len();
-        let stays = |i: &ItemStack| i.is_empty() || enchantment_level(i, "vanishing_curse") > 0;
+        let stays = |i: &ItemStack| i.is_empty() || has_component(i, "prevent_equipment_drop");
         if let Some(s) = self.stand() {
             drops.extend(s.equipment.iter().filter(|i| !stays(i)).cloned());
         }

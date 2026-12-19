@@ -1,15 +1,18 @@
 // Arrows and tridents that hit an entity.
 
 use crate::Gone;
+use crate::enchant_values;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity};
-use crate::item_info::{self, enchantment_level, item_name};
-use crate::math::Vec3;
+use crate::item_info::{self, item_name};
+use crate::math::{Rng, Vec3};
 use crate::mob::equip::{MAINHAND, OFFHAND};
 use crate::potion::{EffectApply, EffectSpec};
-use crate::thing::{Pickup, Thing, ThingKind};
+use crate::thing::{Pickup, ThingKind};
+use magnetite_data::entity_data::thrown_trident;
+use magnetite_data::registries::DATA_COMPONENT_TYPE;
 use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, StatusEffectInstance};
 
-// Ticks an arrow of a flame bow burns.
+// Ticks an arrow of a wither skeleton burns.
 const FLAME_TICKS: i32 = 2000;
 
 /// An arrow or trident that met an entity.
@@ -28,8 +31,6 @@ pub struct Strike {
     pub crit: bool,
     /// A thrown trident.
     pub trident: bool,
-    /// Strength of the push along the flight.
-    pub punch: i32,
     /// The arrow may go through the target.
     pub pierces: bool,
     /// What shot it.
@@ -40,40 +41,88 @@ pub struct Strike {
     pub then: Vec<Effect>,
 }
 
-impl Thing {
-    /// Gives an arrow what the weapon that shot it adds.
-    pub fn fire_from(&mut self, held: &ItemStack) {
+impl<P> Entity<P> {
+    /// Gives an arrow the weapon behind it and the item it was. A trident is its own weapon.
+    pub fn shot_from(&mut self, held: &ItemStack, ammo: Option<&ItemStack>) {
+        let mut rng = Rng::new(self.rng.next_long() as u64);
+        let Some(t) = self.thing_mut() else {
+            return;
+        };
         let ThingKind::Arrow {
-            punch,
             pierce,
-            flame,
-            loyalty,
             weapon,
             killed,
             ..
-        } = &mut self.kind
+        } = &mut t.kind
         else {
             return;
         };
-        *flame = enchantment_level(held, "flame") > 0;
-        *loyalty = enchantment_level(held, "loyalty");
-        *punch = enchantment_level(held, "punch");
-        *pierce = enchantment_level(held, "piercing");
-        if *pierce > 0 {
-            *killed = Some(Vec::new());
-        }
         *weapon = Some(Box::new(held.clone()));
+        if let Some(ammo) = ammo {
+            *pierce = enchant_values::piercing(held, ammo, &mut rng);
+            if *pierce > 0 {
+                *killed = Some(Vec::new());
+            }
+            let mut one = ammo.clone();
+            one.count = 1;
+            let spare = DATA_COMPONENT_TYPE.id("intangible_projectile");
+            let keeps = |kind: i32| Some(kind as u32) != spare;
+            one.components.added.retain(|c| keeps(c.kind));
+            t.api.item = Some(one);
+        }
+        self.read_trident();
     }
 
-    /// Keeps the item an arrow was shot from.
-    pub fn shot_as(&mut self, ammo: &ItemStack) {
-        let mut one = ammo.clone();
-        one.count = 1;
-        self.api.item = Some(one);
+    /// Takes the loyalty and the shine of a trident from its item.
+    pub(crate) fn read_trident(&mut self) {
+        let Some(ThingKind::Arrow {
+            trident: true,
+            weapon: Some(item),
+            ..
+        }) = self.thing().map(|t| &t.kind)
+        else {
+            return;
+        };
+        let item = (**item).clone();
+        let mut rng = Rng::new(self.rng.next_long() as u64);
+        let speed = enchant_values::return_speed(&item, &self.loot_entity(), self.pos, &mut rng);
+        if let Some(ThingKind::Arrow { loyalty, .. }) = self.thing_mut().map(|t| &mut t.kind) {
+            *loyalty = speed;
+        }
+        let shine = item_info::shines(&item);
+        self.meta.set(
+            thrown_trident::ID_LOYALTY.index,
+            MetaValue::Byte(speed as i8),
+        );
+        self.meta
+            .set(thrown_trident::ID_FOIL.index, MetaValue::Boolean(shine));
     }
-}
 
-impl<P> Entity<P> {
+    /// The weapon that shot an arrow or the item of a trident.
+    pub fn shot_weapon(&self) -> Option<&ItemStack> {
+        match &self.thing()?.kind {
+            ThingKind::Arrow { weapon, .. } => weapon.as_deref().filter(|w| !w.is_empty()),
+            _ => None,
+        }
+    }
+
+    /// The items whose enchantments work on a projectile when it is shot.
+    pub fn shot_items(&self) -> Vec<ItemStack> {
+        let Some(t) = self.thing() else {
+            return Vec::new();
+        };
+        match &t.kind {
+            ThingKind::Arrow { .. } => {
+                let ammo = t.api.item.as_ref();
+                let other = |w: &&ItemStack| ammo.is_none_or(|a| a.item != w.item);
+                let weapon = self.shot_weapon().filter(other);
+                ammo.into_iter().chain(weapon).cloned().collect()
+            }
+            ThingKind::Thrown(what) => vec![crate::thing::thrown_item(self, *what)],
+            _ => Vec::new(),
+        }
+    }
+
     /// An arrow or trident meets an entity.
     pub(crate) fn strikes(&mut self, n: &NearEntity, fx: &mut Vec<Effect>) {
         let Some(t) = self.thing() else {
@@ -83,9 +132,7 @@ impl<P> Entity<P> {
             base_damage,
             crit,
             trident,
-            punch,
             pierce,
-            flame,
             weapon,
             ..
         } = &t.kind
@@ -111,21 +158,13 @@ impl<P> Entity<P> {
             speed: if *trident { 1.0 } else { self.vel.length() },
             crit: *crit,
             trident: *trident,
-            punch: *punch,
             pierces: *pierce > 0,
             weapon: weapon.clone(),
             ignite: None,
             then: Vec::new(),
         };
-        let (burns, channels) = (
-            *flame || self.projectile_burning(),
-            *trident
-                && weapon
-                    .as_deref()
-                    .is_some_and(|w| enchantment_level(w, "channeling") > 0),
-        );
         let glow = t.api.glow_ticks.unwrap_or(200);
-        if burns {
+        if self.projectile_burning() {
             strike.ignite = crate::entity_events::combust_by(self, n, 5.0);
         }
         let then = &mut strike.then;
@@ -154,12 +193,6 @@ impl<P> Entity<P> {
                 owner,
                 victim: n.id,
             });
-            if channels {
-                then.push(Effect::Game(crate::entity::GameOp::Channel {
-                    pos: self.pos,
-                    owner,
-                }));
-            }
         }
         if !strike.trident {
             let sound = self.arrow_hit_sound();
@@ -290,20 +323,15 @@ impl<P> Entity<P> {
             add_effect(&mut ammo, effect, ticks);
         }
         let more = arrow.rng.triangle(f64::from(difficulty) * 0.11, 0.57425);
-        if let Some(thing) = arrow.thing_mut() {
-            thing.fire_from(&bow);
-            thing.shot_as(&ammo);
-            if let ThingKind::Arrow {
-                base_damage, flame, ..
-            } = &mut thing.kind
-            {
-                if !crossbow {
-                    *base_damage += more;
-                }
-                *flame |= self.kind.name == "minecraft:wither_skeleton";
-            }
+        arrow.shot_from(&bow, Some(&ammo));
+        if let Some(ThingKind::Arrow { base_damage, .. }) = arrow.thing_mut().map(|t| &mut t.kind)
+            && !crossbow
+        {
+            *base_damage += more;
         }
-        arrow.show_flame();
+        if self.kind.name == "minecraft:wither_skeleton" {
+            arrow.set_burn(FLAME_TICKS);
+        }
         // A cancelled shot takes the arrow away and makes no sound.
         let flying = if crate::projectile_hooks::shoot_bow_listening() {
             let shot = crate::projectile_hooks::Shot {
@@ -350,17 +378,6 @@ impl<P> Entity<P> {
         }
         self.set_shared_flag(0, ticks > 0);
         true
-    }
-
-    /// Shows the flames of an arrow that burns.
-    pub fn show_flame(&mut self) {
-        if matches!(
-            self.thing().map(|t| &t.kind),
-            Some(ThingKind::Arrow { flame: true, .. })
-        ) {
-            self.burn = FLAME_TICKS;
-            self.meta.init(0, MetaValue::Byte(1));
-        }
     }
 }
 

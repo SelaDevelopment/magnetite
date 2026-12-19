@@ -23,12 +23,10 @@ fn shoot(s: &mut TestServer, name: &str, target: i32, weapon: &ItemStack, ammo: 
         false,
         Rng::new(4),
     );
-    let t = e.thing_mut().expect("arrow");
-    t.fire_from(weapon);
-    if !ammo.is_empty() {
-        t.shot_as(ammo);
-    }
-    s.game.add_entity(spawned(e))
+    e.shot_from(weapon, Some(ammo).filter(|a| !a.is_empty()));
+    let id = s.game.add_entity(spawned(e));
+    crate::combat::shot(&mut s.game, id);
+    id
 }
 
 fn plain() -> ItemStack {

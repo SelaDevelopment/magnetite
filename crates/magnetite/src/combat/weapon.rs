@@ -2,7 +2,6 @@
 
 use crate::game::GameEntity;
 use magnetite_entity::{DamageSource, Effect, Rng, Vec3, body_hooks, enchant_fx, item_info};
-use magnetite_protocol::packets::play::EntityEvent;
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
 
@@ -240,18 +239,7 @@ pub(crate) fn wear_slot(
         }
     }
     if broke {
-        if e.is_player() {
-            crate::stats::item(e, crate::stats::Kind::Broken, item, 1);
-        }
-        let event = EntityEvent {
-            entity_id: e.id,
-            event: break_event(slot),
-        };
-        crate::survival::send_self(e, &event);
-        fx.push(Effect::Tracking {
-            id: e.id,
-            packet: crate::survival::encode(&event),
-        });
+        crate::wear::broke(e, item, slot, fx);
     }
 }
 
