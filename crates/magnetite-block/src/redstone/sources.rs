@@ -214,7 +214,7 @@ impl Button {
         set_block(level, pos, state::with_flag(s, "powered", true), 3);
         attached_neighbors(level, s, pos);
         level.schedule_tick(pos, block_id(s), self.ticks, 0);
-        level.sound_by(by, center(pos), self.on, 0.3, 0.6);
+        level.sound_by(by, center(pos), self.on, 1.0, 1.0);
         crate::game_event(level, crate::GameEvent::BlockActivate, pos, by, None);
     }
 
@@ -248,12 +248,8 @@ impl Button {
             }
             set_block(level, pos, state::with_flag(s, "powered", pressed), 3);
             attached_neighbors(level, s, pos);
-            let (name, pitch) = if pressed {
-                (self.on, 0.6)
-            } else {
-                (self.off, 0.5)
-            };
-            level.sound(center(pos), name, 0.3, pitch);
+            let name = if pressed { self.on } else { self.off };
+            level.sound(center(pos), name, 1.0, 1.0);
             crate::game_event(level, activation(pressed), pos, arrow.map(|a| a.id), None);
         }
         if pressed {
@@ -497,10 +493,10 @@ impl Plate {
             self.update_neighbours(level, pos, s);
         }
         if !is && was {
-            level.sound(center(pos), self.off, 0.3, 0.5);
+            level.sound(center(pos), self.off, 1.0, 1.0);
             crate::game_event(level, crate::GameEvent::BlockDeactivate, pos, by, None);
         } else if is && !was {
-            level.sound(center(pos), self.on, 0.3, 0.6);
+            level.sound(center(pos), self.on, 1.0, 1.0);
             crate::game_event(level, crate::GameEvent::BlockActivate, pos, by, None);
         }
         if is {
@@ -688,10 +684,15 @@ impl Behaviour for Daylight {
         level: &mut dyn Level,
         s: u32,
         pos: Pos,
-        _ctx: &mut UseContext,
+        ctx: &mut UseContext,
     ) -> UseResult {
+        if !ctx.may_build {
+            return UseResult::Pass;
+        }
         let new = state::with_flag(s, "inverted", !state::flag(s, "inverted"));
         set_block(level, pos, new, 2);
+        let what = crate::GameEvent::BlockChange;
+        crate::game_event(level, what, pos, Some(ctx.player), Some(new));
         update_daylight(level, new, pos);
         UseResult::Success
     }
@@ -942,9 +943,9 @@ impl Behaviour for Tripwire {
             let min = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
             let attached = state::flag(level.block(pos), "attached");
             let (lo, hi) = if attached {
-                (1.0 / 16.0, 10.0 / 16.0)
+                (1.0 / 16.0, 2.5 / 16.0)
             } else {
-                (0.0, 1.0 / 16.0)
+                (0.0, 0.5)
             };
             let entities = level.entities_in_box(
                 [min[0], min[1] + lo, min[2]],
