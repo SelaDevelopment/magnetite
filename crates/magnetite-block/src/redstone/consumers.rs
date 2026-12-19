@@ -553,7 +553,12 @@ impl Behaviour for Bell {
         shot: &Shot<'_>,
     ) {
         if proper_hit(s, face, hit[1] - pos[1] as f64) {
-            ring_bell(level, pos, Some(face), shot.owner.map(|o| o.0));
+            let owner = shot.owner.map(|o| o.0);
+            if ring_bell(level, pos, Some(face), owner)
+                && let Some(id) = owner
+            {
+                level.award_stat(id, "minecraft:bell_ring");
+            }
         }
     }
 
