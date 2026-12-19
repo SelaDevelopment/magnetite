@@ -170,3 +170,27 @@ fn an_enchanted_book_keeps_its_name() {
     let kept = crate::stack::component(&m.own[0], "custom_name");
     assert_eq!(kept, Some(&name));
 }
+
+#[test]
+fn smithing_tables_tell_when_three_items_make_nothing() {
+    let mut m = open(Kind::Smithing);
+    let three = |base: &str| {
+        let names = [
+            "netherite_upgrade_smithing_template",
+            base,
+            "netherite_ingot",
+        ];
+        names.map(|n| make(&format!("minecraft:{n}"), 1))
+    };
+    assert_eq!(m.data, [0]);
+    for (base, wrong) in [("diamond_sword", 0), ("iron_sword", 1)] {
+        for (slot, item) in three(base).into_iter().enumerate() {
+            m.own[slot] = item;
+        }
+        crate::workstations::smithing_changed(&mut m);
+        assert_eq!(m.data, [wrong], "{base}");
+    }
+    m.own[2].count = 0;
+    crate::workstations::smithing_changed(&mut m);
+    assert_eq!(m.data, [0], "two items are no mistake");
+}
