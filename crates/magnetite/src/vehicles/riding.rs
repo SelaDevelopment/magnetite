@@ -384,6 +384,18 @@ fn steer(game: &mut Game, vid: i32) {
     }
 }
 
+/// Seats everyone who rides an entity at any height again.
+pub(crate) fn place_riders(game: &mut Game, id: i32) {
+    let mut left = vec![id];
+    while let Some(v) = left.pop() {
+        let riders = peek(game, v).map_or_else(Vec::new, |v| v.passengers.clone());
+        if !riders.is_empty() {
+            position_riders(game, v);
+            left.extend(riders);
+        }
+    }
+}
+
 fn position_riders(game: &mut Game, vid: i32) {
     let Some(v) = peek(game, vid) else {
         return;

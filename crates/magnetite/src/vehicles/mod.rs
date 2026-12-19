@@ -21,7 +21,7 @@ pub(crate) use interact::{attack, chest_read, chest_write, open_container, packe
 pub(crate) use interact::{bind_to_knot, painting_variants, tick_leashed};
 pub(crate) use interact::{click_entity, hand_of, with_hand};
 pub(crate) use rider_effects::Ridden;
-pub(crate) use riding::{apply, dismount, part, tick, unseat};
+pub(crate) use riding::{apply, dismount, part, place_riders, tick, unseat};
 #[cfg(test)]
 pub(crate) use spin::tick as spin_tick;
 pub(crate) use spin::{Spin, start_spin};
