@@ -88,6 +88,40 @@ pub(super) fn drop_selected(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     super::place::swing_default(ctx);
 }
 
+/// Selects a hotbar slot. The item in the main hand is no longer used.
+pub(crate) fn select(ctx: &mut PlayerCtx<'_, '_, '_>, slot: usize) {
+    let (id, to) = (ctx.id, slot as i32);
+    let Some(p) = ctx.player.player() else {
+        return;
+    };
+    let from = p.inventory.selected as i32;
+    if from == to {
+        return;
+    }
+    let held = magnetite_jvm::events::ITEM_HELD;
+    let refused = crate::plugin_events::cancelled(held, |w| {
+        w.int(id).int(from).int(to);
+    });
+    crate::plugins::adopt(ctx);
+    if refused {
+        if let Some(p) = ctx.player.player() {
+            p.link.send(&SetHeldSlot { slot: from });
+        }
+        return;
+    }
+    if ctx
+        .player
+        .player()
+        .is_some_and(|p| p.actions.using_hand() == Some(0))
+    {
+        super::using::stop(ctx.player, &mut ctx.out.effects);
+    }
+    if let Some(p) = ctx.player.player_mut() {
+        p.inventory.selected = slot;
+        p.host.held.store(to, Ordering::Relaxed);
+    }
+}
+
 /// Swaps the main hand and the off hand.
 pub(super) fn swap_hands(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(m) = me(ctx.player) else {

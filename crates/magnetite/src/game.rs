@@ -2,6 +2,7 @@ use crate::commands::TpsTracker;
 use crate::entities::{self, TileOut};
 use crate::host::{GameHost, HostPlayer, flag};
 use crate::move_check::Step;
+use crate::packets::Act;
 use crate::play_times::PlayTimes;
 use crate::tick_detail::{Clock, Part};
 use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
@@ -13,6 +14,7 @@ use magnetite_command::rules::id as rule;
 use magnetite_command::{Dispatcher, GameMode, Lists, ModeChange, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
+use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_hooks;
@@ -2421,22 +2423,13 @@ impl Game {
     }
 }
 
-/// Packets by id with their raw bodies.
-type RawPackets = Vec<(i32, Vec<u8>)>;
-
-/// One entity use, the target, the hand and the hit position relative to the target.
-type EntityUse = (i32, u8, [f64; 3]);
-
 /// Player packets read in the players stage.
 struct Input {
     target: Option<[f64; 3]>,
     /// Moves and block uses in order.
     steps: Vec<Step>,
-    attacks: Vec<i32>,
-    /// Entities the player used.
-    interacts: Vec<EntityUse>,
-    /// Packets for other subsystems.
-    packets: RawPackets,
+    /// What the player does after moving in order.
+    acts: Vec<Act>,
     /// What the packets cause at once.
     effects: Vec<Effect>,
 }
@@ -2477,9 +2470,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let mut out = TileOut::new(2, lease.tile());
     let mut ids = Vec::new();
     let mut moves: Vec<(i32, [f64; 3], [f64; 5])> = Vec::new();
-    let mut attacks: Vec<(i32, i32)> = Vec::new();
-    let mut interacts: Vec<(i32, EntityUse)> = Vec::new();
-    let mut packets: Vec<(i32, RawPackets)> = Vec::new();
+    let mut acts: Vec<(i32, Vec<Act>)> = Vec::new();
     let mut c = Clock::start();
     for cpos in lease.own_chunks() {
         let in_chunk = match lease.chunk(cpos) {
@@ -2501,10 +2492,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 crate::move_check::remember(p, look);
             }
             ids.push(id);
-            packets.push((id, std::mem::take(&mut input.packets)));
+            acts.push((id, std::mem::take(&mut input.acts)));
             out.effects.append(&mut input.effects);
-            attacks.extend(input.attacks.iter().map(|&t| (id, t)));
-            interacts.extend(input.interacts.iter().map(|&t| (id, t)));
             // A move that cannot be right goes no further.
             if input.target.is_some_and(sane)
                 && !crate::move_check::allows(lease, shared, p, &input.steps)
@@ -2608,56 +2597,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         }
     }
     c.lap(Part::PlayerMove);
-    // Attacks resolve after movement so they use the newest position.
-    for (id, target) in attacks {
-        let (whole, _) = shared.dragons.owner(target);
-        if shared.entities.published(whole).is_none() {
-            crate::player_events::use_unknown(id, target, 0, None);
-            continue;
-        }
-        if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
-            entities::attack_target(lease, shared, id, p, target, &mut out.effects);
-        }
-    }
-    for (id, (target, hand, at)) in interacts {
-        let (known, part) = shared.dragons.owner(target);
-        if let Some(p) = unsafe { shared.entities.get_shared(id) }
-            && !crate::player_events::may_click(shared, p, target)
-        {
-            continue;
-        }
-        if shared.entities.published(known).is_none() {
-            crate::player_events::use_unknown(id, target, hand, Some(at));
-            continue;
-        }
-        // Native plugin entity interact event first.
-        if let Some(n) = crate::native_plugins::current()
-            && n.interact_entity(id, target, hand).cancelled
-        {
-            continue;
-        }
-        let refused = crate::player_events::interact_entity(id, target, hand, at);
-        if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
-            crate::plugins::adopt_player(shared.host, p);
-            if refused {
-                crate::player_events::resync_hands(p);
-            }
-        }
-        // A part of a dragon does nothing more.
-        if refused || part.is_some() {
-            continue;
-        }
-        if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
-            if crate::survival::is_spectator(p) {
-                continue;
-            }
-            crate::vehicles::with_hand(p, hand, |p| {
-                crate::vehicles::click_entity(lease, shared, p, target, &mut out);
-            });
-        }
-    }
-    // Other subsystems run after movement and combat.
-    for (id, list) in packets {
+    // Everything else runs after movement and uses the newest position.
+    for (id, list) in acts {
         let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
             continue;
         };
@@ -2669,8 +2610,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             out: &mut out,
         };
         let mut c = Clock::start();
-        for (pid, body) in list {
-            crate::packets::route(&mut ctx, pid, &body);
+        for act in list {
+            crate::packets::act(&mut ctx, act);
         }
         c.lap(Part::PlayerRoute);
         crate::interact::player_tick(&mut ctx);
@@ -2704,9 +2645,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
     let mut input = Input {
         target: None,
         steps: Vec::new(),
-        attacks: Vec::new(),
-        interacts: Vec::new(),
-        packets: Vec::new(),
+        acts: Vec::new(),
         effects: Vec::new(),
     };
     let Some(link) = e.player().map(|p| p.link.clone()) else {
@@ -2763,16 +2702,15 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
             }
             play::Inbound::PlayerLoaded => crate::player_events::client_loaded(e, false),
             play::Inbound::Attack(a) if crate::player_events::ready(e) => {
-                input.attacks.push(a.entity_id)
+                input.acts.push(Act::Attack(a.entity_id))
             }
-            play::Inbound::Punch => input.packets.push((
-                magnetite_data::packets::play::serverbound::PUNCH,
-                Vec::new(),
-            )),
+            play::Inbound::Punch => input.acts.push(Act::Packet(sb::PUNCH, Vec::new())),
             play::Inbound::Interact(i) if crate::player_events::ready(e) => {
                 let off = !matches!(i.hand, magnetite_protocol::packets::play::EntityHand::Main);
                 let at = [i.location.x, i.location.y, i.location.z];
-                input.interacts.push((i.entity_id, u8::from(off), at));
+                input
+                    .acts
+                    .push(Act::Interact(i.entity_id, u8::from(off), at));
             }
             play::Inbound::CommandSuggestion(c) => {
                 shared.suggestions.push((id, c.id, c.command));
@@ -2789,10 +2727,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     let mut body = Vec::new();
                     magnetite_protocol::write_varint(&mut body, action);
                     magnetite_protocol::write_varint(&mut body, data);
-                    input.packets.push((
-                        magnetite_data::packets::play::serverbound::PLAYER_COMMAND,
-                        body,
-                    ));
+                    input.acts.push(Act::Packet(sb::PLAYER_COMMAND, body));
                 }
                 // Vanilla action ids one and two start and stop sprinting.
                 if matches!(action, 1 | 2)
@@ -2823,10 +2758,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
                 // Forward while riding may stand a sitting camel up.
                 if keys & 1 != 0 && e.vehicle.is_some() {
-                    input.packets.push((
-                        magnetite_data::packets::play::serverbound::PLAYER_INPUT,
-                        vec![keys],
-                    ));
+                    input.acts.push(Act::Packet(sb::PLAYER_INPUT, vec![keys]));
                 }
                 // The shift key bit means sneaking.
                 if let Some(p) = e.player().filter(|_| crate::player_events::ready(e)) {
@@ -2857,10 +2789,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 // Skin parts.
                 let mut body = Vec::new();
                 magnetite_protocol::Encode::encode(&info, &mut body);
-                input.packets.push((
-                    magnetite_data::packets::play::serverbound::CLIENT_INFORMATION,
-                    body,
-                ));
+                input.acts.push(Act::Packet(sb::CLIENT_INFORMATION, body));
                 if let Some(p) = e.player() {
                     *p.host.locale.lock() = info.language;
                 }
@@ -2881,27 +2810,13 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
             play::Inbound::SetCarriedItem(c) if !(0..9).contains(&c.slot) => {
                 crate::player_events::kick_illegal(e, "Invalid hotbar selection (Hacking?)");
             }
-            play::Inbound::SetCarriedItem(c) => {
-                if let Some(p) = e.player_mut() {
-                    let from = p.inventory.selected as i32;
-                    if from != i32::from(c.slot)
-                        && crate::plugin_events::cancelled(magnetite_jvm::events::ITEM_HELD, |w| {
-                            w.int(id).int(from).int(i32::from(c.slot));
-                        })
-                    {
-                        p.link
-                            .send(&magnetite_protocol::packets::play::SetHeldSlot { slot: from });
-                    } else {
-                        p.inventory.selected = c.slot as usize;
-                        p.host.held.store(c.slot as i32, Ordering::Relaxed);
-                    }
-                }
-            }
+            play::Inbound::SetCarriedItem(c) => input.acts.push(Act::Slot(c.slot as usize)),
             play::Inbound::SetCreativeModeSlot(c) => {
                 let mut body = Vec::new();
                 magnetite_protocol::Encode::encode(&c, &mut body);
-                let id = magnetite_data::packets::play::serverbound::SET_CREATIVE_MODE_SLOT;
-                input.packets.push((id, body));
+                input
+                    .acts
+                    .push(Act::Packet(sb::SET_CREATIVE_MODE_SLOT, body));
             }
             play::Inbound::CustomPayload(c) => {
                 if shared.bridge.is_some()
@@ -2937,7 +2852,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 input
                     .steps
                     .extend(crate::move_check::block_step(pid, &body));
-                input.packets.push((pid, body));
+                input.acts.push(Act::Packet(pid, body));
             }
             _ => {}
         }

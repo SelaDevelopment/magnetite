@@ -18,6 +18,68 @@ pub(crate) struct PlayerCtx<'a, 'l, 's> {
     pub out: &'a mut TileOut,
 }
 
+/// Something a player does after moving.
+pub(crate) enum Act {
+    Attack(i32),
+    /// The used entity with the hand and the hit position relative to it.
+    Interact(i32, u8, [f64; 3]),
+    /// The player selects a hotbar slot.
+    Slot(usize),
+    /// A packet by id with its raw body.
+    Packet(i32, Vec<u8>),
+}
+
+/// Does what a player asked for.
+pub(crate) fn act(ctx: &mut PlayerCtx<'_, '_, '_>, act: Act) {
+    match act {
+        Act::Attack(target) => attack(ctx, target),
+        Act::Interact(target, hand, at) => interact(ctx, target, hand, at),
+        Act::Slot(slot) => crate::interact::select(ctx, slot),
+        Act::Packet(id, body) => route(ctx, id, &body),
+    }
+}
+
+fn attack(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
+    let (whole, _) = ctx.shared.dragons.owner(target);
+    if ctx.shared.entities.published(whole).is_none() {
+        crate::player_events::use_unknown(ctx.id, target, 0, None);
+        return;
+    }
+    let fx = &mut ctx.out.effects;
+    crate::entities::attack_target(ctx.lease, ctx.shared, ctx.id, ctx.player, target, fx);
+}
+
+fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32, hand: u8, at: [f64; 3]) {
+    let (id, shared) = (ctx.id, ctx.shared);
+    let (known, part) = shared.dragons.owner(target);
+    if !crate::player_events::may_click(shared, ctx.player, target) {
+        return;
+    }
+    if shared.entities.published(known).is_none() {
+        crate::player_events::use_unknown(id, target, hand, Some(at));
+        return;
+    }
+    // Native plugin entity interact event first.
+    if let Some(n) = crate::native_plugins::current()
+        && n.interact_entity(id, target, hand).cancelled
+    {
+        return;
+    }
+    let refused = crate::player_events::interact_entity(id, target, hand, at);
+    crate::plugins::adopt_player(shared.host, ctx.player);
+    if refused {
+        crate::player_events::resync_hands(ctx.player);
+    }
+    // A part of a dragon does nothing more.
+    if refused || part.is_some() || crate::survival::is_spectator(ctx.player) {
+        return;
+    }
+    let (lease, out) = (&mut *ctx.lease, &mut *ctx.out);
+    crate::vehicles::with_hand(ctx.player, hand, |p| {
+        crate::vehicles::click_entity(lease, shared, p, target, out);
+    });
+}
+
 /// Whether the server ignores a packet of a player that is dead or still loading the world.
 pub(crate) fn dropped(e: &GameEntity, id: i32) -> bool {
     match id {

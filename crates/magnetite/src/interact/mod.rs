@@ -23,6 +23,7 @@ use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
 
+pub(crate) use inv::select;
 pub(crate) use player::{Me, held, set_hand};
 pub(crate) use using::{aimed_water, disable_shield, in_water_or_rain, use_ticks, vibrate};
 #[cfg(test)]
