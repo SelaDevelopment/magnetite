@@ -1,9 +1,10 @@
 // Container block entities read and written through their Items list.
 
+use crate::blocks::{container_slot, item_container_size, set_container_slot};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, block_id};
-use magnetite_data::items::max_stack_size;
 use magnetite_entity::{item_from_nbt, item_to_nbt};
+use magnetite_inventory::stack::{has, max_stack, same_stack};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -19,11 +20,46 @@ pub fn container_size(kind: &str) -> Option<usize> {
     }
 }
 
+fn short(kind: &str) -> &str {
+    kind.strip_prefix("minecraft:").unwrap_or(kind)
+}
+
 fn is_chest_kind(kind: &str) -> bool {
+    matches!(short(kind), "chest" | "trapped_chest" | "copper_chest")
+}
+
+// Holders whose slots change one by one with their own effects.
+fn shows_slots(kind: &str) -> bool {
     matches!(
-        kind.strip_prefix("minecraft:").unwrap_or(kind),
-        "chest" | "trapped_chest" | "copper_chest"
+        short(kind),
+        "jukebox" | "decorated_pot" | "chiseled_bookshelf" | "shelf"
     )
+}
+
+// Every slot of a container block entity.
+fn all_items(be: &BlockEntity, size: usize) -> Vec<ItemStack> {
+    if shows_slots(&be.kind) {
+        let slots = (0..size).map(|i| container_slot(be, i));
+        return slots.map(Option::unwrap_or_default).collect();
+    }
+    read_items(be, size)
+}
+
+// Slots players turned off in a crafter.
+fn disabled_slots(be: &BlockEntity) -> Vec<usize> {
+    match be.data.get("disabled_slots") {
+        Some(Tag::IntArray(off)) => off
+            .iter()
+            .filter_map(|&s| usize::try_from(s).ok())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_shulker_box(item: &ItemStack) -> bool {
+    let info = magnetite_data::item_components::info(item.item);
+    info.and_then(|i| i.block.as_deref())
+        .is_some_and(|b| magnetite_data::block_data::is_a(state::default_of(b), "ShulkerBoxBlock"))
 }
 
 /// Items of a block entity in slot order.
@@ -66,6 +102,10 @@ pub struct Cont {
     pub kind: String,
     /// All slots in order.
     pub items: Vec<ItemStack>,
+    // Contents before the changes of a holder that shows its slots.
+    shown: Option<Vec<ItemStack>>,
+    // Slots a crafter keeps closed.
+    disabled: Vec<usize>,
     dirty: bool,
 }
 
@@ -91,13 +131,13 @@ impl Cont {
         let Some(be) = level.block_entity(pos) else {
             return Self::composter(level, pos);
         };
-        let size = container_size(&be.kind)?;
+        let size = item_container_size(&be.kind)?;
         let s = level.block(pos);
         if !override_blocked && is_chest_kind(&be.kind) && chest_blocked(level, pos) {
             return None;
         }
         let mut parts = vec![(pos, size)];
-        let mut items = read_items(be, size);
+        let mut items = all_items(be, size);
         if is_chest_kind(&be.kind)
             && let Some(other) = chest_partner(s, pos)
         {
@@ -124,7 +164,9 @@ impl Cont {
             parts,
             compost: None,
             kind: be.kind.clone(),
+            shown: shows_slots(&be.kind).then(|| items.clone()),
             items,
+            disabled: disabled_slots(be),
             dirty: false,
         })
     }
@@ -150,6 +192,8 @@ impl Cont {
             compost: Some((pos, s)),
             kind: "minecraft:composter".into(),
             items,
+            shown: None,
+            disabled: Vec::new(),
             dirty: false,
         })
     }
@@ -159,27 +203,25 @@ impl Cont {
         let lvl = state::int(s, "level");
         if lvl == 8 {
             if self.items.first().is_some_and(|i| i.count <= 0) {
-                crate::update::set_block(level, pos, state::with_int(s, "level", 0), 3);
-                let at = [
-                    pos[0] as f64 + 0.5,
-                    pos[1] as f64 + 0.5,
-                    pos[2] as f64 + 0.5,
-                ];
-                level.sound(at, "minecraft:block.composter.empty", 1.0, 1.0);
+                let empty = state::with_int(s, "level", 0);
+                crate::update::set_block(level, pos, empty, 3);
+                let what = crate::GameEvent::BlockChange;
+                crate::game_event(level, what, pos, None, Some(empty));
             }
             return;
         }
         let Some(item) = self.items.first().filter(|i| i.count > 0).cloned() else {
             return;
         };
-        let chance = crate::blocks::compost_chance(&item).unwrap_or(0) as f64 / 100.0;
+        let layers = crate::loot::compost_layers(level, s, pos, &item, None).unwrap_or(0);
         let mut new = s;
-        let add = (lvl == 0 && chance > 0.0) || level.next_double() < chance;
-        let levels = crate::asks::compost(pos, &item, i32::from(add), None).unwrap_or(0);
+        let levels = crate::asks::compost(pos, &item, layers.max(0), None).unwrap_or(0);
         if levels > 0 {
             let full = (lvl + levels).min(7);
             new = state::with_int(s, "level", full);
             crate::update::set_block(level, pos, new, 3);
+            let what = crate::GameEvent::BlockChange;
+            crate::game_event(level, what, pos, None, Some(new));
             if full == 7 {
                 level.schedule_tick(pos, block_id(s), 20, 0);
             }
@@ -218,6 +260,15 @@ impl Cont {
         self.dirty = false;
         if let Some((pos, s)) = self.compost {
             self.store_composter(level, pos, s);
+            return;
+        }
+        if let (Some(old), Some(&(pos, _))) = (&self.shown, self.parts.first()) {
+            for (slot, (old, new)) in old.iter().zip(&self.items).enumerate() {
+                if old != new {
+                    set_container_slot(level, pos, slot, new.clone());
+                }
+            }
+            self.shown = Some(self.items.clone());
             return;
         }
         let mut start = 0;
@@ -282,22 +333,54 @@ impl Cont {
                         && self.items.get(slot).is_some_and(ItemStack::is_empty)
                 }
             },
-            "crafter" => true,
+            "crafter" => self.crafter_takes(slot),
             "composter" => {
                 dir == Some(Dir::Up)
                     && self.slots_for_face(Dir::Up).contains(&slot)
-                    && crate::blocks::compost_chance(item).is_some()
+                    && has(item, "compostable")
             }
+            "shulker_box" => !is_shulker_box(item),
+            "jukebox" => has(item, "jukebox_playable") && self.items[slot].is_empty(),
+            "chiseled_bookshelf" => {
+                let books = "minecraft:bookshelf_books";
+                self.items[slot].is_empty()
+                    && crate::items::stack::in_tag("minecraft:item", books, item.item)
+            }
+            "shelf" => self.items[slot].is_empty() || self.items[slot].count < max_stack(item),
             _ => true,
         }
     }
 
-    /// True when an item may be taken out of a slot through a side.
-    pub fn can_take(&self, slot: usize, item: &ItemStack, dir: Dir) -> bool {
-        if !self.worldly() {
+    // A crafter fills its open slots evenly.
+    fn crafter_takes(&self, slot: usize) -> bool {
+        let here = &self.items[slot];
+        if self.disabled.contains(&slot) {
+            return false;
+        }
+        if here.is_empty() {
             return true;
         }
+        let mut later = (slot + 1..self.items.len()).filter(|i| !self.disabled.contains(i));
+        here.count < max_stack(here)
+            && !later.any(|i| {
+                let s = &self.items[i];
+                s.is_empty() || s.count < here.count && same_stack(s, here)
+            })
+    }
+
+    /// True when an item may go out of a slot through a side into other slots.
+    pub fn can_take(&self, slot: usize, item: &ItemStack, dir: Dir, into: &[ItemStack]) -> bool {
         let k = self.kind.strip_prefix("minecraft:").unwrap_or(&self.kind);
+        match k {
+            "jukebox" => return into.iter().any(ItemStack::is_empty),
+            "chiseled_bookshelf" => {
+                return into.iter().any(|to| {
+                    to.is_empty() || same_stack(item, to) && to.count + item.count <= max_stack(to)
+                });
+            }
+            _ if !self.worldly() => return true,
+            _ => {}
+        }
         let name = item_name(item.item);
         match k {
             "composter" => {
@@ -318,7 +401,7 @@ impl Cont {
     pub fn is_full(&self, dir: Dir) -> bool {
         self.slots_for_face(dir).into_iter().all(|s| {
             let it = &self.items[s];
-            it.count > 0 && it.count >= max_stack_size(it.item)
+            it.count > 0 && it.count >= max_stack(it)
         })
     }
 
@@ -353,7 +436,7 @@ impl Cont {
                 stack = ItemStack::empty();
                 self.dirty = true;
             } else if cur.item == stack.item && cur.components == stack.components {
-                let space = max_stack_size(stack.item) - cur.count;
+                let space = max_stack(&stack) - cur.count;
                 let n = stack.count.min(space);
                 if n > 0 {
                     stack.count -= n;
@@ -391,7 +474,7 @@ impl Cont {
         let mut count = 0;
         for s in &self.items {
             if s.count > 0 {
-                total += s.count as f32 / max_stack_size(s.item) as f32;
+                total += s.count as f32 / max_stack(s) as f32;
                 count += 1;
             }
         }
