@@ -4,12 +4,14 @@ use crate::host::GameHost;
 use crate::host_ops::Pending;
 use crate::vehicles::painting_variants;
 use crate::world_access::game;
-use magnetite_entity::{Aabb, BlockView, Entity, Rng, STEPS};
+use magnetite_entity::{Aabb, BlockView, Entity, Rng, STEPS, collect_boxes};
 use magnetite_jvm::Host;
 use magnetite_nbt::{Compound, Tag};
 
 // Sides of a block in the order the wall behind is looked for.
-const WALLS: [u8; 4] = [EAST, NORTH, WEST, SOUTH];
+const WALLS: [u8; 6] = [EAST, NORTH, WEST, SOUTH, UP, DOWN];
+const DOWN: u8 = 0;
+const UP: u8 = 1;
 const NORTH: u8 = 2;
 const SOUTH: u8 = 3;
 const WEST: u8 = 4;
@@ -35,11 +37,15 @@ fn taken(host: &GameHost, dim: u8, area: &Aabb) -> bool {
             .filter_map(|id| g.ent(id))
             .any(|e| e.dim == dim && !e.removed && meets(e.hanging()))
     });
-    live == Some(true)
-        || host.ops.lock().pending.iter().any(|p| match p {
-            Pending::Spawn(d, e) => *d == dim && !e.removed && meets(e.hanging()),
+    live == Some(true) || {
+        let ops = host.ops.lock();
+        ops.pending.iter().any(|p| match p {
+            Pending::Spawn(d, e) if !ops.kept.contains(&e.id) => {
+                *d == dim && !e.removed && meets(e.hanging())
+            }
             _ => false,
         })
+    }
 }
 
 /// Gives a frame or painting its side and a random art when it has a wall.
@@ -59,10 +65,15 @@ pub(crate) fn hang(
             magnetite_entity::frame_box(at, dir, false)
         }
     };
-    let wall = WALLS.into_iter().find(|side| {
+    // Only frames hang on floors and ceilings.
+    let sides = if painting { 4 } else { WALLS.len() };
+    let wall = WALLS.into_iter().take(sides).find(|side| {
         let step = STEPS[*side as usize];
         let state = blocks.block(at[0] + step[0], at[1] + step[1], at[2] + step[2]);
-        magnetite_entity::hangs_on(state) && !taken(host, dim, &area(side ^ 1, [1, 1]))
+        let room = area(side ^ 1, [1, 1]);
+        magnetite_entity::hangs_on(state)
+            && collect_boxes(&blocks, &room).is_empty()
+            && !taken(host, dim, &room)
     });
     // It hangs in the air without a wall.
     let dir = wall.unwrap_or(SOUTH) ^ 1;
