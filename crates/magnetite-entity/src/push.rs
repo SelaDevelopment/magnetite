@@ -53,6 +53,15 @@ impl Touch {
         self.size.at(self.pos)
     }
 
+    /// How vehicle events name it.
+    pub(crate) fn met(&self) -> Ref<'static> {
+        Ref {
+            id: self.id,
+            kind: kind_name(self.kind),
+            pos: self.pos.to_array(),
+        }
+    }
+
     fn who(&self) -> Who<'static> {
         Who {
             id: self.id,
@@ -166,7 +175,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn rides_with(&self, n: &Touch) -> bool {
+    pub(crate) fn rides_with(&self, n: &Touch) -> bool {
         self.vehicle == Some(n.id)
             || n.contact.vehicle == Some(self.id)
             || self.vehicle.is_some() && self.vehicle == n.contact.vehicle
@@ -236,6 +245,23 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Pushes a vehicle and what it touches apart. What carries somebody stays in place.
+    pub(crate) fn part_from(&mut self, n: &Touch, carries: bool, fx: &mut Vec<Effect>) {
+        let Some(push) = shove(n.pos, self.pos) else {
+            return;
+        };
+        if !carries {
+            self.vel = self.vel + push;
+            self.needs_sync = true;
+        }
+        if !n.contact.carries {
+            fx.push(Effect::Push {
+                target: n.id,
+                vel: push * -1.0,
+            });
+        }
+    }
+
     /// Moves a boat or minecart that living entities walk into.
     pub(crate) fn shoved_by_living(&mut self, level: &impl Level, cart: bool) {
         let mut near = Vec::new();
@@ -255,12 +281,7 @@ impl<P> Entity<P> {
             if !level.may_push(n.id, self.id) {
                 continue;
             }
-            let other = Ref {
-                id: n.id,
-                kind: kind_name(n.kind),
-                pos: n.pos.to_array(),
-            };
-            if !vehicle_events::collision(Ref::of(self), other).no_push {
+            if !vehicle_events::collision(Ref::of(self), n.met()).no_push {
                 self.vel = self.vel + push;
                 self.needs_sync = true;
             }

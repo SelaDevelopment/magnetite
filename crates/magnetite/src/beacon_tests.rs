@@ -216,10 +216,10 @@ fn players_who_join_later_get_no_old_pulses() {
     s.join(0, 1, false);
     s.ingest();
     let pid = *s.game.views.keys().next().expect("player");
-    // High above the ground where no other test stands.
+    // Beacons of other tests never give this effect.
     let high = Vec3::new(9.5, 290.0, 9.5);
     s.game.entities.get_mut(pid).expect("player").pos = high;
-    let mut old = pulse(0, 0, Some("minecraft:speed"), None, 1);
+    let mut old = pulse(0, 0, Some("minecraft:luck"), None, 1);
     old.pos = [9, 290, 9];
     old.range = 8.0;
     {
@@ -232,7 +232,7 @@ fn players_who_join_later_get_no_old_pulses() {
     s.tick();
     s.tick();
     let e = s.game.entities.get(pid).expect("player");
-    let fast = crate::survival::effects::has_effect(e, "speed");
+    let lucky = crate::survival::effects::has_effect(e, "luck");
     pulses().lock().1.retain(|x| x.time != i64::MAX);
-    assert!(!fast, "the pulse is older than the player");
+    assert!(!lucky, "the pulse is older than the player");
 }
