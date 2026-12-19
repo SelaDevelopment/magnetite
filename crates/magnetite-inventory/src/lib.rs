@@ -15,6 +15,8 @@ pub mod menu;
 #[cfg(test)]
 mod mount_tests;
 mod place;
+#[cfg(test)]
+mod quick_tests;
 pub mod recipe;
 mod special;
 pub mod stack;

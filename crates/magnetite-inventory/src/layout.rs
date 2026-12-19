@@ -230,7 +230,8 @@ fn cook_of(kind: u8) -> Cook {
 pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
     match m.slots[i].role {
         Role::Input if m.kind == Kind::Grindstone => workstations::grindstone_accepts(s),
-        Role::Normal | Role::Input | Role::CrafterIn => true,
+        Role::Normal | Role::Input => true,
+        Role::CrafterIn => !m.x.disabled[i],
         Role::MountSaddle => m.x.mount.saddle && mount_fits(m, s, "saddle"),
         Role::MountBody => m.x.mount.body && mount_fits(m, s, "body"),
         Role::Result | Role::NoTake => false,
@@ -286,7 +287,12 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
 
 /// True when pick all may take from a slot.
 pub fn can_take_for_pick_all(m: &Menu, i: usize, _carried: &ItemStack) -> bool {
-    !matches!(m.slots[i].role, Role::Result | Role::NoTake)
+    let whole = matches!(
+        m.kind,
+        Kind::Inventory | Kind::Crafting | Kind::Stonecutter | Kind::Smithing | Kind::Cartography
+    );
+    let result = m.slots[i].role == Role::Result;
+    m.kind != Kind::Merchant && !(whole && result)
 }
 
 /// Pickup rules for result slots.
@@ -446,9 +452,9 @@ pub fn button(m: &mut Menu, id: i32) -> bool {
     }
 }
 
-/// Crafter slot toggles.
+/// Turns an empty slot of a crafter on or off.
 pub fn slot_state(m: &mut Menu, slot: i32, on: bool) {
-    if m.kind == Kind::Crafter && (0..9).contains(&slot) {
+    if m.kind == Kind::Crafter && (0..9).contains(&slot) && m.get(slot as usize).is_empty() {
         m.x.disabled[slot as usize] = !on;
         m.data[slot as usize] = i32::from(!on);
         m.events.push(Event::CrafterSlot);
@@ -524,7 +530,6 @@ pub fn quick_move(m: &mut Menu, i: usize) -> ItemStack {
     }
     let mut s = clicked.clone();
     let n = m.len();
-    let role = m.slots[i].role;
     let simple_container = matches!(
         m.kind,
         Kind::Generic(_) | Kind::Generic3x3 | Kind::Hopper | Kind::Shulker | Kind::Jukebox
@@ -571,70 +576,70 @@ pub fn quick_move(m: &mut Menu, i: usize) -> ItemStack {
     if m.kind == Kind::Enchanting {
         return workstations::enchant_quick_move(m, i, clicked);
     }
-    if m.kind == Kind::Beacon && i > 0 && m.get(0).is_empty() && m.may_place(0, &s) && s.count == 1
-    {
-        m.move_to(&mut s, 0, 1, false);
-        return finish_move(m, i, s, clicked, false);
+    work_quick_move(m, i, clicked)
+}
+
+// Slots a shift click fills and whether it starts at the last one.
+type Range = (usize, usize, bool);
+
+// Where a shift click from the player inventory goes in a work menu.
+fn work_target(m: &Menu, s: &ItemStack) -> Option<Range> {
+    let one = |slot: usize| Some((slot, slot + 1, false));
+    let free = |slot: usize| m.get(slot).is_empty();
+    match m.kind {
+        Kind::Furnace(k) if recipes().cook_input(cook_of(k), s.item) => one(0),
+        Kind::Furnace(k) if is_fuel(s, k) => one(1),
+        Kind::Brewing if m.may_place(3, s) => one(3),
+        Kind::Brewing if m.may_place(0, s) => Some((0, 3, false)),
+        Kind::Stonecutter if !recipes().stonecut(s).is_empty() => one(0),
+        Kind::Loom => (0..3).find(|&k| m.may_place(k, s)).and_then(one),
+        Kind::Cartography => (0..2).find(|&k| m.may_place(k, s)).and_then(one),
+        Kind::Grindstone if free(0) || free(1) => Some((0, 2, false)),
+        Kind::Anvil => Some((0, 2, false)),
+        Kind::Smithing => {
+            let fits = (0..3).any(|k| free(k) && m.may_place(k, s));
+            fits.then_some((0, 3, false))
+        }
+        Kind::Beacon if free(0) && s.count == 1 && m.may_place(0, s) => one(0),
+        Kind::Crafter => Some((0, 9, false)),
+        _ => None,
     }
-    // Own slots first.
-    let inv_start = m
-        .slots
-        .iter()
-        .position(|sl| matches!(sl.loc, Loc::Inv(_)))
-        .unwrap_or(n);
-    let inv_end = if m.kind == Kind::Crafter { 45 } else { n };
-    let is_result = role == Role::Result || role == Role::NoTake;
-    let ok = if is_result {
-        m.move_to(&mut s, inv_start, inv_end, true)
-    } else if i < inv_start {
-        m.move_to(&mut s, inv_start, inv_end, false)
+}
+
+// Shift click in a menu with work slots before the player inventory.
+fn work_quick_move(m: &mut Menu, i: usize, clicked: ItemStack) -> ItemStack {
+    let mut s = clicked.clone();
+    let own = |sl: &Slot| !matches!(sl.loc, Loc::Inv(_));
+    let start = m.slots.iter().take_while(|sl| own(sl)).count();
+    if start == m.len() {
+        return ItemStack::empty();
+    }
+    let (hotbar, end) = (start + 27, start + 36);
+    let result = m.slots[i].role == Role::Result;
+    let ok = if i < start {
+        let last = result || matches!(m.kind, Kind::Brewing | Kind::Beacon | Kind::Crafter);
+        m.move_to(&mut s, start, end, last)
+    } else if i >= end {
+        false
+    } else if m.kind == Kind::Brewing && m.may_place(4, &s) && m.move_to(&mut s, 4, 5, false) {
+        // Vanilla stops the shift click loop after new fuel.
+        m.put(i, s);
+        return ItemStack::empty();
+    } else if let Some((from, to, last)) = work_target(m, &s) {
+        m.move_to(&mut s, from, to, last)
+    } else if m.kind == Kind::Crafting && m.move_to(&mut s, 1, 10, false) {
+        true
+    } else if i < hotbar {
+        m.move_to(&mut s, hotbar, end, false)
     } else {
-        let order: Vec<usize> = match m.kind {
-            Kind::Brewing => vec![4, 3, 0, 1, 2],
-            Kind::Stonecutter if recipes().stonecut(&s).is_empty() => vec![],
-            // Only a single item goes into the payment slot.
-            Kind::Beacon => vec![],
-            Kind::Furnace(k) => {
-                if recipes().cook_input(cook_of(k), s.item) {
-                    vec![0]
-                } else if is_fuel(&s, k) {
-                    vec![1]
-                } else {
-                    vec![]
-                }
-            }
-            _ => (0..inv_start)
-                .filter(|&k| !matches!(m.slots[k].role, Role::Result | Role::NoTake))
-                .collect(),
-        };
-        let mut moved = false;
-        for t in order {
-            let fits = m.get(t).is_empty() || stack::same_stack(m.get(t), &s);
-            if fits && m.may_place(t, &s) {
-                let before = s.count;
-                m.move_to(&mut s, t, t + 1, false);
-                if s.count != before {
-                    moved = true;
-                    if s.is_empty() {
-                        break;
-                    }
-                }
-            }
-        }
-        if !moved && m.kind != Kind::Anvil && m.kind != Kind::Smithing {
-            let main_end = inv_start + 27;
-            if i >= inv_start && i < main_end {
-                moved = m.move_to(&mut s, main_end, inv_end, false);
-            } else if i >= main_end && i < inv_end {
-                moved = m.move_to(&mut s, inv_start, main_end, false);
-            }
-        }
-        moved
+        m.move_to(&mut s, start, hotbar, false)
     };
     if !ok {
         return ItemStack::empty();
     }
-    finish_move(m, i, s, clicked, false)
+    // What does not fit of these results falls to the ground.
+    let drops = result && matches!(m.kind, Kind::Crafting | Kind::Stonecutter);
+    finish_move(m, i, s, clicked, drops)
 }
 
 impl WorkstationState {
