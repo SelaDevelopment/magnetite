@@ -179,6 +179,8 @@ pub struct ThingApi {
     pub struck: Vec<i32>,
     /// Flashes of a lightning bolt before it goes.
     pub flashes: i32,
+    /// Fires a lightning bolt lit.
+    pub fires: i32,
     /// Ticks until a lightning bolt may flash again.
     pub life: i32,
 }
@@ -1357,17 +1359,18 @@ impl<P> Entity<P> {
         else {
             return;
         };
-        let fire = |first: bool, fx: &mut Vec<Effect>| {
-            if !visual {
-                fx.push(Effect::Game(GameOp::LightningFire {
-                    bolt: self.id,
-                    pos: self.pos,
-                    first,
-                }));
-            }
+        let (bolt, pos, lights) = (self.id, self.pos, !visual);
+        let fire = |first: bool| {
+            Effect::Game(GameOp::LightningFire {
+                bolt,
+                pos,
+                first,
+                lights,
+            })
         };
-        if life == BOLT_LIFE {
-            fire(true, fx);
+        if life == BOLT_LIFE && !self.lightning_effect_only() {
+            fx.push(fire(true));
+            self.game_event(GameEvent::LightningStrike, fx);
         }
         life -= 1;
         let mut ends = false;
@@ -1377,13 +1380,10 @@ impl<P> Entity<P> {
             } else if life < -self.rng.next_int(10) {
                 flashes -= 1;
                 life = 1;
-                fire(false, fx);
+                if lights {
+                    fx.push(fire(false));
+                }
             }
-        }
-        if life == BOLT_LIFE - 1 && self.age <= 1 {
-            self.sound_at("minecraft:entity.lightning_bolt.thunder", 10000.0, 0.8, fx);
-            self.sound_at("minecraft:entity.lightning_bolt.impact", 2.0, 0.5, fx);
-            self.game_event(GameEvent::LightningStrike, fx);
         }
         if let Some(t) = self.thing_mut() {
             (t.api.life, t.api.flashes) = (life, flashes);
@@ -1402,22 +1402,27 @@ impl<P> Entity<P> {
                 entities::by_id(n.kind)
                     .is_some_and(|k| Aabb::of_entity(n.pos, k.width, k.height).intersects(&area))
             });
+            near.retain(|n| n.alive && n.id != self.id);
+            if let Some(t) = self.thing_mut() {
+                let seen = t.api.struck.len();
+                let ids = near.iter().map(|n| n.id);
+                let new: Vec<i32> = ids
+                    .filter(|id| !t.api.struck[..seen].contains(id))
+                    .collect();
+                t.api.struck.extend(new);
+            }
             if let Some(cause) = self
                 .thing()
                 .and_then(|t| t.owner.filter(|_| t.owner_is_player))
             {
-                let victims = near
-                    .iter()
-                    .filter(|n| n.alive && n.id != self.id)
-                    .map(|n| n.id)
-                    .collect();
+                let victims = near.iter().map(|n| n.id).collect();
                 fx.push(Effect::Trigger {
                     player: cause,
                     trigger: "minecraft:channeled_lightning",
                     args: vec![("victims", crate::entity::TArg::Ents(victims))],
                 });
             }
-            for n in near.iter().filter(|n| n.alive && n.id != self.id) {
+            for n in &near {
                 let name = crate::entity::kind_name(n.kind);
                 if UNSTRUCK.contains(&name) {
                     continue;

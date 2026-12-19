@@ -897,6 +897,8 @@ pub enum GameOp {
         pos: Vec3,
         /// The first flash of the bolt.
         first: bool,
+        /// The bolt may light fires.
+        lights: bool,
     },
     /// A lightning bolt ended its strike.
     LightningEnd {

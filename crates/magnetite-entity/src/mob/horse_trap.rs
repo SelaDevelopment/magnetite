@@ -15,6 +15,9 @@ pub const TRAP_ROLL_KEY: &str = "magnetite:skeleton_trap";
 /// Nbt key of a lightning bolt that only flashes.
 pub const VISUAL_ONLY_KEY: &str = "magnetite:visual_only";
 
+/// Saved data key of a bolt that does nothing to the world.
+pub const EFFECT_ONLY_KEY: &str = "magnetite:effect_only";
+
 impl<P> Entity<P> {
     /// True for a skeleton horse waiting as a trap.
     pub fn is_horse_trap(&self) -> bool {
@@ -110,6 +113,13 @@ impl<P> Entity<P> {
         let h = self.m().x.horse.get_or_insert_with(Box::default);
         h.trap = trap;
         h.trap_time = time;
+    }
+
+    /// True for a lightning bolt that does nothing to the world.
+    pub fn lightning_effect_only(&self) -> bool {
+        self.nbt_rest
+            .as_ref()
+            .is_some_and(|r| r.contains_key(EFFECT_ONLY_KEY))
     }
 
     /// True for a lightning bolt that only flashes and hurts nothing.
