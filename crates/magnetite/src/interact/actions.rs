@@ -4,7 +4,9 @@ use super::player;
 use crate::packets::PlayerCtx;
 use magnetite_block::UseAction;
 use magnetite_entity::{Effect, GameOp};
+use magnetite_protocol::packets::play::SystemChat;
 use magnetite_protocol::types::ItemStack;
+use magnetite_text::Component;
 
 /// Runs the actions a block interaction collected.
 pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
@@ -42,15 +44,19 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
             UseAction::ShelfSwap { pos } => shelf_swap(ctx, pos),
             UseAction::OpenCommandBlock { pos } => crate::command_blocks::open_editor(ctx, pos),
             UseAction::Stat(name) => crate::stats::custom(ctx.player, name, 1),
-            UseAction::Overlay(key) => {
-                if let Some(p) = ctx.player.player() {
-                    p.link.send(&magnetite_protocol::packets::play::SystemChat {
-                        message: magnetite_text::Component::translate(key, vec![]),
-                        overlay: true,
-                    });
-                }
-            }
+            UseAction::Overlay(key, texts) => overlay(ctx, key, texts),
         }
+    }
+}
+
+/// Shows a translated message above the hotbar.
+pub(super) fn overlay(ctx: &PlayerCtx<'_, '_, '_>, key: &str, texts: Vec<String>) {
+    let args = texts.into_iter().map(Component::text).collect();
+    if let Some(p) = ctx.player.player() {
+        p.link.send(&SystemChat {
+            message: Component::translate(key, args),
+            overlay: true,
+        });
     }
 }
 
