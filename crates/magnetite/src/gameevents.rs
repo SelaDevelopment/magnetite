@@ -2,7 +2,9 @@
 
 use crate::blocks::BlockOut;
 use crate::game::{Game, GameEntity, PlayerSim};
+use crate::mob_world::GameSpawn;
 use crate::plugin_events::pre_spawn;
+use crate::spawning::rules::obstruction_ok;
 use magnetite_block::sculk::{self, SculkCall};
 use magnetite_block::{EntityRef, Level, Pos};
 use magnetite_command::GameMode;
@@ -939,6 +941,9 @@ impl Game {
             }
             if !pre_spawn(kind.name, p, SpawnReason::Natural, None).allowed() {
                 return false;
+            }
+            if !obstruction_ok(&GameSpawn::new(self), kind, Vec3::from_array(at)) {
+                continue;
             }
             if let Some(id) = self.spawn_kind(kind.name, at, SpawnReason::Natural) {
                 let mut fx = Vec::new();
