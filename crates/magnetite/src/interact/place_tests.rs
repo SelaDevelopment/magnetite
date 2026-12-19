@@ -1,5 +1,6 @@
 use crate::game::test_server::TestServer;
 use magnetite_protocol::packets::play::{self, SystemChat};
+use magnetite_protocol::types::BlockPos;
 use magnetite_protocol::{Decode, Packet};
 
 // Translation keys of the overlay messages player zero got.
@@ -60,4 +61,111 @@ fn a_lily_pad_on_water_at_the_top_of_the_world_says_it_is_too_high() {
     s.tick();
     s.tick();
     assert!(overlay_keys(&mut s).contains(&"build.tooHigh".to_owned()));
+}
+
+// Clicks a side of a block with the held item.
+fn click(s: &mut TestServer, pid: i32, [x, y, z]: [i32; 3], face: i32) {
+    if let Some(p) = s.game.entities.get_mut(pid).and_then(|e| e.player_mut()) {
+        p.awaiting_teleport = None;
+    }
+    let packet = play::UseItemOn {
+        hand: 0,
+        pos: BlockPos { x, y, z },
+        face,
+        click_x: 0.5,
+        click_y: 0.5,
+        click_z: 0.5,
+        inside: false,
+        world_border: false,
+        sequence: 1,
+    };
+    let bytes = packet.to_bytes();
+    let mut rest = bytes.as_slice();
+    let id = magnetite_protocol::read_varint(&mut rest).expect("packet id");
+    let link = &s.game.views[&pid].link;
+    link.inbound.push(play::Inbound::Other(id, rest.to_vec()));
+    s.tick();
+    s.tick();
+}
+
+fn run(s: &mut TestServer, line: &str) {
+    let (_, said) = s.game.run_console_capture(line);
+    assert!(!said.contains("<--"), "{line}: {said}");
+}
+
+#[test]
+fn scaffolding_builds_on_from_any_side() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-scaffolding");
+    let p = s.game.ent(pid).expect("a player").pos;
+    let (x, z) = (p.x.floor() as i32 + 2, p.z.floor() as i32);
+    run(
+        &mut s,
+        &format!("fill {x} {y} {z} {} {} {z} air", x + 9, y + 9),
+    );
+    run(&mut s, &format!("setblock {x} {y} {z} scaffolding"));
+    run(
+        &mut s,
+        "item replace entity @a weapon.mainhand with scaffolding 64",
+    );
+    let scaffold = |s: &TestServer, at: [i32; 3]| {
+        magnetite_block::state::is(s.game.bs(at), "minecraft:scaffolding")
+    };
+    let west = 4;
+    for up in 1..=3 {
+        click(&mut s, pid, [x, y, z], west);
+        assert!(scaffold(&s, [x, y + up, z]), "{up} up");
+    }
+    // A click on the top goes where the player looks.
+    if let Some(e) = s.game.entities.get_mut(pid) {
+        e.yaw = -90.0;
+    }
+    for out in 1..=3 {
+        click(&mut s, pid, [x, y, z], 1);
+        assert!(scaffold(&s, [x + out, y, z]), "{out} out");
+    }
+    // No scaffolding hangs in the air.
+    run(&mut s, &format!("setblock {x} {} {z} stone", y + 6));
+    click(&mut s, pid, [x, y + 6, z], west);
+    assert_eq!(s.game.bs([x - 1, y + 6, z]), 0);
+}
+
+#[test]
+fn lily_pads_wait_for_the_look_at_water() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-lily-pad");
+    let p = s.game.ent(pid).expect("a player").pos;
+    let (x, z) = (p.x.floor() as i32 + 2, p.z.floor() as i32);
+    run(&mut s, &format!("setblock {x} {} {z} ice", y - 1));
+    run(
+        &mut s,
+        "item replace entity @a weapon.mainhand with lily_pad 4",
+    );
+    click(&mut s, pid, [x, y - 1, z], 1);
+    assert_eq!(s.game.bs([x, y, z]), 0);
+}
+
+#[test]
+fn operators_place_lecterns_with_their_book() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-lectern");
+    let p = s.game.ent(pid).expect("a player").pos;
+    let (x, z) = (p.x.floor() as i32 + 2, p.z.floor() as i32);
+    let book = "Book:{id:\"minecraft:written_book\",count:1}";
+    let data = format!("block_entity_data={{id:\"minecraft:lectern\",{book}}}");
+    for (mode, has) in [("survival", "false"), ("creative", "true")] {
+        run(&mut s, &format!("setblock {x} {y} {z} air"));
+        run(&mut s, &format!("gamemode {mode} @a"));
+        s.game.run_console_capture("op p0");
+        let item = format!("item replace entity @a weapon.mainhand with lectern[{data}]");
+        run(&mut s, &item);
+        click(&mut s, pid, [x, y - 1, z], 1);
+        let lectern = s.game.bs([x, y, z]);
+        assert!(
+            magnetite_block::state::is(lectern, "minecraft:lectern"),
+            "{mode}"
+        );
+        assert_eq!(
+            magnetite_block::state::prop(lectern, "has_book"),
+            Some(has),
+            "{mode}"
+        );
+    }
 }

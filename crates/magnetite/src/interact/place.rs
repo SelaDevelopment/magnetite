@@ -10,9 +10,11 @@ use crate::packets::PlayerCtx;
 use crate::plugin_events::{Denied, Placed, RightClick};
 use crate::spawning::mob_spawner;
 use magnetite_block::items::{self, blockentity, stack};
-use magnetite_block::state::{block_id, default_of, prop, with};
+use magnetite_block::state::{self, block_id, default_of, prop, with, with_flag};
+use magnetite_block::ticking::scaffold_distance;
 use magnetite_block::{
-    Dir, Level, PlaceContext, Pos, UseContext, UseResult, behaviour, flags, offset, set_block,
+    Dir, Level, PlaceContext, Pos, UseAction, UseContext, UseResult, behaviour, flags, offset,
+    set_block,
 };
 use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
@@ -387,7 +389,10 @@ fn use_item_on(
     }
     let count = uctx.item.count;
     let mut result = items::use_on(level, state, pos, uctx);
-    if result == UseResult::Pass {
+    // Lily pads and frogspawn go on the fluid the player looks at.
+    let floats =
+        item_components::info(uctx.item.item).is_some_and(|i| i.class == "PlaceOnFluidBlockItem");
+    if result == UseResult::Pass && !floats {
         result = place_block_item(level, shared, m, uctx, pos);
     }
     if m.creative() {
@@ -482,6 +487,52 @@ fn blocks_building(kind: &magnetite_data::entities::EntityTypeInfo) -> bool {
         || n.ends_with("minecart")
 }
 
+// Where scaffolding goes when a player builds on.
+fn scaffold_spot(
+    level: &Lvl<'_, '_>,
+    ctx: PlaceContext,
+    uctx: &mut UseContext,
+) -> Option<PlaceContext> {
+    let scaffold = |pos| state::is(level.block(pos), "minecraft:scaffolding");
+    if !scaffold(ctx.pos) {
+        return (scaffold_distance(level, ctx.pos) < 7).then_some(ctx);
+    }
+    let dir = match (ctx.sneaking, ctx.face) {
+        (true, face) if uctx.inside => face.opposite(),
+        (true, face) => face,
+        (false, Dir::Up) => ctx.horizontal_facing(),
+        (false, _) => Dir::Up,
+    };
+    let (_, max_y) = magnetite_data::dims::y_range(level.dim());
+    let (mut at, mut steps) = (offset(ctx.pos, dir), 0);
+    while steps < 7 {
+        if !level.in_build_height(at[1]) {
+            if at[1] > max_y {
+                uctx.actions.push(UseAction::TooHigh(max_y));
+            }
+            return None;
+        }
+        if !scaffold(at) {
+            let here = level.block(at);
+            let step = dir.step();
+            let hit = [0, 1, 2].map(|i| f64::from(at[i]) + 0.5 + f64::from(step[i]) * 0.5);
+            return behaviour(here)
+                .can_be_replaced(here, &ctx)
+                .then(|| PlaceContext {
+                    pos: at,
+                    clicked: at,
+                    face: dir,
+                    hit,
+                    replacing_clicked: true,
+                    ..ctx
+                });
+        }
+        at = offset(at, dir);
+        steps += i32::from(dir.is_horizontal());
+    }
+    None
+}
+
 // Places the block of a block item next to or into the clicked block.
 fn place_block_item(
     level: &mut Lvl<'_, '_>,
@@ -522,13 +573,22 @@ fn place_block_item(
     } else {
         offset(clicked, uctx.face)
     };
-    let at = pctx.pos;
+    let mut at = pctx.pos;
     if !crate::dimension::in_build_height(level.dimension(), at[1]) {
         return UseResult::Fail;
     }
-    let existing = level.block(at);
+    let mut existing = level.block(at);
     if !behaviour(existing).can_be_replaced(existing, &pctx) {
         return UseResult::Fail;
+    }
+    let scaffold = info.class == "ScaffoldingBlockItem";
+    if scaffold {
+        let Some(spot) = scaffold_spot(level, pctx, uctx) else {
+            return UseResult::Fail;
+        };
+        pctx = spot;
+        at = pctx.pos;
+        existing = level.block(at);
     }
     // The wall variant checks survival itself.
     let (state, survives) = match (&info.wall_block, &info.attachment) {
@@ -541,8 +601,11 @@ fn place_block_item(
             (s, true)
         }
         _ => {
-            let s = behaviour(default).placement_state(&*level, &pctx, default);
-            let ok = s.is_some_and(|s| behaviour(s).can_survive(&*level, s, at));
+            let mut s = behaviour(default).placement_state(&*level, &pctx, default);
+            if block_data::is_a(default, "LecternBlock") && m.game_master(shared) {
+                s = s.map(|s| with_flag(s, "has_book", blockentity::holds(&uctx.item, "Book")));
+            }
+            let ok = scaffold || s.is_some_and(|s| behaviour(s).can_survive(&*level, s, at));
             (s, ok)
         }
     };
