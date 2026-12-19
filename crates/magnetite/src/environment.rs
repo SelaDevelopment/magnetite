@@ -148,6 +148,14 @@ pub(crate) struct LayerValues {
 }
 
 impl LayerValues {
+    /// The final value when it is a number.
+    pub(crate) fn number(&self) -> Option<f32> {
+        match self.value {
+            Val::Float(v) => Some(v),
+            _ => None,
+        }
+    }
+
     /// Debug text of every layer.
     pub(crate) fn describe(&self) -> AttributeLayers {
         AttributeLayers {

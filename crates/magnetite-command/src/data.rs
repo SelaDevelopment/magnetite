@@ -79,7 +79,7 @@ impl DataTarget {
     }
 
     /// Message after the data changed.
-    pub fn modified(&self) -> Component {
+    pub fn modified(&self, server: &dyn Server) -> Component {
         match self {
             DataTarget::Block(p) => tr(
                 "commands.data.block.modified",
@@ -89,7 +89,9 @@ impl DataTarget {
                     text(p[2].to_string()),
                 ],
             ),
-            DataTarget::Entity(t) => tr("commands.data.entity.modified", vec![text(&t.name)]),
+            DataTarget::Entity(t) => {
+                tr("commands.data.entity.modified", vec![server.shown_name(t)])
+            }
             DataTarget::Storage(id) => tr("commands.data.storage.modified", vec![text(id.clone())]),
         }
     }
@@ -102,28 +104,34 @@ impl DataTarget {
         }
     }
 
-    fn args(&self) -> Vec<Component> {
+    fn args(&self, server: &dyn Server) -> Vec<Component> {
         match self {
             DataTarget::Block(p) => vec![
                 text(p[0].to_string()),
                 text(p[1].to_string()),
                 text(p[2].to_string()),
             ],
-            DataTarget::Entity(t) => vec![text(&t.name)],
+            DataTarget::Entity(t) => vec![server.shown_name(t)],
             DataTarget::Storage(id) => vec![text(id.clone())],
         }
     }
 
     /// Message that prints a tag.
-    pub fn print(&self, tag: &Tag) -> Component {
-        let mut a = self.args();
+    pub fn print(&self, server: &dyn Server, tag: &Tag) -> Component {
+        let mut a = self.args(server);
         a.push(snbt::pretty(tag));
         tr(&format!("commands.data.{}.query", self.prefix()), a)
     }
 
     /// Message that prints a tag found by a path with a scale.
-    pub fn print_scaled(&self, path: &NbtPath, scale: f64, result: i32) -> Component {
-        let mut a = self.args();
+    pub fn print_scaled(
+        &self,
+        server: &dyn Server,
+        path: &NbtPath,
+        scale: f64,
+        result: i32,
+    ) -> Component {
+        let mut a = self.args(server);
         a.push(text(path.text()));
         a.push(text(snbt::java_float(scale, false)));
         a.push(text(result.to_string()));

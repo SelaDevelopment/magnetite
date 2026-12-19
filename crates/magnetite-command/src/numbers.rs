@@ -1,11 +1,47 @@
 #![doc = "Number providers of the compute command, every context int and float provider type."]
 
-use crate::selector::Source;
-use crate::server::Server;
+use crate::selector::{Source, Target};
+use crate::server::{Scene, Server};
+use crate::util::holder_name;
+use magnetite_nbt::Tag;
 use serde_json::Value;
 
-/// An evaluation failed.
-pub type NumResult<T> = Result<T, String>;
+/// Why a provider gave no number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NumError {
+    /// The provider itself is wrong.
+    Broken(String),
+    /// The numbers have no result.
+    Math(String),
+}
+
+impl From<String> for NumError {
+    fn from(why: String) -> Self {
+        Self::Broken(why)
+    }
+}
+
+impl From<&str> for NumError {
+    fn from(why: &str) -> Self {
+        Self::Broken(why.to_owned())
+    }
+}
+
+impl NumError {
+    /// The reason as text.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Broken(why) | Self::Math(why) => why,
+        }
+    }
+}
+
+/// A number or why there is none.
+pub type NumResult<T> = Result<T, NumError>;
+
+fn math(why: impl Into<String>) -> NumError {
+    NumError::Math(why.into())
+}
 
 /// Small random source for providers.
 pub struct Rng(u64);
@@ -57,6 +93,10 @@ pub struct Cx<'a> {
     pub rng: Rng,
     /// Enchantment level of the context.
     pub enchant_level: Option<i32>,
+    /// Entity the context names.
+    pub target: Option<Target>,
+    /// Block the context names.
+    pub block: Option<[i32; 3]>,
     depth: u32,
 }
 
@@ -68,6 +108,8 @@ impl<'a> Cx<'a> {
             source,
             rng: Rng::from_clock(),
             enchant_level: None,
+            target: None,
+            block: None,
             depth: 0,
         }
     }
@@ -75,17 +117,21 @@ impl<'a> Cx<'a> {
 
 const MAX_DEPTH: u32 = 64;
 
-fn overflow() -> String {
-    "integer overflow".into()
+fn overflow() -> NumError {
+    math("integer overflow")
+}
+
+fn by_zero() -> NumError {
+    math("/ by zero")
 }
 
 fn long_to_int(v: i64) -> NumResult<i32> {
-    i32::try_from(v).map_err(|_| format!("Value {v} can't be safely converted to int"))
+    i32::try_from(v).map_err(|_| math(format!("Value {v} can't be safely converted to int")))
 }
 
 fn float_to_int(v: f32) -> NumResult<i32> {
     if !v.is_finite() {
-        return Err(format!("Value {v} can't be safely converted to int"));
+        return Err(math(format!("Value {v} can't be safely converted to int")));
     }
     long_to_int(v as i64)
 }
@@ -115,13 +161,13 @@ fn kind(v: &Value) -> Option<&str> {
 }
 
 fn field<'a>(v: &'a Value, k: &str) -> NumResult<&'a Value> {
-    v.get(k).ok_or_else(|| format!("missing {k}"))
+    v.get(k).ok_or_else(|| format!("missing {k}").into())
 }
 
 fn list<'a>(v: &'a Value, k: &str) -> NumResult<&'a Vec<Value>> {
     match v.get(k) {
         Some(Value::Array(a)) if !a.is_empty() => Ok(a),
-        _ => Err(format!("{k} needs at least one entry")),
+        _ => Err(format!("{k} needs at least one entry").into()),
     }
 }
 
@@ -141,15 +187,20 @@ fn resolve(cx: &Cx, v: &Value, dir: &str) -> NumResult<Value> {
                 return Ok(j.clone());
             }
             magnetite_data::files::data_json(&format!("{dir}/{}.json", short(&id)))
-                .ok_or_else(|| format!("unknown provider {id}"))
+                .ok_or_else(|| format!("unknown provider {id}").into())
         }
         other => Ok(other.clone()),
     }
 }
 
 fn cond(cx: &Cx, v: &Value) -> bool {
-    let at = cx.source;
-    cx.server.test_condition(v, at.player, at.pos)
+    let scene = Scene {
+        this: cx.source.player,
+        pos: cx.source.pos,
+        target: cx.target.as_ref().map(|t| t.id),
+        block: cx.block,
+    };
+    cx.server.test_condition(v, &scene)
 }
 
 // The entry of a weighted list picked by weight.
@@ -174,15 +225,11 @@ fn weighted<'a>(cx: &mut Cx, v: &'a Value) -> NumResult<&'a Value> {
 }
 
 // A scoreboard holder name from a name provider.
-fn holder(cx: &Cx, v: &Value) -> NumResult<String> {
+fn holder(cx: &Cx, v: &Value) -> NumResult<Option<String>> {
     match v {
         Value::String(t) => context_name(cx, t),
         Value::Object(o) => match o.get("type").and_then(Value::as_str).map(short) {
-            Some("fixed") => Ok(o
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned()),
+            Some("fixed") => Ok(o.get("name").and_then(Value::as_str).map(str::to_owned)),
             _ => context_name(
                 cx,
                 o.get("target").and_then(Value::as_str).unwrap_or("this"),
@@ -192,40 +239,56 @@ fn holder(cx: &Cx, v: &Value) -> NumResult<String> {
     }
 }
 
-fn context_name(cx: &Cx, target: &str) -> NumResult<String> {
-    match target {
-        "this" | "attacking_player" | "target_entity" | "interacting_entity" => {
-            Ok(cx.source.name.clone())
+fn context_name(cx: &Cx, target: &str) -> NumResult<Option<String>> {
+    match (target, &cx.target) {
+        ("this", _) => {
+            let own = cx.source.player.and_then(|id| cx.server.entity(id));
+            Ok(own.as_ref().map(holder_name))
         }
-        other => Err(format!("no {other} in this context")),
+        ("target_entity", Some(t)) => Ok(Some(holder_name(t))),
+        (other, _) => Err(format!("no {other} in this context").into()),
     }
 }
 
-fn stored(cx: &Cx, v: &Value) -> Option<f64> {
+fn stored(cx: &Cx, v: &Value) -> Option<Tag> {
     let id = v.get("storage").and_then(Value::as_str)?;
     let path = crate::nbtpath::NbtPath::parse(v.get("path").and_then(Value::as_str)?).ok()?;
-    let root = magnetite_nbt::Tag::Compound(cx.server.cmd().storage_get(id));
-    match path.get(&root).ok()?.as_slice() {
-        [magnetite_nbt::Tag::Byte(n)] => Some(f64::from(*n)),
-        [magnetite_nbt::Tag::Short(n)] => Some(f64::from(*n)),
-        [magnetite_nbt::Tag::Int(n)] => Some(f64::from(*n)),
-        [magnetite_nbt::Tag::Long(n)] => Some(*n as f64),
-        [magnetite_nbt::Tag::Float(n)] => Some(f64::from(*n)),
-        [magnetite_nbt::Tag::Double(n)] => Some(*n),
-        _ => None,
-    }
+    let root = Tag::Compound(cx.server.cmd().storage_get(id));
+    let mut found = path.get(&root).ok()?;
+    found.pop().filter(|_| found.is_empty())
 }
 
-// Numbers an environment attribute of the dimension type holds.
-fn attribute(cx: &Cx, v: &Value) -> NumResult<f64> {
+// A stored number as a whole one.
+fn whole(tag: &Tag) -> Option<i32> {
+    Some(match tag {
+        Tag::Byte(n) => i32::from(*n),
+        Tag::Short(n) => i32::from(*n),
+        Tag::Int(n) => *n,
+        Tag::Long(n) => *n as i32,
+        Tag::Float(n) => *n as i32,
+        Tag::Double(n) => *n as i32,
+        _ => return None,
+    })
+}
+
+// A stored number with its fraction.
+fn real(tag: &Tag) -> Option<f32> {
+    Some(match tag {
+        Tag::Byte(n) => f32::from(*n),
+        Tag::Short(n) => f32::from(*n),
+        Tag::Int(n) => *n as f32,
+        Tag::Long(n) => *n as f32,
+        Tag::Float(n) => *n,
+        Tag::Double(n) => *n as f32,
+        _ => return None,
+    })
+}
+
+// The number an environment attribute has where the command runs.
+fn attribute(cx: &Cx, v: &Value) -> NumResult<f32> {
     let name = crate::state::normalize(field(v, "attribute")?.as_str().unwrap_or(""));
-    let dim = cx.server.current_dimension();
-    let t = &magnetite_data::dims::type_of(magnetite_data::dims::id_of(&dim).unwrap_or(0)).json;
-    match t.get("attributes").and_then(|a| a.get(&name)) {
-        Some(Value::Number(n)) => Ok(n.as_f64().unwrap_or(0.0)),
-        Some(Value::Bool(b)) => Ok(f64::from(u8::from(*b))),
-        _ => Err(format!("attribute {name} has no number")),
-    }
+    let found = cx.server.attribute_number(&name, cx.source.pos);
+    found.ok_or_else(|| format!("{name} cannot be converted to a float").into())
 }
 
 // A level based value of an enchantment.
@@ -283,7 +346,7 @@ fn int_inner(cx: &mut Cx, v: &Value) -> NumResult<i32> {
         "constant" => long_to_int(field(v, "value")?.as_i64().ok_or("value is not an int")?),
         "abs" => one(cx, "input")?
             .checked_abs()
-            .ok_or_else(|| "Overflow to represent absolute value of Integer.MIN_VALUE".into()),
+            .ok_or_else(|| math("Overflow to represent absolute value of Integer.MIN_VALUE")),
         "add" => long_to_int(sum_of(cx, v)?.iter().map(|x| i64::from(*x)).sum()),
         "avg" => {
             let a = sum_of(cx, v)?;
@@ -312,18 +375,13 @@ fn int_inner(cx: &mut Cx, v: &Value) -> NumResult<i32> {
         }
         "div" => {
             let (a, b) = (one(cx, "left")?, one(cx, "right")?);
-            a.checked_div(b).ok_or_else(|| {
-                if b == 0 {
-                    "/ by zero".into()
-                } else {
-                    overflow()
-                }
-            })
+            a.checked_div(b)
+                .ok_or_else(|| if b == 0 { by_zero() } else { overflow() })
         }
         "floor_div" => {
             let (a, b) = (i64::from(one(cx, "left")?), i64::from(one(cx, "right")?));
             if b == 0 {
-                return Err("/ by zero".into());
+                return Err(by_zero());
             }
             let q = a / b;
             long_to_int(if a % b != 0 && ((a < 0) != (b < 0)) {
@@ -336,7 +394,7 @@ fn int_inner(cx: &mut Cx, v: &Value) -> NumResult<i32> {
         "floor_mod" => {
             let (a, b) = (i64::from(one(cx, "left")?), i64::from(one(cx, "right")?));
             if b == 0 {
-                return Err("/ by zero".into());
+                return Err(by_zero());
             }
             let m = a % b;
             long_to_int(if m != 0 && ((m < 0) != (b < 0)) {
@@ -350,13 +408,8 @@ fn int_inner(cx: &mut Cx, v: &Value) -> NumResult<i32> {
         "min" => Ok(sum_of(cx, v)?.into_iter().min().unwrap_or(i32::MAX)),
         "mod" => {
             let (a, b) = (one(cx, "left")?, one(cx, "right")?);
-            a.checked_rem(b).ok_or_else(|| {
-                if b == 0 {
-                    "/ by zero".into()
-                } else {
-                    overflow()
-                }
-            })
+            a.checked_rem(b)
+                .ok_or_else(|| if b == 0 { by_zero() } else { overflow() })
         }
         "mul" => long_to_int(
             sum_of(cx, v)?
@@ -367,23 +420,24 @@ fn int_inner(cx: &mut Cx, v: &Value) -> NumResult<i32> {
         "pow" => {
             let (b, e) = (one(cx, "base")?, one(cx, "exponent")?);
             if b == 0 && e == 0 {
-                return Err("Result of 0 to the power of 0 is undefined".into());
+                return Err(math("Result of 0 to the power of 0 is undefined"));
             }
             if e < 0 {
-                return Err("Negative exponent".into());
+                return Err(math("Negative exponent"));
             }
             b.checked_pow(e as u32).ok_or_else(overflow)
         }
         "score" => {
             let name = holder(cx, field(v, "target")?)?;
             let objective = field(v, "score")?.as_str().unwrap_or("");
-            match cx.server.cmd().scoreboard.get(&name, objective) {
+            let board = &cx.server.cmd().scoreboard;
+            match name.and_then(|n| board.get(&n, objective)) {
                 Some(s) => Ok(s.value),
                 None => v.get("fallback").map_or(Ok(0), |f| int(cx, f)),
             }
         }
-        "storage" => match stored(cx, v) {
-            Some(n) => Ok(n as i32),
+        "storage" => match stored(cx, v).as_ref().and_then(whole) {
+            Some(n) => Ok(n),
             None => v.get("fallback").map_or(Ok(0), |f| int(cx, f)),
         },
         "sub" => one(cx, "left")?
@@ -401,8 +455,7 @@ fn int_inner(cx: &mut Cx, v: &Value) -> NumResult<i32> {
             let pick = weighted(cx, v)?.clone();
             int(cx, &pick)
         }
-        "environment_attribute" => float_to_int(attribute(cx, v)? as f32),
-        other => Err(format!("unknown int provider {other}")),
+        other => Err(format!("unknown int provider {other}").into()),
     }
 }
 
@@ -458,7 +511,7 @@ fn float_inner(cx: &mut Cx, v: &Value) -> NumResult<f32> {
             field(v, "amount")?,
             cx.enchant_level.unwrap_or(0),
         )),
-        "environment_attribute" => Ok(attribute(cx, v)? as f32),
+        "environment_attribute" => attribute(cx, v),
         "floor" => Ok(one(cx, "input")?.floor()),
         "from_int" => Ok(int(cx, field(v, "input")?)? as f32),
         "length" => Ok(all(cx, v)?.iter().map(|x| x * x).sum::<f32>().sqrt()),
@@ -480,8 +533,8 @@ fn float_inner(cx: &mut Cx, v: &Value) -> NumResult<f32> {
         }
         "round" => Ok(java_round(one(cx, "input")?)),
         "sqrt" => Ok(f64::from(one(cx, "input")?).sqrt() as f32),
-        "storage" => match stored(cx, v) {
-            Some(n) => Ok(n as f32),
+        "storage" => match stored(cx, v).as_ref().and_then(real) {
+            Some(n) => Ok(n),
             None => v.get("fallback").map_or(Ok(0.0), |f| float(cx, f)),
         },
         "sub" => Ok(one(cx, "left")? - one(cx, "right")?),
@@ -501,6 +554,6 @@ fn float_inner(cx: &mut Cx, v: &Value) -> NumResult<f32> {
             let pick = weighted(cx, v)?.clone();
             float(cx, &pick)
         }
-        other => Err(format!("unknown float provider {other}")),
+        other => Err(format!("unknown float provider {other}").into()),
     }
 }
