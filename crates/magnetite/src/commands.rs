@@ -12,6 +12,7 @@ use magnetite_command::{
 };
 use magnetite_data::entities as entity_types;
 use magnetite_entity::Vec3;
+use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_nbt::Tag;
 use magnetite_net::Link;
@@ -966,7 +967,7 @@ impl Server for Host<'_> {
     fn summon(&mut self, kind: &str, pos: [f64; 3]) -> Result<Target, CommandError> {
         let id = self
             .game
-            .summon(kind, pos)
+            .spawn_kind(kind, pos, SpawnReason::Command)
             .ok_or_else(|| tr("commands.summon.failed", vec![]))?;
         self.target(id)
             .ok_or_else(|| tr("commands.summon.failed", vec![]).into())

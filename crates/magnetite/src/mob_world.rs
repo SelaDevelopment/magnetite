@@ -266,6 +266,15 @@ pub(crate) fn finalize_mob(game: &Game, mob: &mut NewMob, reason: Reason) -> Vec
     cx.out
 }
 
+/// Adds a new mob with rolled looks and gear and what comes along.
+pub(crate) fn add_finished(game: &mut Game, mut mob: NewMob) -> Option<i32> {
+    let along = finalize_mob(game, &mut mob, Reason::Command);
+    let id = game.add_entity(magnetite_entity::spawned(mob));
+    game.entities.get(id)?;
+    game.apply_effects(along);
+    Some(id)
+}
+
 /// Runs the cat spawner and the village siege once per tick.
 pub(crate) fn tick(game: &mut Game) {
     if !crate::spawners::special(game) {
@@ -783,7 +792,7 @@ pub(crate) fn spawn_visual_bolt(game: &mut Game, at: Vec3) {
 /// A trap skeleton horse at the corner of the struck block.
 pub(crate) fn spawn_trap_horse(game: &mut Game, bolt: [f64; 3]) {
     let at = [bolt[0].floor(), bolt[1].floor(), bolt[2].floor()];
-    let Some(id) = game.spawn_kind("minecraft:skeleton_horse", at, SpawnReason::Lightning) else {
+    let Some(id) = game.spawn_plain("minecraft:skeleton_horse", at, SpawnReason::Lightning) else {
         return;
     };
     if let Some(e) = game.entities.get_mut(id) {

@@ -3,9 +3,11 @@
 use crate::environment::Moment;
 use crate::game::{Game, GameEntity};
 use crate::spawning::mob_spawner;
+use magnetite_block::items::egg::UNFINISHED;
 use magnetite_block::{BeesOut, Dir, Level, Pos, TrialMob};
 use magnetite_data::blocks::default_state;
 use magnetite_entity::Gone;
+use magnetite_entity::Trust;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{Aabb, Edges, RECORDS, Rng, Vec3, Way, mth, new_item, sound_packet};
@@ -838,6 +840,28 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.fresh.push(e);
         self.out.along.extend(along);
         Some(id)
+    }
+
+    fn spawn_mob(&mut self, kind: &str, at: [f64; 3], reason: SpawnReason, egg: &ItemStack) {
+        let Some(spawn) = self.spawn else {
+            let data = magnetite_block::items::egg::egg_data(kind, reason, egg);
+            return self.spawn_entity(kind, at, data);
+        };
+        let known = mob_spawner::facts(&self.info, spawn);
+        let hatch = mob_spawner::Hatch {
+            kind,
+            at,
+            reason,
+            egg,
+            trust: Trust::NOBODY,
+        };
+        let Some((e, along)) = mob_spawner::hatch(self, known, hatch) else {
+            return;
+        };
+        if let Some(e) = crate::spawn_hooks::ask(e, self.info.dim) {
+            self.out.fresh.push(e);
+            self.out.along.extend(along);
+        }
     }
 
     fn spawn_creaking(&mut self, at: [f64; 3], heart: Pos) -> Option<(i32, u128)> {
@@ -1871,6 +1895,7 @@ impl Game {
     fn spawn_from_blocks(&mut self, kind: &str, pos: [f64; 3], data: Compound, reserved: i32) {
         let mut pos = pos;
         let mut data = data;
+        let unfinished = data.shift_remove(UNFINISHED).is_some();
         // A strike that may leave a skeleton trap does so unless a rod takes it.
         let trap = kind == "minecraft:lightning_bolt"
             && data
@@ -1918,9 +1943,23 @@ impl Game {
         let id = match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
             Some(mut e) => {
                 e.birth.asked = bolt;
-                self.add_entity(magnetite_entity::spawned(e))
+                let mut fx = Vec::new();
+                if unfinished || e.birth.reason == SpawnReason::Bucket {
+                    e.first_voice(&mut fx);
+                }
+                let id = if unfinished {
+                    crate::mob_world::add_finished(self, e)
+                } else {
+                    let id = self.add_entity(magnetite_entity::spawned(e));
+                    self.entities.get(id).map(|_| id)
+                };
+                let Some(id) = id else {
+                    return;
+                };
+                self.apply_effects(fx);
+                id
             }
-            None => match self.spawn_kind(kind, pos, SpawnReason::Default) {
+            None => match self.spawn_plain(kind, pos, SpawnReason::Default) {
                 Some(id) => id,
                 None => return,
             },

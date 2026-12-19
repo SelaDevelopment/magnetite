@@ -410,6 +410,17 @@ impl<P> Entity<P> {
         self.play_sound(sound, volume, pitch, fx);
     }
 
+    /// Makes the sound this mob makes from time to time.
+    pub fn first_voice(&mut self, fx: &mut Vec<Effect>) {
+        if self.mob().is_none() {
+            return;
+        }
+        let [ambient, ..] = self.voices();
+        if !ambient.is_empty() {
+            self.speak(ambient, fx);
+        }
+    }
+
     /// The ambient, hurt and death sounds that plugins see.
     pub fn voices(&self) -> [&'static str; 3] {
         let ambient = entity_facts::of(self.kind.id).ambient;

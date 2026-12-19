@@ -1,3 +1,4 @@
+use magnetite_entity::birth::SpawnReason;
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -516,6 +517,11 @@ pub trait Level {
     fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
         self.spawn_entity(mob.kind, mob.at, mob.data);
         Some(0)
+    }
+    /// Makes a mob with rolled looks. The item that made it may change it.
+    fn spawn_mob(&mut self, kind: &str, at: [f64; 3], reason: SpawnReason, egg: &ItemStack) {
+        let data = crate::items::egg::egg_data(kind, reason, egg);
+        self.spawn_entity(kind, at, data);
     }
     /// Makes the creaking of a heart and returns its id and uuid. None when something is in its way.
     fn spawn_creaking(&mut self, _at: [f64; 3], _heart: Pos) -> Option<(i32, u128)> {

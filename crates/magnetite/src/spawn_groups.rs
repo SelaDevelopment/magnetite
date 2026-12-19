@@ -572,7 +572,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             );
             horse_step(mob, group, cx.rng);
         }
-        "llama" => {
+        "llama" | "trader_llama" => {
             let max = if cx.rng.next_float() < 0.04 { 5 } else { 3 };
             let strength = 1 + cx.rng.next_int(max);
             set_int(mob, data::llama::DATA_STRENGTH_ID.index, strength);

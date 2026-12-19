@@ -4,6 +4,7 @@ use crate::level::{
     BeesOut, Dir, EntityRef, EntityUse, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
     TrialMob,
 };
+use magnetite_entity::birth::SpawnReason;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
@@ -243,6 +244,10 @@ impl Level for Capture<'_> {
 
     fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
         self.inner.spawn_trial_mob(mob)
+    }
+
+    fn spawn_mob(&mut self, kind: &str, at: [f64; 3], reason: SpawnReason, egg: &ItemStack) {
+        self.inner.spawn_mob(kind, at, reason, egg);
     }
 
     fn spawn_creaking(&mut self, at: [f64; 3], heart: Pos) -> Option<(i32, u128)> {

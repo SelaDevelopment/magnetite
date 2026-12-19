@@ -156,7 +156,7 @@ impl Game {
         nbt: &Compound,
     ) -> Option<i32> {
         if nbt.is_empty() {
-            return self.summon(kind, pos);
+            return self.spawn_kind(kind, pos, SpawnReason::Command);
         }
         let info = magnetite_data::entities::by_name(kind)?;
         if !info.summonable || pos.iter().any(|v| !v.is_finite()) {
