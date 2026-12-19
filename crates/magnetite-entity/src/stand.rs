@@ -631,7 +631,7 @@ impl<P> Entity<P> {
     fn stand_move(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.stand_moves() {
             let (moved, landed) = self.move_self(level, self.vel, STEP, true);
-            let landed = self.count_landing(landed, level.tick());
+            let landed = self.end_fall(level, landed, level.tick(), fx);
             self.landing_events(level, landed, fx);
             self.movement_events(level, moved.movement, fx);
         }

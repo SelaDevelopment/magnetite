@@ -62,6 +62,7 @@ impl Game {
                 diameter,
                 directed,
             } => self.stray(id, diameter, directed),
+            GameOp::RidersFall { id, fall } => self.riders_fall(id, fall),
             GameOp::DealtLess {
                 by,
                 resisted,

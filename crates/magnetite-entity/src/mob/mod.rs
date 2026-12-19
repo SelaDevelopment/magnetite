@@ -80,6 +80,7 @@ pub mod pickup;
 pub mod piglin;
 mod plugin_api;
 mod propel;
+pub(crate) use propel::lands_softly;
 mod pufferfish;
 mod rabbit;
 pub mod raider;
@@ -194,10 +195,10 @@ pub struct Mob {
     step_height: f32,
     jump_strength: f64,
     knockback_resistance: f64,
-    safe_fall: f64,
-    fall_multiplier: f64,
+    pub(crate) safe_fall: f64,
+    pub(crate) fall_multiplier: f64,
     pub(crate) follow_range: f64,
-    fall_immune: bool,
+    pub(crate) fall_immune: bool,
     goals: GoalSelector,
     pub(crate) move_ctl: MoveControl,
     pub(crate) look: LookControl,

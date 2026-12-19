@@ -10,25 +10,39 @@ use magnetite_block::ticking::in_tag;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Vec3, hangs_at, mth};
+use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Fall, Vec3, hangs_at, mth};
 
-/// Fall damage for a landing.
+// What a fall of a player does where it ends.
 fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
-    crate::combat::smash_landing(e, view, distance, fx);
+    if let Some(fall) = e.fall_on(view, distance, fx) {
+        let hurt = take_fall(e, view, fall, tick, fx);
+        e.leave_honey(view, fall, hurt, fx);
+    }
+}
+
+/// A fall hurts a player and its riders. True when it hurt the player.
+pub(crate) fn take_fall(
+    e: &mut GameEntity,
+    view: &impl BlockView,
+    mut fall: Fall,
+    tick: u64,
+    fx: &mut Vec<Effect>,
+) -> bool {
     // A player that may fly takes none unless a plugin asks for it.
     let may_fly = e.player().is_some_and(|p| {
         p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & flag::ALLOW_FLIGHT != 0
     });
     if may_fly && !crate::plugin_player::flying_fall_damage(e) {
-        return;
+        return false;
     }
     let y = e.pos.y;
+    let distance = fall.landing.distance;
     if distance >= 2.0 {
         let cm = (distance * 100.0).round() as i32;
         crate::stats::custom(e, "minecraft:fall_one_cm", cm);
     }
     // A wind charge launch only counts the fall below where it started.
-    let distance = match state(e) {
+    fall.landing.distance = match state(e) {
         Some(st) if st.impulse_at.is_some() => {
             let d = distance.min(st.impulse_at.map_or(0.0, |p| p.y) - y);
             if d <= 0.0 || st.impulse_grace == 0 {
@@ -39,28 +53,24 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
         }
         _ => distance,
     };
-    let p = e.on_pos(0.2);
-    let fall = magnetite_entity::landing(view.block(p[0], p[1], p[2]), distance);
-    let (safe, mult) = state(e).map_or((3.0, 1.0), |s| {
-        (
-            s.attrs.value("safe_fall_distance"),
-            s.attrs.value("fall_damage_multiplier"),
-        )
-    });
-    let dmg = fall.damage(safe, mult);
-    if dmg > 0 {
-        if let Some(st) = state(e) {
-            st.impulse_at = None;
-            st.impulse_grace = 0;
-        }
-        let sound = if dmg > 4 {
-            "minecraft:entity.generic.big_fall"
-        } else {
-            "minecraft:entity.generic.small_fall"
-        };
-        super::play(e, sound, 1.0, fx);
-        hurt_simple(e, &fall.source(p), dmg as f32, tick, fx);
+    e.pass_fall(fall, fx);
+    let mult = state(e).map_or(1.0, |s| s.attrs.value("fall_damage_multiplier"));
+    let dmg = fall.landing.damage(safe_fall(e), mult);
+    if dmg <= 0 {
+        return false;
     }
+    if let Some(st) = state(e) {
+        st.impulse_at = None;
+        st.impulse_grace = 0;
+    }
+    e.hurt_sounds(view, dmg, fx);
+    hurt_simple(e, &fall.landing.source(fall.at), dmg as f32, tick, fx);
+    true
+}
+
+// How far a player falls without harm.
+fn safe_fall(e: &mut GameEntity) -> f64 {
+    state(e).map_or(3.0, |s| s.attrs.value("safe_fall_distance"))
 }
 
 /// A player slides down the side of a honey block. True when it does.
@@ -177,7 +187,7 @@ pub(crate) fn movement(
         if passed.hold {
             e.fall_distance = 0.0;
         }
-        e.fall_distance -= d.y as f32 as f64;
+        e.fall_distance -= d.y;
         if passed.water {
             e.fall_distance = 0.0;
         }
@@ -187,6 +197,11 @@ pub(crate) fn movement(
     }
     if let Some(st) = state(e) {
         st.fell = d.y;
+    }
+    if on_ground && e.fall_distance > 0.0 {
+        let (fall, safe) = (e.fall_distance, safe_fall(e));
+        crate::combat::smash_landing(e, view, fall, fx);
+        e.kick_up_dust(view, fall, safe, fx);
     }
     let landed = on_ground.then(|| e.count_landing(e.fall_distance, tick));
     if (e.in_water || climbing)

@@ -452,7 +452,7 @@ impl<P> Entity<P> {
 }
 
 /// True for mobs that never fall hard.
-pub(super) fn lands_softly(name: &str) -> bool {
+pub(crate) fn lands_softly(name: &str) -> bool {
     matches!(
         name,
         "allay" | "bat" | "bee" | "ghast" | "parrot" | "phantom"

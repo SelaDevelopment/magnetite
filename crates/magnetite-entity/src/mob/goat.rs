@@ -448,7 +448,7 @@ pub(super) const LEAP: [&str; 2] = [
 
 impl MobState {
     /// Damage of a fall that goats and frogs do not feel.
-    pub(super) fn sure_feet(&self) -> i32 {
+    pub(crate) fn sure_feet(&self) -> i32 {
         match self.name {
             "goat" => 10,
             "frog" => 5,

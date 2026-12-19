@@ -1,5 +1,6 @@
 use crate::Gone;
 use crate::ext::Ext;
+use crate::fall::Fall;
 use crate::hit::{HitMath, HitParts};
 use crate::item::ItemData;
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -839,6 +840,13 @@ pub enum GameOp {
         diameter: f32,
         /// Particles show the way.
         directed: bool,
+    },
+    /// The riders of an entity take its fall.
+    RidersFall {
+        /// The entity.
+        id: i32,
+        /// The fall.
+        fall: Fall,
     },
     /// Something took part of the damage a player dealt.
     DealtLess {
@@ -1971,7 +1979,7 @@ impl<P> Entity<P> {
         blocks::movement(view.block(b[0], b[1], b[2])).jump_factor
     }
 
-    fn check_supporting_block(
+    pub(crate) fn check_supporting_block(
         &mut self,
         view: &impl BlockView,
         on_ground: bool,
@@ -2096,7 +2104,7 @@ impl<P> Entity<P> {
         // Fall distance.
         let mut landed = 0.0;
         if !self.in_water && movement.y < 0.0 {
-            self.fall_distance -= movement.y as f32 as f64;
+            self.fall_distance -= movement.y;
         }
         if self.in_lava {
             self.fall_distance *= 0.5;
