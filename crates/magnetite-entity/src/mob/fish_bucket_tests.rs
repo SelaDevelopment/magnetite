@@ -177,3 +177,25 @@ fn a_bucketed_tadpole_keeps_its_growth() {
     let out = back("minecraft:tadpole", &b, 1);
     assert_eq!(out.tadpole_age(), Some(12_345), "it grows on from there");
 }
+
+#[test]
+fn salmon_keep_their_size_in_a_bucket() {
+    use magnetite_data::entity_data::salmon;
+    let size = |e: &Entity<()>| int(e, salmon::DATA_TYPE.index);
+    for wanted in 0..3 {
+        let mut fish = mob("salmon");
+        fish.meta
+            .set(salmon::DATA_TYPE.index, MetaValue::Int(wanted));
+        let bucket = fish_bucket(&fish).expect("a bucket");
+        assert_eq!(size(&back("minecraft:salmon", &bucket, 1)), wanted);
+    }
+    // A plain bucket holds a salmon of any size.
+    let plain = ItemStack::new(item("salmon_bucket"), 1);
+    let mut seen: Vec<i32> = (0..60)
+        .map(|n: u64| n.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+        .map(|seed| size(&back("minecraft:salmon", &plain, seed)))
+        .collect();
+    seen.sort_unstable();
+    seen.dedup();
+    assert_eq!(seen, [0, 1, 2]);
+}

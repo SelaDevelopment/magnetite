@@ -3,7 +3,9 @@
 use super::memories::remember;
 use crate::entity::Entity;
 use crate::item_info::patched;
-use magnetite_data::entity_data::{ageable_mob, axolotl, entity as base, tadpole, tropical_fish};
+use magnetite_data::entity_data::{
+    ageable_mob, axolotl, entity as base, salmon, tadpole, tropical_fish,
+};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue, TypedComponent};
 
@@ -158,6 +160,11 @@ pub fn fish_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
                 v(pattern_color),
             );
         }
+        "salmon" => {
+            let size = int(e, salmon::DATA_TYPE.index).clamp(0, 2);
+            let size = ComponentValue::VarInt(size);
+            component(&mut bucket, "minecraft:salmon/size", size);
+        }
         "axolotl" => {
             let variant = int(e, axolotl::DATA_VARIANT.index);
             let variant = if (0..5).contains(&variant) {
@@ -192,6 +199,18 @@ pub fn fish_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
         ComponentValue::Nbt(Tag::Compound(data)),
     );
     Some(bucket)
+}
+
+// Salmon sizes by number with how often they come up.
+const SALMON: [(&str, i32); 3] = [("small", 30), ("medium", 50), ("large", 15)];
+
+fn random_salmon(roll: &mut dyn FnMut(i32) -> i32) -> usize {
+    let mut left = roll(SALMON.iter().map(|s| s.1).sum());
+    let hit = SALMON.iter().position(|&(_, weight)| {
+        left -= weight;
+        left < 0
+    });
+    hit.unwrap_or(0)
 }
 
 // A random tropical fish.
@@ -236,6 +255,12 @@ pub fn fish_bucket_spawn_data(
                 v = (v & 0xff_ffff) | (c & 0xff) << 24;
             }
             out.insert("Variant".into(), Tag::Int(v));
+        }
+        "salmon" => {
+            let kept = var_int(bucket, "minecraft:salmon/size");
+            let kept = kept.and_then(|v| usize::try_from(v).ok());
+            let size = kept.unwrap_or_else(|| random_salmon(roll)).min(2);
+            out.insert("type".into(), Tag::from(SALMON[size].0));
         }
         "axolotl" => {
             if let Some(v) = var_int(bucket, "minecraft:axolotl/variant") {
