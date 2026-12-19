@@ -1,8 +1,7 @@
-use crate::reader::Reader;
+use crate::argument::Rules;
+use crate::reader::{ParseError, Reader};
 use crate::tree::Tree;
-use magnetite_protocol::types::command::{
-    ArgumentParser, CommandNodeKind, PlainParser, StringKind,
-};
+use magnetite_protocol::types::command::CommandNodeKind;
 
 /// One matched node and its text range.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,11 +25,29 @@ pub struct Walk {
     pub consumed: bool,
     /// Whether the last node can run.
     pub executable: bool,
+    /// Why no argument fit at the end.
+    pub errors: Vec<ParseError>,
 }
 
 impl Walk {
-    fn score(&self) -> (bool, bool, usize) {
-        (self.consumed && self.executable, self.consumed, self.end)
+    fn score(&self) -> (bool, bool) {
+        (self.consumed, self.errors.is_empty())
+    }
+
+    /// Why the line can't run.
+    pub fn error(&self) -> Option<ParseError> {
+        if self.consumed && self.executable {
+            return None;
+        }
+        if let ([only], false) = (&self.errors[..], self.consumed) {
+            return Some(only.clone());
+        }
+        let key = if self.steps.is_empty() || self.consumed {
+            "command.unknown.command"
+        } else {
+            "command.unknown.argument"
+        };
+        Some(ParseError::new(self.end, key, vec![]))
     }
 
     /// Text of a named argument.
@@ -68,24 +85,59 @@ impl Walk {
 
 /// Matches a command line without its slash against a tree.
 pub fn walk(tree: &Tree, input: &str) -> Walk {
-    let mut steps = Vec::new();
-    descend(tree, tree.root, input, 0, &mut steps)
+    walk_for(&Rules::PLAIN, tree, input)
+}
+
+/// Matches a command line for a source with its own rules.
+pub fn walk_for(rules: &Rules, tree: &Tree, input: &str) -> Walk {
+    descend(rules, tree, tree.root, input, 0, &mut Vec::new())
 }
 
 fn children_of(tree: &Tree, node: usize) -> usize {
     tree.nodes[node].redirect.map_or(node, |r| r as usize)
 }
 
-fn descend(tree: &Tree, node: usize, input: &str, pos: usize, steps: &mut Vec<Step>) -> Walk {
-    let here = Walk {
-        steps: steps.clone(),
-        end: pos,
-        consumed: pos >= input.len(),
-        executable: tree.nodes[node].executable,
+// A step that can't be read adds the reason to the errors.
+fn step(
+    rules: &Rules,
+    tree: &Tree,
+    node: usize,
+    input: &str,
+    pos: usize,
+    errors: &mut Vec<ParseError>,
+) -> Option<Step> {
+    let mut r = Reader::new(input, pos);
+    let read = match &tree.nodes[node].kind {
+        CommandNodeKind::Root => return None,
+        CommandNodeKind::Literal(l) => {
+            r.pos += l.len();
+            Ok(())
+        }
+        CommandNodeKind::Argument { parser, .. } => crate::argument::read(rules, parser, &mut r),
     };
-    if pos >= input.len() {
-        return here;
+    let read = read.and_then(|()| match r.peek() {
+        None | Some(' ') => Ok(()),
+        Some(_) => Err(r.error("command.expected.separator")),
+    });
+    if let Err(e) = read {
+        errors.push(e);
+        return None;
     }
+    Some(Step {
+        node,
+        start: pos,
+        end: r.pos,
+    })
+}
+
+fn descend(
+    rules: &Rules,
+    tree: &Tree,
+    node: usize,
+    input: &str,
+    pos: usize,
+    steps: &mut Vec<Step>,
+) -> Walk {
     let parent = children_of(tree, node);
     let word = input[pos..].split(' ').next().unwrap_or("");
     let relevant: Vec<usize> = match tree.literal(parent, word) {
@@ -95,31 +147,25 @@ fn descend(tree: &Tree, node: usize, input: &str, pos: usize, steps: &mut Vec<St
             .filter(|&c| matches!(tree.nodes[c].kind, CommandNodeKind::Argument { .. }))
             .collect(),
     };
+    let mut errors = Vec::new();
     let mut best: Option<Walk> = None;
     for c in relevant {
-        let Some(end) = match_node(tree, c, input, pos) else {
+        let Some(found) = step(rules, tree, c, input, pos, &mut errors) else {
             continue;
         };
-        steps.push(Step {
-            node: c,
-            start: pos,
-            end,
-        });
-        let candidate = if end >= input.len() {
-            Walk {
-                steps: steps.clone(),
-                end,
-                consumed: true,
-                executable: tree.nodes[c].executable,
-            }
-        } else if input.as_bytes()[end] == b' ' {
-            descend(tree, c, input, end + 1, steps)
+        let end = found.end;
+        steps.push(found);
+        // Brigadier only goes on when a char follows the space.
+        let redirect = tree.nodes[c].redirect.is_some();
+        let candidate = if end + usize::from(!redirect) < input.len() {
+            descend(rules, tree, c, input, end + 1, steps)
         } else {
             Walk {
                 steps: steps.clone(),
                 end,
-                consumed: false,
-                executable: false,
+                consumed: end >= input.len(),
+                executable: tree.nodes[c].executable,
+                errors: Vec::new(),
             }
         };
         steps.pop();
@@ -127,100 +173,11 @@ fn descend(tree: &Tree, node: usize, input: &str, pos: usize, steps: &mut Vec<St
             best = Some(candidate);
         }
     }
-    best.unwrap_or(here)
-}
-
-/// End offset of a node match starting at pos.
-pub fn match_node(tree: &Tree, node: usize, input: &str, pos: usize) -> Option<usize> {
-    let mut r = Reader::new(input, pos);
-    match &tree.nodes[node].kind {
-        CommandNodeKind::Root => None,
-        CommandNodeKind::Literal(l) => {
-            let rest = r.rest();
-            (rest.starts_with(l.as_str())
-                && matches!(rest.as_bytes().get(l.len()), None | Some(b' ')))
-            .then(|| pos + l.len())
-        }
-        CommandNodeKind::Argument { parser, .. } => parse_argument(parser, &mut r)
-            .then_some(r.pos)
-            .filter(|&e| e > pos),
-    }
-}
-
-// Consumes one argument and checks its basic shape.
-fn parse_argument(parser: &ArgumentParser, r: &mut Reader) -> bool {
-    match parser {
-        ArgumentParser::Integer { min, max } => {
-            let v = r.number().parse::<i32>();
-            v.is_ok_and(|v| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m))
-        }
-        ArgumentParser::Long { min, max } => {
-            let v = r.number().parse::<i64>();
-            v.is_ok_and(|v| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m))
-        }
-        ArgumentParser::Float { min, max } => {
-            let v = r.number().parse::<f32>();
-            v.is_ok_and(|v| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m))
-        }
-        ArgumentParser::Double { min, max } => {
-            let v = r.number().parse::<f64>();
-            v.is_ok_and(|v| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m))
-        }
-        ArgumentParser::String(StringKind::SingleWord) => !r.unquoted().is_empty(),
-        ArgumentParser::String(StringKind::QuotablePhrase) => r.string().is_some(),
-        ArgumentParser::String(StringKind::GreedyPhrase) => {
-            r.take_rest();
-            true
-        }
-        ArgumentParser::Entity { .. } => entity_token(r.token()),
-        ArgumentParser::ScoreHolder { .. } => !r.token().is_empty(),
-        ArgumentParser::Time { min, max } => crate::args::ticks(r.token())
-            .is_some_and(|t| min.is_none_or(|m| t >= m) && max.is_none_or(|m| t <= m)),
-        ArgumentParser::Coords { kind, .. } => coords(r, kind.dims()),
-        ArgumentParser::Plain(p) => match p {
-            PlainParser::Bool => matches!(r.unquoted(), "true" | "false"),
-            // A name runs to the next space.
-            PlainParser::GameProfile if r.peek() != Some('@') => {
-                let mut any = false;
-                while r.peek().is_some_and(|c| c != ' ') {
-                    r.skip();
-                    any = true;
-                }
-                any
-            }
-            PlainParser::GameProfile => entity_token(r.token()),
-            PlainParser::BlockPos => coords(r, 3),
-            PlainParser::ColumnPos | PlainParser::Rotation => coords(r, 2),
-            PlainParser::Gamemode => crate::args::GameMode::parse(r.unquoted()).is_some(),
-            PlainParser::Message => {
-                r.take_rest();
-                true
-            }
-            _ => !r.token().is_empty(),
-        },
-        _ => !r.token().is_empty(),
-    }
-}
-
-fn entity_token(t: &str) -> bool {
-    !t.is_empty()
-        && (t.starts_with('@')
-            || t.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-}
-
-fn coords(r: &mut Reader, n: usize) -> bool {
-    for i in 0..n {
-        if i > 0 {
-            if r.peek() != Some(' ') {
-                return false;
-            }
-            r.skip();
-        }
-        let t = r.token();
-        if crate::args::Coord::parse(t).is_none() {
-            return false;
-        }
-    }
-    true
+    best.unwrap_or_else(|| Walk {
+        steps: steps.clone(),
+        end: pos,
+        consumed: pos >= input.len(),
+        executable: tree.nodes[node].executable,
+        errors,
+    })
 }
