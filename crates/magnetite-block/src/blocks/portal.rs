@@ -161,19 +161,29 @@ pub fn find_any(level: &dyn Level, pos: Pos, axis: &'static str) -> Shape {
     }
 }
 
-/// Creates a portal when fire was placed in a valid empty frame.
-pub fn light_portal(level: &mut dyn Level, pos: Pos) -> bool {
+// The empty portal frame around a position.
+fn waiting(level: &dyn Level, pos: Pos) -> Option<Shape> {
     let dim = level.dimension();
     if dim != "minecraft:overworld" && dim != "minecraft:the_nether" {
-        return false;
+        return None;
     }
-    for axis in ["x", "z"] {
-        let s = find_any(level, pos, axis);
-        if s.valid() && s.count == 0 {
-            return s.create(level);
-        }
-    }
-    false
+    ["x", "z"]
+        .into_iter()
+        .map(|axis| find_any(level, pos, axis))
+        .find(|s| s.valid() && s.count == 0)
+}
+
+/// True when a position next to a frame block lies in an empty portal frame.
+pub fn portal_waits(level: &dyn Level, pos: Pos) -> bool {
+    Dir::ALL
+        .into_iter()
+        .any(|d| frame(level.block(offset(pos, d))))
+        && waiting(level, pos).is_some()
+}
+
+/// Creates a portal when fire was placed in a valid empty frame.
+pub fn light_portal(level: &mut dyn Level, pos: Pos) -> bool {
+    waiting(level, pos).is_some_and(|s| s.create(level))
 }
 
 /// Nether portal blocks.

@@ -176,6 +176,12 @@ pub fn can_be_placed_at(level: &dyn Level, pos: Pos) -> bool {
     is_air(level.block(pos)) && survives(level, fire_state(level, pos), pos)
 }
 
+/// True when a fire may be lit at a position. An empty portal frame takes it anywhere inside.
+pub fn can_be_lit_at(level: &dyn Level, pos: Pos) -> bool {
+    can_be_placed_at(level, pos)
+        || is_air(level.block(pos)) && crate::blocks::portal_waits(level, pos)
+}
+
 fn ignite_odds_at(level: &dyn Level, pos: Pos) -> i32 {
     if !is_air(level.block(pos)) {
         return 0;
