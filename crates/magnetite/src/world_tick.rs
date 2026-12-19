@@ -231,7 +231,8 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     {
         let mut level = GameLevel::new(&mut *lease, shared.world, seed, &mut out)
             .with_entities(shared.entities)
-            .with_spawn(shared.spawn);
+            .with_spawn(shared.spawn)
+            .with_maps(shared.maps);
         level.set_due(block_due.iter().map(|t| (t.3, t.4)));
         for (_, _, _, pos, kind) in block_due {
             level.ran(pos, kind);

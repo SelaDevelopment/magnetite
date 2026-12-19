@@ -284,6 +284,7 @@ impl Game {
                 out: &g.tile_out,
                 world: g.world_info(),
                 spawn: &g.mob_spawn,
+                maps: &g.maps,
                 lists: &g.lists,
                 sim: &g.sim_set,
                 pois: &g.dims.cur.pois,

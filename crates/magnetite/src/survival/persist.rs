@@ -110,11 +110,8 @@ pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
 /// Reads survival fields from vanilla player data.
 pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
     crate::gameevents::load_player(player, tag);
-    if let Some(v) = float(tag, "fall_distance") {
-        player.fall_distance = v as f64;
-    }
-    if let Some(Tag::Double(v)) = tag.get("fall_distance") {
-        player.fall_distance = *v;
+    if let Some(v) = tag.get("fall_distance").and_then(Tag::as_f64) {
+        player.fall_distance = v;
     }
     let Some(st) = state(player) else {
         return;
@@ -122,11 +119,9 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
     if let Some(Tag::List(list)) = tag.get("attributes") {
         for a in list.iter().filter_map(Tag::as_compound) {
             let id = a.get("id").and_then(Tag::as_str).unwrap_or("");
-            match a.get("base") {
-                Some(Tag::Double(base)) => st.attrs.set_base(id, *base),
-                Some(Tag::Float(base)) => st.attrs.set_base(id, f64::from(*base)),
-                _ => false,
-            };
+            if let Some(base) = a.get("base").and_then(Tag::as_f64) {
+                st.attrs.set_base(id, base);
+            }
             if let Some(Tag::List(mods)) = a.get("modifiers") {
                 for m in mods.iter().filter_map(Tag::as_compound) {
                     if let Some(m) = magnetite_entity::Modifier::from_nbt(m) {

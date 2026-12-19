@@ -384,3 +384,28 @@ fn the_tool_of_the_loot_command_keeps_its_enchantments() {
         );
     }
 }
+
+#[test]
+fn trial_mobs_need_room_but_no_darkness() {
+    let (mut s, _, y) = world("trial-room");
+    let y = y.floor() as i32;
+    s.game.run_console_capture("time set noon");
+    let at = [3.5, f64::from(y), 0.5];
+    let spawn = |s: &mut TestServer| {
+        let mob = magnetite_block::TrialMob {
+            kind: "minecraft:zombie",
+            at,
+            data: Compound::new(),
+            plain: true,
+            gear: Vec::new(),
+        };
+        s.game.with_level(|l| {
+            let lit = l.trial_spot("minecraft:zombie", [3, y, 0]);
+            (lit, l.spawn_trial_mob(mob).is_some())
+        })
+    };
+    assert_eq!(spawn(&mut s), (true, true));
+    s.game
+        .run_console_capture(&format!("setblock 3 {} 0 water", y + 1));
+    assert!(!spawn(&mut s).1, "its head is in water");
+}

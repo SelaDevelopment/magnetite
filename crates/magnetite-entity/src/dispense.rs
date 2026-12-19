@@ -362,6 +362,13 @@ pub fn projectile_data(kind: &str, stack: &ItemStack, motion: [f64; 3]) -> Compo
             data.insert("pickup".into(), Tag::Byte(1));
             data.insert("item".into(), Tag::Compound(item_to_nbt(&one)));
         }
+        // A shot rocket flies straight.
+        "minecraft:firework_rocket" => {
+            let time = crate::flight_time(&one, &mut crate::entity_rng());
+            data.insert("LifeTime".into(), Tag::Int(time));
+            data.insert("ShotAtAngle".into(), Tag::from(true));
+            data.insert("FireworksItem".into(), Tag::Compound(item_to_nbt(&one)));
+        }
         _ => {
             data.insert("Item".into(), Tag::Compound(item_to_nbt(&one)));
         }
@@ -369,10 +376,6 @@ pub fn projectile_data(kind: &str, stack: &ItemStack, motion: [f64; 3]) -> Compo
     // A shot wind charge does not speed up.
     if kind == "minecraft:wind_charge" {
         data.insert("acceleration_power".into(), Tag::Double(0.0));
-    }
-    // A shot rocket flies straight.
-    if kind == "minecraft:firework_rocket" {
-        data.insert("ShotAtAngle".into(), Tag::from(true));
     }
     data
 }
@@ -525,5 +528,47 @@ mod tests {
             [0.0; 3],
         );
         assert!(wind.contains_key("acceleration_power") && wind.contains_key("Item"));
+    }
+
+    #[test]
+    fn every_item_that_shoots_loads_as_its_entity() {
+        let mut seen = 0;
+        for id in 0..ITEM.len() as i32 {
+            let item = ItemStack::new(id, 3);
+            let Some(kind) = projectile_entity(&item) else {
+                continue;
+            };
+            let data = projectile_data(kind, &item, [0.5, 0.25, 0.0]);
+            let at = crate::Vec3::new(0.5, 64.0, 0.5);
+            let e = crate::nbt::entity_from_nbt(kind, at, &data, 1).expect(kind);
+            assert_eq!(e.kind.name, kind);
+            assert_eq!(e.vel.to_array(), [0.5, 0.25, 0.0], "{kind}");
+            seen += 1;
+        }
+        assert!(seen > 8, "{seen} kinds");
+    }
+
+    #[test]
+    fn shot_rockets_keep_their_item_and_fly_for_its_time() {
+        let mut rocket = stack("minecraft:firework_rocket");
+        rocket.count = 5;
+        let kind = "minecraft:firework_rocket";
+        let data = projectile_data(kind, &rocket, [1.0, 0.0, 0.0]);
+        let e = crate::nbt::entity_from_nbt(kind, crate::Vec3::ZERO, &data, 1).expect(kind);
+        let Some(crate::Ext::Firework(f)) = e.ext() else {
+            panic!("a rocket");
+        };
+        assert_eq!((f.item.item, f.item.count), (rocket.item, 1));
+        assert!(f.shot_at_angle);
+        // A plain rocket counts as flight one.
+        assert!((20..=31).contains(&f.lifetime), "{}", f.lifetime);
+        let empty = crate::nbt::entity_from_nbt(kind, crate::Vec3::ZERO, &Compound::new(), 1);
+        let Some(crate::Ext::Firework(f)) = empty.as_ref().and_then(|e| e.ext()) else {
+            panic!("a rocket without data");
+        };
+        assert_eq!(
+            (f.item.item, f.lifetime, f.shot_at_angle),
+            (rocket.item, 0, false)
+        );
     }
 }

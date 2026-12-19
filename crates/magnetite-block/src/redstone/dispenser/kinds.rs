@@ -757,19 +757,12 @@ fn projectile(
     aim: [f64; 3],
 ) {
     let p = dispense_position(at.pos, at.dir, shot.scale, shot.offset);
-    let mut v = shoot(
+    let v = shoot(
         level,
         aim,
         f64::from(shot.power),
         f64::from(shot.uncertainty),
     );
-    // A fire charge flies off slowly along the spread direction.
-    if kind == "minecraft:small_fireball" {
-        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-        if len >= 1.0e-5 {
-            v = v.map(|c| c / len * 0.1);
-        }
-    }
     level.spawn_entity(kind, p, projectile_data(kind, item, v));
 }
 

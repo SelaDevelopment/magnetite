@@ -128,6 +128,8 @@ pub(crate) fn unpack_behind(level: &mut dyn Level, pos: Pos, facing: Dir) {
     let near = offset(pos, facing);
     if level.block_entity(near).is_some() {
         unpack_whole(level, near);
+    } else if crate::state::is(level.block(near), "minecraft:detector_rail") {
+        crate::redstone::rail::unpack_carts(level, near);
     } else if is_conductor(level.block(near)) {
         unpack_whole(level, offset(near, facing));
     }

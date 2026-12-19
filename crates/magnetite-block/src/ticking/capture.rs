@@ -1,7 +1,8 @@
 // A level that keeps block writes apart.
 
 use crate::level::{
-    BeesOut, Dir, EntityRef, EntityUse, Gear, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
+    BeesOut, Dir, EntityRef, EntityUse, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
+    TrialMob,
 };
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -120,6 +121,18 @@ impl Level for Capture<'_> {
         self.inner.sound(pos, sound, volume, pitch);
     }
 
+    fn record_sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        self.inner.record_sound(pos, sound, volume, pitch);
+    }
+
+    fn finish_map(&mut self, item: &mut ItemStack) {
+        self.inner.finish_map(item);
+    }
+
+    fn cart_success(&self, id: i32) -> i32 {
+        self.inner.cart_success(id)
+    }
+
     fn sound_by(&mut self, by: Option<i32>, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
         self.inner.sound_by(by, pos, sound, volume, pitch);
     }
@@ -224,17 +237,12 @@ impl Level for Capture<'_> {
         self.inner.find_uuids(uuids)
     }
 
-    fn spawn_entity_tracked(
-        &mut self,
-        kind: &str,
-        pos: [f64; 3],
-        data: magnetite_nbt::Compound,
-    ) -> Option<i32> {
-        self.inner.spawn_entity_tracked(kind, pos, data)
+    fn trial_spot(&mut self, kind: &str, block: Pos) -> bool {
+        self.inner.trial_spot(kind, block)
     }
 
-    fn equip_entity(&mut self, id: i32, gear: Gear) {
-        self.inner.equip_entity(id, gear);
+    fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
+        self.inner.spawn_trial_mob(mob)
     }
 
     fn drop_preserved_equipment(&mut self, id: i32) {

@@ -686,11 +686,13 @@ impl Game {
                     return;
                 }
                 let mut fx = Vec::new();
+                let save = self.lead_save(holder);
                 if let Some(e) = self.entities.get_mut(id) {
                     if holder < 0 {
                         e.unleash(false, &mut fx);
                     } else {
                         e.leash_to(holder, &mut fx);
+                        e.leash_save = save;
                     }
                 }
                 self.apply_effects(fx);

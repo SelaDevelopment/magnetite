@@ -303,6 +303,21 @@ pub struct PistonPush {
 /// Items for a mob by vanilla equipment slot index.
 pub type Gear = Vec<(usize, ItemStack, Option<f32>)>;
 
+/// A mob a trial spawner wants to make.
+#[derive(Debug, Clone)]
+pub struct TrialMob<'a> {
+    /// Entity type name with its namespace.
+    pub kind: &'a str,
+    /// Position of the feet.
+    pub at: [f64; 3],
+    /// Saved data of the mob.
+    pub data: magnetite_nbt::Compound,
+    /// The entry names only the type and the mob rolls its own looks.
+    pub plain: bool,
+    /// Gear the entry hands out.
+    pub gear: Gear,
+}
+
 /// The blocks a bone meal use set and the features it placed.
 #[derive(Debug, Clone, Default)]
 pub struct Fertilize {
@@ -366,6 +381,10 @@ pub trait Level {
     fn sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32);
     /// Sound for everyone but the player who caused it and already heard it.
     fn sound_by(&mut self, _by: Option<i32>, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        self.sound(pos, sound, volume, pitch);
+    }
+    /// Sound for the music slider that may be a custom one.
+    fn record_sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
         self.sound(pos, sound, volume, pitch);
     }
     /// Level event for everyone but the player who caused it and already saw it.
@@ -487,18 +506,15 @@ pub trait Level {
     fn find_uuids(&self, uuids: &[u128]) -> Vec<Option<TrackedEntity>> {
         vec![None; uuids.len()]
     }
-    /// Spawns an entity and returns its id.
-    fn spawn_entity_tracked(
-        &mut self,
-        kind: &str,
-        pos: [f64; 3],
-        data: magnetite_nbt::Compound,
-    ) -> Option<i32> {
-        self.spawn_entity(kind, pos, data);
+    /// True when the spawn rules of a type let a trial spawner use a block.
+    fn trial_spot(&mut self, _kind: &str, _block: Pos) -> bool {
+        true
+    }
+    /// Makes the mob of a trial spawner and returns its id. None when it can not join the world.
+    fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
+        self.spawn_entity(mob.kind, mob.at, mob.data);
         Some(0)
     }
-    /// Puts items on a mob this stage spawned.
-    fn equip_entity(&mut self, _id: i32, _gear: Gear) {}
     /// Drops the gear a mob keeps on death.
     fn drop_preserved_equipment(&mut self, _id: i32) {}
     /// Seed of the world.
@@ -509,6 +525,12 @@ pub trait Level {
     fn discard_entity(&mut self, _id: i32, _why: magnetite_entity::Gone) {}
     /// Makes the creaking of a broken heart twitch to death.
     fn creaking_twitch(&mut self, _id: i32, _cause: Option<i32>, _explosion: bool) {}
+    /// Finishes a map a crafter made.
+    fn finish_map(&mut self, _item: &mut ItemStack) {}
+    /// How often the last command of a command block minecart worked.
+    fn cart_success(&self, _id: i32) -> i32 {
+        0
+    }
     /// True when a container entity still has to roll its loot.
     fn unpack_container_entity(&mut self, _id: i32) -> bool {
         false

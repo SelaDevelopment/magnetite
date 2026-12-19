@@ -151,11 +151,7 @@ pub fn new_falling(id: i32, pos: Vec3, state: u32, rng: Rng) -> Entity<Infallibl
 }
 
 fn float_of(t: &Tag) -> Option<f32> {
-    match t {
-        Tag::Float(f) => Some(*f),
-        Tag::Double(d) => Some(*d as f32),
-        other => other.as_i64().map(|v| v as f32),
-    }
+    t.as_f64().map(|v| v as f32)
 }
 
 /// Falling block from saved data.

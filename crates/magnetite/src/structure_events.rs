@@ -155,10 +155,7 @@ fn spawn_of(nbt: Compound, fresh: bool) -> Option<EntitySpawn> {
     let Some(Tag::List(at)) = nbt.get("Pos") else {
         return None;
     };
-    let block = |i: usize| match at.get(i) {
-        Some(Tag::Double(v)) => Some(v.floor() as i32),
-        _ => None,
-    };
+    let block = |i: usize| Some(at.get(i)?.as_f64()?.floor() as i32);
     let pos = (block(0)?, block(1)?, block(2)?);
     Some(EntitySpawn {
         id,

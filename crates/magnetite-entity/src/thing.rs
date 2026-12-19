@@ -1589,8 +1589,8 @@ pub(crate) fn thing_from_nbt(
     }) = e.thing_mut()
     {
         *in_ground = get("inGround").is_some_and(|g| g != 0);
-        if let Some(magnetite_nbt::Tag::Double(d)) = tag.get("damage") {
-            *base_damage = *d;
+        if let Some(d) = tag.get("damage").and_then(|t| t.as_f64()) {
+            *base_damage = d;
         }
     }
     Some(e)

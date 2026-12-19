@@ -1314,10 +1314,8 @@ impl Raid {
         r.cooldown = int("cooldown_ticks");
         r.post_ticks = int("post_raid_ticks");
         r.num_groups = int("group_count");
-        r.total_health = match c.get("total_health") {
-            Some(Tag::Float(f)) => *f,
-            _ => 0.0,
-        };
+        let health = c.get("total_health").and_then(Tag::as_f64);
+        r.total_health = health.unwrap_or(0.0) as f32;
         r.status = match c.get("status") {
             Some(Tag::String(s)) if s == "victory" => Status::Victory,
             Some(Tag::String(s)) if s == "loss" => Status::Loss,

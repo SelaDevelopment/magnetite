@@ -123,7 +123,7 @@ mod loan;
 pub use block_predicate::partial_name;
 pub use falling::state_tag as falling_state_tag;
 pub use falling::{FallStep, FallingData, new_falling};
-pub use firework::{FireworkData, new_firework};
+pub use firework::{FireworkData, flight_time, new_firework};
 pub use gone::Gone;
 pub use hanging::{
     FrameData, PaintingData, STEPS, frame_box, hangs_on, new_frame, new_knot, new_painting,
@@ -170,7 +170,7 @@ pub use ride::VehicleOp;
 pub use seqlock::{EntityPub, PubState};
 pub use sight::{visibility_percent, worn_visibility};
 pub use size::{Size, baby_size, player_size, pose};
-pub use sound::{AMBIENT, NEUTRAL, PLAYERS, RECORDS, packet_of, sound_id, sound_packet};
+pub use sound::{AMBIENT, NEUTRAL, PLAYERS, RECORDS, any_sound, packet_of, sound_id, sound_packet};
 pub use stand::{StandUse, new_stand, slot_for_item};
 pub use strike::Strike;
 pub use thing::{

@@ -368,10 +368,7 @@ fn read_moving(level: &dyn Level, pos: Pos) -> Option<Moving3> {
         return None;
     }
     let d = &be.data;
-    let f = |k: &str| match d.get(k) {
-        Some(Tag::Float(v)) => Some(*v),
-        _ => None,
-    };
+    let f = |k: &str| d.get(k).and_then(Tag::as_f64).map(|v| v as f32);
     let b = |k: &str| d.get(k).and_then(Tag::as_i64).unwrap_or(0) != 0;
     let progress_o = f("progress").unwrap_or(0.0);
     Some(Moving3 {
