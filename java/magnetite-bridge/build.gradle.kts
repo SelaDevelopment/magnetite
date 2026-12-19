@@ -74,7 +74,7 @@ dependencies {
     runtimeOnly("org.slf4j:slf4j-jdk14:2.0.20")
     runtimeOnly("org.apache.logging.log4j:log4j-to-jul:2.26.1")
     // Paper ships the SQLite driver on its class path and plugins open it.
-    runtimeOnly("org.xerial:sqlite-jdbc:3.54.1.0")
+    runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
     // Paper ships the MySQL driver too.
     runtimeOnly("com.mysql:mysql-connector-j:26.10.0")
     // Paper ships json-simple on the server class path and older plugins use it.
