@@ -220,7 +220,7 @@ fn spawn(game: &mut Game) -> bool {
         return false;
     };
     trader.set_trader_plan(48000, Some(reference));
-    trader.set_trader_home(Some((reference, 16)));
+    trader.set_mob_home(Some((reference, 16)));
     trader.birth.reason = SpawnReason::Natural;
     let trader_id = game.add_entity(spawned(trader));
     if game.entities.get(trader_id).is_none() {
@@ -240,8 +240,10 @@ fn spawn(game: &mut Game) -> bool {
             llama.birth.reason = SpawnReason::Natural;
             let id = game.add_entity(spawned(llama));
             let mut fx = Vec::new();
+            let save = game.lead_save(trader_id);
             if let Some(l) = game.entities.get_mut(id) {
                 l.leash_to(trader_id, &mut fx);
+                l.leash_save = save;
             }
             game.apply_effects(fx);
         }

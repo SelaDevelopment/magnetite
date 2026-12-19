@@ -95,6 +95,7 @@ fn effects(s: &mut TestServer, of: i32) -> (Vec<UpdateMobEffect>, Vec<i32>) {
 fn riders_see_the_effects_of_their_mount() {
     let (mut s, id, y) = world("board-effects");
     let horse = near(&mut s, "minecraft:horse", y);
+    run(&mut s, "data merge entity @e[type=horse,limit=1] {Tame:1b}");
     run(&mut s, "effect give @e[type=horse] jump_boost 60 2");
     s.tick();
     assert!(effects(&mut s, horse).0.is_empty(), "nobody rides it");
@@ -136,4 +137,40 @@ fn bubble_columns_lift_mobs_to_a_limit_and_arrows_further() {
     assert_eq!(lift("minecraft:ender_pearl", 1.75), (1.8, 4));
     // A boat waits before it jumps.
     assert_eq!(lift("minecraft:oak_boat", 0.0).0, 0.0);
+}
+
+#[test]
+fn riders_that_do_not_drive_hear_where_their_vehicle_is() {
+    use magnetite_protocol::packets::play::{EntityPosRot, EntityVec3, MoveVehicle, MoveVehicleIn};
+    let (mut s, id, y) = world("board-passenger");
+    let cart = near(&mut s, "minecraft:minecart", y);
+    assert!(board(&mut s, id, cart, true));
+    let e = s.game.entities.get_mut(id).expect("a player");
+    e.player_mut().expect("a player").awaiting_teleport = None;
+    (0..21).for_each(|_| s.tick());
+    let at = s.game.ent(cart).expect("a cart").pos;
+    let go = |s: &mut TestServer, x: f64| {
+        s.drain();
+        crate::menu_asks::tests::run(s, id, &|| (), &|ctx| {
+            let pos = EntityVec3 {
+                x,
+                y: at.y,
+                z: at.z,
+            };
+            let to = EntityPosRot {
+                pos,
+                yaw: 0.0,
+                pitch: 0.0,
+            };
+            let packet = MoveVehicleIn {
+                to,
+                on_ground: true,
+            };
+            crate::menu_asks::tests::send(ctx, &packet);
+        });
+        crate::menu_asks::tests::got::<MoveVehicle>(s).len()
+    };
+    let heard = [go(&mut s, at.x), go(&mut s, at.x), go(&mut s, at.x + 3.0)];
+    assert_eq!(heard, [1, 0, 1]);
+    assert_eq!(s.game.ent(cart).expect("a cart").pos, at);
 }

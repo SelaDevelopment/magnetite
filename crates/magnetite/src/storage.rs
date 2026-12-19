@@ -736,10 +736,7 @@ impl WorldStore {
             {
                 w.spawn = [p[0], p[1], p[2]];
             }
-            let f = |k: &str| match s.get(k) {
-                Some(Tag::Float(v)) => *v,
-                _ => 0.0,
-            };
+            let f = |k: &str| s.get(k).and_then(Tag::as_f64).unwrap_or(0.0) as f32;
             w.spawn_rot = [f("yaw"), f("pitch")];
             let dim = s.get("dimension").and_then(Tag::as_str);
             if let Some(dim) = dim.filter(|d| *d != OVERWORLD) {
@@ -1158,10 +1155,10 @@ pub(crate) fn resolve_cloud_potion(
     let Some(stack) = item_from_nbt(&item) else {
         return;
     };
-    let scale = match tag.get("potion_duration_scale") {
-        Some(Tag::Float(f)) => *f,
-        _ => 1.0,
-    };
+    let scale = tag
+        .get("potion_duration_scale")
+        .and_then(Tag::as_f64)
+        .map_or(1.0, |v| v as f32);
     let mut specs = crate::vehicles::potions::effects_of(&stack);
     for s in &mut specs {
         let name = magnetite_data::registries::MOB_EFFECT
@@ -1220,7 +1217,7 @@ pub(crate) fn saved_turn(tag: &Compound) -> Option<[f32; 2]> {
         return None;
     };
     match r.as_slice() {
-        [Tag::Float(yaw), Tag::Float(pitch)] => Some([*yaw, *pitch]),
+        [yaw, pitch] => Some([yaw.as_f64()? as f32, pitch.as_f64()? as f32]),
         _ => None,
     }
 }
@@ -1262,8 +1259,8 @@ pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
         e.body_yaw = yaw;
     }
     e.on_ground = tag.get("OnGround").and_then(Tag::as_i64) == Some(1);
-    if let Some(Tag::Double(d)) = tag.get("fall_distance") {
-        e.fall_distance = *d;
+    if let Some(d) = tag.get("fall_distance").and_then(Tag::as_f64) {
+        e.fall_distance = d;
     }
     if let Some(p) = e.player_mut()
         && let Some(a) = tag.get("abilities").and_then(Tag::as_compound)
@@ -1274,8 +1271,8 @@ pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
             (crate::host::field::FLY_SPEED, "flySpeed"),
             (crate::host::field::WALK_SPEED, "walkSpeed"),
         ] {
-            if let Some(Tag::Float(v)) = a.get(k) {
-                st[i] = (*v as f64).to_bits() as i64;
+            if let Some(v) = a.get(k).and_then(Tag::as_f64) {
+                st[i] = v.to_bits() as i64;
             }
         }
         drop(st);
