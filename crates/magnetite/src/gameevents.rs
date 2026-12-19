@@ -9,7 +9,7 @@ use magnetite_command::GameMode;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_events::Who;
 use magnetite_entity::gameevent::{
-    Emission, GameEvent, Source, center, containing, in_listener_range,
+    Emission, EventTag, GameEvent, Source, avoided_by, center, containing, in_listener_range,
 };
 use magnetite_entity::{Award, Effect, IdBuild, OrbReason, Vec3, work_hooks};
 use magnetite_nbt::{Compound, Tag};
@@ -664,7 +664,21 @@ impl Game {
     }
 
     // A listening entity hears an event.
+    // The player who kept a warden from hearing a step.
+    fn hushed_for(&self, warden: i32, e: &Emission) -> Option<i32> {
+        let w = self.ent(warden)?;
+        let mob = w.mob().filter(|_| w.kind.name == "minecraft:warden")?;
+        let busy = mob.x.vibrations.as_ref();
+        if w.removed || busy.is_some_and(|v| v.current.is_some()) {
+            return None;
+        }
+        avoided_by(EventTag::WardenCanListen, e)
+    }
+
     fn entity_hears(&mut self, id: i32, e: &Emission, stamp: i64) {
+        if let Some(player) = self.hushed_for(id, e) {
+            self.adv_trigger(player, "minecraft:avoid_vibration", Vec::new());
+        }
         let view = MapView {
             chunks: &self.chunks,
             dim: self.dims.active,

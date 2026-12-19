@@ -91,6 +91,26 @@ fn better_equal(new: &ItemStack, old: &ItemStack) -> bool {
     named(new) && !named(old)
 }
 
+/// Counts an item a mob picked up for the player who threw it.
+pub fn count_thrown(
+    level: &impl Level,
+    mob: i32,
+    (stack, thrower): (&ItemStack, Option<uuid::Uuid>),
+    fx: &mut Vec<Effect>,
+) {
+    let Some(player) = thrower.and_then(|t| level.online(t)) else {
+        return;
+    };
+    fx.push(Effect::Trigger {
+        player,
+        trigger: "minecraft:thrown_item_picked_up_by_entity",
+        args: vec![
+            ("item", crate::TArg::Item(stack.clone())),
+            ("entity", crate::TArg::Ent(mob)),
+        ],
+    });
+}
+
 impl<P> Entity<P> {
     // The item tag of the weapons the mob likes most.
     fn favorite_weapons(&self) -> Option<&'static str> {

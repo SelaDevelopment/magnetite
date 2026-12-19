@@ -496,6 +496,14 @@ pub fn occluded(block: impl Fn([i32; 3]) -> u32, origin: [f64; 3], dest: [f64; 3
     true
 }
 
+/// The player whose careful step keeps a listener of these events from hearing it.
+pub fn avoided_by(tag: EventTag, e: &Emission) -> Option<i32> {
+    let s = e.source.as_ref()?;
+    let player = magnetite_data::entities::by_id(s.kind)?.name == "minecraft:player";
+    let hushed = s.careful && !s.spectator && e.event.is(EventTag::IgnoreSneaking);
+    (player && hushed && e.event.is(tag)).then_some(s.id)
+}
+
 /// Shared vibration listener checks.
 pub fn valid_vibration(tag: EventTag, e: &Emission) -> bool {
     if !e.event.is(tag) {

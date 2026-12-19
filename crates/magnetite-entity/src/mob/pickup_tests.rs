@@ -39,6 +39,7 @@ impl Floor {
             stack,
             waits: false,
             in_water: false,
+            thrower: None,
         };
         self.items.borrow_mut().push((id, item));
     }

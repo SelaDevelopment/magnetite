@@ -86,6 +86,9 @@ pub fn brush(
             let mut rng = magnetite_entity::Rng::new(seed as u64);
             crate::loot::roll_path_with(level, &path, s, pos, &params, &mut rng)
         };
+        let who = crate::Audience::Player(user);
+        let rolled = vec![("loot_tables", magnetite_entity::TArg::Str(table))];
+        level.trigger(who, "minecraft:player_generates_container_loot", rolled);
         data.shift_remove("LootTable");
         data.shift_remove("LootTableSeed");
         match got.first() {

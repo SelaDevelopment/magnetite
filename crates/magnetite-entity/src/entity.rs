@@ -556,6 +556,8 @@ pub struct SeenItem {
     pub waits: bool,
     /// It floats in water.
     pub in_water: bool,
+    /// Who threw it.
+    pub thrower: Option<Uuid>,
 }
 
 /// A player found by a proximity query.

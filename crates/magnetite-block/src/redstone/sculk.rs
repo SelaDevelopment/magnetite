@@ -7,8 +7,8 @@ use crate::sculk::{block_center, listener_ready, send_vibration_particle};
 use crate::state::{self, block_id};
 use crate::update::{set_block, update_neighbors_at};
 use magnetite_entity::gameevent::{
-    Emission, EventTag, GameEvent, Source, Vibrations, block_distance, containing, hears, occluded,
-    redstone_strength, valid_vibration,
+    Emission, EventTag, GameEvent, Source, Vibrations, avoided_by, block_distance, containing,
+    hears, occluded, redstone_strength, valid_vibration,
 };
 use magnetite_nbt::Tag;
 use magnetite_world::BlockEntity;
@@ -97,7 +97,14 @@ pub(crate) fn hear(level: &mut dyn Level, pos: Pos, e: &Emission, time: i64) -> 
         return false;
     };
     let mut data = Vibrations::read(&be.data);
-    if data.current.is_some() || !valid_vibration(EventTag::Vibrations, e) {
+    if data.current.is_some() {
+        return false;
+    }
+    if let Some(player) = avoided_by(EventTag::Vibrations, e) {
+        let who = crate::Audience::Player(player);
+        level.trigger(who, "minecraft:avoid_vibration", Vec::new());
+    }
+    if !valid_vibration(EventTag::Vibrations, e) {
         return false;
     }
     let dest = block_center(pos);
