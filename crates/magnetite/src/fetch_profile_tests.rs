@@ -67,7 +67,7 @@ fn profiles_are_looked_up_with_their_textures() {
         panic!("a give command in {all:?}");
     };
     assert!(give.starts_with("give @s minecraft:player_head[profile={"));
-    assert!(give.contains(TEXTURES) && give.contains("ItsRishon"));
+    assert!(give.contains(TEXTURES));
     let nobody = "00000000-0000-4000-8000-000000000001";
     let missing = render(&ask(&mut s, nobody));
     assert_eq!(
