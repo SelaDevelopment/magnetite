@@ -17,6 +17,7 @@ struct World {
     player: Option<NearPlayer>,
     lure: bool,
     near: Vec<NearEntity>,
+    carrier: Option<(Vec3, u32)>,
 }
 
 impl World {
@@ -30,6 +31,7 @@ impl World {
             player: None,
             lure: false,
             near: Vec::new(),
+            carrier: None,
         }
     }
 }
@@ -57,6 +59,9 @@ impl Level for World {
     }
     fn entities_near(&self, _area: &crate::math::Aabb, out: &mut Vec<NearEntity>) {
         out.extend(self.near.iter().copied());
+    }
+    fn carrier(&self, _id: i32) -> Option<(Vec3, u32)> {
+        self.carrier
     }
 }
 
@@ -160,6 +165,26 @@ fn rider_leaving_makes_it_hold_still_then_count_down() {
 #[test]
 fn player_on_top_keeps_it_still() {
     let mut w = World::new();
+    let high = ghast(Vec3::new(0.5, 40.0, 0.5));
+    let over = Vec3::new(0.5, high.bbox().max.y + 0.1, 0.5);
+    // A rider counts where its vehicle is unless that is a happy ghast.
+    for (kind, still) in [("minecraft:pig", true), ("minecraft:happy_ghast", false)] {
+        let kind = magnetite_data::entities::by_name(kind).expect("a type").id;
+        w.carrier = Some((over, kind));
+        w.near = vec![NearEntity {
+            id: 50,
+            kind: crate::player_type().id,
+            size: crate::Size::of_id(crate::player_type().id),
+            pos: over + Vec3::new(0.0, 5.0, 0.0),
+            alive: true,
+            attackable: true,
+            is_player: true,
+            love: false,
+            adult: true,
+        }];
+        assert_eq!(high.player_above(&w), still);
+    }
+    (w.carrier, w.near) = (None, Vec::new());
     let mut g = ghast(Vec3::new(0.5, 40.0, 0.5));
     let top = g.bbox().max.y;
     w.near.push(NearEntity {
