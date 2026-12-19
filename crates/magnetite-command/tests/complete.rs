@@ -581,3 +581,100 @@ fn coordinates_and_types() {
         strs(&["minecraft:armorer"])
     );
 }
+
+#[test]
+fn blocks_offer_their_properties() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("blocks");
+    let c = Source::console();
+    let mut after = |text: &str| list(&d, &mut m, &c, &format!("/setblock 1 2 3 {text}"));
+    assert_eq!(after("lever"), strs(&["["]));
+    assert_eq!(after("chest"), strs(&["[", "{"]));
+    assert_eq!(after("stone"), strs(&[]));
+    let keys = strs(&["]", "face=", "facing=", "powered="]);
+    assert_eq!(after("lever["), keys);
+    assert_eq!(after("lever[fa"), strs(&["face=", "facing="]));
+    assert_eq!(after("lever[face"), strs(&["="]));
+    // The client picks the values that fit.
+    let values = strs(&["ceiling", "floor", "wall"]);
+    assert_eq!(after("lever[face="), values);
+    assert_eq!(after("lever[face=w"), values);
+    assert_eq!(after("lever[face=wall"), strs(&[",", "]"]));
+    assert_eq!(after("lever[face=wall,"), strs(&["facing=", "powered="]));
+    let full = "lever[face=wall,facing=east,powered=true";
+    assert_eq!(after(full), strs(&["]"]));
+    assert_eq!(after("lever[face=wall]"), strs(&[]));
+    assert_eq!(after("chest[facing=east]"), strs(&["{"]));
+}
+
+#[test]
+fn block_tags_offer_the_properties_of_their_blocks() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("tags");
+    let c = Source::console();
+    let mut after = |text: &str| {
+        let line = format!("/execute if block 1 2 3 #minecraft:{text}");
+        run(&d, &mut m, &c, &line)
+    };
+    assert_eq!(after("buttons").2, strs(&["["]));
+    let keys = strs(&["]", "face=", "facing=", "powered="]);
+    assert_eq!(after("buttons[").2, keys);
+    assert_eq!(after("buttons[facing=east,fa").2, strs(&["face="]));
+    // A value of a tag may go on or end.
+    let (start, length, found) = after("buttons[face=wall");
+    assert_eq!((start, length), (48, 4));
+    assert_eq!(found, strs(&[",", "]", "ceiling", "floor"]));
+}
+
+#[test]
+fn items_offer_components_that_can_be_saved() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("items");
+    let c = Source::console();
+    let mut after = |text: &str| list(&d, &mut m, &c, &format!("/give Steve {text}"));
+    assert_eq!(after("minecraft:stone"), strs(&["["]));
+    let open = after("stone[");
+    assert_eq!(open[0], "!");
+    assert!(open[1..].iter().all(|o| o.ends_with('=')), "{open:?}");
+    assert!(open.contains(&"minecraft:max_stack_size=".to_string()));
+    assert_eq!(
+        after("stone[max_st"),
+        strs(&["!", "minecraft:max_stack_size="])
+    );
+    assert_eq!(after("stone[!max_st"), strs(&["minecraft:max_stack_size"]));
+    assert_eq!(after("stone[creative_slot"), strs(&["!"]));
+    assert_eq!(after("stone[damage"), strs(&["="]));
+    assert_eq!(after("stone[damage="), strs(&[]));
+    assert_eq!(after("stone[damage=3"), strs(&[",", "]"]));
+    assert_eq!(after("stone[!damage"), strs(&[",", "]"]));
+    assert_eq!(after("stone[damage=3]"), strs(&[]));
+}
+
+#[test]
+fn item_tests_offer_what_fits() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("preds");
+    let c = Source::console();
+    let mut after = |text: &str| run(&d, &mut m, &c, &format!("/clear Steve {text}"));
+    let start = after("").2;
+    assert_eq!(start[..2], strs(&["#", "*"]));
+    assert!(start.contains(&"minecraft:acacia_boat".to_string()));
+    assert_eq!(after("*").2, strs(&["["]));
+    let tag = after("#minecraft:plank");
+    assert_eq!(tag, (14, 15, strs(&["minecraft:planks"])));
+    let open = after("stone[").2;
+    assert_eq!(open[..2], strs(&["!", "]"]));
+    // Tests that are no components are offered too.
+    assert!(open.contains(&"minecraft:count".to_string()));
+    assert!(open.contains(&"minecraft:villager/variant".to_string()));
+    assert_eq!(after("stone[max_st").2, strs(&["minecraft:max_stack_size"]));
+    let signs = strs(&[",", "=", "]", "|", "~"]);
+    assert_eq!(after("stone[damage"), (25, 0, signs));
+    assert_eq!(after("stone[damage=3").2, strs(&[",", "]", "|"]));
+    // Another choice may be turned around but not closed.
+    let choice = after("stone[damage=3|").2;
+    assert_eq!(choice[0], "!");
+    assert!(!choice.contains(&"]".to_string()));
+    assert!(!after("stone[!").2.contains(&"!".to_string()));
+    assert_eq!(after("stone[damage=3]").2, strs(&[]));
+}
