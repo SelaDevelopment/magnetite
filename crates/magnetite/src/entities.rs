@@ -145,6 +145,16 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             .map(|s| self.near_player(id, &s))
     }
 
+    // A player in a chunk of the lease.
+    fn player_near(&self, id: i32) -> Option<&GameEntity> {
+        let s = self.state(id)?;
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because players in covered chunks are not changed during the entity stage.
+        unsafe { self.entities.get_shared(id) }.filter(|e| e.is_player())
+    }
+
     fn state(&self, id: i32) -> Option<PubState> {
         let s = self.entities.published(id).map(|p| p.read())?;
         // Entities of other worlds may stand at the same place.
@@ -1122,15 +1132,14 @@ impl Level for LeaseView<'_, '_> {
     }
 
     fn player_motion(&self, id: i32) -> Option<(f64, bool)> {
-        let s = self.state(id)?;
-        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
-            return None;
-        }
-        // Safe because players in covered chunks are not changed during the entity stage.
-        let e = unsafe { self.entities.get_shared(id) }?;
-        let p = e.player()?;
-        let (dx, dz) = p.survival.moved;
+        let e = self.player_near(id)?;
+        let (dx, dz) = e.player()?.survival.moved;
         Some(((dx * dx + dz * dz).sqrt(), e.vehicle.is_some()))
+    }
+
+    fn move_intent(&self, id: i32) -> Vec3 {
+        self.player_near(id)
+            .map_or(Vec3::ZERO, crate::deeds::move_intent)
     }
 }
 

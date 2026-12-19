@@ -115,6 +115,16 @@ pub(crate) fn movement(e: &GameEntity) -> Vec3 {
         .map_or(e.vel, |p| p.survival.melee.known_movement)
 }
 
+/// Where the movement keys of a player point.
+pub(crate) fn move_intent(e: &GameEntity) -> Vec3 {
+    let keys = e.player().map_or(0, |p| p.plugin.input);
+    let axis = |plus: u8, minus: u8| {
+        let held = |bit: u8| f64::from(u8::from(keys & bit != 0));
+        held(plus) - held(minus)
+    };
+    magnetite_entity::mob::input_vector(Vec3::new(axis(4, 8), 0.0, axis(1, 2)), 1.0, e.yaw)
+}
+
 /// Gives something a player throws the movement of the player.
 pub(crate) fn carry(p: &GameEntity, thrown: &mut Fresh) {
     let moved = movement(p);

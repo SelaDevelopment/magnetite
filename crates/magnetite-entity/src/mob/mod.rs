@@ -80,6 +80,7 @@ pub mod pickup;
 pub mod piglin;
 mod plugin_api;
 mod propel;
+pub use living::input_vector;
 pub(crate) use propel::lands_softly;
 mod pufferfish;
 mod rabbit;
