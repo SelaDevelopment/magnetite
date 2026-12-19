@@ -1,9 +1,13 @@
 // Using items on blocks.
 
 pub mod blockentity;
+pub(crate) mod bottle;
+#[cfg(test)]
+mod bottle_tests;
 pub mod brush;
 pub mod bucket;
 mod clone_item;
+pub mod debug_stick;
 mod fire;
 mod signs;
 pub mod stack;
@@ -49,6 +53,10 @@ pub fn use_on(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext)
         "FireChargeItem" => fire::fire_charge(level, state, pos, ctx),
         "HoneycombItem" => fire::honeycomb(level, state, pos, ctx),
         "BrushItem" => UseResult::Consume,
+        "PotionItem" | "SplashPotionItem" | "LingeringPotionItem" => {
+            bottle::pour(level, state, pos, ctx)
+        }
+        "DebugStickItem" => debug_stick::cycle(level, state, pos, ctx),
         "BoneMealItem" => bone_meal(level, state, pos, ctx),
         "CompassItem" => compass(level, state, pos, ctx),
         "EnderEyeItem" => crate::blocks::portal::insert_eye(level, state, pos, ctx),
