@@ -55,6 +55,8 @@ const QUIT_BUDGET: Duration = Duration::from_millis(8);
 pub(crate) struct PlayerSim {
     pub link: Arc<Link>,
     pub awaiting_teleport: Option<i32>,
+    /// Tick a rider that does not drive last heard where its vehicle is.
+    pub corrected: u64,
     /// Ticks left until a client that never says so counts as showing its world.
     pub loading: u8,
     pub next_teleport: i32,
@@ -179,6 +181,8 @@ pub(crate) struct Shared<'a> {
     pub world: crate::blocks::WorldInfo,
     /// Natural spawning caps.
     pub spawn: &'a crate::spawning::SpawnState,
+    /// Map data of the server.
+    pub maps: &'a crate::maps::Maps,
     /// Operator lists.
     pub lists: &'a Mutex<Lists>,
     /// Chunks within simulation distance of a player.
@@ -836,6 +840,7 @@ impl Game {
                 out: &self.tile_out,
                 world,
                 spawn: &self.mob_spawn,
+                maps: &self.maps,
                 lists: &self.lists,
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
@@ -871,6 +876,7 @@ impl Game {
                 out: &self.tile_out,
                 world,
                 spawn: &self.mob_spawn,
+                maps: &self.maps,
                 lists: &self.lists,
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
@@ -911,6 +917,7 @@ impl Game {
                 out: &self.tile_out,
                 world,
                 spawn: &self.mob_spawn,
+                maps: &self.maps,
                 lists: &self.lists,
                 sim: &self.sim_set,
                 pois: &self.dims.cur.pois,
@@ -1654,6 +1661,7 @@ impl Game {
             maps: self.maps.clone(),
             link: link.clone(),
             awaiting_teleport: None,
+            corrected: 0,
             loading: crate::player_events::LOADING_TICKS,
             next_teleport: 0,
             inventory: Inventory::default(),
@@ -2745,6 +2753,11 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
             }
             play::Inbound::PlayerLoaded => crate::player_events::client_loaded(e, false),
+            play::Inbound::Attack(_)
+            | play::Inbound::Interact(_)
+            | play::Inbound::Punch
+            | play::Inbound::SetCarriedItem(_)
+                if crate::player_events::still(e) => {}
             play::Inbound::Attack(a) if crate::player_events::ready(e) => {
                 input.acts.push(Act::Attack(a.entity_id))
             }

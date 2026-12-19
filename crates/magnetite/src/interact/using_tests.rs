@@ -415,3 +415,45 @@ fn a_throw_takes_the_movement_of_the_player_along() {
     let v = thrown(&mut s, id, "minecraft:snowball", false);
     assert!((v.y - 0.4).abs() < 0.2, "{v:?}");
 }
+
+fn select(s: &TestServer, id: i32, slot: i16) {
+    let to = play::SetCarriedItem { slot };
+    s.game.views[&id]
+        .link
+        .inbound
+        .push(Inbound::SetCarriedItem(to));
+}
+
+#[test]
+fn an_item_used_before_a_switch_is_the_old_one() {
+    let (mut s, id) = world("switch-order", "snowball 4");
+    let packet = play::UseItem {
+        hand: play::EntityHand::Main,
+        sequence: 1,
+        yaw: 0.0,
+        pitch: 0.0,
+    };
+    let bytes = packet.to_bytes();
+    let mut r = bytes.as_slice();
+    let kind = magnetite_protocol::read_varint(&mut r).expect("packet id");
+    let used = Inbound::Other(kind, r.to_vec());
+    s.game.views[&id].link.inbound.push(used);
+    select(&s, id, 3);
+    s.tick();
+    let e = s.game.ent(id).expect("player");
+    let bag = &e.player().expect("player").inventory;
+    assert_eq!((bag.selected, bag.slots[0].count), (3, 3));
+}
+
+#[test]
+fn another_slot_stops_the_item_in_use() {
+    let (mut s, id) = world("switch-stop", "golden_apple");
+    use_item(&mut s, id);
+    assert!(using(&mut s, id));
+    select(&s, id, 0);
+    s.tick();
+    assert!(using(&mut s, id), "it is the same slot");
+    select(&s, id, 5);
+    s.tick();
+    assert!(!using(&mut s, id));
+}

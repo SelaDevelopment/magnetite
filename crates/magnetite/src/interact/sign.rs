@@ -232,11 +232,10 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
 // Removes section sign formatting codes.
 fn strip_formatting(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    let mut it = s.chars();
+    let mut it = s.chars().peekable();
+    let code = |c: &char| matches!(c.to_ascii_lowercase(), '0'..='9' | 'a'..='f' | 'k'..='o' | 'r');
     while let Some(c) = it.next() {
-        if c == '\u{a7}' {
-            it.next();
-        } else {
+        if c != '\u{a7}' || it.next_if(code).is_none() {
             out.push(c);
         }
     }

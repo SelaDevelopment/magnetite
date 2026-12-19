@@ -217,3 +217,10 @@ fn typed_lines_take_the_old_style_and_the_text_of_plugins() {
         "the wax of a plugin stays"
     );
 }
+
+#[test]
+fn typed_lines_lose_only_real_color_codes() {
+    assert_eq!(strip_formatting("\u{a7}aHi\u{a7}L!"), "Hi!");
+    assert_eq!(strip_formatting("5\u{a7} off\u{a7}"), "5\u{a7} off\u{a7}");
+    assert_eq!(strip_formatting("\u{a7}\u{a7}ab"), "\u{a7}b");
+}
