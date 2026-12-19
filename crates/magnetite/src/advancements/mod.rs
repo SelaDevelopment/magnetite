@@ -4,15 +4,19 @@ mod checks;
 mod facts;
 #[cfg(test)]
 mod flush_tests;
+mod hits;
 mod hooks;
 mod index;
 #[cfg(test)]
 mod judge_tests;
 mod looking;
 mod pred;
+mod watch;
 
 pub(crate) use facts::{Arg, DmgF, EntF, Event, ItemF, LocF};
+pub(crate) use hits::{hit_counts, hit_interaction};
 pub(crate) use pred::{entity_from, location_at};
+pub(crate) use watch::{entered, menu_opened, reborn, watch};
 
 use crate::game::{Game, GameEntity};
 use magnetite_command::advancement::{self as adv, Progress, Registry};
@@ -63,9 +67,20 @@ fn slow_judge_note(started: std::time::Instant, judged: &Judged) {
 impl PlayerAdv {
     /// Leaves a change of one inventory slot out of the inventory trigger.
     pub(crate) fn skip_slot(&mut self, slot: usize, now: &magnetite_protocol::types::ItemStack) {
-        if let Some(last) = self.last_inv.get_mut(slot) {
+        if let Some(last) = self.seen_slots.as_mut().and_then(|l| l.get_mut(slot)) {
             last.clone_from(now);
         }
+    }
+
+    /// Where the player entered the nether and where an explosion hit it.
+    pub(crate) fn saved_places(&self) -> [Option<[f64; 3]>; 2] {
+        [self.nether_start, self.explosion.map(|x| x.0)]
+    }
+
+    /// Takes over the places of an earlier session.
+    pub(crate) fn load_places(&mut self, [nether, explosion]: [Option<[f64; 3]>; 2]) {
+        self.nether_start = nether;
+        self.explosion = explosion.map(|at| (at, None));
     }
 }
 
@@ -81,8 +96,8 @@ pub(crate) struct PlayerAdv {
     roots: BTreeSet<String>,
     first: bool,
     pending: Vec<Event>,
-    last_inv: Vec<magnetite_protocol::types::ItemStack>,
-    primed: bool,
+    // The inventory as the trigger saw it last while somebody waits for it.
+    seen_slots: Option<Vec<magnetite_protocol::types::ItemStack>>,
     waited: u32,
     listen_dirty: bool,
     dirty: bool,
@@ -90,6 +105,7 @@ pub(crate) struct PlayerAdv {
     nether_start: Option<[f64; 3]>,
     lev: Option<([f64; 3], u64)>,
     fall_start: Option<[f64; 3]>,
+    fell: f64,
     explosion: Option<([f64; 3], Option<i32>)>,
     lava_start: Option<[f64; 3]>,
 }
@@ -155,14 +171,23 @@ pub(crate) fn listens(e: &GameEntity, trigger: &str) -> bool {
     e.player().is_some_and(|p| p.adv.listen.contains(trigger))
 }
 
+/// Counts the way of a player from one world to another.
+pub(crate) fn changed_dimension(e: &mut GameEntity, (from, to): (u8, u8)) {
+    let name = |dim| Arg::Str(crate::dimension::name(dim).to_owned());
+    fire(e, "minecraft:changed_dimension", || {
+        vec![("to", name(to)), ("from", name(from))]
+    });
+}
+
 /// Tracks the way into the nether and fires nether_travel on the way back.
-pub(crate) fn nether_travel(e: &mut GameEntity, from: u8, to: u8, root: [f64; 3]) {
+pub(crate) fn nether_travel(e: &mut GameEntity, (from, to): (u8, u8), root: [f64; 3]) {
+    use magnetite_data::dims::{NETHER, OVERWORLD};
     let Some(p) = e.player_mut() else { return };
-    if from == 0 && to == 1 {
+    if (from, to) == (OVERWORLD, NETHER) {
         p.adv.nether_start = Some(root);
-    } else if from == 1
-        && to == 0
+    } else if to != NETHER
         && let Some(start) = p.adv.nether_start.take()
+        && (from, to) == (NETHER, OVERWORLD)
     {
         fire(e, "minecraft:nether_travel", || {
             vec![("start_position", Arg::Pos(start))]
@@ -178,55 +203,51 @@ pub(crate) fn explosion_hit(e: &mut GameEntity, cause: Option<i32>) {
     }
 }
 
-/// Forgets where a fall began.
-pub(crate) fn fall_abort(e: &mut GameEntity) {
-    if let Some(p) = e.player_mut() {
-        p.adv.fall_start = None;
-    }
-}
-
 /// Follows falls for fall_from_height and fall_after_explosion.
 pub(crate) fn track_fall(e: &mut GameEntity) {
-    let pos = [e.pos.x, e.pos.y, e.pos.z];
-    let falling = e.fall_distance > 0.0;
-    let alive = crate::survival::state(e).is_some_and(|s| s.health > 0.0);
+    let pos = e.pos.to_array();
+    let fell = e.fall_distance;
+    // Lava only slows a fall down.
+    let slowed = e.in_lava;
+    let alive = !crate::survival::is_dead(e);
     let Some(p) = e.player_mut() else { return };
-    if falling && p.adv.fall_start.is_none() {
+    let before = std::mem::replace(&mut p.adv.fell, fell);
+    let ended = fell <= 0.0 || fell < before && !slowed;
+    let landed = p.adv.fall_start.take_if(|_| ended);
+    let begins = fell > 0.0 && p.adv.fall_start.is_none();
+    let mut blast = None;
+    if begins {
         p.adv.fall_start = Some(pos);
-        if let Some((at, cause)) = p.adv.explosion.take()
-            && at[1] <= pos[1]
-        {
-            fire(e, "minecraft:fall_after_explosion", || {
-                let mut args = vec![("start_position", Arg::Pos(at))];
-                if let Some(c) = cause {
-                    args.push(("cause", Arg::EntId(c)));
-                }
-                args
-            });
-        }
-    } else if !falling
-        && let Some(start) = p.adv.fall_start.take()
-        && alive
-    {
+        blast = p.adv.explosion.take().filter(|(at, _)| at[1] <= pos[1]);
+    }
+    if let Some(start) = landed.filter(|_| alive) {
         fire(e, "minecraft:fall_from_height", || {
             vec![("start_position", Arg::Pos(start))]
         });
     }
+    if let Some((at, cause)) = blast {
+        fire(e, "minecraft:fall_after_explosion", || {
+            let cause = cause.map(|c| ("cause", Arg::EntId(c)));
+            let start = ("start_position", Arg::Pos(at));
+            std::iter::once(start).chain(cause).collect()
+        });
+    }
 }
 
-/// Notes an effect change of a player for effects_changed and levitation.
-pub(crate) fn effect_changed(e: &mut GameEntity, name: &str, added: bool, tick: u64) {
-    if name == "levitation" {
-        let pos = [e.pos.x, e.pos.y, e.pos.z];
-        if let Some(p) = e.player_mut() {
-            if !added {
-                p.adv.lev = None;
-            } else if p.adv.lev.is_none() {
-                p.adv.lev = Some((pos, tick));
-            }
-        }
+/// Counts an effect change of a player with the entity behind it.
+pub(crate) fn effect_changed(e: &mut GameEntity, source: Option<i32>) {
+    fire(e, "minecraft:effects_changed", || {
+        let by = source.map(|id| ("source", Arg::EntId(id)));
+        by.into_iter().collect()
+    });
+}
+
+/// Remembers where a player began to levitate or forgets it without a tick.
+pub(crate) fn levitates(e: &mut GameEntity, since: Option<u64>) {
+    let pos = e.pos.to_array();
+    if let Some(p) = e.player_mut() {
+        p.adv.lev = since.map(|tick| (pos, tick));
     }
-    fire(e, "minecraft:effects_changed", Vec::new);
 }
 
 /// Queues an event of a player for the main window.
@@ -661,7 +682,6 @@ impl Game {
     // The per tick work of a player before judging. True when progress must go out without events.
     fn adv_prepare(&mut self, id: i32, reg: &Arc<Registry>) -> Option<bool> {
         let ver = adv::generation();
-        let tick = self.tick;
         let st = self.adv_state(id)?;
         if (!st.loaded || st.ver != ver) && !self.adv_load(id, reg, ver) {
             return None;
@@ -670,18 +690,6 @@ impl Game {
         if st.listen_dirty {
             st.listen_dirty = false;
             st.rebuild_listen(reg);
-        }
-        // Players are staggered so the polled triggers do not all run in the same tick.
-        let phase = (id as u64).wrapping_add(tick);
-        let poll_inv = phase.is_multiple_of(5)
-            && (st.listen.contains("minecraft:inventory_changed")
-                || st.listen.contains("minecraft:item_durability_changed"));
-        let poll_slow = phase.is_multiple_of(20)
-            && (st.listen.contains("minecraft:tick") || st.listen.contains("minecraft:location"));
-        if poll_inv || poll_slow {
-            let mut c = crate::tick_detail::Clock::start();
-            self.adv_scan(id, poll_inv, poll_slow);
-            c.lap(crate::tick_detail::Part::AdvScan);
         }
         if self
             .adv_state(id)
@@ -704,13 +712,6 @@ impl Game {
                     (false, _) => st.lava_start = None,
                 }
             }
-        }
-        if phase.is_multiple_of(5)
-            && self
-                .adv_state(id)
-                .is_some_and(|s| s.listen.contains("minecraft:enter_block"))
-        {
-            self.adv_inside(id);
         }
         let tick = self.tick;
         if let Some(st) = self.adv_state(id)
@@ -770,6 +771,7 @@ impl Game {
         a.loaded = true;
         a.ver = ver;
         a.first = true;
+        a.seen_slots = Some(Vec::new());
         a.visible.clear();
         a.changed = a.progress.done.keys().cloned().collect();
         a.roots = reg.roots.iter().cloned().collect();
@@ -778,118 +780,7 @@ impl Game {
         for a_id in reg.auto.clone() {
             self.adv_award_inner(id, &a_id, None);
         }
-        // The tick and location triggers run at once for a new player.
-        if let Some(a) = self.adv_state(id) {
-            for t in ["minecraft:tick", "minecraft:location"] {
-                if a.listen.contains(t) {
-                    a.pending.push(Event {
-                        trigger: t,
-                        args: Vec::new(),
-                    });
-                }
-            }
-        }
         true
-    }
-
-    // Queues triggers that come from watching the player.
-    fn adv_scan(&mut self, id: i32, inventory: bool, slow: bool) {
-        let Some(e) = self.entities.get_mut(id) else {
-            return;
-        };
-        if e.removed || e.dead {
-            return;
-        }
-        let Some(p) = e.player_mut() else { return };
-        let mut changed_slots: Vec<usize> = Vec::new();
-        let mut worn: Vec<(usize, i64, i64)> = Vec::new();
-        let watch_wear = p.adv.listen.contains("minecraft:item_durability_changed");
-        if inventory {
-            let slots = &p.inventory.slots;
-            let last = &mut p.adv.last_inv;
-            if last.len() != slots.len() {
-                *last = slots.clone();
-                // The first look only records the inventory.
-                p.adv.primed = false;
-            }
-            for (i, s) in slots.iter().enumerate() {
-                if last[i] != *s {
-                    if watch_wear && last[i].item == s.item && !s.is_empty() {
-                        let dmg = |x: &magnetite_protocol::types::ItemStack| {
-                            ItemF::of(x)
-                                .comps
-                                .get("minecraft:damage")
-                                .and_then(magnetite_nbt::Tag::as_i64)
-                                .unwrap_or(0)
-                        };
-                        let (a, b) = (dmg(&last[i]), dmg(s));
-                        if a != b {
-                            worn.push((i, a, b));
-                        }
-                    }
-                    last[i] = s.clone();
-                    changed_slots.push(i);
-                }
-            }
-            if !p.adv.primed {
-                p.adv.primed = true;
-                changed_slots.clear();
-            }
-        }
-        for (i, a, b) in worn {
-            let stack = &p.inventory.slots[i];
-            let max = i64::from(magnetite_entity::item_info::max_damage(stack));
-            p.adv.pending.push(Event {
-                trigger: "minecraft:item_durability_changed",
-                args: vec![
-                    ("item", Arg::Item(ItemF::of(stack))),
-                    ("durability", Arg::Num((max - b) as f64)),
-                    ("delta", Arg::Num((b - a) as f64)),
-                ],
-            });
-        }
-        // Vanilla fires once for every changed slot.
-        if !changed_slots.is_empty() && p.adv.listen.contains("minecraft:inventory_changed") {
-            let stacks = &p.inventory.slots;
-            let (mut full, mut empty, mut occupied) = (0.0, 0.0, 0.0);
-            for s in stacks {
-                if s.is_empty() {
-                    empty += 1.0;
-                } else {
-                    occupied += 1.0;
-                    if s.count >= magnetite_inventory::stack::max_stack(s) {
-                        full += 1.0;
-                    }
-                }
-            }
-            let items: Vec<ItemF> = stacks
-                .iter()
-                .filter(|s| !s.is_empty())
-                .map(ItemF::of)
-                .collect();
-            for slot in changed_slots {
-                p.adv.pending.push(Event {
-                    trigger: "minecraft:inventory_changed",
-                    args: vec![
-                        ("item", Arg::Item(ItemF::of(&stacks[slot]))),
-                        ("items", Arg::Items(items.clone())),
-                        ("slots_full", Arg::Num(full)),
-                        ("slots_empty", Arg::Num(empty)),
-                        ("slots_occupied", Arg::Num(occupied)),
-                    ],
-                });
-            }
-        }
-        if slow {
-            for t in ["minecraft:tick", "minecraft:location"] {
-                if p.adv.listen.contains(t) {
-                    p.adv.pending.push(Event {
-                        trigger: t,
-                        args: Vec::new(),
-                    });
-                }
-            }
-        }
     }
 
     // Looks up the entities an event only named by id.
@@ -925,6 +816,18 @@ impl Game {
         trigger: &'static str,
         args: Vec<(&'static str, magnetite_entity::TArg)>,
     ) {
+        self.adv_raise(player, trigger, || {
+            args.into_iter().map(|(k, a)| (k, Arg::from_t(a))).collect()
+        });
+    }
+
+    /// Queues an event of a player that waits for it with entities as they are now.
+    pub(crate) fn adv_raise(
+        &mut self,
+        player: i32,
+        trigger: &'static str,
+        args: impl FnOnce() -> Vec<(&'static str, Arg)>,
+    ) {
         if !self
             .entities
             .get(player)
@@ -932,9 +835,10 @@ impl Game {
         {
             return;
         }
-        let args = args.into_iter().map(|(k, a)| (k, Arg::from_t(a))).collect();
-        let mut event = Event { trigger, args };
-        // Entities are seen as they are now.
+        let mut event = Event {
+            trigger,
+            args: args(),
+        };
         self.adv_resolve(&mut event);
         if let Some(e) = self.entities.get_mut(player) {
             push(e, event);

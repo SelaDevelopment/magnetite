@@ -31,6 +31,16 @@ pub(crate) fn name(dim: u8) -> &'static str {
     magnetite_data::dims::key_of(dim)
 }
 
+/// The vanilla world a world counts as by its type.
+pub(crate) fn main_of(dim: u8) -> u8 {
+    match magnetite_data::dims::type_of(dim).key {
+        "minecraft:overworld" => OVERWORLD,
+        "minecraft:the_nether" => NETHER,
+        "minecraft:the_end" => END,
+        _ => dim,
+    }
+}
+
 /// Dimension id of a namespaced key.
 pub(crate) fn from_name(name: &str) -> Option<u8> {
     magnetite_data::dims::id_of(name)
@@ -1549,15 +1559,12 @@ impl Game {
         };
         let at = [e.pos.x, e.pos.y, e.pos.z];
         if changed {
-            let to = name(e.dim);
-            let from = name(old);
-            crate::advancements::nether_travel(e, old, e.dim, root);
-            crate::advancements::fire(e, "minecraft:changed_dimension", || {
-                vec![
-                    ("to", crate::advancements::Arg::Str(to.to_owned())),
-                    ("from", crate::advancements::Arg::Str(from.to_owned())),
-                ]
-            });
+            let main = (main_of(old), main_of(e.dim));
+            crate::advancements::changed_dimension(e, main);
+            if main != (old, e.dim) {
+                crate::advancements::changed_dimension(e, (old, e.dim));
+            }
+            crate::advancements::nether_travel(e, main, root);
         }
         let Some(p) = e.player_mut() else {
             return;

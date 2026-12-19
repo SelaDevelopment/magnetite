@@ -1018,6 +1018,9 @@ impl WorldStore {
     }
 }
 
+// Places advancements of a player measure from.
+const PLACES: [&str; 2] = ["entered_nether_pos", "last_explosion_impact_pos"];
+
 fn doubles(v: [f64; 3]) -> Tag {
     Tag::List(v.iter().map(|&d| Tag::Double(d)).collect())
 }
@@ -1099,6 +1102,11 @@ pub(crate) fn player_to_nbt(e: &GameEntity) -> Option<Compound> {
         "SelectedItemSlot".into(),
         Tag::Int(p.inventory.selected as i32),
     );
+    for (key, at) in PLACES.into_iter().zip(p.adv.saved_places()) {
+        if let Some(at) = at {
+            tag.insert(key.into(), doubles(at));
+        }
+    }
     crate::survival::save(e, &mut tag);
     crate::plugin_player::save(e, &mut tag);
     crate::containers::save(e, &mut tag);
@@ -1277,6 +1285,7 @@ pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
     }
     if let Some(p) = e.player_mut() {
         p.inventory.selected = (long(tag, "SelectedItemSlot").unwrap_or(0) as usize).min(8);
+        p.adv.load_places(PLACES.map(|k| read3(tag, k)));
         if let Some(Tag::List(items)) = tag.get("Inventory") {
             for it in items {
                 let Some(c) = it.as_compound() else { continue };
