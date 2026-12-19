@@ -1,6 +1,6 @@
 // Flint and steel, fire charges, shears and honeycomb on blocks.
 
-use super::{consume_held, hurt_held};
+use super::{PLACED, USED_ON, consume_held, count_use, hurt_held};
 use crate::behaviour::{UseContext, UseResult};
 use crate::level::{Level, Pos, center, flags, offset};
 use crate::state;
@@ -71,10 +71,11 @@ pub(super) fn flint_and_steel(
     crate::game_event(
         level,
         crate::GameEvent::BlockPlace,
-        at,
+        pos,
         Some(ctx.player),
         None,
     );
+    count_use(level, PLACED, by, at, &ctx.item);
     hurt_held(level, ctx, 1);
     UseResult::Success
 }
@@ -144,6 +145,7 @@ pub(super) fn shears(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseConte
     if state::prop(s, "age") == Some(max) {
         return UseResult::Pass;
     }
+    count_use(level, USED_ON, ctx.player, pos, &ctx.item);
     level.sound(center(pos), "minecraft:block.growing_plant.crop", 1.0, 1.0);
     let cut = state::with(s, "age", max);
     crate::set_block(level, pos, cut, flags::ALL);
@@ -178,6 +180,7 @@ pub(super) fn honeycomb(
     let Some(new) = waxed(s) else {
         return UseResult::Pass;
     };
+    count_use(level, USED_ON, ctx.player, pos, &ctx.item);
     consume_held(ctx, 1);
     crate::set_block(level, pos, new, flags::ALL_IMMEDIATE);
     crate::game_event(
@@ -187,6 +190,8 @@ pub(super) fn honeycomb(
         Some(ctx.player),
         Some(new),
     );
+    level.level_event(3003, pos, 0);
+    level.sound(center(pos), "minecraft:item.honeycomb.wax_on", 1.0, 1.0);
     // Both halves of a double copper chest are waxed together.
     if state::name(s).ends_with("copper_chest")
         && matches!(state::prop(s, "type"), Some("left" | "right"))
@@ -201,10 +206,12 @@ pub(super) fn honeycomb(
         let os = level.block(other);
         if let Some(w) = waxed(os) {
             crate::set_block(level, other, w, flags::ALL_IMMEDIATE);
-            level.level_event(3003, other, 0);
         }
+        let now = level.block(other);
+        let by = Some(ctx.player);
+        crate::game_event(level, crate::GameEvent::BlockChange, other, by, Some(now));
+        level.level_event(3003, other, 0);
+        level.sound(center(pos), "minecraft:item.honeycomb.wax_on", 1.0, 1.0);
     }
-    level.level_event(3003, pos, 0);
-    level.sound(center(pos), "minecraft:item.honeycomb.wax_on", 1.0, 1.0);
     UseResult::Success
 }

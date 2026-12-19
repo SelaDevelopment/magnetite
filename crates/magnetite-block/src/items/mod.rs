@@ -13,6 +13,7 @@ pub(crate) mod transform;
 use crate::behaviour::{UseContext, UseResult};
 use crate::level::{Level, Pos};
 use magnetite_data::item_components;
+use magnetite_entity::player_hooks;
 
 /// Block side item uses that vanilla does in the block itself.
 pub fn use_on_pre(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
@@ -213,8 +214,41 @@ pub(crate) fn hurt_held(level: &mut dyn Level, ctx: &mut UseContext, amount: i32
     if ctx.creative {
         return;
     }
-    let player = ctx.player;
-    magnetite_entity::player_hooks::hurt(player, &mut ctx.item, amount, &mut |b| level.next_int(b));
+    wear_item(level, ctx.player, &mut ctx.item, amount);
+}
+
+/// The trigger of a placed block or fluid.
+pub const PLACED: &str = "minecraft:placed_block";
+/// The trigger of an item used on a block.
+pub const USED_ON: &str = "minecraft:item_used_on_block";
+
+/// Counts what a player did to a block with an item for advancements.
+pub fn count_use(
+    level: &mut dyn Level,
+    trigger: &'static str,
+    player: i32,
+    pos: Pos,
+    item: &magnetite_protocol::types::ItemStack,
+) {
+    let place = magnetite_entity::TArg::Tool(pos, level.block(pos), item.clone());
+    let who = crate::Audience::Player(player);
+    level.trigger(who, trigger, vec![("location", place)]);
+}
+
+/// Wears an item of a player and counts the change for advancements. True when it broke.
+pub fn wear_item(
+    level: &mut dyn Level,
+    player: i32,
+    item: &mut magnetite_protocol::types::ItemStack,
+    amount: i32,
+) -> bool {
+    let before = item.clone();
+    let worn = player_hooks::hurt(player, item, amount, &mut |b| level.next_int(b));
+    if worn.change != 0 {
+        let who = crate::Audience::Player(player);
+        level.trigger(who, player_hooks::WEAR_TRIGGER, worn.facts(before));
+    }
+    worn.broke
 }
 
 /// Takes items from the held stack.

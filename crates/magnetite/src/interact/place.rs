@@ -107,7 +107,7 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         }
         if result.consumes() {
             count_use(ctx, &held, pos, clicked, by);
-            advancement_hooks(ctx, &held, pos, face, by);
+            advancement_hooks(ctx, &held, (hand, pos), by);
             if by == By::Item {
                 super::using::after_use(ctx, &m, hand, &held);
             }
@@ -181,80 +181,28 @@ fn count_use(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos, clicke
     }
 }
 
-// Queues the item used on block and placed block triggers of a successful use.
+// Counts a successful use of a block for advancements.
 fn advancement_hooks(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     held: &ItemStack,
-    pos: Pos,
-    face: Dir,
+    (hand, pos): (u8, Pos),
     by: By,
 ) {
-    use crate::advancements::{Arg, ItemF, LocF, fire, listens};
-    let used =
-        matches!(by, By::Block | By::Item) && listens(ctx.player, "minecraft:item_used_on_block");
-    let placed = by == By::Item && listens(ctx.player, "minecraft:placed_block");
-    let any = listens(ctx.player, "minecraft:any_block_use");
-    if !(used || placed || any) {
-        return;
-    }
-    let beside = offset(pos, face);
-    let (clicked, next, here) = {
-        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-        (level.block(pos), level.block(beside), level.block(pos))
+    use crate::advancements::{Arg, ItemF, LocF, fire};
+    let state = state_at(ctx, pos);
+    let place = |tool: &ItemStack| {
+        let tool = Some(ItemF::of(tool));
+        vec![("location", Arg::Loc(LocF { pos, state, tool }))]
     };
-    let tool = ItemF::of(held);
-    if used {
-        fire(ctx.player, "minecraft:item_used_on_block", || {
-            vec![(
-                "location",
-                Arg::Loc(LocF {
-                    pos,
-                    state: clicked,
-                    tool: Some(tool.clone()),
-                }),
-            )]
-        });
+    if matches!(by, By::Block | By::Item) {
+        fire(ctx.player, items::USED_ON, || place(held));
     }
-    if any {
-        fire(ctx.player, "minecraft:any_block_use", || {
-            vec![(
-                "location",
-                Arg::Loc(LocF {
-                    pos,
-                    state: clicked,
-                    tool: Some(tool.clone()),
-                }),
-            )]
-        });
-    }
-    let name = tool
-        .id
-        .strip_prefix("minecraft:")
-        .unwrap_or(&tool.id)
-        .to_owned();
-    let seedlike = name.ends_with("_seeds")
-        || matches!(
-            name.as_str(),
-            "pitcher_pod" | "nether_wart" | "potato" | "carrot"
-        );
-    let is_block = magnetite_data::blocks::by_name(&tool.id).is_some() || seedlike;
-    if placed && is_block {
-        let (at, state) = if magnetite_data::blocks::is_air_state(next) {
-            (pos, here)
-        } else {
-            (beside, next)
-        };
-        fire(ctx.player, "minecraft:placed_block", || {
-            vec![(
-                "location",
-                Arg::Loc(LocF {
-                    pos: at,
-                    state,
-                    tool: Some(tool),
-                }),
-            )]
-        });
-    }
+    // A stack that became something else counts as used up.
+    let left = player::held(ctx.player, hand);
+    let left = Some(left).filter(|s| s.item == held.item);
+    fire(ctx.player, "minecraft:any_block_use", || {
+        place(&left.unwrap_or_default())
+    });
 }
 
 // A filled map used on a banner adds or removes its marker.
@@ -366,15 +314,11 @@ fn interact(
         use_item_on(&mut level, ctx.shared, m, &mut uctx, pos, skip, &mut by)
     };
     if by == By::EmptyHand {
+        let state = state_at(ctx, pos);
+        let tool = None;
         crate::advancements::fire(ctx.player, "minecraft:default_block_use", || {
-            vec![(
-                "location",
-                crate::advancements::Arg::Loc(crate::advancements::LocF {
-                    pos,
-                    state: clicked,
-                    tool: None,
-                }),
-            )]
+            let place = crate::advancements::LocF { pos, state, tool };
+            vec![("location", crate::advancements::Arg::Loc(place))]
         });
     }
     player::redirect_sounds(ctx.out, sounds_from, ctx.id);
@@ -680,6 +624,7 @@ fn place_block_item(
             blockentity::apply_item(be, &item);
         }
         behaviour(placed).placed_by(level, placed, at, Some(m.id));
+        items::count_use(level, items::PLACED, m.id, at, &uctx.item);
         if block_data::is_a(placed, "SignBlock") {
             uctx.actions.push(magnetite_block::UseAction::EditSign {
                 pos: at,
