@@ -191,7 +191,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
     }
     let n = name(s);
     match n.strip_prefix("minecraft:").unwrap_or(n) {
-        "cactus" if t.entity.living => out.push(Action::Hurt {
+        "cactus" => out.push(Action::Hurt {
             id,
             damage: "cactus",
             amount: 1.0,
@@ -393,6 +393,26 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn cactus_hurts_items_too() {
+        let mut l = TestLevel::new();
+        l.put([0, 1, 0], "minecraft:cactus");
+        let s = l.block([0, 1, 0]);
+        let mut e = mob();
+        (e.kind, e.living) = ("minecraft:item".into(), false);
+        let t = Touch {
+            entity: &e,
+            moved: false,
+            burning: false,
+            may_change: true,
+            player: false,
+            careful: false,
+        };
+        let mut out = Vec::new();
+        touch(&mut l, s, [0, 1, 0], &t, &mut out);
+        assert!(matches!(out[..], [Action::Hurt { .. }]));
     }
 
     #[test]
