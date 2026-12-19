@@ -42,7 +42,7 @@ fn facing(s: u32) -> Dir {
         .unwrap_or(Dir::North)
 }
 
-fn dispense_position(pos: Pos, dir: Dir, scale: f64, offset: [f64; 3]) -> [f64; 3] {
+pub(super) fn dispense_position(pos: Pos, dir: Dir, scale: f64, offset: [f64; 3]) -> [f64; 3] {
     let c = center(pos);
     let st = dir.step();
     [
@@ -74,15 +74,23 @@ fn item_launch(level: &mut dyn Level, accuracy: i32, dir: Dir, mut p: [f64; 3]) 
     [p, m]
 }
 
-fn spawn_item(level: &mut dyn Level, stack: &ItemStack, p: [f64; 3], m: [f64; 3]) {
+/// Drops an item that can be picked up at once.
+pub(crate) fn spawn_item(level: &mut dyn Level, stack: &ItemStack, p: [f64; 3], m: [f64; 3]) {
     let mut data = Compound::new();
     data.insert("Item".into(), Tag::Compound(item_to_nbt(stack)));
     data.insert("Motion".into(), doubles(m));
-    data.insert("PickupDelay".into(), Tag::Short(10));
+    data.insert("PickupDelay".into(), Tag::Short(0));
     level.spawn_entity("minecraft:item", p, data);
 }
 
-fn spawn_item_at(level: &mut dyn Level, stack: ItemStack, accuracy: i32, dir: Dir, p: [f64; 3]) {
+/// Throws an item to a side.
+pub(crate) fn spawn_item_at(
+    level: &mut dyn Level,
+    stack: ItemStack,
+    accuracy: i32,
+    dir: Dir,
+    p: [f64; 3],
+) {
     let [p, m] = item_launch(level, accuracy, dir, p);
     spawn_item(level, &stack, p, m);
 }

@@ -1049,11 +1049,7 @@ fn statics(s: &ItemStack) -> Vec<(String, i32, f64, f64, f32)> {
                 Some(Tag::String(s)) => deco_id(s),
                 _ => return None,
             };
-            let f = |n: &str| match t.get(n) {
-                Some(Tag::Double(d)) => *d,
-                Some(Tag::Float(d)) => f64::from(*d),
-                _ => 0.0,
-            };
+            let f = |n: &str| t.get(n).and_then(Tag::as_f64).unwrap_or(0.0);
             Some((k.clone(), kind, f("x"), f("z"), f("rotation") as f32))
         })
         .collect()

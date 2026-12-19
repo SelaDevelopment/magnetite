@@ -2,7 +2,7 @@ use crate::math::Vec3;
 use magnetite_data::registries::SOUND_EVENT;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::Sound;
-use magnetite_protocol::types::{Holder, SoundEvent};
+use magnetite_protocol::types::{Holder, SoundDef, SoundEvent};
 use std::sync::Arc;
 
 /// Sound source for neutral mobs and items.
@@ -19,6 +19,17 @@ pub const RECORDS: i32 = 2;
 /// Registry id of a sound event.
 pub fn sound_id(name: &str) -> Option<i32> {
     SOUND_EVENT.id(name).map(|i| i as i32)
+}
+
+/// Sound of the registry or a custom one of a resource pack.
+pub fn any_sound(name: &str) -> SoundEvent {
+    match sound_id(name) {
+        Some(id) => Holder::Reference(id),
+        None => Holder::Direct(SoundDef {
+            id: name.to_owned(),
+            fixed_range: None,
+        }),
+    }
 }
 
 /// Encoded sound packet at a position.

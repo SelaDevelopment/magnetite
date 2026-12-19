@@ -119,6 +119,7 @@ fn tile_workers_judge_by_their_own_world() {
         out: &g.tile_out,
         world,
         spawn: &g.mob_spawn,
+        maps: &g.maps,
         lists: &g.lists,
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,

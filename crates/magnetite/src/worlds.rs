@@ -1103,10 +1103,7 @@ fn spawn_of(o: &Compound) -> Option<([i32; 3], f32)> {
         Tag::IntArray(a) if a.len() == 3 => [a[0], a[1], a[2]],
         _ => return None,
     };
-    let yaw = match s.get("yaw") {
-        Some(Tag::Float(f)) => *f,
-        _ => 0.0,
-    };
+    let yaw = s.get("yaw").and_then(Tag::as_f64).unwrap_or(0.0) as f32;
     Some((p, yaw))
 }
 

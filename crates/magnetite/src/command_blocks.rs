@@ -1,7 +1,7 @@
 // Command blocks and minecarts on the main thread.
 
 use crate::blocks::{BlockOut, GameLevel, WorldInfo};
-use crate::game::{Game, PlayerSim};
+use crate::game::{Game, GameEntity, PlayerSim};
 use crate::host::right;
 use crate::packets::PlayerCtx;
 use magnetite_block::blocks::{self as cb, COMMAND_BLOCK, CommandMode};
@@ -177,6 +177,14 @@ fn with<R>(
     };
     game.apply_block_out(out);
     r
+}
+
+/// How often the last command of a minecart worked.
+pub(crate) fn cart_success(e: &GameEntity) -> i32 {
+    match e.ext() {
+        Some(Ext::Cart(c)) => BaseCommand::load(&c.command_block).success,
+        _ => 0,
+    }
 }
 
 fn set_success(game: &mut Game, pos: Pos, n: i32) {

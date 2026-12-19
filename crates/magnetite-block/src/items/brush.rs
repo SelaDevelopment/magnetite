@@ -118,10 +118,9 @@ pub fn brush(
             let n = (level.next_int(21) + 10).min(item.count);
             let mut drop = item;
             drop.count = n;
-            level.spawn_item(
-                [at[0] as f64 + 0.5, at[1] as f64 + 0.5, at[2] as f64 + 0.5],
-                drop,
-            );
+            let [x, y, z] = at.map(f64::from);
+            let spot = [x + 0.5, y + 0.625, z + 0.5];
+            crate::redstone::spawn_item(level, &drop, spot, [0.0; 3]);
         }
         level.level_event(3008, pos, s as i32);
         let new = state::default_of(turns);

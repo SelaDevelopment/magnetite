@@ -64,6 +64,12 @@ pub struct TestLevel {
     pub neighbor_limit: Option<i32>,
     /// First skipped positions of chains that hit the limit.
     pub chain_cuts: Vec<Pos>,
+    /// Contents of container entities by id.
+    pub holds: Vec<(i32, Vec<ItemStack>)>,
+    /// Results of command block minecarts by id.
+    pub successes: Vec<(i32, i32)>,
+    /// A cat sits on every block.
+    pub cat: bool,
 }
 
 impl TestLevel {
@@ -355,6 +361,28 @@ impl Level for TestLevel {
     ) {
         self.explosions
             .push((at, power, fire, damage, shield, gone));
+    }
+
+    fn cat_sits_in(&self, _min: [f64; 3], _max: [f64; 3]) -> bool {
+        self.cat
+    }
+
+    fn cart_success(&self, id: i32) -> i32 {
+        let cart = self.successes.iter().find(|s| s.0 == id);
+        cart.map_or(0, |s| s.1)
+    }
+
+    fn container_entities_in_box(
+        &self,
+        min: [f64; 3],
+        max: [f64; 3],
+    ) -> Vec<(i32, Vec<ItemStack>)> {
+        let near = self.entities_in_box(min, max);
+        let holds = self.holds.iter();
+        holds
+            .filter(|h| near.iter().any(|e| e.id == h.0))
+            .cloned()
+            .collect()
     }
 
     fn entities_in_box(&self, min: [f64; 3], max: [f64; 3]) -> Vec<crate::level::EntityRef> {

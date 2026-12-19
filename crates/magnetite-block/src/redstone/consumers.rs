@@ -85,7 +85,14 @@ fn play_note(level: &mut dyn Level, s: u32, pos: Pos, by: Option<i32>) {
     }
 }
 
-fn note_sound(inst: &str) -> Option<String> {
+// Sound of the head above a note block.
+fn head_sound(level: &dyn Level, pos: Pos) -> Option<String> {
+    let head = level.block_entity(offset(pos, Dir::Up))?;
+    let sound = head.data.get("note_block_sound")?.as_str()?;
+    Some(sound.to_owned())
+}
+
+fn note_sound(level: &dyn Level, pos: Pos, inst: &str) -> Option<String> {
     let name = match inst {
         "zombie" => "imitate.zombie",
         "skeleton" => "imitate.skeleton",
@@ -93,7 +100,7 @@ fn note_sound(inst: &str) -> Option<String> {
         "dragon" => "imitate.ender_dragon",
         "wither_skeleton" => "imitate.wither_skeleton",
         "piglin" => "imitate.piglin",
-        "custom_head" => return None,
+        "custom_head" => return head_sound(level, pos),
         other => other,
     };
     Some(format!("minecraft:block.note_block.{name}"))
@@ -193,10 +200,10 @@ impl Behaviour for Note {
         } else {
             2f32.powf((note - 12) as f32 / 12.0)
         };
-        let Some(sound) = note_sound(inst) else {
+        let Some(sound) = note_sound(level, pos, inst) else {
             return false;
         };
-        level.sound(center(pos), &sound, 3.0, pitch);
+        level.record_sound(center(pos), &sound, 3.0, pitch);
         true
     }
 }

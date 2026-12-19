@@ -236,5 +236,6 @@ fn brushing_suspicious_sand_dusts_then_drops_loot() {
     }
     assert!(done, "tenth stroke finishes");
     assert_eq!(name(l.block([0, 1, 0])), "minecraft:sand");
-    assert_eq!(l.items.len(), 1, "loot dropped");
+    let dropped = l.spawned.iter().filter(|s| s.0 == "minecraft:item");
+    assert_eq!(dropped.count(), 1, "loot dropped");
 }

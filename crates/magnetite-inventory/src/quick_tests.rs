@@ -3,6 +3,7 @@
 use crate::Menu;
 use crate::menu::{Event, Kind};
 use crate::stack::make;
+use magnetite_protocol::types::{ComponentValue, EnchantmentLevel};
 use magnetite_text::Component;
 
 fn open(kind: Kind) -> Menu {
@@ -137,4 +138,35 @@ fn new_fuel_ends_the_shift_click_at_a_brewing_stand() {
     m.inv[9] = make("minecraft:blaze_powder", 4);
     m.quick_move(main);
     assert_eq!(m.own[3].count, 4, "full of fuel it is an ingredient");
+}
+
+#[test]
+fn anvils_drop_letters_no_name_may_have() {
+    let mut m = open(Kind::Anvil);
+    m.own[0] = make("minecraft:stick", 1);
+    crate::anvil_rename(&mut m, "a\u{a7}b\u{7f}\nc");
+    assert_eq!(m.x.text.as_deref(), Some("abc"));
+    // A letter outside the basic plane counts twice.
+    crate::anvil_rename(&mut m, &"\u{1f600}".repeat(26));
+    assert_eq!(m.x.text.as_deref(), Some("abc"));
+    crate::anvil_rename(&mut m, &"\u{1f600}".repeat(25));
+    assert_ne!(m.x.text.as_deref(), Some("abc"));
+}
+
+#[test]
+fn an_enchanted_book_keeps_its_name() {
+    let mut m = open(Kind::Enchanting);
+    m.creative = true;
+    let mut book = make("minecraft:book", 1);
+    let name = ComponentValue::Text(Component::text("Notes"));
+    crate::stack::set_component(&mut book, "custom_name", name.clone());
+    m.own[0] = book;
+    let list = vec![EnchantmentLevel {
+        enchantment: 0,
+        level: 1,
+    }];
+    crate::enchant_apply(&mut m, 0, list);
+    assert!(crate::stack::is(&m.own[0], "minecraft:enchanted_book"));
+    let kept = crate::stack::component(&m.own[0], "custom_name");
+    assert_eq!(kept, Some(&name));
 }

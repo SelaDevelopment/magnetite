@@ -32,11 +32,7 @@ fn long(c: &Compound, key: &str) -> Option<i64> {
 pub(crate) fn read_clocks(saved: &Compound) -> Clocks {
     let one = |id: &str| {
         let c = saved.get(id)?.as_compound()?;
-        let part = |k: &str, d: f32| match c.get(k) {
-            Some(Tag::Float(v)) => *v,
-            Some(Tag::Double(v)) => *v as f32,
-            _ => d,
-        };
+        let part = |k: &str, d: f32| c.get(k).and_then(Tag::as_f64).map_or(d, |v| v as f32);
         Some(Clock {
             ticks: long(c, "total_ticks")?,
             partial: part("partial_tick", 0.0),

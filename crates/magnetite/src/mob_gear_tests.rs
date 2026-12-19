@@ -435,6 +435,8 @@ fn an_iron_golem_gives_a_copper_golem_without_a_flower_its_poppy() {
 
 // The pull a lead gives a cow from a holder eight blocks away moving one way.
 fn pulled(s: &mut TestServer, cow: i32, motion: Vec3) -> Vec3 {
+    let info = s.game.world_info();
+    let view = crate::settled::Settled::new(&s.game.chunks, info, s.game.tick);
     let e = s.game.entities.get_mut(cow).expect("cow");
     e.vel = Vec3::ZERO;
     e.yaw = 0.0;
@@ -451,7 +453,7 @@ fn pulled(s: &mut TestServer, cow: i32, motion: Vec3) -> Vec3 {
     };
     let mut fx = Vec::new();
     e.leash = Some(-5);
-    e.tick_leash(Some(holder), &mut fx);
+    e.tick_leash(Some(holder), &view, &mut fx);
     assert_eq!(e.leash, Some(-5), "still tied");
     e.vel
 }

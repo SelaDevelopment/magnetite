@@ -2,12 +2,13 @@
 
 use crate::environment::Moment;
 use crate::game::{Game, GameEntity};
-use magnetite_block::{BeesOut, Dir, Level, Pos};
+use crate::spawning::mob_spawner;
+use magnetite_block::{BeesOut, Dir, Level, Pos, TrialMob};
 use magnetite_data::blocks::default_state;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::Fresh;
-use magnetite_entity::{Aabb, Edges, Rng, Vec3, Way, mth, new_item, sound_packet};
+use magnetite_entity::{Aabb, Edges, RECORDS, Rng, Vec3, Way, mth, new_item, sound_packet};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_light::BlockChange;
 use magnetite_nbt::{Compound, Tag};
@@ -216,8 +217,10 @@ pub(crate) struct BlockOut {
     pub omens: Vec<i32>,
     /// Entities block code discarded.
     pub discards: Vec<(i32, Gone)>,
-    /// Gear for mobs this stage spawned.
-    pub equips: Vec<(i32, magnetite_block::Gear)>,
+    /// What comes along with mobs this stage spawned.
+    pub along: Vec<magnetite_entity::Effect>,
+    /// Sounds for the music slider.
+    pub records: Vec<([f64; 3], String, f32, f32)>,
     /// Mobs that drop the gear they keep on death before a discard.
     pub preserved_drops: Vec<i32>,
     /// Creakings of broken hearts with the player to blame and whether a blast did it.
@@ -273,7 +276,8 @@ impl BlockOut {
             && self.omens.is_empty()
             && self.neighbor_updates.is_empty()
             && self.discards.is_empty()
-            && self.equips.is_empty()
+            && self.along.is_empty()
+            && self.records.is_empty()
             && self.preserved_drops.is_empty()
             && self.twitches.is_empty()
             && self.vibes.is_empty()
@@ -372,6 +376,7 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
     sub: i64,
     entities: Option<&'a magnetite_entity::Store<crate::game::GameEntity>>,
     spawn: Option<&'a crate::spawning::SpawnState>,
+    maps: Option<&'a crate::maps::Maps>,
     // The player whose action runs on this level.
     acting: Option<magnetite_entity::loot::KillerGear>,
     due: std::collections::HashSet<(Pos, u32)>,
@@ -398,6 +403,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
             sub: info.game_time << 20,
             entities: None,
             spawn: None,
+            maps: None,
             acting: None,
             due: Default::default(),
             lid: None,
@@ -427,6 +433,12 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
     /// Same as acting_for with an entity already copied out.
     pub(crate) fn with_acting(mut self, who: magnetite_entity::loot::KillerGear) -> Self {
         self.acting = Some(who);
+        self
+    }
+
+    /// Lets block code finish crafted maps.
+    pub fn with_maps(mut self, maps: &'a crate::maps::Maps) -> Self {
+        self.maps = Some(maps);
         self
     }
 
@@ -701,6 +713,24 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         }
     }
 
+    fn record_sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32) {
+        self.out
+            .records
+            .push((pos, sound.to_owned(), volume, pitch));
+    }
+
+    fn finish_map(&mut self, item: &mut ItemStack) {
+        if let Some(maps) = self.maps {
+            crate::maps::post_process(maps, item);
+        }
+    }
+
+    fn cart_success(&self, id: i32) -> i32 {
+        // Safe because entities do not change while block code runs.
+        let cart = self.entities.and_then(|s| unsafe { s.get_shared(id) });
+        cart.map_or(0, crate::command_blocks::cart_success)
+    }
+
     fn level_event_by(&mut self, by: Option<i32>, event: i32, pos: Pos, data: i32) {
         match by {
             Some(id) => self.out.events_except.push((event, pos, data, id)),
@@ -790,26 +820,23 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         }
     }
 
-    fn spawn_entity_tracked(&mut self, kind: &str, pos: [f64; 3], data: Compound) -> Option<i32> {
-        let Some(store) = self.entities else {
-            self.out.entities.push((kind.to_owned(), pos, data, 0));
-            return Some(0);
+    fn trial_spot(&mut self, kind: &str, block: Pos) -> bool {
+        let Some(spawn) = self.spawn else {
+            return true;
         };
-        let id = store.reserve_for(kind);
-        let at = Vec3::from_array(pos);
-        match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
-            Some(e) => {
-                // The spawn event fires now.
-                let e = crate::spawn_hooks::ask(e, self.info.dim)?;
-                self.out.fresh.push(e);
-            }
-            None => self.out.entities.push((kind.to_owned(), pos, data, id)),
-        }
-        Some(id)
+        let known = mob_spawner::facts(&self.info, spawn);
+        mob_spawner::trial_spot(self, known, kind, block)
     }
 
-    fn equip_entity(&mut self, id: i32, gear: magnetite_block::Gear) {
-        self.out.equips.push((id, gear));
+    fn spawn_trial_mob(&mut self, mob: TrialMob<'_>) -> Option<i32> {
+        let known = mob_spawner::facts(&self.info, self.spawn?);
+        let (e, along) = mob_spawner::trial_mob(self, known, mob)?;
+        // The spawn event fires now.
+        let e = crate::spawn_hooks::ask(e, self.info.dim)?;
+        let id = e.id;
+        self.out.fresh.push(e);
+        self.out.along.extend(along);
+        Some(id)
     }
 
     fn drop_preserved_equipment(&mut self, id: i32) {
@@ -1403,7 +1430,9 @@ impl Game {
         let mut out = BlockOut::default();
         let r = {
             let mut level = GameLevel::new(&mut self.chunks, info, self.tick, &mut out)
-                .with_entities(&self.entities);
+                .with_entities(&self.entities)
+                .with_spawn(&self.mob_spawn)
+                .with_maps(&self.maps);
             f(&mut level)
         };
         self.apply_block_out(out);
@@ -1487,6 +1516,13 @@ impl Game {
                 self.outbox.push(crate::view::Outgoing::Sound(at, packet));
             }
         }
+        for (pos, name, volume, pitch) in out.records {
+            let at = Vec3::from_array(pos);
+            let seed = self.tick as i64;
+            let sound = magnetite_entity::any_sound(&name);
+            let packet = magnetite_entity::packet_of(sound, RECORDS, at, volume, pitch, seed);
+            self.outbox.push(crate::view::Outgoing::Sound(at, packet));
+        }
         for (pos, name, volume, pitch, skip) in out.sounds_except {
             let at = Vec3::new(pos[0], pos[1], pos[2]);
             if let Some(packet) = sound_packet(&name, 4, at, volume, pitch, self.tick as i64) {
@@ -1527,11 +1563,9 @@ impl Game {
             let id = self.add_entity(magnetite_entity::spawned(e));
             crate::combat::shot(self, id);
         }
+        self.apply_effects(out.along);
         for award in out.awards {
             self.award(award);
-        }
-        for (id, gear) in out.equips {
-            self.equip_spawned(id, gear);
         }
         for (feature, pos, by) in out.features {
             self.grow_feature(&feature, pos, by);
@@ -1797,22 +1831,6 @@ impl Game {
                 magnetite_block::behaviour(s).entity_inside(level, s, *pos, e);
             }
         });
-    }
-
-    // Puts block given gear on a mob after its own spawn gear.
-    fn equip_spawned(&mut self, id: i32, gear: magnetite_block::Gear) {
-        let Some(e) = self.entities.get_mut(id) else {
-            return;
-        };
-        for (slot, item, chance) in gear {
-            e.set_equipment(slot, item);
-            if let Some(c) = chance
-                && let Some(m) = e.mob_mut()
-                && let Some(d) = m.x.equip.drop.get_mut(slot)
-            {
-                *d = c;
-            }
-        }
     }
 
     // Drops the gear a mob keeps on death.
