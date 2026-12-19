@@ -5,6 +5,7 @@ use crate::host_loot_env::{Facts as LootFacts, People, PluginEnv, Who};
 use magnetite_command::Target;
 use magnetite_command::advancement::Advancement;
 use magnetite_command::selector::{Brief, Facts};
+use magnetite_command::server::Scene;
 use magnetite_data::entities as entity_types;
 use magnetite_entity::LootContext;
 use magnetite_entity::loot::{LootExtra, mob_env, test};
@@ -44,21 +45,17 @@ impl Game {
     }
 
     /// Tests a loot condition of a command in a world.
-    pub(crate) fn command_condition(
-        &self,
-        dim: u8,
-        condition: &Value,
-        this: Option<i32>,
-        pos: [f64; 3],
-    ) -> bool {
-        let this = this.and_then(|id| {
+    pub(crate) fn command_condition(&self, dim: u8, condition: &Value, at: &Scene) -> bool {
+        let who = |id: i32| {
             let kind = self.entities.published(id)?.read().kind;
             let kind = entity_types::by_id(kind)?.name.to_owned();
             Some(Who { id, kind })
-        });
+        };
         let facts = LootFacts {
-            origin: Some(pos),
-            this,
+            origin: Some(at.pos),
+            this: at.this.and_then(who),
+            target: at.target.and_then(who),
+            state: at.block.map(|p| self.bs(p)),
             ..Default::default()
         };
         let people = People::of(&facts, Some(self));
@@ -112,6 +109,11 @@ impl Facts for Game {
 
     fn holds(&self, predicate: &str, t: &Target) -> Option<bool> {
         let condition = magnetite_command::cond::predicate(&self.world.cmd, predicate)?;
-        Some(self.command_condition(self.dim_of(t.id), &condition, Some(t.id), t.pos))
+        let scene = Scene {
+            this: Some(t.id),
+            pos: t.pos,
+            ..Default::default()
+        };
+        Some(self.command_condition(self.dim_of(t.id), &condition, &scene))
     }
 }

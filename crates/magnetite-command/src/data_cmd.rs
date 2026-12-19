@@ -57,14 +57,14 @@ pub fn data(c: &mut Ctx) -> R {
                 return Err(err("commands.data.merge.failed"));
             }
             t.set(c.server, &new)?;
-            c.ok(t.modified(), true);
+            c.ok(t.modified(&*c.server), true);
             Ok(1)
         }
         "get" => {
             let t = target(c, 2)?;
             if c.walk.steps.len() <= 4 {
                 let d = t.get(&*c.server)?;
-                c.ok(t.print(&Tag::Compound(d)), false);
+                c.ok(t.print(&*c.server, &Tag::Compound(d)), false);
                 return Ok(1);
             }
             let path = NbtPath::parse(c.at(4))?;
@@ -75,7 +75,7 @@ pub fn data(c: &mut Ctx) -> R {
                     return Err(tr("commands.data.get.invalid", vec![text(path.text())]).into());
                 };
                 let r = (v * scale).floor() as i32;
-                c.ok(t.print_scaled(&path, scale, r), false);
+                c.ok(t.print_scaled(&*c.server, &path, scale, r), false);
                 return Ok(r);
             }
             let r = match &tag {
@@ -87,7 +87,7 @@ pub fn data(c: &mut Ctx) -> R {
                 Tag::LongArray(a) => a.len() as i32,
                 n => numeric(n).map_or(0, |v| v.floor() as i32),
             };
-            c.ok(t.print(&tag), false);
+            c.ok(t.print(&*c.server, &tag), false);
             Ok(r)
         }
         "remove" => {
@@ -101,7 +101,7 @@ pub fn data(c: &mut Ctx) -> R {
             if let Tag::Compound(m) = root {
                 t.set(c.server, &m)?;
             }
-            c.ok(t.modified(), true);
+            c.ok(t.modified(&*c.server), true);
             Ok(n)
         }
         _ => modify(c),
@@ -126,10 +126,6 @@ fn substring(s: &str, start: i32, end: Option<i32>) -> Result<String, CommandErr
 }
 
 fn modify(c: &mut Ctx) -> R {
-    let lits = c.lits();
-    if lits.contains(&"compute") {
-        return Err(text("data modify compute is not supported yet").into());
-    }
     let tpath = NbtPath::parse(c.at(4))?;
     let mode = c.at(5).to_owned();
     let m = if mode == "insert" { 7 } else { 6 };
@@ -181,6 +177,7 @@ fn modify(c: &mut Ctx) -> R {
                 out
             }
         }
+        "compute" => vec![crate::compute::tag(c)?],
         _ => return Err(err("command.unknown.command")),
     };
     // Vanilla resolves the source before the target.
@@ -220,6 +217,6 @@ fn modify(c: &mut Ctx) -> R {
     if let Tag::Compound(m) = root {
         t.set(c.server, &m)?;
     }
-    c.ok(t.modified(), true);
+    c.ok(t.modified(&*c.server), true);
     Ok(changed)
 }
