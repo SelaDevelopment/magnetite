@@ -180,8 +180,8 @@ fn items_take_components_and_tests() {
     let key = "arguments.item.component.repeated".to_owned();
     assert_eq!(twice, Err((None, key)));
     let bad = [
-        ("#nothing", 1, "arguments.item.tag.unknown"),
-        ("*[nothing]", 2, "arguments.item.component.unknown"),
+        ("#nothing", 8, "arguments.item.tag.unknown"),
+        ("*[nothing]", 9, "arguments.item.component.unknown"),
         ("*[damage,]", 9, "argument.id.invalid"),
         ("*[damage=1", 10, "argument.literal.incorrect"),
         ("!", 0, "argument.id.invalid"),

@@ -1,10 +1,12 @@
 // Snapshots of what happened.
 
-use crate::game::GameEntity;
-use magnetite_entity::item_to_nbt;
+use crate::game::{Game, GameEntity};
+use crate::host_loot_env::common_components;
+use magnetite_entity::loot::LootEntity;
+use magnetite_entity::nbt::entity_to_nbt;
+use magnetite_entity::{EffectSpec, Entity, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
-use std::collections::BTreeMap;
 
 /// An item stack in saved form.
 #[derive(Debug, Clone, Default)]
@@ -15,26 +17,46 @@ pub(crate) struct ItemF {
 }
 
 impl ItemF {
+    /// An empty slot.
+    pub(crate) fn air() -> ItemF {
+        ItemF {
+            id: "minecraft:air".into(),
+            ..Default::default()
+        }
+    }
+
     pub(crate) fn of(s: &ItemStack) -> ItemF {
         if s.is_empty() {
-            return ItemF {
-                id: "minecraft:air".into(),
-                ..Default::default()
-            };
+            return ItemF::air();
         }
-        let t = item_to_nbt(s);
         ItemF {
-            id: t
-                .get("id")
-                .and_then(Tag::as_str)
-                .unwrap_or("minecraft:air")
-                .to_owned(),
             count: s.count,
+            ..ItemF::from_saved(&item_to_nbt(s))
+        }
+    }
+
+    /// Reads the saved form. An empty compound is an empty slot.
+    pub(crate) fn from_saved(t: &Compound) -> ItemF {
+        let Some(id) = t.get("id").and_then(Tag::as_str) else {
+            return ItemF::air();
+        };
+        ItemF {
+            id: id.to_owned(),
+            count: t.get("count").and_then(Tag::as_i64).unwrap_or(1) as i32,
             comps: match t.get("components") {
                 Some(Tag::Compound(c)) => c.clone(),
                 _ => Compound::new(),
             },
         }
+    }
+
+    /// The saved form.
+    pub(crate) fn saved(&self) -> Compound {
+        Compound::from_iter([
+            ("id".to_owned(), Tag::String(self.id.clone())),
+            ("count".to_owned(), Tag::Int(self.count)),
+            ("components".to_owned(), Tag::Compound(self.comps.clone())),
+        ])
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -45,72 +67,79 @@ impl ItemF {
 /// An entity at the time of an event.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct EntF {
-    pub kind: String,
+    /// What loot rules know of it.
+    pub seen: LootEntity,
+    pub uuid: uuid::Uuid,
     pub pos: [f64; 3],
-    pub nbt: Compound,
-    pub baby: bool,
-    pub on_fire: bool,
-    pub sneaking: bool,
-    pub sprinting: bool,
-    pub on_ground: bool,
-    pub equipment: BTreeMap<&'static str, ItemF>,
-    pub vehicle: Option<Box<EntF>>,
-    pub passengers: Vec<String>,
-    pub effects: Vec<(String, i32, i32)>,
+    pub effects: Vec<EffectSpec>,
+    pub vehicle: Option<i32>,
+    pub passengers: Vec<i32>,
+    pub target: Option<i32>,
+    /// Block it stands on.
+    pub stands_on: [i32; 3],
+    /// Block below that changes its movement.
+    pub below: [i32; 3],
+    /// Fires a lightning bolt lit and the entities it hit.
+    pub bolt: Option<(i32, Vec<i32>)>,
+    /// Saved data of an entity outside the world.
+    pub saved: Option<Box<Compound>>,
 }
 
 impl EntF {
     pub(crate) fn of(e: &GameEntity) -> EntF {
-        let mut f = EntF {
-            kind: e.kind.name.to_owned(),
-            pos: [e.pos.x, e.pos.y, e.pos.z],
-            on_ground: e.on_ground,
-            ..Default::default()
-        };
+        let mut f = EntF::from(e, crate::combat::loot_of(e));
         if let Some(p) = e.player() {
-            let flags = p.host.flags.load(std::sync::atomic::Ordering::Relaxed);
-            f.sneaking = flags & crate::host::flag::SNEAKING != 0;
-            f.sprinting = p.sprinting;
-            f.effects = p
-                .survival
-                .effects
-                .iter()
-                .filter_map(|x| {
-                    magnetite_data::registries::MOB_EFFECT
-                        .name(x.effect as u32)
-                        .map(|n| (n.to_owned(), x.amplifier, x.duration))
-                })
-                .collect();
-            for (name, s) in crate::player_equip::SLOTS
-                .into_iter()
-                .zip(crate::player_equip::equipped(p))
-            {
-                f.equipment.insert(name, ItemF::of(s));
-            }
-        } else if let Some(tag) = magnetite_entity::nbt::entity_to_nbt(e) {
-            f.baby = tag.get("Age").and_then(Tag::as_i64).is_some_and(|a| a < 0);
-            f.on_fire = tag.get("Fire").and_then(Tag::as_i64).is_some_and(|a| a > 0);
-            if let Some(Tag::Compound(eq)) = tag.get("equipment") {
-                for (name, key) in [
-                    ("mainhand", "mainhand"),
-                    ("offhand", "offhand"),
-                    ("feet", "feet"),
-                    ("legs", "legs"),
-                    ("chest", "chest"),
-                    ("head", "head"),
-                    ("body", "body"),
-                    ("saddle", "saddle"),
-                ] {
-                    if let Some(Tag::Compound(it)) = eq.get(key)
-                        && let Some(s) = magnetite_entity::item_from_nbt(it)
-                    {
-                        f.equipment.insert(name, ItemF::of(&s));
-                    }
-                }
-            }
-            f.nbt = tag;
+            f.effects.clone_from(&p.survival.effects);
         }
         f
+    }
+
+    /// An entity that is not in the world yet.
+    pub(crate) fn unborn<P>(e: &Entity<P>) -> EntF {
+        EntF {
+            saved: entity_to_nbt(e).map(Box::new),
+            ..EntF::from(e, e.loot_entity())
+        }
+    }
+
+    fn from<P>(e: &Entity<P>, seen: LootEntity) -> EntF {
+        let bolt = e
+            .thing()
+            .filter(|_| e.kind.name == "minecraft:lightning_bolt");
+        EntF {
+            seen,
+            uuid: e.uuid,
+            pos: e.pos.to_array(),
+            effects: e.mob_effects.clone(),
+            vehicle: e.vehicle,
+            passengers: e.passengers.clone(),
+            target: e.mob().and_then(|m| m.x.target),
+            stands_on: e.on_pos(1.0e-5),
+            below: e.on_pos(0.500001),
+            bolt: bolt.map(|t| (t.api.fires, t.api.struck.clone())),
+            saved: None,
+        }
+    }
+
+    /// The entity with the facts a loot roll took of it.
+    pub(crate) fn rolled(e: &GameEntity, seen: &LootEntity) -> EntF {
+        let mut f = EntF::of(e);
+        f.seen.clone_from(seen);
+        f
+    }
+
+    /// Components every entity has.
+    pub(super) fn common(&self, game: &Game) -> Compound {
+        self.data(game)
+            .map_or_else(Compound::new, |d| common_components(&d))
+    }
+
+    /// The saved data of the entity.
+    pub(crate) fn data(&self, game: &Game) -> Option<Compound> {
+        match &self.saved {
+            Some(own) => Some(own.as_ref().clone()),
+            None => game.command_nbt(self.seen.id),
+        }
     }
 }
 

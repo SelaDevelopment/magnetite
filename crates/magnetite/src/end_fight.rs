@@ -916,7 +916,10 @@ impl Game {
         if stage == Stage::End {
             f.stage = None;
             f.dragon_killed = false;
-            self.create_dragon(f);
+            if let Some(dragon) = self.create_dragon(f) {
+                let seen: Vec<i32> = f.bar.shown.iter().copied().collect();
+                self.summoned_for(dragon, &seen);
+            }
         } else {
             f.stage = Some(stage);
         }

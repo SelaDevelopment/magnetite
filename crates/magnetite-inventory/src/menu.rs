@@ -240,8 +240,8 @@ pub enum Event {
     Sound(&'static str, f32, f32),
     /// Play a bundle sound for everyone around the player. True varies its pitch.
     Bundle(&'static str, bool),
-    /// The player used a crafting recipe.
-    Crafted(String),
+    /// The player used a recipe with these items.
+    Crafted(String, Vec<ItemStack>),
     /// The player made a stack in a menu.
     Made(ItemStack),
     /// The player picked up or made this item.

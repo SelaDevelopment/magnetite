@@ -106,7 +106,7 @@ pub(crate) fn unpack(e: &mut GameEntity, opener: Option<&mut GameEntity>) {
     let table = e.unpack_chest(who.as_ref(), Some(&biomes));
     if let (Some(table), Some(p)) = (table, opener) {
         crate::advancements::fire(p, "minecraft:player_generates_container_loot", || {
-            vec![("loot_table", crate::advancements::Arg::Str(table))]
+            vec![("loot_tables", crate::advancements::Arg::Str(table))]
         });
     }
 }

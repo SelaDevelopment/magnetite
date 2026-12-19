@@ -1,272 +1,55 @@
-// Differential test of compiled predicates against the old JSON interpreter with generated facts.
+// Tests of the predicates behind triggers.
 
+use super::super::checks::{FluidP, UNKNOWN};
 use super::super::facts::LocF;
-use super::super::pred_oracle as old;
 use super::*;
 use crate::game::test_server::TestServer;
-use magnetite_nbt::{Compound, Tag};
-use std::collections::BTreeSet;
+use magnetite_entity::EffectSpec;
+use magnetite_entity::loot::LootEntity;
+use serde_json::json;
 
-struct Rng(u64);
+fn state(name: &str) -> u32 {
+    magnetite_data::blocks::default_state(name).expect("vanilla block")
+}
 
-impl Rng {
-    fn next(&mut self, n: usize) -> usize {
-        self.0 = self
-            .0
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        ((self.0 >> 33) % n.max(1) as u64) as usize
-    }
-
-    fn chance(&mut self, percent: usize) -> bool {
-        self.next(100) < percent
-    }
-
-    fn f(&mut self, lo: f64, hi: f64) -> f64 {
-        lo + (hi - lo) * self.next(10_000) as f64 / 10_000.0
+fn item(id: &str, count: i32) -> ItemF {
+    ItemF {
+        id: format!("minecraft:{id}"),
+        count,
+        ..Default::default()
     }
 }
 
-// Words and numbers a condition mentions.
-#[derive(Default)]
-struct Vocab {
-    words: Vec<String>,
-    keys: Vec<String>,
-    nums: Vec<f64>,
-}
-
-impl Vocab {
-    fn of(v: &Value) -> Vocab {
-        let (mut words, mut keys) = (BTreeSet::new(), BTreeSet::new());
-        let mut nums = Vec::new();
-        let mut stack = vec![v];
-        while let Some(v) = stack.pop() {
-            match v {
-                Value::String(s) => {
-                    let s = s.trim_start_matches('#');
-                    words.insert(s.to_owned());
-                    if !s.contains(':') {
-                        words.insert(format!("minecraft:{s}"));
-                    }
-                }
-                Value::Number(n) => nums.extend(n.as_f64()),
-                Value::Array(a) => stack.extend(a),
-                Value::Object(o) => o.iter().for_each(|(k, x)| {
-                    keys.insert(k.clone());
-                    stack.push(x);
-                }),
-                _ => {}
-            }
-        }
-        Vocab {
-            words: words.into_iter().collect(),
-            keys: keys.into_iter().collect(),
-            nums,
-        }
-    }
-
-    // The words of one condition with tag members added.
-    fn local(v: &Value) -> Vocab {
-        let mut out = Vocab::of(v);
-        out.words.extend(TAG_MEMBERS.map(str::to_owned));
-        out
+fn ent(kind: &str, pos: [f64; 3]) -> EntF {
+    EntF {
+        seen: LootEntity {
+            kind: format!("minecraft:{kind}"),
+            living: true,
+            ..Default::default()
+        },
+        pos,
+        ..Default::default()
     }
 }
 
-struct Gen<'a> {
-    rng: Rng,
-    local: Vocab,
-    global: &'a Vocab,
-    y: f64,
+fn props(p: Value) -> Value {
+    json!({"type": "minecraft:entity_properties", "entity": "this", "predicate": p})
 }
 
-impl Gen<'_> {
-    fn word(&mut self) -> String {
-        let from = if self.rng.chance(75) && !self.local.words.is_empty() {
-            &self.local.words
-        } else {
-            &self.global.words
-        };
-        from[self.rng.next(from.len())].clone()
-    }
-
-    fn num(&mut self) -> f64 {
-        if self.rng.chance(60) && !self.local.nums.is_empty() {
-            let n = self.local.nums[self.rng.next(self.local.nums.len())];
-            n + [0.0, 0.0, 1.0, -1.0, 0.5][self.rng.next(5)]
-        } else {
-            self.rng.next(40) as f64
-        }
-    }
-
-    fn pos(&mut self) -> [f64; 3] {
-        [
-            self.rng.f(-40.0, 40.0),
-            self.y + self.rng.f(-3.0, 4.0),
-            self.rng.f(-40.0, 40.0),
-        ]
-    }
-
-    fn comps(&mut self) -> Compound {
-        let mut c = Compound::new();
-        if self.rng.chance(40) {
-            let mut e = Compound::new();
-            for _ in 0..1 + self.rng.next(3) {
-                e.insert(self.word(), Tag::Int(1 + self.rng.next(5) as i32));
-            }
-            let key = ["minecraft:enchantments", "minecraft:stored_enchantments"][self.rng.next(2)];
-            c.insert(key.into(), Tag::Compound(e));
-        }
-        if self.rng.chance(30) {
-            c.insert("minecraft:damage".into(), Tag::Int(self.num() as i32));
-        }
-        if self.rng.chance(20) && !self.local.keys.is_empty() {
-            let k = self.local.keys[self.rng.next(self.local.keys.len())].clone();
-            let v = if self.rng.chance(50) {
-                Tag::Int(self.num() as i32)
-            } else {
-                Tag::String(self.word())
-            };
-            c.insert(k, v);
-        }
-        c
-    }
-
-    fn item(&mut self) -> ItemF {
-        if self.rng.chance(10) {
-            return ItemF {
-                id: "minecraft:air".into(),
-                ..Default::default()
-            };
-        }
-        ItemF {
-            id: self.word(),
-            count: if self.rng.chance(50) {
-                self.num() as i32
-            } else {
-                [1, 1, 2, 16, 64, 0][self.rng.next(6)]
-            },
-            comps: self.comps(),
-        }
-    }
-
-    fn ent(&mut self, depth: u32) -> EntF {
-        let mut nbt = Compound::new();
-        if self.rng.chance(40) {
-            nbt.insert("variant".into(), Tag::String(self.word()));
-        }
-        let mut equipment = std::collections::BTreeMap::new();
-        for slot in [
-            "mainhand", "offhand", "head", "chest", "legs", "feet", "body",
-        ] {
-            if self.rng.chance(35) {
-                equipment.insert(slot, self.item());
-            }
-        }
-        EntF {
-            kind: if self.rng.chance(15) {
-                "minecraft:player".into()
-            } else {
-                self.word()
-            },
-            pos: self.pos(),
-            nbt,
-            baby: self.rng.chance(30),
-            on_fire: self.rng.chance(20),
-            sneaking: self.rng.chance(30),
-            sprinting: self.rng.chance(30),
-            on_ground: self.rng.chance(60),
-            equipment,
-            vehicle: (depth < 2 && self.rng.chance(25)).then(|| Box::new(self.ent(depth + 1))),
-            passengers: (0..self.rng.next(3)).map(|_| self.word()).collect(),
-            effects: (0..self.rng.next(3))
-                .map(|_| (self.word(), self.rng.next(4) as i32, self.num() as i32 * 20))
-                .collect(),
-        }
-    }
-
-    fn state(&mut self) -> u32 {
-        if self.rng.chance(60) {
-            let w = self.word();
-            if let Some(s) =
-                magnetite_data::blocks::default_state(w.trim_start_matches("minecraft:"))
-            {
-                return s;
-            }
-        }
-        self.rng.next(magnetite_data::blocks::STATE_COUNT as usize) as u32
-    }
-
-    fn loc(&mut self) -> LocF {
-        let p = self.pos();
-        LocF {
-            pos: [p[0] as i32, p[1] as i32, p[2] as i32],
-            state: self.state(),
-            tool: self.rng.chance(50).then(|| self.item()),
-        }
-    }
-
-    fn dmg(&mut self) -> DmgF {
-        DmgF {
-            dealt: self.num(),
-            taken: self.num(),
-            blocked: self.rng.chance(30),
-            kind: self.word(),
-            source: self.rng.chance(60).then_some(1),
-            direct: [Some(1), Some(2), None][self.rng.next(3)],
-            source_f: self.rng.chance(60).then(|| self.ent(1)),
-            direct_f: self.rng.chance(50).then(|| self.ent(1)),
-        }
-    }
-
-    // A value for an event key.
-    fn arg(&mut self, key: &str) -> Arg {
-        let usual = match key {
-            "item" | "rod" | "tool" => 0,
-            "items" => 1,
-            "entity" | "victim" | "villager" | "zombie" | "parent" | "partner" | "child"
-            | "projectile" | "shooter" | "lightning" | "bystander" | "source" | "target" => 2,
-            "location" | "block" | "block_state" => 3,
-            "distance"
-            | "level"
-            | "duration"
-            | "unique_entity_types"
-            | "durability"
-            | "delta"
-            | "num_bees_inside"
-            | "count" => 4,
-            "fluid" | "recipe_id" | "loot_table" | "dimension" | "from" | "to" => 5,
-            "start_position" => 6,
-            "killing_blow" | "damage" => 7,
-            _ => self.rng.next(9),
-        };
-        let kind = if self.rng.chance(80) {
-            usual
-        } else {
-            self.rng.next(9)
-        };
-        match kind {
-            0 => Arg::Item(self.item()),
-            1 => Arg::Items((0..self.rng.next(5)).map(|_| self.item()).collect()),
-            2 => Arg::Entity(self.ent(0)),
-            3 => Arg::Loc(self.loc()),
-            4 => Arg::Num(self.num()),
-            5 => Arg::Str(self.word()),
-            6 => Arg::Pos(self.pos()),
-            7 => Arg::Dmg(self.dmg()),
-            _ => Arg::Ents((0..self.rng.next(4)).map(|_| self.ent(0)).collect()),
-        }
-    }
+// Whether the conditions of a trigger hold for an event of a player.
+fn judged(s: &TestServer, id: i32, conditions: Value, args: Vec<(&'static str, Arg)>) -> bool {
+    let trigger = "minecraft:test";
+    let e = s.game.adv_peek(id).expect("a player");
+    let cx = Cx::new(&s.game, e, crate::dimension::name(e.dim));
+    TriggerP::of(trigger, &conditions).matches(&cx, &Event { trigger, args })
 }
 
-fn leak(s: &str) -> &'static str {
-    Box::leak(s.to_owned().into_boxed_str())
-}
-
-// Only chances of zero or one give the same answer twice.
-fn uses_chance(v: &Value) -> bool {
-    v.to_string().contains("\"minecraft:random_chance\"")
-        || v.to_string().contains("\"random_chance\"")
+fn server(name: &str) -> (TestServer, i32) {
+    let mut s = TestServer::new(name);
+    s.join(0, 1, false);
+    s.tick();
+    let id = *s.game.views.keys().next().expect("a player");
+    (s, id)
 }
 
 // Every condition object or list a loot table holds.
@@ -286,204 +69,56 @@ fn loot_conditions(v: &Value, out: &mut Vec<Value>) {
     }
 }
 
-// Members of tags the conditions name.
-const TAG_MEMBERS: [&str; 9] = [
-    "minecraft:oak_log",
-    "minecraft:skeleton",
-    "minecraft:stray",
-    "minecraft:pillager",
-    "minecraft:arrow",
-    "minecraft:in_fire",
-    "minecraft:water",
-    "minecraft:plains",
-    "minecraft:shears",
-];
-
-fn props(p: Value) -> Value {
-    serde_json::json!({"condition": "minecraft:entity_properties", "entity": "this", "predicate": p})
-}
-
-// Conditions that reach every check the compiler knows.
-fn synthetic() -> Vec<(String, Value)> {
-    use serde_json::json;
-    let item = json!({
-        "items": "#minecraft:logs",
-        "count": {"min": 2, "max": 16},
-        "components": {"minecraft:damage": 3, "custom_name": "minecraft:x"},
-        "predicates": {
-            "minecraft:enchantments": [{"enchantments": "minecraft:sharpness", "levels": {"min": 2}}],
-            "minecraft:stored_enchantments": [{"levels": 1}],
-            "minecraft:damage": {"damage": {"max": 5}}
-        }
-    });
-    let entity = json!({
-        "type": "#minecraft:skeletons",
-        "flags": {"is_baby": true, "is_on_fire": false, "is_sneaking": true,
-            "is_sprinting": false, "is_on_ground": true},
-        "equipment": {"head": {"items": "minecraft:carved_pumpkin"}, "mainhand": {"count": 1}},
-        "vehicle": {"type": "minecraft:pig", "flags": {"is_baby": false}},
-        "passenger": {"minecraft:entity_type": "minecraft:zombie"},
-        "distance": {"horizontal": {"max": 20}, "y": {"min": 1}, "absolute": 3},
-        "effects": {"minecraft:speed": {"amplifier": {"min": 1}, "duration": {"max": 200}}},
-        "stepping_on": {"block": {"blocks": "minecraft:stone"}},
-        "location": {"position": {"y": {"min": -61}}, "dimension": "minecraft:overworld",
-            "fluid": {"fluids": "#minecraft:water"}, "smokey": true, "can_see_sky": true,
-            "light": {}, "biomes": "minecraft:plains", "structures": "minecraft:village"},
-        "minecraft:components": {"minecraft:cat/variant": "minecraft:black"}
-    });
-    let flags = |f: &str| props(json!({"flags": {f: true}}));
-    let loc = json!([
-        {"condition": "minecraft:location_check", "offsetY": -1,
-            "predicate": {"block": {"blocks": ["minecraft:campfire"], "state": {"lit": "true", "signal_fire": false}}}},
-        {"condition": "minecraft:match_tool", "predicate": {"items": "minecraft:diamond_pickaxe"}},
-        {"condition": "minecraft:block_state_property", "block": "campfire", "properties": {"lit": "true"}},
-        {"condition": "minecraft:match_block", "blocks": "#minecraft:logs"},
-        {"condition": "minecraft:reference", "name": "minecraft:tool/can_shear"}
-    ]);
-    let damage = json!({
-        "dealt": {"min": 3}, "taken": 2, "blocked": false,
-        "source_entity": {"type": "minecraft:zombie"},
-        "type": {"tags": [{"id": "minecraft:is_projectile", "expected": true}, {"id": "minecraft:is_fire", "expected": false}],
-            "direct_entity": {}, "is_direct": false}
-    });
-    let list = [
-        (
-            "minecraft:inventory_changed",
-            json!({"item": item, "items": [item, {"items": ["minecraft:diamond", "minecraft:stick"]}],
-            "slots": {"empty": {"min": 3}, "full": 0, "occupied": {"max": 30}}}),
-        ),
-        (
-            "minecraft:inventory_changed",
-            json!({"items": {"count": {"min": 3}}, "item": {"count": 2}}),
-        ),
-        (
-            "minecraft:player_killed_entity",
-            json!({"entity": [props(entity.clone())],
-            "killing_blow": {"tags": [{"id": "minecraft:is_fire", "expected": false}], "is_direct": false}}),
-        ),
-        (
-            "minecraft:player_killed_entity",
-            json!({"entity": props(entity.clone()), "player": [props(entity.clone())]}),
-        ),
-        (
-            "minecraft:tick",
-            json!({"player": [flags("is_baby"), flags("is_on_fire")]}),
-        ),
-        (
-            "minecraft:tick",
-            json!({"player": [flags("is_sneaking")], "entity": [flags("is_sprinting")], "victim": [flags("is_on_ground")]}),
-        ),
-        (
-            "minecraft:item_used_on_block",
-            json!({"location": loc.clone()}),
-        ),
-        (
-            "minecraft:entity_hurt_player",
-            json!({"damage": damage.clone()}),
-        ),
-        (
-            "minecraft:entity_hurt_player",
-            json!({"damage": {"taken": {"max": 5}, "dealt": {"min": 3},
-            "type": {"source_entity": null, "tags": [{"id": "minecraft:is_fire", "expected": false}]}}}),
-        ),
-        (
-            "minecraft:player_hurt_entity",
-            json!({"damage": damage, "entity": {"condition": "minecraft:any_of",
-            "terms": [props(entity), {"condition": "minecraft:inverted", "term": props(json!({"type": "minecraft:cow"}))}]}}),
-        ),
-        (
-            "minecraft:location",
-            json!({"player": [{"condition": "minecraft:weather_check", "raining": false, "thundering": false},
-            {"condition": "minecraft:all_of", "terms": [{"condition": "minecraft:killed_by_player"},
-                props(json!({"location": {"block": {"state": {"age": {"min": 1, "max": 3}}}}}))]}],
-            "effects": {"minecraft:night_vision": {}}}),
-        ),
-        (
-            "minecraft:nether_travel",
-            json!({"distance": {"horizontal": {"min": 7}, "x": {"max": 30}, "z": {"min": 1}},
-            "start_position": {"position": {"x": {"min": 0}}}}),
-        ),
-        (
-            "minecraft:levitation",
-            json!({"distance": {"y": {"min": 4}}, "duration": {"min": 10}}),
-        ),
-        (
-            "minecraft:placed_block",
-            json!({"state": {"lit": true, "age": {"min": 1}}, "location": loc}),
-        ),
-        (
-            "minecraft:kill_mob_near_sculk_catalyst",
-            json!({"block": "minecraft:stone", "entity_type": "#minecraft:skeletons",
-            "recipe_id": "minecraft:stick", "fluid": "#minecraft:water"}),
-        ),
-        (
-            "minecraft:killed_by_arrow",
-            json!({"victims": [props(json!({"type": "minecraft:pig"})),
-            props(json!({"type": "minecraft:cow", "vehicle": {}}))], "unique_entity_types": {"min": 2}}),
-        ),
-        (
-            "minecraft:channeled_lightning",
-            json!({"victims": props(json!({"type": "#minecraft:raiders"})), "count": 5}),
-        ),
-    ];
-    list.into_iter().map(|(t, v)| (t.to_owned(), v)).collect()
-}
-
-// A world with blocks the location checks can find near the origin.
-fn world() -> TestServer {
-    let mut s = TestServer::new("predicates");
-    for x in -4..=4 {
-        for z in -4..=4 {
-            s.game.ensure_chunk(magnetite_world::ChunkPos::new(x, z));
+#[test]
+fn every_vanilla_condition_is_known() {
+    UNKNOWN.with(|u| u.borrow_mut().clear());
+    let reg = magnetite_command::advancement::registry();
+    let (mut criteria, mut loot) = (0, Vec::new());
+    for a in reg.map.values() {
+        for c in &a.criteria {
+            TriggerP::of(&c.trigger, &c.conditions);
+            let seen = UNKNOWN.with(|u| std::mem::take(&mut *u.borrow_mut()));
+            assert!(seen.is_empty(), "{} {}: {seen:?}", a.id, c.name);
+            criteria += 1;
         }
     }
-    let y = s.game.spawn[1] as i32;
-    let state = |n: &str| magnetite_data::blocks::default_state(n).expect("vanilla block");
-    let blocks = [
-        magnetite_block::state::with(state("campfire"), "lit", "true"),
-        state("water"),
-        state("lava"),
-        state("sculk_catalyst"),
-        state("stone"),
-        state("oak_log"),
-        state("snow"),
-        state("chest"),
-        state("bee_nest"),
-    ];
-    let mut rng = Rng(3);
-    let mut writes = Vec::new();
-    for x in -40..40 {
-        for z in -40..40 {
-            for dy in 0..3 {
-                if rng.chance(12) {
-                    writes.push(([x, y + dy, z], blocks[rng.next(blocks.len())]));
-                }
-            }
+    for path in magnetite_data::files::list("loot_table/") {
+        if let Some(v) = magnetite_data::files::data_json(&path) {
+            loot_conditions(&v, &mut loot);
         }
     }
-    s.game.set_blocks_with_light(&writes);
-    s
+    let files = magnetite_data::files::list("predicate/");
+    loot.extend(
+        files
+            .iter()
+            .filter_map(|p| magnetite_data::files::data_json(p)),
+    );
+    for c in &loot {
+        Cond::of(c);
+        let seen = UNKNOWN.with(|u| std::mem::take(&mut *u.borrow_mut()));
+        assert!(seen.is_empty(), "{c}: {seen:?}");
+    }
+    assert!(criteria > 1000 && loot.len() > 500);
 }
 
 #[test]
 fn attribute_checks_read_the_world_of_the_subject() {
-    let mut s = world();
+    let mut s = TestServer::new("predicates");
     let home = s.game.spawn;
     let check = |name: &str| {
         let attribute = format!("minecraft:gameplay/{name}");
-        Cond::of(&serde_json::json!({
+        Cond::of(&json!({
             "type": "minecraft:environment_attribute_check",
             "attribute": attribute,
             "value": true
         }))
     };
     let holds = |s: &TestServer, c: &Cond, dim: u8, origin| {
-        let cx = Cx::of_roll(&s.game, dim, home);
         let subject = Subject {
             origin,
             ..Default::default()
         };
-        c.test(&cx, &subject)
+        c.test(&Cx::of_roll(&s.game, dim), &subject)
     };
     let (burn, dry) = (check("monsters_burn"), check("water_evaporates"));
     s.game.world.set_day_time(6000);
@@ -497,167 +132,254 @@ fn attribute_checks_read_the_world_of_the_subject() {
 }
 
 #[test]
-fn compiled_predicates_match_the_interpreter() {
-    let s = world();
-    let game = &s.game;
-    let reg = magnetite_command::advancement::registry();
-    let mut criteria: Vec<(String, Value)> = Vec::new();
-    for a in reg.map.values() {
-        for c in &a.criteria {
-            criteria.push((c.trigger.clone(), c.conditions.clone()));
-        }
-    }
-    let mut loot = Vec::new();
-    for path in magnetite_data::files::list("loot_table/") {
-        if let Some(v) = magnetite_data::files::data_json(&path) {
-            loot_conditions(&v, &mut loot);
-        }
-    }
-    for path in magnetite_data::files::list("predicate/") {
-        if let Some(v) = magnetite_data::files::data_json(&path) {
-            loot.push(v);
-        }
-    }
-    let global = Vocab::of(&Value::Array(
-        criteria
-            .iter()
-            .map(|(_, v)| v.clone())
-            .chain(loot.iter().cloned())
-            .collect(),
+fn one_item_must_be_the_changed_one() {
+    let (s, id) = server("pred-items");
+    let have = vec![item("stick", 3), item("diamond", 1)];
+    let holds = |want: Value, changed: ItemF| {
+        let args = vec![
+            ("item", Arg::Item(changed)),
+            ("items", Arg::Items(have.clone())),
+        ];
+        judged(&s, id, json!({ "items": want }), args)
+    };
+    let (stick, gem) = (
+        json!({"items": "minecraft:stick", "count": {"min": 2}}),
+        json!({"items": ["minecraft:diamond"]}),
+    );
+    assert!(holds(json!([stick]), item("stick", 3)));
+    assert!(!holds(json!([stick]), item("stick", 1)));
+    assert!(!holds(json!([stick]), item("diamond", 1)));
+    assert!(!holds(json!([{}]), ItemF::air()));
+    // Several items only need to be somewhere in the inventory.
+    assert!(holds(json!([stick, gem]), ItemF::air()));
+    assert!(!holds(
+        json!([stick, {"items": "minecraft:apple"}]),
+        item("stick", 3)
     ));
-    let dims = [
-        "minecraft:overworld",
-        "minecraft:the_nether",
-        "minecraft:the_end",
-    ];
-    let y = game.spawn[1];
-    let (mut runs, mut held, mut skipped) = (0usize, 0usize, 0usize);
-    let made = synthetic();
-    let first_made = criteria.len();
-    criteria.extend(made);
-    for (i, (trigger, cond)) in criteria.iter().enumerate() {
-        if uses_chance(cond) {
-            skipped += 1;
-            continue;
-        }
-        let compiled = TriggerP::of(cond);
-        let keys: Vec<String> = cond
-            .as_object()
-            .map(|o| o.keys().cloned().collect())
-            .unwrap_or_default();
-        let mut g = Gen {
-            rng: Rng(i as u64 * 7919 + 1),
-            local: Vocab::local(cond),
-            global: &global,
-            y,
-        };
-        let rounds = if i >= first_made { 600 } else { 24 };
-        for _ in 0..rounds {
-            let mut args: Vec<(&'static str, Arg)> = Vec::new();
-            for k in &keys {
-                match k.as_str() {
-                    "player" | "effects" => {}
-                    "state" => args.push(("block_state", g.arg("block_state"))),
-                    "slots" => {
-                        for n in ["slots_full", "slots_empty", "slots_occupied"] {
-                            args.push((n, Arg::Num(g.num())));
-                        }
-                    }
-                    "distance" if g.rng.chance(50) => {
-                        args.push(("start_position", Arg::Pos(g.pos())));
-                    }
-                    k if g.rng.chance(92) => args.push((leak(k), g.arg(k))),
-                    _ => {}
-                }
-            }
-            if g.rng.chance(30) {
-                let k = ["entity", "item", "location", "distance"][g.rng.next(4)];
-                args.push((k, g.arg(k)));
-            }
-            let ev = Event {
-                trigger: leak(trigger),
-                args,
-            };
-            let player = g.ent(0);
-            let dim = dims[g.rng.next(3)];
-            let want = old::trigger_matches(
-                &old::Cx {
-                    game,
-                    player: &player,
-                    dim,
-                },
-                cond,
-                &ev,
-            );
-            let got = compiled.matches(&Cx::with_player(game, player.clone(), dim), &ev);
-            assert_eq!(
-                got, want,
-                "criterion {cond} on {ev:?} with player {player:?}"
-            );
-            runs += 1;
-            held += usize::from(got);
-        }
+}
+
+#[test]
+fn each_ingredient_counts_once() {
+    let (s, id) = server("pred-ingredients");
+    let holds = |want: Value| {
+        let used = vec![item("stick", 1), item("stick", 1), item("coal", 1)];
+        let args = vec![("ingredients", Arg::Items(used))];
+        judged(&s, id, json!({ "ingredients": want }), args)
+    };
+    let stick = json!({"items": "minecraft:stick"});
+    assert!(holds(json!([stick, stick])));
+    assert!(!holds(json!([stick, stick, stick])));
+    assert!(holds(json!([stick, {"items": "minecraft:coal"}])));
+}
+
+#[test]
+fn ids_match_names_lists_and_tags() {
+    let (s, id) = server("pred-ids");
+    let holds = |want: Value, block: &str| {
+        let args = vec![("blocks", Arg::Str(block.to_owned()))];
+        judged(&s, id, json!({ "blocks": want }), args)
+    };
+    assert!(holds(json!("water"), "minecraft:water"));
+    assert!(holds(json!(["minecraft:lava", "water"]), "minecraft:water"));
+    assert!(holds(json!("#minecraft:logs"), "minecraft:oak_log"));
+    assert!(!holds(json!("#minecraft:logs"), "minecraft:water"));
+    assert!(!judged(&s, id, json!({"blocks": "water"}), Vec::new()));
+}
+
+#[test]
+fn states_compare_by_the_order_of_their_values() {
+    let (s, id) = server("pred-states");
+    let grown = magnetite_block::state::with(state("wheat"), "age", "5");
+    let holds = |want: Value, state: u32| {
+        let at = Arg::Loc(LocF {
+            state,
+            ..Default::default()
+        });
+        judged(&s, id, json!({ "state": want }), vec![("state", at)])
+    };
+    assert!(holds(json!({"age": "5"}), grown));
+    assert!(holds(json!({"age": {"min": "4", "max": "6"}}), grown));
+    assert!(!holds(json!({"age": {"min": "6"}}), grown));
+    assert!(!holds(json!({"lit": "true"}), grown));
+    let lit = magnetite_block::state::with(state("campfire"), "lit", "true");
+    assert!(holds(json!({"lit": "true"}), lit));
+    assert!(!holds(json!({"lit": "false"}), lit));
+    // True is the larger value.
+    assert!(holds(json!({"lit": {"min": "true"}}), lit));
+}
+
+#[test]
+fn fluids_know_their_level_and_source() {
+    let water = state("water");
+    let flowing = magnetite_block::state::with(water, "level", "3");
+    let falling = magnetite_block::state::with(water, "level", "8");
+    let is = |p: Value, s: u32| FluidP::of(&p).test(s);
+    assert!(is(json!({"fluids": "minecraft:water"}), water));
+    assert!(is(json!({"fluids": "#minecraft:water"}), flowing));
+    assert!(!is(json!({"fluids": "minecraft:lava"}), flowing));
+    let state_is = |level: &str, source: &str| json!({"state": {"level": level, "source": source}});
+    assert!(is(state_is("8", "true"), water));
+    assert!(is(state_is("5", "false"), flowing));
+    assert!(is(state_is("8", "false"), falling));
+    assert!(!is(state_is("8", "false"), state("stone")));
+    assert!(is(json!({"fluids": "minecraft:empty"}), state("stone")));
+    let wet = magnetite_block::state::with(state("oak_slab"), "waterlogged", "true");
+    assert!(is(json!({"fluids": "minecraft:water"}), wet));
+}
+
+#[test]
+fn damage_knows_its_source_and_tags() {
+    let (s, id) = server("pred-damage");
+    let at = s.game.ent(id).expect("a player").pos.to_array();
+    let shot = DmgF {
+        dealt: 6.0,
+        taken: 4.0,
+        blocked: false,
+        kind: "minecraft:arrow".into(),
+        source: Some(901),
+        direct: Some(902),
+        source_f: Some(ent("skeleton", at)),
+        direct_f: Some(ent("arrow", at)),
+    };
+    let holds = |want: Value| {
+        let args = vec![("damage", Arg::Dmg(shot.clone()))];
+        judged(&s, id, json!({ "damage": want }), args)
+    };
+    assert!(holds(
+        json!({"dealt": {"min": 5.5}, "taken": 4.0, "blocked": false})
+    ));
+    assert!(!holds(json!({"taken": {"min": 5.0}})));
+    assert!(!holds(json!({"blocked": true})));
+    let skeleton = json!({"minecraft:entity_type": "minecraft:skeleton"});
+    assert!(holds(json!({ "source_entity": skeleton })));
+    assert!(!holds(json!({"type": { "direct_entity": skeleton }})));
+    let arrow = json!({"minecraft:entity_type": "#minecraft:arrows"});
+    assert!(holds(
+        json!({"type": {"direct_entity": arrow, "is_direct": false}})
+    ));
+    for id in ["#minecraft:is_projectile", "minecraft:arrow"] {
+        let want = |expected: bool| json!({"type": {"tags": [{"id": id, "expected": expected}]}});
+        assert!(holds(want(true)), "{id}");
+        assert!(!holds(want(false)), "{id}");
     }
-    let first_made = loot.len();
-    loot.extend(synthetic().into_iter().flat_map(|(_, v)| {
-        v.as_object()
-            .map(|o| o.values().cloned().collect::<Vec<_>>())
-            .unwrap_or_default()
-    }));
-    for (i, cond) in loot.iter().enumerate() {
-        if uses_chance(cond) {
-            skipped += 1;
-            continue;
-        }
-        let compiled = Cond::of(cond);
-        let mut g = Gen {
-            rng: Rng(i as u64 * 104_729 + 5),
-            local: Vocab::local(cond),
-            global: &global,
-            y,
-        };
-        let rounds = if i >= first_made { 300 } else { 24 };
-        for _ in 0..rounds {
-            let this = g.rng.chance(85).then(|| g.ent(0));
-            let origin = g.rng.chance(85).then(|| g.pos());
-            let state = g.rng.chance(70).then(|| g.state());
-            let tool = g.rng.chance(60).then(|| g.item());
-            let player = g.ent(0);
-            let dim = dims[g.rng.next(3)];
-            let want = old::condition(
-                &old::Cx {
-                    game,
-                    player: &player,
-                    dim,
-                },
-                cond,
-                this.as_ref(),
-                origin,
-                state,
-                tool.as_ref(),
-            );
-            let subject = Subject {
-                this: this.as_ref(),
-                origin,
-                state,
-                tool: tool.as_ref(),
-            };
-            let got = compiled.test(&Cx::with_player(game, player.clone(), dim), &subject);
-            assert_eq!(
-                got, want,
-                "condition {cond} on {this:?} {origin:?} {state:?} {tool:?}"
-            );
-            runs += 1;
-            held += usize::from(got);
-        }
-    }
-    println!(
-        "{} criteria and {} loot conditions, {runs} judgements, {held} held, {skipped} with random chances skipped",
-        criteria.len(),
-        loot.len()
-    );
-    assert!(
-        runs > 50_000 && held > runs / 50,
-        "facts must reach both answers"
-    );
+}
+
+#[test]
+fn entities_are_seen_with_their_riders_effects_and_distance() {
+    let (mut s, id) = server("pred-entities");
+    let at = s.game.ent(id).expect("a player").pos;
+    let at = at.to_array();
+    let boat = s.game.summon("minecraft:oak_boat", at).expect("a boat");
+    let goat = s.game.summon("minecraft:goat", at).expect("a goat");
+    s.game.entities.get_mut(boat).expect("a boat").passengers = vec![goat];
+    s.game.entities.get_mut(goat).expect("a goat").vehicle = Some(boat);
+    let holds = |s: &TestServer, who: i32, want: Value| {
+        let e = EntF::of(s.game.ent(who).expect("an entity"));
+        let conditions = json!({ "entity": props(want) });
+        judged(s, id, conditions, vec![("entity", Arg::Entity(e))])
+    };
+    let is = |kind: &str| json!({"minecraft:entity_type": kind});
+    assert!(holds(&s, boat, json!({"minecraft:passenger": is("goat")})));
+    assert!(!holds(&s, boat, json!({"minecraft:passenger": is("pig")})));
+    assert!(holds(
+        &s,
+        goat,
+        json!({"minecraft:vehicle": is("#minecraft:boat")})
+    ));
+    assert!(!holds(&s, boat, json!({"minecraft:vehicle": {}})));
+    assert!(holds(
+        &s,
+        goat,
+        json!({"minecraft:distance": {"absolute": {"max": 1.0}}})
+    ));
+    assert!(!holds(
+        &s,
+        goat,
+        json!({"minecraft:distance": {"y": {"min": 3.0}}})
+    ));
+    let speed = magnetite_data::registries::MOB_EFFECT
+        .id("speed")
+        .expect("speed");
+    let given = EffectSpec {
+        effect: speed as i32,
+        amplifier: 1,
+        duration: 200,
+        ambient: false,
+        visible: true,
+        icon: true,
+        hidden: None,
+    };
+    s.game.entities.get_mut(goat).expect("a goat").mob_effects = vec![given];
+    let fast = |p: Value| json!({"minecraft:effects": {"minecraft:speed": p}});
+    assert!(holds(&s, goat, fast(json!({}))));
+    assert!(holds(
+        &s,
+        goat,
+        fast(json!({"amplifier": {"min": 1}, "visible": true}))
+    ));
+    assert!(!holds(&s, goat, fast(json!({"duration": {"max": 100}}))));
+    assert!(!holds(
+        &s,
+        goat,
+        json!({"minecraft:effects": {"minecraft:haste": {}}})
+    ));
+}
+
+#[test]
+fn parents_match_in_any_order() {
+    let (s, id) = server("pred-parents");
+    let holds = |want: Value| {
+        let args = vec![
+            ("parent", Arg::Entity(ent("horse", [0.0; 3]))),
+            ("partner", Arg::Entity(ent("donkey", [0.0; 3]))),
+            ("child", Arg::Entity(ent("mule", [0.0; 3]))),
+        ];
+        judged(&s, id, want, args)
+    };
+    let is = |kind: &str| props(json!({ "minecraft:entity_type": kind }));
+    assert!(holds(
+        json!({"parent": is("horse"), "partner": is("donkey")})
+    ));
+    assert!(holds(
+        json!({"parent": is("donkey"), "partner": is("horse")})
+    ));
+    assert!(!holds(
+        json!({"parent": is("horse"), "partner": is("horse")})
+    ));
+    assert!(holds(json!({"child": is("mule")})));
+}
+
+#[test]
+fn used_blocks_are_seen_with_the_tool() {
+    let (s, id) = server("pred-place");
+    let [x, y, z] = s.game.spawn.map(|v| v.floor() as i32);
+    let holds = |want: Value| {
+        let place = Arg::Loc(LocF {
+            pos: [x, y - 1, z],
+            state: s.game.bs([x, y - 1, z]),
+            tool: Some(item("wooden_axe", 1)),
+        });
+        judged(
+            &s,
+            id,
+            json!({ "location": want }),
+            vec![("location", place)],
+        )
+    };
+    let ground = magnetite_block::state::name(s.game.bs([x, y - 1, z]));
+    let tool = |id: &str| json!({"type": "minecraft:match_tool", "predicate": {"items": id}});
+    let block = |off: i32, id: &str| {
+        let predicate = json!({"block": { "blocks": id }});
+        json!({"type": "minecraft:location_check", "offsetY": off, "predicate": predicate})
+    };
+    assert!(holds(json!([
+        tool("minecraft:wooden_axe"),
+        block(0, ground)
+    ])));
+    assert!(!holds(tool("minecraft:stone_axe")));
+    assert!(holds(block(1, "minecraft:air")));
+    assert!(!holds(block(1, ground)));
+    assert!(holds(
+        json!({"type": "minecraft:match_block", "blocks": ground})
+    ));
 }

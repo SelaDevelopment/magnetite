@@ -1,16 +1,17 @@
 // Menus, inventories, crafting and container block entities.
 
+use crate::advancements::{Arg, ItemF};
 use crate::blocks::GameLevel;
 use crate::game::{GameEntity, PlayerSim};
 use crate::packets::PlayerCtx;
 use crate::plugin_menus::Behind;
 use crate::shared_slots::{SharedSlots, Viewing};
-use magnetite_block::{Dir, Level, flags, state as bs};
+use magnetite_block::{Audience, Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::loot_refill::{Due, due};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
-use magnetite_entity::{Award, OrbReason, Vec3};
+use magnetite_entity::{Aabb, Award, OrbReason, Vec3};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
 use magnetite_inventory::{self as inv, Event, Kind, Menu, Out};
@@ -147,6 +148,11 @@ pub(crate) struct PlayerMenus {
 }
 
 impl PlayerMenus {
+    /// Whether the recipe book holds a recipe.
+    pub(crate) fn knows(&self, recipe: i32) -> bool {
+        self.known.contains(&recipe)
+    }
+
     /// Queues a menu record a plugin sent.
     pub(crate) fn queue_plugin(&mut self, op: i32, data: Vec<u8>) {
         self.plugin_ops.push((op, data));
@@ -1245,7 +1251,7 @@ fn open_block_as(
         crate::advancements::fire(
             ctx.player,
             "minecraft:player_generates_container_loot",
-            || vec![("loot_table", crate::advancements::Arg::Str(table))],
+            || vec![("loot_tables", crate::advancements::Arg::Str(table))],
         );
     }
     menu.x.levels = if kind == Kind::Enchanting {
@@ -1598,7 +1604,10 @@ fn apply_events(
             Event::Throw(s) => crate::interact::throw(ctx, s, true),
             Event::Bundle(name, varied) => bundle_sound(ctx, name, varied),
             Event::Give(s) => give_stack(ctx, s),
-            Event::Smelted(taken, used) => smelted(ctx, pos, &taken, &used),
+            Event::Smelted(taken, used) => {
+                let items = menu.own.get(..3).unwrap_or_default().to_vec();
+                smelted(ctx, pos, &taken, (&used, &items));
+            }
             Event::Ground(base) => {
                 if let Some(at) = pos {
                     ground(ctx, at, base);
@@ -1625,7 +1634,7 @@ fn apply_events(
                 );
                 with_level(ctx, |l| l.sound(at, name, v, p));
             }
-            Event::Crafted(id) => recipe_used(ctx.player, id),
+            Event::Crafted(id, items) => recipe_used(ctx.player, id, &items),
             Event::Made(s) => {
                 if matches!(menu.kind, Kind::Inventory | Kind::Crafting) {
                     crate::menu_asks::crafted(ctx.id, &s);
@@ -1641,7 +1650,14 @@ fn apply_events(
             }
             Event::Trade(i) => {
                 crate::stats::custom(ctx.player, "minecraft:traded_with_villager", 1);
-                crate::advancements::fire(ctx.player, "minecraft:villager_trade", Vec::new);
+                // Only a trader in the world counts.
+                if merchant != 0 {
+                    let result = menu.x.offers.get(i).map(|o| ItemF::of(&o.result));
+                    crate::advancements::fire(ctx.player, "minecraft:villager_trade", || {
+                        let item = Arg::Item(result.unwrap_or_else(ItemF::air));
+                        vec![("villager", Arg::EntId(merchant)), ("item", item)]
+                    });
+                }
                 let xp = menu.x.offers.get(i).map_or(0, |o| o.xp);
                 if let Some(s) = sim(ctx) {
                     let fix = s.menus.trade_fix.take().filter(|f| f.offer == i);
@@ -1662,9 +1678,13 @@ fn apply_events(
                     send_offers(s, menu);
                 }
             }
-            Event::Enchanted(_) => {
+            Event::Enchanted(paid) => {
                 crate::stats::custom(ctx.player, "minecraft:enchant_item", 1);
-                crate::advancements::fire(ctx.player, "minecraft:enchanted_item", Vec::new);
+                crate::advancements::fire(ctx.player, "minecraft:enchanted_item", || {
+                    let item = menu.own.first().map_or_else(ItemF::air, ItemF::of);
+                    let levels = Arg::Num(f64::from(paid));
+                    vec![("item", Arg::Item(item)), ("levels", levels)]
+                });
                 if let Some(s) = sim(ctx) {
                     s.menus.enchant_seed = with_level_seed(s);
                     menu.x.seed = s.menus.enchant_seed;
@@ -1692,7 +1712,7 @@ fn apply_events(
 }
 
 // A player who uses a recipe learns it.
-fn recipe_used(player: &mut GameEntity, id: String) {
+fn recipe_used(player: &mut GameEntity, id: String, items: &[ItemStack]) {
     let learned = player.player().is_some_and(|p| {
         let r = inv::recipes().get(&id);
         r.is_none_or(|r| p.menus.known.contains(&r.display_id))
@@ -1701,7 +1721,11 @@ fn recipe_used(player: &mut GameEntity, id: String) {
         set_recipes(player, true, std::slice::from_ref(&id));
     }
     crate::advancements::fire(player, "minecraft:recipe_crafted", || {
-        vec![("recipe_id", crate::advancements::Arg::Str(id))]
+        let items = items.iter().map(ItemF::of).collect();
+        vec![
+            ("recipes", Arg::Str(id)),
+            ("ingredients", Arg::Items(items)),
+        ]
     });
 }
 
@@ -1710,7 +1734,7 @@ fn smelted(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     pos: Option<[i32; 3]>,
     taken: &ItemStack,
-    used: &[(String, i32)],
+    (used, items): (&[(String, i32)], &[ItemStack]),
 ) {
     use magnetite_entity::{Effect, GameOp};
     let worth = with_level(ctx, |l| inv::furnace::experience(used, || l.next_float()));
@@ -1721,7 +1745,7 @@ fn smelted(
         ctx.out.effects.push(Effect::Game(GameOp::Award(award)));
     }
     for (id, _) in used {
-        recipe_used(ctx.player, id.clone());
+        recipe_used(ctx.player, id.clone(), items);
     }
 }
 
@@ -3077,6 +3101,7 @@ fn crafter_craft(level: &mut dyn Level, pos: [i32; 3], state: u32) {
     };
     let remaining = r.remaining(&grid);
     let recipe_id = r.id.clone();
+    let held = items.clone();
     let front = magnetite_block::offset(pos, magnetite_block::redstone::crafter_front(state));
     let at = [
         f64::from(front[0]) + 0.5,
@@ -3107,19 +3132,14 @@ fn crafter_craft(level: &mut dyn Level, pos: [i32; 3], state: u32) {
     let rest = insert_into(level, front, result);
     if !rest.is_empty() {
         level.spawn_item(at, rest);
-        let centre = [
-            f64::from(pos[0]) + 0.5,
-            f64::from(pos[1]) + 0.5,
-            f64::from(pos[2]) + 0.5,
-        ];
+        let centre = Vec3::from_array(pos.map(|v| f64::from(v) + 0.5));
+        let reach = Vec3::new(8.5, 8.5, 8.5);
         level.trigger(
-            -1,
-            centre,
-            8.5,
+            Audience::Area(Aabb::new(centre - reach, centre + reach)),
             "minecraft:crafter_recipe_crafted",
             vec![
-                ("recipe_id", magnetite_entity::TArg::Str(recipe_id)),
-                ("ingredients", magnetite_entity::TArg::Items(cells.clone())),
+                ("recipes", magnetite_entity::TArg::Str(recipe_id)),
+                ("ingredients", magnetite_entity::TArg::Items(held)),
             ],
         );
     }
@@ -3239,7 +3259,12 @@ fn beacon_switched(level: &mut dyn Level, pos: [i32; 3], levels: i32) {
     level.sound(at, &format!("minecraft:block.beacon.{name}"), 1.0, 1.0);
     if on {
         let args = vec![("level", magnetite_entity::TArg::Num(f64::from(levels)))];
-        level.trigger(-1, at, 10.0, "minecraft:construct_beacon", args);
+        let [x, y, z] = pos.map(f64::from);
+        let area = Aabb::new(
+            Vec3::new(x - 10.0, y - 9.0, z - 10.0),
+            Vec3::new(x + 10.0, y + 5.0, z + 10.0),
+        );
+        level.trigger(Audience::Area(area), "minecraft:construct_beacon", args);
     }
 }
 
