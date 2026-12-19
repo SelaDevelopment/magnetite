@@ -1,7 +1,9 @@
 // Server wide settings that reach players while they connect.
 
 use crate::Config;
+use crate::fetch_profile::Asked;
 use crate::game::Game;
+use crate::host::right;
 use crate::world_events::QueryHook;
 use magnetite_command::events::difficulty_change;
 use magnetite_command::server::changed;
@@ -28,6 +30,8 @@ pub(crate) struct Admin {
     pub management: Option<crate::management::Management>,
     /// Replies of the RCON command that runs now.
     pub capture: Option<String>,
+    /// Profiles somebody waits for.
+    pub asked: Vec<Asked>,
     /// Ticks the server has been empty.
     pub empty_ticks: i32,
     /// Set while a plugin keeps an empty server running.
@@ -723,7 +727,8 @@ impl Game {
                 let Some(v) = self.views.get(&id) else {
                     return true;
                 };
-                if self.lists.lock().level(v.link.uuid()) < 2 {
+                let op = self.lists.lock().level(v.link.uuid()) >= 2;
+                if !op && !self.has_right(id, right::GAME_MODE, false) {
                     let name = &v.link.profile.name;
                     tracing::warn!(
                         "Player {name} tried to change game mode to {arg} without required permissions"
