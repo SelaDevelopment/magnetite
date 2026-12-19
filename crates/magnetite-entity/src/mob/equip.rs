@@ -754,7 +754,9 @@ impl super::Mob {
             if !s.is_empty() {
                 items.insert(NAMES[i].into(), Tag::Compound(item_to_nbt(s)));
             }
-            drops.insert(NAMES[i].into(), Tag::Float(eq.drop[i]));
+            if eq.drop[i] != DEFAULT_DROP {
+                drops.insert(NAMES[i].into(), Tag::Float(eq.drop[i]));
+            }
         }
         if !eq.saddle.is_empty() {
             items.insert("saddle".into(), Tag::Compound(item_to_nbt(&eq.saddle)));
@@ -762,8 +764,12 @@ impl super::Mob {
         if !eq.body.is_empty() {
             items.insert("body".into(), Tag::Compound(item_to_nbt(&eq.body)));
         }
-        tag.insert("equipment".into(), Tag::Compound(items));
-        tag.insert("drop_chances".into(), Tag::Compound(drops));
+        if !items.is_empty() {
+            tag.insert("equipment".into(), Tag::Compound(items));
+        }
+        if !drops.is_empty() {
+            tag.insert("drop_chances".into(), Tag::Compound(drops));
+        }
         tag.insert("CanPickUpLoot".into(), Tag::Byte(eq.pickup as i8));
     }
 
