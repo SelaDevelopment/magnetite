@@ -2,6 +2,7 @@
 
 use crate::entity::Entity;
 use std::any::type_name;
+use std::cell::Cell;
 use std::ptr::NonNull;
 use std::sync::OnceLock;
 
@@ -22,6 +23,24 @@ impl Loan {
 pub type Lender = fn(i32, Loan, &mut dyn FnMut());
 
 static LENDER: OnceLock<Lender> = OnceLock::new();
+
+thread_local! {
+    // The entity of no world that is changing.
+    static APART: Cell<Option<i32>> = const { Cell::new(None) };
+}
+
+/// Runs a change of an entity that is in no world yet.
+pub fn apart<R>(id: i32, change: impl FnOnce() -> R) -> R {
+    let before = APART.replace(Some(id));
+    let out = change();
+    APART.set(before);
+    out
+}
+
+/// True while an entity changes before any world has it.
+pub(crate) fn is_apart(id: i32) -> bool {
+    APART.get() == Some(id)
+}
 
 /// Installs the host side. The first call wins.
 pub fn set_lender(lender: Lender) {

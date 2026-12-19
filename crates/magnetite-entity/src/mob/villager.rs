@@ -477,15 +477,21 @@ impl<P> Entity<P> {
     }
 
     // Offers the acquire trade event lets in.
-    fn acquired(&self, offers: Vec<MerchantOffer>) -> Vec<MerchantOffer> {
+    fn acquired(&mut self, offers: Vec<MerchantOffer>) -> Vec<MerchantOffer> {
         if offers.is_empty() || !crate::life_events::listening_trade() {
             return offers;
         }
-        let me = crate::entity_events::Who::of(self);
-        offers
-            .iter()
-            .filter_map(|o| crate::life_events::acquire_trade(me, o))
-            .collect()
+        // Nobody is asked about a trader that is in no world.
+        if crate::loan::is_apart(self.id) {
+            return offers;
+        }
+        let me = crate::entity_events::Who::named(crate::projectile_hooks::Named::of(self));
+        crate::lend(self, || {
+            offers
+                .iter()
+                .filter_map(|o| crate::life_events::acquire_trade(me, o))
+                .collect()
+        })
     }
 
     /// Offers for one player with the discounts from gossip and hero of the village.
