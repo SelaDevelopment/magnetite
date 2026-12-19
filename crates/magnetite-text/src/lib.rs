@@ -363,6 +363,23 @@ impl Style {
     fn is_empty(&self) -> bool {
         *self == Style::default()
     }
+
+    /// This style with the gaps filled from another one.
+    pub fn over(self, base: Style) -> Style {
+        Style {
+            color: self.color.or(base.color),
+            bold: self.bold.or(base.bold),
+            italic: self.italic.or(base.italic),
+            underlined: self.underlined.or(base.underlined),
+            strikethrough: self.strikethrough.or(base.strikethrough),
+            obfuscated: self.obfuscated.or(base.obfuscated),
+            font: self.font.or(base.font),
+            insertion: self.insertion.or(base.insertion),
+            shadow_color: self.shadow_color.or(base.shadow_color),
+            hover: self.hover.or(base.hover),
+            click: self.click.or(base.click),
+        }
+    }
 }
 
 /// Text color.

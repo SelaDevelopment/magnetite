@@ -447,6 +447,7 @@ fn store_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
                 }
                 be.data.insert("Page".into(), Tag::Int(menu.x.page));
             }
+            level.texts_changed(*pos, None);
             let st = level.block(*pos);
             let below = magnetite_block::offset(*pos, Dir::Down);
             if menu.own[0].is_empty() && bs::flag(st, "has_book") {
@@ -2516,6 +2517,7 @@ fn edit_book(ctx: &mut PlayerCtx<'_, '_, '_>, p: EditBook) {
             }
         }
     }
+    // A signed book keeps everything else on the stack.
     let mut out = cur;
     let pages = book
         .pages
@@ -2540,9 +2542,10 @@ fn edit_book(ctx: &mut PlayerCtx<'_, '_, '_>, p: EditBook) {
                     filtered: None,
                 })
                 .collect(),
-            resolved: false,
+            resolved: true,
         };
-        out = ItemStack::new(stack::item_id("minecraft:written_book"), 1);
+        out.item = stack::item_id("minecraft:written_book");
+        stack::clear_component(&mut out, "writable_book_content");
         stack::set_component(
             &mut out,
             "written_book_content",

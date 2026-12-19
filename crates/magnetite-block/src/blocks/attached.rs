@@ -1162,6 +1162,7 @@ impl Behaviour for Lectern {
                 );
                 be.data.insert("Page".into(), Tag::Int(0));
             }
+            level.texts_changed(pos, Some(ctx.player));
             if !ctx.creative {
                 ctx.item.count -= 1;
             }

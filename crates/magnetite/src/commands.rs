@@ -4,7 +4,7 @@ use magnetite_command::advancement::Advancement;
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::lang::{render, tr};
 use magnetite_command::selector::{Brief, Facts};
-use magnetite_command::server::{SlotHolder, TitleKind, changed};
+use magnetite_command::server::{Scene, SlotHolder, TitleKind, changed};
 use magnetite_command::{
     Difficulty, GameMode, ModeChange, Server, Source, Target, TpsReport, WorldState,
 };
@@ -164,7 +164,7 @@ fn suggested(id: i32, typed: &str, mut packet: CommandSuggestions) -> Option<Com
 
 impl Game {
     /// Builds the command source for a player.
-    fn source_for(&self, id: i32) -> Option<Source> {
+    pub(crate) fn source_for(&self, id: i32) -> Option<Source> {
         let v = self.views.get(&id)?;
         let s = self.entities.published(id)?.read();
         Some(Source {
@@ -720,6 +720,56 @@ impl Game {
     }
 }
 
+impl Game {
+    /// The name messages show for an entity.
+    pub(crate) fn shown_name_of(&self, who: &Target) -> Component {
+        let teams = &self.world.cmd.scoreboard;
+        self.ent(who.id).map_or_else(
+            || Component::text(&who.name),
+            |e| crate::names::display_name(Some(teams), e),
+        )
+    }
+
+    /// A copy of a block entity in the active world.
+    pub(crate) fn block_entity_at(&self, pos: [i32; 3]) -> Option<magnetite_world::BlockEntity> {
+        let cell = self.chunks.get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))?;
+        // Safe because commands run in the main window while no stage holds chunks.
+        let chunk = unsafe { cell.get() };
+        let key = magnetite_world::local_key(pos[0], pos[1], pos[2]);
+        chunk.block_entities.get(&key).cloned()
+    }
+
+    /// Saved data of a block entity in the active world.
+    pub(crate) fn saved_block_entity(&self, pos: [i32; 3]) -> Option<magnetite_nbt::Compound> {
+        let be = self.block_entity_at(pos)?;
+        let mut d = be.data;
+        d.insert("id".into(), magnetite_nbt::Tag::String(be.kind));
+        for (key, v) in ["x", "y", "z"].into_iter().zip(pos) {
+            d.insert(key.into(), magnetite_nbt::Tag::Int(v));
+        }
+        Some(d)
+    }
+
+    /// Changes the saved data of a block entity in the active world.
+    pub(crate) fn change_block_entity(
+        &mut self,
+        pos: [i32; 3],
+        change: impl FnOnce(&mut magnetite_nbt::Compound),
+    ) {
+        if let Some(chunk) = self
+            .chunks
+            .get_mut(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
+        {
+            let chunk = chunk.inner_mut();
+            let key = magnetite_world::local_key(pos[0], pos[1], pos[2]);
+            if let Some(be) = chunk.block_entities.get_mut(&key) {
+                change(&mut be.data);
+                chunk.unsaved = true;
+            }
+        }
+    }
+}
+
 impl Server for Host<'_> {
     fn known_names(&self, source: &Source) -> Vec<String> {
         let viewer = source
@@ -1067,14 +1117,17 @@ impl Server for Host<'_> {
         self.game.cmd_biome_at(pos)
     }
 
-    fn test_condition(
-        &self,
-        condition: &serde_json::Value,
-        this: Option<i32>,
-        pos: [f64; 3],
-    ) -> bool {
+    fn test_condition(&self, condition: &serde_json::Value, at: &Scene) -> bool {
         let dim = self.game.dims.active;
-        self.game.command_condition(dim, condition, this, pos)
+        self.game.command_condition(dim, condition, at)
+    }
+
+    fn shown_name(&self, who: &Target) -> Component {
+        self.game.shown_name_of(who)
+    }
+
+    fn attribute_number(&self, id: &str, pos: [f64; 3]) -> Option<f32> {
+        self.game.attribute_number(id, pos)
     }
 
     fn summon_with(
@@ -1188,7 +1241,7 @@ impl Server for Host<'_> {
 
     fn roll_loot(
         &mut self,
-        table: &str,
+        table: &serde_json::Value,
         req: &magnetite_command::server::LootReq,
     ) -> Vec<magnetite_nbt::Compound> {
         self.game.cmd_loot(table, req)
@@ -1232,21 +1285,7 @@ impl Server for Host<'_> {
     }
 
     fn block_entity_nbt(&self, pos: [i32; 3]) -> Option<magnetite_nbt::Compound> {
-        let cell = self
-            .game
-            .chunks
-            .get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))?;
-        // Safe because commands run in the main window while no stage holds chunks.
-        let chunk = unsafe { cell.get() };
-        let be = chunk
-            .block_entities
-            .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))?;
-        let mut d = be.data.clone();
-        d.insert("id".into(), magnetite_nbt::Tag::String(be.kind.clone()));
-        d.insert("x".into(), magnetite_nbt::Tag::Int(pos[0]));
-        d.insert("y".into(), magnetite_nbt::Tag::Int(pos[1]));
-        d.insert("z".into(), magnetite_nbt::Tag::Int(pos[2]));
-        Some(d)
+        self.game.saved_block_entity(pos)
     }
 
     fn set_block_entity_nbt(&mut self, pos: [i32; 3], tag: &magnetite_nbt::Compound) -> bool {
@@ -1270,6 +1309,7 @@ impl Server for Host<'_> {
         let old = std::mem::replace(&mut be.data, d);
         chunk.unsaved = true;
         crate::command_blocks::loaded(self.game, pos, &old);
+        self.game.fill_block_texts(pos, None);
         true
     }
 
