@@ -3,7 +3,7 @@
 use crate::blocks::GameLevel;
 use crate::combat::{click_reach, clip_with_fluids};
 use crate::entities::{LeaseView, TileOut};
-use crate::game::{GameEntity, Shared};
+use crate::game::{Game, GameEntity, Shared};
 use crate::interact::place::{item_config, trust};
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{RightClick, right_click};
@@ -19,7 +19,7 @@ use magnetite_inventory::Kind;
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{
-    MoveVehicle, MoveVehicleIn, PaddleBoat, SetPlayerInventory,
+    EntityPosRot, EntityVec3, MoveVehicle, MoveVehicleIn, PaddleBoat, SetPlayerInventory,
 };
 use magnetite_protocol::types::{ComponentValue, Holder, ItemStack};
 use magnetite_text::Component;
@@ -359,11 +359,23 @@ pub(crate) fn leash_holder(view: &LeaseView<'_, '_>, id: i32) -> Option<magnetit
     })
 }
 
+impl Game {
+    /// How the holder of a lead is saved.
+    pub(crate) fn lead_save(&self, holder: i32) -> Option<magnetite_entity::LeashSave> {
+        let h = self.ent(holder)?;
+        Some(if matches!(h.ext(), Some(Ext::Knot)) {
+            magnetite_entity::LeashSave::Knot(h.pos.to_array().map(mth::floor))
+        } else {
+            magnetite_entity::LeashSave::Uuid(h.uuid)
+        })
+    }
+}
+
 /// Ticks a lead.
 pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     if let Some(hid) = e.leash {
         let h = leash_holder(view, hid);
-        e.tick_leash(h, fx);
+        e.tick_leash(h, view, fx);
         return;
     }
     let Some(save) = e.leash_save else { return };
@@ -378,7 +390,7 @@ pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mu
         // Safe because entities in covered chunks are only read in this stage.
         covered
             && unsafe { view.entities.get_shared(id) }.is_some_and(|o| match save {
-                magnetite_entity::LeashSave::Uuid(u) => o.uuid == u && o.is_player(),
+                magnetite_entity::LeashSave::Uuid(u) => o.uuid == u,
                 magnetite_entity::LeashSave::Knot(p) => {
                     matches!(o.ext(), Some(Ext::Knot))
                         && [
@@ -396,7 +408,7 @@ pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mu
         }
         None => {
             e.leash_wait += 1;
-            if e.leash_wait > 200 {
+            if e.leash_wait > 100 {
                 e.unleash(true, fx);
                 e.leash_save = None;
             }
@@ -463,7 +475,7 @@ fn knot_use(
     for &m in &ids {
         if let Some(e) = grab(shared, lease, m)
             && e.leash == Some(id)
-            && (box_center(e.bbox()) - kc).length() <= 12.0
+            && (box_center(e.bbox()) - kc).length() <= e.leash_reach()
             && entity_hooks::may_leash_at(e, (knot, "minecraft:leash_knot", kc), by)
         {
             e.leash_to(knot, &mut out.effects);
@@ -475,7 +487,7 @@ fn knot_use(
         for &m in &ids {
             if let Some(e) = grab(shared, lease, m)
                 && e.leash == Some(knot)
-                && (box_center(e.bbox()) - pc).length() <= 12.0
+                && (box_center(e.bbox()) - pc).length() <= e.leash_reach()
                 && entity_hooks::may_leash(e, p, by)
             {
                 e.leash_to(id, &mut out.effects);
@@ -578,7 +590,7 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
     // A lead takes over from a knot or another holder that is not a player.
     let held_by_player =
         e.leash.is_some() && matches!(e.leash_save, Some(magnetite_entity::LeashSave::Uuid(_)));
-    let near = (box_center(e.bbox()) - box_center(p.bbox())).length() <= 12.0;
+    let near = (box_center(e.bbox()) - box_center(p.bbox())).length() <= e.leash_reach();
     if name == "lead" && !held_by_player && near && e.kind.category != "monster" {
         if !entity_hooks::may_leash(e, p, (id, hand_of(p))) {
             crate::player_events::resync_hands(p);
@@ -652,7 +664,7 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
     let mut any = false;
     for m in mobs {
         if let Some(e) = grab(ctx.shared, ctx.lease, m)
-            && (box_center(e.bbox()) - knot_center).length() <= 12.0
+            && (box_center(e.bbox()) - knot_center).length() <= e.leash_reach()
             && entity_hooks::may_leash_at(
                 e,
                 (knot_id, "minecraft:leash_knot", knot_center),
@@ -714,7 +726,7 @@ fn transfer_leashes(
         if let Some(e) = grab(shared, lease, m)
             && e.leash == Some(id)
             && area.intersects(&e.bbox())
-            && (box_center(e.bbox()) - tc).length() <= 12.0
+            && (box_center(e.bbox()) - tc).length() <= e.leash_reach()
             && entity_hooks::may_leash_at(e, holder, (id, hand))
         {
             e.leash_to(target, &mut out.effects);
@@ -861,6 +873,45 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
 const FORWARD: u8 = 1;
 const BACKWARD: u8 = 2;
 
+// Tells a driver where its vehicle is.
+fn resend(ctx: &PlayerCtx<'_, '_, '_>, v: &GameEntity) {
+    if let Some(s) = ctx.player.player() {
+        s.link.send(&MoveVehicle {
+            to: EntityPosRot {
+                pos: EntityVec3 {
+                    x: v.pos.x,
+                    y: v.pos.y,
+                    z: v.pos.z,
+                },
+                yaw: v.yaw,
+                pitch: v.pitch,
+            },
+        });
+    }
+}
+
+// Ticks between two corrections of a rider that does not drive.
+const CORRECTED: u64 = 20;
+
+// Tells a rider that believes it drives where the lowest vehicle is.
+fn put_back(ctx: &mut PlayerCtx<'_, '_, '_>, mut vid: i32, to: EntityVec3) {
+    while let Some(below) = grab(ctx.shared, ctx.lease, vid).and_then(|v| v.vehicle) {
+        vid = below;
+    }
+    let now = ctx.shared.tick;
+    let Some(v) = grab(ctx.shared, ctx.lease, vid) else {
+        return;
+    };
+    let far = v.pos.distance_sqr(Vec3::new(to.x, to.y, to.z)) > 1.0;
+    let rested = |at: u64| now.saturating_sub(at) > CORRECTED;
+    if far || ctx.player.player().is_some_and(|s| rested(s.corrected)) {
+        resend(ctx, v);
+        if let Some(s) = ctx.player.player_mut() {
+            s.corrected = now;
+        }
+    }
+}
+
 // Server checks of a vehicle move from its driver.
 fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let to = p.to.pos;
@@ -882,6 +933,7 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
         return;
     };
     if v.passengers.first() != Some(&ctx.id) || !(v.boat_driven() || v.steered_by_rider(&held)) {
+        put_back(ctx, vid, to);
         return;
     }
     let target = Vec3::new(
@@ -894,21 +946,6 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let from = magnetite_entity::vehicle_events::spot(v);
     let delta = target - old;
     let expected = v.vel.length_sqr();
-    let resend = |ctx: &mut PlayerCtx<'_, '_, '_>, v: &GameEntity| {
-        if let Some(s) = ctx.player.player() {
-            s.link.send(&MoveVehicle {
-                to: magnetite_protocol::packets::play::EntityPosRot {
-                    pos: magnetite_protocol::packets::play::EntityVec3 {
-                        x: v.pos.x,
-                        y: v.pos.y,
-                        z: v.pos.z,
-                    },
-                    yaw: v.yaw,
-                    pitch: v.pitch,
-                },
-            });
-        }
-    };
     if delta.length_sqr() - expected > 100.0 {
         resend(ctx, v);
         return;
@@ -1281,10 +1318,7 @@ fn stands_in(ctx: &PlayerCtx<'_, '_, '_>, area: &Aabb) -> bool {
 // True when the eye of the player is inside something it could click.
 fn eye_in_entity(ctx: &PlayerCtx<'_, '_, '_>, eye: Vec3) -> bool {
     let holds_eye = |o: &GameEntity| {
-        o.is_alive()
-            && !is_spectator(o)
-            && crate::spectate::pickable(o.kind.name)
-            && Aabb::new(eye, eye).intersects(&o.bbox())
+        o.is_alive() && crate::spectate::pickable(o) && Aabb::new(eye, eye).intersects(&o.bbox())
     };
     let view = LeaseView::new(ctx.lease, ctx.shared);
     let mut ids = Vec::new();

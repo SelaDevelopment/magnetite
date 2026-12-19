@@ -1,7 +1,8 @@
 // Leads.
 
-use crate::entity::{Effect, Entity};
+use crate::entity::{Effect, Entity, Level};
 use crate::entity_hooks;
+use crate::gameevent::containing;
 use crate::math::Vec3;
 use crate::ride::{VehicleOp, y_rot};
 use magnetite_protocol::Packet;
@@ -74,7 +75,7 @@ impl<P> Entity<P> {
         let Some(holder) = self.leash.take() else {
             return;
         };
-        self.nautilus_unleashed();
+        self.set_mob_home(None);
         fx.push(Effect::Tracking {
             id: self.id,
             packet: link_packet(self.id, 0),
@@ -111,6 +112,11 @@ impl<P> Entity<P> {
             || n.ends_with("_raft")
     }
 
+    /// Longest distance between the middles of this entity and the holder of its lead.
+    pub fn leash_reach(&self) -> f64 {
+        self.leash_distances().1
+    }
+
     // Slack and snap distances of the lead.
     fn leash_distances(&self) -> (f64, f64) {
         if quad_leash_holder(self.kind.name) {
@@ -120,8 +126,21 @@ impl<P> Entity<P> {
         }
     }
 
+    // What is left of the spin after a tick.
+    fn spin_friction(&self, level: &impl Level) -> f32 {
+        if self.on_ground {
+            let [x, y, z] = self.on_pos(0.500_001);
+            return magnetite_data::blocks::movement(level.block(x, y, z)).friction * 0.91;
+        }
+        if self.in_water || self.in_lava {
+            0.8
+        } else {
+            0.91
+        }
+    }
+
     /// One tick of a leash. It snaps when too far and pulls past slack.
-    pub fn tick_leash(&mut self, holder: Option<Holder>, fx: &mut Vec<Effect>) {
+    pub fn tick_leash(&mut self, holder: Option<Holder>, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(h) = holder else {
             let drop = entity_hooks::unleash(self, "HOLDER_GONE", None, true);
             self.unleash(drop.unwrap_or(true), fx);
@@ -132,7 +151,6 @@ impl<P> Entity<P> {
         let mine = self.pos + Vec3::new(0.0, ht * 0.5, 0.0);
         let theirs = h.pos + Vec3::new(0.0, h.height as f64 * 0.5, 0.0);
         let dist = (mine - theirs).length();
-        self.nautilus_leashed_to(h.pos);
         // A quad holder shows four leads while it holds one.
         let quad = h.quad && self.supports_quad_leash();
         if quad {
@@ -141,6 +159,7 @@ impl<P> Entity<P> {
             )));
         }
         let (slack, snap) = self.leash_distances();
+        self.settle_by(containing(h.pos.to_array()), slack as i32 - 1);
         if dist > snap {
             let Some(drop) = entity_hooks::unleash(self, "DISTANCE", None, true) else {
                 return;
@@ -157,6 +176,7 @@ impl<P> Entity<P> {
                 fx.push(Effect::Sound { pos: h.pos, packet });
             }
             self.unleash(drop, fx);
+            self.stop_walks();
             return;
         }
         if dist > slack - h.width as f64 - w && self.leash_pull(&h, quad, slack, w, ht) {
@@ -171,10 +191,11 @@ impl<P> Entity<P> {
             if self.is_camel() {
                 self.pull_up_camel();
             }
+        } else {
+            self.walk_after(h.pos, level);
         }
         self.yaw -= self.leash_spin;
-        let friction = if self.on_ground { 0.6 * 0.91 } else { 0.91 };
-        self.leash_spin *= friction;
+        self.leash_spin *= self.spin_friction(level);
     }
 
     // The springs of the leads. True when a lead pulled.

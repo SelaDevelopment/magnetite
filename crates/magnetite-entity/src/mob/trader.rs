@@ -1,6 +1,6 @@
 // Goals of the wandering trader.
 
-use super::brain::{block_of, bottom_center, dist_sqr, near_center};
+use super::brain::{bottom_center, near_center};
 use super::brain_acts::{HALF_PI, in_world};
 use super::nav;
 use super::path::Path;
@@ -269,49 +269,6 @@ impl<P> Entity<P> {
         self.stop_drinking(fx);
     }
 
-    // Home block and radius of a wandering trader.
-    fn trader_home(&self) -> Option<([i32; 3], i32)> {
-        self.mob()?.x.trading.as_deref()?.home
-    }
-
-    // True when a block is inside the home radius.
-    fn within_home(&self, p: [i32; 3]) -> bool {
-        self.trader_home()
-            .is_none_or(|(h, r)| dist_sqr(h, p) < i64::from(r) * i64::from(r))
-    }
-
-    // True when the home is near enough to limit random spots.
-    fn home_limits(&self, h: f64) -> bool {
-        self.trader_home()
-            .is_some_and(|(c, r)| near_center(c, self.pos, f64::from(r) + h + 1.0))
-    }
-
-    // A block at an offset from the mob.
-    fn toward_home(&mut self, h: f64, d: [i32; 3]) -> [i32; 3] {
-        let (mut xt, mut zt) = (f64::from(d[0]), f64::from(d[2]));
-        if let Some((c, _)) = self.trader_home()
-            && h > 1.0
-        {
-            let pull = self.rng.next_double() * h / 2.0;
-            xt += if self.pos.x > f64::from(c[0]) {
-                -pull
-            } else {
-                pull
-            };
-            let pull = self.rng.next_double() * h / 2.0;
-            zt += if self.pos.z > f64::from(c[2]) {
-                -pull
-            } else {
-                pull
-            };
-        }
-        block_of(Vec3::new(
-            xt + self.pos.x,
-            f64::from(d[1]) + self.pos.y,
-            zt + self.pos.z,
-        ))
-    }
-
     // One spot of DefaultRandomPos.
     fn default_spot(
         &mut self,
@@ -320,7 +277,7 @@ impl<P> Entity<P> {
         restrict: bool,
         d: [i32; 3],
     ) -> Option<[i32; 3]> {
-        let p = self.toward_home(f64::from(h), d);
+        let p = self.step_to(f64::from(h), d);
         let ok = in_world(self.dim, p)
             && (!restrict || self.within_home(p))
             && nav::stable(self, level, p)
@@ -336,7 +293,7 @@ impl<P> Entity<P> {
         restrict: bool,
         d: [i32; 3],
     ) -> Option<[i32; 3]> {
-        let mut p = self.toward_home(f64::from(h), d);
+        let mut p = self.step_to(f64::from(h), d);
         if !in_world(self.dim, p)
             || restrict && !self.within_home(p)
             || !nav::stable(self, level, p)
@@ -565,7 +522,7 @@ pub(crate) fn can_use<P>(g: &mut TraderGoal, e: &mut Entity<P>, level: &impl Lev
         }
         TraderGoal::Wander => e.wander_far(2.0),
         TraderGoal::Restrict { to } => {
-            let Some((home, _)) = e.trader_home() else {
+            let Some((home, _)) = e.mob_home() else {
                 return false;
             };
             if e.within_home(e.my_block()) {
