@@ -122,6 +122,8 @@ pub(crate) struct PlayerMenus {
     ender: Vec<ItemStack>,
     enchant_seed: i32,
     known: HashSet<i32>,
+    // Known recipes the player has not looked at yet.
+    fresh: HashSet<i32>,
     settings: [(bool, bool); 4],
     sent_init: bool,
     trades: Vec<TradeDone>,
@@ -1807,26 +1809,21 @@ fn anvil_used(ctx: &mut PlayerCtx<'_, '_, '_>, menu: &Menu, pos: [i32; 3]) {
 
 // Recipe book
 
-fn unlock_recipes(ctx: &mut PlayerCtx<'_, '_, '_>, ids: &[usize], replace: bool) {
-    let Some(s) = sim(ctx) else { return };
-    let mut entries = Vec::new();
-    for &i in ids {
-        let Some(r) = inv::recipes().all.get(i) else {
-            continue;
-        };
-        if !s.menus.known.insert(r.display_id) && !replace {
-            continue;
-        }
-        if let Some(d) = inv::display(r) {
-            entries.push(RecipeBookAddEntry {
-                contents: d,
-                flags: u8::from(!replace),
-            });
-        }
-    }
-    if !entries.is_empty() || replace {
-        s.link.send(&RecipeBookAdd { entries, replace });
-    }
+// Bit of a recipe the player has not looked at yet.
+const FRESH: u8 = 2;
+
+// Sends the whole recipe book.
+fn send_book(s: &PlayerSim) {
+    let all = inv::recipes();
+    let entry = |&i: &i32| {
+        let contents = inv::display(all.all.get(i as usize)?)?;
+        let flags = if s.menus.fresh.contains(&i) { FRESH } else { 0 };
+        Some(RecipeBookAddEntry { contents, flags })
+    };
+    s.link.send(&RecipeBookAdd {
+        entries: s.menus.known.iter().filter_map(entry).collect(),
+        replace: true,
+    });
 }
 
 /// Sends the recipe list again.
@@ -1994,9 +1991,7 @@ fn send_init(ctx: &mut PlayerCtx<'_, '_, '_>) {
     base.broadcast_full();
     send_out(s, &mut base);
     s.menus.base = Some(base);
-    let known: Vec<usize> = s.menus.known.iter().map(|&i| i as usize).collect();
-    s.menus.known.clear();
-    unlock_recipes(ctx, &known, true);
+    send_book(s);
 }
 
 // Packets
@@ -2086,7 +2081,11 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
             }
         }
         sb::RECIPE_BOOK_SEEN_RECIPE => {
-            let _ = RecipeBookSeenRecipe::decode(&mut r);
+            if let Ok(p) = RecipeBookSeenRecipe::decode(&mut r)
+                && let Some(s) = sim(ctx)
+            {
+                s.menus.fresh.remove(&p.recipe);
+            }
         }
         sb::EDIT_BOOK => {
             if let Ok(p) = EditBook::decode(&mut r) {
@@ -2764,19 +2763,15 @@ pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
             );
         }
     }
-    let mut names: Vec<String> = p
-        .menus
-        .known
-        .iter()
-        .filter_map(|&i| inv::recipes().by_display(i).map(|r| r.id.clone()))
-        .collect();
-    names.sort();
+    let names = |ids: &HashSet<i32>| {
+        let name = |&i: &i32| inv::recipes().by_display(i).map(|r| r.id.clone());
+        let mut names: Vec<String> = ids.iter().filter_map(name).collect();
+        names.sort();
+        Tag::List(names.into_iter().map(Tag::String).collect())
+    };
     let mut book = Compound::new();
-    book.insert(
-        "recipes".into(),
-        Tag::List(names.into_iter().map(Tag::String).collect()),
-    );
-    book.insert("toBeDisplayed".into(), Tag::List(Vec::new()));
+    book.insert("recipes".into(), names(&p.menus.known));
+    book.insert("toBeDisplayed".into(), names(&p.menus.fresh));
     let flag = |i: usize, f: bool| {
         Tag::Byte(i8::from(if f {
             p.menus.settings[i].1
@@ -2806,6 +2801,11 @@ fn cap(s: &str) -> String {
     })
 }
 
+// Display ids of recipes by name.
+fn ids_of<'a>(names: impl Iterator<Item = &'a str>) -> impl Iterator<Item = i32> {
+    names.filter_map(|n| inv::recipes().get(n).map(|r| r.display_id))
+}
+
 /// Reads ender chest items and the recipe book from vanilla player data.
 pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
     let Some(p) = player.player_mut() else { return };
@@ -2825,13 +2825,13 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
     }
     p.menus.enchant_seed = tag.get("XpSeed").and_then(Tag::as_i64).unwrap_or(0) as i32;
     if let Some(Tag::Compound(book)) = tag.get("recipeBook") {
-        if let Some(Tag::List(list)) = book.get("recipes") {
-            for n in list.iter().filter_map(Tag::as_str) {
-                if let Some(r) = inv::recipes().get(n) {
-                    p.menus.known.insert(r.display_id);
-                }
-            }
-        }
+        let read = |key: &str| {
+            let Some(Tag::List(list)) = book.get(key) else {
+                return HashSet::new();
+            };
+            ids_of(list.iter().filter_map(Tag::as_str)).collect()
+        };
+        (p.menus.known, p.menus.fresh) = (read("recipes"), read("toBeDisplayed"));
         for (i, n) in ["", "furnace", "blastFurnace", "smoker"].iter().enumerate() {
             let (open, filter) = if i == 0 {
                 ("isGuiOpen".to_owned(), "isFilteringCraftable".to_owned())
@@ -2890,14 +2890,16 @@ pub(crate) fn set_recipes(player: &mut GameEntity, unlock: bool, names: &[String
             // Paper asks the discover event first.
             let flags = match crate::player_events::recipe_discover(pid, &r.id, r.notifies) {
                 None => continue,
-                Some(true) => 3,
-                Some(false) => 2,
+                Some(true) => 1 | FRESH,
+                Some(false) => FRESH,
             };
             p.menus.known.insert(r.display_id);
+            p.menus.fresh.insert(r.display_id);
             add.push(RecipeBookAddEntry { contents: d, flags });
             unlocked.push(r.id.clone());
             n += 1;
         } else if !unlock && p.menus.known.remove(&r.display_id) {
+            p.menus.fresh.remove(&r.display_id);
             remove.push(VarInt(r.display_id));
             n += 1;
         }
@@ -2920,44 +2922,39 @@ pub(crate) fn set_recipes(player: &mut GameEntity, unlock: bool, names: &[String
     n
 }
 
-/// Known recipe ids of a player.
-pub(crate) fn known_recipe_ids(player: &GameEntity) -> Vec<String> {
-    known_recipe_ids_in(player, inv::recipes())
+/// Recipe ids a player knows and the ones not looked at yet.
+#[derive(Debug, Default)]
+pub(crate) struct Book {
+    pub known: Vec<String>,
+    pub fresh: Vec<String>,
 }
 
-/// Known recipe ids of a player.
-pub(crate) fn known_recipe_ids_in(player: &GameEntity, all: &inv::Recipes) -> Vec<String> {
-    player.player().map_or_else(Vec::new, |p| {
-        p.menus
-            .known
-            .iter()
-            .filter_map(|&i| all.all.get(i as usize).map(|r| r.id.clone()))
-            .collect()
+/// The recipe book of a player in names.
+pub(crate) fn recipe_book(player: &GameEntity) -> Book {
+    recipe_book_in(player, inv::recipes())
+}
+
+/// The recipe book of a player in names of a recipe list.
+pub(crate) fn recipe_book_in(player: &GameEntity, all: &inv::Recipes) -> Book {
+    let names = |ids: &HashSet<i32>| {
+        let name = |&i: &i32| all.all.get(i as usize).map(|r| r.id.clone());
+        ids.iter().filter_map(name).collect()
+    };
+    player.player().map_or_else(Book::default, |p| Book {
+        known: names(&p.menus.known),
+        fresh: names(&p.menus.fresh),
     })
 }
 
 /// Restores known recipes after a reload and sends the recipe list and the whole book again.
-pub(crate) fn reload_recipe_book(player: &mut GameEntity, ids: &[String]) {
+pub(crate) fn reload_recipe_book(player: &mut GameEntity, book: &Book) {
     let Some(p) = player.player_mut() else {
         return;
     };
-    let all = inv::recipes();
-    p.menus.known = ids
-        .iter()
-        .filter_map(|n| all.get(n).map(|r| r.display_id))
-        .collect();
+    p.menus.known = ids_of(book.known.iter().map(String::as_str)).collect();
+    p.menus.fresh = ids_of(book.fresh.iter().map(String::as_str)).collect();
     p.link.send_raw(recipes_packet());
-    let entries = p
-        .menus
-        .known
-        .iter()
-        .filter_map(|&i| all.all.get(i as usize).and_then(inv::display))
-        .map(|contents| RecipeBookAddEntry { contents, flags: 0 })
-        .collect();
-    p.link.send(&RecipeBookAdd {
-        entries,
-        replace: true,
-    });
+    send_book(p);
 }
 
 /// Counts or removes matching items by id or tag. Zero only counts.

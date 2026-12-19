@@ -1,5 +1,6 @@
 // Data pack tags and recipes after a load or reload.
 
+use crate::containers::{Book, recipe_book};
 use crate::game::Game;
 use magnetite_command::cond::{
     PackTags, PluginTags, has_plugin_tags, pack_tag_names, set_pack_tags, set_plugin_tags,
@@ -104,9 +105,9 @@ impl Game {
             return;
         }
         let ids: Vec<i32> = self.views.keys().copied().collect();
-        let known: Vec<(i32, Vec<String>)> = ids
+        let books: Vec<(i32, Book)> = ids
             .iter()
-            .filter_map(|&id| Some((id, crate::containers::known_recipe_ids(self.ent(id)?))))
+            .filter_map(|&id| Some((id, recipe_book(self.ent(id)?))))
             .collect();
         set_pack_tags(lib.pack_tags.clone());
         network::set_pack_tags(merged_tags(&lib.pack_tags));
@@ -123,9 +124,9 @@ impl Game {
         for v in self.views.values() {
             v.link.send_raw(tags.clone());
         }
-        for (id, names) in known {
+        for (id, book) in books {
             if let Some(e) = self.entities.get_mut(id) {
-                crate::containers::reload_recipe_book(e, &names);
+                crate::containers::reload_recipe_book(e, &book);
             }
         }
     }

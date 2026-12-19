@@ -570,7 +570,7 @@ impl GameHost {
                 let changes = crate::world_access::game(|g| {
                     // Safe because the main window runs no stage that writes entities.
                     let e = unsafe { g.entities.get_shared(id) }?;
-                    let known = crate::containers::known_recipe_ids_in(e, self.book_recipes());
+                    let known = crate::containers::recipe_book_in(e, self.book_recipes()).known;
                     let all = magnetite_inventory::recipes();
                     let mut seen = std::collections::HashSet::new();
                     let n = keys
@@ -600,7 +600,7 @@ impl GameHost {
                 // Both live in the player entity.
                 crate::world_access::entity(id, |_, e| {
                     if op == data::RECIPES {
-                        let ids = crate::containers::known_recipe_ids_in(e, self.book_recipes());
+                        let ids = crate::containers::recipe_book_in(e, self.book_recipes()).known;
                         w.int(ids.len() as i32);
                         for k in &ids {
                             w.str(k);
@@ -1152,8 +1152,8 @@ impl Game {
         let ids: Vec<i32> = self.views.keys().copied().collect();
         for id in ids {
             if let Some(e) = self.entities.get_mut(id) {
-                let names = crate::containers::known_recipe_ids_in(e, before);
-                crate::containers::reload_recipe_book(e, &names);
+                let book = crate::containers::recipe_book_in(e, before);
+                crate::containers::reload_recipe_book(e, &book);
             }
         }
     }
