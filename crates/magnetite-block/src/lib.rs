@@ -27,7 +27,7 @@ pub mod ticking;
 mod update;
 
 pub use behaviour::{
-    Behaviour, PlaceContext, Plain, Shot, UseAction, UseContext, UseResult, behaviour,
+    Behaviour, Clicker, PlaceContext, Plain, Shot, UseAction, UseContext, UseResult, behaviour,
 };
 pub use breaking::{Breaking, break_naturally};
 pub use level::{

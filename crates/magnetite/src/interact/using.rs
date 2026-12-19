@@ -144,23 +144,7 @@ pub(super) fn start_brush(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: ItemS
 
 // One tick of brushing.
 fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, held: ItemStack) {
-    let uctx = UseContext {
-        player: m.id,
-        hand: u.hand,
-        item: held.clone(),
-        creative: m.creative(),
-        may_build: m.may_build(),
-        sneaking: m.sneaking,
-        face: magnetite_block::Dir::Up,
-        hit: m.eye,
-        inside: false,
-        yaw: m.yaw,
-        pitch: m.pitch,
-        eye: m.eye,
-        reach: m.reach,
-        actions: Vec::new(),
-    };
-    let sounds_from = ctx.out.blocks.sounds.len();
+    let uctx = player::air_use(ctx, m, u.hand, held.clone());
     let now = ctx.shared.tick as i64;
     let mut finished = None;
     let aimed = {
@@ -171,7 +155,7 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
                 if (elapsed + 1) % 10 == 5 {
                     let s = level.block(pos);
                     let (sound, _) = magnetite_block::items::brush::sounds(s);
-                    level.sound(player::center(pos), sound, 1.0, 1.0);
+                    level.sound_by(Some(ctx.id), player::center(pos), sound, 1.0, 1.0);
                     finished = magnetite_block::items::brush::brush(
                         &mut level,
                         (pos, face),
@@ -185,7 +169,6 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
             None => false,
         }
     };
-    player::redirect_sounds(ctx.out, sounds_from, ctx.id);
     if !aimed {
         stop(ctx.player, &mut ctx.out.effects);
         return;
@@ -632,30 +615,11 @@ fn equip(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: &ItemStack) ->
 }
 
 fn bucket(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
-    let mut uctx = UseContext {
-        player: m.id,
-        hand,
-        item: item.clone(),
-        creative: m.creative(),
-        may_build: m.may_build(),
-        sneaking: m.sneaking,
-        face: magnetite_block::Dir::Up,
-        hit: m.eye,
-        inside: false,
-        yaw: m.yaw,
-        pitch: m.pitch,
-        eye: m.eye,
-        reach: m.reach,
-        actions: Vec::new(),
-    };
-    let sounds_from = ctx.out.blocks.sounds.len();
-    let events_from = ctx.out.blocks.level_events.len();
+    let mut uctx = player::air_use(ctx, m, hand, item.clone());
     let r = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         magnetite_block::items::bucket::use_item(&mut level, &mut uctx)
     };
-    player::redirect_sounds(ctx.out, sounds_from, ctx.id);
-    player::redirect_events(ctx.out, events_from, ctx.id);
     // A cancelled bucket event leaves the client with its guess.
     if r == UseResult::Fail
         && (player_hooks::bucket_listening(true) || player_hooks::bucket_listening(false))
@@ -861,22 +825,7 @@ fn food_on_a_stick(
 
 // An eye of ender flies to a stronghold unless the player aims at an end portal frame.
 fn ender_eye(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
-    let uctx = UseContext {
-        player: m.id,
-        hand,
-        item,
-        creative: m.creative(),
-        may_build: m.may_build(),
-        sneaking: m.sneaking,
-        face: magnetite_block::Dir::Up,
-        hit: m.eye,
-        inside: false,
-        yaw: m.yaw,
-        pitch: m.pitch,
-        eye: m.eye,
-        reach: m.reach,
-        actions: Vec::new(),
-    };
+    let uctx = player::air_use(ctx, m, hand, item);
     let frame = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         magnetite_block::items::bucket::raycast(&level, &uctx, false).is_some_and(|(pos, _)| {

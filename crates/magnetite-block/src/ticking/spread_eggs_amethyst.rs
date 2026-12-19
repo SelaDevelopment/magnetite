@@ -172,11 +172,18 @@ impl Behaviour for TurtleEgg {
                     pos[2] as f64 + 0.3,
                 ];
                 let mut data = baby(-24000);
+                data.insert("home_pos".into(), Tag::IntArray(pos.to_vec()));
+                data.insert("Rotation".into(), facing_list(0.0));
                 spawn_reason(&mut data, SpawnReason::Egg);
                 level.spawn_entity("minecraft:turtle", at, data);
             }
         }
     }
+}
+
+// Saved rotation of a hatched animal.
+fn facing_list(yaw: f32) -> Tag {
+    Tag::List(vec![Tag::Float(yaw), Tag::Float(0.0)])
 }
 
 // Sniffer egg.
@@ -223,6 +230,9 @@ impl Behaviour for SnifferEgg {
             play(level, pos, "block.sniffer_egg.hatch");
             crate::update::destroy_block(level, pos, false, flags::LIMIT);
             let mut data = baby(-48000);
+            let yaw = level.next_float() * 360.0;
+            let yaw = if yaw >= 180.0 { yaw - 360.0 } else { yaw };
+            data.insert("Rotation".into(), facing_list(yaw));
             spawn_reason(&mut data, SpawnReason::Egg);
             level.spawn_entity("minecraft:sniffer", center(pos), data);
         }

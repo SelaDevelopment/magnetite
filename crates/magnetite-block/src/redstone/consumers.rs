@@ -137,6 +137,26 @@ impl Behaviour for Note {
         }
     }
 
+    fn use_item_on(
+        &self,
+        _level: &mut dyn Level,
+        _s: u32,
+        _pos: Pos,
+        ctx: &mut UseContext,
+    ) -> UseResult {
+        // Heads go on top instead.
+        let head = crate::items::stack::in_tag(
+            "minecraft:item",
+            "minecraft:note_block_top_instruments",
+            ctx.item.item,
+        );
+        if ctx.item.count > 0 && head && ctx.face == Dir::Up {
+            UseResult::Pass
+        } else {
+            UseResult::TryEmptyHand
+        }
+    }
+
     fn use_without_item(
         &self,
         level: &mut dyn Level,
@@ -506,7 +526,9 @@ impl Behaviour for Bell {
         ctx: &mut UseContext,
     ) -> UseResult {
         if proper_hit(s, ctx.face, ctx.hit[1] - pos[1] as f64) {
-            ring_bell(level, pos, Some(ctx.face), Some(ctx.player));
+            if ring_bell(level, pos, Some(ctx.face), Some(ctx.player)) {
+                ctx.actions.push(UseAction::Stat("minecraft:bell_ring"));
+            }
             UseResult::Success
         } else {
             UseResult::Pass
@@ -792,10 +814,15 @@ impl Behaviour for Ore {
         level: &mut dyn Level,
         s: u32,
         pos: Pos,
-        _ctx: &mut UseContext,
+        ctx: &mut UseContext,
     ) -> UseResult {
         light_ore(level, s, pos);
-        UseResult::Pass
+        // Only a block that fits next to it goes on.
+        if ctx.places_block(level, pos) {
+            UseResult::Pass
+        } else {
+            UseResult::Success
+        }
     }
 
     fn is_randomly_ticking(&self, s: u32) -> bool {

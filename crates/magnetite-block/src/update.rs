@@ -366,12 +366,10 @@ pub fn destroy_block_by(
     let Some(how) = crate::asks::block_destroy(pos, remainder, how) else {
         return false;
     };
-    let silent = matches!(
-        crate::state::name(state),
-        "minecraft:fire" | "minecraft:soul_fire"
-    );
-    if how.shown && !silent {
-        level.level_event(2001, pos, how.effect as i32);
+    if how.shown {
+        let straw = magnetite_data::block_data::is_a(how.effect, "StrawBedBlock");
+        let kind = if straw { 2014 } else { 2001 };
+        level.level_event(kind, pos, how.effect as i32);
     }
     if how.drop {
         let be = level.block_entity(pos).cloned();

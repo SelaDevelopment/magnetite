@@ -375,6 +375,7 @@ impl Game {
                 eye: [0.0; 3],
                 reach: 4.5,
                 actions: Vec::new(),
+                clicker: Default::default(),
             };
             self.with_level(|l| {
                 magnetite_block::behaviour(state).use_without_item(l, state, pos, &mut ctx);

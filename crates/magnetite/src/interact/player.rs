@@ -3,7 +3,8 @@
 use crate::blocks::{BlockOut, GameLevel};
 use crate::game::{GameEntity, Shared};
 use crate::host::flag;
-use magnetite_block::{Level, Pos};
+use crate::packets::PlayerCtx;
+use magnetite_block::{Clicker, Dir, Level, Pos, UseContext};
 use magnetite_command::GameMode;
 use magnetite_entity::Effect;
 use magnetite_lattice::TileLease;
@@ -154,31 +155,45 @@ pub(super) fn send_block(e: &GameEntity, level: &dyn Level, pos: Pos) {
     });
 }
 
-/// Moves sounds a block action queued to everyone but the actor.
-pub(super) fn redirect_sounds(out: &mut crate::entities::TileOut, from: usize, actor: i32) {
-    let moved: Vec<_> = out.blocks.sounds.drain(from..).collect();
-    for (at, name, volume, pitch) in moved {
-        // Picking berries plays only on the server in vanilla.
-        if name.ends_with(".pick_berries") {
-            out.blocks.sounds.push((at, name, volume, pitch));
-        } else {
-            out.blocks
-                .sounds_except
-                .push((at, name, volume, pitch, actor));
-        }
+/// A use of a hand in the air as blocks see it.
+pub(super) fn air_use(
+    ctx: &PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    item: ItemStack,
+) -> UseContext {
+    UseContext {
+        player: m.id,
+        hand,
+        item,
+        creative: m.creative(),
+        may_build: m.may_build(),
+        sneaking: m.sneaking,
+        face: Dir::Up,
+        hit: m.eye,
+        inside: false,
+        yaw: m.yaw,
+        pitch: m.pitch,
+        eye: m.eye,
+        reach: m.reach,
+        actions: Vec::new(),
+        clicker: clicker(ctx, m, hand),
     }
 }
 
-/// Moves level events to everyone but the actor.
-pub(super) fn redirect_events(out: &mut crate::entities::TileOut, from: usize, actor: i32) {
-    let moved: Vec<_> = out.blocks.level_events.drain(from..).collect();
-    for (kind, pos, data) in moved {
-        // Wax and scrape particles and jukebox songs are sent without an excluded player in vanilla.
-        if matches!(kind, 3003..=3005 | 1010 | 1011) {
-            out.blocks.level_events.push((kind, pos, data));
-        } else {
-            out.blocks.events_except.push((kind, pos, data, actor));
-        }
+// What blocks may ask about a player.
+fn clicker(ctx: &PlayerCtx<'_, '_, '_>, m: &Me, hand: u8) -> Clicker {
+    let Some(p) = ctx.player.player() else {
+        return Clicker::default();
+    };
+    let here = |s: &&crate::survival::SpawnPoint| s.dim == ctx.player.dim;
+    let slots = p.inventory.slots.iter().take(9).enumerate();
+    Clicker {
+        other: held(ctx.player, 1 - hand.min(1)),
+        sated: !p.creative && p.survival.food >= 20,
+        master: m.game_master(ctx.shared),
+        respawn: p.survival.spawn.as_ref().filter(here).map(|s| s.pos),
+        hotbar: slots.fold(0, |bits, (i, s)| bits | u16::from(!s.is_empty()) << i),
     }
 }
 

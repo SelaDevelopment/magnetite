@@ -197,9 +197,12 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             amount: 1.0,
             pos,
         }),
-        "sweet_berry_bush" if state::int(s, "age") > 0 && t.entity.kind != "minecraft:fox" => {
+        "sweet_berry_bush"
+            if t.entity.living
+                && !matches!(t.entity.kind.as_str(), "minecraft:fox" | "minecraft:bee") =>
+        {
             out.extend(stick(t, "sweet_berry_bush", [0.8, 0.75, 0.8]));
-            if t.entity.living && t.moved {
+            if t.moved && state::int(s, "age") > 0 {
                 out.push(Action::Hurt {
                     id,
                     damage: "sweet_berry_bush",

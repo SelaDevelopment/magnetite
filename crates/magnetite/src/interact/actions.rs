@@ -37,6 +37,7 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
             }
             UseAction::ShelfSwap { pos } => shelf_swap(ctx, pos),
             UseAction::OpenCommandBlock { pos } => crate::command_blocks::open_editor(ctx, pos),
+            UseAction::Stat(name) => crate::stats::custom(ctx.player, name, 1),
             UseAction::Overlay(key) => {
                 if let Some(p) = ctx.player.player() {
                     p.link.send(&magnetite_protocol::packets::play::SystemChat {

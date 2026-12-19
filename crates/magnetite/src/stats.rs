@@ -345,10 +345,7 @@ pub(crate) fn opened(e: &mut GameEntity, block: &str) {
 pub(crate) fn used_on(e: &mut GameEntity, block: &str, held: &str, empty_hand: bool) -> bool {
     let (name, item) = match block {
         "note_block" if empty_hand => ("tune_noteblock", false),
-        "bell" if empty_hand => ("bell_ring", false),
-        b if empty_hand && (b == "cake" || b.ends_with("candle_cake")) => ("eat_cake_slice", false),
         _ if empty_hand => return false,
-        "campfire" | "soul_campfire" => ("interact_with_campfire", false),
         "flower_pot" => ("pot_flower", false),
         "jukebox" => ("play_record", false),
         "cauldron" | "water_cauldron" | "lava_cauldron" | "powder_snow_cauldron" => match held {

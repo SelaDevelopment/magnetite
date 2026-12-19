@@ -378,6 +378,11 @@ pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], cause: &
         return;
     };
     crate::life_events::apply_spawn(ctx.player, change);
+    if !bed {
+        let at = pos.map(|v| f64::from(v) + 0.5);
+        let sound = "minecraft:block.respawn_anchor.set_spawn".to_owned();
+        ctx.out.blocks.sounds.push((at, sound, 1.0, 1.0));
+    }
 }
 
 /// Counts sleep time.

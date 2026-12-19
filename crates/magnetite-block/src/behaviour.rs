@@ -154,6 +154,23 @@ pub enum UseAction {
         /// Command block position.
         pos: Pos,
     },
+    /// Counts a custom statistic of the player.
+    Stat(&'static str),
+}
+
+/// What blocks ask about the player behind a click.
+#[derive(Debug, Clone, Default)]
+pub struct Clicker {
+    /// Stack in the other hand.
+    pub other: ItemStack,
+    /// Not hungry enough for a meal.
+    pub sated: bool,
+    /// May change the blocks of game masters.
+    pub master: bool,
+    /// Respawn point in this world.
+    pub respawn: Option<Pos>,
+    /// One bit per hotbar slot that holds an item.
+    pub hotbar: u16,
 }
 
 /// A player using a hand on a block.
@@ -186,6 +203,35 @@ pub struct UseContext {
     pub reach: f64,
     /// Work for the game.
     pub actions: Vec<UseAction>,
+    /// More about the player.
+    pub clicker: Clicker,
+}
+
+impl UseContext {
+    /// True when the held item is a block that fits into a clicked block or next to it.
+    pub fn places_block(&self, level: &dyn Level, clicked: Pos) -> bool {
+        let info = magnetite_data::item_components::info(self.item.item);
+        if self.item.count <= 0 || info.is_none_or(|i| i.block.is_none()) {
+            return false;
+        }
+        let fits = |pos: Pos| {
+            let place = PlaceContext {
+                pos,
+                clicked,
+                face: self.face,
+                hit: self.hit,
+                yaw: self.yaw,
+                pitch: self.pitch,
+                sneaking: self.sneaking,
+                replacing_clicked: pos == clicked,
+                item: self.item.clone(),
+                player: Some(self.player),
+            };
+            let there = level.block(pos);
+            behaviour(there).can_be_replaced(there, &place)
+        };
+        fits(clicked) || fits(crate::level::offset(clicked, self.face))
+    }
 }
 
 /// Where and how a block is being placed.
