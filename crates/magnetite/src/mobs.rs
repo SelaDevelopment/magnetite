@@ -20,6 +20,7 @@ use magnetite_entity::{
     breed_child, finish_breeding, player_type, sound_packet, spawned,
 };
 use magnetite_inventory::recipe::Grid;
+use magnetite_inventory::stack::same_stack;
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{SetPlayerInventory, TakeItemEntity};
@@ -778,25 +779,34 @@ pub(crate) fn filled_result(
     filled: ItemStack,
     fx: &mut Vec<Effect>,
 ) {
-    let Some((selected, creative)) = p.player().map(|s| (s.inventory.selected, s.creative)) else {
+    if let Some(selected) = p.player().map(|s| s.inventory.selected) {
+        fill_slot(p, selected, held, filled, fx);
+    }
+}
+
+/// Turns one item of a slot into a filled one. Creative keeps the stack.
+pub(crate) fn fill_slot(
+    p: &mut GameEntity,
+    slot: usize,
+    held: &ItemStack,
+    filled: ItemStack,
+    fx: &mut Vec<Effect>,
+) {
+    let Some(s) = p.player() else {
         return;
     };
-    if creative {
-        let has = p
-            .player()
-            .is_some_and(|s| s.inventory.slots.iter().any(|i| i.item == filled.item));
-        if has {
-            return;
+    if s.creative {
+        if !s.inventory.slots.iter().any(|i| same_stack(i, &filled)) {
+            crate::containers::give(p, filled);
         }
-        crate::containers::give(p, filled);
     } else {
         let mut left = held.clone();
         left.count -= 1;
         if left.count <= 0 {
-            set_slot(p, selected, filled);
+            set_slot(p, slot, filled);
             return;
         }
-        set_slot(p, selected, left);
+        set_slot(p, slot, left);
         crate::containers::give_or_toss(p, filled, fx);
     }
 }
@@ -856,6 +866,7 @@ impl Game {
         }
         // A creative player behind the hit reaches through invulnerability.
         let mut src = crate::kills::with_tamer(&mut self.entities, src);
+        src.note.returned = crate::fireballs::sent_back(self, &src);
         src.creative |= src
             .attacker
             .filter(|_| src.by_player)

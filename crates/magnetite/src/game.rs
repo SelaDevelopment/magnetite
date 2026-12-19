@@ -86,6 +86,8 @@ pub(crate) struct PlayerSim {
     pub flying: crate::admin::FlyCheck,
     /// Where plugins last saw the player.
     pub told: crate::move_check::Told,
+    /// Tick from which the ground under the player may be sent again.
+    pub ground_due: u64,
     /// Plugin facing state vanilla keeps elsewhere or Paper adds.
     pub plugin: crate::plugin_player::PluginPlayer,
     /// Held and worn stacks as other players last saw them.
@@ -1608,6 +1610,7 @@ impl Game {
             adv: Default::default(),
             flying: Default::default(),
             told: Default::default(),
+            ground_due: 0,
             plugin: Default::default(),
             equip: Default::default(),
             maps: self.maps.clone(),

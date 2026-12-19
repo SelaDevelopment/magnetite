@@ -303,13 +303,14 @@ impl<P> Entity<P> {
         if self.shrugs_off(src) {
             return false;
         }
+        let amount = if self.dies_of(src) { 1000.0 } else { amount };
         self.startle_bee();
         self.may_play_dead(src, amount);
         // Plugin hooks see mobs, things and items. Players go through the hurt effect and the game.
         let hooks = crate::entity::hurt_hooks()
             .filter(|_| matches!(self.body, Body::Mob(_) | Body::Thing(_) | Body::Item(_)));
         let Some(hooks) = hooks else {
-            return self.hurt_inner(src, amount, tick, fx);
+            return self.hurt_heard(src, amount, tick, fx);
         };
         let facts = self.hurt_facts();
         let mut amount = amount;
@@ -321,11 +322,45 @@ impl<P> Entity<P> {
             }
         }
         let was_alive = self.is_alive();
-        let hit = self.hurt_inner(src, amount, tick, fx);
+        let hit = self.hurt_heard(src, amount, tick, fx);
         if was_alive && !self.is_alive() && self.item().is_none() {
             (hooks.death)(&facts, src);
         }
         hit
+    }
+
+    // A hit with the sounds that come after it.
+    fn hurt_heard(
+        &mut self,
+        src: &DamageSource,
+        amount: f32,
+        tick: u64,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
+        let cracks = self.golem_cracks();
+        let hit = self.hurt_inner(src, amount, tick, fx);
+        if hit && !self.is_player() {
+            if self.golem_cracks() != cracks {
+                self.play_sound("minecraft:entity.iron_golem.damage", 1.0, 1.0, fx);
+            }
+            self.lava_hiss(src, fx);
+        }
+        hit || self.dies_of(src)
+    }
+
+    // A ghast always dies of its own fireball.
+    fn dies_of(&self, src: &DamageSource) -> bool {
+        src.note.returned && self.kind.name == "minecraft:ghast"
+    }
+
+    // How cracked an iron golem looks.
+    fn golem_cracks(&self) -> usize {
+        let golem = self.mob();
+        let golem = golem.filter(|_| self.kind.name == "minecraft:iron_golem");
+        golem.map_or(0, |m| {
+            let left = m.health / m.max_health;
+            [0.75, 0.5, 0.25].iter().filter(|&&f| left < f).count()
+        })
     }
 
     pub(crate) fn hurt_facts(&self) -> crate::entity::HurtFacts {
@@ -504,7 +539,7 @@ impl<P> Entity<P> {
         {
             return false;
         }
-        if self.unharmed_by(src) || self.enchant_immune(src) {
+        if !self.dies_of(src) && (self.unharmed_by(src) || self.enchant_immune(src)) {
             return false;
         }
         if src.is("minecraft:is_fire") && self.has_mob_effect("fire_resistance") {
@@ -793,7 +828,7 @@ impl<P> Entity<P> {
         let loot = !ageable_baby && !no_drops;
         let dragon = self.is_dragon();
         let gives_xp = self.gives_xp();
-        let worth = if dragon {
+        let mut worth = if dragon {
             self.dragon_worth()
         } else {
             self.base_xp()
@@ -802,6 +837,9 @@ impl<P> Entity<P> {
         let this = self.loot_entity();
         // The killer brings itself.
         let gear = src.attacker.and_then(crate::loot::killer_gear);
+        if let Some(killer) = gear.as_ref().filter(|_| !dragon) {
+            worth = self.worth_to(&killer.entity, worth);
+        }
         // The last player that hurt it.
         let noted = self.m().last_player.clone();
         let last = self.killer().filter(|_| by_player).and_then(|p| {
@@ -832,16 +870,30 @@ impl<P> Entity<P> {
         let table = self
             .death_loot_table()
             .unwrap_or_else(|| format!("entities/{name}"));
-        let mut drops = Vec::new();
+        // The first victim of a charged creeper leaves its head.
+        let creeper = src
+            .attacker
+            .filter(|&a| !no_drops && crate::loot::makes_skull(a));
+        let heads = creeper.map_or_else(Vec::new, |_| {
+            let ctx = LootContext {
+                killed_by_player: false,
+                ..ctx
+            };
+            let attack = crate::loot::kill_attack(src, gear.as_ref());
+            let table = "charged_creeper/root";
+            crate::loot::roll_kill_loot(table, &ctx, &Default::default(), &attack, &mut self.rng)
+        });
+        let mut drops = heads.clone();
         let mut worn = Vec::new();
         if loot {
-            drops = crate::loot::roll_kill_loot(&table, &ctx, &extra, &attack, &mut self.rng);
+            let rolled = crate::loot::roll_kill_loot(&table, &ctx, &extra, &attack, &mut self.rng);
+            drops.extend(rolled);
             if name == "wither"
                 && let Some(star) = magnetite_data::registries::ITEM.id("nether_star")
             {
                 drops.push(magnetite_protocol::types::ItemStack::new(star as i32, 1));
             }
-            worn = self.drop_equipment(by_player, &mut drops);
+            worn = self.drop_equipment(by_player, src, &mut drops);
             self.enderman_death_drop(&mut drops);
             self.carried_loot(&mut drops);
         }
@@ -876,6 +928,10 @@ impl<P> Entity<P> {
         if end.saved {
             self.set_health(end.revive as f32);
             return None;
+        }
+        if let Some(creeper) = creeper.filter(|_| heads.iter().any(|h| end.drops.contains(h))) {
+            crate::loot::skull_made(creeper);
+            fx.push(Effect::Game(GameOp::SkullDropped(creeper)));
         }
         let seed = self.rng.next_long();
         if let Some(packet) = end.cry.packet(self.pos, seed) {

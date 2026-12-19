@@ -1,12 +1,14 @@
 // Items used in the air.
 
-use super::interact::{consume_one, use_boat};
+use super::interact::{consume_one, drop_leashes, use_boat};
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
-use magnetite_entity::{Effect, Vec3, entity_rng, mth, new_firework, sound_packet, throw_potion};
+use magnetite_entity::{
+    Effect, NEUTRAL, PLAYERS, Vec3, entity_rng, mth, new_firework, sound_packet, throw_potion,
+};
 use magnetite_protocol::types::ItemStack;
 
-fn gliding(ctx: &PlayerCtx<'_, '_, '_>) -> bool {
+pub(super) fn gliding(ctx: &PlayerCtx<'_, '_, '_>) -> bool {
     matches!(ctx.player.meta.get(0), Some(magnetite_protocol::types::MetaValue::Byte(b)) if (*b as u8) & 0x80 != 0)
 }
 
@@ -51,15 +53,15 @@ pub(crate) fn use_in_air(
             };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
             let r = ctx.player.rng.next_float();
-            let at = Vec3::new(eye[0], eye[1], eye[2]);
-            let sound = if lingering {
-                "minecraft:entity.lingering_potion.throw"
+            let at = ctx.player.pos;
+            let (sound, source) = if lingering {
+                ("minecraft:entity.lingering_potion.throw", NEUTRAL)
             } else {
-                "minecraft:entity.splash_potion.throw"
+                ("minecraft:entity.splash_potion.throw", PLAYERS)
             };
             if let Some(packet) = sound_packet(
                 sound,
-                7,
+                source,
                 at,
                 0.5,
                 0.4 / (r * 0.4 + 0.8),
@@ -70,7 +72,6 @@ pub(crate) fn use_in_air(
             spend(ctx.player, hand, used);
             Some(true)
         }
-        "minecraft:glass_bottle" => crate::breath::bottle_breath(ctx, hand).then_some(true),
         "minecraft:fishing_rod" => Some(crate::fishing::use_rod(ctx, hand, item, eye, yaw, pitch)),
         "minecraft:firework_rocket" => {
             if !gliding(ctx) {
@@ -95,6 +96,7 @@ pub(crate) fn use_in_air(
                 return Some(false);
             };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+            drop_leashes(ctx, hand);
             spend(ctx.player, hand, used);
             Some(true)
         }

@@ -808,6 +808,8 @@ pub enum TArg {
 pub enum GameOp {
     /// Experience orbs appear.
     Award(crate::Award),
+    /// A charged creeper made the one skull it may make.
+    SkullDropped(i32),
     /// A villager remembers what somebody did.
     Reputation {
         /// Villager that remembers.

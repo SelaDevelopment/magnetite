@@ -362,7 +362,15 @@ impl<P> Entity<P> {
             return;
         }
         self.rear();
-        self.play_sound("minecraft:entity.horse.jump", 0.4, 1.0, fx);
+        let sound = match self.kind.name {
+            "minecraft:donkey" => "minecraft:entity.donkey.jump",
+            "minecraft:mule" => "minecraft:entity.mule.jump",
+            "minecraft:skeleton_horse" if self.in_water => {
+                "minecraft:entity.skeleton_horse.jump_water"
+            }
+            _ => "minecraft:entity.horse.jump",
+        };
+        self.play_sound(sound, 0.4, 1.0, fx);
     }
 
     /// Rearing countdown and taming rides of horses.

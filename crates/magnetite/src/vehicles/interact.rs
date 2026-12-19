@@ -512,6 +512,33 @@ fn untie(p: &GameEntity, e: &mut GameEntity, drop: bool, out: &mut TileOut) -> b
     true
 }
 
+/// Lets go of every lead a player holds.
+pub(super) fn drop_leashes(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
+    let center = box_center(ctx.player.bbox());
+    let area = Aabb::new(center, center).inflate(16.0, 16.0, 16.0);
+    let mut ids = Vec::new();
+    LeaseView::new(ctx.lease, ctx.shared).ids_near(&area, &mut ids);
+    let mut dropped = false;
+    for id in ids {
+        if id != ctx.id
+            && let Some(e) = grab(ctx.shared, ctx.lease, id)
+            && e.leash == Some(ctx.id)
+            && area.intersects(&e.bbox())
+        {
+            dropped = true;
+            let by = Some((ctx.id, hand));
+            if let Some(drop) = entity_hooks::unleash(e, "PLAYER_UNLEASH", by, true) {
+                e.unleash(drop, &mut ctx.out.effects);
+            }
+        }
+    }
+    if dropped {
+        lead_sound(ctx.player, "minecraft:item.lead.break", ctx.out);
+        let at = ctx.player.pos.to_array();
+        crate::gameevents::emit(&mut ctx.out.effects, GameEvent::Shear, at, None);
+    }
+}
+
 // A lead change a player made.
 fn leash_event(p: &GameEntity, e: &GameEntity, event: GameEvent, out: &mut TileOut) {
     out.effects.push(Effect::GameEvent(Box::new(
@@ -1020,7 +1047,7 @@ pub(crate) fn use_on_block(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     item: &str,
     clicked: [i32; 3],
-    face: u8,
+    (face, hit): (u8, [f64; 3]),
     hand: u8,
     stack: &ItemStack,
 ) -> Option<bool> {
@@ -1142,12 +1169,12 @@ pub(crate) fn use_on_block(
             Some(true)
         }
         "firework_rocket" => {
-            // The rocket starts on the clicked face and flies up.
-            let pos = Vec3::new(
-                clicked[0] as f64 + 0.5 + step[0] as f64 * 0.5,
-                clicked[1] as f64 + 0.5 + step[1] as f64 * 0.5,
-                clicked[2] as f64 + 0.5 + step[2] as f64 * 0.5,
-            );
+            if super::throw::gliding(ctx) {
+                return None;
+            }
+            // The rocket starts just off the clicked point and flies up.
+            let away = Vec3::from_array(step.map(f64::from));
+            let pos = Vec3::from_array(hit) + away * 0.15;
             let id = ctx.shared.entities.reserve_id();
             let mut one = stack.clone();
             one.count = 1;

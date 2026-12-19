@@ -49,6 +49,12 @@ impl<P> Entity<P> {
         self.set_attack_base(base);
     }
 
+    /// Turns a new zoglin into a baby.
+    pub fn zoglin_born_young(&mut self) {
+        self.meta.set(DATA_BABY_ID.index, MetaValue::Boolean(true));
+        self.zoglin_loaded();
+    }
+
     /// A loaded baby zoglin bites softly.
     pub(crate) fn zoglin_loaded(&mut self) {
         if self.kind.name == "minecraft:zoglin" && self.hoglin_baby() {

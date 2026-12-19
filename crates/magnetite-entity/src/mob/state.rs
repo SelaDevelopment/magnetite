@@ -55,6 +55,8 @@ pub struct MobState {
     pub igniter: Option<i32>,
     /// Charged creeper.
     pub powered: bool,
+    /// A charged creeper already made a skull.
+    pub skull_dropped: bool,
     /// Ticks a creeper swells before it blows.
     pub max_swell: i32,
     /// Blast power of a creeper before charging.
@@ -206,6 +208,7 @@ impl MobState {
             swell_dir: -1,
             ignited: false,
             powered: false,
+            skull_dropped: false,
             max_swell: 30,
             igniter: None,
             blast_radius: 3,

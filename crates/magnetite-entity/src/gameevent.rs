@@ -1271,11 +1271,35 @@ impl<P> Entity<P> {
     // Louder with speed.
     fn swim_sound(&mut self, fx: &mut Vec<Effect>) {
         let v = self.vel;
-        let k = if self.vehicle.is_some() { 0.4 } else { 0.35 };
-        let speed = ((v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() as f32).min(1.0) * k;
-        let name = entity_facts::of(self.kind.id).swim;
+        let k = if self.player_rider { 0.4 } else { 0.35 };
+        let speed = (v.x * v.x * 0.2 + v.y * v.y + v.z * v.z * 0.2).sqrt() as f32;
+        let mut volume = (speed * k).min(1.0);
+        let mut name = entity_facts::of(self.kind.id).swim;
+        if self.kind.name == "minecraft:skeleton_horse" {
+            (name, volume) = self.bone_swim(volume);
+        }
         let pitch = 1.0 + (self.rng.next_float() - self.rng.next_float()) * 0.4;
-        self.entity_sound(name, speed, pitch, fx);
+        self.entity_sound(name, volume, pitch, fx);
+    }
+
+    // A skeleton horse walks on the ground of a lake.
+    pub(crate) fn bone_swim(&mut self, volume: f32) -> (&'static str, f32) {
+        const STEP: &str = "minecraft:entity.skeleton_horse.step_water";
+        const GALLOP: &str = "minecraft:entity.skeleton_horse.gallop_water";
+        const SWIM: &str = "minecraft:entity.skeleton_horse.swim";
+        if !self.on_ground {
+            return (SWIM, (volume * 25.0).min(0.1));
+        }
+        if self.passengers.is_empty() {
+            return (STEP, 0.3);
+        }
+        self.walk.gallop += 1;
+        let name = match self.walk.gallop {
+            0..=5 => STEP,
+            n if n.is_multiple_of(3) => GALLOP,
+            _ => SWIM,
+        };
+        (name, 0.3)
     }
 
     // Falling in at speed is louder.

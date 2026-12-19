@@ -9,7 +9,7 @@ use crate::ext::{Ext, in_entity_tag, make};
 use crate::gameevent::GameEvent;
 use crate::item_info::DYES;
 use crate::math::{Aabb, Axis, Rng, Vec3, mth};
-use crate::physics::{BlockView, Shaper, clip_box, collect_boxes_for};
+use crate::physics::{BlockView, Shaper};
 use crate::sound::sound_packet;
 use magnetite_data::blocks;
 use magnetite_data::entities;
@@ -307,44 +307,8 @@ pub(crate) fn clip_face(
     to: Vec3,
     s: &Shaper,
 ) -> Option<(f64, Vec3, [i32; 3])> {
-    let area = Aabb::new(
-        Vec3::new(from.x.min(to.x), from.y.min(to.y), from.z.min(to.z)),
-        Vec3::new(from.x.max(to.x), from.y.max(to.y), from.z.max(to.z)),
-    )
-    .inflate(1.0e-3, 1.0e-3, 1.0e-3);
-    let d = to - from;
-    let mut best: Option<(f64, Vec3, [i32; 3])> = None;
-    for b in collect_boxes_for(view, &area, s) {
-        let Some(t) = clip_box(from, to, &b) else {
-            continue;
-        };
-        if best.is_some_and(|(bt, _, _)| bt <= t) {
-            continue;
-        }
-        let mut normal = Vec3::ZERO;
-        let mut enter = f64::MIN;
-        for a in [Axis::X, Axis::Y, Axis::Z] {
-            let dv = d.axis(a);
-            if dv.abs() < 1.0e-12 {
-                continue;
-            }
-            let near = if dv > 0.0 { b.min(a) } else { b.max(a) };
-            let ta = (near - from.axis(a)) / dv;
-            if ta > enter {
-                enter = ta;
-                normal = Vec3::ZERO.with_axis(a, if dv > 0.0 { -1.0 } else { 1.0 });
-            }
-        }
-        let hit = from + d * t;
-        let inside = hit - normal * 1.0e-4;
-        let cell = [
-            mth::floor(inside.x),
-            mth::floor(inside.y),
-            mth::floor(inside.z),
-        ];
-        best = Some((t, normal, cell));
-    }
-    best
+    let (hit, cell) = crate::ray::first_block(view, from, to, s)?;
+    Some((hit.at, hit.normal, cell))
 }
 
 /// Shows particles at a point.
