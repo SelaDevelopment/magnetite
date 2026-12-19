@@ -345,3 +345,54 @@ fn eyeblossoms_open_at_night_and_tell_their_neighbours() {
         Some("minecraft:block.eyeblossom.close_long")
     );
 }
+
+#[test]
+fn crops_grow_at_night_under_the_sky() {
+    let mut l = TestLevel::new();
+    (l.light, l.sky) = (4, 15);
+    moist_farmland(&mut l, [0, 0, 0]);
+    l.put([0, 1, 0], "minecraft:wheat");
+    let s = l.block([0, 1, 0]);
+    assert!(behaviour(s).can_survive(&l, s, [0, 1, 0]));
+    tick_n(&mut l, [0, 1, 0], 400);
+    assert_eq!(int(l.block([0, 1, 0]), "age"), 7);
+}
+
+#[test]
+fn mushrooms_do_not_spread_under_the_night_sky() {
+    let count = |l: &TestLevel| {
+        let all = l.blocks.values();
+        all.filter(|&&s| state::is(s, "red_mushroom")).count()
+    };
+    for (sky, spreads) in [(15, false), (0, true)] {
+        let mut l = TestLevel::new();
+        (l.light, l.sky) = (4, sky);
+        l.put([0, 1, 0], "minecraft:red_mushroom");
+        tick_n(&mut l, [0, 1, 0], 800);
+        assert_eq!(count(&l) > 1, spreads, "sky light {sky}");
+    }
+}
+
+#[test]
+fn bone_meal_grows_seagrass_tall() {
+    let mut l = TestLevel::new();
+    l.fill([-9, 1, -9], [9, 9, 9], "minecraft:water");
+    for _ in 0..30 {
+        assert!(crate::items::grow_water_plant(&mut l, [0, 1, 0], Dir::Up));
+        if !state::is(l.block([0, 1, 0]), "water") {
+            l.put([0, 1, 0], "minecraft:water");
+        }
+    }
+    let tall = |s: &&u32| state::is(**s, "tall_seagrass");
+    assert!(l.blocks.values().any(|s| tall(&s)));
+}
+
+#[test]
+fn coral_blocks_dry_out_when_players_place_them() {
+    let mut l = TestLevel::new();
+    let coral = default_of("minecraft:tube_coral_block");
+    set_block(&mut l, [0, 1, 0], coral, flags::ALL);
+    assert!(l.block_ticks.is_empty());
+    behaviour(coral).placed_by(&mut l, coral, [0, 1, 0], Some(1));
+    assert_eq!(l.block_ticks.len(), 1);
+}

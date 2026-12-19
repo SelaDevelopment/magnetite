@@ -1,6 +1,6 @@
 // Growing plants, kelp, vines of the nether and caves.
 
-use super::{air_at, at, dn, inside_build, max_y, short, up, water_at, water_tick};
+use super::{air_at, at, dn, full_light, inside_build, max_y, short, up, water_at, water_tick};
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::plugin::kinds::BLOCK_GROW;
@@ -523,7 +523,7 @@ impl Behaviour for BambooSapling {
     }
 
     fn random_tick(&self, level: &mut dyn Level, _st: u32, pos: Pos) {
-        if level.next_int(3) == 0 && air_at(level, up(pos)) && level.raw_brightness(up(pos)) >= 9 {
+        if level.next_int(3) == 0 && air_at(level, up(pos)) && full_light(level, up(pos)) >= 9 {
             sapling_grow(level, pos);
         }
     }
@@ -650,7 +650,7 @@ impl Behaviour for Bamboo {
         if int(st, "stage") == 0
             && level.next_int(3) == 0
             && air_at(level, up(pos))
-            && level.raw_brightness(up(pos)) >= 9
+            && full_light(level, up(pos)) >= 9
         {
             let height = bamboo_height_below(level, pos) + 1;
             if height < 16 {

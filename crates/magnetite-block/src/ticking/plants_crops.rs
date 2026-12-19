@@ -1,6 +1,8 @@
 // Crops, stems, nether wart, sweet berry bush and cocoa.
 
-use super::{Sup, air_at, at, dn, double_keeps, inside_build, may_place_on, sufficient_light, up};
+use super::{
+    Sup, air_at, at, dn, double_keeps, full_light, inside_build, may_place_on, sufficient_light, up,
+};
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult, behaviour};
 use crate::level::{Dir, Level, Pos, flags};
 use crate::plugin::kinds::BLOCK_GROW;
@@ -76,7 +78,7 @@ impl Crop {
     }
 
     fn step(&self, level: &mut dyn Level, st: u32, pos: Pos) {
-        if level.raw_brightness(pos) >= 9 {
+        if full_light(level, pos) >= 9 {
             let age = int(st, "age");
             if age < self.max {
                 let speed = growth_speed(level, bid(st), pos);
@@ -259,7 +261,7 @@ struct Stem {
 
 impl Stem {
     fn tick(&self, level: &mut dyn Level, st: u32, pos: Pos) {
-        if level.raw_brightness(pos) < 9 {
+        if full_light(level, pos) < 9 {
             return;
         }
         let speed = growth_speed(level, bid(st), pos);
@@ -467,7 +469,7 @@ impl Behaviour for Berry {
 
     fn random_tick(&self, level: &mut dyn Level, st: u32, pos: Pos) {
         let age = int(st, "age");
-        if age < 3 && level.next_int(5) == 0 && level.raw_brightness(up(pos)) >= 9 {
+        if age < 3 && level.next_int(5) == 0 && full_light(level, up(pos)) >= 9 {
             let grown = with_int(st, "age", age + 1);
             if !set_if(level, BLOCK_GROW, pos, grown, flags::CLIENTS) {
                 return;
