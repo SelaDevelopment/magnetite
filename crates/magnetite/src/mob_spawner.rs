@@ -1020,6 +1020,40 @@ pub(crate) fn trial_mob<A: ChunkAccess>(
     Some((e, along))
 }
 
+/// The creaking of a heart with its first sounds. None when something is in its way.
+pub(crate) fn heart_creaking<A: ChunkAccess>(
+    level: &mut GameLevel<'_, A>,
+    known: Facts,
+    at: [f64; 3],
+    heart: Pos,
+) -> Option<(NewMob, Vec<Effect>)> {
+    let store = level.store()?;
+    let kind = entities::by_name("minecraft:creaking")?;
+    let at = Vec3::from_array(at);
+    let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
+    let mut fx = Vec::new();
+    let w = World::new(level, known, Holder::Block, &mut fx);
+    if !rules::obstruction_ok(&w, kind, at) {
+        return None;
+    }
+    let seed = rng.next_long() as u64;
+    let mut e = magnetite_entity::new_mob(store.reserve_for(kind.name), kind, at, Rng::new(seed))?;
+    let reserve = || store.reserve_id();
+    let mut cx = Ctx {
+        level: &w,
+        reason: Reason::Spawner,
+        rng: &mut rng,
+        reserve: &reserve,
+        out: Vec::new(),
+    };
+    groups::finalize(&mut e, &mut Group::None, &mut cx);
+    let mut along = cx.out;
+    e.birth.reason = SpawnReason::Default;
+    e.set_creaking_home(heart);
+    e.creaking_rises(&mut along);
+    Some((e, along))
+}
+
 /// One tick of a spawner minecart on the main thread.
 pub(crate) fn tick_cart(game: &mut Game, cart: i32) {
     let Some(e) = game.entities.get(cart) else {

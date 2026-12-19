@@ -786,6 +786,8 @@ pub(crate) struct View {
     allowed: HashSet<i32, IdBuild>,
     // Entities plugins keep from the client with the last tick they were in range.
     refused: HashMap<i32, u64, IdBuild>,
+    /// Entities that came into the world this tick and are tracked now.
+    newborn: Vec<i32>,
     keepalive_sent: Instant,
     keepalive_pending: Option<(i64, Instant)>,
 }
@@ -814,6 +816,7 @@ impl View {
             rules_version: 0,
             allowed: HashSet::default(),
             refused: HashMap::default(),
+            newborn: Vec::new(),
             keepalive_sent: Instant::now(),
             keepalive_pending: None,
         }
@@ -984,6 +987,7 @@ impl View {
             lens,
         };
         self.track(&track, &me, center, &mut out);
+        self.first_events(f.outbox, f.index, &mut out);
         c.lap(Part::Track);
         self.flush(out);
         self.keepalive();
@@ -1117,6 +1121,24 @@ impl View {
         }
     }
 
+    // Events of entities that came into the world this tick go out after their pairing.
+    fn first_events(&mut self, outbox: &[Outgoing], index: &OutIndex, out: &mut Burst) {
+        for id in std::mem::take(&mut self.newborn) {
+            let picked: Vec<u32> = if outbox.len() <= SMALL_OUTBOX {
+                (0..outbox.len() as u32).collect()
+            } else {
+                index.tracking.get(&id).cloned().unwrap_or_default()
+            };
+            for o in picked.iter().map(|&i| &outbox[i as usize]) {
+                if let Outgoing::Tracking(of, bytes) = o
+                    && *of == id
+                {
+                    out.push_shared(bytes);
+                }
+            }
+        }
+    }
+
     // Vanilla pairing data.
     fn pair(&self, s: &Snapshot, out: &mut Burst) {
         let p = s.pairing;
@@ -1245,6 +1267,9 @@ impl View {
                         run.flush(cands, out);
                         let s = &snapshot[c.idx as usize];
                         self.pair(s, out);
+                        if s.ticks == 0 {
+                            self.newborn.push(c.id);
+                        }
                         if !s.passengers.is_empty() || s.vehicle.is_some() {
                             fresh.push(c.idx as usize);
                         }
