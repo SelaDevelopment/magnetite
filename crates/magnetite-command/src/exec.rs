@@ -1,12 +1,13 @@
 use crate::args;
 use crate::cond::{self, BlockPred};
 use crate::data;
-use crate::dispatch::{CommandError, Ctx, Dispatcher};
+use crate::dispatch::{CommandError, Ctx, Dispatcher, own_name};
 use crate::function::Function;
 use crate::lang::{render, text, tr};
 use crate::nbtpath::NbtPath;
+use crate::scoreboard::Holder;
 use crate::selector::{Selector, Source, Target};
-use crate::server::Server;
+use crate::server::{Scene, Server};
 use crate::tree::Tree;
 use crate::util::num;
 use crate::walk::Walk;
@@ -30,6 +31,18 @@ fn chain(a: Option<Callback>, b: Option<Callback>) -> Option<Callback> {
     }
 }
 
+/// Who gets the messages of a command.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Receiver {
+    /// The source itself.
+    #[default]
+    Runner,
+    /// The console that ran it as someone else.
+    Console,
+    /// The player who ran it as someone else.
+    Player(i32),
+}
+
 /// Per command extras of the source that the plain source does not have.
 #[derive(Clone)]
 pub struct Env {
@@ -43,6 +56,19 @@ pub struct Env {
     pub trace: Option<Rc<std::cell::RefCell<Tracer>>>,
     /// Output of the command block that runs the command.
     pub block: Option<Rc<std::cell::RefCell<BlockOutput>>>,
+    /// Who gets the messages.
+    pub to: Receiver,
+}
+
+impl Env {
+    /// The player who gets the messages of a source. None is the console.
+    pub fn receiver(&self, src: &Source) -> Option<i32> {
+        match self.to {
+            Receiver::Runner => src.player,
+            Receiver::Console => None,
+            Receiver::Player(id) => Some(id),
+        }
+    }
 }
 
 /// What a command block keeps of the messages of its commands.
@@ -156,6 +182,7 @@ impl Default for Env {
             silent: false,
             trace: None,
             block: None,
+            to: Receiver::Runner,
         }
     }
 }
@@ -183,6 +210,9 @@ impl ExecSource {
 
     fn with_entity(&self, t: &Target) -> ExecSource {
         let mut s = self.clone();
+        if s.env.to == Receiver::Runner && s.src.player != Some(t.id) {
+            s.env.to = s.src.player.map_or(Receiver::Console, Receiver::Player);
+        }
         s.src.player = Some(t.id);
         s.src.name = t.name.clone();
         s.src.uuid = Some(t.uuid);
@@ -512,7 +542,7 @@ impl<'a> Runner<'a> {
             b.borrow_mut().record(msg);
             return;
         }
-        match s.src.player {
+        match s.env.receiver(&s.src) {
             Some(id) => self.server.tell(id, msg),
             None => self.server.console(render(&msg)),
         }
@@ -1050,7 +1080,7 @@ impl<'a> Runner<'a> {
         let kind = p.lit(tree, i + 2).to_owned();
         let cb: Callback = match kind.as_str() {
             "score" => {
-                let holders = self.holders(s, p.text(i + 3), true)?;
+                let holders = self.known_holders(s, p.text(i + 3), true)?;
                 let obj = p.text(i + 4).to_owned();
                 if self.server.cmd().scoreboard.objective(&obj).is_none() {
                     return Err(tr("arguments.objective.notFound", vec![text(&obj)]).into());
@@ -1058,7 +1088,8 @@ impl<'a> Runner<'a> {
                 Rc::new(move |srv, ok, r| {
                     let v = if result { r } else { i32::from(ok) };
                     for h in &holders {
-                        srv.cmd_mut().scoreboard.set_score(h, &obj, v, None);
+                        let shown = h.shown.clone();
+                        srv.cmd_mut().scoreboard.set_score(&h.name, &obj, v, shown);
                     }
                 })
             }
@@ -1120,21 +1151,17 @@ impl<'a> Runner<'a> {
         t: &str,
         wildcard: bool,
     ) -> Result<Vec<String>, CommandError> {
-        if t == "*" {
-            return Ok(if wildcard {
-                self.server.cmd().scoreboard.tracked_players()
-            } else {
-                vec!["*".to_owned()]
-            });
-        }
-        if t.starts_with('@') {
-            let list = self.select(s, t)?;
-            if list.is_empty() {
-                return Err(err("argument.entity.notfound.entity"));
-            }
-            return Ok(list.iter().map(crate::util::holder_name).collect());
-        }
-        Ok(vec![t.to_owned()])
+        let found = self.known_holders(s, t, wildcard)?;
+        Ok(found.into_iter().map(|h| h.name).collect())
+    }
+
+    fn known_holders(
+        &self,
+        s: &ExecSource,
+        t: &str,
+        wildcard: bool,
+    ) -> Result<Vec<Holder>, CommandError> {
+        crate::scoreboard::find_holders(&*self.server, &s.src, &s.env.dim, t, wildcard)
     }
 
     fn cond(&mut self, p: &Parsed, i: usize, s: &ExecSource) -> Result<Outcome, CommandError> {
@@ -1197,7 +1224,12 @@ impl<'a> Runner<'a> {
             "predicate" => {
                 let name = p.text(i + 2);
                 let v = self.load_predicate(name)?;
-                let holds = self.server.test_condition(&v, s.src.player, s.src.pos);
+                let scene = Scene {
+                    this: s.src.player,
+                    pos: s.src.pos,
+                    ..Default::default()
+                };
+                let holds = self.server.test_condition(&v, &scene);
                 Ok(Outcome::Bool(holds))
             }
             "stopwatch" => {
@@ -1677,7 +1709,7 @@ impl<'a> Runner<'a> {
             }
             return;
         }
-        match s.src.player {
+        match s.env.receiver(&s.src) {
             Some(id) => {
                 if feedback {
                     self.server.tell(id, msg);
@@ -1871,7 +1903,8 @@ fn announce_ext(server: &mut dyn Server, s: &ExecSource, msg: Component, broadca
         .rules
         .bool(crate::rules::id::LOG_ADMIN_COMMANDS);
     let block = s.env.block.as_ref().map(|b| b.borrow().track);
-    match (&s.env.block, s.src.player) {
+    let to = s.env.receiver(&s.src);
+    match (&s.env.block, to) {
         (Some(b), _) => {
             if feedback {
                 b.borrow_mut().record(msg.clone());
@@ -1884,7 +1917,7 @@ fn announce_ext(server: &mut dyn Server, s: &ExecSource, msg: Component, broadca
         }
         (None, None) => server.console(render(&msg)),
     }
-    let console = s.src.player.is_none() && block.is_none();
+    let console = to.is_none() && block.is_none();
     if !broadcast || (console && !server.console_informs_admins()) {
         return;
     }
@@ -1896,12 +1929,12 @@ fn announce_ext(server: &mut dyn Server, s: &ExecSource, msg: Component, broadca
     if block.is_some_and(|track| !track || !block_output) {
         return;
     }
-    let admin = tr("chat.type.admin", vec![text(&s.src.name), msg])
+    let admin = tr("chat.type.admin", vec![own_name(server, &s.src), msg])
         .color(NamedColor::Gray)
         .italic(true);
     if feedback {
         for p in server.players() {
-            if Some(p.id) != s.src.player && server.lists().level(p.uuid) > 0 {
+            if Some(p.id) != to && server.hears_admins(&p) {
                 server.tell(p.id, admin.clone());
             }
         }

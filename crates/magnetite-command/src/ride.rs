@@ -14,14 +14,14 @@ pub fn ride(c: &mut Ctx) -> R {
             .copied()
             .and_then(|v| c.server.entities().into_iter().find(|e| e.id == v));
         if !c.server.dismount(passenger.id) {
-            return Err(failed("commands.ride.not_riding", text(&passenger.name)));
+            return Err(failed("commands.ride.not_riding", c.named(&passenger)));
         }
         c.ok(
             tr(
                 "commands.ride.dismount.success",
                 vec![
-                    text(&passenger.name),
-                    text(vehicle.map_or(String::new(), |v| v.name)),
+                    c.named(&passenger),
+                    vehicle.map_or_else(|| text(""), |v| c.named(&v)),
                 ],
             ),
             true,
@@ -34,7 +34,7 @@ pub fn ride(c: &mut Ctx) -> R {
             c.ok(
                 tr(
                     "commands.ride.mount.success",
-                    vec![text(&passenger.name), text(&vehicle.name)],
+                    vec![c.named(&passenger), c.named(&vehicle)],
                 ),
                 true,
             );
@@ -42,11 +42,11 @@ pub fn ride(c: &mut Ctx) -> R {
         }
         Err(key) => {
             let args = if key.ends_with("already_riding") {
-                vec![text(&passenger.name)]
+                vec![c.named(&passenger)]
             } else if key.ends_with("cant_ride_players") {
                 vec![]
             } else {
-                vec![text(&passenger.name), text(&vehicle.name)]
+                vec![c.named(&passenger), c.named(&vehicle)]
             };
             Err(tr(key, args).into())
         }

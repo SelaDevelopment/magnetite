@@ -2,6 +2,7 @@ use crate::argument::Rules;
 use crate::lang::{render, text, tr};
 use crate::lists::Profile;
 use crate::reader::ParseError;
+use crate::resolve::Resolver;
 use crate::selector::{Selector, Source, Target};
 use crate::server::Server;
 use crate::tree::Tree;
@@ -547,6 +548,12 @@ fn context(input: &str, cursor: usize) -> Component {
     )
 }
 
+/// Name of a source as messages show it.
+pub(crate) fn own_name(server: &dyn Server, src: &Source) -> Component {
+    let who = src.player.and_then(|id| server.entity(id));
+    who.map_or_else(|| text(&src.name), |t| server.shown_name(&t))
+}
+
 /// State while one command runs.
 pub struct Ctx<'a> {
     /// The game.
@@ -632,8 +639,40 @@ impl<'a> Ctx<'a> {
         self.tree
     }
 
-    /// Sends a message to the source.
+    /// Name of an entity as messages show it.
+    pub fn named(&self, who: &Target) -> Component {
+        self.server.shown_name(who)
+    }
+
+    /// Name of the source as messages show it.
+    pub fn own_name(&self) -> Component {
+        own_name(&*self.server, self.source)
+    }
+
+    /// Fills in the score, selector and NBT parts of a text argument.
+    pub fn filled(&self, name: &str) -> Result<Component, CommandError> {
+        let given = crate::util::component(self.arg(name).unwrap_or(""));
+        let server: &dyn Server = &*self.server;
+        Resolver::new(&server, self.source, &self.env.dim).fill(&given)
+    }
+
+    /// Fills in a text argument for one entity that stands in for any score holder.
+    pub fn filled_for(&self, name: &str, who: &Target) -> Result<Component, CommandError> {
+        let given = crate::util::component(self.arg(name).unwrap_or(""));
+        let server: &dyn Server = &*self.server;
+        Resolver::new(&server, self.source, &self.env.dim)
+            .for_holder(Some(who))
+            .fill(&given)
+    }
+
+    /// Sends a message to the player running the command or to who ran it.
     pub fn send(&mut self, msg: Component) {
+        let me = self.source.player;
+        let player = me.filter(|id| self.server.players().iter().any(|p| p.id == *id));
+        self.deliver(player.or(self.env.receiver(self.source)), msg);
+    }
+
+    fn deliver(&mut self, to: Option<i32>, msg: Component) {
         if let Some(t) = &self.env.trace {
             t.borrow_mut().message(&render(&msg));
             return;
@@ -642,15 +681,16 @@ impl<'a> Ctx<'a> {
             b.borrow_mut().record(msg);
             return;
         }
-        match self.source.player {
+        match to {
             Some(id) => self.server.tell(id, msg),
             None => self.server.console(render(&msg)),
         }
     }
 
-    /// Sends a red error to the source.
+    /// Sends a red error to who ran the command.
     pub fn fail(&mut self, msg: Component) {
-        self.send(msg.color(NamedColor::Red));
+        let to = self.env.receiver(self.source);
+        self.deliver(to, msg.color(NamedColor::Red));
     }
 
     /// Reports success.
@@ -663,9 +703,10 @@ impl<'a> Ctx<'a> {
         let log = rules.bool(crate::rules::id::LOG_ADMIN_COMMANDS);
         let block_output = rules.bool(crate::rules::id::COMMAND_BLOCK_OUTPUT);
         let block = self.env.block.as_ref().map(|b| b.borrow().track);
-        let console = self.source.player.is_none() && block.is_none();
+        let to = self.env.receiver(self.source);
+        let console = to.is_none() && block.is_none();
         if console || feedback {
-            self.send(msg.clone());
+            self.deliver(to, msg.clone());
         }
         // A command block tells operators only while it keeps output and the rule allows it.
         let quiet_block = block.is_some_and(|track| !track || !block_output);
@@ -676,12 +717,12 @@ impl<'a> Ctx<'a> {
         {
             return;
         }
-        let admin = tr("chat.type.admin", vec![text(&self.source.name), msg])
+        let admin = tr("chat.type.admin", vec![self.own_name(), msg])
             .color(NamedColor::Gray)
             .italic(true);
         if feedback {
             for p in self.server.players() {
-                if Some(p.id) != self.source.player && self.server.lists().level(p.uuid) > 0 {
+                if Some(p.id) != to && self.server.hears_admins(&p) {
                     self.server.tell(p.id, admin.clone());
                 }
             }

@@ -1,5 +1,5 @@
 use crate::dispatch::{CommandError, Ctx};
-use crate::lang::{text, tr};
+use crate::lang::tr;
 use crate::util::{err, failed};
 
 type R = Result<i32, CommandError>;
@@ -19,15 +19,12 @@ pub fn spectate(c: &mut Ctx) -> R {
         return Err(err("commands.spectate.self"));
     }
     if player.game_mode != Some(crate::args::GameMode::Spectator) {
-        return Err(failed(
-            "commands.spectate.not_spectator",
-            text(&player.name),
-        ));
+        return Err(failed("commands.spectate.not_spectator", c.named(&player)));
     }
     if let Some(t) = &target
         && magnetite_data::entities::by_name(&t.kind).is_some_and(|k| k.client_tracking_range == 0)
     {
-        return Err(failed("commands.spectate.cannot_spectate", text(&t.name)));
+        return Err(failed("commands.spectate.cannot_spectate", c.named(&t)));
     }
     if !c.server.spectate(player.id, target.as_ref().map(|t| t.id)) {
         return Err(err("argument.entity.notfound.entity"));
@@ -35,7 +32,7 @@ pub fn spectate(c: &mut Ctx) -> R {
     match &target {
         None => c.ok(tr("commands.spectate.success.stopped", vec![]), false),
         Some(t) => c.ok(
-            tr("commands.spectate.success.started", vec![text(&t.name)]),
+            tr("commands.spectate.success.started", vec![c.named(&t)]),
             false,
         ),
     }

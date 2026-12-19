@@ -1,5 +1,5 @@
 use crate::dispatch::{CommandError, Ctx};
-use crate::lang::{text, tr};
+use crate::lang::{render, text, tr};
 use crate::util::{err, failed, num};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_text::{Component, NamedColor};
@@ -68,7 +68,8 @@ pub fn enchant(c: &mut Ctx) -> R {
         let holder = crate::server::SlotHolder::Entity(t.id);
         let Some(mut item) = c.server.get_slot(&holder, "weapon.mainhand") else {
             if single {
-                return Err(failed("commands.enchant.failed.entity", text(&t.name)));
+                let name = text(render(&c.named(t)));
+                return Err(failed("commands.enchant.failed.entity", name));
             }
             continue;
         };
@@ -79,7 +80,8 @@ pub fn enchant(c: &mut Ctx) -> R {
             .to_owned();
         if item_id == "minecraft:air" {
             if single {
-                return Err(failed("commands.enchant.failed.itemless", text(&t.name)));
+                let name = text(render(&c.named(t)));
+                return Err(failed("commands.enchant.failed.itemless", name));
             }
             continue;
         }
@@ -142,7 +144,7 @@ pub fn enchant(c: &mut Ctx) -> R {
     let msg = if done.len() == 1 {
         tr(
             "commands.enchant.success.single",
-            vec![name, text(&done[0].name)],
+            vec![name, c.named(&done[0])],
         )
     } else {
         tr(

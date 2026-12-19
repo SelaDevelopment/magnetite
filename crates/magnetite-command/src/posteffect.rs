@@ -18,14 +18,14 @@ pub fn posteffect(c: &mut Ctx) -> R {
             .unwrap_or_default();
         if list.is_empty() {
             c.ok(
-                tr("commands.posteffect.list.empty", vec![text(&t.name)]),
+                tr("commands.posteffect.list.empty", vec![c.named(&t)]),
                 false,
             );
         } else {
             c.ok(
                 tr(
                     "commands.posteffect.list.success",
-                    vec![text(&t.name), num(list.len()), text(list.join(", "))],
+                    vec![c.named(&t), num(list.len()), text(list.join(", "))],
                 ),
                 false,
             );
@@ -83,7 +83,7 @@ pub fn posteffect(c: &mut Ctx) -> R {
     }
     let one = changed.len() == 1;
     args.push(if one {
-        text(&changed[0].name)
+        c.named(&changed[0])
     } else {
         num(changed.len())
     });

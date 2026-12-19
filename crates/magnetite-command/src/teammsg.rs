@@ -1,5 +1,5 @@
 use crate::dispatch::{CommandError, Ctx};
-use crate::lang::{text, tr};
+use crate::lang::tr;
 use crate::util::err;
 
 type R = Result<i32, CommandError>;
@@ -32,7 +32,7 @@ pub fn teammsg(c: &mut Ctx) -> R {
         };
         let m = tr(
             key,
-            vec![team.formatted(), text(&sender.name), message.clone()],
+            vec![team.formatted(), c.named(&sender), message.clone()],
         );
         c.server.tell(p.id, m);
     }
