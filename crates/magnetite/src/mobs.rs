@@ -12,6 +12,7 @@ use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::fresh;
 use magnetite_entity::item_info;
+use magnetite_entity::mob::pickup::count_thrown;
 use magnetite_entity::mob::state::LOVE_TICKS;
 use magnetite_entity::mob_hooks;
 use magnetite_entity::{
@@ -163,6 +164,7 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
         return;
     }
     let stack = data.stack.clone();
+    let thrown = (&stack, data.thrower);
     let mut ids = Vec::new();
     view.ids_near(&item.bbox().inflate(1.0, 1.0, 1.0), &mut ids);
     let asks = magnetite_entity::projectile_hooks::mob_item_listening();
@@ -196,6 +198,7 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
                 }
                 continue;
             }
+            count_thrown(view, id, thrown, fx);
             take_from(item, id, taken, fx);
             return;
         }
@@ -214,6 +217,7 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
             continue;
         }
         m.take_pickup(&plan, &stack, view, fx);
+        count_thrown(view, id, thrown, fx);
         take_from(item, id, plan.taken, fx);
         if let Some(p) = view.entities.published(id) {
             p.publish(&m.pub_state());
@@ -352,7 +356,7 @@ pub(crate) fn interact(
     p: &mut GameEntity,
     target: i32,
     fx: &mut Vec<Effect>,
-) -> Option<Merchant> {
+) -> Option<Clicked> {
     let s = shared.entities.published(target).map(|p| p.read())?;
     if !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) || s.kind == player_type().id || !s.alive
     {
@@ -360,6 +364,7 @@ pub(crate) fn interact(
     }
     let sim = p.player()?;
     let mut open = None;
+    let mut bare = false;
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
     let selected = sim.inventory.selected;
     let creative = sim.creative;
@@ -416,16 +421,22 @@ pub(crate) fn interact(
         let sneak = sneaking(p);
         used = crate::nautilus::click(p, e, &held, sneak, fx);
     } else if let Some(took) = {
+        let tame = owner.is_some() || e.is_tame();
         let click = crate::pets::Click {
             held: &held,
             mine: owner == Some(pid),
-            tame: owner.is_some() || e.is_tame(),
+            tame,
             angry: e.anger().is_some_and(|a| a.lasts(shared.world.game_time)),
             creative,
             entities: shared.entities,
             tick: shared.tick,
         };
-        crate::pets::click(p, e, &click, fx)
+        let sits = |e: &GameEntity| e.mob().is_some_and(|m| m.x.sitting);
+        let sat = sits(e);
+        let took = crate::pets::click(p, e, &click, fx);
+        // Telling a wolf to sit takes no item.
+        bare = name == "wolf" && tame && sits(e) != sat;
+        took
     } {
         used = took;
     } else if let Some(took) = {
@@ -458,8 +469,6 @@ pub(crate) fn interact(
     } else if name == "zombie_villager" && item == "golden_apple" {
         if e.feed_golden_apple(p.uuid, &held, fx) {
             consume(p);
-        } else {
-            used = false;
         }
     } else if name == "creeper" && in_tag("minecraft:item", "minecraft:creeper_igniters", held.item)
     {
@@ -544,10 +553,13 @@ pub(crate) fn interact(
             crate::wear::hurt(p, &mut s, 1);
             set_slot(p, selected, s);
         }
-    } else if item == "bucket" && matches!(name, "cow" | "mooshroom" | "goat") {
-        if e.mob().is_some_and(|m| m.x.age >= 0)
-            && let Some(milk) = ITEM.id("milk_bucket")
-        {
+    } else if name == "sheep" && item == "shears" {
+        // A sheep without wool still takes the click.
+    } else if item == "bucket"
+        && matches!(name, "cow" | "mooshroom" | "goat")
+        && e.mob().is_some_and(|m| m.x.age >= 0)
+    {
+        if let Some(milk) = ITEM.id("milk_bucket") {
             // Paper asks the bucket fill event at the block of the mob.
             let block = [
                 e.pos.x.floor() as i32,
@@ -571,9 +583,12 @@ pub(crate) fn interact(
                 }
             }
         }
-    } else if name == "sheep" && item_in_tag("minecraft:sheep_wool_dyes", held.item) {
+    } else if name == "sheep"
+        && item_in_tag("minecraft:sheep_wool_dyes", held.item)
+        && e.mob().is_some_and(|m| !m.sheared)
+    {
         if let Some(c) = item_info::dye(&held)
-            && e.mob().is_some_and(|m| !m.sheared && m.sheep_color != c)
+            && e.mob().is_some_and(|m| m.sheep_color != c)
         {
             let Some(c) = entity_hooks::dye(e, pid, c) else {
                 crate::player_events::resync_hands(p);
@@ -586,8 +601,6 @@ pub(crate) fn interact(
                 .set(sheep::DATA_WOOL_ID.index, MetaValue::Byte(c as i8));
             crate::pets::dye_sound(e, Some(pid), fx);
             consume(p);
-        } else {
-            used = false;
         }
     } else {
         used = false;
@@ -603,11 +616,15 @@ pub(crate) fn interact(
             e.villager_no(fx);
             used |= e.villager_brain().is_some();
         } else if let Some(m) = trades(e, p) {
-            crate::stats::custom(p, "minecraft:talked_to_villager", 1);
+            if hand == 0 {
+                crate::stats::custom(p, "minecraft:talked_to_villager", 1);
+            }
             used = true;
             if m.offers.is_empty() {
                 // A villager with nothing to sell shakes its head.
-                e.villager_no(fx);
+                if hand == 0 && e.villager_brain().is_some() {
+                    e.villager_no(fx);
+                }
             } else {
                 e.set_trading_player(Some(pid));
                 open = Some(m);
@@ -626,7 +643,15 @@ pub(crate) fn interact(
     if let Some(pubs) = shared.entities.published(target) {
         pubs.publish(&e.pub_state());
     }
-    open
+    (used || open.is_some()).then_some(Clicked { open, bare })
+}
+
+/// A click a mob took.
+pub(crate) struct Clicked {
+    /// The trades to show.
+    pub open: Option<Merchant>,
+    /// The held item had no part in it.
+    pub bare: bool,
 }
 
 /// What a villager offers a player.
@@ -898,11 +923,15 @@ impl Game {
 
     // The player whose food brought an animal in love.
     fn who_fed(&self, animal: i32) -> Option<Uuid> {
-        self.views.keys().find_map(|pid| {
-            // Safe because nothing ticks entities while the commit phase runs.
-            let p = unsafe { self.entities.get_shared(*pid) }?;
-            p.player()?.stats.fed.contains(&animal).then_some(p.uuid)
-        })
+        Some(self.ent(self.fed_by(animal)?)?.uuid)
+    }
+
+    fn fed_by(&self, animal: i32) -> Option<i32> {
+        let fed = |id: &i32| {
+            let p = self.ent(*id).and_then(|e| e.player());
+            p.is_some_and(|p| p.stats.fed.contains(&animal))
+        };
+        self.views.keys().copied().find(fed)
     }
 
     /// A pet jumps to its owner far away in the same world.
@@ -952,12 +981,8 @@ impl Game {
             None => return,
         };
         let pos = ea.pos;
-        // The player who fed one of the parents gets the credit. Safe for the same reason.
-        let feeder = self.views.keys().copied().find(|pid| {
-            unsafe { self.entities.get_shared(*pid) }
-                .and_then(|p| p.player())
-                .is_some_and(|s| s.stats.fed.iter().any(|f| *f == a || *f == b))
-        });
+        // Feeding the first parent counts before feeding the other.
+        let feeder = self.fed_by(a).or_else(|| self.fed_by(b));
         if let Some(c) = child.as_mut().filter(|c| c.kind.name == "minecraft:fox") {
             // A baby fox trusts those who fed its parents.
             let mut friends: Vec<Uuid> = [a, b]
@@ -1014,7 +1039,10 @@ impl Game {
         };
         let parent_f = crate::advancements::EntF::of(ea);
         let partner_f = crate::advancements::EntF::of(eb);
-        let child_f = child.as_ref().map(crate::advancements::EntF::unborn);
+        // A sniffer lays an egg and has no child yet.
+        let child_f = child.as_ref();
+        let child_f = child_f.filter(|c| c.kind.name != "minecraft:sniffer");
+        let child_f = child_f.map(crate::advancements::EntF::unborn);
         let reason = SpawnReason::Breeding;
         let child = child.and_then(|c| crate::plugin_events::spawn(c, reason, Some(ea.dim)));
         for id in [a, b] {

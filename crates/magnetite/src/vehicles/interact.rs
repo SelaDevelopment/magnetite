@@ -133,13 +133,17 @@ pub(crate) fn click_entity(
         return;
     }
     let used = held(p).0;
-    let note = |p: &mut GameEntity| {
+    let led = grab(shared, lease, target).is_some_and(|t| t.leash == Some(id));
+    // A click that has nothing to do with the held item counts as one with an empty hand.
+    let note = |p: &mut GameEntity, bare: bool| {
         const TRIGGER: &str = "minecraft:player_interacted_with_entity";
         // Safe because the interaction is in this lease and is not the player.
         if listens(p, TRIGGER)
             && let Some(t) = unsafe { shared.entities.get_unchecked(target) }
         {
-            let (item, ent) = (ItemF::of(&used), EntF::of(t));
+            let none = ItemStack::empty();
+            let item = ItemF::of(if bare { &none } else { &used });
+            let ent = EntF::of(t);
             fire(p, TRIGGER, || {
                 vec![("item", Arg::Item(item)), ("entity", Arg::Entity(ent))]
             });
@@ -150,13 +154,17 @@ pub(crate) fn click_entity(
         && let Some(t) = unsafe { shared.entities.get_unchecked(target) }
     {
         crate::relations::note_interaction(t, "interaction", p.uuid, shared.world.game_time);
-        note(p);
-    } else if crate::mobs::name_tag(lease, shared, p, target, &mut out.effects)
-        || interact(lease, shared, id, p, target, out)
-    {
-        note(p);
-    } else if let Some(m) = crate::mobs::interact(lease, shared, p, target, &mut out.effects) {
-        note(p);
+        note(p, false);
+    } else if crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
+        note(p, false);
+    } else if held(p).2 && transfer_leashes(lease, shared, (id, hand_of(p)), target, out) {
+        note(p, true);
+    } else if interact(lease, shared, id, p, target, out) {
+        let cut = magnetite_entity::item_info::item_name(used.item) == "shears";
+        let freed = grab(shared, lease, target).is_some_and(|t| t.leash != Some(id));
+        note(p, led && freed && !cut);
+    } else if let Some(c) = crate::mobs::interact(lease, shared, p, target, &mut out.effects) {
+        note(p, c.bare);
         let mut ctx = PlayerCtx {
             lease,
             shared,
@@ -164,7 +172,9 @@ pub(crate) fn click_entity(
             player: p,
             out,
         };
-        crate::containers::show_trades(&mut ctx, m);
+        if let Some(m) = c.open {
+            crate::containers::show_trades(&mut ctx, m);
+        }
     }
 }
 
@@ -182,9 +192,6 @@ fn interact(
     }
     if grab(shared, lease, target).is_some_and(|e| matches!(e.ext(), Some(Ext::Knot))) {
         return knot_use(lease, shared, id, p, target, out);
-    }
-    if held(p).2 && transfer_leashes(lease, shared, (id, hand_of(p)), target, out) {
-        return true;
     }
     let Some(e) = grab(shared, lease, target) else {
         return false;
@@ -248,16 +255,20 @@ fn interact(
                     out,
                 };
                 open_chest(&mut ctx, target);
-            } else if ride_ok && b.out_of_control < 60.0 {
+                return true;
+            }
+            let boards = ride_ok && b.out_of_control < 60.0 && !full;
+            if boards {
                 mount(out, id, target);
             }
-            true
+            boards
         }
         Some(Ext::Cart(c)) => {
             use magnetite_entity::CartKind::*;
             let kind = c.kind;
             match kind {
                 Rideable if ride_ok && !e.is_vehicle() => mount(out, id, target),
+                Rideable => return false,
                 Furnace => fuel_cart(e, p, name),
                 Chest | Hopper => {
                     let mut ctx = PlayerCtx {
@@ -287,13 +298,13 @@ fn interact(
                     set_slot(p, slot, hand);
                     true
                 }
-                magnetite_entity::StandUse::Fail => true,
-                magnetite_entity::StandUse::Pass => false,
+                _ => false,
             }
         }
         Some(Ext::Missile(m)) if matches!(**m, magnetite_entity::Missile::Cushion(_)) => {
             // Sitting down on a free cushion.
-            if !sneaking && !e.is_vehicle() {
+            let free = !sneaking && !e.is_vehicle();
+            if free {
                 mount(out, id, target);
                 let seed = e.rng.next_long();
                 if let Some(packet) = magnetite_entity::sound_packet(
@@ -307,7 +318,7 @@ fn interact(
                     out.effects.push(Effect::Sound { pos: e.pos, packet });
                 }
             }
-            true
+            free
         }
         Some(Ext::Frame(_)) => match e.frame_use(id, &item, &mut out.effects) {
             Some(consumed) => {
