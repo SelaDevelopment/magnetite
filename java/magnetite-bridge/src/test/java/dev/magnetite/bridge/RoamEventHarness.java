@@ -132,7 +132,7 @@ final class RoamEventHarness extends BodyEventHarness {
         });
         Wire.Writer in = doubles(new Wire.Writer().i32(0).text("minecraft:step"), 1.5, 2, 3.5);
         assertEquals(3, rest(fire(306, doubles(in.i32(-1).text(""), 0, 0, 0).i32(16))).i32());
-        expect("minecraft:step 1.5 null 16");
+        expect("minecraft:step 1.0 null 16");
     }
 
     private void maps() throws Exception {

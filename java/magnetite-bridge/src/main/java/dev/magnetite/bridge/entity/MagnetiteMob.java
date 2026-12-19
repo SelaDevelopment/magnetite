@@ -125,6 +125,9 @@ public final class MagnetiteMob implements InvocationHandler {
     // What the running event says about the entity.
     private @Nullable Rec told;
     private long toldIn;
+    // Where the running event says the entity is.
+    private double @Nullable [] place;
+    private long placeIn;
 
     // The object of each live entity.
     private static final Map<Integer, Known> LIVE = new ConcurrentHashMap<>();
@@ -252,6 +255,7 @@ public final class MagnetiteMob implements InvocationHandler {
         if (id >= 0) {
             Entity live = byId(id);
             if (live != null) {
+                placed(id, live, at);
                 return live;
             }
         }
@@ -260,6 +264,20 @@ public final class MagnetiteMob implements InvocationHandler {
         Rec rec = new Rec(id, typeKey, new UUID(0x4d61676eL, id), dimOf(world), at, new double[3], 0, 0, 20, 20,
                 flags, -1, 0, 0, "", new ArrayList<>());
         return make(rec, true);
+    }
+
+    // The entity stands where the event says until the event ends.
+    private static void placed(int id, Entity live, double[] at) {
+        Known known = LIVE.get(id);
+        if (known != null && known.get() == live && Epoch.event() != 0) {
+            known.handler.place = at;
+            known.handler.placeIn = Epoch.event();
+        }
+    }
+
+    private double[] pos() {
+        double[] event = place;
+        return event != null && placeIn == Epoch.event() ? event : rec().pos();
     }
 
     /** Runs an event about a projectile so that getShooter answers even where Rust may not read the projectile. */
@@ -347,7 +365,8 @@ public final class MagnetiteMob implements InvocationHandler {
     /** Where the entity is now. */
     Location location() {
         Rec r = rec();
-        return new Location(world(), r.pos()[0], r.pos()[1], r.pos()[2], r.yaw(), r.pitch());
+        double[] at = pos();
+        return new Location(world(), at[0], at[1], at[2], r.yaw(), r.pitch());
     }
 
     /** Makes the next read ask Rust again. */
@@ -394,6 +413,9 @@ public final class MagnetiteMob implements InvocationHandler {
         HostCall.call(HostCall.MOB_WRITE, world, w.toBytes());
         readAt = Long.MIN_VALUE;
         told = null;
+        if (kind == W_TELEPORT) {
+            place = null;
+        }
     }
 
     private World world() {
@@ -644,17 +666,14 @@ public final class MagnetiteMob implements InvocationHandler {
                 return world();
             }
             case "getLocation" -> {
-                Rec r = rec();
+                Location now = location();
                 if (count == 1 && a[0] instanceof Location loc) {
-                    loc.setWorld(world());
-                    loc.setX(r.pos()[0]);
-                    loc.setY(r.pos()[1]);
-                    loc.setZ(r.pos()[2]);
-                    loc.setYaw(r.yaw());
-                    loc.setPitch(r.pitch());
+                    loc.setWorld(now.getWorld());
+                    loc.set(now.getX(), now.getY(), now.getZ());
+                    loc.setRotation(now.getYaw(), now.getPitch());
                     return loc;
                 }
-                return new Location(world(), r.pos()[0], r.pos()[1], r.pos()[2], r.yaw(), r.pitch());
+                return now;
             }
             case "getEyeLocation" -> {
                 Location at = location();

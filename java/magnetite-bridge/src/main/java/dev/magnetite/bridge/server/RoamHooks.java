@@ -63,7 +63,7 @@ final class RoamHooks {
     // Event, place, entity and radius. Result the radius.
     private static byte[] gameEvent(EventIn in) {
         NamespacedKey key = NamespacedKey.fromString(in.text());
-        Location at = in.location();
+        Location at = in.location().toBlockLocation();
         Entity entity = in.entity();
         int radius = in.i32();
         GameEvent kind = key == null ? null : Registry.GAME_EVENT.get(key);
