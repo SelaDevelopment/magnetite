@@ -503,3 +503,44 @@ fn mobs_spawned_this_tick_count_toward_the_crowd() {
     assert!((1..=2).contains(&pigs), "spawned {pigs} pigs");
     assert!(short(&data_at(&mut s, at), "Delay") >= 200);
 }
+
+#[test]
+fn players_see_the_puff_of_a_mob_that_just_spawned() {
+    use magnetite_protocol::packets::play::{AddEntity, EntityEvent};
+    let (mut s, _, y) = world("puff");
+    for _ in 0..10 {
+        s.tick();
+    }
+    let at = [3, y, 3];
+    // Axolotls never come to a flat world by themselves.
+    place(&mut s, at, ready("axolotl"));
+    let kind = magnetite_data::entities::by_name("minecraft:axolotl").map(|k| k.id as i32);
+    s.drain();
+    let mut seen = 0;
+    for _ in 0..4 {
+        s.tick();
+        let packets = s.packets(0);
+        let added: Vec<i32> = got_in::<AddEntity>(&packets)
+            .filter(|a| Some(a.kind) == kind)
+            .map(|a| a.id)
+            .collect();
+        let puffs: Vec<i32> = got_in::<EntityEvent>(&packets)
+            .filter(|e| e.event == 20)
+            .map(|e| e.entity_id)
+            .collect();
+        assert_eq!(added, puffs, "every new one shows its puff once");
+        seen += added.len();
+    }
+    assert!(seen > 0, "some came");
+}
+
+// The packets of one type.
+fn got_in<P: Packet + magnetite_protocol::Decode>(
+    packets: &[Arc<Vec<u8>>],
+) -> impl Iterator<Item = P> {
+    packets.iter().filter_map(|p| {
+        let mut r = p.as_slice();
+        let id = magnetite_protocol::read_varint(&mut r).ok()?;
+        (id == P::ID).then(|| P::decode(&mut r).ok())?
+    })
+}
