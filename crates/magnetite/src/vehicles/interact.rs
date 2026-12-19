@@ -4,7 +4,7 @@ use crate::blocks::GameLevel;
 use crate::combat::{click_reach, clip_with_fluids};
 use crate::entities::{LeaseView, TileOut};
 use crate::game::{GameEntity, Shared};
-use crate::interact::place::{item_config, operator};
+use crate::interact::place::{item_config, trust};
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{RightClick, right_click};
 use crate::survival::is_spectator;
@@ -1073,7 +1073,7 @@ pub(crate) fn use_on_block(
         );
         let id = ctx.shared.entities.reserve_id();
         let e = new_minecart(id, item, pos, 0.0, entity_rng())?;
-        let e = item_config(e, stack, operator(ctx));
+        let e = item_config(e, stack, trust(ctx.shared, ctx.player));
         // A cancelled event keeps the item.
         let side = magnetite_block::Dir::ALL[face as usize];
         let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, side, hand) else {
@@ -1112,7 +1112,7 @@ pub(crate) fn use_on_block(
             }
             let id = ctx.shared.entities.reserve_id();
             let e = new_frame(id, short == "glow_item_frame", at, face, entity_rng());
-            let e = item_config(e, stack, operator(ctx));
+            let e = item_config(e, stack, trust(ctx.shared, ctx.player));
             let Some(e) = hang_fresh(e, ctx.id, clicked, face, hand, stack) else {
                 return Some(false);
             };
@@ -1161,7 +1161,7 @@ pub(crate) fn use_on_block(
             }
             let id = ctx.shared.entities.reserve_id();
             let e = new_painting(id, at, face, vid, size, entity_rng());
-            let e = item_config(e, stack, operator(ctx));
+            let e = item_config(e, stack, trust(ctx.shared, ctx.player));
             let Some(e) = hang_fresh(e, ctx.id, clicked, face, hand, stack) else {
                 return Some(false);
             };
@@ -1340,7 +1340,7 @@ pub(crate) fn use_boat(
     let mut e = item_config(
         new_boat(id, item, at, yaw, entity_rng()),
         held,
-        operator(ctx),
+        trust(ctx.shared, ctx.player),
     );
     e.yaw = yaw;
     // Fails when the new boat would sit inside blocks.

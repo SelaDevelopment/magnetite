@@ -12,7 +12,7 @@ use magnetite_protocol::types::ItemStack;
 
 const AT: [i32; 3] = [0, 1, 0];
 
-fn using(item: ItemStack, face: Dir, master: bool) -> UseContext {
+fn using(item: ItemStack, face: Dir, debugs: bool) -> UseContext {
     UseContext {
         player: 1,
         hand: 0,
@@ -29,7 +29,7 @@ fn using(item: ItemStack, face: Dir, master: bool) -> UseContext {
         reach: 4.5,
         actions: Vec::new(),
         clicker: Clicker {
-            master,
+            debugs,
             ..Default::default()
         },
     }

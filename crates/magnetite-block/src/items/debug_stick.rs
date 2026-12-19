@@ -71,7 +71,7 @@ pub(super) fn cycle(
     pos: Pos,
     ctx: &mut UseContext,
 ) -> UseResult {
-    if !ctx.clicker.master {
+    if !ctx.clicker.debugs {
         return UseResult::Fail;
     }
     let names = names(block);

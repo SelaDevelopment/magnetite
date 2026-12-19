@@ -410,7 +410,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     };
     let mut held = player::held(ctx.player, 0);
     let stick = stack::is_item(&held, "minecraft:debug_stick");
-    if stick && m.game_master(ctx.shared) {
+    if stick && m.debugs(ctx.shared) {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         let state = level.block(pos);
         let note = debug_stick::select(state, m.sneaking, &mut held);

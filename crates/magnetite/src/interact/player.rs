@@ -2,7 +2,7 @@
 
 use crate::blocks::{BlockOut, GameLevel};
 use crate::game::{GameEntity, Shared};
-use crate::host::flag;
+use crate::host::{flag, given, right};
 use crate::packets::PlayerCtx;
 use magnetite_block::{Clicker, Dir, Level, Pos, UseContext};
 use magnetite_command::GameMode;
@@ -42,6 +42,8 @@ pub(crate) struct Me {
     pub selected: usize,
     /// Block interaction range.
     pub reach: f64,
+    /// Rights by permission.
+    pub rights: u32,
 }
 
 impl Me {
@@ -61,6 +63,17 @@ impl Me {
     /// True for a creative operator with the gamemaster level.
     pub fn game_master(&self, shared: &Shared<'_>) -> bool {
         self.creative() && shared.lists.lock().level(self.uuid) >= 2
+    }
+
+    /// True for a game master or a creative player with a right.
+    pub fn trusted(&self, shared: &Shared<'_>, right: u32) -> bool {
+        self.creative() && given(self.rights, right, false) || self.game_master(shared)
+    }
+
+    /// True when the player may use the debug stick.
+    pub fn debugs(&self, shared: &Shared<'_>) -> bool {
+        given(self.rights, right::DEBUG_STICK_ALWAYS, false)
+            || self.trusted(shared, right::DEBUG_STICK)
     }
 
     /// True when a block is within reach plus the extra leeway.
@@ -94,6 +107,7 @@ pub(super) fn me(e: &GameEntity) -> Option<Me> {
         on_ground: e.on_ground,
         selected: p.inventory.selected,
         reach: crate::combat::click_reach(e).0,
+        rights: p.host.rights.load(Ordering::Relaxed),
     })
 }
 
@@ -192,6 +206,7 @@ fn clicker(ctx: &PlayerCtx<'_, '_, '_>, m: &Me, hand: u8) -> Clicker {
         other: held(ctx.player, 1 - hand.min(1)),
         sated: !p.creative && p.survival.food >= 20,
         master: m.game_master(ctx.shared),
+        debugs: m.debugs(ctx.shared),
         respawn: p.survival.spawn.as_ref().filter(here).map(|s| s.pos),
         hotbar: slots.fold(0, |bits, (i, s)| bits | u16::from(!s.is_empty()) << i),
     }

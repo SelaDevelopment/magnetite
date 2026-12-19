@@ -13,6 +13,26 @@ const OP_ONLY_DATA: [&str; 3] = [
     "minecraft:spawner_minecart",
 ];
 
+// Saved fields that put an entity somewhere else.
+const MOVES: [&str; 3] = ["Motion", "Pos", "sleeping_pos"];
+
+/// How far the entity data of an item counts.
+#[derive(Debug, Clone, Copy)]
+pub struct Trust {
+    /// Types only operators may set count.
+    pub guarded: bool,
+    /// Fields that move the entity count.
+    pub moves: bool,
+}
+
+impl Trust {
+    /// What an item of nobody may set.
+    pub const NOBODY: Self = Self {
+        guarded: false,
+        moves: false,
+    };
+}
+
 // Components every entity or one type keeps under another saved name.
 const PLAIN: &[(&str, &str, &str)] = &[
     ("custom_name", "", "CustomName"),
@@ -63,7 +83,7 @@ fn merge(into: &mut Compound, other: &Compound) {
 }
 
 /// Writes what a stack says about an entity into its saved form. True when it said anything.
-pub fn dress(saved: &mut Compound, stack: &ItemStack, kind: &str, op: bool) -> bool {
+pub fn dress(saved: &mut Compound, stack: &ItemStack, kind: &str, trust: Trust) -> bool {
     let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
     let value = |name: &str| component_to_nbt(name, component(stack, name)?);
     let mut told = false;
@@ -121,9 +141,13 @@ pub fn dress(saved: &mut Compound, stack: &ItemStack, kind: &str, op: bool) -> b
             .ok()
             .and_then(magnetite_data::entities::by_id)
         && of.name == kind
-        && (op || !OP_ONLY_DATA.contains(&kind))
+        && (trust.guarded || !OP_ONLY_DATA.contains(&kind))
     {
-        merge(saved, more);
+        let mut more = more.clone();
+        if !trust.moves {
+            more.retain(|k, _| !MOVES.contains(&k.as_str()));
+        }
+        merge(saved, &more);
         told = true;
     }
     told
@@ -146,9 +170,18 @@ mod tests {
         item_from_nbt(&saved).expect("a stack")
     }
 
+    const ANYONE: Trust = Trust {
+        guarded: false,
+        moves: true,
+    };
+
     fn dressed(item: &ItemStack, kind: &str, op: bool) -> Option<Compound> {
         let mut saved = Compound::new();
-        dress(&mut saved, item, kind, op).then_some(saved)
+        let trust = Trust {
+            guarded: op,
+            ..ANYONE
+        };
+        dress(&mut saved, item, kind, trust).then_some(saved)
     }
 
     #[test]
@@ -181,7 +214,7 @@ mod tests {
         );
         let mut saved = Compound::new();
         saved.insert("Variant".into(), Tag::Int(0x302));
-        assert!(dress(&mut saved, &horse, "minecraft:horse", false));
+        assert!(dress(&mut saved, &horse, "minecraft:horse", ANYONE));
         assert_eq!(saved.get("Variant"), Some(&Tag::Int(0x304)), "marks stay");
     }
 

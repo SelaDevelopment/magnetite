@@ -3,7 +3,8 @@
 use super::player::{self, Me, me, pos_of, set_hand, tracking};
 use crate::blocks::GameLevel;
 use crate::entities::LeaseView;
-use crate::game::Shared;
+use crate::game::{GameEntity, PlayerSim, Shared};
+use crate::host::right;
 use crate::host_level::suffocating;
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{Denied, Placed, RightClick};
@@ -16,7 +17,7 @@ use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::pre_spawn::pre_spawn;
-use magnetite_entity::{Aabb, Vec3};
+use magnetite_entity::{Aabb, Trust, Vec3};
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::UseItemOn;
@@ -605,8 +606,9 @@ fn place_block_item(
         }
         ensure_block_entity(level, at, placed);
         let item = uctx.item.clone();
+        let trusted = m.trusted(shared, right::PLACE_DATA);
         if let Some(be) = level.block_entity_mut(at) {
-            blockentity::apply_entity_data(be, &item);
+            blockentity::apply_entity_data(be, &item, trusted);
             blockentity::apply_item(be, &item);
             level.texts_changed(at, None);
         }
@@ -770,7 +772,7 @@ fn entity_item(
         return UseResult::Pass;
     };
     if kind == "minecraft:armor_stand" {
-        e = item_config(e, &uctx.item, operator(ctx));
+        e = item_config(e, &uctx.item, trust(ctx.shared, ctx.player));
         let yaw = magnetite_entity::mth::wrap_degrees(m.yaw - 180.0);
         e.yaw = ((yaw + 22.5) / 45.0).floor() * 45.0;
         e.head_yaw = e.yaw;
@@ -891,7 +893,7 @@ fn place_cushion(
     let id = ctx.shared.entities.reserve_id();
     let yaw = ((m.yaw + 45.0).rem_euclid(360.0) / 90.0).floor() * 90.0;
     let e = magnetite_entity::new_cushion(id, at, yaw, color, magnetite_entity::entity_rng());
-    let mut e = item_config(e, &uctx.item, operator(ctx));
+    let mut e = item_config(e, &uctx.item, trust(ctx.shared, ctx.player));
     e.pos = at;
     e.yaw = yaw;
     let Some(e) = crate::plugin_events::place_entity(ctx.id, e, clicked, uctx.face, uctx.hand)
@@ -1005,9 +1007,14 @@ pub(crate) fn build_limit_message(p: &crate::game::GameEntity, too_high: bool, l
     }
 }
 
-/// True for a listed operator.
-pub(crate) fn operator(ctx: &PlayerCtx<'_, '_, '_>) -> bool {
-    ctx.shared.lists.lock().level(ctx.player.uuid) > 0
+/// How far the entity data of the items of a player counts.
+pub(crate) fn trust(shared: &Shared<'_>, player: &GameEntity) -> Trust {
+    let op = shared.lists.lock().level(player.uuid) > 0;
+    let moves = |p: &PlayerSim| p.host.may(right::PLACE_DATA, op);
+    Trust {
+        guarded: op,
+        moves: player.player().is_some_and(moves),
+    }
 }
 
 /// The entity type a spawn egg brings.
@@ -1034,9 +1041,9 @@ fn spawn_egg(
         return UseResult::Pass;
     };
     // An egg on a mob or trial spawner sets what it spawns.
-    let op = operator(ctx);
+    let own = trust(ctx.shared, ctx.player);
     let data = match stack::patched(&uctx.item, "minecraft:entity_data") {
-        Some(ComponentValue::TypedData(d)) if op => d.tag.as_compound().cloned(),
+        Some(ComponentValue::TypedData(d)) if own.guarded => d.tag.as_compound().cloned(),
         _ => None,
     };
     let set = {
@@ -1083,7 +1090,7 @@ fn spawn_egg(
     else {
         return UseResult::Fail;
     };
-    let mut e = item_config(e, &uctx.item, op);
+    let mut e = item_config(e, &uctx.item, own);
     e.birth.reason = SpawnReason::SpawnerEgg;
     let Some(e) = crate::spawn_hooks::ask(e, ctx.player.dim) else {
         return UseResult::Fail;
@@ -1111,13 +1118,13 @@ fn spawn_egg(
 pub(crate) fn item_config(
     e: magnetite_entity::Entity<std::convert::Infallible>,
     item: &ItemStack,
-    op: bool,
+    trust: Trust,
 ) -> magnetite_entity::Entity<std::convert::Infallible> {
     let kind = e.kind.name;
     let Some(mut saved) = magnetite_entity::nbt::entity_to_nbt(&e) else {
         return e;
     };
-    if !magnetite_entity::dress(&mut saved, item, kind, op) {
+    if !magnetite_entity::dress(&mut saved, item, kind, trust) {
         return e;
     }
     saved.shift_remove("id");

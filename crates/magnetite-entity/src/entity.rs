@@ -853,6 +853,13 @@ pub enum GameOp {
         /// Zero for the main hand and one for the off hand.
         hand: u8,
     },
+    /// A player asks for the profile of a player or a mannequin.
+    ShowProfile {
+        /// Who asks.
+        player: i32,
+        /// Whose profile.
+        avatar: i32,
+    },
     /// A dolphin looks for treasure.
     FindTreasure(i32),
     /// An ender pearl landed.

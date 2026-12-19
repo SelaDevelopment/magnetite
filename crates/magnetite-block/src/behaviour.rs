@@ -174,6 +174,8 @@ pub struct Clicker {
     pub sated: bool,
     /// May change the blocks of game masters.
     pub master: bool,
+    /// May use the debug stick.
+    pub debugs: bool,
     /// Respawn point in this world.
     pub respawn: Option<Pos>,
     /// One bit per hotbar slot that holds an item.

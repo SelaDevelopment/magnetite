@@ -1299,7 +1299,7 @@ fn ref_holder<T>(key: &str, t: &Tag) -> Option<Holder<T>> {
 }
 
 /// The saved form of a profile.
-pub(crate) fn profile_to_nbt(p: &magnetite_protocol::types::ResolvableProfile) -> Option<Tag> {
+pub fn profile_to_nbt(p: &magnetite_protocol::types::ResolvableProfile) -> Option<Tag> {
     component_to_nbt("minecraft:profile", &V::Profile(p.clone()))
 }
 

@@ -1,6 +1,7 @@
 // Dropping, swapping and picking items.
 
 use super::player::{self, me, pos_of, set_slot};
+use crate::host::{given, right};
 use crate::life_events::Pick;
 use crate::packets::PlayerCtx;
 use crate::plugin_events::Dropped;
@@ -9,7 +10,7 @@ use magnetite_block::items::{self, blockentity, stack};
 use magnetite_data::entities;
 use magnetite_data::registries::{BLOCK_ENTITY_TYPE, ITEM};
 use magnetite_entity::item_info::DYES;
-use magnetite_entity::{Effect, Ext, Missile, Vec3};
+use magnetite_entity::{Effect, Ext, GameOp, Missile, Vec3};
 use magnetite_inventory::menu::OFFHAND;
 use magnetite_nbt::Tag;
 use magnetite_protocol::Decode;
@@ -208,7 +209,11 @@ pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     if picked.is_empty() {
         return;
     }
-    if include && let Some(be) = be {
+    let copies = given(m.rights, right::COPY_DATA, true);
+    if include
+        && copies
+        && let Some(be) = be
+    {
         magnetite_block::loot::apply_components(&mut picked, blockentity::components(&be));
         let mut data = blockentity::uncovered(&be);
         if !data.is_empty()
@@ -289,5 +294,13 @@ pub(super) fn pick_entity(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     if !picked.is_empty() {
         let entity = (pkt.id, kind.name, [s.x, s.y, s.z]);
         try_pick(ctx, picked, Pick::Entity(entity, pkt.include_data));
+    }
+    if pkt.include_data
+        && matches!(kind.name, "minecraft:player" | "minecraft:mannequin")
+        && m.game_master(ctx.shared)
+    {
+        let (player, avatar) = (ctx.id, pkt.id);
+        let show = GameOp::ShowProfile { player, avatar };
+        ctx.out.effects.push(Effect::Game(show));
     }
 }
