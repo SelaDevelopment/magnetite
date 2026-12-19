@@ -8,6 +8,7 @@ use crate::host::right;
 use crate::host_level::suffocating;
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{Denied, Placed, RightClick};
+use crate::spawning::mob_spawner;
 use magnetite_block::items::{self, blockentity, stack};
 use magnetite_block::state::{block_id, default_of, prop, with};
 use magnetite_block::{
@@ -691,7 +692,7 @@ fn entity_item(
 ) -> UseResult {
     let name = stack::item_name(uctx.item.item);
     if item_components::info(uctx.item.item).is_some_and(|i| i.class == "SpawnEggItem") {
-        return spawn_egg(ctx, m, uctx, clicked);
+        return spawn_egg(ctx, m, uctx, clicked, true);
     }
     if let Some(ok) = crate::vehicles::use_on_block(
         ctx,
@@ -766,7 +767,13 @@ fn entity_item(
         return UseResult::Fail;
     }
     let id = ctx.shared.entities.reserve_id();
-    let p = Vec3::new(at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
+    let lift = if kind == "minecraft:armor_stand" {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        items::egg::stand_offset(&level, at, kind, true)
+    } else {
+        0.0
+    };
+    let p = Vec3::new(at[0] as f64 + 0.5, at[1] as f64 + lift, at[2] as f64 + 0.5);
     let Some(mut e) = magnetite_entity::new_static(id, kind, p, magnetite_entity::entity_rng())
     else {
         return UseResult::Pass;
@@ -1030,16 +1037,20 @@ pub(crate) fn egg_kind(egg: &ItemStack) -> Option<&'static str> {
     stack::default_component(egg, DATA).and_then(|v| v["id"].as_str())
 }
 
-// Spawn eggs create their mob where the click lands.
+// Spawn eggs create their mob where the click lands. On dry land it stands on what is there.
 fn spawn_egg(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
     uctx: &mut UseContext,
     clicked: Pos,
+    dry: bool,
 ) -> UseResult {
     let Some(kind) = egg_kind(&uctx.item) else {
         return UseResult::Pass;
     };
+    if !items::egg::may_exist(kind, crate::survival::rules::difficulty().into()) {
+        return UseResult::Fail;
+    }
     // An egg on a mob or trial spawner sets what it spawns.
     let own = trust(ctx.shared, ctx.player);
     let data = match stack::patched(&uctx.item, "minecraft:entity_data") {
@@ -1083,21 +1094,33 @@ fn spawn_egg(
     if !pre_spawn(kind, at, SpawnReason::SpawnerEgg, None).allowed() {
         return UseResult::Fail;
     }
-    let id = ctx.shared.entities.reserve_id();
-    let p = Vec3::new(at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
-    let Some(e) =
-        magnetite_entity::nbt::entity_from_nbt(kind, p, &magnetite_nbt::Compound::new(), id)
-    else {
+    let hatched = {
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+            .with_entities(ctx.shared.entities);
+        let lift = match dry {
+            true => items::egg::stand_offset(&level, at, kind, solid && uctx.face == Dir::Up),
+            false => 0.0,
+        };
+        let known = mob_spawner::facts(&ctx.shared.world, ctx.shared.spawn);
+        let hatch = mob_spawner::Hatch {
+            kind,
+            at: [at[0] as f64 + 0.5, at[1] as f64 + lift, at[2] as f64 + 0.5],
+            reason: SpawnReason::SpawnerEgg,
+            egg: &uctx.item,
+            trust: own,
+        };
+        mob_spawner::hatch(&mut level, known, hatch)
+    };
+    let Some((e, along)) = hatched else {
         return UseResult::Fail;
     };
-    let mut e = item_config(e, &uctx.item, own);
-    e.birth.reason = SpawnReason::SpawnerEgg;
     let Some(e) = crate::spawn_hooks::ask(e, ctx.player.dim) else {
         return UseResult::Fail;
     };
     ctx.out
         .effects
         .push(magnetite_entity::Effect::Spawn(Box::new(e)));
+    ctx.out.effects.extend(along);
     {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         magnetite_block::game_event(
@@ -1132,6 +1155,11 @@ pub(crate) fn item_config(
     match magnetite_entity::nbt::entity_from_nbt(kind, at, &saved, e.id) {
         Some(mut loaded) => {
             loaded.uuid = e.uuid;
+            // Rolled gear stays the way it is.
+            if let (Some(new), Some(old)) = (loaded.mob_mut(), e.mob()) {
+                new.x.equip.done = old.x.equip.done;
+                new.x.equip.pickup = old.x.equip.pickup;
+            }
             loaded
         }
         None => e,
@@ -1163,7 +1191,7 @@ pub(super) fn spawn_egg_on_water(
         return UseResult::Fail;
     }
     uctx.face = face;
-    let r = spawn_egg(ctx, m, &mut uctx, pos);
+    let r = spawn_egg(ctx, m, &mut uctx, pos, false);
     if uctx.item != item {
         set_hand(ctx.player, hand, uctx.item);
     }
