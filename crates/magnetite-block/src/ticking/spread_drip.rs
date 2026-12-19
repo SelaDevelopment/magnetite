@@ -4,7 +4,7 @@ use super::{evaporates, inside_height, is_water_source};
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, is_air, prop, with, with_flag};
-use crate::ticking::fluid::{fluid_at, fluid_of};
+use crate::ticking::fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of};
 use crate::ticking::util::{above, below, bid, in_tag, set, shift};
 use magnetite_data::blocks::{collision_boxes, is_solid_render};
 use magnetite_nbt::{Compound, Tag};
@@ -158,6 +158,17 @@ fn fluid_above(level: &dyn Level, pos: Pos, state: u32) -> Option<Above> {
         lava: !mud_water && f.is_some_and(|f| !f.is_water() && f.source),
         mud,
     })
+}
+
+/// Fluid that drips on a cauldron from a tip above it.
+pub(crate) fn drips_on(level: &dyn Level, cauldron: Pos) -> Option<FluidState> {
+    let tip = find_vertical(level, cauldron, true, &can_drip_through, &free_hanging, 11)?;
+    let above = fluid_above(level, tip, level.block(tip))?;
+    if above.water {
+        Some(FluidState::source(FluidKind::Water))
+    } else {
+        above.lava.then(|| FluidState::source(FluidKind::Lava))
+    }
 }
 
 fn cauldron_accepts(state: u32, water: bool) -> bool {

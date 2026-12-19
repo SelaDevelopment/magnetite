@@ -93,6 +93,12 @@ impl Cauldron {
 }
 
 impl Behaviour for Cauldron {
+    fn tick(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
+        if let Some(fluid) = crate::ticking::drips_on(level, pos) {
+            crate::ticking::receive_drip(level, pos, fluid);
+        }
+    }
+
     fn use_item_on(
         &self,
         level: &mut dyn Level,

@@ -23,13 +23,14 @@ use crate::level::{Level, Pos};
 pub use bonemeal::{Fertilized, bonemeal, fertilize};
 pub use falling::{
     FALLING_BLOCK, Landing, damaged_anvil, fall, fall_with, falling_block_broke,
-    falling_block_landed, is_free, land, state_to_nbt,
+    falling_block_landed, is_free, land, scaffold_distance, state_to_nbt,
 };
 pub use fire::{
     can_be_lit_at as fire_can_be_lit_at, can_be_placed_at as fire_can_be_placed_at, fire_state,
     ignite_odds, ignited_by_lava, is_flammable,
 };
 pub use fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of, place_liquid};
+pub(crate) use spread::drips_on;
 pub use spread::{
     brittle_ice_step_on, fewer_eggs, ice_player_destroy, is_brittle_ice, lightning_cleans,
     tread_on_eggs,
