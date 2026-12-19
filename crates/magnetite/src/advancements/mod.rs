@@ -11,6 +11,8 @@ mod index;
 mod judge_tests;
 mod looking;
 mod pred;
+#[cfg(test)]
+mod trigger_tests;
 mod watch;
 
 pub(crate) use facts::{Arg, DmgF, EntF, Event, ItemF, LocF};

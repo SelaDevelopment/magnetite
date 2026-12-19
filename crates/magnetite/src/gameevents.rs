@@ -298,10 +298,10 @@ pub(crate) fn emit(fx: &mut Vec<Effect>, event: GameEvent, at: [f64; 3], by: Opt
     )));
 }
 
-// Sections a radius around a block covers.
 // Farthest a plugin may let a game event reach.
 const MAX_RADIUS: i32 = 128;
 
+// Sections a radius around a block covers.
 fn section_span(c: Pos, r: i32) -> ([i32; 3], [i32; 3]) {
     (
         [(c[0] - r) >> 4, (c[1] - r) >> 4, (c[2] - r) >> 4],
@@ -663,7 +663,6 @@ impl Game {
         }
     }
 
-    // A listening entity hears an event.
     // The player who kept a warden from hearing a step.
     fn hushed_for(&self, warden: i32, e: &Emission) -> Option<i32> {
         let w = self.ent(warden)?;
@@ -675,6 +674,7 @@ impl Game {
         avoided_by(EventTag::WardenCanListen, e)
     }
 
+    // A listening entity hears an event.
     fn entity_hears(&mut self, id: i32, e: &Emission, stamp: i64) {
         if let Some(player) = self.hushed_for(id, e) {
             self.adv_trigger(player, "minecraft:avoid_vibration", Vec::new());
