@@ -4,7 +4,7 @@ use super::attached::default_entity;
 use super::trial::{detect, num, uuid_list, uuid_tag};
 use super::util::with_dir;
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
-use crate::level::{Level, Pos, center, flags};
+use crate::level::{Dir, Level, Pos, center, flags};
 use crate::state;
 use magnetite_entity::loot::{LootExtra, roll_loot_with};
 use magnetite_entity::{LootContext, Rng, item_from_nbt, item_to_nbt};
@@ -217,7 +217,8 @@ impl Data {
             1.0 - (left - 1.0) / (self.total as f32 - 1.0)
         };
         let [x, y, z] = pos.map(f64::from);
-        level.spawn_item([x + 0.5, y + 1.075, z + 0.5], stack);
+        let at = [x + 0.5, y + 1.2, z + 0.5];
+        crate::redstone::spawn_item_at(level, stack, 2, Dir::Up, at);
         level.level_event(3017, pos, 0);
         sound(level, pos, "eject_item", 0.8 + 0.4 * progress);
     }

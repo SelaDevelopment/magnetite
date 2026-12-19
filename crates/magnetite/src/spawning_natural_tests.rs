@@ -48,6 +48,7 @@ fn natural(s: &mut TestServer, pid: i32, tick: u64) -> Vec<NewMob> {
         out: &g.tile_out,
         world,
         spawn: &g.mob_spawn,
+        maps: &g.maps,
         lists: &g.lists,
         sim: &g.sim_set,
         pois: &g.dims.cur.pois,

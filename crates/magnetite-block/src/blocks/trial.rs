@@ -1,6 +1,8 @@
 // Trial spawners of trial chambers.
 
-use crate::level::{EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, center};
+use crate::level::{
+    Dir, EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, TrialMob, center,
+};
 use crate::state;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::{SpawnReason, spawn_reason, trial_spawner};
@@ -32,11 +34,7 @@ const SLOTS: [&str; 8] = [
 
 // A number of any width.
 pub(super) fn num(t: Option<&Tag>) -> Option<f64> {
-    match t? {
-        Tag::Float(f) => Some(f64::from(*f)),
-        Tag::Double(d) => Some(*d),
-        t => t.as_i64().map(|v| v as f64),
-    }
+    t?.as_f64()
 }
 
 // Data and weight of each entry of a weighted list.
@@ -337,22 +335,19 @@ fn custom_rules_hold(level: &dyn Level, rules: &Compound, at: Pos) -> bool {
 }
 
 // The gear of an equipment table on a spawned mob.
-fn equip_from_table(level: &mut dyn Level, id: i32, table: &Compound) {
+fn gear_from_table(level: &mut dyn Level, table: &Compound) -> Gear {
     let Some(name) = table.get("loot_table").and_then(Tag::as_str) else {
-        return;
+        return Gear::new();
     };
     let chance = |slot: usize| match table.get("slot_drop_chances") {
         Some(Tag::Compound(m)) => num(m.get(SLOTS[slot])).map(|v| v as f32),
         t => num(t).map(|v| v as f32),
     };
     let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
-    let gear: Gear = roll_equipment(name, &LootContext::default(), &mut rng)
+    roll_equipment(name, &LootContext::default(), &mut rng)
         .into_iter()
         .map(|(slot, s)| (slot, s, chance(slot)))
-        .collect();
-    if !gear.is_empty() {
-        level.equip_entity(id, gear);
-    }
+        .collect()
 }
 
 // The state of a spawner.
@@ -874,10 +869,7 @@ impl Tick<'_> {
         let p = self.pos;
         let at = match entity.get("Pos") {
             Some(Tag::List(l)) if l.len() == 3 => {
-                let f = |i: usize| match &l[i] {
-                    Tag::Double(d) => *d,
-                    t => t.as_i64().unwrap_or(0) as f64,
-                };
+                let f = |i: usize| l[i].as_f64().unwrap_or(0.0);
                 [f(0), f(1), f(2)]
             }
             _ => {
@@ -895,15 +887,15 @@ impl Tick<'_> {
             return None;
         }
         let block = at.map(|v| v.floor() as i32);
+        if !level.trial_spot(&kind, block) {
+            return None;
+        }
         if let Some(Tag::Compound(rules)) = data.get("custom_spawn_rules")
             && !custom_rules_hold(level, rules, block)
         {
             return None;
         }
         let yaw = level.next_float() * 360.0;
-        if info.is_living() && wet(level, lo, hi) {
-            return None;
-        }
         let u = (level.next_int(i32::MAX) as u128) << 96
             | (level.next_int(i32::MAX) as u128) << 64
             | (level.next_int(i32::MAX) as u128) << 32
@@ -920,16 +912,22 @@ impl Tick<'_> {
         tag.insert("PersistenceRequired".into(), Tag::Byte(1));
         spawn_reason(&mut tag, SpawnReason::TrialSpawner);
         trial_spawner(&mut tag, p);
-        let id = level.spawn_entity_tracked(&kind, at, tag)?;
-        if info.is_living()
-            && id > 0
-            && let Some(Tag::Compound(table)) = data.get("equipment")
-        {
-            equip_from_table(level, id, table);
-        }
+        let gear = match data.get("equipment") {
+            Some(Tag::Compound(table)) => gear_from_table(level, table),
+            _ => Gear::new(),
+        };
+        let id = level.spawn_trial_mob(TrialMob {
+            kind: &kind,
+            at,
+            data: tag,
+            plain: entity.len() == 1,
+            gear,
+        })?;
         let flame = i32::from(self.ominous);
         level.level_event(3011, p, flame);
         level.level_event(3012, block, flame);
+        let by = (id > 0).then_some(id);
+        crate::game_event(level, crate::GameEvent::EntityPlace, block, by, None);
         Some((u, id))
     }
 
@@ -1037,22 +1035,6 @@ fn collides(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
     false
 }
 
-// Any fluid in the box.
-fn wet(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
-    for x in lo[0].floor() as i32..hi[0].ceil() as i32 {
-        for y in lo[1].floor() as i32..hi[1].ceil() as i32 {
-            for z in lo[2].floor() as i32..hi[2].ceil() as i32 {
-                if magnetite_data::blocks::fluid(level.block([x, y, z]))
-                    != magnetite_data::blocks::Fluid::None
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
 /// One tick of a trial spawner block entity.
 pub fn tick_trial_spawner(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
@@ -1132,13 +1114,10 @@ fn eject(level: &mut dyn Level, pos: Pos, table: &str) {
     if drops.is_empty() {
         return;
     }
-    let at = [
-        pos[0] as f64 + 0.5,
-        pos[1] as f64 + 1.2 - 0.125,
-        pos[2] as f64 + 0.5,
-    ];
+    let [x, y, z] = pos.map(f64::from);
     for stack in drops {
-        level.spawn_item(at, stack);
+        let at = [x + 0.5, y + 1.2, z + 0.5];
+        crate::redstone::spawn_item_at(level, stack, 2, Dir::Up, at);
     }
     level.level_event(3014, pos, 0);
 }

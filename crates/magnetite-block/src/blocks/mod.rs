@@ -40,12 +40,12 @@ pub use command::{
     command_mode_switched, command_success, fresh_command_data, mark_condition_met,
     schedule_command_block, set_command_auto, set_command_success,
 };
-pub(crate) use containers::honeycomb;
 pub use containers::{
     block_entity_gone, chest_state_at, drop_items, jukebox_eject, jukebox_playing,
     jukebox_playlist_mode, jukebox_playlist_position, jukebox_reload, jukebox_start, jukebox_stop,
     saved_items, tick_jukebox, viewers_changed,
 };
+pub(crate) use containers::{cat_above, honeycomb};
 pub use creaking_heart::{
     creaking_hurt, heart_exploded, remove_protector, set_creaking, spawn_creaking, spread_resin,
     tick_creaking_heart, twitch_protector,
