@@ -609,6 +609,31 @@ fn dripstone_fills_a_cauldron() {
         l.random_tick([0, 6, 0]);
     }
     assert!(l.block_ticks.iter().any(|t| t.3 == [0, 1, 0]));
+    l.run(60);
+    assert!(is(&l, [0, 1, 0], "water_cauldron"));
+    assert!(l.events.iter().any(|e| (e.0, e.1) == (1047, [0, 1, 0])));
+    // Lava drips too and a cauldron without a tip above stays as it is.
+    l.put([0, 8, 0], "minecraft:lava");
+    for (above, after) in [(tip, "lava_cauldron"), (0, "cauldron")] {
+        l.put_state([0, 6, 0], above);
+        l.put([0, 1, 0], "minecraft:cauldron");
+        let s = l.block([0, 1, 0]);
+        crate::behaviour(s).tick(&mut l, s, [0, 1, 0]);
+        assert!(is(&l, [0, 1, 0], after), "{after}");
+    }
+}
+
+#[test]
+fn mangrove_leaves_hang_a_propagule_from_bone_meal() {
+    let mut l = TestLevel::new();
+    let leaves = default_of("minecraft:mangrove_leaves");
+    l.put_state([0, 5, 0], leaves);
+    assert_eq!(bonemeal(&mut l, [0, 5, 0], leaves), Some(true));
+    let hanging = l.block([0, 4, 0]);
+    assert!(is(&l, [0, 4, 0], "mangrove_propagule"));
+    assert_eq!(prop(hanging, "hanging"), Some("true"));
+    assert_eq!(prop(hanging, "age"), Some("0"));
+    assert_eq!(bonemeal(&mut l, [0, 5, 0], leaves), Some(false));
 }
 
 #[test]
