@@ -1,0 +1,126 @@
+// Clicks and packets the server answers without doing them.
+
+use super::*;
+use crate::game::test_server::TestServer;
+use crate::menu_asks::tests::{beside, got, held, hold, put, run, send, server};
+use magnetite_inventory::stack::make;
+use magnetite_protocol::packets::play as p;
+use magnetite_protocol::types::HashedStack;
+
+// A shift click on a slot.
+fn quick(container_id: i32, slot: i16) -> p::ContainerClick {
+    p::ContainerClick {
+        container_id,
+        state_id: 0,
+        slot,
+        button: 0,
+        input: 1,
+        changed_slots: Vec::new(),
+        carried: HashedStack::Empty,
+    }
+}
+
+// A player with an open chest and dirt in the hand.
+fn at_a_chest(name: &str) -> (TestServer, i32, i32) {
+    let (mut s, id) = server(name);
+    let at = beside(&mut s, id);
+    put(&mut s, at, "minecraft:chest", &[]);
+    hold(&mut s, id, make("minecraft:dirt", 5));
+    run(&mut s, id, &|| (), &|ctx| open_block(ctx, at));
+    let window = got::<p::OpenScreen>(&mut s).pop().expect("a menu");
+    (s, id, window.container_id)
+}
+
+// The slot of the first hotbar slot behind the rows of a chest.
+const HOTBAR: i16 = 27 + 27;
+
+#[test]
+fn clicks_for_a_menu_that_is_not_open_do_nothing() {
+    let (mut s, id, window) = at_a_chest("click-other");
+    run(&mut s, id, &|| (), &|ctx| {
+        send(ctx, &quick(0, 36));
+        send(ctx, &quick(window + 1, HOTBAR));
+    });
+    assert_eq!(held(&mut s, id).count, 5);
+    run(&mut s, id, &|| (), &|ctx| send(ctx, &quick(window, HOTBAR)));
+    assert!(held(&mut s, id).is_empty(), "the open menu takes it");
+}
+
+#[test]
+fn clicks_on_slots_a_menu_lacks_are_not_answered() {
+    let (mut s, id, window) = at_a_chest("click-nowhere");
+    run(&mut s, id, &|| (), &|ctx| send(ctx, &quick(window, 400)));
+    assert_eq!(got::<p::ContainerSetContent>(&mut s).len(), 0);
+}
+
+#[test]
+fn spectators_that_drag_get_the_whole_menu_again() {
+    let (mut s, id, window) = at_a_chest("click-watch");
+    s.game.run_console_capture("gamemode spectator @a");
+    s.tick();
+    s.drain();
+    run(&mut s, id, &|| (), &|ctx| {
+        let drag = p::ContainerClick {
+            input: DRAG,
+            ..quick(window, HOTBAR)
+        };
+        send(ctx, &drag);
+    });
+    let sent = got::<p::ContainerSetContent>(&mut s);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(held(&mut s, id).count, 5);
+}
+
+#[test]
+fn the_dead_and_the_sleeping_do_nothing_in_menus() {
+    let (mut s, id, _) = at_a_chest("click-still");
+    let ignored = |s: &TestServer| {
+        let e = s.game.ent(id).expect("a player");
+        [
+            sb::CONTAINER_CLICK,
+            sb::CONTAINER_CLOSE,
+            sb::CONTAINER_BUTTON_CLICK,
+            sb::SIGN_UPDATE,
+            sb::USE_ITEM,
+        ]
+        .map(|packet| crate::packets::dropped(e, packet))
+    };
+    assert_eq!(ignored(&s), [false; 5]);
+    let sleep = |s: &mut TestServer, bed| {
+        let e = s.game.entities.get_mut(id).expect("a player");
+        e.player_mut().expect("a player").survival.sleeping = bed;
+    };
+    sleep(&mut s, Some([0, 0, 0]));
+    assert_eq!(ignored(&s), [true; 5]);
+    sleep(&mut s, None);
+    s.game.entities.get_mut(id).expect("a player").dead = true;
+    assert_eq!(ignored(&s), [true; 5]);
+}
+
+#[test]
+fn recipes_stay_marked_until_the_player_looks_at_them() {
+    let (mut s, id) = server("recipe-marks");
+    let name = "minecraft:stick".to_owned();
+    let e = s.game.entities.get_mut(id).expect("a player");
+    let known = recipe_book(e).known;
+    set_recipes(e, false, &known);
+    assert_eq!(set_recipes(e, true, std::slice::from_ref(&name)), 1);
+    assert_eq!(recipe_book(e).fresh, [name.as_str()]);
+    let mut tag = Compound::new();
+    save(e, &mut tag);
+    let Some(Tag::Compound(book)) = tag.get("recipeBook") else {
+        panic!("a recipe book");
+    };
+    let marked = Tag::List(vec![Tag::String(name.clone())]);
+    assert_eq!(book.get("toBeDisplayed"), Some(&marked));
+    let recipe = inv::recipes().get(&name).expect("a recipe").display_id;
+    run(&mut s, id, &|| (), &|ctx| {
+        send(ctx, &p::RecipeBookSeenRecipe { recipe });
+    });
+    let e = s.game.entities.get_mut(id).expect("a player");
+    let now = recipe_book(e);
+    assert!(now.fresh.is_empty() && now.known == [name.as_str()]);
+    // Saved marks come back.
+    load(e, &tag);
+    assert_eq!(recipe_book(e).fresh, [name.as_str()]);
+}

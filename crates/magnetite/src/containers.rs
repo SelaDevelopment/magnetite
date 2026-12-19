@@ -6,12 +6,12 @@ use crate::game::{GameEntity, PlayerSim};
 use crate::packets::PlayerCtx;
 use crate::plugin_menus::Behind;
 use crate::shared_slots::{SharedSlots, Viewing};
-use magnetite_block::{Audience, Dir, Level, flags, state as bs};
+use magnetite_block::{Audience, Dir, Level, flags, redstone as crafter, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::fresh::Fresh;
 use magnetite_entity::loot_refill::{Due, due};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
-use magnetite_entity::{Aabb, Award, OrbReason, Vec3};
+use magnetite_entity::{Aabb, Award, OrbReason, TArg, Vec3};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
 use magnetite_inventory::{self as inv, Event, Kind, Menu, Out};
@@ -2154,7 +2154,13 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
 fn click(ctx: &mut PlayerCtx<'_, '_, '_>, p: ContainerClick) {
     let player_id = ctx.id;
     let Some(s) = sim(ctx) else { return };
+    let cid = p.container_id;
+    // A click belongs to the menu that is open now.
+    if s.menus.open.as_ref().map_or(0, |o| o.menu.id) != cid {
+        return;
+    }
     if s.game_mode == magnetite_command::GameMode::Spectator && p.input == DRAG {
+        interact(ctx, cid, Menu::broadcast_full);
         return;
     }
     // Native plugin event first.
@@ -2170,13 +2176,9 @@ fn click(ctx: &mut PlayerCtx<'_, '_, '_>, p: ContainerClick) {
     {
         return;
     }
-    let cid = p.container_id;
-    let valid = if cid == 0 {
-        true
-    } else {
-        s.menus.open.as_ref().is_some_and(|o| o.menu.id == cid)
-    };
-    if !valid {
+    let menu = s.menus.open.as_ref().map(|o| &o.menu);
+    let menu = menu.or(s.menus.base.as_ref());
+    if menu.is_some_and(|m| !m.is_valid_slot(i32::from(p.slot))) {
         return;
     }
     interact_click(ctx, cid, p);
@@ -3072,7 +3074,7 @@ pub(crate) fn init() {
 
 /// Crafts for a powered crafter and ejects the result in front of it.
 fn crafter_craft(level: &mut dyn Level, pos: [i32; 3], state: u32) {
-    let mut items = read_chest(level, pos, 9);
+    let items = read_chest(level, pos, 9);
     let disabled: Vec<i64> = match level
         .block_entity(pos)
         .and_then(|b| b.data.get("disabled_slots"))
@@ -3100,106 +3102,43 @@ fn crafter_craft(level: &mut dyn Level, pos: [i32; 3], state: u32) {
     };
     let result = r.assemble(&grid);
     let dim = crate::dimension::from_name(level.dimension()).unwrap_or(0);
-    let Some(result) = crate::plugin_events::crafter_craft(dim, pos, &result, &r.id) else {
-        level.level_event(1050, pos, 0);
+    let Some(mut result) = crate::plugin_events::crafter_craft(dim, pos, &result, &r.id) else {
         return;
     };
-    let remaining = r.remaining(&grid);
-    let recipe_id = r.id.clone();
-    let held = items.clone();
-    let front = magnetite_block::offset(pos, magnetite_block::redstone::crafter_front(state));
-    let at = [
-        f64::from(front[0]) + 0.5,
-        f64::from(front[1]) + 0.5,
-        f64::from(front[2]) + 0.5,
-    ];
-    for i in 0..9 {
-        if cells[i].is_empty() {
+    if result.is_empty() {
+        level.level_event(1050, pos, 0);
+        return;
+    }
+    crafter::crafter_start_crafting(level, pos);
+    level.finish_map(&mut result);
+    let front = crafter::crafter_front(state);
+    for made in std::iter::once(result).chain(r.remaining(&grid)) {
+        if made.is_empty() || !crafter::crafter_eject(level, pos, state, made) {
             continue;
         }
-        items[i].count -= 1;
-        if items[i].count <= 0 {
-            items[i] = ItemStack::empty();
-        }
-        let rem = &remaining[i];
-        if !rem.is_empty() {
-            if items[i].is_empty() {
-                items[i] = rem.clone();
-            } else {
-                level.spawn_item(at, rem.clone());
-            }
-        }
-    }
-    if let Some(be) = level.block_entity_mut(pos) {
-        write_items(&mut be.data, &items);
-    }
-    magnetite_block::redstone::crafter_start_crafting(level, pos);
-    let rest = insert_into(level, front, result);
-    if !rest.is_empty() {
-        level.spawn_item(at, rest);
         let centre = Vec3::from_array(pos.map(|v| f64::from(v) + 0.5));
         let reach = Vec3::new(8.5, 8.5, 8.5);
         level.trigger(
             Audience::Area(Aabb::new(centre - reach, centre + reach)),
             "minecraft:crafter_recipe_crafted",
             vec![
-                ("recipes", magnetite_entity::TArg::Str(recipe_id)),
-                ("ingredients", magnetite_entity::TArg::Items(held)),
+                ("recipes", TArg::Str(r.id.clone())),
+                ("ingredients", TArg::Items(items.clone())),
             ],
         );
+        level.level_event(1049, pos, 0);
+        level.level_event(2010, pos, front.id() as i32);
     }
-    level.level_event(1049, pos, 0);
-}
-
-/// Inserts a stack into a container block at a position and returns what did not fit.
-fn insert_into(level: &mut dyn Level, pos: [i32; 3], mut s: ItemStack) -> ItemStack {
-    let st = level.block(pos);
-    let name = bs::name(st).trim_start_matches("minecraft:");
-    let (list, size) = if is_chest(bs::name(st)) {
-        (chest_positions(st, pos), 27)
-    } else if name == "barrel" || name.ends_with("shulker_box") {
-        (vec![pos], 27)
-    } else if name == "hopper" {
-        (vec![pos], 5)
-    } else if name == "dispenser" || name == "dropper" {
-        (vec![pos], 9)
-    } else {
-        return s;
-    };
-    if name.ends_with("shulker_box") && stack::item_name(s.item).ends_with("shulker_box") {
-        return s;
-    }
-    for p in list {
-        let mut items = read_chest(level, p, size);
-        let max = stack::max_stack(&s);
-        for it in items.iter_mut() {
-            if s.is_empty() {
-                break;
-            }
-            if !it.is_empty() && stack::same_stack(it, &s) && it.count < max {
-                let n = (max - it.count).min(s.count);
-                it.count += n;
-                s.count -= n;
-            }
-        }
-        for it in items.iter_mut() {
-            if s.is_empty() {
-                break;
-            }
-            if it.is_empty() {
-                let n = max.min(s.count);
-                *it = stack::with_count(&s, n);
-                s.count -= n;
-            }
-        }
-        if let Some(be) = level.block_entity_mut(p) {
-            write_items(&mut be.data, &items);
-        }
-        if s.is_empty() {
-            return ItemStack::empty();
+    let mut left = read_chest(level, pos, 9);
+    for s in left.iter_mut().filter(|s| !s.is_empty()) {
+        s.count -= 1;
+        if s.count <= 0 {
+            *s = ItemStack::empty();
         }
     }
-    s
+    if let Some(be) = level.block_entity_mut(pos) {
+        write_items(&mut be.data, &left);
+    }
 }
 
 /// A beacon effect pulse waiting for the players in range to pick it up.
@@ -3303,10 +3242,10 @@ fn tick_beacon(level: &mut dyn Level, pos: [i32; 3]) {
         return;
     };
     // A plugin may set its own range.
-    let range = match be.data.get("Paper.Range") {
-        Some(Tag::Double(d)) if *d >= 0.0 => *d,
-        _ => f64::from(levels * 10 + 10),
-    };
+    let own = be.data.get("Paper.Range").and_then(Tag::as_f64);
+    let range = own
+        .filter(|d| *d >= 0.0)
+        .unwrap_or(f64::from(levels * 10 + 10));
     let get = |k: &str| be.data.get(k).and_then(Tag::as_str).map(str::to_owned);
     let (primary, secondary) = (get("primary_effect"), get("secondary_effect"));
     let mut p = pulses().lock();
@@ -3639,3 +3578,7 @@ mod chest_lid_tests;
 #[cfg(test)]
 #[path = "robbery_tests.rs"]
 mod robbery_tests;
+
+#[cfg(test)]
+#[path = "menu_click_tests.rs"]
+mod menu_click_tests;

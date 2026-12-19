@@ -338,13 +338,15 @@ pub fn anvil_changed(m: &mut Menu) {
 
 /// Sets the anvil rename text.
 pub fn anvil_rename(m: &mut Menu, name: &str) {
-    if m.kind != Kind::Anvil || name.chars().count() > 50 {
+    let typed = |c: &char| *c >= ' ' && !matches!(c, '\u{a7}' | '\u{7f}');
+    let name: String = name.chars().filter(typed).collect();
+    if m.kind != Kind::Anvil || name.encode_utf16().count() > 50 {
         return;
     }
-    if m.x.text.as_deref() == Some(name) {
+    if m.x.text.as_ref() == Some(&name) {
         return;
     }
-    m.x.text = Some(name.to_owned());
+    m.x.text = Some(name);
     anvil_changed(m);
 }
 
@@ -811,7 +813,7 @@ pub fn enchant_apply(m: &mut Menu, id: i32, list: Vec<EnchantmentLevel>) {
     }
     let mut out = item.clone();
     if is(&item, "minecraft:book") {
-        out = make("minecraft:enchanted_book", 1);
+        out.item = make("minecraft:enchanted_book", 1).item;
     }
     let stored = is(&out, "minecraft:enchanted_book");
     let mut have = stack::enchantments(&out, stored);

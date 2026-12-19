@@ -92,6 +92,11 @@ pub(crate) fn client_loaded(e: &mut crate::game::GameEntity, timeout: bool) {
     }
 }
 
+/// Whether the player is dead or asleep and does nothing.
+pub(crate) fn still(e: &crate::game::GameEntity) -> bool {
+    !e.is_alive() || e.player().is_some_and(|p| p.survival.sleeping.is_some())
+}
+
 /// Whether the player is alive and the client shows its world.
 pub(crate) fn ready(e: &crate::game::GameEntity) -> bool {
     e.is_alive() && e.player().is_some_and(|p| p.loading == 0)
