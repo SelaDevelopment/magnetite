@@ -1043,7 +1043,7 @@ pub(crate) fn hatch<A: ChunkAccess>(
     let mut e = magnetite_entity::nbt::entity_from_nbt(what.kind, at, &Compound::new(), id)?;
     let mut along = Vec::new();
     if e.mob().is_some() {
-        let mut rng = Rng::new(level.next_int(i32::MAX) as u64);
+        let mut rng = magnetite_entity::entity_rng();
         let mut fx = Vec::new();
         let w = World::new(level, known, Holder::Block, &mut fx);
         let reserve = || store.reserve_id();

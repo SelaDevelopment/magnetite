@@ -432,7 +432,8 @@ impl<P> Entity<P> {
         let g = self.m().gravity;
         for angle in angles {
             if let Some(v) = jump_for_angle(self.pos, target, max, angle, g) {
-                return Some(v);
+                let boost = f64::from(0.1f32 * self.mob_effect_level("jump_boost") as f32);
+                return Some(v + Vec3::new(0.0, v.normalize().y * boost, 0.0));
             }
         }
         None

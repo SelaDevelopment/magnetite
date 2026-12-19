@@ -226,8 +226,8 @@ impl Level for Capture<'_> {
         self.inner.trial_omen(player);
     }
 
-    fn entity_uuids_in_box(&self, min: [f64; 3], max: [f64; 3]) -> Vec<(u128, EntityRef)> {
-        self.inner.entity_uuids_in_box(min, max)
+    fn award_stat(&mut self, player: i32, stat: &'static str) {
+        self.inner.award_stat(player, stat);
     }
 
     fn tracked_entity(&self, id: i32, uuid: u128) -> Option<TrackedEntity> {

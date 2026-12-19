@@ -155,6 +155,7 @@ mod tests {
             replacing_clicked: false,
             item: Default::default(),
             player: None,
+            dispensed: None,
         };
         for (border, fits) in [(4, true), (3, false)] {
             level.border = Some(border);

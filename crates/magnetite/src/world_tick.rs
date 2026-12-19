@@ -379,6 +379,7 @@ pub(crate) fn finish_falling(
             fall_distance,
         } => {
             let seed = shared.tick ^ ((e.id as u64) << 20);
+            let drops = drop_item && magnetite_entity::drop_rules::entity_drops();
             let landing = {
                 let mut level = GameLevel::new(lease, shared.world, seed, &mut out.blocks)
                     .with_entities(shared.entities);
@@ -431,6 +432,7 @@ pub(crate) fn finish_falling(
                     state,
                     stuck_in_water,
                     cancel,
+                    drops,
                 );
                 if r == Landing::Placed
                     && let Some(data) = &block_data
@@ -446,7 +448,7 @@ pub(crate) fn finish_falling(
                 Landing::Wait => return,
                 Landing::Placed | Landing::Gone => Gone::Despawn,
                 Landing::Broke => {
-                    if drop_item && magnetite_entity::drop_rules::entity_drops() {
+                    if drops {
                         drop_block(e, state, &mut out.effects);
                     }
                     Gone::Drop

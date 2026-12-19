@@ -1102,7 +1102,18 @@ impl Behaviour for Lectern {
         } else {
             1.0
         };
-        Some((progress * 14.0).floor() as i32 + 1)
+        let book = be.data.get("Book").and_then(Tag::as_compound);
+        let readable = book
+            .and_then(magnetite_entity::item_from_nbt)
+            .is_some_and(|b| {
+                [
+                    "minecraft:written_book_content",
+                    "minecraft:writable_book_content",
+                ]
+                .iter()
+                .any(|c| crate::items::stack::has_component(&b, c))
+            });
+        Some((progress * 14.0).floor() as i32 + i32::from(readable))
     }
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
         set(level, pos, with_flag(state, "powered", false));

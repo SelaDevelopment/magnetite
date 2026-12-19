@@ -320,7 +320,7 @@ fn interact(
     if result == UseResult::Consume
         && item_components::info(item.item).is_some_and(|i| i.class == "BrushItem")
     {
-        super::using::start_brush(ctx, hand, item.clone());
+        super::using::start_brush(ctx, m, hand, item.clone());
     }
     if result == UseResult::Success
         && by == By::Item
@@ -513,6 +513,7 @@ fn place_block_item(
         replacing_clicked: true,
         item: uctx.item.clone(),
         player: Some(m.id),
+        dispensed: None,
     };
     let replace = behaviour(clicked_state).can_be_replaced(clicked_state, &pctx);
     pctx.replacing_clicked = replace;
