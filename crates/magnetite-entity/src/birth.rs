@@ -112,6 +112,8 @@ pub fn trial_spawner(tag: &mut Compound, at: [i32; 3]) {
 pub struct Birth {
     /// Why it spawned.
     pub reason: SpawnReason,
+    /// Why plugins are told it spawns when it keeps an older reason.
+    pub told: Option<SpawnReason>,
     /// True once plugins were asked about it.
     pub asked: bool,
     /// True when a mob spawner made it.
@@ -133,12 +135,15 @@ pub fn lived(tag: &Compound) -> i32 {
 
 /// Writes the ticks lived into a save.
 pub fn save_lived(tag: &mut Compound, ticks: i32) {
-    if ticks != 0 {
-        tag.insert(LIVED_KEY.into(), Tag::Int(ticks));
-    }
+    tag.insert(LIVED_KEY.into(), Tag::Int(ticks));
 }
 
 impl Birth {
+    /// The reason plugins hear when it joins.
+    pub fn heard(&self) -> SpawnReason {
+        self.told.unwrap_or(self.reason)
+    }
+
     /// Writes the saved fields of an entity in this world.
     pub(crate) fn save(&self, tag: &mut Compound, dim: u8) {
         if self.reason != SpawnReason::Default {
@@ -180,6 +185,7 @@ impl Birth {
             } else {
                 SpawnReason::Default
             }),
+            told: None,
             asked: false,
             from_spawner,
             trial: match tag.get(TRIAL_KEY) {

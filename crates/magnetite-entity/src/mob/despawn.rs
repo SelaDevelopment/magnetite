@@ -4,6 +4,7 @@ use super::equip::BODY;
 use super::grief::carried_block;
 use super::nbt::{is_animal, is_fish};
 use super::raider::is_raider;
+use crate::birth::SpawnReason;
 use crate::entity::{Effect, Entity, Level};
 use crate::{Gone, Vec3};
 use magnetite_data::entity_data::{abstract_fish, axolotl, entity, sulfur_cube};
@@ -111,6 +112,17 @@ impl<P> Entity<P> {
             _ => return false,
         };
         self.meta.get(at) == Some(&MetaValue::Boolean(true))
+    }
+
+    /// Animals whose save names no spawn reason count as natural ones.
+    pub fn guess_spawn_reason(&mut self) {
+        let stays = self
+            .mob()
+            .is_some_and(|m| (is_animal(m.x.name) || is_fish(m.x.name)) && !m.x.persistent)
+            && !self.came_from_bucket();
+        if stays && self.birth.reason == SpawnReason::Default && !self.leaves_when_far(0.0) {
+            self.birth.reason = SpawnReason::Natural;
+        }
     }
 
     // True when the type may vanish this far from a player.

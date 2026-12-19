@@ -960,7 +960,10 @@ pub(crate) fn spawn_listening() -> bool {
 
 /// Asks plugins about a creature or entity that is about to spawn. None when it may not.
 pub(crate) fn spawn(mut e: Fresh, reason: SpawnReason, dim: Option<u8>) -> Option<Fresh> {
-    e.birth.reason = reason;
+    // A saved reason stays.
+    if e.birth.told.is_none() {
+        e.birth.reason = reason;
+    }
     e.birth.asked = true;
     let dim = dim.unwrap_or_else(current_dim);
     let e = first_phases(e, dim)?;
