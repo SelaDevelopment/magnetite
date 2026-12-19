@@ -1,11 +1,12 @@
 // Boats, chest boats and rafts.
 
 use crate::Gone;
-use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, Level, kind_name};
 use crate::ext::{Ext, in_entity_tag, make, prop};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::ride::VehicleOp;
+use crate::vehicle_events::Ref;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities;
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -443,62 +444,41 @@ impl<P> Entity<P> {
         self.shoved_by_living(view, false);
     }
 
-    // Other entities are pushed away.
+    // Takes mobs aboard and pushes everything else away.
     fn boat_crowd(&mut self, view: &impl Level, data: &BoatData, fx: &mut Vec<Effect>) {
-        let area = self.bbox().inflate(0.2, -0.01, 0.2);
+        let own = self.bbox();
         let mut near = Vec::new();
-        view.entities_near(&area, &mut near);
-        let max = if data.chest { 1 } else { 2 };
-        let mut room = self.passengers.len();
-        for n in near {
-            if n.id == self.id || !n.alive || self.passengers.contains(&n.id) {
+        view.touching(&own.inflate(0.2, -0.01, 0.2), self.id, &mut near);
+        let most = if data.chest { 1 } else { 2 };
+        let mut aboard = self.passengers.len();
+        for n in near.iter().filter(|n| n.contact.pushable) {
+            if self.rides_with(n) || !view.may_push(self.id, n.id) {
                 continue;
             }
-            let Some(info) = entities::by_id(n.kind) else {
-                continue;
-            };
-            if n.is_player || !info.is_living() {
-                continue;
-            }
-            let b = n.bbox();
-            if !b.intersects(&area) {
-                continue;
-            }
-            let touch = || {
-                let other = crate::vehicle_events::Ref {
-                    id: n.id,
-                    kind: info.name,
-                    pos: n.pos.to_array(),
-                };
-                crate::vehicle_events::collision(crate::vehicle_events::Ref::of(self), other)
-            };
-            if !self.player_rider
-                && room < max
+            let boards = !self.player_rider
+                && aboard < most
+                && n.contact.vehicle.is_none()
                 && n.size.width < self.kind.width
-                && !in_entity_tag(n.kind, "minecraft:cannot_be_pushed_onto_boats")
-            {
-                if touch().no_pickup {
-                    continue;
-                }
+                && entities::by_id(n.kind).is_some_and(|i| i.is_living())
+                && !in_entity_tag(n.kind, "minecraft:cannot_be_pushed_onto_boats");
+            if boards {
                 fx.push(Effect::Vehicle(VehicleOp::Mount {
                     passenger: n.id,
                     vehicle: self.id,
                     force: false,
                 }));
-                room += 1;
-            } else if b.min.y <= self.bbox().min.y && !touch().no_push {
-                let (xa, za) = (n.pos.x - self.pos.x, n.pos.z - self.pos.z);
-                let dd = xa.abs().max(za.abs());
-                if dd >= 0.01 {
-                    let dd = dd.sqrt();
-                    let pow = (1.0 / dd).min(1.0);
-                    let (xa, za) = (xa / dd * pow * 0.05, za / dd * pow * 0.05);
-                    fx.push(Effect::Push {
-                        target: n.id,
-                        vel: Vec3::new(xa, 0.0, za),
-                    });
-                    self.vel = self.vel + Vec3::new(-xa, 0.0, -za);
-                }
+                aboard += 1;
+                continue;
+            }
+            let low = n.bbox().min.y;
+            let kind = kind_name(n.kind);
+            let reaches = if kind.ends_with("boat") || kind.ends_with("raft") {
+                low < own.max.y
+            } else {
+                low <= own.min.y
+            };
+            if reaches && !crate::vehicle_events::collision(Ref::of(self), n.met()).no_push {
+                self.part_from(n, aboard > 0, fx);
             }
         }
     }

@@ -1,14 +1,14 @@
 // Minecarts on rails with the old movement rules.
 
 use crate::Gone;
-use crate::entity::{DamageSource, Effect, Entity, Explosion, Level};
+use crate::entity::{DamageSource, Effect, Entity, Explosion, Level, kind_name};
 use crate::ext::{Ext, make, prop};
 use crate::fall::{BLAST_FALL, blast_speed};
 use crate::math::{Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::ride::VehicleOp;
+use crate::vehicle_events::Ref;
 use magnetite_data::blocks;
-use magnetite_data::entities;
 use magnetite_data::entity_data::minecart_command_block::{
     DATA_ID_COMMAND_NAME, DATA_ID_LAST_OUTPUT,
 };
@@ -684,62 +684,50 @@ impl<P> Entity<P> {
         self.tick_cart_kind(view, data, fx);
     }
 
-    // Boards or pushes entities touching a moving minecart.
+    // Picks up or pushes what a moving minecart touches.
     fn cart_crowd(&mut self, view: &impl Level, data: &CartData, fx: &mut Vec<Effect>) {
-        let area = self.bbox().inflate(0.2, 0.0, 0.2);
         let mut near = Vec::new();
-        view.entities_near(&area, &mut near);
-        let rideable =
-            data.kind == CartKind::Rideable && self.vel.horizontal_distance_sqr() >= 0.01;
-        for n in near {
-            if n.id == self.id || !n.alive || self.passengers.contains(&n.id) {
+        view.touching(&self.bbox().inflate(0.2, 0.0, 0.2), self.id, &mut near);
+        let fast = data.kind == CartKind::Rideable && self.vel.horizontal_distance_sqr() >= 0.01;
+        let mut full = self.is_vehicle();
+        for n in near.iter().filter(|n| n.contact.pushable) {
+            let kind = kind_name(n.kind);
+            let cart = kind.ends_with("minecart");
+            let meets = if fast {
+                view.may_push(self.id, n.id)
+            } else {
+                cart
+            };
+            if !meets || self.rides_with(n) {
                 continue;
             }
-            let Some(info) = entities::by_id(n.kind) else {
-                continue;
-            };
-            let cart = info.name.ends_with("minecart");
-            if !(info.is_living() || cart) || !n.bbox().intersects(&area) {
-                continue;
-            }
-            let golem = info.name == "minecraft:iron_golem";
-            let touch = || {
-                let other = crate::vehicle_events::Ref {
-                    id: n.id,
-                    kind: info.name,
-                    pos: n.pos.to_array(),
-                };
-                crate::vehicle_events::collision(crate::vehicle_events::Ref::of(self), other)
-            };
-            if rideable && !n.is_player && !golem && !cart && !self.is_vehicle() {
-                if touch().no_pickup {
-                    continue;
+            let touch = crate::vehicle_events::collision(Ref::of(self), n.met());
+            let boards = fast
+                && !full
+                && n.contact.vehicle.is_none()
+                && !cart
+                && !matches!(kind, "minecraft:player" | "minecraft:iron_golem");
+            if boards {
+                if !touch.no_pickup {
+                    full = true;
+                    fx.push(Effect::Vehicle(VehicleOp::Mount {
+                        passenger: n.id,
+                        vehicle: self.id,
+                        force: false,
+                    }));
                 }
-                fx.push(Effect::Vehicle(VehicleOp::Mount {
-                    passenger: n.id,
-                    vehicle: self.id,
-                    force: false,
+                continue;
+            }
+            if touch.no_push {
+                continue;
+            }
+            if cart {
+                fx.push(Effect::Vehicle(VehicleOp::CartPush {
+                    this: n.id,
+                    other: self.id,
                 }));
-            } else if (rideable || cart) && !touch().no_push {
-                let (xa, za) = (n.pos.x - self.pos.x, n.pos.z - self.pos.z);
-                let dd = xa * xa + za * za;
-                if dd >= 9.999_999_747_378_752e-5 {
-                    let dd = dd.sqrt();
-                    let pow = (1.0 / dd).min(1.0);
-                    let (xa, za) = (xa / dd * pow * 0.1 * 0.5, za / dd * pow * 0.1 * 0.5);
-                    if cart {
-                        fx.push(Effect::Vehicle(VehicleOp::CartPush {
-                            this: n.id,
-                            other: self.id,
-                        }));
-                    } else {
-                        self.vel = self.vel + Vec3::new(-xa, 0.0, -za);
-                        fx.push(Effect::Push {
-                            target: n.id,
-                            vel: Vec3::new(xa / 4.0, 0.0, za / 4.0),
-                        });
-                    }
-                }
+            } else {
+                self.part_from(n, full, fx);
             }
         }
     }

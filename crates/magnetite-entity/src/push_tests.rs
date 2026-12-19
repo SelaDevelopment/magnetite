@@ -218,3 +218,97 @@ fn walking_into_a_boat_or_minecart_moves_it() {
         assert_eq!(e.vel, Vec3::ZERO, "{kind}");
     }
 }
+
+fn boat(id: i32, at: Vec3) -> Entity<Infallible> {
+    spawned(crate::new_boat(
+        id,
+        "minecraft:oak_boat",
+        at,
+        0.0,
+        entity_rng(),
+    ))
+}
+
+// What a vehicle does to its neighbours in one tick.
+fn met(e: &mut Entity<Infallible>, near: Vec<Touch>) -> Vec<Effect> {
+    let w = World {
+        near,
+        ..World::default()
+    };
+    let mut fx = Vec::new();
+    e.tick_thing(&w, &mut fx);
+    fx
+}
+
+fn pushed(fx: &[Effect]) -> Vec<(i32, f64)> {
+    let one = |f: &Effect| match f {
+        Effect::Push { target, vel } => Some((*target, vel.x)),
+        _ => None,
+    };
+    fx.iter().filter_map(one).collect()
+}
+
+fn boarded(fx: &[Effect]) -> Vec<i32> {
+    let one = |f: &Effect| match f {
+        Effect::Vehicle(crate::ride::VehicleOp::Mount { passenger, .. }) => Some(*passenger),
+        _ => None,
+    };
+    fx.iter().filter_map(one).collect()
+}
+
+#[test]
+fn boats_push_each_other_unless_somebody_sits_in_them() {
+    let near = || vec![touch(&boat(2, at(1.5)))];
+    let mut b = boat(1, at(0.5));
+    assert!(close(pushed(&met(&mut b, near()))[0].1, 0.05));
+    assert!(close(b.vel.x, -0.05));
+    let mut b = boat(1, at(0.5));
+    b.passengers.push(9);
+    assert_eq!(pushed(&met(&mut b, near())).len(), 1);
+    assert_eq!(b.vel.x, 0.0);
+    let mut b = boat(1, at(0.5));
+    let mut other = near();
+    other[0].contact.carries = true;
+    assert!(pushed(&met(&mut b, other)).is_empty());
+    assert!(close(b.vel.x, -0.05));
+}
+
+#[test]
+fn a_boat_takes_two_mobs_and_pushes_the_third() {
+    let pigs = (2..5).map(|id| touch(&mob(id, "minecraft:pig", at(1.0))));
+    let mut b = boat(1, at(0.5));
+    let fx = met(&mut b, pigs.collect());
+    assert_eq!(boarded(&fx), [2, 3]);
+    assert_eq!(pushed(&fx).len(), 1);
+}
+
+// A minecart that rolls along the floor.
+fn rolling(speed: f64) -> Entity<Infallible> {
+    let cart = crate::new_minecart(1, "minecraft:minecart", at(0.5), 0.0, entity_rng());
+    let mut cart = spawned(cart.unwrap());
+    cart.vel.x = speed;
+    cart
+}
+
+#[test]
+fn a_fast_cart_takes_one_mob_and_pushes_the_next() {
+    let near = || {
+        let of = |id| touch(&mob(id, "minecraft:pig", at(1.2)));
+        vec![of(2), of(3)]
+    };
+    let fx = met(&mut rolling(0.3), near());
+    assert_eq!(boarded(&fx), [2]);
+    assert!(pushed(&fx).iter().all(|p| p.0 == 3 && p.1 > 0.0));
+    assert_eq!(pushed(&fx).len(), 1);
+    let fx = met(&mut rolling(0.05), near());
+    assert!(boarded(&fx).is_empty() && pushed(&fx).is_empty());
+}
+
+#[test]
+fn a_fast_cart_takes_a_boat_but_no_golem() {
+    let fx = met(&mut rolling(0.3), vec![touch(&boat(2, at(1.2)))]);
+    assert_eq!(boarded(&fx), [2]);
+    let golem = mob(2, "minecraft:iron_golem", at(1.2));
+    let fx = met(&mut rolling(0.3), vec![touch(&golem)]);
+    assert!(boarded(&fx).is_empty() && pushed(&fx).len() == 1);
+}
