@@ -2,11 +2,14 @@
 
 use crate::atlas::{Atlas, Known};
 use crate::game::{Game, GameEntity};
+use magnetite_block::Dir;
+use magnetite_block::ticking::face_sturdy;
 use magnetite_data::registries as reg;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{MapColorPatch, MapDecoration, MapItemData};
 use magnetite_protocol::types::{ByteArray, ComponentValue, ItemStack};
 use magnetite_text::Component;
+use magnetite_world::BlockEntity;
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -25,14 +28,14 @@ pub(crate) struct Deco {
     pub x: i8,
     pub y: i8,
     pub rot: i8,
-    pub name: Option<String>,
+    pub name: Option<Component>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 struct Banner {
     pos: [i32; 3],
     color: String,
-    name: Option<String>,
+    name: Option<Component>,
 }
 
 impl Banner {
@@ -411,7 +414,7 @@ impl MapData {
     }
 
     // Adds or moves a marker.
-    fn add_deco(&mut self, kind: i32, key: &str, at: [f64; 3], name: Option<String>, time: u64) {
+    fn add_deco(&mut self, kind: i32, key: &str, at: [f64; 3], name: Option<Component>, time: u64) {
         let (x, z, yaw) = (at[0], at[1], at[2]);
         let scaling = (1 << self.scale) as f32;
         let xd = (x - f64::from(self.cx)) as f32 / scaling;
@@ -601,7 +604,7 @@ impl MapData {
                 x: d.x,
                 y: d.y,
                 rotation: d.rot,
-                name: d.name.clone().map(Component::text),
+                name: d.name.clone(),
             })
             .collect();
         let colors = &self.colors;
@@ -668,7 +671,7 @@ impl MapData {
                 t.insert("pos".into(), Tag::IntArray(b.pos.to_vec()));
                 t.insert("color".into(), Tag::String(b.color.clone()));
                 if let Some(n) = &b.name {
-                    t.insert("name".into(), Tag::String(n.clone()));
+                    t.insert("name".into(), n.to_nbt());
                 }
                 Tag::Compound(t)
             })
@@ -721,14 +724,10 @@ impl MapData {
                     Some(Tag::String(s)) => s.clone(),
                     _ => "white".into(),
                 };
-                let name = match t.get("name") {
-                    Some(Tag::String(s)) => Some(s.clone()),
-                    _ => None,
-                };
                 let b = Banner {
                     pos: [p[0], p[1], p[2]],
                     color,
-                    name,
+                    name: t.get("name").map(Component::from_nbt),
                 };
                 let kind = deco_id(&format!("minecraft:banner_{}", b.color));
                 let id = b.id();
@@ -1097,6 +1096,13 @@ impl Column<'_> {
         self.chunk(x, z)
             .map_or(0, |c| c.block((x & 15) as usize, y, (z & 15) as usize))
     }
+
+    fn banner(&self, pos: [i32; 3]) -> Option<Banner> {
+        let [x, y, z] = pos;
+        let chunk = self.chunk(x, z)?;
+        let be = chunk.block_entity(x & 15, y, z & 15);
+        banner_of(pos, self.block(x, y, z), be)
+    }
 }
 
 fn color_of(state: u32) -> u8 {
@@ -1201,7 +1207,7 @@ impl MapData {
                                             break;
                                         }
                                     }
-                                    if !magnetite_data::blocks::is_solid_render(state) {
+                                    if !face_sturdy(state, Dir::Up) {
                                         state = default_state(
                                             if fluid == magnetite_data::blocks::Fluid::Water {
                                                 "water"
@@ -1265,7 +1271,8 @@ impl MapData {
         let gone: Vec<Banner> = self
             .banners
             .iter()
-            .filter(|b| b.pos[0] == x && b.pos[2] == z && !banner_at(cols, b.pos))
+            .filter(|b| b.pos[0] == x && b.pos[2] == z)
+            .filter(|b| cols.banner(b.pos).as_ref() != Some(*b))
             .cloned()
             .collect();
         for b in gone {
@@ -1280,21 +1287,24 @@ fn default_state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).unwrap_or(0)
 }
 
-fn banner_at(cols: &Column<'_>, pos: [i32; 3]) -> bool {
-    banner_color(magnetite_block::state::name(
-        cols.block(pos[0], pos[1], pos[2]),
-    ))
-    .is_some()
+// The banner a block and its saved data make.
+fn banner_of(pos: [i32; 3], state: u32, be: Option<&BlockEntity>) -> Option<Banner> {
+    let color = banner_color(magnetite_block::state::name(state))?.to_owned();
+    let name = be?.data.get("CustomName").map(Component::from_nbt);
+    Some(Banner { pos, color, name })
 }
 
-/// Toggles a banner marker on a map used on a banner.
-pub(crate) fn toggle_banner(maps: &Maps, mid: i32, pos: [i32; 3], block: &str) -> bool {
-    let Some(color) = banner_color(block).map(str::to_owned) else {
-        return false;
-    };
+/// Toggles the marker of a banner a map is used on. True when the map changed or is unknown.
+pub(crate) fn toggle_banner(
+    maps: &Maps,
+    map: Option<i32>,
+    pos: [i32; 3],
+    state: u32,
+    be: Option<&BlockEntity>,
+) -> bool {
     let mut store = maps.lock();
-    let Some(m) = store.get(mid) else {
-        return false;
+    let Some(m) = map.and_then(|id| store.get(id)) else {
+        return true;
     };
     let (xp, zp) = (f64::from(pos[0]) + 0.5, f64::from(pos[2]) + 0.5);
     let sc = f64::from(1 << m.scale);
@@ -1302,10 +1312,8 @@ pub(crate) fn toggle_banner(maps: &Maps, mid: i32, pos: [i32; 3], block: &str) -
     if !(xd >= -63.0 && yd >= -63.0 && xd <= 63.0 && yd <= 63.0) {
         return false;
     }
-    let banner = Banner {
-        pos,
-        color: color.clone(),
-        name: None,
+    let Some(banner) = banner_of(pos, state, be) else {
+        return false;
     };
     if let Some(i) = m.banners.iter().position(|b| *b == banner) {
         m.banners.remove(i);
@@ -1316,10 +1324,11 @@ pub(crate) fn toggle_banner(maps: &Maps, mid: i32, pos: [i32; 3], block: &str) -
     if m.tracked > TRACKED_LIMIT {
         return false;
     }
-    let kind = deco_id(&format!("minecraft:banner_{color}"));
-    let key = banner.id();
+    let kind = deco_id(&format!("minecraft:banner_{}", banner.color));
+    let (key, name) = (banner.id(), banner.name.clone());
+    m.banners.retain(|b| b.pos != pos);
     m.banners.push(banner);
-    m.add_deco(kind, &key, [xp, zp, 180.0], None, 0);
+    m.add_deco(kind, &key, [xp, zp, 180.0], name, 0);
     m.dirty = true;
     true
 }

@@ -424,7 +424,7 @@ impl GameHost {
                         if kind == world::LIGHTNING_ROD {
                             g.lightning_rod(at)
                         } else {
-                            Some(g.lightning_target(at))
+                            g.lightning_target(at)
                         }
                     })
                 })
@@ -1621,13 +1621,37 @@ impl Game {
         best.map(|(_, p)| [p[0], p[1] + 1, p[2]])
     }
 
-    // Where a thunderstorm strikes near a block.
-    fn lightning_target(&mut self, pos: Pos) -> Pos {
+    /// Where a storm strikes near a column and if a skeleton trap comes along.
+    pub(crate) fn storm_strike(&mut self, column: [f64; 3]) -> Option<([f64; 3], bool)> {
+        let near = column.map(|v| v.floor() as i32);
+        let at = self.lightning_target(near).unwrap_or_else(|| {
+            let top = self.with_level(|l| l.motion_blocking_y(near[0], near[2]));
+            let empty = top == magnetite_data::dims::y_range(self.dims.active).0 - 1;
+            [near[0], if empty { top + 2 } else { top }, near[2]]
+        });
+        let (wet, inhabited, below) = self.with_level(|l| {
+            let below = l.block([at[0], at[1] - 1, at[2]]);
+            (l.is_raining_at(at), l.inhabited(at), below)
+        });
+        if !wet {
+            return None;
+        }
+        let w = self.world_info();
+        let hard = crate::mob_world::effective_difficulty(w.dim, w.day_time, inhabited);
+        let mobs = w.rules.is_none_or(|r| r.spawn_mobs);
+        let roll = magnetite_entity::entity_rng().next_double();
+        let trap = crate::mob_world::trap_roll(mobs, hard, roll, below);
+        let [x, y, z] = at.map(f64::from);
+        Some(([x + 0.5, y, z + 0.5], trap))
+    }
+
+    // The rod or the living thing under the sky that a storm strikes near a block.
+    fn lightning_target(&mut self, pos: Pos) -> Option<Pos> {
         self.ensure_chunk(crate::dimension::chunk_of(pos));
         let top = self.with_level(|l| l.motion_blocking_y(pos[0], pos[2]));
-        let mut center = [pos[0], top, pos[2]];
+        let center = [pos[0], top, pos[2]];
         if let Some(rod) = self.lightning_rod(center) {
-            return rod;
+            return Some(rod);
         }
         let max_y = magnetite_data::dims::y_range(self.dims.active).1;
         let lo = [
@@ -1645,7 +1669,9 @@ impl Game {
             let Some(e) = self.entities.get(id) else {
                 continue;
             };
-            if !e.is_alive() || e.mob().is_none() && !e.is_player() {
+            let living = magnetite_entity::is_living_kind(e.kind.id);
+            let here = e.dim == self.dims.active && e.is_alive();
+            if !here || !living || crate::survival::is_spectator(e) {
                 continue;
             }
             let b = e.bbox();
@@ -1667,12 +1693,9 @@ impl Game {
         hits.retain(|&at| self.with_level(|l| l.sky_light(at)) >= 15);
         if !hits.is_empty() {
             let i = magnetite_entity::entity_rng().next_int(hits.len() as i32) as usize;
-            return hits[i];
+            return Some(hits[i]);
         }
-        if center[1] == magnetite_data::dims::y_range(self.dims.active).0 - 1 {
-            center[1] += 2;
-        }
-        center
+        None
     }
 
     // A game event of a plugin.
