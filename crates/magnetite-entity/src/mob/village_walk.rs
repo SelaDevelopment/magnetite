@@ -90,6 +90,7 @@ impl VillageWalk {
             e,
             level,
             Ground::Land,
+            15.0,
             |r| Some(random_pos::direction(r, 15, 7)),
             |p| {
                 if !in_village(p) {

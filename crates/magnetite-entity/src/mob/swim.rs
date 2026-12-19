@@ -454,9 +454,7 @@ impl<P> Entity<P> {
                     Some(self.pos + way.multiply(h, v, h))
                 }
             };
-            let outside = |p: [i32; 3]| {
-                self.nautilus_restricted(f64::from(h)) && !self.nautilus_within_home(p)
-            };
+            let outside = |p: [i32; 3]| self.home_limits(f64::from(h)) && !self.within_home(p);
             let fluid = |p: [i32; 3]| blocks::fluid(level.block(p[0], p[1], p[2])) != Fluid::None;
             let next = next.filter(|p| {
                 let p = containing(p.to_array());
@@ -485,25 +483,13 @@ impl<P> Entity<P> {
     // The block it likes best out of ten tries.
     fn best_block(&mut self, level: &impl Level, h: i32, v: i32) -> Option<[i32; 3]> {
         let (low, high) = y_range(self.dim);
-        let limited = self.nautilus_restricted(f64::from(h));
-        let home = self.nautilus_home().filter(|_| h > 1);
+        let limited = self.home_limits(f64::from(h));
         let mut best = (f64::NEG_INFINITY, None);
         for _ in 0..10 {
-            let d = random_pos::direction(&mut self.rng, h, v).map(f64::from);
-            let mut at = self.pos + Vec3::from_array(d);
-            if let Some((c, _)) = home {
-                // Half of the steps lead back to its home.
-                let half = f64::from(h) / 2.0;
-                let mut pull = |at: f64, to: i32| {
-                    let by = self.rng.next_double() * half;
-                    if at > f64::from(to) { -by } else { by }
-                };
-                at.x += pull(self.pos.x, c[0]);
-                at.z += pull(self.pos.z, c[2]);
-            }
-            let p = containing(at.to_array());
+            let d = random_pos::direction(&mut self.rng, h, v);
+            let p = self.step_to(f64::from(h), d);
             let fits = (low..=high).contains(&p[1])
-                && (!limited || self.nautilus_within_home(p))
+                && (!limited || self.within_home(p))
                 && nav::stable(self, level, p)
                 && !nav::has_malus(self, level, p);
             let value = random_pos::walk_value(self, level, p);

@@ -542,6 +542,7 @@ pub(crate) fn keep_to<P>(
         e,
         level,
         Ground::Solid,
+        10.0,
         |r| random_pos::direction_within(r, (0.0, 10.0), 7, way, random_pos::HALF_PI),
         |_| 0.0,
     );
@@ -818,15 +819,12 @@ pub(crate) fn random_pos<P>(
     land: bool,
 ) -> Option<Vec3> {
     let mut best: Option<([i32; 3], f64)> = None;
+    let limited = e.home_limits(f64::from(h));
     for _ in 0..10 {
         let d = super::random_pos::direction(&mut e.rng, h, v);
-        let mut p = [
-            mth::floor(f64::from(d[0]) + e.pos.x),
-            mth::floor(f64::from(d[1]) + e.pos.y),
-            mth::floor(f64::from(d[2]) + e.pos.z),
-        ];
+        let mut p = e.step_to(f64::from(h), d);
         let (min_y, max_y) = magnetite_data::dims::y_range(e.dim);
-        if p[1] < min_y || p[1] > max_y || !stable(e, level, p) {
+        if p[1] < min_y || p[1] > max_y || limited && !e.within_home(p) || !stable(e, level, p) {
             continue;
         }
         if land {

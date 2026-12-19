@@ -3,14 +3,14 @@
 use super::goals::{go, halt, line_of_sight, live_target};
 use super::kinds::Behaviour;
 use super::nav;
-use super::random_pos::{bottom_center, direction, direction_within, walk_value};
+use super::random_pos::{
+    Ground, HALF_PI, bottom_center, direction, direction_within, pick, walk_value,
+};
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::entity_events::reason;
-use crate::gameevent::containing;
-use crate::math::Vec3;
+use crate::math::{Rng, Vec3};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::guardian::{DATA_ID_ATTACK_TARGET, DATA_ID_MOVING};
-use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::MetaValue;
 
 /// Blocks an elder guardian keeps to.
@@ -27,8 +27,6 @@ const BEAM: i8 = 21;
 /// What a guardian remembers.
 #[derive(Debug, Clone, Default)]
 pub struct Lair {
-    /// Home block and radius.
-    home: Option<([i32; 3], i32)>,
     // It moves on without waiting.
     restless: bool,
 }
@@ -69,16 +67,19 @@ impl GuardianGoal {
         match self {
             Self::Laser { .. } => live_target(e, level).is_some(),
             Self::GoHome { to } => {
-                let Some((home, _)) = e.lair_home() else {
+                let Some((home, _)) = e.mob_home() else {
                     return false;
                 };
-                if e.in_lair(e.my_block()) {
+                if e.within_home(e.my_block()) {
                     return false;
                 }
                 let way = bottom_center(home) - e.pos;
-                let spot = water_spot(e, level, |e| {
-                    direction_within(&mut e.rng, (0.0, 16.0), 7, way, super::random_pos::HALF_PI)
-                });
+                let step = |r: &mut Rng| direction_within(r, (0.0, 16.0), 7, way, HALF_PI);
+                let spot = if e.lair().is_some() {
+                    water_spot(e, level, 16.0, step)
+                } else {
+                    pick(e, level, Ground::Solid, 16.0, step, |_| 0.0)
+                };
                 spot.inspect(|p| *to = *p).is_some()
             }
             Self::Roam { to } => {
@@ -89,7 +90,7 @@ impl GuardianGoal {
                 if rests && !restless {
                     return false;
                 }
-                let spot = water_spot(e, level, |e| Some(direction(&mut e.rng, 10, 7)));
+                let spot = water_spot(e, level, 10.0, |r| Some(direction(r, 10, 7)));
                 let Some(spot) = spot else {
                     return false;
                 };
@@ -206,21 +207,21 @@ fn stare<P>(e: &mut Entity<P>, level: &impl Level) {
 fn water_spot<P>(
     e: &mut Entity<P>,
     level: &impl Level,
-    mut offset: impl FnMut(&mut Entity<P>) -> Option<[i32; 3]>,
+    reach: f64,
+    mut step: impl FnMut(&mut Rng) -> Option<[i32; 3]>,
 ) -> Option<Vec3> {
     let mut best: Option<([i32; 3], f64)> = None;
     for _ in 0..10 {
-        let Some(d) = offset(e) else {
+        let Some(d) = step(&mut e.rng) else {
             continue;
         };
-        let at = e.pos + Vec3::new(f64::from(d[0]), f64::from(d[1]), f64::from(d[2]));
-        let p = containing(at.to_array());
+        let p = e.step_to(reach, d);
         let state = level.block(p[0], p[1], p[2]);
         if blocks::fluid(state) != Fluid::Water || nav::blocked(state) {
             continue;
         }
         // Near its home it stays inside.
-        if e.home_is_near() && !e.in_lair(p) {
+        if e.home_limits(reach) && !e.within_home(p) {
             continue;
         }
         let value = walk_value(e, level, p);
@@ -239,32 +240,8 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Home block and radius of a guardian.
-    pub fn lair_home(&self) -> Option<([i32; 3], i32)> {
-        match self.mob()?.x.behaviour.as_deref()? {
-            Behaviour::Guardian(l) => l.home,
-            _ => None,
-        }
-    }
-
     fn is_elder(&self) -> bool {
         self.kind.name == "minecraft:elder_guardian"
-    }
-
-    // True when a block is inside the home.
-    fn in_lair(&self, p: [i32; 3]) -> bool {
-        self.lair_home().is_none_or(|(h, r)| {
-            let gap = |i: usize| i64::from(h[i] - p[i]).pow(2);
-            gap(0) + gap(1) + gap(2) < i64::from(r).pow(2)
-        })
-    }
-
-    // True when the home limits where it swims.
-    fn home_is_near(&self) -> bool {
-        self.lair_home().is_some_and(|(h, r)| {
-            let reach = f64::from(r) + 11.0;
-            bottom_center(h).distance_sqr(self.pos) < reach * reach
-        })
     }
 
     // Shows whom the beam hits.
@@ -295,11 +272,8 @@ impl<P> Entity<P> {
         if self.lair().is_none() {
             return;
         }
-        if self.is_elder() && self.lair_home().is_none() {
-            let here = self.my_block();
-            if let Some(l) = self.lair() {
-                l.home = Some((here, HOME_RADIUS));
-            }
+        if self.is_elder() && self.mob_home().is_none() {
+            self.set_mob_home(Some((self.my_block(), HOME_RADIUS)));
         }
         if !self.in_water && self.on_ground {
             // It flops about on land.
@@ -338,26 +312,6 @@ impl<P> Entity<P> {
             });
         }
         self.grow_restless();
-    }
-
-    /// Writes the home of a guardian.
-    pub(crate) fn save_lair(&self, tag: &mut Compound) {
-        if let Some((h, r)) = self.lair_home() {
-            tag.insert("home_radius".into(), Tag::Int(r));
-            tag.insert("home_pos".into(), Tag::IntArray(h.to_vec()));
-        }
-    }
-
-    /// Reads the home of a guardian.
-    pub(crate) fn load_lair(&mut self, tag: &Compound) {
-        let radius = tag.get("home_radius").and_then(Tag::as_i64).unwrap_or(-1) as i32;
-        let home = match tag.get("home_pos") {
-            Some(Tag::IntArray(a)) if a.len() == 3 && radius >= 0 => Some([a[0], a[1], a[2]]),
-            _ => None,
-        };
-        if let Some(l) = self.lair() {
-            l.home = home.map(|h| (h, radius));
-        }
     }
 }
 

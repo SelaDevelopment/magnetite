@@ -333,34 +333,34 @@ fn a_tamed_nautilus_keeps_owner_gear_and_love_through_a_save() {
 fn a_free_tamed_nautilus_makes_its_spot_home_and_moves_it_when_far() {
     let mut wild = nautilus("nautilus", 3, Vec3::new(0.5, 1.0, 0.5));
     wild.nautilus_check_restriction();
-    assert_eq!(wild.nautilus_home(), None, "wild ones roam free");
+    assert_eq!(wild.mob_home(), None, "wild ones roam free");
 
     let mut n = tamed("nautilus", 1, uuid::Uuid::from_u128(5));
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([0, 1, 0], 32)));
-    assert!(n.nautilus_within_home([31, 1, 0]));
-    assert!(!n.nautilus_within_home([32, 1, 0]));
+    assert_eq!(n.mob_home(), Some(([0, 1, 0], 32)));
+    assert!(n.within_home([31, 1, 0]));
+    assert!(!n.within_home([32, 1, 0]));
     // Within radius plus eight the home stays.
     n.pos = Vec3::new(39.5, 1.0, 0.5);
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([0, 1, 0], 32)));
+    assert_eq!(n.mob_home(), Some(([0, 1, 0], 32)));
     n.pos = Vec3::new(40.5, 1.0, 0.5);
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([40, 1, 0], 32)));
+    assert_eq!(n.mob_home(), Some(([40, 1, 0], 32)));
     // A saddle shrinks the home to sixteen at once.
     n.set_equipment(SADDLE, item("saddle"));
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([40, 1, 0], 16)));
-    assert!(n.nautilus_restricted(8.0));
+    assert_eq!(n.mob_home(), Some(([40, 1, 0], 16)));
+    assert!(n.home_limits(8.0));
     n.pos = Vec3::new(80.5, 1.0, 0.5);
     assert!(
-        !n.nautilus_restricted(8.0),
+        !n.home_limits(8.0),
         "too far for the home to limit a stroll"
     );
     // A rider keeps the old home in place.
     n.passengers.push(50);
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([40, 1, 0], 16)));
+    assert_eq!(n.mob_home(), Some(([40, 1, 0], 16)));
 }
 
 #[test]
@@ -378,28 +378,28 @@ fn a_leash_holds_the_nautilus_home_and_letting_go_clears_it() {
         quad: false,
         motion: Vec3::ZERO,
     };
-    n.tick_leash(Some(holder), &mut fx);
-    assert_eq!(n.nautilus_home(), Some(([3, 2, -2], 5)));
+    n.tick_leash(Some(holder), &World::pool(), &mut fx);
+    assert_eq!(n.mob_home(), Some(([3, 2, -2], 5)));
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([3, 2, -2], 5)), "the lead rules");
+    assert_eq!(n.mob_home(), Some(([3, 2, -2], 5)), "the lead rules");
     n.unleash(false, &mut fx);
-    assert_eq!(n.nautilus_home(), None);
+    assert_eq!(n.mob_home(), None);
     n.nautilus_check_restriction();
-    assert_eq!(n.nautilus_home(), Some(([0, 1, 0], 32)));
+    assert_eq!(n.mob_home(), Some(([0, 1, 0], 32)));
 }
 
 #[test]
 fn the_home_is_saved_and_strolls_stay_inside_it() {
     let mut n = tamed("nautilus", 1, uuid::Uuid::from_u128(5));
-    n.set_nautilus_home(Some(([0, 1, 0], 3)));
+    n.set_mob_home(Some(([0, 1, 0], 3)));
     let tag = crate::nbt::entity_to_nbt(&n).expect("saved");
     assert_eq!(tag.get("home_radius"), Some(&magnetite_nbt::Tag::Int(3)));
     let back: Entity<()> = spawned(crate::nbt::entity_from_tag(&tag, 7).expect("loaded"));
-    assert_eq!(back.nautilus_home(), Some(([0, 1, 0], 3)));
+    assert_eq!(back.mob_home(), Some(([0, 1, 0], 3)));
 
     // A small home inside a wide pool keeps strolls near it.
     let mut n = nautilus("nautilus", 2, Vec3::new(0.5, 1.0, 0.5));
-    n.set_nautilus_home(Some(([0, 1, 0], 3)));
+    n.set_mob_home(Some(([0, 1, 0], 3)));
     let mut w = World::new();
     let water = magnetite_data::blocks::default_state("water").unwrap();
     for x in -12..=12 {
@@ -415,7 +415,7 @@ fn the_home_is_saved_and_strolls_stay_inside_it() {
         w.now.set(t);
         n.tick_mob(&w, &mut fx);
         if let Some(p) = n.mob().and_then(|m| m.nav.wanted()) {
-            assert!(n.nautilus_within_home(p), "stroll to {p:?}");
+            assert!(n.within_home(p), "stroll to {p:?}");
             picked += 1;
         }
     }

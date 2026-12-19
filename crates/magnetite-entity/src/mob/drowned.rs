@@ -162,6 +162,7 @@ pub(crate) fn can_use<P>(g: &mut DrownedGoal, e: &mut Entity<P>, level: &impl Le
                 e,
                 level,
                 Ground::Solid,
+                10.0,
                 |r| Some(random_pos::direction(r, 10, 7)),
                 |p| random_pos::monster_value(level, p),
             );
@@ -223,6 +224,7 @@ pub(crate) fn tick<P>(g: &mut DrownedGoal, e: &mut Entity<P>, level: &impl Level
                 e,
                 level,
                 Ground::Solid,
+                4.0,
                 |r| random_pos::direction_within(r, (0.0, 4.0), 8, up, HALF_PI),
                 |p| random_pos::monster_value(level, p),
             );

@@ -88,6 +88,7 @@ fn stroll_spot<P>(e: &mut Entity<P>, level: &impl Level) -> Option<[i32; 3]> {
         e,
         level,
         Ground::Land,
+        15.0,
         |r| Some(random_pos::direction(r, 15, 7)),
         |p| -f64::from(away(p).unwrap_or(i32::MAX)),
     )?;

@@ -17,7 +17,7 @@ const WANDER_GROUND_DISTANCE: i32 = 16;
 /// Follow range of its sensors.
 const SENSE_RANGE: f64 = 16.0;
 
-/// Still timeout, home, goals and the ghastling brain of a happy ghast.
+/// Still timeout, goals and the ghastling brain of a happy ghast.
 #[derive(Debug, Clone, Default)]
 pub struct GhastState {
     /// Ticks the ghast keeps still.
@@ -27,8 +27,6 @@ pub struct GhastState {
     // Point the move control steers to with its speed modifier.
     wanted: Option<(Vec3, f64)>,
     yya: f32,
-    /// Home block and radius.
-    pub home: Option<([i32; 3], i32)>,
     look_cooldown: i32,
     look_at: Vec3,
     baby: BabyBrain,
@@ -298,7 +296,7 @@ impl<P> Entity<P> {
     pub fn happy_ghast_unboarded(&mut self, fx: &mut Vec<Effect>) {
         self.set_still_timeout(MAX_STILL_TIMEOUT, fx);
         if self.passengers.is_empty() {
-            self.ghast().home = None;
+            self.set_mob_home(None);
             self.play_sound(
                 "minecraft:entity.happy_ghast.harness_goggles_up",
                 1.0,
@@ -399,7 +397,7 @@ impl<P> Entity<P> {
             32
         };
         let here = block_of(self.pos);
-        let stale = match self.ghast().home {
+        let stale = match self.mob_home() {
             None => true,
             Some((c, r)) => {
                 let reach = i64::from(radius + 16);
@@ -407,14 +405,7 @@ impl<P> Entity<P> {
             }
         };
         if stale {
-            self.ghast().home = Some((here, radius));
-        }
-    }
-
-    fn ghast_within_home(&mut self, p: Vec3) -> bool {
-        match self.ghast().home {
-            Some((c, r)) => dist_sqr(c, block_of(p)) < i64::from(r) * i64::from(r),
-            None => true,
+            self.set_mob_home(Some((here, radius)));
         }
     }
 
@@ -441,7 +432,7 @@ impl<P> Entity<P> {
         let mut result = None;
         for _ in 0..64 {
             let p = self.random_float_pos(center);
-            result = if self.ghast_within_home(p) {
+            result = if self.point_within_home(p) {
                 Some(p)
             } else {
                 None
@@ -800,11 +791,7 @@ impl<P> Entity<P> {
             let dz = self.rng.next_int(2 * h + 1) - h;
             let b = block_of(self.pos);
             let at = [b[0] + dx, b[1] + dy, b[2] + dz];
-            if !self.ghast_within_home(Vec3::new(
-                f64::from(at[0]),
-                f64::from(at[1]),
-                f64::from(at[2]),
-            )) {
+            if !self.within_home(at) {
                 continue;
             }
             if is_air(level.block(at[0], at[1], at[2])) {
@@ -851,31 +838,17 @@ impl<P> Entity<P> {
         self.ghast().wanted = Some((w.to, w.speed));
     }
 
-    /// Writes the still timeout and home.
+    /// Writes the still timeout.
     pub(crate) fn save_happy_ghast(&self, tag: &mut Compound) {
         let Some(g) = self.ghast_state() else {
             return;
         };
         tag.insert("still_timeout".into(), Tag::Int(g.still_timeout));
-        if let Some((p, r)) = g.home {
-            tag.insert("home_pos".into(), Tag::IntArray(p.to_vec()));
-            tag.insert("home_radius".into(), Tag::Int(r));
-        }
     }
 
     /// Reads what save_happy_ghast wrote.
     pub(crate) fn load_happy_ghast(&mut self, tag: &Compound) {
         let still = tag.get("still_timeout").and_then(Tag::as_i64).unwrap_or(0) as i32;
-        let home = match (
-            tag.get("home_pos"),
-            tag.get("home_radius").and_then(Tag::as_i64),
-        ) {
-            (Some(Tag::IntArray(a)), Some(r)) if a.len() == 3 => {
-                Some(([a[0], a[1], a[2]], r as i32))
-            }
-            _ => None,
-        };
-        self.ghast().home = home;
         let mut fx = Vec::new();
         self.set_still_timeout(still, &mut fx);
     }

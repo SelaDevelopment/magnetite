@@ -290,6 +290,8 @@ pub(crate) struct GoalSelector {
     locked: [Option<usize>; 5],
     // Flags no goal may take while a rider leads the mob.
     off: u8,
+    /// No goal may walk for a moment. A lead just snapped.
+    pub stunned: bool,
     next_uid: u32,
     // Goals were marked removed and wait for the next selector tick to stop and go.
     removals: bool,
@@ -957,6 +959,9 @@ impl GoalSelector {
     /// Leaves walking, jumping and looking to a rider or takes them back.
     pub(super) fn set_led(&mut self, led: bool) {
         self.off = if led { MOVE | JUMP | LOOK } else { 0 };
+        if self.stunned {
+            self.off |= MOVE;
+        }
     }
 
     /// Full selection pass.
@@ -1617,10 +1622,17 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
                 e.set_target(level, None, reason::FORGOT_TARGET);
                 return false;
             }
-            if live_target(e, level).is_none() || !super::drowned::may_attack(e, level) {
+            let Some(target) = live_target(e, level) else {
+                return false;
+            };
+            if !super::drowned::may_attack(e, level) {
                 return false;
             }
-            follow || !e.m().nav.is_done()
+            if follow {
+                e.home_holds(level, target.id)
+            } else {
+                !e.m().nav.is_done()
+            }
         }
         Kind::Target {
             must_see, unseen, ..

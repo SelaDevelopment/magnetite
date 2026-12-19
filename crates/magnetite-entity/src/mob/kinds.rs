@@ -235,7 +235,6 @@ impl<P> Entity<P> {
                 tag.insert("home_pos".into(), Tag::IntArray(h.pos.to_vec()));
             }
             Some(Behaviour::HappyGhast(_)) => self.save_happy_ghast(tag),
-            Some(Behaviour::Guardian(_)) => self.save_lair(tag),
             Some(Behaviour::Sniffer(_)) => self.save_sniffer(tag),
             Some(Behaviour::CopperGolem(_)) => self.save_golem(tag),
             _ => {}
@@ -268,7 +267,6 @@ impl<P> Entity<P> {
                 }
             }
             Some(Behaviour::HappyGhast(_)) => self.load_happy_ghast(tag),
-            Some(Behaviour::Guardian(_)) => self.load_lair(tag),
             Some(Behaviour::Sniffer(_)) => self.load_sniffer(tag),
             Some(Behaviour::CopperGolem(_)) => self.load_golem(tag),
             _ => {}

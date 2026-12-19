@@ -293,11 +293,7 @@ impl<P> Entity<P> {
             let Some(id) = c.get("id").and_then(Tag::as_str) else {
                 continue;
             };
-            let base = match c.get("base") {
-                Some(Tag::Double(v)) => Some(*v),
-                Some(Tag::Float(v)) => Some(f64::from(*v)),
-                _ => None,
-            };
+            let base = c.get("base").and_then(Tag::as_f64);
             let mods: Vec<Modifier> = match c.get("modifiers") {
                 Some(Tag::List(l)) => l
                     .iter()
@@ -305,11 +301,7 @@ impl<P> Entity<P> {
                     .filter_map(|m| {
                         Some(Modifier {
                             id: m.get("id")?.as_str()?.to_owned(),
-                            amount: match m.get("amount")? {
-                                Tag::Double(v) => *v,
-                                Tag::Float(v) => f64::from(*v),
-                                _ => return None,
-                            },
+                            amount: m.get("amount")?.as_f64()?,
                             op: op_of(m.get("operation").and_then(Tag::as_str).unwrap_or("")),
                         })
                     })

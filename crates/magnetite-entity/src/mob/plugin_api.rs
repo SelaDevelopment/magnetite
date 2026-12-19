@@ -287,11 +287,9 @@ impl<P> Entity<P> {
 
     /// Absorption hearts of a living entity.
     pub fn absorption(&self) -> f32 {
-        match self.kept(ABSORPTION) {
-            Some(Tag::Float(f)) => f.max(0.0),
-            Some(Tag::Double(d)) => (*d as f32).max(0.0),
-            _ => 0.0,
-        }
+        self.kept(ABSORPTION)
+            .and_then(Tag::as_f64)
+            .map_or(0.0, |v| (v as f32).max(0.0))
     }
 
     /// Sets the absorption.

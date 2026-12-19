@@ -105,6 +105,8 @@ pub struct MobState {
     pub outside_raid: i32,
     /// A mob in the front seat leads this mob.
     pub led: bool,
+    /// Place the mob stays near.
+    pub home: Option<super::home::Home>,
     /// The body of the mob it rides and leads.
     pub(crate) leads: Option<Box<super::path::Frame>>,
     /// The wave a raider fights in has no leader.
@@ -234,6 +236,7 @@ impl MobState {
             raid: None,
             outside_raid: 0,
             led: false,
+            home: None,
             leads: None,
             leaderless: false,
             piglin: (name == "piglin").then(Box::default),

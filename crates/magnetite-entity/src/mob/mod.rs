@@ -55,6 +55,7 @@ mod habits;
 pub mod happy_ghast;
 pub mod herd;
 mod hoglin;
+pub mod home;
 pub mod horse_trap;
 mod idle;
 pub mod infested;
@@ -537,6 +538,9 @@ impl<P> Entity<P> {
     // Runs the goals every other tick and the quick ones every tick.
     fn run_goals(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let mut goals = std::mem::take(&mut self.m().goals);
+        if self.age % 5 == 0 {
+            goals.stunned = false;
+        }
         goals.set_led(self.m().x.led);
         let id_tick = self.age as i64 + self.id as i64;
         if id_tick % 2 != 0 && self.age > 1 {
