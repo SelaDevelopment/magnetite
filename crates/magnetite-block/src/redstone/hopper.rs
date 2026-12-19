@@ -8,7 +8,7 @@ use crate::container_loot::opened;
 use crate::level::{Dir, EntityRef, Level, Pos, offset};
 use crate::state;
 use crate::update::set_block;
-use magnetite_data::items::max_stack_size;
+use magnetite_inventory::stack::max_stack;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
@@ -114,7 +114,7 @@ fn add_to(slots: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
             return ItemStack::empty();
         }
         if cur.item == stack.item && cur.components == stack.components {
-            let n = stack.count.min(max_stack_size(stack.item) - cur.count);
+            let n = stack.count.min(max_stack(&stack) - cur.count);
             if n > 0 {
                 cur.count += n;
                 stack.count -= n;
@@ -289,7 +289,7 @@ fn eject(level: &mut dyn Level, pos: Pos, me: &mut Cont, f: Dir) -> bool {
 fn full_hopper(me: &Cont) -> bool {
     me.items
         .iter()
-        .all(|s| s.count > 0 && s.count >= max_stack_size(s.item))
+        .all(|s| s.count > 0 && s.count >= max_stack(s))
 }
 
 fn suck_from_container(
@@ -301,7 +301,10 @@ fn suck_from_container(
     let denied = crate::asks::hopper_transfer(from, to, false);
     for slot in c.slots_for_face(Dir::Down) {
         let item = c.items[slot].clone();
-        if item.count <= 0 || denied.contains(&slot) || !c.can_take(slot, &item, Dir::Down) {
+        if item.count <= 0
+            || denied.contains(&slot)
+            || !c.can_take(slot, &item, Dir::Down, me.items)
+        {
             continue;
         }
         let one = c.take_one(slot);
