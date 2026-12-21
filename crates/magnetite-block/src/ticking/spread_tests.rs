@@ -140,9 +140,10 @@ fn trampling_farmland() {
 fn ice_melts_next_to_light() {
     let mut l = TestLevel::new();
     l.put([0, 1, 0], "minecraft:ice");
+    l.light = 10;
     l.random_tick([0, 1, 0]);
     assert!(is(&l, [0, 1, 0], "ice"));
-    l.put([1, 1, 0], "minecraft:lava");
+    l.light = 14;
     l.random_tick([0, 1, 0]);
     assert!(is(&l, [0, 1, 0], "water"));
 }
@@ -162,10 +163,11 @@ fn snow_layer_survival_and_melting() {
     let mut l = TestLevel::new();
     l.put([0, 1, 0], "minecraft:snow");
     let s = l.block([0, 1, 0]);
+    l.light = 11;
     l.random_tick([0, 1, 0]);
     assert!(is(&l, [0, 1, 0], "snow"));
     assert!(crate::behaviour(s).can_survive(&l, s, [0, 1, 0]));
-    l.put([1, 1, 0], "minecraft:lava");
+    l.light = 12;
     l.random_tick([0, 1, 0]);
     assert!(is_air(l.block([0, 1, 0])));
     l.put([5, 1, 0], "minecraft:snow");

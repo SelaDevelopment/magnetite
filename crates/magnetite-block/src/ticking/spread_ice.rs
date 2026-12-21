@@ -1,6 +1,6 @@
 // Ice, frosted ice and brittle ice.
 
-use super::{block_light, evaporates, remove_block};
+use super::{evaporates, remove_block};
 use crate::behaviour::Behaviour;
 use crate::level::{Dir, EntityRef, Level, Pos, center, flags, offset};
 use crate::state::{int, with_int};
@@ -51,7 +51,7 @@ impl Behaviour for Ice {
     }
 
     fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        if block_light(level, pos, 5) > 11 - light::dampening(state) as i32 {
+        if level.block_light(pos) > 11 - light::dampening(state) as i32 {
             melt(level, state, pos);
         }
     }
@@ -174,7 +174,7 @@ fn environment_cracks(level: &mut dyn Level, state: u32, pos: Pos) -> bool {
         return false;
     }
     let brightness = if level.dimension() == "minecraft:the_end" {
-        block_light(level, pos, 8)
+        level.block_light(pos)
     } else {
         level.raw_brightness(pos)
     };

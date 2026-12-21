@@ -86,6 +86,9 @@ impl PlayerAdv {
     }
 }
 
+const RIDE_IN_LAVA: &str = "minecraft:ride_entity_in_lava";
+const LEVITATION: &str = "minecraft:levitation";
+
 /// Advancement state of one player.
 #[derive(Default)]
 pub(crate) struct PlayerAdv {
@@ -93,6 +96,9 @@ pub(crate) struct PlayerAdv {
     ver: u64,
     progress: Progress,
     listen: HashSet<String, magnetite_entity::IdBuild>,
+    // Triggers that need a look every tick.
+    rides_lava: bool,
+    levitates: bool,
     visible: HashSet<String>,
     changed: BTreeSet<String>,
     roots: BTreeSet<String>,
@@ -125,6 +131,8 @@ impl PlayerAdv {
                 self.listen.insert(trigger.clone());
             }
         }
+        self.rides_lava = self.listen.contains(RIDE_IN_LAVA);
+        self.levitates = self.listen.contains(LEVITATION);
     }
 }
 
@@ -703,22 +711,18 @@ impl Game {
             st.listen_dirty = false;
             st.rebuild_listen(reg);
         }
-        if self
-            .adv_state(id)
-            .is_some_and(|s| s.listen.contains("minecraft:ride_entity_in_lava"))
-        {
-            let in_lava = self
-                .entities
-                .get(id)
-                .and_then(|e| e.vehicle)
+        if st.rides_lava {
+            let e = self.entities.get(id)?;
+            let pos = e.pos.to_array();
+            let in_lava = e
+                .vehicle
                 .and_then(|v| self.entities.get(v))
                 .is_some_and(|v| v.in_lava);
-            let pos = self.entities.get(id).map(|e| [e.pos.x, e.pos.y, e.pos.z]);
-            if let (Some(st), Some(pos)) = (self.adv_state(id), pos) {
+            if let Some(st) = self.adv_state(id) {
                 match (in_lava, st.lava_start) {
                     (true, None) => st.lava_start = Some(pos),
                     (true, Some(start)) => st.pending.push(Event {
-                        trigger: "minecraft:ride_entity_in_lava",
+                        trigger: RIDE_IN_LAVA,
                         args: vec![("start_position", Arg::Pos(start))],
                     }),
                     (false, _) => st.lava_start = None,
@@ -726,19 +730,18 @@ impl Game {
             }
         }
         let tick = self.tick;
-        if let Some(st) = self.adv_state(id)
-            && let Some((start, from)) = st.lev
-            && st.listen.contains("minecraft:levitation")
+        let st = self.adv_state(id)?;
+        if let Some((start, from)) = st.lev
+            && st.levitates
         {
             st.pending.push(Event {
-                trigger: "minecraft:levitation",
+                trigger: LEVITATION,
                 args: vec![
                     ("start_position", Arg::Pos(start)),
                     ("duration", Arg::Num(tick.saturating_sub(from) as f64)),
                 ],
             });
         }
-        let st = self.adv_state(id)?;
         Some(st.first || !st.roots.is_empty() || !st.changed.is_empty())
     }
 

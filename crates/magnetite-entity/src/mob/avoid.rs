@@ -164,12 +164,12 @@ fn nearest<P>(g: &Avoid, e: &Entity<P>, level: &impl Level) -> Option<NearPlayer
     let mut near = Vec::new();
     level.entities_near(&area, &mut near);
     near.retain(|n| {
-        let seen = (g.dist * level.visibility(n.id, e.kind.id)).max(2.0);
+        let seen = || (g.dist * level.visibility(n.id, e.kind.id)).max(2.0);
         n.id != e.id
             && n.alive
             && e.flees_from(g.threat, n, level)
             && n.bbox().intersects(&area)
-            && n.pos.distance_sqr(e.pos) <= seen * seen
+            && n.pos.distance_sqr(e.pos) <= seen().powi(2)
     });
     let far = |n: &NearEntity| n.pos.distance_sqr(e.pos);
     near.sort_by(|a, b| far(a).total_cmp(&far(b)));

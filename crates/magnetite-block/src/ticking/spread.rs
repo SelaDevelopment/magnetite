@@ -29,7 +29,6 @@ use crate::state::{self, default_of, flag, int, is_air, with_flag, with_int};
 use crate::update::set_block;
 use magnetite_data::blocks::{collision_boxes, is_solid};
 use magnetite_data::light;
-use std::collections::HashMap;
 
 pub(crate) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
     match short {
@@ -135,39 +134,6 @@ fn dampening_into(src: u32, dst: u32) -> i32 {
     } else {
         d
     }
-}
-
-// Block light at a position.
-fn block_light(level: &dyn Level, pos: Pos, budget: i32) -> i32 {
-    let mut dist: HashMap<Pos, i32> = HashMap::new();
-    let mut buckets: Vec<Vec<Pos>> = vec![Vec::new(); budget as usize + 1];
-    dist.insert(pos, 0);
-    buckets[0].push(pos);
-    let mut best = 0;
-    for c in 0..=budget {
-        let mut i = 0;
-        while i < buckets[c as usize].len() {
-            let p = buckets[c as usize][i];
-            i += 1;
-            if dist.get(&p) != Some(&c) {
-                continue;
-            }
-            let s = level.block(p);
-            best = best.max(light::emission(s) as i32 - c);
-            let nc = c + (light::dampening(s) as i32).max(1);
-            if nc > budget {
-                continue;
-            }
-            for d in Dir::ALL {
-                let q = offset(p, d);
-                if dist.get(&q).is_none_or(|&o| o > nc) {
-                    dist.insert(q, nc);
-                    buckets[nc as usize].push(q);
-                }
-            }
-        }
-    }
-    best.clamp(0, 15)
 }
 
 // True when the dimension evaporates water.
@@ -682,7 +648,7 @@ impl Behaviour for Snow {
     }
 
     fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        if block_light(level, pos, 4) > 11 {
+        if level.block_light(pos) > 11 {
             if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, 0).is_none() {
                 return;
             }

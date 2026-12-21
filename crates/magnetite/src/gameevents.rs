@@ -963,20 +963,22 @@ impl Game {
 // Listening entities by chunk with their listener positions.
 type ListenerIndex = HashMap<ChunkPos, Vec<(i32, [f64; 3])>, IdBuild>;
 
-// Sections per chunk whose palettes may hold listener blocks.
+// Sections per chunk that hold listener blocks.
 #[derive(Default)]
 struct SectionMasks(HashMap<ChunkPos, BitMask, IdBuild>);
 
 impl SectionMasks {
-    // Bits of the sections of a chunk that may hold listeners.
+    // Bits of the sections of a chunk that hold listeners.
     fn of(&mut self, chunks: &magnetite_lattice::ChunkMap, pos: ChunkPos) -> BitMask {
         *self.0.entry(pos).or_insert_with(|| {
             let mut m = BitMask::EMPTY;
             if let Some(cell) = chunks.get(&pos) {
                 // Safe because delivery runs on the tick thread outside the stages.
                 let chunk = unsafe { cell.get() };
-                for (i, sec) in chunk.sections.iter().enumerate() {
-                    if sec.blocks.maybe_has(listener_block) {
+                for (key, be) in &chunk.block_entities {
+                    if sculk::listener_range(be).is_some()
+                        && let Some(i) = chunk.section_index(chunk.key_pos(*key)[1])
+                    {
                         m.set(i);
                     }
                 }
@@ -988,27 +990,6 @@ impl SectionMasks {
     fn clear(&mut self) {
         self.0.clear();
     }
-}
-
-// True for the states of blocks that listen.
-fn listener_block(state: u32) -> bool {
-    static T: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        (0..magnetite_data::blocks::STATE_COUNT)
-            .map(|s| {
-                matches!(
-                    magnetite_block::state::name(s),
-                    "minecraft:sculk_sensor"
-                        | "minecraft:calibrated_sculk_sensor"
-                        | "minecraft:sculk_shrieker"
-                        | "minecraft:sculk_catalyst"
-                )
-            })
-            .collect()
-    })
-    .get(state as usize)
-    .copied()
-    .unwrap_or(false)
 }
 
 // Blocks of the whole active world for occlusion checks of entity listeners.
