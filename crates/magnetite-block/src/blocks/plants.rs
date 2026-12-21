@@ -31,6 +31,15 @@ pub(crate) fn plant_of_pot(state: u32) -> Option<&'static str> {
 }
 
 impl Behaviour for FlowerPot {
+    fn is_randomly_ticking(&self, state: u32) -> bool {
+        matches!(
+            short(state),
+            "potted_open_eyeblossom" | "potted_closed_eyeblossom"
+        )
+    }
+    fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
+        crate::ticking::turn_potted_eyeblossom(level, state, pos);
+    }
     fn use_item_on(
         &self,
         level: &mut dyn Level,

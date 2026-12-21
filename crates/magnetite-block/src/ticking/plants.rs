@@ -222,7 +222,7 @@ const OPEN_TRAIL: i32 = 16545810;
 const CLOSED_TRAIL: i32 = 6250335;
 
 // Whether an eyeblossom wants to be open here.
-fn wants_open(level: &dyn Level, pos: Pos, open: bool) -> bool {
+pub(crate) fn wants_open(level: &dyn Level, pos: Pos, open: bool) -> bool {
     static CHECKS: OnceLock<[serde_json::Value; 2]> = OnceLock::new();
     let checks = CHECKS.get_or_init(|| {
         ["true", "false"].map(
@@ -239,6 +239,51 @@ fn wants_open(level: &dyn Level, pos: Pos, open: bool) -> bool {
     }
 }
 
+// The long sound of an eyeblossom that opens or closes.
+fn blossom_call(open: bool) -> &'static str {
+    if open {
+        "minecraft:block.eyeblossom.open_long"
+    } else {
+        "minecraft:block.eyeblossom.close_long"
+    }
+}
+
+// The trail an eyeblossom leaves when it opens or closes.
+fn blossom_trail(level: &mut dyn Level, pos: Pos, open: bool) {
+    let at = crate::level::center(pos);
+    let life = 0.5 + level.next_double();
+    let drift = [-0.5, 1.0, -0.5].map(|from| level.next_double() + from);
+    let trail = ParticleOptions::Trail {
+        x: at[0] + drift[0] * life,
+        y: at[1] + drift[1] * life,
+        z: at[2] + drift[2] * life,
+        color: if open { OPEN_TRAIL } else { CLOSED_TRAIL },
+        duration: (20.0 * life) as i32,
+    };
+    let trail = Particle::named("minecraft:trail", trail);
+    level.particles(trail, at, 1, [0.0; 3], 0.0);
+}
+
+/// Opens or closes the eyeblossom of a pot when its place asks for it.
+pub(crate) fn turn_potted_eyeblossom(level: &mut dyn Level, state: u32, pos: Pos) {
+    let open = match short(state) {
+        "potted_open_eyeblossom" => true,
+        "potted_closed_eyeblossom" => false,
+        _ => return,
+    };
+    if wants_open(level, pos, open) == open {
+        return;
+    }
+    let to = if open {
+        "minecraft:potted_closed_eyeblossom"
+    } else {
+        "minecraft:potted_open_eyeblossom"
+    };
+    set(level, pos, state::default_of(to));
+    blossom_trail(level, pos, !open);
+    level.sound(crate::level::center(pos), blossom_call(!open), 1.0, 1.0);
+}
+
 impl Eye {
     // Opens or closes the flower when its place asks for it.
     fn change(&self, level: &mut dyn Level, state: u32, pos: Pos, long: bool) {
@@ -253,23 +298,7 @@ impl Eye {
         };
         set(level, pos, state::default_of(to));
         crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(state));
-        let at = crate::level::center(pos);
-        let life = 0.5 + level.next_double();
-        let drift = [-0.5, 1.0, -0.5].map(|from| level.next_double() + from);
-        let trail = ParticleOptions::Trail {
-            x: at[0] + drift[0] * life,
-            y: at[1] + drift[1] * life,
-            z: at[2] + drift[2] * life,
-            color: if open { CLOSED_TRAIL } else { OPEN_TRAIL },
-            duration: (20.0 * life) as i32,
-        };
-        level.particles(
-            Particle::named("minecraft:trail", trail),
-            at,
-            1,
-            [0.0; 3],
-            0.0,
-        );
+        blossom_trail(level, pos, !open);
         let id = bid(state);
         for dx in -3..=3 {
             for dy in -2..=2 {
@@ -286,12 +315,11 @@ impl Eye {
             }
         }
         let sound = match (open, long) {
-            (false, true) => "minecraft:block.eyeblossom.open_long",
+            (_, true) => blossom_call(!open),
             (false, false) => "minecraft:block.eyeblossom.open",
-            (true, true) => "minecraft:block.eyeblossom.close_long",
             (true, false) => "minecraft:block.eyeblossom.close",
         };
-        level.sound(at, sound, 1.0, 1.0);
+        level.sound(crate::level::center(pos), sound, 1.0, 1.0);
     }
 }
 

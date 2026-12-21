@@ -30,6 +30,7 @@ pub use fire::{
     ignite_odds, ignited_by_lava, is_flammable,
 };
 pub use fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of, place_liquid};
+pub(crate) use plants::turn_potted_eyeblossom;
 pub(crate) use spread::drips_on;
 pub use spread::{
     brittle_ice_step_on, fewer_eggs, ice_player_destroy, is_brittle_ice, lightning_cleans,
