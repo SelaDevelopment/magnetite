@@ -593,6 +593,10 @@ fn place(game: &mut Game, effect: &Value, f: &Fired, pos: [i32; 3], state: u32, 
 
 // Blocks in a disk around the entity.
 fn replace_disk(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
+    let mob = game.ent(f.target).is_some_and(|e| e.mob().is_some());
+    if mob && !game.world_info().rules.is_none_or(|r| r.mob_griefing) {
+        return;
+    }
     let off = offset_of(effect.get("offset"));
     let center = [
         mth::floor(f.pos.x) + off[0],

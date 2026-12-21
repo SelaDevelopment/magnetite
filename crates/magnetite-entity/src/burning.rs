@@ -129,7 +129,7 @@ impl<P> Entity<P> {
     }
 
     /// True for an entity marked as invulnerable that is no mob.
-    pub(crate) fn marked_invulnerable(&self) -> bool {
+    pub fn marked_invulnerable(&self) -> bool {
         let marks = self.nbt_rest.as_ref();
         marks
             .and_then(|r| r.get("Invulnerable"))

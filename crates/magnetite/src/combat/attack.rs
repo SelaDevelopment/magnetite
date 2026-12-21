@@ -697,7 +697,9 @@ pub(super) fn smash(
     } else {
         "minecraft:item.mace.smash_ground"
     };
-    play(pos, sound, rng.next_long(), fx);
+    if !p.is_silent() {
+        play(pos, sound, rng.next_long(), fx);
+    }
     fx.push(Effect::Game(GameOp::LevelEvent {
         event: 2013,
         pos: victim.on_pos(1.0e-5),

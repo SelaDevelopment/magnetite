@@ -352,3 +352,20 @@ fn a_charging_mob_throws_riders_off() {
     crate::combat::mob_charge(&mut s.game, husk, 12);
     assert_eq!(s.game.entities.get(rider).and_then(|e| e.vehicle), None);
 }
+
+#[test]
+fn a_spear_passes_invulnerable_entities_by() {
+    let (mut s, ids, y) = world("spear-spares", 1);
+    let pid = ids[0];
+    let spear = enchanted_stack("iron_spear", &[]);
+    ready(&mut s, pid, Vec3::new(0.5, y, 0.5), spear);
+    let near = mob(&mut s, "minecraft:zombie", Vec3::new(3.0, y, 0.5));
+    let far = mob(&mut s, "minecraft:zombie", Vec3::new(4.3, y, 0.5));
+    let marked = s.game.entities.get_mut(near).expect("zombie");
+    marked.mob_mut().expect("a mob").invulnerable = true;
+    let a = player(&mut s, pid);
+    let r = spear::reach(a, &super::main_hand(a));
+    with_arena(&mut s, pid, |a, p, _| {
+        assert_eq!(spear::hits_along(a, p, &r), vec![far]);
+    });
+}

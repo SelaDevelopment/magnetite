@@ -102,9 +102,22 @@ pub(super) fn root_vehicle(a: &Arena<'_>, e: &GameEntity, busy: i32) -> i32 {
     root
 }
 
+// True for an entity marked as invulnerable. A lit sulfur cube still takes a stab.
+fn unharmed(e: &GameEntity) -> bool {
+    let marked = match e.mob() {
+        Some(m) => m.invulnerable,
+        None if e.is_player() => crate::plugin_player::invulnerable(e),
+        None => e.marked_invulnerable(),
+    };
+    marked && !(e.kind.name == "minecraft:sulfur_cube" && e.sulfur_primed())
+}
+
 // True for entities a spear may hit.
 fn can_hit(a: &Arena<'_>, jabber: &GameEntity, target: &GameEntity) -> bool {
     if target.removed || !target.is_alive() || crate::survival::is_spectator(target) {
+        return false;
+    }
+    if unharmed(target) {
         return false;
     }
     if target.kind.name == "minecraft:interaction" {
