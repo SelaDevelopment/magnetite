@@ -8,6 +8,7 @@ use crate::state::{default_of, with, with_flag};
 use crate::ticking::testlevel::stack;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
+use magnetite_world::BlockEntity;
 
 const AT: Pos = [0, 1, 0];
 
@@ -363,4 +364,58 @@ fn honey_takes_the_bottle_of_creative_players_too() {
         assert_eq!(ctx.item, stack("minecraft:honey_bottle", 1));
         assert_eq!(l.int(AT, "honey_level"), 0);
     }
+}
+
+#[test]
+fn pots_shake_for_what_goes_in_and_what_does_not() {
+    let mut l = world();
+    l.put(AT, "decorated_pot", &[]);
+    l.set_block_entity(AT, BlockEntity::new("minecraft:decorated_pot"));
+    let pot = crate::state::block_id(l.block(AT));
+    let mut ctx = using(stack("minecraft:bone", 2), Clicker::default());
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!((ctx.item.count, left(&l, AT, 1)), (1, 1));
+    assert_eq!(l.events.pop_back(), Some((AT, pot, 1, 0)));
+    assert_eq!(
+        l.sounds.pop().as_deref(),
+        Some("minecraft:block.decorated_pot.insert")
+    );
+    for item in [stack("minecraft:stick", 1), ItemStack::empty()] {
+        let mut ctx = using(item, Clicker::default());
+        assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+        assert_eq!(l.events.pop_back(), Some((AT, pot, 1, 1)));
+        let sound = l.sounds.pop();
+        assert_eq!(
+            sound.as_deref(),
+            Some("minecraft:block.decorated_pot.insert_fail")
+        );
+        assert_eq!(left(&l, AT, 1), 1);
+    }
+    // Clients hear only about the two ways to shake.
+    let state = l.block(AT);
+    let mut told = |a, b| behaviour(state).triggered_event(&mut l, state, AT, a, b);
+    assert!(told(1, 0) && told(1, 1) && !told(1, 2) && !told(2, 0));
+}
+
+#[test]
+fn a_bookshelf_hands_its_book_over() {
+    let mut l = world();
+    l.put(AT, "chiseled_bookshelf", &[("facing", "north")]);
+    l.set_block_entity(AT, BlockEntity::new("minecraft:chiseled_bookshelf"));
+    let front = |item| UseContext {
+        face: Dir::North,
+        hit: [0.9, 1.9, 0.0],
+        ..using(item, Clicker::default())
+    };
+    let mut ctx = front(stack("minecraft:book", 1));
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!(l.prop(AT, "slot_0_occupied"), Some("true"));
+    l.vibes.clear();
+    let mut ctx = front(ItemStack::empty());
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!(l.prop(AT, "slot_0_occupied"), Some("false"));
+    let given = |a: &UseAction| matches!(a, UseAction::Give(b) if b.count == 1);
+    assert!(ctx.actions.iter().any(given) && ctx.item.is_empty());
+    let sources: Vec<Option<i32>> = l.vibes.iter().map(|v| v.source.map(|s| s.id)).collect();
+    assert_eq!(sources, [None, Some(7)]);
 }

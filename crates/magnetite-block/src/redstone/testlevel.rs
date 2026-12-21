@@ -1,7 +1,7 @@
 // An in memory world for redstone tests.
 
 use crate::behaviour::behaviour;
-use crate::level::{Level, Pos};
+use crate::level::{Level, PlayerFacts, Pos};
 use crate::state::block_id;
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
@@ -29,7 +29,7 @@ pub struct TestLevel {
     ticks: Vec<Tick>,
     sub: i64,
     to_run: Vec<(Pos, u32)>,
-    events: VecDeque<(Pos, u32, u8, u8)>,
+    pub events: VecDeque<(Pos, u32, u8, u8)>,
     /// Entities spawned by blocks.
     pub spawned: Vec<(String, [f64; 3], Compound)>,
     /// Sounds played.
@@ -74,6 +74,8 @@ pub struct TestLevel {
     pub busy: bool,
     /// Statistics given to players.
     pub stats: Vec<(i32, &'static str)>,
+    /// Entities that are players.
+    pub players: Vec<i32>,
 }
 
 impl TestLevel {
@@ -288,6 +290,10 @@ impl Level for TestLevel {
 
     fn award_stat(&mut self, player: i32, stat: &'static str) {
         self.stats.push((player, stat));
+    }
+
+    fn player_facts(&self, id: i32) -> Option<PlayerFacts> {
+        self.players.contains(&id).then(PlayerFacts::default)
     }
 
     fn level_event(&mut self, event: i32, pos: Pos, data: i32) {

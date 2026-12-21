@@ -263,3 +263,41 @@ fn map_markers_keep_the_name_of_their_banner() {
     click(&mut s, pid, [x, y, z], 1);
     assert!(marks(&s).is_empty(), "a second click takes it off");
 }
+
+#[test]
+fn nobody_unseen_keeps_a_block_from_its_place() {
+    let (mut s, pid, y) = crate::mob_world::tests::world("place-unseen");
+    let p = s.game.ent(pid).expect("a player").pos;
+    let (x, z) = (p.x.floor() as i32 + 2, p.z.floor() as i32);
+    let at = format!("{x}.5 {y} {z}.5");
+    run(
+        &mut s,
+        "item replace entity @a weapon.mainhand with stone 64",
+    );
+    for (stand, fits) in [("", false), ("{Marker:1b}", true)] {
+        run(&mut s, &format!("setblock {x} {y} {z} air"));
+        run(&mut s, &format!("summon armor_stand {at} {stand}"));
+        click(&mut s, pid, [x, y - 1, z], 1);
+        assert_eq!(s.game.bs([x, y, z]) != 0, fits, "{stand}");
+        run(&mut s, "kill @e[type=armor_stand]");
+        (0..25).for_each(|_| s.tick());
+    }
+    // Another player is in the way until it only watches.
+    s.join(1, 2, false);
+    (0..3).for_each(|_| s.tick());
+    let ids: Vec<i32> = s.game.views.keys().copied().collect();
+    let other = ids
+        .into_iter()
+        .find(|i| *i != pid)
+        .expect("a second player");
+    for (mode, fits) in [("survival", false), ("spectator", true)] {
+        run(&mut s, &format!("setblock {x} {y} {z} air"));
+        run(&mut s, &format!("gamemode {mode} p1"));
+        if let Some(e) = s.game.entities.get_mut(other) {
+            crate::game::teleport(e, [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5]);
+        }
+        s.tick();
+        click(&mut s, pid, [x, y - 1, z], 1);
+        assert_eq!(s.game.bs([x, y, z]) != 0, fits, "{mode}");
+    }
+}

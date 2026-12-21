@@ -9,6 +9,8 @@ use std::cell::Cell;
 struct Biome {
     biome: u32,
     facts: Facts,
+    // A chicken close to every spot.
+    chicken: Option<i32>,
 }
 
 fn level(biome: &str) -> Biome {
@@ -24,6 +26,7 @@ fn level(biome: &str) -> Biome {
             day_time: 0,
             border: ([0.0, 0.0], 0.0),
         },
+        chicken: None,
     }
 }
 
@@ -54,6 +57,9 @@ impl SpawnLevel for Biome {
     }
     fn occupied(&self, _b: &Aabb) -> bool {
         false
+    }
+    fn free_chicken(&self, _b: &Aabb) -> Option<i32> {
+        self.chicken
     }
     fn collides(&self, _b: &Aabb) -> bool {
         false
@@ -390,4 +396,59 @@ fn tropical_schools_share_a_pattern_unless_one_swims_alone() {
 
 fn groups_lone(k: &EntityTypeInfo, g: &Group) -> bool {
     lone_fish(k, g)
+}
+
+#[test]
+fn baby_zombies_climb_on_a_chicken_that_is_there() {
+    let mut l = level("minecraft:plains");
+    l.chicken = Some(77);
+    let index = data::zombie::DATA_BABY_ID.index;
+    let (mut old, mut new) = (0, 0);
+    for seed in 0..2500 {
+        let (mobs, _, out) = group_of(&l, "minecraft:zombie", 1, seed * 7919);
+        let baby = matches!(mobs[0].meta.get(index), Some(MetaValue::Boolean(true)));
+        for f in &out {
+            match f {
+                Effect::Vehicle(VehicleOp::Jockey { passenger, chicken }) => {
+                    assert_eq!((*passenger, *chicken, baby), (mobs[0].id, 77, true));
+                    old += 1;
+                }
+                Effect::Spawn(c) if c.kind.name == "minecraft:chicken" => {
+                    let mark = c.kept("IsChickenJockey").cloned();
+                    assert_eq!(mark, Some(magnetite_nbt::Tag::Byte(1)));
+                    new += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(old > 0 && new > 0, "{old} {new}");
+}
+
+#[test]
+fn a_drowned_with_a_trident_may_ride_a_zombie_nautilus() {
+    let l = level("minecraft:ocean");
+    let mut rides = 0;
+    for seed in 0..2500 {
+        let (mobs, _, out) = group_of(&l, "minecraft:drowned", 1, seed * 7919);
+        let item = mobs[0].equipment(magnetite_entity::mob::equip::MAINHAND);
+        let trident = magnetite_entity::item_info::item_name(item.item) == "trident";
+        let mount = |f: &&Effect| matches!(f, Effect::Spawn(e) if e.kind.name == "minecraft:zombie_nautilus");
+        let mounts = out.iter().filter(mount).count();
+        assert!(mounts == 0 || trident, "seed {seed}");
+        rides += mounts;
+    }
+    assert!(rides > 0);
+}
+
+#[test]
+fn a_school_follows_the_fish_that_chose_its_look() {
+    let l = level("minecraft:warm_ocean");
+    let k = kind("minecraft:tropical_fish").unwrap();
+    let school = (0..100).find_map(|seed| {
+        let (fish, group, _) = group_of(&l, "minecraft:tropical_fish", 4, seed);
+        (!groups_lone(k, &group)).then_some((fish, group))
+    });
+    let (fish, group) = school.expect("a school");
+    assert!(matches!(group, Group::Tropical(leader, _) if leader == fish[0].id));
 }

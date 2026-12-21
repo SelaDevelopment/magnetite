@@ -1909,11 +1909,11 @@ impl Game {
             self.block_effects();
             self.dragons_tick();
             self.portal_tick();
-            self.end_tick();
-            crate::raids::tick(self);
-            self.bells_tick();
-            self.lids_tick();
             if self.world.cmd.tick.runs {
+                self.end_tick();
+                crate::raids::tick(self);
+                self.bells_tick();
+                self.lids_tick();
                 crate::traders::tick(self);
                 crate::spawners::tick(self);
                 crate::hives::tick(self);

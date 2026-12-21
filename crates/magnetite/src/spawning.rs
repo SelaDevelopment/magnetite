@@ -515,7 +515,7 @@ fn pick<'a>(list: &'a [SpawnEntry], rng: &mut Rng) -> Option<&'a SpawnEntry> {
 }
 
 // A biome in a biome tag.
-fn biome_tagged(biome: u32, tag: &str) -> bool {
+pub(crate) fn biome_tagged(biome: u32, tag: &str) -> bool {
     let biome = i32::try_from(biome).unwrap_or(-1);
     magnetite_data::network::tags()
         .get("minecraft:worldgen/biome")

@@ -970,11 +970,16 @@ impl Game {
         c.lap(Part::Survival);
         crate::maps::tick(self);
         c.lap(Part::Maps);
-        crate::raids::tick(self);
-        self.bells_tick();
-        self.lids_tick();
+        let runs = self.world.cmd.tick.runs;
+        if runs {
+            crate::raids::tick(self);
+            self.bells_tick();
+            self.lids_tick();
+        }
         c.lap(Part::Raids);
-        crate::traders::tick(self);
+        if runs {
+            crate::traders::tick(self);
+        }
         c.lap(Part::Traders);
         self.compass_tick();
         c.lap(Part::Compass);
@@ -984,9 +989,13 @@ impl Game {
         c.lap(Part::VehicleStats);
         crate::bosses::tick(self);
         c.lap(Part::Bosses);
-        crate::spawners::tick(self);
+        if runs {
+            crate::spawners::tick(self);
+        }
         c.lap(Part::Spawners);
-        crate::hives::tick(self);
+        if runs {
+            crate::hives::tick(self);
+        }
         c.lap(Part::Hives);
         self.sync_plugins(true);
         c.lap(Part::Plugins);

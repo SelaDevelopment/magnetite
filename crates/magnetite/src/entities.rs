@@ -511,6 +511,10 @@ impl Level for LeaseView<'_, '_> {
         }
     }
 
+    fn trader_stay(&self, id: i32) -> Option<i32> {
+        self.covered_entity(id)?.trader_stay()
+    }
+
     fn spectator(&self, id: i32) -> bool {
         self.covered_entity(id)
             .and_then(|e| e.player())

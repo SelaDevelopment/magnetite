@@ -233,7 +233,7 @@ pub struct TrackedEntity {
 }
 
 /// What trial spawners need to know about a player.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct PlayerFacts {
     /// Player uuid.
     pub uuid: u128,

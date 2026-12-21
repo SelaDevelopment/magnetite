@@ -71,6 +71,10 @@ pub trait Level: BlockView {
     fn swimming(&self, _id: i32) -> bool {
         false
     }
+    /// Ticks a wandering trader still stays. None for others.
+    fn trader_stay(&self, _id: i32) -> Option<i32> {
+        None
+    }
     /// The player that steers a vehicle.
     fn driver(&self, _vehicle: i32) -> Option<i32> {
         None

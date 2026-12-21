@@ -719,3 +719,22 @@ fn clients_hear_of_the_spawner_only_when_vanilla_tells_them() {
     assert_eq!(w.state(), "active");
     assert_eq!(w.told, 2);
 }
+
+#[test]
+fn spawners_see_players_through_glass_and_bars() {
+    let mut w = World::new("waiting_for_players", false);
+    let eye = [0.5, 5.5, 6.5];
+    let between = [0, 5, 3];
+    assert!(in_sight(&w, AT, eye));
+    let hides = |w: &mut World, name: &str| {
+        w.blocks
+            .insert(between, default_of(&format!("minecraft:{name}")));
+        !in_sight(w, AT, eye)
+    };
+    for clear in ["glass", "red_stained_glass", "iron_bars", "powder_snow"] {
+        assert!(!hides(&mut w, clear), "{clear}");
+    }
+    for solid in ["stone", "mud", "oak_leaves"] {
+        assert!(hides(&mut w, solid), "{solid}");
+    }
+}

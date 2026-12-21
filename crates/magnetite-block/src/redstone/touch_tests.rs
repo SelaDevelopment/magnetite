@@ -250,6 +250,7 @@ fn a_shot_at_a_bell_counts_for_its_player() {
     let mut l = TestLevel::default();
     let bell = crate::state::default_of("minecraft:bell");
     l.write(at, bell);
+    l.players.push(7);
     let shot = crate::behaviour::Shot {
         owner: Some((7, 70)),
         ..crate::behaviour::Shot::of("minecraft:arrow")
@@ -264,4 +265,14 @@ fn a_shot_at_a_bell_counts_for_its_player() {
         assert_eq!(!l.stats.is_empty(), rung, "{face:?}");
     }
     assert_eq!(l.stats, [(7, "minecraft:bell_ring")]);
+
+    // A mob rings it as well and counts nothing.
+    let shot = crate::behaviour::Shot {
+        owner: Some((8, 80)),
+        ..shot
+    };
+    l.sounds.clear();
+    b.projectile_hit(&mut l, bell, at, side, Dir::North, &shot);
+    assert!(l.sounds.iter().any(|s| s == "minecraft:block.bell.use"));
+    assert_eq!(l.stats.len(), 1);
 }
