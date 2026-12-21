@@ -587,6 +587,10 @@ const PLAYER_TRACKING_RANGE: i32 = 32;
 pub(crate) struct Candidates {
     chunks: HashMap<ChunkPos, Group, IdBuild>,
     list: Vec<Cand>,
+    // The entities that came into their chunk or have more to send than movement.
+    busy: Vec<Cand>,
+    // The entities that went out of their chunk since last tick.
+    left: Vec<i32>,
     // Packed packets of the entities in list order. Movement comes before the other updates.
     bytes: Vec<u8>,
     // Packed whole positions in list order.
@@ -597,11 +601,11 @@ pub(crate) struct Candidates {
 #[derive(Clone)]
 struct Group {
     range: std::ops::Range<u32>,
+    // Its part of the busy list.
+    busy: std::ops::Range<u32>,
     // Smallest scaled type range of the entities that are not players.
     min_range: i32,
     players: bool,
-    // Nothing but movement happened here this tick.
-    quiet: bool,
     // The box the entity positions span.
     span: [f64; 4],
 }
@@ -694,16 +698,25 @@ impl Candidates {
         let mut out = Self {
             chunks: HashMap::default(),
             list: Vec::with_capacity(order.len()),
+            busy: Vec::new(),
+            left: Vec::new(),
             bytes: Vec::new(),
             wholes: Vec::new(),
         };
         let mut now = HashMap::with_capacity_and_hasher(order.len(), IdBuild::default());
+        // Entities that were here last tick.
+        let mut old = 0;
         for (c, i) in order {
             let s = &snapshot[i as usize];
             let at = out.list.len() as u32;
             let moves = Packed::copy(&s.moves, &mut out.bytes).unwrap_or_default();
             let updates = Packed::copy(&s.updates, &mut out.bytes);
             let whole = Packed::copy(&s.whole, &mut out.wholes).unwrap_or_default();
+            let last = members.chunks.get(&s.id);
+            old += usize::from(last.is_some());
+            if last.is_some_and(|&l| l != c) {
+                out.left.push(s.id);
+            }
             out.list.push(Cand {
                 x: s.state.x,
                 z: s.state.z,
@@ -719,12 +732,16 @@ impl Candidates {
                 updates,
                 whole,
                 moved_at: s.moved_at,
-                entered: members.chunks.get(&s.id) != Some(&c),
+                entered: last != Some(&c),
             });
             now.insert(s.id, c);
             let cand = out.list[at as usize];
             let range = if cand.range < 0 { i32::MAX } else { cand.range };
-            let quiet = !cand.entered && cand.updates.is_some_and(|u| u.count == 0);
+            let first = out.busy.len() as u32;
+            if cand.entered || cand.updates.is_none_or(|u| u.count > 0) {
+                out.busy.push(cand);
+            }
+            let end = out.busy.len() as u32;
             // The list is sorted by chunk.
             out.chunks
                 .entry(c)
@@ -732,7 +749,7 @@ impl Candidates {
                     g.range.end = at + 1;
                     g.min_range = g.min_range.min(range);
                     g.players |= cand.range < 0;
-                    g.quiet &= quiet;
+                    g.busy.end = end;
                     g.span = [
                         g.span[0].min(cand.x),
                         g.span[1].max(cand.x),
@@ -744,9 +761,14 @@ impl Candidates {
                     range: at..at + 1,
                     min_range: range,
                     players: cand.range < 0,
-                    quiet,
+                    busy: first..end,
                     span: [cand.x, cand.x, cand.z, cand.z],
                 });
+        }
+        // Some are gone from this world.
+        if old < members.chunks.len() {
+            let gone = |id: &&i32| !now.contains_key(*id);
+            out.left.extend(members.chunks.keys().filter(gone));
         }
         members.chunks = now;
         out
@@ -1410,13 +1432,15 @@ impl View {
         let mut whole: Vec<std::ops::Range<u32>> = Vec::new();
         // Entities that wait for the answer of plugins.
         let mut asked: Vec<i32> = Vec::new();
+        // Entities that are out of range now.
+        let mut gone: Vec<i32> = Vec::new();
         for (chunk, g) in lists {
             // Entities in chunks the client does not have are not tracked.
             if !self.sent.contains(&chunk) {
                 continue;
             }
             let players_here = self.center.is_some_and(|c| c.distance(chunk) <= vd);
-            let list = &cands.list[g.range.start as usize..g.range.end as usize];
+            let mut list = &cands.list[g.range.start as usize..g.range.end as usize];
             let covered = players_here && g.covered(me.x, me.z, view_blocks, player_limit);
             // Every entity of a chunk taken whole last tick that is still in it stays tracked.
             let kept = covered
@@ -1427,12 +1451,11 @@ impl View {
             } else {
                 far
             };
-            // Nothing goes out for a quiet chunk without movement.
-            if kept && g.quiet && pace == Pace::Skip && lens.is_none() && chunk != center {
+            // Without movement only the busy entities have something to send.
+            if kept && pace == Pace::Skip && lens.is_none() && chunk != center {
                 confirmed += list.len();
-                whole.push(g.range.clone());
-                self.kept.insert(chunk, tick);
-                continue;
+                list = &cands.busy[g.busy.start as usize..g.busy.end as usize];
+                confirmed -= list.len();
             }
             // An entity here waits for the answer of plugins.
             let mut waiting = false;
@@ -1455,6 +1478,9 @@ impl View {
                         }
                     };
                     if !in_range {
+                        if self.tracked.remove(&c.id).is_some() {
+                            gone.push(c.id);
+                        }
                         continue;
                     }
                     if let Some(at) = self.refused.get_mut(&c.id) {
@@ -1519,7 +1545,14 @@ impl View {
         }
         run.flush(&cands.bytes, out);
         wholes.flush(&cands.wholes, out);
-        // Only when something may have left.
+        // An entity in range of its new chunk was marked above.
+        for id in &cands.left {
+            if self.tracked.get(id).is_some_and(|&at| at != tick) {
+                self.tracked.remove(id);
+                gone.push(*id);
+            }
+        }
+        // More left when chunks went away or plugins hid something.
         let left = confirmed + added != self.tracked.len();
         let taken: u64 = whole.iter().map(|r| r.len() as u64).sum();
         crate::tick_detail::count(Part::TrackWhole, taken);
@@ -1528,7 +1561,7 @@ impl View {
             ((confirmed + added) as u64).saturating_sub(taken),
         );
         crate::tick_detail::count(Part::TrackLeft, u64::from(left));
-        if left || !fresh.is_empty() {
+        if left {
             for r in &whole {
                 for c in &cands.list[r.start as usize..r.end as usize] {
                     if !hidden(c.id) && !asked.contains(&c.id) {
@@ -1536,6 +1569,8 @@ impl View {
                     }
                 }
             }
+            let stale = self.tracked.extract_if(|_, seen| *seen != tick);
+            gone.extend(stale.map(|(id, _)| id));
         }
         // Riders and their vehicles are linked once both are known to the client.
         for i in fresh {
@@ -1550,30 +1585,19 @@ impl View {
                 send(s.id, &s.passengers);
             }
             if let Some(v) = s.vehicle
-                && self.tracked.get(&v) == Some(&tick)
+                && self.tracked.contains_key(&v)
                 && let Some(vs) = snapshot.iter().find(|x| x.id == v)
             {
                 send(v, &vs.passengers);
             }
         }
-        if left {
-            let gone: Vec<i32> = self
-                .tracked
-                .iter()
-                .filter(|&(_, &seen)| seen != tick)
-                .map(|(&id, _)| id)
-                .collect();
-            if !gone.is_empty() {
-                for id in &gone {
-                    self.tracked.remove(id);
-                }
-                if self.watch.untrack {
-                    self.seen.extend(gone.iter().map(|&id| Seen::Lost(id)));
-                }
-                out.push(&RemoveEntities {
-                    ids: gone.into_iter().map(VarInt).collect(),
-                });
+        if !gone.is_empty() {
+            if self.watch.untrack {
+                self.seen.extend(gone.iter().map(|&id| Seen::Lost(id)));
             }
+            out.push(&RemoveEntities {
+                ids: gone.into_iter().map(VarInt).collect(),
+            });
         }
         self.refused.retain(|_, at| *at == tick);
         if !self.watch.track {

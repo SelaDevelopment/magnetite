@@ -214,6 +214,15 @@ fn far_movement_comes_later_and_at_once_when_the_player_comes_near() {
         c.done();
     }
     assert_eq!(turns, 2);
+    // Other changes do not wait for a turn.
+    let mut told = 0;
+    for i in 0..6 {
+        let e = c.s.game.entities.get_mut(cow).unwrap();
+        e.meta.set(3, MetaValue::Boolean(i % 2 == 0));
+        told += of::<SetEntityData>(&c.step(0.05), cow).len();
+        c.done();
+    }
+    assert_eq!(told, 6);
     // The cow stops right after a turn of the far chunks and one more step.
     while moves(&c.step(0.05), cow) == 0 {
         c.done();
