@@ -55,14 +55,28 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Plays the hiss of a fire that water or rain put out. It rests for a second.
+    pub fn hiss_out(&mut self, fx: &mut Vec<Effect>) {
+        if self.age < self.hiss_from {
+            return;
+        }
+        self.hiss_from = self.age.saturating_add(20);
+        let pitch = 1.6 + (self.rng.next_float() - self.rng.next_float()) * 0.4;
+        self.play_sound("minecraft:entity.generic.extinguish_fire", 0.7, pitch, fx);
+    }
+
     /// Burns one tick down and hurts once every second.
     pub(crate) fn tick_burn(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.shield(self.shield_left() - 1);
         if self.burn <= 0 {
             return;
         }
-        if self.fireproof() || self.wet(level) {
+        let fireproof = self.fireproof();
+        if fireproof || self.wet(level) {
             self.set_burn(0);
+            if !fireproof {
+                self.hiss_out(fx);
+            }
             return;
         }
         if self.burn % 20 == 0 && !self.in_lava {

@@ -2,7 +2,9 @@
 
 use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level};
-use crate::math::{Rng, Vec3, mth};
+use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::physics::{BlockView, cell_boxes};
+use crate::ray::{clip_shape, walk_cells};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities;
 use magnetite_data::entity_data::falling_block_entity::DATA_START_POS;
@@ -223,6 +225,31 @@ impl<P> Entity<P> {
         }
     }
 
+    // The first block or still water on the way of this tick when it holds water.
+    fn met_water(&self, view: &impl BlockView) -> Option<[i32; 3]> {
+        let (from, to) = (self.old_pos, self.pos);
+        let shaper = self.shaper();
+        let met = walk_cells(from, to, |cell| {
+            let [x, y, z] = cell;
+            let state = view.block(x, y, z);
+            let still = blocks::fluid_property(state, "source") == Some(1);
+            let surface = still.then(|| {
+                let same = blocks::fluid(view.block(x, y + 1, z)) == blocks::fluid(state);
+                let top = if same {
+                    1.0
+                } else {
+                    f64::from(blocks::fluid_own_height(state))
+                };
+                let base = Vec3::from_array(cell.map(f64::from));
+                Aabb::new(base, base + Vec3::new(1.0, top, 1.0))
+            });
+            let shape = cell_boxes(view, cell, &shaper).chain(surface);
+            clip_shape(from, to, shape).map(|_| cell)
+        })?;
+        let water = blocks::fluid(view.block(met[0], met[1], met[2])) == Fluid::Water;
+        water.then_some(met)
+    }
+
     /// One tick of a falling block.
     pub fn tick_falling(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> FallStep {
         self.age += 1;
@@ -247,18 +274,12 @@ impl<P> Entity<P> {
         let mut pos = pos;
         let mut stuck =
             concrete && blocks::fluid(level.block(pos[0], pos[1], pos[2])) == Fluid::Water;
-        if concrete && !stuck && self.vel.length_sqr() > 1.0 {
-            // A fast fall can skip over water.
-            for i in 1..=16 {
-                let t = i as f64 / 16.0;
-                let p = self.old_pos + (self.pos - self.old_pos) * t;
-                let c = [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)];
-                if blocks::fluid(level.block(c[0], c[1], c[2])) == Fluid::Water {
-                    pos = c;
-                    stuck = true;
-                    break;
-                }
-            }
+        if concrete
+            && self.vel.length_sqr() > 1.0
+            && let Some(cell) = self.met_water(level)
+        {
+            pos = cell;
+            stuck = true;
         }
         let step = if !self.on_ground && !stuck {
             let (min_y, max_y) = magnetite_data::dims::y_range(self.dim);

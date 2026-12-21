@@ -88,8 +88,8 @@ fn lava_hurts_a_dropped_item_where_plugins_hear_it() {
         log.borrow_mut().push(WireReader::new(p).int());
         Vec::new()
     });
-    s.game.block_effects();
-    s.game.block_effects();
+    s.feel();
+    s.feel();
     fake::forget();
     assert_eq!(heard.borrow().as_slice(), [Some(id), Some(id)]);
     s.tick();

@@ -10,7 +10,8 @@ use magnetite_command::GameMode;
 use magnetite_data::entity_data::{entity, living_entity};
 use magnetite_entity::enchant_fx::has_component;
 use magnetite_entity::{
-    Attributes, DeathCry, Effect, GameOp, Kill, PLAYERS, Passing, Vec3, new_item,
+    Attributes, BLOCKS, DeathCry, Effect, GameOp, Kill, PLAYERS, Passing, Vec3, entity_rng,
+    new_item, sound_packet,
 };
 use magnetite_protocol::packets::play::{
     EntityEvent, GameEvent, PlayerCombatKill, PlayerPosition, Respawn, SetChunkCacheRadius,
@@ -18,6 +19,8 @@ use magnetite_protocol::packets::play::{
 };
 use magnetite_protocol::types::{ItemStack, MetaValue, PosMoveRot};
 use magnetite_text::{ClickEvent, Component, HoverEvent};
+
+const ANCHOR: &str = "minecraft:respawn_anchor";
 
 /// Loot table of players.
 pub(super) const PLAYER_TABLE: &str = "entities/player";
@@ -489,7 +492,7 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
         .as_ref()
         .filter(|sp| !invalid && !sp.forced)
         .and_then(|sp| block_name(game, sp.pos));
-    let anchor = block.is_some_and(|(n, _)| n == "minecraft:respawn_anchor");
+    let anchor = block.is_some_and(|(n, _)| n == ANCHOR);
     let mut at = Respawning {
         dim: home,
         pos: spot.pos,
@@ -499,6 +502,10 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
         anchor,
         reason,
     };
+    let depleted = spawn
+        .as_ref()
+        .filter(|sp| !invalid && block_name(game, sp.pos).is_some_and(|b| b.0 == ANCHOR))
+        .map(|sp| sp.pos);
     if let Some(moved) = crate::plugin_events::respawn(id, &at) {
         at = moved;
     }
@@ -506,7 +513,7 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
     if let Some(sp) = &spawn
         && !sp.forced
         && !invalid
-        && let Some(("minecraft:respawn_anchor", st)) = block_name(game, sp.pos)
+        && let Some((ANCHOR, st)) = block_name(game, sp.pos)
     {
         let charges = magnetite_block::state::int(st, "charges");
         let next = magnetite_block::state::with_int(st, "charges", charges - 1);
@@ -518,6 +525,16 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
         at.dim = home;
     }
     place(game, id, &at, invalid);
+    if let Some(from) = depleted {
+        let name = "minecraft:block.respawn_anchor.deplete";
+        let from = Vec3::from_array(from.map(f64::from));
+        let seed = entity_rng().next_long();
+        if let Some(p) = sound_packet(name, BLOCKS, from, 1.0, 1.0, seed)
+            && let Some(v) = game.views.get(&id)
+        {
+            v.link.send_raw(p);
+        }
+    }
     crate::life_events::respawned(id, &at);
     game.enter(home);
 }

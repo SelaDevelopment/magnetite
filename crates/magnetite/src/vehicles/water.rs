@@ -7,7 +7,7 @@ use magnetite_block::items::stack;
 use magnetite_entity::entity_events::{Who, change_block, listening_change_block};
 use magnetite_entity::mob::kinds::sensitive_to_water;
 use magnetite_entity::projectile_hooks::{self as hooks, WaterSplash};
-use magnetite_entity::{Aabb, DamageSource, SplashHit, item_info};
+use magnetite_entity::{Aabb, DamageSource, Effect, SplashHit, item_info};
 
 /// How far a water bottle reaches.
 const RANGE: f64 = 4.0;
@@ -17,15 +17,19 @@ fn burns(e: &mut GameEntity) -> bool {
     if e.is_player() {
         return state(e).is_some_and(|s| s.fire_ticks > 0);
     }
-    let left = e.mob().map(|m| m.x.fire_ticks).or_else(|| e.stand_fire());
+    let left = e.mob().map(|m| m.x.fire_ticks);
+    let left = left.or_else(|| e.stand_fire()).or_else(|| e.burn_ticks());
     left.is_some_and(|t| t > 0)
 }
 
-/// Puts out the fire on an entity.
-pub(crate) fn put_out(e: &mut GameEntity) {
+/// Puts out the fire on an entity with a hiss.
+pub(crate) fn put_out(e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    if burns(e) {
+        e.hiss_out(fx);
+    }
     if e.is_player() {
         if let Some(s) = state(e) {
-            s.fire_ticks = 0;
+            s.fire_ticks = s.fire_ticks.min(0);
         }
     } else if e.mob().is_some() {
         e.extinguish();
@@ -131,9 +135,11 @@ pub(crate) fn splash(game: &mut Game, hit: &SplashHit) -> bool {
         game.hurt_entity_hit(id, magic, 1.0);
     }
     for id in reached.put_out {
+        let mut fx = Vec::new();
         if let Some(e) = game.entities.get_mut(id) {
-            put_out(e);
+            put_out(e, &mut fx);
         }
+        game.apply_effects(fx);
     }
     for id in reached.wet {
         if let Some(e) = game.entities.get_mut(id) {

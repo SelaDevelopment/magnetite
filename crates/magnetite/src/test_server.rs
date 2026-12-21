@@ -191,6 +191,17 @@ impl TestServer {
         self.game.tick_once();
     }
 
+    /// Lets blocks act on every entity as if each had just ticked.
+    pub fn feel(&mut self) {
+        let now = self.game.tick;
+        for id in self.game.entities.ids() {
+            if let Some(e) = self.game.entities.get_mut(id) {
+                e.last_tick = now;
+            }
+        }
+        self.game.block_effects();
+    }
+
     /// Drops what the players were sent.
     pub fn drain(&mut self) {
         for rx in &mut self.rx {

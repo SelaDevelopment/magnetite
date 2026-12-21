@@ -670,17 +670,23 @@ impl<P> Entity<P> {
     }
 
     /// Ticks the fire a mob caught before.
-    pub(crate) fn tick_burning(&mut self, tick: u64, fx: &mut Vec<Effect>) {
+    pub(crate) fn tick_burning(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let fire = self.m().x.fire_ticks;
         if fire <= 0 || !self.is_alive() {
             return;
         }
-        if self.in_water || self.fireproof() {
+        if self.fireproof() {
             self.extinguish();
             return;
         }
+        if self.in_water_or_rain(level) {
+            self.extinguish();
+            self.hiss_out(fx);
+            return;
+        }
         if fire % 20 == 0 && !self.in_lava {
-            self.hurt(&DamageSource::plain("minecraft:on_fire"), 1.0, tick, fx);
+            let src = DamageSource::plain("minecraft:on_fire");
+            self.hurt(&src, 1.0, level.tick(), fx);
         }
         self.m().x.fire_ticks = fire - 1;
         if fire == 1 {

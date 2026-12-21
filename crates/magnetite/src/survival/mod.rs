@@ -122,7 +122,10 @@ pub(crate) struct PlayerState {
     pub effects: Vec<ActiveEffect>,
     pub attrs: Attributes,
     pub air: i32,
+    /// Ticks of fire left. Below zero while fire has yet to catch on.
     pub fire_ticks: i32,
+    /// Tick the player last stood in fire.
+    pub fire_touched: Option<u64>,
     pub frozen_ticks: i32,
     pub invul: i32,
     pub last_hurt: f32,
@@ -191,6 +194,7 @@ impl Default for PlayerState {
             attrs: Attributes::player(),
             air: 300,
             fire_ticks: 0,
+            fire_touched: None,
             frozen_ticks: 0,
             invul: 0,
             last_hurt: 0.0,
@@ -405,13 +409,8 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
             crate::move_check::show_ground(&view, ctx.lease, tick, ctx.player);
         }
         effects::tick(ctx.player, tick, &mut ctx.out.effects);
-        hazards::environment(
-            ctx.player,
-            &view,
-            tick,
-            ctx.shared.world.raining,
-            &mut ctx.out.effects,
-        );
+        let rain = ctx.shared.world.raining && ctx.player.in_rain(&view);
+        hazards::environment(ctx.player, &view, tick, rain, &mut ctx.out.effects);
         if !is_dead(ctx.player) {
             crate::player_pose::tick(ctx.player, &view);
         }

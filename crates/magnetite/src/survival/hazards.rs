@@ -11,7 +11,7 @@ use magnetite_block::ticking::in_tag;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Fall, Vec3, hangs_at, mth};
+use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Fall, Vec3, hangs_at};
 
 // What a fall of a player does where it ends.
 fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
@@ -233,8 +233,11 @@ pub(crate) fn movement(
     crate::advancements::track_fall(e);
 }
 
+// Ticks a player stands in fire before it catches on.
+const CATCHES_AFTER: i32 = 20;
+
 fn ignite(e: &mut GameEntity, seconds: f32) {
-    if effects::has_effect(e, "fire_resistance") || mode_of(e) == GameMode::Spectator {
+    if mode_of(e) == GameMode::Spectator {
         return;
     }
     if let Some(st) = state(e) {
@@ -246,12 +249,25 @@ fn ignite(e: &mut GameEntity, seconds: f32) {
     thaw(e);
 }
 
-/// Fire and lava warm everyone who touches them.
-pub(crate) fn warm(e: &mut GameEntity) {
+/// Fire and lava warm everyone who touches them. The last cold leaves with a hiss.
+pub(crate) fn warm(e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    let before = frozen(e);
     if e.is_player() {
         thaw(e);
     } else if e.mob().is_some() {
         e.thaw();
+    }
+    if before > 0 && frozen(e) <= 0 {
+        e.hiss_out(fx);
+    }
+}
+
+// Ticks of cold on a player or mob.
+fn frozen(e: &GameEntity) -> i32 {
+    match (e.player(), e.mob()) {
+        (Some(p), _) => p.survival.frozen_ticks,
+        (_, Some(_)) => e.ticks_frozen(),
+        _ => 0,
     }
 }
 
@@ -269,26 +285,50 @@ pub(crate) fn ignite_for_seconds(e: &mut GameEntity, seconds: f32) {
     ignite(e, seconds);
 }
 
-// Sets the player on fire from a block through the combust event.
-fn ignite_from(e: &mut GameEntity, seconds: f32, block: [i32; 3], ask: bool) {
-    if effects::has_effect(e, "fire_resistance") || mode_of(e) == GameMode::Spectator {
-        return;
-    }
+// Sets the player on fire from a block through the combust event. False when a plugin stops it.
+fn ignite_from(e: &mut GameEntity, seconds: f32, block: [i32; 3], ask: bool) -> bool {
     let seconds = if ask {
         use magnetite_entity::entity_events::{Burner, Who, combust};
         match combust(Who::of(e), seconds, Burner::Block(block)) {
             Some(s) => s,
-            None => return,
+            None => return false,
         }
     } else {
         seconds
     };
     ignite(e, seconds);
+    true
 }
 
-/// Sets a player that stands in fire on fire.
-pub(crate) fn touch_fire(e: &mut GameEntity, at: [i32; 3]) {
-    ignite_from(e, 8.0, at, true);
+/// Lets fire work on a player that stands in it. It catches on after a second.
+pub(crate) fn touch_fire(e: &mut GameEntity, at: [i32; 3], tick: u64) {
+    if mode_of(e) == GameMode::Spectator {
+        return;
+    }
+    let longer = 1 + e.rng.next_int(2);
+    let Some(st) = state(e) else {
+        return;
+    };
+    // Several burning blocks count once.
+    if st.fire_touched == Some(tick) {
+        return;
+    }
+    if !recent(st.fire_touched, tick) && st.fire_ticks <= 0 {
+        st.fire_ticks = -CATCHES_AFTER;
+    }
+    st.fire_touched = Some(tick);
+    st.fire_ticks += if st.fire_ticks < 0 { 1 } else { longer };
+    if st.fire_ticks >= 0
+        && !ignite_from(e, 8.0, at, true)
+        && let Some(st) = state(e)
+    {
+        st.fire_ticks -= 1;
+    }
+}
+
+// True when the player stood in fire in this tick or the one before.
+fn recent(touched: Option<u64>, tick: u64) -> bool {
+    touched.is_some_and(|t| t + 1 >= tick)
 }
 
 /// Sets a player in lava on fire. Only one that does not burn yet asks plugins.
@@ -368,12 +408,33 @@ fn frost_speed_penalty(e: &mut GameEntity) {
     }
 }
 
+// Burns a player down by one tick and hurts once every second.
+fn burn_down(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
+    let Some(st) = state(e) else {
+        return;
+    };
+    let left = st.fire_ticks;
+    if left <= 0 {
+        // A player away from fire has a second again.
+        if !recent(st.fire_touched, tick) {
+            st.fire_ticks = -CATCHES_AFTER;
+        }
+        return;
+    }
+    if left % 20 == 0 && !e.in_lava {
+        hurt_simple(e, &DamageSource::named("on_fire"), 1.0, tick, fx);
+    }
+    if let Some(st) = state(e).filter(|st| st.fire_ticks > 0) {
+        st.fire_ticks -= 1;
+    }
+}
+
 /// Environment work, void, lava, fire, drowning, suffocation and harmful blocks.
 pub(crate) fn environment(
     e: &mut GameEntity,
     view: &impl BlockView,
     tick: u64,
-    raining: bool,
+    rained_on: bool,
     fx: &mut Vec<Effect>,
 ) {
     // Blocks say each tick whether the player stands in powder snow.
@@ -397,25 +458,15 @@ pub(crate) fn environment(
     }
     // Fire and lava.
     e.update_fluids(view);
+    burn_down(e, tick, fx);
     if e.in_lava {
         let at = e.lava_contact(view);
+        warm(e, fx);
         touch_lava(e, at);
         let lava = DamageSource::named("lava").by_block(at);
         hurt_simple(e, &lava, 4.0, tick, fx);
-    } else if (e.in_water || (raining && open_sky(e, view)))
-        && let Some(st) = state(e)
-    {
-        st.fire_ticks = 0;
-    }
-    let mut burn = false;
-    if let Some(st) = state(e)
-        && st.fire_ticks > 0
-    {
-        st.fire_ticks -= 1;
-        burn = st.fire_ticks % 20 == 0 && !e.in_lava;
-    }
-    if burn {
-        hurt_simple(e, &DamageSource::named("on_fire"), 1.0, tick, fx);
+    } else if e.in_water || rained_on {
+        crate::vehicles::put_out(e, fx);
     }
     let burning = state(e).is_some_and(|s| s.fire_ticks > 0);
     let shown = crate::plugin_player::shows_fire(e, burning);
@@ -503,16 +554,6 @@ fn turtle_breath(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
         let why = EffectCause::of(cause::TURTLE_HELMET);
         effects::add_effect(e, breath, why, tick, fx);
     }
-}
-
-// True when nothing solid or liquid stands above the head.
-fn open_sky(e: &GameEntity, view: &impl BlockView) -> bool {
-    let (x, z) = (mth::floor(e.pos.x), mth::floor(e.pos.z));
-    let top = mth::floor(e.pos.y + e.eye_height()) + 1;
-    (top..top + 64).all(|y| {
-        let s = view.block(x, y, z);
-        !blocks::is_solid(s) && blocks::fluid(s) == Fluid::None
-    })
 }
 
 #[cfg(test)]

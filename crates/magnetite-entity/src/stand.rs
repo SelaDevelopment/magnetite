@@ -596,8 +596,7 @@ impl<P> Entity<P> {
             || level.rain_at(x, crate::math::mth::floor(top), z);
         if (self.in_water || rain) && burning {
             self.set_stand_fire(0);
-            let pitch = 1.6 + (self.rng.next_float() - self.rng.next_float()) * 0.4;
-            self.play_sound("minecraft:entity.generic.extinguish_fire", 0.7, pitch, fx);
+            self.hiss_out(fx);
         }
     }
 

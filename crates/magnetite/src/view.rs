@@ -129,6 +129,9 @@ pub(crate) struct Snapshot {
 // Outboxes up to this length are walked whole by every view.
 const SMALL_OUTBOX: usize = 32;
 
+// How long a client may take to answer a keep alive. Test clients never answer.
+const ANSWER_TIME: Duration = Duration::from_secs(if cfg!(test) { 3600 } else { 30 });
+
 /// Outbox entries by tracked entity and by chunk.
 #[derive(Default)]
 pub(crate) struct OutIndex {
@@ -1374,7 +1377,7 @@ impl View {
         if let Some((id, at)) = self.keepalive_pending {
             if self.link.keepalive_ack.load(Ordering::Relaxed) == id {
                 self.keepalive_pending = None;
-            } else if at.elapsed() > Duration::from_secs(30) {
+            } else if at.elapsed() > ANSWER_TIME {
                 let reason = Component::translate("disconnect.timeout", vec![]);
                 self.link.expel(reason, "TIMEOUT");
                 return;
