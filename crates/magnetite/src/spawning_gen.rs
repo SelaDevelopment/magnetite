@@ -3,11 +3,12 @@
 use super::groups::{self, Ctx, Group, NewMob};
 use super::rules::{self, Facts, Placement, Reason, SpawnLevel};
 use super::{CREATURE, SpawnEntry, biome_spawns};
-use crate::game::Game;
+use crate::game::{Game, GameEntity};
 use crate::worlds::Gen;
 use magnetite_data::blocks;
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{Aabb, Effect, Rng, Vec3};
 use magnetite_world::{Chunk, ChunkPos};
 use std::collections::HashMap;
@@ -53,6 +54,15 @@ fn blocks_motion(state: u32, leaves: bool) -> bool {
     let solid =
         blocks::is_solid(state) && !matches!(name, "minecraft:cobweb" | "minecraft:bamboo_sapling");
     (solid || blocks::fluid(state) != blocks::Fluid::None) && (leaves || !is_leaves(state))
+}
+
+// Mobs that come with a new chunk join without a spawn event.
+fn silent(mut e: Fresh) -> GameEntity {
+    if e.birth.told.is_none() {
+        e.birth.reason = SpawnReason::ChunkGen;
+    }
+    e.birth.asked = true;
+    magnetite_entity::spawned(e)
 }
 
 /// Tells whether a piece of an accepted structure holds a block.
@@ -431,12 +441,15 @@ impl Game {
             )
         };
         for p in placed {
-            let reason = SpawnReason::ChunkGen;
-            let Some(mob) = crate::plugin_events::spawn(p.mob, reason, Some(dim)) else {
-                continue;
-            };
-            self.add_entity(magnetite_entity::spawned(mob));
-            self.apply_effects(p.extra);
+            self.add_entity(silent(p.mob));
+            for fx in p.extra {
+                match fx {
+                    Effect::Spawn(e) => {
+                        self.add_entity(silent(*e));
+                    }
+                    fx => self.apply_effects(vec![fx]),
+                }
+            }
         }
     }
 

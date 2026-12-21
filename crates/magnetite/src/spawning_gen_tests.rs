@@ -223,6 +223,7 @@ fn biomes_set_how_often_groups_come() {
 #[test]
 fn a_new_chunk_of_a_noise_world_gets_its_animals_by_the_rules() {
     use crate::game::test_server::TestServer;
+    use crate::plugin_events::fake;
     let mut s = TestServer::new("original-mobs");
     let pos = ChunkPos::new(40, 40);
     let dim = s.game.dims.active;
@@ -244,6 +245,12 @@ fn a_new_chunk_of_a_noise_world_gets_its_animals_by_the_rules() {
     assert_eq!(mobs(&mut s), start);
     let def = s.game.worlds.get_mut(dim).expect("world");
     def.generator = noise(json!("minecraft:overworld"));
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = std::rc::Rc::clone(&heard);
+    fake::answer(magnetite_jvm::events::ENTITY_SPAWN, move |_| {
+        count.set(count.get() + 1);
+        vec![0]
+    });
     let mut spawned = 0;
     for seed in 0..60 {
         let def = s.game.worlds.get_mut(dim).expect("world");
@@ -253,6 +260,15 @@ fn a_new_chunk_of_a_noise_world_gets_its_animals_by_the_rules() {
         spawned += mobs(&mut s) - before;
     }
     assert!(spawned > 0, "no animals in sixty seeds");
+    assert_eq!(heard.get(), 0);
+    fake::forget();
+    for id in s.game.entities.ids() {
+        let e = s.game.entities.get(id).expect("an entity");
+        if e.mob().is_some() {
+            assert_eq!(e.birth.reason, SpawnReason::ChunkGen);
+            assert!(e.birth.asked);
+        }
+    }
     // The end settings turn it off.
     let def = s.game.worlds.get_mut(dim).expect("world");
     def.generator = noise(json!("minecraft:end"));
