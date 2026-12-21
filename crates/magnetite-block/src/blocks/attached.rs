@@ -622,7 +622,7 @@ fn behaviour_replaceable(state: u32, ctx: &PlaceContext) -> bool {
 
 // Candles, cakes and campfires.
 
-fn extinguish(level: &mut dyn Level, state: u32, pos: Pos) {
+fn extinguish(level: &mut dyn Level, state: u32, pos: Pos, by: Option<i32>) {
     crate::update::set_block(
         level,
         pos,
@@ -630,7 +630,7 @@ fn extinguish(level: &mut dyn Level, state: u32, pos: Pos) {
         crate::level::flags::ALL | crate::level::flags::IMMEDIATE,
     );
     play(level, pos, "minecraft:block.candle.extinguish", 1.0, 1.0);
-    crate::game_event(level, crate::GameEvent::BlockChange, pos, None, None);
+    crate::game_event(level, crate::GameEvent::BlockChange, pos, by, None);
 }
 
 /// Water puts out what burns at a block. The closure sees the new state and may refuse it.
@@ -657,7 +657,7 @@ pub fn douse(
         return;
     }
     if candle {
-        extinguish(level, s, pos);
+        extinguish(level, s, pos, None);
         return;
     }
     level.level_event(1009, pos, 0);
@@ -670,7 +670,7 @@ pub fn wind_extinguish(level: &mut dyn Level, pos: Pos) -> bool {
     let s = level.block(pos);
     let candle = magnetite_data::block_data::is_a(s, "AbstractCandleBlock");
     if candle && flag(s, "lit") {
-        extinguish(level, s, pos);
+        extinguish(level, s, pos, None);
     }
     candle
 }
@@ -727,8 +727,8 @@ impl Behaviour for Candle {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        if ctx.item.count <= 0 && flag(state, "lit") {
-            extinguish(level, state, pos);
+        if ctx.item.count <= 0 && ctx.may_build && flag(state, "lit") {
+            extinguish(level, state, pos, Some(ctx.player));
             return UseResult::Success;
         }
         UseResult::TryEmptyHand
@@ -904,7 +904,7 @@ impl Behaviour for CandleCake {
             return UseResult::Pass;
         }
         if ctx.hit[1] - pos[1] as f64 > 0.5 && ctx.item.count <= 0 && flag(state, "lit") {
-            extinguish(level, state, pos);
+            extinguish(level, state, pos, Some(ctx.player));
             return UseResult::Success;
         }
         UseResult::TryEmptyHand

@@ -331,3 +331,36 @@ fn powered_shelves_swap_only_when_there_is_something() {
         [UseAction::ShelfSwap { pos: AT }]
     ));
 }
+
+#[test]
+fn adventure_players_leave_wires_and_candles_alone() {
+    for (block, props) in [
+        ("redstone_wire", &[][..]),
+        ("candle", &[("lit", "true")][..]),
+    ] {
+        let mut l = world();
+        l.put(AT, block, props);
+        let before = l.block(AT);
+        let mut ctx = using(ItemStack::empty(), Clicker::default());
+        ctx.may_build = false;
+        assert!(!click(&mut l, &mut ctx).consumes(), "{block}");
+        assert_eq!(l.block(AT), before, "{block}");
+        ctx.may_build = true;
+        assert!(click(&mut l, &mut ctx).consumes(), "{block}");
+        assert_ne!(l.block(AT), before, "{block}");
+    }
+}
+
+#[test]
+fn honey_takes_the_bottle_of_creative_players_too() {
+    for creative in [false, true] {
+        let mut l = world();
+        l.put(AT, "beehive", &[("honey_level", "5")]);
+        let bottle = stack("minecraft:glass_bottle", 1);
+        let mut ctx = using(bottle, Clicker::default());
+        ctx.creative = creative;
+        assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+        assert_eq!(ctx.item, stack("minecraft:honey_bottle", 1));
+        assert_eq!(l.int(AT, "honey_level"), 0);
+    }
+}

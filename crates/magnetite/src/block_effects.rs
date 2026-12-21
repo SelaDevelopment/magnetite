@@ -130,6 +130,7 @@ impl Game {
                 living: kind.is_living(),
                 spectator: false,
                 ignores_triggers: false,
+                on_ground: e.on_ground,
             };
             let counts = crate::advancements::listens(e, "minecraft:enter_block");
             let wanted = |s| counts || effects::is_touch_block(s);

@@ -1093,6 +1093,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
                     living: kind.is_living(),
                     spectator: e.is_some_and(crate::survival::is_spectator),
                     ignores_triggers: e.is_some_and(ignores_triggers),
+                    on_ground: e.is_some_and(|e| e.on_ground),
                 });
             }
         }
@@ -1307,6 +1308,10 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn day_time(&self) -> i64 {
         self.info.day_time
+    }
+
+    fn container_open(&self, pos: Pos) -> bool {
+        crate::containers::viewer_count(self.dimension(), pos) > 0
     }
 
     fn dimension(&self) -> &str {
@@ -1815,6 +1820,7 @@ impl Game {
                 living: kind.is_living(),
                 spectator: false,
                 ignores_triggers: ignores_triggers(e),
+                on_ground: e.on_ground,
             };
             let mut f = HookScan::default();
             let below = [
@@ -1877,26 +1883,22 @@ impl Game {
         });
     }
 
-    // Drops the gear a mob keeps on death.
-    fn drop_preserved(&mut self, id: i32) {
+    /// Drops the gear a mob never loses where it stands.
+    pub(crate) fn drop_preserved(&mut self, id: i32) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
-        let at = e.pos;
-        let mut kept = Vec::new();
-        for slot in 0..6 {
+        let mut fx = Vec::new();
+        for slot in 0..8 {
             let stack = e.equipment(slot);
             let preserved = e.mob().is_some_and(|m| m.x.equip.drop[slot] > 1.0);
             if preserved && !stack.is_empty() {
                 e.set_equipment(slot, ItemStack::empty());
-                kept.push(stack);
+                let rng = magnetite_entity::entity_rng();
+                e.drop_by(new_item(0, e.pos, stack, None, 10, rng), &mut fx);
             }
         }
-        for stack in kept {
-            let item_id = self.entities.reserve_id();
-            let item = new_item(item_id, at, stack, None, 10, magnetite_entity::entity_rng());
-            self.add_entity(magnetite_entity::spawned(item));
-        }
+        self.apply_effects(fx);
     }
 
     fn spawn_from_blocks(&mut self, kind: &str, pos: [f64; 3], data: Compound, reserved: i32) {

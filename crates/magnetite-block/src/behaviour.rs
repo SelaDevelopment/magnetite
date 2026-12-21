@@ -182,6 +182,8 @@ pub struct Clicker {
     pub respawn: Option<Pos>,
     /// One bit per hotbar slot that holds an item.
     pub hotbar: u16,
+    /// Position of the feet.
+    pub feet: [f64; 3],
 }
 
 /// A player using a hand on a block.

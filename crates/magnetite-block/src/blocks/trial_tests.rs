@@ -304,6 +304,7 @@ impl Level for World {
                 living: true,
                 spectator: false,
                 ignores_triggers: false,
+                on_ground: true,
             })
             .collect()
     }

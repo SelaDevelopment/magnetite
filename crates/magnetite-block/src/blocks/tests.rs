@@ -895,3 +895,16 @@ fn only_source_water_fills_blocks() {
         }
     }
 }
+
+#[test]
+fn a_door_takes_over_the_half_of_another_door() {
+    let (at, above) = ([0, 1, 0], [0, 2, 0]);
+    let mut l = Mem::new();
+    let lower = default_of("minecraft:oak_door");
+    let other = state::with(default_of("minecraft:spruce_door"), "half", "upper");
+    let shape = behaviour(lower).update_shape(&mut l, lower, at, Dir::Up, above, other);
+    assert_eq!(shape, state::with(other, "half", "lower"));
+    let stone = default_of("minecraft:stone");
+    let shape = behaviour(lower).update_shape(&mut l, lower, at, Dir::Up, above, stone);
+    assert_eq!(shape, 0);
+}

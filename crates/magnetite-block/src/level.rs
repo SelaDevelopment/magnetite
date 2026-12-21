@@ -213,6 +213,8 @@ pub struct EntityRef {
     pub spectator: bool,
     /// Falling, flying or otherwise ignoring block triggers.
     pub ignores_triggers: bool,
+    /// Stands on something.
+    pub on_ground: bool,
 }
 
 /// An entity a block keeps track of by uuid.
@@ -676,6 +678,10 @@ pub trait Level {
     /// Name of the biome at a position.
     fn biome(&self, _pos: Pos) -> Option<String> {
         None
+    }
+    /// True while someone has the container at a position open.
+    fn container_open(&self, _pos: Pos) -> bool {
+        false
     }
     /// Tests an environment attribute check at a point.
     fn attribute_check(&self, _check: &serde_json::Value, _at: [f64; 3]) -> Option<bool> {

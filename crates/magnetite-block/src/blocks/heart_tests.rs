@@ -111,6 +111,7 @@ impl Level for Grove {
             living: true,
             spectator: false,
             ignores_triggers: false,
+            on_ground: true,
         });
         player.into_iter().collect()
     }

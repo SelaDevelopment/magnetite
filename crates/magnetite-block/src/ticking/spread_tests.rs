@@ -647,3 +647,17 @@ fn pale_moss_carpet_needs_a_floor() {
     let c = l.block([0, 1, 0]);
     assert_eq!(bonemeal(&mut l, [0, 1, 0], c), Some(false));
 }
+
+#[test]
+fn an_open_copper_chest_keeps_its_age() {
+    let mut l = TestLevel::new();
+    let at = [0, 1, 0];
+    l.put(at, "minecraft:copper_chest");
+    let mut ticks = |opened: Vec<Pos>| {
+        l.opened = opened;
+        (0..20_000).for_each(|_| l.random_tick(at));
+        is(&l, at, "copper_chest")
+    };
+    assert!(ticks(vec![at]));
+    assert!(!ticks(Vec::new()));
+}

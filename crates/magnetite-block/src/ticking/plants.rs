@@ -388,6 +388,13 @@ struct Dbl {
     kind: D,
 }
 
+// The lower half of a tall plant drops nothing when a creative player breaks the upper one.
+fn lower_goes_quietly(level: &mut dyn Level, state: u32, pos: Pos, player: i32, creative: bool) {
+    if creative && prop(state, "half") == Some("upper") {
+        crate::blocks::prevent_bottom_drop(level, state, pos, player);
+    }
+}
+
 impl Behaviour for Dbl {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let a = up(ctx.pos);
@@ -405,6 +412,17 @@ impl Behaviour for Dbl {
         let a = up(pos);
         let hi = copy_waterlogged(level, a, with(state, "half", "upper"));
         set(level, a, hi);
+    }
+
+    fn player_will_destroy(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        player: i32,
+        creative: bool,
+    ) {
+        lower_goes_quietly(level, state, pos, player, creative);
     }
 
     fn update_shape(

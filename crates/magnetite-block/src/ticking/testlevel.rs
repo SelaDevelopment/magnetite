@@ -48,6 +48,8 @@ pub struct TestLevel {
     pub dim: Option<&'static str>,
     /// Entities loot tables find by id.
     pub party: Vec<magnetite_entity::loot::KillerGear>,
+    /// Containers someone looks into.
+    pub opened: Vec<Pos>,
     /// Names of the sounds played.
     pub sounds: Vec<String>,
     seed: u64,
@@ -75,6 +77,7 @@ impl TestLevel {
             sky: 0,
             dim: None,
             party: Vec::new(),
+            opened: Vec::new(),
             sounds: Vec::new(),
             seed: 0x1234_5678_9abc_def1,
             order: 0,
@@ -156,6 +159,9 @@ impl Default for TestLevel {
 }
 
 impl Level for TestLevel {
+    fn container_open(&self, pos: Pos) -> bool {
+        self.opened.contains(&pos)
+    }
     fn block(&self, pos: Pos) -> u32 {
         if let Some(&s) = self.blocks.get(&pos) {
             return s;

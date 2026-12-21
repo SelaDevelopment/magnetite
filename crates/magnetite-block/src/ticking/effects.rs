@@ -363,6 +363,7 @@ mod tests {
             living: true,
             spectator: false,
             ignores_triggers: false,
+            on_ground: true,
         }
     }
 

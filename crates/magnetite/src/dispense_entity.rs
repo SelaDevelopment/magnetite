@@ -484,11 +484,8 @@ impl Game {
                 } else if e.kind.name == "minecraft:armor_stand" {
                     e.stand_put(slot, one, &mut fx);
                 } else {
-                    e.set_equipment(slot, one);
+                    e.hold(slot, one);
                     if let Some(m) = e.mob_mut() {
-                        if slot < 6 {
-                            m.x.equip.drop[slot] = 2.0;
-                        }
                         m.x.persistent = true;
                     }
                 }

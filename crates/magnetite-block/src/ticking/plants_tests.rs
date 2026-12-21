@@ -396,3 +396,25 @@ fn coral_blocks_dry_out_when_players_place_them() {
     behaviour(coral).placed_by(&mut l, coral, [0, 1, 0], Some(1));
     assert_eq!(l.block_ticks.len(), 1);
 }
+
+#[test]
+fn the_lower_half_of_a_tall_plant_vanishes_in_creative() {
+    let (low, high) = ([0, 1, 0], [0, 2, 0]);
+    for name in [
+        "minecraft:sunflower",
+        "minecraft:tall_grass",
+        "minecraft:small_dripleaf",
+        "minecraft:pitcher_crop",
+    ] {
+        let lower = with(default_of(name), "half", "lower");
+        let upper = with(lower, "half", "upper");
+        for creative in [false, true] {
+            let mut l = TestLevel::new();
+            l.put_state(low, lower);
+            l.put_state(high, upper);
+            behaviour(upper).player_will_destroy(&mut l, upper, high, 7, creative);
+            assert_eq!(l.block(low) != lower, creative, "{name}");
+            assert!(l.items.is_empty(), "{name}");
+        }
+    }
+}

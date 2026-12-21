@@ -978,7 +978,7 @@ impl Behaviour for Beehive {
             let Some(drops) = asked else {
                 return UseResult::Pass;
             };
-            play(level, pos, "minecraft:block.beehive.shear", 1.0, 1.0);
+            level.sound(ctx.clicker.feet, "minecraft:block.beehive.shear", 1.0, 1.0);
             crate::game_event(level, crate::GameEvent::Shear, pos, Some(ctx.player), None);
             for item in drops {
                 crate::registry::pop_resource(level, pos, item);
@@ -986,7 +986,7 @@ impl Behaviour for Beehive {
             crate::items::hurt_held(level, ctx, 1);
         } else if name == "minecraft:glass_bottle" {
             let fill = "minecraft:item.bottle.fill";
-            level.sound_by(Some(ctx.player), center(pos), fill, 1.0, 1.0);
+            level.sound_by(Some(ctx.player), ctx.clicker.feet, fill, 1.0, 1.0);
             crate::game_event(
                 level,
                 crate::GameEvent::FluidPickup,
@@ -995,13 +995,12 @@ impl Behaviour for Beehive {
                 None,
             );
             let honey = stack("minecraft:honey_bottle", 1);
-            if !ctx.creative {
-                ctx.item.count -= 1;
-                if ctx.item.count <= 0 {
-                    ctx.item = honey;
-                } else {
-                    ctx.actions.push(UseAction::Give(honey));
-                }
+            // Creative players lose the bottle as well.
+            ctx.item.count -= 1;
+            if ctx.item.count <= 0 {
+                ctx.item = honey;
+            } else {
+                ctx.actions.push(UseAction::Give(honey));
             }
         } else {
             return UseResult::TryEmptyHand;

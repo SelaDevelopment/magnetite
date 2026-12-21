@@ -111,6 +111,7 @@ fn entity(kind: &str, living: bool) -> EntityRef {
         living,
         spectator: false,
         ignores_triggers: false,
+        on_ground: true,
     }
 }
 

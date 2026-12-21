@@ -849,6 +849,17 @@ impl Behaviour for SmallDripleaf {
         set(level, a, hi);
     }
 
+    fn player_will_destroy(
+        &self,
+        level: &mut dyn Level,
+        st: u32,
+        pos: Pos,
+        player: i32,
+        creative: bool,
+    ) {
+        super::lower_goes_quietly(level, st, pos, player, creative);
+    }
+
     fn update_shape(
         &self,
         level: &mut dyn Level,
@@ -1008,6 +1019,7 @@ impl Behaviour for BigDripleaf {
     fn entity_inside(&self, level: &mut dyn Level, st: u32, pos: Pos, e: &EntityRef) {
         if prop(st, "tilt") == Some("none")
             && !e.spectator
+            && e.on_ground
             && e.pos[1] > f64::from(pos[1]) + 0.6875
             && !crate::redstone::has_neighbor_signal(level, pos)
             && !crate::plugin::trigger(e, pos)

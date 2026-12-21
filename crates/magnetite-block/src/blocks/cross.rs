@@ -527,7 +527,7 @@ impl Behaviour for Door {
             } else {
                 state
             }
-        } else if same_block(n, state) && prop(n, "half") != prop(state, "half") {
+        } else if is_door(n) && prop(n, "half") != prop(state, "half") {
             with(n, "half", prop(state, "half").unwrap_or("lower"))
         } else {
             0

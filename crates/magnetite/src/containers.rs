@@ -141,6 +141,8 @@ pub(crate) struct PlayerMenus {
     settings: [(bool, bool); 4],
     sent_init: bool,
     trades: Vec<TradeDone>,
+    // Merchants that say yes or no to a trade result.
+    nods: Vec<(i32, bool)>,
     // Offer changes of the merchant the player knows about.
     offer_changes: u32,
     ticks: u64,
@@ -187,6 +189,11 @@ impl PlayerMenus {
     /// Trades made since the last call.
     pub(crate) fn take_trades(&mut self) -> Vec<TradeDone> {
         std::mem::take(&mut self.trades)
+    }
+
+    /// Merchants that say yes or no since the last call.
+    pub(crate) fn take_nods(&mut self) -> Vec<(i32, bool)> {
+        std::mem::take(&mut self.nods)
     }
 
     /// True while the trading screen of a plugin merchant is open.
@@ -1343,6 +1350,7 @@ fn backing_is_ender(b: &Backing) -> bool {
 }
 
 fn count_bookshelves(l: &dyn Level, pos: [i32; 3]) -> i32 {
+    let tagged = magnetite_block::ticking::in_tag;
     let mut n = 0;
     for dx in -2..=2i32 {
         for dz in -2..=2i32 {
@@ -1351,11 +1359,9 @@ fn count_bookshelves(l: &dyn Level, pos: [i32; 3]) -> i32 {
             }
             for dy in 0..=1 {
                 let mid = [pos[0] + dx / 2, pos[1] + dy, pos[2] + dz / 2];
-                if bs::is_air(l.block(mid))
-                    && bs::is(
-                        l.block([pos[0] + dx, pos[1] + dy, pos[2] + dz]),
-                        "bookshelf",
-                    )
+                let shelf = l.block([pos[0] + dx, pos[1] + dy, pos[2] + dz]);
+                if tagged(shelf, "minecraft:enchantment_power_provider")
+                    && tagged(l.block(mid), "minecraft:enchantment_power_transmitter")
                 {
                     n += 1;
                 }
@@ -1661,7 +1667,18 @@ fn apply_events(
                     &mut ctx.out.effects,
                 );
             }
+            Event::LevelEvent(event) => {
+                if let Some(p) = pos {
+                    with_level(ctx, |l| l.level_event(event, p, 0));
+                }
+            }
             Event::Sound(name, v, p) => {
+                // Results taken in one tick ring once.
+                let now = Some(ctx.shared.tick);
+                let result = name.starts_with("minecraft:ui.");
+                if result && std::mem::replace(&mut menu.x.last_sound, now) == now {
+                    continue;
+                }
                 let at = pos.map_or_else(
                     || [ctx.player.pos.x, ctx.player.pos.y + 1.3, ctx.player.pos.z],
                     |p| {
@@ -1719,6 +1736,12 @@ fn apply_events(
                 }
             }
             Event::Enchanted(paid) => {
+                let pitch = ctx.player.rng.next_float() * 0.1 + 0.9;
+                if let Some(p) = pos {
+                    let at = p.map(|c| f64::from(c) + 0.5);
+                    let name = "minecraft:block.enchantment_table.use";
+                    with_level(ctx, |l| l.sound(at, name, 1.0, pitch));
+                }
                 crate::stats::custom(ctx.player, "minecraft:enchant_item", 1);
                 crate::advancements::fire(ctx.player, "minecraft:enchanted_item", || {
                     let item = menu.own.first().map_or_else(ItemF::air, ItemF::of);
@@ -1733,6 +1756,13 @@ fn apply_events(
             Event::Beacon(..) | Event::CrafterSlot => {}
             Event::TradeResult(offer, result) => {
                 crate::menu_events::trade_result(ctx.id, menu, offer, &result);
+                let paid = menu.own.iter().take(2).any(|s| !s.is_empty());
+                if merchant != 0
+                    && paid
+                    && let Some(s) = sim(ctx)
+                {
+                    s.menus.nods.push((merchant, !result.is_empty()));
+                }
             }
             Event::Brewed(p) => {
                 crate::advancements::fire(ctx.player, "minecraft:brewed_potion", || {
@@ -2318,6 +2348,12 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
     if veto {
         full = true;
     } else if open.menu.is_valid_slot(i32::from(p.slot)) {
+        // The shelves may have changed since the table was opened.
+        if open.menu.kind == Kind::Enchanting
+            && let Some(at) = open.pos
+        {
+            open.menu.x.levels = with_level(ctx, |l| count_bookshelves(l, at));
+        }
         let grid_before = crafting.then(|| open.menu.own.clone());
         let inputs = crate::menu_events::inputs(&open.menu);
         open.menu

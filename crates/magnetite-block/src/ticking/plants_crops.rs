@@ -211,6 +211,17 @@ impl Behaviour for Pitcher {
         false
     }
 
+    fn player_will_destroy(
+        &self,
+        level: &mut dyn Level,
+        st: u32,
+        pos: Pos,
+        player: i32,
+        creative: bool,
+    ) {
+        super::lower_goes_quietly(level, st, pos, player, creative);
+    }
+
     fn update_shape(
         &self,
         level: &mut dyn Level,
