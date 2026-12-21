@@ -68,6 +68,9 @@ fn profiles_are_looked_up_with_their_textures() {
     };
     assert!(give.starts_with("give @s minecraft:player_head[profile={"));
     assert!(give.contains(TEXTURES));
+    let asked = service.paths().len();
+    assert_eq!(render(&ask(&mut s, RISHON)), render(&found));
+    assert_eq!(service.paths().len(), asked, "the second answer is kept");
     let nobody = "00000000-0000-4000-8000-000000000001";
     let missing = render(&ask(&mut s, nobody));
     assert_eq!(

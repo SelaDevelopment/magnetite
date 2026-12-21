@@ -35,6 +35,10 @@ mod sub {
 
 // Longest wait of a caller that blocks.
 const MAX_WAIT: Duration = Duration::from_secs(30);
+// Time a looked up profile stays after somebody last asked for it.
+const KEEP: Duration = Duration::from_secs(600);
+// Most looked up profiles kept at once.
+const MOST_KEPT: usize = 256;
 // Shortest time between two background writes of the file.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 
@@ -83,6 +87,9 @@ impl<T: Clone> Flight<T> {
         }
     }
 }
+
+// The time of the last question for a profile and its answer.
+type Kept = (Instant, Arc<Flight<GameProfile>>);
 
 // The sources whose lines keep their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,6 +172,8 @@ pub(crate) struct Profiles {
     offline: bool,
     flights: Mutex<HashMap<String, Arc<Flight<Profile>>>>,
     fetches: Mutex<HashMap<Uuid, Arc<Flight<GameProfile>>>>,
+    // Profiles commands looked up with the time of the last question.
+    kept: Mutex<HashMap<Uuid, Kept>>,
     dirty: AtomicBool,
     next_save: Mutex<Instant>,
     // Snapshot numbers.
@@ -199,6 +208,7 @@ impl Profiles {
             offline: !online,
             flights: Mutex::default(),
             fetches: Mutex::default(),
+            kept: Mutex::default(),
             dirty: AtomicBool::new(false),
             next_save: Mutex::new(Instant::now()),
             taken: Arc::default(),
@@ -326,10 +336,30 @@ impl Profiles {
         Some(found)
     }
 
+    // Fetches a profile unless somebody asked for it a short while ago.
+    fn fetch_once(self: &Arc<Self>, id: Uuid) -> Arc<Flight<GameProfile>> {
+        let now = Instant::now();
+        let mut kept = self.kept.lock();
+        kept.retain(|_, (asked, _)| now.duration_since(*asked) < KEEP);
+        if let Some((asked, found)) = kept.get_mut(&id) {
+            *asked = now;
+            return found.clone();
+        }
+        if kept.len() >= MOST_KEPT {
+            let oldest = kept.iter().min_by_key(|(_, (asked, _))| *asked);
+            if let Some(id) = oldest.map(|(id, _)| *id) {
+                kept.remove(&id);
+            }
+        }
+        let found = self.fetch(id);
+        kept.insert(id, (now, found.clone()));
+        found
+    }
+
     /// Looks up a profile with its textures.
     pub(crate) fn whole(self: &Arc<Self>, ask: &ProfileAsk) -> Arc<Flight<GameProfile>> {
         let name = match ask {
-            ProfileAsk::Id(id) => return self.fetch(*id),
+            ProfileAsk::Id(id) => return self.fetch_once(*id),
             ProfileAsk::Name(n) => n.clone(),
         };
         let flight = Arc::new(Flight::new());
@@ -337,7 +367,7 @@ impl Profiles {
         self.runtime.spawn_blocking(move || {
             let valid = valid_player_name(&name);
             let id = valid.then(|| me.resolve_blocking(&name)).flatten();
-            f.finish(id.and_then(|p| me.fetch(p.uuid).wait()));
+            f.finish(id.and_then(|p| me.fetch_once(p.uuid).wait()));
         });
         flight
     }
