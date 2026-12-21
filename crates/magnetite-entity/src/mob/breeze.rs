@@ -1,6 +1,8 @@
 // The breeze brain, its wind charge shots, long jumps and slides.
 
 use super::nav;
+use super::random_pos::{self, Ground, HALF_PI, direction_within, monster_value};
+use super::targets::sees;
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::physics::{Shaper, clip_blocks_for};
@@ -11,6 +13,8 @@ const SLIDING: i32 = 15;
 const SHOOTING: i32 = 16;
 const INHALING: i32 = 17;
 const JUMP_ANGLES: [i32; 5] = [40, 55, 60, 75, 80];
+/// Farthest slide away from a target.
+const SLIDE: f64 = 5.0;
 
 /// A brain memory that may expire.
 type Mem = Option<i32>;
@@ -101,6 +105,17 @@ impl<P> Entity<P> {
         (t.attackable && attackable_kind(kind)).then_some(t)
     }
 
+    // True for a target in range and sight. The one it fights can not hide from it.
+    fn breeze_reaches(&mut self, level: &impl Level, t: &NearPlayer) -> bool {
+        let part = if self.breeze().attack_target == Some(t.id) {
+            1.0
+        } else {
+            level.visibility(t.id, self.kind.id)
+        };
+        let seen = (self.m().follow_range * part).max(2.0);
+        t.pos.distance_sqr(self.pos) <= seen * seen && sees(self, level, t)
+    }
+
     // Line of sight from the feet within the test range.
     fn breeze_los(&mut self, level: &impl Level, to: Vec3) -> bool {
         let from = self.pos;
@@ -122,13 +137,11 @@ impl<P> Entity<P> {
         let pos = self.pos;
         near.retain(|n| n.alive && n.attackable && attackable_kind(n.kind) && n.id != self.id);
         near.sort_by(|a, b| a.pos.distance_sqr(pos).total_cmp(&b.pos.distance_sqr(pos)));
-        let eye = Vec3::new(pos.x, pos.y + self.eye_height(), pos.z);
-        let found = near.into_iter().find(|n| {
-            let h = height_of(n.kind);
-            let to = Vec3::new(n.pos.x, n.pos.y + h * 0.85, n.pos.z);
-            n.pos.distance_sqr(pos) <= range * range && self.clip(level, eye, to).is_none()
+        let found = near.into_iter().find_map(|n| {
+            let t = self.breeze_target(level, n.id)?;
+            self.breeze_reaches(level, &t).then_some(n.id)
         });
-        self.breeze().nearest = found.map(|n| n.id);
+        self.breeze().nearest = found;
         let hurt = self
             .m()
             .last_damage
@@ -227,9 +240,8 @@ impl<P> Entity<P> {
         let Some(tid) = self.breeze().attack_target else {
             return;
         };
-        let range = self.m().follow_range;
         let target = self.breeze_target(level, tid);
-        let valid = target.is_some_and(|t| t.pos.distance_sqr(self.pos) <= range * range);
+        let valid = target.is_some_and(|t| self.breeze_reaches(level, &t));
         if valid {
             self.breeze().attackable_count = 100;
         } else {
@@ -331,20 +343,15 @@ impl<P> Entity<P> {
             let d = t.pos - center;
             d.horizontal_distance_sqr() < 16.0 && d.y.abs() < 10.0
         };
-        let mut to = None;
-        if inner {
+        // A step back only counts when it leads away and stays in sight.
+        let back = if inner {
             let mine = t.pos.distance_sqr(self.pos);
-            for _ in 0..10 {
-                let Some(p) = nav::random_pos(self, level, 5, 5, false) else {
-                    break;
-                };
-                if t.pos.distance_sqr(p) > mine && self.breeze_los(level, p) {
-                    to = Some(p);
-                    break;
-                }
-            }
-        }
-        let to = match to {
+            self.step_back(level, t.pos)
+                .filter(|&p| t.pos.distance_sqr(p) > mine && self.breeze_los(level, p))
+        } else {
+            None
+        };
+        let to = match back {
             Some(p) => p,
             None => {
                 if self.rng.next_bool() {
@@ -358,6 +365,19 @@ impl<P> Entity<P> {
         };
         let cell = Vec3::new(to.x.floor() + 0.5, to.y.floor(), to.z.floor() + 0.5);
         self.breeze().walk = Some((cell, 0.6));
+    }
+
+    // A random spot of up to five blocks away from a point.
+    fn step_back(&mut self, level: &impl Level, from: Vec3) -> Option<Vec3> {
+        let away = self.pos - from;
+        random_pos::pick(
+            self,
+            level,
+            Ground::Solid,
+            SLIDE,
+            |r| direction_within(r, (0.0, SLIDE), SLIDE as i32, away, HALF_PI),
+            |p| monster_value(level, p),
+        )
     }
 
     fn point_behind(&mut self, level: &impl Level, t: &NearPlayer) -> Vec3 {
