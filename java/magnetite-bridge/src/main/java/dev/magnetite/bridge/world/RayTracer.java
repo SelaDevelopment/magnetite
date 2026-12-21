@@ -22,7 +22,6 @@ import org.jspecify.annotations.Nullable;
 /** Block and entity ray traces. */
 final class RayTracer {
 
-    private static final BoundingBox CUBE = new BoundingBox(0, 0, 0, 1, 1, 1);
     // Shapes by state and mode that do not move with the block position.
     private static final Map<Long, List<BoundingBox>> SHAPES = new ConcurrentHashMap<>();
 
@@ -44,6 +43,7 @@ final class RayTracer {
             return null;
         }
         Vector dir = direction.clone().normalize();
+        Vector ray = dir.clone().multiply(max);
         int[] cells = cells(start, dir, max);
         int[] states = world.blockStates(cells);
         for (int i = 0; i < states.length; i++) {
@@ -58,46 +58,61 @@ final class RayTracer {
             if (data == null || data.getMaterial().isAir()) {
                 continue;
             }
-            List<BoundingBox> boxes = boxes(data, state, fluids, mode, x, y, z);
-            if (boxes.isEmpty()) {
+            List<BoundingBox> boxes = boxes(data, state, mode, x, y, z);
+            List<BoundingBox> fluid = fluid(world, data, fluids, x, y, z);
+            if (boxes.isEmpty() && fluid.isEmpty()) {
                 continue;
             }
             MagnetiteBlock block = new MagnetiteBlock(world, x, y, z);
             if (filter != null && !filter.test(block)) {
                 continue;
             }
-            RayTraceResult best = null;
-            double bestDistance = Double.MAX_VALUE;
-            for (BoundingBox box : boxes) {
-                BoundingBox placed = box.clone().shift(x, y, z);
-                RayTraceResult hit = placed.rayTrace(start, dir, max);
-                if (hit != null) {
-                    double d = hit.getHitPosition().distanceSquared(start);
-                    if (d < bestDistance) {
-                        bestDistance = d;
-                        best = hit;
-                    }
-                }
+            RayClip.Hit hit = RayClip.clip(boxes, x, y, z, start, ray);
+            RayClip.Hit wet = RayClip.clip(fluid, x, y, z, start, ray);
+            if (hit == null || wet != null && wet.part() < hit.part()) {
+                hit = wet;
             }
-            if (best != null) {
-                return new RayTraceResult(best.getHitPosition(), block, best.getHitBlockFace());
+            if (hit != null) {
+                Vector at = start.clone().add(ray.clone().multiply(hit.part()));
+                return new RayTraceResult(at, block, hit.face());
             }
         }
         return null;
     }
 
-    // The boxes of the shape mode.
-    private static List<BoundingBox> boxes(BlockData data, int state, FluidCollisionMode fluids, int mode, int x,
-            int y, int z) {
-        Material type = data.getMaterial();
-        boolean fluid = type == Material.WATER || type == Material.LAVA
-                || data instanceof Waterlogged w && w.isWaterlogged();
-        if (fluid && fluids != FluidCollisionMode.NEVER) {
-            boolean source = !(data instanceof Levelled l) || l.getLevel() == 0;
-            if (fluids == FluidCollisionMode.ALWAYS || source) {
-                return List.of(CUBE);
-            }
+    // The fluid a block holds or air.
+    private static Material fluidOf(@Nullable BlockData data) {
+        if (data == null) {
+            return Material.AIR;
         }
+        Material type = data.getMaterial();
+        return switch (type) {
+            case WATER, LAVA -> type;
+            case BUBBLE_COLUMN, KELP, KELP_PLANT, SEAGRASS, TALL_SEAGRASS -> Material.WATER;
+            default -> data instanceof Waterlogged w && w.isWaterlogged() ? Material.WATER : Material.AIR;
+        };
+    }
+
+    // The box of the fluid in a block.
+    private static List<BoundingBox> fluid(MagnetiteWorld world, BlockData data, FluidCollisionMode fluids, int x,
+            int y, int z) {
+        Material fluid = fluids == FluidCollisionMode.NEVER ? Material.AIR : fluidOf(data);
+        if (fluid == Material.AIR) {
+            return List.of();
+        }
+        int level = data.getMaterial() == fluid && data instanceof Levelled l ? l.getLevel() : 0;
+        if (level != 0 && fluids == FluidCollisionMode.SOURCE_ONLY) {
+            return List.of();
+        }
+        int above = world.blockStates(new int[] {x, y + 1, z})[0];
+        boolean full = above >= 0 && fluidOf(StateBlockData.ofState(above)) == fluid;
+        int amount = level >= 8 ? 8 : 8 - level;
+        return List.of(new BoundingBox(0, 0, 0, 1, full ? 1 : amount / 9.0f, 1));
+    }
+
+    // The boxes of the shape mode.
+    private static List<BoundingBox> boxes(BlockData data, int state, int mode, int x, int y, int z) {
+        Material type = data.getMaterial();
         if (type == Material.WATER || type == Material.LAVA) {
             return List.of();
         }

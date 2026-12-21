@@ -4,6 +4,7 @@ import dev.magnetite.bridge.base.AbstractLimitedRegion;
 import dev.magnetite.bridge.entity.SpawnTypes;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.world.MagnetiteFluidData;
+import dev.magnetite.bridge.world.RayClip;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.world.MoonPhase;
 import java.util.ArrayList;
@@ -721,6 +722,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         if (length == 0) {
             return true;
         }
+        Vector ray = dir.clone();
         dir.multiply(1 / length);
         int x = from.getBlockX();
         int y = from.getBlockY();
@@ -740,11 +742,10 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         while (travelled <= length) {
             if (isInRegion(cell[0], cell[1], cell[2])) {
                 Location at = new Location(world, cell[0], cell[1], cell[2]);
-                for (BoundingBox shape : getBlockData(cell[0], cell[1], cell[2])
-                        .getCollisionShape(at).getBoundingBoxes()) {
-                    if (shape.clone().shift(cell[0], cell[1], cell[2]).rayTrace(start, dir, length) != null) {
-                        return false;
-                    }
+                List<BoundingBox> shape = List.copyOf(getBlockData(cell[0], cell[1], cell[2])
+                        .getCollisionShape(at).getBoundingBoxes());
+                if (RayClip.clip(shape, cell[0], cell[1], cell[2], start, ray) != null) {
+                    return false;
                 }
             }
             int axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
