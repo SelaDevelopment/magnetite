@@ -4,7 +4,7 @@ use crate::playsound::{dist2, vec3};
 use crate::util::err;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::LevelParticles;
-use magnetite_protocol::types::{ItemStackTemplate, Particle};
+use magnetite_protocol::types::{ItemStack, ItemStackTemplate, Particle};
 use serde_json::Value;
 
 type R = Result<i32, CommandError>;
@@ -131,6 +131,102 @@ pub fn particle_of_json(v: &Value) -> Option<Particle> {
         return None;
     };
     let options = particle_options(&name, &data).ok()?;
+    Some(Particle { kind, options })
+}
+
+/// Saved form of a particle with its options.
+pub fn particle_tag(p: &Particle) -> Option<Compound> {
+    use magnetite_protocol::types::{ParticleOptions as O, PositionSource};
+    let name = magnetite_data::registries::PARTICLE_TYPE.name(u32::try_from(p.kind).ok()?)?;
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    let mut c = Compound::new();
+    c.insert("type".into(), Tag::from(name));
+    let mut put = |k: &str, t: Tag| c.insert(k.into(), t);
+    match &p.options {
+        O::None => {}
+        O::BlockState(s) => {
+            let state = u32::try_from(*s).ok()?;
+            put("block_state", magnetite_entity::falling_state_tag(state));
+        }
+        O::Dust { color, scale } => {
+            put("color", Tag::Int(*color));
+            put("scale", Tag::Float(*scale));
+        }
+        O::DustTransition { from, to, scale } => {
+            put("from_color", Tag::Int(*from));
+            put("to_color", Tag::Int(*to));
+            put("scale", Tag::Float(*scale));
+        }
+        O::Spell { color, power } => {
+            put("color", Tag::Int(*color));
+            put("power", Tag::Float(*power));
+        }
+        O::Color(color) => {
+            put("color", Tag::Int(*color));
+        }
+        O::Geyser(blocks) => {
+            put("water_blocks", Tag::Int(*blocks));
+        }
+        O::GeyserBase {
+            water_blocks,
+            burst_impulse_base,
+        } => {
+            put("water_blocks", Tag::Int(*water_blocks));
+            put("burst_impulse_base", Tag::Float(*burst_impulse_base));
+        }
+        O::Power(v) => {
+            let key = match short {
+                "current_down" => "radius",
+                "bubble_column_up" => "pop_chance",
+                _ => "power",
+            };
+            put(key, Tag::Float(*v));
+        }
+        O::Item(item) => {
+            let mut stack = ItemStack::new(item.item, item.count);
+            stack.components = item.components.clone();
+            put("item", Tag::Compound(magnetite_entity::item_to_nbt(&stack)));
+        }
+        O::SculkCharge(roll) => {
+            put("roll", Tag::Float(*roll));
+        }
+        O::Shriek(delay) => {
+            put("delay", Tag::Int(*delay));
+        }
+        O::Trail {
+            x,
+            y,
+            z,
+            color,
+            duration,
+        } => {
+            let target = [x, y, z].map(|v| Tag::Double(*v));
+            put("target", Tag::List(target.to_vec()));
+            put("color", Tag::Int(*color));
+            put("duration", Tag::Int(*duration));
+        }
+        O::Vibration {
+            source: PositionSource::Block(at),
+            arrival_ticks,
+        } => {
+            let mut to = Compound::new();
+            to.insert("type".into(), Tag::from("minecraft:block"));
+            let pos = [at.x, at.y, at.z].map(Tag::Int);
+            to.insert("pos".into(), Tag::List(pos.to_vec()));
+            put("destination", Tag::Compound(to));
+            put("arrival_in_ticks", Tag::Int(*arrival_ticks));
+        }
+        // An entity is known by an id that no save keeps.
+        O::Vibration { .. } => return None,
+    }
+    Some(c)
+}
+
+/// A particle from its saved form.
+pub fn particle_from_tag(c: &Compound) -> Option<Particle> {
+    let name = crate::state::normalize(c.get("type")?.as_str()?);
+    let kind = magnetite_data::registries::PARTICLE_TYPE.id(&name)? as i32;
+    let options = particle_options(&name, c).ok()?;
     Some(Particle { kind, options })
 }
 
@@ -274,6 +370,51 @@ mod tests {
     use super::*;
     use magnetite_protocol::types::ParticleOptions;
     use serde_json::json;
+
+    #[test]
+    fn a_saved_particle_reads_back_the_same() {
+        let item = magnetite_entity::item_from_nbt(&Compound::from_iter([(
+            "id".into(),
+            Tag::from("minecraft:stone"),
+        )]));
+        let item = item.expect("a stone");
+        let all = [
+            Particle::named("minecraft:soul", ParticleOptions::None),
+            Particle::named("minecraft:block", ParticleOptions::BlockState(1)),
+            Particle::named("minecraft:entity_effect", ParticleOptions::Color(-1)),
+            Particle::named(
+                "minecraft:dust",
+                ParticleOptions::Dust {
+                    color: 0xff_0000,
+                    scale: 2.0,
+                },
+            ),
+            Particle::named("minecraft:dragon_breath", ParticleOptions::Power(0.5)),
+            Particle::named("minecraft:current_down", ParticleOptions::Power(0.5)),
+            Particle::named(
+                "minecraft:item",
+                ParticleOptions::Item(ItemStackTemplate {
+                    item: item.item,
+                    count: 1,
+                    components: item.components,
+                }),
+            ),
+            Particle::named(
+                "minecraft:trail",
+                ParticleOptions::Trail {
+                    x: 1.0,
+                    y: 2.5,
+                    z: -3.0,
+                    color: 7,
+                    duration: 20,
+                },
+            ),
+        ];
+        for p in all {
+            let saved = particle_tag(&p).expect("a saved form");
+            assert_eq!(particle_from_tag(&saved), Some(p));
+        }
+    }
 
     #[test]
     fn data_pack_particles_keep_their_options() {

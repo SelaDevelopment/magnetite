@@ -652,6 +652,10 @@ impl<P> Entity<P> {
             }
             tag.insert("Sitting".into(), Tag::from(m.x.sitting));
         }
+        if short(name) == "fox" {
+            let friends = self.fox_friends().map(|u| uuid_tag(&u)).collect();
+            tag.insert("Trusted".into(), Tag::List(friends));
+        }
         if let Some(b) = &m.x.bee {
             tag.insert("HasNectar".into(), Tag::from(b.nectar()));
             tag.insert("CannotEnterHiveTicks".into(), Tag::Int(b.barred()));
@@ -724,6 +728,9 @@ impl<P> Entity<P> {
         }
         if let Some(t) = int(tag, "EggLayTime") {
             self.set_egg_time(t);
+        }
+        if let Some(Tag::List(friends)) = tag.get("Trusted").filter(|_| short(name) == "fox") {
+            self.load_fox_friends(friends.iter().filter_map(uuid_from_tag));
         }
         let m = self.m();
         // Without a saved health the mob starts at its full health.

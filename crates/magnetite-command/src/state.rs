@@ -10,6 +10,9 @@ use magnetite_nbt::{Compound, Tag};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
+/// Color and style of a locator bar icon.
+pub type WaypointLook = (Option<i32>, Option<String>);
+
 /// A function or tag scheduled for later.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scheduled {
@@ -63,7 +66,7 @@ pub struct CommandState {
     /// Post effects shown to a player by UUID.
     pub post_effects: HashMap<Uuid, Vec<String>>,
     /// Waypoint color and style set by commands by UUID.
-    pub waypoint_icons: HashMap<Uuid, (Option<i32>, Option<String>)>,
+    pub waypoint_icons: HashMap<Uuid, WaypointLook>,
     /// Data packs that were turned on and off. None keeps every pack on.
     pub pack_choice: Option<PackChoice>,
     /// Whether data packs were loaded.
@@ -108,9 +111,19 @@ impl CommandState {
         }
     }
 
+    /// Replaces the locator bar icon of an entity.
+    pub fn set_icon(&mut self, uuid: Uuid, icon: WaypointLook) {
+        if icon == (None, None) {
+            self.waypoint_icons.remove(&uuid);
+        } else {
+            self.waypoint_icons.insert(uuid, icon);
+        }
+    }
+
     /// Forgets everything about a removed entity.
     pub fn entity_removed(&mut self, uuid: &Uuid, scoreboard_name: &str) {
         self.tags.remove(uuid);
+        self.waypoint_icons.remove(uuid);
         self.scoreboard.reset_all(scoreboard_name);
         self.scoreboard.leave_team(scoreboard_name);
     }

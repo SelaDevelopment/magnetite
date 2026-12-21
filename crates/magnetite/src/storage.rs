@@ -1,16 +1,20 @@
 // World saving and loading in the vanilla layout. All disk writes run on background threads.
 
 use crate::game::{Game, GameEntity};
+use crate::plugin_things::CLOUD_PARTICLE;
 use crate::skies;
 use magnetite_anvil::{
     BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot,
     snapshot_owned, stage_of,
 };
+use magnetite_command::particle::{particle_from_tag, particle_tag};
+use magnetite_command::state::WaypointLook;
 use magnetite_command::{Difficulty, GameMode, SpawnPlace, WorldState};
 use magnetite_entity::Gone;
 use magnetite_entity::nbt::{entity_from_tag, entity_state_nbt, entity_to_nbt};
 use magnetite_entity::{Vec3, item_from_nbt, item_to_nbt, spawned};
 use magnetite_nbt::{Compound, Tag, read_named, write_named};
+use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
 use parking_lot::{Condvar, Mutex};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -1133,7 +1137,26 @@ pub(crate) fn read_uuid(t: &Tag) -> Option<uuid::Uuid> {
 }
 
 /// A vanilla cloud may name a base potion.
-pub(crate) fn resolve_cloud_potion(
+pub(crate) fn resolve_cloud(
+    e: &mut magnetite_entity::Entity<std::convert::Infallible>,
+    tag: &Compound,
+) {
+    resolve_cloud_potion(e, tag);
+    let Some(own) = tag.get("custom_particle").and_then(Tag::as_compound) else {
+        return;
+    };
+    if let Some(magnetite_entity::Ext::Cloud(c)) = e.ext_mut() {
+        // Without usable options the cloud shows its potion.
+        let shown = particle_from_tag(own).unwrap_or_else(|| {
+            let color = magnetite_protocol::types::ParticleOptions::Color(c.color);
+            magnetite_protocol::types::Particle::named("minecraft:entity_effect", color)
+        });
+        c.particle = shown.kind;
+        e.meta.init(CLOUD_PARTICLE, MetaValue::Particle(shown));
+    }
+}
+
+fn resolve_cloud_potion(
     e: &mut magnetite_entity::Entity<std::convert::Infallible>,
     tag: &Compound,
 ) {
@@ -1342,6 +1365,35 @@ pub(crate) fn read_tags(tag: &Compound) -> std::collections::BTreeSet<String> {
     }
 }
 
+/// Writes the locator bar icon of a player or mob.
+pub(crate) fn put_icon(tag: &mut Compound, icon: Option<&WaypointLook>) {
+    let Some((color, style)) = icon else {
+        return;
+    };
+    let mut c = Compound::new();
+    if let Some(rgb) = color {
+        c.insert("color".into(), Tag::Int(rgb | !0xff_ffff));
+    }
+    let style = style.as_deref().unwrap_or(crate::waypoints::DEFAULT_STYLE);
+    c.insert("style".into(), Tag::from(style));
+    tag.insert("locator_bar_icon".into(), Tag::Compound(c));
+}
+
+/// Reads the locator bar icon of a player or mob.
+pub(crate) fn read_icon(tag: &Compound) -> WaypointLook {
+    let Some(c) = tag.get("locator_bar_icon").and_then(Tag::as_compound) else {
+        return (None, None);
+    };
+    let color = c.get("color").and_then(Tag::as_i64);
+    let style = c.get("style").and_then(Tag::as_str);
+    (
+        color.map(|v| v as i32 & 0xff_ffff),
+        style
+            .filter(|s| *s != crate::waypoints::DEFAULT_STYLE)
+            .map(str::to_owned),
+    )
+}
+
 /// Noise biomes a flat world gives a chunk that was never saved.
 pub(crate) fn flat_noise(
     generator: &magnetite_world::FlatGenerator,
@@ -1452,7 +1504,7 @@ impl Game {
         let kind = tag.get("id").and_then(Tag::as_str).unwrap_or("");
         let id = self.entities.reserve_for(kind);
         let mut e = entity_from_tag(tag, id)?;
-        resolve_cloud_potion(&mut e, tag);
+        resolve_cloud(&mut e, tag);
         e.guess_spawn_reason();
         let company = match fresh {
             Some(_) => crate::mob_world::finalize_mob(
@@ -1472,6 +1524,7 @@ impl Game {
             self.add_entity(spawned(e));
         }
         self.world.cmd.set_tags(uuid, read_tags(tag));
+        self.world.cmd.set_icon(uuid, read_icon(tag));
         self.link_loaded(id, tag);
         if let Some(v) = vehicle {
             if let Some(e) = self.entities.get_mut(id) {
@@ -1599,8 +1652,15 @@ impl Game {
     }
 
     // Adds the tags, owner and raid of an entity.
-    fn finish_save(&self, e: &GameEntity, mut tag: Compound) -> Compound {
+    pub(crate) fn finish_save(&self, e: &GameEntity, mut tag: Compound) -> Compound {
         put_tags(&mut tag, self.world.cmd.tags_of(&e.uuid));
+        put_icon(&mut tag, self.world.cmd.waypoint_icons.get(&e.uuid));
+        if tag.contains_key("custom_particle")
+            && let Some(MetaValue::Particle(p)) = e.meta.get(CLOUD_PARTICLE)
+            && let Some(own) = particle_tag(p)
+        {
+            tag.insert("custom_particle".into(), Tag::Compound(own));
+        }
         if let Some(o) = e.thing().and_then(|t| t.owner)
             && let Some(u) = self.uuid_of(o)
         {
@@ -1617,6 +1677,11 @@ impl Game {
                 && let Some(u) = m.x.owner.and_then(|o| self.uuid_of(o))
             {
                 tag.insert("Owner".into(), uuid_tag(&u));
+            }
+            if e.kind.name == "minecraft:vex"
+                && let Some(u) = m.x.owner.and_then(|o| self.uuid_of(o))
+            {
+                tag.insert("owner".into(), uuid_tag(&u));
             }
             if is_raider(e.kind.name)
                 && let Some((raid, wave, leader)) = self.raids.membership(e.id)
@@ -2170,6 +2235,7 @@ impl Game {
         };
         if let Some(mut tag) = player_to_nbt(e) {
             put_tags(&mut tag, self.world.cmd.tags_of(&e.uuid));
+            put_icon(&mut tag, self.world.cmd.waypoint_icons.get(&e.uuid));
             self.host.put_pdc(&e.uuid, &mut tag);
             self.put_root_vehicle(e, &mut tag);
             self.put_pearls(id, &mut tag);

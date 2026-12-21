@@ -219,6 +219,15 @@ impl<P> Entity<P> {
             })
     }
 
+    /// Gives a loaded fox those it trusts.
+    pub(super) fn load_fox_friends(&mut self, friends: impl Iterator<Item = uuid::Uuid>) {
+        let slots = [fox::DATA_TRUSTED_ID_0, fox::DATA_TRUSTED_ID_1];
+        for (slot, who) in slots.into_iter().zip(friends) {
+            self.meta
+                .init(slot.index, MetaValue::OptionalLivingEntity(Some(who)));
+        }
+    }
+
     /// True for a fox with white fur.
     pub(super) fn snow_fox(&self) -> bool {
         let kind = self.meta.get(fox::DATA_TYPE_ID.index);

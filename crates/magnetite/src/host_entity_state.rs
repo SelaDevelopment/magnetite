@@ -232,10 +232,10 @@ fn queued_nbt(g: &Game, ops: &Ops, id: i32, flags: i32) -> Option<(i32, Option<C
     if why != 0 {
         return Some((why, None));
     }
-    let Some(mut tag) = magnetite_entity::nbt::entity_to_nbt(e) else {
+    let Some(tag) = magnetite_entity::nbt::entity_to_nbt(e) else {
         return Some((refuse::FAILED, None));
     };
-    crate::storage::put_tags(&mut tag, g.world.cmd.tags_of(&e.uuid));
+    let tag = g.finish_save(e, tag);
     let mut out = Compound::new();
     out.insert("id".into(), Tag::String(e.kind.name.to_owned()));
     for (k, v) in tag {

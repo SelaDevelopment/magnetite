@@ -110,7 +110,7 @@ impl Game {
         let Some(mut fresh) = magnetite_entity::nbt::entity_from_nbt(kind, pos, &tag, id) else {
             return false;
         };
-        crate::storage::resolve_cloud_potion(&mut fresh, &tag);
+        crate::storage::resolve_cloud(&mut fresh, &tag);
         let mut n: GameEntity = spawned(fresh);
         for v in n.meta.values() {
             meta.set(v.index, v.value.clone());
@@ -202,7 +202,7 @@ impl Game {
         tag.shift_remove("Pos");
         let id = self.entities.reserve_for(info.name);
         let mut e = magnetite_entity::nbt::entity_from_nbt(info.name, p, &tag, id)?;
-        crate::storage::resolve_cloud_potion(&mut e, &tag);
+        crate::storage::resolve_cloud(&mut e, &tag);
         // A mob summoned with data gets only the gear its data names.
         if let Some(m) = e.mob_mut() {
             m.x.equip.done = true;
@@ -222,6 +222,12 @@ impl Game {
             if let Some(u) = self.entities.get(id).map(|e| e.uuid) {
                 self.world.cmd.set_tags(u, set);
             }
+        }
+        if tag.contains_key("locator_bar_icon")
+            && let Some(u) = self.entities.get(id).map(|e| e.uuid)
+        {
+            let icon = crate::storage::read_icon(&tag);
+            self.world.cmd.set_icon(u, icon);
         }
         if let Some(Tag::List(riders)) = tag.get("Passengers") {
             for rider in riders.iter().filter_map(Tag::as_compound) {

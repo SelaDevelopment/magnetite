@@ -17,7 +17,7 @@ use uuid::Uuid;
 const REALLY_FAR: f64 = 332.0;
 const STEP: u64 = 4;
 const AZIMUTH_EPSILON: f32 = 0.008_726_646;
-const DEFAULT_STYLE: &str = "minecraft:default";
+pub(crate) const DEFAULT_STYLE: &str = "minecraft:default";
 // A receiver this far from where it last redid every pair redoes them all again.
 const DRIFT: f64 = 16.0;
 // Ticks of source changes kept.

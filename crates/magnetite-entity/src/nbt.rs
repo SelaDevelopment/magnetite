@@ -7,7 +7,7 @@ use crate::math::Vec3;
 use crate::thing::{Pickup, ThingKind, Throwable, new_fireball, new_tnt, throw_item};
 use crate::{entity_rng, new_item, new_mob, new_orb};
 use magnetite_data::entities;
-use magnetite_data::entity_data::{end_crystal, entity as base, wither_skull};
+use magnetite_data::entity_data::{end_crystal, entity as base, primed_tnt, wither_skull};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{BlockPos, ItemStack, MetaValue};
 use std::convert::Infallible;
@@ -15,6 +15,7 @@ use std::convert::Infallible;
 // Shared flag bits of the first synched byte.
 const INVISIBLE_BIT: i8 = 0x20;
 const GLOWING_BIT: i8 = 0x40;
+const GLIDING_BIT: i8 = -0x80;
 
 // Keys never kept from a load because the game writes them itself or vanilla drops them.
 const NOT_KEPT: &[&str] = &[
@@ -26,6 +27,7 @@ const NOT_KEPT: &[&str] = &[
     "Passengers",
     "Tags",
     "Team",
+    "locator_bar_icon",
     "CustomName",
     "CustomNameVisible",
     "leash",
@@ -186,7 +188,6 @@ fn defaults<P>(e: &Entity<P>, tag: &mut Compound) {
         tag.entry("DeathTime".into()).or_insert(Tag::Short(0));
         tag.entry("AbsorptionAmount".into())
             .or_insert(Tag::Float(0.0));
-        tag.entry("FallFlying".into()).or_insert(Tag::from(false));
         tag.entry("Brain".into()).or_insert_with(|| {
             let mut b = Compound::new();
             b.insert("memories".into(), Tag::Compound(Compound::new()));
@@ -256,7 +257,7 @@ fn save_shared<P>(entity: &Entity<P>, tag: &mut Compound) {
     // Paper reads some fields only next to this.
     tag.insert("Bukkit.updateLevel".into(), Tag::Int(2));
     if entity.mob().is_some() {
-        tag.insert("Bukkit.Aware".into(), Tag::from(true));
+        tag.insert("Bukkit.Aware".into(), Tag::from(entity.plugin_aware()));
     }
     if let Some(state) = entity.plugin_state() {
         state.save(tag);
@@ -288,6 +289,11 @@ fn save_shared<P>(entity: &Entity<P>, tag: &mut Compound) {
     if meta_flag(base::DATA_SILENT.index) {
         tag.insert("Silent".into(), Tag::from(true));
     }
+    if entity.kind.is_living() {
+        let shared = entity.meta.get(base::DATA_SHARED_FLAGS_ID.index);
+        let glides = matches!(shared, Some(MetaValue::Byte(b)) if b & GLIDING_BIT != 0);
+        tag.insert("FallFlying".into(), Tag::from(glides));
+    }
     if let Some(MetaValue::Int(t)) = entity.meta.get(base::DATA_TICKS_FROZEN.index)
         && *t > 0
     {
@@ -297,9 +303,9 @@ fn save_shared<P>(entity: &Entity<P>, tag: &mut Compound) {
         entity.meta.get(base::DATA_CUSTOM_NAME.index)
     {
         tag.insert("CustomName".into(), name.to_nbt());
-        if meta_flag(base::DATA_CUSTOM_NAME_VISIBLE.index) {
-            tag.insert("CustomNameVisible".into(), Tag::from(true));
-        }
+    }
+    if meta_flag(base::DATA_CUSTOM_NAME_VISIBLE.index) {
+        tag.insert("CustomNameVisible".into(), Tag::from(true));
     }
 }
 
@@ -331,7 +337,11 @@ fn save_kind<P>(e: &Entity<P>, tag: &mut Compound) -> Option<()> {
         Body::Thing(t) => match &t.kind {
             ThingKind::Tnt { fuse, power } => {
                 tag.insert("fuse".into(), Tag::Short(*fuse as i16));
-                if let Some(s) = magnetite_data::blocks::default_state("minecraft:tnt") {
+                let state = match e.meta.get(primed_tnt::DATA_BLOCK_STATE_ID.index) {
+                    Some(MetaValue::BlockState(s)) => u32::try_from(*s).ok(),
+                    _ => magnetite_data::blocks::default_state("minecraft:tnt"),
+                };
+                if let Some(s) = state {
                     tag.insert("block_state".into(), crate::falling::state_tag(s));
                 }
                 if *power != 4.0 {
@@ -456,6 +466,9 @@ pub fn entity_from_nbt(
     let mut e = load_kind(kind, pos, tag, id)?;
     apply_common(&mut e, tag);
     e.nbt_rest = rest_of(&e, tag);
+    if e.mob().is_some() && flag(tag, "Bukkit.Aware") == Some(false) {
+        e.set_plugin_aware(false);
+    }
     Some(e)
 }
 
@@ -562,6 +575,16 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
                 && let Some(ThingKind::Tnt { power, .. }) = e.thing_mut().map(|t| &mut t.kind)
             {
                 *power = p;
+            }
+            if let Some(s) = tag
+                .get("block_state")
+                .and_then(crate::falling::state_from_tag)
+                .filter(|s| magnetite_data::blocks::default_state("minecraft:tnt") != Some(*s))
+            {
+                e.meta.init(
+                    primed_tnt::DATA_BLOCK_STATE_ID.index,
+                    MetaValue::BlockState(s as i32),
+                );
             }
             Some(e)
         }
@@ -822,17 +845,20 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     if flag(tag, "Glowing") == Some(true) {
         set_shared(e, GLOWING_BIT, true);
     }
+    if e.kind.is_living() && flag(tag, "FallFlying") == Some(true) {
+        set_shared(e, GLIDING_BIT, true);
+    }
     if let Some(name) = tag.get("CustomName") {
         e.meta.init(
             base::DATA_CUSTOM_NAME.index,
             MetaValue::OptionalComponent(Some(text_from_tag(name))),
         );
-        if flag(tag, "CustomNameVisible") == Some(true) {
-            e.meta.init(
-                base::DATA_CUSTOM_NAME_VISIBLE.index,
-                MetaValue::Boolean(true),
-            );
-        }
+    }
+    if flag(tag, "CustomNameVisible") == Some(true) {
+        e.meta.init(
+            base::DATA_CUSTOM_NAME_VISIBLE.index,
+            MetaValue::Boolean(true),
+        );
     }
     e.start_way();
 }
@@ -949,6 +975,37 @@ mod tests {
         assert_eq!(shown, Some(&MetaValue::Byte(32)), "still invisible");
         assert!(!back.burns_in_daylight());
         assert!(back.discards_friction());
+    }
+
+    #[test]
+    fn flags_of_plugins_survive_a_save() {
+        let mut zombie = parse(&[], "minecraft:zombie");
+        zombie.set_plugin_aware(false);
+        zombie.set_shared_flag(7, true);
+        let shown = base::DATA_CUSTOM_NAME_VISIBLE.index;
+        zombie.meta.set(shown, MetaValue::Boolean(true));
+        let tag = entity_to_nbt(&zombie).unwrap();
+        assert_eq!(tag.get("Bukkit.Aware"), Some(&Tag::from(false)));
+        assert_eq!(tag.get("FallFlying"), Some(&Tag::from(true)));
+        let back = entity_from_tag(&tag, 2).unwrap();
+        assert!(!back.plugin_aware());
+        assert_eq!(back.meta.get(shown), Some(&MetaValue::Boolean(true)));
+        let shared = back.meta.get(base::DATA_SHARED_FLAGS_ID.index);
+        assert_eq!(shared, Some(&MetaValue::Byte(GLIDING_BIT)));
+        let plain = entity_to_nbt(&parse(&[], "minecraft:zombie")).unwrap();
+        assert_eq!(plain.get("Bukkit.Aware"), Some(&Tag::from(true)));
+        assert!(!plain.contains_key("CustomNameVisible"));
+    }
+
+    #[test]
+    fn a_tnt_keeps_the_block_it_looks_like() {
+        let stone = magnetite_data::blocks::default_state("stone").expect("block");
+        let mut e = new_tnt(1, Vec3::new(0.5, 70.0, 0.5), 30, None, false, entity_rng());
+        let slot = primed_tnt::DATA_BLOCK_STATE_ID.index;
+        let state = MetaValue::BlockState(stone as i32);
+        e.meta.set(slot, state.clone());
+        let back = entity_from_tag(&entity_to_nbt(&e).unwrap(), 2).unwrap();
+        assert_eq!(back.meta.get(slot), Some(&state));
     }
 
     #[test]
