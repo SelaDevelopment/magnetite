@@ -91,13 +91,15 @@ impl Tag {
         }
     }
 
-    /// Integer value widened to i64.
+    /// Value of any number as a whole one. Fractions round down.
     pub fn as_i64(&self) -> Option<i64> {
         match *self {
             Tag::Byte(v) => Some(v as i64),
             Tag::Short(v) => Some(v as i64),
             Tag::Int(v) => Some(v as i64),
             Tag::Long(v) => Some(v),
+            Tag::Float(v) => Some(v.floor() as i64),
+            Tag::Double(v) => Some(v.floor() as i64),
             _ => None,
         }
     }
@@ -146,6 +148,14 @@ macro_rules! compound {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fractions_round_down_to_whole_numbers() {
+        assert_eq!(Tag::Float(2.9).as_i64(), Some(2));
+        assert_eq!(Tag::Double(-0.5).as_i64(), Some(-1));
+        assert_eq!(Tag::Byte(1).as_i64(), Some(1));
+        assert_eq!(Tag::String("1".into()).as_i64(), None);
+    }
 
     #[test]
     fn network_roundtrip() {
