@@ -46,9 +46,10 @@ pub fn is_water_potion(item: &ItemStack) -> bool {
     })
 }
 
-// Replaces one held item by a result.
+// Replaces one held item by a result. Creative keeps the item and fills one more slot.
 fn swap_held(ctx: &mut UseContext, new: ItemStack) {
     if ctx.creative {
+        ctx.actions.push(UseAction::Fill(new));
         return;
     }
     ctx.item.count -= 1;
@@ -56,6 +57,15 @@ fn swap_held(ctx: &mut UseContext, new: ItemStack) {
         ctx.item = new;
     } else {
         ctx.actions.push(UseAction::Give(new));
+    }
+}
+
+// Replaces one held item by its clean form. Creative always gets one more.
+fn wash_held(ctx: &mut UseContext, clean: ItemStack) {
+    if ctx.creative {
+        ctx.actions.push(UseAction::Give(clean));
+    } else {
+        swap_held(ctx, clean);
     }
 }
 
@@ -152,9 +162,12 @@ impl Behaviour for Cauldron {
                 if !lower_fill(level, state, pos, ctx.player, "SHULKER_WASH") {
                     return UseResult::Success;
                 }
-                ctx.item.item = magnetite_data::registries::ITEM
+                let mut cleaned = ctx.item.clone();
+                cleaned.count = 1;
+                cleaned.item = magnetite_data::registries::ITEM
                     .id("minecraft:shulker_box")
                     .unwrap_or(0) as i32;
+                wash_held(ctx, cleaned);
                 return UseResult::Success;
             }
             if name.ends_with("_banner") {
@@ -176,12 +189,7 @@ impl Behaviour for Cauldron {
                     if !lower_fill(level, state, pos, ctx.player, "BANNER_WASH") {
                         return UseResult::Success;
                     }
-                    ctx.item.count -= 1;
-                    if ctx.item.count <= 0 {
-                        ctx.item = cleaned;
-                    } else {
-                        ctx.actions.push(UseAction::Give(cleaned));
-                    }
+                    wash_held(ctx, cleaned);
                     return UseResult::Success;
                 }
             }

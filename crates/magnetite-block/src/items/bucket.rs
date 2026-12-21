@@ -256,11 +256,8 @@ pub fn pickup(level: &mut dyn Level, pos: Pos) -> Option<(ItemStack, &'static st
 fn swap_held(ctx: &mut UseContext, result: ItemStack) {
     if ctx.creative {
         // Creative keeps the stack.
-        if ctx.item.item != result.item
-            && !result.is_empty()
-            && content_of(result.item) != Some(Content::Empty)
-        {
-            ctx.actions.push(UseAction::Give(result));
+        if !result.is_empty() {
+            ctx.actions.push(UseAction::Fill(result));
         }
         return;
     }
@@ -441,8 +438,9 @@ pub fn use_item(level: &mut dyn Level, ctx: &mut UseContext) -> UseResult {
         }
         super::count_use(level, super::PLACED, ctx.player, place_at, &held);
         // A listener may leave another item than the empty bucket.
-        let left = left.into_inner().filter(|_| !ctx.creative);
-        swap_held(ctx, left.unwrap_or_else(|| item("bucket")));
+        if !ctx.creative {
+            swap_held(ctx, left.into_inner().unwrap_or_else(|| item("bucket")));
+        }
         UseResult::Success
     } else {
         UseResult::Fail
@@ -564,7 +562,9 @@ pub fn use_on(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> 
         Some(ctx.player),
         None,
     );
-    swap_held(ctx, item("bucket"));
+    if !ctx.creative {
+        swap_held(ctx, item("bucket"));
+    }
     UseResult::Success
 }
 

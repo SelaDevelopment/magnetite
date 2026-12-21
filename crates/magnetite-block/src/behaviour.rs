@@ -95,6 +95,8 @@ impl<'a> Shot<'a> {
 /// Work only the game can do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UseAction {
+    /// Gives a creative player an item they do not have yet.
+    Fill(ItemStack),
     /// Opens the menu of a block.
     OpenMenu {
         /// Block position.

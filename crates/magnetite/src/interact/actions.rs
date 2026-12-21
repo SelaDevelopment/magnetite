@@ -4,6 +4,7 @@ use super::player;
 use crate::packets::PlayerCtx;
 use magnetite_block::UseAction;
 use magnetite_entity::{Effect, GameOp};
+use magnetite_inventory::stack::same_stack;
 use magnetite_protocol::packets::play::SystemChat;
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
@@ -24,6 +25,13 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
             })),
             UseAction::SetSpawn { pos } => crate::survival::set_spawn(ctx, pos, "RESPAWN_ANCHOR"),
             UseAction::Give(item) => give(ctx, item),
+            UseAction::Fill(item) => {
+                let has = |s: &ItemStack| !s.is_empty() && same_stack(s, &item);
+                let p = ctx.player.player();
+                if !p.is_some_and(|p| p.inventory.slots.iter().any(has)) {
+                    give(ctx, item);
+                }
+            }
             UseAction::Broke { item, hand } => {
                 let slot = if hand == 1 { "offhand" } else { "mainhand" };
                 crate::wear::broke(ctx.player, item, slot, &mut ctx.out.effects);
