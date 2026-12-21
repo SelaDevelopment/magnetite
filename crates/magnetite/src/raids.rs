@@ -109,7 +109,6 @@ pub(crate) struct Raid {
     // Health of the raiders at the last look.
     health: f32,
     wave_pos: Option<[i32; 3]>,
-    village: bool,
     rng: Rng,
 }
 
@@ -167,7 +166,6 @@ impl Raid {
             sent: crate::bosses::Sent::default(),
             health: 0.0,
             wave_pos: None,
-            village: true,
             rng,
         }
     }
@@ -327,95 +325,9 @@ impl Raids {
     }
 }
 
-// Village points of interest in one chunk.
-fn chunk_poi(game: &mut Game, pos: ChunkPos) -> Vec<[i32; 3]> {
-    game.dims
-        .cur
-        .pois
-        .in_chunk(pos)
-        .iter()
-        .filter(|r| {
-            magnetite_command::cond::in_tag(
-                "point_of_interest_type",
-                "minecraft:village",
-                &r.kind.name,
-            )
-        })
-        .map(|r| r.pos)
-        .collect()
-}
-
-// True when a villager lives within range.
-fn villager_near(game: &mut Game, at: [i32; 3], range: f64) -> bool {
-    let Some(kind) = magnetite_data::entities::by_name("minecraft:villager") else {
-        return false;
-    };
-    let cx = at[0] >> 4;
-    let cz = at[2] >> 4;
-    let r = (range / 16.0).ceil() as i32;
-    for dx in -r..=r {
-        for dz in -r..=r {
-            let ids = match game.chunks.get(&ChunkPos::new(cx + dx, cz + dz)) {
-                // Safe because this runs in the serial phase.
-                Some(c) => unsafe { c.get() }.entities.clone(),
-                None => continue,
-            };
-            for id in ids {
-                if let Some(p) = game.entities.published(id).map(|p| p.read())
-                    && p.kind == kind.id
-                    && p.alive
-                    && (p.x - f64::from(at[0])).hypot(p.z - f64::from(at[2])) <= range
-                {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-// Village points of interest within a radius that a villager occupies.
-fn village_pois(game: &mut Game, at: [i32; 3], radius: i32) -> Vec<[i32; 3]> {
-    let (cx, cz) = (at[0] >> 4, at[2] >> 4);
-    let r = (radius + 15) / 16;
-    let mut out = Vec::new();
-    for dx in -r..=r {
-        for dz in -r..=r {
-            for p in chunk_poi(game, ChunkPos::new(cx + dx, cz + dz)) {
-                let d = (p[0] - at[0]).pow(2) + (p[1] - at[1]).pow(2) + (p[2] - at[2]).pow(2);
-                if d <= radius * radius {
-                    out.push(p);
-                }
-            }
-        }
-    }
-    if out.is_empty() || !villager_near(game, at, f64::from(radius) + 16.0) {
-        return Vec::new();
-    }
-    out
-}
-
-/// True when the position is in or next to a section with an occupied village point.
-pub(crate) fn is_village(game: &mut Game, at: [i32; 3]) -> bool {
-    let (sx, sy, sz) = (at[0] >> 4, at[1] >> 4, at[2] >> 4);
-    for (dx, dy, dz) in [
-        (0, 0, 0),
-        (1, 0, 0),
-        (-1, 0, 0),
-        (0, 1, 0),
-        (0, -1, 0),
-        (0, 0, 1),
-        (0, 0, -1),
-    ] {
-        let pois = chunk_poi(game, ChunkPos::new(sx + dx, sz + dz));
-        let found = pois.iter().find(|p| p[1] >> 4 == sy + dy).copied();
-        if let Some(p) = found
-            && villager_near(game, p, 48.0)
-        {
-            return true;
-        }
-    }
-    false
+/// True when the position is in or next to a section with a claimed village point.
+pub(crate) fn is_village(game: &Game, at: [i32; 3]) -> bool {
+    crate::mob_world::close_to_village(game, at, 1)
 }
 
 fn dist2(a: [i32; 3], b: [i32; 3]) -> i64 {
@@ -457,7 +369,8 @@ fn create_or_extend(game: &mut Game, player: i32, at: [i32; 3]) {
     if !rule_enabled(game) || !can_start_raid(game, at) {
         return;
     }
-    let pois = village_pois(game, at, 64);
+    let mut pois = Vec::new();
+    game.dims.cur.pois.village_points(at, 64, &mut pois);
     let center = if pois.is_empty() {
         at
     } else {
@@ -522,8 +435,11 @@ fn create_or_extend(game: &mut Game, player: i32, at: [i32; 3]) {
         && let Some(amp) = omen
     {
         r.omen_level = (r.omen_level + amp + 1).clamp(0, MAX_OMEN);
-        if first && let Some(e) = game.entities.get_mut(player) {
-            crate::stats::custom(e, "minecraft:raid_trigger", 1);
+        if first {
+            if let Some(e) = game.entities.get_mut(player) {
+                crate::stats::custom(e, "minecraft:raid_trigger", 1);
+            }
+            game.adv_trigger(player, "minecraft:voluntary_exile", Vec::new());
         }
     }
 }
@@ -537,28 +453,23 @@ fn surface(game: &Game, x: i32, z: i32) -> Option<i32> {
     crate::maps::surface_y(&game.chunks, x, z)
 }
 
-fn block_at(game: &Game, x: i32, y: i32, z: i32) -> u32 {
-    game.chunks
-        .get(&ChunkPos::new(x >> 4, z >> 4))
-        // Safe because this runs in the serial phase.
-        .map_or(0, |c| {
-            unsafe { c.get() }.block((x & 15) as usize, y, (z & 15) as usize)
-        })
+// True when entities tick at a block.
+fn entities_tick(game: &Game, p: [i32; 3]) -> bool {
+    let chunk = ChunkPos::new(p[0] >> 4, p[2] >> 4);
+    game.simulated_in(game.dims.active)
+        .is_some_and(|s| s.contains(&chunk))
 }
 
-// A standing spot for a raider.
+// A standing spot for a ravager or a block above thin snow.
 fn spot_ok(game: &Game, p: [i32; 3]) -> bool {
-    let below = block_at(game, p[0], p[1] - 1, p[2]);
-    let at = block_at(game, p[0], p[1], p[2]);
-    let above = block_at(game, p[0], p[1] + 1, p[2]);
-    let passable = |s: u32| {
-        magnetite_data::blocks::collision_boxes(s).is_empty()
-            && magnetite_data::blocks::fluid(s) == magnetite_data::blocks::Fluid::None
+    let Some(kind) = magnetite_data::entities::by_name("minecraft:ravager") else {
+        return false;
     };
-    magnetite_data::blocks::is_solid(below)
-        && magnetite_data::blocks::fluid(below) == magnetite_data::blocks::Fluid::None
-        && passable(at)
-        && passable(above)
+    let level = crate::mob_world::GameSpawn::new(game);
+    entities_tick(game, p)
+        && (crate::spawning::rules::position_ok(&level, kind, p)
+            || magnetite_block::state::is(game.bs([p[0], p[1] - 1, p[2]]), "minecraft:snow")
+                && magnetite_data::blocks::is_air_state(game.bs(p)))
 }
 
 fn find_spawn(game: &mut Game, idx: usize, tries: i32) -> Option<[i32; 3]> {
@@ -805,23 +716,21 @@ fn play_horn(game: &mut Game, idx: usize, at: [i32; 3]) {
     }
 }
 
+// Moves the raid to the closest village section around it.
 fn move_center(game: &mut Game, idx: usize) {
     let c = game.raids.cur()[idx].center;
     let mut best: Option<([i32; 3], i64)> = None;
-    for dx in -2..=2 {
+    for dz in -2..=2 {
         for dy in -2..=2 {
-            for dz in -2..=2 {
-                let s = [c[0] + dx * 16, c[1] + dy * 16, c[2] + dz * 16];
+            for dx in -2..=2 {
                 let mid = [
-                    (s[0] >> 4) * 16 + 8,
-                    (s[1] >> 4) * 16 + 8,
-                    (s[2] >> 4) * 16 + 8,
+                    ((c[0] >> 4) + dx) * 16 + 8,
+                    ((c[1] >> 4) + dy) * 16 + 8,
+                    ((c[2] >> 4) + dz) * 16 + 8,
                 ];
-                if is_village(game, mid) {
-                    let d = dist2(mid, c);
-                    if best.is_none_or(|b| d < b.1) {
-                        best = Some((mid, d));
-                    }
+                let d = dist2(mid, c);
+                if best.is_none_or(|b| d < b.1) && is_village(game, mid) {
+                    best = Some((mid, d));
                 }
             }
         }
@@ -833,7 +742,6 @@ fn move_center(game: &mut Game, idx: usize) {
 
 fn tick_raid(game: &mut Game, idx: usize) {
     let difficulty = crate::survival::rules::difficulty();
-    let tick = game.tick;
     let dim = game.dims.active;
     if game.raids.cur()[idx].status == Status::Stopped {
         return;
@@ -855,17 +763,10 @@ fn tick_raid(game: &mut Game, idx: usize) {
         if !loaded {
             return;
         }
-        if tick.is_multiple_of(20) {
-            let v = is_village(game, center);
-            game.raids.cur_mut()[idx].village = v;
-            if !v {
-                move_center(game, idx);
-                let c = game.raids.cur()[idx].center;
-                let v2 = is_village(game, c);
-                game.raids.cur_mut()[idx].village = v2;
-            }
+        if !is_village(game, center) {
+            move_center(game, idx);
         }
-        if !game.raids.cur()[idx].village {
+        if !is_village(game, game.raids.cur()[idx].center) {
             let r = &mut game.raids.cur_mut()[idx];
             if r.groups_spawned > 0 {
                 r.status = Status::Loss;
@@ -901,8 +802,10 @@ fn tick_raid(game: &mut Game, idx: usize) {
                     return;
                 }
             } else {
-                let need_pos = game.raids.cur()[idx].wave_pos.is_none()
-                    && game.raids.cur()[idx].cooldown % 5 == 0;
+                let need_pos = match game.raids.cur()[idx].wave_pos {
+                    Some(p) => !entities_tick(game, p),
+                    None => cooldown % 5 == 0,
+                };
                 if need_pos {
                     let p = find_spawn(game, idx, 8);
                     game.raids.cur_mut()[idx].wave_pos = p;
@@ -1183,7 +1086,6 @@ fn omens(game: &mut Game) {
             })
         {
             create_or_extend(game, id, at);
-            game.adv_trigger(id, "minecraft:voluntary_exile", Vec::new());
         }
     }
     game.raids
@@ -1537,6 +1439,10 @@ impl Raids {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "raid_village_tests.rs"]
+mod village_tests;
 
 #[cfg(test)]
 mod tests {
