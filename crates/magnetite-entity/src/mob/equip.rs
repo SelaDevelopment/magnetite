@@ -44,16 +44,14 @@ pub fn set_halloween(on: bool) {
 pub const BODY: usize = 6;
 /// Numbered like the network.
 pub const SADDLE: usize = 7;
-const NAMES: [&str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
+const NAMES: [&str; 8] = [
+    "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
+];
 const DEFAULT_DROP: f32 = 0.085;
 
 // Name of an equipment slot in item components.
 fn slot_name(slot: usize) -> &'static str {
-    match slot {
-        BODY => "body",
-        SADDLE => "saddle",
-        _ => NAMES.get(slot).copied().unwrap_or(""),
-    }
+    NAMES.get(slot).copied().unwrap_or("")
 }
 
 /// Rarity id of uncommon items.
@@ -65,7 +63,7 @@ pub struct Equipment {
     /// Stacks by slot.
     pub slots: [ItemStack; 6],
     /// Chance of each slot to drop when killed by a player.
-    pub drop: [f32; 6],
+    pub drop: [f32; 8],
     /// Saddle of a rideable animal.
     pub saddle: ItemStack,
     /// Animal armor.
@@ -100,7 +98,7 @@ impl Default for Equipment {
     fn default() -> Self {
         Self {
             slots: std::array::from_fn(|_| ItemStack::empty()),
-            drop: [DEFAULT_DROP; 6],
+            drop: [DEFAULT_DROP; 8],
             saddle: ItemStack::empty(),
             sent_saddle: false,
             body: ItemStack::empty(),
@@ -706,11 +704,9 @@ impl<P> Entity<P> {
         out: &mut Vec<ItemStack>,
     ) -> Vec<usize> {
         let mut gone = Vec::new();
-        for slot in 0..6 {
-            let (mut stack, chance) = {
-                let m = self.m();
-                (m.x.equip.slots[slot].clone(), m.x.equip.drop[slot])
-            };
+        for slot in 0..NAMES.len() {
+            let mut stack = self.equipment(slot);
+            let chance = self.m().x.equip.drop[slot];
             if stack.is_empty() || chance == 0.0 {
                 continue;
             }
@@ -732,14 +728,6 @@ impl<P> Entity<P> {
             out.push(stack);
             gone.push(slot);
         }
-        // A saddle and the animal armor someone put on always drop.
-        for slot in [SADDLE, BODY] {
-            let stack = self.equipment(slot);
-            if !stack.is_empty() {
-                out.push(stack);
-                gone.push(slot);
-            }
-        }
         gone
     }
 }
@@ -754,8 +742,10 @@ impl super::Mob {
             if !s.is_empty() {
                 items.insert(NAMES[i].into(), Tag::Compound(item_to_nbt(s)));
             }
-            if eq.drop[i] != DEFAULT_DROP {
-                drops.insert(NAMES[i].into(), Tag::Float(eq.drop[i]));
+        }
+        for (name, chance) in NAMES.iter().zip(eq.drop) {
+            if chance != DEFAULT_DROP {
+                drops.insert((*name).into(), Tag::Float(chance));
             }
         }
         if !eq.saddle.is_empty() {
@@ -777,11 +767,11 @@ impl super::Mob {
     pub fn load_equipment(&mut self, tag: &Compound) {
         let eq = &mut self.x.equip;
         if let Some(Tag::Compound(items)) = tag.get("equipment") {
-            for (i, n) in NAMES.iter().enumerate() {
-                if let Some(Tag::Compound(c)) = items.get(*n)
+            for (here, n) in eq.slots.iter_mut().zip(NAMES) {
+                if let Some(Tag::Compound(c)) = items.get(n)
                     && let Some(s) = item_from_nbt(c)
                 {
-                    eq.slots[i] = s;
+                    *here = s;
                 }
             }
             if let Some(Tag::Compound(c)) = items.get("saddle")

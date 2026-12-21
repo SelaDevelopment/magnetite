@@ -69,6 +69,7 @@ impl<P> Entity<P> {
             tag.insert("Xp".into(), Tag::Int(z.xp));
         }
         self.save_home(tag);
+        self.save_boost(tag);
         if m.x.name == "allay" {
             self.save_allay(tag);
         }
@@ -95,6 +96,7 @@ impl<P> Entity<P> {
             None => return,
         };
         self.load_home(tag);
+        self.load_boost(tag);
         self.load_conversion(tag);
         self.load_grief(tag);
         self.load_anger(tag);

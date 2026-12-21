@@ -32,8 +32,8 @@ pub(super) fn slots(e: &GameEntity) -> Option<Vec<ItemStack>> {
 pub(super) fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) -> Option<()> {
     if e.mount_columns().is_some() {
         match slot {
-            0 => e.set_equipment(SADDLE, stack),
-            1 => e.set_equipment(BODY, stack),
+            0 => e.hold(SADDLE, stack),
+            1 => e.hold(BODY, stack),
             _ => {
                 let mut items = e.mount_items();
                 *items.get_mut(slot - 2)? = stack;

@@ -115,7 +115,7 @@ pub(crate) fn led_by_trader(shared: &Shared<'_>, e: &GameEntity) -> bool {
 fn put_on(e: &mut GameEntity, slot: usize, held: &ItemStack, fx: &mut Vec<Effect>) {
     let mut one = held.clone();
     one.count = 1;
-    e.set_equipment(slot, one);
+    e.hold(slot, one);
     let seed = e.rng.next_long();
     fx.extend(e.equip_sound(slot, held, seed));
 }

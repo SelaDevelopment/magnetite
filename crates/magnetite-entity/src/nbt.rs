@@ -759,12 +759,11 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     // Vanilla drops a motion over ten blocks per tick on each axis.
     let c = |v: f64| if v.abs() > 10.0 { 0.0 } else { v };
     e.vel = Vec3::new(c(x), c(y), c(z));
-    if let Some([yaw, pitch]) = read_doubles::<2>(tag, "Rotation") {
-        e.yaw = yaw as f32;
-        e.pitch = pitch as f32;
-        e.head_yaw = e.yaw;
-        e.body_yaw = e.yaw;
-    }
+    let [yaw, pitch] = read_doubles::<2>(tag, "Rotation").unwrap_or_default();
+    e.yaw = yaw as f32;
+    e.pitch = pitch as f32;
+    e.head_yaw = e.yaw;
+    e.body_yaw = e.yaw;
     if let Some(u) = tag.get("UUID").and_then(uuid_from_tag) {
         e.uuid = u;
     }

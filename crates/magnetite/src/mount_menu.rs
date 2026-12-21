@@ -76,7 +76,10 @@ pub(crate) fn write(e: &mut GameEntity, items: &[ItemStack], fx: &mut Vec<Effect
         if old == *new {
             continue;
         }
-        e.set_equipment(slot, new.clone());
+        e.hold(slot, new.clone());
+        if let Some(m) = e.mob_mut() {
+            m.x.persistent |= !new.is_empty();
+        }
         fx.extend(e.equip_sound(slot, new, i64::from(e.id)));
     }
     e.set_mount_items(items[2..].to_vec());

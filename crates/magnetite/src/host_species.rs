@@ -28,6 +28,7 @@ mod state;
 mod table;
 
 pub(crate) use figure::{read_bar, write_bar};
+pub(crate) use table::{put_tag, tag};
 
 thread_local! {
     // Effects a write made.

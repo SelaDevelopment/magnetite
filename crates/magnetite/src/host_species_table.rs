@@ -964,12 +964,12 @@ fn name_index(names: &[&str], v: &Val) -> Option<i32> {
 }
 
 /// A saved field.
-pub(super) fn tag<'a>(e: &'a GameEntity, name: &str) -> Option<&'a Tag> {
+pub(crate) fn tag<'a>(e: &'a GameEntity, name: &str) -> Option<&'a Tag> {
     e.nbt_rest.as_ref()?.get(name)
 }
 
 /// Keeps a field with the entity data.
-pub(super) fn put_tag(e: &mut GameEntity, name: &str, t: Option<Tag>) {
+pub(crate) fn put_tag(e: &mut GameEntity, name: &str, t: Option<Tag>) {
     match t {
         Some(t) => {
             e.nbt_rest

@@ -475,3 +475,31 @@ fn a_lead_pulls_harder_toward_a_holder_that_moves_away() {
     );
     assert!(diff.y.abs() < 1.0e-12 && diff.z.abs() < 1.0e-12);
 }
+
+#[test]
+fn a_statue_leaves_the_gear_and_the_lead_of_its_golem() {
+    let (mut s, pid, y) = world("gear-statue");
+    let at = [10.5, f64::from(y), 0.5];
+    let golem = s
+        .game
+        .summon("minecraft:copper_golem", at)
+        .expect("a golem");
+    s.tick();
+    let e = s.game.entities.get_mut(golem).expect("a golem");
+    e.hold(MAINHAND, stack("dirt", 1));
+    e.hold(SADDLE, stack("poppy", 1));
+    e.set_equipment(magnetite_entity::mob::equip::OFFHAND, stack("stick", 1));
+    e.leash = Some(pid);
+    super::turn_to_statue(&mut s.game, golem, 1, 0);
+    s.tick();
+    let mut left: Vec<_> = of_kind(&mut s, "minecraft:item")
+        .into_iter()
+        .filter_map(|id| s.game.entities.get(id)?.item().map(|i| item_name(&i.stack)))
+        .collect();
+    left.sort_unstable();
+    assert_eq!(
+        left,
+        ["minecraft:dirt", "minecraft:lead", "minecraft:poppy"]
+    );
+    assert!(of_kind(&mut s, "minecraft:copper_golem").is_empty());
+}

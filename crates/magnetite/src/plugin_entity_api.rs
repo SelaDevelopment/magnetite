@@ -1059,7 +1059,7 @@ impl GameHost {
             }
             query::DROP_CHANCES => {
                 let chances = self.read_entity(id, |_, e| e.mob().map(|m| m.x.equip.drop))?;
-                let chances = chances.unwrap_or([0.0; 6]);
+                let chances = chances.unwrap_or([0.0; 8]);
                 w.int(chances.len() as i32);
                 for c in chances {
                     w.long(dbits(f64::from(c)));

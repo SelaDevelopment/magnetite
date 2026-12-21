@@ -257,8 +257,7 @@ fn gift_flower(game: &mut Game, golem: i32, target: i32) {
     if !accepts || !e.is_alive() || !e.equipment(SADDLE).is_empty() || !area.intersects(&e.bbox()) {
         return;
     }
-    // The antenna slot always drops on death.
-    e.set_equipment(
+    e.hold(
         SADDLE,
         magnetite_protocol::types::ItemStack::new(poppy as i32, 1),
     );
@@ -314,11 +313,7 @@ fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
         return;
     };
     if let Some(e) = game.entities.get_mut(golem) {
-        e.set_equipment(MAINHAND, hand);
-        // Carried items always drop.
-        if let Some(m) = e.mob_mut() {
-            m.x.equip.drop[MAINHAND] = 2.0;
-        }
+        e.hold(MAINHAND, hand);
     }
 }
 
@@ -355,7 +350,6 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
         Some(magnetite_protocol::types::MetaValue::OptionalComponent(Some(c))) => Some(c.to_nbt()),
         _ => None,
     };
-    let held = e.equipment(magnetite_entity::mob::equip::MAINHAND);
     let at = e.pos;
     let Some(base) = magnetite_data::blocks::default_state("oxidized_copper_golem_statue") else {
         return;
@@ -379,14 +373,12 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
                 .insert("components".into(), magnetite_nbt::Tag::Compound(comps));
         }
     });
-    if !held.is_empty() {
-        let it = magnetite_entity::new_item(0, at, held, None, 10, magnetite_entity::entity_rng());
-        let mut fx = Vec::new();
-        if let Some(e) = game.entities.get(golem) {
-            e.drop_by(it, &mut fx);
-        }
-        game.apply_effects(fx);
+    game.drop_preserved(golem);
+    let mut fx = Vec::new();
+    if let Some(e) = game.entities.get_mut(golem) {
+        e.unleash(magnetite_entity::drop_rules::entity_drops(), &mut fx);
     }
+    game.apply_effects(fx);
     sound_at(
         game,
         "minecraft:entity.copper_golem_become_statue",
@@ -701,7 +693,7 @@ fn wolf_click(
     if fits && e.equipment(BODY).is_empty() && !baby {
         let mut one = held.clone();
         one.count = 1;
-        e.set_equipment(BODY, one);
+        e.hold(BODY, one);
         let seed = e.rng.next_long();
         fx.extend(e.equip_sound(BODY, held, seed));
         return Some(Held::Consume);

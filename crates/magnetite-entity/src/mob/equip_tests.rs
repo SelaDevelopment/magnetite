@@ -92,3 +92,33 @@ fn gear_drops_worn_out_unless_the_mob_picked_it_up() {
     wear.dedup();
     assert!(wear.len() > 50);
 }
+
+#[test]
+fn saddles_always_drop_once_a_player_put_them_on() {
+    let blow = crate::DamageSource::player_attack(40, Vec3::ZERO);
+    let pig = |seed: u64, put: bool| {
+        let mut e = fresh("pig", seed * 7919);
+        match put {
+            true => e.hold(SADDLE, stack("saddle")),
+            false => e.set_equipment(SADDLE, stack("saddle")),
+        }
+        e
+    };
+    let drops = |put: bool, by_player: bool| {
+        let falls = |seed: &u64| {
+            let mut out = Vec::new();
+            pig(*seed, put).drop_equipment(by_player, &blow, &mut out);
+            !out.is_empty()
+        };
+        (0..400).filter(falls).count()
+    };
+    assert_eq!((drops(true, false), drops(false, false)), (400, 0));
+    let some = drops(false, true);
+    assert!((10..70).contains(&some), "{some}");
+    let mut tag = Compound::new();
+    pig(1, true).m().save_equipment(&mut tag);
+    let mut back = fresh("pig", 2);
+    back.m().load_equipment(&tag);
+    assert_eq!(back.m().x.equip.drop[SADDLE], 2.0);
+    assert!(!back.equipment(SADDLE).is_empty());
+}
