@@ -1,7 +1,7 @@
 mod priority;
 mod tile;
 
-pub use priority::raise_tick_thread;
+pub use priority::{lower_thread, raise_tick_thread};
 pub use tile::{HALO, TILE_CHUNKS, TilePos};
 
 use magnetite_world::{Chunk, ChunkCell, ChunkPos};

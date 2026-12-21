@@ -51,6 +51,8 @@ pub(crate) mod sub {
     pub const ATTACH: i32 = 0;
     /// Routes the frames of the player through its pipeline from the next packet on.
     pub const HOOK: i32 = 1;
+    /// Puts the calling thread below the tick.
+    pub const LOWER: i32 = 2;
 }
 
 impl crate::host::GameHost {
@@ -61,8 +63,13 @@ impl crate::host::GameHost {
         w: &mut magnetite_jvm::wire::WireWriter,
     ) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
+        let op = r.int().ok_or(-1)?;
+        if op == sub::LOWER {
+            magnetite_lattice::lower_thread();
+            return Ok(());
+        }
         let link = self.player(id).ok_or(-1)?.link.clone();
-        match r.int().ok_or(-1)? {
+        match op {
             sub::ATTACH => {
                 let hooked = link.pipe_id() != 0;
                 let (threshold, encrypted) = link.codec();
