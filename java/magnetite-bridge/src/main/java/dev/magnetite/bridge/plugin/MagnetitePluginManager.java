@@ -29,9 +29,11 @@ import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -82,6 +84,9 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
 
     private final PluginHost host;
     private final EventFlags flags;
+    // Every handler list with the listeners of the last tick.
+    private @Nullable List<HandlerList> watched;
+    private RegisteredListener[][] seen = {};
     private final Logger logger;
     private final PermissionRegistry defaultPermissions;
     private volatile PermissionManager permissions;
@@ -718,6 +723,48 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             throw new IllegalPluginAccessException("Unable to find handler list for event " + type.getName()
                     + ". Static getHandlerList method required!");
         }
+    }
+
+    /** Writes the event flags again when a plugin changed a handler list. */
+    public void tickEventFlags(long tick) {
+        // The other sources change rarely.
+        boolean changed = tick % 10 == 0;
+        List<HandlerList> lists = watched;
+        if (lists == null) {
+            lists = everyList();
+            watched = lists;
+            seen = new RegisteredListener[lists.size()][];
+        }
+        for (int i = 0; i < seen.length; i++) {
+            // A list makes a new array for every change.
+            RegisteredListener[] now = lists.get(i).getRegisteredListeners();
+            if (now != seen[i]) {
+                seen[i] = now;
+                changed = true;
+            }
+        }
+        if (changed) {
+            updateEventFlags();
+        }
+    }
+
+    private static List<HandlerList> everyList() {
+        Set<HandlerList> lists = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (EventKind kind : EventKind.values()) {
+            lists.add(kind.handlers());
+        }
+        for (GameEvent event : GameEvent.values()) {
+            event.lists().forEach(list -> lists.add(list.get()));
+        }
+        for (Hooks.Hook hook : Hooks.all()) {
+            hook.lists().forEach(list -> lists.add(list.get()));
+        }
+        lists.add(AsyncChatEvent.getHandlerList());
+        lists.add(ChatEvent.getHandlerList());
+        lists.add(PlayerChatEvent.getHandlerList());
+        lists.add(TabCompleteEvent.getHandlerList());
+        lists.remove(null);
+        return List.copyOf(lists);
     }
 
     /** Recomputes the flag byte of every event kind and writes those that changed. */

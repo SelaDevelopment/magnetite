@@ -139,7 +139,7 @@ public final class Dispatcher implements UpcallHandler {
         JavaMemoryReport.tick(tick);
         // Catches plugins that edit handler lists, populator lists or the command map directly.
         GeneratorHost.syncPopulators();
-        server.plugins().updateEventFlags();
+        server.plugins().tickEventFlags(tick);
         server.saveWorldValues();
         long end = System.nanoTime();
         if (ServerTickEndEvent.getHandlerList().getRegisteredListeners().length > 0) {
