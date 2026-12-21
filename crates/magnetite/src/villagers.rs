@@ -3,9 +3,15 @@
 use crate::advancements::{Arg, EntF};
 use crate::game::Game;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::enchant_fx::has_component;
 use magnetite_entity::mob::villager::GossipType;
 use magnetite_entity::{Deed, entity_rng, new_item, spawned};
 use magnetite_protocol::types::MetaValue;
+
+// First inventory slot of a villager.
+const INVENTORY: i32 = 300;
+// Inventory places that take the bound gear of each equipment slot.
+const STAYS: [i32; 8] = [0, 1, 0, 1, 2, 3, 0, 0];
 
 impl Game {
     /// Two villagers met.
@@ -66,14 +72,21 @@ impl Game {
         let starter = z.cure_starter();
         let at = z.pos;
         let silent = matches!(z.meta.get(4), Some(MetaValue::Boolean(true)));
-        // Items it picked up drop.
-        let kept: Vec<_> = z.mob().map_or_else(Vec::new, |m| {
-            (0..8)
-                .filter(|&s| m.x.equip.drop[s] > 1.0)
-                .map(|s| z.equipment(s))
-                .filter(|s| !s.is_empty())
-                .collect()
-        });
+        // Items it picked up drop unless a curse binds them.
+        let mut kept = Vec::new();
+        let mut cursed = Vec::new();
+        for (slot, place) in STAYS.into_iter().enumerate() {
+            let item = z.equipment(slot);
+            let picked = z.mob().is_some_and(|m| m.x.equip.drop[slot] > 1.0);
+            if item.is_empty() {
+                continue;
+            }
+            if has_component(&item, "prevent_armor_change") {
+                cursed.push((place, item));
+            } else if picked {
+                kept.push(item);
+            }
+        }
         let zombie_f = EntF::of(z);
         let Some(villager) = z.cured_villager() else {
             return;
@@ -101,6 +114,9 @@ impl Game {
         for stack in kept {
             let item = new_item(0, at, stack, None, 10, entity_rng());
             self.add_entity(spawned(item));
+        }
+        for (place, item) in cursed {
+            villager.set_slot_item(INVENTORY + place, item, &mut Vec::new());
         }
         let vid = self.finish_conversion(zombie, villager, SpawnReason::Cured);
         let villager_f = vid.and_then(|v| self.entities.get(v).map(EntF::of));

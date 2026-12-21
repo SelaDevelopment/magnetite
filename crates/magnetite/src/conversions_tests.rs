@@ -497,3 +497,20 @@ fn summoned_data_brings_its_riders() {
     assert!(again.1.contains("duplicate UUIDs"), "{}", again.1);
     assert_eq!(all(&mut s, "minecraft:axolotl").len(), 2);
 }
+
+#[test]
+fn a_cured_villager_keeps_the_helmet_that_binds_it() {
+    let (mut s, at) = world("conv-cursed");
+    let [x, y, z] = center(at);
+    s.game.run_console_capture(&format!(
+        "summon zombie_villager {x} {y} {z} {{ConversionTime:2,drop_chances:{{head:2.0f,feet:2.0f}},\
+         equipment:{{head:{{id:iron_helmet,count:1,components:{{enchantments:{{binding_curse:1}}}}}},\
+         feet:{{id:iron_boots,count:1}}}}}}"
+    ));
+    assert!(tick_until(&mut s, "minecraft:villager", 20).is_some());
+    let v = find(&mut s, "minecraft:villager").expect("a villager");
+    let kept = s.game.entities.get(v).and_then(|e| e.slot_item(303));
+    let helmet = magnetite_data::registries::ITEM.id("iron_helmet");
+    assert_eq!(kept.map(|i| i.item as u32), helmet);
+    assert_eq!(items(&mut s, "minecraft:iron_helmet"), 0);
+}

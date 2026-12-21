@@ -1,5 +1,6 @@
 // Chest inventories of donkeys, mules and llamas.
 
+use crate::enchant_fx::has_component;
 use crate::entity::Entity;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
 use magnetite_data::entity_data::{abstract_chested_horse, llama};
@@ -112,7 +113,8 @@ impl<P> Entity<P> {
         if !self.has_chest() {
             return;
         }
-        out.extend(self.mount_items().into_iter().filter(|s| !s.is_empty()));
+        let stays = |s: &ItemStack| s.is_empty() || has_component(s, "prevent_equipment_drop");
+        out.extend(self.mount_items().into_iter().filter(|s| !stays(s)));
         if let Some(id) = magnetite_data::registries::ITEM.id("chest") {
             out.push(ItemStack::new(id as i32, 1));
         }
@@ -156,6 +158,7 @@ mod tests {
         let mut items = d.mount_items();
         assert_eq!(items.len(), 15);
         items[7] = ItemStack::new(apple, 4);
+        items[8] = crate::enchant_fx::enchanted_stack("iron_boots", &[("vanishing_curse", 1)]);
         d.set_mount_items(items);
         let mut tag = Compound::new();
         d.save_mount_items(&mut tag);
@@ -169,8 +172,12 @@ mod tests {
         let mut out = Vec::new();
         back.mount_loot(&mut out);
         back.lose_mount_items();
-        assert_eq!(out.len(), 2, "the apples and the chest drop");
+        assert_eq!(
+            out.len(),
+            2,
+            "the apples and the chest drop and the curse stays"
+        );
         assert!(!back.has_chest());
-        assert!(matches!(tag.get("Items"), Some(Tag::List(l)) if l.len() == 1));
+        assert!(matches!(tag.get("Items"), Some(Tag::List(l)) if l.len() == 2));
     }
 }
