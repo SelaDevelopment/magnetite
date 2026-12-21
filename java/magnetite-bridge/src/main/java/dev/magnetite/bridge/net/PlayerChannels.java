@@ -11,7 +11,6 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
-import io.netty.channel.local.LocalIoHandler;
 import io.netty.util.ReferenceCountUtil;
 import io.netty.util.ResourceLeakDetector;
 import io.netty.util.concurrent.FastThreadLocalThread;
@@ -77,6 +76,8 @@ public final class PlayerChannels {
     private static volatile Hooker hooker = PlayerChannels::hookNative;
     private static volatile @Nullable PacketLayer layer;
     private static final Queue<Runnable> WAITING = new ConcurrentLinkedQueue<>();
+    // Tasks in the queue. Counting the queue itself walks through all of it.
+    private static final AtomicInteger WAITS = new AtomicInteger();
     private static final AtomicBoolean TOLD = new AtomicBoolean();
     static volatile boolean stopped;
 
@@ -90,6 +91,7 @@ public final class PlayerChannels {
             return;
         }
         WAITING.add(task);
+        WAITS.incrementAndGet();
         if (TOLD.compareAndSet(false, true) && HostCall.available()) {
             HostCall.call(PACKETS_WAIT, 0, new byte[0]);
         }
@@ -98,11 +100,12 @@ public final class PlayerChannels {
     /** Sends the packets that wait for the Server thread. Server thread only. */
     public static void runWaiting() {
         TOLD.set(false);
-        for (int left = WAITING.size(); left > 0; left--) {
+        for (int left = WAITS.get(); left > 0; left--) {
             Runnable task = WAITING.poll();
             if (task == null) {
                 return;
             }
+            WAITS.decrementAndGet();
             try {
                 task.run();
             } catch (RuntimeException e) {
@@ -405,7 +408,7 @@ public final class PlayerChannels {
                     }, "Netty Server IO #" + count.getAndIncrement());
                     t.setDaemon(true);
                     return t;
-                }, LocalIoHandler.newFactory());
+                }, SleepyHandler.newFactory());
                 group = g;
             }
             return g;
