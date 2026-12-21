@@ -1101,7 +1101,6 @@ dependencies = [
  "mimalloc",
  "parking_lot",
  "rand",
- "rayon",
  "rsa",
  "rustyline",
  "serde",
@@ -1244,7 +1243,6 @@ dependencies = [
  "magnetite-world",
  "parking_lot",
  "proptest",
- "rayon",
 ]
 
 [[package]]
@@ -1252,8 +1250,8 @@ name = "magnetite-light"
 version = "0.1.0"
 dependencies = [
  "magnetite-data",
+ "magnetite-lattice",
  "magnetite-world",
- "rayon",
 ]
 
 [[package]]

@@ -392,7 +392,9 @@ impl Game {
                 break;
             };
             self.with_dim(d, |g| {
-                let changed = magnetite_light::blocks_changed(&mut g.chunks, &changes);
+                let chunks = &mut g.chunks;
+                let light = || magnetite_light::blocks_changed(chunks, &changes);
+                let changed = g.lattice.pool().install(light);
                 g.send_light(&changed);
             });
         }
@@ -413,7 +415,9 @@ impl Game {
             mine.into_iter().map(|(_, c)| c).collect()
         };
         for changes in mine {
-            let changed = magnetite_light::blocks_changed(&mut self.chunks, &changes);
+            let chunks = &mut self.chunks;
+            let light = || magnetite_light::blocks_changed(chunks, &changes);
+            let changed = self.lattice.pool().install(light);
             self.send_light(&changed);
         }
     }
@@ -472,7 +476,9 @@ impl Game {
         use magnetite_block::state::block_id;
         let (olds, changes) = self.write_bulk(writes);
         if changes.len() <= LIGHT_NOW {
-            let changed = magnetite_light::blocks_changed(&mut self.chunks, &changes);
+            let chunks = &mut self.chunks;
+            let light = || magnetite_light::blocks_changed(chunks, &changes);
+            let changed = self.lattice.pool().install(light);
             self.send_light(&changed);
         } else {
             // A large edit lights chunk by chunk over the next drains to keep the tick short.

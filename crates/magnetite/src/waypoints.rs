@@ -3,13 +3,13 @@
 use crate::game::Game;
 use crate::view::View;
 use magnetite_entity::IdBuild;
+use magnetite_lattice::pool;
 use magnetite_net::Burst;
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
     TrackedWaypoint, VarVec3i, WaypointColor, WaypointData, WaypointIcon, WaypointId, WaypointInfo,
 };
 use magnetite_world::ChunkPos;
-use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
@@ -464,7 +464,7 @@ impl Waypoints {
             by_id: &by_id,
             enabled,
         };
-        jobs.par_iter_mut().for_each(|(r, st)| {
+        pool::each_mut(&mut jobs, 4, |(r, st)| {
             let r = &*r;
             let key = Key {
                 dim: r.dim,

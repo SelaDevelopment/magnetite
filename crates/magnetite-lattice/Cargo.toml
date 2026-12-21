@@ -9,7 +9,6 @@ authors.workspace = true
 
 [dependencies]
 magnetite-world.workspace = true
-rayon.workspace = true
 parking_lot.workspace = true
 
 [dev-dependencies]

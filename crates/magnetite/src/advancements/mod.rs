@@ -22,6 +22,7 @@ pub(crate) use watch::{entered, menu_opened, reborn, watch};
 
 use crate::game::{Game, GameEntity};
 use magnetite_command::advancement::{self as adv, Progress, Registry};
+use magnetite_lattice::pool;
 use magnetite_protocol::packets::play::{SelectAdvancementsTab, UpdateAdvancements};
 use magnetite_protocol::types::advancement::{
     AdvancementData, AdvancementHolder, AdvancementProgress, DisplayInfo, PositionedAdvancement,
@@ -650,10 +651,9 @@ impl Game {
         if work.iter().filter(|w| w.2.is_some()).count() < PARALLEL_JUDGES {
             return work.into_iter().map(judge).collect();
         }
-        use rayon::prelude::*;
         self.lattice
             .pool()
-            .install(|| work.into_par_iter().map(judge).collect())
+            .install(|| pool::filter_map_vec(work, 1, |w| Some(judge(w))))
     }
 
     fn adv_player(&mut self, id: i32, reg: &Arc<Registry>) {

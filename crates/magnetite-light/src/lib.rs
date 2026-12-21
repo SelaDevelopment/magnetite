@@ -6,8 +6,8 @@ mod region;
 mod sources;
 
 use engine::Engine;
+use magnetite_lattice::pool;
 use magnetite_world::{BitMask, Chunk, ChunkCell, ChunkLight, ChunkPos, Nibbles, Section};
-use rayon::prelude::*;
 use region::{Layer, Region, Slot};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
@@ -398,15 +398,8 @@ pub fn blocks_changed<S: ChunkStore + Sync>(
     let shared: &S = store;
     for wave in waves {
         // Safe because the regions of one wave are disjoint and the store is borrowed mutably.
-        let parts: Vec<BTreeMap<ChunkPos, [BitMask; 2]>> = if wave.len() > 1 {
-            wave.par_iter()
-                .map(|j| unsafe { relight(shared, j, &masks) })
-                .collect()
-        } else {
-            wave.iter()
-                .map(|j| unsafe { relight(shared, j, &masks) })
-                .collect()
-        };
+        let parts: Vec<BTreeMap<ChunkPos, [BitMask; 2]>> =
+            pool::filter_map(&wave, 1, |j| Some(unsafe { relight(shared, j, &masks) }));
         for part in parts {
             for (pos, [sky, block]) in part {
                 let e: &mut [BitMask; 2] = changed.entry(pos).or_default();
@@ -675,10 +668,8 @@ where
                 .copied()
                 .filter(|&p| store.chunk_ptr(p).is_none())
                 .collect();
-            let extra = absent
-                .par_iter()
-                .filter_map(|&p| make(p).map(|c| (p, c)))
-                .collect();
+            let extra = pool::filter_map(&absent, 1, |&p| make(p).map(|c| (p, c)));
+            let extra = extra.into_iter().collect();
             (None, extra)
         }
         Missing::Uniform(u) => {
@@ -698,9 +689,8 @@ where
                     .or_else(|| uniform.map(|u| (p, u.blocks.as_slice())))
             })
             .collect();
-        let found: Vec<(&[Section], BitMask, bool)> = loaded
-            .par_iter()
-            .map(|&(_, blocks)| {
+        let found: Vec<(&[Section], BitMask, bool)> =
+            pool::filter_map(&loaded, 8, |&(_, blocks)| {
                 let same = uniform.is_some_and(|u| {
                     std::ptr::eq(blocks.as_ptr(), u.blocks.as_ptr()) || u.same(blocks)
                 });
@@ -708,9 +698,8 @@ where
                     Some(u) if same => u.mask,
                     _ => section_mask(blocks),
                 };
-                (blocks, mask, same)
-            })
-            .collect();
+                Some((blocks, mask, same))
+            });
         let masks: Vec<BitMask> = found.iter().map(|f| f.1).collect();
         let near: HashMap<ChunkPos, Near<'_>> = loaded
             .iter()
@@ -729,30 +718,27 @@ where
                 )
             })
             .collect();
-        unlit
-            .par_iter()
-            .map(|&c| {
-                let at = |dx: i32, dz: i32| near.get(&ChunkPos::new(c.x + dx, c.z + dz));
-                if let Some(u) = uniform
-                    && (0..9).all(|i| at(i % 3 - 1, i / 3 - 1).is_some_and(|n| n.same))
-                    && (0..25).all(|i| at(i % 5 - 2, i / 5 - 2).is_some_and(|n| n.same_mask))
-                {
-                    return (c, u.light().clone());
-                }
-                let n = Neighbourhood {
-                    center: c,
-                    min_y,
-                    blocks: std::array::from_fn(|i| {
-                        at(i as i32 % 3 - 1, i as i32 / 3 - 1).map(|n| n.blocks)
-                    }),
-                    masks: std::array::from_fn(|i| {
-                        at(i as i32 % 5 - 2, i as i32 / 5 - 2)
-                            .map_or(BitMask::EMPTY, |n| masks[n.mask as usize])
-                    }),
-                };
-                (c, light_chunk(&n))
-            })
-            .collect()
+        pool::filter_map(unlit, 1, |&c| {
+            let at = |dx: i32, dz: i32| near.get(&ChunkPos::new(c.x + dx, c.z + dz));
+            if let Some(u) = uniform
+                && (0..9).all(|i| at(i % 3 - 1, i / 3 - 1).is_some_and(|n| n.same))
+                && (0..25).all(|i| at(i % 5 - 2, i / 5 - 2).is_some_and(|n| n.same_mask))
+            {
+                return Some((c, u.light().clone()));
+            }
+            let n = Neighbourhood {
+                center: c,
+                min_y,
+                blocks: std::array::from_fn(|i| {
+                    at(i as i32 % 3 - 1, i as i32 / 3 - 1).map(|n| n.blocks)
+                }),
+                masks: std::array::from_fn(|i| {
+                    at(i as i32 % 5 - 2, i as i32 / 5 - 2)
+                        .map_or(BitMask::EMPTY, |n| masks[n.mask as usize])
+                }),
+            };
+            Some((c, light_chunk(&n)))
+        })
     };
     for (pos, light) in results {
         if let Some(p) = store.chunk_ptr(pos) {

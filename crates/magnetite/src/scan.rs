@@ -2,9 +2,8 @@
 
 use crate::game::GameEntity;
 use magnetite_entity::Store;
-use magnetite_lattice::ChunkMap;
+use magnetite_lattice::{ChunkMap, Pool, pool};
 use magnetite_world::ChunkPos;
-use rayon::prelude::*;
 
 /// The entities and chunks of the active world.
 #[derive(Clone, Copy)]
@@ -52,14 +51,9 @@ pub(crate) fn rests(e: &GameEntity, now: u64) -> bool {
 
 /// Runs f for every id on the workers and keeps what it found in id order.
 pub(crate) fn each<T: Send>(
-    pool: &rayon::ThreadPool,
+    workers: &Pool,
     ids: &[i32],
     f: impl Fn(i32) -> Option<T> + Sync,
 ) -> Vec<T> {
-    pool.install(|| {
-        ids.par_iter()
-            .with_min_len(64)
-            .filter_map(|&id| f(id))
-            .collect()
-    })
+    workers.install(|| pool::filter_map(ids, 64, |&id| f(id)))
 }

@@ -25,7 +25,7 @@ use magnetite_entity::{
     spawned,
 };
 use magnetite_jvm::{Bridge, EventKind, JvmConfig, Lending};
-use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos};
+use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos, pool};
 use magnetite_net::{Burst, Join, Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{
@@ -37,7 +37,6 @@ use magnetite_protocol::types::{BlockPos, DataValue, GlobalPos, ItemStack, MetaV
 use magnetite_text::{Component, NamedColor};
 use magnetite_world::{ChunkCell, ChunkPos, FlatGenerator};
 use parking_lot::Mutex;
-use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -1215,24 +1214,18 @@ impl Game {
             let world = (dim, self.world_seed(dim));
             let populate = crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE);
             let fallback = crate::storage::flat_noise(generator, dim);
-            let made: Vec<_> = self.lattice.pool().install(|| {
-                requests
-                    .into_par_iter()
-                    .map(|p| {
-                        let fresh = populate && !chunks.exists(p);
-                        let make = || generator.generate(p);
-                        let (mut chunk, entities) = crate::storage::load_or_generate(
-                            chunks,
-                            world,
-                            p,
-                            time,
-                            (make, &fallback),
-                        );
-                        chunk.unsaved |= fresh;
-                        (p, Box::new(ChunkCell::new(chunk)), entities, fresh)
-                    })
-                    .collect()
-            });
+            let load = |p: ChunkPos| {
+                let fresh = populate && !chunks.exists(p);
+                let make = || generator.generate(p);
+                let (mut chunk, entities) =
+                    crate::storage::load_or_generate(chunks, world, p, time, (make, &fallback));
+                chunk.unsaved |= fresh;
+                Some((p, Box::new(ChunkCell::new(chunk)), entities, fresh))
+            };
+            let made = self
+                .lattice
+                .pool()
+                .install(|| pool::filter_map_vec(requests, 1, load));
             let added: Vec<(ChunkPos, bool)> = made.iter().map(|m| (m.0, m.3)).collect();
             let mut saved = Vec::new();
             for (p, cell, entities, _) in made {
@@ -2357,99 +2350,96 @@ impl Game {
         work.sort_unstable_by_key(|w| w.0);
         let made: Vec<(Snapshot, Option<Arc<Vec<DataValue>>>)> =
             self.lattice.pool().install(|| {
-                work.into_par_iter()
-                    .with_min_len(32)
-                    .filter_map(|(id, tracker)| {
-                        let state = entities.published(id)?.read();
-                        // Safe because P7 runs no stage and every id has one task.
-                        let e = unsafe { entities.get_unchecked(id) }?;
-                        let dirty = e.meta.take_dirty();
-                        let mut equip = if e.is_player() {
-                            crate::player_equip::packet(e)
-                        } else {
-                            e.equipment_packet()
+                pool::filter_map_vec(work, 32, |(id, tracker)| {
+                    let state = entities.published(id)?.read();
+                    // Safe because P7 runs no stage and every id has one task.
+                    let e = unsafe { entities.get_unchecked(id) }?;
+                    let dirty = e.meta.take_dirty();
+                    let mut equip = if e.is_player() {
+                        crate::player_equip::packet(e)
+                    } else {
+                        e.equipment_packet()
+                    };
+                    let (attributes, changed) = match e.player_mut() {
+                        Some(p) => p
+                            .survival
+                            .attrs
+                            .watched(id, magnetite_entity::player_default),
+                        None => e.attribute_packets(),
+                    };
+                    let stand = e.stand_slots(false);
+                    if !stand.is_empty() {
+                        let packet = magnetite_protocol::packets::play::SetEquipment {
+                            entity_id: id,
+                            slots: stand,
                         };
-                        let (attributes, changed) = match e.player_mut() {
-                            Some(p) => p
-                                .survival
-                                .attrs
-                                .watched(id, magnetite_entity::player_default),
-                            None => e.attribute_packets(),
-                        };
-                        let stand = e.stand_slots(false);
-                        if !stand.is_empty() {
-                            let packet = magnetite_protocol::packets::play::SetEquipment {
-                                entity_id: id,
-                                slots: stand,
-                            };
-                            equip = (Some(Arc::new(packet.to_bytes())), false);
+                        equip = (Some(Arc::new(packet.to_bytes())), false);
+                    }
+                    let (meta, fresh) = match pairing.get(&id) {
+                        Some(m) if dirty.is_empty() => (m.clone(), None),
+                        _ => {
+                            let m = Arc::new(e.meta.values().to_vec());
+                            (m.clone(), Some(m))
                         }
-                        let (meta, fresh) = match pairing.get(&id) {
-                            Some(m) if dirty.is_empty() => (m.clone(), None),
-                            _ => {
-                                let m = Arc::new(e.meta.values().to_vec());
-                                (m.clone(), Some(m))
-                            }
-                        };
-                        let dirty = (!dirty.is_empty())
-                            .then(|| Arc::new(SetEntityData { id, values: dirty }.to_bytes()));
-                        let mut snap = Snapshot {
-                            id,
-                            dim: e.dim,
-                            uuid: e.uuid,
-                            kind: e.kind,
-                            state,
-                            ticks: e.tracked_ticks(tick),
-                            meta,
-                            dirty,
-                            needs_sync: std::mem::take(&mut e.needs_sync),
-                            sync_velocity: std::mem::take(&mut e.sync_velocity),
-                            horizontal_collision: e.horizontal_collision,
-                            vertical_collision: e.vertical_collision,
-                            is_item: e.item().is_some(),
-                            flight: Flight::of(e),
-                            data: e.spawn_data,
-                            passengers: e.passengers.clone(),
-                            leash: e.leash,
-                            vehicle: e.vehicle,
-                            pairing: tracker.pairing(),
-                            moves: Burst::new(),
-                            updates: Burst::new(),
-                            moved_at: 0,
-                            whole: Burst::new(),
-                            attributes,
-                            equip: equip.0,
-                        };
-                        let mut moves = Burst::new();
-                        tracker.catch_up(&snap, &mut moves);
-                        snap.pairing = tracker.pairing();
-                        tracker.send_changes(&snap, &mut moves);
-                        if !moves.is_empty() {
-                            tracker.moved_at = tick;
-                        }
-                        snap.moved_at = tracker.moved_at;
-                        if missed.is_some_and(|at| tracker.moved_at >= at) {
-                            let mut whole = Burst::new();
-                            tracker.whole(&snap, &mut whole);
-                            snap.whole = whole;
-                        }
-                        let mut updates = Burst::new();
-                        if let Some(b) = &snap.dirty {
-                            updates.push_shared(b);
-                        }
-                        if let Some(b) = &changed {
-                            updates.push_shared(b);
-                        }
-                        if equip.1
-                            && let Some(b) = &snap.equip
-                        {
-                            updates.push_shared(b);
-                        }
-                        snap.moves = moves;
-                        snap.updates = updates;
-                        Some((snap, fresh))
-                    })
-                    .collect()
+                    };
+                    let dirty = (!dirty.is_empty())
+                        .then(|| Arc::new(SetEntityData { id, values: dirty }.to_bytes()));
+                    let mut snap = Snapshot {
+                        id,
+                        dim: e.dim,
+                        uuid: e.uuid,
+                        kind: e.kind,
+                        state,
+                        ticks: e.tracked_ticks(tick),
+                        meta,
+                        dirty,
+                        needs_sync: std::mem::take(&mut e.needs_sync),
+                        sync_velocity: std::mem::take(&mut e.sync_velocity),
+                        horizontal_collision: e.horizontal_collision,
+                        vertical_collision: e.vertical_collision,
+                        is_item: e.item().is_some(),
+                        flight: Flight::of(e),
+                        data: e.spawn_data,
+                        passengers: e.passengers.clone(),
+                        leash: e.leash,
+                        vehicle: e.vehicle,
+                        pairing: tracker.pairing(),
+                        moves: Burst::new(),
+                        updates: Burst::new(),
+                        moved_at: 0,
+                        whole: Burst::new(),
+                        attributes,
+                        equip: equip.0,
+                    };
+                    let mut moves = Burst::new();
+                    tracker.catch_up(&snap, &mut moves);
+                    snap.pairing = tracker.pairing();
+                    tracker.send_changes(&snap, &mut moves);
+                    if !moves.is_empty() {
+                        tracker.moved_at = tick;
+                    }
+                    snap.moved_at = tracker.moved_at;
+                    if missed.is_some_and(|at| tracker.moved_at >= at) {
+                        let mut whole = Burst::new();
+                        tracker.whole(&snap, &mut whole);
+                        snap.whole = whole;
+                    }
+                    let mut updates = Burst::new();
+                    if let Some(b) = &snap.dirty {
+                        updates.push_shared(b);
+                    }
+                    if let Some(b) = &changed {
+                        updates.push_shared(b);
+                    }
+                    if equip.1
+                        && let Some(b) = &snap.equip
+                    {
+                        updates.push_shared(b);
+                    }
+                    snap.moves = moves;
+                    snap.updates = updates;
+                    Some((snap, fresh))
+                })
             });
         let mut out = Vec::with_capacity(made.len());
         for (snap, fresh) in made {
@@ -2528,10 +2518,9 @@ impl Game {
                 watch,
             };
             self.lattice.pool().install(|| {
-                self.views
-                    .par_iter_mut()
-                    .filter(|(_, v)| v.dim == dim)
-                    .for_each(|(_, v)| v.update(&frame));
+                let mut due: Vec<&mut View> =
+                    self.views.values_mut().filter(|v| v.dim == dim).collect();
+                pool::each_mut(&mut due, 4, |v| v.update(&frame));
             });
             drop(rules);
             self.tell_seen();

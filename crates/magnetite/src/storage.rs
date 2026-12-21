@@ -2381,10 +2381,8 @@ impl Game {
             let ids = self.store.player_queue.split_off(at);
             // Each player's files only read the world.
             let game = &*self;
-            self.lattice.pool().install(|| {
-                use rayon::prelude::*;
-                ids.par_iter().for_each(|&id| game.save_player(id));
-            });
+            let save = |i: usize| game.save_player(ids[i]);
+            self.lattice.pool().each(ids.len(), save);
         }
         let n = self.store.queue.len();
         if n == 0 {

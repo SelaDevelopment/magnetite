@@ -10,4 +10,4 @@ authors.workspace = true
 [dependencies]
 magnetite-data.workspace = true
 magnetite-world.workspace = true
-rayon.workspace = true
+magnetite-lattice.workspace = true

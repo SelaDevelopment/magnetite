@@ -1,13 +1,15 @@
+pub mod pool;
 mod priority;
 mod tile;
 
+pub use pool::Pool;
 pub use priority::{lower_thread, raise_tick_thread};
 pub use tile::{HALO, TILE_CHUNKS, TilePos};
 
 use magnetite_world::{Chunk, ChunkCell, ChunkPos};
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Instant;
 
 /// All loaded chunks of a world.
@@ -180,7 +182,7 @@ pub struct TickTimings {
 
 /// The tile scheduler.
 pub struct Lattice {
-    pool: rayon::ThreadPool,
+    pool: Pool,
     tile_ms: Mutex<HashMap<TilePos, f32>>,
     pass: AtomicU64,
     escapes: Mutex<Vec<(TilePos, Vec<Escape>)>>,
@@ -191,13 +193,8 @@ pub struct Lattice {
 impl Lattice {
     /// Scheduler with the given number of worker threads.
     pub fn new(threads: usize) -> Self {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(threads.max(1))
-            .thread_name(|i| format!("lattice-{i}"))
-            // Workers run tick stages.
-            .start_handler(|_| raise_tick_thread())
-            .build()
-            .expect("thread pool");
+        // Workers run tick stages.
+        let pool = Pool::new(threads, "lattice", raise_tick_thread).expect("thread pool");
         Self {
             pool,
             tile_ms: Mutex::new(HashMap::new()),
@@ -210,7 +207,7 @@ impl Lattice {
 
     /// Worker threads in the pool.
     pub fn threads(&self) -> usize {
-        self.pool.current_num_threads()
+        self.pool.threads()
     }
 
     /// Distinct workers that ran tile work since the last call.
@@ -219,7 +216,7 @@ impl Lattice {
     }
 
     /// The worker pool.
-    pub fn pool(&self) -> &rayon::ThreadPool {
+    pub fn pool(&self) -> &Pool {
         &self.pool
     }
 
@@ -250,34 +247,34 @@ impl Lattice {
         let chunks: &ChunkMap = chunks;
         for color in tiles {
             let pass = self.pass.fetch_add(1, Ordering::Relaxed);
-            self.pool.scope(|s| {
-                for &tile in color {
-                    let f = &f;
-                    s.spawn(move |_| {
-                        if let Some(i) = rayon::current_thread_index() {
-                            self.busy.fetch_or(1 << (i % 64), Ordering::Relaxed);
-                        }
-                        if cfg!(debug_assertions) {
-                            self.claim(pass, tile);
-                        }
-                        let start = Instant::now();
-                        let mut lease = TileLease {
-                            tile,
-                            chunks,
-                            escapes: Vec::new(),
-                        };
-                        f(&mut lease);
-                        let ms = start.elapsed().as_secs_f32() * 1000.0;
-                        let mut stats = self.tile_ms.lock();
-                        let e = stats.entry(tile).or_insert(ms);
-                        *e = *e * 0.9 + ms * 0.1;
-                        drop(stats);
-                        if !lease.escapes.is_empty() {
-                            self.escapes.lock().push((tile, lease.escapes));
-                        }
-                    });
+            let times: Vec<AtomicU32> = color.iter().map(|_| AtomicU32::new(0)).collect();
+            self.pool.each(color.len(), |i| {
+                let tile = color[i];
+                if let Some(i) = pool::worker() {
+                    self.busy.fetch_or(1 << (i % 64), Ordering::Relaxed);
+                }
+                if cfg!(debug_assertions) {
+                    self.claim(pass, tile);
+                }
+                let start = Instant::now();
+                let mut lease = TileLease {
+                    tile,
+                    chunks,
+                    escapes: Vec::new(),
+                };
+                f(&mut lease);
+                let ms = start.elapsed().as_secs_f32() * 1000.0;
+                times[i].store(ms.to_bits(), Ordering::Relaxed);
+                if !lease.escapes.is_empty() {
+                    self.escapes.lock().push((tile, lease.escapes));
                 }
             });
+            let mut stats = self.tile_ms.lock();
+            for (&tile, ms) in color.iter().zip(times) {
+                let ms = f32::from_bits(ms.into_inner());
+                let e = stats.entry(tile).or_insert(ms);
+                *e = *e * 0.9 + ms * 0.1;
+            }
         }
     }
 
@@ -328,14 +325,12 @@ impl Lattice {
     {
         let done = AtomicBool::new(false);
         // A pool worker drives the color passes.
-        self.pool.in_place_scope(|s| {
-            s.spawn(|_| {
-                self.run_stage(chunks, tiles, &f);
-                done.store(true, Ordering::Release);
-                wake();
-            });
-            serve(&done);
-        });
+        let stage = || {
+            self.run_stage(chunks, tiles, &f);
+            done.store(true, Ordering::Release);
+            wake();
+        };
+        self.pool.beside(stage, || serve(&done));
     }
 
     /// Runs deferred work in tile order with the whole world.
