@@ -66,20 +66,33 @@ fn burning(e: &crate::game::GameEntity) -> bool {
     left > 0 && !e.fireproof()
 }
 
+/// True for sneaking players and ducking cats.
+pub(crate) fn steps_carefully(e: &crate::game::GameEntity) -> bool {
+    match e.player() {
+        Some(p) => {
+            let flags = p.host.flags.load(std::sync::atomic::Ordering::Relaxed);
+            flags & crate::host::flag::SNEAKING != 0
+        }
+        None => {
+            matches!(e.kind.name, "minecraft:cat" | "minecraft:ocelot")
+                && e.pose() == magnetite_entity::pose::CROUCHING
+        }
+    }
+}
+
 impl Game {
-    // True when spawn protection covers a block for a player.
-    fn spawn_protected(&self, uuid: uuid::Uuid, pos: Pos) -> bool {
-        let radius = self.config.spawn_protection;
-        if radius <= 0 || self.dims.active != magnetite_data::dims::OVERWORLD {
+    /// True when spawn protection covers a block for a player.
+    pub(crate) fn spawn_protected(&self, uuid: uuid::Uuid, pos: Pos) -> bool {
+        let (radius, spawn) = self.spawn_shield();
+        if radius <= 0 {
             return false;
         }
         let lists = self.lists.lock();
         if lists.ops.is_empty() || lists.level(uuid) > 0 {
             return false;
         }
-        let spawn = self.spawn_block();
         let dx = (pos[0] - spawn[0]).abs();
-        let dz = (pos[2] - spawn[2]).abs();
+        let dz = (pos[2] - spawn[1]).abs();
         dx.max(dz) <= radius
     }
 
@@ -107,11 +120,7 @@ impl Game {
                 return None;
             }
             let kind = magnetite_data::entities::by_id(s.kind)?;
-            let careful = e.player().is_some_and(|p| {
-                p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
-                    & crate::host::flag::SNEAKING
-                    != 0
-            });
+            let careful = steps_carefully(e);
             let mut f = Scan {
                 memory: (id, [s.x, s.z]),
                 touches: Vec::new(),

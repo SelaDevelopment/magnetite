@@ -247,3 +247,19 @@ fn growing_snow_lifts_what_stands_on_it() {
     let y = s.game.ent(id).expect("a cow").pos.y;
     assert!(y >= f64::from(at[1]) + 0.25 - 1e-6, "{y}");
 }
+
+#[test]
+fn ducking_cats_step_carefully() {
+    use magnetite_entity::pose;
+    let (mut s, _, y) = world("feel-cats");
+    let mut careful = |kind: &str| {
+        let at = [4.5, f64::from(y), 4.5];
+        let id = s.game.summon(kind, at).expect("a mob");
+        let e = s.game.entities.get_mut(id).expect("a mob");
+        e.take_pose(pose::CROUCHING);
+        crate::block_effects::steps_carefully(e)
+    };
+    assert!(careful("minecraft:cat"));
+    assert!(careful("minecraft:ocelot"));
+    assert!(!careful("minecraft:pig"));
+}

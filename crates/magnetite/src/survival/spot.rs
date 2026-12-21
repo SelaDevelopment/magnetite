@@ -158,6 +158,16 @@ impl Game {
         (dim, border.map_or(pos, |b| held_by(b, pos)), rot)
     }
 
+    /// Radius and middle of the spawn protection of the active world.
+    pub(crate) fn spawn_shield(&self) -> (i32, [i32; 2]) {
+        let (dim, [x, _, z], _) = self.common_spawn();
+        let radius = match dim == crate::dimension::name(self.dims.active) {
+            true => self.config.spawn_protection,
+            false => 0,
+        };
+        (radius, [x, z])
+    }
+
     /// A place around a spawn block of the active world.
     pub(crate) fn spot_around(&mut self, spawn: [i32; 3], [yaw, pitch]: [f32; 2]) -> Spot {
         let spawn = self.inside_border(spawn);

@@ -1443,7 +1443,7 @@ impl Game {
         let r = &self.world.cmd.rules;
         // Every dimension has its own border.
         let border = &self.world.cmd.border;
-        let spawn = self.spawn_block();
+        let (spawn_protection, spawn_xz) = self.spawn_shield();
         WorldInfo {
             rules: Some(BlockRules {
                 water_source_conversion: r.bool(rule::WATER_SOURCE_CONVERSION),
@@ -1476,8 +1476,8 @@ impl Game {
             sky_darken,
             random_tick_speed: r.int(rule::RANDOM_TICK_SPEED),
             sun_angle,
-            spawn_protection: self.config.spawn_protection,
-            spawn_xz: [spawn[0], spawn[2]],
+            spawn_protection,
+            spawn_xz,
             border_center: [border.center_x, border.center_z],
             border_size: border.size(),
             dim: self.dims.active,
@@ -1852,11 +1852,7 @@ impl Game {
             let below = e.on_pos(0.2);
             if world.chunk_loaded(chunk_of(below)) {
                 let b = world.state(below);
-                let careful = e.player().is_some_and(|p| {
-                    p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
-                        & crate::host::flag::SNEAKING
-                        != 0
-                });
+                let careful = crate::block_effects::steps_carefully(e);
                 if s.on_ground
                     && !careful
                     && magnetite_block::state::name(b).ends_with("redstone_ore")

@@ -24,7 +24,7 @@ use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
 
 pub(crate) use inv::select;
-pub(crate) use player::{Me, held, set_hand};
+pub(crate) use player::{Me, held, set_hand, shielded};
 pub(crate) use using::{aimed_water, disable_shield, in_water_or_rain, use_ticks, vibrate};
 #[cfg(test)]
 pub(crate) use using::{hold_use, is_blocking, raise_shield};

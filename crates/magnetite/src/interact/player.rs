@@ -254,12 +254,17 @@ pub(super) fn under_spawn_protection(
     ctx: &crate::packets::PlayerCtx<'_, '_, '_>,
     pos: Pos,
 ) -> bool {
-    let w = ctx.shared.world;
+    shielded(ctx.shared, ctx.player.uuid, pos)
+}
+
+/// True when the spawn protection keeps a player from a block.
+pub(crate) fn shielded(shared: &Shared<'_>, player: uuid::Uuid, pos: Pos) -> bool {
+    let w = shared.world;
     if w.spawn_protection <= 0 {
         return false;
     }
-    let lists = ctx.shared.lists.lock();
-    if lists.ops.is_empty() || lists.level(ctx.player.uuid) > 0 {
+    let lists = shared.lists.lock();
+    if lists.ops.is_empty() || lists.level(player) > 0 {
         return false;
     }
     let d = (pos[0] - w.spawn_xz[0])
