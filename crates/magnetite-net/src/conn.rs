@@ -33,9 +33,14 @@ pub struct Writer {
     cipher: Option<Cfb8>,
     threshold: Option<usize>,
     buf: Vec<u8>,
+    // Queued bytes the plugin pipeline already has.
+    sent: usize,
     // The bursts whose packets are queued.
     tickets: Vec<Ticket>,
 }
+
+// Bytes of the queue of a hooked connection that stay allocated.
+const MOST_KEPT: usize = 256 * 1024;
 
 enum Sink {
     Socket(OwnedWriteHalf),
@@ -60,6 +65,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
             cipher: None,
             threshold: None,
             buf: Vec::with_capacity(4096),
+            sent: 0,
             tickets: Vec::new(),
         },
     )
@@ -214,7 +220,7 @@ impl Writer {
     // Tells the plugin pipeline that play starts after the packets queued so far.
     pub(crate) fn enter_play(&mut self) {
         if let Sink::Wire(wire) = &self.sink {
-            Self::hand_over(wire, &mut self.buf, &mut self.tickets);
+            Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
             wire.event(PipeEvent::Play);
         }
     }
@@ -226,6 +232,7 @@ impl Writer {
             cipher: None,
             threshold: None,
             buf: Vec::with_capacity(4096),
+            sent: 0,
             tickets: Vec::new(),
         }
     }
@@ -289,22 +296,33 @@ impl Writer {
                 self.tickets.clear();
             }
             Sink::Wire(wire) => {
+                let mut room = self.buf.is_empty() || wire.room().await;
+                while room && let Some(n) = pipe::piece(&self.buf[self.sent..]) {
+                    let end = self.sent + n;
+                    wire.outbound(&self.buf[self.sent..end], Vec::new());
+                    self.sent = end;
+                    room = wire.room().await;
+                }
                 if wire.is_closed() {
                     self.buf.clear();
+                    self.sent = 0;
                     self.tickets.clear();
                     return Err(io::ErrorKind::BrokenPipe.into());
                 }
-                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
+                Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
             }
         }
         Ok(())
     }
 
-    fn hand_over(wire: &Wire, buf: &mut Vec<u8>, tickets: &mut Vec<Ticket>) {
+    fn hand_over(wire: &Wire, buf: &mut Vec<u8>, sent: &mut usize, tickets: &mut Vec<Ticket>) {
         if !buf.is_empty() {
-            wire.outbound(buf, std::mem::take(tickets));
+            wire.outbound(&buf[*sent..], std::mem::take(tickets));
             buf.clear();
+            // A long queue leaves its memory behind.
+            buf.shrink_to(MOST_KEPT);
         }
+        *sent = 0;
         tickets.clear();
     }
 
@@ -319,7 +337,7 @@ impl Writer {
         match &self.sink {
             Sink::Socket(_) => self.cipher = Some(Cfb8::new(key)),
             Sink::Wire(wire) => {
-                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
+                Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
                 wire.set_secret(*key);
                 wire.event(PipeEvent::Encryption);
             }
@@ -331,7 +349,7 @@ impl Writer {
         match &self.sink {
             Sink::Socket(_) => self.threshold = t,
             Sink::Wire(wire) => {
-                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
+                Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
                 wire.event(PipeEvent::Compression(t));
             }
         }
@@ -344,7 +362,7 @@ impl Writer {
                 let _ = sock.shutdown().await;
             }
             Sink::Wire(wire) => {
-                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
+                Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
                 wire.close();
             }
         }
@@ -355,7 +373,7 @@ impl Drop for Writer {
     // A hooked connection closes once its last packets passed the pipeline.
     fn drop(&mut self) {
         if let Sink::Wire(wire) = &self.sink {
-            Self::hand_over(wire, &mut self.buf, &mut self.tickets);
+            Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
             wire.close();
         }
     }

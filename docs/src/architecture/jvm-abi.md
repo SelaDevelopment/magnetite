@@ -109,7 +109,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 - Frame batches are frames with a little endian u32 length in front, one upcall per read or flush.
 - Event kinds are 0 close, 1 compression with the threshold or minus one, and 2 encryption.
 - up_channel_event kind 3 marks the start of play.
-- Java emits kind 7 once every handler is done with a batch of up_channel_frames. Rust measures from it how far the plugins are behind.
+- Java emits kind 7 once every handler is done with a batch of up_channel_frames. Rust measures from it how far the plugins are behind. The next bytes of a connection wait in Rust while the handlers still have 512 KB of it, or 32 KB once they have 64 MB of all connections.
 - Emit kinds are 0 opened with value 1 when hooked, 1 to server, 2 to client, 3 compression, 4 encryption, 5 closed, 6 fault with the cause text and 7 done with the batches the value counts.
 
 ### Version 4 slots

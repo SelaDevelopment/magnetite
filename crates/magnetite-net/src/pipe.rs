@@ -8,9 +8,9 @@ use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 /// Plugin packet pipelines. Frames are packet bytes and a batch packs them with a u32 length.
 pub trait Pipelines: Send + Sync {
@@ -96,8 +96,49 @@ pub(crate) struct Wire {
     secret: Mutex<Option<StreamKey>>,
     closing: AtomicBool,
     closed: AtomicBool,
-    // The tickets of each batch for the client that the handlers still have.
-    waiting: Mutex<VecDeque<Vec<Ticket>>>,
+    // The batches for the client that the handlers still have.
+    waiting: Mutex<Waiting>,
+    // Tells the writer that the handlers are done with some of them.
+    freed: Notify,
+}
+
+// Batches on their way through the handlers.
+#[derive(Default)]
+struct Waiting {
+    bytes: usize,
+    batches: VecDeque<(usize, Vec<Ticket>)>,
+}
+
+impl Waiting {
+    fn add(&mut self, bytes: usize, tickets: Vec<Ticket>) {
+        self.bytes += bytes;
+        UNREAD.fetch_add(bytes, Ordering::Relaxed);
+        self.batches.push_back((bytes, tickets));
+    }
+
+    // Takes the oldest batches out and returns their tickets.
+    fn take(&mut self, count: usize) -> Vec<Ticket> {
+        let count = count.min(self.batches.len());
+        let mut tickets = Vec::new();
+        for (bytes, of) in self.batches.drain(..count) {
+            self.bytes -= bytes;
+            UNREAD.fetch_sub(bytes, Ordering::Relaxed);
+            tickets.extend(of);
+        }
+        tickets
+    }
+
+    // True when the handlers may get more.
+    fn has_room(&self) -> bool {
+        self.bytes < PIECE
+            || self.bytes < MOST_UNREAD && UNREAD.load(Ordering::Relaxed) < MOST_UNREAD_OF_ALL
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        UNREAD.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
 }
 
 const SHARDS: usize = 16;
@@ -105,6 +146,16 @@ type Shard = Mutex<HashMap<u64, Arc<Wire>>>;
 static WIRES: LazyLock<[Shard; SHARDS]> =
     LazyLock::new(|| std::array::from_fn(|_| Mutex::new(HashMap::new())));
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+// Bytes for clients that the handlers of all connections still have.
+static UNREAD: AtomicUsize = AtomicUsize::new(0);
+// Bytes the handlers of a connection get at once.
+const PIECE: usize = 32 * 1024;
+// The most bytes the handlers of a connection hold.
+const MOST_UNREAD: usize = 512 * 1024;
+// Above this many bytes for all connections each one gets a single piece at a time.
+const MOST_UNREAD_OF_ALL: usize = 64 * 1024 * 1024;
+// Handlers that take longer get everything.
+const ROOM_TIMEOUT: Duration = Duration::from_secs(10);
 // Batches handed to plugin pipelines.
 static ROUTED: AtomicU64 = AtomicU64::new(0);
 // The client gives up by then. No connection goes on without the plugins that want it.
@@ -158,6 +209,7 @@ pub(crate) fn late_wire(
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         waiting: Mutex::default(),
+        freed: Notify::new(),
     });
     shard(id).lock().insert(id, wire.clone());
     (wire, up_rx, down_rx)
@@ -181,10 +233,9 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
             let _ = wire.down.send(Down::Frames(data.to_vec()));
         }
         EMIT_HANDLED => {
-            let mut waiting = wire.waiting.lock();
-            let count = usize::try_from(value).unwrap_or(0).min(waiting.len());
-            let done: Vec<Ticket> = waiting.drain(..count).flatten().collect();
-            drop(waiting);
+            let count = usize::try_from(value).unwrap_or(0);
+            let done = wire.waiting.lock().take(count);
+            wire.freed.notify_one();
             if !done.is_empty() {
                 let _ = wire.down.send(Down::Done(done));
             }
@@ -204,6 +255,7 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
         }
         EMIT_CLOSED => {
             wire.closed.store(true, Ordering::Relaxed);
+            wire.freed.notify_one();
             let _ = wire.up.send(Up::Closed);
             let _ = wire.down.send(Down::Close);
         }
@@ -228,6 +280,22 @@ pub fn frames(batch: &[u8]) -> impl Iterator<Item = &[u8]> {
     })
 }
 
+/// The length of the first frames of a long packed batch. None when the rest is short enough.
+pub(crate) fn piece(batch: &[u8]) -> Option<usize> {
+    if batch.len() <= PIECE {
+        return None;
+    }
+    let mut end = 0;
+    for frame in frames(batch) {
+        let next = end + 4 + frame.len();
+        if end > 0 && next > PIECE {
+            break;
+        }
+        end = next;
+    }
+    (end < batch.len()).then_some(end)
+}
+
 /// Appends one frame to a packed batch.
 pub fn pack(batch: &mut Vec<u8>, frame: &[u8]) {
     batch.extend_from_slice(&(frame.len() as u32).to_le_bytes());
@@ -249,9 +317,25 @@ impl Wire {
     pub(crate) fn outbound(&self, batch: &[u8], tickets: Vec<Ticket>) {
         if !batch.is_empty() && !self.closed.load(Ordering::Relaxed) {
             ROUTED.fetch_add(1, Ordering::Relaxed);
-            self.waiting.lock().push_back(tickets);
+            self.waiting.lock().add(batch.len(), tickets);
             self.pipes.outbound(self.id, batch);
         }
+    }
+
+    /// Waits until the handlers can take more. False when they closed or take too long.
+    pub(crate) async fn room(&self) -> bool {
+        let wait = async {
+            while !self.is_closed() {
+                if self.waiting.lock().has_room() {
+                    return true;
+                }
+                self.freed.notified().await;
+            }
+            false
+        };
+        tokio::time::timeout(ROOM_TIMEOUT, wait)
+            .await
+            .unwrap_or(false)
     }
 
     pub(crate) fn event(&self, event: PipeEvent) {
@@ -273,6 +357,7 @@ impl Wire {
         if self.closing.swap(true, Ordering::Relaxed) {
             return;
         }
+        self.freed.notify_one();
         self.event(PipeEvent::Close);
         let _ = self.down.send(Down::Deadline);
     }
@@ -298,6 +383,7 @@ pub(crate) async fn attach(
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         waiting: Mutex::default(),
+        freed: Notify::new(),
     });
     shard(id).lock().insert(id, wire.clone());
     if !pipes.open(id, remote, local) {
@@ -544,6 +630,66 @@ mod tests {
         // A count past the end empties the queue.
         emit(id, EMIT_HANDLED, 5, &[]);
         left().await;
+    }
+
+    #[tokio::test]
+    async fn handlers_get_a_long_queue_in_pieces() {
+        const LONG: usize = 1000;
+        let ((_sr, mut sw), (mut cr, _cw)) = pair(true, false).await;
+        let id = sw.pipe_id();
+        let wire = find(id).unwrap();
+        let held = || wire.waiting.lock().bytes;
+        let count = 2 * MOST_UNREAD / LONG;
+        for i in 0..count {
+            let mut packet = vec![HELD; LONG];
+            packet[1..5].copy_from_slice(&(i as u32).to_be_bytes());
+            sw.push_raw(&packet);
+        }
+        let writer = tokio::spawn(async move {
+            sw.flush().await.unwrap();
+            sw
+        });
+        for i in 0..count {
+            // Reading goes on only while the handlers finish batches.
+            let (_, body) = loop {
+                match tokio::time::timeout(Duration::from_millis(50), cr.next()).await {
+                    Ok(packet) => break packet.unwrap(),
+                    Err(_) => {
+                        assert!(held() >= MOST_UNREAD && held() < MOST_UNREAD + PIECE);
+                        emit(id, EMIT_HANDLED, 4, &[]);
+                    }
+                }
+            };
+            assert_eq!(body[..4], (i as u32).to_be_bytes());
+        }
+        let mut sw = writer.await.unwrap();
+        // A connection that closes ends the wait.
+        while held() < MOST_UNREAD {
+            wire.outbound(&vec![0; PIECE], Vec::new());
+        }
+        sw.push_raw(&[HELD]);
+        let writer = tokio::spawn(async move { sw.flush().await.is_err() });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!writer.is_finished());
+        wire.close();
+        assert!(writer.await.unwrap());
+    }
+
+    #[test]
+    fn long_batches_split_between_frames() {
+        let mut batch = Vec::new();
+        assert_eq!(piece(&batch), None);
+        pack(&mut batch, &vec![1; 2 * PIECE]);
+        assert_eq!(piece(&batch), None);
+        pack(&mut batch, &[2; 100]);
+        assert_eq!(piece(&batch), Some(4 + 2 * PIECE));
+        let mut batch = Vec::new();
+        for _ in 0..PIECE / 100 {
+            pack(&mut batch, &[3; 100]);
+        }
+        let first = piece(&batch).unwrap();
+        assert_eq!(first % 104, 0);
+        assert!(first <= PIECE && first + 104 > PIECE);
     }
 
     #[tokio::test]
