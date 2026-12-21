@@ -759,6 +759,7 @@ pub(crate) fn dealers(
     .into_iter()
     .any(listening)
         && !magnetite_entity::vehicle_events::listening()
+        && !magnetite_entity::vehicle_events::listening_break()
     {
         return Vec::new();
     }
@@ -1278,9 +1279,13 @@ pub(crate) fn swap_hands(
 
 // Writes the grid slots of a crafting menu.
 fn grid(w: &mut WireWriter, menu: &Menu) {
-    let n = if menu.kind == Kind::Inventory { 4 } else { 9 };
-    w.int(n as i32);
-    for i in 1..=n {
+    let cells = match menu.kind {
+        Kind::Inventory => 1..5,
+        Kind::Crafter => 0..9,
+        _ => 1..10,
+    };
+    w.int(cells.len() as i32);
+    for i in cells {
         item(w, menu.get(i));
     }
 }
@@ -1289,7 +1294,8 @@ fn grid(w: &mut WireWriter, menu: &Menu) {
 pub(crate) fn prepare_craft(id: i32, menu: &Menu) -> Option<ItemStack> {
     let v = fire(ev::PREPARE_CRAFT, |w| {
         w.int(id).int(menu_code(menu.kind));
-        item(w, menu.get(0));
+        let crafter = menu.kind == Kind::Crafter;
+        item(w, if crafter { &menu.own[9] } else { menu.get(0) });
         grid(w, menu);
         let recipe = magnetite_inventory::crafting_recipe(menu);
         let repair =

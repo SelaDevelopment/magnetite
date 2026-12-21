@@ -36,8 +36,13 @@ pub(super) fn place_recipe(ctx: &mut PlayerCtx<'_, '_, '_>, p: PlaceRecipe) {
     };
     let selected = sim(ctx).map_or(0, |s| s.inventory.selected);
     let mut missing = false;
+    let id = ctx.id;
     interact(ctx, p.container_id, |m| {
+        let before = m.own.clone();
         missing = m.place_recipe(r, most, selected);
+        if matches!(m.kind, inv::Kind::Inventory | inv::Kind::Crafting) {
+            crate::menu_events::grid_changed(id, m, &before);
+        }
     });
     if missing
         && let Some(d) = inv::display(r)

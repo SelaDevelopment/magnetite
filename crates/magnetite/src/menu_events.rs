@@ -4,6 +4,7 @@ use crate::host::GameHost;
 use crate::player_events::{self as pe, Offer};
 use crate::plugin_menus::live;
 use magnetite_inventory::{self as inv, Kind, Menu};
+use magnetite_jvm::events as ev;
 use magnetite_protocol::types::{EnchantmentLevel, ItemStack};
 
 fn enchant_key(id: i32) -> String {
@@ -21,6 +22,32 @@ fn enchant_id(key: &str) -> Option<i32> {
     magnetite_data::network::registry("minecraft:enchantment")?
         .id_of(key)
         .map(|i| i as i32)
+}
+
+/// Asks plugins about the result of a crafting grid that changed.
+pub(crate) fn grid_changed(id: i32, menu: &mut Menu, before: &[ItemStack]) {
+    if before[1..] != menu.own[1..]
+        && let Some(result) = crate::plugin_events::prepare_craft(id, menu)
+    {
+        menu.put(0, result);
+    }
+}
+
+/// Asks plugins about the result a crafter shows once its items changed.
+pub(crate) fn crafter_changed(id: i32, menu: &mut Menu) {
+    if menu.kind != Kind::Crafter || !crate::plugin_events::listening(ev::PREPARE_CRAFT) {
+        return;
+    }
+    let known = match &menu.x.asked {
+        Some((grid, _)) => grid[..] == menu.own[..9],
+        None => menu.own[..9].iter().all(ItemStack::is_empty),
+    };
+    if known {
+        return;
+    }
+    let chosen = crate::plugin_events::prepare_craft(id, menu);
+    menu.x.asked = Some((menu.own[..9].to_vec(), chosen));
+    menu.slots_changed();
 }
 
 /// The inputs of a menu a prepare event depends on.

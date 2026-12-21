@@ -1025,6 +1025,12 @@ pub fn merchant_select(m: &mut Menu, trade: i32) {
 
 /// Recomputes the crafter preview result.
 pub fn crafter_changed(m: &mut Menu) {
+    if let Some((grid, Some(chosen))) = &m.x.asked
+        && grid[..] == m.own[..9]
+    {
+        m.own[9] = chosen.clone();
+        return;
+    }
     let cells: Vec<ItemStack> = (0..9)
         .map(|i| {
             if m.x.disabled[i] {

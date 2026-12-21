@@ -2357,12 +2357,10 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             open.menu.carried = carried;
             full = true;
         }
-        if let Some(before) = grid_before
-            && before[1..] != open.menu.own[1..]
-            && let Some(result) = crate::plugin_events::prepare_craft(ctx.id, &open.menu)
-        {
-            open.menu.put(0, result);
+        if let Some(before) = grid_before {
+            crate::menu_events::grid_changed(ctx.id, &mut open.menu, &before);
         }
+        crate::menu_events::crafter_changed(ctx.id, &mut open.menu);
         if let Some(fix) = trade
             && crate::menu_events::trade_taken(&mut open.menu, &fix)
             && let Some(s) = sim(ctx)
@@ -2751,6 +2749,7 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     };
     if reload {
         sync_in(ctx, &mut open);
+        crate::menu_events::crafter_changed(ctx.id, &mut open.menu);
     } else if let Some(s) = sim(ctx) {
         open.menu.reload_inv(&s.inventory.slots);
     }

@@ -361,10 +361,11 @@ pub(crate) fn grid_of(m: &Menu) -> (usize, Vec<ItemStack>) {
 
 /// The recipe the crafting grid of a menu holds.
 pub fn crafting_recipe(m: &Menu) -> Option<&'static Recipe> {
-    if !matches!(m.kind, Kind::Inventory | Kind::Crafting) {
-        return None;
-    }
-    let (w, cells) = grid_of(m);
+    let (w, cells) = match m.kind {
+        Kind::Inventory | Kind::Crafting => grid_of(m),
+        Kind::Crafter => (3, m.own[..9].to_vec()),
+        _ => return None,
+    };
     recipes().craft(&Grid {
         w,
         h: cells.len() / w,

@@ -318,6 +318,8 @@ pub struct WorkstationState {
     pub levels: i32,
     /// Crafter disabled slots.
     pub disabled: [bool; 9],
+    /// Result plugins chose for the items a crafter holds.
+    pub asked: Option<(Vec<ItemStack>, Option<ItemStack>)>,
     /// Crafter is powered.
     pub triggered: bool,
     /// Loom patterns the current inputs allow.

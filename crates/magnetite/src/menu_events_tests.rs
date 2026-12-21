@@ -3,7 +3,6 @@
 use super::*;
 use crate::plugin_events::{fake, item, parse_item};
 use magnetite_inventory::new_menu;
-use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_text::Component;
 use std::cell::RefCell;
@@ -95,4 +94,41 @@ fn plugin_writes_land_in_the_menu_an_event_is_about() {
     assert_eq!(menu.own[2], stack("diamond", 9));
     assert_eq!((menu.x.cost, menu.data[0]), (17, 17));
     assert!(host.menu_ops.lock().is_empty(), "nothing waits");
+}
+
+#[test]
+fn plugins_choose_what_a_crafter_shows() {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let seen = asked.clone();
+    fake::answer(ev::PREPARE_CRAFT, move |payload| {
+        let mut r = WireReader::new(payload);
+        assert_eq!((r.int(), r.int()), (Some(7), Some(124)));
+        let shown = parse_item(r.bytes().expect("result"));
+        let n = r.int().expect("cells");
+        let cells = (0..n).map(|_| parse_item(r.bytes().expect("cell")).count);
+        seen.borrow_mut().push((shown, cells.sum::<i32>()));
+        let mut w = WireWriter::new();
+        item(&mut w, &stack("diamond", 9));
+        let mut out = vec![2];
+        out.extend(w.finish());
+        out
+    });
+    let mut menu = new_menu(3, Kind::Crafter, Component::text("crafter"));
+    crafter_changed(7, &mut menu);
+    assert!(asked.borrow().is_empty(), "an empty crafter asks nothing");
+    menu.own[4] = stack("oak_log", 2);
+    menu.slots_changed();
+    let planks = stack("oak_planks", 4);
+    assert_eq!(menu.own[9], planks);
+    crafter_changed(7, &mut menu);
+    assert_eq!(asked.take(), [(planks, 2)]);
+    // The choice stays until the items change.
+    menu.slots_changed();
+    crafter_changed(7, &mut menu);
+    assert_eq!(menu.own[9], stack("diamond", 9));
+    assert!(asked.borrow().is_empty());
+    menu.own[4] = ItemStack::empty();
+    menu.slots_changed();
+    assert!(menu.own[9].is_empty());
+    fake::forget();
 }
