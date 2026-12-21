@@ -207,6 +207,9 @@ impl Behaviour for Grow {
             return crate::behaviour::UseResult::Pass;
         }
         let picked = with_flag(st, "berries", false);
+        if crate::plugin::player_change_block(ctx.player, pos, picked) {
+            return crate::behaviour::UseResult::Success;
+        }
         super::plants_crops::pick(
             level,
             pos,

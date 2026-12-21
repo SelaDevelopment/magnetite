@@ -1,7 +1,8 @@
 // Copper that oxidises over time.
 
 use crate::behaviour::{Behaviour, PlaceContext, Plain, UseContext, UseResult};
-use crate::level::{Dir, EntityRef, Level, Pos};
+use crate::level::{Dir, EntityRef, Level, Pos, flags};
+use crate::plugin::Who;
 use crate::state::{self, copy_props, default_of};
 use crate::ticking::util::{set, shift};
 use magnetite_world::BlockEntity;
@@ -77,19 +78,19 @@ fn younger(state: u32, stages_back: u8) -> Option<u32> {
 }
 
 /// Lightning takes the patina off the copper it struck and some around it.
-pub fn lightning_cleans(level: &mut dyn Level, struck: Pos) {
+pub fn lightning_cleans(level: &mut dyn Level, struck: Pos, bolt: Who<'_>) {
     let s = level.block(struck);
     let stage = stage_of(s);
     if stage.is_none() && !state::name(s).starts_with("minecraft:waxed_") {
         return;
     }
     if let Some(fresh) = stage.and_then(|(age, _)| younger(s, age)) {
-        set(level, struck, fresh);
+        clean(level, struck, fresh, bolt);
     }
     for _ in 0..level.next_int(3) + 3 {
         let mut at = struck;
         for _ in 0..=level.next_int(8) {
-            let Some(next) = cleaning_step(level, at) else {
+            let Some(next) = cleaning_step(level, at, bolt) else {
                 break;
             };
             at = next;
@@ -97,8 +98,15 @@ pub fn lightning_cleans(level: &mut dyn Level, struck: Pos) {
     }
 }
 
+// Sets cleaner copper when plugins let the bolt change the block.
+fn clean(level: &mut dyn Level, pos: Pos, state: u32, bolt: Who<'_>) {
+    if !crate::plugin::entity_change_block(bolt, pos, state) {
+        set(level, pos, state);
+    }
+}
+
 // Cleans one copper block next to a position.
-fn cleaning_step(level: &mut dyn Level, at: Pos) -> Option<Pos> {
+fn cleaning_step(level: &mut dyn Level, at: Pos, bolt: Who<'_>) -> Option<Pos> {
     for _ in 0..10 {
         let p = at.map(|c| c + level.next_int(3) - 1);
         let s = level.block(p);
@@ -106,7 +114,7 @@ fn cleaning_step(level: &mut dyn Level, at: Pos) -> Option<Pos> {
             continue;
         }
         if let Some(prev) = younger(s, 1) {
-            set(level, p, prev);
+            clean(level, p, prev, bolt);
         }
         level.level_event(3002, p, -1);
         return Some(p);
@@ -183,7 +191,8 @@ fn change_over_time(level: &mut dyn Level, state: u32, pos: Pos) {
     let modifier = if age == 0 { 0.75 } else { 1.0 };
     if level.next_float() < chance * chance * modifier {
         let weathered = copy_props(state, default_of(&format!("minecraft:{next}")));
-        set(level, pos, weathered);
+        let forms = crate::plugin::kinds::BLOCK_FORM;
+        crate::plugin::set_if(level, forms, pos, weathered, flags::ALL);
     }
 }
 

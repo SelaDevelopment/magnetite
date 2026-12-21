@@ -1,7 +1,7 @@
 // Water from bottles on blocks.
 
-use super::consume_held;
-use crate::behaviour::{UseContext, UseResult};
+use super::{consume_held, refused};
+use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, flags};
 use crate::state::default_of;
 use crate::update::set_block;
@@ -41,11 +41,19 @@ pub(super) fn pour(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseCon
     if ctx.face == Dir::Down || !turns_to_mud(state) || !holds_water(&ctx.item) {
         return UseResult::Pass;
     }
+    let mud = default_of("minecraft:mud");
+    if crate::plugin::player_change_block(ctx.player, pos, mud) {
+        ctx.actions.push(UseAction::Resync);
+        return UseResult::Pass;
+    }
+    if refused(level, ctx, pos, pos, mud) {
+        return UseResult::Fail;
+    }
     level.sound(center(pos), "minecraft:entity.generic.splash", 1.0, 1.0);
     consume_held(ctx, 1);
     splash(level, pos);
     level.sound(center(pos), "minecraft:item.bottle.empty", 1.0, 1.0);
     crate::game_event(level, crate::GameEvent::FluidPlace, pos, None, None);
-    set_block(level, pos, default_of("minecraft:mud"), flags::ALL);
+    set_block(level, pos, mud, flags::ALL);
     UseResult::Success
 }

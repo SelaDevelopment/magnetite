@@ -8,7 +8,7 @@ use super::{
     facing, gate, gate_for, hurt_tool, item_of, pass, pass_entity, shoot, step_vec, target_vec,
 };
 use crate::asks::{Holder, Primer};
-use crate::behaviour::{PlaceContext, behaviour};
+use crate::behaviour::{PlaceContext, UseResult, behaviour};
 use crate::items::bottle::{holds_water, splash, turns_to_mud};
 use crate::items::bucket::{self, Content};
 use crate::items::egg::{may_exist, stand_offset};
@@ -375,6 +375,9 @@ fn fill_bucket(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Ou
 
 fn grow_plant(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
     let target = at.target;
+    if !pass(level, at.pos, at.s, me, slot, target_vec(target)) {
+        return Outcome::Success;
+    }
     // A cancelled fertilize event still uses up the bone meal.
     let grew = crate::ticking::fertilize(level, target, -1, |l| {
         crate::ticking::bonemeal(l, target) || crate::items::grow_water_plant(l, target, Dir::Up)
@@ -885,11 +888,12 @@ fn transform_block(
     }
     let old = level.block(at.target);
     let user = transform::User {
+        hand: 0,
         player: None,
         creative: false,
         item: &mut me.items[slot],
     };
-    if !transform::transform(level, old, at.target, face, &table, user) {
+    if transform::transform(level, old, at.target, face, &table, user) != UseResult::Success {
         return Outcome::Failure;
     }
     Outcome::Success

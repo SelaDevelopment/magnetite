@@ -281,8 +281,12 @@ impl Behaviour for Frogspawn {
     }
 
     fn tick(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
+        let survives = frogspawn_survives(level, pos);
+        if survives && !crate::plugin::fades(pos, 0) {
+            return;
+        }
         crate::update::destroy_block(level, pos, false, flags::LIMIT);
-        if !frogspawn_survives(level, pos) {
+        if !survives {
             return;
         }
         level.sound(center(pos), "minecraft:block.frogspawn.hatch", 1.0, 1.0);
@@ -377,7 +381,12 @@ impl Behaviour for Budding {
         };
         let s = with(state::default_of(next), "facing", dir.name());
         let s = with_flag(s, "waterlogged", is_water_source(rel));
-        crate::plugin::spread_if(level, grow, pos, s, flags::ALL);
+        // A new bud spreads and an old one grows.
+        if cluster_can_grow_at(rel) {
+            crate::plugin::spread_if(level, grow, pos, s, flags::ALL);
+        } else {
+            crate::plugin::set_if(level, kinds::BLOCK_GROW, grow, s, flags::ALL);
+        }
     }
 }
 

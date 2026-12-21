@@ -106,7 +106,9 @@ impl Cracking {
         match self {
             Cracking::Frosted => melt(level, state, pos),
             Cracking::Brittle => {
-                crate::update::destroy_block(level, pos, false, flags::LIMIT);
+                if crate::plugin::fades(pos, melts_into(state)) {
+                    crate::update::destroy_block(level, pos, false, flags::LIMIT);
+                }
             }
         }
     }

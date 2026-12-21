@@ -744,6 +744,9 @@ impl Behaviour for Frogspawn {
 
     fn tick(&self, level: &mut dyn Level, st: u32, pos: Pos) {
         let survive = self.can_survive(level, st, pos);
+        if survive && !crate::plugin::fades(pos, 0) {
+            return;
+        }
         destroy_block(level, pos, false, flags::LIMIT);
         if !survive {
             return;
@@ -1547,7 +1550,8 @@ pub(super) fn bonemeal(level: &mut dyn Level, pos: Pos, st: u32) -> Option<bool>
         "rooted_dirt" => {
             let valid = air_at(level, dn(pos)) && inside_build(level, dn(pos));
             if valid {
-                set(level, dn(pos), dflt!("minecraft:hanging_roots"));
+                let roots = dflt!("minecraft:hanging_roots");
+                spread_if(level, dn(pos), pos, roots, flags::ALL);
             }
             valid
         }

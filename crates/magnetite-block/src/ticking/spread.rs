@@ -95,7 +95,8 @@ pub(crate) fn bonemeal(level: &mut dyn Level, pos: Pos, state: u32) -> Option<bo
             let below_pos = below(pos);
             let valid = is_air(level.block(below_pos)) && inside_height(level, below_pos[1]);
             if valid {
-                set(level, below_pos, crate::dflt!("minecraft:hanging_roots"));
+                let roots = crate::dflt!("minecraft:hanging_roots");
+                crate::plugin::spread_if(level, below_pos, pos, roots, flags::ALL);
             }
             Some(valid)
         }
@@ -430,8 +431,12 @@ fn near_water(level: &dyn Level, pos: Pos) -> bool {
     false
 }
 
-/// Turns farmland into dirt and lifts what stands in it.
+/// Turns farmland or a path into dirt and lifts what stands in it.
 pub(crate) fn turn_to_dirt(level: &mut dyn Level, pos: Pos, by: Option<i32>) {
+    // Plugins may keep a block that dries by itself.
+    if by.is_none() && !crate::plugin::fades(pos, crate::dflt!("minecraft:dirt")) {
+        return;
+    }
     let old = level.block(pos);
     replace_with(level, pos, "minecraft:dirt");
     let dirt = level.block(pos);
@@ -516,11 +521,7 @@ impl Behaviour for Farmland {
                 let drier = with_int(state, "moisture", moisture - 1);
                 crate::plugin::set_if(level, moist, pos, drier, flags::CLIENTS);
             } else if !maintains_farmland(level, pos) {
-                // The block fade event may keep dry farmland.
-                let dirt = default_of("minecraft:dirt");
-                if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, dirt).is_some() {
-                    turn_to_dirt(level, pos, None);
-                }
+                turn_to_dirt(level, pos, None);
             }
         } else if moisture < 7 {
             let wet = with_int(state, "moisture", 7);

@@ -242,3 +242,69 @@ fn features_carry_their_grower() {
     assert_eq!(inner, by);
     assert_eq!(crate::plugin::grower(), Grower::NATURAL);
 }
+
+// The state a block event names after the position.
+fn named(payload: &[u8]) -> u32 {
+    let mut r = fake::read(payload);
+    (0..3).for_each(|_| assert!(r.int().is_some()));
+    r.int().expect("a state") as u32
+}
+
+#[test]
+fn fading_blocks_stay_when_plugins_say_no() {
+    start();
+    let dry = with_int(default_of("minecraft:farmland"), "moisture", 0);
+    let dark = default_of("minecraft:redstone_ore");
+    let lit = state::with_flag(dark, "lit", true);
+    for (old, new) in [(dry, default_of("minecraft:dirt")), (lit, dark)] {
+        let mut l = TestLevel::new();
+        let pos = [0, 1, 0];
+        l.put_state(pos, old);
+        fake::fired();
+        fake::answer(kinds::BLOCK_FADE, vec![CANCELLED]);
+        l.random_tick(pos);
+        assert_eq!(l.block(pos), old);
+        assert_eq!(named(&fired(kinds::BLOCK_FADE)[0]), new);
+        fake::clear_answers();
+        l.random_tick(pos);
+        assert_eq!(l.block(pos), new);
+    }
+}
+
+#[test]
+fn copper_weathers_when_plugins_let_it() {
+    start();
+    let mut l = TestLevel::new();
+    let pos = [0, 1, 0];
+    l.put(pos, "minecraft:copper_block");
+    fake::answer(kinds::BLOCK_FORM, vec![CANCELLED]);
+    (0..5000).for_each(|_| l.random_tick(pos));
+    assert!(state::is(l.block(pos), "minecraft:copper_block"));
+    let exposed = default_of("minecraft:exposed_copper");
+    assert_eq!(named(&fired(kinds::BLOCK_FORM)[0]), exposed);
+    fake::clear_answers();
+    (0..5000).for_each(|_| l.random_tick(pos));
+    assert!(!state::is(l.block(pos), "minecraft:copper_block"));
+}
+
+#[test]
+fn amethyst_buds_spread_first_and_grow_later() {
+    start();
+    let mut l = TestLevel::new();
+    let pos = [0, 1, 0];
+    l.put(pos, "minecraft:budding_amethyst");
+    fake::answer(kinds::BLOCK_SPREAD, vec![CANCELLED]);
+    (0..500).for_each(|_| l.random_tick(pos));
+    assert_eq!(l.blocks.len(), 1);
+    let all = fake::fired();
+    assert!(all.iter().any(|f| f.0 == kinds::BLOCK_SPREAD));
+    assert!(all.iter().all(|f| f.0 != kinds::BLOCK_GROW));
+    fake::clear_answers();
+    fake::answer(kinds::BLOCK_GROW, vec![CANCELLED]);
+    (0..2000).for_each(|_| l.random_tick(pos));
+    let small = |s: &u32| state::is(*s, "minecraft:small_amethyst_bud");
+    assert!(l.blocks.values().filter(|s| small(s)).count() > 3);
+    fake::clear_answers();
+    (0..2000).for_each(|_| l.random_tick(pos));
+    assert!(!l.blocks.values().any(small));
+}

@@ -1,7 +1,7 @@
 // Flint and steel, fire charges, shears and honeycomb on blocks.
 
-use super::{PLACED, USED_ON, consume_held, count_use, hurt_held};
-use crate::behaviour::{UseContext, UseResult};
+use super::{PLACED, USED_ON, consume_held, count_use, hurt_held, refused};
+use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Level, Pos, center, flags, offset};
 use crate::state;
 use magnetite_data::block_data;
@@ -36,13 +36,16 @@ pub(super) fn flint_and_steel(
 ) -> UseResult {
     let pitch = level.next_float() * 0.4 + 0.8;
     if can_light(s) {
+        if ignite_cancelled(pos, crate::plugin::cause::FLINT_AND_STEEL, ctx) {
+            hurt_held(level, ctx, 1);
+            return UseResult::Pass;
+        }
+        let lit = state::with_flag(s, "lit", true);
+        if refused(level, ctx, pos, pos, lit) {
+            return UseResult::Fail;
+        }
         level.sound(center(pos), "minecraft:item.flintandsteel.use", 1.0, pitch);
-        crate::set_block(
-            level,
-            pos,
-            state::with_flag(s, "lit", true),
-            flags::ALL_IMMEDIATE,
-        );
+        crate::set_block(level, pos, lit, flags::ALL_IMMEDIATE);
         crate::game_event(
             level,
             crate::GameEvent::BlockChange,
@@ -62,8 +65,11 @@ pub(super) fn flint_and_steel(
         hurt_held(level, ctx, 1);
         return UseResult::Pass;
     }
-    level.sound(center(at), "minecraft:item.flintandsteel.use", 1.0, pitch);
     let fire = crate::ticking::fire_state(level, at);
+    if refused(level, ctx, pos, at, fire) {
+        return UseResult::Fail;
+    }
+    level.sound(center(at), "minecraft:item.flintandsteel.use", 1.0, pitch);
     let by = ctx.player;
     crate::plugin::lit_by(by, || {
         crate::set_block(level, at, fire, flags::ALL_IMMEDIATE);
@@ -88,8 +94,16 @@ pub(super) fn fire_charge(
 ) -> UseResult {
     let pitch = (level.next_float() - level.next_float()) * 0.2 + 1.0;
     let used = if can_light(s) {
+        if ignite_cancelled(pos, crate::plugin::cause::FIREBALL, ctx) {
+            consume_held(ctx, 1);
+            return UseResult::Pass;
+        }
+        let lit = state::with_flag(s, "lit", true);
+        if refused(level, ctx, pos, pos, lit) {
+            return UseResult::Fail;
+        }
         level.sound(center(pos), "minecraft:item.firecharge.use", 1.0, pitch);
-        crate::set_block(level, pos, state::with_flag(s, "lit", true), flags::ALL);
+        crate::set_block(level, pos, lit, flags::ALL);
         crate::game_event(
             level,
             crate::GameEvent::BlockChange,
@@ -106,8 +120,11 @@ pub(super) fn fire_charge(
                 consume_held(ctx, 1);
                 return UseResult::Pass;
             }
-            level.sound(center(at), "minecraft:item.firecharge.use", 1.0, pitch);
             let fire = crate::ticking::fire_state(level, at);
+            if refused(level, ctx, pos, at, fire) {
+                return UseResult::Fail;
+            }
+            level.sound(center(at), "minecraft:item.firecharge.use", 1.0, pitch);
             crate::plugin::lit_by(ctx.player, || {
                 crate::set_block(level, at, fire, flags::ALL);
             });
@@ -145,10 +162,13 @@ pub(super) fn shears(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseConte
     if state::prop(s, "age") == Some(max) {
         return UseResult::Pass;
     }
+    let cut = state::with(s, "age", max);
+    if refused(level, ctx, pos, pos, cut) {
+        return UseResult::Fail;
+    }
     count_use(level, USED_ON, ctx.player, pos, &ctx.item);
     let cropped = "minecraft:block.growing_plant.crop";
     level.sound_by(Some(ctx.player), center(pos), cropped, 1.0, 1.0);
-    let cut = state::with(s, "age", max);
     crate::set_block(level, pos, cut, flags::ALL);
     crate::game_event(
         level,
@@ -181,6 +201,13 @@ pub(super) fn honeycomb(
     let Some(new) = waxed(s) else {
         return UseResult::Pass;
     };
+    if crate::plugin::player_change_block(ctx.player, pos, new) {
+        ctx.actions.push(UseAction::Resync);
+        return UseResult::Pass;
+    }
+    if refused(level, ctx, pos, pos, new) {
+        return UseResult::Fail;
+    }
     count_use(level, USED_ON, ctx.player, pos, &ctx.item);
     consume_held(ctx, 1);
     crate::set_block(level, pos, new, flags::ALL_IMMEDIATE);

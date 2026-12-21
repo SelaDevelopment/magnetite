@@ -2,10 +2,10 @@
 
 use super::{evaporates, inside_height, is_water_source};
 use crate::behaviour::{Behaviour, PlaceContext};
-use crate::level::{Dir, Level, Pos, offset};
+use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, is_air, prop, with, with_flag};
 use crate::ticking::fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of};
-use crate::ticking::util::{above, below, bid, in_tag, set, shift};
+use crate::ticking::util::{above, below, bid, in_tag, shift};
 use magnetite_data::blocks::{collision_boxes, is_solid_render};
 use magnetite_nbt::{Compound, Tag};
 
@@ -198,7 +198,10 @@ fn transfer_fluid(level: &mut dyn Level, state: u32, pos: Pos, roll: f32) {
     if fa.mud && fa.water {
         let clay = crate::dflt!("minecraft:clay");
         let mud = level.block(fa.pos);
-        set(level, fa.pos, clay);
+        let forms = crate::plugin::kinds::BLOCK_FORM;
+        if !crate::plugin::set_if(level, forms, fa.pos, clay, flags::ALL) {
+            return;
+        }
         level.push_entities_up(fa.pos, mud, clay);
         crate::game_event(
             level,

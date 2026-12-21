@@ -68,6 +68,21 @@ pub fn use_on(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext)
     }
 }
 
+/// Asks about a block the held item is about to change. True when plugins refuse it.
+pub(crate) fn refused(
+    level: &mut dyn Level,
+    ctx: &mut UseContext,
+    clicked: Pos,
+    at: Pos,
+    state: u32,
+) -> bool {
+    let no = level.refuses_item((ctx.player, ctx.hand), &ctx.item, clicked, at, state);
+    if no {
+        ctx.actions.push(crate::behaviour::UseAction::Resync);
+    }
+    no
+}
+
 /// A compass used on a lodestone tracks it.
 fn compass(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
     use magnetite_protocol::types::{BlockPos, ComponentValue, GlobalPos, LodestoneTracker};

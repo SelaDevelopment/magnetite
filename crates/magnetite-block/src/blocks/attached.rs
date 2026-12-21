@@ -764,16 +764,25 @@ fn eat_cake(level: &mut dyn Level, pos: Pos, state: u32, ctx: &mut UseContext) -
     if ctx.clicker.sated {
         return UseResult::Pass;
     }
+    let bites = state::int(state, "bites");
+    let left = if bites < 6 {
+        with_int(state, "bites", bites + 1)
+    } else {
+        0
+    };
+    if crate::plugin::player_change_block(ctx.player, pos, left) {
+        ctx.actions.push(UseAction::Resync);
+        return UseResult::Pass;
+    }
     ctx.actions
         .push(UseAction::Stat("minecraft:eat_cake_slice"));
     ctx.actions.push(UseAction::Eat {
         nutrition: 2,
         saturation: 0.1,
     });
-    let bites = state::int(state, "bites");
     crate::game_event(level, crate::GameEvent::Eat, pos, Some(ctx.player), None);
     if bites < 6 {
-        set(level, pos, with_int(state, "bites", bites + 1));
+        set(level, pos, left);
     } else {
         crate::update::set_block(
             level,

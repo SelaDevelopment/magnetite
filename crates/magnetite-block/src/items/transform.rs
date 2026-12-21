@@ -141,6 +141,7 @@ pub(crate) fn would_transform(level: &dyn Level, pos: Pos, face: Dir, table: &Va
 // Who runs a transformer.
 pub(crate) struct User<'a> {
     pub player: Option<i32>,
+    pub hand: u8,
     pub creative: bool,
     pub item: &'a mut ItemStack,
 }
@@ -153,9 +154,9 @@ pub(crate) fn transform(
     face: Dir,
     table: &Value,
     user: User<'_>,
-) -> bool {
+) -> UseResult {
     let Some((t, new)) = find(level, pos, old, face, table) else {
-        return false;
+        return UseResult::Pass;
     };
     let new = if t["update_from_neighbors"].as_bool().unwrap_or(true) {
         update_from_neighbours(level, pos, new)
@@ -163,6 +164,12 @@ pub(crate) fn transform(
         new
     };
     if let Some(player) = user.player {
+        if crate::plugin::player_change_block(player, pos, new) {
+            return UseResult::Pass;
+        }
+        if level.refuses_item((player, user.hand), user.item, pos, pos, new) {
+            return UseResult::Fail;
+        }
         super::count_use(level, super::USED_ON, player, pos, user.item);
     }
     if let Some(loot) = t["loot"].as_str() {
@@ -239,7 +246,7 @@ pub(crate) fn transform(
             level.level_event_by(user.player, kind, half, 0);
         }
     }
-    true
+    UseResult::Success
 }
 
 pub(super) fn apply(
@@ -260,16 +267,19 @@ pub(super) fn apply(
     let tool = stack::is_damageable(&ctx.item).then_some(ctx.item.item);
     let user = User {
         player: Some(ctx.player),
+        hand: ctx.hand,
         creative: ctx.creative,
         item: &mut ctx.item,
     };
-    if transform(level, old, pos, ctx.face, &table, user) {
-        if let Some(item) = tool.filter(|_| ctx.item.is_empty()) {
-            let hand = ctx.hand;
-            ctx.actions.push(UseAction::Broke { item, hand });
-        }
-        UseResult::Success
-    } else {
-        UseResult::Pass
+    let result = transform(level, old, pos, ctx.face, &table, user);
+    if result == UseResult::Fail {
+        ctx.actions.push(UseAction::Resync);
     }
+    if result == UseResult::Success
+        && let Some(item) = tool.filter(|_| ctx.item.is_empty())
+    {
+        let hand = ctx.hand;
+        ctx.actions.push(UseAction::Broke { item, hand });
+    }
+    result
 }

@@ -308,11 +308,25 @@ fn run_next(level: &mut dyn Level, update: &mut Update) -> bool {
                     *neighbor_pos,
                     *neighbor,
                 );
-                update_or_destroy(level, current, new, *pos, *fl, *limit);
+                if !plant_stays(current, new, *pos, *dir) {
+                    update_or_destroy(level, current, new, *pos, *fl, *limit);
+                }
             }
             false
         }
     }
+}
+
+// True when a listener keeps a plant that lost its ground.
+fn plant_stays(old: u32, new: u32, pos: Pos, dir: Dir) -> bool {
+    use magnetite_data::block_data::is_a;
+    if !is_air(new) || !crate::plugin::listening(crate::plugin::kinds::BLOCK_PHYSICS) {
+        return false;
+    }
+    // A tall plant without its other half goes in any case.
+    is_a(old, "VegetationBlock")
+        && (dir.is_horizontal() || !is_a(old, "DoublePlantBlock"))
+        && crate::plugin::physics(pos, old, pos)
 }
 
 /// Shape updates of the six neighbours after a change.

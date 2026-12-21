@@ -232,9 +232,14 @@ impl Game {
         }
         if first {
             let below = [at[0], at[1] - 1.0e-6, at[2]].map(|c| c.floor() as i32);
+            let who = magnetite_block::plugin::Who {
+                id: bolt,
+                kind: "minecraft:lightning_bolt",
+                pos: at,
+            };
             self.with_level(|level| {
                 magnetite_block::redstone::lightning_rod_struck(level, below);
-                magnetite_block::ticking::lightning_cleans(level, below);
+                magnetite_block::ticking::lightning_cleans(level, below, who);
             });
         }
     }

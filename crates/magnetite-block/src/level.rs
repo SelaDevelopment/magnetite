@@ -396,6 +396,17 @@ pub trait Level {
     fn level_event_by(&mut self, _by: Option<i32>, event: i32, pos: Pos, data: i32) {
         self.level_event(event, pos, data);
     }
+    /// Asks plugins about a block a player changes with an item. True when they refuse it.
+    fn refuses_item(
+        &mut self,
+        _by: (i32, u8),
+        _item: &ItemStack,
+        _clicked: Pos,
+        _at: Pos,
+        _state: u32,
+    ) -> bool {
+        false
+    }
     /// The saved texts of a block entity changed and need their parts filled in.
     fn texts_changed(&mut self, _pos: Pos, _by: Option<i32>) {}
     /// Drops an item entity.

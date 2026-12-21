@@ -1,10 +1,10 @@
 // What the answers of plugins change about blocks.
 
-use crate::behaviour::{UseContext, UseResult, behaviour};
-use crate::level::{Dir, Level, Pos};
+use crate::behaviour::{UseAction, UseContext, UseResult, behaviour};
+use crate::level::{Dir, Level, Pos, flags};
 use crate::redstone::container::{read_items, write_items};
 use crate::redstone::testlevel::TestLevel;
-use crate::state::default_of;
+use crate::state::{default_of, with};
 use crate::ticking::testlevel::stack;
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_protocol::types::ItemStack;
@@ -399,4 +399,94 @@ fn shears_carve_a_pumpkin_unless_a_plugin_says_no() {
     assert_eq!(crate::state::prop(carved, "facing"), Some("north"));
     let seeds = l.spawned.iter().filter(|s| s.0 == "minecraft:item").count();
     assert_eq!(seeds, 1);
+}
+
+#[test]
+fn a_refused_bite_leaves_the_cake() {
+    let mut l = world();
+    l.put(AT, "cake", &[]);
+    let bite = |l: &mut TestLevel| {
+        let state = l.block(AT);
+        let mut ctx = using(ItemStack::empty());
+        let result = behaviour(state).use_without_item(l, state, AT, &mut ctx);
+        (result, ctx.actions)
+    };
+    fake::answer(ids::ENTITY_CHANGE_BLOCK, vec![CANCELLED]);
+    let (result, actions) = bite(&mut l);
+    assert_eq!((result, l.int(AT, "bites")), (UseResult::Pass, 0));
+    assert!(matches!(actions[..], [UseAction::Resync]));
+    fake::clear_answers();
+    let (_, actions) = bite(&mut l);
+    assert_eq!(l.int(AT, "bites"), 1);
+    assert!(actions.iter().any(|a| matches!(a, UseAction::Eat { .. })));
+}
+
+#[test]
+fn a_hit_lights_ore_when_plugins_let_it() {
+    let mut l = world();
+    let ore = l.put(AT, "redstone_ore", &[]);
+    fake::answer(ids::ENTITY_CHANGE_BLOCK, vec![CANCELLED]);
+    behaviour(ore).attack(&mut l, ore, AT, 7);
+    assert_eq!(l.prop(AT, "lit"), Some("false"));
+    let asked = fired(ids::ENTITY_CHANGE_BLOCK);
+    assert_eq!(fake::read(&asked[0]).int(), Some(7));
+    fake::clear_answers();
+    behaviour(ore).attack(&mut l, ore, AT, 7);
+    assert_eq!(l.prop(AT, "lit"), Some("true"));
+}
+
+#[test]
+fn plugins_keep_a_plant_that_lost_its_ground() {
+    let mut l = world();
+    let above = [0, 2, 0];
+    l.put(AT, "grass_block", &[]);
+    l.put(above, "poppy", &[]);
+    fake::fired();
+    fake::answer(ids::BLOCK_PHYSICS, vec![CANCELLED]);
+    l.put(AT, "air", &[]);
+    assert_eq!(l.name(above), "minecraft:poppy");
+    assert!(!fired(ids::BLOCK_PHYSICS).is_empty());
+    fake::clear_answers();
+    l.put([1, 2, 0], "stone", &[]);
+    assert_eq!(l.name(above), "minecraft:air");
+}
+
+#[test]
+fn plugins_keep_the_lower_half_of_a_tall_plant() {
+    let mut l = world();
+    let lower = default_of("minecraft:sunflower");
+    let upper = with(lower, "half", "upper");
+    crate::set_block(&mut l, AT, lower, flags::KNOWN_SHAPE);
+    crate::set_block(&mut l, [0, 2, 0], upper, flags::KNOWN_SHAPE);
+    fake::answer(ids::BLOCK_PHYSICS, vec![CANCELLED]);
+    crate::blocks::prevent_bottom_drop(&mut l, upper, [0, 2, 0], 7);
+    assert_eq!(l.name(AT), "minecraft:sunflower");
+    fake::clear_answers();
+    crate::blocks::prevent_bottom_drop(&mut l, upper, [0, 2, 0], 7);
+    assert_eq!(l.name(AT), "minecraft:air");
+}
+
+#[test]
+fn a_refused_item_changes_nothing() {
+    let cases = [
+        ("minecraft:iron_axe", "oak_log"),
+        ("minecraft:iron_hoe", "dirt"),
+        ("minecraft:honeycomb", "copper_block"),
+        ("minecraft:flint_and_steel", "candle"),
+        ("minecraft:fire_charge", "stone"),
+        ("minecraft:ender_eye", "end_portal_frame"),
+    ];
+    for (item, block) in cases {
+        let mut l = world();
+        let old = l.put(AT, block, &[]);
+        let mut ctx = using(stack(item, 1));
+        l.refuses = true;
+        let result = crate::items::use_on(&mut l, old, AT, &mut ctx);
+        assert_eq!((result, l.block(AT)), (UseResult::Fail, old), "{item}");
+        assert_eq!(ctx.item, stack(item, 1));
+        let (at, new) = l.asked.pop().expect("a question");
+        l.refuses = false;
+        crate::items::use_on(&mut l, old, AT, &mut ctx);
+        assert_eq!(l.block(at), new, "{item}");
+    }
 }

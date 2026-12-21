@@ -76,6 +76,22 @@ pub fn brush(
         return Some(Stroke::default());
     }
     data.insert("brush_cooldown".into(), Tag::Long(now + 10));
+    let before = completion(count);
+    let after = completion(count + 1);
+    let done = count + 1 >= 10;
+    if done || before != after {
+        let next = if done {
+            state::default_of(turns)
+        } else {
+            state::with_int(s, "dusted", after)
+        };
+        // A refused stroke does not count.
+        if crate::plugin::player_change_block(user, pos, next) {
+            data.insert("brush_count".into(), Tag::Long(count));
+            level.block_entity_mut(pos)?.data = data;
+            return Some(Stroke::default());
+        }
+    }
     // Loot is rolled on the first brush stroke.
     if let Some(Tag::String(table)) = data.get("LootTable").cloned() {
         let path = format!(
@@ -112,9 +128,8 @@ pub fn brush(
             }
         }
     }
-    let before = completion(count);
     count += 1;
-    if count >= 10 {
+    if done {
         let dir = data
             .get("hit_direction")
             .and_then(Tag::as_i64)
@@ -136,7 +151,6 @@ pub fn brush(
         crate::set_block(level, pos, new, flags::ALL);
         return Some(Stroke { done: true, found });
     }
-    let after = completion(count);
     data.insert("brush_count".into(), Tag::Long(count));
     level.block_entity_mut(pos)?.data = data;
     level.schedule_tick(pos, state::block_id(s), 2, 0);

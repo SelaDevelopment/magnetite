@@ -5,6 +5,7 @@ use super::has_neighbor_signal;
 use crate::asks::Primer;
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseAction, UseContext, UseResult};
 use crate::level::{Dir, EntityRef, Level, Pos, center, offset};
+use crate::plugin::Who;
 use crate::state::{self, block_id};
 use crate::ticking;
 use crate::update::{remove_block, set_block};
@@ -804,9 +805,11 @@ pub(super) fn weathering(s: u32) -> Option<&'static dyn Behaviour> {
 // Redstone ore.
 struct Ore;
 
-fn light_ore(level: &mut dyn Level, s: u32, pos: Pos) {
-    if !state::flag(s, "lit") {
-        set_block(level, pos, state::with_flag(s, "lit", true), 3);
+// Lights ore when plugins let the entity change it.
+fn light_ore(level: &mut dyn Level, s: u32, pos: Pos, by: Who<'_>) {
+    let lit = state::with_flag(s, "lit", true);
+    if s != lit && !crate::plugin::entity_change_block(by, pos, lit) {
+        set_block(level, pos, lit, 3);
     }
 }
 
@@ -814,13 +817,13 @@ fn light_ore(level: &mut dyn Level, s: u32, pos: Pos) {
 pub fn step_on_ore(level: &mut dyn Level, pos: Pos, by: &EntityRef) {
     let s = level.block(pos);
     if state::name(s).ends_with("redstone_ore") && !crate::plugin::trigger(by, pos) {
-        light_ore(level, s, pos);
+        light_ore(level, s, pos, by.into());
     }
 }
 
 impl Behaviour for Ore {
-    fn attack(&self, level: &mut dyn Level, s: u32, pos: Pos, _player: i32) {
-        light_ore(level, s, pos);
+    fn attack(&self, level: &mut dyn Level, s: u32, pos: Pos, player: i32) {
+        light_ore(level, s, pos, Who::player(player, pos));
     }
 
     fn use_item_on(
@@ -830,7 +833,7 @@ impl Behaviour for Ore {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        light_ore(level, s, pos);
+        light_ore(level, s, pos, Who::player(ctx.player, pos));
         // Only a block that fits next to it goes on.
         if ctx.places_block(level, pos) {
             UseResult::Pass
@@ -845,7 +848,8 @@ impl Behaviour for Ore {
 
     fn random_tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
         if state::flag(s, "lit") {
-            set_block(level, pos, state::with_flag(s, "lit", false), 3);
+            let dark = state::with_flag(s, "lit", false);
+            crate::plugin::set_if(level, crate::plugin::kinds::BLOCK_FADE, pos, dark, 3);
         }
     }
 }

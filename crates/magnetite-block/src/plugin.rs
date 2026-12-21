@@ -34,6 +34,27 @@ pub struct Who<'a> {
     pub pos: [f64; 3],
 }
 
+impl Who<'static> {
+    /// A player at a block.
+    pub fn player(id: i32, at: Pos) -> Self {
+        Self {
+            id,
+            kind: "minecraft:player",
+            pos: at.map(f64::from),
+        }
+    }
+}
+
+impl<'a> From<&'a EntityRef> for Who<'a> {
+    fn from(e: &'a EntityRef) -> Self {
+        Self {
+            id: e.id,
+            kind: &e.kind,
+            pos: e.pos,
+        }
+    }
+}
+
 /// True when a plugin listens to the event here.
 pub fn listening(kind: u16) -> bool {
     hooks::listening(kind)
@@ -76,6 +97,11 @@ fn answer_state(a: Option<hooks::Answer>, state: u32) -> Option<u32> {
         return None;
     }
     Some(a.int().map_or(state, |s| s as u32))
+}
+
+/// Whether plugins let a block fade into another.
+pub fn fades(pos: Pos, into: u32) -> bool {
+    change(ids::BLOCK_FADE, pos, into).is_some()
 }
 
 /// Sets a block that changes by itself when plugins allow it.
@@ -203,12 +229,7 @@ pub fn entity_change_block(by: Who<'_>, pos: Pos, state: u32) -> bool {
 
 /// A player about to change a block with its hands. True when cancelled.
 pub fn player_change_block(player: i32, pos: Pos, state: u32) -> bool {
-    let who = Who {
-        id: player,
-        kind: "minecraft:player",
-        pos: pos.map(f64::from),
-    };
-    entity_change_block(who, pos, state)
+    entity_change_block(Who::player(player, pos), pos, state)
 }
 
 /// The power of a block is about to change. Returns the power to use.

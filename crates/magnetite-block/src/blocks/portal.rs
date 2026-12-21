@@ -334,6 +334,12 @@ pub(crate) fn insert_eye(
         return UseResult::Pass;
     }
     let filled = with_flag(state, "eye", true);
+    if crate::plugin::player_change_block(ctx.player, pos, filled) {
+        return UseResult::Pass;
+    }
+    if crate::items::refused(level, ctx, pos, pos, filled) {
+        return UseResult::Fail;
+    }
     level.push_entities_up(pos, state, filled);
     crate::update::set_block(level, pos, filled, flags::CLIENTS);
     crate::update::update_neighbour_for_output_signal(level, pos, state::block_id(filled));

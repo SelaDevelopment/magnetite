@@ -44,9 +44,15 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
                 nutrition,
                 saturation,
             } => {
+                crate::survival::food::eat(ctx.player, nutrition, saturation);
                 if let Some(st) = crate::survival::state(ctx.player) {
-                    st.food = (st.food + nutrition).clamp(0, 20);
-                    st.saturation = (st.saturation + saturation).clamp(0.0, st.food as f32);
+                    st.sent.food = -1;
+                }
+            }
+            UseAction::Resync => {
+                crate::player_events::resync_hands(ctx.player);
+                if let Some(st) = crate::survival::state(ctx.player) {
+                    st.sent.food = -1;
                 }
             }
             UseAction::ShelfSwap { pos } => shelf_swap(ctx, pos),

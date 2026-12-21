@@ -616,6 +616,9 @@ fn open_event(open: bool) -> crate::GameEvent {
 
 /// Removes the lower half without drops when a creative player breaks the upper half.
 pub fn prevent_bottom_drop(level: &mut dyn Level, state: u32, pos: Pos, by: i32) {
+    if crate::plugin::physics(pos, state, pos) {
+        return;
+    }
     let below = offset(pos, Dir::Down);
     let b = level.block(below);
     if same_block(b, state) && prop(b, "half") == Some("lower") {

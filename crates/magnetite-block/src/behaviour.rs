@@ -167,6 +167,8 @@ pub enum UseAction {
     },
     /// Counts a custom statistic of the player.
     Stat(&'static str),
+    /// Shows the real hands and food again after plugins refused a use.
+    Resync,
 }
 
 /// What blocks ask about the player behind a click.

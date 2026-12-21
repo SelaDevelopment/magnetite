@@ -447,7 +447,9 @@ impl Behaviour for Scaffolding {
         let distance = scaffold_distance(level, pos);
         let new = state::with_int(state, "distance", distance);
         let new = state::with_flag(new, "bottom", scaffold_bottom(level, pos, distance));
-        if distance == 7 {
+        // Plugins may keep scaffolding that lost its support.
+        let rest = fluid_of(state).map_or(0, |f| f.legacy_block());
+        if distance == 7 && crate::plugin::fades(pos, rest) {
             if state::int(state, "distance") == 7 {
                 fall(level, pos, new);
             } else {

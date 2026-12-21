@@ -218,7 +218,7 @@ fn place_check(level: &mut dyn Level, state: u32, pos: Pos, old: u32) {
         return;
     }
     if bid(old) != bid(state) && !survives(level, state, pos) {
-        remove(level, pos);
+        extinguish(level, pos);
     }
 }
 

@@ -91,6 +91,9 @@ pub(super) fn cycle(
         return UseResult::Fail;
     };
     let changed = state::with(block, key, next);
+    if super::refused(level, ctx, pos, pos, changed) {
+        return UseResult::Fail;
+    }
     set_block(level, pos, changed, flags::CLIENTS | flags::KNOWN_SHAPE);
     let texts = vec![(*key).to_owned(), next.to_owned()];
     let note = UseAction::Overlay("item.minecraft.debug_stick.update", texts);

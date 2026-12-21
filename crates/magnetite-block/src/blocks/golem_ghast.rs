@@ -3,7 +3,9 @@
 use super::util::{keep_water, waterlog_from};
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, flags};
+use crate::plugin::{fades, kinds, player_change_block, set_if};
 use crate::state::{self, flag, int, with, with_int};
+use crate::ticking::fluid::fluid_of;
 use crate::update::set_block;
 use magnetite_entity::birth::{SpawnReason, spawn_reason};
 use magnetite_nbt::{Compound, Tag};
@@ -96,15 +98,13 @@ impl Behaviour for DriedGhast {
         let hydration = int(state, "hydration");
         if flag(state, "waterlogged") {
             if hydration < MAX_HYDRATION {
-                level.sound(center(pos), "block.dried_ghast.transition", 1.0, 1.0);
-                set_block(
-                    level,
-                    pos,
-                    with_int(state, "hydration", hydration + 1),
-                    flags::CLIENTS,
-                );
-                block_change(level, pos, state, None);
-            } else {
+                let wetter = with_int(state, "hydration", hydration + 1);
+                let grows = kinds::BLOCK_GROW;
+                if set_if(level, grows, pos, wetter, flags::CLIENTS) {
+                    level.sound(center(pos), "block.dried_ghast.transition", 1.0, 1.0);
+                    block_change(level, pos, state, None);
+                }
+            } else if fades(pos, crate::dflt!("minecraft:water")) {
                 Self::spawn_ghastling(level, state, pos);
             }
         } else if hydration > 0 {
@@ -162,11 +162,14 @@ pub fn next_pose(pose: &str) -> &'static str {
 }
 
 impl Statue {
-    // A click cycles the pose.
-    fn update_pose(level: &mut dyn Level, state: u32, pos: Pos, player: i32) {
-        level.sound(center(pos), "entity.copper_golem_become_statue", 1.0, 1.0);
+    // A click cycles the pose when plugins allow it.
+    fn update_pose(level: &mut dyn Level, state: u32, pos: Pos, player: i32) -> UseResult {
         let pose = state::prop(state, "copper_golem_pose").unwrap_or("standing");
         let next = with(state, "copper_golem_pose", next_pose(pose));
+        if player_change_block(player, pos, next) {
+            return UseResult::Pass;
+        }
+        level.sound(center(pos), "entity.copper_golem_become_statue", 1.0, 1.0);
         set_block(level, pos, next, flags::ALL);
         crate::game_event(
             level,
@@ -175,6 +178,7 @@ impl Statue {
             Some(player),
             Some(next),
         );
+        UseResult::Success
     }
 
     // An axe brings an unoxidised statue back to life.
@@ -240,6 +244,10 @@ impl Behaviour for Statue {
         };
         if is_axe(item) {
             if unaffected(state) {
+                let rest = fluid_of(state).map_or(0, |f| f.legacy_block());
+                if player_change_block(ctx.player, pos, rest) {
+                    return UseResult::Pass;
+                }
                 crate::items::hurt_held(level, ctx, 1);
                 Self::revive(level, state, pos);
                 return UseResult::Success;
@@ -250,8 +258,7 @@ impl Behaviour for Statue {
         if weathering(state) && is_item(item, "minecraft:honeycomb") {
             return UseResult::Pass;
         }
-        Self::update_pose(level, state, pos, ctx.player);
-        UseResult::Success
+        Self::update_pose(level, state, pos, ctx.player)
     }
     fn use_without_item(
         &self,
@@ -260,8 +267,7 @@ impl Behaviour for Statue {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        Self::update_pose(level, state, pos, ctx.player);
-        UseResult::Success
+        Self::update_pose(level, state, pos, ctx.player)
     }
     fn analog_output(&self, _level: &dyn Level, state: u32, _pos: Pos) -> Option<i32> {
         let pose = state::prop(state, "copper_golem_pose").unwrap_or("standing");

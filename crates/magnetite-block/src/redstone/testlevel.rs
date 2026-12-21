@@ -58,6 +58,10 @@ pub struct TestLevel {
     pub drops: Vec<ItemStack>,
     /// Dimension name.
     pub dim: Option<&'static str>,
+    /// States items asked about.
+    pub asked: Vec<(Pos, u32)>,
+    /// Plugins refuse what items change.
+    pub refuses: bool,
     /// Hives whose bees were let out.
     pub bee_releases: Vec<(Pos, crate::level::BeesOut)>,
     /// Neighbor update chain limit.
@@ -207,6 +211,10 @@ impl TestLevel {
 }
 
 impl Level for TestLevel {
+    fn refuses_item(&mut self, _: (i32, u8), _: &ItemStack, _: Pos, at: Pos, state: u32) -> bool {
+        self.asked.push((at, state));
+        self.refuses
+    }
     fn block(&self, pos: Pos) -> u32 {
         self.blocks.get(&pos).copied().unwrap_or(0)
     }
