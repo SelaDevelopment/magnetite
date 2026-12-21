@@ -528,13 +528,19 @@ fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
     if z.baby {
         mob.meta
             .set(data::zombie::DATA_BABY_ID.index, MetaValue::Boolean(true));
-        // An existing chicken nearby is not searched.
-        if z.jockey && cx.rng.next_float() >= 0.05 && cx.rng.next_float() < 0.05 {
+        if z.jockey && cx.rng.next_float() < 0.05 {
+            let near = mob.bbox().inflate(5.0, 3.0, 5.0);
+            if let Some(chicken) = cx.level.free_chicken(&near) {
+                let passenger = ensure_id(mob, cx);
+                let op = VehicleOp::Jockey { passenger, chicken };
+                cx.out.push(Effect::Vehicle(op));
+            }
+        } else if z.jockey && cx.rng.next_float() < 0.05 {
             let id = ensure_id(mob, cx);
-            if let Some(chicken) = rider("minecraft:chicken", mob.pos, mob.yaw, cx) {
+            if let Some(mut chicken) = rider("minecraft:chicken", mob.pos, mob.yaw, cx) {
+                chicken.mark_chicken_jockey();
                 let cid = chicken.id;
                 let mut group = Group::None;
-                let mut chicken = chicken;
                 let saved = std::mem::take(&mut cx.out);
                 finalize(&mut chicken, &mut group, cx);
                 let theirs = std::mem::replace(&mut cx.out, saved);
@@ -554,6 +560,9 @@ fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
 pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     let p = block_pos(mob.pos);
     let name = short(mob.kind);
+    if cx.reason == Reason::Structure {
+        mob.stays_a_follower();
+    }
     match name {
         "horse" => {
             let v = match group {
@@ -637,27 +646,6 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             if baby {
                 mob.apply_age(-24000);
             }
-            if cx.rng.next_float() < 0.2 {
-                let odds = cx.rng.next_float();
-                let item = if odds < 0.05 {
-                    "emerald"
-                } else if odds < 0.2 {
-                    "egg"
-                } else if odds < 0.4 {
-                    if cx.rng.next_bool() {
-                        "rabbit_foot"
-                    } else {
-                        "rabbit_hide"
-                    }
-                } else if odds < 0.6 {
-                    "wheat"
-                } else if odds < 0.8 {
-                    "leather"
-                } else {
-                    "feather"
-                };
-                mob.set_equipment(MAINHAND, stack(item));
-            }
         }
         "wolf" => {
             match group {
@@ -720,6 +708,16 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             cx.rng.next_int(41);
         }
         "nautilus" => mob.calm_nautilus(),
+        "zombie_nautilus" => {
+            let all = "minecraft:zombie_nautilus_variant";
+            if let Some(v) = select_variant(cx.level, all, p, cx.rng) {
+                mob.meta.set(
+                    data::zombie_nautilus::DATA_VARIANT_ID.index,
+                    MetaValue::ZombieNautilusVariant(v as i32),
+                );
+            }
+            mob.calm_nautilus();
+        }
         "phantom" => mob.set_phantom_anchor([p[0], p[1] + 5, p[2]]),
         "sheep" => {
             let color = sheep_color(cx.level, p, cx.rng);
@@ -834,15 +832,12 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
         }
         "piglin" => {
             mob.rest_from_hunting();
-            // Babies carry no gear.
             if cx.reason == Reason::Structure {
-                mob.finalize_bastion_piglin();
+                let special = rules::special_multiplier(cx.level, p);
+                mob.finalize_bastion_piglin(special);
             } else if cx.rng.next_float() < 0.2 {
                 mob.meta
                     .set(data::piglin::DATA_BABY_ID.index, MetaValue::Boolean(true));
-                if let Some(m) = mob.mob_mut() {
-                    m.x.equip.done = true;
-                }
             }
             mob_step(mob, cx.rng);
         }
@@ -947,6 +942,11 @@ fn husk_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
 
 // The nautilus shell and the zombie nautilus a trident drowned may ride.
 fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
+    let wild = matches!(cx.reason, Reason::Natural | Reason::Structure);
+    // The trident in its hand decides about the mount.
+    if wild {
+        dress(mob, cx);
+    }
     if mob.equipment(OFFHAND).is_empty() && cx.rng.next_float() < 0.03 {
         mob.set_equipment(OFFHAND, stack("nautilus_shell"));
         if let Some(m) = mob.mob_mut() {
@@ -955,7 +955,6 @@ fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     }
     let grown = mob.mob().is_some_and(|m| m.x.age >= 0);
     let trident = grown && mob.equipment(MAINHAND).item == stack("trident").item;
-    let wild = matches!(cx.reason, Reason::Natural | Reason::Structure);
     if !wild || !trident || cx.rng.next_float() >= 0.5 {
         return;
     }
@@ -1018,11 +1017,12 @@ fn school_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
     }
     let variant = match *group {
         Group::Tropical(_, v) => v,
-        Group::School(leader) => {
+        Group::School(_) => {
             if cx.rng.next_float() < 0.9 {
                 let (pat, base, color) = TROPICAL_COMMON[cx.rng.next_int(22) as usize];
                 let v = pack_tropical(pat, base, color);
-                *group = Group::Tropical(leader, v);
+                // The next fish follow the one that chose the look.
+                *group = Group::Tropical(ensure_id(mob, cx), v);
                 v
             } else {
                 let pat = TROPICAL_PATTERNS[cx.rng.next_int(12) as usize];

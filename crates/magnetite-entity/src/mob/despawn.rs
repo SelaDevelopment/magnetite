@@ -125,6 +125,11 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Marks a chicken that came to carry a zombie.
+    pub fn mark_chicken_jockey(&mut self) {
+        self.set_kept("IsChickenJockey", Some(Tag::Byte(1)));
+    }
+
     // True when the type may vanish this far from a player.
     fn leaves_when_far(&self, d2: f64) -> bool {
         let Some(m) = self.mob() else {

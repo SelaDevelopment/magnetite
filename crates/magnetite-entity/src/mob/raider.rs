@@ -585,6 +585,13 @@ impl<P> Entity<P> {
         }
     }
 
+    /// A raider of a structure never leads a patrol by chance.
+    pub fn stays_a_follower(&mut self) {
+        if self.mob().is_some_and(|m| is_raider(m.x.name)) && self.kept(LEADER).is_none() {
+            self.set_kept(LEADER, Some(Tag::from(false)));
+        }
+    }
+
     /// Rolls what a raider is before it joins the world.
     pub(super) fn finalize_raider(&mut self) {
         let Some(name) = self.mob().map(|m| m.x.name).filter(|n| is_raider(n)) else {

@@ -489,14 +489,7 @@ impl<P> Entity<P> {
         let mut put: Vec<(usize, ItemStack)> = Vec::new();
         let armored = matches!(
             name,
-            "zombie"
-                | "husk"
-                | "zombie_villager"
-                | "drowned"
-                | "skeleton"
-                | "stray"
-                | "bogged"
-                | "parched"
+            "zombie" | "husk" | "zombie_villager" | "skeleton" | "stray" | "bogged" | "parched"
         );
         if armored && r.next_float() < 0.15 * special {
             let mut kind = r.next_int(3);
@@ -538,7 +531,9 @@ impl<P> Entity<P> {
                 };
                 put.push((MAINHAND, stack(w)));
             }
-            "skeleton" | "stray" | "bogged" | "parched" => put.push((MAINHAND, stack("bow"))),
+            "skeleton" | "stray" | "bogged" | "parched" | "illusioner" => {
+                put.push((MAINHAND, stack("bow")));
+            }
             "wither_skeleton" => put.push((MAINHAND, stack("stone_sword"))),
             "zombified_piglin" => {
                 let w = if r.next_int(20) == 0 {
@@ -619,6 +614,9 @@ impl<P> Entity<P> {
             let far = bonus("random_spawn_bonus", far, ADD_MULTIPLIED_BASE);
             self.add_mob_permanent_modifier("follow_range", far);
         }
+        if self.kind.name == "minecraft:wither_skeleton" {
+            self.set_mob_attribute_base("attack_damage", 4.0);
+        }
         if !super::nbt::ZOMBIES.contains(&self.m().x.name) {
             return;
         }
@@ -647,15 +645,24 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Decides the armor of a bastion piglin.
-    pub fn finalize_bastion_piglin(&mut self) {
+    /// Decides the armor of a bastion piglin and enchants what it has.
+    pub fn finalize_bastion_piglin(&mut self, special: f32) {
         for (slot, item) in piglin_armor(&mut self.rng) {
             self.set_equipment(slot, item);
+        }
+        for slot in [MAINHAND, FEET, LEGS, CHEST, HEAD] {
+            let odds = if slot == MAINHAND { 0.25 } else { 0.5 };
+            let mut item = self.equipment(slot);
+            if !item.is_empty() && self.rng.next_float() < odds * special {
+                enchant_spawn_gear(&mut item, special, &mut self.rng);
+                self.set_equipment(slot, item);
+            }
         }
         if let Some(m) = self.mob_mut() {
             m.x.equip.done = true;
             m.x.equip.pickup = true;
         }
+        self.spawn_bonuses(special);
     }
 
     /// Brings the attributes in step with what the mob wears and holds.

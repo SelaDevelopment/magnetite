@@ -1,7 +1,7 @@
 // Mob spawner blocks and minecarts. Blocks tick in the world stage.
 
 use super::groups::{self, Ctx, Group};
-use super::rules::{self, Facts, Reason, SpawnLevel};
+use super::rules::{self, Facts, Reason, SpawnLevel, chicken_in};
 use super::{SpawnState, blocks_building};
 use crate::blocks::{ChunkAccess, GameLevel, WorldInfo};
 use crate::game::{Game, GameEntity};
@@ -887,6 +887,12 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
             let spectator = self.level.player_facts(id).is_some_and(|f| f.spectator);
             s.alive && blocks_building(kind) && !spectator && s.bbox().intersects(b)
         })
+    }
+
+    fn free_chicken(&self, b: &Aabb) -> Option<i32> {
+        let store = self.level.store()?;
+        let (min, max) = (b.min.to_array(), b.max.to_array());
+        chicken_in(store, ids_in(self.level, min, max), self.level.dim(), b)
     }
 
     fn collides(&self, b: &Aabb) -> bool {

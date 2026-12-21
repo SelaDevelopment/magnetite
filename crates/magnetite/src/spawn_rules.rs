@@ -1,10 +1,11 @@
 // Where and when each mob type may spawn.
 
 use super::{Count, biome_tagged, block_tagged};
+use crate::game::GameEntity;
 use magnetite_data::blocks::{self, Fluid};
-use magnetite_data::entities::EntityTypeInfo;
+use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_entity::standing::dangerous;
-use magnetite_entity::{Aabb, Edges, Rng, Vec3, mth};
+use magnetite_entity::{Aabb, Edges, Rng, Store, Vec3, mth};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -66,12 +67,32 @@ pub(crate) trait SpawnLevel {
     fn survival_player_near(&self, at: Vec3, range: f64) -> bool;
     /// An entity that blocks building overlaps a box.
     fn occupied(&self, b: &Aabb) -> bool;
+    /// A chicken in a box that carries nobody.
+    fn free_chicken(&self, _b: &Aabb) -> Option<i32> {
+        None
+    }
     /// A block collision box overlaps a box.
     fn collides(&self, b: &Aabb) -> bool;
     /// A piece of a structure the filter accepts holds a block.
     fn in_structure(&self, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -> bool;
     /// Ticks players spent in the chunk of a block.
     fn inhabited(&self, p: [i32; 3]) -> i64;
+}
+
+/// The first chicken of some entities that stands in a box and carries nobody.
+pub(crate) fn chicken_in(
+    store: &Store<GameEntity>,
+    ids: impl IntoIterator<Item = i32>,
+    dim: u8,
+    b: &Aabb,
+) -> Option<i32> {
+    ids.into_iter().find(|&id| {
+        let s = store.published(id).map(|p| p.read());
+        s.is_some_and(|s| {
+            let chicken = entities::by_id(s.kind).is_some_and(|k| k.name == "minecraft:chicken");
+            chicken && s.alive && s.dim == dim && !s.contact.carries && s.bbox().intersects(b)
+        })
+    })
 }
 
 /// Where a type may stand when it spawns.

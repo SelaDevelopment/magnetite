@@ -118,6 +118,10 @@ impl SpawnLevel for GameSpawn<'_> {
     fn occupied(&self, _b: &Aabb) -> bool {
         false
     }
+    fn free_chicken(&self, b: &Aabb) -> Option<i32> {
+        let ids = self.game.entities.ids();
+        crate::spawning::rules::chicken_in(&self.game.entities, ids, self.game.dims.active, b)
+    }
     fn collides(&self, b: &Aabb) -> bool {
         solid_in(&self.game.entities, self.game.dims.active, b)
             || !magnetite_entity::collect_boxes(self, b).is_empty()

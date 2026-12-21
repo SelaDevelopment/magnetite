@@ -4,7 +4,7 @@ use super::shulker::STEPS;
 use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, containing};
-use crate::math::{Aabb, Vec3};
+use crate::math::{Aabb, Vec3, mth};
 use crate::mob_hooks::{self, escape};
 use crate::physics::Shaper;
 use crate::size::Size;
@@ -351,7 +351,8 @@ impl<P> Entity<P> {
         }
         self.enderman_rage();
         let p = containing(self.pos.to_array());
-        let bright = level.light_at(p[0], p[1], p[2]) as f32 / 15.0;
+        let eye = mth::floor(self.pos.y + self.eye_height());
+        let bright = level.brightness(p[0], eye, p[2]);
         if level.is_day()
             && self.age >= self.m().x.provoked + 600
             && bright > 0.5

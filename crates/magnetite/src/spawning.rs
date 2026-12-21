@@ -627,6 +627,12 @@ impl SpawnLevel for NaturalLevel<'_, '_, '_> {
         })
     }
 
+    fn free_chicken(&self, b: &Aabb) -> Option<i32> {
+        let mut ids = Vec::new();
+        self.view.ids_near(b, &mut ids);
+        rules::chicken_in(self.view.entities, ids, self.view.world.dim, b)
+    }
+
     fn collides(&self, b: &Aabb) -> bool {
         let mut solid = Vec::new();
         self.view.solids(b, &Shaper::NONE, &mut solid);
