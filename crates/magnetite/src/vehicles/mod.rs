@@ -10,6 +10,8 @@ mod dismount;
 mod end_tests;
 pub(crate) mod golems;
 mod interact;
+#[cfg(test)]
+mod lead_tests;
 pub(crate) mod potions;
 mod rider_effects;
 mod riding;

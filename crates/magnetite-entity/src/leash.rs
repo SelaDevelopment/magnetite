@@ -2,8 +2,10 @@
 
 use crate::entity::{Effect, Entity, Level};
 use crate::entity_hooks;
+use crate::ext::Ext;
 use crate::gameevent::containing;
 use crate::math::Vec3;
+use crate::mob::equip::BODY;
 use crate::ride::{VehicleOp, y_rot};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::SetEntityLink;
@@ -118,6 +120,30 @@ impl<P> Entity<P> {
             || n.ends_with("_raft")
     }
 
+    /// True when a lead may go onto this entity. A mount may be driven by a mob.
+    pub fn takes_leads(&self, driven: bool) -> bool {
+        if self.mob().is_none() {
+            return matches!(self.ext(), Some(Ext::Boat(_)));
+        }
+        match self.kind.name.strip_prefix("minecraft:").unwrap_or("") {
+            "villager" | "wandering_trader" | "bat" | "turtle" | "panda" | "mannequin" => false,
+            "cod" | "salmon" | "pufferfish" | "tropical_fish" | "tadpole" => false,
+            "hoglin" | "zoglin" => true,
+            "wolf" => !self.angry_now(),
+            "sulfur_cube" => !self.equipment(BODY).is_empty(),
+            "nautilus" => !self.aggravated(),
+            "zombie_nautilus" => !self.aggravated() && !driven,
+            "camel_husk" => !driven,
+            "zombie_horse" => self.horse_tamed() || !driven,
+            _ => self.kind.category != "monster",
+        }
+    }
+
+    // True while a nautilus is after somebody.
+    fn aggravated(&self) -> bool {
+        self.angry_now() || self.mob().is_some_and(|m| m.x.target.is_some())
+    }
+
     /// Longest distance between the middles of this entity and the holder of its lead.
     pub fn leash_reach(&self) -> f64 {
         self.leash_distances().1
@@ -148,8 +174,9 @@ impl<P> Entity<P> {
     /// One tick of a leash. It snaps when too far and pulls past slack.
     pub fn tick_leash(&mut self, holder: Option<Holder>, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(h) = holder else {
-            let drop = entity_hooks::unleash(self, "HOLDER_GONE", None, true);
-            self.unleash(drop.unwrap_or(true), fx);
+            let drops = crate::drop_rules::entity_drops();
+            let drop = entity_hooks::unleash(self, "HOLDER_GONE", None, drops);
+            self.unleash(drop.unwrap_or(drops), fx);
             return;
         };
         let b = self.bbox();

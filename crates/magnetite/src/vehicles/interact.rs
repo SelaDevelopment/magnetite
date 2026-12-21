@@ -12,8 +12,8 @@ use magnetite_block::{Dir, Level};
 use magnetite_entity::entity_hooks;
 use magnetite_entity::gameevent::{Emission, GameEvent};
 use magnetite_entity::{
-    Aabb, DamageSource, Effect, Ext, STEPS, Vec3, VehicleOp, entity_rng, mth, new_boat, new_frame,
-    new_minecart, new_painting, pick_painting,
+    Aabb, DamageSource, Effect, Ext, PLAYERS, STEPS, Vec3, VehicleOp, entity_rng, mth, new_boat,
+    new_frame, new_minecart, new_painting, pick_painting,
 };
 use magnetite_inventory::Kind;
 use magnetite_lattice::TileLease;
@@ -191,6 +191,9 @@ fn interact(
     if target == id {
         return false;
     }
+    if cut_leads(lease, shared, p, target, out) {
+        return true;
+    }
     if grab(shared, lease, target).is_some_and(|e| matches!(e.ext(), Some(Ext::Knot))) {
         return knot_use(lease, shared, id, p, target, out);
     }
@@ -201,7 +204,7 @@ fn interact(
         return false;
     }
     if e.mob().is_some() {
-        if lead_interact(p, id, e, out) {
+        if lead_interact(shared, p, e, out) {
             return true;
         }
         let sneaking = held(p).2;
@@ -227,24 +230,10 @@ fn interact(
     let (item, creative, sneaking) = held(p);
     let name = magnetite_entity::item_info::item_name(item.item);
     let ride_ok = !sneaking && !e.passengers.contains(&id);
+    if matches!(e.ext(), Some(Ext::Boat(_))) && lead_interact(shared, p, e, out) {
+        return true;
+    }
     match e.ext() {
-        Some(Ext::Boat(_)) if e.leash == Some(id) || (name == "lead" && e.leash.is_none()) => {
-            if e.leash == Some(id) {
-                if !untie(p, e, !creative, out) {
-                    return true;
-                }
-                leash_event(p, e, GameEvent::EntityInteract, out);
-            } else {
-                if !entity_hooks::may_leash(e, p, (id, hand_of(p))) {
-                    crate::player_events::resync_hands(p);
-                    return true;
-                }
-                e.leash_to(id, &mut out.effects);
-                e.leash_save = Some(magnetite_entity::LeashSave::Uuid(p.uuid));
-                consume_one(p, 0);
-            }
-            true
-        }
         Some(Ext::Boat(b)) => {
             let full = e.passengers.len() >= e.max_passengers();
             if b.chest && (sneaking || full) {
@@ -281,7 +270,10 @@ fn interact(
                     };
                     open_chest(&mut ctx, target);
                 }
-                _ => {}
+                CommandBlock => {
+                    return creative && shared.lists.lock().level(p.uuid) >= 2;
+                }
+                Tnt | Spawner => return false,
             }
             true
         }
@@ -430,9 +422,8 @@ fn knot_use(
     knot: i32,
     out: &mut TileOut,
 ) -> bool {
-    let (item, creative, sneaking) = held(p);
+    let sneaking = held(p).2;
     let by = (id, hand_of(p));
-    let shears = magnetite_entity::item_info::item_name(item.item) == "shears";
     let Some(k) = grab(shared, lease, knot) else {
         return false;
     };
@@ -443,38 +434,10 @@ fn knot_use(
         mth::floor(k.pos.z),
     ];
     let pc = box_center(p.bbox());
-    let area = Aabb::new(kc, kc).inflate(28.0, 28.0, 28.0);
-    let view = LeaseView::new(lease, shared);
-    let mut ids = Vec::new();
-    view.ids_near(&area, &mut ids);
-    ids.retain(|&m| m != knot && m != id);
     let mut done = false;
-    if shears {
-        // Shears cut every lead tied to the knot.
-        for &m in &ids {
-            if let Some(e) = grab(shared, lease, m)
-                && e.leash == Some(knot)
-                && untie(p, e, true, out)
-            {
-                done = true;
-            }
-        }
-        if done {
-            if let Some(k) = grab(shared, lease, knot) {
-                lead_sound(k, "minecraft:item.shears.snip", out);
-            }
-            if !creative {
-                let slot = p.player().map_or(0, |s| s.inventory.selected);
-                let mut s = item.clone();
-                crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(slot), &mut out.effects);
-                set_slot(p, slot, s);
-            }
-            return true;
-        }
-    }
-    for &m in &ids {
+    for m in led_by(lease, shared, (id, id), pc) {
         if let Some(e) = grab(shared, lease, m)
-            && e.leash == Some(id)
+            && leashable(shared, e)
             && (box_center(e.bbox()) - kc).length() <= e.leash_reach()
             && entity_hooks::may_leash_at(e, (knot, "minecraft:leash_knot", kc), by)
         {
@@ -484,9 +447,9 @@ fn knot_use(
         }
     }
     if !done && !sneaking {
-        for &m in &ids {
+        for m in led_by(lease, shared, (knot, id), kc) {
             if let Some(e) = grab(shared, lease, m)
-                && e.leash == Some(knot)
+                && leashable(shared, e)
                 && (box_center(e.bbox()) - pc).length() <= e.leash_reach()
                 && entity_hooks::may_leash(e, p, by)
             {
@@ -558,25 +521,94 @@ fn leash_event(p: &GameEntity, e: &GameEntity, event: GameEvent, out: &mut TileO
     )));
 }
 
-fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut TileOut) -> bool {
+// Entities near a point that are tied to a holder. Leaves out the player who acts.
+fn led_by(
+    lease: &TileLease<'_>,
+    shared: &Shared<'_>,
+    (holder, by): (i32, i32),
+    near: Vec3,
+) -> Vec<i32> {
+    let area = Aabb::new(near, near).inflate(16.0, 16.0, 16.0);
+    let mut ids = Vec::new();
+    LeaseView::new(lease, shared).ids_near(&area, &mut ids);
+    ids.retain(|&m| {
+        m != holder
+            && m != by
+            && grab(shared, lease, m)
+                .is_some_and(|e| e.leash == Some(holder) && area.intersects(&e.bbox()))
+    });
+    ids
+}
+
+// True when a lead may go onto an entity.
+fn leashable(shared: &Shared<'_>, e: &GameEntity) -> bool {
+    let person = [
+        "minecraft:player",
+        "minecraft:armor_stand",
+        "minecraft:mannequin",
+    ];
+    let driver = e
+        .passengers
+        .first()
+        .and_then(|&d| shared.entities.published(d));
+    let driver = driver.and_then(|d| magnetite_data::entities::by_id(d.read().kind));
+    e.takes_leads(driver.is_some_and(|k| k.is_living() && !person.contains(&k.name)))
+}
+
+// Shears cut the lead of an entity and every lead it holds.
+fn cut_leads(
+    lease: &TileLease<'_>,
+    shared: &Shared<'_>,
+    p: &mut GameEntity,
+    target: i32,
+    out: &mut TileOut,
+) -> bool {
+    let (item, creative, _) = held(p);
+    if magnetite_entity::item_info::item_name(item.item) != "shears" {
+        return false;
+    }
+    let Some(t) = grab(shared, lease, target).filter(|t| !t.removed) else {
+        return false;
+    };
+    if t.mob().is_some() && !t.is_alive() {
+        return false;
+    }
+    let mut cut = t.leash.is_some() && untie(p, t, true, out);
+    for m in led_by(lease, shared, (target, p.id), box_center(t.bbox())) {
+        if let Some(e) = grab(shared, lease, m) {
+            cut |= untie(p, e, true, out);
+        }
+    }
+    if !cut {
+        return false;
+    }
+    leash_event(p, t, GameEvent::Shear, out);
+    let at = magnetite_entity::gameevent::containing(t.pos.to_array());
+    let at = Vec3::from_array(magnetite_entity::gameevent::center(at));
+    let (snip, seed) = ("minecraft:item.shears.snip", t.rng.next_long());
+    if let Some(packet) = magnetite_entity::sound_packet(snip, PLAYERS, at, 1.0, 1.0, seed) {
+        out.effects.push(Effect::Sound { pos: at, packet });
+    }
+    if !creative {
+        let slot = p.player().map_or(0, |s| s.inventory.selected);
+        let mut s = item;
+        crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(slot), &mut out.effects);
+        set_slot(p, slot, s);
+    }
+    true
+}
+
+// A lead goes onto a mob or boat or comes off again.
+fn lead_interact(
+    shared: &Shared<'_>,
+    p: &mut GameEntity,
+    e: &mut GameEntity,
+    out: &mut TileOut,
+) -> bool {
+    let id = p.id;
     let (item, creative, _) = held(p);
     let name = magnetite_entity::item_info::item_name(item.item);
-    // Shears cut the lead of a leashed mob.
-    if name == "shears" && e.leash.is_some() {
-        if !untie(p, e, true, out) {
-            return true;
-        }
-        lead_sound(e, "minecraft:item.shears.snip", out);
-        leash_event(p, e, GameEvent::Shear, out);
-        if !creative {
-            let slot = p.player().map_or(0, |s| s.inventory.selected);
-            let mut s = item.clone();
-            crate::wear::hurt(p, &mut s, 1, crate::wear::hand_slot(slot), &mut out.effects);
-            set_slot(p, slot, s);
-        }
-        return true;
-    }
-    if !e.is_alive() {
+    if e.mob().is_some() && !e.is_alive() {
         return false;
     }
     if e.leash == Some(id) {
@@ -588,10 +620,11 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
         return true;
     }
     // A lead takes over from a knot or another holder that is not a player.
-    let held_by_player =
-        e.leash.is_some() && matches!(e.leash_save, Some(magnetite_entity::LeashSave::Uuid(_)));
+    let holder = e.leash.and_then(|h| shared.entities.published(h));
+    let holder = holder.and_then(|h| magnetite_data::entities::by_id(h.read().kind));
+    let held_by_player = holder.is_some_and(|k| k.name == "minecraft:player");
     let near = (box_center(e.bbox()) - box_center(p.bbox())).length() <= e.leash_reach();
-    if name == "lead" && !held_by_player && near && e.kind.category != "monster" {
+    if name == "lead" && !held_by_player && near && leashable(shared, e) {
         if !entity_hooks::may_leash(e, p, (id, hand_of(p))) {
             crate::player_events::resync_hands(p);
             return true;
@@ -622,7 +655,7 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
     view.ids_near(&area, &mut ids);
     let mut knot = None;
     let mut mobs = Vec::new();
-    for id in ids {
+    for id in ids.into_iter().filter(|&id| id != me) {
         let Some(e) = grab(ctx.shared, ctx.lease, id) else {
             continue;
         };
@@ -646,24 +679,12 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
         let id = ctx.shared.entities.reserve_id();
         let k = magnetite_entity::new_knot(id, fence, entity_rng());
         ctx.out.effects.push(Effect::Spawn(Box::new(k)));
-        if let Some(packet) = magnetite_entity::sound_packet(
-            "minecraft:item.lead.tied",
-            6,
-            knot_center,
-            1.0,
-            1.0,
-            id as i64,
-        ) {
-            ctx.out.effects.push(Effect::Sound {
-                pos: knot_center,
-                packet,
-            });
-        }
         id
     });
     let mut any = false;
     for m in mobs {
         if let Some(e) = grab(ctx.shared, ctx.lease, m)
+            && leashable(ctx.shared, e)
             && (box_center(e.bbox()) - knot_center).length() <= e.leash_reach()
             && entity_hooks::may_leash_at(
                 e,
@@ -683,6 +704,12 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
         }
     }
     if any {
+        let (sound, seed) = ("minecraft:item.lead.tied", i64::from(knot_id));
+        let packet = magnetite_entity::sound_packet(sound, 6, knot_center, 1.0, 1.0, seed);
+        ctx.out.effects.extend(packet.map(|packet| {
+            let pos = knot_center;
+            Effect::Sound { pos, packet }
+        }));
         let tied = Emission::new(GameEvent::BlockAttach, center.to_array())
             .by(Some(crate::gameevents::source_of(ctx.player)));
         ctx.out.effects.push(Effect::GameEvent(Box::new(tied)));
@@ -705,27 +732,20 @@ fn transfer_leashes(
     let Some(t) = grab(shared, lease, target) else {
         return false;
     };
-    let leashable = t.mob().is_some_and(|_| t.kind.category != "monster")
-        || matches!(t.ext(), Some(Ext::Boat(_)));
-    let baby = t.mob().is_some_and(|m| m.x.age < 0);
-    if !leashable || !t.is_alive() || baby {
+    let up = !t.removed && (t.mob().is_none() || t.is_alive() && !t.is_young());
+    if !up || !leashable(shared, t) {
         return false;
     }
     let tc = box_center(t.bbox());
     let tuuid = t.uuid;
     let holder = (target, t.kind.name, t.pos);
-    let area = Aabb::new(tc, tc).inflate(16.0, 16.0, 16.0);
-    let view = LeaseView::new(lease, shared);
-    let mut ids = Vec::new();
-    view.ids_near(&area, &mut ids);
     let mut any = false;
-    for m in ids {
-        if m == target || m == id {
+    for m in led_by(lease, shared, (id, id), tc) {
+        if m == target {
             continue;
         }
         if let Some(e) = grab(shared, lease, m)
-            && e.leash == Some(id)
-            && area.intersects(&e.bbox())
+            && leashable(shared, e)
             && (box_center(e.bbox()) - tc).length() <= e.leash_reach()
             && entity_hooks::may_leash_at(e, holder, (id, hand))
         {
