@@ -610,19 +610,13 @@ impl<P> Entity<P> {
             }
         }
         if keep_equipment {
-            for slot in 0..6 {
-                let stack = &from.x.equip.slots[slot];
-                if !stack.is_empty() {
-                    to.set_equipment(slot, stack.clone());
-                    if let Some(t) = to.mob_mut() {
-                        t.x.equip.drop[slot] = from.x.equip.drop[slot];
-                    }
-                }
-            }
-            for slot in [super::equip::BODY, super::equip::SADDLE] {
+            for slot in 0..from.x.equip.drop.len() {
                 let stack = self.equipment(slot);
                 if !stack.is_empty() {
                     to.set_equipment(slot, stack);
+                    if let Some(t) = to.mob_mut() {
+                        t.x.equip.drop[slot] = from.x.equip.drop[slot];
+                    }
                 }
             }
         }

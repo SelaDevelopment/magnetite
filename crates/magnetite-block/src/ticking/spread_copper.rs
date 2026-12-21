@@ -192,6 +192,8 @@ impl Behaviour for Copper {
         match self.kind {
             Kind::Door if state::prop(state, "half") != Some("lower") => {}
             Kind::Chest if state::prop(state, "type") == Some("right") => {}
+            // It keeps its age while someone looks inside.
+            Kind::Chest if level.container_open(pos) => {}
             _ => change_over_time(level, state, pos),
         }
     }

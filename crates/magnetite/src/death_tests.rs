@@ -243,7 +243,7 @@ fn the_sound_and_the_gear_wait_for_the_listeners() {
     let id = id.expect("pig");
     let saddle = ItemStack::new(item_id("minecraft:saddle"), 1);
     let e = s.game.entities.get_mut(id).expect("pig");
-    e.set_equipment(7, saddle.clone());
+    e.hold(7, saddle.clone());
     let seen = saddle.clone();
     fake::answer(ev::ENTITY_DEATH, move |payload| {
         let worn = world_access::entity(id, |_, e| e.equipment(7)).flatten();
