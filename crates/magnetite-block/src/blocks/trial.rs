@@ -585,24 +585,34 @@ fn in_sight(level: &dyn Level, spawner: Pos, from: [f64; 3]) -> bool {
     true
 }
 
-// True when the segment crosses a collision box of the block in a cell.
-fn ray_hits_block(state: u32, cell: Pos, from: [f64; 3], d: [f64; 3]) -> bool {
+// What of a block hides things behind it. Glass and bars hide nothing.
+fn visual_boxes(state: u32) -> &'static [[f64; 6]] {
+    let is = |class| magnetite_data::block_data::is_a(state, class);
+    if is("TransparentBlock") || is("IronBarsBlock") || is("PowderSnowBlock") {
+        return &[];
+    }
+    if is("MudBlock") || is("SoulSandBlock") {
+        return &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+    }
     magnetite_data::blocks::collision_boxes(state)
-        .iter()
-        .any(|b| {
-            let (mut t0, mut t1) = (0.0f64, 1.0f64);
-            (0..3).all(|i| {
-                let lo = cell[i] as f64 + b[i];
-                let hi = cell[i] as f64 + b[i + 3];
-                if d[i] == 0.0 {
-                    return from[i] >= lo && from[i] <= hi;
-                }
-                let (a, c) = ((lo - from[i]) / d[i], (hi - from[i]) / d[i]);
-                t0 = t0.max(a.min(c));
-                t1 = t1.min(a.max(c));
-                t0 <= t1
-            })
+}
+
+// True when the segment crosses what is seen of the block in a cell.
+fn ray_hits_block(state: u32, cell: Pos, from: [f64; 3], d: [f64; 3]) -> bool {
+    visual_boxes(state).iter().any(|b| {
+        let (mut t0, mut t1) = (0.0f64, 1.0f64);
+        (0..3).all(|i| {
+            let lo = cell[i] as f64 + b[i];
+            let hi = cell[i] as f64 + b[i + 3];
+            if d[i] == 0.0 {
+                return from[i] >= lo && from[i] <= hi;
+            }
+            let (a, c) = ((lo - from[i]) / d[i], (hi - from[i]) / d[i]);
+            t0 = t0.max(a.min(c));
+            t1 = t1.min(a.max(c));
+            t0 <= t1
         })
+    })
 }
 
 // Players a spawner or a vault detects.

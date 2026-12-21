@@ -554,6 +554,7 @@ impl Behaviour for Bell {
     ) {
         if proper_hit(s, face, hit[1] - pos[1] as f64) {
             let owner = shot.owner.map(|o| o.0);
+            let owner = owner.filter(|id| level.player_facts(*id).is_some());
             if ring_bell(level, pos, Some(face), owner)
                 && let Some(id) = owner
             {

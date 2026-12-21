@@ -8,7 +8,7 @@ use crate::items::stack::has_enchant_tag;
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, flag, int, with, with_flag, with_int};
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{ItemStack, Particle, ParticleOptions};
 use magnetite_world::BlockEntity;
 
 fn drop_saved(level: &mut dyn Level, pos: Pos) {
@@ -257,13 +257,8 @@ impl Behaviour for ChiseledBookshelf {
         shelf_store(level, pos, items, slot as i32);
         let filled = with_flag(state, &occupied_key(slot), true);
         set(level, pos, filled);
-        crate::game_event(
-            level,
-            crate::GameEvent::BlockChange,
-            pos,
-            Some(ctx.player),
-            Some(filled),
-        );
+        let event = crate::GameEvent::BlockChange;
+        crate::game_event(level, event, pos, None, Some(filled));
         let sound = if item_is(&ctx.item, "minecraft:enchanted_book") {
             "minecraft:block.chiseled_bookshelf.insert_enchanted"
         } else {
@@ -299,13 +294,8 @@ impl Behaviour for ChiseledBookshelf {
         shelf_store(level, pos, items, slot as i32);
         let emptied = with_flag(state, &occupied_key(slot), false);
         set(level, pos, emptied);
-        crate::game_event(
-            level,
-            crate::GameEvent::BlockChange,
-            pos,
-            Some(ctx.player),
-            Some(emptied),
-        );
+        let event = crate::GameEvent::BlockChange;
+        crate::game_event(level, event, pos, None, Some(emptied));
         if let Some((_, c)) = taken
             && let Some(book) = magnetite_entity::item_from_nbt(&c)
         {
@@ -315,11 +305,8 @@ impl Behaviour for ChiseledBookshelf {
                 "minecraft:block.chiseled_bookshelf.pickup"
             };
             play(level, pos, sound, 1.0, 1.0);
-            if ctx.item.count <= 0 {
-                ctx.item = book;
-            } else {
-                ctx.actions.push(UseAction::Give(book));
-            }
+            ctx.actions.push(UseAction::Give(book));
+            crate::game_event(level, event, pos, Some(ctx.player), None);
         }
         UseResult::Success
     }
@@ -345,6 +332,15 @@ pub fn cracked_by(level: &mut dyn Level, state: u32, pos: Pos, tool: &ItemStack)
         return state;
     }
     crack(level, state, pos)
+}
+
+// The block event of a shaking pot and its two ways to shake.
+const WOBBLE: u8 = 1;
+const WOBBLES: u8 = 0;
+const REFUSES: u8 = 1;
+
+fn wobble(level: &mut dyn Level, state: u32, pos: Pos, way: u8) {
+    level.block_event(pos, state::block_id(state), WOBBLE, way);
 }
 
 /// Decorated pots hold one stack.
@@ -386,6 +382,33 @@ impl Behaviour for DecoratedPot {
             crate::update::destroy_block_by(level, pos, true, shot.id, flags::LIMIT);
         }
     }
+    fn triggered_event(
+        &self,
+        level: &mut dyn Level,
+        _state: u32,
+        pos: Pos,
+        b0: u8,
+        b1: u8,
+    ) -> bool {
+        b0 == WOBBLE && b1 <= REFUSES && level.block_entity(pos).is_some()
+    }
+    fn use_without_item(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        ctx: &mut UseContext,
+    ) -> UseResult {
+        if level.block_entity(pos).is_none() {
+            return UseResult::Pass;
+        }
+        let sound = "minecraft:block.decorated_pot.insert_fail";
+        play(level, pos, sound, 1.0, 1.0);
+        wobble(level, state, pos, REFUSES);
+        let event = crate::GameEvent::BlockChange;
+        crate::game_event(level, event, pos, Some(ctx.player), None);
+        UseResult::Success
+    }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
         crate::container_loot::unpack(level, pos, None);
         let item = level
@@ -400,17 +423,17 @@ impl Behaviour for DecoratedPot {
     fn use_item_on(
         &self,
         level: &mut dyn Level,
-        _state: u32,
+        state: u32,
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        if ctx.item.count <= 0 {
-            return UseResult::TryEmptyHand;
-        }
         crate::container_loot::unpack(level, pos, None);
         let Some(be) = level.block_entity(pos) else {
             return UseResult::Pass;
         };
+        if ctx.item.count <= 0 {
+            return UseResult::TryEmptyHand;
+        }
         let held = be
             .data
             .get("item")
@@ -424,22 +447,9 @@ impl Behaviour for DecoratedPot {
             }
         };
         if !ok {
-            play(
-                level,
-                pos,
-                "minecraft:block.decorated_pot.insert_fail",
-                1.0,
-                1.0,
-            );
-            crate::game_event(
-                level,
-                crate::GameEvent::BlockChange,
-                pos,
-                Some(ctx.player),
-                None,
-            );
-            return UseResult::Success;
+            return UseResult::TryEmptyHand;
         }
+        wobble(level, state, pos, WOBBLES);
         let mut one = ctx.item.clone();
         one.count = held.as_ref().map_or(1, |h| h.count + 1);
         if let Some(be) = level.block_entity_mut(pos) {
@@ -459,6 +469,14 @@ impl Behaviour for DecoratedPot {
             1.0,
             pitch,
         );
+        if let Some(dust) = magnetite_data::registries::PARTICLE_TYPE.id("minecraft:dust_plume") {
+            let p = Particle {
+                kind: dust as i32,
+                options: ParticleOptions::None,
+            };
+            let [x, y, z] = pos.map(f64::from);
+            level.particles(p, [x + 0.5, y + 1.2, z + 0.5], 7, [0.0; 3], 0.0);
+        }
         crate::game_event(
             level,
             crate::GameEvent::BlockChange,

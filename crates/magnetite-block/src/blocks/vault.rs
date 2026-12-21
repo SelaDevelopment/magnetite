@@ -12,6 +12,8 @@ use magnetite_inventory::stack::{make, same_stack};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// Ticks between two looks at the players and between two items.
 const PAUSE: i64 = 20;
@@ -25,8 +27,6 @@ const MAX_REWARDED: usize = 128;
 const NEAR: f64 = 4.0;
 /// How far a player may go before the vault closes when its config says nothing.
 const FAR: f64 = 4.5;
-/// Game time of the last refused key.
-const REFUSED: &str = "mm_refused";
 
 const INACTIVE: &str = "inactive";
 const ACTIVE: &str = "active";
@@ -299,14 +299,29 @@ pub fn tick_vault(level: &mut dyn Level, pos: Pos) {
 // The sound of a key that does not work.
 fn refuse(level: &mut dyn Level, pos: Pos, name: &str) {
     let time = level.game_time();
-    let Some(be) = level.block_entity_quiet(pos) else {
-        return;
+    let fresh = {
+        let mut all = refusals();
+        all.retain(|_, at| (0..REFUSE_TICKS).contains(&(time - *at)));
+        let at = (level.dimension().to_owned(), pos);
+        let fresh = !all.contains_key(&at);
+        if fresh {
+            all.insert(at, time);
+        }
+        fresh
     };
-    let last = be.data.get(REFUSED).and_then(Tag::as_i64);
-    if last.is_none_or(|t| time >= t + REFUSE_TICKS) {
-        be.data.insert(REFUSED.into(), Tag::Long(time));
+    if fresh {
         sound(level, pos, name, 1.0);
     }
+}
+
+// Game time of the last refused key of every vault that still keeps quiet.
+type Refusals = HashMap<(String, Pos), i64>;
+
+fn refusals() -> MutexGuard<'static, Refusals> {
+    static R: OnceLock<Mutex<Refusals>> = OnceLock::new();
+    R.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 fn insert_key(level: &mut dyn Level, pos: Pos, ctx: &mut UseContext) {
