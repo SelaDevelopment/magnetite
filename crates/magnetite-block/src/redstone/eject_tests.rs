@@ -48,6 +48,7 @@ fn cart(kind: &str) -> EntityRef {
         living: false,
         spectator: false,
         ignores_triggers: false,
+        on_ground: true,
     }
 }
 

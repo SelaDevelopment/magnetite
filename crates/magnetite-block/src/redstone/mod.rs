@@ -45,7 +45,7 @@ pub use consumers::{
 };
 pub use data::{Push, instrument, push_reaction};
 pub use dispenser::dispense_now;
-pub(crate) use dispenser::{spawn_item, spawn_item_at};
+pub(crate) use dispenser::spawn_item_at;
 pub use eject::crafter_eject;
 pub use hopper::{suck_into_cart, tick_hopper};
 pub use piston::{Resolver, is_pushable};

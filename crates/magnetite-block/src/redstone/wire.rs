@@ -368,8 +368,11 @@ impl Behaviour for Wire {
         level: &mut dyn Level,
         s: u32,
         pos: Pos,
-        _ctx: &mut UseContext,
+        ctx: &mut UseContext,
     ) -> UseResult {
+        if !ctx.may_build {
+            return UseResult::Pass;
+        }
         if !(is_cross(s) || is_dot(s)) {
             return UseResult::Pass;
         }

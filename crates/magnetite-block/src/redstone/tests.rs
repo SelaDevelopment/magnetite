@@ -290,6 +290,7 @@ fn mob(kind: &str, pos: [f64; 3], living: bool) -> crate::EntityRef {
         living,
         spectator: false,
         ignores_triggers: false,
+        on_ground: true,
     }
 }
 

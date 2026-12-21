@@ -340,6 +340,7 @@ impl Behaviour for Button {
                 living: false,
                 spectator: false,
                 ignores_triggers: false,
+                on_ground: false,
             });
             if arrow.is_some_and(|a| crate::plugin::trigger(&a, pos)) {
                 return;
@@ -956,11 +957,12 @@ impl Behaviour for Tripwire {
     }
 }
 
-/// Disarms a tripwire like breaking it with shears.
-pub fn disarm_tripwire(level: &mut dyn Level, pos: Pos) {
+/// A player cuts a tripwire with shears and its hooks stay quiet.
+pub fn disarm_tripwire(level: &mut dyn Level, pos: Pos, player: i32) {
     let s = level.block(pos);
     if is_wire(s) {
         set_block(level, pos, state::with_flag(s, "disarmed", true), 260);
+        crate::game_event(level, crate::GameEvent::Shear, pos, Some(player), None);
     }
 }
 

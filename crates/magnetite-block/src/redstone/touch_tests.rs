@@ -23,6 +23,7 @@ fn cow(id: i32) -> EntityRef {
         living: true,
         spectator: false,
         ignores_triggers: false,
+        on_ground: true,
     }
 }
 
@@ -233,6 +234,10 @@ fn a_dripleaf_gives_way_under_an_entity() {
         "the entity is below the leaf"
     );
     e.pos[1] = 1.9375;
+    e.on_ground = false;
+    stand(&mut l, &e);
+    assert_eq!(l.prop(AT, "tilt"), Some("none"), "the entity flies");
+    e.on_ground = true;
     stand(&mut l, &e);
     assert_eq!(l.prop(AT, "tilt"), Some("unstable"));
     l.run(40);
