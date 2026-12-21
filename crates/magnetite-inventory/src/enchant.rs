@@ -2,10 +2,10 @@
 
 use crate::recipe::Ingredient;
 use crate::stack;
+use magnetite_data::network::FromTags;
 use magnetite_entity::item_info;
 use magnetite_protocol::types::{ComponentValue, EnchantmentLevel, ItemStack};
 use serde_json::Value;
-use std::sync::OnceLock;
 
 /// One enchantment definition.
 #[derive(Debug, Clone)]
@@ -78,8 +78,8 @@ fn id_of(name: &str) -> Option<i32> {
 
 /// All enchantments in registry order.
 pub fn all() -> &'static [Ench] {
-    static E: OnceLock<Vec<Ench>> = OnceLock::new();
-    E.get_or_init(|| {
+    static E: FromTags<Vec<Ench>> = FromTags::new();
+    E.get(|| {
         let Some(reg) = magnetite_data::network::registry("minecraft:enchantment") else {
             return Vec::new();
         };

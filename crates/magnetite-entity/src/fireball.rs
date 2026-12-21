@@ -11,8 +11,8 @@ use crate::missile::Missile;
 use crate::mob::{PART_KIND, PARTS, breath_cloud, harm};
 use crate::thing::{Hit, ThingKind};
 use magnetite_data::entity_data::{entity as base, wither_skull};
+use magnetite_data::network::FromTags;
 use magnetite_protocol::types::MetaValue;
-use std::sync::OnceLock;
 use uuid::Uuid;
 
 /// Acceleration of a new fireball and of one a hit turned.
@@ -22,8 +22,8 @@ const DEFLECTION_SCALE: f64 = 0.5;
 
 /// True for the projectiles a hit turns around.
 pub(crate) fn redirectable(kind: u32) -> bool {
-    static IDS: OnceLock<Vec<i32>> = OnceLock::new();
-    IDS.get_or_init(|| {
+    static IDS: FromTags<Vec<i32>> = FromTags::new();
+    IDS.get(|| {
         magnetite_data::network::tags()
             .get("minecraft:entity_type")
             .and_then(|t| t.get("minecraft:redirectable_projectile"))

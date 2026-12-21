@@ -13,7 +13,8 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::{ChunkPos, ScheduledTick};
 use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
 use serde_json::Value;
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
 
 /// Most scheduled ticks one tile runs in a game tick.
 const MAX_TICKS: usize = 65536;
@@ -124,13 +125,19 @@ fn placed_features(placed: &Value, out: &mut Vec<String>, depth: u8) {
     }
 }
 
+// The flower features of each biome that was asked for.
+static FLOWERS: Mutex<BTreeMap<String, Vec<String>>> = Mutex::new(BTreeMap::new());
+
+/// Forgets the flower features after the data packs changed.
+pub(crate) fn forget_flowers() {
+    if let Ok(mut known) = FLOWERS.lock() {
+        known.clear();
+    }
+}
+
 /// Flower features bone meal may place in a biome.
 pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
-    use std::collections::HashMap;
-    use std::sync::Mutex;
-    static CACHE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    if let Some(v) = cache.lock().ok().and_then(|c| c.get(biome).cloned()) {
+    if let Some(v) = FLOWERS.lock().ok().and_then(|c| c.get(biome).cloned()) {
         return v;
     }
     let mut found = Vec::new();
@@ -146,8 +153,8 @@ pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
     let mut flowers = Vec::new();
     tagged("worldgen/feature", meal, &mut flowers, 0);
     let out: Vec<String> = found.into_iter().filter(|f| flowers.contains(f)).collect();
-    if let Ok(mut c) = cache.lock() {
-        c.insert(biome.to_owned(), out.clone());
+    if let Ok(mut known) = FLOWERS.lock() {
+        known.insert(biome.to_owned(), out.clone());
     }
     out
 }

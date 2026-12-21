@@ -1,6 +1,7 @@
 // The villager brain, its memories, sensors, schedule and points of interest.
 
 use crate::entity::{DamageSource, Deed, Effect, Entity, GameOp, Level};
+use crate::item_info::max_stack;
 use crate::math::{Rng, Vec3, mth};
 use crate::standing::Standing;
 use magnetite_data::entity_data::{entity as base, living_entity, villager};
@@ -469,13 +470,13 @@ impl VillagerBrain {
             s.is_empty()
                 || s.item == stack.item
                     && s.components == stack.components
-                    && s.count < magnetite_data::items::max_stack_size(s.item)
+                    && s.count < max_stack(s)
         })
     }
 
     /// Adds a stack and returns what did not fit.
     pub fn add_item(&mut self, mut stack: ItemStack) -> ItemStack {
-        let max = magnetite_data::items::max_stack_size(stack.item);
+        let max = max_stack(&stack);
         for s in self.inventory.iter_mut() {
             if stack.count <= 0 {
                 break;
@@ -615,16 +616,14 @@ pub fn scheduled(day_time: i64, baby: bool) -> Activity {
         .map_or(Activity::Idle, |(_, a)| *a)
 }
 
-fn acquirable_tag() -> &'static [String] {
-    static T: OnceLock<Vec<String>> = OnceLock::new();
-    T.get_or_init(|| {
-        magnetite_data::files::data_json("tags/point_of_interest_type/acquirable_job_site.json")
-            .and_then(|j| j["values"].as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect()
-    })
+// True for the workstations an unemployed villager looks for.
+fn acquirable(poi: &str) -> bool {
+    let kinds = &magnetite_data::registries::POINT_OF_INTEREST_TYPE;
+    let sites = magnetite_data::network::tags()
+        .get("minecraft:point_of_interest_type")
+        .and_then(|t| t.get("minecraft:acquirable_job_site"));
+    let id = kinds.id(poi).map(|i| i as i32);
+    id.is_some_and(|id| sites.is_some_and(|s| s.contains(&id)))
 }
 
 /// True when a profession holds a workstation of a point of interest type.
@@ -636,7 +635,7 @@ pub fn holds_job(profession: &str, poi: &str) -> bool {
 /// True when a villager of a profession may claim a point of interest type.
 pub fn can_acquire(profession: &str, poi: &str) -> bool {
     match profession {
-        "none" | "" => acquirable_tag().iter().any(|t| t == poi),
+        "none" | "" => acquirable(poi),
         "nitwit" => false,
         p => holds_job(p, poi),
     }

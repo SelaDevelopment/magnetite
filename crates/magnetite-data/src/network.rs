@@ -191,10 +191,45 @@ pub fn vanilla_tags() -> &'static Tags {
 pub fn set_pack_tags(tags: Option<Tags>) {
     let p = tags.map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)));
     PACK_TAGS.store(p, Ordering::Release);
-    TAGS_GENERATION.fetch_add(1, Ordering::Relaxed);
+    TAGS_GENERATION.fetch_add(1, Ordering::Release);
 }
 
 /// Changes whenever the tags were replaced.
 pub fn tags_generation() -> u64 {
-    TAGS_GENERATION.load(Ordering::Relaxed)
+    TAGS_GENERATION.load(Ordering::Acquire)
+}
+
+/// A value read from the tags that is made again after they change.
+#[derive(Debug)]
+pub struct FromTags<T: 'static> {
+    held: AtomicPtr<(u64, T)>,
+}
+
+impl<T: Send + Sync> FromTags<T> {
+    /// Nothing is made before the first call.
+    pub const fn new() -> Self {
+        Self {
+            held: AtomicPtr::new(std::ptr::null_mut()),
+        }
+    }
+
+    /// The value for the current tags. Old values stay allocated.
+    pub fn get(&self, make: impl FnOnce() -> T) -> &'static T {
+        let now = tags_generation();
+        // Safe because the pointer comes from a leaked box that is never freed.
+        let held = unsafe { self.held.load(Ordering::Acquire).as_ref() };
+        if let Some((_, value)) = held.filter(|(at, _)| *at == now) {
+            return value;
+        }
+        let fresh = Box::into_raw(Box::new((now, make())));
+        self.held.store(fresh, Ordering::Release);
+        // Safe for the same reason.
+        unsafe { &(*fresh).1 }
+    }
+}
+
+impl<T: Send + Sync> Default for FromTags<T> {
+    fn default() -> Self {
+        Self::new()
+    }
 }

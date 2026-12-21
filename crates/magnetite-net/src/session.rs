@@ -5,7 +5,7 @@ use crate::configure::{Answer, Caller, Configuring, Order, Place, Shake, Shaken,
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
-use magnetite_data::network;
+use magnetite_data::network::{self, FromTags};
 use magnetite_data::packets::{handshake, login, status};
 use magnetite_data::version::{CORE_PACK_VERSION, PROTOCOL_VERSION, VERSION_NAME};
 use magnetite_protocol::packets::config::{
@@ -28,8 +28,8 @@ use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint,
 use magnetite_text::Component;
 use rand::Rng;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
@@ -1020,8 +1020,8 @@ pub fn registry_generation() -> u64 {
 }
 
 fn tags_packet() -> &'static [u8] {
-    static T: OnceLock<Vec<u8>> = OnceLock::new();
-    T.get_or_init(|| {
+    static T: FromTags<Vec<u8>> = FromTags::new();
+    T.get(|| {
         UpdateTags {
             registries: network::tags()
                 .iter()
@@ -2215,6 +2215,7 @@ mod tests {
     use crate::configure::ConnectionHook;
     use magnetite_protocol::packets::ServerLinkEntry;
     use magnetite_protocol::types::ByteArray;
+    use std::sync::OnceLock;
 
     type Payloads = (Arc<Vec<Vec<u8>>>, &'static [u8]);
 

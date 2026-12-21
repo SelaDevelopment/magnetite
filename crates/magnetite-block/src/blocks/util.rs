@@ -4,14 +4,17 @@ use crate::level::{Dir, Level, Pos, flags};
 use crate::state::{self, block_id, name};
 pub use crate::ticking::util::{face_center_sturdy, face_sturdy};
 use magnetite_data::blocks::collision_boxes;
+use magnetite_data::network::FromTags;
 use magnetite_data::registries::{BLOCK, FLUID, ITEM};
 use magnetite_protocol::types::ItemStack;
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::RwLock;
+
+type TagSets = RwLock<HashMap<String, &'static [bool]>>;
 
 fn tag_set(tag: &str) -> &'static [bool] {
-    static CACHE: OnceLock<RwLock<HashMap<String, &'static [bool]>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
+    static CACHE: FromTags<TagSets> = FromTags::new();
+    let cache = CACHE.get(Default::default);
     if let Some(s) = cache.read().ok().and_then(|c| c.get(tag).copied()) {
         return s;
     }

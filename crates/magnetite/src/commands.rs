@@ -1492,6 +1492,7 @@ impl Game {
         }
         self.plugins_bring_packs();
         self.world.cmd.loaded = true;
+        crate::world_tick::forget_flowers();
         let lib = magnetite_command::function::FunctionLibrary::load_with(
             &self.store.root,
             self.world.cmd.pack_choice.as_ref(),
