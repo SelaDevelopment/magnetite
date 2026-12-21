@@ -2,7 +2,9 @@
 
 use crate::dimension::OVERWORLD;
 use crate::game::Game;
+use crate::mob_world::GameSpawn;
 use crate::plugin_events::{PreSpawn, pre_spawn};
+use crate::spawning::rules::SpawnLevel;
 use crate::stats::Kind;
 use crate::worlds::Source;
 use magnetite_command::rules::id as rule;
@@ -36,8 +38,10 @@ fn dark(game: &Game) -> bool {
     game.world_info().sky_darken >= 4
 }
 
+// True where a phantom may appear.
 fn empty(game: &Game, p: [i32; 3]) -> bool {
-    magnetite_data::blocks::is_air_state(game.bs(p))
+    let kind = magnetite_data::entities::by_name("minecraft:phantom");
+    kind.is_some_and(|k| crate::spawning::rules::empty_spawn_block(game.bs(p), k))
 }
 
 // Players that may be hunted.
@@ -80,19 +84,28 @@ pub(crate) fn tick(game: &mut Game) {
     let phantoms = r.bool(rule::SPAWN_PHANTOMS);
     let patrols = r.bool(rule::SPAWN_PATROLS);
     let difficulty = crate::survival::rules::difficulty() as i32;
-    if !monsters || difficulty == 0 || !special(game) {
+    if !special(game) {
         return;
     }
+    let monsters = monsters && difficulty != 0;
     let mut rng = Rng::new(game.tick.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x5bd1);
-    if game.tick >= game.dims.cur.spawners.next_phantom {
-        game.dims.cur.spawners.next_phantom = game.tick + (60 + rng.next_int(60)) as u64 * 20;
-        if phantoms && (game.world_info().sky_darken >= 5 || !has_sky(game)) {
+    let now = game.tick;
+    let timers = &mut game.dims.cur.spawners;
+    // A spawner that is off stops its clock.
+    if !(monsters && phantoms) {
+        timers.next_phantom += 1;
+    } else if now >= timers.next_phantom {
+        timers.next_phantom = now + (60 + rng.next_int(60)) as u64 * 20;
+        if game.world_info().sky_darken >= 5 || !has_sky(game) {
             spawn_phantoms(game, &mut rng, difficulty);
         }
     }
-    if game.tick >= game.dims.cur.spawners.next_patrol {
-        game.dims.cur.spawners.next_patrol = game.tick + 12000 + rng.next_int(1200) as u64;
-        if patrols && !dark(game) && rng.next_int(5) == 0 {
+    let timers = &mut game.dims.cur.spawners;
+    if !(monsters && patrols) {
+        timers.next_patrol += 1;
+    } else if now >= timers.next_patrol {
+        timers.next_patrol = now + 12000 + rng.next_int(1200) as u64;
+        if !dark(game) && rng.next_int(5) == 0 {
             crate::patrols::spawn(game, &mut rng);
         }
     }
@@ -105,7 +118,7 @@ fn has_sky(game: &Game) -> bool {
 // Phantoms appear above players who went too long without sleeping.
 fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
     for (player, pos, since_rest) in players(game) {
-        let open = || (pos[1]..pos[1] + 64).all(|y| empty(game, [pos[0], y, pos[2]]));
+        let open = || GameSpawn::new(game).sky(pos) >= 15;
         if has_sky(game) && (pos[1] < game.sea_level() || !open()) {
             continue;
         }
