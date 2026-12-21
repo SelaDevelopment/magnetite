@@ -5,7 +5,7 @@ use crate::game::{Game, GameEntity, Shared};
 use crate::settled::Settled;
 use crate::spawning::groups::{NewMob, rabbit_of};
 use magnetite_block::items::stack::{in_tag, item_in_tag};
-use magnetite_data::entity_data::sheep;
+use magnetite_data::entity_data::{goat, sheep};
 use magnetite_data::registries::ITEM;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
@@ -269,10 +269,25 @@ fn sneaking(p: &GameEntity) -> bool {
     })
 }
 
-fn sound(e: &mut GameEntity, name: &str, fx: &mut Vec<Effect>) {
+// Everyone around hears a player milk an animal. The client plays its own sound.
+fn milk_sound(p: &GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    let loud = e.meta.get(goat::DATA_IS_SCREAMING_GOAT.index);
+    let name = match e.kind.name {
+        "minecraft:goat" if matches!(loud, Some(MetaValue::Boolean(true))) => {
+            "minecraft:entity.goat.screaming.milk"
+        }
+        "minecraft:goat" => "minecraft:entity.goat.milk",
+        _ => "minecraft:entity.cow.milk",
+    };
     let seed = e.rng.next_long();
-    if let Some(packet) = sound_packet(name, 6, e.pos, 1.0, 1.0, seed) {
-        fx.push(Effect::Sound { pos: e.pos, packet });
+    let players = magnetite_entity::PLAYERS;
+    if let Some(packet) = sound_packet(name, players, p.pos, 1.0, 1.0, seed) {
+        let (pos, player) = (p.pos, p.id);
+        fx.push(Effect::SoundExcept {
+            pos,
+            packet,
+            player,
+        });
     }
 }
 
@@ -450,6 +465,8 @@ pub(crate) fn interact(
         crate::feeding::panda(p, e, &held, thunder, creative, fx)
     } {
         used = took;
+    } else if name == "mooshroom" && crate::stews::click(p, e, &held, fx) {
+        // It filled a bowl or ate a flower.
     } else if crate::feeding::poison_bee(p, e, &held) {
         // Some flowers hurt a bee.
     } else if let Some(took) = (name == "sulfur_cube")
@@ -580,7 +597,7 @@ pub(crate) fn interact(
             let milk = ItemStack::new(milk as i32, 1);
             match magnetite_entity::player_hooks::bucket(true, pid, at, hand, &held, &milk) {
                 Some(milk) => {
-                    sound(e, "minecraft:entity.cow.milk", fx);
+                    milk_sound(p, e, fx);
                     filled_result(p, &held, milk, fx);
                 }
                 None => {
@@ -694,10 +711,35 @@ pub(crate) struct Merchant {
 
 /// Applies the trades a player finished to the villagers that own the offers.
 pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
-    let trades = match ctx.player.player_mut() {
-        Some(sim) => sim.menus.take_trades(),
+    let (trades, nods) = match ctx.player.player_mut() {
+        Some(sim) => (sim.menus.take_trades(), sim.menus.take_nods()),
         None => return,
     };
+    finish_trades(ctx, trades);
+    for (merchant, valid) in nods {
+        if let Some(v) = own_merchant(ctx, merchant) {
+            v.trade_nod(valid, &mut ctx.out.effects);
+        }
+    }
+}
+
+// The merchant when this lease covers it.
+fn own_merchant<'a>(
+    ctx: &crate::packets::PlayerCtx<'a, '_, '_>,
+    id: i32,
+) -> Option<&'a mut GameEntity> {
+    let s = ctx.shared.entities.published(id).map(|p| p.read())?;
+    if !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+        return None;
+    }
+    // Safe because the merchant is in this lease and is not the player.
+    unsafe { ctx.shared.entities.get_unchecked(id) }
+}
+
+fn finish_trades(
+    ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
+    trades: Vec<crate::containers::TradeDone>,
+) {
     for t in trades {
         // A plugin merchant owns no entity.
         if t.merchant == 0 {
@@ -715,14 +757,7 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
             }
             continue;
         }
-        let Some(s) = ctx.shared.entities.published(t.merchant).map(|p| p.read()) else {
-            continue;
-        };
-        if !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
-            continue;
-        }
-        // Safe because the villager is in this lease and is not the player.
-        if let Some(v) = unsafe { ctx.shared.entities.get_unchecked(t.merchant) } {
+        if let Some(v) = own_merchant(ctx, t.merchant) {
             let uses = v
                 .mob()
                 .and_then(|m| m.x.trading.as_ref())

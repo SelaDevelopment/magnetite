@@ -161,6 +161,7 @@ mod spawners;
 mod spawning;
 mod spectate;
 mod stats;
+mod stews;
 mod storage;
 mod structure_events;
 mod sulfur;
