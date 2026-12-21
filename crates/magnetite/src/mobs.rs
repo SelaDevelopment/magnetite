@@ -5,6 +5,7 @@ use crate::game::{Game, GameEntity, Shared};
 use crate::settled::Settled;
 use crate::spawning::groups::{NewMob, rabbit_of};
 use magnetite_block::items::stack::{in_tag, item_in_tag};
+use magnetite_command::GameMode;
 use magnetite_data::entity_data::{goat, sheep};
 use magnetite_data::registries::ITEM;
 use magnetite_entity::Gone;
@@ -55,7 +56,7 @@ pub(crate) fn set_slot(e: &mut GameEntity, slot: usize, mut stack: ItemStack) {
     });
 }
 
-// Players collect arrows that stick in the ground.
+// Players collect arrows that stick in the ground and tridents that come back.
 pub(crate) fn arrow_pickup(
     view: &LeaseView<'_, '_>,
     id: i32,
@@ -69,14 +70,21 @@ pub(crate) fn arrow_pickup(
         in_ground,
         shake,
         pickup,
+        trident,
         ..
     } = t.kind
     else {
         return;
     };
-    if !in_ground || shake > 0 || pickup == Pickup::No {
+    let ghost = e.no_physics();
+    // A trident on its way back comes to its owner whatever the rule says.
+    let returns = trident && ghost;
+    if !(in_ground || ghost) || shake > 0 || (pickup == Pickup::No && !returns) {
         return;
     }
+    let owner = t
+        .owner
+        .filter(|&o| magnetite_entity::Level::kind_of(view, o).is_some());
     let item_stack = t.arrow_item(e.kind.name);
     let area = e.bbox();
     let mut ids = Vec::new();
@@ -103,11 +111,19 @@ pub(crate) fn arrow_pickup(
         let Some(sim) = p.player_mut() else {
             continue;
         };
-        if pickup == Pickup::CreativeOnly && !sim.creative {
+        if sim.game_mode == GameMode::Spectator {
+            continue;
+        }
+        // Only its owner picks up a trident.
+        if trident && owner.is_some_and(|o| o != pid) {
+            continue;
+        }
+        let keeps = pickup == Pickup::CreativeOnly && sim.creative;
+        if !(keeps || pickup == Pickup::Yes || returns && owner == Some(pid)) {
             continue;
         }
         let mut changed = Vec::new();
-        if pickup == Pickup::Yes {
+        if !keeps {
             let mut room = item_stack.clone();
             sim.inventory.clone().add(&mut room, sim.creative);
             if room.count >= item_stack.count && !sim.creative {

@@ -651,18 +651,11 @@ impl<P> Entity<P> {
             (None, Some(s)) => Some((s.at, None)),
             _ => None,
         };
+        self.pos = hit.as_ref().map_or(to, |h| h.0);
+        self.point_along_velocity();
+        self.base_fluids(view);
+        self.check_left_owner(view);
         let Some((at, entity)) = hit else {
-            self.pos = to;
-            let h = self.vel.horizontal_distance_sqr().sqrt();
-            self.yaw = self.yaw
-                + mth::wrap_degrees(
-                    (self.vel.x.atan2(self.vel.z) * 57.295_776_367_187_5) as f32 - self.yaw,
-                ) * 0.2;
-            self.pitch = self.pitch
-                + mth::wrap_degrees(
-                    (self.vel.y.atan2(h) * 57.295_776_367_187_5) as f32 - self.pitch,
-                ) * 0.2;
-            self.base_fluids(view);
             return;
         };
         let struck = || stop.and_then(|s| s.block(view, from, to));
@@ -670,10 +663,8 @@ impl<P> Entity<P> {
             Some(n) => crate::projectile_hooks::hit(self, Some(n.id), || None),
             None => crate::projectile_hooks::hit(self, None, struck),
         };
+        // A cancelled hit stops the move at the spot and the potion flies on.
         if cancelled {
-            // A cancelled hit stops the move at the spot and the potion flies on.
-            self.pos = at;
-            self.base_fluids(view);
             return;
         }
         // The splash events name the block a potion broke on.

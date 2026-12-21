@@ -7,7 +7,7 @@ use magnetite_entity::Gone;
 use magnetite_entity::push::{Touch, any_exempt};
 use magnetite_entity::{
     Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
-    Sleeper, Store, Vec3, is_living_kind, mth, pickup_area, player_type, try_merge,
+    Shooter, Sleeper, Store, Vec3, is_living_kind, mth, pickup_area, player_type, try_merge,
 };
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_protocol::Packet;
@@ -790,6 +790,16 @@ impl Level for LeaseView<'_, '_> {
         self.near_entity(id)
     }
 
+    fn hitbox(&self, id: i32) -> Option<Aabb> {
+        let mut body = self.near_entity(id)?.bbox();
+        if let Some(e) = self.covered_entity(id)
+            && let Some(v) = e.vehicle.and_then(|v| self.covered_entity(v))
+        {
+            body.min.y = body.min.y.max(v.seat_height(e));
+        }
+        Some(body)
+    }
+
     fn meta_of(&self, id: i32, index: u8) -> Option<magnetite_protocol::types::MetaValue> {
         self.covered_entity(id)?.meta.get(index).cloned()
     }
@@ -930,6 +940,26 @@ impl Level for LeaseView<'_, '_> {
 
     fn place_of(&self, id: i32) -> Option<(Vec3, u32)> {
         self.state(id).map(|s| (state_pos(&s), s.kind))
+    }
+
+    fn shooter(&self, id: i32) -> Option<Shooter> {
+        let s = self.state(id)?;
+        let is_player = s.kind == player_type().id;
+        Some(Shooter {
+            eye: state_pos(&s) + Vec3::new(0.0, f64::from(s.size.eye), 0.0),
+            width: f64::from(s.size.width),
+            is_player,
+            takes_back: s.alive && !(is_player && self.spectator(id)),
+        })
+    }
+
+    fn pearl_lost(&self, owner: i32) -> bool {
+        self.world.rules.is_some_and(|r| r.pearls_vanish)
+            && self
+                .entities
+                .published(owner)
+                .map(|p| p.read())
+                .is_some_and(|s| !s.alive && s.kind == player_type().id)
     }
 
     fn same_ride(&self, a: i32, b: i32) -> bool {

@@ -410,27 +410,13 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player))
     }
 
-    // Owner box check.
-    fn check_left_owner(&self, level: &impl Level, shot: &mut ShotData) {
-        if shot.left_owner {
-            return;
+    // Notes when the shot is away from the ride of its owner.
+    fn note_left_owner(&self, level: &impl Level, shot: &mut ShotData) {
+        if !shot.left_owner {
+            let (owner, _) = self.owner_info();
+            let body = shot_box(self, self.pos);
+            shot.left_owner = owner.is_none_or(|o| self.clear_of(level, o, body));
         }
-        let (owner, _) = self.owner_info();
-        let Some(o) = owner else {
-            shot.left_owner = true;
-            return;
-        };
-        let near = level.player(o).or_else(|| level.living(o));
-        let Some(p) = near else {
-            shot.left_owner = true;
-            return;
-        };
-        let kind = level.kind_of(o).and_then(entities::by_id);
-        let (w, h) = kind.map_or((0.6, 1.8), |k| (k.width, k.height));
-        let mine = shot_box(self, self.pos)
-            .expand_towards(self.vel)
-            .inflate(1.0, 1.0, 1.0);
-        shot.left_owner = !mine.intersects(&Aabb::of_entity(p.pos, w, h));
     }
 
     // Hit along this tick's movement.
@@ -653,7 +639,6 @@ impl<P> Entity<P> {
             self.remove(Gone::Despawn, fx);
             return;
         }
-        self.check_left_owner(level, &mut w.shot);
         let hit = self.missile_hit(level, &w.shot, |n| {
             matches!(
                 entities::by_id(n.kind).map_or("", |k| k.name),
@@ -666,6 +651,7 @@ impl<P> Entity<P> {
         };
         self.rotate_towards_movement(0.2);
         self.pos = next;
+        self.note_left_owner(level, &mut w.shot);
         self.needs_sync = true;
         let hit = hit.filter(|h| !self.hit_cancelled(h));
         if let Some(h) = hit {
@@ -704,7 +690,7 @@ impl<P> Entity<P> {
 
     fn tick_spit(&mut self, level: &impl Level, s: &mut ShotData, fx: &mut Vec<Effect>) {
         self.base_fluids(level);
-        self.check_left_owner(level, s);
+        self.note_left_owner(level, s);
         let movement = self.vel;
         let hit = self
             .missile_hit(level, s, |_| false)
@@ -876,7 +862,7 @@ impl<P> Entity<P> {
             return;
         }
         self.base_fluids(level);
-        self.check_left_owner(level, &mut b.shot);
+        self.note_left_owner(level, &mut b.shot);
         let target = self.bullet_target(level, b);
         match target {
             None => self.vel.y -= 0.04,

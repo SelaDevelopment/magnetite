@@ -11,15 +11,26 @@ use crate::mob_hooks::Hatch;
 use crate::physics::clip_entering;
 use crate::sound::{NEUTRAL, sound_packet};
 use magnetite_data::entities::{self, EntityTypeInfo};
-use magnetite_data::entity_data::{abstract_arrow, chicken, primed_tnt, throwable_item_projectile};
+use magnetite_data::entity_data::{
+    abstract_arrow, arrow, chicken, primed_tnt, throwable_item_projectile,
+};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use std::convert::Infallible;
 
 /// Ticks an arrow stays in the ground before it vanishes.
 const ARROW_LIFE: i32 = 1200;
-/// Ticks before a projectile can hit its owner.
-pub(crate) const OWNER_GRACE: i32 = 5;
+/// Ticks after which an arrow in a block loses its potion.
+const POTION_LIFE: i32 = 600;
+/// Ticks after which a stuck trident counts as spent.
+const SPENT_AFTER: i32 = 4;
+/// Bit of the arrow flags for a flight through blocks.
+const GHOST_FLAG: i8 = 2;
+/// How far an arrow stands off the block it hit.
+const PULL_BACK: f64 = 0.05000000074505806;
+
+/// Bit of the arrow flags for a critical hit.
+const CRIT_FLAG: i8 = 1;
 
 /// Who may pick up an arrow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +169,11 @@ pub struct Thing {
 #[derive(Debug, Clone, Default)]
 pub struct ThingApi {
     /// Left the owner.
-    pub left_owner: Option<bool>,
+    pub left_owner: bool,
+    /// Ticks an arrow sticks in a block without a break.
+    pub ground_time: i32,
+    /// Ticks a loyal trident flies back.
+    pub return_ticks: i32,
     /// The shoot game event went out.
     pub shot: bool,
     /// Entity a plugin made the projectile hit on its next move.
@@ -186,7 +201,7 @@ pub struct ThingApi {
 impl Thing {
     /// True once the projectile may hit its owner.
     pub fn left_owner(&self) -> bool {
-        self.api.left_owner.unwrap_or(self.age > OWNER_GRACE)
+        self.api.left_owner
     }
 
     /// The block hit sound of an arrow of a type.
@@ -684,10 +699,15 @@ impl<P> Entity<P> {
     }
 
     pub(crate) fn point_along_velocity(&mut self) {
-        let v = self.vel;
+        self.point_along(self.vel, false);
+    }
+
+    // Turns a projectile a part of the way to where it flies or came from.
+    fn point_along(&mut self, v: Vec3, back: bool) {
         let h = v.horizontal_distance_sqr().sqrt();
+        let side = if back { -1.0 } else { 1.0 };
         let (ty, tp) = (
-            (v.x.atan2(v.z) * 57.2957763671875) as f32,
+            ((v.x * side).atan2(v.z * side) * 57.2957763671875) as f32,
             (v.y.atan2(h) * 57.2957763671875) as f32,
         );
         self.yaw = self.yaw + mth::wrap_degrees(ty - self.yaw) * 0.2;
@@ -696,116 +716,263 @@ impl<P> Entity<P> {
     }
 
     fn tick_arrow(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let (in_ground, life, shake) = match &self.thing().map(|t| &t.kind) {
-            Some(ThingKind::Arrow {
-                in_ground,
-                life,
-                shake,
-                ..
-            }) => (*in_ground, *life, *shake),
-            _ => return,
-        };
-        if self.tick_trident_return(level, fx) {
+        if self.trident_returns(level, fx) {
             return;
         }
-        self.douse_arrow(level, fx);
-        if shake > 0
-            && let ThingKind::Arrow { shake, .. } = &mut self.t().kind
+        let ghost = self.no_physics();
+        if !ghost && self.inside_block(level) {
+            self.vel = Vec3::ZERO;
+            self.stick_inside();
+        }
+        if let ThingKind::Arrow { shake, .. } = &mut self.t().kind
+            && *shake > 0
         {
             *shake -= 1;
         }
-        if in_ground {
-            let area = self.bbox().inflate(0.06, 0.06, 0.06);
-            if self.no_collision(level, &area) {
-                self.set_in_ground(false);
-                let r = &mut self.rng;
-                let k = Vec3::new(
-                    r.next_float() as f64,
-                    r.next_float() as f64,
-                    r.next_float() as f64,
-                );
-                self.vel = self.vel.multiply(k.x * 0.2, k.y * 0.2, k.z * 0.2);
-                self.needs_sync = true;
-                self.sync_velocity = true;
-            } else {
-                let life = life + 1;
-                if life >= ARROW_LIFE {
-                    self.remove(Gone::Despawn, fx);
-                } else if let ThingKind::Arrow { life: l, .. } = &mut self.t().kind {
-                    *l = life;
-                }
-            }
+        self.douse_arrow(level, fx);
+        if !ghost && self.thing().is_some_and(Thing::stuck_in_ground) {
+            self.arrow_rests(level, fx);
             return;
         }
-        self.arrow_flight(level, fx);
+        self.t().api.ground_time = 0;
+        if ghost {
+            self.arrow_drifts();
+        } else {
+            self.arrow_flight(level, fx);
+        }
         if !self.removed {
             self.base_fluids(level);
         }
     }
 
+    // True when the point of an arrow lies inside the shape of its block.
+    fn inside_block(&self, level: &impl Level) -> bool {
+        let cell = self.pos.to_array().map(mth::floor);
+        crate::physics::cell_boxes(level, cell, &self.shaper()).any(|b| b.contains(self.pos))
+    }
+
+    // An arrow in a block that came to it shakes and stays.
+    fn stick_inside(&mut self) {
+        if self.thing().is_some_and(Thing::stuck_in_ground) {
+            return;
+        }
+        self.set_in_ground(true);
+        let fresh = self.age <= 1;
+        if let ThingKind::Arrow { shake, .. } = &mut self.t().kind
+            && *shake <= 0
+            && !fresh
+        {
+            *shake = 7;
+        }
+        self.needs_sync = true;
+        self.sync_velocity = true;
+    }
+
+    // One tick of an arrow in a block. It falls when the block is gone.
+    fn arrow_rests(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let point = Aabb::new(self.pos, self.pos).inflate(0.06, 0.06, 0.06);
+        if self.no_collision(level, &point) {
+            self.set_in_ground(false);
+            let mut part = || f64::from(self.rng.next_float() * 0.2);
+            let (x, y, z) = (part(), part(), part());
+            self.vel = self.vel.multiply(x, y, z);
+            if let ThingKind::Arrow { life, .. } = &mut self.t().kind {
+                *life = 0;
+            }
+            self.needs_sync = true;
+            self.sync_velocity = true;
+        } else if let ThingKind::Arrow {
+            life,
+            loyalty,
+            pickup,
+            ..
+        } = &mut self.t().kind
+            && !(*loyalty > 0 && *pickup == Pickup::Yes)
+        {
+            *life += 1;
+            if *life >= ARROW_LIFE {
+                self.remove(Gone::Despawn, fx);
+                return;
+            }
+        }
+        let api = &mut self.t().api;
+        api.ground_time += 1;
+        if api.ground_time >= POTION_LIFE && self.thing().is_some_and(Thing::stuck_in_ground) {
+            self.potion_fades(fx);
+        }
+    }
+
+    // A tipped arrow becomes a plain one.
+    fn potion_fades(&mut self, fx: &mut Vec<Effect>) {
+        if self.kind.name != "minecraft:arrow" {
+            return;
+        }
+        let tipped = self
+            .thing()
+            .and_then(|t| t.api.item.as_ref())
+            .is_some_and(|i| crate::item_info::patched(i, "potion_contents").is_some());
+        if !tipped {
+            return;
+        }
+        self.broadcast_event(0, fx);
+        let plain = magnetite_data::registries::ITEM.id("arrow").unwrap_or(0);
+        self.t().api.item = Some(ItemStack::new(plain as i32, 1));
+        self.meta
+            .set(arrow::ID_EFFECT_COLOR.index, MetaValue::Int(-1));
+    }
+
+    // One move through blocks. The arrow points back to where it came from.
+    fn arrow_drifts(&mut self) {
+        let way = self.vel;
+        if self.in_water {
+            self.arrow_drag();
+        }
+        self.point_along(way, true);
+        self.pos = self.pos + way;
+        if !self.in_water {
+            self.arrow_drag();
+        }
+    }
+
     // One move of a flying arrow with what it hits on the way.
     fn arrow_flight(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let to = self.pos + self.vel;
+        let (from, way) = (self.pos, self.vel);
+        let to = from + way;
+        let wet = self.in_water;
+        if wet {
+            self.arrow_drag();
+        }
+        self.point_along(way, false);
+        self.check_left_owner(level);
         let grace = self.thing().is_some_and(|t| !t.left_owner());
-        let hit = match self.no_physics() {
-            true => None,
-            false => self.find_hit(level, to, grace),
-        };
-        match hit {
-            Some(Hit::Entity(hit_pos, n)) => {
-                self.pos = hit_pos;
+        match self.find_hit(level, to, grace) {
+            Some(Hit::Entity(at, n)) => {
+                self.pos = at;
                 // A cancelled hit leaves the arrow at the spot and flying.
-                if crate::projectile_hooks::hit(self, Some(n.id), || None) {
-                    self.arrow_inertia();
-                    return;
-                }
-                self.game_event_at(GameEvent::ProjectileLand, hit_pos.to_array(), None, fx);
-                if self.redirect_hit(&n, fx) {
-                    // A projectile takes no damage.
-                    self.arrow_bounce(fx);
-                    if !self.removed {
-                        self.arrow_inertia();
+                if !crate::projectile_hooks::hit(self, Some(n.id), || None) {
+                    self.needs_sync = true;
+                    self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+                    if self.redirect_hit(&n, fx) {
+                        // A projectile takes no damage.
+                        self.arrow_bounce(fx);
+                    } else {
+                        self.arrow_hits_entity(n, fx);
                     }
-                    return;
                 }
-                self.arrow_hits_entity(n, fx);
-                return;
             }
             Some(Hit::Block(stop)) => {
-                let from = self.pos;
-                let delta = to - from;
-                if crate::projectile_hooks::hit(self, None, || stop.block(level, from, to)) {
-                    self.pos = stop.at;
-                    self.arrow_inertia();
-                    return;
+                self.pos = stop.at;
+                if !crate::projectile_hooks::hit(self, None, || stop.block(level, from, to)) {
+                    if stop.border.is_some() {
+                        self.reverse(BORDER_BOUNCE);
+                    } else {
+                        self.arrow_lands(level, &stop, way, fx);
+                    }
                 }
-                if stop.border.is_some() {
-                    self.pos = stop.at;
-                    self.reverse(BORDER_BOUNCE);
-                    self.arrow_inertia();
-                    return;
-                }
-                self.strike_block(level, &stop, delta, fx);
-                self.pos = stop.at - delta.normalize() * 0.05;
-                self.vel = Vec3::ZERO;
-                self.set_in_ground(true);
-                if let ThingKind::Arrow { shake, crit, .. } = &mut self.t().kind {
-                    *shake = 7;
-                    *crit = false;
-                }
-                self.meta
-                    .set(abstract_arrow::ID_FLAGS.index, MetaValue::Byte(0));
-                let sound = self.arrow_hit_sound();
-                self.sound_at(&sound, 1.0, 1.2, fx);
-                self.needs_sync = true;
-                self.sync_velocity = true;
-                return;
             }
-            None => {}
+            None => self.pos = to,
         }
-        self.pos = to;
-        self.point_along_velocity();
-        self.arrow_inertia();
+        if self.removed {
+            return;
+        }
+        if !wet {
+            self.arrow_drag();
+        }
+        if !self.no_gravity && !self.thing().is_some_and(Thing::stuck_in_ground) {
+            self.vel.y -= 0.05;
+        }
+    }
+
+    // An arrow sticks in the block it hit.
+    fn arrow_lands(&mut self, level: &impl Level, stop: &Stop, way: Vec3, fx: &mut Vec<Effect>) {
+        self.strike_block(level, stop, way, fx);
+        if self.removed {
+            return;
+        }
+        let side = |v: f64| {
+            if v == 0.0 {
+                0.0
+            } else {
+                v.signum() * PULL_BACK
+            }
+        };
+        self.pos = stop.at - Vec3::new(side(way.x), side(way.y), side(way.z));
+        self.vel = Vec3::ZERO;
+        let sound = self.arrow_hit_sound();
+        let pitch = 1.2 / (self.rng.next_float() * 0.2 + 0.9);
+        if !self.is_silent() {
+            self.sound_at(&sound, 1.0, pitch, fx);
+        }
+        self.set_in_ground(true);
+        let t = self.t();
+        // The crossbow is only heard once.
+        t.api.hit_sound = Some("minecraft:entity.arrow.hit".into());
+        t.api.struck.clear();
+        if let ThingKind::Arrow {
+            shake,
+            crit,
+            pierce,
+            killed,
+            ..
+        } = &mut t.kind
+        {
+            *shake = 7;
+            *crit = false;
+            *pierce = 0;
+            if let Some(k) = killed {
+                k.clear();
+            }
+        }
+        self.arrow_flag(CRIT_FLAG, false);
+        self.meta
+            .set(abstract_arrow::PIERCE_LEVEL.index, MetaValue::Byte(0));
+        self.needs_sync = true;
+        self.sync_velocity = true;
+    }
+
+    /// Gives an arrow the hit sound of a crossbow.
+    pub fn hits_like_a_bolt(&mut self) {
+        if let Some(t) = self.thing_mut() {
+            t.api.hit_sound = Some("minecraft:item.crossbow.hit".into());
+        }
+    }
+
+    // Sets one bit of the arrow flags.
+    fn arrow_flag(&mut self, bit: i8, on: bool) {
+        let slot = abstract_arrow::ID_FLAGS.index;
+        let old = match self.meta.get(slot) {
+            Some(MetaValue::Byte(b)) => *b,
+            _ => 0,
+        };
+        let new = if on { old | bit } else { old & !bit };
+        self.meta.set(slot, MetaValue::Byte(new));
+    }
+
+    /// Lets an entity pass through blocks or stops it from doing so.
+    pub fn set_no_physics(&mut self, on: bool) {
+        self.plugin_state_mut().no_physics = Some(on);
+        if matches!(self.thing().map(|t| &t.kind), Some(ThingKind::Arrow { .. })) {
+            self.arrow_flag(GHOST_FLAG, on);
+        }
+    }
+
+    /// Notes when a projectile is away from the ride of its owner.
+    pub(crate) fn check_left_owner(&mut self, level: &impl Level) {
+        let Some(t) = self.thing().filter(|t| !t.left_owner()) else {
+            return;
+        };
+        let left = t.owner.is_none_or(|o| self.clear_of(level, o, self.bbox()));
+        self.t().api.left_owner = left;
+    }
+
+    /// True when nothing on the ride of an owner is near the way of a body.
+    pub(crate) fn clear_of(&self, level: &impl Level, owner: i32, body: Aabb) -> bool {
+        let area = body.expand_towards(self.vel).inflate(1.0, 1.0, 1.0);
+        let mut near = Vec::new();
+        level.entities_near(&area, &mut near);
+        !near
+            .iter()
+            .any(|n| level.same_ride(owner, n.id) && n.bbox().intersects(&area))
     }
 
     // Water and rain put out a burning arrow for good.
@@ -816,8 +983,8 @@ impl<P> Entity<P> {
         }
     }
 
-    // Drag and gravity after an arrow moved.
-    pub(crate) fn arrow_inertia(&mut self) {
+    // Slows an arrow by the air or the water around it.
+    fn arrow_drag(&mut self) {
         // A trident glides through water.
         let trident = self.kind.name == "minecraft:trident";
         let drag = if self.in_water && !trident {
@@ -826,6 +993,11 @@ impl<P> Entity<P> {
             0.99f32
         };
         self.vel = self.vel * f64::from(drag);
+    }
+
+    // Drag and gravity after an arrow moved.
+    pub(crate) fn arrow_inertia(&mut self) {
+        self.arrow_drag();
         if !self.no_gravity {
             self.vel.y -= 0.05;
         }
@@ -859,75 +1031,71 @@ impl<P> Entity<P> {
         if self.vel.length_sqr() >= 1.0e-7 {
             return;
         }
-        if pickup == Pickup::Yes
-            && let Some(stack) = self.thing().map(|t| t.arrow_item(self.kind.name))
-        {
-            let at = self.pos + Vec3::new(0.0, 0.1, 0.0);
-            let drop = crate::item::new_item(0, at, stack, None, 10, crate::entity::entity_rng());
-            self.drop_by(drop, fx);
+        if pickup == Pickup::Yes {
+            self.drop_arrow_item(fx);
         }
         self.remove(Gone::Hit, fx);
     }
 
-    // A loyal trident that hit flies back to its owner and lands at their feet to be picked up.
-    fn tick_trident_return(&mut self, level: &impl Level, _fx: &mut Vec<Effect>) -> bool {
-        let (loyalty, dealt, in_ground, owner) = match self.thing() {
-            Some(Thing {
-                owner,
-                kind:
-                    ThingKind::Arrow {
-                        loyalty,
-                        dealt,
-                        in_ground,
-                        trident: true,
-                        ..
-                    },
-                ..
-            }) => (*loyalty, *dealt, *in_ground, *owner),
-            _ => return false,
-        };
-        if loyalty <= 0 || !(dealt || in_ground) || owner.is_none() {
-            return false;
-        }
-        let Some(o) = owner.and_then(|id| level.player(id)) else {
-            // No owner nearby.
+    // A loyal trident that is spent turns back to its owner. True when it is gone.
+    fn trident_returns(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
+        let ghost = self.no_physics();
+        let Some(t) = self.thing_mut() else {
             return false;
         };
-        if let ThingKind::Arrow { dealt, .. } = &mut self.t().kind {
-            *dealt = true;
+        let ThingKind::Arrow {
+            trident: true,
+            loyalty,
+            dealt,
+            pickup,
+            ..
+        } = &mut t.kind
+        else {
+            return false;
+        };
+        *dealt |= t.api.ground_time > SPENT_AFTER;
+        let (loyalty, pickup) = (*loyalty, *pickup);
+        if loyalty <= 0 || !(*dealt || ghost) {
+            return false;
         }
-        let to = Vec3::new(o.pos.x, o.pos.y + o.eye_height * 0.5, o.pos.z) - self.pos;
-        if to.length_sqr() < 1.5 {
-            self.vel = Vec3::ZERO;
-            if let ThingKind::Arrow {
-                dealt, shake, life, ..
-            } = &mut self.t().kind
-            {
-                *dealt = false;
-                *shake = 0;
-                *life = 0;
+        let Some(owner) = t.owner.and_then(|id| level.shooter(id)) else {
+            return false;
+        };
+        if !owner.takes_back {
+            if pickup == Pickup::Yes {
+                self.drop_arrow_item(fx);
             }
-            self.set_in_ground(true);
-            // Hold here for the player to pick up.
+            self.remove(Gone::Drop, fx);
             return true;
         }
-        self.set_in_ground_flag_off();
-        let l = loyalty as f64;
-        self.pos.y += to.y * 0.015 * l;
-        self.vel = self.vel * 0.95 + to.normalize() * 0.05 * l;
-        self.pos = self.pos + self.vel;
-        self.needs_sync = true;
-        self.sync_velocity = true;
-        true
+        let way = owner.eye - self.pos;
+        if !owner.is_player && way.length() < owner.width + 1.0 {
+            self.remove(Gone::Despawn, fx);
+            return true;
+        }
+        if !ghost {
+            self.set_no_physics(true);
+        }
+        let pull = f64::from(loyalty);
+        self.pos.y += way.y * 0.015 * pull;
+        self.vel = self.vel * 0.95 + way.normalize() * (0.05 * pull);
+        if self.thing().is_some_and(|t| t.api.return_ticks == 0) {
+            if !self.is_silent() {
+                self.sound_at("minecraft:item.trident.return", 10.0, 1.0, fx);
+            }
+            self.needs_sync = true;
+            self.sync_velocity = true;
+        }
+        self.t().api.return_ticks += 1;
+        false
     }
 
-    fn set_in_ground_flag_off(&mut self) {
-        if let ThingKind::Arrow { in_ground, .. } = &mut self.t().kind
-            && *in_ground
-        {
-            *in_ground = false;
-            self.meta
-                .set(abstract_arrow::IN_GROUND.index, MetaValue::Boolean(false));
+    // Leaves the item of an arrow behind.
+    fn drop_arrow_item(&mut self, fx: &mut Vec<Effect>) {
+        if let Some(stack) = self.thing().map(|t| t.arrow_item(self.kind.name)) {
+            let at = self.pos + Vec3::new(0.0, 0.1, 0.0);
+            let drop = crate::item::new_item(0, at, stack, None, 10, crate::entity::entity_rng());
+            self.drop_by(drop, fx);
         }
     }
 
@@ -981,36 +1149,42 @@ impl<P> Entity<P> {
             .is_some_and(|k| matches!(k.name, "minecraft:tnt" | "minecraft:falling_block"))
         {
             self.arrow_bounce(fx);
-            if !self.removed {
-                self.arrow_inertia();
-            }
             return;
         }
         self.strikes(&n, fx);
     }
 
     fn tick_thrown(&mut self, level: &impl Level, what: Throwable, fx: &mut Vec<Effect>) {
+        let owner = self.thing().and_then(|t| t.owner);
+        if what == Throwable::EnderPearl && owner.is_some_and(|o| level.pearl_lost(o)) {
+            self.remove(Gone::Despawn, fx);
+            return;
+        }
         self.thrown_inertia(self.gravity_of());
         let to = self.pos + self.vel;
         let grace = self.thing().is_some_and(|t| !t.left_owner());
         let from = self.pos;
         let hit = self.find_hit(level, to, grace);
+        self.pos = match &hit {
+            Some(Hit::Entity(at, _) | Hit::Block(Stop { at, .. })) => *at,
+            None => to,
+        };
+        self.point_along_velocity();
+        self.base_fluids(level);
+        self.check_left_owner(level);
         let cancelled = match &hit {
             Some(Hit::Entity(_, n)) => crate::projectile_hooks::hit(self, Some(n.id), || None),
             Some(Hit::Block(stop)) => {
                 crate::projectile_hooks::hit(self, None, || stop.block(level, from, to))
             }
-            None => false,
+            None => true,
         };
-        if cancelled && let Some(Hit::Entity(at, _) | Hit::Block(Stop { at, .. })) = hit {
-            // A cancelled hit stops the move at the spot and the item flies on.
-            self.pos = at;
-            self.base_fluids(level);
+        // A cancelled hit stops the move at the spot and the item flies on.
+        if cancelled {
             return;
         }
         match hit {
-            Some(Hit::Entity(at, n)) => {
-                self.pos = at;
+            Some(Hit::Entity(_, n)) => {
                 if self.deflected_by(&n, fx) {
                     return;
                 }
@@ -1020,15 +1194,10 @@ impl<P> Entity<P> {
             }
             Some(Hit::Block(stop)) => {
                 self.strike_block(level, &stop, to - from, fx);
-                self.pos = stop.at;
                 let block = stop.block(level, from, to);
                 self.thrown_hit(what, None, block, fx);
             }
-            None => {
-                self.pos = to;
-                self.point_along_velocity();
-                self.base_fluids(level);
-            }
+            None => {}
         }
     }
 
@@ -1094,6 +1263,8 @@ impl<P> Entity<P> {
             }
             Throwable::Egg => {
                 self.egg_breaks(owner.filter(|_| by_player), fx);
+                // Item particles on every client.
+                self.broadcast_event(3, fx);
             }
             Throwable::EnderPearl => {
                 if let Some(owner) = owner {
@@ -1599,6 +1770,10 @@ pub(crate) fn thing_from_nbt(
 mod event_tests;
 
 #[cfg(test)]
+#[path = "arrow_tests.rs"]
+mod arrow_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::entity::spawned;
@@ -1706,7 +1881,7 @@ mod tests {
             Rng::new(1),
         ));
         let mut fx = Vec::new();
-        for _ in 0..10 {
+        for _ in 0..6 {
             a.tick_thing(&w, &mut fx);
         }
         assert!(!a.removed);
@@ -1788,7 +1963,7 @@ mod tests {
         let mut t: Entity<()> = spawned(shoot_arrow(
             1,
             "minecraft:trident",
-            Vec3::new(12.5, 0.2, 0.5),
+            Vec3::new(12.5, 0.01, 0.5),
             Vec3::new(0.0, 0.0, 0.0),
             0.0,
             0.0,
@@ -1809,10 +1984,23 @@ mod tests {
             *in_ground = true;
         }
         let mut fx = Vec::new();
-        for _ in 0..120 {
+        for _ in 0..5 {
             t.tick_thing(&w, &mut fx);
         }
-        assert!(t.pos.x < 2.0, "trident at {:?}", t.pos);
+        assert_eq!(t.pos.x, 12.5, "a stuck trident rests for a moment");
+        let mut nearest = f64::MAX;
+        for _ in 0..120 {
+            t.tick_thing(&w, &mut fx);
+            nearest = nearest.min(t.pos.distance_sqr(Vec3::new(0.5, 1.62, 0.5)));
+        }
+        assert!(nearest < 1.0, "trident at {:?}", t.pos);
+        assert!(t.no_physics());
+        assert_eq!(
+            t.meta.get(abstract_arrow::ID_FLAGS.index),
+            Some(&MetaValue::Byte(GHOST_FLAG))
+        );
+        let calls = fx.iter().filter(|f| matches!(f, Effect::Sound { .. }));
+        assert_eq!(calls.count(), 1, "one call for the whole way back");
     }
 
     #[test]

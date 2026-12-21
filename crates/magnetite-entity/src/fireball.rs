@@ -191,6 +191,7 @@ impl<P> Entity<P> {
             None => to,
         };
         self.base_fluids(level);
+        self.check_left_owner(level);
         let Some(hit) = hit else {
             return;
         };

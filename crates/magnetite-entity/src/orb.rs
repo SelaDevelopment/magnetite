@@ -4,6 +4,7 @@ use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level, NearPlayer};
 use crate::entity_events::{Who, listening_target, reason, target_who};
 use crate::math::{Rng, Vec3, mth};
+use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::experience_orb::DATA_VALUE;
 use magnetite_nbt::{Compound, Tag};
@@ -293,7 +294,7 @@ impl<P> Entity<P> {
         self.start_way();
         let b = self.bbox();
         let colliding = !self.no_collision(level, &b);
-        if self.in_water {
+        if self.eyes_in_water(level) {
             let v = self.vel;
             self.vel = Vec3::new(
                 v.x * 0.99f32 as f64,
@@ -303,7 +304,9 @@ impl<P> Entity<P> {
         } else if !colliding {
             self.apply_gravity();
         }
-        if self.in_lava {
+        let [x, y, z] = self.pos.to_array().map(mth::floor);
+        if blocks::fluid(level.block(x, y, z)) == Fluid::Lava {
+            self.needs_sync = true;
             let (a, b) = (self.rng.next_float(), self.rng.next_float());
             let (c, d) = (self.rng.next_float(), self.rng.next_float());
             self.vel = Vec3::new(
@@ -338,7 +341,7 @@ impl<P> Entity<P> {
         let mut friction = 0.98f32;
         if self.on_ground {
             let p = self.on_pos(0.999999);
-            friction *= magnetite_data::blocks::movement(level.block(p[0], p[1], p[2])).friction;
+            friction *= blocks::movement(level.block(p[0], p[1], p[2])).friction;
         }
         self.vel = self.vel * friction as f64;
         if self.vertical_collision && self.on_ground && fall_speed < -0.03 {

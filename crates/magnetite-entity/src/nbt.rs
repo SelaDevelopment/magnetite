@@ -198,8 +198,14 @@ fn defaults<P>(e: &Entity<P>, tag: &mut Compound) {
     } else if living {
         tag.entry("Health".into()).or_insert(Tag::Float(20.0));
     }
-    if is_projectile(e) {
-        tag.entry("HasBeenShot".into()).or_insert(Tag::from(true));
+    if is_projectile(e)
+        && let Some(t) = e.thing()
+    {
+        tag.entry("HasBeenShot".into())
+            .or_insert(Tag::from(t.api.shot));
+        if t.left_owner() {
+            tag.entry("LeftOwner".into()).or_insert(Tag::from(true));
+        }
     }
 }
 
@@ -787,6 +793,8 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     let owner = tag.get(owner_key(e.kind.name)).and_then(uuid_from_tag);
     if let Some(t) = e.thing_mut() {
         t.owner_uuid = owner;
+        t.api.shot = flag(tag, "HasBeenShot") == Some(true);
+        t.api.left_owner = flag(tag, "LeftOwner") == Some(true);
     }
     let no_gravity = flag(tag, "NoGravity").unwrap_or(false);
     // Things that never fall keep that.
@@ -1090,9 +1098,18 @@ mod tests {
             *life = 40;
             *pierce = 2;
         }
+        let new = entity_to_nbt(&a).unwrap();
+        assert_eq!(new.get("HasBeenShot"), Some(&Tag::from(false)));
+        assert_eq!(new.get("LeftOwner"), None);
+        if let Some(t) = a.thing_mut() {
+            t.api.shot = true;
+            t.api.left_owner = true;
+        }
         let tag = entity_to_nbt(&a).unwrap();
         assert_eq!(tag.get("HasBeenShot"), Some(&Tag::from(true)));
+        assert_eq!(tag.get("LeftOwner"), Some(&Tag::from(true)));
         let back = entity_from_tag(&tag, 2).unwrap();
+        assert!(back.thing().is_some_and(|t| t.api.shot && t.left_owner()));
         match back.thing().map(|t| &t.kind) {
             Some(ThingKind::Arrow {
                 life, pierce, crit, ..

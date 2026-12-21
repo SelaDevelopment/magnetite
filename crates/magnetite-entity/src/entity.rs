@@ -139,6 +139,10 @@ pub trait Level: BlockView {
     }
     /// Entities whose box may touch an area.
     fn entities_near(&self, _area: &Aabb, _out: &mut Vec<NearEntity>) {}
+    /// The part of an entity a blow can hit. Riders hide their legs behind what they ride.
+    fn hitbox(&self, id: i32) -> Option<Aabb> {
+        self.entity(id).map(|n| n.bbox())
+    }
     /// True when a player may harm another player.
     fn can_harm_player(&self, _attacker: i32, _victim: i32) -> bool {
         true
@@ -250,6 +254,22 @@ pub trait Level: BlockView {
     /// Position and entity type registry id of an entity by id.
     fn place_of(&self, _id: i32) -> Option<(Vec3, u32)> {
         None
+    }
+    /// The owner of a projectile wherever it is in this world.
+    fn shooter(&self, id: i32) -> Option<Shooter> {
+        let player = self.player(id);
+        let is_player = player.is_some();
+        let n = player.or_else(|| self.living(id))?;
+        Some(Shooter {
+            eye: n.pos + Vec3::new(0.0, n.eye_height, 0.0),
+            width: 0.6,
+            is_player,
+            takes_back: !self.spectator(id),
+        })
+    }
+    /// True when an ender pearl goes with its dead owner.
+    fn pearl_lost(&self, _owner: i32) -> bool {
+        false
     }
     /// True when two entities sit on the same stack of vehicles.
     fn same_ride(&self, a: i32, b: i32) -> bool {
@@ -584,6 +604,19 @@ pub struct NearPlayer {
     pub eye_height: f64,
     /// False for creative and spectator players.
     pub attackable: bool,
+}
+
+/// The owner of a projectile.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shooter {
+    /// Position of the eyes.
+    pub eye: Vec3,
+    /// Width of the body.
+    pub width: f64,
+    /// True for players.
+    pub is_player: bool,
+    /// False for the dead and for spectators.
+    pub takes_back: bool,
 }
 
 /// A player that steers what it rides.

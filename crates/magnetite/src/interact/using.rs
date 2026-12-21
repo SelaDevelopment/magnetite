@@ -1273,6 +1273,7 @@ fn bolt(
         rng,
     );
     e.shot_from(bow, Some(ammo));
+    e.hits_like_a_bolt();
     e
 }
 

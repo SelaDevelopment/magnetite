@@ -36,6 +36,8 @@ pub struct HitNote {
     pub flight: Option<[f64; 3]>,
     /// A large fireball that a player sent back.
     pub returned: bool,
+    /// A thrown potion dealt the hit. True for clean water.
+    pub potion: Option<bool>,
 }
 
 /// Bukkit causes that a damage type alone does not tell.

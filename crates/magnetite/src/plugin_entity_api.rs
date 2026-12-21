@@ -467,7 +467,7 @@ fn apply_mob_flag(e: &mut GameEntity, b: i64, on: bool) {
             }
         }
         mob_bit::PERSIST => e.plugin_state_mut().persist = on,
-        mob_bit::NO_PHYSICS => e.plugin_state_mut().no_physics = Some(on),
+        mob_bit::NO_PHYSICS => e.set_no_physics(on),
         mob_bit::JUMPING => e.set_mob_jumping(on),
         mob_bit::FIXED_POSE => e.plugin_state_mut().fixed_pose = on,
         mob_bit::USING_ITEM | mob_bit::OFFHAND_USE => {

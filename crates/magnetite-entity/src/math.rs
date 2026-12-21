@@ -183,6 +183,14 @@ impl Aabb {
         Self::new(self.min + d, self.max + d)
     }
 
+    /// True when a point lies in the box or on its lower sides.
+    pub fn contains(&self, p: Vec3) -> bool {
+        let inside = |v: f64, low: f64, high: f64| v >= low && v < high;
+        inside(p.x, self.min.x, self.max.x)
+            && inside(p.y, self.min.y, self.max.y)
+            && inside(p.z, self.min.z, self.max.z)
+    }
+
     /// Box grown toward a direction.
     pub fn expand_towards(&self, d: Vec3) -> Self {
         let mut b = *self;

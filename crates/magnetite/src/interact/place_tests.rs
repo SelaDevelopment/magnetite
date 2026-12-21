@@ -283,7 +283,7 @@ fn nobody_unseen_keeps_a_block_from_its_place() {
         (0..25).for_each(|_| s.tick());
     }
     // Another player is in the way until it only watches.
-    s.join(1, 2, false);
+    s.join(1, 1, false);
     (0..3).for_each(|_| s.tick());
     let ids: Vec<i32> = s.game.views.keys().copied().collect();
     let other = ids

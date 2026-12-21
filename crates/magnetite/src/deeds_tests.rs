@@ -299,3 +299,38 @@ fn another_projectile_takes_the_place_of_a_bolt() {
     assert_eq!(shoot(answer(0)), (vec![], false, false), "replaced");
     assert_eq!(shoot(vec![CANCELLED]), (vec![], false, false));
 }
+
+#[test]
+fn a_trident_on_its_way_back_comes_only_to_its_owner() {
+    let (mut s, id) = server("deeds-trident");
+    s.game
+        .run_console_capture("execute at @p run summon trident ~ ~0.1 ~ {pickup:0b}");
+    let ids = s.game.entities.ids();
+    let trident = ids.into_iter().find(|id| {
+        let e = s.game.entities.get(*id);
+        e.is_some_and(|e| e.kind.name == "minecraft:trident")
+    });
+    let trident = trident.expect("the trident");
+    let taken = |s: &mut TestServer, owner: i32, returns: bool| {
+        let e = s.game.entities.get_mut(trident).expect("the trident");
+        e.set_no_physics(returns);
+        e.thing_mut().expect("a thing").owner = Some(owner);
+        let got = Mutex::new(false);
+        on_tile(s, id, &|lease, shared| {
+            let view = LeaseView::new(lease, shared);
+            // Safe because the test runs this one tile alone.
+            let e = unsafe { shared.entities.get_unchecked(trident) }.expect("the trident");
+            let mut fx = Vec::new();
+            crate::mobs::arrow_pickup(&view, trident, e, &mut fx);
+            *got.lock() = !fx.is_empty();
+        });
+        got.into_inner()
+    };
+    let other = s
+        .game
+        .summon("minecraft:cow", [8.5, 70.0, 0.5])
+        .expect("a cow");
+    assert!(!taken(&mut s, id, false), "it still flies");
+    assert!(!taken(&mut s, other, true), "it belongs to someone else");
+    assert!(taken(&mut s, id, true));
+}

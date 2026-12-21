@@ -405,6 +405,7 @@ impl<P> Entity<P> {
     // Hooks an entity or stops at a block in the way.
     fn hit_on_path(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let (from, to) = (self.pos, self.pos + self.vel);
+        self.check_left_owner(level);
         let grace = self.thing().is_some_and(|t| !t.left_owner());
         match self.find_hit(level, to, grace) {
             Some(Hit::Entity(at, n)) => {

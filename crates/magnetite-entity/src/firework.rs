@@ -123,6 +123,9 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
         // Where it hit and whether that was an entity.
         let mut hit: Option<(Stop, bool)> = None;
+        if d.attached.is_none() {
+            self.check_left_owner(view);
+        }
         if let Some(target) = d.attached {
             let Some(p) = view.player(target) else {
                 self.remove(Gone::Despawn, fx);
@@ -142,11 +145,9 @@ impl<P> Entity<P> {
         }
         let (from, movement) = (self.pos, self.vel);
         let to = from + movement;
-        let (block, struck) = self.rocket_hit(
-            view,
-            to,
-            owner.filter(|_| d.attached.is_some() || d.life < 5),
-        );
+        let left = self.thing().is_some_and(|t| t.left_owner());
+        let spared = owner.filter(|_| d.attached.is_some() || !left);
+        let (block, struck) = self.rocket_hit(view, to, spared);
         if d.attached.is_none() {
             let (_, landed) = self.move_self(view, movement, 0.0, false);
             self.touch_events(view, landed, fx);
@@ -170,7 +171,7 @@ impl<P> Entity<P> {
             (Some(stop), None) => hit = Some((stop, false)),
             _ => {}
         }
-        if d.life == 0 {
+        if d.life == 0 && !self.is_silent() {
             let seed = self.rng.next_long();
             if let Some(packet) = sound_packet(
                 "minecraft:entity.firework_rocket.launch",

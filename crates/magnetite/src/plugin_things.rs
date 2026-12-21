@@ -872,7 +872,7 @@ fn apply_thing(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Pro
                 Some(Missile::Wind(w)) => w.shot.left_owner = on,
                 Some(Missile::Spit(s)) => s.left_owner = on,
                 Some(Missile::Bullet(b)) => b.shot.left_owner = on,
-                _ => e.thing_mut()?.api.left_owner = Some(on),
+                _ => e.thing_mut()?.api.left_owner = on,
             }
             return Some(Prop::None);
         }

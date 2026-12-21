@@ -39,6 +39,8 @@ pub(crate) struct BlockRules {
     pub spread_vines: bool,
     /// Mobs and entities may change blocks.
     pub mob_griefing: bool,
+    /// Ender pearls go with their dead owner.
+    pub pearls_vanish: bool,
     /// Entities drop items.
     pub entity_drops: bool,
     /// Mobs drop loot and experience.
@@ -1450,6 +1452,7 @@ impl Game {
                 max_snow_height: r.int(rule::MAX_SNOW_ACCUMULATION_HEIGHT),
                 spread_vines: r.bool(rule::SPREAD_VINES),
                 mob_griefing: r.bool(rule::MOB_GRIEFING),
+                pearls_vanish: r.bool(rule::ENDER_PEARLS_VANISH_ON_DEATH),
                 max_cramming: r.int(rule::MAX_ENTITY_CRAMMING),
                 quick_portals: r.int(rule::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY) == 0,
                 movement_check: r.bool(rule::PLAYER_MOVEMENT_CHECK),
