@@ -1,10 +1,10 @@
 use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level};
+use crate::item_info::max_stack;
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::item_entity::DATA_ITEM;
-use magnetite_data::items::max_stack_size;
 use magnetite_protocol::types::{ComponentValue, ItemStack, ItemStackTemplate, MetaValue};
 use std::convert::Infallible;
 use std::sync::OnceLock;
@@ -120,7 +120,7 @@ impl ItemData {
         self.pickup_delay != NEVER_PICKUP
             && self.age != INFINITE_LIFETIME
             && self.age < LIFETIME
-            && self.stack.count < max_stack_size(self.stack.item)
+            && self.stack.count < max_stack(&self.stack)
     }
 }
 
@@ -407,7 +407,7 @@ pub fn try_merge<P>(a: &mut Entity<P>, b: &mut Entity<P>, fx: &mut Vec<Effect>) 
         return false;
     }
     let (sa, sb) = (&ia.stack, &ib.stack);
-    if sa.count + sb.count > max_stack_size(sb.item) || !same_item(sa, sb) {
+    if sa.count + sb.count > max_stack(sb) || !same_item(sa, sb) {
         return false;
     }
     let (to, from) = if sb.count < sa.count { (a, b) } else { (b, a) };
@@ -423,7 +423,7 @@ fn merge_into<P>(to: &mut Entity<P>, from: &mut Entity<P>, fx: &mut Vec<Effect>)
     let (Some(ti), Some(fi)) = (to.item().cloned(), from.item().cloned()) else {
         return;
     };
-    let max = max_stack_size(ti.stack.item).min(64);
+    let max = max_stack(&ti.stack).min(64);
     let delta = (max - ti.stack.count).min(fi.stack.count);
     let mut to_stack = ti.stack.clone();
     to_stack.count += delta;
@@ -464,7 +464,7 @@ impl Default for Inventory {
 
 impl Inventory {
     fn max_for(stack: &ItemStack) -> i32 {
-        max_stack_size(stack.item).min(99)
+        max_stack(stack)
     }
 
     fn has_space_for(dest: &ItemStack, item: &ItemStack) -> bool {
@@ -563,6 +563,35 @@ mod tests {
         let mut d: Entity<()> =
             crate::entity::spawned(new_item(4, Vec3::ZERO, egg, None, 0, Rng::new(4)));
         assert!(!try_merge(&mut c, &mut d, &mut fx), "different items");
+    }
+
+    #[test]
+    fn a_stack_keeps_its_own_limit_on_the_ground() {
+        use magnetite_protocol::types::ComponentValue;
+        let kind = |name: &str| {
+            let id = magnetite_data::registries::DATA_COMPONENT_TYPE.id(name);
+            id.expect("a component") as i32
+        };
+        let limited = |id: i32, n: i32, limit: i32, first: bool| {
+            let mut s = beef(n);
+            let limit = (kind("max_stack_size"), ComponentValue::VarInt(limit));
+            let cost = (kind("repair_cost"), ComponentValue::VarInt(3));
+            let order = if first { [limit, cost] } else { [cost, limit] };
+            for (kind, value) in order {
+                crate::put_component(&mut s, kind, value);
+            }
+            let e = new_item(id, Vec3::ZERO, s, None, 0, Rng::new(id as u64));
+            crate::entity::spawned::<()>(e)
+        };
+        let mut fx = Vec::new();
+        let (mut a, mut b) = (limited(1, 5, 8, true), limited(2, 5, 8, true));
+        assert!(!try_merge(&mut a, &mut b, &mut fx), "ten do not fit");
+        let mut c = limited(3, 3, 8, false);
+        assert!(try_merge(&mut a, &mut c, &mut fx), "the order says nothing");
+        assert_eq!(a.item().unwrap().stack.count, 8);
+        let mut plain = beef(1);
+        plain.components.removed.push(kind("max_stack_size"));
+        assert_eq!(max_stack(&plain), 1);
     }
 
     #[test]

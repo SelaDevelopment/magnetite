@@ -2,6 +2,7 @@
 
 use crate::entity::{Body, Effect, Entity};
 use crate::ext::Ext;
+use crate::item_info::max_stack;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
 use crate::mob::equip;
 use crate::thing::ThingKind;
@@ -71,9 +72,7 @@ fn stack_of(name: &str) -> ItemStack {
 // Stack cut to what a simple container slot holds.
 fn limited(mut s: ItemStack) -> ItemStack {
     if !s.is_empty() {
-        s.count = s
-            .count
-            .min(magnetite_data::items::max_stack_size(s.item).min(99));
+        s.count = s.count.min(max_stack(&s));
     }
     s
 }
@@ -133,7 +132,7 @@ impl<P> Entity<P> {
 
     /// True when the inventory has room for some of a stack.
     pub(crate) fn carries_more(&self, stack: &ItemStack) -> bool {
-        let max = magnetite_data::items::max_stack_size(stack.item).min(99);
+        let max = max_stack(stack);
         self.carried_items().is_some_and(|v| {
             v.iter().any(|s| {
                 s.is_empty()
@@ -485,7 +484,7 @@ impl crate::loot::LootSlots for SlotSnapshot {
 
 // Adds a stack to a list.
 fn add_to(items: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
-    let max = magnetite_data::items::max_stack_size(stack.item).min(99);
+    let max = max_stack(&stack);
     for s in items.iter_mut() {
         if stack.count <= 0 {
             return ItemStack::empty();

@@ -57,6 +57,18 @@ pub fn patched<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValu
         .map(|c| &c.value)
 }
 
+/// Max stack size of a stack.
+pub fn max_stack(stack: &ItemStack) -> i32 {
+    let patch = &stack.components;
+    let plain = patch.added.is_empty() && patch.removed.is_empty();
+    let max = match (!plain).then(|| patched(stack, "max_stack_size")).flatten() {
+        Some(ComponentValue::VarInt(n)) => *n,
+        _ if !plain && removed(stack, "max_stack_size") => 1,
+        _ => magnetite_data::items::max_stack_size(stack.item),
+    };
+    max.clamp(1, 99)
+}
+
 /// True when the use effects of an item keep its uses quiet.
 pub fn uses_quietly(stack: &ItemStack) -> bool {
     matches!(

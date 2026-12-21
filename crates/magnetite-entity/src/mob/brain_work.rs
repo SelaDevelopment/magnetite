@@ -1213,7 +1213,7 @@ impl<P> Entity<P> {
             if s.is_empty() || !want(s) {
                 continue;
             }
-            let max = magnetite_data::items::max_stack_size(s.item);
+            let max = crate::item_info::max_stack(s);
             let n = if s.count > max / 2 {
                 s.count / 2
             } else if s.count > 24 {

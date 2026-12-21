@@ -439,7 +439,7 @@ impl Behaviour for DecoratedPot {
             .get("item")
             .and_then(Tag::as_compound)
             .and_then(magnetite_entity::item_from_nbt);
-        let max = magnetite_data::items::max_stack_size(ctx.item.item);
+        let max = magnetite_inventory::stack::max_stack(&ctx.item);
         let ok = match &held {
             None => true,
             Some(h) => {

@@ -1098,7 +1098,7 @@ fn container_signal(items: &[ItemStack]) -> i32 {
     }
     let mut total = 0.0f32;
     for s in items.iter().filter(|s| !s.is_empty()) {
-        let max = magnetite_data::items::max_stack_size(s.item).max(1) as f32;
+        let max = crate::item_info::max_stack(s) as f32;
         total += s.count as f32 / max;
     }
     let f = total / items.len() as f32;

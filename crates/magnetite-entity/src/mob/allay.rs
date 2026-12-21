@@ -277,7 +277,7 @@ impl<P> Entity<P> {
         if held.is_empty() || rests || held.item != stack.item || potion(&held) != potion(stack) {
             return 0;
         }
-        let max = magnetite_data::items::max_stack_size(stack.item).min(99);
+        let max = item_info::max_stack(stack);
         let room = match self.carried_items().and_then(|v| v.into_iter().next()) {
             Some(s) if s.is_empty() => max,
             Some(s) if s.item == stack.item && s.components == stack.components => max - s.count,

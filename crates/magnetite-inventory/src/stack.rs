@@ -133,15 +133,7 @@ pub fn same_stack(a: &ItemStack, b: &ItemStack) -> bool {
     if a.is_empty() || b.is_empty() {
         return a.is_empty() && b.is_empty();
     }
-    a.item == b.item && same_patch(a, b)
-}
-
-fn same_patch(a: &ItemStack, b: &ItemStack) -> bool {
-    let (x, y) = (&a.components, &b.components);
-    x.added.len() == y.added.len()
-        && x.removed.len() == y.removed.len()
-        && x.added.iter().all(|c| y.added.contains(c))
-        && x.removed.iter().all(|c| y.removed.contains(c))
+    a.item == b.item && a.components == b.components
 }
 
 /// Max stack size of a stack.
@@ -149,10 +141,7 @@ pub fn max_stack(stack: &ItemStack) -> i32 {
     if stack.is_empty() {
         return 64;
     }
-    if let Some(ComponentValue::VarInt(n)) = component(stack, "max_stack_size") {
-        return (*n).clamp(1, 99);
-    }
-    magnetite_data::items::max_stack_size(stack.item).clamp(1, 99)
+    magnetite_entity::item_info::max_stack(stack)
 }
 
 /// Max durability.

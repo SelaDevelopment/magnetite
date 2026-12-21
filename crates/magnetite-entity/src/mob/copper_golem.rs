@@ -186,7 +186,7 @@ pub fn put_into(items: &mut [ItemStack], held: ItemStack) -> ItemStack {
             *s = held;
             return ItemStack::empty();
         }
-        let max = magnetite_data::items::max_stack_size(s.item) as i32;
+        let max = crate::item_info::max_stack(s);
         if s.item == held.item && s.components == held.components && s.count < max {
             let room = max - s.count;
             let add = room.min(held.count);

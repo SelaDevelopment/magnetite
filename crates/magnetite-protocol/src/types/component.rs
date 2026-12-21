@@ -8,12 +8,22 @@ use magnetite_text::Component;
 use uuid::Uuid;
 
 /// Changes to an item's default components.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ComponentPatch {
     /// Added or replaced components.
     pub added: Vec<TypedComponent>,
     /// Removed component type ids.
     pub removed: Vec<i32>,
+}
+
+impl PartialEq for ComponentPatch {
+    // The order of the entries says nothing.
+    fn eq(&self, other: &Self) -> bool {
+        fn alike<T: PartialEq>(a: &[T], b: &[T]) -> bool {
+            a == b || a.len() == b.len() && a.iter().all(|v| b.contains(v))
+        }
+        alike(&self.added, &other.added) && alike(&self.removed, &other.removed)
+    }
 }
 
 /// A component type id with its value.

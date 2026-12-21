@@ -1,9 +1,10 @@
 #![doc = "Loot tables rolled like vanilla, the random drawn in the same order for pools, entries, conditions and functions."]
 
+use crate::item_info::max_stack;
 use crate::math::Rng;
 use magnetite_data::files;
 use magnetite_data::registries::ITEM;
-use magnetite_protocol::types::{ComponentValue, ItemStack};
+use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -957,13 +958,6 @@ pub fn roll_table_raw(env: &mut dyn LootEnv, table: &Value, out: &mut Vec<ItemSt
     table_into(env, table, &[], out, 0);
 }
 
-fn max_stack(s: &ItemStack) -> i32 {
-    match crate::item_info::patched(s, "max_stack_size") {
-        Some(ComponentValue::VarInt(n)) => *n,
-        _ => magnetite_data::items::max_stack_size(s.item),
-    }
-}
-
 /// Splits stacks above their stack limit.
 pub fn split_stacks(items: Vec<ItemStack>) -> Vec<ItemStack> {
     let mut out = Vec::with_capacity(items.len());
@@ -971,7 +965,7 @@ pub fn split_stacks(items: Vec<ItemStack>) -> Vec<ItemStack> {
         if s.is_empty() || s.item == 0 {
             continue;
         }
-        let max = max_stack(&s).max(1);
+        let max = max_stack(&s);
         while s.count > max {
             let mut part = s.clone();
             part.count = max;
