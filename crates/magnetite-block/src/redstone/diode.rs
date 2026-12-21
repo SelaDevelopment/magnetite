@@ -107,12 +107,11 @@ impl Diode {
         } else if result < 15 && is_conductor(ts) {
             target = offset(target, f);
             let ts = level.block(target);
-            if let Some(a) = super::analog_output_toward(level, ts, target, f.opposite()) {
+            let block = super::analog_output_toward(level, ts, target, f.opposite());
+            // An item frame on the far side counts as well.
+            if let Some(a) = level.item_frame_signal(target, f).max(block) {
                 result = a;
             }
-        }
-        if let Some(a) = level.item_frame_signal(offset(pos, f), f) {
-            result = result.max(a);
         }
         result
     }

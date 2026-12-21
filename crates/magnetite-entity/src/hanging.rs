@@ -495,8 +495,15 @@ impl<P> Entity<P> {
 
     // Tells game event listeners who changed the frame.
     fn frame_changed(&self, by: Option<i32>, fx: &mut Vec<Effect>) {
+        self.wake_comparators(fx);
         let e = Emission::new(GameEvent::BlockChange, self.pos.to_array());
         fx.push(Effect::GameEvent(Box::new(e.by(by.map(Source::by_id)))));
+    }
+
+    // Comparators read the item and its rotation again.
+    fn wake_comparators(&self, fx: &mut Vec<Effect>) {
+        let at = crate::gameevent::containing(self.pos.to_array());
+        fx.push(Effect::Game(GameOp::Comparators(at)));
     }
 
     /// Plays the sound of hanging it up.
@@ -588,6 +595,7 @@ impl<P> Entity<P> {
             let add = !one.is_empty() && sound;
             f.item = one;
             e.set_frame_meta(f);
+            e.wake_comparators(fx);
             if add {
                 let name = if f.glow {
                     "minecraft:entity.glow_item_frame.add_item"
@@ -602,13 +610,14 @@ impl<P> Entity<P> {
     }
 
     /// Sets the rotation of the item in a frame in eighths of a turn.
-    pub fn set_frame_rotation(&mut self, rotation: i32) -> bool {
+    pub fn set_frame_rotation(&mut self, rotation: i32, fx: &mut Vec<Effect>) -> bool {
         self.with_ext(|e, x| {
             let Ext::Frame(f) = x else {
                 return false;
             };
             f.rotation = rotation.rem_euclid(8);
             e.set_frame_meta(f);
+            e.wake_comparators(fx);
             true
         })
         .unwrap_or(false)

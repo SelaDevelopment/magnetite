@@ -45,6 +45,9 @@ impl Game {
     /// Carries out a world change that a boss asked for.
     pub(crate) fn game_op(&mut self, op: GameOp) {
         match op {
+            GameOp::Comparators(at) => self.with_level(|level| {
+                magnetite_block::update_neighbour_for_output_signal(level, at, 0);
+            }),
             GameOp::DragonKilled(uuid) => self.fight_dragon_died(uuid),
             GameOp::Award(award) => self.award(award),
             GameOp::SkullDropped(creeper) => {
