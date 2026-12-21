@@ -60,6 +60,15 @@ impl Level for World {
     fn entities_near(&self, _area: &crate::math::Aabb, out: &mut Vec<NearEntity>) {
         out.extend(self.near.iter().copied());
     }
+    fn living(&self, id: i32) -> Option<NearPlayer> {
+        let n = self.near.iter().find(|n| n.id == id)?;
+        Some(NearPlayer {
+            id,
+            pos: n.pos,
+            eye_height: f64::from(n.size.eye),
+            attackable: n.attackable,
+        })
+    }
     fn carrier(&self, _id: i32) -> Option<(Vec3, u32)> {
         self.carrier
     }
@@ -286,4 +295,45 @@ fn snaps_to_right_angles() {
     assert_eq!(wrap_degrees_90(134.0), 44.0);
     assert_eq!(wrap_degrees_90(136.0), -44.0);
     assert_eq!(wrap_degrees_90(-100.0), -10.0);
+}
+
+#[test]
+fn ghastlings_follow_grown_friendly_mobs_they_see() {
+    let target = Vec3::new(10.0, 40.0, 0.5);
+    // How far from the other mob a ghastling ends up.
+    let gap = |kind: &str, wall: bool| {
+        let kind = magnetite_data::entities::by_name(kind).expect("a type").id;
+        let mut w = World::new();
+        w.near = vec![NearEntity {
+            id: 50,
+            kind,
+            size: crate::Size::of_id(kind),
+            pos: target,
+            alive: true,
+            attackable: true,
+            is_player: false,
+            love: false,
+            adult: true,
+        }];
+        if wall {
+            let stone = magnetite_data::blocks::default_state("stone").unwrap();
+            for y in 20..60 {
+                for z in -20..20 {
+                    w.blocks.blocks.insert([8, y, z], stone);
+                }
+            }
+        }
+        let mut g = ghast(Vec3::new(0.5, 40.0, 0.5));
+        g.apply_age(-24_000);
+        let mut least = f64::MAX;
+        for _ in 0..200 {
+            run(&mut g, &w, 1);
+            least = least.min(g.pos.distance_sqr(target).sqrt());
+        }
+        least
+    };
+    let cow = gap("minecraft:cow", false);
+    let others = [gap("minecraft:creeper", false), gap("minecraft:cow", true)];
+    assert!(cow < 5.0, "{cow}");
+    assert!(others.iter().all(|&d| d > cow), "{cow} {others:?}");
 }

@@ -19,6 +19,14 @@ const WANDER_GROUND_DISTANCE: i32 = 16;
 /// Follow range of its sensors.
 const SENSE_RANGE: f64 = 16.0;
 
+// The kinds whose adults a ghastling follows.
+fn followable(kind: u32) -> bool {
+    magnetite_data::network::tags()
+        .get("minecraft:entity_type")
+        .and_then(|t| t.get("minecraft:followable_friendly_mobs"))
+        .is_some_and(|ids| ids.contains(&(kind as i32)))
+}
+
 /// Still timeout, goals and the ghastling brain of a happy ghast.
 #[derive(Debug, Clone, Default)]
 pub struct GhastState {
@@ -780,11 +788,19 @@ impl<P> Entity<P> {
         let area = self.bbox().inflate(SENSE_RANGE, SENSE_RANGE, SENSE_RANGE);
         level.entities_near(&area, &mut near);
         let pos = self.pos;
-        near.iter()
-            .filter(|n| n.id != self.id && n.alive && n.adult && n.kind == self.kind.id)
-            .filter(|n| n.pos.distance_sqr(pos) < SENSE_RANGE * SENSE_RANGE)
-            .min_by(|a, b| a.pos.distance_sqr(pos).total_cmp(&b.pos.distance_sqr(pos)))
-            .map(|n| (n.id, n.pos, f64::from(self.kind.eye_height)))
+        near.retain(|n| {
+            n.id != self.id
+                && n.alive
+                && n.adult
+                && n.pos.distance_sqr(pos) < SENSE_RANGE * SENSE_RANGE
+                && followable(n.kind)
+        });
+        near.sort_by(|a, b| a.pos.distance_sqr(pos).total_cmp(&b.pos.distance_sqr(pos)));
+        near.iter().find_map(|n| {
+            let eye = f64::from(n.size.eye);
+            let seen = self.ghast_sees(level, Vec3::new(n.pos.x, n.pos.y + eye, n.pos.z));
+            seen.then_some((n.id, n.pos, eye))
+        })
     }
 
     // An empty block near the ghastling.
