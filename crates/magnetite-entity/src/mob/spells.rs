@@ -740,7 +740,7 @@ pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Leve
         }
         SpellGoal::ShulkerAttack { .. } => target_of(e, level).is_some() && level.difficulty() != 0,
         SpellGoal::ShulkerPeek { .. } => {
-            e.m().x.target.is_none() && e.rng.next_int(reduced(40)) == 0
+            e.m().x.target.is_none() && e.rng.next_int(reduced(40)) == 0 && e.clings(level)
         }
         SpellGoal::UseSpell { spell, next_at, .. } => {
             let casting = e.spell_ticks() > 0;
@@ -748,7 +748,8 @@ pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Leve
                 return false;
             }
             if *spell == WOLOLO {
-                return e.m().x.target.is_none() && e.find_wololo(level);
+                let free = e.m().x.target.is_none() && level.mob_griefing();
+                return free && e.find_wololo(level);
             }
             let Some(t) = target_of(e, level) else {
                 return false;

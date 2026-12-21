@@ -86,12 +86,12 @@ fn a_nautilus_charges_who_hurt_it_once() {
     let hit = |fx: &[Effect]| {
         herd_ops(fx)
             .into_iter()
-            .find(|op| matches!(op, HerdOp::Ram { .. }))
+            .find(|op| matches!(op, HerdOp::Charge { .. }))
     };
     let took = until(&mut e, &w, 100, &mut fx, |_, fx| hit(fx).is_some());
     assert!(took.is_some(), "never hit it from {:?}", e.pos);
     assert_eq!(sounds(&fx, "minecraft:entity.nautilus.dash"), 1);
-    let Some(HerdOp::Ram {
+    let Some(HerdOp::Charge {
         victim,
         damage,
         power,

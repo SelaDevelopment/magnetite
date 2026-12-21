@@ -522,7 +522,7 @@ impl<P> Entity<P> {
         if matches!(self.m().x.name, "guardian" | "elder_guardian") {
             self.guardian_hurt_note(src, fx);
         }
-        if self.allay_spares(src) {
+        if self.allay_spares(src) || self.shell_stops(src) {
             return false;
         }
         // The Invulnerable tag or short invulnerability. Creative players still hit.

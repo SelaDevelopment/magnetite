@@ -2,7 +2,7 @@
 
 use crate::ADD_VALUE;
 use crate::attributes::Modifier;
-use crate::entity::{Effect, Entity, GameOp, Level};
+use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3, mth};
 use magnetite_data::blocks;
@@ -68,6 +68,13 @@ impl<P> Entity<P> {
             Some(MetaValue::Byte(b)) => *b,
             _ => 0,
         }
+    }
+
+    // Arrows and tridents bounce off a closed shell.
+    pub(super) fn shell_stops(&self, src: &DamageSource) -> bool {
+        self.kind.name == "minecraft:shulker"
+            && self.peek() == 0
+            && matches!(src.type_name(), "minecraft:arrow" | "minecraft:trident")
     }
 
     /// The side a shulker holds on to.
@@ -149,6 +156,11 @@ impl<P> Entity<P> {
         let cube = Aabb::of_entity(feet, scale, scale);
         let open = cube.expand_towards(along(face ^ 1, f64::from(scale)));
         self.no_collision(level, &open.deflate(1.0e-6))
+    }
+
+    /// True while a shulker may stay where it is.
+    pub(super) fn clings(&self, level: &impl Level) -> bool {
+        self.can_cling(level, containing(self.pos.to_array()), self.attach_face())
     }
 
     /// The first side of a block a shulker may hold on to.

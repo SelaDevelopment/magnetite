@@ -831,7 +831,7 @@ impl<P> Entity<P> {
             self.base_fluids(level);
         }
         self.drowned_update_swimming(level);
-        self.tick_burning(tick, fx);
+        self.tick_burning(level, fx);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
             let amount = crate::void_damage::amount(self.dim);
             self.hurt(&DamageSource::out_of_world(), amount, tick, fx);

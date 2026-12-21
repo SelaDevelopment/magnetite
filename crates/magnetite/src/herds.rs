@@ -1,6 +1,6 @@
 // Caravans, schools and parrots on the shoulders of players.
 
-use crate::combat::{Guard, flying, hurt_player, push_back};
+use crate::combat::{Guard, answered_hit, flying, push_back};
 use crate::game::{Game, GameEntity};
 use crate::plugin_player::set_shoulder;
 use magnetite_command::GameMode;
@@ -77,6 +77,13 @@ impl Game {
                 power,
                 yaw,
             } => self.rammed(goat, victim, damage, f64::from(power), yaw),
+            HerdOp::Charge {
+                by,
+                victim,
+                damage,
+                power,
+                yaw,
+            } => self.charged(by, victim, damage, f64::from(power), yaw),
         }
     }
 
@@ -92,14 +99,21 @@ impl Game {
         };
         let guard = Guard::raised(t, tick);
         let blocked = guard.is_some_and(|g| !g.shares(t, &src).is_empty());
-        if t.is_player() {
-            hurt_player(self, victim, src, damage);
-        } else {
-            self.hurt_entity_hit(victim, src, damage);
-        }
+        answered_hit(self, victim, src, damage);
         if let Some(t) = self.entities.get_mut(victim) {
             let power = if blocked { power * 0.5 } else { power };
             push_back(t, power, yaw, Push::new(Some(goat), "ENTITY_ATTACK"));
+        }
+    }
+
+    // A nautilus hurts whom it runs into and pushes it along.
+    fn charged(&mut self, by: i32, victim: i32, damage: f32, power: f64, yaw: f32) {
+        let Some(at) = self.ent(by).map(|e| e.pos) else {
+            return;
+        };
+        answered_hit(self, victim, DamageSource::mob_attack(by, at), damage);
+        if let Some(t) = self.entities.get_mut(victim) {
+            push_back(t, power, yaw, Push::new(Some(by), "ENTITY_ATTACK"));
         }
     }
 

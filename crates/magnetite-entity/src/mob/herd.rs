@@ -90,6 +90,19 @@ pub enum HerdOp {
         /// Direction of the push in degrees.
         yaw: f32,
     },
+    /// A nautilus runs into somebody.
+    Charge {
+        /// The nautilus.
+        by: i32,
+        /// Who it runs into.
+        victim: i32,
+        /// Damage of the hit.
+        damage: f32,
+        /// Strength of the push.
+        power: f32,
+        /// Direction of the push in degrees.
+        yaw: f32,
+    },
 }
 
 /// Goals of animals that go after others.

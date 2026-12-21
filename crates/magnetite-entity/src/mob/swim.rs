@@ -264,8 +264,8 @@ impl SwimGoal {
                     return;
                 }
                 let power = e.charge_power();
-                fx.push(Effect::Game(GameOp::Herd(HerdOp::Ram {
-                    goat: e.id,
+                fx.push(Effect::Game(GameOp::Herd(HerdOp::Charge {
+                    by: e.id,
                     victim: victim.id,
                     damage: e.m().x.attack,
                     power,
@@ -398,7 +398,7 @@ impl<P> Entity<P> {
 
     // Whom a nautilus goes for.
     fn nautilus_prey(&mut self, level: &impl Level) -> Option<i32> {
-        if !self.in_water || self.is_young() || self.nautilus_tame() {
+        if !self.in_water || self.is_young() || self.nautilus_tame() || self.courts(level) {
             return None;
         }
         let now = level.tick();

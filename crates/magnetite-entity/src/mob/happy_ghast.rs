@@ -624,7 +624,7 @@ impl<P> Entity<P> {
             return;
         }
         let b = block_of(self.pos);
-        let fast = self.in_clouds() || level.rain_at(b[0], b[1], b[2]);
+        let fast = self.in_clouds() || level.weather_at(b[0], b[1], b[2]);
         if self.age.is_multiple_of(if fast { 20 } else { 600 }) {
             self.heal_naturally(1.0, crate::entity_events::regain::CUSTOM);
         }
