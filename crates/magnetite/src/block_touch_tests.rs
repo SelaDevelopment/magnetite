@@ -49,3 +49,21 @@ fn a_plugin_keeps_an_entity_from_a_block_it_stands_in() {
     assert!(!fake::fired().iter().any(|f| f.0 == ids::PHYSICAL));
     fake::clear_answers();
 }
+
+#[test]
+fn plugins_hear_of_a_tilted_leaf_and_not_of_lava() {
+    let (mut s, at) = world("touch-told");
+    let told = || fake::fired().iter().any(|f| f.0 == ids::INSIDE_BLOCK);
+    s.game.with_level(|l| {
+        let leaf = magnetite_block::state::default_of("minecraft:big_dripleaf");
+        let full = magnetite_block::state::with(leaf, "tilt", "full");
+        magnetite_block::set_block(l, at, full, magnetite_block::flags::CLIENTS);
+    });
+    fake::fired();
+    s.tick();
+    assert!(told());
+    put(&mut s, at, "minecraft:lava", &[]);
+    fake::fired();
+    s.tick();
+    assert!(!told());
+}

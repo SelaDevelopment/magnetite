@@ -1011,8 +1011,8 @@ impl Behaviour for BigDripleaf {
         }
     }
 
-    fn is_entity_sensitive(&self, st: u32) -> bool {
-        prop(st, "tilt") == Some("none")
+    fn is_entity_sensitive(&self, _st: u32) -> bool {
+        true
     }
 
     // The leaf gives way under an entity that stands on it.

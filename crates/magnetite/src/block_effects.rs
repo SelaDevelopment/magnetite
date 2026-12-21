@@ -250,7 +250,7 @@ impl Game {
         let actions = self.with_level(|level| {
             let mut out = Vec::new();
             for (c, may_change) in &touches {
-                if magnetite_block::plugin::inside(&c.entity, c.pos) {
+                if effects::is_told(c.state) && magnetite_block::plugin::inside(&c.entity, c.pos) {
                     continue;
                 }
                 let t = Touch {

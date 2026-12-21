@@ -1863,11 +1863,8 @@ impl Game {
                     f.sculk = Some((below, crate::gameevents::source_of(e), me()));
                 }
             }
-            let sensitive = |state: u32| {
-                // A leaf only gives way under what stands on it.
-                magnetite_block::behaviour(state).is_entity_sensitive(state)
-                    && (s.on_ground || !magnetite_block::state::is(state, "minecraft:big_dripleaf"))
-            };
+            let sensitive =
+                |state: u32| magnetite_block::behaviour(state).is_entity_sensitive(state);
             for (pos, _) in touched(e, now, |p| world.state(p), sensitive) {
                 f.hits.push((pos, me()));
             }

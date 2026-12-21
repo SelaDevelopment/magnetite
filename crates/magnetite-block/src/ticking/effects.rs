@@ -140,6 +140,11 @@ pub fn is_touch_block(state: u32) -> bool {
     table().get(state as usize).is_some_and(|f| f & TOUCH != 0)
 }
 
+/// True when plugins hear of entities in the state.
+pub fn is_told(state: u32) -> bool {
+    !state::is(state, "lava")
+}
+
 /// True when standing on the state does something.
 pub fn is_step_block(state: u32) -> bool {
     table().get(state as usize).is_some_and(|f| f & STEP != 0)
