@@ -60,7 +60,13 @@ const COSTED_BUDGET: usize = 1024;
 /// Players whose every step moves the spawnable chunks at once.
 const FOLLOWED: usize = 64;
 /// Side of the player grid cells in blocks as a shift.
-const PLAYER_CELL: i32 = 7;
+const PLAYER_CELL: i32 = 5;
+/// Cells around a spot that hold every player who counts for it.
+const PLAYER_CELLS: i32 = 4;
+/// Players that need no grid.
+const FEW: usize = 24;
+/// Squared distance to a player that mobs keep.
+const TOO_CLOSE: f64 = 576.0;
 
 fn category_of(kind: &EntityTypeInfo) -> Option<usize> {
     CATEGORIES.iter().position(|(n, _)| *n == kind.category)
@@ -69,44 +75,73 @@ fn category_of(kind: &EntityTypeInfo) -> Option<usize> {
 /// Players a spawn rule measures against.
 #[derive(Default)]
 struct Players {
-    cells: HashMap<(i32, i32), Vec<[f64; 3]>>,
-    any: bool,
+    all: Vec<Vec3>,
+    // Empty for few players.
+    cells: HashMap<u64, Vec<Vec3>, IdBuild>,
     // World spawn block of this world.
     respawn: Option<[i32; 3]>,
 }
 
 impl Players {
     fn of(list: &[[f64; 3]], respawn: Option<[i32; 3]>) -> Self {
-        let mut cells: HashMap<(i32, i32), Vec<[f64; 3]>> = HashMap::new();
-        for p in list {
-            let key = (
-                mth::floor(p[0]) >> PLAYER_CELL,
-                mth::floor(p[2]) >> PLAYER_CELL,
-            );
-            cells.entry(key).or_default().push(*p);
+        let all: Vec<Vec3> = list.iter().map(|p| Vec3::from_array(*p)).collect();
+        let mut cells: HashMap<u64, Vec<Vec3>, IdBuild> = HashMap::default();
+        if all.len() > FEW {
+            for p in &all {
+                let (x, z) = Self::cell(*p);
+                cells.entry(chunk_key(x, z)).or_default().push(*p);
+            }
         }
         Self {
+            all,
             cells,
-            any: !list.is_empty(),
             respawn,
         }
     }
 
-    // Squared distance to the nearest player.
-    fn nearest(&self, at: Vec3) -> Option<f64> {
-        if !self.any {
-            return None;
-        }
-        let (cx, cz) = (
+    fn cell(at: Vec3) -> (i32, i32) {
+        (
             mth::floor(at.x) >> PLAYER_CELL,
             mth::floor(at.z) >> PLAYER_CELL,
-        );
+        )
+    }
+
+    // Squared distance to the nearest player.
+    fn nearest(&self, at: Vec3) -> Option<f64> {
+        self.nearest_until(at, 0.0)
+    }
+
+    // Ends the search at any player this close.
+    fn nearest_until(&self, at: Vec3, enough: f64) -> Option<f64> {
+        if self.all.is_empty() {
+            return None;
+        }
+        let closest = |list: &[Vec3], best: f64| {
+            let far = list.iter().map(|p| at.distance_sqr(*p));
+            far.fold(best, f64::min)
+        };
+        if self.cells.is_empty() {
+            return Some(closest(&self.all, f64::INFINITY));
+        }
+        let (cx, cz) = Self::cell(at);
         let mut best = f64::INFINITY;
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                for p in self.cells.get(&(cx + dx, cz + dz)).into_iter().flatten() {
-                    best = best.min(at.distance_sqr(Vec3::new(p[0], p[1], p[2])));
+        for ring in 0..=PLAYER_CELLS {
+            for dx in -ring..=ring {
+                // Only the edge of the square is new.
+                let step = if dx.abs() == ring { 1 } else { 2 * ring };
+                for dz in (-ring..=ring).step_by(step.max(1) as usize) {
+                    if let Some(list) = self.cells.get(&chunk_key(cx + dx, cz + dz)) {
+                        best = closest(list, best);
+                        if best <= enough {
+                            return Some(best);
+                        }
+                    }
                 }
+            }
+            // Every other cell is farther away.
+            let seen = f64::from(ring << PLAYER_CELL);
+            if best <= seen * seen {
+                break;
             }
         }
         Some(best)
@@ -115,16 +150,15 @@ impl Players {
     // Whether a player is nearer than a distance.
     fn within(&self, at: Vec3, distance: f64) -> bool {
         let near = distance * distance;
-        if distance <= f64::from(1 << PLAYER_CELL) {
+        if distance <= f64::from(PLAYER_CELLS << PLAYER_CELL) {
             return self.nearest(at).is_some_and(|d| d < near);
         }
-        let mut all = self.cells.values().flatten();
-        all.any(|p| at.distance_sqr(Vec3::from_array(*p)) < near)
+        self.all.iter().any(|p| at.distance_sqr(*p) < near)
     }
 
     // Far enough from players and the world spawn.
     fn right_distance(&self, d2: f64, at: Vec3) -> bool {
-        if d2 <= 576.0 {
+        if d2 <= TOO_CLOSE {
             return false;
         }
         self.respawn.is_none_or(|s| {
@@ -133,7 +167,7 @@ impl Players {
                 f64::from(s[1]) + 0.5,
                 f64::from(s[2]) + 0.5,
             );
-            c.distance_sqr(at) >= 576.0
+            c.distance_sqr(at) >= TOO_CLOSE
         })
     }
 }
@@ -273,15 +307,13 @@ impl SpawnState {
     }
 
     // Starts the counts around the players of a tick.
-    fn renew_caps(&self, around: Vec<Around>, mobs: Option<&[(ChunkPos, usize)]>) {
-        let mut caps = self.caps.write();
-        caps.renew(around, mobs.is_some());
+    fn renew_caps(&self, around: &[Around], mobs: Option<&[(ChunkPos, usize)]>) {
+        self.caps.write().renew(around, mobs);
         let Some(mobs) = mobs else {
             return;
         };
         let mut counts = [0; CATEGORIES.len()];
-        for &(chunk, cat) in mobs {
-            caps.count(chunk, cat);
+        for &(_, cat) in mobs {
             counts[cat] += 1;
         }
         for (all, n) in self.counts.iter().zip(counts) {
@@ -764,8 +796,11 @@ pub(crate) fn spawn_tile(
         {
             continue;
         }
+        let Some(fullest) = caps.fullest(cpos) else {
+            continue;
+        };
         for &(cat, limit) in cats {
-            let room = caps.room(cpos, cat, limit);
+            let room = limit - fullest[cat];
             if room > 0 {
                 let mut turn = Turn {
                     state,
@@ -934,7 +969,7 @@ impl Turn<'_> {
                 pz += rng.next_int(6) - rng.next_int(6);
                 let p = [px, y, pz];
                 let at = Vec3::new(f64::from(px) + 0.5, f64::from(y), f64::from(pz) + 0.5);
-                let Some(d2) = players.nearest(at) else {
+                let Some(d2) = players.nearest_until(at, TOO_CLOSE) else {
                     continue;
                 };
                 if !players.right_distance(d2, at) {
@@ -1058,13 +1093,11 @@ impl crate::game::Game {
                 continue;
             };
             // Safe because this runs on the tick thread between stages.
-            let counts = unsafe { self.entities.get_shared(*id) }
-                .is_none_or(crate::plugin_player::affects_spawning);
-            if !counts {
+            let e = unsafe { self.entities.get_shared(*id) };
+            if !e.is_none_or(crate::plugin_player::affects_spawning) {
                 continue;
             }
-            // Safe because this runs on the tick thread between the stages.
-            let spectator = unsafe { self.entities.get_shared(*id) }
+            let spectator = e
                 .and_then(|e| e.player())
                 .is_some_and(|p| p.game_mode == magnetite_command::GameMode::Spectator);
             let chunk = ChunkPos::of_block(s.x, s.z);
@@ -1088,7 +1121,7 @@ impl crate::game::Game {
         let changes = state.begin(&all, &counted, respawn, refresh);
         let recount = spawning && !around.is_empty();
         let mobs_now = recount.then(|| self.counted_mobs()).flatten();
-        state.renew_caps(around, mobs_now.as_deref());
+        state.renew_caps(&around, mobs_now.as_deref());
         self.track_costed(changes);
         self.collect_charges(mobs);
     }
@@ -1327,6 +1360,31 @@ mod tests {
 
     fn biome(name: &str) -> Arc<BiomeSpawns> {
         biome_spawns(magnetite_world::biome_id(name))
+    }
+
+    #[test]
+    fn the_nearest_player_is_the_same_with_a_grid() {
+        let mut rng = Rng::new(7);
+        let mut spot = |range: i32| {
+            let mut side = || f64::from(rng.next_int(range * 2) - range) + 0.25;
+            [side(), side() / 8.0, side()]
+        };
+        let list: Vec<[f64; 3]> = (0..200).map(|_| spot(300)).collect();
+        let grid = Players::of(&list, None);
+        assert!(!grid.cells.is_empty(), "too few players");
+        for _ in 0..500 {
+            let at = Vec3::from_array(spot(500));
+            let real = list
+                .iter()
+                .map(|p| at.distance_sqr(Vec3::from_array(*p)))
+                .fold(f64::INFINITY, f64::min);
+            let found = grid.nearest(at).unwrap();
+            // Farther than any rule asks.
+            let far = 128.0 * 128.0;
+            assert!(found == real || real > far && found > far, "{found} {real}");
+            let soon = grid.nearest_until(at, TOO_CLOSE).unwrap();
+            assert_eq!(soon <= TOO_CLOSE, real <= TOO_CLOSE);
+        }
     }
 
     #[test]
