@@ -1,8 +1,9 @@
 // What clicks and hoppers do to single blocks.
 
+use crate::GameEvent;
 use crate::behaviour::{Clicker, UseAction, UseContext, UseResult, behaviour};
-use crate::level::{Dir, Level, Pos};
-use crate::redstone::container::{read_items, write_items};
+use crate::level::{Dir, EntityRef, Level, Pos};
+use crate::redstone::container::{Cont, read_items, write_items};
 use crate::redstone::testlevel::TestLevel;
 use crate::state::{default_of, with, with_flag};
 use crate::ticking::testlevel::stack;
@@ -422,4 +423,93 @@ fn a_bookshelf_hands_its_book_over() {
     assert!(ctx.actions.iter().any(given) && ctx.item.is_empty());
     let sources: Vec<Option<i32>> = l.vibes.iter().map(|v| v.source.map(|s| s.id)).collect();
     assert_eq!(sources, [None, Some(7)]);
+}
+
+fn filled(ctx: &UseContext) -> Vec<(ItemStack, bool)> {
+    let new = |a: &UseAction| match a {
+        UseAction::Give(i) => Some((i.clone(), true)),
+        UseAction::Fill(i) => Some((i.clone(), false)),
+        _ => None,
+    };
+    ctx.actions.iter().filter_map(new).collect()
+}
+
+#[test]
+fn creative_players_keep_what_they_dip_into_a_cauldron() {
+    let mut l = world();
+    l.put(AT, "water_cauldron", &[("level", "3")]);
+    let bottle = stack("minecraft:glass_bottle", 1);
+    let mut ctx = using(bottle.clone(), Clicker::default());
+    ctx.creative = true;
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!((l.int(AT, "level"), &ctx.item), (2, &bottle));
+    let water = crate::blocks::water_potion_stack();
+    assert_eq!(filled(&ctx), [(water.clone(), false)]);
+    // A washed box always comes on top.
+    l.put(AT, "water_cauldron", &[("level", "3")]);
+    let mut ctx = using(stack("minecraft:red_shulker_box", 1), Clicker::default());
+    ctx.creative = true;
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!(ctx.item, stack("minecraft:red_shulker_box", 1));
+    assert_eq!(filled(&ctx), [(stack("minecraft:shulker_box", 1), true)]);
+    // Others trade the held item for the result.
+    let mut ctx = using(bottle, Clicker::default());
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!(ctx.item, water);
+    assert!(filled(&ctx).is_empty());
+}
+
+#[test]
+fn a_lever_names_nobody_as_the_one_who_pulled_it() {
+    let mut l = world();
+    l.put(AT, "lever", &[("face", "floor"), ("facing", "north")]);
+    let mut ctx = using(ItemStack::empty(), Clicker::default());
+    assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
+    assert_eq!(l.prop(AT, "powered"), Some("true"));
+    assert_eq!(l.sounds, ["minecraft:block.lever.click"]);
+    let pulls = l
+        .vibes
+        .iter()
+        .filter(|e| e.event == GameEvent::BlockActivate);
+    let by: Vec<_> = pulls.map(|e| e.source).collect();
+    assert_eq!(by, [None]);
+}
+
+#[test]
+fn hoppers_leave_only_bottles_behind_an_ingredient() {
+    let mut l = world();
+    l.put(AT, "brewing_stand", &[]);
+    let wart = stack("minecraft:nether_wart", 1);
+    let bottle = stack("minecraft:glass_bottle", 1);
+    let stand = Cont::at(&l, AT).expect("a brewing stand");
+    for side in [Dir::Down, Dir::North] {
+        assert!(!stand.can_take(3, &wart, side, &[]), "{side:?}");
+        assert!(stand.can_take(3, &bottle, side, &[]), "{side:?}");
+        assert!(stand.can_take(0, &wart, side, &[]), "{side:?}");
+    }
+}
+
+#[test]
+fn an_arrow_beside_a_wooden_button_does_not_press_it() {
+    let press = |x: f64| {
+        let mut l = world();
+        l.put([1, 1, 0], "stone", &[]);
+        l.put(AT, "oak_button", &[("face", "wall"), ("facing", "west")]);
+        l.shape = vec![[0.875, 0.375, 0.3125, 1.0, 0.625, 0.6875]];
+        let arrow = EntityRef {
+            id: 9,
+            kind: "minecraft:arrow".into(),
+            pos: [x, 1.5, 0.5],
+            living: false,
+            spectator: false,
+            ignores_triggers: false,
+            on_ground: false,
+        };
+        l.mobs.push(arrow.clone());
+        let s = l.block(AT);
+        behaviour(s).entity_inside(&mut l, s, AT, &arrow);
+        l.prop(AT, "powered") == Some("true")
+    };
+    assert!(press(0.9), "it touches the button");
+    assert!(!press(0.2), "it only flies by in the same block");
 }

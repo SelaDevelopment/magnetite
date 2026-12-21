@@ -418,3 +418,37 @@ fn the_lower_half_of_a_tall_plant_vanishes_in_creative() {
         }
     }
 }
+
+#[test]
+fn potted_eyeblossoms_follow_the_night() {
+    let mut l = TestLevel::new();
+    let at = [0, 1, 0];
+    l.put(at, "minecraft:potted_closed_eyeblossom");
+    let s = l.block(at);
+    assert!(crate::behaviour(s).is_randomly_ticking(s));
+    grow(&mut l, at);
+    assert_eq!(l.block(at), s, "it stays closed by day");
+    l.time = 18000;
+    grow(&mut l, at);
+    let name = |l: &TestLevel| state::name(l.block(at));
+    assert_eq!(name(&l), "minecraft:potted_open_eyeblossom");
+    assert_eq!(l.sounds, ["minecraft:block.eyeblossom.open_long"]);
+    l.time = 24000 + 6000;
+    grow(&mut l, at);
+    assert_eq!(name(&l), "minecraft:potted_closed_eyeblossom");
+}
+
+#[test]
+fn half_a_small_dripleaf_takes_no_bone_meal() {
+    let mut l = TestLevel::new();
+    let at = [0, 1, 0];
+    l.put([0, 0, 0], "minecraft:clay");
+    l.put(at, "minecraft:small_dripleaf");
+    assert!(state::is(l.block(at), "small_dripleaf"));
+    let lower = l.block(at);
+    assert_eq!(bonemeal(&mut l, at, lower), Some(false));
+    let upper = crate::state::with(lower, "half", "upper");
+    l.put_state([0, 2, 0], upper);
+    assert_eq!(bonemeal(&mut l, at, lower), Some(true));
+    assert!(state::is(l.block(at), "big_dripleaf_stem") || state::is(l.block(at), "big_dripleaf"));
+}

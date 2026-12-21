@@ -178,3 +178,72 @@ fn powder_snow_slows_a_mob_and_flies_up_around_it() {
     });
     assert!(flake);
 }
+
+#[test]
+fn comparators_read_an_item_frame_behind_a_block() {
+    use magnetite_block::{Dir, Level};
+    let (mut s, _, y) = world("feel-frame");
+    let put = |s: &mut TestServer, x: i32, state: u32| {
+        s.game.with_level(|l| {
+            magnetite_block::set_block(l, [x, y, 4], state, magnetite_block::flags::ALL);
+        });
+    };
+    let frame = format!(
+        "summon item_frame 6 {y} 4 {{Facing:5b,ItemRotation:3b,\
+         Item:{{id:\"minecraft:stone\",count:1}}}}"
+    );
+    put(&mut s, 5, default_of("minecraft:stone"));
+    s.game.run_console_capture(&frame);
+    let shown = |s: &mut TestServer| {
+        let mut found = None;
+        s.game
+            .with_level(|l| found = l.item_frame_signal([6, y, 4], Dir::East));
+        found
+    };
+    assert_eq!(shown(&mut s), Some(4));
+    let comparator = default_of("minecraft:comparator");
+    let comparator = magnetite_block::state::with(comparator, "facing", "east");
+    put(&mut s, 4, comparator);
+    // A change next to it lets the comparator look again.
+    put(&mut s, 5, default_of("minecraft:andesite"));
+    for _ in 0..6 {
+        s.tick();
+    }
+    let on = magnetite_block::state::flag(s.game.bs([4, y, 4]), "powered");
+    assert!(on, "it reads the frame through the stone");
+    s.game.run_console_capture(&frame);
+    assert_eq!(shown(&mut s), None, "two frames cancel each other out");
+}
+
+#[test]
+fn slime_blocks_slow_down_what_walks_on_them() {
+    let (mut s, id, at) = touching("feel-slime", "minecraft:slime_block", "minecraft:cow");
+    let e = s.game.entities.get_mut(id).expect("a cow");
+    e.pos.y = f64::from(at[1]) + 1.0;
+    e.start_way();
+    e.on_ground = true;
+    e.vel = Vec3::new(1.0, 0.0, 0.0);
+    let now = e.pub_state();
+    let shown = s.game.entities.published(id).expect("a cow");
+    shown.publish(&now);
+    s.feel();
+    let vel = s.game.ent(id).expect("a cow").vel;
+    assert!((vel.x - 0.4).abs() < 1e-9, "{vel:?}");
+}
+
+#[test]
+fn growing_snow_lifts_what_stands_on_it() {
+    let (mut s, id, at) = touching("feel-snow-lift", "minecraft:snow", "minecraft:cow");
+    let e = s.game.entities.get_mut(id).expect("a cow");
+    e.pos.y = f64::from(at[1]);
+    let one = default_of("minecraft:snow");
+    let more = magnetite_block::state::with(one, "layers", "3");
+    s.game.with_level(|l| {
+        use magnetite_block::Level;
+        l.push_entities_up(at, one, more);
+        magnetite_block::set_block(l, at, more, magnetite_block::flags::CLIENTS);
+    });
+    s.tick();
+    let y = s.game.ent(id).expect("a cow").pos.y;
+    assert!(y >= f64::from(at[1]) + 0.25 - 1e-6, "{y}");
+}

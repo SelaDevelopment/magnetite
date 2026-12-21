@@ -76,6 +76,8 @@ pub struct TestLevel {
     pub stats: Vec<(i32, &'static str)>,
     /// Entities that are players.
     pub players: Vec<i32>,
+    /// Outline of every block. Empty for the one it collides with.
+    pub shape: Vec<[f64; 6]>,
 }
 
 impl TestLevel {
@@ -412,6 +414,13 @@ impl Level for TestLevel {
             .filter(|h| near.iter().any(|e| e.id == h.0))
             .cloned()
             .collect()
+    }
+
+    fn outline(&self, state: u32, _pos: Pos) -> Vec<[f64; 6]> {
+        match self.shape.is_empty() {
+            true => magnetite_data::blocks::collision_boxes(state).to_vec(),
+            false => self.shape.clone(),
+        }
     }
 
     fn entities_in_box(&self, min: [f64; 3], max: [f64; 3]) -> Vec<crate::level::EntityRef> {
