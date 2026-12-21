@@ -77,6 +77,7 @@ impl Scene {
     fn step(&mut self, by: f64) -> Vec<Vec<u8>> {
         let e = self.s.game.entities.get_mut(self.cow).unwrap();
         e.pos.x += by;
+        e.chunk.x = e.pos.x.floor() as i32 >> 4;
         e.needs_sync = true;
         let state = e.pub_state();
         self.s
@@ -157,6 +158,84 @@ fn missed_moves_come_back_as_one_whole_position() {
     assert_eq!(by.delta.dx, 1024);
     c.done();
     assert_eq!(moves(&c.step(0.0), cow), 0);
+}
+
+#[test]
+fn a_late_tick_sends_movement_less_often() {
+    let mut c = Scene::new();
+    let cow = c.cow;
+    c.s.game.mspt = 60.0;
+    while !c.s.game.tick.is_multiple_of(20) {
+        c.step(0.0);
+        c.done();
+    }
+    assert_eq!(c.s.game.stretch.every().near, 3);
+    let mut wholes = 0;
+    for _ in 0..9 {
+        let got = c.step(0.25);
+        c.done();
+        let whole = of::<EntityPositionSync>(&got, cow);
+        assert_eq!(whole.len(), moves(&got, cow));
+        for p in whole {
+            let at = EntityPositionSync::decode(&mut p.as_slice()).unwrap();
+            assert_eq!(at.x, c.s.game.entities.get_mut(cow).unwrap().pos.x);
+            wholes += 1;
+        }
+    }
+    assert_eq!(wholes, 3);
+}
+
+#[test]
+fn far_movement_comes_later_and_at_once_when_the_player_comes_near() {
+    let mut c = Scene::new();
+    let cow = c.cow;
+    // Three chunks away.
+    c.step(48.0);
+    c.done();
+    let tracked = |c: &Scene| c.s.game.views.values().all(|v| v.tracks(cow));
+    for _ in 0..200 {
+        c.s.ingest();
+        c.step(0.0);
+        c.done();
+        if tracked(&c) {
+            break;
+        }
+    }
+    assert!(tracked(&c));
+    c.s.game.mspt = 60.0;
+    while !c.s.game.tick.is_multiple_of(20) {
+        c.step(0.0);
+        c.done();
+    }
+    assert_eq!(c.s.game.stretch.every().far, 6);
+    let mut turns = 0;
+    for _ in 0..12 {
+        turns += moves(&c.step(0.05), cow);
+        c.done();
+    }
+    assert_eq!(turns, 2);
+    // The cow stops right after a turn of the far chunks and one more step.
+    while moves(&c.step(0.05), cow) == 0 {
+        c.done();
+    }
+    c.done();
+    assert_eq!(moves(&c.step(0.05), cow), 0);
+    c.done();
+    let at = c.s.game.entities.get_mut(cow).unwrap().pos.x;
+    let player = *c.s.game.views.keys().next().unwrap();
+    let p = c.s.game.entities.get_mut(player).unwrap();
+    p.pos.x = at - 3.0;
+    p.chunk.x = p.pos.x.floor() as i32 >> 4;
+    let state = p.pub_state();
+    c.s.game.entities.published(player).unwrap().publish(&state);
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        got.extend(c.step(0.0));
+        c.done();
+    }
+    let whole = of::<EntityPositionSync>(&got, cow);
+    let last = EntityPositionSync::decode(&mut whole.last().unwrap().as_slice()).unwrap();
+    assert_eq!(last.x, at);
 }
 
 #[test]

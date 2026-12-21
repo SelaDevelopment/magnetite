@@ -1,4 +1,5 @@
 use crate::game::GameEntity;
+use crate::pace::Every;
 use crate::sight::{Lens, Rules};
 use crate::tick_detail::{Clock, Part};
 use magnetite_data::entities::EntityTypeInfo;
@@ -599,6 +600,8 @@ struct Group {
     // Smallest scaled type range of the entities that are not players.
     min_range: i32,
     players: bool,
+    // Nothing but movement happened here this tick.
+    quiet: bool,
     // The box the entity positions span.
     span: [f64; 4],
 }
@@ -721,6 +724,7 @@ impl Candidates {
             now.insert(s.id, c);
             let cand = out.list[at as usize];
             let range = if cand.range < 0 { i32::MAX } else { cand.range };
+            let quiet = !cand.entered && cand.updates.is_some_and(|u| u.count == 0);
             // The list is sorted by chunk.
             out.chunks
                 .entry(c)
@@ -728,6 +732,7 @@ impl Candidates {
                     g.range.end = at + 1;
                     g.min_range = g.min_range.min(range);
                     g.players |= cand.range < 0;
+                    g.quiet &= quiet;
                     g.span = [
                         g.span[0].min(cand.x),
                         g.span[1].max(cand.x),
@@ -739,6 +744,7 @@ impl Candidates {
                     range: at..at + 1,
                     min_range: range,
                     players: cand.range < 0,
+                    quiet,
                     span: [cand.x, cand.x, cand.z, cand.z],
                 });
         }
@@ -750,6 +756,8 @@ impl Candidates {
 /// Per player network view with loaded chunks.
 pub(crate) struct Frame<'a> {
     pub tick: u64,
+    /// Ticks between two movement updates of players whose packets plugins read.
+    pub every: Every,
     pub chunks: &'a ChunkMap,
     pub entities: &'a Store<GameEntity>,
     pub snapshot: &'a [Snapshot],
@@ -794,15 +802,19 @@ struct Track<'a> {
     cands: &'a Candidates,
     range_percent: i32,
     lens: Option<Lens<'a>>,
-    pace: Pace,
+    near: Pace,
+    far: Pace,
 }
+
+// Chunks around a player that get movement more often on a late tick.
+const NEAR: i32 = 2;
 
 // What a client gets of the movement of this tick.
 #[derive(Clone, Copy, PartialEq)]
 enum Pace {
     // Every packet.
     Each,
-    // Nothing because packet plugins still hold older packets.
+    // Nothing because packet plugins still hold older packets or slow the tick down.
     Skip,
     // The whole position of everything that moved since this tick.
     Since(u64),
@@ -875,8 +887,12 @@ pub(crate) struct View {
     newborn: Vec<i32>,
     keepalive_sent: Instant,
     keepalive_pending: Option<(i64, Instant)>,
-    /// The first tick whose movement the client missed.
+    /// The first tick whose movement in the chunks around the client missed.
     pub missed: Option<u64>,
+    // The same for the other chunks.
+    missed_far: Option<u64>,
+    /// Packet plugins were behind at the last update.
+    pub waits: bool,
 }
 
 // Movement waits while packet plugins hold packets this long.
@@ -946,6 +962,8 @@ impl View {
             keepalive_sent: Instant::now(),
             keepalive_pending: None,
             missed: None,
+            missed_far: None,
+            waits: false,
         }
     }
 
@@ -1101,14 +1119,15 @@ impl View {
         // Everything this update sends goes out as one batch.
         let mut out = Burst::new();
         self.fit_distance(&mut out);
-        let pace = self.pace(f.tick);
         let center = ChunkPos::new(me.chunk_x, me.chunk_z);
-        self.stream_chunks(center, f.chunks, f.requests, pace, &mut out);
+        let [near, far] = self.pace(f.tick, f.every, center);
+        self.stream_chunks(center, f.chunks, f.requests, &mut out);
         c.lap(Part::Stream);
-        self.deliver(&me, f.outbox, f.index, lens, pace, &mut out);
+        self.deliver(&me, f.outbox, f.index, lens, &mut out);
         c.lap(Part::Deliver);
         let track = Track {
-            pace,
+            near,
+            far,
             tick: f.tick,
             snapshot: f.snapshot,
             cands: f.cands,
@@ -1133,13 +1152,31 @@ impl View {
         self.is_hooked() && self.link.behind() >= MOST_BEHIND
     }
 
-    // Leaves movement out while packet plugins are behind.
-    fn pace(&mut self, tick: u64) -> Pace {
-        if self.is_behind() {
-            self.missed.get_or_insert(tick);
-            return Pace::Skip;
+    // Leaves movement out while packet plugins are behind or slow the tick down.
+    fn pace(&mut self, tick: u64, every: Every, center: ChunkPos) -> [Pace; 2] {
+        self.waits = self.is_behind();
+        let (waits, hooked) = (self.waits, self.is_hooked());
+        let now = tick.wrapping_add(self.id as u64);
+        let turn = |every: u64| !waits && (!hooked || now.is_multiple_of(every));
+        // Far chunks may have come near.
+        if self.center != Some(center) {
+            self.missed = self.missed_far.or(self.missed);
         }
-        self.missed.take().map_or(Pace::Each, Pace::Since)
+        // Entities that came near must not get steps from a place the client does not know.
+        if self.missed_far.is_some() {
+            self.missed.get_or_insert(tick);
+        }
+        let pace = |missed: &mut Option<u64>, every: u64| {
+            if turn(every) {
+                return missed.take().map_or(Pace::Each, Pace::Since);
+            }
+            missed.get_or_insert(tick);
+            Pace::Skip
+        };
+        [
+            pace(&mut self.missed, every.near),
+            pace(&mut self.missed_far, every.far),
+        ]
     }
 
     /// Sends a chunk again on the next update.
@@ -1155,7 +1192,6 @@ impl View {
         center: ChunkPos,
         chunks: &ChunkMap,
         requests: &Mutex<HashSet<ChunkPos>>,
-        pace: Pace,
         out: &mut Burst,
     ) {
         let vd = self.view_distance;
@@ -1176,8 +1212,8 @@ impl View {
             }
             self.complete = false;
         }
-        // New chunks wait together with movement.
-        if self.complete || pace == Pace::Skip {
+        // New chunks wait for packet plugins as well.
+        if self.complete || self.waits {
             return;
         }
         let most = if self.link.pipe_id() == 0 {
@@ -1242,7 +1278,6 @@ impl View {
         outbox: &[Outgoing],
         index: &OutIndex,
         lens: Option<Lens<'_>>,
-        pace: Pace,
         out: &mut Burst,
     ) {
         // Sounds of a hidden player stay away as well.
@@ -1259,7 +1294,7 @@ impl View {
                 Outgoing::Tracking(id, bytes) if self.tracked.contains_key(id) => {
                     out.push_shared(bytes)
                 }
-                Outgoing::Sound(..) | Outgoing::SoundExcept(..) if pace == Pace::Skip => {}
+                Outgoing::Sound(..) | Outgoing::SoundExcept(..) if self.waits => {}
                 Outgoing::Sound(at, bytes) if hears(at.distance_sqr(pos), bytes) => {
                     out.push_shared(bytes)
                 }
@@ -1333,7 +1368,8 @@ impl View {
             cands,
             range_percent,
             lens,
-            pace,
+            near,
+            far,
         } = *t;
         let hidden = |id: i32| id == self.id || lens.is_some_and(|l| l.hides(id));
         if self.kept_dim != self.dim {
@@ -1386,6 +1422,18 @@ impl View {
             let kept = covered
                 && self.refused.is_empty()
                 && self.kept.get(&chunk).is_some_and(|&at| at + 1 == tick);
+            let pace = if chunk.distance(center) <= NEAR {
+                near
+            } else {
+                far
+            };
+            // Nothing goes out for a quiet chunk without movement.
+            if kept && g.quiet && pace == Pace::Skip && lens.is_none() && chunk != center {
+                confirmed += list.len();
+                whole.push(g.range.clone());
+                self.kept.insert(chunk, tick);
+                continue;
+            }
             // An entity here waits for the answer of plugins.
             let mut waiting = false;
             for c in list {

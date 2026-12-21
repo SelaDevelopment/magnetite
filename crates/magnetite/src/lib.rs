@@ -101,6 +101,7 @@ mod native_plugins;
 mod native_world;
 mod nautilus;
 mod orbs;
+mod pace;
 mod packets;
 mod paper_info;
 mod patrols;

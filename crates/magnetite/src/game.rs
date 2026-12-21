@@ -227,6 +227,8 @@ pub(crate) struct Game {
     pub(crate) view_grid: parking_lot::Mutex<Option<crate::area::ViewGrid>>,
     // Movement that waited for packet plugins.
     held_moves: crate::view::Held,
+    // How often movement goes out while packet plugins slow the tick down.
+    pub(crate) stretch: crate::pace::Stretch,
     pub(crate) tab_removes: Vec<(i32, uuid::Uuid)>,
     /// Block changes of plugins that still need light and packets.
     pub(crate) gathered: crate::settle::Gathered,
@@ -476,6 +478,7 @@ impl Game {
             tab_adds: Vec::new(),
             view_grid: parking_lot::Mutex::new(None),
             held_moves: Default::default(),
+            stretch: Default::default(),
             tab_removes: Vec::new(),
             gathered: Default::default(),
             tab: Default::default(),
@@ -2462,7 +2465,12 @@ impl Game {
     fn count_held(&mut self) {
         let hooked = || self.views.values().filter(|v| v.is_hooked());
         let all = hooked().count() as u64;
-        let held = hooked().filter(|v| v.missed.is_some()).count() as u64;
+        let held = hooked().filter(|v| v.waits).count() as u64;
+        if self.stretch.look(self.tick, self.mspt, all > 0) {
+            tracing::info!(
+                "The tick is late with plugins reading the packets of {all} players. They get movement less often until it catches up"
+            );
+        }
         if let Some(share) = self.held_moves.count(self.tick, all, held) {
             tracing::warn!(
                 "Plugins that read packets are too slow for {all} players. Movement waited for {share}% of the last minute"
@@ -2505,6 +2513,7 @@ impl Game {
             let index = crate::view::OutIndex::new(&outbox);
             let frame = Frame {
                 tick: self.tick,
+                every: self.stretch.every(),
                 chunks: &self.chunks,
                 entities: &self.entities,
                 snapshot: &snapshot,
