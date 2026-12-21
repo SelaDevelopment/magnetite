@@ -61,6 +61,7 @@ import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Minecart;
@@ -679,22 +680,22 @@ final class EntityApi {
                 return origin(MobState.text(id(), "origin"));
             }
             case "getRemovalReason" -> {
-                if (self(proxy).isValid()) {
+                if (!owner.gone()) {
                     return null;
                 }
                 HostCall.Result left = EntityHost.ask(EntityHost.query(id(), EntityHost.Q_DEPARTURE));
                 if (!left.ok()) {
-                    return self(proxy).isDead() ? RemovalReason.KILLED : RemovalReason.DISCARDED;
+                    return RemovalReason.DISCARDED;
                 }
                 return RemovalReason.values()[left.reader().i32()];
             }
             case "getRemoveEventCause" -> {
-                if (self(proxy).isValid()) {
+                if (!owner.gone()) {
                     return null;
                 }
                 HostCall.Result left = EntityHost.ask(EntityHost.query(id(), EntityHost.Q_DEPARTURE));
                 if (!left.ok()) {
-                    return self(proxy).isDead() ? EntityRemoveEvent.Cause.DEATH : EntityRemoveEvent.Cause.PLUGIN;
+                    return EntityRemoveEvent.Cause.PLUGIN;
                 }
                 Wire.Reader in = left.reader();
                 in.i32();
@@ -733,10 +734,10 @@ final class EntityApi {
                 return out;
             }
             case "isInWorld" -> {
-                return id() >= 0 && self(proxy).isValid();
+                return owner.inWorld() && !Unspawned.waits(self(proxy));
             }
             case "isTicking" -> {
-                return id() >= 0 && self(proxy).isValid() && ticking();
+                return id() >= 0 && ticking();
             }
             case "teleportAsync" -> {
                 Location to = (Location) arg;
@@ -1008,7 +1009,10 @@ final class EntityApi {
                 return null;
             }
             case "kill" -> {
-                self.damage(Float.MAX_VALUE, (DamageSource) arg);
+                if (arg == null) {
+                    throw new IllegalArgumentException("damageSource cannot be null");
+                }
+                EntityState.kill(id(), (DamageSource) arg);
                 return null;
             }
             case "setMaxHealth" -> {
@@ -1204,8 +1208,14 @@ final class EntityApi {
             }
             case "attack" -> {
                 Entity target = (Entity) arg;
+                if (target == null) {
+                    throw new IllegalArgumentException("target == null");
+                }
                 if (target.getEntityId() == id()) {
                     throw new IllegalArgumentException("Cannot attack self");
+                }
+                if (!(self instanceof HumanEntity) && self.getAttribute(Attribute.ATTACK_DAMAGE) == null) {
+                    throw new IllegalArgumentException("Can't find attribute minecraft:attack_damage");
                 }
                 act(PlayerHost.ACT_ATTACK, target.getEntityId());
                 return null;

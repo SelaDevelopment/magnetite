@@ -19,6 +19,8 @@ pub(crate) mod act {
     pub const FORGET: i32 = 1;
     /// Asks if it still waits.
     pub const WAITS: i32 = 2;
+    /// Tells of entities no plugin has any more.
+    pub const RELEASE: i32 = 3;
 }
 
 // Rider and vehicle of a queued riding change.
@@ -185,7 +187,7 @@ impl GameHost {
         self.ops.lock().held()
     }
 
-    /// Changes an entity that waits to join. The change may ask plugins.
+    /// Changes an entity that waits to join or one that left. The change may ask plugins.
     pub(crate) fn change_queued<R>(
         &self,
         id: i32,
@@ -197,7 +199,7 @@ impl GameHost {
             std::mem::replace(p, Pending::Away(id))
         });
         let Some(Pending::Spawn(dim, mut e)) = taken else {
-            return None;
+            return self.change_left(id, |e| change(e.dim, e));
         };
         let out = magnetite_entity::apart(id, || change(dim, &mut e));
         let mut ops = self.ops.lock();
@@ -230,6 +232,13 @@ impl GameHost {
     /// Adds an entity a plugin made to a world or throws it away.
     pub(crate) fn kept_op(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         let (what, id) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
+        if what == act::RELEASE {
+            // The first number tells how many ids follow.
+            let ids: Vec<i32> = (0..id).map_while(|_| r.int()).collect();
+            self.left.lock().release(&ids);
+            w.int(1);
+            return Ok(());
+        }
         let waits = self.ops.lock().kept.contains(&id);
         match what {
             act::FORGET if waits => self.drop_spawn(id),

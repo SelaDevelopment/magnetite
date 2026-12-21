@@ -207,7 +207,7 @@ impl GameHost {
         }
         let id = magnetite_entity::take_id(&self.entity_ids, &kind);
         let mut e = magnetite_entity::nbt::entity_from_nbt(&kind, at, &tag, id).ok_or(-1)?;
-        crate::storage::resolve_cloud_potion(&mut e, &tag);
+        crate::storage::resolve_cloud(&mut e, &tag);
         if let Some(o) = e.orb_mut().filter(|o| o.origin == OrbOrigin::default()) {
             o.origin.reason = OrbReason::Custom;
         }
@@ -237,7 +237,7 @@ impl GameHost {
             joining: kept,
             ..MobRec::of(&e)
         };
-        rec.write(w);
+        self.show_record(&rec, w);
         // Passengers load after their vehicle and ride it at once.
         let tags: Vec<Compound> = match tag.get("Passengers") {
             Some(Tag::List(l)) => l.iter().filter_map(|t| t.as_compound().cloned()).collect(),
@@ -246,6 +246,10 @@ impl GameHost {
         let names = crate::storage::read_tags(&tag);
         if !names.is_empty() {
             self.entity_ops.lock().add_tags(id, names);
+        }
+        if tag.contains_key("locator_bar_icon") {
+            let icon = crate::storage::read_icon(&tag);
+            crate::world_access::game_mut(|g| g.world.cmd.set_icon(e.uuid, icon));
         }
         let mut ops = self.ops.lock();
         ops.mobs.insert(id, rec);

@@ -127,7 +127,8 @@ impl MobRec {
             | i32::from(self.baby) << 3
             | i32::from(self.on_ground) << 4
             | i32::from(self.living) << 5
-            | i32::from(self.joining) << 6;
+            | i32::from(self.joining) << 6
+            | i32::from(self.gone) << 7;
         w.int(flags).int(self.target).int(self.age).int(self.fire);
         w.str(&self.name);
         w.int(self.equip.len() as i32);
@@ -176,7 +177,8 @@ impl Mirror {
         let ids = self
             .ids
             .get_or_insert_with(|| recs.iter().map(|(&id, r)| (r.uuid, id)).collect());
-        self.recs.get(ids.get(&uuid)?).filter(|r| r.uuid == uuid)
+        let rec = self.recs.get(ids.get(&uuid)?);
+        rec.filter(|r| r.uuid == uuid && !r.gone)
     }
 }
 
@@ -281,6 +283,9 @@ impl crate::host::GameHost {
             rec.joining = self.ops.lock().asking.contains(&id);
             return Some(Some(self.with_writes(rec)));
         }
+        if let Some(rec) = self.with_left(id, MobRec::of) {
+            return Some(Some(rec));
+        }
         if !world_access::in_main_window() {
             return None;
         }
@@ -354,7 +359,7 @@ impl crate::host::GameHost {
             recs.sort_by_key(|m| m.id);
             w.int(recs.len() as i32);
             for m in recs {
-                m.write(w);
+                self.show_record(&m, w);
             }
             return;
         }
@@ -364,8 +369,14 @@ impl crate::host::GameHost {
         recs.sort_by_key(|m| m.id);
         w.int(recs.len() as i32);
         for m in recs {
-            m.write(w);
+            self.show_record(m, w);
         }
+    }
+
+    /// Writes the record of an entity a plugin gets to hold.
+    pub(crate) fn show_record(&self, rec: &MobRec, w: &mut WireWriter) {
+        self.left.lock().hold(rec.id);
+        rec.write(w);
     }
 
     /// One entity by id.
@@ -400,7 +411,8 @@ impl crate::host::GameHost {
             rec.write(w);
             return Ok(());
         }
-        self.mob_record(id).ok_or(-1)?.write(w);
+        let rec = self.mob_record(id).ok_or(-1)?;
+        self.show_record(&rec, w);
         Ok(())
     }
 
@@ -453,6 +465,13 @@ impl crate::host::GameHost {
             write::AGE => MobWrite::Age(r.int().ok_or(-1)?),
             _ => return Err(-1),
         };
+        if self.left.lock().has(id) {
+            // What left the world does not move any more.
+            if !matches!(w, MobWrite::Teleport(..)) {
+                self.change_left(id, |e| write_queued(e, e.dim, w));
+            }
+            return Ok(());
+        }
         self.relearn(id);
         let kept = {
             let mut ops = self.ops.lock();

@@ -20,8 +20,10 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -60,6 +62,7 @@ public final class MagnetiteMob implements InvocationHandler {
     private static final int FLAG_GROUND = 16;
     private static final int FLAG_LIVING = 32;
     private static final int FLAG_JOINING = 64;
+    private static final int FLAG_GONE = 128;
     private static final int RANDOM = 1;
     private static final int KEPT = 2;
     private static final int SAVED = 4;
@@ -135,6 +138,8 @@ public final class MagnetiteMob implements InvocationHandler {
     // The object of each live entity.
     private static final Map<Integer, Known> LIVE = new ConcurrentHashMap<>();
     private static final ReferenceQueue<Entity> DROPPED = new ReferenceQueue<>();
+    // Entities no plugin has any more that Rust does not know of yet.
+    private static final Queue<Integer> RELEASED = new ConcurrentLinkedQueue<>();
 
     private static final class Known extends WeakReference<Entity> {
 
@@ -182,14 +187,35 @@ public final class MagnetiteMob implements InvocationHandler {
         MagnetiteMob handler = new MagnetiteMob(rec.id(), type, rec, snapshot);
         Entity made = (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
         if (!snapshot) {
-            while (DROPPED.poll() instanceof Known old) {
-                if (LIVE.remove(old.id, old)) {
-                    Unspawned.dropped(old.id);
-                }
-            }
+            // The new object goes first so that a dropped one of the same entity frees nothing.
             LIVE.put(rec.id(), new Known(made, handler));
+            collect();
         }
         return made;
+    }
+
+    // Forgets the objects nobody has any more.
+    private static void collect() {
+        while (DROPPED.poll() instanceof Known old) {
+            if (LIVE.remove(old.id, old)) {
+                Unspawned.dropped(old.id);
+                RELEASED.add(old.id);
+            }
+        }
+    }
+
+    /** Tells Rust which entities no plugin has any more. */
+    public static void release() {
+        collect();
+        List<Integer> ids = new ArrayList<>();
+        for (Integer id = RELEASED.poll(); id != null; id = RELEASED.poll()) {
+            if (!LIVE.containsKey(id)) {
+                ids.add(id);
+            }
+        }
+        if (!ids.isEmpty()) {
+            Unspawned.released(ids);
+        }
     }
 
     private void learn(Rec fresh) {
@@ -244,21 +270,27 @@ public final class MagnetiteMob implements InvocationHandler {
 
     /** Wraps an entity by id. */
     public static @Nullable Entity byId(int id) {
-        HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
-        return r.ok() ? make(Rec.read(r.reader()), false) : null;
+        return there(HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes()));
+    }
+
+    // Nobody finds an entity that left its world.
+    private static @Nullable Entity there(HostCall.Result r) {
+        Rec rec = r.ok() ? Rec.read(r.reader()) : null;
+        return rec == null || rec.has(FLAG_GONE) ? null : make(rec, false);
     }
 
     /** Wraps the entity with a unique id. */
     public static @Nullable Entity byUuid(UUID uuid) {
         HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(-1)
                 .i64(uuid.getMostSignificantBits()).i64(uuid.getLeastSignificantBits()).toBytes());
-        return r.ok() ? make(Rec.read(r.reader()), false) : null;
+        return there(r);
     }
 
     /** Wraps an entity an event names. */
     public static @Nullable Entity ref(int id, String typeKey, World world, double[] at) {
         if (id >= 0) {
-            Entity live = byId(id);
+            HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
+            Entity live = r.ok() ? make(Rec.read(r.reader()), false) : null;
             if (live != null) {
                 placed(id, live, at);
                 return live;
@@ -418,6 +450,16 @@ public final class MagnetiteMob implements InvocationHandler {
             readAt = now;
         }
         return rec;
+    }
+
+    /** Tells whether the entity left its world. */
+    boolean gone() {
+        return rec().has(FLAG_GONE) || gone;
+    }
+
+    /** Tells whether a world has the entity. */
+    boolean inWorld() {
+        return id >= 0 && !gone() && !rec().has(FLAG_JOINING);
     }
 
     private void write(int kind, int world, Wire.Writer body) {

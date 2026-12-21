@@ -943,7 +943,7 @@ impl GameHost {
                 };
                 let rec = crate::host_mobs::MobRec::of(&e);
                 w.str(&kind);
-                rec.write(w);
+                self.show_record(&rec, w);
                 {
                     let mut ops = self.ops.lock();
                     ops.mobs.insert(rider, rec);
@@ -1056,7 +1056,7 @@ impl GameHost {
                 ));
                 e.dim = dim;
                 let rec = crate::host_mobs::MobRec::of(&e);
-                rec.write(w);
+                self.show_record(&rec, w);
                 let mut ops = self.ops.lock();
                 ops.mobs.insert(rocket, rec);
                 ops.pending
@@ -1153,12 +1153,7 @@ impl Game {
                 let Some(uuid) = self.entities.get(id).map(|e| e.uuid) else {
                     return;
                 };
-                let icons = &mut self.world.cmd.waypoint_icons;
-                let icon = icons.entry(uuid).or_insert((None, None));
-                *icon = (color, style);
-                if *icon == (None, None) {
-                    icons.remove(&uuid);
-                }
+                self.world.cmd.set_icon(uuid, (color, style));
             }
             Write::Profile => self.refresh_profile(id),
         }

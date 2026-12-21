@@ -86,6 +86,7 @@ fn show_on(
     for mut e in gone {
         host.departures.lock().note(&e, Gone::Plugin);
         entity_hooks::gone(&mut e, Gone::Plugin);
+        host.left.lock().keep(*e);
     }
     left
 }

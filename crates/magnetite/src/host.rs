@@ -402,6 +402,8 @@ pub(crate) struct GameHost {
     pub sight: crate::sight::Sight,
     /// Entities that left the world a short time ago.
     pub departures: Mutex<crate::departures::Departures>,
+    /// Entities plugins hold and those of them that left the world.
+    pub left: Mutex<crate::left::Left>,
     /// Top level vanilla commands with how each is allowed.
     pub command_roots: OnceLock<Vec<magnetite_command::RootCommand>>,
     /// What the Java side last said it holds.
@@ -471,6 +473,7 @@ impl GameHost {
             tab_dirty: Mutex::default(),
             sight: Default::default(),
             departures: Default::default(),
+            left: Default::default(),
             command_roots: OnceLock::new(),
             java_memory: Mutex::default(),
             kept_frames: Mutex::default(),

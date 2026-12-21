@@ -498,7 +498,7 @@ impl GameHost {
         let mut e: crate::game::GameEntity = magnetite_entity::spawned(bolt);
         e.dim = dim;
         let rec = crate::host_mobs::MobRec::of(&e);
-        rec.write(w);
+        self.show_record(&rec, w);
         let mut ops = self.ops.lock();
         ops.mobs.insert(id, rec);
         ops.pending.push(Pending::Spawn(dim, Box::new(e)));

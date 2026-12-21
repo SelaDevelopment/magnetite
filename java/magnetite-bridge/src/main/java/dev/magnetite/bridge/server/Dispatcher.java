@@ -28,6 +28,7 @@ import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
 import dev.magnetite.bridge.command.VanillaRights;
 import dev.magnetite.bridge.entity.EntityApis;
+import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.NameCache;
 import dev.magnetite.bridge.entity.PluginMerchant;
@@ -126,6 +127,7 @@ public final class Dispatcher implements UpcallHandler {
         }
         PluginMenu.tick();
         EntityApis.tickSchedulers(tick);
+        MagnetiteMob.release();
         // Maps with plugin renderers draw for the players holding them.
         MapPusher.tick(tick, server.players().online());
         if (VanillaMode.ready()) {

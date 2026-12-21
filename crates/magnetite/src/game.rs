@@ -1446,6 +1446,7 @@ impl Game {
             if let Some(c) = self.chunks.get_mut(&e.chunk) {
                 c.inner_mut().entities.retain(|&x| x != id);
             }
+            self.host.left.lock().keep(e);
         }
         self.pairing.remove(&id);
         self.trackers.remove(&id);
@@ -1696,9 +1697,9 @@ impl Game {
             .init(living_entity::DATA_HEALTH_ID.index, MetaValue::Float(20.0));
         if let Some(t) = &saved {
             crate::storage::apply_player(&mut e, t);
-            self.world
-                .cmd
-                .set_tags(e.uuid, crate::storage::read_tags(t));
+            let cmd = &mut self.world.cmd;
+            cmd.set_tags(e.uuid, crate::storage::read_tags(t));
+            cmd.set_icon(e.uuid, crate::storage::read_icon(t));
         }
         if moved {
             crate::storage::put_player(&mut e, place);
@@ -2237,15 +2238,30 @@ impl Game {
 
     /// Ends the life of a mob whose health a plugin took away.
     pub(crate) fn die(&mut self, id: i32) {
-        let Some(e) = self.entities.get_mut(id).filter(|e| e.mob().is_some()) else {
-            self.kill(id);
+        self.die_by(
+            id,
+            &magnetite_entity::DamageSource::plain("minecraft:generic"),
+        );
+    }
+
+    /// Ends the life of a player or mob with the source a plugin names.
+    pub(crate) fn die_by(&mut self, id: i32, src: &magnetite_entity::DamageSource) {
+        let Some(e) = self.entities.get_mut(id) else {
             return;
         };
+        if e.is_player() {
+            crate::survival::command::end_life(self, id, src);
+            return;
+        }
+        if e.mob().is_none() && e.stand_health().is_none() {
+            self.kill(id);
+            return;
+        }
         if !e.is_alive() {
             return;
         }
         let mut fx = Vec::new();
-        e.die_at_once(&mut fx);
+        e.die_at_once(src, &mut fx);
         let state = e.pub_state();
         if let Some(p) = self.entities.published(id) {
             p.publish(&state);

@@ -5,6 +5,8 @@ use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use crate::host_ops::Pending;
 use crate::plugin_player::{act, bit, rec};
+use crate::view::View;
+use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{entity, living_entity, mob};
 use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::mob::PluginPath;
@@ -685,12 +687,7 @@ impl Game {
                     (color >= 0).then_some(color as i32 & 0xff_ffff),
                     (!style.is_empty()).then(|| style.to_owned()),
                 );
-                let icons = &mut self.world.cmd.waypoint_icons;
-                if icon == (None, None) {
-                    icons.remove(&uuid);
-                } else {
-                    icons.insert(uuid, icon);
-                }
+                self.world.cmd.set_icon(uuid, icon);
             }
             action::LEASH => {
                 // The lead is not dropped.
@@ -956,29 +953,15 @@ impl GameHost {
     fn entity_query(&self, id: i32, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         match r.int().ok_or(-1)? {
             query::TRACKERS => {
-                // An entity spawned this tick is seen by everybody in its range.
-                let queued = self.edit_queued(id, |dim, e| (dim, e.pos, e.kind));
-                let ids: Vec<i32> = crate::world_access::game(|g| {
-                    g.views
-                        .iter()
-                        .filter(|(v, view)| match queued {
-                            Some((dim, at, kind)) => {
-                                g.dim_of(**v) == dim
-                                    && g.ent(**v).is_some_and(|p| {
-                                        view.reaches(
-                                            p.pos,
-                                            at,
-                                            kind,
-                                            g.config.entity_broadcast_range_percentage,
-                                        )
-                                    })
-                            }
-                            None => **v != id && view.tracks(id),
-                        })
-                        .map(|(v, _)| *v)
-                        .collect()
-                })
-                .ok_or(-2)?;
+                // Nobody sees an entity that is in no world.
+                let left = self.left.lock().has(id);
+                let kept = self.ops.lock().kept.contains(&id);
+                let ids = if left || kept {
+                    Vec::new()
+                } else {
+                    let queued = self.edit_queued(id, |dim, e| (dim, e.pos, e.kind));
+                    crate::world_access::game(|g| g.seen_by(id, queued)).ok_or(-2)?
+                };
                 w.int(ids.len() as i32);
                 for v in ids {
                     w.int(v);
@@ -1093,6 +1076,30 @@ impl GameHost {
             _ => return Err(-1),
         }
         Ok(())
+    }
+}
+
+impl Game {
+    // The players that see an entity. A new one is seen by everybody in its range.
+    fn seen_by(&self, id: i32, queued: Option<(u8, Vec3, &'static EntityTypeInfo)>) -> Vec<i32> {
+        let new = queued.or_else(|| {
+            let e = self.ent(id).filter(|_| !self.trackers.contains_key(&id))?;
+            Some((e.dim, e.pos, e.kind))
+        });
+        let sees = |v: i32, view: &View| match new {
+            Some((dim, at, kind)) => {
+                let percent = self.config.entity_broadcast_range_percentage;
+                v != id
+                    && kind.client_tracking_range > 0
+                    && self.dim_of(v) == dim
+                    && self
+                        .ent(v)
+                        .is_some_and(|p| view.reaches(p.pos, at, kind, percent))
+            }
+            None => v != id && view.tracks(id),
+        };
+        let views = self.views.iter().filter(|(v, view)| sees(**v, view));
+        views.map(|(v, _)| *v).collect()
     }
 }
 

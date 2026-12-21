@@ -204,8 +204,13 @@ pub(crate) fn entity<R>(id: i32, f: impl FnOnce(&Game, &GameEntity) -> R) -> Opt
             return Some(Some(f(g, e)));
         }
     }
-    // Safe because no tile moves while the game is readable.
-    game(|g| unsafe { g.entities.get_shared(id) }.map(|e| f(g, e)))
+    game(|g| {
+        // Safe because no tile moves while the game is readable.
+        match unsafe { g.entities.get_shared(id) } {
+            Some(e) => Some(f(g, e)),
+            None => g.host.with_left(id, |e| f(g, e)),
+        }
+    })
 }
 
 /// Changes the game from plugin code.

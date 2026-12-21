@@ -26,6 +26,7 @@ public final class Unspawned {
     private static final int JOIN = 0;
     private static final int FORGET = 1;
     private static final int WAITS = 2;
+    private static final int RELEASE = 3;
 
     // Whether the entity came from saved data.
     private static final Map<Integer, Boolean> IDS = new ConcurrentHashMap<>();
@@ -148,6 +149,13 @@ public final class Unspawned {
         if (forgotten(id)) {
             call(FORGET, id, new Wire.Writer());
         }
+    }
+
+    /** Tells Rust of entities no plugin has any more. */
+    static void released(List<Integer> ids) {
+        Wire.Writer rest = new Wire.Writer();
+        ids.forEach(rest::i32);
+        call(RELEASE, ids.size(), rest);
     }
 
     private static boolean forgotten(int id) {
