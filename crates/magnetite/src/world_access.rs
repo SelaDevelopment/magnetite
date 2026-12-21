@@ -315,6 +315,7 @@ fn bare_info(dim: u8) -> crate::blocks::WorldInfo {
     crate::blocks::WorldInfo {
         rules: None,
         game_time: 0,
+        frozen: false,
         raining: false,
         thundering: false,
         storm: [0.0; 2],

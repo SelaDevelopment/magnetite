@@ -45,6 +45,11 @@ impl<'a> World<'a> {
     }
 }
 
+/// True for an entity that did not tick and so feels nothing.
+pub(crate) fn rests(e: &GameEntity, now: u64) -> bool {
+    !e.is_player() && e.last_tick != now
+}
+
 /// Runs f for every id on the workers and keeps what it found in id order.
 pub(crate) fn each<T: Send>(
     pool: &rayon::ThreadPool,

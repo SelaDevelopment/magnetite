@@ -25,11 +25,13 @@ fn fuse(e: &Entity<Infallible>) -> i32 {
 }
 
 fn blasts(fx: &[Effect]) -> Vec<&Explosion> {
-    let blast = |f| match f {
-        &Effect::Explode(ref b) => Some(b),
-        _ => None,
-    };
-    fx.iter().filter_map(blast).collect()
+    let mut all = Vec::new();
+    for f in fx {
+        if let Effect::Explode(blast) = f {
+            all.push(blast);
+        }
+    }
+    all
 }
 
 fn arrow(burning: bool, speed: f64) -> DamageSource {

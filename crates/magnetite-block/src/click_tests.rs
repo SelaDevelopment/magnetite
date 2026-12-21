@@ -374,7 +374,11 @@ fn pots_shake_for_what_goes_in_and_what_does_not() {
     let pot = crate::state::block_id(l.block(AT));
     let mut ctx = using(stack("minecraft:bone", 2), Clicker::default());
     assert_eq!(click(&mut l, &mut ctx), UseResult::Success);
-    assert_eq!((ctx.item.count, left(&l, AT, 1)), (1, 1));
+    let inside = |l: &TestLevel| {
+        let item = l.block_entity(AT)?.data.get("item")?;
+        Some(magnetite_entity::item_from_nbt(item.as_compound()?)?.count)
+    };
+    assert_eq!((ctx.item.count, inside(&l)), (1, Some(1)));
     assert_eq!(l.events.pop_back(), Some((AT, pot, 1, 0)));
     assert_eq!(
         l.sounds.pop().as_deref(),
@@ -389,7 +393,7 @@ fn pots_shake_for_what_goes_in_and_what_does_not() {
             sound.as_deref(),
             Some("minecraft:block.decorated_pot.insert_fail")
         );
-        assert_eq!(left(&l, AT, 1), 1);
+        assert_eq!(inside(&l), Some(1));
     }
     // Clients hear only about the two ways to shake.
     let state = l.block(AT);

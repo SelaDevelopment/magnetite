@@ -187,6 +187,7 @@ impl TestServer {
 
     /// Runs one whole game tick.
     pub fn tick(&mut self) {
+        self.game.world.cmd.tick.begin_tick();
         self.game.tick_once();
     }
 

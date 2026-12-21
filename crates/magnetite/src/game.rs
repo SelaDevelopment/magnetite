@@ -926,21 +926,16 @@ impl Game {
                 host: &self.host,
                 dragons: &self.dragons,
             };
-            if self.world.cmd.tick.runs {
-                let native = self.native.clone();
-                let stage = |lease: &mut TileLease<'_>| {
-                    let _n = native.stage_guard(
-                        lease.tile(),
-                        magnetite_api::tick::Phase::Entities,
-                        lease,
-                    );
-                    native.lease_tasks(crate::native_plugins::Stage::Entities, lease, &shared);
-                    let _e = crate::plugin_events::enter(&shared, lease);
-                    entities::entities_stage(lease, &shared)
-                };
-                let serve = self.bridge.is_some().then_some(&self.lending);
-                run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, stage);
-            }
+            let native = self.native.clone();
+            let stage = |lease: &mut TileLease<'_>| {
+                let _n =
+                    native.stage_guard(lease.tile(), magnetite_api::tick::Phase::Entities, lease);
+                native.lease_tasks(crate::native_plugins::Stage::Entities, lease, &shared);
+                let _e = crate::plugin_events::enter(&shared, lease);
+                entities::entities_stage(lease, &shared)
+            };
+            let serve = self.bridge.is_some().then_some(&self.lending);
+            run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, stage);
         }
         phase(4, s);
 

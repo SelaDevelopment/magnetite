@@ -99,6 +99,8 @@ pub(crate) struct WorldInfo {
     pub rules: Option<BlockRules>,
     /// Game time in ticks.
     pub game_time: i64,
+    /// Ticks are frozen.
+    pub frozen: bool,
     /// Rain falls.
     pub raining: bool,
     /// Thunder.
@@ -1444,6 +1446,7 @@ impl Game {
                 difficulty: self.world.difficulty as i32,
             }),
             game_time: self.world.game_time,
+            frozen: !self.world.cmd.tick.runs,
             raining,
             thundering,
             storm: [rain_level, thunder_level],
@@ -1802,7 +1805,7 @@ impl Game {
         // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
-            if e.dim != active {
+            if e.dim != active || crate::scan::rests(e, now) {
                 return None;
             }
             let s = world.entities().published(id)?.read();

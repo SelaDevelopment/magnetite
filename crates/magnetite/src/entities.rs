@@ -1188,7 +1188,8 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     // Players never move while this stage runs.
     let players = OnceCell::new();
     let mut c = Clock::start();
-    {
+    let frozen = shared.world.frozen;
+    if !frozen {
         let view = LeaseView::new(lease, shared).with_players(&players);
         crate::spawning::spawn_tile(&view, lease, shared.spawn, tick, &mut out.effects);
     }
@@ -1198,7 +1199,8 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             continue;
         }
         // A chunk near a player for spawning was inhabited one more tick.
-        if shared.spawn.chunk_active(cpos)
+        if !frozen
+            && shared.spawn.chunk_active(cpos)
             && let Ok(Some(c)) = lease.chunk_mut(cpos)
         {
             c.meta.inhabited_time += 1;
@@ -1208,6 +1210,9 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             _ => continue,
         };
         for id in ids {
+            if frozen && !carries_on(shared, id) {
+                continue;
+            }
             // Safe because the entity is listed in a chunk this lease owns.
             let Some(e) = (unsafe { shared.entities.get_unchecked(id) }) else {
                 continue;
@@ -1274,6 +1279,27 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     if !out.is_empty() {
         shared.out.lock().push(out);
     }
+}
+
+// True for a vehicle and its riders when a player is among them. A freeze spares those.
+fn carries_on(shared: &Shared<'_>, id: i32) -> bool {
+    // Safe because riders stay in the chunks around their vehicle and nothing changes them here.
+    let get = |id| unsafe { shared.entities.get_shared(id) };
+    let mut root = id;
+    while let Some(vehicle) = get(root).and_then(|e| e.vehicle) {
+        root = vehicle;
+    }
+    let mut open = vec![root];
+    while let Some(id) = open.pop() {
+        let Some(e) = get(id) else {
+            continue;
+        };
+        if e.is_player() {
+            return true;
+        }
+        open.extend(&e.passengers);
+    }
+    false
 }
 
 /// Moves an entity to the chunk list of its position.

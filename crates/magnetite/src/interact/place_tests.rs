@@ -276,7 +276,7 @@ fn nobody_unseen_keeps_a_block_from_its_place() {
     );
     for (stand, fits) in [("", false), ("{Marker:1b}", true)] {
         run(&mut s, &format!("setblock {x} {y} {z} air"));
-        run(&mut s, &format!("summon armor_stand {at} {stand}"));
+        run(&mut s, format!("summon armor_stand {at} {stand}").trim());
         click(&mut s, pid, [x, y - 1, z], 1);
         assert_eq!(s.game.bs([x, y, z]) != 0, fits, "{stand}");
         run(&mut s, "kill @e[type=armor_stand]");

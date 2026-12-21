@@ -46,6 +46,13 @@ pub enum VehicleOp {
         /// Cart that pushes it.
         other: i32,
     },
+    /// A saved lead ties an entity to its fence.
+    KnotTie {
+        /// Entity with a saved lead.
+        led: i32,
+        /// Block of the fence.
+        fence: [i32; 3],
+    },
     /// A knot that lost a mob checks whether it is still needed.
     KnotCheck {
         /// Knot id.

@@ -96,7 +96,10 @@ impl Game {
         // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
-            if e.dim != active || !e.feels_blocks() || crate::survival::is_spectator(e) {
+            if e.dim != active || crate::scan::rests(e, now) {
+                return None;
+            }
+            if !e.feels_blocks() || crate::survival::is_spectator(e) {
                 return None;
             }
             let s = world.entities().published(id)?.read();

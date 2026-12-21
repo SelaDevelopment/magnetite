@@ -38,8 +38,6 @@ pub(crate) struct PlayerStats {
     values: HashMap<(i32, i32), i32>,
     dirty: HashSet<(i32, i32)>,
     veh_last: Option<[f64; 2]>,
-    /// Animals this player fed recently.
-    pub fed: Vec<i32>,
     /// Entities this player killed.
     pub kills: Vec<(i32, magnetite_entity::Vec3)>,
     /// What scoreboard objectives still have to see.

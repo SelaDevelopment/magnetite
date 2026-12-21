@@ -1200,7 +1200,7 @@ impl Game {
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let touches = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
-            if e.dim != dim || e.removed {
+            if e.dim != dim || e.removed || crate::scan::rests(e, now) {
                 return None;
             }
             let feels = e.is_alive() && e.feels_blocks() && !crate::survival::is_spectator(e);
@@ -1895,13 +1895,13 @@ impl Game {
                         crate::world_tick::world_stage(lease, &shared)
                     });
                     self.begin_spawning();
-                    run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
-                        let _n = native.stage_guard(lease.tile(), Phase::Entities, lease);
-                        native.lease_tasks(Stage::Entities, lease, &shared);
-                        let _e = crate::plugin_events::enter(&shared, lease);
-                        crate::entities::entities_stage(lease, &shared)
-                    });
                 }
+                run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
+                    let _n = native.stage_guard(lease.tile(), Phase::Entities, lease);
+                    native.lease_tasks(Stage::Entities, lease, &shared);
+                    let _e = crate::plugin_events::enter(&shared, lease);
+                    crate::entities::entities_stage(lease, &shared)
+                });
             }
             self.lattice.commit(&mut self.chunks);
             self.apply_tile_work();
