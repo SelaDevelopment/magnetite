@@ -38,14 +38,23 @@ pub fn sounds(s: u32) -> (&'static str, &'static str) {
     }
 }
 
-/// Brushes a block once.
+/// What a stroke of the brush did.
+#[derive(Debug, Default)]
+pub struct Stroke {
+    /// The block is clean now.
+    pub done: bool,
+    /// The item that came out and its place.
+    pub found: Option<([f64; 3], ItemStack)>,
+}
+
+/// Brushes a block once. None when there is nothing to brush.
 pub fn brush(
     level: &mut dyn Level,
     (pos, face): (Pos, Dir),
     tool: &ItemStack,
     user: i32,
     now: i64,
-) -> Option<bool> {
+) -> Option<Stroke> {
     let s = level.block(pos);
     let turns = match state::name(s) {
         "minecraft:suspicious_sand" => "minecraft:sand",
@@ -64,7 +73,7 @@ pub fn brush(
     if now < int(&data, "brush_cooldown") {
         data.insert("brush_count".into(), Tag::Long(count));
         level.block_entity_mut(pos)?.data = data;
-        return Some(false);
+        return Some(Stroke::default());
     }
     data.insert("brush_cooldown".into(), Tag::Long(now + 10));
     // Loot is rolled on the first brush stroke.
@@ -111,6 +120,7 @@ pub fn brush(
             .and_then(Tag::as_i64)
             .and_then(|d| Dir::from_id(d as i32))
             .unwrap_or(Dir::Up);
+        let mut found = None;
         if let Some(Tag::Compound(c)) = data.get("item")
             && let Some(item) = magnetite_entity::item_from_nbt(c)
         {
@@ -119,13 +129,12 @@ pub fn brush(
             let mut drop = item;
             drop.count = n;
             let [x, y, z] = at.map(f64::from);
-            let spot = [x + 0.5, y + 0.625, z + 0.5];
-            crate::redstone::spawn_item(level, &drop, spot, [0.0; 3]);
+            found = Some(([x + 0.5, y + 0.625, z + 0.5], drop));
         }
         level.level_event(3008, pos, s as i32);
         let new = state::default_of(turns);
         crate::set_block(level, pos, new, flags::ALL);
-        return Some(true);
+        return Some(Stroke { done: true, found });
     }
     let after = completion(count);
     data.insert("brush_count".into(), Tag::Long(count));
@@ -134,7 +143,7 @@ pub fn brush(
     if before != after {
         crate::set_block(level, pos, state::with_int(s, "dusted", after), flags::ALL);
     }
-    Some(false)
+    Some(Stroke::default())
 }
 
 /// Scheduled tick of a brushable block.

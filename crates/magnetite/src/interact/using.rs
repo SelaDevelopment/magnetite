@@ -17,7 +17,8 @@ use magnetite_entity::mob::crossbow;
 use magnetite_entity::projectile_hooks::{self as hooks, Loosed, Named};
 use magnetite_entity::{
     Effect, GameOp, NEUTRAL, PLAYERS, Pickup, RECORDS, ThingKind, Throwable, Vec3, entity_rng,
-    item_info, mth, new_firework, player_hooks, shoot_arrow, sound_packet, throw_item_along,
+    item_info, mth, new_firework, new_item, player_hooks, shoot_arrow, sound_packet,
+    throw_item_along,
 };
 use magnetite_inventory::stack::same_stack;
 use magnetite_nbt::Tag;
@@ -178,15 +179,22 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
     if (elapsed + 1) % 10 != 5 {
         return;
     }
-    let finished = {
+    let (state, stroke) = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
             .acting_for(ctx.player);
         let s = level.block(aimed.0);
         let (sound, _) = magnetite_block::items::brush::sounds(s);
         level.sound_by(Some(ctx.id), player::center(aimed.0), sound, 1.0, 1.0);
-        magnetite_block::items::brush::brush(&mut level, aimed, &held, ctx.id, now)
+        let stroke = magnetite_block::items::brush::brush(&mut level, aimed, &held, ctx.id, now);
+        (s, stroke.unwrap_or_default())
     };
-    if finished == Some(true) && !m.creative() {
+    if let Some((at, item)) = stroke.found {
+        let id = ctx.shared.entities.reserve_id();
+        let mut drop = new_item(id, Vec3::from_array(at), item, None, 0, entity_rng());
+        drop.vel = Vec3::ZERO;
+        super::dig::offer_drops(ctx, aimed.0, state, vec![drop]);
+    }
+    if stroke.done && !m.creative() {
         wear_hand(ctx, u.hand, held, 1);
     }
 }

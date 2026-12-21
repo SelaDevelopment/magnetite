@@ -209,6 +209,7 @@ fn clicker(ctx: &PlayerCtx<'_, '_, '_>, m: &Me, hand: u8) -> Clicker {
         debugs: m.debugs(ctx.shared),
         respawn: p.survival.spawn.as_ref().filter(here).map(|s| s.pos),
         hotbar: slots.fold(0, |bits, (i, s)| bits | u16::from(!s.is_empty()) << i),
+        feet: ctx.player.pos.to_array(),
     }
 }
 

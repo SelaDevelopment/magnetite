@@ -8,12 +8,14 @@ use crate::mobs::item_name;
 use crate::packets::PlayerCtx;
 use magnetite_block::items::{debug_stick, stack};
 use magnetite_block::loot::{LootParams, block_xp, drops_with, pop_xp};
+use magnetite_block::redstone::disarm_tripwire;
 use magnetite_block::state::{block_id, is_air, name};
 use magnetite_block::{BeesOut, Dir, Level, Pos, behaviour, flags, set_block};
 use magnetite_command::GameMode;
 use magnetite_data::block_data;
 use magnetite_data::blocks::{Fluid, fluid};
 use magnetite_entity::enchant_fx::attribute_mods;
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{BlockView, Effect, Vec3, entity_rng, new_item};
 use magnetite_protocol::packets::play::BlockDestruction;
 use magnetite_protocol::types::ItemStack;
@@ -398,6 +400,16 @@ fn ask_drops(ctx: &mut PlayerCtx<'_, '_, '_>, first: usize, pos: Pos, state: u32
             new_item(id, Vec3::from_array(at), item, None, 10, entity_rng())
         })
         .collect();
+    offer_drops(ctx, pos, state, drops);
+}
+
+/// Drops the items of a block that plugins leave.
+pub(super) fn offer_drops(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    pos: Pos,
+    state: u32,
+    drops: Vec<Fresh>,
+) {
     for e in crate::life_events::block_drops(ctx.id, pos, state, drops) {
         ctx.out.effects.push(Effect::Spawn(Box::new(e)));
     }
@@ -495,6 +507,9 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             return false;
         }
         let be = level.block_entity(pos).cloned();
+        if stack::is_item(&held, "minecraft:shears") {
+            disarm_tripwire(&mut level, pos, m.id);
+        }
         behaviour(state).player_will_destroy_tool(
             &mut level,
             state,

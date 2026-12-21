@@ -228,14 +228,21 @@ fn brushing_suspicious_sand_dusts_then_drops_loot() {
     );
     l.entities.insert([0, 1, 0], be);
     let brush = stack::stack_of("minecraft:brush", 1);
-    let mut done = false;
+    let mut last = super::brush::Stroke::default();
     for i in 0..10 {
-        let r = super::brush::brush(&mut l, ([0, 1, 0], Dir::Up), &brush, 1, 100 + i * 10);
-        assert!(r.is_some());
-        done = r == Some(true);
+        assert!(!last.done);
+        last = super::brush::brush(&mut l, ([0, 1, 0], Dir::Up), &brush, 1, 100 + i * 10)
+            .expect("a stroke");
     }
-    assert!(done, "tenth stroke finishes");
+    assert!(last.done, "tenth stroke finishes");
     assert_eq!(name(l.block([0, 1, 0])), "minecraft:sand");
-    let dropped = l.spawned.iter().filter(|s| s.0 == "minecraft:item");
-    assert_eq!(dropped.count(), 1, "loot dropped");
+    let (at, _) = last.found.expect("loot");
+    assert_eq!(at, [0.5, 2.625, 0.5], "it comes out of the brushed side");
+}
+
+#[test]
+fn bone_meal_grows_corals_in_tagged_biomes() {
+    assert!(super::grows_corals("minecraft:warm_ocean"));
+    assert!(super::grows_corals("warm_ocean"));
+    assert!(!super::grows_corals("minecraft:ocean"));
 }

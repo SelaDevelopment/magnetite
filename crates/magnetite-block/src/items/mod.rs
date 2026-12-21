@@ -153,6 +153,13 @@ fn is_source(s: u32) -> bool {
 }
 
 // Random block of a block tag in its default state.
+// True in biomes where bone meal under water grows corals.
+fn grows_corals(biome: &str) -> bool {
+    let tag = "minecraft:produces_corals_from_bonemeal";
+    magnetite_data::biomes::id_of(biome)
+        .is_some_and(|id| stack::in_tag("minecraft:worldgen/biome", tag, id as i32))
+}
+
 fn tag_block(level: &mut dyn Level, tag: &str) -> Option<u32> {
     let ids = magnetite_data::network::tags()
         .get("minecraft:block")?
@@ -185,10 +192,7 @@ pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::lev
             }
         }
         let mut place = crate::state::default_of("minecraft:seagrass");
-        let warm = level
-            .biome(at)
-            .is_some_and(|b| b.trim_start_matches("minecraft:") == "warm_ocean");
-        if warm {
+        if level.biome(at).is_some_and(|b| grows_corals(&b)) {
             if i == 0 && face.is_horizontal() {
                 place = tag_block(level, "minecraft:wall_corals").unwrap_or(place);
                 if crate::state::has(place, "facing") {
@@ -205,7 +209,7 @@ pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::lev
                 if crate::behaviour(place).can_survive(level, place, at) {
                     break;
                 }
-                let dir = crate::level::Dir::HORIZONTAL[level.next_int(4) as usize];
+                let dir = crate::level::Dir::PLANE[level.next_int(4) as usize];
                 place = crate::state::with(place, "facing", dir.name());
             }
         }

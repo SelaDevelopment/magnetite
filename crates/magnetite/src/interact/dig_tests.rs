@@ -117,3 +117,32 @@ fn every_broken_block_counts_as_a_use_of_the_tool() {
         });
     }
 }
+
+#[test]
+fn shears_cut_a_tripwire_without_a_signal() {
+    use magnetite_block::state::{flag, with};
+    let (mut s, id) = server("dig-wire");
+    let at = beside(&mut s, id);
+    let side = |n: i32| [at[0] + n, at[1], at[2]];
+    for (tool, rings) in [("stick", true), ("shears", false)] {
+        hold(&mut s, id, make(&format!("minecraft:{tool}"), 1));
+        run(&mut s, id, &|| (), &|ctx| {
+            let mut level = crate::interact::level_of(ctx);
+            let mut set = |pos, state| {
+                magnetite_block::set_block(&mut level, pos, state, magnetite_block::flags::ALL);
+            };
+            let hook = default_of("minecraft:tripwire_hook");
+            for n in [-2, 2] {
+                set(side(n), default_of("minecraft:stone"));
+            }
+            set(side(-1), with(hook, "facing", "east"));
+            set(side(1), with(hook, "facing", "west"));
+            set(at, default_of("minecraft:tripwire"));
+            drop(level);
+            assert!(destroy(ctx, at), "{tool}");
+            let level = crate::interact::level_of(ctx);
+            let hook = magnetite_block::Level::block(&level, side(1));
+            assert_eq!(flag(hook, "powered"), rings, "{tool}");
+        });
+    }
+}
