@@ -602,7 +602,7 @@ impl Behaviour for Skull {
         _moved: bool,
     ) {
         let signal = has_neighbor_signal(level, pos);
-        if signal != flag(state, "powered") {
+        if signal != flag(state, "powered") && crate::plugin::switches_fully(pos, signal) {
             set_quiet(level, pos, with_flag(state, "powered", signal));
         }
     }
@@ -1034,14 +1034,22 @@ fn update_below(level: &mut dyn Level, pos: Pos, state: u32) {
     crate::update::update_neighbors_at(level, offset(pos, Dir::Down), state::block_id(state));
 }
 
+// Turns the signal of a lectern on or off when plugins let it.
+fn power_lectern(level: &mut dyn Level, pos: Pos, s: u32, on: bool) {
+    if flag(s, "powered") != on && !crate::plugin::switches_fully(pos, on) {
+        return;
+    }
+    set(level, pos, with_flag(s, "powered", on));
+    update_below(level, pos, s);
+}
+
 /// Pulses a lectern whose page changed.
 pub fn lectern_turned(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if !state::is(s, "minecraft:lectern") {
         return;
     }
-    set(level, pos, with_flag(s, "powered", true));
-    update_below(level, pos, s);
+    power_lectern(level, pos, s, true);
     level.schedule_tick(pos, state::block_id(s), 2, 0);
     level.level_event(1043, pos, 0);
 }
@@ -1116,8 +1124,7 @@ impl Behaviour for Lectern {
         Some((progress * 14.0).floor() as i32 + i32::from(readable))
     }
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        set(level, pos, with_flag(state, "powered", false));
-        update_below(level, pos, state);
+        power_lectern(level, pos, state, false);
     }
     fn affect_neighbors_after_removal(
         &self,

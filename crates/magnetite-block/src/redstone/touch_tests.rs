@@ -3,6 +3,7 @@
 use super::testlevel::TestLevel;
 use crate::level::{Dir, EntityRef, Level, Pos};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
+use magnetite_world::BlockEntity;
 
 const AT: Pos = [0, 1, 0];
 
@@ -85,6 +86,11 @@ fn powered_parts_tell_plugins_and_obey_them() {
         ("powered_rail", &[("shape", "north_south")], "powered"),
         ("iron_trapdoor", &[], "powered"),
         ("oak_fence_gate", &[], "powered"),
+        ("note_block", &[], "powered"),
+        ("bell", &[], "powered"),
+        ("copper_bulb", &[], "powered"),
+        ("oak_shelf", &[], "powered"),
+        ("skeleton_skull", &[], "powered"),
     ];
     for (name, props, key) in parts {
         let mut l = world();
@@ -105,6 +111,67 @@ fn powered_parts_tell_plugins_and_obey_them() {
         l.run(6);
         assert_eq!(l.prop(AT, key), before, "{name} stayed on");
         assert_eq!(currents(AT), vec![(15, 0)], "{name}");
+    }
+}
+
+#[test]
+fn pulses_tell_plugins_and_obey_them() {
+    type Pulse = fn(&mut TestLevel);
+    let hit: Pulse = |l| {
+        let s = l.block(AT);
+        let shot = crate::Shot::of("minecraft:arrow");
+        let middle = [0.5, 1.5, 0.0];
+        crate::behaviour(s).projectile_hit(l, s, AT, middle, Dir::North, &shot);
+    };
+    let parts: [(&str, &str, &str, Pulse); 3] = [
+        ("target", "power", "0", hit),
+        ("lightning_rod", "powered", "false", |l| {
+            super::lightning_rod_struck(l, AT);
+        }),
+        ("lectern", "powered", "false", |l| {
+            crate::blocks::lectern_turned(l, AT);
+        }),
+    ];
+    for (name, key, off, pulse) in parts {
+        let mut l = world();
+        l.put(AT, name, &[]);
+        power_is(0);
+        pulse(&mut l);
+        assert_eq!(l.prop(AT, key), Some(off), "{name} turned on");
+        assert_eq!(currents(AT), vec![(0, 15)], "{name}");
+        fake::clear_answers();
+        l.run(25);
+        fake::fired();
+        pulse(&mut l);
+        assert_ne!(l.prop(AT, key), Some(off), "{name} stayed off");
+        l.run(25);
+        assert_eq!(l.prop(AT, key), Some(off), "{name} stayed on");
+        assert_eq!(currents(AT), vec![(0, 15), (15, 0)], "{name}");
+        // A plugin may keep the signal up.
+        pulse(&mut l);
+        power_is(15);
+        l.run(25);
+        assert_ne!(l.prop(AT, key), Some(off), "{name} turned off");
+        fake::clear_answers();
+        fake::fired();
+    }
+}
+
+#[test]
+fn a_command_block_only_wakes_when_plugins_let_it() {
+    for allowed in [false, true] {
+        let mut l = world();
+        l.put(AT, "command_block", &[]);
+        let s = l.block(AT);
+        let mut be = BlockEntity::new("minecraft:command_block");
+        be.data = crate::blocks::fresh_command_data(s);
+        l.set_block_entity(AT, be);
+        power_is(if allowed { 15 } else { 0 });
+        l.put([-1, 1, 0], "redstone_block", &[]);
+        fake::clear_answers();
+        let powered = crate::blocks::command_flags(&l, AT).unwrap().0;
+        assert_eq!(powered, allowed);
+        assert_eq!(currents(AT), vec![(0, 15)]);
     }
 }
 

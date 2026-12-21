@@ -172,7 +172,7 @@ fn set_powered_and_update(level: &mut dyn Level, pos: Pos, powered: bool) {
     let Some((was, auto, _)) = command_flags(level, pos) else {
         return;
     };
-    if powered == was {
+    if powered == was || !crate::plugin::switches_fully(pos, powered) {
         return;
     }
     set_flag(level, pos, "powered", powered);

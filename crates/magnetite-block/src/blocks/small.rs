@@ -46,7 +46,7 @@ impl Behaviour for Shelf {
     }
     fn neighbor_changed(&self, level: &mut dyn Level, state: u32, pos: Pos, _src: u32, _m: bool) {
         let signal = crate::redstone::has_neighbor_signal(level, pos);
-        if flag(state, "powered") != signal {
+        if flag(state, "powered") != signal && crate::plugin::switches_fully(pos, signal) {
             let mut s = with_flag(state, "powered", signal);
             if !signal && state::has(s, "side_chain") {
                 s = with(s, "side_chain", "unconnected");

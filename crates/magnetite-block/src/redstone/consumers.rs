@@ -136,7 +136,7 @@ impl Behaviour for Note {
         _moved: bool,
     ) {
         let signal = has_neighbor_signal(level, pos);
-        if signal != state::flag(s, "powered") {
+        if signal != state::flag(s, "powered") && crate::plugin::switches_fully(pos, signal) {
             if signal {
                 play_note(level, s, pos, None);
             }
@@ -518,7 +518,7 @@ impl Behaviour for Bell {
         _moved: bool,
     ) {
         let signal = has_neighbor_signal(level, pos);
-        if signal != state::flag(s, "powered") {
+        if signal != state::flag(s, "powered") && crate::plugin::switches_fully(pos, signal) {
             if signal {
                 ring_bell(level, pos, None, None);
             }
@@ -743,7 +743,7 @@ struct Bulb;
 impl Bulb {
     fn check_and_flip(&self, level: &mut dyn Level, s: u32, pos: Pos) {
         let signal = has_neighbor_signal(level, pos);
-        if signal != state::flag(s, "powered") {
+        if signal != state::flag(s, "powered") && crate::plugin::switches_fully(pos, signal) {
             let mut new = s;
             if !state::flag(s, "powered") {
                 new = state::with_flag(new, "lit", !state::flag(new, "lit"));

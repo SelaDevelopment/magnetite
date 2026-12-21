@@ -485,12 +485,7 @@ fn store_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
                 );
                 magnetite_block::update_neighbors_at(level, below, bs::block_id(st));
             } else if old_page != menu.x.page && bs::flag(st, "has_book") {
-                // A page turn pulses the lectern.
-                let new = bs::with_flag(st, "powered", true);
-                magnetite_block::set_block(level, *pos, new, flags::ALL);
-                magnetite_block::update_neighbors_at(level, below, bs::block_id(st));
-                level.schedule_tick(*pos, bs::block_id(st), 2, 0);
-                level.level_event(1043, *pos, 0);
+                magnetite_block::blocks::lectern_turned(level, *pos);
             }
         }
         Backing::Beacon(_)

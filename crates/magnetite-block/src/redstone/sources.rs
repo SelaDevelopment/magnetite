@@ -621,13 +621,15 @@ impl Behaviour for Target {
             let Some(strength) = crate::asks::target_hit(shot.id, pos, face, strength) else {
                 return;
             };
+            let strength = crate::plugin::current(pos, state::int(s, "power"), strength);
             set_block(level, pos, state::with_int(s, "power", strength), 3);
             level.schedule_tick(pos, id, duration, 0);
         }
     }
 
     fn tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
-        if state::int(s, "power") != 0 {
+        let power = state::int(s, "power");
+        if power != 0 && crate::plugin::current(pos, power, 0) == 0 {
             set_block(level, pos, state::with_int(s, "power", 0), 3);
         }
     }
@@ -730,6 +732,9 @@ pub fn lightning_rod_struck(level: &mut dyn Level, pos: Pos) {
     if !state::has(s, "powered") || !state::name(s).ends_with("lightning_rod") {
         return;
     }
+    if !state::flag(s, "powered") && !crate::plugin::switches_fully(pos, true) {
+        return;
+    }
     let new = state::with_flag(s, "powered", true);
     set_block(level, pos, new, 3);
     rod_neighbors(level, new, pos);
@@ -766,6 +771,9 @@ impl Behaviour for Rod {
     }
 
     fn tick(&self, level: &mut dyn Level, s: u32, pos: Pos) {
+        if state::flag(s, "powered") && !crate::plugin::switches_fully(pos, false) {
+            return;
+        }
         set_block(level, pos, state::with_flag(s, "powered", false), 3);
         rod_neighbors(level, s, pos);
     }
