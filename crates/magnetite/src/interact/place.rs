@@ -172,7 +172,14 @@ fn count_use(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos, clicke
     let name = name.trim_start_matches("minecraft:");
     let worked = match by {
         By::Nothing => false,
-        By::Item => true,
+        By::Item => {
+            // A bucket fills a cauldron as an item.
+            if name.ends_with("cauldron") && state_at(ctx, pos) != clicked {
+                let item = magnetite_entity::item_info::item_name(held.item);
+                crate::stats::used_on(ctx.player, name, item, false);
+            }
+            true
+        }
         By::Block | By::EmptyHand => {
             let item = magnetite_entity::item_info::item_name(held.item);
             let empty = by == By::EmptyHand;

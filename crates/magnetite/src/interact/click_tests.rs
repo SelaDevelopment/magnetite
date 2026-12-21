@@ -191,6 +191,15 @@ fn a_block_that_takes_the_click_does_not_use_the_item() {
     hold(&mut s, id, make("minecraft:wheat_seeds", 3));
     click(&mut s);
     assert_eq!(count(&mut s, id, Kind::Used, "minecraft:wheat_seeds"), 1);
+    put(&mut s, at, "minecraft:cauldron", &[]);
+    hold(&mut s, id, make("minecraft:water_bucket", 1));
+    click(&mut s);
+    for (kind, name) in [
+        (Kind::Used, "minecraft:water_bucket"),
+        (Kind::Custom, "minecraft:fill_cauldron"),
+    ] {
+        assert_eq!(count(&mut s, id, kind, name), 1);
+    }
     put(&mut s, at, "minecraft:stone", &[]);
     hold(&mut s, id, make("minecraft:dirt", 3));
     click(&mut s);
