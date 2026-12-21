@@ -7,7 +7,9 @@ use crate::view::Outgoing;
 use magnetite_entity::Gone;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::vehicle_events::{self, Ref};
-use magnetite_entity::{BlockView, Vec3, VehicleOp};
+use magnetite_entity::{
+    BlockView, Ext, LeashSave, Vec3, VehicleOp, entity_rng, mth, new_knot, spawned,
+};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::SetPassengers;
 use magnetite_protocol::types::VarInt;
@@ -33,6 +35,34 @@ fn sneaking(e: &GameEntity) -> bool {
         .is_some_and(|p| p.host.flags.load(Ordering::Relaxed) & flag::SNEAKING != 0)
 }
 
+// Ties an entity to the knot on a fence. The knot is made when it is missing.
+fn tie_saved(game: &mut Game, led: i32, fence: [i32; 3]) {
+    let Some(dim) = peek(game, led).filter(|e| e.leash.is_none()).map(|e| e.dim) else {
+        return;
+    };
+    let is = |id: &i32| {
+        peek(game, *id).is_some_and(|k| {
+            let there = k.dim == dim && k.pos.to_array().map(mth::floor) == fence;
+            there && matches!(k.ext(), Some(Ext::Knot))
+        })
+    };
+    let found = game.entities.ids().into_iter().find(is);
+    let knot = found.unwrap_or_else(|| {
+        let id = game.entities.reserve_id();
+        game.add_entity(spawned(new_knot(id, fence, entity_rng())));
+        id
+    });
+    if peek(game, knot).is_none() {
+        return;
+    }
+    let mut fx = Vec::new();
+    if let Some(e) = game.entities.get_mut(led) {
+        e.leash_to(knot, &mut fx);
+        e.leash_save = Some(LeashSave::Knot(fence));
+    }
+    game.apply_effects(fx);
+}
+
 /// Applies a riding change.
 pub(crate) fn apply(game: &mut Game, op: VehicleOp) {
     match op {
@@ -52,6 +82,7 @@ pub(crate) fn apply(game: &mut Game, op: VehicleOp) {
             dismount(game, passenger);
         }
         VehicleOp::CartPush { this, other } => cart_push(game, this, other),
+        VehicleOp::KnotTie { led, fence } => tie_saved(game, led, fence),
         VehicleOp::KnotCheck { knot } => {
             let used = game
                 .entities

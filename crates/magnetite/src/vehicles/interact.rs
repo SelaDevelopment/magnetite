@@ -399,6 +399,12 @@ pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mu
             e.leash_save = Some(save);
         }
         None => {
+            if let magnetite_entity::LeashSave::Knot(fence) = save
+                && e.leash_wait == 0
+            {
+                let led = e.id;
+                fx.push(Effect::Vehicle(VehicleOp::KnotTie { led, fence }));
+            }
             e.leash_wait += 1;
             if e.leash_wait > 100 {
                 e.unleash(true, fx);

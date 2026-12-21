@@ -107,6 +107,8 @@ fn a_llama_goes_from_its_trader_to_a_player() {
     command(&mut s, "gamemode survival @a");
     let trader = near(&mut s, "wandering_trader", y);
     let llama = near(&mut s, "trader_llama", y);
+    let stays = "data merge entity @e[type=wandering_trader,limit=1] {DespawnDelay:400}";
+    command(&mut s, stays);
     let uuid = s.game.ent(trader).expect("a trader").uuid;
     let e = s.game.entities.get_mut(llama).expect("a llama");
     e.leash_to(trader, &mut Vec::new());
@@ -164,4 +166,21 @@ fn a_knot_sounds_only_when_something_is_tied_to_it() {
     assert_eq!(holder(&s, bat), Some(id), "a bat cannot be led there");
     let (_, out) = tie(&mut s);
     assert_eq!(heard(&out, "minecraft:item.lead.tied"), 0);
+}
+
+#[test]
+fn a_saved_fence_lead_brings_its_knot() {
+    let (mut s, _, y) = world("lead-saved");
+    command(&mut s, &format!("setblock 7 {y} 7 oak_fence"));
+    let data = format!("{{leash:[I;7,{y},7]}}");
+    for kind in ["cow", "pig"] {
+        command(&mut s, &format!("summon {kind} 6.5 {y} 6.5 {data}"));
+    }
+    (0..3).for_each(|_| s.tick());
+    let knots = of_kind(&mut s, "minecraft:leash_knot");
+    assert_eq!(knots.len(), 1);
+    for kind in ["cow", "pig"] {
+        let mob = of_kind(&mut s, &format!("minecraft:{kind}"))[0];
+        assert_eq!(holder(&s, mob), Some(knots[0]), "{kind}");
+    }
 }
