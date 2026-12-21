@@ -26,7 +26,6 @@ const DIG_COOLDOWN: i32 = 1200;
 const ANGRY: i32 = 80;
 const AGITATED: i32 = 40;
 const MAX_ANGER: i32 = 150;
-const MELEE_REACH: f64 = 0.8284271247461903;
 
 // Poses the warden uses.
 const STANDING: i32 = 0;
@@ -834,7 +833,7 @@ impl<P> Entity<P> {
         self.m()
             .look
             .set_look_at(Vec3::new(tp.pos.x, tp.pos.y + tp.eye_height, tp.pos.z));
-        let reach = in_melee_reach(self, &tp);
+        let reach = super::goals::within_reach(self, level, &tp);
         if reach {
             self.warden_brain().walk = None;
             self.m().nav.stop();
@@ -1008,11 +1007,6 @@ fn particle_effect(p: magnetite_protocol::types::Particle, at: Vec3, fx: &mut Ve
 fn boom_range(a: Vec3, b: Vec3) -> bool {
     let d = b - a;
     d.x * d.x + d.z * d.z < 225.0 && d.y.abs() < 20.0
-}
-
-fn in_melee_reach<P>(e: &Entity<P>, t: &NearPlayer) -> bool {
-    let b = e.bbox().inflate(MELEE_REACH, 0.0, MELEE_REACH);
-    b.intersects(&Aabb::of_entity(t.pos, 0.6, (t.eye_height + 0.18) as f32))
 }
 
 // A living entity that is not creative.

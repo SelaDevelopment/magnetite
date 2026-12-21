@@ -83,7 +83,7 @@ impl<P> Entity<P> {
         if d2 >= threshold {
             return true;
         }
-        if super::goals::within_reach(self, t) {
+        if super::goals::within_reach(self, level, t) {
             return false;
         }
         // Close but out of reach.

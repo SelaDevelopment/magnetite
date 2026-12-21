@@ -439,6 +439,7 @@ impl<P> Entity<P> {
             rng,
         );
         e.shot_from(bow, Some(ammo));
+        e.hits_like_a_bolt();
         e
     }
 

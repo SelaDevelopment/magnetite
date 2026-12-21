@@ -233,7 +233,7 @@ impl SwimGoal {
                 };
                 e.m().look.set_look_at(eyes(&t));
                 *wait -= 1;
-                if within_reach(e, &t) && sees(e, level, &t) {
+                if within_reach(e, level, &t) && sees(e, level, &t) {
                     e.m().nav.stop();
                     *lost = None;
                     if *wait <= 0 {

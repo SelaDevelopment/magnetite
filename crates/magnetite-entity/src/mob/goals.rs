@@ -9,6 +9,7 @@ use crate::entity_events::reason;
 use crate::gameevent::containing;
 use crate::math::{Aabb, Vec3};
 use magnetite_protocol::Packet;
+use magnetite_protocol::types::{ComponentValue, ItemStack};
 
 #[path = "goal_lists.rs"]
 mod lists;
@@ -1271,10 +1272,45 @@ fn attack_animation<P>(
     }
 }
 
-pub(super) fn within_reach<P>(e: &Entity<P>, t: &NearPlayer) -> bool {
-    let b = e.bbox().inflate(MELEE_REACH, 0.0, MELEE_REACH);
-    let tb = Aabb::of_entity(t.pos, 0.6, (t.eye_height + 0.18) as f32);
-    b.intersects(&tb)
+/// True when a target is close enough for a blow.
+pub(super) fn within_reach<P>(e: &Entity<P>, level: &impl Level, t: &NearPlayer) -> bool {
+    let body = level
+        .hitbox(t.id)
+        .unwrap_or_else(|| Aabb::of_entity(t.pos, 0.6, (t.eye_height + 0.18) as f32));
+    let (near, far) = blow_range(&e.equipment(0)).unwrap_or((0.0, MELEE_REACH));
+    let area = |reach: f64| blow_area(e, level, reach);
+    area(far).intersects(&body) && (near <= 0.0 || !area(near).intersects(&body))
+}
+
+// The shortest and longest reach of a mob with an item that brings its own.
+fn blow_range(item: &ItemStack) -> Option<(f64, f64)> {
+    if let Some(ComponentValue::AttackRange(r)) = crate::item_info::patched(item, "attack_range") {
+        let part = f64::from(r.mob_factor);
+        return Some((f64::from(r.min_reach) * part, f64::from(r.max_reach) * part));
+    }
+    let own =
+        crate::item_info::default_component(item, "attack_range").filter(|_| !item.is_empty())?;
+    let read = |key: &str, other: f64| own.get(key).and_then(|v| v.as_f64()).unwrap_or(other);
+    let part = read("mob_factor", 1.0);
+    Some((read("min_reach", 0.0) * part, read("max_reach", 3.0) * part))
+}
+
+// The space a mob strikes in. A mount makes it wider.
+fn blow_area<P>(e: &Entity<P>, level: &impl Level, reach: f64) -> Aabb {
+    let mut b = e.bbox();
+    if let Some(v) = e.vehicle.and_then(|v| level.entity(v)) {
+        let v = v.bbox();
+        b.min.x = b.min.x.min(v.min.x);
+        b.min.z = b.min.z.min(v.min.z);
+        b.max.x = b.max.x.max(v.max.x);
+        b.max.z = b.max.z.max(v.max.z);
+    }
+    // The head of a ravager is in the way.
+    let reach = match e.kind.name {
+        "minecraft:ravager" => reach - 0.05,
+        _ => reach,
+    };
+    b.inflate(reach, 0.0, reach)
 }
 
 fn closest<P>(e: &Entity<P>, list: impl Iterator<Item = NearEntity>) -> Option<i32> {
@@ -1467,7 +1503,7 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
                 return false;
             };
             *path = nav::plan_for(e, level, containing(t.pos.to_array()), Some(t.id), 0);
-            (path.is_some() || within_reach(e, &t)) && super::drowned::may_attack(e, level)
+            (path.is_some() || within_reach(e, level, &t)) && super::drowned::may_attack(e, level)
         }
         Kind::Target { interval, .. } => {
             // A witch that just chose a raider to heal leaves players be.
@@ -2029,7 +2065,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 }
             }
             *next_attack = (*next_attack - 1).max(0);
-            if *next_attack <= 0 && sees && within_reach(e, &t) {
+            if *next_attack <= 0 && sees && within_reach(e, level, &t) {
                 *next_attack = e.hoglin_pause().unwrap_or(*interval);
                 e.sync_gear();
                 let dmg = e.m().x.attack;
@@ -2181,6 +2217,10 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         }
     }
 }
+
+#[cfg(test)]
+#[path = "reach_tests.rs"]
+mod reach_tests;
 
 #[cfg(test)]
 #[path = "goals_api_tests.rs"]

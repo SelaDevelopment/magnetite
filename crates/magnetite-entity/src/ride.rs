@@ -373,6 +373,12 @@ impl<P> Entity<P> {
         hold * f64::from(self.scale)
     }
 
+    /// Height at which the seat of a rider lies.
+    pub fn seat_height(&self, rider: &Entity<P>) -> f64 {
+        let index = self.passengers.iter().position(|&p| p == rider.id);
+        self.pos.y + self.passenger_attachment(rider.kind, index.unwrap_or(0)).y
+    }
+
     /// Feet position of a passenger at an index.
     pub fn rider_position(&self, rider: &Entity<P>, index: usize) -> Vec3 {
         let seat = self.pos + self.passenger_attachment(rider.kind, index);

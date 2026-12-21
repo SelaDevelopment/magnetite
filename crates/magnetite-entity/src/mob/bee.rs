@@ -218,7 +218,9 @@ impl Sting {
             }
         }
         self.rest = (self.rest - 1).max(0);
-        if self.rest == 0 && super::goals::within_reach(e, &t) && super::targets::sees(e, level, &t)
+        if self.rest == 0
+            && super::goals::within_reach(e, level, &t)
+            && super::targets::sees(e, level, &t)
         {
             self.rest = REST;
             super::goals::swing_for_attack(e, fx);

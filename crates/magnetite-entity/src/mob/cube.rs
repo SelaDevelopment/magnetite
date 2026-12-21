@@ -311,7 +311,7 @@ impl<P> Entity<P> {
             if !t.attackable
                 || !level.teams_allow(id, n.id)
                 || !reach.intersects(&mine)
-                || !within_reach(self, &t)
+                || !within_reach(self, level, &t)
                 || !line_of_sight(self, level, &t)
             {
                 continue;
