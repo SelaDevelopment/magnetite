@@ -20,7 +20,6 @@ import io.papermc.paper.registry.event.RegistryFactory;
 import io.papermc.paper.registry.event.WritableRegistry;
 import io.papermc.paper.registry.tag.Tag;
 import io.papermc.paper.registry.tag.TagKey;
-import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -110,11 +109,6 @@ public final class RegistryRound {
                 Lifecycle.fire(compose, new Composing<>(RegistryKey.DIALOG, dialogs));
             }
             changed = true;
-        }
-        for (String missing : List.of(ADD + RegistryKey.GAME_EVENT.key(), COMPOSE + RegistryKey.GAME_EVENT.key())) {
-            if (Lifecycle.handled(missing) != null) {
-                LOGGER.warning("Magnetite does not run the handlers of " + missing);
-            }
         }
         if (changed) {
             GameData.forgetEntries();

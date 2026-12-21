@@ -20,7 +20,9 @@ fn reg_id(reg: &str, name: &str) -> Option<i32> {
         "minecraft:item" => Some(&r::ITEM),
         "minecraft:entity_type" => Some(&r::ENTITY_TYPE),
         "minecraft:fluid" => Some(&r::FLUID),
-        "minecraft:game_event" => Some(&r::GAME_EVENT),
+        "minecraft:game_event" => {
+            return magnetite_entity::gameevent::GameEvent::from_name(name).map(|e| e.id() as i32);
+        }
         "minecraft:point_of_interest_type" => Some(&r::POINT_OF_INTEREST_TYPE),
         "minecraft:potion" => Some(&r::POTION),
         _ => None,

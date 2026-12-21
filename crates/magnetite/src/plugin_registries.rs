@@ -4,9 +4,11 @@ use crate::game::Game;
 use crate::host::GameHost;
 use magnetite_command::cond::{PluginTags, data_tag_names, tag_lines};
 use magnetite_command::datapack::{PluginPack, edit_plugin_packs};
+use magnetite_data::network::SyncedEntry;
 use magnetite_data::{files, network};
+use magnetite_entity::gameevent::{self, GameEvent};
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -24,6 +26,9 @@ mod ask {
 }
 
 const VANILLA: &str = "minecraft:";
+const GAME_EVENT: &str = "minecraft:game_event";
+// Blocks from which a game event is heard.
+const RANGE: &str = "notification_radius";
 
 fn short(id: &str) -> &str {
     id.strip_prefix(VANILLA).unwrap_or(id)
@@ -41,8 +46,25 @@ fn definition(registry: &str, key: &str) -> Option<Value> {
         .or_else(|| files::data_json(&path_of(registry, key)))
 }
 
+/// Every entry of a registry as data packs write it.
+fn definitions(registry: &str) -> Option<Vec<(String, Value)>> {
+    if registry == GAME_EVENT {
+        let range = |e: GameEvent| json!({ RANGE: e.radius() });
+        let all = gameevent::all_events().into_iter();
+        return Some(all.map(|e| (e.name(), range(e))).collect());
+    }
+    let known = network::registry(registry)?.entries.iter();
+    let read = |e: &SyncedEntry| Some((e.id.clone(), definition(registry, &e.id)?));
+    Some(known.filter_map(read).collect())
+}
+
 // Puts an entry of a plugin into a registry the clients know.
 fn define(registry: &str, key: &str, json: Value) -> Result<(), String> {
+    if registry == GAME_EVENT {
+        let range = json[RANGE].as_i64().ok_or("the range is missing")?;
+        gameevent::define(key, range as i32);
+        return Ok(());
+    }
     if network::registry(registry).is_none() {
         return Err(format!("{registry} takes no new entries"));
     }
@@ -127,15 +149,10 @@ impl GameHost {
         match r.int().ok_or(-1)? {
             ask::ENTRIES => {
                 let registry = r.str().ok_or(-1)?;
-                let known = network::registry(registry).ok_or(-1)?;
-                let all: Vec<(&str, Value)> = known
-                    .entries
-                    .iter()
-                    .filter_map(|e| Some((e.id.as_str(), definition(registry, &e.id)?)))
-                    .collect();
+                let all = definitions(registry).ok_or(-1)?;
                 w.int(all.len() as i32);
                 for (key, json) in all {
-                    w.str(key).str(&json.to_string());
+                    w.str(&key).str(&json.to_string());
                 }
             }
             ask::DEFINE => {

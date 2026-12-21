@@ -89,6 +89,8 @@ fn entries_nobody_can_use_are_refused() {
     let reg = network::registry("minecraft:enchantment").expect("enchantments");
     assert!(reg.id_of("regtest:half").is_none());
     let why = defined(&s, "minecraft:game_event", "regtest:ping", &json!({}));
+    assert!(why.contains("missing"), "{why}");
+    let why = defined(&s, "minecraft:menu", "regtest:menu", &json!({}));
     assert!(why.contains("no new entries"), "{why}");
 }
 
@@ -192,4 +194,62 @@ fn packs_of_plugins_load_like_the_ones_of_a_world() {
     call(&s, ask::CLEAR_PACKS, |_| {}).expect("cleared");
     let dir = s.game.pack_folder();
     assert!(magnetite_command::datapack::load_packs(&dir).is_empty());
+}
+
+#[test]
+fn plugins_change_and_add_game_events() {
+    let s = TestServer::new("bootstrap-events");
+    let set = |key: &str, range: i32| {
+        let data = json!({ "notification_radius": range }).to_string();
+        let out = call(&s, ask::DEFINE, |w| {
+            w.str("minecraft:game_event").str(key).int(0).str(&data);
+        })
+        .expect("an event");
+        assert_eq!(WireReader::new(&out).str(), Some(""));
+    };
+    set("minecraft:elytra_glide", 17);
+    set("regtest:boom", 40);
+    set("regtest:boom", 41);
+    let boom = GameEvent::from_name("regtest:boom").expect("an added event");
+    assert_eq!(GameEvent::ElytraGlide.radius(), 17);
+    assert_eq!((boom.radius(), boom.frequency()), (41, 0));
+    assert_eq!(GameEvent::from_id(boom.id()), Some(boom));
+    assert_eq!(boom.name(), "regtest:boom");
+    let out = call(&s, ask::ENTRIES, |w| {
+        w.str("minecraft:game_event");
+    })
+    .expect("events");
+    let mut r = WireReader::new(&out);
+    let count = r.int().expect("count");
+    let all: BTreeMap<String, String> = (0..count)
+        .map(|_| (r.str().unwrap().to_owned(), r.str().unwrap().to_owned()))
+        .collect();
+    assert_eq!(all["minecraft:step"], r#"{"notification_radius":16}"#);
+    assert_eq!(all["regtest:boom"], r#"{"notification_radius":41}"#);
+    let names = crate::snapshots::registry("minecraft:game_event").expect("names");
+    let end = &names[names.len() - 20..];
+    assert!(end.windows(12).any(|w| w == b"regtest:boom"));
+}
+
+#[test]
+fn changed_tags_reach_blocks_and_new_players() {
+    let s = TestServer::new("bootstrap-late-tags");
+    let stone = magnetite_block::state::default_of("minecraft:stone");
+    let odd = || magnetite_block::ticking::in_tag(stone, "regtest:odd");
+    let sent = || {
+        let packet = magnetite_net::registry_payloads().1;
+        packet.windows(11).any(|w| w == b"regtest:odd")
+    };
+    assert!(!odd() && !sent());
+    call(&s, ask::SET_TAGS, |w| {
+        w.int(1).str("minecraft:block").str("regtest:odd");
+        w.int(1).str("minecraft:stone");
+    })
+    .expect("tags");
+    assert!(odd() && sent());
+    call(&s, ask::SET_TAGS, |w| {
+        w.int(0);
+    })
+    .expect("no tags");
+    assert!(!odd() && !sent());
 }

@@ -6,31 +6,49 @@ use crate::math::{Vec3, mth};
 use crate::plugin_hooks::{self as hooks, ids};
 use magnetite_data::entity_data::entity;
 use magnetite_data::entity_facts;
+use magnetite_data::network::FromTags;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::MetaValue;
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 use uuid::Uuid;
 
 macro_rules! events {
     ($($v:ident = $n:literal),* $(,)?) => {
-        /// A vanilla game event in registry order.
+        /// A game event in registry order.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        #[repr(u8)]
         pub enum GameEvent {
             $(
                 #[doc = concat!("The ", $n, " event.")]
                 $v,
             )*
+            /// An event of a plugin.
+            Added(u16),
+        }
+
+        // The vanilla events without the ones of plugins.
+        enum Order {
+            $($v),*
         }
 
         impl GameEvent {
-            /// Every event in registry order.
+            /// Every vanilla event in registry order.
             pub const ALL: &'static [GameEvent] = &[$(GameEvent::$v),*];
 
-            /// Registry name without the namespace.
+            /// Registry id.
+            pub fn id(self) -> u32 {
+                match self {
+                    $(GameEvent::$v => Order::$v as u32,)*
+                    GameEvent::Added(n) => Self::ALL.len() as u32 + u32::from(n),
+                }
+            }
+
+            /// Registry name without the vanilla namespace.
             pub fn short(self) -> &'static str {
                 match self {
                     $(GameEvent::$v => $n,)*
+                    GameEvent::Added(n) => changes().added.get(usize::from(n)).copied().unwrap_or(""),
                 }
             }
         }
@@ -101,6 +119,45 @@ events! {
     Resonate15 = "resonate_15",
 }
 
+// What plugins changed about the game events.
+struct Changes {
+    // Names of the events of plugins.
+    added: Vec<&'static str>,
+    // Ranges by registry id.
+    ranges: BTreeMap<u32, i32>,
+}
+
+static CHANGES: RwLock<Changes> = RwLock::new(Changes {
+    added: Vec::new(),
+    ranges: BTreeMap::new(),
+});
+// True once a plugin changed something.
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+fn changes() -> RwLockReadGuard<'static, Changes> {
+    CHANGES.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sets the range of an event and adds the event when nobody knows it.
+pub fn define(name: &str, range: i32) -> GameEvent {
+    let known = GameEvent::from_name(name);
+    let mut all = CHANGES.write().unwrap_or_else(PoisonError::into_inner);
+    let event = known.unwrap_or_else(|| {
+        all.added.push(name.to_owned().leak());
+        GameEvent::Added((all.added.len() - 1) as u16)
+    });
+    all.ranges.insert(event.id(), range);
+    CHANGED.store(true, Ordering::Release);
+    event
+}
+
+/// Every event with the ones of plugins in registry order.
+pub fn all_events() -> Vec<GameEvent> {
+    let added = changes().added.len() as u16;
+    let ours = (0..added).map(GameEvent::Added);
+    GameEvent::ALL.iter().copied().chain(ours).collect()
+}
+
 /// Game event tags listeners filter by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventTag {
@@ -127,11 +184,11 @@ impl EventTag {
         }
     }
 
-    fn bits(self) -> u64 {
-        static BITS: OnceLock<[u64; 5]> = OnceLock::new();
-        let all = BITS.get_or_init(|| {
+    fn bits(self) -> u128 {
+        static BITS: FromTags<[u128; 5]> = FromTags::new();
+        let all = BITS.get(|| {
             let tags = magnetite_data::network::tags().get("minecraft:game_event");
-            let mut out = [0u64; 5];
+            let mut out = [0u128; 5];
             for (i, t) in [
                 EventTag::Vibrations,
                 EventTag::WardenCanListen,
@@ -144,7 +201,7 @@ impl EventTag {
             {
                 let ids = tags.and_then(|m| m.get(t.name()));
                 for &id in ids.map_or(&[][..], |v| v.as_slice()) {
-                    if (0..64).contains(&id) {
+                    if (0..128).contains(&id) {
                         out[i] |= 1 << id;
                     }
                 }
@@ -156,29 +213,43 @@ impl EventTag {
 }
 
 impl GameEvent {
-    /// Registry id.
-    pub fn id(self) -> u32 {
-        self as u32
-    }
-
     /// Event by registry id.
     pub fn from_id(id: u32) -> Option<GameEvent> {
-        Self::ALL.get(id as usize).copied()
+        if let Some(e) = Self::ALL.get(id as usize) {
+            return Some(*e);
+        }
+        let n = id as usize - Self::ALL.len();
+        (n < changes().added.len()).then_some(GameEvent::Added(n as u16))
     }
 
     /// Event by name with or without the namespace.
     pub fn from_name(name: &str) -> Option<GameEvent> {
         let n = name.strip_prefix("minecraft:").unwrap_or(name);
-        Self::ALL.iter().copied().find(|e| e.short() == n)
+        if let Some(e) = Self::ALL.iter().find(|e| e.short() == n) {
+            return Some(*e);
+        }
+        if !CHANGED.load(Ordering::Acquire) {
+            return None;
+        }
+        let at = changes().added.iter().position(|a| *a == name)?;
+        Some(GameEvent::Added(at as u16))
     }
 
     /// Registry name with the namespace.
     pub fn name(self) -> String {
-        format!("minecraft:{}", self.short())
+        match self {
+            GameEvent::Added(_) => self.short().to_owned(),
+            _ => format!("minecraft:{}", self.short()),
+        }
     }
 
     /// Blocks around the source whose sections are searched for listeners.
     pub fn radius(self) -> i32 {
+        if CHANGED.load(Ordering::Acquire)
+            && let Some(range) = changes().ranges.get(&self.id())
+        {
+            return *range;
+        }
         match self {
             GameEvent::JukeboxPlay | GameEvent::JukeboxStopPlay => 10,
             GameEvent::Shriek => 32,
@@ -188,7 +259,8 @@ impl GameEvent {
 
     /// True when the event is in a game event tag.
     pub fn is(self, tag: EventTag) -> bool {
-        tag.bits() & (1 << self as u64) != 0
+        let bit = 1u128.checked_shl(self.id()).unwrap_or(0);
+        tag.bits() & bit != 0
     }
 
     /// Vibration frequency from one to fifteen.
@@ -212,15 +284,15 @@ impl GameEvent {
             BlockPlace | FluidPlace => 13,
             EntityPlace | LightningStrike | Teleport => 14,
             EntityDie | Explode => 15,
-            e if e as u8 >= Resonate1 as u8 => (e as u8 - Resonate1 as u8) as i32 + 1,
-            _ => 0,
+            Added(_) => 0,
+            e => (e.id() + 1).saturating_sub(Resonate1.id()) as i32,
         }
     }
 
     /// Resonance event of a frequency from one to fifteen.
     pub fn resonance(frequency: i32) -> Option<GameEvent> {
         let i = usize::try_from(frequency).ok()?.checked_sub(1)?;
-        (i < 15).then(|| Self::ALL[GameEvent::Resonate1 as usize + i])
+        (i < 15).then(|| Self::ALL[GameEvent::Resonate1.id() as usize + i])
     }
 }
 
@@ -388,8 +460,8 @@ fn state_table(tag: &str) -> Vec<bool> {
 
 /// True for wool.
 pub fn occludes(state: u32) -> bool {
-    static T: OnceLock<Vec<bool>> = OnceLock::new();
-    T.get_or_init(|| state_table("minecraft:occludes_vibration_signals"))
+    static T: FromTags<Vec<bool>> = FromTags::new();
+    T.get(|| state_table("minecraft:occludes_vibration_signals"))
         .get(state as usize)
         .copied()
         .unwrap_or(false)
@@ -397,8 +469,8 @@ pub fn occludes(state: u32) -> bool {
 
 /// True for wool blocks, carpets, slabs and stairs.
 pub fn dampens(state: u32) -> bool {
-    static T: OnceLock<Vec<bool>> = OnceLock::new();
-    T.get_or_init(|| state_table("minecraft:dampens_vibrations"))
+    static T: FromTags<Vec<bool>> = FromTags::new();
+    T.get(|| state_table("minecraft:dampens_vibrations"))
         .get(state as usize)
         .copied()
         .unwrap_or(false)
@@ -943,8 +1015,8 @@ fn is_air(state: u32) -> bool {
 }
 
 pub(crate) fn climbable(state: u32) -> bool {
-    static T: OnceLock<Vec<bool>> = OnceLock::new();
-    let t = T.get_or_init(|| {
+    static T: FromTags<Vec<bool>> = FromTags::new();
+    let t = T.get(|| {
         let mut v = state_table("minecraft:climbable");
         if let Some(b) = magnetite_data::blocks::by_name("minecraft:powder_snow") {
             for s in b.first_state..b.first_state + b.state_count {
@@ -998,8 +1070,8 @@ const COMBINATION_STEP: usize = 2;
 const CAMEL_SAND: usize = 3;
 
 fn in_block_tag(state: u32, which: usize) -> bool {
-    static T: OnceLock<[Vec<bool>; 4]> = OnceLock::new();
-    let t = T.get_or_init(|| {
+    static T: FromTags<[Vec<bool>; 4]> = FromTags::new();
+    let t = T.get(|| {
         [
             state_table("minecraft:crystal_sound_blocks"),
             state_table("minecraft:inside_step_sound_blocks"),

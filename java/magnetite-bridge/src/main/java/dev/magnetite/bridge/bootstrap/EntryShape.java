@@ -17,6 +17,7 @@ import io.papermc.paper.registry.data.DamageTypeRegistryEntry;
 import io.papermc.paper.registry.data.DecoratedPotPatternRegistryEntry;
 import io.papermc.paper.registry.data.EnchantmentRegistryEntry;
 import io.papermc.paper.registry.data.FrogVariantRegistryEntry;
+import io.papermc.paper.registry.data.GameEventRegistryEntry;
 import io.papermc.paper.registry.data.InstrumentRegistryEntry;
 import io.papermc.paper.registry.data.JukeboxSongRegistryEntry;
 import io.papermc.paper.registry.data.PaintingVariantRegistryEntry;
@@ -58,6 +59,9 @@ public record EntryShape(RegistryKey<?> registry, Class<? extends RegistryBuilde
 
     /** Every registry plugins may extend in the order the server loads them. */
     static final List<EntryShape> ALL = List.of(
+            of(RegistryKey.GAME_EVENT, GameEventRegistryEntry.Builder.class,
+                    need("range", "notification_radius", Conversion.INT.checked(
+                            v -> BoundChecker.requireNonNegative((Integer) v, "range")))),
             of(RegistryKey.TRIM_PATTERN, TrimPatternRegistryEntry.Builder.class,
                     need("assetId", "asset_id", Conversion.KEY),
                     need("description", "description", Conversion.COMPONENT),

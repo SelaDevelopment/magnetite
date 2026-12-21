@@ -53,6 +53,7 @@ import java.util.Map;
 import java.util.Set;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import org.bukkit.GameEvent;
 import org.bukkit.MusicInstrument;
 import org.bukkit.Sound;
 import org.bukkit.damage.DamageScaling;
@@ -262,6 +263,30 @@ class BootstrapEventsTest {
         JsonObject sharper = entry(RegistryKey.ENCHANTMENT, "shop:sharper");
         assertEquals(9, sharper.get("max_level").getAsInt(), "a copy starts from the changed entry");
         assertTrue(sharper.has("effects"));
+    }
+
+    @Test
+    @SuppressWarnings("removal")
+    void bootstrappersChangeAndAddGameEvents() {
+        ENTRIES.put("minecraft:game_event",
+                new LinkedHashMap<>(Map.of("minecraft:step", "{\"notification_radius\":16}")));
+        var events = shop.getLifecycleManager();
+        events.registerEventHandler(RegistryEvents.GAME_EVENT.entryAdd(), event -> {
+            seen.add(event.builder().range());
+            event.builder().range(event.builder().range() * 2);
+        });
+        events.registerEventHandler(RegistryEvents.GAME_EVENT.compose(), event -> {
+            TypedKey<GameEvent> boom = TypedKey.create(RegistryKey.GAME_EVENT, "shop:boom");
+            seen.add(failure(() -> event.registry().register(boom, b -> b.range(-1))));
+            event.registry().register(boom, b -> b.range(20));
+        });
+        RegistryRound.round();
+
+        assertEquals(16, seen.get(0));
+        assertTrue(seen.get(1).toString().startsWith("IllegalArgumentException"));
+        assertEquals(20, seen.get(2), "handlers of the add event see new events too");
+        assertEquals("{\"notification_radius\":32}", entry(RegistryKey.GAME_EVENT, "minecraft:step").toString());
+        assertEquals("{\"notification_radius\":40}", entry(RegistryKey.GAME_EVENT, "shop:boom").toString());
     }
 
     @Test

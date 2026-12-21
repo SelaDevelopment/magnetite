@@ -239,6 +239,13 @@ fn entry_json(registry: &str, key: &str) -> Option<serde_json::Value> {
             RuleValue::Int(v) => serde_json::json!({ "default": v }),
         });
     }
+    if registry == "game_event" {
+        let event = magnetite_entity::gameevent::GameEvent::from_name(key)?;
+        return Some(serde_json::json!({
+            "range": event.radius(),
+            "frequency": event.frequency(),
+        }));
+    }
     if registry == "point_of_interest_type" {
         let poi = magnetite_data::poi::by_name(key)?;
         return Some(serde_json::json!({

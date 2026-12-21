@@ -2,6 +2,7 @@
 
 use magnetite_data::registry::Registry;
 use magnetite_data::{blocks, items, network, registries};
+use magnetite_entity::gameevent::all_events;
 use magnetite_jvm::wire::WireWriter;
 
 // Built in registries plugins look up most.
@@ -101,6 +102,11 @@ pub(crate) fn registry(name: &str) -> Option<Vec<u8>> {
                     .int(block);
             } else {
                 w.int(0);
+            }
+        }
+        if r.key == registries::GAME_EVENT.key {
+            for event in all_events().split_off(r.len()) {
+                w.str(event.short()).int(0);
             }
         }
         return Some(w.finish());
