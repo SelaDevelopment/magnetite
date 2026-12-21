@@ -241,6 +241,10 @@ impl<P> Entity<P> {
         if most <= 0 || !self.contact().pushes || self.rng.next_int(4) != 0 {
             return false;
         }
+        // The player counts as one of them.
+        if level.most_touching(&self.bbox()) <= most as usize {
+            return false;
+        }
         let mut near = Vec::new();
         level.touching(&self.bbox(), self.id, &mut near);
         near.retain(|n| n.contact.pushable && n.contact.vehicle.is_none());

@@ -387,6 +387,10 @@ pub trait Level: BlockView {
     fn mob_griefing(&self) -> bool {
         true
     }
+    /// The most entities that can touch an area.
+    fn most_touching(&self, _area: &Aabb) -> usize {
+        usize::MAX
+    }
     /// Entities in an area that take part in pushing.
     fn touching(&self, _area: &Aabb, _me: i32, _out: &mut Vec<crate::push::Touch>) {}
     /// False when the collision rules of two teams keep them apart.

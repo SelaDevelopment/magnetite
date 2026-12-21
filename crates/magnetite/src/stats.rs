@@ -2,6 +2,7 @@
 
 use crate::game::GameEntity;
 use magnetite_data::registries as reg;
+use magnetite_entity::IdBuild;
 use magnetite_protocol::packets::play::{AwardStats, StatEntry};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -35,8 +36,8 @@ impl Kind {
 /// Counters of one player.
 #[derive(Debug, Default)]
 pub(crate) struct PlayerStats {
-    values: HashMap<(i32, i32), i32>,
-    dirty: HashSet<(i32, i32)>,
+    values: HashMap<(i32, i32), i32, IdBuild>,
+    dirty: HashSet<(i32, i32), IdBuild>,
     veh_last: Option<[f64; 2]>,
     /// Entities this player killed.
     pub kills: Vec<(i32, magnetite_entity::Vec3)>,

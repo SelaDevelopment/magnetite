@@ -12,7 +12,7 @@ use magnetite_entity::{
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{SetPlayerInventory, TakeItemEntity};
-use magnetite_world::ChunkPos;
+use magnetite_world::{Chunk, ChunkPos};
 use std::cell::OnceCell;
 use std::sync::{Arc, OnceLock};
 
@@ -267,16 +267,22 @@ impl<'a, 'l> LeaseView<'a, 'l> {
 
     // Visits the entities of the chunks around an area.
     fn each_near(&self, area: &Aabb, mut visit: impl FnMut(i32, &PubState)) {
+        self.chunks_near(area, |c| {
+            for &id in &c.entities {
+                if let Some(s) = self.state(id) {
+                    visit(id, &s);
+                }
+            }
+        });
+    }
+
+    // Visits the chunks whose entities may reach into an area.
+    fn chunks_near(&self, area: &Aabb, mut visit: impl FnMut(&Chunk)) {
         let cells = |lo: f64, hi: f64| mth::floor(lo - 2.0) >> 4..=mth::floor(hi + 2.0) >> 4;
         for cx in cells(area.min.x, area.max.x) {
             for cz in cells(area.min.z, area.max.z) {
-                let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) else {
-                    continue;
-                };
-                for &id in &c.entities {
-                    if let Some(s) = self.state(id) {
-                        visit(id, &s);
-                    }
+                if let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) {
+                    visit(c);
                 }
             }
         }
@@ -464,6 +470,12 @@ impl Level for LeaseView<'_, '_> {
 
     fn can_harm_player(&self, attacker: i32, victim: i32) -> bool {
         crate::combat::can_harm_ids(Some(self.teams), attacker, victim)
+    }
+
+    fn most_touching(&self, area: &Aabb) -> usize {
+        let mut most = 0;
+        self.chunks_near(area, |c| most += c.entities.len());
+        most
     }
 
     fn touching(&self, area: &Aabb, me: i32, out: &mut Vec<Touch>) {
