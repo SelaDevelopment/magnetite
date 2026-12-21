@@ -39,7 +39,7 @@ pub(crate) use attack::{
 };
 pub(crate) use effects::{apply as apply_fired, ignite, singe};
 pub(crate) use guard::{Guard, disable_blocking};
-pub(crate) use item_hit::{body_hit, item_hit};
+pub(crate) use item_hit::{answer, answered_hit, body_hit, item_hit, missile_hit};
 pub(crate) use magnetite_entity::item_info::swing_packet;
 pub(crate) use mob_melee::{hurt_player, melee as mob_melee};
 pub(crate) use shots::{shot, struck_block};

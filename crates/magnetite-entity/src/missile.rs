@@ -5,7 +5,7 @@ use crate::body_hooks::{BreakCause, breaks};
 use crate::drop_rules::{entity_drops, mob_griefing};
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::entity_events::Who;
-use crate::ext::{Ext, in_entity_tag, make};
+use crate::ext::{Ext, make};
 use crate::gameevent::GameEvent;
 use crate::item_info::DYES;
 use crate::math::{Aabb, Axis, Rng, Vec3, mth};
@@ -680,7 +680,8 @@ impl<P> Entity<P> {
                         self.pos,
                     )
                     .dealt_by(self.id)
-                    .flying(self.vel);
+                    .flying(self.vel)
+                    .answered();
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -715,7 +716,8 @@ impl<P> Entity<P> {
                 if let Some(o) = owner.filter(|o| level.kind_of(*o).is_some()) {
                     let src = DamageSource::projectile("minecraft:spit", Some(o), false, self.pos)
                         .dealt_by(self.id)
-                        .flying(self.vel);
+                        .flying(self.vel)
+                        .answered();
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -904,31 +906,14 @@ impl<P> Entity<P> {
                         self.pos,
                     )
                     .dealt_by(self.id)
-                    .flying(self.vel);
+                    .flying(self.vel)
+                    .answered();
                     src.note.bullet = true;
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
                         amount: 4.0,
                     });
-                    if let Some(lev) = magnetite_data::registries::MOB_EFFECT.id("levitation") {
-                        fx.push(Effect::MobEffect(crate::potion::EffectApply {
-                            target: who.id,
-                            spec: crate::potion::EffectSpec {
-                                effect: lev as i32,
-                                amplifier: 0,
-                                duration: 200,
-                                ambient: false,
-                                visible: true,
-                                icon: true,
-                                hidden: None,
-                            },
-                            scale: 1.0,
-                            source: owner.or(Some(self.id)),
-                            origin: Some(self.id),
-                            cause: crate::entity_events::cause::ARROW,
-                        }));
-                    }
                     self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
                 }
                 Hit::Block { at, cell, .. } => {
@@ -1013,7 +998,7 @@ impl<P> Entity<P> {
                 let src = match owner {
                     None => DamageSource::plain("minecraft:magic").shown_as(self.id),
                     Some(o) => {
-                        if in_entity_tag(n.kind, "minecraft:illager_friends") {
+                        if level.allied(o, n.id) {
                             continue;
                         }
                         DamageSource::projectile(
@@ -1023,6 +1008,7 @@ impl<P> Entity<P> {
                             self.pos,
                         )
                         .dealt_by(self.id)
+                        .answered()
                     }
                 };
                 fx.push(Effect::Hurt {
@@ -1733,7 +1719,7 @@ mod tests {
         assert!(e.removed, "bullet at {:?}", e.pos);
         assert!(
             fx.iter()
-                .any(|f| matches!(f, Effect::MobEffect(a) if a.target == 7))
+                .any(|f| matches!(f, Effect::Hurt { target: 7, src, .. } if src.note.bullet))
         );
     }
 

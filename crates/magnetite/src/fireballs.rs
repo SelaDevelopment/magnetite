@@ -129,10 +129,10 @@ impl Game {
                 "minecraft:wither" | "minecraft:wither_skeleton"
             )
         });
-        if let Some(o) = living_owner
-            && killed
-        {
-            self.heal_entity(o, 5.0);
+        match living_owner {
+            Some(o) if killed => self.heal_entity(o, 5.0),
+            Some(_) => crate::combat::answer(self, hit.target, &src),
+            None => {}
         }
         let seconds = wither_seconds(difficulty);
         if !living || immune || seconds == 0 {

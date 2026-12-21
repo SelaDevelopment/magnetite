@@ -708,7 +708,7 @@ impl<P> Entity<P> {
         if self.tick_trident_return(level, fx) {
             return;
         }
-        self.douse_arrow(level);
+        self.douse_arrow(level, fx);
         if shake > 0
             && let ThingKind::Arrow { shake, .. } = &mut self.t().kind
         {
@@ -809,12 +809,10 @@ impl<P> Entity<P> {
     }
 
     // Water and rain put out a burning arrow for good.
-    fn douse_arrow(&mut self, level: &impl Level) {
-        if !self.projectile_burning() {
-            return;
-        }
-        if self.wet(level) {
+    fn douse_arrow(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        if self.projectile_burning() && self.wet(level) {
             self.set_burn(0);
+            self.hiss_out(fx);
         }
     }
 

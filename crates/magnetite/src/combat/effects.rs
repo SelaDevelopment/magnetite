@@ -265,13 +265,16 @@ pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
     crate::vehicles::potions::ignite(game, target, seconds);
 }
 
-/// Adds the tick of fire of a lightning strike. A player only burns longer.
+/// Adds the tick of fire of a lightning strike.
 pub(crate) fn singe(game: &mut Game, target: i32) {
     let Some(e) = game.entities.get_mut(target) else {
         return;
     };
     if let Some(st) = crate::survival::state(e) {
-        st.fire_ticks += i32::from(st.fire_ticks > 0);
+        st.fire_ticks += 1;
+        if st.fire_ticks == 0 {
+            crate::survival::hazards::ignite_for_seconds(e, 8.0);
+        }
     } else {
         e.singe();
     }

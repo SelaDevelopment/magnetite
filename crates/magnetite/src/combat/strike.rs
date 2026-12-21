@@ -79,7 +79,7 @@ pub(crate) fn strike(game: &mut Game, s: Strike) {
     game.apply_effects(fx);
 }
 
-fn fire_ticks(e: &mut GameEntity) -> Option<i32> {
+pub(super) fn fire_ticks(e: &mut GameEntity) -> Option<i32> {
     match e.mob() {
         Some(m) => Some(m.x.fire_ticks),
         None if e.is_player() => state(e).map(|s| s.fire_ticks),
@@ -87,7 +87,7 @@ fn fire_ticks(e: &mut GameEntity) -> Option<i32> {
     }
 }
 
-fn set_fire_ticks(e: &mut GameEntity, ticks: i32) {
+pub(super) fn set_fire_ticks(e: &mut GameEntity, ticks: i32) {
     if let Some(m) = e.mob_mut() {
         m.x.fire_ticks = ticks;
     } else if let Some(s) = state(e) {

@@ -1,11 +1,11 @@
 // A projectile hit that runs the enchantments of the item it carries.
 
-use super::attack;
+use super::{attack, strike};
 use crate::game::Game;
 use crate::loot_world::GameWorld;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
 use magnetite_entity::loot::{LootAttack, LootEntity};
-use magnetite_entity::{DamageSource, Effect, ItemHit, Rng, Vec3};
+use magnetite_entity::{DamageSource, Effect, EffectApply, EffectSpec, ItemHit, Rng, Vec3};
 use magnetite_protocol::types::ItemStack;
 
 /// Both sides of a projectile hit as the conditions of enchantments read them.
@@ -100,6 +100,71 @@ pub(super) fn take(game: &mut Game, target: i32, src: DamageSource, amount: f32)
     });
     game.apply_effects(fx);
     hurt
+}
+
+/// Runs the enchantments that answer a hit that landed.
+pub(crate) fn answer(game: &mut Game, target: i32, src: &DamageSource) {
+    let direct = src.direct_entity();
+    let Some(sides) = direct.and_then(|d| Sides::of(game, target, src, d)) else {
+        return;
+    };
+    let by = src.attacker.and_then(|a| game.entities.get(a));
+    let weapon = by.filter(|a| attack::is_living(a)).map(super::main_hand);
+    let Some(t) = game.entities.get_mut(target) else {
+        return;
+    };
+    let mut rng = Rng::new(t.rng.next_long() as u64);
+    sides.after(game, weapon.as_ref(), &mut rng);
+}
+
+/// Deals a hit that worn enchantments answer.
+pub(crate) fn answered_hit(game: &mut Game, target: i32, src: DamageSource, amount: f32) -> bool {
+    let hurt = take(game, target, src, amount);
+    if hurt {
+        answer(game, target, &src);
+    }
+    hurt
+}
+
+/// A fireball, spit, bullet, wind charge or fang hurts the target.
+pub(crate) fn missile_hit(game: &mut Game, target: i32, src: DamageSource, amount: f32) {
+    let before = src.note.kindles.map(|seconds| {
+        let before = game.entities.get_mut(target).and_then(strike::fire_ticks);
+        super::ignite(game, target, seconds);
+        before
+    });
+    let hurt = answered_hit(game, target, src, amount);
+    let Some(e) = game.entities.get_mut(target) else {
+        return;
+    };
+    if !hurt {
+        // A hit that does nothing leaves no fire behind.
+        if let Some(Some(ticks)) = before {
+            strike::set_fire_ticks(e, ticks);
+        }
+        return;
+    }
+    if src.note.bullet
+        && attack::is_living(e)
+        && let Some(levitation) = magnetite_data::registries::MOB_EFFECT.id("levitation")
+    {
+        game.apply_effects(vec![Effect::MobEffect(EffectApply {
+            target,
+            spec: EffectSpec {
+                effect: levitation as i32,
+                amplifier: 0,
+                duration: 200,
+                ambient: false,
+                visible: true,
+                icon: true,
+                hidden: None,
+            },
+            scale: 1.0,
+            source: src.attacker.or(src.direct),
+            origin: src.direct,
+            cause: magnetite_entity::entity_events::cause::ARROW,
+        })]);
+    }
 }
 
 /// An entity hurts another with its body.

@@ -324,10 +324,10 @@ fn fireballs_hurt_and_burst_like_their_kind() {
     let mut small = ball("minecraft:small_fireball", None);
     fly(&mut small, &w, &mut fx, 20);
     assert!(small.removed);
-    assert!(
-        fx.iter()
-            .any(|f| matches!(f, Effect::Ignite { target: 7, .. }))
-    );
+    assert!(fx.iter().any(|f| matches!(
+        f,
+        Effect::Hurt { target: 7, src, .. } if src.note.kindles == Some(5.0)
+    )));
     assert_eq!(
         kind(&fx),
         Some((dt("minecraft:unattributed_fireball"), None, 5.0))

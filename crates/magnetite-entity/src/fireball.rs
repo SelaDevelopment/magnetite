@@ -273,20 +273,15 @@ impl<P> Entity<P> {
                 } else {
                     ("minecraft:unattributed_fireball", None)
                 };
-                // A small fireball sets the target alight before it burns. Projectiles take no damage.
-                if small
-                    && !redirectable(n.kind)
-                    && let Some(seconds) = crate::entity_events::combust_by(self, &n, 5.0)
-                {
-                    fx.push(Effect::Ignite {
-                        target: n.id,
-                        seconds,
-                    });
-                }
                 let by = by_player && attacker.is_some();
-                let src = DamageSource::projectile(name, attacker, by, self.pos)
+                let mut src = DamageSource::projectile(name, attacker, by, self.pos)
                     .dealt_by(self.id)
-                    .flying(self.vel);
+                    .flying(self.vel)
+                    .answered();
+                // A small fireball sets the target alight before it burns. Projectiles take no damage.
+                if small && !redirectable(n.kind) {
+                    src.note.kindles = crate::entity_events::combust_by(self, &n, 5.0);
+                }
                 fx.push(Effect::Hurt {
                     target: n.id,
                     src,

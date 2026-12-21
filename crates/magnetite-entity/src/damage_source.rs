@@ -18,6 +18,10 @@ pub struct HitNote {
     pub tamer: Option<i32>,
     /// A shulker bullet dealt the hit.
     pub bullet: bool,
+    /// Worn enchantments answer the hit.
+    pub answered: bool,
+    /// Seconds of fire that stay only when the hit lands.
+    pub kindles: Option<f32>,
     /// A critical hit.
     pub crit: bool,
     /// The arrow or trident that hit was on fire.
@@ -89,6 +93,12 @@ impl DamageSource {
     /// The same source pushing along the flight of a projectile.
     pub fn flying(mut self, motion: Vec3) -> Self {
         self.note.flight = Some(motion.to_array());
+        self
+    }
+
+    /// Lets worn enchantments answer the hit.
+    pub fn answered(mut self) -> Self {
+        self.note.answered = true;
         self
     }
 
