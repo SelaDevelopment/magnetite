@@ -2,10 +2,9 @@ package dev.magnetite.bridge.plugin;
 
 import dev.magnetite.bridge.net.PacketInterest;
 import dev.magnetite.bridge.net.PlayerChannels;
+import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassModel;
-import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeModel;
 import java.lang.classfile.CodeTransform;
@@ -20,11 +19,15 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
-/** Rewrites plugin bytecode for API types that became interfaces and item sounds that were keys. */
+/** Rewrites plugin bytecode for API types that became interfaces, item sounds that were keys and slow map calls. */
 final class ApiRewriter {
 
+    private static final Logger LOGGER = Logger.getLogger("Magnetite");
     private static final String[] API_PREFIXES = {"org/bukkit/", "io/papermc/paper/", "com/destroystokyo/paper/"};
 
     // Sounds of item components were keys until 26.4.
@@ -32,6 +35,14 @@ final class ApiRewriter {
     private static final ClassDesc KEY = ClassDesc.of("net.kyori.adventure.key.Key");
     private static final ClassDesc SOUND = ClassDesc.of("org.bukkit.Sound");
     private static final ClassDesc OLD_SOUNDS = ClassDesc.of("dev.magnetite.bridge.plugin.OldSounds");
+
+    // Looking up a value that is there locks part of the map.
+    private static final Set<String> MAPS = Set.of("java/util/Map", "java/util/concurrent/ConcurrentMap",
+            "java/util/concurrent/ConcurrentHashMap");
+    private static final String COMPUTE = "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;";
+    private static final ClassDesc PLUGIN_MAPS = ClassDesc.of("dev.magnetite.bridge.plugin.PluginMaps");
+    private static final MethodTypeDesc PLUGIN_COMPUTE = MethodTypeDesc.ofDescriptor(
+            "(Ljava/util/Map;Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;");
 
     private final ClassLoader api;
     private final Map<String, Boolean> interfaces = new ConcurrentHashMap<>();
@@ -42,9 +53,8 @@ final class ApiRewriter {
 
     /** Rewrites one class of a plugin if it needs it. */
     byte[] rewrite(byte[] bytes, ClassLoader plugin) {
-        // Stack maps need the supertypes of plugin classes.
-        ClassFile files = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver
-                .ofResourceParsing(plugin).orElse(type -> ClassHierarchyResolver.ClassHierarchyInfo.ofInterface())));
+        // The calls keep their stack so the stack maps of the class stay right.
+        ClassFile files = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS);
         ClassModel model;
         try {
             model = files.parse(bytes);
@@ -65,7 +75,7 @@ final class ApiRewriter {
         boolean needed = false;
         for (PoolEntry entry : model.constantPool()) {
             if (entry instanceof MemberRefEntry ref && (ref instanceof MethodRefEntry
-                    && isApiInterface(ref.owner().asInternalName()) || isOldSound(ref))) {
+                    && isApiInterface(ref.owner().asInternalName()) || isOldSound(ref) || isMapCall(ref))) {
                 needed = true;
                 break;
             }
@@ -76,6 +86,8 @@ final class ApiRewriter {
         CodeTransform calls = (builder, element) -> {
             if (element instanceof InvokeInstruction call && isOldSound(call.method())) {
                 translateSound(builder, call);
+            } else if (element instanceof InvokeInstruction call && isMapCall(call)) {
+                builder.invokestatic(PLUGIN_MAPS, "computeIfAbsent", PLUGIN_COMPUTE);
             } else if (element instanceof InvokeInstruction call && isOldClassCall(call)) {
                 Opcode opcode = call.opcode() == Opcode.INVOKEVIRTUAL ? Opcode.INVOKEINTERFACE : call.opcode();
                 builder.invoke(opcode, call.owner().asSymbol(), call.name().stringValue(), call.typeSymbol(), true);
@@ -83,12 +95,45 @@ final class ApiRewriter {
                 builder.with(element);
             }
         };
-        return files.transformClass(model, ClassTransform.transformingMethodBodies(this::hasOldCall, calls));
+        try {
+            return translate(files, model, calls);
+        } catch (RuntimeException e) {
+            // Odd class files stay as they are.
+            LOGGER.log(Level.FINE, "Could not translate the class " + model.thisClass().asInternalName(), e);
+            return bytes;
+        }
+    }
+
+    private byte[] translate(ClassFile files, ClassModel model, CodeTransform calls) {
+        return files.transformClass(model, (type, part) -> {
+            if (part instanceof MethodModel method && hasOldCall(method)) {
+                type.transformMethod(method, (body, element) -> {
+                    if (element instanceof CodeModel code) {
+                        body.transformCode(code, calls.andThen(CodeTransform.endHandler(end ->
+                                code.findAttribute(Attributes.stackMapTable()).ifPresent(end::with))));
+                    } else {
+                        body.with(element);
+                    }
+                });
+            } else {
+                type.with(part);
+            }
+        });
     }
 
     private boolean hasOldCall(MethodModel method) {
         return method.code().stream().flatMap(CodeModel::elementStream).anyMatch(element ->
-                element instanceof InvokeInstruction call && (isOldSound(call.method()) || isOldClassCall(call)));
+                element instanceof InvokeInstruction call
+                        && (isOldSound(call.method()) || isMapCall(call) || isOldClassCall(call)));
+    }
+
+    private static boolean isMapCall(InvokeInstruction call) {
+        return call.opcode() != Opcode.INVOKESPECIAL && isMapCall(call.method());
+    }
+
+    private static boolean isMapCall(MemberRefEntry ref) {
+        return ref.name().equalsString("computeIfAbsent") && ref.type().equalsString(COMPUTE)
+                && MAPS.contains(ref.owner().asInternalName());
     }
 
     private boolean isOldClassCall(InvokeInstruction call) {
