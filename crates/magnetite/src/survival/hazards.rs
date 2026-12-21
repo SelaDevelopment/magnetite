@@ -453,7 +453,11 @@ pub(crate) fn environment(
         }
     }
     // Suffocation inside walls.
-    if e.in_wall(view, crate::host_level::suffocating) {
+    let walled = e.in_wall(view, crate::host_level::suffocating);
+    if let Some(st) = state(e) {
+        st.walled = walled;
+    }
+    if walled {
         hurt_simple(e, &DamageSource::named("in_wall"), 1.0, tick, fx);
     }
     // Fire and lava.

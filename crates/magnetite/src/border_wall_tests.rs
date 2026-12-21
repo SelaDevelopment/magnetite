@@ -1,5 +1,6 @@
 // The world border around blocks and entities of a running world.
 
+use super::*;
 use crate::game::test_server::{TestServer, on_tile};
 use crate::menu_asks::tests::{run, server};
 use crate::survival::consume::consume;
@@ -113,4 +114,37 @@ fn players_respawn_inside_when_the_world_spawn_lies_outside() {
     assert_eq!([mob_x, mob_y, mob_z], [100.5, y, 100.5]);
     let packet = s.game.spawn_packet().pos.pos;
     assert_eq!([packet.x, packet.z], [100, 100]);
+}
+
+#[test]
+fn a_player_in_a_wall_only_feels_the_wall() {
+    let (mut s, id, at, _) = fenced("border-walled", 3);
+    s.game.entities.get_mut(id).expect("a player").pos = at + Vec3::new(20.0, 0.0, 0.0);
+    s.tick();
+    let hurt = |s: &mut TestServer, walled: bool| {
+        let e = s.game.entities.get_mut(id).expect("a player");
+        let p = e.player_mut().expect("a player");
+        p.survival.walled = walled;
+        p.survival.invul = 0;
+        p.survival.health = 20.0;
+        s.game.border_damage();
+        let p = s.game.ent(id).and_then(|e| e.player()).expect("a player");
+        p.survival.health < 20.0
+    };
+    assert!(!hurt(&mut s, true));
+    assert!(hurt(&mut s, false));
+}
+
+#[test]
+fn old_borders_warn_in_ticks() {
+    let mut level = Compound::new();
+    level.insert("BorderSize".into(), Tag::Double(100.0));
+    level.insert("BorderWarningTime".into(), Tag::Double(10.0));
+    let old = legacy(Path::new("no such world"), &level).expect("a border");
+    assert_eq!(old.get("warning_time"), Some(&Tag::Int(200)));
+    let version = |v: i32, c: &Compound| in_ticks(c.clone(), Some(&Tag::Int(v)));
+    let now = version(magnetite_anvil::DATA_VERSION, &old);
+    assert_eq!(now.get("warning_time"), Some(&Tag::Int(200)));
+    let older = version(4600, &old);
+    assert_eq!(older.get("warning_time"), Some(&Tag::Int(4000)));
 }

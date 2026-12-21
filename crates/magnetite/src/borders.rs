@@ -18,11 +18,24 @@ fn file(root: &Path, key: &str) -> PathBuf {
         .join("data/minecraft/world_border.dat")
 }
 
+// First data version that counts the warning time in ticks.
+const TICKS: i64 = 4657;
+
+// Turns the warning time of an older save from seconds into ticks.
+fn in_ticks(mut data: Compound, version: Option<&Tag>) -> Compound {
+    if version.and_then(Tag::as_i64).is_some_and(|v| v < TICKS)
+        && let Some(time) = data.get("warning_time").and_then(Tag::as_i64)
+    {
+        let ticks = (time as i32).wrapping_mul(20);
+        data.insert("warning_time".into(), Tag::Int(ticks));
+    }
+    data
+}
+
 fn data_of(path: &Path) -> Option<Compound> {
-    crate::storage::read_file(path)?
-        .get("data")?
-        .as_compound()
-        .cloned()
+    let root = crate::storage::read_file(path)?;
+    let data = root.get("data")?.as_compound()?.clone();
+    Some(in_ticks(data, root.get("DataVersion")))
 }
 
 // The single border of an older save.
@@ -31,7 +44,7 @@ fn legacy(root: &Path, level: &Compound) -> Option<Compound> {
         return Some(d);
     }
     if let Some(Tag::Compound(c)) = level.get("world_border") {
-        return Some(c.clone());
+        return Some(in_ticks(c.clone(), level.get("DataVersion")));
     }
     level.get("BorderSize")?;
     let num = |k: &str, def: f64| match level.get(k) {
@@ -61,7 +74,7 @@ fn legacy(root: &Path, level: &Compound) -> Option<Compound> {
     );
     c.insert(
         "warning_time".into(),
-        Tag::Int(num("BorderWarningTime", 15.0) as i32),
+        Tag::Int((num("BorderWarningTime", 15.0) as i32).wrapping_mul(20)),
     );
     Some(c)
 }
@@ -161,9 +174,6 @@ impl Game {
             let Some(b) = self.world.cmd.border_of(dim) else {
                 continue;
             };
-            if b.size() >= 5.0e7 {
-                continue;
-            }
             let Some(p) = self.entities.published(id) else {
                 continue;
             };
@@ -171,7 +181,11 @@ impl Game {
                 let s = p.read();
                 (s.x, s.z)
             };
-            if let Some(d) = b.damage_at(x, z, 0.6) {
+            let walled =
+                |e: &crate::game::GameEntity| e.player().is_some_and(|p| p.survival.walled);
+            if let Some(d) = b.damage_at(x, z, 0.6)
+                && !self.ent(id).is_some_and(walled)
+            {
                 let _ = crate::survival::command::run(
                     self,
                     magnetite_command::SurvivalOp::Damage {
