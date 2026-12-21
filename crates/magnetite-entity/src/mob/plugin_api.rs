@@ -3,10 +3,14 @@
 use super::nav;
 use super::path::{Path, numbered};
 use crate::entity::{Entity, Level};
+use crate::item_nbt::{uuid_from_tag, uuid_tag};
 use crate::math::Vec3;
 use magnetite_nbt::{Compound, Tag};
 use std::collections::BTreeSet;
 use uuid::Uuid;
+
+// Save key of the player who fed an animal.
+const LOVE_CAUSE: &str = "LoveCause";
 
 /// Plugin facing entity state that vanilla lacks or keeps elsewhere.
 #[derive(Debug, Clone)]
@@ -221,6 +225,16 @@ impl<P> Entity<P> {
     /// One kept save field.
     pub fn kept(&self, key: &str) -> Option<&Tag> {
         self.nbt_rest.as_ref()?.get(key)
+    }
+
+    /// The player whose food brought an animal in love.
+    pub fn love_cause(&self) -> Option<Uuid> {
+        uuid_from_tag(self.kept(LOVE_CAUSE)?)
+    }
+
+    /// Remembers the player who fed an animal.
+    pub fn set_love_cause(&mut self, player: Uuid) {
+        self.set_kept(LOVE_CAUSE, Some(uuid_tag(&player)));
     }
 
     /// Sets or clears one kept save field.

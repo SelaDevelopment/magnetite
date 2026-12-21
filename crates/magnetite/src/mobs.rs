@@ -305,15 +305,10 @@ pub(crate) fn fall_in_love(
     let Some(ticks) = asked else {
         return;
     };
-    let id = e.id;
     if let Some(m) = e.mob_mut() {
         m.x.love = ticks;
     }
-    if let Some(sim) = p.player_mut() {
-        sim.stats.fed.retain(|&f| f != id);
-        sim.stats.fed.push(id);
-        sim.stats.fed.truncate(16);
-    }
+    e.set_love_cause(p.uuid);
     e.broadcast_love(fx);
 }
 
@@ -978,11 +973,13 @@ impl Game {
     }
 
     fn fed_by(&self, animal: i32) -> Option<i32> {
-        let fed = |id: &i32| {
-            let p = self.ent(*id).and_then(|e| e.player());
-            p.is_some_and(|p| p.stats.fed.contains(&animal))
+        let e = self.ent(animal)?;
+        let cause = e.love_cause()?;
+        let is = |id: &i32| {
+            self.ent(*id)
+                .is_some_and(|p| p.uuid == cause && p.dim == e.dim)
         };
-        self.views.keys().copied().find(fed)
+        self.views.keys().copied().find(is)
     }
 
     /// A pet jumps to its owner far away in the same world.
@@ -1110,9 +1107,6 @@ impl Game {
         if let Some(pid) = feeder
             && let Some(p) = self.entities.get_mut(pid)
         {
-            if let Some(s) = p.player_mut() {
-                s.stats.fed.retain(|f| *f != a && *f != b);
-            }
             crate::stats::custom(p, "minecraft:animals_bred", 1);
             crate::advancements::fire(p, "minecraft:bred_animals", || {
                 use crate::advancements::Arg;

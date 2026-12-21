@@ -350,6 +350,12 @@ fn feeding_asks_before_an_animal_falls_in_love() {
     use_on(&mut s, id, cow, ids::LOVE_MODE, &ticks);
     assert_eq!(love(&mut s), 90);
     assert_eq!(held(&mut s, id).count, 2);
+    // The cow remembers who fed it.
+    let uuid = s.game.ent(id).unwrap().uuid;
+    let fed = s.game.ent(cow).unwrap();
+    assert_eq!(fed.love_cause(), Some(uuid));
+    let saved = magnetite_entity::nbt::entity_state_nbt(fed);
+    assert!(saved.contains_key("LoveCause"));
 }
 
 #[test]
