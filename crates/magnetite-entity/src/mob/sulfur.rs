@@ -18,7 +18,7 @@ const PUSH_DISTANCE: f64 = 1.2999999523162842;
 /// One sulfur cube archetype.
 #[derive(Debug, Clone)]
 struct ArcheDef {
-    name: &'static str,
+    name: String,
     tag: String,
     location: Vec<Value>,
     mods: Vec<(&'static str, u8, f64)>,
@@ -44,24 +44,13 @@ fn archetypes() -> &'static [ArcheDef] {
     static ALL: OnceLock<Vec<ArcheDef>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut out = Vec::new();
-        for name in [
-            "bouncy",
-            "cold",
-            "explosive",
-            "fast_flat",
-            "fast_sliding",
-            "high_resistance",
-            "hot",
-            "light",
-            "regular",
-            "slow_bouncy",
-            "slow_flat",
-            "slow_sliding",
-            "sticky",
-        ] {
-            let Some(j) =
-                magnetite_data::files::data_json(&format!("sulfur_cube_archetype/{name}.json"))
-            else {
+        let folder = "sulfur_cube_archetype/";
+        for path in magnetite_data::files::list(folder) {
+            let name = path.strip_prefix(folder);
+            let Some(name) = name.and_then(|n| n.strip_suffix(".json")) else {
+                continue;
+            };
+            let Some(j) = magnetite_data::files::data_json(&path) else {
                 continue;
             };
             let mods = j["attribute_modifiers"]
@@ -104,7 +93,7 @@ fn archetypes() -> &'static [ArcheDef] {
             let s = &j["sound_settings"];
             let location = j["location_based_effects"].as_array();
             out.push(ArcheDef {
-                name,
+                name: name.to_owned(),
                 location: location.cloned().unwrap_or_default(),
                 tag: j["items"]
                     .as_str()
@@ -236,7 +225,12 @@ pub fn archetype_of(item: &ItemStack) -> Option<Archetype> {
         push_threshold: last.sounds.3,
         location: matching
             .iter()
-            .flat_map(|a| a.location.iter().enumerate().map(|(i, e)| (a.name, i, e)))
+            .flat_map(|a| {
+                a.location
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| (a.name.as_str(), i, e))
+            })
             .collect(),
     })
 }
@@ -434,7 +428,7 @@ impl<P> Entity<P> {
         }
         let mut one = item.clone();
         one.count = 1;
-        self.set_equipment(BODY, one);
+        self.hold(BODY, one);
         self.sulfur_body_check();
         let p = self.cube_pitch();
         self.play_sound("minecraft:entity.sulfur_cube.absorb", 1.0, p, fx);
@@ -478,7 +472,7 @@ impl<P> Entity<P> {
         }
         let mut one = item.clone();
         one.count = 1;
-        self.set_equipment(BODY, one);
+        self.hold(BODY, one);
         self.sulfur_body_check();
         self.sulfur().absorbed = true;
         if let Some(m) = self.mob_mut() {

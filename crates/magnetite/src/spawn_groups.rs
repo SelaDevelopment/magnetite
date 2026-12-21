@@ -889,7 +889,7 @@ fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx
                 passenger: id,
                 vehicle,
             }));
-            mob.set_equipment(SADDLE, stack("saddle"));
+            mob.hold(SADDLE, stack("saddle"));
         }
         *group = Group::Ageable(Ageable::new(true, 0.0));
     } else if cx.rng.next_int(10) == 0 {

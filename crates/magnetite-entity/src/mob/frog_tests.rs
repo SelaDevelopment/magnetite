@@ -26,6 +26,15 @@ fn pond(x: i32) -> TestWorld {
     w
 }
 
+fn walk(e: &mut Entity<Infallible>, w: &TestWorld) {
+    assert!(crate::mob::nav::move_to(
+        e,
+        w,
+        Vec3::new(-6.5, 0.0, 0.5),
+        1.0
+    ));
+}
+
 fn laid(fx: &[Effect]) -> Vec<[i32; 3]> {
     fx.iter()
         .filter_map(|f| match f {
@@ -47,6 +56,9 @@ fn spawn_goes_on_the_water_beside_it() {
     assert!(fx.is_empty(), "only after breeding");
     e.set_pregnant(true);
     e.lay_spawn(&w, &mut fx);
+    assert!(fx.is_empty(), "only on its way somewhere");
+    walk(&mut e, &w);
+    e.lay_spawn(&w, &mut fx);
     assert_eq!(laid(&fx), [[1, 0, 0]]);
     assert!(!e.pregnant());
 }
@@ -57,6 +69,7 @@ fn plugins_may_stop_the_spawn() {
     fake::answer(ids::ENTITY_CHANGE_BLOCK, vec![CANCELLED]);
     let mut e = frog();
     e.set_pregnant(true);
+    walk(&mut e, &pond(1));
     let mut fx = Vec::new();
     e.lay_spawn(&pond(1), &mut fx);
     assert!(laid(&fx).is_empty() && !e.pregnant());

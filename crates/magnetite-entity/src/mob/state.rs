@@ -449,6 +449,7 @@ impl<P> Entity<P> {
         let worn = equip
             .slots
             .iter()
+            .chain([&equip.body])
             .zip(equip.drop)
             .filter(|(s, chance)| !s.is_empty() && *chance <= 1.0)
             .count();

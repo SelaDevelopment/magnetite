@@ -69,3 +69,34 @@ fn tamed_horses_and_horses_led_by_a_mob_stay_calm() {
     led.m().x.led = true;
     assert!(!runs(&mut led));
 }
+
+#[test]
+fn boosts_run_out_and_are_saved() {
+    use magnetite_data::entity_data::pig::DATA_BOOST_TIME;
+    let shown = |e: &Entity<Infallible>| match e.meta.get(DATA_BOOST_TIME.index) {
+        Some(MetaValue::Int(n)) => *n,
+        _ => -1,
+    };
+    let mut e = ridden("minecraft:pig", 3);
+    assert!(e.steer_boost() && !e.steer_boost());
+    let total = e.m().x.boost.expect("a boost").1;
+    assert!((140..=700).contains(&total), "{total}");
+    e.mark_driven(1);
+    e.tick_boost(1);
+    let tag = crate::nbt::entity_to_nbt(&e).expect("saved");
+    let back = crate::nbt::entity_from_nbt("minecraft:pig", e.pos, &tag, 2).expect("loaded");
+    assert_eq!(back.mob().expect("a mob").x.boost, Some((1, total)));
+    assert_eq!(shown(&back), total);
+    for tick in 2..=total as u64 + 2 {
+        e.mark_driven(tick);
+        e.tick_boost(tick);
+    }
+    assert_eq!((e.m().x.boost, shown(&e)), (None, 0));
+}
+
+#[test]
+fn camel_husks_never_fall_in_love() {
+    for (kind, loves) in [("minecraft:camel", true), ("minecraft:camel_husk", false)] {
+        assert_eq!(ridden(kind, 3).can_fall_in_love(), loves, "{kind}");
+    }
+}

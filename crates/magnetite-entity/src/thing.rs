@@ -409,7 +409,7 @@ pub fn new_tnt(
         rng,
         Body::Thing(Box::default()),
     );
-    e.vel = Vec3::new(-(a.sin()) * 0.02, 0.2, -(a.cos()) * 0.02);
+    e.vel = Vec3::new(-(a.sin()) * 0.02, f64::from(0.2_f32), -(a.cos()) * 0.02);
     if fuse != 80 {
         e.meta
             .init(primed_tnt::DATA_FUSE_ID.index, MetaValue::Int(fuse));

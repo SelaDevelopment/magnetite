@@ -458,7 +458,7 @@ pub fn new_mob(
         hurt_by_player_time: 0,
         last_hurt_by_player: None,
         no_action_time: 0,
-        ambient_sound_time: -magnetite_data::entity_facts::of(kind.id).ambient_interval,
+        ambient_sound_time: 0,
         egg_time,
         sheep_color,
         sheared: false,

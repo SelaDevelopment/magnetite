@@ -3,7 +3,7 @@
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::math::Vec3;
 use magnetite_data::entity_data::abstract_horse;
-use magnetite_nbt::Tag;
+use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use uuid::Uuid;
 
@@ -238,18 +238,54 @@ impl<P> Entity<P> {
 
     /// Starts a speed boost of a ridden pig or strider.
     pub fn steer_boost(&mut self) -> bool {
-        let index = match self.mob().map(|m| m.x.name) {
-            Some("pig") => magnetite_data::entity_data::pig::DATA_BOOST_TIME.index,
-            Some("strider") => magnetite_data::entity_data::strider::DATA_BOOST_TIME.index,
-            _ => return false,
-        };
-        if self.mob().is_some_and(|m| m.x.boost.is_some()) {
+        if self.boost_slot().is_none() || self.mob().is_some_and(|m| m.x.boost.is_some()) {
             return false;
         }
-        let total = self.rng.next_int(841) + 140;
-        self.m().x.boost = Some((0, total));
-        self.meta.set(index, MetaValue::Int(total));
+        let total = self.rng.next_int(561) + 140;
+        self.set_boost(Some((0, total)));
         true
+    }
+
+    // Where a mob that items steer keeps the length of its boost.
+    fn boost_slot(&self) -> Option<u8> {
+        match self.mob()?.x.name {
+            "pig" => Some(magnetite_data::entity_data::pig::DATA_BOOST_TIME.index),
+            "strider" => Some(magnetite_data::entity_data::strider::DATA_BOOST_TIME.index),
+            _ => None,
+        }
+    }
+
+    // Sets the ticks a boost has run and its length.
+    fn set_boost(&mut self, boost: Option<(i32, i32)>) {
+        if let Some(index) = self.boost_slot() {
+            self.m().x.boost = boost;
+            let total = boost.map_or(0, |b| b.1);
+            self.meta.set(index, MetaValue::Int(total));
+        }
+    }
+
+    /// Saves the boost of a mob that items steer.
+    pub(super) fn save_boost(&self, tag: &mut Compound) {
+        if self.boost_slot().is_none() {
+            return;
+        }
+        let boost = self.mob().and_then(|m| m.x.boost);
+        let (time, total) = boost.unwrap_or_default();
+        let mut c = Compound::new();
+        c.insert("boosting".into(), Tag::from(boost.is_some()));
+        c.insert("boost_time".into(), Tag::Int(time));
+        c.insert("boost_time_total".into(), Tag::Int(total));
+        tag.insert("item_based_steering".into(), Tag::Compound(c));
+    }
+
+    /// Reads the boost of a mob that items steer.
+    pub(super) fn load_boost(&mut self, tag: &Compound) {
+        let Some(Tag::Compound(c)) = tag.get("item_based_steering") else {
+            return;
+        };
+        let int = |key: &str| c.get(key).and_then(Tag::as_i64).unwrap_or(0) as i32;
+        let on = int("boosting") != 0;
+        self.set_boost(on.then(|| (int("boost_time"), int("boost_time_total"))));
     }
 
     // The boost runs out while the rider steers.
@@ -257,13 +293,8 @@ impl<P> Entity<P> {
         if !self.driven(tick) {
             return;
         }
-        let m = self.m();
-        if let Some((time, total)) = m.x.boost {
-            m.x.boost = if time > total {
-                None
-            } else {
-                Some((time + 1, total))
-            };
+        if let Some((time, total)) = self.m().x.boost {
+            self.set_boost((time <= total).then_some((time + 1, total)));
         }
     }
 

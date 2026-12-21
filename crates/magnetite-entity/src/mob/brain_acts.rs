@@ -42,8 +42,8 @@ pub(super) enum Pick {
     ClosestVillage,
 }
 
-// Orders entries by weight.
-fn shuffled<T: Copy>(rng: &mut crate::math::Rng, list: &[(T, i32)]) -> Vec<T> {
+/// Orders entries by weight.
+pub(super) fn shuffled<T: Copy>(rng: &mut crate::math::Rng, list: &[(T, i32)]) -> Vec<T> {
     let mut keyed: Vec<(f64, T)> = list
         .iter()
         .map(|&(t, w)| (-(rng.next_float() as f64).powf(1.0 / w as f64), t))

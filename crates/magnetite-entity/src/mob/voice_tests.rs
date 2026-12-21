@@ -330,3 +330,33 @@ fn a_lava_block_hisses_when_it_hurts() {
         }
     }
 }
+
+#[test]
+fn merchants_answer_a_trade_result_once_in_a_while() {
+    for (kind, yes, no) in [
+        (
+            "minecraft:villager",
+            "minecraft:entity.villager.yes",
+            "minecraft:entity.villager.no",
+        ),
+        (
+            "minecraft:wandering_trader",
+            "minecraft:entity.wandering_trader.yes",
+            "minecraft:entity.wandering_trader.no",
+        ),
+    ] {
+        let mut e = mob(kind);
+        let heard = |e: &mut Entity<Infallible>, valid: bool| {
+            let mut fx = Vec::new();
+            e.trade_nod(valid, &mut fx);
+            played(&fx).first().map(|s| s.0)
+        };
+        assert_eq!(heard(&mut e, true), Some(yes));
+        assert_eq!(heard(&mut e, false), None, "it just spoke");
+        e.mob_mut().expect("a mob").ambient_sound_time = 0;
+        assert_eq!(heard(&mut e, false), Some(no));
+        e.mob_mut().expect("a mob").ambient_sound_time = 0;
+        e.use_offer(0);
+        assert_eq!(heard(&mut e, true), None, "a trade keeps it quiet");
+    }
+}

@@ -163,6 +163,7 @@ impl<P> Entity<P> {
             && !self.has_egg()
             && !self.armadillo_scared()
             && !self.is_happy_ghast()
+            && self.kind.name != "minecraft:camel_husk"
     }
 
     /// Kind work at the end of the living tick.

@@ -386,8 +386,12 @@ impl<P> Entity<P> {
     }
 
     /// Puts an item in a slot it always drops from.
-    pub(super) fn hold(&mut self, slot: usize, item: ItemStack) {
+    pub fn hold(&mut self, slot: usize, item: ItemStack) {
+        let none = item.is_empty();
         self.set_equipment(slot, item);
+        if none {
+            return;
+        }
         if let Some(d) = self.m().x.equip.drop.get_mut(slot) {
             *d = KEEPS;
         }

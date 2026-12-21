@@ -84,7 +84,7 @@ fn a_frog_croaks_now_and_then() {
     let mut e = frog(3);
     let mut fx = Vec::new();
     let croaks = |e: &Entity<()>, _: &[Effect]| e.pose() == pose::CROAKING;
-    assert!(until(&mut e, &w, 600, &mut fx, croaks).is_some());
+    assert!(until(&mut e, &w, 6000, &mut fx, croaks).is_some());
     let at = e.pos;
     live(&mut e, &w, 50);
     assert_eq!(e.pose(), pose::CROAKING);

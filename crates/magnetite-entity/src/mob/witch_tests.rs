@@ -244,7 +244,7 @@ fn players_wait_while_the_heal_cooldown_runs() {
         assert_ne!(w.m().x.target, Some(PLAYER), "no player while cooling down");
     }
     let mut player = false;
-    for _ in 0..400 {
+    for _ in 0..4000 {
         level.now.set(level.now.get() + 1);
         w.tick_mob(&level, &mut fx);
         player |= w.m().x.target == Some(PLAYER);

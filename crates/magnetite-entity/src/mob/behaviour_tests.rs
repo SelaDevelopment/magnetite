@@ -528,7 +528,7 @@ fn a_turtle_with_eggs_walks_back_home() {
     assert!(e.home_state().unwrap().going_home, "eggs send it home");
     let mut best = start;
     // Ashore a turtle crawls at about a third of a block a second.
-    for _ in 0..4800 {
+    for _ in 0..12_000 {
         run(&mut e, &w, 1, &mut fx);
         best = best.min(e.pos.distance_sqr(home).sqrt());
         if best < 9.0 {

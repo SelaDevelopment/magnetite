@@ -72,8 +72,12 @@ impl<P> Entity<P> {
         }
         let mut is_warm = self.in_lava || warm(level, self.pos);
         // A strider on a warm one stays warm as well.
-        if !is_warm && let Some((pos, kind)) = self.vehicle.and_then(|v| level.place_of(v)) {
-            is_warm = kind == self.kind.id && warm(level, pos);
+        if !is_warm
+            && let Some(v) = self.vehicle
+            && level.place_of(v).is_some_and(|(_, k)| k == self.kind.id)
+        {
+            let cold = level.meta_of(v, strider::DATA_SUFFOCATING.index);
+            is_warm = !matches!(cold, Some(MetaValue::Boolean(true)));
         }
         if is_warm == self.strider_cold() && !mob_hooks::strider_cold(self, !is_warm) {
             self.set_strider_cold(!is_warm);

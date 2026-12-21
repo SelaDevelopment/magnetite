@@ -103,6 +103,10 @@ impl<P> Entity<P> {
         if !self.pregnant() || self.in_water || !self.on_ground || self.m().x.target.is_some() {
             return;
         }
+        // It only lays on its way somewhere.
+        if self.m().nav.is_done() {
+            return;
+        }
         let at = self.block_pos();
         let spot = SIDES
             .iter()

@@ -59,7 +59,12 @@ pub(crate) enum FrogGoal {
     /// Swims to land.
     Land { to: Vec3, speed: f64, next: u64 },
     /// Hops around or croaks or rests.
-    Idle { to: Vec3, speed: f64, left: i32 },
+    Idle {
+        to: Vec3,
+        speed: f64,
+        left: i32,
+        quiet: Option<u32>,
+    },
 }
 
 impl FrogGoal {
@@ -84,6 +89,7 @@ impl FrogGoal {
             to: Vec3::ZERO,
             speed: 1.0,
             left: 0,
+            quiet: None,
         }
     }
 
@@ -156,8 +162,14 @@ impl FrogGoal {
                 let found = dry_land(level, here, range);
                 found.inspect(|p| *to = bottom_center(*p)).is_some()
             }
-            Self::Idle { to, speed, left } => {
-                if !e.m().nav.is_done() {
+            Self::Idle {
+                to,
+                speed,
+                left,
+                quiet,
+            } => {
+                // A croak ends for everyone to see before the next one starts.
+                if !e.m().nav.is_done() || *quiet == Some(e.age) {
                     return false;
                 }
                 *left = 0;
@@ -222,7 +234,10 @@ impl FrogGoal {
                 e.take_pose(pose::STANDING);
             }
             Self::Land { .. } => e.m().nav.stop(),
-            Self::Idle { .. } if e.pose() == pose::CROAKING => e.take_pose(pose::STANDING),
+            Self::Idle { quiet, .. } if e.pose() == pose::CROAKING => {
+                *quiet = Some(e.age);
+                e.take_pose(pose::STANDING);
+            }
             Self::Idle { .. } => e.m().nav.stop(),
         }
     }

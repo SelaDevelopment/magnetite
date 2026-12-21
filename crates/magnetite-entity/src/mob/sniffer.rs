@@ -1,5 +1,6 @@
 // Sniffer scenting, sniffing, searching and digging.
 
+use super::brain_acts::shuffled;
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Vec3, mth};
 use magnetite_data::entity_data::sniffer::{DATA_DROP_SEED_AT_TICK, DATA_STATE};
@@ -54,6 +55,26 @@ enum Running {
     Happy,
     Idle,
 }
+
+// What an idle sniffer may start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Idle {
+    WalkToLook,
+    Scent,
+    Sniff,
+    Look,
+    Stroll,
+    Nothing,
+}
+
+const IDLE: [(Idle, i32); 6] = [
+    (Idle::WalkToLook, 2),
+    (Idle::Scent, 1),
+    (Idle::Sniff, 1),
+    (Idle::Look, 1),
+    (Idle::Stroll, 1),
+    (Idle::Nothing, 2),
+];
 
 fn block_of(p: Vec3) -> [i32; 3] {
     [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)]
@@ -212,7 +233,7 @@ impl<P> Entity<P> {
     }
 
     fn remember_explored(&mut self) {
-        let here = self.on_pos(0.2);
+        let here = self.on_pos(1.0e-5);
         let dim = self.dim;
         let b = self.sniffer();
         b.explored.truncate(EXPLORED_LIMIT);
@@ -385,51 +406,56 @@ impl<P> Entity<P> {
             self.start_running(Running::Happy, 40, 100, fx);
             return true;
         }
-        // Run one of the idle choices by weight.
-        if !self.m().nav.is_done() {
-            return false;
+        // The first idle choice that may start by weight.
+        for idle in shuffled(&mut self.rng, &IDLE) {
+            if self.start_idle(idle, level, fx) {
+                return matches!(idle, Idle::Scent | Idle::Sniff);
+            }
         }
-        let roll = self.rng.next_int(8);
-        match roll {
-            0 if !target => {
-                self.start_running(Running::Scenting, 40, 80, fx);
-                true
-            }
-            1 if !walk && !target && !cooldown && self.m().x.age >= 0 && self.can_sniff() => {
+        false
+    }
+
+    // Starts an idle choice. False when it cannot start now.
+    fn start_idle(&mut self, idle: Idle, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
+        let b = self.sniffer();
+        let (target, rested) = (b.sniffing_target.is_some(), b.sniff_cooldown <= 0);
+        let walks = b.walk_target.is_some() || !self.m().nav.is_done();
+        let look = self.sniffer().look.and_then(|(id, _)| level.player(id));
+        match idle {
+            Idle::Scent if !target => self.start_running(Running::Scenting, 40, 80, fx),
+            Idle::Sniff if !walks && !target && rested && self.sniffs_now() => {
                 self.start_running(Running::Sniffing, 40, 80, fx);
-                true
             }
-            2 | 3 => {
-                self.start_running(Running::Idle, 5, 20, fx);
-                false
-            }
-            4 => {
+            Idle::Nothing => self.start_running(Running::Idle, 5, 20, fx),
+            Idle::Stroll if !walks => {
                 if let Some(to) = super::nav::random_pos(self, level, 10, 7, true) {
                     super::nav::move_to(self, level, to, 1.0);
                 }
-                false
             }
-            5 => {
-                if let Some(p) = level
-                    .nearest_player(self.pos, 6.0)
-                    .filter(|p| !level.spectator(p.id))
-                {
-                    let ticks = 45 + self.rng.next_int(46);
-                    self.sniffer().look = Some((p.id, ticks));
-                }
-                false
+            Idle::Look if look.is_none() => {
+                let near = level.nearest_player(self.pos, 6.0);
+                let Some(p) = near.filter(|p| !level.spectator(p.id)) else {
+                    return false;
+                };
+                let ticks = 45 + self.rng.next_int(46);
+                self.sniffer().look = Some((p.id, ticks));
             }
-            _ => {
-                // Walk toward what it looks at.
-                let look = self.sniffer().look.and_then(|(id, _)| level.player(id));
-                if let Some(p) = look
-                    && self.pos.distance_sqr(p.pos) > 9.0
-                {
+            Idle::WalkToLook if !walks => {
+                let Some(p) = look else {
+                    return false;
+                };
+                if self.pos.distance_sqr(p.pos) > 9.0 {
                     super::nav::head_for(self, level, p.pos, Some(p.id), 1.0);
                 }
-                false
             }
+            _ => return false,
         }
+        true
+    }
+
+    // True when a grown sniffer may look for a place to dig.
+    fn sniffs_now(&mut self) -> bool {
+        self.m().x.age >= 0 && self.can_sniff()
     }
 
     // Keeps looking at the look target for a while.

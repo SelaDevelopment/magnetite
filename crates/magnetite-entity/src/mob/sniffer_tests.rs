@@ -143,3 +143,30 @@ fn explored_spots_and_cooldown_survive_a_save() {
     assert_eq!(b.explored, vec![([3, -1, 4], 0), ([1, 2, 3], 1)]);
     assert_eq!(b.sniff_cooldown, 500);
 }
+
+#[test]
+fn an_idle_sniffer_only_starts_what_fits() {
+    let mut w = field();
+    let mut fx = Vec::new();
+    let mut s = sniffer();
+    s.on_ground = true;
+    let mut start = |s: &mut Entity<()>, w: &World, idle| s.start_idle(idle, w, &mut fx);
+    assert!(!start(&mut s, &w, Idle::Look), "nobody to look at");
+    assert!(!start(&mut s, &w, Idle::WalkToLook), "nobody to walk to");
+    w.player = Some(NearPlayer {
+        id: 50,
+        pos: Vec3::new(5.0, 0.0, 0.5),
+        eye_height: 1.62,
+        attackable: true,
+    });
+    assert!(start(&mut s, &w, Idle::Look));
+    assert!(!start(&mut s, &w, Idle::Look), "it looks at someone");
+    assert!(start(&mut s, &w, Idle::WalkToLook));
+    // A walking sniffer still scents but plans no other walk.
+    assert!(!s.m().nav.is_done());
+    for idle in [Idle::Stroll, Idle::WalkToLook, Idle::Sniff] {
+        assert!(!start(&mut s, &w, idle), "{idle:?}");
+    }
+    assert!(start(&mut s, &w, Idle::Scent));
+    assert!(start(&mut s, &w, Idle::Nothing));
+}
