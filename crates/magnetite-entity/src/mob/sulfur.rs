@@ -436,22 +436,17 @@ impl<P> Entity<P> {
     }
 
     /// Shears out the swallowed block.
-    pub fn sulfur_shear(&mut self, fx: &mut Vec<Effect>) -> bool {
-        let old = self.m().x.equip.body.clone();
-        if old.is_empty() {
+    pub fn sulfur_shear(&mut self, drops: Vec<ItemStack>, fx: &mut Vec<Effect>) -> bool {
+        if self.m().x.equip.body.is_empty() {
             return false;
         }
         self.set_equipment(BODY, ItemStack::empty());
-        let h = self.cube_height() * 0.5;
-        let it = crate::item::new_item(
-            0,
-            self.pos + Vec3::new(0.0, h, 0.0),
-            old,
-            None,
-            10,
-            crate::entity::entity_rng(),
-        );
-        self.drop_by(it, fx);
+        let at = self.pos + Vec3::new(0.0, self.cube_height() * 0.5, 0.0);
+        for drop in drops {
+            let rng = crate::entity::entity_rng();
+            let it = crate::item::new_item(0, at, drop, None, 10, rng);
+            self.drop_by(it, fx);
+        }
         let p = self.cube_pitch();
         self.play_sound("minecraft:entity.sulfur_cube.eject", 1.0, p, fx);
         self.sulfur().pickup_timer = PICKUP_TIMER;
@@ -687,6 +682,9 @@ impl<P> Entity<P> {
                 || n.pos.y > top
                 || ptop <= self.pos.y
             {
+                continue;
+            }
+            if crate::body_hooks::collide(self, crate::entity_events::Who::near(n)) {
                 continue;
             }
             let k = (1.0 - a.knockback_resistance).max(0.0);

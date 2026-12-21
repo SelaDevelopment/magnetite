@@ -189,17 +189,20 @@ final class BodyHooks {
         return out.toBytes();
     }
 
-    // Entity, cause, remover and damage type.
+    // Entity, cause, remover, damage type and whether plugins kept it already.
     private static byte[] broken(EventIn in) {
         Entity entity = in.entity();
         var cause = EventIn.named(EntityBreakEvent.RemoveCause.class, in.text(), EntityBreakEvent.RemoveCause.DEFAULT);
         Entity remover = in.entity();
         String type = in.text();
+        boolean kept = in.flag();
         if (entity == null) {
             return Hooks.NONE;
         }
-        return ask(in, remover == null ? new EntityBreakEvent(entity, cause)
+        var event = remover == null ? new EntityBreakEvent(entity, cause)
                 : new EntityBreakByEntityEvent(entity, remover,
-                        WorldHookEvents.source(type, remover, remover.getLocation()), cause));
+                        WorldHookEvents.source(type, remover, remover.getLocation()), cause);
+        event.setCancelled(kept);
+        return ask(in, event);
     }
 }

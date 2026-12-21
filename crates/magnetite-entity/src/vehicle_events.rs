@@ -293,19 +293,45 @@ pub fn hanging_break(h: Ref<'_>, cause: &str, remover: Option<Ref<'_>>, damage: 
     })
 }
 
+/// True when a plugin listens to hanging entities that break here.
+pub fn listening_break() -> bool {
+    hooks::listening(ids::HANGING) || hooks::listening(ids::ENTITY_BREAK)
+}
+
+/// Asks both events of a hanging entity that breaks. True when cancelled.
+pub fn fixture_break(h: Ref<'_>, cause: &str, remover: Option<Ref<'_>>, damage: &str) -> bool {
+    let kept = hanging_break(h, cause, remover, damage);
+    let Some(a) = hooks::fire(ids::ENTITY_BREAK, |p| {
+        put(p, Some(h));
+        p.str(cause);
+        put(p, remover);
+        p.str(damage).int(i32::from(kept));
+    }) else {
+        return kept;
+    };
+    // An empty answer leaves the cancel as it was.
+    if a.is_empty() { kept } else { a.cancelled() }
+}
+
 /// A hanging entity damaged by a source. True when a listener kept it.
 pub fn hanging_hurt(h: Ref<'_>, src: &DamageSource) -> bool {
-    if !hooks::listening(ids::HANGING) {
+    if !listening_break() {
         return false;
     }
     let explosion = src.is("minecraft:is_explosion");
-    let remover = attacker(src);
+    let remover = src.direct_entity().map(|id| {
+        known(id).unwrap_or_else(|| Ref {
+            id,
+            kind: UNKNOWN_KIND,
+            pos: src.source_pos.map_or([0.0; 3], |p| p.to_array()),
+        })
+    });
     let cause = match (remover.is_some(), explosion) {
         (_, true) => remove_cause::EXPLOSION,
         (true, false) => remove_cause::ENTITY,
         (false, false) => remove_cause::DEFAULT,
     };
-    hanging_break(h, cause, remover, src.type_name())
+    fixture_break(h, cause, remover, src.type_name())
 }
 
 /// What a player does to an item frame.

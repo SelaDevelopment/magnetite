@@ -1211,6 +1211,8 @@ pub enum GameOp {
         by_player: bool,
         /// Fired by a breeze.
         breeze: bool,
+        /// Radius and whether it sets fires.
+        size: (f32, bool),
     },
     /// Breaks the blocks of an area that a block tag does not protect.
     BreakBlocks {
@@ -1501,6 +1503,7 @@ pub fn set_hurt_hooks(hooks: HurtHooks) {
     let _ = HURT_HOOKS.set(hooks);
 }
 
+/// Installed hurt hooks.
 pub(crate) fn hurt_hooks() -> Option<&'static HurtHooks> {
     HURT_HOOKS.get()
 }

@@ -549,6 +549,9 @@ impl<P> Entity<P> {
             }
             let open = crate::ext::prop(s, "open") == Some("true");
             if !open {
+                if crate::body_hooks::touches(self, p) {
+                    return;
+                }
                 fx.push(Effect::Game(GameOp::DoorOpen {
                     pos: p,
                     open: true,

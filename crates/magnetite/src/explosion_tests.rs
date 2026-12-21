@@ -169,6 +169,7 @@ fn plugins_hear_wind_charges() {
         source: charge,
         owner: Some(pid),
         breeze: false,
+        size: None,
         custom: None,
     };
     let button = [9, y, 8];
@@ -238,4 +239,31 @@ fn a_blast_leaves_its_drops_in_stacks() {
         all.div_euclid(16) + i32::from(all % 16 > 0)
     );
     assert!(left.iter().all(|&n| n <= 16), "{left:?}");
+}
+
+#[test]
+fn plugins_may_refuse_the_push_of_a_wind_charge() {
+    use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
+    let (mut s, pid, y) = world("wind-push");
+    let pos = Vec3::new(8.5, f64::from(y), 8.5);
+    let pig = spawn(&mut s, "minecraft:pig", pos + Vec3::new(1.0, 0.0, 0.0));
+    let burst = crate::wind::Burst {
+        pos,
+        source: -1,
+        owner: Some(pid),
+        breeze: false,
+        size: None,
+        custom: None,
+    };
+    let speed = |s: &TestServer| s.game.ent(pig).expect("the pig").vel;
+    let was = speed(&s);
+    fake::listen();
+    fake::fired();
+    fake::answer(ids::KNOCKBACK, vec![CANCELLED]);
+    s.game.wind_burst(burst.clone());
+    fake::clear_answers();
+    assert!(fake::fired().iter().any(|f| f.0 == ids::KNOCKBACK));
+    assert_eq!(speed(&s), was);
+    s.game.wind_burst(burst);
+    assert!(speed(&s).x > was.x);
 }

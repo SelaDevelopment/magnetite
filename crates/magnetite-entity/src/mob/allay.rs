@@ -4,6 +4,7 @@ use super::equip::MAINHAND;
 use super::nav;
 use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearPlayer, TArg};
+use crate::entity_events::{Who, reason, target_who};
 use crate::item_info;
 use crate::math::{Vec3, mth};
 use crate::mob::brain::center;
@@ -286,6 +287,21 @@ impl<P> Entity<P> {
         room.clamp(0, stack.count)
     }
 
+    // The item plugins let it fly to.
+    fn allay_may_fetch(&self, id: i32, level: &impl Level) -> Option<i32> {
+        let item = level.seen_item(id)?;
+        if self.allay_state().is_some_and(|a| a.pickup_rest > 0) {
+            return Some(id);
+        }
+        let item = Who {
+            id,
+            kind: "minecraft:item",
+            pos: item.pos.to_array(),
+        };
+        target_who(Who::of(self), Some(item), reason::CLOSEST_ENTITY)?
+            .filter(|&to| level.seen_item(to).is_some())
+    }
+
     // The nearest item in sight it wants.
     fn allay_wish(&self, level: &impl Level) -> Option<i32> {
         let held = self.equipment(MAINHAND);
@@ -313,7 +329,8 @@ impl<P> Entity<P> {
     /// One tick of allay behaviour.
     pub(crate) fn allay_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.age.is_multiple_of(20) {
-            self.allay().wish = self.allay_wish(level);
+            let wish = self.allay_wish(level);
+            self.allay().wish = wish.and_then(|id| self.allay_may_fetch(id, level));
         }
         let deposit = self.allay_deposit(level);
         let eyes = self.pos + Vec3::new(0.0, self.eye_height(), 0.0);

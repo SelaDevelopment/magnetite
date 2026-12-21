@@ -681,12 +681,26 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
     }
     let knot_center = Vec3::new(center.x, fence[1] as f64 + 0.625, center.z);
     let fresh = knot.is_none();
-    let knot_id = knot.unwrap_or_else(|| {
-        let id = ctx.shared.entities.reserve_id();
-        let k = magnetite_entity::new_knot(id, fence, entity_rng());
-        ctx.out.effects.push(Effect::Spawn(Box::new(k)));
-        id
-    });
+    let knot_id = match knot {
+        Some(id) => id,
+        None => {
+            let id = ctx.shared.entities.reserve_id();
+            let k = magnetite_entity::new_knot(id, fence, entity_rng());
+            let hand = hand_of(ctx.player);
+            let Some(k) = magnetite_entity::vehicle_events::hang_fresh(
+                k,
+                me,
+                fence,
+                SELF_FACE,
+                hand,
+                &ItemStack::empty(),
+            ) else {
+                return false;
+            };
+            ctx.out.effects.push(Effect::Spawn(Box::new(k)));
+            id
+        }
+    };
     let mut any = false;
     for m in mobs {
         if let Some(e) = grab(ctx.shared, ctx.lease, m)
@@ -864,7 +878,8 @@ pub(crate) fn attack(
         creative: p.player().is_some_and(|s| s.creative),
         ..DamageSource::player_attack(p.id, p.pos)
     };
-    victim.hurt(&src, damage, tick, fx)
+    let dealer = (p.id, p.kind.name, p.pos.to_array());
+    magnetite_entity::dealers::with_dealers(vec![dealer], || victim.hurt(&src, damage, tick, fx))
 }
 
 /// MOVE_VEHICLE and PADDLE_BOAT packets of a riding player.
@@ -896,6 +911,8 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
 }
 
 // Keys of a driver.
+// The face id of a block that names no side.
+const SELF_FACE: u8 = 6;
 const FORWARD: u8 = 1;
 const BACKWARD: u8 = 2;
 

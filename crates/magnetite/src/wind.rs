@@ -3,6 +3,7 @@
 use crate::explosion::{Reader, exploded_positions_with, outcome, seen_percent};
 use crate::game::{Game, GameEntity};
 use magnetite_command::GameMode;
+use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::gameevent::{Emission, GameEvent, Source};
 use magnetite_entity::{
     Aabb, Body, DamageSource, Effect, Explosion, ExplosionInteraction, Ext, PLAYERS, Rng, Vec3,
@@ -27,6 +28,8 @@ pub(crate) struct Burst {
     pub source: i32,
     pub owner: Option<i32>,
     pub breeze: bool,
+    /// Radius and fires a plugin saw.
+    pub size: Option<(f32, bool)>,
     /// Settings of an enchantment explosion such as wind burst.
     pub custom: Option<BurstSpec>,
 }
@@ -161,6 +164,7 @@ impl Game {
     pub(crate) fn wind_burst(&mut self, b: Burst) {
         let radius = match &b.custom {
             Some(c) => c.radius,
+            None if b.size.is_some() => b.size.map_or(0.0, |s| s.0),
             None if b.breeze => LARGE,
             None => SMALL,
         };
@@ -223,6 +227,13 @@ impl Game {
                     magnetite_block::redstone::explosion_hit(lvl, p);
                 }
             });
+            if b.size.is_some_and(|s| s.1) {
+                let ex = Explosion {
+                    fire: true,
+                    ..burst_blast(&b, radius)
+                };
+                self.blow_blocks(&ex, &cells, 1.0, false);
+            }
             // Bees mind the wind on their hive.
             for p in cells {
                 if magnetite_data::block_data::is_a(self.bs(p), "BeehiveBlock") {
@@ -353,7 +364,12 @@ impl Game {
                 Body::Player(p) => p.survival.attrs.value("explosion_knockback_resistance"),
                 _ => 0.0,
             };
-            let push = dir * ((1.0 - dist) * seen * mult * (1.0 - resist));
+            let power = (1.0 - dist) * seen * mult * (1.0 - resist);
+            let mut push = dir * power;
+            if e.kind.is_living() && e.vehicle.is_none() && !flying {
+                let why = Push::blast((b.source >= 0).then_some(b.source), b.owner);
+                push = entity_hooks::push(e, why, power, push).unwrap_or(Vec3::ZERO);
+            }
             if redirectable(e) {
                 if let Some(t) = e.thing_mut() {
                     t.owner = b.owner;

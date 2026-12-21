@@ -317,11 +317,11 @@ final class HookEventHarness {
         fire(161, zombie(new Wire.Writer().i32(0)));
         fire(162, zombie(new Wire.Writer().i32(0)));
         Wire.Writer alone = zombie(new Wire.Writer().i32(0)).i32(-1).text("DAMAGE");
-        assertEquals(3.0, dbl(result(fire(163, dbl(alone, 0.4, 0.5, 0, 0)))));
+        assertEquals(3.0, dbl(result(fire(163, dbl(alone, 0.4, 0.5, 0, 0).i32(-1)))));
         Wire.Writer hit = zombie(new Wire.Writer().i32(0)).i32(STEVE).text("ENTITY_ATTACK");
-        assertEquals(3.0, dbl(result(fire(163, dbl(hit, 0.4, 0.5, 0, 0)))));
+        assertEquals(3.0, dbl(result(fire(163, dbl(hit, 0.4, 0.5, 0, 0).i32(STEVE)))));
         Wire.Writer shove = zombie(new Wire.Writer().i32(0)).i32(STEVE).text("PUSH");
-        assertEquals(1.0, dbl(result(fire(163, dbl(shove, 0.4, 0.5, 0, 0)))));
+        assertEquals(1.0, dbl(result(fire(163, dbl(shove, 0.4, 0.5, 0, 0).i32(STEVE)))));
         assertEquals(1, fire(164, mob(zombie(new Wire.Writer().i32(0)), "minecraft:leash_knot").i32(STEVE).i32(1))[0]);
         assertEquals(0, result(fire(165, zombie(new Wire.Writer().i32(0)).text("DISTANCE").i32(-1).i32(1).i32(0))).i32());
         assertEquals(0, result(fire(165, zombie(new Wire.Writer().i32(0)).text("PLAYER_UNLEASH").i32(STEVE).i32(1).i32(0))).i32());

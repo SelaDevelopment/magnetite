@@ -135,7 +135,11 @@ impl<P> Entity<P> {
             }
         }
         if !broke && self.on_ground {
-            self.jump_from_ground(level);
+            if crate::mob_hooks::jump(self) {
+                self.m().jumping = false;
+            } else {
+                self.jump_from_ground(level);
+            }
         }
     }
 

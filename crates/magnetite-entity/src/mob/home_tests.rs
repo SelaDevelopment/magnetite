@@ -6,6 +6,7 @@ use crate::math::{Rng, Vec3};
 use crate::mob::new_mob;
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
+use crate::plugin_hooks::{fake, ids};
 use std::cell::Cell;
 
 // A flat world with a clock.
@@ -185,4 +186,22 @@ fn a_passenger_that_gets_a_lead_stops_riding() {
     // The old knot checks whether it still holds something.
     let left = |f: &Effect| matches!(f, Effect::Vehicle(VehicleOp::KnotCheck { knot: 60 }));
     assert!(fx.iter().any(left));
+}
+
+#[test]
+fn a_lead_tells_plugins_when_its_mob_is_gone() {
+    fake::listen();
+    let w = Plain::default();
+    let mut e = mob("cow");
+    let mut fx = Vec::new();
+    e.leash_to(60, &mut fx);
+    e.m().health = 0.0;
+    fake::fired();
+    e.tick_leash(Some(holder(1.0)), &w, &mut fx);
+    assert!(e.leash.is_none());
+    let fired = fake::fired().into_iter();
+    let all: Vec<_> = fired.filter(|f| f.0 == ids::UNLEASH).collect();
+    assert_eq!(all.len(), 1);
+    let named = |why: &str| all[0].1.windows(why.len()).any(|w| w == why.as_bytes());
+    assert!(named("LEASHED_GONE"));
 }

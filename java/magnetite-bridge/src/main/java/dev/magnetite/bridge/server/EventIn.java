@@ -141,6 +141,7 @@ final class EventIn {
             case 2 -> BlockFace.NORTH;
             case 3 -> BlockFace.SOUTH;
             case 4 -> BlockFace.WEST;
+            case 6 -> BlockFace.SELF;
             default -> BlockFace.EAST;
         };
     }

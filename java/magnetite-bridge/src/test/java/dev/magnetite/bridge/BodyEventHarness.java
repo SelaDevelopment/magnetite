@@ -125,16 +125,16 @@ class BodyEventHarness extends BlockEventHarness {
         on(EntityBreakEvent.class, e -> {
             String by = e instanceof EntityBreakByEntityEvent other ? " " + other.getRemover().getType() + " "
                     + other.getDamageSource().getDamageType().getKey() : "";
-            seen.add(e.getEntity().getType() + " " + e.getCause() + by);
+            seen.add(e.getEntity().getType() + " " + e.getCause() + by + (e.isCancelled() ? " kept" : ""));
             refuse(e);
         });
         assertEquals(1, fire(287, who(94, "pig").text("minecraft:poison").i32(1))[0]);
         assertEquals(1, fire(289, who(95, "cat").i32(1))[0]);
         Wire.Writer alone = who(96, "cushion").text("PHYSICS");
-        assertEquals(1, fire(296, doubles(alone.i32(-1).text(""), 0, 0, 0).text(""))[0]);
+        assertEquals(1, fire(296, doubles(alone.i32(-1).text(""), 0, 0, 0).text("").i32(0))[0]);
         Wire.Writer hit = entity(who(96, "cushion").text("ENTITY"), 97, "zombie");
-        assertEquals(1, fire(296, hit.text("minecraft:mob_attack"))[0]);
-        expect("minecraft:poison 1", "sits true", "CUSHION PHYSICS", "CUSHION ENTITY ZOMBIE minecraft:mob_attack");
+        assertEquals(1, fire(296, hit.text("minecraft:mob_attack").i32(1))[0]);
+        expect("minecraft:poison 1", "sits true", "CUSHION PHYSICS", "CUSHION ENTITY ZOMBIE minecraft:mob_attack kept");
     }
 
     private void attacks() throws Exception {

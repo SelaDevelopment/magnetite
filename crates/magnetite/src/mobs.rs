@@ -438,7 +438,7 @@ pub(crate) fn interact(
         }
         e.toggle_age_lock(fx);
         consume(p);
-    } else if let Some(h) = crate::mob_gear::click(p, e, &held, sneaking(p), creative, fx) {
+    } else if let Some(h) = crate::mob_gear::click((p, hand), e, &held, sneaking(p), creative, fx) {
         match h {
             crate::mob_gear::Held::Keep => {}
             crate::mob_gear::Held::Consume => consume(p),
@@ -483,7 +483,7 @@ pub(crate) fn interact(
     } else if let Some(took) = (name == "sulfur_cube")
         .then(|| {
             let tnt_ok = shared.world.rules.is_none_or(|r| r.tnt_explodes);
-            crate::sulfur::click(p, e, &held, tnt_ok, fx)
+            crate::sulfur::click((p, hand), e, &held, tnt_ok, fx)
         })
         .flatten()
     {

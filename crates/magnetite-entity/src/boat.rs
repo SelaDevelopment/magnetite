@@ -508,7 +508,10 @@ impl<P> Entity<P> {
             } else {
                 low <= own.min.y
             };
-            if reaches && !crate::vehicle_events::collision(Ref::of(self), n.met()).no_push {
+            if reaches
+                && !crate::vehicle_events::collision(Ref::of(self), n.met()).no_push
+                && !crate::body_hooks::collide(self, n.who())
+            {
                 self.part_from(n, aboard > 0, fx);
             }
         }
@@ -557,6 +560,10 @@ impl<P> Entity<P> {
             .name
             .strip_prefix("minecraft:")
             .unwrap_or(self.kind.name);
+        if self.leash.is_some() {
+            let drop = crate::entity_hooks::unleash(self, "LEASHED_GONE", None, true);
+            self.unleash(drop.unwrap_or(true), fx);
+        }
         let drops = crate::drop_rules::entity_drops();
         if let Some(stack) = self.own_item(name).filter(|_| drops && with_item) {
             let drop =

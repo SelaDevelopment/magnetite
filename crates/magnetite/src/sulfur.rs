@@ -17,7 +17,7 @@ fn held_in(tag: &str, held: &ItemStack) -> bool {
 
 /// A player uses an item on a sulfur cube. None leaves it to others.
 pub(crate) fn click(
-    p: &mut GameEntity,
+    (p, hand): (&mut GameEntity, u8),
     e: &mut GameEntity,
     held: &ItemStack,
     tnt_ok: bool,
@@ -80,7 +80,12 @@ pub(crate) fn click(
     }
     if item == "shears" && e.sulfur_full() {
         let cut = e.equipment(BODY);
-        e.sulfur_shear(fx);
+        let asked = crate::life_events::shear((p.id, hand), e, held, vec![cut.clone()]);
+        let Some(drops) = asked else {
+            crate::player_events::resync_hands(p);
+            return Some(false);
+        };
+        e.sulfur_shear(drops, fx);
         crate::gameevents::emit(fx, GameEvent::Shear, e.pos.to_array(), Some(p.id));
         if !creative {
             let mut s = held.clone();

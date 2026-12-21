@@ -32,11 +32,11 @@ pub(crate) use aim::{Aim, clip_with_fluids};
 pub(crate) use allies::{
     allied, can_harm_ids, is_tame, player_hit_allowed, teamed, teams_allow, teams_push,
 };
-pub(crate) use attack::attribute;
 pub(crate) use attack::{
     Arena, SpinHit, gear_of, hurt_victim, is_living, player_attack, push_back, responds,
     smash_landing,
 };
+pub(crate) use attack::{attribute, strikes};
 pub(crate) use effects::{apply as apply_fired, ignite, singe};
 pub(crate) use guard::{Guard, disable_blocking};
 pub(crate) use item_hit::{answer, answered_hit, body_hit, item_hit, missile_hit};

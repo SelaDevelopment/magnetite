@@ -1048,7 +1048,7 @@ fn break_eggs_tick<P>(
             );
         }
     }
-    if *reached > 60 {
+    if *reached > 60 && !crate::body_hooks::touches(e, eat) {
         let from = level.block(eat[0], eat[1], eat[2]);
         push(fx, Grief::RemoveBlock { pos: eat, from });
         for _ in 0..20 {

@@ -1567,9 +1567,8 @@ pub(crate) fn attack_target(
         };
         if victim.kind.name == "minecraft:interaction" {
             // An interaction remembers who hit it and takes no damage.
-            crate::relations::note_interaction(victim, "attack", p.uuid, shared.world.game_time);
-            crate::advancements::hit_interaction(p, victim);
-            if !crate::combat::responds(victim) {
+            let struck = crate::combat::strikes(p, victim, shared.world.game_time);
+            if !struck || !crate::combat::responds(victim) {
                 crate::life_events::attack_refused(p.id, target, victim, false);
                 return;
             }

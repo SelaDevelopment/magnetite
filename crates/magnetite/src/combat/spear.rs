@@ -264,12 +264,12 @@ pub(crate) fn stab_attack(
         return false;
     };
     if victim.kind.name == "minecraft:interaction" {
-        let time = a.tick as i64;
-        crate::relations::note_interaction(victim, "attack", p.uuid, time);
-        crate::advancements::hit_interaction(p, victim);
+        attack::strikes(p, victim, a.tick as i64);
+        crate::life_events::attack_refused(p.id, target, victim, false);
         return false;
     }
-    if a.guards(p, victim) {
+    let guarded = a.guards(p, victim);
+    if crate::life_events::attack_refused(p.id, target, victim, !guarded) || guarded {
         return false;
     }
     let done = stab_victim(a, p, (victim, part), s, fx);

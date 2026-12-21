@@ -10,6 +10,8 @@ use magnetite_protocol::types::ItemStack;
 pub struct Push {
     /// The entity behind the push.
     pub by: Option<i32>,
+    /// The entity that touched it.
+    pub via: Option<i32>,
     /// Name of the cause.
     pub cause: &'static str,
 }
@@ -17,7 +19,16 @@ pub struct Push {
 impl Push {
     /// A push with a cause.
     pub const fn new(by: Option<i32>, cause: &'static str) -> Self {
-        Self { by, cause }
+        Self { by, via: by, cause }
+    }
+
+    /// The push of an explosion with the bomb and whoever set it off.
+    pub fn blast(bomb: Option<i32>, by: Option<i32>) -> Self {
+        Self {
+            by: by.or(bomb),
+            via: bomb.or(by),
+            cause: "EXPLOSION",
+        }
     }
 
     /// The push of taking damage.
@@ -43,7 +54,8 @@ pub fn push<P>(e: &Entity<P>, why: Push, strength: f64, add: Vec3) -> Option<Vec
             .int(why.by.unwrap_or(-1))
             .str(why.cause)
             .double(strength)
-            .vec(add.to_array());
+            .vec(add.to_array())
+            .int(why.via.unwrap_or(-1));
     }) else {
         return Some(add);
     };
@@ -64,6 +76,16 @@ pub fn new_pose<P>(e: &Entity<P>, pose: i32) {
         p.int(OF_ENTITY).int(pose).int(i32::from(e.dim));
         p.str(e.kind.name).vec(e.pos.to_array());
     });
+}
+
+/// A mob is about to start or stop swimming. True when cancelled.
+pub fn swims<P>(e: &Entity<P>, on: bool) -> bool {
+    const OF_MOB: i32 = 4;
+    hooks::fire_in(e.id, ids::POSE, |p| {
+        p.int(OF_MOB).int(i32::from(on)).int(i32::from(e.dim));
+        p.str(e.kind.name).vec(e.pos.to_array());
+    })
+    .is_some_and(|a| a.cancelled())
 }
 
 /// An item goes into a composter. Returns the levels it adds. None when cancelled.

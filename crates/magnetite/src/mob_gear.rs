@@ -8,6 +8,7 @@ use magnetite_block::pattern::Build;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::enchant_fx::has_component;
+use magnetite_entity::entity_events::{Who, change_block};
 use magnetite_entity::{Effect, Vec3};
 
 // Shared read of an entity.
@@ -351,6 +352,7 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
         _ => None,
     };
     let at = e.pos;
+    let who = Who::of(e);
     let Some(base) = magnetite_data::blocks::default_state("oxidized_copper_golem_statue") else {
         return;
     };
@@ -364,6 +366,9 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
         "facing",
         facing_name,
     );
+    if change_block(who, pos, state) {
+        return;
+    }
     game.with_level(|l| {
         magnetite_block::set_block(l, pos, state, magnetite_block::flags::ALL);
         if let (Some(name), Some(be)) = (name, l.block_entity_mut(pos)) {
@@ -565,7 +570,7 @@ fn shear_gear(
 
 // Wax, scrape and the carried item of a copper golem.
 fn golem_click(
-    p: &crate::game::GameEntity,
+    (p, hand): (&crate::game::GameEntity, u8),
     e: &mut crate::game::GameEntity,
     held: &magnetite_protocol::types::ItemStack,
     fx: &mut Vec<Effect>,
@@ -596,15 +601,21 @@ fn golem_click(
         && !antenna.is_empty()
         && item_in_tag("minecraft:shearable_from_copper_golem", antenna.item)
     {
+        let Some(drops) = crate::life_events::shear((p.id, hand), e, held, vec![antenna]) else {
+            crate::player_events::resync_hands(p);
+            return Some(Held::Keep);
+        };
         gear_sound(e, "minecraft:entity.copper_golem.shear", 7, fx);
         e.set_equipment(
             magnetite_entity::mob::equip::SADDLE,
             magnetite_protocol::types::ItemStack::empty(),
         );
         let at = e.pos + Vec3::new(0.0, 1.5, 0.0);
-        let it =
-            magnetite_entity::new_item(0, at, antenna, None, 10, magnetite_entity::entity_rng());
-        e.drop_by(it, fx);
+        for drop in drops {
+            let rng = magnetite_entity::entity_rng();
+            let it = magnetite_entity::new_item(0, at, drop, None, 10, rng);
+            e.drop_by(it, fx);
+        }
         crate::gameevents::emit(
             fx,
             magnetite_entity::gameevent::GameEvent::Shear,
@@ -709,7 +720,7 @@ fn wolf_click(
 
 /// A player uses an item on a mob. None when the click is not gear.
 pub(crate) fn click(
-    p: &crate::game::GameEntity,
+    (p, hand): (&crate::game::GameEntity, u8),
     e: &mut crate::game::GameEntity,
     held: &magnetite_protocol::types::ItemStack,
     sneaking: bool,
@@ -723,7 +734,7 @@ pub(crate) fn click(
         return Some(h);
     }
     match e.mob()?.x.name {
-        "copper_golem" => golem_click(p, e, held, fx),
+        "copper_golem" => golem_click((p, hand), e, held, fx),
         "wolf" => wolf_click(p, e, held, fx),
         _ => None,
     }

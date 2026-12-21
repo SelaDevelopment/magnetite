@@ -321,7 +321,8 @@ final class WorldHookEvents {
             if (!(entity instanceof Hanging hanging)) {
                 return NONE;
             }
-            HangingPlaceEvent event = new HangingPlaceEvent(hanging, player, block, face, hand, item);
+            HangingPlaceEvent event = new HangingPlaceEvent(hanging, player, block, face, hand,
+                    item == null || item.isEmpty() ? null : item);
             call(e, event);
             return EventIn.result(event.isCancelled()).toBytes();
         }

@@ -364,3 +364,22 @@ fn nobody_pushes_what_holds_on_to_a_ladder() {
     assert!(pushable("minecraft:parrot"));
     assert!(pushable("minecraft:horse"));
 }
+
+#[test]
+fn plugins_may_refuse_the_push_of_a_boat_or_cart() {
+    fake::listen();
+    fake::answer(ids::COLLIDE, vec![CANCELLED]);
+    let w = World {
+        near: vec![player(3, at(0.25))],
+        ..World::default()
+    };
+    for (kind, cart) in [("minecraft:minecart", true), ("minecraft:oak_boat", false)] {
+        let e = crate::nbt::entity_from_nbt(kind, at(0.5), &Default::default(), 1).unwrap();
+        let mut e = spawned::<Infallible>(e);
+        e.shoved_by_living(&w, cart);
+        assert_eq!(e.vel, Vec3::ZERO, "{kind}");
+    }
+    let mut b = boat(1, at(0.5));
+    assert!(pushed(&met(&mut b, vec![touch(&boat(2, at(1.5)))])).is_empty());
+    fake::clear_answers();
+}

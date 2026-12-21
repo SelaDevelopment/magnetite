@@ -452,7 +452,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 131 | Transform | sub 0 with entity, reason, count and new entity, or id minus one; sub 1 slime split with the slime and count | count for 1 |
 | 132 | Vehicle | sub 0 create, 1 destroy with attacker and damage type, 2 enter with rider and 3 exit with rider and cancellable flag for every entity that is ridden, 4 damage with attacker, damage type and damage, 5 collision with the other entity | damage for 4, bits 2 and 4 for 5 |
 | 133 | VehicleMove | vehicle, from location, to location | queued only |
-| 134 | Hanging | sub 0 place with player, block, face, hand and item; 1 break with cause, remover and damage type | none |
+| 134 | Hanging | sub 0 place with player, block, face (6 for a lead knot, which has none), hand and item; 1 break with cause, remover and damage type | none |
 | 135 | Weather | sub 0 weather or 1 thunder with flag and cause, 2 lightning with the bolt and cause | none |
 | 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 1 portal create with reason, entity and blocks; 2 spawn change with the old spawn; 3 time skip with the clock index, reason and ticks | blocks, or ticks |
 | 137 | ServerListPing | address, port, host, host port, client protocol, motd JSON, online, max, version, protocol, favicon, contact, sampled players | bit 2 hides players, then the fields from motd on |
@@ -465,7 +465,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 144 | LootGenerate | table, fill number, opener id or minus one, holder 0 with x, y, z or 1 with an entity, origin, luck, a count and the stacks | a count and the stacks to place, bit 1 cancels the fill |
 | 145 | BedLeave | player, bed xyz | none |
 | 146 | BedFail | the fields of BedEnter, then whether the bed explodes | message, bit 2 when the bed explodes |
-| 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id. Another entity sends its id, 3, the pose id, its world, type and position | none |
+| 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id. Another entity sends its id, 3 with the pose id or 4 with swimming on or off, then its world, type and position | none |
 | 148 | UseUnknownEntity | player, entity id, hand, 1 and the hit position or 0 for an attack. No world index | none |
 | 149 | ClientLoaded | player, whether the wait for the client ran out. No world index | none |
 | 150 | ItemFrame | frame, player, 0 place, 1 remove or 2 rotate, item | bit 2 when changed, then the item |
@@ -481,7 +481,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 160 | StopUsing | player, item, ticks it was in use | none |
 | 161 | AddToWorld | entity | none |
 | 162 | RemoveFromWorld | entity | none |
-| 163 | Knockback | entity, id of who pushes or minus one, cause, strength, velocity to add | the velocity to add |
+| 163 | Knockback | entity, id of who pushes or minus one, cause, strength, velocity to add, id of what touched it or minus one | the velocity to add |
 | 164 | Leash | entity, holder entity, player, hand | none |
 | 165 | Unleash | entity, reason, player or minus one, 1 when the lead drops, hand | 1 when the lead drops |
 | 166 | Dye | entity, player, color | color |
@@ -614,7 +614,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 293 | Collide | entity, other entity | |
 | 294 | Geyser | entity, xyz of the sulfur block, top of the water, added speed | none |
 | 295 | EntityMove | entity, old position and rotation, new position and rotation | 1 when the new place changed, position and rotation |
-| 296 | EntityBreak | entity, cause name, entity that broke it, damage type | |
+| 296 | EntityBreak | entity, cause name, entity that broke it, damage type, flag for already kept | |
 | 297 | BobberState | bobber, name of the new state | none |
 | 298 | WardenAnger | warden, target, old anger, new anger | new anger |
 | 299 | CubeSwallow | cube, player, swallowed item, offered item | 1 when the item changed, item |

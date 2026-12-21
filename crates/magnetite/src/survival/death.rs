@@ -472,9 +472,15 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
     if game.entities.get(id).is_some_and(|e| e.dead) {
         game.last_effects(id, true);
     }
-    if crate::dimension::respawn_elsewhere(game, id) {
+    if crate::dimension::respawn_elsewhere(game, id, reason) {
         return;
     }
+    let from = game.dims.active;
+    come_back(game, id, reason, from);
+}
+
+/// Puts a dead player from a world at the respawn point of the active one.
+pub(crate) fn come_back(game: &mut Game, id: i32, reason: &'static str, from: u8) {
     let Some(e) = game.entities.get_mut(id) else {
         return;
     };
@@ -525,15 +531,18 @@ pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
         at.dim = home;
     }
     place(game, id, &at, invalid);
-    if let Some(from) = depleted {
+    if let Some(anchor) = depleted {
         let name = "minecraft:block.respawn_anchor.deplete";
-        let from = Vec3::from_array(from.map(f64::from));
+        let anchor = Vec3::from_array(anchor.map(f64::from));
         let seed = entity_rng().next_long();
-        if let Some(p) = sound_packet(name, BLOCKS, from, 1.0, 1.0, seed)
+        if let Some(p) = sound_packet(name, BLOCKS, anchor, 1.0, 1.0, seed)
             && let Some(v) = game.views.get(&id)
         {
             v.link.send_raw(p);
         }
+    }
+    if at.dim != from {
+        crate::plugin_events::changed_world(id, from);
     }
     crate::life_events::respawned(id, &at);
     game.enter(home);

@@ -1041,7 +1041,7 @@ final class GameEvents {
         int id = in.i32();
         int what = in.i32();
         int value = in.i32();
-        if (what == 3) {
+        if (what >= 3) {
             World world = server.world(in.i32());
             double[] at = new double[3];
             String type = in.text();
@@ -1049,6 +1049,14 @@ final class GameEvents {
                 at[i] = Double.longBitsToDouble(in.i64());
             }
             Entity mob = MagnetiteMob.ref(id, type, world, at);
+            if (what == 4) {
+                if (!(mob instanceof LivingEntity living)) {
+                    return NONE;
+                }
+                EntityToggleSwimEvent event = new EntityToggleSwimEvent(living, value != 0);
+                server.plugins().callEvent(event);
+                return flags(event.isCancelled());
+            }
             if (mob != null) {
                 server.plugins().callEvent(new EntityPoseChangeEvent(mob, Pose.values()[value]));
             }

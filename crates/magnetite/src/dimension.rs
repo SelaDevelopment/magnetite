@@ -11,6 +11,7 @@ use magnetite_api::tick::Phase;
 use magnetite_block::Level;
 use magnetite_chunkgen::ChunkGen;
 use magnetite_data::blocks;
+use magnetite_entity::entity_hooks;
 use magnetite_entity::{Edges, Vec3, mth};
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
@@ -1463,8 +1464,18 @@ impl Game {
                 }
             }
         }
-        // Detach in the old world.
         self.enter(from);
+        if from != a.dim {
+            let mut fx = Vec::new();
+            for &g in &group {
+                if let Some(e) = self.entities.get_mut(g).filter(|e| e.leash.is_some()) {
+                    let drop = entity_hooks::unleash(e, "UNKNOWN", None, false);
+                    e.unleash(drop.unwrap_or(false), &mut fx);
+                }
+            }
+            self.apply_effects(fx);
+        }
+        // Detach in the old world.
         for &g in &group {
             self.detach(g);
         }
@@ -1981,7 +1992,7 @@ impl Game {
 }
 
 /// Moves a dead player to the world of the respawn point first. True when it handled the respawn.
-pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32) -> bool {
+pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32, reason: &'static str) -> bool {
     let cur = game.dim_of(id);
     if cur != game.dims.active {
         return false;
@@ -2001,7 +2012,7 @@ pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32) -> bool {
         return false;
     }
     game.silent_move(id, target);
-    crate::survival::respawn_player(game, id);
+    crate::survival::come_back(game, id, reason, cur);
     game.enter(cur);
     true
 }

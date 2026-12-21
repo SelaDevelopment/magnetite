@@ -720,6 +720,7 @@ fn explode(game: &mut Game, effect: &Value, f: &Fired) {
         source: owner.unwrap_or(-1),
         owner,
         breeze: false,
+        size: None,
         custom: Some(crate::wind::BurstSpec {
             radius,
             knockback,

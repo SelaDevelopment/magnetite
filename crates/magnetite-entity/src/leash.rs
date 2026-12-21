@@ -173,9 +173,11 @@ impl<P> Entity<P> {
 
     /// One tick of a leash. It snaps when too far and pulls past slack.
     pub fn tick_leash(&mut self, holder: Option<Holder>, level: &impl Level, fx: &mut Vec<Effect>) {
-        let Some(h) = holder else {
+        let alive = self.is_alive();
+        let Some(h) = holder.filter(|_| alive) else {
             let drops = crate::drop_rules::entity_drops();
-            let drop = entity_hooks::unleash(self, "HOLDER_GONE", None, drops);
+            let why = if alive { "HOLDER_GONE" } else { "LEASHED_GONE" };
+            let drop = entity_hooks::unleash(self, why, None, drops);
             self.unleash(drop.unwrap_or(drops), fx);
             return;
         };

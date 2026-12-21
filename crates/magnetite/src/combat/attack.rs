@@ -275,6 +275,17 @@ pub(crate) fn responds(e: &GameEntity) -> bool {
         && matches!(e.meta.get(slot), Some(MetaValue::Boolean(true)))
 }
 
+/// A player hits an interaction and it remembers that. False when plugins stop it.
+pub(crate) fn strikes(p: &mut GameEntity, victim: &mut GameEntity, time: i64) -> bool {
+    let src = DamageSource::named("generic").shown_as(p.id);
+    if !victim.may_be_hit(&src, 1.0) {
+        return false;
+    }
+    crate::relations::note_interaction(victim, "attack", p.uuid, time);
+    crate::advancements::hit_interaction(p, victim);
+    true
+}
+
 /// A player's melee hit on an entity.
 pub(crate) fn player_attack(
     a: &Arena<'_>,

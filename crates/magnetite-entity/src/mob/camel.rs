@@ -1,5 +1,6 @@
 // Camels and camel husks sit, stand up and dash.
 
+use crate::body_hooks::sit;
 use crate::entity::{Effect, Entity, Level};
 use crate::math::mth;
 use magnetite_data::entity_data::{camel, entity};
@@ -99,7 +100,7 @@ impl<P> Entity<P> {
     }
 
     fn sit_down(&mut self, now: i64, fx: &mut Vec<Effect>) {
-        if !self.camel_sitting() {
+        if !self.camel_sitting() && !sit(self, true) {
             self.camel_sound("sit", fx);
             self.take_pose(SITTING);
             self.game_event(crate::gameevent::GameEvent::EntityAction, fx);
@@ -108,7 +109,7 @@ impl<P> Entity<P> {
     }
 
     fn stand_up(&mut self, now: i64, fx: &mut Vec<Effect>) {
-        if self.camel_sitting() {
+        if self.camel_sitting() && !sit(self, false) {
             self.camel_sound("stand", fx);
             self.take_pose(STANDING);
             self.game_event(crate::gameevent::GameEvent::EntityAction, fx);
@@ -117,6 +118,9 @@ impl<P> Entity<P> {
     }
 
     fn stand_up_instantly(&mut self, now: i64, fx: &mut Vec<Effect>) {
+        if self.camel_sitting() && sit(self, false) {
+            return;
+        }
         self.take_pose(STANDING);
         self.game_event(crate::gameevent::GameEvent::EntityAction, fx);
         self.set_pose_tick((now - STAND_TICKS - 1).max(0));

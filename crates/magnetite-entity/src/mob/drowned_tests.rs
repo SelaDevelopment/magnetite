@@ -6,6 +6,7 @@ use crate::entity::{Entity, Level, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
+use crate::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_data::blocks;
 use std::cell::Cell;
 
@@ -209,4 +210,19 @@ fn only_drowned_keep_the_swimming_state() {
         state,
         Some(Behaviour::Drowned { searching: false })
     ));
+}
+
+#[test]
+fn plugins_may_keep_it_from_swimming() {
+    fake::listen();
+    let mut w = lake(true);
+    w.wet = true;
+    let mut e = drowned(Vec3::new(0.5, 3.0, 0.5), 9);
+    e.mob_mut().unwrap().x.target = Some(PREY);
+    fake::answer(ids::POSE, vec![CANCELLED]);
+    let swims = |e: &Entity<()>| e.shared_flag(SWIMMING);
+    assert_eq!(until(&mut e, &w, 40, swims), None);
+    assert!(fake::fired().iter().any(|f| f.0 == ids::POSE));
+    fake::clear_answers();
+    assert!(until(&mut e, &w, 40, swims).is_some());
 }

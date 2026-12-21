@@ -4,6 +4,7 @@ use super::*;
 use crate::gameevent::containing;
 use crate::mob::pickup::tests::{Floor, PLAYER, PLAYER_UUID, dropped, item, mob};
 use crate::nbt::{entity_from_tag, entity_to_nbt};
+use crate::plugin_hooks::{CANCELLED, fake, ids};
 use std::convert::Infallible;
 
 type Mob = Entity<Infallible>;
@@ -154,4 +155,22 @@ fn its_player_can_not_hurt_it() {
     src.attacker = Some(PLAYER);
     e.like_player(None);
     assert!(!e.allay_spares(&src));
+}
+
+#[test]
+fn plugins_may_keep_it_from_fetching_an_item() {
+    fake::listen();
+    let level = Floor::new();
+    let fetches = || {
+        let mut e = friend();
+        e.age = 20;
+        level.lay(50, many("cookie", 1), e.pos + Vec3::new(-6.0, 0.5, 0.0));
+        e.allay_ai(&level, &mut Vec::new());
+        e.mob().and_then(|m| m.nav.wanted()).is_some()
+    };
+    fake::answer(ids::ENTITY_TARGET, vec![CANCELLED]);
+    assert!(!fetches());
+    assert!(fake::fired().iter().any(|f| f.0 == ids::ENTITY_TARGET));
+    fake::clear_answers();
+    assert!(fetches());
 }

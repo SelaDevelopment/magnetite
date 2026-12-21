@@ -7,6 +7,7 @@ use magnetite_block::Level as _;
 use magnetite_command::rules::{Value, id as rule};
 use magnetite_entity::mob::copper_golem::MobWork;
 use magnetite_entity::mob::equip::{MAINHAND, SADDLE};
+use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_entity::{Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
 
@@ -83,7 +84,7 @@ fn click(
     // Safe because the test runs alone and the player and the mob are different entities.
     let p = unsafe { s.game.entities.get_shared(pid) }.expect("player");
     let e = unsafe { s.game.entities.get_unchecked(target) }.expect("mob");
-    let h = crate::mob_gear::click(p, e, held, false, creative, &mut fx);
+    let h = crate::mob_gear::click((p, 0), e, held, false, creative, &mut fx);
     (h, fx)
 }
 
@@ -502,4 +503,21 @@ fn a_statue_leaves_the_gear_and_the_lead_of_its_golem() {
         ["minecraft:dirt", "minecraft:lead", "minecraft:poppy"]
     );
     assert!(of_kind(&mut s, "minecraft:copper_golem").is_empty());
+}
+
+#[test]
+fn plugins_keep_the_poppy_of_a_copper_golem() {
+    let (mut s, pid, y) = world("gear-refused");
+    let at = [3.5, f64::from(y), 0.5];
+    let golem = s.game.summon("minecraft:copper_golem", at).expect("golem");
+    let e = s.game.entities.get_mut(golem).expect("golem");
+    e.set_equipment(SADDLE, stack("poppy", 1));
+    let shears = stack("shears", 1);
+    fake::listen();
+    fake::answer(ids::SHEAR, vec![CANCELLED]);
+    let (_, fx) = click(&mut s, pid, golem, &shears, false);
+    assert!(dropped(&fx).is_empty());
+    fake::clear_answers();
+    let (_, fx) = click(&mut s, pid, golem, &shears, false);
+    assert_eq!(dropped(&fx), ["minecraft:poppy"]);
 }

@@ -135,7 +135,7 @@ fn plugins_choose_what_a_sulfur_cube_swallows() {
         // Safe because the player and the cube are different entities and nothing else runs.
         let p: &mut GameEntity = unsafe { s.game.entities.get_unchecked(id) }.expect("player");
         let e: &mut GameEntity = unsafe { s.game.entities.get_unchecked(cube) }.expect("cube");
-        let took = crate::sulfur::click(p, e, &given, true, &mut Vec::new());
+        let took = crate::sulfur::click((p, 0), e, &given, true, &mut Vec::new());
         let inside = e.equipment(BODY);
         (took, inside, held(&mut s, id).count)
     };

@@ -143,3 +143,28 @@ fn the_effects_of_a_player_act_at_the_respawn() {
     assert_eq!(cleared(), 1);
     assert_eq!(of_kind(&mut s, "minecraft:slime").len(), 2);
 }
+
+#[test]
+fn plugins_hear_that_a_respawn_takes_the_levels() {
+    use crate::plugin_events::fake as events;
+    use magnetite_jvm::{events as ev, wire::WireReader};
+    use std::{cell::RefCell, rc::Rc};
+    let (mut s, player, _) = world("respawn-levels");
+    s.game.run_console_capture("xp set @a 7 levels");
+    s.tick();
+    s.game.run_console_capture("kill @a");
+    s.tick();
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let log = heard.clone();
+    events::answer(ev::LEVEL_CHANGE, move |p| {
+        let mut r = WireReader::new(p);
+        log.borrow_mut().push([r.int(), r.int(), r.int()]);
+        vec![0]
+    });
+    crate::survival::death::respawn_for(&mut s.game, player, "DEATH");
+    let e = s.game.entities.get_mut(player).expect("a player");
+    crate::survival::state(e).expect("state").started = true;
+    crate::survival::sync(e);
+    events::forget();
+    assert_eq!(*heard.borrow(), [[Some(player), Some(7), Some(0)]]);
+}

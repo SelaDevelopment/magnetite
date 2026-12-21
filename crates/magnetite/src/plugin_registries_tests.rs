@@ -118,6 +118,11 @@ fn told(packet: &[u8]) -> bool {
 
 #[test]
 fn plugins_fill_tags_of_a_registry() {
+    // Tags belong to the whole process.
+    if !crate::game::test_server::own_jvm_process(module_path!(), "plugins_fill_tags_of_a_registry")
+    {
+        return;
+    }
     let mut s = TestServer::new("bootstrap-tags");
     s.join(0, 1, false);
     s.tick();
@@ -233,6 +238,13 @@ fn plugins_change_and_add_game_events() {
 
 #[test]
 fn changed_tags_reach_blocks_and_new_players() {
+    // Tags belong to the whole process.
+    if !crate::game::test_server::own_jvm_process(
+        module_path!(),
+        "changed_tags_reach_blocks_and_new_players",
+    ) {
+        return;
+    }
     let s = TestServer::new("bootstrap-late-tags");
     let stone = magnetite_block::state::default_of("minecraft:stone");
     let odd = || magnetite_block::ticking::in_tag(stone, "regtest:odd");

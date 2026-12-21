@@ -22,7 +22,7 @@ pub(crate) mod orb;
 
 pub(crate) use consume::consume;
 pub(crate) use damage::{Hit, Striker, apply_queued as hurt_queued, hurt, knockback};
-pub(crate) use death::{NextLife, body_gone, respawn_for, respawn_player};
+pub(crate) use death::{NextLife, body_gone, come_back, respawn_for, respawn_player};
 pub(crate) use effects::{ActiveEffect, add_effect, dig_speed_factor};
 pub(crate) use equip::attack_damage;
 pub(crate) use food::add_exhaustion;
@@ -159,6 +159,8 @@ pub(crate) struct PlayerState {
     pub totem_cooldown: i32,
     pub moved: (f64, f64),
     pub last_levelup: i64,
+    /// Level plugins know of.
+    pub told_level: Option<i32>,
     pub equip_sig: [i32; 8],
     pub equip_mods: Vec<(String, String)>,
     pub warden: crate::gameevents::PlayerSculk,
@@ -225,6 +227,7 @@ impl Default for PlayerState {
             totem_cooldown: 0,
             moved: (0.0, 0.0),
             last_levelup: -1000,
+            told_level: None,
             equip_sig: [-1; 8],
             equip_mods: Vec::new(),
             warden: Default::default(),
@@ -695,9 +698,13 @@ pub(crate) fn sync(e: &mut GameEntity) {
             total: now.xp.2,
         });
     }
-    // The first sync after a start only remembers the level.
-    let level_change = (st.started && st.sent.xp.1 >= 0 && st.sent.xp.1 != now.xp.1)
-        .then_some((st.sent.xp.1, now.xp.1));
+    // The first sync of a player only remembers the level.
+    let level_change = st
+        .started
+        .then(|| st.told_level.replace(now.xp.1))
+        .flatten()
+        .filter(|&old| old != now.xp.1)
+        .map(|old| (old, now.xp.1));
     st.sent = now;
     let rec = kept(st);
     let max = f64::from(st.max_health()).to_bits() as i64;

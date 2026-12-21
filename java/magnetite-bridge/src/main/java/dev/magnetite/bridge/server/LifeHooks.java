@@ -108,13 +108,14 @@ final class LifeHooks {
                 EntityKnockbackEvent.Cause.UNKNOWN);
         double strength = in.f64();
         Vector push = new Vector(in.f64(), in.f64(), in.f64());
+        Entity via = in.byId(in.i32());
         if (entity == null) {
             return Hooks.NONE;
         }
         EntityKnockbackEvent event;
         if (entity instanceof LivingEntity living && cause != EntityKnockbackEvent.Cause.PUSH) {
             Vector now = living.getVelocity();
-            var old = old(living, by, cause.name(), strength, push, now.clone().add(push));
+            var old = old(living, via != null ? via : by, cause.name(), strength, push, now.clone().add(push));
             Hooks.call(in, old);
             Vector left = old.getFinalKnockback().subtract(now);
             event = by != null ? new EntityKnockbackByEntityEvent(living, by, cause, (float) strength, left)

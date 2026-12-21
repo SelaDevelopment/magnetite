@@ -393,6 +393,8 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
     entities: Option<&'a magnetite_entity::Store<crate::game::GameEntity>>,
     spawn: Option<&'a crate::spawning::SpawnState>,
     maps: Option<&'a crate::maps::Maps>,
+    // Set while plugins hear about what items change.
+    host: Option<&'a crate::host::GameHost>,
     // The player whose action runs on this level.
     acting: Option<magnetite_entity::loot::KillerGear>,
     due: std::collections::HashSet<(Pos, u32)>,
@@ -422,6 +424,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
             entities: None,
             spawn: None,
             maps: None,
+            host: None,
             acting: None,
             due: Default::default(),
             ticking: false,
@@ -452,6 +455,12 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
     /// Same as acting_for with an entity already copied out.
     pub(crate) fn with_acting(mut self, who: magnetite_entity::loot::KillerGear) -> Self {
         self.acting = Some(who);
+        self
+    }
+
+    /// Lets plugins hear about the blocks that items change.
+    pub(crate) fn asking(mut self, host: &'a crate::host::GameHost) -> Self {
+        self.host = Some(host);
         self
     }
 
@@ -832,6 +841,29 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: Compound) {
         self.out.entities.push((kind.to_owned(), pos, data, 0));
+    }
+
+    fn refuses_item(
+        &mut self,
+        (player, hand): (i32, u8),
+        item: &ItemStack,
+        clicked: Pos,
+        at: Pos,
+        new: u32,
+    ) -> bool {
+        let Some(host) = self.host else {
+            return false;
+        };
+        let old = self.block(at);
+        let dim = self.info.dim;
+        let block = crate::plugin_events::Placed { at, new, old };
+        let no = host.show_blocks(dim, &[(at, new)], || {
+            crate::plugin_events::block_place(player, &block, None, clicked, hand, item)
+        });
+        if no {
+            host.written_blocks(dim, at);
+        }
+        no
     }
 
     fn texts_changed(&mut self, pos: Pos, by: Option<i32>) {

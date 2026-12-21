@@ -329,7 +329,8 @@ fn interact(
     let result = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
             .with_entities(ctx.shared.entities)
-            .acting_for(ctx.player);
+            .acting_for(ctx.player)
+            .asking(ctx.shared.host);
         let skip = Denied {
             block: suppress,
             item: item_denied,

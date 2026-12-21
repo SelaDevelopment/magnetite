@@ -540,6 +540,15 @@ pub(crate) fn save_fuse(e: &mut GameEntity, left: i32) {
         .insert("fuse".into(), magnetite_nbt::Tag::Int(left));
 }
 
+// Puts out the fuse of a sulfur cube.
+fn put_out(game: &mut Game, id: i32) {
+    if let Some(e) = game.entities.get_mut(id) {
+        save_fuse(e, -1);
+        e.meta.set(sulfur_cube::MAX_FUSE.index, MetaValue::Int(-1));
+        e.needs_sync = true;
+    }
+}
+
 /// Lights the fuse again of a sulfur cube loaded with one.
 pub(crate) fn resume_fuse(game: &mut Game, id: i32) {
     let Some(e) = game.entities.get(id) else {
@@ -588,6 +597,15 @@ pub(crate) fn tick_fuses(game: &mut Game) {
             magnetite_entity::ExplosionInteraction::None
         };
         let allowed = rules.bool(magnetite_command::rules::id::TNT_EXPLODES);
+        let (mut power, mut fire) = (power, fire);
+        if allowed {
+            let asked = magnetite_entity::life_events::prime_entity(e, power, fire);
+            let Some(changed) = asked else {
+                put_out(game, id);
+                continue;
+            };
+            (power, fire) = changed;
+        }
         game.remove_entity(id, Gone::Explode);
         if allowed {
             game.explode(magnetite_entity::Explosion {

@@ -329,6 +329,15 @@ impl<P> Entity<P> {
         hit
     }
 
+    /// Asks plugins about a hit that only the entity notices. False when cancelled.
+    pub fn may_be_hit(&mut self, src: &DamageSource, amount: f32) -> bool {
+        let Some(hooks) = crate::entity::hurt_hooks() else {
+            return true;
+        };
+        let facts = self.hurt_facts();
+        crate::lend(self, || (hooks.damage)(&facts, src, amount, None)).is_some()
+    }
+
     // A hit with the sounds that come after it.
     fn hurt_heard(
         &mut self,

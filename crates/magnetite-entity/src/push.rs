@@ -63,7 +63,7 @@ impl Touch {
         }
     }
 
-    fn who(&self) -> Who<'static> {
+    pub(crate) fn who(&self) -> Who<'static> {
         Who {
             id: self.id,
             kind: kind_name(self.kind),
@@ -304,7 +304,9 @@ impl<P> Entity<P> {
             if !level.may_push(n.id, self.id) {
                 continue;
             }
-            if !vehicle_events::collision(Ref::of(self), n.met()).no_push {
+            if !vehicle_events::collision(Ref::of(self), n.met()).no_push
+                && !body_hooks::collide(self, n.who())
+            {
                 self.vel = self.vel + push;
                 self.needs_sync = true;
             }

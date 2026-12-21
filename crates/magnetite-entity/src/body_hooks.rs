@@ -106,9 +106,22 @@ pub fn lunge<P>(e: &Entity<P>, power: i32) -> Option<i32> {
 
 /// Two entities are about to push each other. True when cancelled.
 pub fn collide<P>(e: &Entity<P>, other: Who<'_>) -> bool {
+    bump(Who::of(e), other)
+}
+
+/// An entity is about to push another one. True when cancelled.
+pub fn bump(pushed: Who<'_>, by: Who<'_>) -> bool {
     hooks::cancelled(ids::COLLIDE, |p| {
+        who(p, pushed);
+        who(p, by);
+    })
+}
+
+/// An entity is about to use a block with its body. True when cancelled.
+pub fn touches<P>(e: &Entity<P>, block: [i32; 3]) -> bool {
+    hooks::cancelled(ids::PHYSICAL, |p| {
         put(p, e);
-        who(p, other);
+        p.pos(block);
     })
 }
 
@@ -238,6 +251,7 @@ pub fn breaks<P>(e: &Entity<P>, cause: BreakCause, by: Option<(Who<'_>, &str)>) 
                 p.entity(-1, "", [0.0; 3]).str("");
             }
         }
+        p.int(0);
     })
 }
 

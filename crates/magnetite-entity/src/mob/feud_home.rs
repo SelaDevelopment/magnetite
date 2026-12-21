@@ -58,6 +58,12 @@ impl<P> Entity<P> {
                 continue;
             };
             if !was {
+                if crate::body_hooks::touches(self, p) {
+                    if let Some(f) = self.feud_mut() {
+                        f.doors.open = open;
+                    }
+                    return;
+                }
                 swing(p, true);
             }
             if (passed || !was) && !open.contains(&p) {

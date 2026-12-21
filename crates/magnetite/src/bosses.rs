@@ -177,12 +177,14 @@ impl Game {
                 source,
                 owner,
                 breeze,
+                size,
                 ..
             } => self.wind_burst(crate::wind::Burst {
                 pos,
                 source,
                 owner,
                 breeze,
+                size: Some(size),
                 custom: None,
             }),
             GameOp::BreakBlocks {

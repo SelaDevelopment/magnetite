@@ -1035,7 +1035,9 @@ fn kind_name(kind: &str) -> &'static str {
 pub(crate) fn step_on(level: &mut dyn Level, pos: Pos, s: &Source, by: &EntityRef) {
     let st = level.block(pos);
     if magnetite_block::state::is(st, "minecraft:sculk_shrieker") {
-        if let Some(p) = s.player {
+        if let Some(p) = s.player
+            && !magnetite_block::plugin::trigger(by, pos)
+        {
             level.sculk(SculkCall::Shriek { pos, player: p });
         }
     } else {

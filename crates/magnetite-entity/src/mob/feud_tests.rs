@@ -7,6 +7,7 @@ use crate::mob::goals::GoalSelector;
 use crate::mob::new_mob;
 use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
+use crate::plugin_hooks::{CANCELLED, fake, ids};
 use crate::ride::VehicleOp;
 use crate::spawned;
 use std::cell::{Cell, RefCell};
@@ -670,4 +671,20 @@ fn a_hit_throws_young_riders_off() {
     e.feud_struck(Some(12));
     e.feud_tick(&w, &mut fx);
     assert!(fx.iter().any(off));
+}
+
+#[test]
+fn plugins_keep_a_door_shut_for_piglins() {
+    fake::listen();
+    fake::answer(ids::PHYSICAL, vec![CANCELLED]);
+    let shut = walled(false);
+    let mut e = mob("piglin");
+    e.m().nav.opens_doors = true;
+    e.m().goals = GoalSelector::default();
+    let there = Vec3::new(9.5, 0.0, 0.5);
+    assert!(crate::mob::nav::move_to(&mut e, &shut, there, 0.6));
+    let found = shut.live(&mut e, 120);
+    assert!(!swings(&found, true));
+    assert!(fake::fired().iter().any(|f| f.0 == ids::PHYSICAL));
+    fake::clear_answers();
 }

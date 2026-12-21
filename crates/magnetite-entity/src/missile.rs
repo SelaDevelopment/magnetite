@@ -612,7 +612,16 @@ impl<P> Entity<P> {
         true
     }
 
+    /// The burst of a wind charge. None when plugins stop it.
+    pub fn burst_size(&self, breeze: bool) -> Option<(f32, bool)> {
+        let radius = if breeze { 3.0 } else { 1.2 };
+        crate::life_events::prime_entity(self, radius, false)
+    }
+
     fn wind_burst(&self, at: Vec3, breeze: bool, fx: &mut Vec<Effect>) {
+        let Some(size) = self.burst_size(breeze) else {
+            return;
+        };
         let (owner, by_player) = self.owner_info();
         fx.push(Effect::Game(GameOp::WindBurst {
             pos: at,
@@ -620,6 +629,7 @@ impl<P> Entity<P> {
             owner,
             by_player,
             breeze,
+            size,
         }));
     }
 

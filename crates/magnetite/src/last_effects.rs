@@ -156,6 +156,7 @@ impl Game {
             source: at.id,
             owner: None,
             breeze: false,
+            size: None,
             custom: Some(BurstSpec {
                 radius,
                 knockback: None,

@@ -346,8 +346,8 @@ impl<P> Entity<P> {
 
     // Asks plugins about a hanging entity that no longer fits. True when a listener kept it.
     fn kept_by_plugins(&self, view: &impl BlockView, at: [i32; 3]) -> bool {
-        use crate::vehicle_events::{Ref, hanging_break, remove_cause};
-        if !crate::plugin_hooks::listening(crate::plugin_hooks::ids::HANGING) {
+        use crate::vehicle_events::{Ref, fixture_break, listening_break, remove_cause};
+        if !listening_break() {
             return false;
         }
         let cause = if blocks::is_air_state(view.block(at[0], at[1], at[2])) {
@@ -355,7 +355,7 @@ impl<P> Entity<P> {
         } else {
             remove_cause::OBSTRUCTION
         };
-        hanging_break(Ref::of(self), cause, None, "")
+        fixture_break(Ref::of(self), cause, None, "")
     }
 
     fn hanging_survives_frame(&self, view: &impl BlockView, f: &FrameData) -> bool {

@@ -906,14 +906,19 @@ pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Optio
                 return Some(None);
             };
             let t = e.thing()?;
-            let burst = Effect::Game(GameOp::WindBurst {
-                pos: e.pos,
-                source: id,
-                owner: t.owner,
-                by_player: t.owner_is_player,
-                breeze: w.breeze,
+            let burst = e.burst_size(w.breeze).map(|size| {
+                Effect::Game(GameOp::WindBurst {
+                    pos: e.pos,
+                    source: id,
+                    owner: t.owner,
+                    by_player: t.owner_is_player,
+                    breeze: w.breeze,
+                    size,
+                })
             });
-            game.apply_effects(vec![burst, Effect::Remove(id, Gone::Explode)]);
+            let mut fx: Vec<Effect> = burst.into_iter().collect();
+            fx.push(Effect::Remove(id, Gone::Explode));
+            game.apply_effects(fx);
             Some(Prop::None)
         }
         "cart_prime" | "cart_explode" => {

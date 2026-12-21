@@ -57,9 +57,9 @@ fn an_empty_bucket_scoops_up_an_adult_sulfur_cube() {
     let mut fx = Vec::new();
     hold(p, stack("bucket", 2));
     let h = held(p);
-    assert_eq!(click(p, b, &h, true, &mut fx), None, "babies stay out");
+    assert_eq!(click((p, 0), b, &h, true, &mut fx), None, "babies stay out");
     assert!(!b.removed);
-    assert_eq!(click(p, e, &h, true, &mut fx), Some(true));
+    assert_eq!(click((p, 0), e, &h, true, &mut fx), Some(true));
     assert!(e.removed, "the cube went into the bucket");
     assert_eq!(held(p).count, 1, "one empty bucket left in hand");
     let full = stack("sulfur_cube_bucket", 1).item;

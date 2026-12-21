@@ -1224,3 +1224,24 @@ fn a_crowd_hurts_players() {
     }
     assert!(health(&mut s, ids[0]) < full);
 }
+
+#[test]
+fn plugins_hear_which_player_breaks_a_frame() {
+    let (mut s, ids, y) = world("frame-hit", 1);
+    let a = ids[0];
+    ready(&mut s, a, Vec3::new(0.5, y, 0.5), ItemStack::empty());
+    let frame = s
+        .game
+        .summon("minecraft:item_frame", [1.5, y + 1.0, 0.5])
+        .expect("a frame");
+    fake::listen();
+    fake::fired();
+    hit(&mut s, a, frame);
+    let told = fake::fired();
+    let broken = told
+        .iter()
+        .find(|(id, _)| *id == magnetite_entity::plugin_hooks::ids::HANGING)
+        .expect("a hanging event");
+    let text = String::from_utf8_lossy(&broken.1);
+    assert!(text.contains("minecraft:player"), "{text}");
+}

@@ -1,14 +1,16 @@
 // Minecarts on rails with the old movement rules.
 
 use crate::Gone;
+use crate::body_hooks;
 use crate::entity::{DamageSource, Effect, Entity, Explosion, Level, kind_name};
+use crate::entity_events::Who;
 use crate::ext::{Ext, make, prop};
 use crate::fall::{BLAST_FALL, blast_speed};
 use crate::math::{Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::ride::VehicleOp;
 use crate::sound::BLOCKS;
-use crate::vehicle_events::Ref;
+use crate::vehicle_events::{Ref, collision};
 use magnetite_data::blocks;
 use magnetite_data::entity_data::entity;
 use magnetite_data::entity_data::minecart_command_block::{
@@ -727,7 +729,7 @@ impl<P> Entity<P> {
             if !meets || self.rides_with(n) {
                 continue;
             }
-            let touch = crate::vehicle_events::collision(Ref::of(self), n.met());
+            let touch = collision(Ref::of(self), n.met());
             let boards = fast
                 && !full
                 && n.contact.vehicle.is_none()
@@ -744,7 +746,11 @@ impl<P> Entity<P> {
                 }
                 continue;
             }
-            if touch.no_push {
+            if touch.no_push || body_hooks::bump(n.who(), Who::of(self)) {
+                continue;
+            }
+            // The other cart is a vehicle as well.
+            if cart && collision(n.met(), Ref::of(self)).no_push {
                 continue;
             }
             if cart {

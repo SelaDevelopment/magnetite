@@ -697,7 +697,7 @@ impl Game {
             let push = dir * power;
             // Passengers stay in their seat and flying builders in the air.
             let pushed = e.vehicle.is_none() && !stays(e) && !crate::wind::creative_flying(e);
-            let why = Push::new(ex.source.or(bomb), "EXPLOSION");
+            let why = Push::blast(bomb, ex.source);
             let push = if pushed && e.kind.is_living() {
                 entity_hooks::push(e, why, power, push).unwrap_or(Vec3::ZERO)
             } else {

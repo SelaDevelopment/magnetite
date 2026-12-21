@@ -61,3 +61,23 @@ fn plugins_decide_about_leads_and_colors() {
     assert_eq!(dye(&z, 7, 3), None);
     fake::clear_answers();
 }
+
+#[test]
+fn plugins_size_and_stop_the_burst_of_a_wind_charge() {
+    let (at, way) = (Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
+    let e: Entity<()> = spawned(crate::new_wind_charge(
+        1,
+        at,
+        way,
+        None,
+        true,
+        false,
+        Rng::new(1),
+    ));
+    assert_eq!(e.burst_size(false), Some((1.2, false)));
+    fake::listen();
+    assert_eq!(e.burst_size(true), Some((3.0, false)));
+    fake::answer(ids::EXPLOSION_PRIME, vec![CANCELLED]);
+    assert_eq!(e.burst_size(false), None);
+    fake::clear_answers();
+}

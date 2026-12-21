@@ -333,7 +333,7 @@ impl<P> Entity<P> {
     pub(crate) fn drowned_update_swimming(&mut self, level: &impl Level) {
         if self.kind.name == "minecraft:drowned" {
             let on = !self.m().x.no_ai && self.drowned_swims(level);
-            if self.shared_flag(SWIMMING) != on {
+            if self.shared_flag(SWIMMING) != on && !crate::entity_hooks::swims(self, on) {
                 self.set_shared_flag(SWIMMING, on);
             }
         }
