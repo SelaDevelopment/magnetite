@@ -368,8 +368,17 @@ pub fn hopper_search(hopper: Pos, searched: Pos, source: bool, found: Option<Hol
     }
 }
 
-/// A hopper is about to move an item. Returns the source slots it may not use.
-pub fn hopper_transfer(from: Holder, to: Holder, by_source: bool) -> Vec<usize> {
+/// A hopper is about to move one of the items. Returns the source slots it may not use.
+pub fn hopper_transfer(
+    from: Holder,
+    to: Holder,
+    by_source: bool,
+    items: &[ItemStack],
+) -> Vec<usize> {
+    // An empty source moves nothing.
+    if items.iter().all(|s| s.count <= 0) {
+        return Vec::new();
+    }
     let Some(mut a) = hooks::fire(ids::HOPPER_TRANSFER, |p| {
         from.put(p);
         to.put(p);

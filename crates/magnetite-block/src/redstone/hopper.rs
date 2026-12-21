@@ -187,8 +187,11 @@ fn eject_entity(
     me: &mut Cont,
     (id, mut items): (i32, Vec<ItemStack>),
 ) -> bool {
+    if full(&items) {
+        return false;
+    }
     let (from, to) = (Holder::Block(pos), Holder::Entity(id));
-    let denied = crate::asks::hopper_transfer(from, to, true);
+    let denied = crate::asks::hopper_transfer(from, to, true, &me.items);
     for slot in 0..me.size() {
         if me.items[slot].count <= 0 || denied.contains(&slot) {
             continue;
@@ -232,7 +235,7 @@ fn suck_entity(
     (id, mut items): (i32, Vec<ItemStack>),
 ) -> bool {
     let (from, to) = (Holder::Entity(id), me.holder);
-    let denied = crate::asks::hopper_transfer(from, to, false);
+    let denied = crate::asks::hopper_transfer(from, to, false, &items);
     for slot in 0..items.len() {
         if items[slot].count <= 0 || denied.contains(&slot) {
             continue;
@@ -266,7 +269,7 @@ fn eject(level: &mut dyn Level, pos: Pos, me: &mut Cont, f: Dir) -> bool {
     }
     drop(container);
     let (from, to) = (Holder::Block(pos), Holder::Block(target));
-    let denied = crate::asks::hopper_transfer(from, to, true);
+    let denied = crate::asks::hopper_transfer(from, to, true, &me.items);
     for slot in 0..me.size() {
         if me.items[slot].count <= 0 || denied.contains(&slot) {
             continue;
@@ -286,10 +289,8 @@ fn eject(level: &mut dyn Level, pos: Pos, me: &mut Cont, f: Dir) -> bool {
     false
 }
 
-fn full_hopper(me: &Cont) -> bool {
-    me.items
-        .iter()
-        .all(|s| s.count > 0 && s.count >= max_stack(s))
+fn full(items: &[ItemStack]) -> bool {
+    items.iter().all(|s| s.count > 0 && s.count >= max_stack(s))
 }
 
 fn suck_from_container(
@@ -298,7 +299,7 @@ fn suck_from_container(
     (source, mut c): (Pos, Cont),
 ) -> bool {
     let (from, to) = (Holder::Block(source), me.holder);
-    let denied = crate::asks::hopper_transfer(from, to, false);
+    let denied = crate::asks::hopper_transfer(from, to, false, &c.items);
     for slot in c.slots_for_face(Dir::Down) {
         let item = c.items[slot].clone();
         if item.count <= 0
@@ -421,7 +422,7 @@ fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) ->
     if !me.is_empty() {
         changed = eject(level, pos, &mut me, facing(s));
     }
-    if !full_hopper(&me) {
+    if !full(&me.items) {
         let mut to = Puller {
             holder: Holder::Block(pos),
             at: pos,

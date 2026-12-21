@@ -321,6 +321,28 @@ fn a_hopper_obeys_the_search_and_the_denied_slots() {
 }
 
 #[test]
+fn a_hopper_asks_only_when_it_has_something_to_move() {
+    let mut l = world();
+    chest(&mut l, AT);
+    l.put([0, 2, 0], "hopper", &[("facing", "down")]);
+    chest(&mut l, [0, 3, 0]);
+    fake::answer_with(ids::HOPPER_TRANSFER, 0, |p| {
+        p.int(0);
+    });
+    let asked = || {
+        let of = |(k, _): &(u16, Vec<u8>)| *k == ids::HOPPER_TRANSFER;
+        fake::fired().iter().filter(|f| of(f)).count()
+    };
+    l.run(20);
+    assert_eq!(asked(), 0, "all of them are empty");
+    fill(&mut l, [0, 2, 0], &[stack("minecraft:stone", 2)], 5);
+    l.run(40);
+    assert_eq!(asked(), 2, "one for each stone");
+    fake::clear_answers();
+    assert_eq!(count(&l, AT, 27), 2);
+}
+
+#[test]
 fn a_piston_breaks_a_block_with_the_drops_a_listener_leaves() {
     let mut l = world();
     l.put(AT, "piston", &[("facing", "east")]);
