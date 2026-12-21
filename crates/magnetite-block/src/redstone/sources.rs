@@ -97,9 +97,9 @@ impl Behaviour for Lever {
         level: &mut dyn Level,
         s: u32,
         pos: Pos,
-        ctx: &mut UseContext,
+        _ctx: &mut UseContext,
     ) -> UseResult {
-        pull_lever_by(level, s, pos, Some(ctx.player));
+        pull_lever(level, s, pos);
         UseResult::Success
     }
 
@@ -130,13 +130,8 @@ fn attached_update_shape(level: &dyn Level, s: u32, pos: Pos, dir: Dir) -> u32 {
     }
 }
 
-/// Flips a lever like a player pull.
+/// Flips a lever. Nobody is named as the one who pulled it.
 pub fn pull_lever(level: &mut dyn Level, s: u32, pos: Pos) {
-    pull_lever_by(level, s, pos, None);
-}
-
-// Vanilla LeverBlock pull with the entity that pulled it.
-fn pull_lever_by(level: &mut dyn Level, s: u32, pos: Pos, by: Option<i32>) {
     let on = !state::flag(s, "powered");
     if !crate::plugin::switches(pos, on) {
         return;
@@ -149,14 +144,9 @@ fn pull_lever_by(level: &mut dyn Level, s: u32, pos: Pos, by: Option<i32>) {
     } else {
         0.5
     };
-    level.sound_by(by, center(pos), "minecraft:block.lever.click", 0.3, pitch);
-    crate::game_event(
-        level,
-        activation(state::flag(new, "powered")),
-        pos,
-        by,
-        None,
-    );
+    level.sound(center(pos), "minecraft:block.lever.click", 0.3, pitch);
+    let event = activation(state::flag(new, "powered"));
+    crate::game_event(level, event, pos, None, None);
 }
 
 // Game event of a switch that turned on or off.
@@ -221,15 +211,9 @@ impl Button {
 
     fn check_pressed(&self, level: &mut dyn Level, s: u32, pos: Pos) {
         let arrow = if self.arrows {
+            let (min, max) = outline_bounds(level, s, pos);
             level
-                .entities_in_box(
-                    [pos[0] as f64, pos[1] as f64, pos[2] as f64],
-                    [
-                        pos[0] as f64 + 1.0,
-                        pos[1] as f64 + 1.0,
-                        pos[2] as f64 + 1.0,
-                    ],
-                )
+                .entities_in_box(min, max)
                 .into_iter()
                 .find(|e| is_arrow(&e.kind))
         } else {
@@ -257,6 +241,26 @@ impl Button {
             level.schedule_tick(pos, block_id(s), self.ticks, 0);
         }
     }
+}
+
+// The box around the outline of a block. A block without one fills its cell.
+fn outline_bounds(level: &dyn Level, s: u32, pos: Pos) -> ([f64; 3], [f64; 3]) {
+    let shape = level.outline(s, pos);
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for b in &shape {
+        for i in 0..3 {
+            min[i] = min[i].min(b[i]);
+            max[i] = max[i].max(b[i + 3]);
+        }
+    }
+    if shape.is_empty() {
+        (min, max) = ([0.0; 3], [1.0; 3]);
+    }
+    let cell = pos.map(f64::from);
+    (
+        std::array::from_fn(|i| cell[i] + min[i]),
+        std::array::from_fn(|i| cell[i] + max[i]),
+    )
 }
 
 fn is_arrow(kind: &str) -> bool {

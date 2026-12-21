@@ -72,12 +72,15 @@ struct TurtleEgg;
 static TURTLE: TurtleEgg = TurtleEgg;
 
 // Hatch chance per random tick.
-fn turtle_chance(level: &dyn Level) -> f32 {
-    if (21062..21905).contains(&level.game_time().rem_euclid(24000)) {
-        1.0
-    } else {
-        0.002
-    }
+fn turtle_chance(level: &dyn Level, pos: Pos) -> f32 {
+    const CHANCE: &str = "minecraft:gameplay/turtle_egg_hatch_chance";
+    // A level without its rules only knows the time of day.
+    let by_time = || match level.day_time().rem_euclid(24000) {
+        21062..21905 => 1.0,
+        _ => 0.002,
+    };
+    let chance = level.attribute_number(CHANCE, center(pos));
+    chance.unwrap_or_else(by_time)
 }
 
 fn on_sand(level: &dyn Level, pos: Pos) -> bool {
@@ -137,7 +140,7 @@ impl Behaviour for TurtleEgg {
     }
 
     fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        let chance = turtle_chance(level);
+        let chance = turtle_chance(level, pos);
         if !(chance > 0.0 && level.next_float() < chance && on_sand(level, pos)) {
             return;
         }

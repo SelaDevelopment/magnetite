@@ -877,7 +877,11 @@ pub(crate) fn baby_of(a: &GameEntity, b: &GameEntity) -> Option<NewMob> {
 impl Game {
     /// Damages any entity by id.
     pub(crate) fn hurt_entity(&mut self, target: i32, src: DamageSource, amount: f32) {
-        self.hurt_entity_hit(target, src, amount);
+        if src.note.answered {
+            crate::combat::missile_hit(self, target, src, amount);
+        } else {
+            self.hurt_entity_hit(target, src, amount);
+        }
     }
 
     /// Same as hurt_entity. Players report false.

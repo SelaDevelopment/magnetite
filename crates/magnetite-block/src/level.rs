@@ -687,6 +687,10 @@ pub trait Level {
     fn attribute_check(&self, _check: &serde_json::Value, _at: [f64; 3]) -> Option<bool> {
         None
     }
+    /// Environment attribute that is a number at a point.
+    fn attribute_number(&self, _name: &str, _at: [f64; 3]) -> Option<f32> {
+        None
+    }
     /// True in biomes where fire burns out faster.
     fn increased_fire_burnout(&self, _pos: Pos) -> bool {
         false

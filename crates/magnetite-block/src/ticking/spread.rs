@@ -297,10 +297,9 @@ fn grass_effect(level: &mut dyn Level, test: Pos) {
     }
     if is_air(ts) && inside_height(level, test[1]) {
         if level.next_float() < 0.125 {
-            let feature = level
-                .flower_feature(test)
-                .unwrap_or_else(|| "minecraft:flower_default".to_owned());
-            level.place_feature(&feature, test);
+            if let Some(feature) = level.flower_feature(test) {
+                level.place_feature(&feature, test);
+            }
         } else if crate::behaviour(grass).can_survive(level, grass, test) {
             set_block(level, test, grass, flags::CLIENTS);
         }
@@ -413,8 +412,7 @@ impl Behaviour for Leaves {
         neighbor: u32,
     ) -> u32 {
         super::fluid::on_shape_update(level, pos, state);
-        let d = distance_at(neighbor) + 1;
-        if d != 1 || int(state, "distance") != d {
+        if int(state, "distance") != distance_at(neighbor) + 1 {
             level.schedule_tick(pos, bid(state), 1, 0);
         }
         state
@@ -467,12 +465,12 @@ fn near_water(level: &dyn Level, pos: Pos) -> bool {
 }
 
 /// Turns farmland into dirt and lifts what stands in it.
-pub(crate) fn turn_to_dirt(level: &mut dyn Level, pos: Pos) {
+pub(crate) fn turn_to_dirt(level: &mut dyn Level, pos: Pos, by: Option<i32>) {
     let old = level.block(pos);
     replace_with(level, pos, "minecraft:dirt");
     let dirt = level.block(pos);
     level.push_entities_up(pos, old, dirt);
-    crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(dirt));
+    crate::game_event(level, crate::GameEvent::BlockChange, pos, by, Some(dirt));
 }
 
 /// Tramples farmland after a fall when the roll is below the fall distance minus one half.
@@ -500,7 +498,7 @@ pub(crate) fn fall_on_farmland(
                 return false;
             }
         }
-        turn_to_dirt(level, pos);
+        turn_to_dirt(level, pos, by.map(|e| e.id));
         return true;
     }
     false
@@ -536,7 +534,7 @@ impl Behaviour for Farmland {
 
     fn tick(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
         if !farmland_survives(level, pos) {
-            turn_to_dirt(level, pos);
+            turn_to_dirt(level, pos, None);
         }
     }
 
@@ -555,7 +553,7 @@ impl Behaviour for Farmland {
                 // The block fade event may keep dry farmland.
                 let dirt = default_of("minecraft:dirt");
                 if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, dirt).is_some() {
-                    turn_to_dirt(level, pos);
+                    turn_to_dirt(level, pos, None);
                 }
             }
         } else if moisture < 7 {
@@ -604,7 +602,7 @@ impl Behaviour for Path {
     }
 
     fn tick(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
-        turn_to_dirt(level, pos);
+        turn_to_dirt(level, pos, None);
     }
 }
 

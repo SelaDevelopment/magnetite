@@ -429,6 +429,10 @@ impl Level for Capture<'_> {
         self.inner.attribute_check(check, at)
     }
 
+    fn attribute_number(&self, name: &str, at: [f64; 3]) -> Option<f32> {
+        self.inner.attribute_number(name, at)
+    }
+
     fn increased_fire_burnout(&self, pos: Pos) -> bool {
         self.inner.increased_fire_burnout(pos)
     }

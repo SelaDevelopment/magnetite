@@ -81,6 +81,20 @@ pub(crate) fn flag_at(
     matches!(value_at(dim, attr, pos, at, biome_at), Val::Bool(true))
 }
 
+/// An attribute that is a number at a position.
+pub(crate) fn number_at(
+    dim: u8,
+    attr: usize,
+    pos: [f64; 3],
+    at: Moment,
+    biome_at: BiomeAt<'_>,
+) -> Option<f32> {
+    match value_at(dim, attr, pos, at, biome_at) {
+        Val::Float(v) => Some(v),
+        _ => None,
+    }
+}
+
 /// The value of an attribute at a position.
 fn value_at(dim: u8, attr: usize, pos: [f64; 3], at: Moment, biome_at: BiomeAt<'_>) -> Val {
     let dl = dim_layers(dim);

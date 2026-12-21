@@ -863,8 +863,11 @@ impl Level for LeaseView<'_, '_> {
     }
 
     fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
-        // Sea level sixty three.
-        crate::blocks::rain_falls(self.lease, self.world.raining, [x, y, z], 63)
+        crate::blocks::rain_falls(self.lease, self.world.raining, [x, y, z], self.world.sea)
+    }
+
+    fn weather_at(&self, x: i32, y: i32, z: i32) -> bool {
+        crate::blocks::precipitation_falls(self.lease, self.world.raining, [x, y, z])
     }
 
     fn fluid_flow(&self, x: i32, y: i32, z: i32) -> Vec3 {

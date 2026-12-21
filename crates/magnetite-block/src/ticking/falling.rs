@@ -233,7 +233,8 @@ pub fn land(
     let survives = behaviour_survives(level, state, pos) && !continue_falling;
     if may_replace && survives {
         let mut placed = state;
-        if state::has(state, "waterlogged") && fluid_of(current).is_some_and(|f| f.is_water()) {
+        let source = fluid_of(current).is_some_and(|f| f.is_water() && f.source);
+        if source && state::has(state, "waterlogged") {
             placed = state::with_flag(state, "waterlogged", true);
         }
         // A forbidden landing breaks the block without a drop.

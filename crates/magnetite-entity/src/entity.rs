@@ -6,6 +6,7 @@ use crate::item::ItemData;
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::meta::Meta;
 use crate::mob::Mob;
+use crate::mob::control::in_block_tag;
 use crate::orb::OrbData;
 use crate::physics::{self, BlockView, MoveResult, Shaper};
 use crate::seqlock::PubState;
@@ -194,6 +195,10 @@ pub trait Level: BlockView {
     /// True when rain falls on a block.
     fn rain_at(&self, _x: i32, _y: i32, _z: i32) -> bool {
         false
+    }
+    /// True when rain or snow falls on a block.
+    fn weather_at(&self, x: i32, y: i32, z: i32) -> bool {
+        self.rain_at(x, y, z)
     }
     /// The flow of the fluid in a block.
     fn fluid_flow(&self, _x: i32, _y: i32, _z: i32) -> Vec3 {
@@ -814,6 +819,8 @@ pub enum TArg {
 /// World changes a mob asks the game for in the commit phase.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GameOp {
+    /// Comparators around an item frame read it again.
+    Comparators([i32; 3]),
     /// Experience orbs appear.
     Award(crate::Award),
     /// A charged creeper made the one skull it may make.
@@ -1728,6 +1735,8 @@ pub struct Entity<P> {
     pub birth: crate::birth::Birth,
     /// Fire ticks left of an entity that is no mob.
     pub burn: i32,
+    /// Age from which a fire that goes out hisses again.
+    pub hiss_from: u32,
     /// Walked and flown distances for step and flap events.
     pub walk: crate::gameevent::Walk,
     /// Kind specific state.
@@ -1834,6 +1843,7 @@ fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Resu
         plugin: e.plugin,
         birth: e.birth,
         burn: e.burn,
+        hiss_from: e.hiss_from,
         walk: e.walk,
         body,
     })
@@ -1896,6 +1906,7 @@ impl<P> Entity<P> {
             plugin: None,
             birth: Default::default(),
             burn: 0,
+            hiss_from: 0,
             walk: Default::default(),
             body,
         }
@@ -2212,7 +2223,8 @@ impl<P> Entity<P> {
         living: bool,
         below: bool,
     ) {
-        let mut restitution = self.entity_bounciness();
+        let still = self.shared_flag(1);
+        let mut restitution = if still { 0.0 } else { self.entity_bounciness() };
         let mut bounced = restitution > 0.0 && (x_col || z_col);
         let cur = self.vel;
         let mut after = cur;
@@ -2229,7 +2241,8 @@ impl<P> Entity<P> {
                 if !living {
                     bounce *= 0.8f32 as f64;
                 }
-                restitution = if -cur.y <= gravity {
+                let soft = -cur.y <= gravity || still;
+                restitution = if soft || in_block_tag(state, "minecraft:suppresses_bounce") {
                     0.0
                 } else {
                     restitution.max(bounce)

@@ -220,7 +220,14 @@ impl magnetite_entity::Level for Outside<'_> {
 
     fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
         let raining = self.game.storms_in(self.dim)[0];
-        crate::blocks::rain_falls(self.chunks, raining, [x, y, z], 63)
+        let d = self.game.worlds.get(self.dim);
+        let sea = d.map_or(63, |d| crate::worlds::sea_level(&d.generator));
+        crate::blocks::rain_falls(self.chunks, raining, [x, y, z], sea)
+    }
+
+    fn weather_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let raining = self.game.storms_in(self.dim)[0];
+        crate::blocks::precipitation_falls(self.chunks, raining, [x, y, z])
     }
 
     fn monsters_burn(&self, pos: Vec3) -> bool {

@@ -390,7 +390,7 @@ impl Cont {
                     && self.slots_for_face(Dir::Down).contains(&slot)
                     && name == "minecraft:bone_meal"
             }
-            "brewing_stand" => !(dir == Dir::Down && slot == 3) || name.ends_with("_bottle"),
+            "brewing_stand" => slot != 3 || name == "minecraft:glass_bottle",
             _ => {
                 !(dir == Dir::Down && slot == 1)
                     || name == "minecraft:water_bucket"

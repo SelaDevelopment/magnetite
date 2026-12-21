@@ -5,12 +5,14 @@ use crate::entities::TileOut;
 use crate::game::{GameEntity, Shared};
 use magnetite_block::ticking::Landing;
 use magnetite_block::{Level, Pos, behaviour};
+use magnetite_data::files::data_json;
 use magnetite_entity::{Effect, FallStep, Gone};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::{ChunkPos, ScheduledTick};
 use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
+use serde_json::Value;
 use std::sync::OnceLock;
 
 /// Most scheduled ticks one tile runs in a game tick.
@@ -68,7 +70,61 @@ fn chunk_of(pos: Pos) -> ChunkPos {
     ChunkPos::new(pos[0] >> 4, pos[2] >> 4)
 }
 
-/// Configured flower features a biome places.
+// Entries of a data tag with the tags inside it.
+fn tagged(kind: &str, tag: &str, out: &mut Vec<String>, depth: u8) {
+    let path = short_id(tag);
+    let Some(file) = data_json(&format!("tags/{kind}/{path}.json")) else {
+        return;
+    };
+    for v in file["values"].as_array().into_iter().flatten() {
+        let Some(name) = v.as_str().or_else(|| v["id"].as_str()) else {
+            continue;
+        };
+        match name.strip_prefix('#') {
+            Some(inner) if depth < 8 => tagged(kind, inner, out, depth + 1),
+            Some(_) => {}
+            None => out.push(name.to_owned()),
+        }
+    }
+}
+
+fn short_id(name: &str) -> &str {
+    name.strip_prefix("minecraft:").unwrap_or(name)
+}
+
+// Adds the named features of a placed feature and of the ones inside it.
+fn placed_features(placed: &Value, out: &mut Vec<String>, depth: u8) {
+    if depth > 8 {
+        return;
+    }
+    let file = placed
+        .as_str()
+        .and_then(|n| data_json(&format!("worldgen/placed_feature/{}.json", short_id(n))));
+    let feature = &file.as_ref().unwrap_or(placed)["feature"];
+    if let Some(name) = feature.as_str() {
+        out.push(name.to_owned());
+    }
+    let file = feature
+        .as_str()
+        .and_then(|n| data_json(&format!("worldgen/feature/{}.json", short_id(n))));
+    let body = file.as_ref().unwrap_or(feature);
+    for f in body["features"].as_array().into_iter().flatten() {
+        // A weighted entry wraps its placed feature.
+        let inner = if f.get("chance").is_some() {
+            &f["feature"]
+        } else {
+            f
+        };
+        placed_features(inner, out, depth + 1);
+    }
+    for key in ["default", "feature_true", "feature_false"] {
+        if let Some(f) = body.get(key) {
+            placed_features(f, out, depth + 1);
+        }
+    }
+}
+
+/// Flower features bone meal may place in a biome.
 pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -77,24 +133,19 @@ pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
     if let Some(v) = cache.lock().ok().and_then(|c| c.get(biome).cloned()) {
         return v;
     }
-    let mut out = Vec::new();
-    let data = magnetite_data::biomes::json_named(biome);
-    // Vegetal decoration is the tenth feature step.
-    let step = data
-        .as_ref()
-        .and_then(|d| d["features"].get(9))
-        .and_then(|s| s.as_array());
-    for placed in step.into_iter().flatten().filter_map(|p| p.as_str()) {
-        let p = placed.strip_prefix("minecraft:").unwrap_or(placed);
-        let path = p.rsplit_once(':').map_or(p, |(_, path)| path);
-        if !path.starts_with("flower") {
-            continue;
-        }
-        let pf = magnetite_data::files::data_json(&format!("worldgen/placed_feature/{p}.json"));
-        if let Some(f) = pf.as_ref().and_then(|v| v["feature"].as_str()) {
-            out.push(f.to_owned());
+    let mut found = Vec::new();
+    if let Some(data) = magnetite_data::biomes::json_named(biome) {
+        for step in data["features"].as_array().into_iter().flatten() {
+            match step.as_array() {
+                Some(list) => list.iter().for_each(|p| placed_features(p, &mut found, 0)),
+                None => placed_features(step, &mut found, 0),
+            }
         }
     }
+    let meal = "minecraft:can_spawn_from_bone_meal";
+    let mut flowers = Vec::new();
+    tagged("worldgen/feature", meal, &mut flowers, 0);
+    let out: Vec<String> = found.into_iter().filter(|f| flowers.contains(f)).collect();
     if let Ok(mut c) = cache.lock() {
         c.insert(biome.to_owned(), out.clone());
     }

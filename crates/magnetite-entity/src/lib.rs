@@ -171,7 +171,8 @@ pub use seqlock::{EntityPub, PubState};
 pub use sight::{visibility_percent, worn_visibility};
 pub use size::{Size, baby_size, player_size, pose};
 pub use sound::{
-    AMBIENT, HOSTILE, NEUTRAL, PLAYERS, RECORDS, any_sound, packet_of, sound_id, sound_packet,
+    AMBIENT, BLOCKS, HOSTILE, NEUTRAL, PLAYERS, RECORDS, any_sound, packet_of, sound_id,
+    sound_packet,
 };
 pub use stand::{StandUse, new_stand, slot_for_item};
 pub use strike::Strike;

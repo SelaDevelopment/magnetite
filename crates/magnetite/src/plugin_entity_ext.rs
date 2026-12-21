@@ -480,7 +480,8 @@ fn apply_frame(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
             return Some(Prop::None);
         }
         "frame_rotation" => {
-            e.set_frame_rotation(v.int()?);
+            let mut quiet = Vec::new();
+            e.set_frame_rotation(v.int()?, &mut quiet);
             return Some(Prop::None);
         }
         "frame_visible" => {
@@ -877,6 +878,16 @@ pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Optio
             Some(Prop::None)
         }
         "splash" => splash(game, id),
+        "frame_item" | "frame_rotation" => {
+            let mut fx = Vec::new();
+            let e = game.entities.get_mut(id)?;
+            let ok = match key {
+                "frame_item" => e.set_frame_item(v.item()?, false, &mut fx),
+                _ => e.set_frame_rotation(v.int()?, &mut fx),
+            };
+            game.apply_effects(fx);
+            ok.then_some(Prop::None)
+        }
         "frame_item_sound" => {
             let mut fx = Vec::new();
             let ok = game

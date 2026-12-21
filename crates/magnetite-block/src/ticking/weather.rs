@@ -89,6 +89,7 @@ pub fn tick_precipitation(level: &mut dyn Level, x: i32, z: i32) {
             let layers = state::int(s, "layers");
             if layers < max.min(8) {
                 let more = state::with_int(s, "layers", layers + 1);
+                level.push_entities_up(top, s, more);
                 crate::plugin::set_if(level, form, top, more, flags::ALL);
             }
         } else {

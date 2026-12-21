@@ -331,6 +331,13 @@ fn barrier() -> u32 {
 
 /// True when rain falls on a block.
 pub(crate) fn rain_falls<A: ChunkAccess>(chunks: &A, raining: bool, pos: Pos, sea: i32) -> bool {
+    precipitation_falls(chunks, raining, pos)
+        && crate::world_tick::biome_at(chunks, pos)
+            .is_none_or(|b| b.warm_enough_to_rain(pos[0], pos[1], pos[2], sea))
+}
+
+/// True when rain or snow falls on a block.
+pub(crate) fn precipitation_falls<A: ChunkAccess>(chunks: &A, raining: bool, pos: Pos) -> bool {
     // Open sky.
     let Some(c) = chunks.chunk(chunk_of(pos)) else {
         return false;
@@ -353,8 +360,7 @@ pub(crate) fn rain_falls<A: ChunkAccess>(chunks: &A, raining: bool, pos: Pos, se
         }
         y += 1;
     }
-    crate::world_tick::biome_at(chunks, pos)
-        .is_none_or(|b| b.has_precipitation && b.warm_enough_to_rain(pos[0], pos[1], pos[2], sea))
+    crate::world_tick::biome_at(chunks, pos).is_none_or(|b| b.has_precipitation)
 }
 
 fn chunk_of(pos: Pos) -> ChunkPos {
@@ -1005,6 +1011,18 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         ))
     }
 
+    fn attribute_number(&self, name: &str, at: [f64; 3]) -> Option<f32> {
+        // A level without its rules only reads blocks and knows no time.
+        self.info.rules.as_ref()?;
+        let biome = |p: [i32; 3]| {
+            let c = self.chunks.chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
+            crate::spawning::original::chunk_biome(c, p)
+        };
+        let attr = crate::environment::attribute_index(name)?;
+        let now = crate::loot_world::moment(&self.info);
+        crate::environment::number_at(self.info.dim, attr, at, now, &biome)
+    }
+
     fn increased_fire_burnout(&self, pos: Pos) -> bool {
         // The dimension type layer.
         const NAME: &str = "minecraft:gameplay/increased_fire_burnout";
@@ -1179,7 +1197,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         let store = self.entities?;
         let min = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
         let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
-        let mut best = None;
+        let mut found = None;
         for id in self.entity_ids(min, max) {
             // Safe because entities do not change while block code runs.
             let Some(e) = (unsafe { store.get_shared(id) }) else {
@@ -1188,11 +1206,13 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
             if let Some((block, d)) = e.frame_facing()
                 && block == pos
                 && d as usize == dir.id()
+                && found.replace(e.frame_signal()?).is_some()
             {
-                best = best.max(e.frame_signal());
+                // Two frames in one block cancel each other out.
+                return None;
             }
         }
-        best
+        found
     }
 
     fn item_entities_in_box(&self, min: [f64; 3], max: [f64; 3]) -> Vec<(i32, ItemStack)> {

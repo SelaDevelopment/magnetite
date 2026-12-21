@@ -23,7 +23,7 @@ struct Scan {
     // Blocks an advancement of the player may wait for.
     passed: Vec<(Pos, u32)>,
     step: Option<Contact>,
-    land: Option<(Pos, u32, f64, EntityRef)>,
+    land: Option<(Pos, u32, f64, EntityRef, Option<uuid::Uuid>)>,
     brittle: Option<(Pos, EntityRef, Option<uuid::Uuid>)>,
     eggs: Option<Tread>,
 }
@@ -185,7 +185,8 @@ impl Game {
                     });
                 }
                 if last_fall > 0.0 && effects::is_land_block(st) && heavy {
-                    f.land = Some((below, st, last_fall, me()));
+                    let player = e.player().map(|_| e.uuid);
+                    f.land = Some((below, st, last_fall, me(), player));
                 }
                 // Living entities crack brittle ice.
                 if magnetite_block::ticking::is_brittle_ice(st)
@@ -218,7 +219,11 @@ impl Game {
                 touches.push((c, may));
             }
             steps.extend(f.step);
-            lands.extend(f.land);
+            if let Some((pos, st, fall, by, player)) = f.land
+                && !player.is_some_and(|u| self.spawn_protected(u, pos))
+            {
+                lands.push((pos, st, fall, by));
+            }
             if let Some((pos, by, uuid)) = f.brittle {
                 brittle.push((pos, by, uuid.map(|u| self.spawn_protected(u, pos))));
             }
@@ -305,13 +310,24 @@ impl Game {
                     }
                     self.apply_effects(fx);
                 }
+                Action::Slime { id } => {
+                    if let Some(e) = self.entities.get_mut(id).filter(|e| !e.is_player()) {
+                        let fall = e.vel.y.abs();
+                        if fall < 0.1 {
+                            let slow = 0.4 + fall * 0.2;
+                            e.vel = e.vel.multiply(slow, 1.0, slow);
+                        }
+                    }
+                }
                 Action::Ignite { id, ticks, pos } => {
                     let at = magnetite_block::state::name(self.bs(pos));
                     let lava = matches!(at, "minecraft:lava" | "minecraft:lava_cauldron");
                     let kettle = at == "minecraft:lava_cauldron";
+                    let mut fx = Vec::new();
                     if let Some(e) = self.entities.get_mut(id) {
-                        hazards::warm(e);
+                        hazards::warm(e, &mut fx);
                     }
+                    self.apply_effects(fx);
                     // An armor stand burns too.
                     if let Some(e) = self.entities.get_mut(id)
                         && let Some(fire) = e.stand_fire()
@@ -336,7 +352,7 @@ impl Game {
                         if kettle {
                             hazards::touch_lava(e, pos);
                         } else if !lava {
-                            hazards::touch_fire(e, pos);
+                            hazards::touch_fire(e, pos, now);
                         }
                     } else if let Some(e) = self.entities.get_mut(id) {
                         let by = magnetite_entity::entity_events::Burner::Block(pos);
@@ -344,9 +360,11 @@ impl Game {
                     }
                 }
                 Action::PutOut { id } => {
+                    let mut fx = Vec::new();
                     if let Some(e) = self.entities.get_mut(id) {
-                        crate::vehicles::put_out(e);
+                        crate::vehicles::put_out(e, &mut fx);
                     }
+                    self.apply_effects(fx);
                 }
                 Action::Stick { id, mult, web } => {
                     if let Some(e) = self.entities.get_mut(id) {

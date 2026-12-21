@@ -72,6 +72,11 @@ pub enum Action {
         /// The honey block.
         pos: Pos,
     },
+    /// Walks on a slime block.
+    Slime {
+        /// Entity.
+        id: i32,
+    },
     /// Stands in powder snow.
     Chill {
         /// Entity.
@@ -121,7 +126,7 @@ fn table() -> &'static [u8] {
                     "torchflower_crop" | "pitcher_crop" | "lily_pad" | "frogspawn" => TOUCH,
                     "open_eyeblossom" | "closed_eyeblossom" | "wither_rose" => TOUCH,
                     "honey_block" => TOUCH,
-                    "magma_block" => STEP,
+                    "magma_block" | "slime_block" => STEP,
                     "farmland" => LAND,
                     _ => 0,
                 }
@@ -325,13 +330,20 @@ fn is_clear_above(level: &dyn Level, pos: Pos) -> bool {
 
 /// An entity stands on a block.
 pub fn step_on(s: u32, pos: Pos, t: &Touch, out: &mut Vec<Action>) {
-    if state::is(s, "magma_block") && t.entity.living && !t.entity.spectator && !t.careful {
+    if t.careful {
+        return;
+    }
+    let id = t.entity.id;
+    if state::is(s, "magma_block") && t.entity.living && !t.entity.spectator {
         out.push(Action::Hurt {
-            id: t.entity.id,
+            id,
             damage: "hot_floor",
             amount: 1.0,
             pos,
         });
+    }
+    if state::is(s, "slime_block") {
+        out.push(Action::Slime { id });
     }
 }
 

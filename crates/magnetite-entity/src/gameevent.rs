@@ -1344,8 +1344,26 @@ impl<P> Entity<P> {
             self.game_event_at(GameEvent::HitGround, self.pos.to_array(), Some(state), fx);
         }
         if std::mem::take(&mut self.walk.bounced) {
+            self.bounce_sound(view, fx);
             self.game_event(GameEvent::Bounce, fx);
         }
+    }
+
+    // A shelf mushroom sounds under what bounces on it.
+    fn bounce_sound(&mut self, view: &impl crate::physics::BlockView, fx: &mut Vec<Effect>) {
+        const BOUNCE: &str = "minecraft:block.shelf_mushroom.bounce";
+        if matches!(self.body, Body::Item(_)) || self.kind.name == "minecraft:tnt" {
+            return;
+        }
+        let at = self.on_pos(0.2);
+        let block = magnetite_data::blocks::block_of_state(view.block(at[0], at[1], at[2]));
+        if block.is_none_or(|b| b.name != "minecraft:shelf_mushroom") {
+            return;
+        }
+        let pos = Vec3::from_array(center(self.on_pos(0.500001)));
+        let seed = self.rng.next_long();
+        let sound = crate::sound::sound_packet(BOUNCE, crate::sound::BLOCKS, pos, 1.0, 1.0, seed);
+        fx.extend(sound.map(|packet| Effect::Sound { pos, packet }));
     }
 
     /// Hit ground, bounce and splash events after a move.

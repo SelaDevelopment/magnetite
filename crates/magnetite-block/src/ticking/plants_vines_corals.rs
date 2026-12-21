@@ -1457,11 +1457,13 @@ pub(super) fn bonemeal(level: &mut dyn Level, pos: Pos, st: u32) -> Option<bool>
             valid
         }
         "small_dripleaf" => {
-            let lower = if prop(st, "half") == Some("lower") {
-                pos
-            } else {
-                dn(pos)
-            };
+            let bottom = prop(st, "half") == Some("lower");
+            let lower = if bottom { pos } else { dn(pos) };
+            let other = level.block(if bottom { up(pos) } else { lower });
+            let half = if bottom { "upper" } else { "lower" };
+            if !state::is(other, "small_dripleaf") || prop(other, "half") != Some(half) {
+                return Some(false);
+            }
             let ls = level.block(lower);
             let facing = wall_facing(ls);
             let a = up(lower);

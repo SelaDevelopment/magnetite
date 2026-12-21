@@ -352,7 +352,9 @@ impl Trapdoor {
         let s = cycle(state, "open");
         set_quiet(level, pos, s);
         keep_water(level, s, pos);
-        play_varied(level, by, pos, &trapdoor_sound(s, flag(s, "open")));
+        let open = flag(s, "open");
+        play_varied(level, by, pos, &trapdoor_sound(s, open));
+        crate::game_event(level, open_event(open), pos, by, None);
     }
 }
 
@@ -419,8 +421,6 @@ impl Behaviour for Trapdoor {
             return UseResult::Pass;
         }
         Self::toggle(level, state, pos, Some(ctx.player));
-        let open = !flag(state, "open");
-        crate::game_event(level, open_event(open), pos, Some(ctx.player), None);
         UseResult::Success
     }
 }

@@ -31,7 +31,7 @@ fn a_cauldron_puts_out_a_burning_mob() {
     let wet = default_of("minecraft:water_cauldron");
     let (mut s, cow, at) = cooked("quench", with_int(wet, "level", 2));
     fake::listen();
-    s.game.block_effects();
+    s.feel();
     assert_eq!(s.game.bs(at), with_int(wet, "level", 1));
     assert_eq!(fire(&s, cow), 0);
     let told = fake::fired()
@@ -46,7 +46,7 @@ fn a_refused_change_keeps_the_mob_burning() {
     let (mut s, cow, at) = cooked("quench-refused", with_int(wet, "level", 2));
     fake::listen();
     fake::answer(ids::CAULDRON, vec![CANCELLED]);
-    s.game.block_effects();
+    s.feel();
     fake::clear_answers();
     assert_eq!(s.game.bs(at), with_int(wet, "level", 2));
     assert!(fire(&s, cow) > 0);
@@ -58,7 +58,7 @@ fn a_lava_cauldron_burns_a_mob() {
     let health = |s: &TestServer| s.game.ent(cow).and_then(|e| e.mob()).map(|m| m.health);
     let before = health(&s);
     s.game.entities.get_mut(cow).expect("a cow").extinguish();
-    s.game.block_effects();
+    s.feel();
     assert!(fire(&s, cow) > 200);
     assert!(health(&s) < before);
     assert_eq!(s.game.bs(at), default_of("minecraft:lava_cauldron"));
