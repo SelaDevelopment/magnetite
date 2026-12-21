@@ -2,7 +2,9 @@ package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.server.Text;
+import io.papermc.paper.connection.PaperCommonConnection;
 import io.papermc.paper.connection.ReadablePlayerCookieConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -11,12 +13,14 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
 /** A connection whose player has not joined. */
-abstract class PendingConnection implements ReadablePlayerCookieConnection {
+abstract class PendingConnection extends PaperCommonConnection<ServerCommonPacketListenerImpl>
+        implements ReadablePlayerCookieConnection {
 
     private static final int ASK_COOKIE = 3;
     private static final int KICK = 4;
@@ -29,16 +33,18 @@ abstract class PendingConnection implements ReadablePlayerCookieConnection {
     private final Map<String, CompletableFuture<byte @Nullable []>> cookies = new ConcurrentHashMap<>();
 
     PendingConnection(Caller caller) {
+        super(PlayerChannels.pending(caller.pipe(), caller.profile()));
         this.caller = caller;
     }
 
     /** Who connects and from where. */
     record Caller(int id, MagnetitePlayerProfile profile, InetSocketAddress client, InetSocketAddress socket,
-            @Nullable InetSocketAddress proxy, String host, boolean transferred, MagnetitePlayerProfile claimed) {
+            @Nullable InetSocketAddress proxy, String host, boolean transferred, MagnetitePlayerProfile claimed,
+            long pipe) {
 
         static Caller read(Wire.Reader in) {
             return new Caller(in.i32(), PlayerProfiles.readProfile(in), known(in), known(in),
-                    PlayerProfiles.readAddress(in), in.text(), in.i32() != 0, claimed(in));
+                    PlayerProfiles.readAddress(in), in.text(), in.i32() != 0, claimed(in), in.i64());
         }
 
         private static MagnetitePlayerProfile claimed(Wire.Reader in) {

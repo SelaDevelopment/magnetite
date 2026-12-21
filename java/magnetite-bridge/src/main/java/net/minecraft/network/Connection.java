@@ -4,12 +4,14 @@ package net.minecraft.network;
 import dev.magnetite.bridge.net.ConnectionHandler;
 import dev.magnetite.bridge.vanilla.PacketSender;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import java.net.SocketAddress;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.jspecify.annotations.Nullable;
 
@@ -36,21 +38,32 @@ public class Connection extends ConnectionHandler {
         super.channelActive(ctx);
     }
 
-    /** Sends a packet to the client. */
-    public void send(Packet<?> packet) {
-        if (packetListener instanceof ServerGamePacketListenerImpl game) {
-            PacketSender.send(game.player, packet);
-        }
+    /** Handles a packet of the client. Plugins call it through reflection. */
+    protected void channelRead0(@Nullable ChannelHandlerContext ctx, Packet<?> packet) {
+        receive(packet);
     }
 
-    /** Sends a packet to the client. The listener is not called. */
+    /** Sends a packet to the client. */
+    public void send(Packet<?> packet) {
+        send(packet, null);
+    }
+
+    /** Sends a packet to the client. The listener is only called before the join. */
     public void send(Packet<?> packet, @Nullable ChannelFutureListener listener) {
-        send(packet);
+        Channel c = channel;
+        if (packetListener instanceof ServerGamePacketListenerImpl game) {
+            PacketSender.send(game.player, packet);
+        } else if (c != null) {
+            ChannelFuture sent = c.writeAndFlush(packet);
+            if (listener != null) {
+                sent.addListener(listener);
+            }
+        }
     }
 
     /** Sends a packet to the client. */
     public void send(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush) {
-        send(packet);
+        send(packet, listener);
     }
 
     /** Returns the client address. */
@@ -71,8 +84,8 @@ public class Connection extends ConnectionHandler {
 
     /** Disconnects the client with a reason. */
     public void disconnect(Component reason) {
-        if (packetListener instanceof ServerGamePacketListenerImpl game) {
-            game.disconnect(reason);
+        if (packetListener instanceof ServerCommonPacketListenerImpl listener) {
+            listener.disconnect(reason);
         }
     }
 

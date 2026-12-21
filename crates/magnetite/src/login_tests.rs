@@ -24,6 +24,7 @@ fn caller(name: &str) -> Caller {
         haproxy: None,
         virtual_host: "play.example:25565".into(),
         transferred: false,
+        pipe: 0,
     }
 }
 

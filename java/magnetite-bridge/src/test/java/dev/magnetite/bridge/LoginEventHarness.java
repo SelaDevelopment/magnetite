@@ -63,7 +63,7 @@ final class LoginEventHarness extends BodyEventHarness {
         Wire.Writer w = new Wire.Writer().i32(CONNECTION).text("Mallory").i64(1).i64(2);
         PlayerProfiles.writeProperties(w, List.of());
         return w.i32(1).text("10.0.0.7").i32(4000).i32(1).text("127.0.0.1").i32(5000).i32(0)
-                .text("play.example").i32(1).text("mallory").i64(7).i64(8);
+                .text("play.example").i32(1).text("mallory").i64(7).i64(8).i64(0);
     }
 
     private static Wire.Writer world() {

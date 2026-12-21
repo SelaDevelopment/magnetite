@@ -29,7 +29,7 @@ public abstract class ServerCommonPacketListenerImpl implements PacketListener {
 
     /** Sends a packet to the player. */
     public void send(Packet<?> packet, @Nullable ChannelFutureListener listener) {
-        connection.send(packet);
+        connection.send(packet, listener);
     }
 
     /** Disconnects the player. */

@@ -498,7 +498,7 @@ final class HookEventHarness {
         });
         Wire.Writer joining = new Wire.Writer().i32(40).text("Alex").i64(3).i64(4).i32(0);
         joining.i32(1).text("127.0.0.1").i32(5000).i32(1).text("127.0.0.1").i32(6000).i32(0);
-        joining.text("play.example.com:25565").i32(0).text("Alex").i64(3).i64(4).text("vanilla");
+        joining.text("play.example.com:25565").i32(0).text("Alex").i64(3).i64(4).i64(0).text("vanilla");
         joining.text("en_us").i32(12).i32(0).i32(1).i32(127).i32(1).i32(0).i32(1).i32(0).i32(1).text("shop:main");
         fireAsync(153, joining);
         fireAsync(154, new Wire.Writer().i32(40).i32(0).i64(1).i64(2).i32(3));

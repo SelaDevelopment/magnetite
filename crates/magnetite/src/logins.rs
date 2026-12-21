@@ -112,6 +112,7 @@ pub(crate) fn write_caller(w: &mut WireWriter, c: &Caller) {
     w.str(&c.virtual_host).int(i32::from(c.transferred));
     w.str(&c.claimed.0);
     write_uuid(w, c.claimed.1);
+    w.long(c.pipe as i64);
 }
 
 /// Everything plugins can read from a connection in configuration.

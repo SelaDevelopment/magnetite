@@ -32,6 +32,8 @@ pub struct Caller {
     pub virtual_host: String,
     /// Another server sent the client here.
     pub transferred: bool,
+    /// Plugin pipeline id of a hooked connection.
+    pub pipe: u64,
 }
 
 /// A connection in the configuration phase.
