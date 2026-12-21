@@ -377,7 +377,8 @@ impl<P> Entity<P> {
         if let Some(ThingKind::Arrow { flame, .. }) = self.thing_mut().map(|t| &mut t.kind) {
             *flame = ticks > 0;
         }
-        self.set_shared_flag(0, ticks > 0);
+        // Clients see no flames on a cart.
+        self.set_shared_flag(0, ticks > 0 && !self.kind.name.ends_with("minecart"));
         true
     }
 }

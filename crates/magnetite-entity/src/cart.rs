@@ -7,8 +7,10 @@ use crate::fall::{BLAST_FALL, blast_speed};
 use crate::math::{Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::ride::VehicleOp;
+use crate::sound::BLOCKS;
 use crate::vehicle_events::Ref;
 use magnetite_data::blocks;
+use magnetite_data::entity_data::entity;
 use magnetite_data::entity_data::minecart_command_block::{
     DATA_ID_COMMAND_NAME, DATA_ID_LAST_OUTPUT,
 };
@@ -23,6 +25,9 @@ const DAMAGE: u8 = 10;
 const DISPLAY_BLOCK: u8 = 11;
 const DISPLAY_OFFSET: u8 = 12;
 const FUEL: u8 = 13;
+
+// Ticks until lit tnt blows up.
+const FUSE: i32 = 80;
 
 /// The kind of a minecart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +71,8 @@ pub struct CartData {
     pub push: Vec3,
     /// Tnt fuse.
     pub fuse: i32,
+    /// Who lit the tnt.
+    pub igniter: Option<i32>,
     /// Tnt explosion power.
     pub power: f32,
     /// Hopper cart collects items.
@@ -230,6 +237,7 @@ pub fn new_minecart(
         fuel: 0,
         push: Vec3::ZERO,
         fuse: -1,
+        igniter: None,
         power: 4.0,
         enabled: true,
         command_block: Compound::new(),
@@ -377,8 +385,12 @@ impl<P> Entity<P> {
             }
             CartKind::Furnace => movement.multiply(0.98, 0.0, 0.98),
             CartKind::Chest | CartKind::Hopper => {
-                let signal = container_signal(&data.items);
-                let mut keep = 0.98f32 + (15 - signal) as f32 * 0.001;
+                let mut keep = 0.98f32;
+                // What loot a cart will hold says nothing about its weight yet.
+                let rest = self.nbt_rest.as_ref();
+                if !rest.is_some_and(|r| r.contains_key("LootTable")) {
+                    keep += (15 - container_signal(&data.items)) as f32 * 0.001;
+                }
                 if self.in_water {
                     keep *= 0.95;
                 }
@@ -681,7 +693,21 @@ impl<P> Entity<P> {
         self.shoved_by_living(view, true);
         self.base_fluids(view);
         self.needs_sync = self.needs_sync || self.vel.length_sqr() > 1.0e-4;
+        self.burn_cart(data, view.tick(), fx);
         self.tick_cart_kind(view, data, fx);
+    }
+
+    // Lava hurts a cart that sits in it once more than the lava block does.
+    fn burn_cart(&mut self, data: &mut CartData, tick: u64, fx: &mut Vec<Effect>) {
+        if !self.in_lava || self.removed || self.fireproof() {
+            return;
+        }
+        self.set_burn(self.burn.max(300));
+        let src = DamageSource::plain("minecraft:lava");
+        if !self.marked_invulnerable() && self.hurt_cart(data, &src, 4.0, tick, fx) {
+            let pitch = 2.0 + self.rng.next_float() * 0.4;
+            self.play_sound("minecraft:entity.generic.burn", 0.4, pitch, fx);
+        }
     }
 
     // Picks up or pushes what a moving minecart touches.
@@ -746,7 +772,7 @@ impl<P> Entity<P> {
                     self.cart_hurt_meta(data);
                 }
             }
-            CartKind::Tnt if on && data.fuse < 0 => self.prime_cart(data, fx),
+            CartKind::Tnt if on && data.fuse < 0 => self.prime_cart(data, FUSE, None, fx),
             CartKind::Hopper => data.enabled = !on,
             CartKind::CommandBlock if on && self.age as i32 - data.last_activated >= 4 => {
                 data.last_activated = self.age as i32;
@@ -756,13 +782,31 @@ impl<P> Entity<P> {
         }
     }
 
-    fn prime_cart(&mut self, data: &mut CartData, fx: &mut Vec<Effect>) {
-        let Some(fuse) = crate::mob_hooks::ignite(self, 80) else {
+    fn prime_cart(
+        &mut self,
+        data: &mut CartData,
+        fuse: i32,
+        by: Option<i32>,
+        fx: &mut Vec<Effect>,
+    ) {
+        if !crate::drop_rules::tnt_explodes() {
+            return;
+        }
+        let Some(fuse) = crate::mob_hooks::ignite(self, fuse) else {
             return;
         };
         data.fuse = fuse;
+        data.igniter = data.igniter.or(by);
         self.broadcast_event(70, fx);
-        self.play_sound_at("minecraft:entity.tnt.primed", 1.0, 1.0, fx);
+        if self.meta_flag(entity::DATA_SILENT.index) {
+            return;
+        }
+        let (name, seed) = ("minecraft:entity.tnt.primed", self.rng.next_long());
+        let packet = crate::sound::sound_packet(name, BLOCKS, self.pos, 1.0, 1.0, seed);
+        fx.extend(packet.map(|packet| {
+            let pos = self.pos;
+            Effect::Sound { pos, packet }
+        }));
     }
 
     /// The offset of the drawn block when no custom block is set.
@@ -811,7 +855,7 @@ impl<P> Entity<P> {
     pub fn prime_minecart(&mut self, fx: &mut Vec<Effect>) -> bool {
         self.with_ext(|e, x| match x {
             Ext::Cart(c) if c.kind == CartKind::Tnt => {
-                e.prime_cart(c, fx);
+                e.prime_cart(c, FUSE, None, fx);
                 true
             }
             _ => false,
@@ -874,6 +918,12 @@ impl<P> Entity<P> {
         if self.removed {
             return;
         }
+        if !crate::drop_rules::tnt_explodes() {
+            if data.fuse >= 0 {
+                self.discard(Gone::Explode, fx);
+            }
+            return;
+        }
         let speed = speed_sqr.sqrt().min(5.0);
         let factor = f64::from(data.api.speed_factor);
         let power = data.power + (factor * self.rng.next_double() * 1.5 * speed) as f32;
@@ -887,7 +937,7 @@ impl<P> Entity<P> {
             power,
             fire,
             breaks_blocks: true,
-            source: by.or(Some(self.id)),
+            source: by.or(data.igniter).or(Some(self.id)),
             direct: Some(self.id),
             by_player: false,
             damage_kind: DamageSource::kind_of("minecraft:explosion"),
@@ -929,11 +979,23 @@ impl<P> Entity<P> {
         if self.removed {
             return true;
         }
+        // A burning arrow sets tnt off at once.
+        if data.kind == CartKind::Tnt && src.note.burning {
+            let speed = src
+                .note
+                .flight
+                .map_or(0.0, |v| v.map(|a| a * a).iter().sum());
+            self.explode_cart(data, speed, src.attacker, fx);
+            if self.removed {
+                return true;
+            }
+        }
         let me = crate::vehicle_events::Ref::of(self);
         let Some(amount) = crate::vehicle_events::damage(me, src, amount) else {
             return false;
         };
-        let ignites = src.is("minecraft:is_fire") || src.is("minecraft:is_explosion");
+        let ignites =
+            src.note.burning || src.is("minecraft:is_fire") || src.is("minecraft:is_explosion");
         data.hurt_dir = -data.hurt_dir;
         data.hurt_time = 10;
         data.damage += amount * 10.0;
@@ -947,7 +1009,7 @@ impl<P> Entity<P> {
             } else {
                 let with_item = explodes || !src.creative;
                 if with_item {
-                    self.destroy_cart(data, ignites, fx);
+                    self.break_cart(data, ignites, src.attacker, fx);
                     if matches!(data.kind, CartKind::Chest | CartKind::Hopper) {
                         crate::mob::feud::chest_broke(src, fx);
                     }
@@ -960,15 +1022,19 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Breaks a minecart.
-    pub fn destroy_cart(&mut self, data: &mut CartData, ignites: bool, fx: &mut Vec<Effect>) {
+    // Breaks a minecart for somebody. Tnt starts to burn instead when lit or fast.
+    fn break_cart(
+        &mut self,
+        data: &mut CartData,
+        ignites: bool,
+        by: Option<i32>,
+        fx: &mut Vec<Effect>,
+    ) {
         let speed = self.vel.horizontal_distance_sqr();
         if data.kind == CartKind::Tnt && (ignites || speed >= 0.01) {
             if data.fuse < 0 {
-                self.prime_cart(data, fx);
-                if data.fuse >= 0 {
-                    data.fuse = self.rng.next_int(20) + self.rng.next_int(20);
-                }
+                let fuse = self.rng.next_int(20) + self.rng.next_int(20);
+                self.prime_cart(data, fuse, by, fx);
             }
             return;
         }
@@ -1005,18 +1071,6 @@ impl<P> Entity<P> {
         }
     }
 
-    fn play_sound_at(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
-        let seed = self.rng.next_long();
-        if let Some(packet) =
-            crate::sound::sound_packet(name, crate::sound::NEUTRAL, self.pos, volume, pitch, seed)
-        {
-            fx.push(Effect::Sound {
-                pos: self.pos,
-                packet,
-            });
-        }
-    }
-
     /// Adds fuel to a furnace minecart.
     pub fn add_cart_fuel(&mut self, from: Vec3) -> bool {
         let pos = self.pos;
@@ -1032,6 +1086,10 @@ impl<P> Entity<P> {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "cart_tests.rs"]
+mod cart_tests;
 
 // Comparator style signal of a container.
 fn container_signal(items: &[ItemStack]) -> i32 {
@@ -1114,7 +1172,7 @@ mod tests {
         let mut fx = Vec::new();
         c.with_ext(|e, x| {
             if let Ext::Cart(data) = x {
-                e.destroy_cart(data, false, &mut fx);
+                e.break_cart(data, false, None, &mut fx);
             }
         });
         let dropped = fx.iter().filter_map(|f| match f {

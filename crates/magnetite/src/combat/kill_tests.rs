@@ -335,3 +335,31 @@ fn a_data_pack_table_adds_to_what_a_dead_player_drops() {
     }
     assert_eq!(found, 1);
 }
+
+#[test]
+fn a_blast_names_the_mob_behind_it() {
+    for (name, expected) in [
+        ("blast-creeper", "death.attack.explosion.player"),
+        ("blast-nobody", "death.attack.explosion"),
+    ] {
+        let (mut s, ids, y) = world(name, 1);
+        let creeper = mob(&mut s, "minecraft:creeper", Vec3::new(1.5, y, 0.5));
+        let source = (name == "blast-creeper").then_some(creeper);
+        s.drain();
+        player(&mut s, ids[0]).pos = Vec3::new(0.5, y, 0.5);
+        s.game.explode(magnetite_entity::Explosion {
+            pos: Vec3::new(1.5, y, 0.5),
+            power: 20.0,
+            fire: false,
+            breaks_blocks: false,
+            source,
+            direct: None,
+            by_player: false,
+            damage_kind: DamageSource::kind_of("minecraft:explosion"),
+            interaction: magnetite_entity::ExplosionInteraction::None,
+            block: None,
+        });
+        let (key, _) = last_death(&mut s, 0).expect("death message");
+        assert_eq!(key, expected);
+    }
+}

@@ -28,8 +28,8 @@ pub struct HitNote {
     pub pushes: bool,
     /// The part of the dragon that was hit.
     pub part: Option<u8>,
-    /// Flat motion of the projectile that hit.
-    pub flight: Option<[f64; 2]>,
+    /// Motion of the projectile that hit.
+    pub flight: Option<[f64; 3]>,
     /// A large fireball that a player sent back.
     pub returned: bool,
 }
@@ -88,14 +88,14 @@ impl DamageSource {
 
     /// The same source pushing along the flight of a projectile.
     pub fn flying(mut self, motion: Vec3) -> Self {
-        self.note.flight = Some([motion.x, motion.z]);
+        self.note.flight = Some(motion.to_array());
         self
     }
 
     /// Flat direction from a hurt entity back to where the hit came from.
     pub fn came_from(&self, hurt: Vec3) -> Option<(f64, f64)> {
         match self.note.flight {
-            Some([x, z]) => Some((-x, -z)),
+            Some([x, _, z]) => Some((-x, -z)),
             None => self.source_pos.map(|p| (p.x - hurt.x, p.z - hurt.z)),
         }
     }

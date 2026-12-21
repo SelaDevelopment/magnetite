@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 struct Rules {
     entity_drops: AtomicBool,
     mob_griefing: AtomicBool,
+    tnt_explodes: AtomicBool,
 }
 
 impl Rules {
@@ -15,6 +16,7 @@ impl Rules {
         Self {
             entity_drops: AtomicBool::new(true),
             mob_griefing: AtomicBool::new(true),
+            tnt_explodes: AtomicBool::new(true),
         }
     }
 }
@@ -44,9 +46,18 @@ pub fn set_mob_griefing(on: bool) {
     rules().mob_griefing.store(on, Relaxed);
 }
 
+/// Sets whether tnt blows up.
+pub fn set_tnt_explodes(on: bool) {
+    rules().tnt_explodes.store(on, Relaxed);
+}
+
 /// True when entities drop what they are made of.
 pub fn entity_drops() -> bool {
     rules().entity_drops.load(Relaxed)
+}
+
+pub(crate) fn tnt_explodes() -> bool {
+    rules().tnt_explodes.load(Relaxed)
 }
 
 pub(crate) fn mob_griefing() -> bool {

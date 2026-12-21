@@ -139,6 +139,7 @@ pub(crate) fn apply(of: &GameRules, difficulty: u8) {
     r.sleep_percent.store(percent, Relaxed);
     drop_rules::set_entity_drops(of.bool(id::ENTITY_DROPS));
     drop_rules::set_mob_griefing(of.bool(id::MOB_GRIEFING));
+    drop_rules::set_tnt_explodes(of.bool(id::TNT_EXPLODES));
     set_difficulty(difficulty);
 }
 
@@ -177,6 +178,13 @@ pub(crate) fn set_rule(name: &str, value: &str) -> bool {
         "mob_griefing" | "mobGriefing" => match value.parse() {
             Ok(on) => {
                 drop_rules::set_mob_griefing(on);
+                true
+            }
+            Err(_) => false,
+        },
+        "tnt_explodes" | "tntExplodes" => match value.parse() {
+            Ok(on) => {
+                drop_rules::set_tnt_explodes(on);
                 true
             }
             Err(_) => false,

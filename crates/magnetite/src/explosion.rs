@@ -9,7 +9,7 @@ use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::entity_hooks::{self, Push};
 use magnetite_entity::{
     Aabb, BlockView, DamageSource, Effect, Explosion, ExplosionInteraction, Ext, Rng, Vec3,
-    clip_blocks, mth, sound_id,
+    clip_blocks, mth, player_type, sound_id,
 };
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::Compound;
@@ -263,6 +263,19 @@ impl Game {
         self.explode_checked(ex, shield, true);
     }
 
+    // The living entity behind a plain blast takes the blame.
+    fn blame(&self, ex: &mut Explosion) {
+        let state = ex.source.and_then(|id| self.entities.published(id));
+        let Some(kind) = state.map(|s| s.read().kind) else {
+            return;
+        };
+        ex.by_player |= kind == player_type().id;
+        let living = magnetite_data::entities::by_id(kind).is_some_and(|k| k.is_living());
+        if living && ex.damage_kind == DamageSource::kind_of("minecraft:explosion") {
+            ex.damage_kind = DamageSource::kind_of("minecraft:player_explosion");
+        }
+    }
+
     /// Carries out an explosion. A spared source takes no damage or push.
     pub(crate) fn explode_checked(
         &mut self,
@@ -271,6 +284,7 @@ impl Game {
         spare_source: bool,
     ) -> bool {
         use magnetite_command::rules::id as rule;
+        self.blame(&mut ex);
         let rules = &self.world.cmd.rules;
         // Decay keeps only some drops.
         let (interacts, decay) = match ex.interaction {
