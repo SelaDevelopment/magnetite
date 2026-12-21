@@ -12,7 +12,7 @@ import org.bukkit.Registry;
 import org.jspecify.annotations.Nullable;
 
 /** A tag a bootstrapper names before the tags are loaded. */
-record EventTag<T extends Keyed>(TagKey<T> tagKey) implements Tag<T> {
+public record EventTag<T extends Keyed>(TagKey<T> tagKey) implements Tag<T> {
 
     private @Nullable Tag<T> loaded() {
         Registry<T> registry = RegistryAccess.registryAccess().getRegistry(registryKey());

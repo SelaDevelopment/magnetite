@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.dialog;
 
+import com.google.gson.JsonObject;
+import dev.magnetite.bridge.registry.EntryData;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.RegistryBuilderFactory;
 import io.papermc.paper.registry.RegistryKey;
@@ -25,13 +27,29 @@ public record InlineDialog(DialogBase base, DialogType type) implements Dialog, 
 
     /** Makes a dialog with the builder a plugin fills. */
     public static Dialog create(Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>> value) {
+        return of(fill(value));
+    }
+
+    /** Wraps the fields of a dialog. */
+    public static InlineDialog of(DialogRegistryEntry entry) {
+        return new InlineDialog(entry.base(), entry.type());
+    }
+
+    /** A builder that starts with the fields of a dialog. */
+    public static DialogRegistryEntry.Builder edit(DialogRegistryEntry entry) {
+        return new Builder().base(entry.base()).type(entry.type());
+    }
+
+    /** The builder a plugin filled. */
+    public static DialogRegistryEntry.Builder fill(
+            Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>> value) {
         Factory factory = new Factory();
         value.accept(factory);
         Builder made = factory.builder;
         if (made == null) {
             throw new IllegalStateException("No dialog builder was asked for, call empty or copyFrom");
         }
-        return new InlineDialog(made.base(), made.type());
+        return made;
     }
 
     // A dialog outside the registry has no key of its own.
@@ -62,14 +80,21 @@ public record InlineDialog(DialogBase base, DialogType type) implements Dialog, 
 
         @Override
         public DialogRegistryEntry.Builder empty() {
-            Builder made = new Builder();
+            return keep(new Builder());
+        }
+
+        private DialogRegistryEntry.Builder keep(Builder made) {
             builder = made;
             return made;
         }
 
         @Override
         public DialogRegistryEntry.Builder copyFrom(TypedKey<Dialog> key) {
-            throw new UnsupportedOperationException("The dialog " + key.key().asString() + " cannot be copied");
+            JsonObject data = EntryData.of("dialog", new NamespacedKey(key.key().namespace(), key.key().value()));
+            if (data.isEmpty()) {
+                throw new IllegalArgumentException("Key " + key + " does not exist");
+            }
+            return keep((Builder) edit(DialogReader.read(data)));
         }
     }
 

@@ -12,10 +12,13 @@ import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.lifecycle.LifecycleManager;
+import dev.magnetite.bridge.nbt.JsonNbt;
+import dev.magnetite.bridge.nbt.Nbt;
 import io.papermc.paper.datapack.DatapackManager;
 import io.papermc.paper.datapack.DatapackRegistrar;
 import io.papermc.paper.datapack.DatapackSource;
 import io.papermc.paper.datapack.DiscoveredDatapack;
+import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause;
@@ -24,6 +27,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.data.EnchantmentRegistryEntry;
 import io.papermc.paper.registry.data.client.ClientTextureAsset;
+import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.event.RegistryEvents;
 import io.papermc.paper.registry.keys.EnchantmentKeys;
 import io.papermc.paper.registry.tag.Tag;
@@ -70,6 +74,9 @@ class BootstrapEventsTest {
             "max_level":5,"min_cost":{"base":1,"per_level_above_first":11},"slots":["mainhand"],
             "supported_items":"#minecraft:enchantable/sharp_weapon","weight":10}""";
 
+    private static final String LINKS = """
+            {"type":"minecraft:server_links","title":"Links","columns":1,"button_width":310}""";
+
     private static final Map<String, Map<String, String>> ENTRIES = new LinkedHashMap<>();
     private static final List<String> TOLD = new ArrayList<>();
 
@@ -114,11 +121,13 @@ class BootstrapEventsTest {
     // The fake host call.
     static int host(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
         Wire.Reader r = new Wire.Reader(in.reinterpret(Math.max(length, 1)).asSlice(0, length).toArray(JAVA_BYTE));
-        if (op != HostCall.SERVER || r.i32() != 28) {
+        int ask = op == HostCall.SERVER ? r.i32() : -1;
+        if (ask != 28 && ask != 17) {
             return -1;
         }
         Wire.Writer w = new Wire.Writer();
-        switch (r.i32()) {
+        switch (ask == 17 ? ask : r.i32()) {
+            case 17 -> w.text(ENTRIES.getOrDefault("minecraft:" + r.text(), Map.of()).getOrDefault(r.text(), ""));
             case 0 -> {
                 Map<String, String> all = ENTRIES.getOrDefault(r.text(), Map.of());
                 w.i32(all.size());
@@ -128,7 +137,7 @@ class BootstrapEventsTest {
                 String registry = r.text();
                 String key = r.text();
                 ENTRIES.computeIfAbsent(registry, k -> new LinkedHashMap<>())
-                        .put(key, r.i32() == 0 ? r.text() : "network data");
+                        .put(key, r.i32() == 0 ? r.text() : JsonNbt.back(Nbt.decode(r.bytes())).toString());
                 w.text("");
             }
             case 3 -> {
@@ -291,6 +300,34 @@ class BootstrapEventsTest {
         JsonObject guard = entry(RegistryKey.WOLF_VARIANT, "shop:guard");
         assertEquals("shop:guard", guard.getAsJsonObject("baby_assets").get("tame").getAsString());
         assertEquals(0, guard.getAsJsonArray("spawn_conditions").size(), "it never spawns on its own");
+    }
+
+    @Test
+    void bootstrappersChangeAndCopyDialogs() {
+        ENTRIES.put("minecraft:dialog", new LinkedHashMap<>(Map.of("minecraft:links", LINKS, "minecraft:other", LINKS)));
+        TypedKey<Dialog> links = TypedKey.create(RegistryKey.DIALOG, "minecraft:links");
+        var events = shop.getLifecycleManager();
+        events.registerEventHandler(RegistryEvents.entryAdd(RegistryKey.DIALOG).newHandler(event -> {
+            seen.add(event.key().key().asString() + " " + event.builder().base().title());
+            event.builder().base(DialogBase.builder(Component.text("Changed")).build());
+        }).filter(key -> !key.key().value().equals("other")));
+        events.registerEventHandler(RegistryEvents.compose(RegistryKey.DIALOG), event -> {
+            event.registry().registerWith(TypedKey.create(RegistryKey.DIALOG, "shop:copy"),
+                    made -> made.copyFrom(links));
+            seen.add(failure(() -> event.registry().registerWith(links, made -> made.empty())));
+            seen.add(failure(() -> event.registry().registerWith(TypedKey.create(RegistryKey.DIALOG, "shop:lost"),
+                    made -> made.copyFrom(TypedKey.create(RegistryKey.DIALOG, "shop:nothing")))));
+        });
+        RegistryRound.round();
+
+        assertEquals("minecraft:links " + Component.text("Links"), seen.getFirst());
+        assertEquals("IllegalStateException Adding duplicate key 'minecraft:links' to registry", seen.get(2));
+        assertTrue(seen.get(3).toString().startsWith("IllegalArgumentException"), seen.get(3).toString());
+        assertEquals("Changed", entry(RegistryKey.DIALOG, "minecraft:links").get("title").getAsString());
+        assertEquals(LINKS, ENTRIES.get("minecraft:dialog").get("minecraft:other"), "nobody changed it");
+        JsonObject copy = entry(RegistryKey.DIALOG, "shop:copy");
+        assertEquals("minecraft:server_links", copy.get("type").getAsString());
+        assertEquals(310, copy.get("button_width").getAsInt());
     }
 
     @Test

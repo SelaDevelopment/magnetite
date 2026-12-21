@@ -4,7 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.magnetite.bridge.nbt.JsonNbt;
 import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
@@ -13,6 +18,7 @@ import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.input.SingleOptionDialogInput.OptionEntry;
 import io.papermc.paper.registry.data.dialog.input.TextDialogInput.MultilineOptions;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
+import io.papermc.paper.registry.set.RegistrySet;
 import java.util.List;
 import java.util.Map;
 import net.kyori.adventure.key.Key;
@@ -115,5 +121,57 @@ class DialogNbtTest {
         assertThrows(IllegalArgumentException.class, () -> DialogType.multiAction(List.of()).build());
         assertThrows(IllegalArgumentException.class, () -> DialogBase.builder(Component.text("a"))
                 .afterAction(DialogBase.DialogAfterAction.NONE).build());
+    }
+
+    private static void survives(DialogBase base, DialogType type) {
+        Object written = DialogNbt.of(Dialog.create(factory -> factory.empty().base(base).type(type)));
+        assertEquals(written, DialogNbt.of(DialogReader.read(written)));
+        JsonObject file = JsonNbt.back(written).getAsJsonObject();
+        assertEquals(JsonNbt.back(written), JsonNbt.back(DialogNbt.of(DialogReader.read(file))));
+    }
+
+    @Test
+    @SuppressWarnings("removal")
+    void readingGivesBackWhatWasWritten() {
+        ActionButton open = ActionButton.builder(Component.text("Open")).tooltip(Component.text("Hint"))
+                .action(DialogAction.staticAction(ClickEvent.openUrl("https://example.org"))).build();
+        ActionButton run = ActionButton.builder(Component.text("Run")).width(80)
+                .action(DialogAction.commandTemplate("say $(word)")).build();
+        ActionButton custom = ActionButton.builder(Component.text("Custom"))
+                .action(DialogAction.customClick(Key.key("a:b"), null)).build();
+        DialogBase form = DialogBase.builder(Component.text("Form")).externalTitle(Component.text("Short"))
+                .canCloseWithEscape(false).afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
+                .body(List.of(DialogBody.plainMessage(Component.text("Hello"), 120)))
+                .inputs(List.of(DialogInput.bool("agree", Component.text("Agree")).initial(true).build(),
+                        DialogInput.numberRange("size", Component.text("Size"), 1, 5).step(0.5f).build(),
+                        DialogInput.singleOption("pick", Component.text("Pick"),
+                                List.of(OptionEntry.create("one", Component.text("One"), true))).build(),
+                        DialogInput.text("note", Component.text("Note")).maxLength(64)
+                                .multiline(MultilineOptions.create(4, null)).build()))
+                .build();
+        survives(form, DialogType.multiAction(List.of(open, run, custom)).columns(3).exitAction(run).build());
+        survives(title(), DialogType.confirmation(open, custom));
+        survives(title(), DialogType.notice());
+        survives(title(), DialogType.serverLinks(null, 1, 310));
+        Dialog inner = Dialog.create(factory -> factory.empty().base(title()).type(DialogType.notice()));
+        survives(title(), DialogType.dialogList(RegistrySet.valueSet(RegistryKey.DIALOG, List.of(inner))).build());
+        survives(title(), DialogType.dialogList(RegistrySet.keySet(RegistryKey.DIALOG,
+                TypedKey.create(RegistryKey.DIALOG, "shop:menu"))).build());
+    }
+
+    @Test
+    void shortFormsOfDataFilesAreRead() {
+        InlineDialog read = DialogReader.read(JsonParser.parseString("""
+                {"type":"dialog_list","title":"Menus","dialogs":"#shop:menus","body":{"type":"plain_message",
+                "contents":{"text":"Pick"}},"exit_action":{"label":"Back"}}""").getAsJsonObject());
+        Map<?, ?> out = (Map<?, ?>) DialogNbt.of(read);
+        assertEquals("minecraft:dialog_list", out.get("type"));
+        assertEquals("#shop:menus", out.get("dialogs"));
+        assertEquals(2, out.get("columns"));
+        assertEquals(150, out.get("button_width"));
+        assertEquals(List.of(Map.of("type", "minecraft:plain_message", "contents", "Pick", "width", 200)),
+                out.get("body"));
+        assertEquals(Map.of("label", "Back", "width", 150), out.get("exit_action"));
+        assertEquals(true, out.get("pause"));
     }
 }

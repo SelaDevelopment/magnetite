@@ -2,6 +2,7 @@ package dev.magnetite.bridge.bootstrap;
 
 import com.google.gson.JsonObject;
 import dev.magnetite.bridge.dialog.DialogNbt;
+import dev.magnetite.bridge.dialog.DialogReader;
 import dev.magnetite.bridge.dialog.InlineDialog;
 import dev.magnetite.bridge.lifecycle.EventType;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
@@ -98,14 +99,19 @@ public final class RegistryRound {
                 changed = true;
             }
         }
-        EventType<?, ?, ?> dialogs = Lifecycle.handled(COMPOSE + RegistryKey.DIALOG.key().asString());
-        if (dialogs != null) {
-            Dialogs registry = new Dialogs(BootstrapHost.entries(RegistryKey.DIALOG));
-            Lifecycle.fire(dialogs, new Composing<>(RegistryKey.DIALOG, registry));
+        EventType<?, ?, ?> add = Lifecycle.handled(ADD + RegistryKey.DIALOG.key().asString());
+        EventType<?, ?, ?> compose = Lifecycle.handled(COMPOSE + RegistryKey.DIALOG.key().asString());
+        if (add != null || compose != null) {
+            Dialogs dialogs = new Dialogs(add);
+            if (add != null) {
+                dialogs.change();
+            }
+            if (compose != null) {
+                Lifecycle.fire(compose, new Composing<>(RegistryKey.DIALOG, dialogs));
+            }
             changed = true;
         }
-        for (String missing : List.of(ADD + RegistryKey.DIALOG.key(), ADD + RegistryKey.GAME_EVENT.key(),
-                COMPOSE + RegistryKey.GAME_EVENT.key())) {
+        for (String missing : List.of(ADD + RegistryKey.GAME_EVENT.key(), COMPOSE + RegistryKey.GAME_EVENT.key())) {
             if (Lifecycle.handled(missing) != null) {
                 LOGGER.warning("Magnetite does not run the handlers of " + missing);
             }
@@ -164,48 +170,50 @@ public final class RegistryRound {
         public void registerWith(TypedKey key, Consumer value) {
             String name = key.key().asString();
             refuseTaken(entries, name);
-            Factory factory = new Factory();
+            EntryFactory factory = new EntryFactory(shape, from -> entries.get(from.asString()));
             value.accept(factory);
-            EntryBuilder made = factory.made;
-            if (made == null) {
-                throw new IllegalStateException("Builder not created yet");
-            }
-            define(name, adding(name, made.finish()));
-        }
-    }
-
-    /** Hands out one builder for a new entry. */
-    private final class Factory implements RegistryBuilderFactory {
-
-        private @Nullable EntryBuilder made;
-
-        private RegistryBuilder make(JsonObject data) {
-            if (made != null) {
-                throw new IllegalStateException("Already created a builder");
-            }
-            EntryBuilder builder = new EntryBuilder(shape, data);
-            made = builder;
-            return (RegistryBuilder) builder.builder();
-        }
-
-        @Override
-        public RegistryBuilder empty() {
-            return make(shape.blank());
-        }
-
-        @Override
-        public RegistryBuilder copyFrom(TypedKey key) {
-            JsonObject known = entries.get(key.key().asString());
-            if (known == null) {
-                throw new IllegalArgumentException("Key " + key + " does not exist");
-            }
-            return make(known.deepCopy());
+            define(name, adding(name, factory.finish()));
         }
     }
 
     /** The dialog registry. Its entries go out as network data. */
-    private record Dialogs(Map<String, JsonObject> entries)
-            implements WritableRegistry<Dialog, DialogRegistryEntry.Builder> {
+    private static final class Dialogs implements WritableRegistry<Dialog, DialogRegistryEntry.Builder> {
+
+        private final Map<String, JsonObject> entries = BootstrapHost.entries(RegistryKey.DIALOG);
+        private final @Nullable EventType<?, ?, ?> add;
+
+        Dialogs(@Nullable EventType<?, ?, ?> add) {
+            this.add = add;
+        }
+
+        // Lets the handlers of the add event change every dialog.
+        private void change() {
+            for (Map.Entry<String, JsonObject> entry : entries.entrySet()) {
+                try {
+                    DialogRegistryEntry before = DialogReader.read(entry.getValue());
+                    InlineDialog after = offer(entry.getKey(), InlineDialog.edit(before));
+                    if (!Nbt.same(DialogNbt.of(InlineDialog.of(before)), DialogNbt.of(after))) {
+                        define(entry.getKey(), after);
+                    }
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.SEVERE, "Could not change " + entry.getKey(), e);
+                }
+            }
+        }
+
+        private InlineDialog offer(String name, DialogRegistryEntry.Builder builder) {
+            EventType<?, ?, ?> type = add;
+            if (type != null) {
+                TypedKey<Dialog> key = TypedKey.create(RegistryKey.DIALOG, name);
+                Lifecycle.fire(type, new Adding<>(RegistryKey.DIALOG, key, builder));
+            }
+            return InlineDialog.of(builder);
+        }
+
+        private static void define(String name, InlineDialog made) {
+            BootstrapHost.define(RegistryKey.DIALOG, name, Nbt.encode(DialogNbt.of(made)));
+            GameData.forgetEntries();
+        }
 
         @Override
         public void registerWith(TypedKey<Dialog> key,
@@ -213,9 +221,8 @@ public final class RegistryRound {
             String name = key.key().asString();
             refuseTaken(entries, name);
             Consumer<?> raw = value;
-            Dialog made = InlineDialog.create(
-                    (Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>>) raw);
-            BootstrapHost.define(RegistryKey.DIALOG, name, Nbt.encode(DialogNbt.of(made)));
+            define(name, offer(name, InlineDialog.fill(
+                    (Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>>) raw)));
             entries.put(name, new JsonObject());
         }
     }
