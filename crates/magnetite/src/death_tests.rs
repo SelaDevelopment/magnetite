@@ -234,6 +234,40 @@ fn a_mob_without_health_dies_without_a_hit() {
 }
 
 #[test]
+fn a_plugin_ends_a_life_without_a_hit() {
+    crate::plugin_events::hook_hurts();
+    let (mut s, player) = server("death-named");
+    let at = s.game.spawn;
+    let nbt = magnetite_nbt::Compound::new();
+    let mut make = |kind| s.game.cmd_summon_with(kind, at, &nbt).expect("a victim");
+    let (pig, stand) = (make("minecraft:pig"), make("minecraft:armor_stand"));
+    let dead = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let seen = dead.clone();
+    fake::answer(ev::MOB_DAMAGE, |_| panic!("nobody was hit"));
+    fake::answer(ev::ENTITY_DEATH, move |payload| {
+        seen.borrow_mut().extend(WireReader::new(payload).int());
+        Vec::new()
+    });
+    for id in [pig, stand, player] {
+        let mut w = WireWriter::new();
+        w.int(id).int(crate::plugin_entity::sub::DAMAGE).double(0.0);
+        w.int(pig).str("minecraft:magic").int(1);
+        let host = s.game.host.clone();
+        world_access::open(&s.game.chunks);
+        world_access::plugin_code(&s.game, || {
+            let bytes = w.finish();
+            let mut out = WireWriter::new();
+            host.plugin_entity(&mut WireReader::new(&bytes), &mut out)
+                .expect("an answer");
+            host.settle();
+        });
+        s.game.send_gathered();
+    }
+    assert_eq!(*dead.borrow(), [pig, stand]);
+    assert!(s.game.entities.get(player).expect("a player").dead);
+}
+
+#[test]
 fn the_sound_and_the_gear_wait_for_the_listeners() {
     crate::plugin_events::hook_hurts();
     let (mut s, _) = server("death-sound");

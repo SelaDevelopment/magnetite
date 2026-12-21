@@ -220,6 +220,8 @@ enum EntityWrite {
         amount: f32,
         attacker: i32,
         kind: String,
+        /// Ends the life without a hit.
+        kill: bool,
     },
     Velocity([f64; 3]),
     TagAdd(String),
@@ -484,6 +486,7 @@ impl GameHost {
                 amount: r.double().ok_or(-1)? as f32,
                 attacker: r.int().ok_or(-1)?,
                 kind: text(r)?,
+                kill: r.int() == Some(1),
             },
             sub::VELOCITY => EntityWrite::Velocity([
                 r.double().ok_or(-1)?,
@@ -942,6 +945,7 @@ impl Game {
                 amount,
                 attacker,
                 kind,
+                kill,
             } => {
                 let by = (attacker >= 0)
                     .then(|| self.entities.get(attacker).map(|a| (a.pos, a.is_player())))
@@ -951,6 +955,10 @@ impl Game {
                     src = src.caused_by(attacker, pos, player);
                 }
                 let src = crate::kills::with_tamer(&mut self.entities, src);
+                if kill {
+                    self.die_by(id, &src);
+                    return;
+                }
                 let scoreboard = &self.world.cmd.scoreboard;
                 if !crate::combat::player_hit_allowed(scoreboard, &self.entities, id, &src) {
                     return;

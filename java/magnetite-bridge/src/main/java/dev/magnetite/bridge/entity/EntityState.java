@@ -164,6 +164,13 @@ public final class EntityState {
         sendDamage(id, amount, by == null ? -1 : by.getEntityId(), source.getDamageType().getKey().toString());
     }
 
+    /** Ends the life of an entity with a damage source and no hit. */
+    static void kill(int id, DamageSource source) {
+        Entity by = source.getCausingEntity() != null ? source.getCausingEntity() : source.getDirectEntity();
+        call(dbl(request(id, DAMAGE), 0).i32(by == null ? -1 : by.getEntityId())
+                .text(source.getDamageType().getKey().toString()).i32(1));
+    }
+
     private static void sendDamage(int id, double amount, int attacker, String type) {
         call(dbl(request(id, DAMAGE), amount).i32(attacker).text(type));
     }

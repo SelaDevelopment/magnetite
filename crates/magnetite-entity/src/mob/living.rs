@@ -1009,12 +1009,13 @@ impl<P> Entity<P> {
     }
 
     /// Ends the life of a mob without hurting it first.
-    pub fn die_at_once(&mut self, fx: &mut Vec<Effect>) {
+    pub fn die_at_once(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
         if self.mob().is_some() {
             self.set_health(0.0);
-            self.die(&DamageSource::plain("minecraft:generic"), true, fx);
+            self.die(src, true, fx);
         } else if self.stand().is_some() && !self.removed {
-            self.kill_stand(&DamageSource::plain("minecraft:generic"), fx);
+            self.set_health(0.0);
+            self.kill_stand(src, fx);
         }
     }
 

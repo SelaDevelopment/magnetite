@@ -492,6 +492,9 @@ impl<P> Entity<P> {
             crate::lend(self, || (hooks.loot)(&facts, src, &mut end));
         }
         if end.saved {
+            if self.stand_health() == Some(0.0) {
+                self.set_health(end.revive as f32);
+            }
             if loud {
                 self.play_sound(BREAK, 1.0, 1.0, fx);
             }

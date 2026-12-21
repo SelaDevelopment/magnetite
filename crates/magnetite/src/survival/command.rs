@@ -41,8 +41,9 @@ pub(crate) fn kill_player(game: &mut Game, id: i32) -> bool {
 }
 
 /// Ends the life of a player whose health a plugin took.
-pub(crate) fn end_life(game: &mut Game, id: i32) {
+pub(crate) fn end_life(game: &mut Game, id: i32, src: &DamageSource) {
     let tick = game.tick;
+    let attacker = super::Striker::behind(&game.world.cmd.scoreboard, &mut game.entities, src);
     let Some(e) = game.entities.get_mut(id) else {
         return;
     };
@@ -50,9 +51,9 @@ pub(crate) fn end_life(game: &mut Game, id: i32) {
         return;
     }
     let hit = Hit {
-        src: DamageSource::plain("minecraft:generic"),
+        src: *src,
         amount: 0.0,
-        attacker: None,
+        attacker,
         tick,
     };
     let mut fx = Vec::new();
