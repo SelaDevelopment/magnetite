@@ -340,7 +340,7 @@ public final class MagnetiteItemStack extends ItemStack {
     @Override
     public short getDurability() {
         if (isEmpty()) {
-            return -1;
+            return (short) (type.isAir() ? -1 : 0);
         }
         return meta() instanceof Damageable worn ? (short) Math.clamp(worn.getDamage(), 0, maxDamage()) : 0;
     }

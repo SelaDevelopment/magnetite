@@ -158,52 +158,13 @@ impl crate::host::GameHost {
         r: &mut magnetite_jvm::wire::WireReader<'_>,
     ) -> Result<(), i32> {
         use magnetite_protocol::packets::play::LevelParticles;
-        use magnetite_protocol::types::{ItemStackTemplate, Particle, ParticleOptions};
+        use magnetite_protocol::types::Particle;
         let target = r.int().ok_or(-1)?;
         let name = r.str().ok_or(-1)?;
         let kind = magnetite_data::registries::PARTICLE_TYPE
             .id(name)
             .ok_or(-1)? as i32;
-        let options = match r.int().ok_or(-1)? {
-            0 => ParticleOptions::None,
-            1 => ParticleOptions::BlockState(r.int().ok_or(-1)?),
-            2 => ParticleOptions::Dust {
-                color: r.int().ok_or(-1)?,
-                scale: r.float().ok_or(-1)?,
-            },
-            3 => ParticleOptions::DustTransition {
-                from: r.int().ok_or(-1)?,
-                to: r.int().ok_or(-1)?,
-                scale: r.float().ok_or(-1)?,
-            },
-            4 => ParticleOptions::Color(r.int().ok_or(-1)?),
-            5 => {
-                let stack = parse_item(r.bytes().ok_or(-1)?);
-                if stack.is_empty() {
-                    return Err(-1);
-                }
-                ParticleOptions::Item(ItemStackTemplate {
-                    item: stack.item,
-                    count: stack.count,
-                    components: stack.components,
-                })
-            }
-            6 => ParticleOptions::SculkCharge(r.float().ok_or(-1)?),
-            7 => ParticleOptions::Shriek(r.int().ok_or(-1)?),
-            8 => ParticleOptions::Power(r.float().ok_or(-1)?),
-            9 => ParticleOptions::Spell {
-                color: r.int().ok_or(-1)?,
-                power: r.float().ok_or(-1)?,
-            },
-            10 => ParticleOptions::Trail {
-                x: r.double().ok_or(-1)?,
-                y: r.double().ok_or(-1)?,
-                z: r.double().ok_or(-1)?,
-                color: r.int().ok_or(-1)?,
-                duration: r.int().ok_or(-1)?,
-            },
-            _ => return Err(-1),
-        };
+        let options = particle_options(r).ok_or(-1)?;
         let at = [
             r.double().ok_or(-1)?,
             r.double().ok_or(-1)?,
@@ -911,7 +872,7 @@ impl Game {
                         gone = crate::survival::state(e).is_some_and(|st| st.health <= 0.0);
                     }
                     if gone {
-                        crate::survival::command::end_life(self, id);
+                        self.die(id);
                     }
                     if let Some(e) = self.entities.get_mut(id) {
                         crate::survival::send_health(e);
@@ -1187,4 +1148,69 @@ pub(crate) fn adopt_player(host: &GameHost, e: &mut GameEntity) {
             put_slot(p, slot, stack);
         }
     }
+}
+
+/// Options of a particle a plugin wrote.
+pub(crate) fn particle_options(
+    r: &mut magnetite_jvm::wire::WireReader<'_>,
+) -> Option<magnetite_protocol::types::ParticleOptions> {
+    use magnetite_protocol::types::{BlockPos, ItemStackTemplate, ParticleOptions, PositionSource};
+    Some(match r.int()? {
+        0 => ParticleOptions::None,
+        1 => ParticleOptions::BlockState(r.int()?),
+        2 => ParticleOptions::Dust {
+            color: r.int()?,
+            scale: r.float()?,
+        },
+        3 => ParticleOptions::DustTransition {
+            from: r.int()?,
+            to: r.int()?,
+            scale: r.float()?,
+        },
+        4 => ParticleOptions::Color(r.int()?),
+        5 => {
+            let stack = parse_item(r.bytes()?);
+            if stack.is_empty() {
+                return None;
+            }
+            ParticleOptions::Item(ItemStackTemplate {
+                item: stack.item,
+                count: stack.count,
+                components: stack.components,
+            })
+        }
+        6 => ParticleOptions::SculkCharge(r.float()?),
+        7 => ParticleOptions::Shriek(r.int()?),
+        8 => ParticleOptions::Power(r.float()?),
+        9 => ParticleOptions::Spell {
+            color: r.int()?,
+            power: r.float()?,
+        },
+        10 => ParticleOptions::Trail {
+            x: r.double()?,
+            y: r.double()?,
+            z: r.double()?,
+            color: r.int()?,
+            duration: r.int()?,
+        },
+        11 => {
+            let arrival_ticks = r.int()?;
+            let source = match r.int()? {
+                0 => PositionSource::Block(BlockPos {
+                    x: r.int()?,
+                    y: r.int()?,
+                    z: r.int()?,
+                }),
+                _ => PositionSource::Entity {
+                    id: r.int()?,
+                    y_offset: r.float()?,
+                },
+            };
+            ParticleOptions::Vibration {
+                source,
+                arrival_ticks,
+            }
+        }
+        _ => return None,
+    })
 }

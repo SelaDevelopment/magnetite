@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item as put_item, parse_item};
+use crate::settled::Settled;
 use magnetite_data::entity_data::{
     abstract_arrow, arrow as tipped, display as dd, display_block_display as bd,
     display_item_display as idd, display_text_display as td, end_crystal, experience_orb,
@@ -708,7 +709,15 @@ pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Pro
         return done;
     }
     let ctx = Ctx::of(game, key, v);
-    apply_to(game.entities.get_mut(id)?, key, v, &ctx)
+    let done = apply_to(game.entities.get_mut(id)?, key, v, &ctx);
+    if key == "bullet_target" && done.is_some() {
+        let target = ctx
+            .other
+            .map(|o| (o.near.pos, f64::from(o.near.size.height)));
+        let level = Settled::new(&game.chunks, game.world_info(), game.tick);
+        game.entities.get_mut(id)?.aim_bullet(target, &level);
+    }
+    done
 }
 
 /// Writes one property of an entity that may still wait in the spawn queue.
@@ -1358,8 +1367,8 @@ impl crate::host::GameHost {
             read_now(self, id, &key, &v)?.write(w);
             return Ok(());
         }
-        if self.ops.lock().waits_for(id) {
-            // An entity spawned this tick takes plain writes at once.
+        if self.ops.lock().waits_for(id) || self.left.lock().has(id) {
+            // An entity in no world takes plain writes at once.
             let ctx = crate::world_access::game(|g| Ctx::of(g, &key, &v)).ok_or(-2)?;
             let out = self.change_queued(id, |dim, e| {
                 crate::plugin_entity_ext::act_queued(e, dim, &key, &v)
@@ -1422,8 +1431,10 @@ impl crate::host::GameHost {
             self.open_thing(id);
         }
         if sub != 1 {
+            let left = self.with_left(id, crate::plugin_entity_ext::container_items);
             let items = crate::world_access::game(|g| match g.ent(id) {
                 Some(e) => crate::plugin_entity_ext::container_items(e),
+                None if left.is_some() => left.flatten(),
                 // A container spawned this tick still waits in the queue.
                 None => self.ops.lock().pending.iter().find_map(|p| match p {
                     Pending::Spawn(_, e) if e.id == id => {
@@ -1487,17 +1498,15 @@ pub(crate) fn particle_of(s: &str, color: i32) -> Option<Particle> {
     let name = parts.next()?;
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     let kind = magnetite_data::registries::PARTICLE_TYPE.id(short)? as i32;
-    let rest: Vec<&str> = parts.collect();
-    let options = match rest.as_slice() {
-        [] if short == "entity_effect" => ParticleOptions::Color(color),
-        [] => ParticleOptions::None,
-        ["color", c] => ParticleOptions::Color(c.parse().ok()?),
-        ["block", st] => ParticleOptions::BlockState(st.parse().ok()?),
-        ["dust", c, scale] => ParticleOptions::Dust {
-            color: c.parse().ok()?,
-            scale: scale.parse().ok()?,
-        },
-        _ => return None,
+    let options = match parts.next() {
+        None if short == "entity_effect" => ParticleOptions::Color(color),
+        None => ParticleOptions::None,
+        Some(hex) => {
+            let bytes: Option<Vec<u8>> = (0..hex.len() / 2)
+                .map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok())
+                .collect();
+            crate::plugins::particle_options(&mut WireReader::new(&bytes?))?
+        }
     };
     Some(Particle { kind, options })
 }

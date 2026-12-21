@@ -120,13 +120,19 @@ public final class ServerRecipes {
             return false;
         }
         HostCall.Result r = call(new Wire.Writer().i32(ADD).text(keyed.getKey().toString()).text(json.toString()));
-        boolean added = r.ok() && r.reader().i32() == 1;
+        if (!r.ok()) {
+            return false;
+        }
+        if (r.reader().i32() == 0) {
+            throw new IllegalStateException("Duplicate recipe ignored with ID ResourceKey[minecraft:recipe / "
+                    + keyed.getKey() + "]");
+        }
         // Rust asks Java about predicate choices once the event flag is on.
-        if (added && hasPredicates()
+        if (hasPredicates()
                 && Bukkit.getPluginManager() instanceof MagnetitePluginManager m) {
             m.updateEventFlags();
         }
-        return added;
+        return true;
     }
 
     /** Tells whether a plugin recipe ever used a predicate choice. */

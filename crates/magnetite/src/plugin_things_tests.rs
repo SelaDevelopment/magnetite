@@ -516,7 +516,7 @@ fn frames_displays_tnt_clouds_and_cushions_keep_plugin_state() {
         &s,
         cloud,
         "particle",
-        Prop::Text("minecraft:dust,dust,16711680,1.5".into()),
+        Prop::Text("minecraft:dust,020000000000ff000000c03f".into()),
     )
     .expect("particle");
     assert_eq!(text(get(&s, cloud, "particle")), "minecraft:dust");

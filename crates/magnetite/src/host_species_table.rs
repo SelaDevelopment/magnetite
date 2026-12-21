@@ -1076,7 +1076,16 @@ pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
 /// Writes a table property.
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
     if let Some(p) = prop(e, key) {
-        return write_prop(e, p, v);
+        write_prop(e, p, v)?;
+        if key == "variant" {
+            e.rabbit_changed();
+        }
+        return Some(());
     }
-    write_saved(e, saved(e, key)?, v)
+    let s = saved(e, key)?;
+    if key == "patrol_leader" {
+        e.set_patrol_rank(v.flag()?);
+        return Some(());
+    }
+    write_saved(e, s, v)
 }

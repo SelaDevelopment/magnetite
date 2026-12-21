@@ -286,6 +286,7 @@ final class SpeciesAnimals {
             }
             return main == hidden ? main : Panda.Gene.NORMAL;
         });
+        on(p, "isAggressive", 0, (id, s, a) -> ((Panda) s).getCombinedGene() == Panda.Gene.AGGRESSIVE);
         integer(p, "getUnhappyTicks", "setUnhappyTicks", "unhappy_ticks", 0);
         integer(p, "getSneezeTicks", "setSneezeTicks", "sneeze_ticks", 0);
         integer(p, "getEatingTicks", "setEatingTicks", "eat_ticks", 0);

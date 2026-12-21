@@ -851,6 +851,19 @@ impl<P> Entity<P> {
         b.steps = 10 + self.rng.next_int(5) * 10;
     }
 
+    /// Sends a shulker bullet to a target at a position with a height.
+    pub fn aim_bullet(&mut self, target: Option<(Vec3, f64)>, level: &impl BlockView) {
+        let Some(Missile::Bullet(b)) = self.missile_mut() else {
+            return;
+        };
+        let mut b = (**b).clone();
+        b.dir = Some(1);
+        self.next_bullet_dir(&mut b, Some(Axis::X), target, level);
+        if let Some(Missile::Bullet(slot)) = self.missile_mut() {
+            **slot = b;
+        }
+    }
+
     fn destroy_bullet(&mut self, why: Gone, fx: &mut Vec<Effect>) {
         self.remove(why, fx);
         self.game_event(GameEvent::EntityDamage, fx);

@@ -354,6 +354,16 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Arms or disarms a rabbit whose kind changed.
+    pub fn rabbit_changed(&mut self) {
+        if self.killer_rabbit() {
+            self.m().goals.set_fierce();
+            self.turn_fierce();
+        } else if self.kind.name == "minecraft:rabbit" {
+            self.remove_mob_modifier("attack_damage", "minecraft:evil");
+        }
+    }
+
     /// Gives a skeleton the goal of its weapon and a killer rabbit its teeth.
     pub(crate) fn sync_weapon_goal(&mut self) {
         static BOW: std::sync::OnceLock<i32> = std::sync::OnceLock::new();

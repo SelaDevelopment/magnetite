@@ -4,13 +4,18 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import java.util.Locale;
+import org.bukkit.Bukkit;
 import org.bukkit.Color;
+import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.Vibration;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
 import org.jspecify.annotations.Nullable;
 
 /** Sounds, particles and fake blocks sent through Rust. */
@@ -70,9 +75,7 @@ public final class Effects {
     public static void particle(int world, int target, Particle particle, double x, double y, double z, int count,
             double[] offsets, double[] speeds, @Nullable Object data, boolean force, int randomization) {
         Wire.Writer w = new Wire.Writer().i32(target).text(particle.getKey().asString());
-        if (!options(w, particle, data)) {
-            return;
-        }
+        options(w, particle, data);
         w.i64(Double.doubleToLongBits(x)).i64(Double.doubleToLongBits(y)).i64(Double.doubleToLongBits(z));
         for (double v : offsets) {
             w.f32((float) v);
@@ -84,19 +87,27 @@ public final class Effects {
         HostCall.call(HostCall.PARTICLE, world, w.toBytes());
     }
 
-    // Writes the options in the shape Rust expects.
-    private static boolean options(Wire.Writer w, Particle particle, @Nullable Object data) {
+    /** The options of a particle in the shape Rust expects. */
+    public static byte[] options(Particle particle, @Nullable Object data) {
+        Wire.Writer w = new Wire.Writer();
+        options(w, particle, data);
+        return w.toBytes();
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static void options(Wire.Writer w, Particle particle, @Nullable Object given) {
+        Object data = given instanceof MaterialData old
+                ? Bukkit.getUnsafe().fromLegacy(old.getItemType(), old.getData()) : given;
         Class<?> type = particle.getDataType();
-        if (type == Void.class || data == null) {
+        if (data == null) {
             if (type != Void.class) {
-                throw new IllegalArgumentException("Particle " + particle + " needs " + type.getSimpleName() + " data");
+                throw new IllegalArgumentException("missing required data " + type);
             }
             w.i32(0);
-            return true;
+            return;
         }
         if (!type.isInstance(data)) {
-            throw new IllegalArgumentException("Particle " + particle + " needs " + type.getSimpleName() + " data, not "
-                    + data.getClass().getSimpleName());
+            throw new IllegalArgumentException("data (" + data.getClass() + ") should be " + type);
         }
         switch (data) {
             case BlockData block -> w.i32(1).i32(StateBlockData.stateOf(block));
@@ -113,11 +124,24 @@ public final class Effects {
                     .i64(Double.doubleToLongBits(trail.getTarget().getY()))
                     .i64(Double.doubleToLongBits(trail.getTarget().getZ()))
                     .i32(trail.getColor().asARGB()).i32(trail.getDuration());
-            default -> {
-                return false;
-            }
+            case Vibration vibration -> vibration(w, vibration);
+            default -> throw new IllegalArgumentException(type.toString());
         }
-        return true;
+    }
+
+    private static void vibration(Wire.Writer w, Vibration vibration) {
+        w.i32(11).i32(vibration.getArrivalTime());
+        switch (vibration.getDestination()) {
+            case Vibration.Destination.EntityDestination to -> {
+                Entity entity = to.getEntity();
+                w.i32(1).i32(entity.getEntityId()).f32((float) (entity.getHeight() / 2));
+            }
+            case Vibration.Destination.BlockDestination to -> {
+                Location at = to.getLocation();
+                w.i32(0).i32(at.getBlockX()).i32(at.getBlockY()).i32(at.getBlockZ());
+            }
+            default -> throw new IllegalArgumentException("Unknown vibration destination " + vibration.getDestination());
+        }
     }
 
     /** Shows fake blocks to one player from x, y, z and state id records. */

@@ -1782,6 +1782,13 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public <T> boolean setGameRule(GameRule<T> rule, T newValue) {
+        if (rule == null) {
+            throw new IllegalArgumentException("GameRule cannot be null");
+        }
+        if (newValue == null) {
+            throw new IllegalArgumentException("GameRule value cannot be null");
+        }
+        rule.getType().cast(newValue);
         String value = chosenValue(rule, String.valueOf(newValue));
         if (value == null) {
             return false;
@@ -1964,9 +1971,6 @@ public final class MagnetiteWorld extends CraftWorld {
         Location at = location.clone();
         at.setWorld(this);
         Entity e = MagnetiteMob.spawn(at, type, Nbt.encode(tag));
-        if (!clazz.isInstance(e)) {
-            throw new IllegalArgumentException("Cannot spawn " + clazz.getSimpleName());
-        }
         return (T) e;
     }
 

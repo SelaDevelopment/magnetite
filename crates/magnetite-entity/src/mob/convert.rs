@@ -81,6 +81,8 @@ pub(crate) fn state_for(name: &str) -> Option<Box<ConvertState>> {
             | "husk"
             | "drowned"
             | "frostbite"
+            | "zombie_villager"
+            | "zombified_piglin"
             | "skeleton"
             | "piglin"
             | "piglin_brute"
@@ -143,6 +145,14 @@ fn tracker_of(name: &str) -> Option<&'static Tracker> {
 }
 
 // The freezing tracker of zombies that turn in powder snow.
+// Every zombie shows a drowning a plugin starts.
+fn shown_tracker_of(name: &str) -> Option<&'static Tracker> {
+    match name {
+        "zombie_villager" | "zombified_piglin" | "drowned" => Some(&DROWNING),
+        _ => tracker_of(name),
+    }
+}
+
 fn frost_tracker_of(name: &str) -> Option<&'static Tracker> {
     matches!(name, "zombie" | "husk" | "drowned").then_some(&ZOMBIE_FREEZING)
 }
@@ -396,7 +406,7 @@ impl<P> Entity<P> {
 
     /// Ticks left of the drowning or freezing conversion.
     pub fn tracker_conversion(&self) -> Option<i32> {
-        self.conversion_left(tracker_of(self.mob()?.x.name)?)
+        self.conversion_left(shown_tracker_of(self.mob()?.x.name)?)
     }
 
     /// Ticks left of the zombie freezing conversion into a frostbite or zombie.
@@ -416,7 +426,7 @@ impl<P> Entity<P> {
 
     /// Starts the drowning or freezing conversion.
     pub fn start_tracker_conversion(&mut self, ticks: i32) -> bool {
-        let Some(t) = self.mob().and_then(|m| tracker_of(m.x.name)) else {
+        let Some(t) = self.mob().and_then(|m| shown_tracker_of(m.x.name)) else {
             return false;
         };
         self.start_conversion(t, ticks)

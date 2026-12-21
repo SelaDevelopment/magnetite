@@ -8,6 +8,8 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Lightable;
 import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** The Furnace methods over the saved times and the recipes players are owed experience for. */
@@ -19,6 +21,7 @@ final class FurnaceCode implements TileCode {
     private static final String SPEED = "Paper.CookSpeedMultiplier";
     private static final String USED = "RecipesUsed";
     private static final double MOST_SPEED = 200;
+    private static final int IDLE_TOTAL = 200;
 
     @Override
     public @Nullable Object call(TileAccess t, String name, Object[] a) {
@@ -92,9 +95,10 @@ final class FurnaceCode implements TileCode {
         double before = t.number(SPEED, 1.0);
         int total = t.number(TOTAL, 0);
         t.put(SPEED, speed);
-        if (total > 0 && speed > 0 && before > 0) {
-            t.put(TOTAL, (int) Math.ceil(total * before / speed));
-        }
+        Inventory inside = t.inventory(true);
+        ItemStack item = inside == null ? null : inside.getItem(0);
+        boolean cooks = item != null && !item.isEmpty() && total > 0 && before > 0;
+        t.put(TOTAL, cooks ? (int) Math.ceil(total * before / speed) : IDLE_TOTAL);
     }
 
     private static String key(@Nullable Object recipe) {

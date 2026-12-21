@@ -64,6 +64,8 @@ final class PaperCommand extends Command {
             permissions.add(BASE_PERM + sub);
         }
         setPermission(String.join(";", permissions));
+        permissions.add(BASE_PERM + "debug");
+        permissions.add(BASE_PERM + "holderinfo");
         for (String perm : permissions) {
             try {
                 Bukkit.getPluginManager().addPermission(new Permission(perm, PermissionDefault.OP));

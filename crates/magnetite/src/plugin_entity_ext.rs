@@ -551,7 +551,10 @@ fn apply_cloud(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
             "color" => {
                 c.color = v.int()?;
                 let p = magnetite_data::registries::PARTICLE_TYPE.name(c.particle as u32)?;
-                particle_meta = crate::plugin_things::particle_of(p, c.color);
+                // A particle a plugin chose keeps its own options.
+                if p == "minecraft:entity_effect" {
+                    particle_meta = crate::plugin_things::particle_of(p, c.color);
+                }
             }
             "particle" => {
                 let p = crate::plugin_things::particle_of(v.text()?, c.color)?;

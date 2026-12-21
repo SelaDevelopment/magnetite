@@ -9,7 +9,6 @@ import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractUnsafeValues;
 import dev.magnetite.bridge.entity.EntityBytes;
 import dev.magnetite.bridge.inventory.HoverComponents;
-import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
 import dev.magnetite.bridge.registry.OldNames;
@@ -23,7 +22,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.event.DataComponentValue;
@@ -208,8 +206,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         // The component argument patches the stack in place.
         ItemStack changed = ItemOps.modify(stack, arguments);
         if (changed == null) {
-            Logger.getLogger("Magnetite").warning("Could not parse item arguments " + arguments);
-            return stack;
+            throw new IllegalArgumentException("Could not parse components: " + arguments);
         }
         if (stack instanceof MagnetiteItemStack own
                 && changed instanceof MagnetiteItemStack fresh) {
@@ -259,7 +256,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
 
     @Override
     public BlockData fromLegacy(Material material, byte data) {
-        return fromLegacy(new MaterialData(material, data)).createBlockData();
+        return LegacyData.blockData(material, data);
     }
 
     @Override

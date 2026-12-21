@@ -9,7 +9,6 @@ final class BrewingCode implements TileCode {
     private static final String TIME = "BrewTime";
     private static final String TOTAL = "total_brew_time";
     private static final String FUEL = "Fuel";
-    private static final int VANILLA_TOTAL = 400;
 
     @Override
     public @Nullable Object call(TileAccess t, String name, Object[] a) {
@@ -22,7 +21,7 @@ final class BrewingCode implements TileCode {
                 return null;
             }
             case "getRecipeBrewTime" -> {
-                return t.number(TOTAL, VANILLA_TOTAL);
+                return t.number(TOTAL, 0);
             }
             case "setRecipeBrewTime" -> {
                 Preconditions.checkArgument((Integer) a[0] > 0, "recipeBrewTime must be positive");

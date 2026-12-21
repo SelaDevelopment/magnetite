@@ -116,7 +116,10 @@ final class SpeciesCommon {
         });
         on(Entity.class, "isEmpty", 0, (id, s, a) -> passengers(id).isEmpty());
         on(Entity.class, "addPassenger", 1, (id, s, a) -> ride(id, (Entity) a[0]));
-        on(Entity.class, "removePassenger", 1, (id, s, a) -> set(id, "unride", ((Entity) a[0]).getEntityId()));
+        on(Entity.class, "removePassenger", 1, (id, s, a) -> {
+            set(id, "unride", ((Entity) a[0]).getEntityId());
+            return true;
+        });
         on(Entity.class, "eject", 0, (id, s, a) -> !passengers(id).isEmpty() && set(id, "eject", null));
         on(Entity.class, "setPassenger", 1, (id, s, a) -> {
             set(id, "eject", null);

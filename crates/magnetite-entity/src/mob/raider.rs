@@ -519,7 +519,12 @@ impl<P> Entity<P> {
 
     /// Makes a raider the captain of its patrol.
     pub fn set_patrol_leader(&mut self) {
-        self.set_kept(LEADER, Some(Tag::from(true)));
+        self.set_patrol_rank(true);
+    }
+
+    /// Sends a raider on patrol as its captain or not.
+    pub fn set_patrol_rank(&mut self, leads: bool) {
+        self.set_kept(LEADER, Some(Tag::from(leads)));
         self.set_patrolling(true);
     }
 

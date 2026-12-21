@@ -53,6 +53,7 @@ import org.bukkit.entity.Ghast;
 import org.bukkit.entity.Guardian;
 import org.bukkit.entity.Hoglin;
 import org.bukkit.entity.Husk;
+import org.bukkit.entity.Illusioner;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Phantom;
@@ -77,6 +78,7 @@ import org.bukkit.entity.Zombie;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.event.entity.CreeperPowerEvent.PowerCause;
 import org.bukkit.event.entity.CreeperPowerEvent;
+import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
 import org.jspecify.annotations.Nullable;
@@ -220,6 +222,9 @@ final class SpeciesMonsters {
         on(pz, "setConversionTime", 1, (id, s, a) -> {
             throw new UnsupportedOperationException("Not supported by this zombie type");
         });
+        on(pz, "stopDrowning", 0, (id, s, a) -> {
+            throw new UnsupportedOperationException("Not supported by this Entity.");
+        });
         integer(pz, "getAnger", "setAnger", "anger", 0);
         bool(pz, "isAngry", "setAngry", "angry");
         Class<?> z = Zombie.class;
@@ -239,7 +244,9 @@ final class SpeciesMonsters {
             throw new UnsupportedOperationException("Not supported.");
         });
         on(z, "getVillagerProfession", 0, (id, s, a) -> null);
-        on(z, "setVillagerProfession", 1, (id, s, a) -> null);
+        on(z, "setVillagerProfession", 1, (id, s, a) -> {
+            throw new UnsupportedOperationException("Not supported.");
+        });
     }
 
     @SuppressWarnings("deprecation")
@@ -332,9 +339,19 @@ final class SpeciesMonsters {
         on(RangedEntity.class, "setChargingAttack", 1, (id, s, a) -> put(id, "arms_raised", a[0]));
         on(RangedEntity.class, "rangedAttack", 2, (id, s, a) -> {
             Entity target = (Entity) Objects.requireNonNull(a[0], "target");
+            if ((s instanceof AbstractSkeleton || s instanceof Illusioner) && unarmed((LivingEntity) s)) {
+                throw new IllegalArgumentException("Invalid weapon firing an arrow");
+            }
             MobState.act(id, "ranged_attack", target.getEntityId());
             return null;
         });
+    }
+
+    // True for an archer without anything to shoot with.
+    private static boolean unarmed(LivingEntity archer) {
+        EntityEquipment gear = archer.getEquipment();
+        return gear == null || gear.getItemInMainHand().getType() != Material.BOW
+                && gear.getItemInOffHand().isEmpty();
     }
 
     @SuppressWarnings({"deprecation", "removal"})

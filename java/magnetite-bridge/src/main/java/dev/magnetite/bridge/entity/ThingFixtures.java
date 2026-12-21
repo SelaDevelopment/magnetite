@@ -20,12 +20,14 @@ import dev.magnetite.bridge.inventory.ThingInventories;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.LootRules;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.world.Effects;
 import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.entity.Leashable;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -402,6 +404,9 @@ final class ThingFixtures {
                 return put(id, "boat_land", arg);
             }
             case "getStatus" -> {
+                if (!((Entity) proxy).isInWorld()) {
+                    return Boat.Status.NOT_IN_WORLD;
+                }
                 return Boat.Status.values()[(int) num(id, "boat_status", 0)];
             }
             case "getBoatMaterial" -> {
@@ -428,6 +433,7 @@ final class ThingFixtures {
                 boolean force = a.length > 1 && (Boolean) a[1];
                 if (knot) {
                     // A knot has no side to turn to.
+                    check(a.length == 1 || face == BlockFace.SELF, face + " is not a valid facing direction");
                     return a.length > 1 ? Boolean.TRUE : null;
                 }
                 int dir = ThingState.faceId(face);
@@ -460,8 +466,10 @@ final class ThingFixtures {
                     return Rotation.values()[(int) num(id, "frame_rotation", 0) & 7];
                 }
                 case "setRotation" -> {
-                    check(arg != null, "Rotation cannot be null");
-                    return put(id, "frame_rotation", ((Rotation) arg).ordinal());
+                    if (a.length == 1) {
+                        check(arg != null, "Rotation cannot be null");
+                        return put(id, "frame_rotation", ((Rotation) arg).ordinal());
+                    }
                 }
                 case "isVisible" -> {
                     return flag(id, "frame_visible");
@@ -861,23 +869,10 @@ final class ThingFixtures {
     // A particle with its options as Rust reads them.
     private static String particle(Particle p, @Nullable Object data) {
         String name = p.getKey().toString();
-        Class<?> type = p.getDataType();
-        if (type == Void.class) {
+        if (data == null && p.getDataType() == Color.class) {
             return name;
         }
-        if (data instanceof Color c) {
-            return name + ",color," + c.asARGB();
-        }
-        if (data instanceof BlockData b) {
-            return name + ",block," + StateBlockData.stateOf(b);
-        }
-        if (data instanceof Particle.DustOptions d) {
-            return name + ",dust," + d.getColor().asRGB() + "," + d.getSize();
-        }
-        if (data == null && type == Color.class) {
-            return name;
-        }
-        throw new IllegalArgumentException("Particle " + p + " needs data of " + type.getSimpleName());
+        return name + "," + HexFormat.of().formatHex(Effects.options(p, data));
     }
 
     private static @Nullable Object crystal(int id, Object proxy, String n, @Nullable Object arg) {

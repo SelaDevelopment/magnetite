@@ -1984,11 +1984,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public boolean addRecipes(Iterable<Recipe> recipes) {
-        boolean all = true;
+        Preconditions.checkArgument(recipes != null, "recipes cannot be null");
+        boolean any = false;
         for (Recipe r : recipes) {
-            all &= ServerRecipes.add(r);
+            any |= ServerRecipes.add(r);
         }
-        return all;
+        return any;
     }
 
     @Override
@@ -2041,21 +2042,16 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // Crafting a matrix outside a menu.
 
-    private static ItemStack[] grid(ItemStack[] matrix) {
-        if (matrix.length > 9) {
-            throw new IllegalArgumentException("Crafting matrix must not have more than 9 items");
-        }
-        int size = matrix.length <= 4 ? 4 : 9;
-        ItemStack[] out = new ItemStack[size];
-        System.arraycopy(matrix, 0, out, 0, matrix.length);
-        return out;
+    private static ItemOps.@Nullable Crafted craft(ItemStack @Nullable [] matrix) {
+        Preconditions.checkArgument(matrix != null, "craftingMatrix must not be null");
+        Preconditions.checkArgument(matrix.length == 9, "craftingMatrix must be an array of length 9");
+        return ItemOps.craft(matrix);
     }
 
     @Override
     public @Nullable Recipe getCraftingRecipe(ItemStack[] craftingMatrix,
             World world) {
-        ItemOps.Crafted crafted = ItemOps.craft(
-                grid(craftingMatrix));
+        ItemOps.Crafted crafted = craft(craftingMatrix);
         if (crafted == null) {
             return null;
         }
@@ -2066,18 +2062,21 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     @Override
     public ItemCraftResult craftItemResult(ItemStack[] craftingMatrix,
             World world) {
+        Preconditions.checkArgument(world != null, "world cannot be null");
         return craftResult(craftingMatrix);
     }
 
     @Override
     public ItemCraftResult craftItemResult(ItemStack[] craftingMatrix,
             World world, Player player) {
+        Preconditions.checkArgument(world != null, "world cannot be null");
+        Preconditions.checkArgument(player != null, "player cannot be null");
         return craftResult(craftingMatrix);
     }
 
     private ItemCraftResult craftResult(ItemStack[] craftingMatrix) {
-        ItemStack[] cells = grid(craftingMatrix);
-        ItemOps.Crafted crafted = ItemOps.craft(cells);
+        ItemStack[] cells = craftingMatrix;
+        ItemOps.Crafted crafted = craft(cells);
         ItemStack[] matrix = new ItemStack[craftingMatrix.length];
         List<ItemStack> overflow = new ArrayList<>();
         if (crafted == null) {

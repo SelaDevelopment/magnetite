@@ -294,7 +294,8 @@ class ThingStateTest {
         item.setWillAge(false);
         assertEquals(0L, state(item, "will_age"));
         ExperienceOrb orb = thing(ExperienceOrb.class);
-        assertThrows(IllegalArgumentException.class, () -> orb.setCount(0));
+        orb.setCount(3);
+        assertEquals(3, orb.getCount());
         orb.setExperience(7);
         assertEquals(7, orb.getExperience());
         assertEquals(ExperienceOrb.SpawnReason.UNKNOWN, orb.getSpawnReason());

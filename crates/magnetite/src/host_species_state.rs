@@ -143,7 +143,7 @@ fn conversion(name: &str, key: &str) -> bool {
         (key, name),
         (
             "drowned_conversion",
-            "zombie" | "husk" | "frostbite" | "zombie_villager"
+            "zombie" | "husk" | "frostbite" | "zombie_villager" | "zombified_piglin" | "drowned"
         ) | ("stray_conversion", "skeleton")
     )
 }

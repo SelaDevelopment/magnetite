@@ -356,8 +356,19 @@ fn uuid_of(v: &Val) -> Option<Option<uuid::Uuid>> {
     uuid::Uuid::parse_str(s).ok().map(Some)
 }
 
+// Nothing rides a kind that no world saves.
+const NEVER_RIDDEN: &[&str] = &[
+    "minecraft:fishing_bobber",
+    "minecraft:leash_knot",
+    "minecraft:lightning_bolt",
+];
+
 // Riding changes run through the vehicle effects.
 fn ride(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
+    let vehicle = game.entities.get(id)?.kind.name;
+    if matches!(key, "ride" | "seat") && NEVER_RIDDEN.contains(&vehicle) {
+        return None;
+    }
     let op = |passenger: i32| VehicleOp::Dismount { passenger };
     let ops: Vec<VehicleOp> = match key {
         "ride" => {

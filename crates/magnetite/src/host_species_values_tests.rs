@@ -78,6 +78,129 @@ fn a_bee_saves_how_long_it_stays_out_of_hives() {
     assert_eq!(left, Some(Val::Long(250)));
 }
 
+// The same entity after a save and a load.
+fn reloaded(s: &mut TestServer, id: i32) -> i32 {
+    let kind = s.game.entities.get(id).expect("an entity").kind.name;
+    let saved = s.game.entity_save_nbt(id).expect("a save");
+    let at = s.game.spawn;
+    let again = s.game.cmd_summon_with(kind, at, &saved);
+    again.expect("the entity again")
+}
+
+#[test]
+fn choices_of_plugins_survive_a_save() {
+    let (mut s, y) = world("values-saved");
+    let friend = "00000000-0000-0001-0000-000000000002";
+    let fox = spawn(&mut s, "fox", y);
+    keeps(&mut s, fox, "trusted_0", text(friend));
+    let fox = reloaded(&mut s, fox);
+    assert_eq!(get(&s, fox, "trusted_0"), Some(text(friend)));
+    assert_eq!(get(&s, fox, "trusted_1"), Some(text("")));
+
+    let pillager = spawn(&mut s, "pillager", y);
+    keeps(&mut s, pillager, "patrolling", Val::Long(0));
+    keeps(&mut s, pillager, "patrol_leader", Val::Long(1));
+    assert_eq!(get(&s, pillager, "patrolling"), Some(Val::Long(1)));
+    let pillager = reloaded(&mut s, pillager);
+    assert_eq!(get(&s, pillager, "patrol_leader"), Some(Val::Long(1)));
+
+    let vex = spawn(&mut s, "vex", y);
+    keeps(&mut s, vex, "summoner", Val::Long(i64::from(fox)));
+    let saved = s.game.entity_save_nbt(vex).expect("a saved vex");
+    let who = s.game.ent(fox).expect("the fox").uuid;
+    assert_eq!(saved.get("owner"), Some(&crate::storage::uuid_tag(&who)));
+
+    let red = (Some(0xff_0000), Some("minecraft:bowtie".to_owned()));
+    let uuid = s.game.ent(fox).expect("the fox").uuid;
+    s.game.world.cmd.set_icon(uuid, red.clone());
+    let fox = reloaded(&mut s, fox);
+    let uuid = s.game.ent(fox).expect("the fox").uuid;
+    assert_eq!(s.game.world.cmd.waypoint_icons.get(&uuid), Some(&red));
+}
+
+#[test]
+fn a_cloud_keeps_the_options_of_its_particle() {
+    use magnetite_protocol::types::{MetaValue, ParticleOptions};
+    let (mut s, y) = world("values-cloud");
+    let shown = |s: &TestServer, id: i32| {
+        let e = s.game.ent(id).expect("a cloud");
+        match e.meta.get(crate::plugin_things::CLOUD_PARTICLE) {
+            Some(MetaValue::Particle(p)) => p.options.clone(),
+            other => panic!("no particle but {other:?}"),
+        }
+    };
+    let cloud = spawn(&mut s, "area_effect_cloud", y);
+    assert!(matches!(shown(&s, cloud), ParticleOptions::Color(_)));
+    let mut w = magnetite_jvm::wire::WireWriter::new();
+    w.int(2).int(0xff_0000).raw(&2f32.to_le_bytes());
+    let hex: String = w.finish().iter().map(|b| format!("{b:02x}")).collect();
+    let put = crate::plugin_things::Prop::Text(format!("minecraft:dust,{hex}"));
+    crate::plugin_things::apply_pending(&mut s.game, cloud, "particle", &put);
+    let dust = ParticleOptions::Dust {
+        color: 0xff_0000,
+        scale: 2.0,
+    };
+    assert_eq!(shown(&s, cloud), dust);
+    let again = reloaded(&mut s, cloud);
+    assert_eq!(shown(&s, again), dust);
+}
+
+#[test]
+fn a_rabbit_turns_fierce_at_once() {
+    let (mut s, y) = world("values-rabbit");
+    let rabbit = spawn(&mut s, "rabbit", y);
+    keeps(&mut s, rabbit, "variant", Val::Long(99));
+    let e = s.game.ent(rabbit).expect("a rabbit");
+    let value = |name: &str| e.mob_attribute(name).map(|(_, v)| v);
+    assert_eq!(value("armor"), Some(8.0));
+    assert_eq!(value("attack_damage"), Some(8.0));
+    keeps(&mut s, rabbit, "variant", Val::Long(1));
+    let e = s.game.ent(rabbit).expect("a rabbit");
+    assert_eq!(e.mob_attribute("attack_damage").map(|(_, v)| v), Some(3.0));
+}
+
+#[test]
+fn every_zombie_shows_a_drowning() {
+    let (mut s, y) = world("values-drown");
+    for kind in ["zombified_piglin", "zombie_villager", "drowned", "husk"] {
+        let id = spawn(&mut s, kind, y);
+        assert_eq!(get(&s, id, "drowned_conversion"), Some(Val::Long(-1)));
+        keeps(&mut s, id, "drowned_conversion", Val::Long(40));
+        keeps(&mut s, id, "drowned_conversion", Val::Long(-1));
+    }
+}
+
+#[test]
+fn a_bullet_flies_to_the_target_a_plugin_names() {
+    use magnetite_entity::Missile;
+    let (mut s, y) = world("values-bullet");
+    let at = s.game.spawn;
+    let far = [at[0] + 12.0, y + 6.0, at[2]];
+    let bullet = s.game.summon("minecraft:shulker_bullet", far);
+    let bullet = bullet.expect("a bullet");
+    let cow = spawn(&mut s, "cow", y);
+    let put = crate::plugin_things::Prop::Long(i64::from(cow));
+    crate::plugin_things::apply_pending(&mut s.game, bullet, "bullet_target", &put);
+    let e = s.game.entities.get_mut(bullet).expect("a bullet");
+    let Some(Missile::Bullet(b)) = e.missile_mut() else {
+        panic!("not a bullet");
+    };
+    assert_eq!(b.target, Some(cow));
+    assert!(b.steps >= 10 && b.dir.is_some_and(|d| d < 4));
+    assert!(b.target_delta.length() > 0.1);
+}
+
+#[test]
+fn nothing_rides_a_bolt() {
+    let (mut s, y) = world("values-bolt");
+    let bolt = spawn(&mut s, "lightning_bolt", y);
+    let cow = spawn(&mut s, "cow", y);
+    let rider = Val::Long(i64::from(cow));
+    assert!(apply(&mut s.game, bolt, "ride", &rider).is_none());
+    let pig = spawn(&mut s, "pig", y);
+    assert!(apply(&mut s.game, pig, "ride", &rider).is_some());
+}
+
 #[test]
 fn villagers_remember_what_plugins_tell_them() {
     let (mut s, y) = world("values-memory");

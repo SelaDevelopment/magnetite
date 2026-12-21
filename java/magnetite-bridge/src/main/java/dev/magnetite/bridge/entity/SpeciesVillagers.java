@@ -28,6 +28,7 @@ import org.bukkit.Registry;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Villager;
 import org.bukkit.entity.WanderingTrader;
 import org.bukkit.entity.ZombieVillager;
@@ -109,7 +110,12 @@ final class SpeciesVillagers {
         on(v, "restock", 0, (id, s, a) -> MobState.act(id, "restock", null));
         on(v, "updateDemand", 0, (id, s, a) -> MobState.act(id, "update_demand", null));
         on(v, "shakeHead", 0, (id, s, a) -> MobState.act(id, "shake_head", null));
-        on(v, "wakeup", 0, (id, s, a) -> MobState.act(id, "wakeup", null));
+        on(v, "wakeup", 0, (id, s, a) -> {
+            if (!((LivingEntity) s).isSleeping()) {
+                throw new IllegalStateException("Cannot wakeup if not sleeping");
+            }
+            return MobState.act(id, "wakeup", null);
+        });
         on(v, "sleep", 1, (id, s, a) -> {
             Location at = Objects.requireNonNull((Location) a[0], "Location cannot be null");
             if (at.getWorld() == null) {

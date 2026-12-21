@@ -106,19 +106,15 @@ public final class StateBlockData implements InvocationHandler {
 
     /** Parses a property list for a known block. */
     public static BlockData parse(Material material, String text) {
-        String trimmed = text.trim();
-        if (!trimmed.startsWith("[")) {
-            BlockData full = parse(trimmed);
-            if (full.getMaterial() != material) {
-                throw new IllegalArgumentException("Data " + text + " is not of " + material);
-            }
-            return full;
-        }
         BlockStates.Info info = BlockStates.of(material);
         if (info == null) {
-            throw new IllegalArgumentException(material + " is not a block");
+            throw new IllegalArgumentException("Provided material must be a block");
         }
-        return parseProperties(info, trimmed, text);
+        String whole = material.getKey() + text;
+        if (!text.isEmpty() && !text.startsWith("[")) {
+            throw new IllegalArgumentException("Could not parse data: " + whole);
+        }
+        return parseProperties(info, text.trim(), whole);
     }
 
     private static BlockData parseProperties(BlockStates.Info info, String list, String whole) {

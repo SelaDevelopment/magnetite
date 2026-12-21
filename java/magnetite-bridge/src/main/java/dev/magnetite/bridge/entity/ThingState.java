@@ -416,7 +416,6 @@ final class ThingState {
             case "setExperience" -> put(id, "xp", arg);
             case "getCount" -> num(id, "count", 1);
             case "setCount" -> {
-                check((Integer) arg > 0, "Count must be at least 1");
                 yield put(id, "count", arg);
             }
             case "getTriggerEntityId" -> uuid(text(id, "orb_trigger"));
@@ -787,7 +786,7 @@ final class ThingState {
             }
             case "setMaxLife", "setTicksToDetonate" -> {
                 int ticks = (Integer) arg;
-                check(ticks >= 0, "ticks must not be negative");
+                check(ticks > 0 || !n.equals("setMaxLife"), "ticks must be greater than 0");
                 if (n.equals("setMaxLife") && detonated(id)) {
                     return false;
                 }
