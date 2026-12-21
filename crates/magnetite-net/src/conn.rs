@@ -1,3 +1,4 @@
+use crate::flight::Ticket;
 use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
 use magnetite_protocol::crypto::{Cfb8, StreamKey};
 use magnetite_protocol::frame::{FrameDecoder, encode_frame};
@@ -32,6 +33,8 @@ pub struct Writer {
     cipher: Option<Cfb8>,
     threshold: Option<usize>,
     buf: Vec<u8>,
+    // The bursts whose packets are queued.
+    tickets: Vec<Ticket>,
 }
 
 enum Sink {
@@ -57,6 +60,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
             cipher: None,
             threshold: None,
             buf: Vec::with_capacity(4096),
+            tickets: Vec::new(),
         },
     )
 }
@@ -210,7 +214,7 @@ impl Writer {
     // Tells the plugin pipeline that play starts after the packets queued so far.
     pub(crate) fn enter_play(&mut self) {
         if let Sink::Wire(wire) = &self.sink {
-            Self::hand_over(wire, &mut self.buf);
+            Self::hand_over(wire, &mut self.buf, &mut self.tickets);
             wire.event(PipeEvent::Play);
         }
     }
@@ -222,7 +226,13 @@ impl Writer {
             cipher: None,
             threshold: None,
             buf: Vec::with_capacity(4096),
+            tickets: Vec::new(),
         }
+    }
+
+    // Notes bursts that leave with the queued packets.
+    pub(crate) fn hold(&mut self, tickets: impl IntoIterator<Item = Ticket>) {
+        self.tickets.extend(tickets);
     }
 
     /// Queues one packet given as id and body bytes.
@@ -276,23 +286,26 @@ impl Writer {
                     sock.write_all(&self.buf).await?;
                     self.buf.clear();
                 }
+                self.tickets.clear();
             }
             Sink::Wire(wire) => {
                 if wire.is_closed() {
                     self.buf.clear();
+                    self.tickets.clear();
                     return Err(io::ErrorKind::BrokenPipe.into());
                 }
-                Self::hand_over(wire, &mut self.buf);
+                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
             }
         }
         Ok(())
     }
 
-    fn hand_over(wire: &Wire, buf: &mut Vec<u8>) {
+    fn hand_over(wire: &Wire, buf: &mut Vec<u8>, tickets: &mut Vec<Ticket>) {
         if !buf.is_empty() {
-            wire.outbound(buf);
+            wire.outbound(buf, std::mem::take(tickets));
             buf.clear();
         }
+        tickets.clear();
     }
 
     /// Sends one packet now.
@@ -306,7 +319,7 @@ impl Writer {
         match &self.sink {
             Sink::Socket(_) => self.cipher = Some(Cfb8::new(key)),
             Sink::Wire(wire) => {
-                Self::hand_over(wire, &mut self.buf);
+                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
                 wire.set_secret(*key);
                 wire.event(PipeEvent::Encryption);
             }
@@ -318,7 +331,7 @@ impl Writer {
         match &self.sink {
             Sink::Socket(_) => self.threshold = t,
             Sink::Wire(wire) => {
-                Self::hand_over(wire, &mut self.buf);
+                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
                 wire.event(PipeEvent::Compression(t));
             }
         }
@@ -331,7 +344,7 @@ impl Writer {
                 let _ = sock.shutdown().await;
             }
             Sink::Wire(wire) => {
-                Self::hand_over(wire, &mut self.buf);
+                Self::hand_over(wire, &mut self.buf, &mut self.tickets);
                 wire.close();
             }
         }
@@ -342,7 +355,7 @@ impl Drop for Writer {
     // A hooked connection closes once its last packets passed the pipeline.
     fn drop(&mut self) {
         if let Sink::Wire(wire) = &self.sink {
-            Self::hand_over(wire, &mut self.buf);
+            Self::hand_over(wire, &mut self.buf, &mut self.tickets);
             wire.close();
         }
     }

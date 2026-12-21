@@ -1,0 +1,176 @@
+// Clients whose packet plugins are slow.
+
+use super::Held;
+use crate::game::test_server::TestServer;
+use magnetite_net::{EMIT_HANDLED, Link, PipeEvent, Pipelines, emit_frames, pipe_frames};
+use magnetite_protocol::packets::play::{
+    EntityPositionSync, KeepAlivePlay, MoveEntityPos, MoveEntityPosRot, SetEntityData,
+};
+use magnetite_protocol::types::{GameProfile, MetaValue};
+use magnetite_protocol::{Decode, Packet, read_varint};
+use parking_lot::Mutex;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+// Handlers that keep every packet and never report a batch as done.
+#[derive(Default)]
+struct Slow(Mutex<Vec<Vec<u8>>>);
+
+impl Pipelines for Slow {
+    fn open(&self, _: u64, _: SocketAddr, _: SocketAddr) -> bool {
+        false
+    }
+
+    fn inbound(&self, _: u64, _: &[u8]) {}
+
+    fn outbound(&self, _: u64, batch: &[u8]) {
+        self.0.lock().extend(pipe_frames(batch).map(<[u8]>::to_vec));
+    }
+
+    fn event(&self, _: u64, _: PipeEvent) {}
+}
+
+struct Scene {
+    s: TestServer,
+    link: Arc<Link>,
+    slow: Arc<Slow>,
+    pipe: u64,
+    cow: i32,
+}
+
+impl Scene {
+    fn new() -> Self {
+        let mut s = TestServer::new("view-pace");
+        s.join(0, 1, false);
+        s.ingest();
+        let [x, y, z] = s.game.spawn;
+        let cow = s.game.summon("minecraft:cow", [x + 2.0, y, z]).unwrap();
+        let profile = GameProfile {
+            id: magnetite_net::offline_uuid("p0"),
+            name: "p0".into(),
+            properties: Vec::new(),
+        };
+        let (link, _) = Link::detached_hookable(profile, "127.0.0.1:1".parse().unwrap());
+        let slow = Arc::new(Slow::default());
+        let pipes: Arc<dyn Pipelines> = slow.clone();
+        let pipe = link.hook(&pipes).unwrap();
+        for v in s.game.views.values_mut() {
+            v.link = link.clone();
+        }
+        let mut scene = Self {
+            s,
+            link,
+            slow,
+            pipe,
+            cow,
+        };
+        for _ in 0..40 {
+            scene.step(0.0);
+            scene.done();
+        }
+        assert!(scene.s.game.views.values().all(|v| v.tracks(cow)));
+        scene
+    }
+
+    // Moves the cow, publishes a tick and returns what the handlers got.
+    fn step(&mut self, by: f64) -> Vec<Vec<u8>> {
+        let e = self.s.game.entities.get_mut(self.cow).unwrap();
+        e.pos.x += by;
+        e.needs_sync = true;
+        let state = e.pub_state();
+        self.s
+            .game
+            .entities
+            .published(self.cow)
+            .unwrap()
+            .publish(&state);
+        self.s.game.tick += 1;
+        self.s.game.publish();
+        let end = KeepAlivePlay { id: -77 }.to_bytes();
+        self.link.send_raw(Arc::new(end.clone()));
+        for _ in 0..500 {
+            let mut got = self.slow.0.lock();
+            if got.last() == Some(&end) {
+                return std::mem::take(&mut *got);
+            }
+            drop(got);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("the packets did not arrive");
+    }
+
+    // The handlers are done with everything.
+    fn done(&self) {
+        emit_frames(self.pipe, EMIT_HANDLED, 1000, &[]);
+        while !self.link.behind().is_zero() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+// Bodies of the packets of one type about an entity.
+fn of<P: Packet>(got: &[Vec<u8>], entity: i32) -> Vec<Vec<u8>> {
+    got.iter()
+        .filter_map(|p| {
+            let mut r = p.as_slice();
+            let id = read_varint(&mut r).ok()?;
+            let body = r.to_vec();
+            (id == P::ID && read_varint(&mut r).ok()? == entity).then_some(body)
+        })
+        .collect()
+}
+
+fn moves(got: &[Vec<u8>], cow: i32) -> usize {
+    of::<MoveEntityPos>(got, cow).len()
+        + of::<MoveEntityPosRot>(got, cow).len()
+        + of::<EntityPositionSync>(got, cow).len()
+}
+
+#[test]
+fn missed_moves_come_back_as_one_whole_position() {
+    let mut c = Scene::new();
+    let cow = c.cow;
+    let got = c.step(0.25);
+    assert_eq!(moves(&got, cow), 1);
+    // The handlers now hold packets for too long.
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(moves(&c.step(0.25), cow), 0);
+    // Other changes still go out.
+    let e = c.s.game.entities.get_mut(cow).unwrap();
+    e.meta.set(3, MetaValue::Boolean(true));
+    let got = c.step(0.25);
+    assert_eq!(moves(&got, cow), 0);
+    assert_eq!(of::<SetEntityData>(&got, cow).len(), 1);
+    c.done();
+    let got = c.step(0.0);
+    let whole = of::<EntityPositionSync>(&got, cow);
+    assert_eq!((whole.len(), moves(&got, cow)), (1, 1));
+    let at = EntityPositionSync::decode(&mut whole[0].as_slice()).unwrap();
+    assert_eq!(at.x, c.s.game.entities.get_mut(cow).unwrap().pos.x);
+    c.done();
+    // Short moves go on from there.
+    let got = c.step(0.25);
+    let next = of::<MoveEntityPos>(&got, cow);
+    assert_eq!((next.len(), moves(&got, cow)), (1, 1));
+    let by = MoveEntityPos::decode(&mut next[0].as_slice()).unwrap();
+    assert_eq!(by.delta.dx, 1024);
+    c.done();
+    assert_eq!(moves(&c.step(0.0), cow), 0);
+}
+
+#[test]
+fn a_warning_comes_only_for_much_held_back_movement() {
+    let mut h = Held::default();
+    let mut minute = |from: u64, held: u64| {
+        let told: Vec<u64> = (from + 1..=from + 1200)
+            .filter_map(|t| h.count(t, 100, held))
+            .collect();
+        told
+    };
+    assert!(minute(0, 5).is_empty());
+    assert_eq!(minute(1200, 40), [40]);
+    // Not again so soon.
+    assert!(minute(2400, 40).is_empty());
+    assert_eq!(minute(13_200, 20), [20]);
+}

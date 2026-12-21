@@ -161,7 +161,11 @@ pub(crate) fn pump(
         .name("Magnetite detached link".into())
         .spawn(move || {
             let mut wire: Option<Arc<Wire>> = None;
-            while let Some(m) = rx.blocking_recv() {
+            while let Some(mut m) = rx.blocking_recv() {
+                let ticket = match &mut m {
+                    crate::Out::Burst(b) => b.ticket.take(),
+                    _ => None,
+                };
                 if wire.is_none()
                     && let Some(l) = link.upgrade()
                     && let Some((w, down)) = l.late.take_writer()
@@ -184,7 +188,7 @@ pub(crate) fn pump(
                     crate::Out::Batch(b) => b.iter().for_each(|p| pipe::pack(&mut batch, p)),
                     crate::Out::Burst(b) => b.for_each(|p, _| pipe::pack(&mut batch, p)),
                 }
-                w.outbound(&batch);
+                w.outbound(&batch, ticket.into_iter().collect());
                 if close {
                     w.close();
                 }

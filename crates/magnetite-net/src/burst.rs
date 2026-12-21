@@ -1,5 +1,6 @@
 // Packets gathered for one connection during a tick and sent as one message.
 
+use crate::flight::Ticket;
 use magnetite_protocol::{Packet, write_varint};
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ pub struct Burst {
     // Shared packets with the length of packed bytes that go before each.
     shared: Vec<(usize, Arc<Vec<u8>>)>,
     count: usize,
+    pub(crate) ticket: Option<Ticket>,
 }
 
 // Shared packets at least this long are kept shared.

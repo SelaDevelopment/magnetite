@@ -226,6 +226,8 @@ pub(crate) struct Game {
     pub(crate) tab_adds: Vec<i32>,
     // Views by area for chunk packets.
     pub(crate) view_grid: parking_lot::Mutex<Option<crate::area::ViewGrid>>,
+    // Movement that waited for packet plugins.
+    held_moves: crate::view::Held,
     pub(crate) tab_removes: Vec<(i32, uuid::Uuid)>,
     /// Block changes of plugins that still need light and packets.
     pub(crate) gathered: crate::settle::Gathered,
@@ -474,6 +476,7 @@ impl Game {
             lending: Lending::default(),
             tab_adds: Vec::new(),
             view_grid: parking_lot::Mutex::new(None),
+            held_moves: Default::default(),
             tab_removes: Vec::new(),
             gathered: Default::default(),
             tab: Default::default(),
@@ -2331,6 +2334,8 @@ impl Game {
     // Snapshots of every entity for tracking.
     fn snapshots(&mut self) -> Vec<Snapshot> {
         let tick = self.tick;
+        // Clients that wait for whole positions.
+        let missed = self.views.values().filter_map(|v| v.missed).min();
         let ids = self.entities.ids();
         // Every live entity gets its broadcast state first.
         for &id in &ids {
@@ -2408,14 +2413,30 @@ impl Game {
                             leash: e.leash,
                             vehicle: e.vehicle,
                             pairing: tracker.pairing(),
+                            moves: Burst::new(),
                             updates: Burst::new(),
+                            moved_at: 0,
+                            whole: Burst::new(),
                             attributes,
                             equip: equip.0,
                         };
-                        let mut updates = Burst::new();
-                        tracker.catch_up(&snap, &mut updates);
+                        let mut moves = Burst::new();
+                        tracker.catch_up(&snap, &mut moves);
                         snap.pairing = tracker.pairing();
-                        tracker.send_changes(&snap, &mut updates);
+                        tracker.send_changes(&snap, &mut moves);
+                        if !moves.is_empty() {
+                            tracker.moved_at = tick;
+                        }
+                        snap.moved_at = tracker.moved_at;
+                        if missed.is_some_and(|at| tracker.moved_at >= at) {
+                            let mut whole = Burst::new();
+                            tracker.whole(&snap, &mut whole);
+                            snap.whole = whole;
+                        }
+                        let mut updates = Burst::new();
+                        if let Some(b) = &snap.dirty {
+                            updates.push_shared(b);
+                        }
                         if let Some(b) = &changed {
                             updates.push_shared(b);
                         }
@@ -2424,6 +2445,7 @@ impl Game {
                         {
                             updates.push_shared(b);
                         }
+                        snap.moves = moves;
                         snap.updates = updates;
                         Some((snap, fresh))
                     })
@@ -2444,6 +2466,18 @@ impl Game {
             out.push(snap);
         }
         out
+    }
+
+    // Warns when packet plugins hold back much of the movement.
+    fn count_held(&mut self) {
+        let hooked = || self.views.values().filter(|v| v.is_hooked());
+        let all = hooked().count() as u64;
+        let held = hooked().filter(|v| v.missed.is_some()).count() as u64;
+        if let Some(share) = self.held_moves.count(self.tick, all, held) {
+            tracing::warn!(
+                "Plugins that read packets are too slow for {all} players. Movement waited for {share}% of the last minute"
+            );
+        }
     }
 
     // P7 streams chunks, tracks entities and sends keep alives.
@@ -2505,6 +2539,7 @@ impl Game {
         for (link, uuid) in unlisted {
             link.send(&PlayerInfoRemove { uuids: vec![uuid] });
         }
+        self.count_held();
         // View centers moved.
         *self.view_grid.get_mut() = None;
         self.enter(crate::dimension::OVERWORLD);

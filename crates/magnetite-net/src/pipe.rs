@@ -1,9 +1,10 @@
 // Routes frames of hooked connections through plugin pipelines.
 
+use crate::flight::Ticket;
 use crate::{Reader, Writer};
 use magnetite_protocol::crypto::StreamKey;
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -51,6 +52,9 @@ pub const EMIT_CLOSED: i32 = 5;
 /// A handler failed. The pipeline waits for the disconnect and close.
 pub const EMIT_FAULT: i32 = 6;
 
+/// Batches for the client that passed the handlers with their count as value.
+pub const EMIT_HANDLED: i32 = 7;
+
 /// A plugin handler failed with this cause.
 #[derive(Debug)]
 pub struct PipeFault(pub String);
@@ -76,6 +80,8 @@ pub(crate) enum Down {
     Frames(Vec<u8>),
     Compression(Option<usize>),
     Encryption,
+    // These bursts went out with the frames before.
+    Done(Vec<Ticket>),
     // The server side gave up.
     Deadline,
     Close,
@@ -90,6 +96,8 @@ pub(crate) struct Wire {
     secret: Mutex<Option<StreamKey>>,
     closing: AtomicBool,
     closed: AtomicBool,
+    // The tickets of each batch for the client that the handlers still have.
+    waiting: Mutex<VecDeque<Vec<Ticket>>>,
 }
 
 const SHARDS: usize = 16;
@@ -99,7 +107,8 @@ static WIRES: LazyLock<[Shard; SHARDS]> =
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 // Batches handed to plugin pipelines.
 static ROUTED: AtomicU64 = AtomicU64::new(0);
-const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+// The client gives up by then. No connection goes on without the plugins that want it.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 fn shard(id: u64) -> &'static Shard {
@@ -148,6 +157,7 @@ pub(crate) fn late_wire(
         secret: Mutex::new(None),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
+        waiting: Mutex::default(),
     });
     shard(id).lock().insert(id, wire.clone());
     (wire, up_rx, down_rx)
@@ -169,6 +179,15 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
         }
         EMIT_TO_CLIENT => {
             let _ = wire.down.send(Down::Frames(data.to_vec()));
+        }
+        EMIT_HANDLED => {
+            let mut waiting = wire.waiting.lock();
+            let count = usize::try_from(value).unwrap_or(0).min(waiting.len());
+            let done: Vec<Ticket> = waiting.drain(..count).flatten().collect();
+            drop(waiting);
+            if !done.is_empty() {
+                let _ = wire.down.send(Down::Done(done));
+            }
         }
         EMIT_COMPRESSION => {
             let t = usize::try_from(value).ok();
@@ -227,9 +246,10 @@ impl Wire {
         }
     }
 
-    pub(crate) fn outbound(&self, batch: &[u8]) {
+    pub(crate) fn outbound(&self, batch: &[u8], tickets: Vec<Ticket>) {
         if !batch.is_empty() && !self.closed.load(Ordering::Relaxed) {
             ROUTED.fetch_add(1, Ordering::Relaxed);
+            self.waiting.lock().push_back(tickets);
             self.pipes.outbound(self.id, batch);
         }
     }
@@ -277,6 +297,7 @@ pub(crate) async fn attach(
         secret: Mutex::new(None),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
+        waiting: Mutex::default(),
     });
     shard(id).lock().insert(id, wire.clone());
     if !pipes.open(id, remote, local) {
@@ -319,6 +340,7 @@ pub(crate) async fn socket_writer(
                         w.push_raw(frame);
                     }
                 }
+                Down::Done(tickets) => w.hold(tickets),
                 Down::Compression(t) => w.set_threshold(t),
                 Down::Encryption => {
                     if let Some(secret) = *wire.secret.lock() {
@@ -362,6 +384,8 @@ mod tests {
         fault: bool,
     }
 
+    const HELD: u8 = 99;
+
     fn bumped(batch: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         for f in frames(batch) {
@@ -390,6 +414,10 @@ mod tests {
 
         fn outbound(&self, id: u64, batch: &[u8]) {
             emit(id, EMIT_TO_CLIENT, 0, &bumped(batch));
+            // Handlers keep packets with this id for later.
+            if batch.get(4) != Some(&HELD) {
+                emit(id, EMIT_HANDLED, 1, &[]);
+            }
         }
 
         fn event(&self, id: u64, event: PipeEvent) {
@@ -488,6 +516,34 @@ mod tests {
         sw.shutdown().await;
         assert_eq!(cr.next().await.unwrap(), (30, vec![]));
         assert!(cr.next().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn waiting_batches_count_until_the_handlers_are_done() {
+        let ((_sr, mut sw), _client) = pair(true, false).await;
+        let id = sw.pipe_id();
+        let flight = Arc::new(crate::flight::Flight::default());
+        let left = async || {
+            for _ in 0..500 {
+                if flight.behind() == Duration::ZERO {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            panic!("the burst never left");
+        };
+        sw.push_raw(&[7]);
+        sw.hold([flight.board()]);
+        sw.flush().await.unwrap();
+        left().await;
+        sw.push_raw(&[HELD]);
+        sw.hold([flight.board()]);
+        sw.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(flight.behind() >= Duration::from_millis(20));
+        // A count past the end empties the queue.
+        emit(id, EMIT_HANDLED, 5, &[]);
+        left().await;
     }
 
     #[tokio::test]

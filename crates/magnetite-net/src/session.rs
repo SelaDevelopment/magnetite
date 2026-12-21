@@ -731,6 +731,7 @@ async fn login_phase(
         haproxy: visitor.haproxy,
         virtual_host: format!("{}:{}", visitor.host, visitor.port),
         transferred: visitor.transferred,
+        pipe: w.pipe_id(),
     };
     if let Some(gate) = net.gate.get().cloned() {
         let (judge, seen) = (gate.clone(), caller.clone());
@@ -1426,10 +1427,13 @@ fn put(m: Out, w: &mut Writer) -> After {
     match m {
         Out::Packet(b) => w.push_arc(&b),
         Out::Batch(b) => w.push_batch(&b),
-        Out::Burst(b) => b.for_each(|frame, shared| match shared {
-            Some(p) => w.push_arc(p),
-            None => w.push_raw(frame),
-        }),
+        Out::Burst(mut b) => {
+            w.hold(b.ticket.take());
+            b.for_each(|frame, shared| match shared {
+                Some(p) => w.push_arc(p),
+                None => w.push_raw(frame),
+            });
+        }
         Out::Close(b) => {
             w.push_raw(&b);
             return After::Close;
@@ -1497,6 +1501,7 @@ async fn play_phase(
         won_game: AtomicBool::new(false),
         tap: net.tap.get().cloned(),
         late: crate::late::LateState::new(w.pipe_id(), true),
+        flight: Some(Arc::default()),
     });
     let (threshold, encrypted) = w.codec();
     link.late.set_codec(threshold, encrypted);

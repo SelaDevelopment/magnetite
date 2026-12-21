@@ -361,7 +361,9 @@ impl Game {
         let due: Vec<Recv<'_>> = self
             .views
             .iter()
-            .filter(|(rid, _)| (**rid as u64).wrapping_add(tick).is_multiple_of(STEP))
+            .filter(|(rid, view)| {
+                (**rid as u64).wrapping_add(tick).is_multiple_of(STEP) && !view.is_behind()
+            })
             .filter_map(|(&rid, view)| {
                 let e = peek(rid)?;
                 let mut rides = Vec::new();

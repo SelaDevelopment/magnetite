@@ -118,8 +118,14 @@ pub(crate) struct Snapshot {
     pub leash: Option<i32>,
     /// State for new trackers.
     pub pairing: Pairing,
-    /// Packets every tracker receives this tick.
+    /// Movement packets every tracker receives this tick.
+    pub moves: Burst,
+    /// The other packets every tracker receives this tick.
     pub updates: Burst,
+    /// The last tick with movement packets.
+    pub moved_at: u64,
+    /// The whole position for trackers that missed movement packets.
+    pub whole: Burst,
     /// Attribute packet for new trackers.
     pub attributes: Option<Bytes>,
     /// Equipment packet for new trackers.
@@ -314,6 +320,8 @@ pub(crate) struct EntityTracker {
     teleport_delay: u32,
     // Sat on a vehicle at the last update.
     was_riding: bool,
+    /// The last tick with movement packets.
+    pub moved_at: u64,
 }
 
 // The chunk of a position.
@@ -332,6 +340,7 @@ impl EntityTracker {
             on_ground: st.on_ground,
             teleport_delay: 0,
             was_riding: false,
+            moved_at: 0,
         }
     }
 
@@ -342,6 +351,7 @@ impl EntityTracker {
         *self = Self {
             vel: self.vel,
             was_riding: self.was_riding,
+            moved_at: self.moved_at,
             ..Self::new(&st)
         };
     }
@@ -377,6 +387,42 @@ impl EntityTracker {
             });
         } else {
             self.resync(s, out);
+        }
+    }
+
+    /// Adds the state that trackers without the last movement packets need.
+    pub fn whole(&self, s: &Snapshot, out: &mut Burst) {
+        let st = s.state;
+        if self.was_riding {
+            out.push(&MoveEntityRot {
+                id: s.id,
+                on_ground: self.on_ground,
+                yaw: Angle(self.yaw),
+                pitch: Angle(self.pitch),
+            });
+            out.push(&RotateHead {
+                id: s.id,
+                head_yaw: Angle(self.head),
+            });
+            return;
+        }
+        // The next short moves count from the last sent position.
+        let [x, y, z] = self.base;
+        out.push(&position_sync(
+            s.id,
+            &PubState {
+                x,
+                y,
+                z,
+                on_ground: self.on_ground,
+                ..st
+            },
+        ));
+        if s.kind.track_deltas {
+            out.push(&SetEntityMotion {
+                id: s.id,
+                movement: lp(self.vel),
+            });
         }
     }
 
@@ -493,9 +539,6 @@ impl EntityTracker {
                     self.pitch = pitch;
                 }
             }
-            if let Some(d) = &s.dirty {
-                out.push_shared(d);
-            }
             let head = pack(st.head_yaw);
             if head != self.head {
                 out.push(&RotateHead {
@@ -543,8 +586,10 @@ const PLAYER_TRACKING_RANGE: i32 = 32;
 pub(crate) struct Candidates {
     chunks: HashMap<ChunkPos, Group, IdBuild>,
     list: Vec<Cand>,
-    // Packed update packets of the entities in list order.
+    // Packed packets of the entities in list order. Movement comes before the other updates.
     bytes: Vec<u8>,
+    // Packed whole positions in list order.
+    wholes: Vec<u8>,
 }
 
 // The entities of one chunk in the candidate list.
@@ -598,12 +643,38 @@ struct Cand {
     idx: u32,
     // Type tracking range in blocks scaled by the broadcast percentage.
     range: i32,
-    // The update packets in the packed bytes and how many.
-    packed: Option<(u32, u32, u32)>,
-    // The entity has packets for its trackers this tick.
-    updates: bool,
+    // The movement packets of this tick.
+    moves: Packed,
+    // The other packets of this tick. None when some are too long to copy.
+    updates: Option<Packed>,
+    // The whole position.
+    whole: Packed,
+    // The last tick with movement packets.
+    moved_at: u64,
     // The entity was not in this chunk last tick.
     entered: bool,
+}
+
+// A stretch of packed bytes and its packets.
+#[derive(Clone, Copy, Default)]
+struct Packed {
+    start: u32,
+    end: u32,
+    count: u32,
+}
+
+impl Packed {
+    // Copies a burst. None when some of its packets are too long to copy.
+    fn copy(burst: &Burst, bytes: &mut Vec<u8>) -> Option<Self> {
+        let packed = burst.packed()?;
+        let start = bytes.len() as u32;
+        bytes.extend_from_slice(packed);
+        Some(Self {
+            start,
+            end: bytes.len() as u32,
+            count: burst.len() as u32,
+        })
+    }
 }
 
 impl Candidates {
@@ -621,16 +692,15 @@ impl Candidates {
             chunks: HashMap::default(),
             list: Vec::with_capacity(order.len()),
             bytes: Vec::new(),
+            wholes: Vec::new(),
         };
         let mut now = HashMap::with_capacity_and_hasher(order.len(), IdBuild::default());
         for (c, i) in order {
             let s = &snapshot[i as usize];
             let at = out.list.len() as u32;
-            let packed = s.updates.packed().map(|b| {
-                let start = out.bytes.len() as u32;
-                out.bytes.extend_from_slice(b);
-                (start, out.bytes.len() as u32, s.updates.len() as u32)
-            });
+            let moves = Packed::copy(&s.moves, &mut out.bytes).unwrap_or_default();
+            let updates = Packed::copy(&s.updates, &mut out.bytes);
+            let whole = Packed::copy(&s.whole, &mut out.wholes).unwrap_or_default();
             out.list.push(Cand {
                 x: s.state.x,
                 z: s.state.z,
@@ -642,8 +712,10 @@ impl Candidates {
                     // Vanilla getScaledTrackingDistance scales every type range.
                     s.kind.client_tracking_range * 16 * range_percent / 100
                 },
-                packed,
-                updates: !s.updates.is_empty(),
+                moves,
+                updates,
+                whole,
+                moved_at: s.moved_at,
                 entered: members.chunks.get(&s.id) != Some(&c),
             });
             now.insert(s.id, c);
@@ -722,33 +794,43 @@ struct Track<'a> {
     cands: &'a Candidates,
     range_percent: i32,
     lens: Option<Lens<'a>>,
+    pace: Pace,
 }
 
-// A stretch of packed update bytes waiting to be copied into a burst.
-#[derive(Default)]
-struct Run {
-    start: u32,
-    end: u32,
-    count: u32,
+// What a client gets of the movement of this tick.
+#[derive(Clone, Copy, PartialEq)]
+enum Pace {
+    // Every packet.
+    Each,
+    // Nothing because packet plugins still hold older packets.
+    Skip,
+    // The whole position of everything that moved since this tick.
+    Since(u64),
 }
+
+// A stretch of packed bytes waiting to be copied into a burst.
+#[derive(Default)]
+struct Run(Packed);
 
 impl Run {
     // Extends the run when the bytes follow on.
-    fn add(&mut self, start: u32, end: u32, count: u32, cands: &Candidates, out: &mut Burst) {
-        if self.count > 0 && self.end == start {
-            self.end = end;
-            self.count += count;
+    fn add(&mut self, next: Packed, bytes: &[u8], out: &mut Burst) {
+        if next.count == 0 {
             return;
         }
-        self.flush(cands, out);
-        *self = Run { start, end, count };
+        if self.0.count > 0 && self.0.end == next.start {
+            self.0.end = next.end;
+            self.0.count += next.count;
+            return;
+        }
+        self.flush(bytes, out);
+        self.0 = next;
     }
 
-    fn flush(&mut self, cands: &Candidates, out: &mut Burst) {
-        if self.count > 0 {
-            let bytes = &cands.bytes[self.start as usize..self.end as usize];
-            out.push_packed(bytes, self.count as usize);
-            self.count = 0;
+    fn flush(&mut self, bytes: &[u8], out: &mut Burst) {
+        let Packed { start, end, count } = std::mem::take(&mut self.0);
+        if count > 0 {
+            out.push_packed(&bytes[start as usize..end as usize], count as usize);
         }
     }
 }
@@ -793,7 +875,48 @@ pub(crate) struct View {
     newborn: Vec<i32>,
     keepalive_sent: Instant,
     keepalive_pending: Option<(i64, Instant)>,
+    /// The first tick whose movement the client missed.
+    pub missed: Option<u64>,
 }
+
+// Movement waits while packet plugins hold packets this long.
+const MOST_BEHIND: Duration = Duration::from_millis(100);
+
+/// Ticks between two looks at how often packet plugins were behind.
+const SHARE_TICKS: u64 = 1200;
+/// Ticks between two warnings about it.
+const WARN_TICKS: u64 = 12_000;
+/// Percent of held back updates worth a warning.
+const MUCH: u64 = 10;
+
+/// How often movement waited for packet plugins.
+#[derive(Default)]
+pub(crate) struct Held {
+    all: u64,
+    held: u64,
+    warned: Option<u64>,
+}
+
+impl Held {
+    /// Counts the clients of a tick. Returns the percent that waited when a warning is due.
+    pub fn count(&mut self, tick: u64, all: u64, held: u64) -> Option<u64> {
+        self.all += all;
+        self.held += held;
+        if !tick.is_multiple_of(SHARE_TICKS) {
+            return None;
+        }
+        let share = self.held * 100 / self.all.max(1);
+        (self.all, self.held) = (0, 0);
+        let due = self.warned.is_none_or(|at| tick >= at + WARN_TICKS);
+        (share >= MUCH && due).then(|| {
+            self.warned = Some(tick);
+            share
+        })
+    }
+}
+
+// Chunks one tick sends through packet plugins.
+const MOST_HOOKED_CHUNKS: f32 = 16.0;
 
 impl View {
     pub fn new(id: i32, link: Arc<Link>, view_distance: i32) -> Self {
@@ -822,6 +945,7 @@ impl View {
             newborn: Vec::new(),
             keepalive_sent: Instant::now(),
             keepalive_pending: None,
+            missed: None,
         }
     }
 
@@ -977,12 +1101,14 @@ impl View {
         // Everything this update sends goes out as one batch.
         let mut out = Burst::new();
         self.fit_distance(&mut out);
+        let pace = self.pace(f.tick);
         let center = ChunkPos::new(me.chunk_x, me.chunk_z);
-        self.stream_chunks(center, f.chunks, f.requests, &mut out);
+        self.stream_chunks(center, f.chunks, f.requests, pace, &mut out);
         c.lap(Part::Stream);
-        self.deliver(&me, f.outbox, f.index, lens, &mut out);
+        self.deliver(&me, f.outbox, f.index, lens, pace, &mut out);
         c.lap(Part::Deliver);
         let track = Track {
+            pace,
             tick: f.tick,
             snapshot: f.snapshot,
             cands: f.cands,
@@ -995,6 +1121,25 @@ impl View {
         self.flush(out);
         self.keepalive();
         c.lap(Part::Keepalive);
+    }
+
+    /// True when packet plugins see the packets of this client.
+    pub fn is_hooked(&self) -> bool {
+        self.link.pipe_id() != 0
+    }
+
+    /// True while packet plugins need too long for the packets of this client.
+    pub fn is_behind(&self) -> bool {
+        self.is_hooked() && self.link.behind() >= MOST_BEHIND
+    }
+
+    // Leaves movement out while packet plugins are behind.
+    fn pace(&mut self, tick: u64) -> Pace {
+        if self.is_behind() {
+            self.missed.get_or_insert(tick);
+            return Pace::Skip;
+        }
+        self.missed.take().map_or(Pace::Each, Pace::Since)
     }
 
     /// Sends a chunk again on the next update.
@@ -1010,6 +1155,7 @@ impl View {
         center: ChunkPos,
         chunks: &ChunkMap,
         requests: &Mutex<HashSet<ChunkPos>>,
+        pace: Pace,
         out: &mut Burst,
     ) {
         let vd = self.view_distance;
@@ -1030,10 +1176,16 @@ impl View {
             }
             self.complete = false;
         }
-        if self.complete {
+        // New chunks wait together with movement.
+        if self.complete || pace == Pace::Skip {
             return;
         }
-        let budget = self.link.chunk_rate().ceil().clamp(1.0, 64.0) as usize;
+        let most = if self.link.pipe_id() == 0 {
+            64.0
+        } else {
+            MOST_HOOKED_CHUNKS
+        };
+        let budget = self.link.chunk_rate().ceil().clamp(1.0, most) as usize;
         let mut batch = Vec::new();
         let mut unloaded = Vec::new();
         let mut missing = false;
@@ -1090,6 +1242,7 @@ impl View {
         outbox: &[Outgoing],
         index: &OutIndex,
         lens: Option<Lens<'_>>,
+        pace: Pace,
         out: &mut Burst,
     ) {
         // Sounds of a hidden player stay away as well.
@@ -1106,6 +1259,7 @@ impl View {
                 Outgoing::Tracking(id, bytes) if self.tracked.contains_key(id) => {
                     out.push_shared(bytes)
                 }
+                Outgoing::Sound(..) | Outgoing::SoundExcept(..) if pace == Pace::Skip => {}
                 Outgoing::Sound(at, bytes) if hears(at.distance_sqr(pos), bytes) => {
                     out.push_shared(bytes)
                 }
@@ -1179,6 +1333,7 @@ impl View {
             cands,
             range_percent,
             lens,
+            pace,
         } = *t;
         let hidden = |id: i32| id == self.id || lens.is_some_and(|l| l.hides(id));
         if self.kept_dim != self.dim {
@@ -1212,6 +1367,7 @@ impl View {
         let mut fresh: Vec<usize> = Vec::new();
         // Update bytes of neighbouring entities lie next to each other.
         let mut run = Run::default();
+        let mut wholes = Run::default();
         // Entities in range that were tracked already.
         let (mut confirmed, mut added) = (0usize, 0usize);
         // Chunks taken whole.
@@ -1236,6 +1392,7 @@ impl View {
                 if hidden(c.id) {
                     continue;
                 }
+                let mut pace = pace;
                 if kept && !c.entered {
                     confirmed += 1;
                 } else {
@@ -1267,7 +1424,9 @@ impl View {
                     }
                     if self.tracked.insert(c.id, tick).is_none() {
                         added += 1;
-                        run.flush(cands, out);
+                        // The pairing data is from before the movement of this tick.
+                        pace = Pace::Each;
+                        run.flush(&cands.bytes, out);
                         let s = &snapshot[c.idx as usize];
                         self.pair(s, out);
                         if s.ticks == 0 {
@@ -1286,13 +1445,16 @@ impl View {
                         confirmed += 1;
                     }
                 }
-                if !c.updates {
-                    continue;
+                match pace {
+                    Pace::Each => run.add(c.moves, &cands.bytes, out),
+                    Pace::Skip => {}
+                    Pace::Since(at) if c.moved_at >= at => wholes.add(c.whole, &cands.wholes, out),
+                    Pace::Since(_) => {}
                 }
-                match c.packed {
-                    Some((start, end, n)) => run.add(start, end, n, cands, out),
+                match c.updates {
+                    Some(updates) => run.add(updates, &cands.bytes, out),
                     None => {
-                        run.flush(cands, out);
+                        run.flush(&cands.bytes, out);
                         out.append(&snapshot[c.idx as usize].updates);
                     }
                 }
@@ -1307,7 +1469,8 @@ impl View {
                 self.kept.remove(&chunk);
             }
         }
-        run.flush(cands, out);
+        run.flush(&cands.bytes, out);
+        wholes.flush(&cands.wholes, out);
         // Only when something may have left.
         let left = confirmed + added != self.tracked.len();
         let taken: u64 = whole.iter().map(|r| r.len() as u64).sum();
@@ -1573,3 +1736,7 @@ mod tests {
         tracking_rules(40);
     }
 }
+
+#[cfg(test)]
+#[path = "view_pace_tests.rs"]
+mod pace_tests;

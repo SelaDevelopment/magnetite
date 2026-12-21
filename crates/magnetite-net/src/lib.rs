@@ -6,6 +6,7 @@ pub mod chat;
 pub mod configure;
 mod conn;
 pub mod fetch;
+mod flight;
 mod late;
 mod legacy;
 pub mod ping;
@@ -22,7 +23,9 @@ pub use auth::{KeyExchange, SessionKeys, name_uuid, offline_uuid};
 pub use burst::Burst;
 pub use conn::{Reader, Writer, split};
 pub use late::HookError;
-pub use pipe::{PipeEvent, Pipelines, emit as emit_frames, routed_batches};
+pub use pipe::{
+    EMIT_HANDLED, PipeEvent, Pipelines, emit as emit_frames, frames as pipe_frames, routed_batches,
+};
 pub use proxy::{Cidr, ForwardedKey, ProxyConfig, ProxyHeader, ProxyMode, hmac_sha256};
 pub use session::{raw_chat_type_id, registry_generation, registry_payloads};
 
@@ -380,6 +383,8 @@ pub struct Link {
     pub won_game: AtomicBool,
     tap: Option<Arc<dyn PacketTap>>,
     late: late::LateState,
+    // None when nothing reports what left.
+    flight: Option<Arc<flight::Flight>>,
 }
 
 impl Link {
@@ -431,6 +436,7 @@ impl Link {
             won_game: AtomicBool::new(false),
             tap: None,
             late: late::LateState::new(pipe, false),
+            flight: None,
         });
         (link, rx)
     }
@@ -446,6 +452,7 @@ impl Link {
         let link = Arc::new(Link {
             out: inner_tx,
             late: late::LateState::new(0, true),
+            flight: Some(Arc::default()),
             ..Arc::into_inner(link).expect("a fresh link")
         });
         drop(rx);
@@ -469,6 +476,11 @@ impl Link {
     /// Plugin pipeline id of a hooked connection.
     pub fn pipe_id(&self) -> u64 {
         self.late.pipe()
+    }
+
+    /// How long the oldest burst for the client has been on its way out.
+    pub fn behind(&self) -> Duration {
+        self.flight.as_ref().map_or(Duration::ZERO, |f| f.behind())
     }
 
     /// The pipeline id of the passive channel of this connection.
@@ -563,10 +575,11 @@ impl Link {
     }
 
     /// Sends gathered packets in order as one message.
-    pub fn send_burst(&self, burst: Burst) {
+    pub fn send_burst(&self, mut burst: Burst) {
         if burst.is_empty() {
             return;
         }
+        burst.ticket = self.flight.as_ref().map(|f| f.board());
         if self.tap.as_ref().is_some_and(|t| t.active(true)) {
             for p in burst.to_packets() {
                 self.send_raw(p);
