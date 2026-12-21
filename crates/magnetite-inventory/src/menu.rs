@@ -236,6 +236,8 @@ pub enum Event {
     Ground(i32),
     /// Take experience levels.
     Levels(i32),
+    /// Show a level event at the block.
+    LevelEvent(i32),
     /// Play a sound at the block or the player.
     Sound(&'static str, f32, f32),
     /// Play a bundle sound for everyone around the player. True varies its pitch.
@@ -273,6 +275,10 @@ pub struct WorkstationState {
     pub cost: i32,
     /// Anvil repair material count.
     pub repair_count: i32,
+    /// The anvil only gives the item another name.
+    pub only_renaming: bool,
+    /// Game tick of the last sound of a taken result.
+    pub last_sound: Option<u64>,
     /// Anvil cost that is too expensive.
     pub max_cost: Option<i32>,
     /// Anvil enchantments may go past their maximum level.

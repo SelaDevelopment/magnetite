@@ -469,3 +469,72 @@ fn jukebox_menu_is_a_chest_with_the_playlist_slot() {
     assert!(m.own[0].is_empty());
     assert_eq!(m.inv[8].count, 1);
 }
+
+#[test]
+fn renaming_keeps_the_second_item_of_an_anvil() {
+    for (name, left) in [(Some("Excalibur"), 1), (None, 0)] {
+        let mut m = menu(Kind::Anvil);
+        m.player_level = 50;
+        let mut sword = make("minecraft:iron_sword", 1);
+        if name.is_none() {
+            stack::set_damage(&mut sword, 100);
+        }
+        m.own[0] = sword;
+        m.own[1] = make("minecraft:iron_sword", 1);
+        m.slots_changed();
+        if let Some(name) = name {
+            magnetite_inventory::anvil_rename(&mut m, name);
+        }
+        assert!(!m.own[2].is_empty());
+        m.click(2, 0, 0);
+        assert_eq!((m.own[0].count, m.own[1].count), (0, left));
+    }
+}
+
+#[test]
+fn a_picked_trade_is_the_only_one_tried() {
+    use magnetite_inventory::merchant_active;
+    use magnetite_protocol::types::{ItemCost, MerchantOffer};
+    let cost = |name: &str| ItemCost {
+        item: stack::item_id(name),
+        count: 1,
+        components: Vec::new(),
+    };
+    let offer = |a: &str, b: Option<&str>, sold_out: bool| MerchantOffer {
+        cost_a: cost(a),
+        result: make("minecraft:bread", 1),
+        cost_b: b.map(cost),
+        out_of_stock: sold_out,
+        uses: 0,
+        max_uses: 5,
+        xp: 4,
+        special_price_diff: 0,
+        price_multiplier: 0.05,
+        demand: 0,
+        no_orb: false,
+    };
+    let (gem, book) = ("minecraft:emerald", "minecraft:book");
+    let active = |offers: &[MerchantOffer], picked: i32, paid: [&str; 2]| {
+        let mut m = menu(Kind::Merchant);
+        m.x.offers = offers.to_vec();
+        m.x.trade = picked;
+        for (slot, name) in paid.into_iter().enumerate() {
+            if !name.is_empty() {
+                m.own[slot] = make(name, 1);
+            }
+        }
+        merchant_active(&m)
+    };
+    let plain = [offer(gem, None, false), offer(book, None, false)];
+    assert_eq!(active(&plain, 0, [book, ""]), Some(1), "no pick");
+    assert_eq!(active(&plain, 1, [gem, ""]), None);
+    assert_eq!(active(&plain, 1, ["", book]), Some(1), "the other slot");
+    // A sold out trade gives way to one that takes the payment the other way around.
+    let both = [offer(gem, Some(book), true), offer(book, Some(gem), false)];
+    assert_eq!(active(&both, 0, [gem, book]), Some(1));
+    assert_eq!(
+        active(&both[..1], 0, [gem, book]),
+        Some(0),
+        "still sold out"
+    );
+}

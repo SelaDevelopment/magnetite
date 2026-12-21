@@ -24,6 +24,8 @@ pub struct Ench {
     pub anvil_cost: i32,
     /// Sorted item ids that can take it.
     pub supported: Vec<i32>,
+    /// Sorted item ids a table offers it for when they are fewer.
+    pub primary: Option<Vec<i32>>,
     /// Enchantment ids that conflict with it.
     pub exclusive: Vec<i32>,
 }
@@ -42,6 +44,12 @@ impl Ench {
     /// True when the item can carry it.
     pub fn supports(&self, item: i32) -> bool {
         self.supported.binary_search(&item).is_ok()
+    }
+
+    /// True when a table offers it for the item.
+    pub fn offered_for(&self, item: i32) -> bool {
+        let primary = self.primary.as_ref();
+        self.supports(item) && primary.is_none_or(|p| p.binary_search(&item).is_ok())
     }
 }
 
@@ -105,6 +113,7 @@ pub fn all() -> &'static [Ench] {
                         .get("supported_items")
                         .map(|v| Ingredient::parse(v).ids)
                         .unwrap_or_default(),
+                    primary: j.get("primary_items").map(|v| Ingredient::parse(v).ids),
                     exclusive,
                 }
             })
@@ -194,7 +203,7 @@ fn available(cost: i32, s: &ItemStack, set: Option<&[i32]>) -> Vec<(i32, i32, i3
     let book = stack::is(s, "minecraft:book");
     let mut out = Vec::new();
     for e in all() {
-        if !set.contains(&e.id) || !(e.supports(s.item) || book) {
+        if !set.contains(&e.id) || !(e.offered_for(s.item) || book) {
             continue;
         }
         for level in (1..=e.max_level).rev() {
@@ -290,6 +299,21 @@ mod tests {
         assert!(sharp.supports(stack::item_id("minecraft:diamond_sword")));
         let smite = all().iter().find(|e| e.name == "minecraft:smite").unwrap();
         assert!(!compatible(sharp.id, smite.id));
+    }
+
+    #[test]
+    fn tables_only_offer_what_fits_an_item_well() {
+        let has = |item: &str, name: &str| {
+            let item = stack::make(item, 1);
+            let list = (1..60).flat_map(|cost| available(cost, &item, None));
+            let id = all().iter().find(|e| e.name == name).unwrap().id;
+            list.into_iter().any(|e| e.0 == id)
+        };
+        assert!(has("minecraft:diamond_chestplate", "minecraft:thorns"));
+        assert!(!has("minecraft:diamond_boots", "minecraft:thorns"));
+        assert!(has("minecraft:book", "minecraft:thorns"));
+        assert!(has("minecraft:diamond_sword", "minecraft:sharpness"));
+        assert!(!has("minecraft:diamond_axe", "minecraft:sharpness"));
     }
 
     #[test]

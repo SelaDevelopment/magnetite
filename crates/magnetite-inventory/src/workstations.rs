@@ -165,8 +165,7 @@ pub fn smithing_take(m: &mut Menu, taken: &ItemStack) {
     for i in 0..3 {
         take_one(m, i);
     }
-    m.events
-        .push(Event::Sound("minecraft:block.smithing_table.use", 1.0, 1.0));
+    m.events.push(Event::LevelEvent(1044));
     smithing_changed(m);
 }
 
@@ -195,6 +194,7 @@ pub fn anvil_changed(m: &mut Menu) {
     let input = m.own[0].clone();
     m.x.cost = 1;
     m.x.repair_count = 0;
+    m.x.only_renaming = false;
     let none = |m: &mut Menu| {
         m.own[2] = ItemStack::empty();
         m.x.cost = 0;
@@ -320,8 +320,9 @@ pub fn anvil_changed(m: &mut Menu) {
         result = ItemStack::empty();
     }
     let max = m.x.max_cost.unwrap_or(40);
-    if naming as i64 == price && naming > 0 && final_price >= max {
-        final_price = max - 1;
+    if naming as i64 == price && naming > 0 {
+        final_price = final_price.min(max - 1);
+        m.x.only_renaming = true;
     }
     if final_price >= max && !m.creative {
         result = ItemStack::empty();
@@ -372,8 +373,7 @@ pub fn anvil_take(m: &mut Menu) {
         } else {
             m.own[1] = ItemStack::empty();
         }
-    } else if !(m.x.cost > 0 && m.own[1].is_empty()) {
-        // Renaming alone keeps the second slot.
+    } else if !m.x.only_renaming {
         m.own[1] = ItemStack::empty();
     }
     m.x.cost = 0;
@@ -832,11 +832,6 @@ pub fn enchant_apply(m: &mut Menu, id: i32, list: Vec<EnchantmentLevel>) {
         m.events.push(Event::Levels(-need));
     }
     m.events.push(Event::Enchanted(need));
-    m.events.push(Event::Sound(
-        "minecraft:block.enchantment_table.use",
-        1.0,
-        1.0,
-    ));
 }
 
 /// Shift click in the enchanting table.
@@ -899,22 +894,32 @@ fn satisfied(o: &magnetite_protocol::types::MerchantOffer, a: &ItemStack, b: &It
     }
 }
 
+// The offer the payment buys and whether its stacks are swapped.
 fn active_offer(m: &Menu) -> Option<(usize, bool)> {
-    let (a, b) = (&m.own[0], &m.own[1]);
-    let sel = usize::try_from(m.x.trade).ok();
-    let find = |a: &ItemStack, b: &ItemStack| {
-        if let Some(s) = sel
-            && let Some(o) = m.x.offers.get(s)
-            && satisfied(o, a, b)
-        {
-            return Some(s);
-        }
-        m.x.offers.iter().position(|o| satisfied(o, a, b))
+    let offers = &m.x.offers;
+    // A picked offer is the only one tried. The first offer counts as no pick.
+    let picked = usize::try_from(m.x.trade).ok();
+    let picked = picked.filter(|&i| i > 0 && i < offers.len());
+    let find = |swapped: bool| {
+        let (a, b) = match swapped {
+            false => (&m.own[0], &m.own[1]),
+            true => (&m.own[1], &m.own[0]),
+        };
+        let fits = |i: &usize| satisfied(&offers[*i], a, b);
+        let found = match picked {
+            Some(i) => Some(i).filter(fits),
+            None => (0..offers.len()).find(fits),
+        };
+        found.map(|i| (i, swapped))
     };
-    if let Some(i) = find(a, b) {
-        return Some((i, false));
-    }
-    find(b, a).map(|i| (i, true))
+    let in_stock = |found: &(usize, bool)| !offers[found.0].out_of_stock;
+    // A lone stack pays from either slot.
+    let turned = m.own[0].is_empty();
+    let first = find(turned);
+    first
+        .filter(in_stock)
+        .or_else(|| find(!turned).filter(in_stock))
+        .or(first)
 }
 
 /// The offer the payment slots pay for.
@@ -964,8 +969,6 @@ pub fn merchant_take(m: &mut Menu, taken: &ItemStack) {
     m.x.merchant_xp += o.xp;
     m.events.push(Event::Made(taken.clone()));
     m.events.push(Event::Trade(i));
-    m.events
-        .push(Event::Sound("minecraft:entity.villager.yes", 1.0, 1.0));
     merchant_changed(m);
 }
 
