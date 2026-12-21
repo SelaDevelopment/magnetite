@@ -431,7 +431,7 @@ impl Default for Config {
             libraries_dir: "libraries".into(),
             plugins_dir: "plugins".into(),
             adapters_dir: "adapters".into(),
-            jvm_args: vec!["-Xmx2G".into(), "-XX:+UseZGC".into()],
+            jvm_args: vec!["-Xmx2G".into(), "-XX:+UseG1GC".into()],
             game_mode: "survival".into(),
             difficulty: "easy".into(),
             hardcore: false,
@@ -512,7 +512,7 @@ native_plugins = true
 # Used only when the native binary starts its own JVM
 java_home = ""
 libraries_dir = "libraries"
-jvm_args = ["-Xmx2G", "-XX:+UseZGC"]
+jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
 
 # Built-in Magnetite commands
 [commands]

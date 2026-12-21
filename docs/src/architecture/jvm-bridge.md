@@ -4,7 +4,7 @@ Magnetite embeds a JDK 25 JVM that hosts paper-api, magnetite-bridge and plugin 
 
 ## Bootstrap
 
-1. The jni crate, with its invocation feature, creates the JVM with ZGC, --enable-native-access and --add-opens for java.lang, which lets the bridge change Minecraft classes before they load.
+1. The jni crate, with its invocation feature, creates the JVM with the jvm_args of the config, --enable-native-access and --add-opens for java.lang, which lets the bridge change Minecraft classes before they load.
 2. Rust calls Bridge.init once, passing the address of a repr(C) function table.
 3. Java builds FFM downcall handles from that table and hands back upcall stubs.
 4. Every worker and the Server thread attach once as daemon threads and are never detached.

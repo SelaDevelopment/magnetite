@@ -122,7 +122,7 @@ adapters_dir = "adapters"
 native_plugins = true
 java_home = ""
 libraries_dir = "libraries"
-jvm_args = ["-Xmx2G", "-XX:+UseZGC"]
+jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
 
 [commands]
 ping = true
@@ -160,7 +160,7 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | native_plugins | true | Load Rust plugins from the plugins folder |
 | java_home | empty | JDK 25 home, empty uses JAVA_HOME or java on the path |
 | libraries_dir | libraries | Bridge jars |
-| jvm_args | Xmx2G, ZGC | JVM options |
+| jvm_args | Xmx2G, G1 | JVM options |
 | commands.ping | true | Offer /ping to every player |
 | worlds.nether, worlds.end | true | The server has the Nether and the End. Portals to a world that is off do nothing |
 | loot.auto_replenish | false | Chests and other containers with a loot table fill again after a while |
