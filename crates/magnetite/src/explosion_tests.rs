@@ -2,7 +2,7 @@
 
 use super::outcome;
 use crate::game::test_server::TestServer;
-use crate::mob_world::tests::world;
+use crate::mob_world::tests::{of_kind, world};
 use crate::plugin_events::fake;
 use magnetite_block::Level as _;
 use magnetite_entity::{DamageSource, Explosion, ExplosionInteraction, Vec3};
@@ -215,4 +215,27 @@ fn clients_see_smoke_at_the_blocks_an_explosion_reached() {
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].block_particles.len(), 2);
     assert!(seen[0].sound.is_some());
+}
+
+#[test]
+fn a_blast_leaves_its_drops_in_stacks() {
+    let (mut s, _, y) = world("blast-stacks");
+    s.game.run_console_capture("kill @e[type=!player]");
+    let fill = format!("fill 40 {} 40 46 {} 46 minecraft:dirt", y - 3, y - 1);
+    s.game.run_console_capture(&fill);
+    s.tick();
+    let mut ex = blast(Vec3::new(43.5, f64::from(y), 43.5), 4.0);
+    ex.interaction = ExplosionInteraction::Tnt;
+    s.game.explode(ex);
+    let left: Vec<i32> = of_kind(&mut s, "minecraft:item")
+        .into_iter()
+        .filter_map(|id| Some(s.game.ent(id)?.item()?.stack.count))
+        .collect();
+    let all: i32 = left.iter().sum();
+    assert!(all > 16, "{left:?}");
+    assert_eq!(
+        left.len() as i32,
+        all.div_euclid(16) + i32::from(all % 16 > 0)
+    );
+    assert!(left.iter().all(|&n| n <= 16), "{left:?}");
 }

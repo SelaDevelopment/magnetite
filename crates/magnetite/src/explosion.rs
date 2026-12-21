@@ -11,12 +11,13 @@ use magnetite_entity::{
     Aabb, BlockView, DamageSource, Effect, Explosion, ExplosionInteraction, Ext, Rng, Vec3,
     clip_blocks, mth, player_type, sound_id,
 };
+use magnetite_inventory::stack::{max_stack, same_stack};
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::Compound;
 use magnetite_protocol::packets::play::{
     AddEntityMotion, Explode, ExplosionBlockParticle, WorldVec3,
 };
-use magnetite_protocol::types::{Holder, LpVec3, Particle, ParticleOptions};
+use magnetite_protocol::types::{Holder, ItemStack, LpVec3, Particle, ParticleOptions};
 use magnetite_world::ChunkPos;
 use std::collections::HashSet;
 
@@ -246,6 +247,24 @@ struct Knock {
     push: Vec3,
 }
 
+// Adds a drop to the stacks a blast leaves behind.
+fn gather(drops: &mut Vec<([i32; 3], ItemStack)>, p: [i32; 3], mut stack: ItemStack) {
+    /// Most items of a stack that grows.
+    const FULL: i32 = 16;
+    for (_, there) in drops.iter_mut() {
+        let max = max_stack(there);
+        if there.count + stack.count <= max && same_stack(there, &stack) {
+            let more = (max.min(FULL) - there.count).min(stack.count);
+            there.count += more;
+            stack.count -= more;
+        }
+        if stack.count <= 0 {
+            return;
+        }
+    }
+    drops.push((p, stack));
+}
+
 // Damage of an explosion at a share of its range.
 fn blast_damage(dist: f64, seen: f64, diameter: f64) -> f32 {
     let damage = (1.0 - dist) * seen;
@@ -440,6 +459,7 @@ impl Game {
                 .direct_source()
                 .map_or(Primer::Blast(center), Primer::Explosion);
             self.with_level(|lvl| {
+                let mut drops = Vec::new();
                 for &p in blocks_out.iter().filter(|_| breaks) {
                     let state = lvl.block(p);
                     if blocks::is_air_state(state) {
@@ -481,7 +501,7 @@ impl Game {
                         ..Default::default()
                     };
                     for stack in magnetite_block::loot::drops_with(lvl, state, p, &params) {
-                        magnetite_block::pop_resource(lvl, p, stack);
+                        gather(&mut drops, p, stack);
                     }
                     magnetite_block::set_block(lvl, p, 0, flags::ALL);
                     if let Some(hive) = be.filter(|b| b.kind == "minecraft:beehive") {
@@ -492,6 +512,9 @@ impl Game {
                         };
                         lvl.release_bees(p, out);
                     }
+                }
+                for (p, stack) in drops {
+                    magnetite_block::pop_resource(lvl, p, stack);
                 }
                 if fire {
                     let fire_state = magnetite_block::state::default_of("minecraft:fire");
