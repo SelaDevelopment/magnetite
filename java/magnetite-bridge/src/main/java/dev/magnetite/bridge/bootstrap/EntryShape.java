@@ -35,7 +35,9 @@ import io.papermc.paper.util.BoundChecker;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.function.Consumer;
 import org.bukkit.NamespacedKey;
 import org.bukkit.damage.DamageScaling;
 import org.bukkit.damage.DeathMessageType;
@@ -192,13 +194,44 @@ public record EntryShape(RegistryKey<?> registry, Class<? extends RegistryBuilde
 
     /** Reads a registered entry through the data the server has. */
     public static @Nullable Object view(RegistryKey<?> registry, NamespacedKey key) {
+        EntryShape shape = find(registry);
+        JsonObject data = shape == null ? new JsonObject() : EntryData.of(registry.key().value(), key);
+        return data.isEmpty() ? null : view(registry, data);
+    }
+
+    /** Reads an entry through its data. */
+    public static @Nullable Object view(RegistryKey<?> registry, JsonObject data) {
+        EntryShape shape = find(registry);
+        return shape == null ? null : new EntryBuilder(shape, data.deepCopy()).builder();
+    }
+
+    private static @Nullable EntryShape find(RegistryKey<?> registry) {
         for (EntryShape shape : ALL) {
             if (shape.registry().equals(registry)) {
-                JsonObject data = EntryData.of(registry.key().value(), key);
-                return data.isEmpty() ? null : new EntryBuilder(shape, data.deepCopy()).builder();
+                return shape;
             }
         }
         return null;
+    }
+
+    /** The data of an entry a plugin makes in place. */
+    public static JsonObject make(RegistryKey<?> registry, Consumer<?> value) {
+        EntryShape shape = Objects.requireNonNull(find(registry), "registry");
+        EntryFactory factory = new EntryFactory(shape, key -> {
+            JsonObject data = EntryData.of(registry.key().value(), new NamespacedKey(key.namespace(), key.value()));
+            return data.isEmpty() ? null : data;
+        });
+        @SuppressWarnings("unchecked")
+        Consumer<Object> fill = (Consumer<Object>) value;
+        fill.accept(factory);
+        JsonObject data = factory.finish();
+        for (Field field : shape.fields().values()) {
+            Object fallback = field.fallback();
+            if (fallback != null && !data.has(field.path())) {
+                data.add(field.path(), field.conversion().write().apply(fallback));
+            }
+        }
+        return data;
     }
 
     /** The data of an entry nobody filled yet. Variants a plugin adds never spawn on their own. */

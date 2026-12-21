@@ -1,7 +1,13 @@
 package dev.magnetite.bridge.inventory;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
+import com.google.gson.JsonObject;
+import dev.magnetite.bridge.nbt.JsonNbt;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.registry.InlineEntry;
+import dev.magnetite.bridge.registry.InlineInstrument;
+import dev.magnetite.bridge.registry.InlineMaterial;
+import dev.magnetite.bridge.registry.InlinePattern;
 import dev.magnetite.bridge.registry.InlineSound;
 import io.papermc.paper.block.BlockPredicate;
 import io.papermc.paper.datacomponent.DataComponentType;
@@ -79,8 +85,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -89,6 +97,7 @@ import org.bukkit.FireworkEffect;
 import org.bukkit.JukeboxSong;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
+import org.bukkit.MusicInstrument;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
@@ -294,6 +303,27 @@ final class ComponentAdapters {
 
     static String keyName(Keyed value) {
         return value.getKey().toString();
+    }
+
+    // The name of an entry or its fields when it is written in place.
+    private static Object entryNbt(Keyed value) {
+        if (!(value instanceof InlineEntry inline)) {
+            return keyName(value);
+        }
+        Map<String, Object> out = map(JsonNbt.of(inline.data()));
+        out.put("description", textNbt(inline.shown()));
+        return out;
+    }
+
+    // Reads an entry that is named or written in place.
+    private static <T extends Keyed> @Nullable T anyEntry(RegistryKey<T> registry, @Nullable Object nbt,
+            Function<JsonObject, T> inline) {
+        if (!(nbt instanceof Map<?, ?> fields)) {
+            return entry(registry, nbt);
+        }
+        JsonObject data = JsonNbt.back(fields).getAsJsonObject();
+        data.add("description", GsonComponentSerializer.gson().serializeToTree(text(fields.get("description"))));
+        return inline.apply(data);
     }
 
     // A tag Java has no members for.
@@ -836,7 +866,17 @@ final class ComponentAdapters {
         put("note_block_sound", KEY);
         put("break_sound", SOUND);
         put("damage_type", registry(RegistryKey.DAMAGE_TYPE));
-        put("instrument", registry(RegistryKey.INSTRUMENT));
+        put("instrument", new Adapter<MusicInstrument>() {
+            @Override
+            public @Nullable MusicInstrument read(Object nbt) {
+                return anyEntry(RegistryKey.INSTRUMENT, nbt, InlineInstrument::new);
+            }
+
+            @Override
+            public Object write(MusicInstrument value) {
+                return entryNbt(value);
+            }
+        });
         put("provides_trim_material", registry(RegistryKey.TRIM_MATERIAL));
         put("provides_pottery_pattern", registry(RegistryKey.DECORATED_POT_PATTERN));
         put("provides_banner_patterns", holderSet(RegistryKey.BANNER_PATTERN));
@@ -1744,8 +1784,8 @@ final class ComponentAdapters {
             @Override
             public @Nullable ItemArmorTrim read(Object nbt) {
                 Map<String, Object> m = map(nbt);
-                TrimMaterial material = entry(RegistryKey.TRIM_MATERIAL, m.get("material"));
-                TrimPattern pattern = entry(RegistryKey.TRIM_PATTERN, m.get("pattern"));
+                TrimMaterial material = anyEntry(RegistryKey.TRIM_MATERIAL, m.get("material"), InlineMaterial::new);
+                TrimPattern pattern = anyEntry(RegistryKey.TRIM_PATTERN, m.get("pattern"), InlinePattern::new);
                 return material == null || pattern == null ? null
                         : ItemArmorTrim.itemArmorTrim(new ArmorTrim(material, pattern)).build();
             }
@@ -1753,8 +1793,8 @@ final class ComponentAdapters {
             @Override
             public Object write(ItemArmorTrim value) {
                 Map<String, Object> m = Nbt.compound();
-                m.put("material", keyName(value.armorTrim().getMaterial()));
-                m.put("pattern", keyName(value.armorTrim().getPattern()));
+                m.put("material", entryNbt(value.armorTrim().getMaterial()));
+                m.put("pattern", entryNbt(value.armorTrim().getPattern()));
                 return m;
             }
         });

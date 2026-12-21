@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import dev.magnetite.bridge.bootstrap.EntryShape;
 import dev.magnetite.bridge.dialog.InlineDialog;
 import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.RegistryBuilder;
@@ -33,6 +34,15 @@ public final class MagnetiteRegistryBuilders implements RegistryBuilderProvider 
         if (key.equals(RegistryKey.DIALOG)) {
             return (T) InlineDialog.create(
                     (Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>>) (Consumer<?>) value);
+        }
+        if (key.equals(RegistryKey.INSTRUMENT)) {
+            return (T) new InlineInstrument(EntryShape.make(key, value));
+        }
+        if (key.equals(RegistryKey.TRIM_MATERIAL)) {
+            return (T) new InlineMaterial(EntryShape.make(key, value));
+        }
+        if (key.equals(RegistryKey.TRIM_PATTERN)) {
+            return (T) new InlinePattern(EntryShape.make(key, value));
         }
         if (!key.equals(RegistryKey.SOUND_EVENT)) {
             throw Unimplemented.of("inline " + key.key().value() + " entries");

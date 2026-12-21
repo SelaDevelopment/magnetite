@@ -23,6 +23,32 @@ public final class TextNbt {
         return ComponentAdapters.textNbt(component);
     }
 
+    /** Reads a text component. */
+    public static Component read(Object nbt) {
+        return ComponentAdapters.text(nbt);
+    }
+
+    /** Reads a click event from its fields. */
+    public static ClickEvent<?> readClickEvent(Map<String, Object> fields) {
+        Map<String, Object> text = Nbt.compound();
+        text.put("text", "");
+        text.put("click_event", fields);
+        ClickEvent<?> event = read(text).clickEvent();
+        if (event == null) {
+            throw new IllegalArgumentException("Not a click event, " + fields);
+        }
+        return event;
+    }
+
+    /** Reads one item stack. */
+    public static ItemStack readItem(Object nbt) {
+        List<ItemStack> read = ComponentAdapters.stacks(List.of(nbt));
+        if (read.isEmpty()) {
+            throw new IllegalArgumentException("Not an item, " + nbt);
+        }
+        return read.getFirst();
+    }
+
     /** The fields of a click event with its action. */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> clickEvent(ClickEvent<?> event) {

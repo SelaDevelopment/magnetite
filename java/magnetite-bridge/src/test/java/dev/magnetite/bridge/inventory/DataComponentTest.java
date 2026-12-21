@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
+import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.nbt.Nbt;
 import io.papermc.paper.block.BlockPredicate;
 import io.papermc.paper.datacomponent.DataComponentType;
@@ -21,6 +22,7 @@ import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.datacomponent.item.Equippable;
 import io.papermc.paper.datacomponent.item.FoodProperties;
 import io.papermc.paper.datacomponent.item.ItemAdventurePredicate;
+import io.papermc.paper.datacomponent.item.ItemArmorTrim;
 import io.papermc.paper.datacomponent.item.ItemAttributeModifiers;
 import io.papermc.paper.datacomponent.item.ItemEnchantments;
 import io.papermc.paper.datacomponent.item.ItemLore;
@@ -45,6 +47,12 @@ import io.papermc.paper.registry.keys.DataComponentTypeKeys;
 import io.papermc.paper.registry.set.RegistrySet;
 import io.papermc.paper.registry.tag.Tag;
 import io.papermc.paper.text.Filtered;
+import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -55,6 +63,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.util.TriState;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
+import org.bukkit.MusicInstrument;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
@@ -65,15 +74,54 @@ import org.bukkit.entity.Rabbit;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemRarity;
+import org.bukkit.inventory.meta.trim.ArmorTrim;
+import org.bukkit.inventory.meta.trim.TrimMaterial;
+import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
 import org.bukkit.profile.PlayerTextures;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** The Paper data component types. */
+@SuppressWarnings("restricted")
 class DataComponentTest {
+
+    private static Object previous;
+    private static Field current;
+
+    @BeforeAll
+    static void install() throws Exception {
+        current = NativeTable.class.getDeclaredField("current");
+        current.setAccessible(true);
+        previous = current.get(null);
+        MethodHandle host = MethodHandles.lookup().findStatic(DataComponentTest.class, "host",
+                MethodType.methodType(int.class, int.class, int.class, MemorySegment.class, int.class,
+                        MemorySegment.class, int.class));
+        MethodHandle[] downcalls = new MethodHandle[NativeTable.Slot.values().length];
+        downcalls[NativeTable.Slot.HOST_CALL.index()] = host;
+        Constructor<?> make = null;
+        for (Constructor<?> c : NativeTable.class.getDeclaredConstructors()) {
+            if (c.getParameterCount() == 4) {
+                make = c;
+            }
+        }
+        make.setAccessible(true);
+        current.set(null, make.newInstance(MemorySegment.NULL, 5, downcalls, null));
+    }
+
+    @AfterAll
+    static void restore() throws Exception {
+        current.set(null, previous);
+    }
+
+    // A host that knows nothing.
+    static int host(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
+        return -1;
+    }
 
     // Writes a value.
     @SuppressWarnings("unchecked")
@@ -88,8 +136,12 @@ class DataComponentTest {
     }
 
     @SuppressWarnings("unchecked")
+    private static <T> ComponentType.WithValue<T> adapter(DataComponentType.Valued<T> type) {
+        return (ComponentType.WithValue<T>) ComponentRegistry.get().byName(type.getKey().toString());
+    }
+
     private static <T> Object saved(DataComponentType.Valued<T> type, T value) {
-        return ((ComponentType.WithValue<T>) ComponentRegistry.get().byName(type.getKey().toString())).write(value);
+        return adapter(type).write(value);
     }
 
     @Test
@@ -262,5 +314,35 @@ class DataComponentTest {
         MapDecorations back = roundTrip(DataComponentTypes.MAP_DECORATIONS, decorations);
         assertNotNull(back.decoration("x"));
         assertNull(back.decoration("y"));
+    }
+
+    @Test
+    @SuppressWarnings({"deprecation", "removal"})
+    void entriesMadeInPlaceStayOnItems() {
+        TrimMaterial material = TrimMaterial.create(b -> b.empty().paletteId(Key.key("shop:copper"))
+                .description(Component.translatable("shop.copper", NamedTextColor.GOLD)));
+        TrimPattern pattern = TrimPattern.create(b -> b.empty().assetId(Key.key("shop:waves"))
+                .description(Component.text("Waves")));
+        assertEquals("shop.copper", material.getTranslationKey());
+        assertThrows(UnsupportedOperationException.class, pattern::getTranslationKey);
+        assertThrows(IllegalStateException.class, material::getKey);
+        ItemArmorTrim trim = ItemArmorTrim.itemArmorTrim(new ArmorTrim(material, pattern)).build();
+        ArmorTrim back = adapter(DataComponentTypes.TRIM).read(
+                Nbt.decode(Nbt.encode(saved(DataComponentTypes.TRIM, trim)))).armorTrim();
+        assertEquals(material, back.getMaterial());
+        assertEquals(pattern, back.getPattern());
+        assertEquals(Component.text("Waves"), back.getPattern().description());
+        assertEquals(Map.of("asset_id", "shop:waves", "description", "Waves", "decal", false),
+                ((Map<?, ?>) saved(DataComponentTypes.TRIM, trim)).get("pattern"));
+
+        MusicInstrument horn = MusicInstrument.create(b -> b.empty().duration(7).range(32.5f)
+                .soundEvent(sound -> sound.empty().location(Key.key("shop:horn")))
+                .description(Component.text("Horn")));
+        MusicInstrument same = roundTrip(DataComponentTypes.INSTRUMENT, horn);
+        assertEquals(7f, same.getDuration());
+        assertEquals(32.5f, same.getRange());
+        assertEquals(Key.key("shop:horn"), same.getSound().location());
+        assertThrows(IllegalStateException.class, () -> MusicInstrument.create(b -> b.empty().range(3)));
+        assertThrows(IllegalStateException.class, () -> TrimPattern.create(b -> { }));
     }
 }

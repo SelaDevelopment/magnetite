@@ -131,7 +131,8 @@ public final class RegistryHolders implements RegistrySetProvider {
         if (value instanceof InlineDialog dialog) {
             return (E) dialog;
         }
-        Object entry = value instanceof Keyed keyed ? EntryShape.view(registryKey, keyed.getKey()) : null;
+        Object entry = value instanceof InlineEntry inline ? EntryShape.view(registryKey, inline.data())
+                : value instanceof Keyed keyed ? EntryShape.view(registryKey, keyed.getKey()) : null;
         if (entry != null) {
             return (E) entry;
         }
@@ -151,7 +152,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         @Override
         public RegistryHolderSetBuilder<T, E, B> add(T value) {
             // A registered value becomes a reference.
-            if (value instanceof InlineSound || value instanceof InlineDialog) {
+            if (value instanceof InlineSound || value instanceof InlineDialog || value instanceof InlineEntry) {
                 holders.add(new Inline<>(registryKey, value));
             } else {
                 holders.add(new Bound<>(TypedKey.create(registryKey, value.getKey())));
