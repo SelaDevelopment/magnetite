@@ -68,9 +68,10 @@ impl Game {
         let silent = matches!(z.meta.get(4), Some(MetaValue::Boolean(true)));
         // Items it picked up drop.
         let kept: Vec<_> = z.mob().map_or_else(Vec::new, |m| {
-            (0..6)
-                .filter(|&s| m.x.equip.drop[s] > 1.0 && !m.x.equip.slots[s].is_empty())
-                .map(|s| m.x.equip.slots[s].clone())
+            (0..8)
+                .filter(|&s| m.x.equip.drop[s] > 1.0)
+                .map(|s| z.equipment(s))
+                .filter(|s| !s.is_empty())
                 .collect()
         });
         let zombie_f = EntF::of(z);

@@ -2,7 +2,7 @@
 
 use super::trades::level_offers;
 use crate::Gone;
-use crate::entity::Entity;
+use crate::entity::{Effect, Entity};
 use crate::entity_events::{EffectCause, cause};
 use crate::math::Rng;
 use crate::potion::EffectSpec;
@@ -520,6 +520,10 @@ impl<P> Entity<P> {
 
     /// Counts one use of an offer.
     pub fn use_offer(&mut self, offer: usize) {
+        let quiet = -self.ambient_interval();
+        if let Some(m) = self.mob_mut() {
+            m.ambient_sound_time = quiet;
+        }
         if let Some(o) = self
             .mob_mut()
             .and_then(|m| m.x.trading.as_mut())
@@ -528,6 +532,24 @@ impl<P> Entity<P> {
             o.uses += 1;
             o.out_of_stock = o.uses >= o.max_uses;
         }
+    }
+
+    /// A merchant says yes or no to a new trade result.
+    pub fn trade_nod(&mut self, valid: bool, fx: &mut Vec<Effect>) {
+        let quiet = -self.ambient_interval();
+        if self
+            .mob()
+            .is_none_or(|m| m.ambient_sound_time <= quiet + 20)
+        {
+            return;
+        }
+        self.m().ambient_sound_time = quiet;
+        let who = match self.kind.name {
+            "minecraft:wandering_trader" => "wandering_trader",
+            _ => "villager",
+        };
+        let word = if valid { "yes" } else { "no" };
+        self.speak(&format!("minecraft:entity.{who}.{word}"), fx);
     }
 
     /// Learns from a finished trade with a player and returns the experience the player gets.
