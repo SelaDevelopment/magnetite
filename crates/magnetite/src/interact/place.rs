@@ -20,7 +20,7 @@ use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::pre_spawn::pre_spawn;
-use magnetite_entity::{Aabb, Effect, GameOp, Trust, Vec3};
+use magnetite_entity::{Aabb, Effect, GameOp, Level as _, Trust, Vec3};
 use magnetite_lattice::TileLease;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{SystemChat, UseItemOn};
@@ -436,7 +436,7 @@ fn ensure_block_entity(level: &mut Lvl<'_, '_>, pos: Pos, state: u32) {
 }
 
 // True when a living entity or another building blocker stands in the shape of a state.
-fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos) -> bool {
+fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, by: i32, state: u32, pos: Pos) -> bool {
     let view = LeaseView::new(&*level.chunks(), shared);
     // Placement passes through scaffolding and powder snow.
     let placement = magnetite_entity::Shaper {
@@ -488,13 +488,19 @@ fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos
         let Some(kind) = magnetite_data::entities::by_id(s.kind) else {
             continue;
         };
-        if !s.alive || !blocks_building(kind) {
+        if !(s.alive || kind.is_living()) || !blocks_building(kind) {
             continue;
         }
         let b = s.bbox();
-        if boxes.iter().any(|x| x.intersects(&b)) {
-            return true;
+        if !boxes.iter().any(|x| x.intersects(&b)) {
+            continue;
         }
+        // Spectators and marker stands and players the builder cannot see leave the spot free.
+        let player = kind.name == "minecraft:player";
+        if player && !shared.host.sight.sees(by, id) || view.spectator(id) || view.untouchable(id) {
+            continue;
+        }
+        return true;
     }
     false
 }
@@ -637,7 +643,7 @@ fn place_block_item(
     let Some(state) = state else {
         return UseResult::Fail;
     };
-    let buildable = survives && !obstructed(level, shared, state, at);
+    let buildable = survives && !obstructed(level, shared, m.id, state, at);
     // Plugins may allow or deny the place.
     if !magnetite_block::plugin::can_build(at, m.id, state, buildable, uctx.hand) {
         return UseResult::Fail;
