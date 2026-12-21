@@ -1,7 +1,10 @@
 package dev.magnetite.bridge.vanilla;
 
-import com.google.common.collect.MapMaker;
+import com.destroystokyo.paper.profile.CraftPlayerProfile;
+import com.destroystokyo.paper.profile.PlayerProfile;
+import dev.magnetite.bridge.net.Batch;
 import dev.magnetite.bridge.net.ConnectionHandler;
+import dev.magnetite.bridge.net.Frames;
 import dev.magnetite.bridge.net.PacketCodec;
 import dev.magnetite.bridge.net.PacketInterest;
 import dev.magnetite.bridge.net.PacketLayer;
@@ -12,7 +15,11 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
+import io.netty.util.concurrent.FastThreadLocal;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -26,8 +33,11 @@ import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
@@ -38,8 +48,28 @@ final class VanillaLayer implements PacketLayer {
     private static final String BUNDLE = "net/minecraft/network/protocol/game/ClientboundBundlePacket";
 
     // Which ids of each state and direction plugins want as objects.
-    private record Wanted(Protocols protocols, int version, boolean[][][] ids, boolean bundles) {
+    private record Wanted(Protocols protocols, int version, boolean[][][] ids, boolean bundles, byte[] reach) {
+        byte reach(int id) {
+            return id >= 0 && id < reach.length ? reach[id] : 0;
+        }
     }
+
+    // Packets that go to everyone near.
+    private static final byte WIDE = 1;
+    // The same for packets that change an entity.
+    private static final byte CHANGE = 2;
+    private static final byte SPAWN = 3;
+    // An entity event. Its entity id is a whole int.
+    private static final byte EVENT = 4;
+
+    // Records whose parts cannot change either.
+    private static final ClassValue<Boolean> FIXED = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return type.isRecord() && Arrays.stream(type.getRecordComponents()).map(RecordComponent::getType)
+                    .noneMatch(t -> t.isArray() || Iterable.class.isAssignableFrom(t) || Map.class.isAssignableFrom(t));
+        }
+    };
 
     // A packet a plugin sent.
     private record Sent(Packet<?> packet, List<byte[]> frames, long at) {
@@ -48,6 +78,15 @@ final class VanillaLayer implements PacketLayer {
     // How many sent packets one frame is compared with.
     private static final int SENT_DEPTH = 64;
     private static final long SENT_NANOS = TimeUnit.SECONDS.toNanos(10);
+
+    // Longer packets do not keep their buffer.
+    private static final int MOST_SCRATCH = 1 << 18;
+    private static final FastThreadLocal<ByteBuf> SCRATCH = new FastThreadLocal<>() {
+        @Override
+        protected ByteBuf initialValue() {
+            return Unpooled.buffer(1024);
+        }
+    };
 
     private volatile @Nullable Wanted wanted;
 
@@ -63,6 +102,19 @@ final class VanillaLayer implements PacketLayer {
     @Override
     public PacketLayer.Session session(boolean play) {
         return new Session(play ? Protocols.PLAY : Protocols.HANDSHAKE);
+    }
+
+    @Override
+    public ServerCommonPacketListenerImpl pending(ConnectionHandler handler, PlayerProfile profile) {
+        Connection connection = (Connection) handler;
+        PendingListener listener = new PendingListener(connection, CraftPlayerProfile.asAuthlib(profile));
+        connection.setListener(listener);
+        return listener;
+    }
+
+    @Override
+    public @Nullable ServerCommonPacketListenerImpl playing(CraftPlayer player) {
+        return player.getHandle().connection;
     }
 
     @Override
@@ -93,7 +145,16 @@ final class VanillaLayer implements PacketLayer {
                 ids[state][dir] = want;
             }
         }
-        w = new Wanted(protocols, version, ids, all || names.contains(BUNDLE));
+        Class<?>[] play = protocols.table(Protocols.PLAY, Protocols.CLIENTBOUND).classes;
+        byte[] reach = new byte[play.length];
+        for (int id = 0; id < play.length; id++) {
+            if (play[id] != null) {
+                reach[id] = play[id] == ClientboundAddEntityPacket.class ? SPAWN
+                        : play[id] == ClientboundEntityEventPacket.class ? EVENT
+                        : SharedPackets.changes(play[id]) ? CHANGE : SharedPackets.wide(play[id]) ? WIDE : 0;
+            }
+        }
+        w = new Wanted(protocols, version, ids, all || names.contains(BUNDLE), reach);
         wanted = w;
         return w;
     }
@@ -170,14 +231,20 @@ final class VanillaLayer implements PacketLayer {
         if (table.codec == null) {
             throw new IllegalStateException("No codec for " + packet.type());
         }
-        ByteBuf out = Unpooled.buffer();
-        table.codec.encode(out, packet);
+        ByteBuf scratch = SCRATCH.get().clear();
+        table.codec.encode(scratch, packet);
+        int length = scratch.readableBytes();
+        ByteBuf out = Frames.buffer(scratch.array(), 0, length);
+        if (length > MOST_SCRATCH) {
+            SCRATCH.remove();
+        }
         return out;
     }
 
     /** The codec state of one channel. Each direction is tracked where frames enter and leave. */
     final class Session implements PacketLayer.Session {
-        private final Map<Object, byte[]> originals = new MapMaker().weakKeys().makeMap();
+        private final KnownFrames fromClient = new KnownFrames();
+        private final KnownFrames forClient = new KnownFrames();
         private final Queue<Sent> sent = new ConcurrentLinkedQueue<>();
         private volatile @Nullable Connection connection;
         private int inDecode;
@@ -190,6 +257,11 @@ final class VanillaLayer implements PacketLayer {
             inEncode = state;
             outDecode = state;
             outEncode = state;
+        }
+
+        private int advance(int state, int dir, int id, Frames frames, int index) {
+            return VanillaRuntime.protocols().table(state, dir).terminal(id)
+                    ? advance(state, dir, id, frames.view(index)) : state;
         }
 
         // The state after a frame of one direction.
@@ -209,58 +281,100 @@ final class VanillaLayer implements PacketLayer {
             if (state == Protocols.PLAY && id == VanillaRuntime.protocols().serverClose) {
                 menu(0);
             }
-            return toObject(frame, state, Protocols.SERVERBOUND, id, PacketFlow.SERVERBOUND);
+            byte[] bytes;
+            try {
+                // Frames from Rust are exact heap arrays.
+                bytes = ByteBufUtil.getBytes(frame, frame.readerIndex(), frame.readableBytes(), false);
+            } finally {
+                frame.release();
+            }
+            return toObject(bytes, wanted(), state, Protocols.SERVERBOUND, id);
         }
 
         @Override
-        public List<Object> forClient(List<ByteBuf> frames, boolean objects) {
-            List<Object> out = new ArrayList<>(frames.size());
+        public Batch forClient(Frames frames, boolean objects) {
+            Batch out = new Batch(frames.count());
+            // Plugins see the first state of an entity in line with its spawn.
+            Set<Integer> spawned = null;
             Wanted w = objects ? wanted() : null;
-            for (int i = 0; i < frames.size(); i++) {
-                ByteBuf frame = frames.get(i);
+            SharedPackets shared = SharedPackets.local();
+            long now = System.nanoTime();
+            for (int i = 0; i < frames.count(); i++) {
                 Sent own = w == null ? null : claim(frames, i);
                 if (own != null) {
-                    for (ByteBuf part : frames.subList(i, i + own.frames.size())) {
-                        track(id(part), part);
-                        part.release();
+                    int end = i + own.frames.size();
+                    for (int part = i; part < end; part++) {
+                        track(frames.id(part), frames, part);
                     }
-                    if (own.packet instanceof Record && own.frames.size() == 1) {
-                        originals.put(own.packet, own.frames.get(0));
+                    if (own.frames.size() == 1 && FIXED.get(own.packet.getClass())) {
+                        forClient.add(own.packet, own.frames.get(0));
                     }
-                    out.add(own.packet);
-                    i += own.frames.size() - 1;
+                    out.add(own.packet, false);
+                    i = end - 1;
                     continue;
                 }
-                int id = id(frame);
+                int id = frames.id(i);
                 int state = outDecode;
-                outDecode = advance(state, Protocols.CLIENTBOUND, id, frame);
+                byte reach = w != null && state == Protocols.PLAY ? w.reach(id) : 0;
+                if (reach == SPAWN) {
+                    if (spawned == null) {
+                        spawned = new HashSet<>();
+                    }
+                    spawned.add(frames.second(i));
+                } else if (reach != 0 && SharedPackets.fits(frames.end(i) - frames.start(i))
+                        && (reach == WIDE || spawned == null
+                                || !spawned.contains(reach == EVENT ? frames.secondInt(i) : frames.second(i)))) {
+                    out.add(wide(frames, i, w, id, shared, now), true);
+                    continue;
+                }
+                outDecode = advance(state, Protocols.CLIENTBOUND, id, frames, i);
                 if (state == Protocols.PLAY) {
-                    track(id, frame);
+                    track(id, frames, i);
                 }
                 if (w == null) {
-                    out.add(frame);
+                    out.add(frames.buffer(i), false);
                     continue;
                 }
                 Protocols.Table table = w.protocols.table(state, Protocols.CLIENTBOUND);
                 int end = w.bundles && state == Protocols.PLAY && id == table.delimiter ? closing(frames, i, table) : -1;
                 if (end < 0) {
-                    out.add(toObject(frame, state, Protocols.CLIENTBOUND, id, PacketFlow.CLIENTBOUND));
+                    out.add(toObject(frames.bytes(i), w, state, Protocols.CLIENTBOUND, id), false);
                     continue;
                 }
                 List<Packet<? super ClientGamePacketListener>> subs = new ArrayList<>();
-                frame.release();
                 for (int j = i + 1; j < end; j++) {
-                    ByteBuf sub = frames.get(j);
                     @SuppressWarnings("unchecked")
                     Packet<? super ClientGamePacketListener> packet = (Packet<? super ClientGamePacketListener>)
-                            toObject(sub, state, Protocols.CLIENTBOUND, id(sub), PacketFlow.CLIENTBOUND);
+                            toObject(frames.bytes(j), w, state, Protocols.CLIENTBOUND, frames.id(j));
                     subs.add(packet);
+                    if (w.reach(frames.id(j)) == SPAWN) {
+                        spawned = spawned == null ? new HashSet<>() : spawned;
+                        spawned.add(frames.second(j));
+                    }
                 }
-                frames.get(end).release();
-                out.add(new ClientboundBundlePacket(subs));
+                out.add(new ClientboundBundlePacket(subs), false);
                 i = end;
             }
             return out;
+        }
+
+        // A packet that goes to everyone near.
+        private Object wide(Frames frames, int index, Wanted w, int id, SharedPackets shared, long now) {
+            byte[] data = frames.data();
+            int from = frames.start(index);
+            int to = frames.end(index);
+            int hash = SharedPackets.hash(data, from, to);
+            SharedPackets.Known known = shared.find(data, from, to, hash, now);
+            if (known != null) {
+                if (FIXED.get(known.packet().getClass())) {
+                    forClient.add(known.packet(), known.frame());
+                }
+                return known.packet();
+            }
+            byte[] bytes = frames.bytes(index);
+            Packet<?> packet = toObject(bytes, w, Protocols.PLAY, Protocols.CLIENTBOUND, id);
+            shared.keep(new SharedPackets.Known(bytes, hash, packet, now));
+            return packet;
         }
 
         /** Notes a packet a plugin sends before its frames pass Rust. */
@@ -274,7 +388,7 @@ final class VanillaLayer implements PacketLayer {
         }
 
         // The noted packet whose frames start here.
-        private @Nullable Sent claim(List<ByteBuf> frames, int from) {
+        private @Nullable Sent claim(Frames frames, int from) {
             if (sent.isEmpty() || outDecode != Protocols.PLAY) {
                 return null;
             }
@@ -293,14 +407,12 @@ final class VanillaLayer implements PacketLayer {
             return null;
         }
 
-        private static boolean matches(List<byte[]> want, List<ByteBuf> frames, int from) {
-            if (want.isEmpty() || want.size() > frames.size() - from) {
+        private static boolean matches(List<byte[]> want, Frames frames, int from) {
+            if (want.isEmpty() || want.size() > frames.count() - from) {
                 return false;
             }
             for (int i = 0; i < want.size(); i++) {
-                ByteBuf frame = frames.get(from + i);
-                byte[] bytes = want.get(i);
-                if (frame.readableBytes() != bytes.length || !ByteBufUtil.equals(frame, Unpooled.wrappedBuffer(bytes))) {
+                if (!frames.holds(from + i, want.get(i))) {
                     return false;
                 }
             }
@@ -352,12 +464,12 @@ final class VanillaLayer implements PacketLayer {
         }
 
         // Follows the menu the client shows.
-        private void track(int id, ByteBuf frame) {
+        private void track(int id, Frames frames, int index) {
             Protocols protocols = VanillaRuntime.protocols();
             if (id == protocols.clientClose) {
                 menu(0);
             } else if (id == protocols.openScreen) {
-                ByteBuf in = frame.duplicate();
+                ByteBuf in = frames.view(index);
                 try {
                     readVarInt(in);
                     menu(readVarInt(in));
@@ -375,25 +487,17 @@ final class VanillaLayer implements PacketLayer {
         }
 
         // The index of the delimiter that closes a bundle within the batch.
-        private static int closing(List<ByteBuf> frames, int open, Protocols.Table table) {
-            for (int j = open + 1; j < frames.size(); j++) {
-                if (id(frames.get(j)) == table.delimiter) {
+        private static int closing(Frames frames, int open, Protocols.Table table) {
+            for (int j = open + 1; j < frames.count(); j++) {
+                if (frames.id(j) == table.delimiter) {
                     return j;
                 }
             }
             return -1;
         }
 
-        // A packet object for a wanted id that decodes whole. Releases the frame.
-        private Object toObject(ByteBuf frame, int state, int dir, int id, PacketFlow flow) {
-            byte[] bytes;
-            try {
-                // Frames from Rust are exact heap arrays.
-                bytes = ByteBufUtil.getBytes(frame, frame.readerIndex(), frame.readableBytes(), false);
-            } finally {
-                frame.release();
-            }
-            Wanted w = wanted();
+        // A packet object for a wanted id that decodes whole.
+        private Packet<?> toObject(byte[] bytes, Wanted w, int state, int dir, int id) {
             Protocols.Table table = w.protocols.table(state, dir);
             boolean[] want = w.ids[state][dir];
             if (id >= 0 && id < want.length && want[id] && table.codec != null) {
@@ -402,8 +506,8 @@ final class VanillaLayer implements PacketLayer {
                     Packet<?> packet = table.codec.decode(in);
                     if (!in.isReadable()) {
                         // Reflection cannot change a record.
-                        if (packet instanceof Record) {
-                            originals.put(packet, bytes);
+                        if (FIXED.get(packet.getClass())) {
+                            (dir == Protocols.CLIENTBOUND ? forClient : fromClient).add(packet, bytes);
                         }
                         return packet;
                     }
@@ -411,6 +515,7 @@ final class VanillaLayer implements PacketLayer {
                     // A body that does not decode stays raw.
                 }
             }
+            PacketFlow flow = dir == Protocols.CLIENTBOUND ? PacketFlow.CLIENTBOUND : PacketFlow.SERVERBOUND;
             return new RawPacket(table.type(id, flow), id, bytes, table.terminal(id));
         }
 
@@ -422,7 +527,7 @@ final class VanillaLayer implements PacketLayer {
                     out.add(frame);
                 }
                 case RawPacket raw -> {
-                    ByteBuf frame = Unpooled.wrappedBuffer(raw.frame());
+                    ByteBuf frame = Frames.buffer(raw.frame(), 0, raw.frame().length);
                     outEncode = advance(outEncode, Protocols.CLIENTBOUND, raw.id(), frame);
                     out.add(frame);
                 }
@@ -437,8 +542,8 @@ final class VanillaLayer implements PacketLayer {
                     out.add(Unpooled.wrappedBuffer(delimiter));
                 }
                 case Packet<?> packet -> {
-                    byte[] bytes = originals.remove(packet);
-                    ByteBuf frame = bytes != null ? Unpooled.wrappedBuffer(bytes)
+                    byte[] bytes = FIXED.get(packet.getClass()) ? forClient.take(packet) : null;
+                    ByteBuf frame = bytes != null ? Frames.buffer(bytes, 0, bytes.length)
                             : encode(VanillaRuntime.protocols().table(outEncode, Protocols.CLIENTBOUND), packet);
                     outEncode = advance(outEncode, Protocols.CLIENTBOUND, id(frame), frame);
                     out.add(frame);
@@ -458,7 +563,7 @@ final class VanillaLayer implements PacketLayer {
             } else if (msg instanceof RawPacket raw) {
                 frame = Unpooled.wrappedBuffer(raw.frame());
             } else if (msg instanceof Packet<?> packet) {
-                byte[] bytes = originals.remove(packet);
+                byte[] bytes = FIXED.get(packet.getClass()) ? fromClient.take(packet) : null;
                 frame = bytes != null ? Unpooled.wrappedBuffer(bytes)
                         : encode(VanillaRuntime.protocols().table(inEncode, Protocols.SERVERBOUND), packet);
             } else {

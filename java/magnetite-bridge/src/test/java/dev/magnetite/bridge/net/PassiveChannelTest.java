@@ -47,6 +47,9 @@ class PassiveChannelTest {
     @BeforeEach
     void recordSink() {
         PlayerChannels.useSink((connection, kind, value, frames) -> {
+            if (kind == FrameSink.HANDLED) {
+                return;
+            }
             List<byte[]> copies = new ArrayList<>();
             for (ByteBuf f : frames) {
                 byte[] b = new byte[f.readableBytes()];

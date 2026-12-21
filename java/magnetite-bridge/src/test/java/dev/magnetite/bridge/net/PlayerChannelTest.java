@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
 import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
@@ -38,12 +38,15 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.minecraft.network.Connection;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,10 +65,15 @@ class PlayerChannelTest {
     }
 
     private final BlockingQueue<Emit> emits = new LinkedBlockingQueue<>();
+    private final AtomicInteger handled = new AtomicInteger();
 
     @BeforeEach
     void recordSink() {
         PlayerChannels.useSink((connection, kind, value, frames) -> {
+            if (kind == FrameSink.HANDLED) {
+                handled.addAndGet((int) value);
+                return;
+            }
             List<byte[]> copies = new ArrayList<>();
             for (ByteBuf f : frames) {
                 byte[] b = new byte[f.readableBytes()];
@@ -279,6 +287,9 @@ class PlayerChannelTest {
         assertArrayEquals(new byte[] {42, 1}, out.frames().get(0));
     }
 
+    // The id of a packet everyone near gets.
+    private static final byte WIDE = 77;
+
     // A packet object of the layer below.
     private record Message(byte[] bytes) {
     }
@@ -297,6 +308,16 @@ class PlayerChannelTest {
         }
 
         @Override
+        public ServerCommonPacketListenerImpl pending(ConnectionHandler handler, PlayerProfile profile) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public @Nullable ServerCommonPacketListenerImpl playing(CraftPlayer player) {
+            return null;
+        }
+
+        @Override
         public void bind(CraftPlayer player, ConnectionHandler handler) {
         }
 
@@ -306,12 +327,12 @@ class PlayerChannelTest {
         }
 
         @Override
-        public List<Object> forClient(List<ByteBuf> frames, boolean objects) {
-            return frames.stream().<Object>map(f -> {
-                Message m = new Message(ByteBufUtil.getBytes(f));
-                f.release();
-                return m;
-            }).toList();
+        public Batch forClient(Frames frames, boolean objects) {
+            Batch out = new Batch(0);
+            for (int i = 0; i < frames.count(); i++) {
+                out.add(new Message(frames.bytes(i)), frames.id(i) == WIDE);
+            }
+            return out;
         }
 
         @Override
@@ -380,6 +401,37 @@ class PlayerChannelTest {
         }
     }
 
+    @Test
+    void aBatchCountsAsDoneWhenAPluginFailsOnAPacket() throws Exception {
+        boolean before = PlayerChannels.stopped;
+        PlayerChannels.stopped = true;
+        ChannelInitializeListenerHolder.addListener(KEY,
+                ch -> ch.pipeline().addBefore("decoder", "plugin", new ChannelDuplexHandler()));
+        PlayerChannels.useLayer(new MessageLayer());
+        try (Arena arena = Arena.ofConfined()) {
+            long id = open(true);
+            PlayerChannel channel = PlayerChannels.get(id);
+            assertTrue(channel != null);
+            AtomicInteger sent = new AtomicInteger();
+            EventLoop loop = wrap(EventLoop.class, channel.eventLoop(), "execute", args -> {
+                if (sent.getAndIncrement() == 0) {
+                    throw new IllegalStateException("boom");
+                }
+                return args;
+            }, null);
+            ((Connection) channel.packetHandler()).channel = wrap(Channel.class, channel, "eventLoop", null, loop);
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {1}, new byte[] {2}));
+            for (int i = 0; i < 100 && handled.get() == 0; i++) {
+                Thread.sleep(20);
+            }
+            assertEquals(1, handled.get());
+            assertEquals(2, sent.get());
+        } finally {
+            PlayerChannels.useLayer(null);
+            PlayerChannels.stopped = before;
+        }
+    }
+
     private void sendThroughAWrappedChannel(boolean running) throws Exception {
         ChannelInitializeListenerHolder.addListener(KEY,
                 ch -> ch.pipeline().addBefore("decoder", "plugin", new ChannelDuplexHandler()));
@@ -407,8 +459,13 @@ class PlayerChannelTest {
             ((Connection) channel.packetHandler()).channel = wrap(Channel.class, channel, "eventLoop", null, loop);
             assertTrue(channel.isWrapped());
 
-            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {1}, new byte[] {2}));
-            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {3}));
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {WIDE, 1}, new byte[] {WIDE, 2}));
+            if (running) {
+                assertEquals(2, next(id).frames().size(), "packets for everyone near need no Server thread");
+            }
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT,
+                    pack(arena, new byte[] {1}, new byte[] {WIDE}, new byte[] {2}));
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {WIDE}, new byte[] {3}));
             PlayerChannels.event(id, PlayerChannels.EVENT_CLOSE, 0);
             if (running) {
                 assertNull(emits.poll(200, TimeUnit.MILLISECONDS), "nothing leaves before the Server thread ran");
@@ -429,7 +486,9 @@ class PlayerChannelTest {
             }
             assertTrue(closed);
             assertEquals(List.of(1, 2, 3), seen);
-            assertEquals(List.of(1, 2, 3), sent);
+            int wide = WIDE;
+            assertEquals(List.of(1, wide, 2, wide, 3), running ? sent : sent.subList(2, sent.size()));
+            assertEquals(3, handled.get(), "every batch is reported once");
             if (running) {
                 assertEquals(Set.of(Thread.currentThread()), Set.copyOf(threads));
             }

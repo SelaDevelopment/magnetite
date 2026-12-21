@@ -6,8 +6,6 @@ import io.netty.channel.AbstractChannel;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelConfig;
 import io.netty.channel.ChannelDuplexHandler;
-import io.netty.channel.ChannelFuture;
-import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelMetadata;
@@ -231,53 +229,118 @@ public final class PlayerChannel extends AbstractChannel {
     }
 
     /** Runs frames for the client through the pipeline from the packet handler on. */
-    void toClient(List<ByteBuf> frames) {
-        if (!open) {
-            frames.forEach(ReferenceCountUtil::release);
-            return;
+    void toClient(Frames frames) {
+        boolean waits = false;
+        try {
+            waits = open && passes(frames);
+        } finally {
+            if (!waits) {
+                handled();
+            }
         }
+    }
+
+    // Tells Rust that a batch for the client is done.
+    private void handled() {
+        sink.emit(connection, FrameSink.HANDLED, 1, List.of());
+    }
+
+    // Runs frames through the pipeline. True when some wait for the Server thread.
+    private boolean passes(Frames frames) {
         ChannelPipeline pipeline = real();
         // Vanilla swaps the unconfigured handler for the encoder once a protocol is set.
         if (pipeline.get("encoder") == null && pipeline.get("outbound_config") != null) {
             pipeline.replace("outbound_config", "encoder", encoder());
         }
         if (session != null && (waiting.get() > 0 || isWrapped() && session.inPlay())) {
-            List<Object> messages = session.forClient(frames, true);
+            Channel target = target();
+            List<Object> steps = steps(target, session.forClient(frames, true));
+            if (waiting.get() == 0 && steps.size() == 1 && steps.get(0) instanceof WideRun run) {
+                run.run();
+                flush();
+                return false;
+            }
             waiting.incrementAndGet();
-            PlayerChannels.onServerThread(() -> sendThroughConnection(messages));
-            return;
+            PlayerChannels.onServerThread(() -> sendThroughConnection(target, steps));
+            return true;
         }
         ChannelHandlerContext start = pipeline.context("packet_handler");
         if (start == null) {
             start = pipeline.context("encoder");
         }
         boolean objects = start != null && objectsBefore(pipeline.names());
-        List<?> messages = session != null ? session.forClient(frames, objects) : frames;
-        for (Object msg : messages) {
-            // A failed write reaches the handlers as an exception.
-            ChannelFuture sent = start != null ? start.write(msg) : pipeline.write(msg);
-            sent.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+        Batch batch = session != null ? session.forClient(frames, objects) : frames.batch();
+        // A failed write reaches the handlers as an exception.
+        ChannelPromise failures = voidPromise();
+        for (int i = 0; i < batch.count(); i++) {
+            if (start != null) {
+                start.write(batch.packet(i), failures);
+            } else {
+                pipeline.write(batch.packet(i), failures);
+            }
         }
         if (start != null) {
             start.flush();
         } else {
             pipeline.flush();
         }
+        return false;
+    }
+
+    // The channel on the connection.
+    private Channel target() {
+        return packetHandler instanceof Connection c && c.channel != null ? c.channel : this;
+    }
+
+    // Groups the packets that need no Server thread.
+    private static List<Object> steps(Channel target, Batch batch) {
+        List<Object> steps = new ArrayList<>();
+        int at = 0;
+        while (at < batch.count()) {
+            if (!batch.isWide(at)) {
+                steps.add(batch.packet(at++));
+                continue;
+            }
+            int from = at;
+            while (at < batch.count() && batch.isWide(at)) {
+                at++;
+            }
+            steps.add(new WideRun(target, batch, from, at));
+        }
+        return steps;
     }
 
     // Sends packets through the channel on the connection.
-    private void sendThroughConnection(List<Object> messages) {
-        Channel target = packetHandler instanceof Connection c && c.channel != null ? c.channel : this;
+    private void sendThroughConnection(Channel target, List<Object> steps) {
         try {
-            for (Object msg : messages) {
-                target.eventLoop().execute(new SendTask(target, msg));
+            for (Object step : steps) {
+                send(target, step);
             }
             eventLoop().execute(() -> {
                 waiting.decrementAndGet();
-                flush();
+                try {
+                    flush();
+                } finally {
+                    handled();
+                }
             });
         } catch (RejectedExecutionException e) {
             // The event loops stopped with the server.
+        }
+    }
+
+    // A plugin that fails on one packet still gets the next ones.
+    private void send(Channel target, Object step) {
+        if (step instanceof WideRun run) {
+            eventLoop().execute(run);
+            return;
+        }
+        try {
+            target.eventLoop().execute(new SendTask(target, step));
+        } catch (RejectedExecutionException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Could not send a packet through a plugin channel", e);
         }
     }
 
@@ -490,24 +553,27 @@ public final class PlayerChannel extends AbstractChannel {
     }
 
     @Override
-    protected void doWrite(ChannelOutboundBuffer in) {
-        List<ByteBuf> frames = new ArrayList<>();
-        try {
-            for (Object msg = in.current(); msg != null; msg = in.current()) {
+    protected void doWrite(ChannelOutboundBuffer in) throws Exception {
+        // Listeners of the removed messages may write more.
+        for (int count = in.size(); count > 0; count = in.size()) {
+            List<ByteBuf> frames = new ArrayList<>(count);
+            in.forEachFlushedMessage(msg -> {
                 if (msg instanceof List<?> many) {
                     for (Object f : many) {
-                        frames.add(((ByteBuf) f).retain());
+                        frames.add((ByteBuf) f);
                     }
                 } else {
-                    frames.add(((ByteBuf) msg).retain());
+                    frames.add((ByteBuf) msg);
                 }
-                in.remove();
-            }
+                return true;
+            });
+            // A listener may close the channel once its message is removed.
             if (!frames.isEmpty() && open) {
                 sink.emit(connection, FrameSink.TO_CLIENT, 0, frames);
             }
-        } finally {
-            frames.forEach(ReferenceCountUtil::release);
+            for (int left = count; left > 0; left--) {
+                in.remove();
+            }
         }
     }
 
@@ -536,7 +602,18 @@ public final class PlayerChannel extends AbstractChannel {
 
         @Override
         public void run() {
-            target.write(packet).addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+            target.write(packet, target.voidPromise());
+        }
+    }
+
+    /** Writes packets that go to everyone near. */
+    private record WideRun(Channel target, Batch batch, int from, int to) implements Runnable {
+        @Override
+        public void run() {
+            ChannelPromise failures = target.voidPromise();
+            for (int i = from; i < to; i++) {
+                target.write(batch.packet(i), failures);
+            }
         }
     }
 

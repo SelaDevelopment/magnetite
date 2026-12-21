@@ -39,15 +39,27 @@ final class NativeSink {
             LOGGER.warning("Dropping " + frames.size() + " frames of " + total + " bytes for connection " + connection);
             return;
         }
-        MemorySegment out = SCRATCH.get().reserve(total);
-        long off = 0;
+        Scratch scratch = SCRATCH.get();
+        MemorySegment out = scratch.reserve(total);
+        byte[] packed = scratch.packed;
+        int off = 0;
         for (ByteBuf frame : frames) {
             int n = frame.readableBytes();
-            out.set(LENGTH, off, n);
-            off += 4;
-            copy(frame, out, off, n);
-            off += n;
+            if (off + 4 + n > packed.length) {
+                off = scratch.pass(off);
+                if (4 + n > packed.length) {
+                    scratch.pass(frame, n);
+                    continue;
+                }
+            }
+            packed[off] = (byte) n;
+            packed[off + 1] = (byte) (n >> 8);
+            packed[off + 2] = (byte) (n >> 16);
+            packed[off + 3] = (byte) (n >> 24);
+            frame.getBytes(frame.readerIndex(), packed, off + 4, n);
+            off += 4 + n;
         }
+        scratch.pass(off);
         try {
             int rc = (int) handle.invokeExact(connection, kind, value, out, (int) total);
             if (rc < -1) {
@@ -55,19 +67,6 @@ final class NativeSink {
             }
         } catch (Throwable t) {
             LOGGER.log(Level.SEVERE, "channel_emit failed", t);
-        }
-    }
-
-    private static void copy(ByteBuf frame, MemorySegment out, long off, int n) {
-        int from = frame.readerIndex();
-        if (frame.hasArray()) {
-            MemorySegment.copy(frame.array(), frame.arrayOffset() + from, out, JAVA_BYTE, off, n);
-        } else if (frame.nioBufferCount() == 1) {
-            MemorySegment.copy(MemorySegment.ofBuffer(frame.nioBuffer(from, n)), 0, out, off, n);
-        } else {
-            byte[] bytes = new byte[n];
-            frame.getBytes(from, bytes);
-            MemorySegment.copy(bytes, 0, out, JAVA_BYTE, off, n);
         }
     }
 
@@ -88,6 +87,9 @@ final class NativeSink {
     private static final class Scratch {
         private Arena arena = Arena.ofConfined();
         private MemorySegment segment = arena.allocate(64 * 1024);
+        // Short frames gather here first.
+        final byte[] packed = new byte[16 * 1024];
+        private long at;
 
         MemorySegment reserve(long size) {
             if (segment.byteSize() < size) {
@@ -95,7 +97,22 @@ final class NativeSink {
                 arena = Arena.ofConfined();
                 segment = arena.allocate(Math.max(size, segment.byteSize() * 2));
             }
+            at = 0;
             return segment;
+        }
+
+        // Moves the gathered bytes over and starts again.
+        int pass(int length) {
+            MemorySegment.copy(packed, 0, segment, JAVA_BYTE, at, length);
+            at += length;
+            return 0;
+        }
+
+        // Copies one long frame.
+        void pass(ByteBuf frame, int length) {
+            segment.set(LENGTH, at, length);
+            frame.getBytes(frame.readerIndex(), segment.asSlice(at + 4, length).asByteBuffer());
+            at += 4 + length;
         }
     }
 }

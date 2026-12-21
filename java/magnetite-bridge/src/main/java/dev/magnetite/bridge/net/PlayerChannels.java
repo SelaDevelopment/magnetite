@@ -2,10 +2,9 @@ package dev.magnetite.bridge.net;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -14,14 +13,13 @@ import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
 import io.netty.channel.local.LocalIoHandler;
 import io.netty.util.ReferenceCountUtil;
+import io.netty.util.ResourceLeakDetector;
 import io.netty.util.concurrent.FastThreadLocalThread;
 import io.papermc.paper.network.ChannelInitializeListenerHolder;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -35,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
@@ -67,7 +66,6 @@ public final class PlayerChannels {
     }
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
-    private static final ValueLayout.OfInt LENGTH = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
     private static final Map<Long, PlayerChannel> CHANNELS = new ConcurrentHashMap<>();
     private static final Map<UUID, PlayerChannel> BY_PLAYER = new ConcurrentHashMap<>();
     private static final List<ConnectionHandler> CONNECTIONS = Collections.synchronizedList(new ArrayList<>());
@@ -143,6 +141,15 @@ public final class PlayerChannels {
         Wire.Writer in = new Wire.Writer().i32(player).i32(1);
         HostCall.Result r = HostCall.call(PLAYER_PIPELINE, 0, in.toBytes());
         return r.ok();
+    }
+
+    // Plugin handlers never take time from the tick.
+    private static void lowerThread() {
+        try {
+            HostCall.call(PLAYER_PIPELINE, 0, new Wire.Writer().i32(0).i32(2).toBytes());
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.FINE, "Could not lower the priority of a network thread", e);
+        }
     }
 
     /** Returns the listening channel. */
@@ -233,6 +240,20 @@ public final class PlayerChannels {
         return BY_PLAYER.get(player);
     }
 
+    /** Makes the Minecraft listener of a hooked connection whose player has not joined. */
+    public static @Nullable ServerCommonPacketListenerImpl pending(long connection, PlayerProfile profile) {
+        PacketLayer packets = layer;
+        PlayerChannel channel = CHANNELS.get(connection);
+        ConnectionHandler handler = channel == null ? null : channel.packetHandler();
+        return packets == null || handler == null ? null : packets.pending(handler, profile);
+    }
+
+    /** Returns the Minecraft listener of a player in the game. */
+    public static @Nullable ServerCommonPacketListenerImpl playing(CraftPlayer player) {
+        PacketLayer packets = layer;
+        return packets == null ? null : packets.playing(player);
+    }
+
     /** Ties a joining player to the channel of its connection. */
     public static void bind(CraftPlayer player, int entityId, UUID uuid) {
         if (!HostCall.available()) {
@@ -310,12 +331,18 @@ public final class PlayerChannels {
         if (channel == null) {
             return;
         }
-        List<ByteBuf> frames = unpack(batch);
-        Runnable task = direction == FROM_CLIENT ? () -> channel.fromClient(frames) : () -> channel.toClient(frames);
+        byte[] data = batch.toArray(JAVA_BYTE);
         try {
-            channel.eventLoop().execute(task);
+            channel.eventLoop().execute(() -> {
+                Frames frames = Frames.of(data);
+                if (direction == FROM_CLIENT) {
+                    channel.fromClient(frames.buffers());
+                } else {
+                    channel.toClient(frames);
+                }
+            });
         } catch (RejectedExecutionException e) {
-            frames.forEach(ReferenceCountUtil::release);
+            // The event loops stopped with the server.
         }
     }
 
@@ -358,23 +385,6 @@ public final class PlayerChannels {
         }
     }
 
-    // Splits a packed batch into heap buffers.
-    private static List<ByteBuf> unpack(MemorySegment batch) {
-        List<ByteBuf> frames = new ArrayList<>();
-        long size = batch.byteSize();
-        long off = 0;
-        while (off + 4 <= size) {
-            int n = batch.get(LENGTH, off);
-            off += 4;
-            if (n < 0 || off + n > size) {
-                break;
-            }
-            frames.add(Unpooled.wrappedBuffer(batch.asSlice(off, n).toArray(JAVA_BYTE)));
-            off += n;
-        }
-        return frames;
-    }
-
     private static EventLoopGroup group() {
         EventLoopGroup g = group;
         if (g != null) {
@@ -383,10 +393,16 @@ public final class PlayerChannels {
         synchronized (GROUP_LOCK) {
             g = group;
             if (g == null) {
-                int threads = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors()));
+                int threads = Math.max(2, Math.min(16, Runtime.getRuntime().availableProcessors() / 2));
+                if (System.getProperty("io.netty.leakDetection.level") == null) {
+                    ResourceLeakDetector.setLevel(ResourceLeakDetector.Level.DISABLED);
+                }
                 AtomicInteger count = new AtomicInteger();
                 g = new MultiThreadIoEventLoopGroup(threads, run -> {
-                    Thread t = new FastThreadLocalThread(run, "Netty Server IO #" + count.getAndIncrement());
+                    Thread t = new FastThreadLocalThread(() -> {
+                        lowerThread();
+                        run.run();
+                    }, "Netty Server IO #" + count.getAndIncrement());
                     t.setDaemon(true);
                     return t;
                 }, LocalIoHandler.newFactory());

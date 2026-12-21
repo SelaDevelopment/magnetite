@@ -21,6 +21,8 @@ public interface FrameSink {
     int CLOSED = 5;
     /** A handler failed. */
     int FAULT = 6;
+    /** This many batches for the client passed the handlers. */
+    int HANDLED = 7;
 
     /** Hands frames or a signal to Rust. The frames are only read. */
     void emit(long connection, int kind, long value, List<ByteBuf> frames);

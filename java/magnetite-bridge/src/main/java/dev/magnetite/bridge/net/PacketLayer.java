@@ -1,10 +1,12 @@
 package dev.magnetite.bridge.net;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
 import java.util.List;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
 
@@ -20,6 +22,12 @@ public interface PacketLayer {
     /** Gives the server player of a joining player its connection. */
     void bind(CraftPlayer player, ConnectionHandler handler);
 
+    /** Makes the listener of a player who has not joined. */
+    ServerCommonPacketListenerImpl pending(ConnectionHandler handler, PlayerProfile profile);
+
+    /** Returns the listener of a player in the game. */
+    @Nullable ServerCommonPacketListenerImpl playing(CraftPlayer player);
+
     /** The protocol state of one channel. */
     interface Session {
 
@@ -27,7 +35,7 @@ public interface PacketLayer {
         Object fromClient(ByteBuf frame);
 
         /** Turns frames for the client into what handlers see. */
-        List<Object> forClient(List<ByteBuf> frames, boolean objects);
+        Batch forClient(Frames frames, boolean objects);
 
         /** Adds the frames of a message for the client. */
         boolean clientFrames(Object msg, List<ByteBuf> out);

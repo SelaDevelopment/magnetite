@@ -109,7 +109,8 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 - Frame batches are frames with a little endian u32 length in front, one upcall per read or flush.
 - Event kinds are 0 close, 1 compression with the threshold or minus one, and 2 encryption.
 - up_channel_event kind 3 marks the start of play.
-- Emit kinds are 0 opened with value 1 when hooked, 1 to server, 2 to client, 3 compression, 4 encryption, 5 closed and 6 fault with the cause text.
+- Java emits kind 7 once every handler is done with a batch of up_channel_frames. Rust measures from it how far the plugins are behind.
+- Emit kinds are 0 opened with value 1 when hooked, 1 to server, 2 to client, 3 compression, 4 encryption, 5 closed, 6 fault with the cause text and 7 done with the batches the value counts.
 
 ### Version 4 slots
 
@@ -201,7 +202,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 141 | Data packs | sub ops 0 list, 1 enable, 2 disable | the packs |
 | 142 | Brewing | sub op 0 resets plugin brewing mixes | none |
 | 143 | Player link | sub op 0 and 1 the player profile, 2 the PROXY header address | the answer |
-| 161 | Player pipeline | player, sub op 0 state, 1 start routing | for 0 the channel id, hooked flag, compression threshold or minus one and encryption flag; for 1 minus two when the link cannot be hooked |
+| 161 | Player pipeline | player, sub op 0 state, 1 start routing, 2 lower the priority of the calling thread | for 0 the channel id, hooked flag, compression threshold or minus one and encryption flag; for 1 minus two when the link cannot be hooked |
 | 162 | Registry data | 1 to get the frames too, else 0 | the registry generation, then the frames as a count and the registry data and tags packets |
 | 163 | Java memory | the memory figures of the JVM | none |
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
@@ -665,7 +666,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 345 | Reconfigure | connection | none |
 | 346 | EntityRemove | entity, cause | none |
 
-- A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host, transferred flag and the name and player id the client claimed. A configuring connection adds the brand, the client options and the plugin channels the client listens to.
+- A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host, transferred flag, the name and player id the client claimed and the id of its plugin pipeline as a long, or 0 when no plugin hooked it. A configuring connection adds the brand, the client options and the plugin channels the client listens to.
 - An address is 0 when it is missing, or 1 with the IP as text and the port. An optional text is 0 or 1 and the text. An empty reason means that there is none.
 - The events 310, 311, 314, 317, 321 and 338 to 341 run on network workers. The events 335 to 337 and 343 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.

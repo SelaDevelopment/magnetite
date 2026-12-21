@@ -29,6 +29,9 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 - A filtered listener costs nothing for other packet types.
 - register(plugin, listener) without a type set hooks every connection. Every frame of every player then goes through Java. Avoid it on large servers.
 - The compatibility tier C Netty facade works the same way. Once a plugin hooks a player's channel, that connection's frames route through Java.
+- When the handlers of a player need more than 100 ms for its packets, the player gets no new movement, sounds or chunks until they catch up. Then every entity that moved gets its whole position once. Nothing else is left out.
+- The log warns when this holds back a tenth of the movement within a minute.
+- Movement, sounds and other packets that go to everyone near reach the handlers on a network thread. Players near each other may get the same packet object for them.
 
 ## Threading
 
