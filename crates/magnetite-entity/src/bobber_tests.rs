@@ -234,3 +234,14 @@ fn a_bobber_needs_a_rod() {
     run(&mut e, &pond, 1);
     assert!(e.removed);
 }
+
+#[test]
+fn a_cast_rod_is_heard_once() {
+    let pond = lake(3);
+    let mut e = cast(Vec3::new(0.5, 66.0, 0.5));
+    let fx = run(&mut e, &pond, 6);
+    let shots = fx.iter().filter(
+        |f| matches!(f, Effect::GameEvent(g) if g.event == crate::gameevent::GameEvent::ProjectileShoot),
+    );
+    assert_eq!(shots.count(), 1);
+}

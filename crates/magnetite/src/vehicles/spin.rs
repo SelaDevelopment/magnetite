@@ -47,6 +47,7 @@ fn spin_hit(game: &mut Game, id: i32, target: i32, spin: &Spin) {
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
             dragons: &game.dragons,
+            shielded: &|who, at| game.spawn_protected(who, at),
         };
         // Safe because the commit phase runs alone and the attack never borrows the attacker twice.
         let Some(p) = (unsafe { game.entities.get_unchecked(id) }) else {
@@ -79,7 +80,9 @@ pub(crate) fn tick(game: &mut Game) {
         };
         // The box the player sweeps this tick.
         let bbox = p.bbox();
+        let hit_wall = p.horizontal_collision;
         let mut hit = None;
+        let mut alone = true;
         if now < spin.until {
             for other in game.ids_in(&bbox) {
                 if other == id {
@@ -88,6 +91,12 @@ pub(crate) fn tick(game: &mut Game) {
                 let Some(s) = game.entities.published(other).map(|p| p.read()) else {
                     continue;
                 };
+                // Safe because the commit phase runs alone.
+                let spirit = unsafe { game.entities.get_shared(other) };
+                if spirit.is_some_and(crate::survival::is_spectator) {
+                    continue;
+                }
+                alone = false;
                 let living = magnetite_data::entities::by_id(s.kind).is_some_and(|k| k.is_living());
                 if s.alive && living {
                     // Safe because the commit phase runs alone.
@@ -105,7 +114,7 @@ pub(crate) fn tick(game: &mut Game) {
         if let Some(target) = hit {
             spin_hit(game, id, target, &spin);
         }
-        if (hit.is_some() || now >= spin.until)
+        if (hit.is_some() || now >= spin.until || alone && hit_wall)
             && let Some(p) = game.entities.get_mut(id)
         {
             set_flag(p, false);

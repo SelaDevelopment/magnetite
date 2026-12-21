@@ -1294,14 +1294,16 @@ impl<P> Entity<P> {
         let Some(wool) = blocks::by_name(&format!("minecraft:{dye}_wool")) else {
             return;
         };
+        self.fly_bits(wool.default_state, fx);
+    }
+
+    /// Bits of a block fly off something that broke.
+    pub(crate) fn fly_bits(&self, state: u32, fx: &mut Vec<Effect>) {
         let size = self.size();
         let (wide, high) = (size.width / 4.0, size.height / 4.0);
         let at = self.pos + Vec3::new(0.0, f64::from(size.height) * 2.0 / 3.0, 0.0);
         let packet = LevelParticles {
-            particle: Particle::named(
-                "minecraft:block",
-                ParticleOptions::BlockState(wool.default_state as i32),
-            ),
+            particle: Particle::named("minecraft:block", ParticleOptions::BlockState(state as i32)),
             override_limiter: false,
             always_show: false,
             x: at.x,

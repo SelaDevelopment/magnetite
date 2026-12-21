@@ -45,7 +45,7 @@ pub(crate) use mob_melee::{hurt_player, melee as mob_melee};
 pub(crate) use shots::{shot, struck_block};
 pub(crate) use spear::mob_charge;
 pub(crate) use strike::{strike, tint_arrow};
-pub(crate) use weapon::{break_event, creative, mob_disables_blocking, pierces, wear_slot};
+pub(crate) use weapon::{bound, break_event, creative, mob_disables_blocking, pierces, wear_slot};
 pub(crate) use worn::{armor_scale, immune, mob_tick, player_tick, protection, sync_worn};
 
 use crate::game::GameEntity;
@@ -129,6 +129,7 @@ pub(crate) fn in_lease<R>(
         ours: &ours,
         teams: Some(shared.scoreboard),
         dragons: shared.dragons,
+        shielded: &|who, at| crate::interact::shielded(shared, who, at),
     };
     f(&arena)
 }

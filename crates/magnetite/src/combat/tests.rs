@@ -87,6 +87,7 @@ pub(super) fn hit(s: &mut TestServer, id: i32, target: i32) -> (bool, Vec<Effect
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
             dragons: &game.dragons,
+            shielded: &|who, at| game.spawn_protected(who, at),
         };
         // Safe because the test runs alone and the attack never borrows the attacker twice.
         let p = unsafe { game.entities.get_unchecked(id) }.expect("attacker");
@@ -1178,4 +1179,48 @@ fn a_kill_opens_the_whole_inventory_of_the_killer_to_slots_entries() {
         [5, 5],
         "once for the attacker and once for the player"
     );
+}
+
+#[test]
+fn only_operators_break_stands_and_frames_at_the_spawn() {
+    let (mut s, ids, y) = world("spawn-stand", 2);
+    settle(&mut s);
+    s.game.config.spawn_protection = 16;
+    let boss = s.game.views[&ids[1]].link.clone();
+    s.game.lists.lock().op(magnetite_command::lists::Profile {
+        uuid: boss.uuid(),
+        name: boss.profile.name.clone(),
+    });
+    let [x, z] = s.game.spawn_shield().1.map(|v| f64::from(v) + 0.5);
+    let stand = mob(&mut s, "minecraft:armor_stand", Vec3::new(x + 1.0, y, z));
+    let mut strike = |id: i32| {
+        for _ in 0..2 {
+            ready(&mut s, id, Vec3::new(x, y, z), ItemStack::empty());
+            hit(&mut s, id, stand);
+        }
+        s.game.entities.get(stand).is_none_or(|e| e.removed)
+    };
+    assert!(!strike(ids[0]));
+    assert!(strike(ids[1]));
+    let nether = s
+        .game
+        .with_dim(magnetite_data::dims::NETHER, |g| g.spawn_shield().0);
+    assert_eq!(nether, Some(0), "other worlds have no protection");
+}
+
+#[test]
+fn a_crowd_hurts_players() {
+    let (mut s, ids, y) = world("player-crowd", 1);
+    settle(&mut s);
+    s.game.run_console_capture("gamerule max_entity_cramming 4");
+    ready(&mut s, ids[0], Vec3::new(0.5, y, 0.5), ItemStack::empty());
+    let pig = format!("summon pig 0.5 {y} 0.5 {{NoAI:1b}}");
+    for _ in 0..6 {
+        s.game.run_console_capture(&pig);
+    }
+    let full = health(&mut s, ids[0]);
+    for _ in 0..30 {
+        s.tick();
+    }
+    assert!(health(&mut s, ids[0]) < full);
 }

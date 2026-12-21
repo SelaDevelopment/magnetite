@@ -5,6 +5,7 @@ use crate::locating::{Search, Verdict, structures_named};
 use crate::view::Outgoing;
 use crossbeam::channel::{Receiver, Sender, unbounded};
 use crossbeam::queue::SegQueue;
+use magnetite_entity::gameevent::{Emission, GameEvent, Source};
 use magnetite_entity::{Effect, Vec3, entity_rng, new_eye, sound_packet, spawned};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelEvent;
@@ -261,6 +262,9 @@ impl Game {
             id: player,
             packet: Arc::new(swing.to_bytes()),
         });
+        let shot = Emission::new(GameEvent::ProjectileShoot, at.to_array());
+        let shot = shot.by(Some(Source::by_id(player)));
+        fx.push(Effect::GameEvent(Box::new(shot)));
         self.add_entity(spawned(eye));
         self.apply_effects(fx);
     }

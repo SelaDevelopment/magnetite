@@ -329,3 +329,38 @@ fn paddles_sound_while_a_player_uses_them() {
     assert!((4..=8).contains(&sounds(true, true)));
     assert_eq!((sounds(true, false), sounds(false, true)), (0, 0));
 }
+
+#[test]
+fn a_crowd_troubles_a_player_without_its_riders() {
+    let mut somebody = mob(1, "minecraft:zombie", at(0.5));
+    let pig = mob(2, "minecraft:pig", at(0.5));
+    let crowd = |change: fn(&mut Contact)| {
+        let one = |i: i32| {
+            let mut t = touch(&pig);
+            t.id = 10 + i;
+            change(&mut t.contact);
+            t
+        };
+        World {
+            near: (0..4).map(one).collect(),
+            most: Some(4),
+            ..World::default()
+        }
+    };
+    let mut troubled = |w: &World| (0..100).any(|_| somebody.crowded(w));
+    assert!(troubled(&crowd(|_| {})));
+    assert!(!troubled(&crowd(|c| c.vehicle = Some(99))));
+    assert!(!troubled(&crowd(|c| c.pushable = false)));
+}
+
+#[test]
+fn nobody_pushes_what_holds_on_to_a_ladder() {
+    let pushable = |kind: &str| {
+        let mut e = mob(1, kind, at(0.5));
+        e.climbs = true;
+        e.contact().pushable
+    };
+    assert!(!pushable("minecraft:zombie"));
+    assert!(pushable("minecraft:parrot"));
+    assert!(pushable("minecraft:horse"));
+}

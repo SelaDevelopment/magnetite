@@ -81,7 +81,15 @@ pub(crate) fn can_smash(e: &GameEntity) -> bool {
 pub(crate) fn damage_source(item: &ItemStack, attacker: &GameEntity) -> DamageSource {
     let mut src = typed_source(item, attacker);
     src.creative = creative(attacker);
+    src.note.bound = bound(attacker);
     src
+}
+
+/// True for a player who may not build.
+pub(crate) fn bound(e: &GameEntity) -> bool {
+    use magnetite_command::GameMode;
+    e.player()
+        .is_some_and(|p| matches!(p.game_mode, GameMode::Adventure | GameMode::Spectator))
 }
 
 /// True for a player in creative mode.

@@ -1393,7 +1393,10 @@ impl<P> Entity<P> {
         };
         let projectile = matches!(
             t.kind,
-            ThingKind::Arrow { .. } | ThingKind::Thrown(_) | ThingKind::Fireball { .. }
+            ThingKind::Arrow { .. }
+                | ThingKind::Thrown(_)
+                | ThingKind::Fireball { .. }
+                | ThingKind::Bobber(_)
         ) || matches!(
             self.kind.name,
             "minecraft:splash_potion"

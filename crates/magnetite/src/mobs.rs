@@ -917,11 +917,12 @@ impl Game {
         // A creative player behind the hit reaches through invulnerability.
         let mut src = crate::kills::with_tamer(&mut self.entities, src);
         src.note.returned = crate::fireballs::sent_back(self, &src);
-        src.creative |= src
-            .attacker
-            .filter(|_| src.by_player)
-            .and_then(|a| self.entities.get_mut(a))
-            .is_some_and(|a| crate::combat::creative(a));
+        if let Some(by) = src.attacker.filter(|_| src.by_player)
+            && let Some(player) = self.entities.get(by)
+        {
+            src.creative |= crate::combat::creative(player);
+            src.note.bound = crate::combat::bound(player);
+        }
         let tick = self.tick;
         let mut fx = Vec::new();
         // The loot of a kill sees everyone behind it with their gear.

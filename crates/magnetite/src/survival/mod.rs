@@ -35,7 +35,8 @@ use crate::game::GameEntity;
 use crate::herds::unsettle;
 use crate::packets::PlayerCtx;
 use magnetite_command::GameMode;
-use magnetite_entity::{ADD_MULTIPLIED_TOTAL, Attributes, Effect, Modifier, Vec3};
+use magnetite_entity::push::CRAMMING_DAMAGE;
+use magnetite_entity::{ADD_MULTIPLIED_TOTAL, Attributes, DamageSource, Effect, Modifier, Vec3};
 use magnetite_protocol::packets::play::{SetEntityData, SetExperience, SetHealth};
 use magnetite_protocol::types::{DataValue, MetaValue};
 use std::sync::Arc;
@@ -171,6 +172,8 @@ pub(crate) struct PlayerState {
     pub motion: crate::player_events::MotionDue,
     /// Stands in powder snow.
     pub in_powder: bool,
+    /// Stuck inside a block on the last tick.
+    pub walled: bool,
     /// A block said so since the last tick.
     pub snowed: bool,
     /// Change of height in the last tick.
@@ -230,6 +233,7 @@ impl Default for PlayerState {
             melee: Default::default(),
             motion: Default::default(),
             in_powder: false,
+            walled: false,
             snowed: false,
             fell: 0.0,
         }
@@ -411,6 +415,13 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         effects::tick(ctx.player, tick, &mut ctx.out.effects);
         let rain = ctx.shared.world.raining && ctx.player.in_rain(&view);
         hazards::environment(ctx.player, &view, tick, rain, &mut ctx.out.effects);
+        let flies = crate::combat::flying(ctx.player);
+        ctx.player.climbs = !flies && ctx.player.on_climbable(&view);
+        if !is_dead(ctx.player) && ctx.player.crowded(&view) {
+            let crowd = DamageSource::named("cramming");
+            let fx = &mut ctx.out.effects;
+            damage::hurt_simple(ctx.player, &crowd, CRAMMING_DAMAGE, tick, fx);
+        }
         if !is_dead(ctx.player) {
             crate::player_pose::tick(ctx.player, &view);
         }

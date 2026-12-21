@@ -269,6 +269,9 @@ pub(crate) fn stab_attack(
         crate::advancements::hit_interaction(p, victim);
         return false;
     }
+    if a.guards(p, victim) {
+        return false;
+    }
     let done = stab_victim(a, p, (victim, part), s, fx);
     if let Some(pubs) = a.entities.published(whole) {
         pubs.publish(&victim.pub_state());
@@ -561,6 +564,7 @@ fn charge_hits(game: &mut Game, mob: i32, used: i32) -> Vec<(i32, Stab)> {
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
             dragons: &game.dragons,
+            shielded: &|_, _| false,
         };
         // Safe because the commit phase runs alone and entities are only read here.
         let Some(e) = unsafe { game.entities.get_shared(mob) }.filter(|e| e.is_alive()) else {

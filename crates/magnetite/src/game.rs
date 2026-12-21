@@ -2758,6 +2758,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     e.head_yaw = yaw;
                 }
                 e.on_ground = m.on_ground;
+                e.horizontal_collision = m.horizontal_collision;
                 if m.on_ground {
                     crate::player_pose::set_gliding(e, false);
                 }

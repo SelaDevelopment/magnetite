@@ -1700,6 +1700,8 @@ pub struct Entity<P> {
     pub landed: (u64, f64),
     /// A spectator or sleeper pushes nobody.
     pub touchless: bool,
+    /// Holds on to a ladder or something like it.
+    pub climbs: bool,
     /// Touching water.
     pub in_water: bool,
     /// Touching lava.
@@ -1842,6 +1844,7 @@ fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Resu
         fall_distance: e.fall_distance,
         landed: e.landed,
         touchless: e.touchless,
+        climbs: e.climbs,
         in_water: e.in_water,
         in_lava: e.in_lava,
         water_height: e.water_height,
@@ -1905,6 +1908,7 @@ impl<P> Entity<P> {
             fall_distance: 0.0,
             landed: (0, 0.0),
             touchless: false,
+            climbs: false,
             in_water: false,
             in_lava: false,
             water_height: 0.0,
@@ -2049,6 +2053,16 @@ impl<P> Entity<P> {
 
     /// Speed factor of the block inside or below.
     pub fn block_speed_factor(&self, view: &impl BlockView) -> f32 {
+        let factor = self.ground_speed(view);
+        if factor == 1.0 {
+            return factor;
+        }
+        let ease = self.mob_attribute("movement_efficiency");
+        factor + ease.map_or(0.0, |(_, v)| v as f32) * (1.0 - factor)
+    }
+
+    // Speed factor of the block inside or below on its own.
+    fn ground_speed(&self, view: &impl BlockView) -> f32 {
         let p = self.block_pos();
         let here = view.block(p[0], p[1], p[2]);
         let f = blocks::movement(here).speed_factor;

@@ -15,7 +15,8 @@ use uuid::Uuid;
 const PUSH: f64 = 0.05000000074505806;
 /// Closer entities do not push each other.
 const TOO_CLOSE: f64 = 0.009999999776482582;
-const CRAMMING_DAMAGE: f32 = 6.0;
+/// Damage of a crowd.
+pub const CRAMMING_DAMAGE: f32 = 6.0;
 
 /// How an entity takes part in pushing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -160,8 +161,9 @@ impl<P> Entity<P> {
     fn yields(&self) -> bool {
         match self.kind.name {
             "minecraft:shulker" => false,
-            "minecraft:creaking" => self.creaking_can_move(),
-            "minecraft:warden" => !self.warden_hidden(),
+            "minecraft:creaking" => self.creaking_can_move() && !self.climbs,
+            "minecraft:warden" => !self.warden_hidden() && !self.climbs,
+            "minecraft:parrot" => true,
             "minecraft:horse"
             | "minecraft:donkey"
             | "minecraft:mule"
@@ -171,7 +173,7 @@ impl<P> Entity<P> {
             | "minecraft:trader_llama"
             | "minecraft:camel"
             | "minecraft:camel_husk" => !self.is_vehicle(),
-            _ => true,
+            _ => !self.climbs,
         }
     }
 
@@ -183,6 +185,7 @@ impl<P> Entity<P> {
 
     /// Pushes a mob away from what it touches and hurts it in a crowd.
     pub(crate) fn push_touching(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.climbs = self.on_climbable(level);
         let me = self.contact();
         if self.removed || !me.pushes {
             return;
@@ -194,7 +197,7 @@ impl<P> Entity<P> {
         }
         near.retain(|n| level.may_push(self.id, n.id));
         self.suffer_crowd(level, &near, fx);
-        let climbs = self.on_climbable(level);
+        let climbs = self.climbs;
         let moves = me.pushable && !me.carries && !climbs;
         let parrot = self.kind.name == "minecraft:parrot";
         for n in &near {
@@ -230,6 +233,22 @@ impl<P> Entity<P> {
                 self.needs_sync = true;
             }
         }
+    }
+
+    /// True on one of four ticks for a player in a crowd that hurts.
+    pub fn crowded(&mut self, level: &impl Level) -> bool {
+        let most = level.max_cramming();
+        if most <= 0 || !self.contact().pushes || self.rng.next_int(4) != 0 {
+            return false;
+        }
+        let mut near = Vec::new();
+        level.touching(&self.bbox(), self.id, &mut near);
+        near.retain(|n| n.contact.pushable && n.contact.vehicle.is_none());
+        if near.len() < most as usize {
+            return false;
+        }
+        near.retain(|n| level.may_push(self.id, n.id));
+        near.len() >= most as usize
     }
 
     // Too many entities in one place hurt each other.

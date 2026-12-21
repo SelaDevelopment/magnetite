@@ -29,12 +29,21 @@ pub(crate) struct Arena<'a> {
     pub teams: Option<&'a magnetite_command::score::Scoreboard>,
     /// The bodies of ender dragons.
     pub dragons: &'a crate::dragons::Dragons,
+    /// True when a player may not touch a block near the spawn.
+    pub shielded: &'a dyn Fn(uuid::Uuid, [i32; 3]) -> bool,
 }
 
 impl Arena<'_> {
     // True when an entity other than the busy one may be borrowed.
     fn may_touch(&self, id: i32, busy: &[i32]) -> bool {
         !busy.contains(&id) && (self.ours)(id)
+    }
+
+    /// True for stands and hanging things near the spawn that the player may not break.
+    pub(crate) fn guards(&self, p: &GameEntity, victim: &GameEntity) -> bool {
+        (hangs(victim) || victim.kind.name == "minecraft:armor_stand")
+            && p.is_player()
+            && (self.shielded)(p.uuid, victim.pos.to_array().map(|v| v.floor() as i32))
     }
 }
 
@@ -287,13 +296,15 @@ pub(crate) fn player_attack(
         return false;
     }
     // What hangs on a block breaks before the attack begins.
-    let broke = hangs(victim) && crate::vehicles::attack(a.tick, p, victim, 0.0, fx);
-    let hits = !broke && (is_living(victim) || victim.ext().is_some() || responds(victim));
+    let guarded = a.guards(p, victim);
+    let broke = !guarded && hangs(victim) && crate::vehicles::attack(a.tick, p, victim, 0.0, fx);
+    let hits =
+        !broke && !guarded && (is_living(victim) || victim.ext().is_some() || responds(victim));
     let refused = crate::life_events::attack_refused(id, target, victim, hits);
     if broke {
         publish(a, victim);
     }
-    if broke || refused {
+    if broke || refused || guarded {
         return broke;
     }
     let mut rng = Rng::new(victim.rng.next_long() as u64);

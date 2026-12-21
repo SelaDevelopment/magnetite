@@ -81,12 +81,9 @@ pub(crate) fn sync_worn(e: &mut GameEntity) -> bool {
 }
 
 // The block whose top a player stands on.
-fn below(view: &impl BlockView, pos: Vec3) -> u32 {
-    view.block(
-        mth::floor(pos.x),
-        mth::floor(pos.y - 0.5000001),
-        mth::floor(pos.z),
-    )
+fn below(view: &impl BlockView, e: &GameEntity) -> u32 {
+    let [x, y, z] = e.on_pos(0.500001);
+    view.block(x, y, z)
 }
 
 /// Per tick combat work of a player after its movement.
@@ -129,7 +126,7 @@ pub(crate) fn player_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Ve
         return;
     }
     let mut who = super::loot_of(e);
-    who.below = Some(below(view, pos));
+    who.below = Some(below(view, e));
     let mut rng = Rng::new(e.rng.next_long() as u64);
     let mut out = Vec::new();
     if wants_location {
@@ -352,7 +349,7 @@ fn mob_sync(
 // What the block in a sulfur cube does where the cube goes.
 fn cube_place(e: &mut GameEntity, view: &impl BlockView, fx: &mut Vec<Effect>) {
     let mut who = super::loot_of(e);
-    who.below = Some(below(view, e.pos));
+    who.below = Some(below(view, e));
     let mut rng = Rng::new(e.rng.next_long() as u64);
     let mut out = Vec::new();
     e.sulfur_place(&who, &mut rng, &mut out);
@@ -374,7 +371,7 @@ pub(crate) fn mob_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Vec<E
     }
     let state = m.x.equip.worn.take().unwrap_or_default();
     let mut who = super::loot_of(e);
-    who.below = Some(below(view, pos));
+    who.below = Some(below(view, e));
     let mut rng = Rng::new(e.rng.next_long() as u64);
     let state = if changed {
         mob_sync(e, state, &who, &mut rng, fx)

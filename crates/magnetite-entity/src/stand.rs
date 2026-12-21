@@ -17,6 +17,8 @@ use magnetite_protocol::packets::play::SetEquipment;
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue, TypedComponent};
 use std::convert::Infallible;
 
+const BREAK: &str = "minecraft:entity.armor_stand.break";
+
 const FLAGS: u8 = 15;
 const SMALL: i8 = 1;
 const ARMS: i8 = 4;
@@ -275,7 +277,7 @@ impl<P> Entity<P> {
     /// Damage to a stand.
     pub(crate) fn hurt_stand(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) -> bool {
         let invisible = matches!(self.meta.get(0), Some(MetaValue::Byte(b)) if *b & 0x20 != 0);
-        if self.removed {
+        if self.removed || Self::spared(src) {
             return false;
         }
         if src.is("minecraft:bypasses_invulnerability") {
@@ -306,8 +308,14 @@ impl<P> Entity<P> {
             return false;
         }
         let always = src.is("minecraft:always_kills_armor_stands");
-        if !src.is("minecraft:can_break_armor_stand") && !always {
+        if !src.is("minecraft:can_break_armor_stand") && !always || src.note.bound {
             return false;
+        }
+        if src.creative {
+            self.play_sound(BREAK, 1.0, 1.0, fx);
+            self.show_planks(fx);
+            self.kill_stand(src, fx);
+            return true;
         }
         let time = self.thing().map_or(0, |t| t.age);
         if time - last_hit > 5 && !always {
@@ -317,9 +325,17 @@ impl<P> Entity<P> {
                 s.last_hit = time;
             }
         } else {
+            self.show_planks(fx);
             self.break_stand(true, src, fx);
         }
         true
+    }
+
+    // Bits of wood fly off a broken stand.
+    fn show_planks(&self, fx: &mut Vec<Effect>) {
+        if let Some(planks) = blocks::by_name("minecraft:oak_planks") {
+            self.fly_bits(planks.default_state, fx);
+        }
     }
 
     /// True when a hit passes a stand by. An invulnerable one only breaks for creative players.
@@ -458,7 +474,6 @@ impl<P> Entity<P> {
         src: &DamageSource,
         fx: &mut Vec<Effect>,
     ) -> Option<Vec<ItemStack>> {
-        const BREAK: &str = "minecraft:entity.armor_stand.break";
         let mut end = Passing {
             drops,
             xp: 0,
@@ -724,6 +739,10 @@ fn swap(
     rest.count -= 1;
     Some(Some(rest))
 }
+
+#[cfg(test)]
+#[path = "stand_tests.rs"]
+mod hit_tests;
 
 #[cfg(test)]
 mod tests {

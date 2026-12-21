@@ -1560,9 +1560,7 @@ impl Game {
                 dispatcher.run_tick(&mut host);
             }
         }
-        if runs {
-            self.border_damage();
-        }
+        self.border_damage();
         let reports = std::mem::take(&mut self.world.cmd.tick.reports);
         for (tps, ms) in reports {
             let msg = tr(

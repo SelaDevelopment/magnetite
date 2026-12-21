@@ -326,6 +326,7 @@ fn smash(game: &mut Game, attacker: i32, target: i32, fall: f64) {
             ours: &ours,
             teams: Some(&game.world.cmd.scoreboard),
             dragons: &game.dragons,
+            shielded: &|_, _| false,
         };
         // Safe because the commit phase runs alone and the two ids differ.
         let (Some(a), Some(t)) = (unsafe { game.entities.get_unchecked(attacker) }, unsafe {

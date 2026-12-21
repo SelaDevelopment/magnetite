@@ -38,6 +38,8 @@ pub struct HitNote {
     pub returned: bool,
     /// A thrown potion dealt the hit. True for clean water.
     pub potion: Option<bool>,
+    /// The player behind the hit may not build.
+    pub bound: bool,
 }
 
 /// Bukkit causes that a damage type alone does not tell.
