@@ -9,6 +9,8 @@ use std::sync::Arc;
 pub const NEUTRAL: i32 = 6;
 /// Sound source for monsters.
 pub const HOSTILE: i32 = 5;
+/// Sound category of blocks.
+pub const BLOCKS: i32 = 4;
 /// Sound source for ambient sounds.
 pub const AMBIENT: i32 = 8;
 /// Sound source for players.

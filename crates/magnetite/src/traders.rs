@@ -2,11 +2,15 @@
 
 use crate::dimension::OVERWORLD;
 use crate::game::Game;
-use crate::mob_world::add_finished;
+use crate::mob_world::{GameSpawn, add_finished};
+use crate::spawning::biome_tagged;
+use crate::spawning::rules::position_ok;
+use magnetite_data::entities::by_name;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::pre_spawn::pre_spawn;
 use magnetite_entity::{Rng, Vec3, entity_rng, new_mob};
 use magnetite_nbt::{Compound, Tag};
+use magnetite_world::biome_id;
 use std::path::{Path, PathBuf};
 
 /// Timers of the wandering trader spawner.
@@ -76,7 +80,8 @@ impl TraderSpawner {
 
 /// Counts down to the next trader once a minute.
 pub(crate) fn tick(game: &mut Game) {
-    if !crate::spawners::special(game) {
+    let mobs = magnetite_command::rules::id::SPAWN_MOBS;
+    if !crate::spawners::special(game) || !game.world.cmd.rules.bool(mobs) {
         return;
     }
     count_down(game);
@@ -116,39 +121,16 @@ fn count_down(game: &mut Game) {
     }
 }
 
-// Highest block that stops movement or holds fluid.
-fn surface(game: &Game, x: i32, z: i32) -> i32 {
-    let (min_y, max_y) = magnetite_data::dims::y_range(game.dims.active);
-    for y in (min_y..=max_y).rev() {
-        let s = game.bs([x, y, z]);
-        let leaves =
-            magnetite_data::blocks::block_of_state(s).is_some_and(|b| b.name.ends_with("_leaves"));
-        let blocks = !magnetite_data::blocks::collision_boxes(s).is_empty()
-            || magnetite_data::blocks::fluid(s) != magnetite_data::blocks::Fluid::None;
-        if blocks && !leaves {
-            return y + 1;
-        }
-    }
-    min_y
-}
-
-// A ground spot a trader can stand on.
-fn ground_ok(game: &Game, p: [i32; 3]) -> bool {
-    let below = game.bs([p[0], p[1] - 1, p[2]]);
-    let clear = |q: [i32; 3]| {
-        let s = game.bs(q);
-        magnetite_data::blocks::collision_boxes(s).is_empty()
-            && magnetite_data::blocks::fluid(s) == magnetite_data::blocks::Fluid::None
-    };
-    magnetite_data::blocks::is_solid(below) && clear(p) && clear([p[0], p[1] + 1, p[2]])
-}
-
+// A spot on the ground where a trader may stand.
 fn find_spot(game: &mut Game, around: [i32; 3], radius: i32) -> Option<[i32; 3]> {
+    let kind = by_name("minecraft:wandering_trader")?;
     for _ in 0..10 {
         let x = around[0] + game.dims.cur.spawners.trader.rng.next_int(radius * 2) - radius;
         let z = around[2] + game.dims.cur.spawners.trader.rng.next_int(radius * 2) - radius;
-        let y = surface(game, x, z);
-        if ground_ok(game, [x, y, z]) {
+        let Some(y) = game.cmd_height("motion_blocking_no_leaves", x, z) else {
+            continue;
+        };
+        if position_ok(&GameSpawn::new(game), kind, [x, y, z]) {
             return Some([x, y, z]);
         }
     }
@@ -207,11 +189,12 @@ fn spawn(game: &mut Game) -> bool {
     if !has_space(game, at) {
         return false;
     }
-    let biome = crate::world_tick::biome_at(&game.chunks, at).map_or("", |b| b.name.as_str());
-    if biome == "minecraft:the_void" {
+    let biome = crate::world_tick::biome_at(&game.chunks, at);
+    let shunned = "minecraft:without_wandering_trader_spawns";
+    if biome.is_some_and(|b| biome_tagged(biome_id(&b.name), shunned)) {
         return false;
     }
-    let Some(kind) = magnetite_data::entities::by_name("minecraft:wandering_trader") else {
+    let Some(kind) = by_name("minecraft:wandering_trader") else {
         return false;
     };
     if !pre_spawn(kind.name, at, SpawnReason::Natural, None).allowed() {
@@ -233,7 +216,7 @@ fn spawn(game: &mut Game) -> bool {
         let Some(spot) = find_spot(game, at, 4) else {
             continue;
         };
-        let Some(lk) = magnetite_data::entities::by_name("minecraft:trader_llama") else {
+        let Some(lk) = by_name("minecraft:trader_llama") else {
             continue;
         };
         if !pre_spawn(lk.name, spot, SpawnReason::Natural, None).allowed() {
@@ -256,3 +239,7 @@ fn spawn(game: &mut Game) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+#[path = "traders_tests.rs"]
+mod tests;

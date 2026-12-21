@@ -53,6 +53,11 @@ impl<P> Entity<P> {
                 tag.insert("wander_target".into(), Tag::IntArray(w.to_vec()));
             }
         }
+        if m.x.name == "trader_llama" {
+            let stay = m.x.horse.as_ref().and_then(|h| h.stay);
+            let stay = stay.unwrap_or(super::mount::LLAMA_STAY);
+            tag.insert("DespawnDelay".into(), Tag::Int(stay));
+        }
         if let Some(z) = &m.x.zombie_villager {
             tag.insert("VillagerDataFinalized".into(), Tag::from(z.finalized));
             if let Some(o) = &z.offers {
@@ -141,6 +146,10 @@ impl<P> Entity<P> {
             let temper = tag.get("Temper").and_then(Tag::as_i64).unwrap_or(0) as i32;
             let owner = tag.get("Owner").and_then(uuid_from_tag);
             self.load_horse(temper, owner);
+            if name == "trader_llama" {
+                let stay = tag.get("DespawnDelay").and_then(Tag::as_i64);
+                self.horse().stay = stay.map(|t| t as i32);
+            }
         }
         if name != "zombie_villager" {
             return;

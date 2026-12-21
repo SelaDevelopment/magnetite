@@ -585,6 +585,9 @@ impl<P> Entity<P> {
             n if super::mount::HORSES.contains(&n) => {
                 self.tick_stable(level);
                 self.tick_horse(fx);
+                if n == "trader_llama" && !self.removed {
+                    self.tick_visit(level, fx);
+                }
             }
             "pig" | "strider" => self.tick_boost(level.tick()),
             "cod" | "salmon" | "tropical_fish" => self.tick_school(level),

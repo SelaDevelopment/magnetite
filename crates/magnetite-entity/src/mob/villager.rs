@@ -390,6 +390,40 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Ticks a wandering trader still stays. None for others.
+    pub fn trader_stay(&self) -> Option<i32> {
+        let m = self.mob().filter(|m| m.x.name == "wandering_trader")?;
+        Some(m.x.trading.as_deref()?.despawn_delay)
+    }
+
+    // A trader llama leaves with its trader or after a while on its own.
+    pub(super) fn tick_visit(
+        &mut self,
+        level: &impl crate::entity::Level,
+        fx: &mut Vec<crate::entity::Effect>,
+    ) {
+        let trader = self.leash.map(|h| level.trader_stay(h));
+        let players = self
+            .passengers
+            .iter()
+            .filter(|&&p| level.player(p).is_some());
+        let stays = self.horse_tamed()
+            || trader == Some(None)
+            || players.count() == 1
+            || self.age_locked()
+            || self.m().x.persistent;
+        if stays {
+            return;
+        }
+        let own = self.horse().stay.unwrap_or(super::mount::LLAMA_STAY);
+        let left = trader.flatten().unwrap_or(own) - 1;
+        self.horse().stay = Some(left);
+        if left <= 0 {
+            self.unleash(false, fx);
+            self.remove(Gone::Despawn, fx);
+        }
+    }
+
     /// Sets how long a wandering trader stays and where it walks.
     pub fn set_trader_plan(&mut self, despawn_delay: i32, wander_target: Option<[i32; 3]>) {
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {

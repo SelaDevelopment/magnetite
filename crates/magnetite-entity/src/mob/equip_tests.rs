@@ -122,3 +122,39 @@ fn saddles_always_drop_once_a_player_put_them_on() {
     assert_eq!(back.m().x.equip.drop[SADDLE], 2.0);
     assert!(!back.equipment(SADDLE).is_empty());
 }
+
+#[test]
+fn some_monsters_get_their_own_gear_and_strength() {
+    let of = |name: &str, seed: u64| {
+        let mut e = fresh(name, seed);
+        e.finalize_equipment(3, 1.0);
+        e
+    };
+    for seed in 0..200 {
+        let d = of("drowned", seed);
+        assert!(
+            [FEET, LEGS, CHEST, HEAD]
+                .iter()
+                .all(|s| d.equipment(*s).is_empty())
+        );
+    }
+    let bow = of("illusioner", 1).equipment(MAINHAND);
+    assert_eq!(item_info::item_name(bow.item), "bow");
+    let hit = of("wither_skeleton", 1).mob_attribute("attack_damage");
+    assert_eq!(hit.map(|(a, _)| a.base), Some(4.0));
+}
+
+#[test]
+fn bastion_piglins_wear_enchanted_gear_on_hard_worlds() {
+    let enchanted = |special: f32| {
+        let worn = |seed| {
+            let mut e = fresh("piglin", seed);
+            e.set_equipment(MAINHAND, stack("golden_sword"));
+            e.finalize_bastion_piglin(special);
+            e.equipment(MAINHAND) != stack("golden_sword")
+        };
+        (0..200).filter(|s| worn(s * 7919)).count()
+    };
+    assert_eq!(enchanted(0.0), 0);
+    assert!((25..80).contains(&enchanted(1.0)), "{}", enchanted(1.0));
+}

@@ -49,7 +49,12 @@ pub struct HorseState {
     pub trap: bool,
     /// Ticks the trap has waited.
     pub trap_time: i32,
+    /// Ticks a trader llama stays. None before the first one.
+    pub stay: Option<i32>,
 }
+
+/// Ticks a trader llama stays at first.
+pub(crate) const LLAMA_STAY: i32 = 47_999;
 
 /// An untamed horse that runs wild under its rider.
 #[derive(Debug, Clone)]

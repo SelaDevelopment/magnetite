@@ -245,7 +245,7 @@ impl<P> Entity<P> {
         self.mob_mut()?.x.convert.as_deref_mut()
     }
 
-    pub(super) fn meta_flag(&self, index: u8) -> bool {
+    pub(crate) fn meta_flag(&self, index: u8) -> bool {
         matches!(self.meta.get(index), Some(MetaValue::Boolean(true)))
     }
 
