@@ -1823,11 +1823,7 @@ impl Game {
                 on_ground: e.on_ground,
             };
             let mut f = HookScan::default();
-            let below = [
-                s.x.floor() as i32,
-                (s.y - 0.001).floor() as i32,
-                s.z.floor() as i32,
-            ];
+            let below = e.on_pos(0.2);
             if world.chunk_loaded(chunk_of(below)) {
                 let b = world.state(below);
                 let careful = e.player().is_some_and(|p| {

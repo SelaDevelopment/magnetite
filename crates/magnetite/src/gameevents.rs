@@ -1,6 +1,5 @@
 // Game event dispatch.
 
-use crate::blocks::BlockOut;
 use crate::game::{Game, GameEntity, PlayerSim};
 use crate::mob_world::GameSpawn;
 use crate::plugin_events::pre_spawn;
@@ -13,7 +12,9 @@ use magnetite_entity::entity_events::Who;
 use magnetite_entity::gameevent::{
     Emission, EventTag, GameEvent, Source, avoided_by, center, containing, in_listener_range,
 };
-use magnetite_entity::{Award, Effect, IdBuild, OrbReason, Vec3, work_hooks};
+use magnetite_entity::{
+    Award, Effect, HOSTILE, IdBuild, OrbReason, Vec3, sound_packet, work_hooks,
+};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelParticles;
@@ -815,14 +816,15 @@ impl Game {
             };
             let mut rng = magnetite_entity::entity_rng();
             let mut off = || rng.next_int(21) - 10;
-            let at = [
+            let at = Vec3::new(
                 (pos[0] + off()) as f64,
                 (pos[1] + off()) as f64,
                 (pos[2] + off()) as f64,
-            ];
-            let mut out = BlockOut::default();
-            out.sounds.push((at, sound.to_owned(), 5.0, 1.0));
-            self.apply_block_out(out);
+            );
+            let seed = self.tick as i64;
+            if let Some(packet) = sound_packet(sound, HOSTILE, at, 5.0, 1.0, seed) {
+                self.outbox.push(crate::view::Outgoing::Sound(at, packet));
+            }
         }
         self.darkness_around(center(pos), None, 40.0);
     }

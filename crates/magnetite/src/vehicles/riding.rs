@@ -42,6 +42,12 @@ pub(crate) fn apply(game: &mut Game, op: VehicleOp) {
             force,
         } => mount(game, passenger, vehicle, force, true),
         VehicleOp::Seat { passenger, vehicle } => mount(game, passenger, vehicle, true, false),
+        VehicleOp::Jockey { passenger, chicken } => {
+            if let Some(e) = game.entities.get_mut(chicken) {
+                e.mark_chicken_jockey();
+            }
+            mount(game, passenger, chicken, false, false);
+        }
         VehicleOp::Dismount { passenger } => {
             dismount(game, passenger);
         }

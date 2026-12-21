@@ -27,6 +27,13 @@ pub enum VehicleOp {
         /// Mount below it.
         vehicle: i32,
     },
+    /// A baby zombie that only now enters the world sits down on a chicken it found.
+    Jockey {
+        /// The zombie.
+        passenger: i32,
+        /// The chicken.
+        chicken: i32,
+    },
     /// A passenger leaves its vehicle.
     Dismount {
         /// Entity that leaves.

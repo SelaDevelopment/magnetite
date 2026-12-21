@@ -181,9 +181,11 @@ fn campfire(level: &mut dyn Level, pos: [i32; 3]) {
     if changed || lit || fire.times.iter().any(|t| *t > 0) {
         fire.save(&mut be.data);
     }
-    let [x, y, z] = pos.map(f64::from);
     for stack in done {
-        level.spawn_item([x + 0.5, y + 0.7, z + 0.5], stack);
+        magnetite_block::blocks::drop_items(level, pos, vec![stack]);
+        let state = level.block(pos);
+        let event = magnetite_entity::gameevent::GameEvent::BlockChange;
+        magnetite_block::game_event(level, event, pos, None, Some(state));
     }
 }
 

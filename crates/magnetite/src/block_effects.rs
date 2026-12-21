@@ -152,11 +152,7 @@ impl Game {
                 });
             }
             if s.on_ground {
-                let below = [
-                    s.x.floor() as i32,
-                    (s.y - 0.2).floor() as i32,
-                    s.z.floor() as i32,
-                ];
+                let below = e.on_pos(0.2);
                 let st = world.state(below);
                 if effects::is_step_block(st) {
                     f.step = Some(Contact {
