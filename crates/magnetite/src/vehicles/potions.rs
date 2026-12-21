@@ -313,6 +313,9 @@ fn harm_source(game: &mut Game, a: &EffectApply) -> DamageSource {
     };
     let mut src = DamageSource::named("indirect_magic").dealt_by(origin);
     src.source_pos = game.entities.get(origin).map(|e| e.pos);
+    if a.cause == magnetite_entity::entity_events::cause::POTION_SPLASH {
+        src.note.potion = Some(false);
+    }
     if let Some(owner) = a.source
         && let Some(by_player) = game.entities.get(owner).map(|e| e.is_player())
     {

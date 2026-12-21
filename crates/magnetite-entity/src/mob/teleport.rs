@@ -107,7 +107,15 @@ fn box_has(level: &impl Level, b: &Aabb, tag: &str) -> bool {
 impl<P> Entity<P> {
     /// Notes damage an enderman answers with a teleport.
     pub(crate) fn enderman_hurt_note(&mut self, src: &DamageSource) -> bool {
-        if self.vehicle.is_some() {
+        let rides = self.vehicle.is_some();
+        // Only the clean water of a thrown potion hurts it.
+        if let Some(water) = src.note.potion {
+            if !rides {
+                self.m().x.teleports = 64;
+            }
+            return !water;
+        }
+        if rides {
             return false;
         }
         if src.is("minecraft:is_projectile") {
@@ -395,6 +403,25 @@ mod tests {
             matches!(f, Effect::GameEvent(g) if g.event == GameEvent::Teleport && g.pos == before.to_array())
         });
         assert!(teleported, "the teleport event sits at the old spot");
+    }
+
+    #[test]
+    fn only_clean_water_of_a_thrown_potion_hurts_an_enderman() {
+        let world = TestWorld::default();
+        let splash = |water: bool, rides: bool| {
+            let mut e = mob("enderman");
+            e.vehicle = rides.then_some(77);
+            let mut src = DamageSource::projectile("minecraft:magic", Some(5), true, Vec3::ZERO);
+            src.note.potion = Some(water);
+            let mut fx = Vec::new();
+            let hurt = e.hurt(&src, 1.0, 1, &mut fx);
+            let before = e.pos;
+            e.tick_mob(&world, &mut fx);
+            (hurt, e.pos.distance_sqr(before) > 4.0)
+        };
+        assert_eq!(splash(true, false), (true, true));
+        assert_eq!(splash(false, false), (false, true));
+        assert_eq!(splash(false, true), (false, false), "a rider stays");
     }
 
     #[test]

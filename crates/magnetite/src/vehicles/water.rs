@@ -124,13 +124,14 @@ pub(crate) fn splash(game: &mut Game, hit: &SplashHit) -> bool {
     if tagged(hit, "minecraft:douses_fire") {
         douse(game, hit);
     }
-    let magic = DamageSource::projectile(
+    let mut magic = DamageSource::projectile(
         "minecraft:indirect_magic",
         hit.owner,
         hit.by_player,
         hit.pos,
     )
     .dealt_by(hit.potion);
+    magic.note.potion = Some(true);
     for id in reached.hurt {
         game.hurt_entity_hit(id, magic, 1.0);
     }
