@@ -425,6 +425,12 @@ class BridgeHarnessTest {
         assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("/demo ping")),
                 "Rust took the one slash off, a second one belongs to the label");
         assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("/demowand")), "a slash label runs");
+        told = FakeRust.messages(STEVE).size();
+        onServer(() -> Bukkit.getCommandMap().register("harness", HarnessCommands.command("/rotate",
+                (sender, label) -> sender.sendMessage("turned " + label))));
+        assertEquals(1, (int) onServer(() -> dispatcher.playerCommand(STEVE, "/rotate 90")));
+        assertTrue(FakeRust.messages(STEVE).subList(told, FakeRust.messages(STEVE).size()).stream()
+                .anyMatch(line -> line.contains("turned /rotate")), "a slash label wins over the vanilla command");
         assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("gamemode creative")),
                 "unknown console commands go back to Rust");
 

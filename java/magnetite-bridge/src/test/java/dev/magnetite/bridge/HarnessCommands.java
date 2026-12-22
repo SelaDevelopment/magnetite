@@ -76,7 +76,7 @@ final class HarnessCommands implements Listener {
         event.setFormat("[chat] %s: %s");
     }
 
-    private static Command command(String name, BiConsumer<CommandSender, String> run) {
+    static Command command(String name, BiConsumer<CommandSender, String> run) {
         return new Command(name) {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {

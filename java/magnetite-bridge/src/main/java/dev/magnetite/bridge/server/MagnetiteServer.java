@@ -2379,15 +2379,22 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return runCommand(sender, SPACES.matcher(commandLine.strip()).replaceAll(" "));
     }
 
+    private static String label(String line) {
+        int space = line.indexOf(' ');
+        return (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
+    }
+
     /** Runs a line as it was typed. */
     boolean runCommand(CommandSender sender, String commandLine) {
         if (!isPrimaryThread()) {
             throw new IllegalStateException("Command dispatched off the Server thread " + commandLine);
         }
         try {
-            String line = commandLine.startsWith("/") ? commandLine.substring(1) : commandLine;
+            // A label may begin with a slash of its own.
+            boolean slashed = commandLine.startsWith("/") && commandMap.getCommand(label(commandLine)) == null;
+            String line = slashed ? commandLine.substring(1) : commandLine;
             int space = line.indexOf(' ');
-            String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
+            String label = label(line);
             // Brigadier commands get the raw line.
             Command target = commandMap.getCommand(label);
             if (target instanceof VanillaCommand) {
