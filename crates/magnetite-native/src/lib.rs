@@ -4,6 +4,8 @@ mod bus;
 mod commands;
 mod loader;
 mod sched;
+#[cfg(test)]
+mod tests;
 mod timing;
 
 pub use bus::{Band, EventDispatcher};

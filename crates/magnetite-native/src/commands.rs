@@ -10,6 +10,7 @@ use magnetite_api::world::{BlockPos, Vec3};
 use magnetite_api::{Error, Result};
 use parking_lot::RwLock;
 use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -176,7 +177,10 @@ impl CommandRegistry for CommandTable {
             )));
         };
         let cx = CommandContext::new(source, &*server, line, args);
-        exec(&cx)
+        catch_unwind(AssertUnwindSafe(|| exec(&cx))).unwrap_or_else(|_| {
+            tracing::error!("a plugin panicked in the command {label}");
+            Err(CommandError::new("The command failed"))
+        })
     }
 }
 

@@ -1,4 +1,5 @@
 use magnetite_api::Result;
+use magnetite_api::entity::EntityId;
 use magnetite_api::plugin::PluginId;
 use magnetite_api::scheduler::{
     Delay, RetiredFn, SchedulerBackend, TaskContext, TaskFn, TaskHandle, TaskSpec, TaskStatus,
@@ -26,6 +27,10 @@ pub enum Stage {
     /// Main window tasks on the Server thread.
     MainWindow,
 }
+
+// Entities that just joined show up a tick later.
+const JOIN_TICKS: u64 = 2;
+const JOIN_TIME: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy)]
 enum Due {
@@ -128,6 +133,14 @@ impl Scheduler {
         match due {
             Due::Tick(t) => tick >= t,
             Due::At(at) => Instant::now() >= at,
+        }
+    }
+
+    // Tells whether a task should have run by now.
+    fn is_overdue(&self, due: Due, tick: u64) -> bool {
+        match due {
+            Due::Tick(t) => tick >= t + JOIN_TICKS,
+            Due::At(at) => Instant::now() >= at + JOIN_TIME,
         }
     }
 
@@ -249,9 +262,45 @@ impl Scheduler {
         })
     }
 
+    // Retires the due tasks of entities that left the world.
+    fn retire_gone(&self, server: &dyn Server, tick: u64) {
+        if !self.has_local_tasks() {
+            return;
+        }
+        let mut waiting: Vec<EntityId> = Vec::new();
+        for t in self.local.lock().iter() {
+            if let TaskTarget::Entity(id) = t.target
+                && self.is_overdue(t.due, tick)
+            {
+                waiting.push(id);
+            }
+        }
+        waiting.retain(|&id| server.entity(id).is_none());
+        if waiting.is_empty() {
+            return;
+        }
+        let gone: Vec<Task> = {
+            let mut local = self.local.lock();
+            let (gone, keep): (Vec<Task>, Vec<Task>) = local.drain(..).partition(|t| {
+                matches!(t.target, TaskTarget::Entity(id)
+                    if waiting.contains(&id) && self.is_overdue(t.due, tick))
+            });
+            self.local_count.store(keep.len(), Ordering::Relaxed);
+            *local = keep;
+            gone
+        };
+        for t in gone {
+            t.handle.transition(TaskStatus::Retired);
+            retire(&t);
+        }
+    }
+
     /// Runs the tasks that are due for a stage. Called from the phase hooks of the tick.
     pub fn run_stage(&self, stage: Stage, server: &dyn Server) {
         let tick = self.tick.load(Ordering::Relaxed);
+        if stage == Stage::MainWindow {
+            self.retire_gone(server, tick);
+        }
         let due: Vec<Task> = {
             let mut tasks = self.tasks.lock();
             let mut out = Vec::new();
@@ -384,5 +433,40 @@ impl SchedulerBackend for Scheduler {
             retired: Arc::new(Mutex::new(spec.retired)),
         });
         Ok(handle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::Empty;
+    use std::sync::atomic::AtomicU32;
+
+    #[test]
+    fn tasks_of_entities_that_left_retire() {
+        let tick = Arc::new(AtomicU64::new(0));
+        let timing = Arc::new(crate::timing::Timing::default());
+        let sched = Scheduler::new(tick.clone(), TileGeometry::default(), timing);
+        let ended = Arc::new(AtomicU32::new(0));
+        let counter = ended.clone();
+        let handle = TaskHandle::new(1, PluginId::from_raw(1));
+        sched.push(Task {
+            handle: handle.clone(),
+            target: TaskTarget::Entity(EntityId::new(7, 0)),
+            due: Due::Tick(1),
+            period: None,
+            run: Arc::new(Mutex::new(Box::new(|_| panic!("the entity is gone")))),
+            retired: Arc::new(Mutex::new(Some(Box::new(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+            })))),
+        });
+        for now in 0..6 {
+            tick.store(now, Ordering::Relaxed);
+            sched.run_stage(Stage::MainWindow, &Empty);
+            let expected = u32::from(now > JOIN_TICKS);
+            assert_eq!(ended.load(Ordering::Relaxed), expected, "tick {now}");
+        }
+        assert_eq!(handle.status(), TaskStatus::Retired);
+        assert!(!sched.has_local_tasks());
     }
 }
