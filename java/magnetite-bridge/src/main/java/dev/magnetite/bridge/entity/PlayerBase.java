@@ -72,6 +72,9 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public abstract class PlayerBase extends AbstractPlayer {
 
+    /** Tells whether Rust knows the player. One who still logs in counts too. */
+    abstract boolean linked();
+
     // Vanilla values a version 2 table without the host call shows.
     private static final long[] DEFAULTS = defaults();
     // Damage types in the bypasses_invulnerability tag of the vanilla data.
@@ -119,7 +122,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     /** Reads the entity record. */
     protected final long[] record() {
-        long[] r = isOnline() ? PlayerHost.read(id()) : null;
+        long[] r = linked() ? PlayerHost.read(id()) : null;
         if (r != null) {
             lastRecord = r;
             return r;
@@ -141,19 +144,19 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     private void write(int f, long v) {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.write(id(), f, v);
         }
     }
 
     private void flag(long bit, boolean on) {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.flag(id(), bit, on);
         }
     }
 
     private void act(int kind, long... args) {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), kind, new byte[0], args);
         }
     }
@@ -398,7 +401,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (!(amount > 0)) {
             throw new IllegalArgumentException("Amount must be greater than 0");
         }
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_HEAL, reason.name().getBytes(StandardCharsets.UTF_8),
                     PlayerHost.bits(amount));
         }
@@ -548,7 +551,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean isDead() {
-        return !isOnline() || has(PlayerHost.DEAD) || getHealth() <= 0;
+        return !linked() || has(PlayerHost.DEAD) || getHealth() <= 0;
     }
 
     @Override
@@ -598,7 +601,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean isPersistent() {
-        return !isOnline() || MobState.num(id(), "saved", 1) != 0;
+        return !linked() || MobState.num(id(), "saved", 1) != 0;
     }
 
     @Override
@@ -642,7 +645,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public @Nullable Component customName() {
-        if (!isOnline()) {
+        if (!linked()) {
             return null;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.NAME_GET));
@@ -652,7 +655,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void customName(@Nullable Component name) {
-        if (isOnline()) {
+        if (linked()) {
             String json = name == null ? "" : GsonComponentSerializer.gson().serialize(name);
             PlayerHost.call(PlayerHost.request(id(), PlayerHost.NAME_SET).text(json));
         }
@@ -884,7 +887,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     @Override
     public List<Entity> getPassengers() {
         List<Entity> out = new ArrayList<>();
-        if (!isOnline()) {
+        if (!linked()) {
             return out;
         }
         for (long p : PlayerHost.list(id(), PlayerHost.PASSENGERS)) {
@@ -953,7 +956,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     @Override
     public Set<Player> getTrackedBy() {
         Set<Player> out = new LinkedHashSet<>();
-        if (!isOnline()) {
+        if (!linked()) {
             return out;
         }
         for (long v : PlayerHost.list(id(), PlayerHost.TRACKERS)) {
@@ -1151,12 +1154,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public @Nullable RemovalReason getRemovalReason() {
-        return isOnline() ? null : RemovalReason.UNLOADED_WITH_PLAYER;
+        return linked() ? null : RemovalReason.UNLOADED_WITH_PLAYER;
     }
 
     @Override
     public EntityRemoveEvent.@Nullable Cause getRemoveEventCause() {
-        return isOnline() ? null : EntityRemoveEvent.Cause.PLAYER_QUIT;
+        return linked() ? null : EntityRemoveEvent.Cause.PLAYER_QUIT;
     }
 
     @Override
@@ -1187,7 +1190,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public @Nullable String getAsString() {
-        return isOnline() ? MagnetiteEntitySnapshot.text(id(), EntityType.PLAYER) : null;
+        return linked() ? MagnetiteEntitySnapshot.text(id(), EntityType.PLAYER) : null;
     }
 
     @Override
@@ -1401,7 +1404,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (duration <= 0) {
             throw new IllegalArgumentException("Duration must be greater than 0");
         }
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_RIPTIDE, ItemCodec.encode(attackItem), duration,
                     PlayerHost.bits(attackStrength));
         }
@@ -1446,7 +1449,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     private int cooldown(String group) {
-        if (!isOnline()) {
+        if (!linked()) {
             return 0;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.COOLDOWN_GET).text(group));
@@ -1457,7 +1460,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (ticks < 0) {
             throw new IllegalArgumentException("Cannot have negative cooldown");
         }
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.call(PlayerHost.request(id(), PlayerHost.COOLDOWN_SET).text(group).i32(ticks));
         }
     }
@@ -1500,7 +1503,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     // Respawn, bed and death spots
 
     private @Nullable RespawnSpot spot(int op) {
-        if (!isOnline()) {
+        if (!linked()) {
             return null;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), op));
@@ -1534,7 +1537,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void setRespawnLocation(@Nullable Location location, boolean force) {
-        if (!isOnline()) {
+        if (!linked()) {
             return;
         }
         Wire.Writer w = PlayerHost.request(id(), PlayerHost.RESPAWN_SET);
@@ -1557,7 +1560,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void setLastDeathLocation(@Nullable Location location) {
-        if (!isOnline()) {
+        if (!linked()) {
             return;
         }
         Wire.Writer w = PlayerHost.request(id(), PlayerHost.DEATH_SET);
@@ -1884,7 +1887,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     @Override
     public Set<Long> getSentChunkKeys() {
         Set<Long> out = new HashSet<>();
-        if (isOnline()) {
+        if (linked()) {
             for (long key : PlayerHost.list(id(), PlayerHost.SENT_CHUNKS)) {
                 out.add(key);
             }

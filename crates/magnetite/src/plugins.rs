@@ -556,19 +556,24 @@ impl Game {
 
     /// Fires the login event before the player spawns. False when a plugin denied it.
     pub(crate) fn plugin_login(&self, id: i32, link: &Link) -> bool {
-        let refused = |why: Component| {
-            tracing::info!("{} may not join", link.profile.name);
-            link.disconnect(why);
-            false
+        let Some(why) = self.login_refusal(id, link.connection) else {
+            return true;
         };
+        tracing::info!("{} may not join", link.profile.name);
+        link.disconnect(why);
+        false
+    }
+
+    /// Fires the login event. Some when the player may not join.
+    pub(crate) fn login_refusal(&self, id: i32, connection: i32) -> Option<Component> {
         let asked = self.bridge.as_ref().filter(|b| b.has(EventKind::Login));
         let said = asked.map_or(Verdict::Unknown, |b| b.login(id));
-        let before = self.host.refused.lock().remove(&link.connection);
+        let before = self.host.refused.lock().remove(&connection);
         match (said, before) {
-            (Verdict::Refused(json), _) => refused(Component::from_json_str(&json)),
+            (Verdict::Refused(json), _) => Some(Component::from_json_str(&json)),
             // Only an answer of a plugin lets a refused player in.
-            (Verdict::Unknown, Some(r)) => refused(r.why),
-            _ => true,
+            (Verdict::Unknown, Some(r)) => Some(r.why),
+            _ => None,
         }
     }
 

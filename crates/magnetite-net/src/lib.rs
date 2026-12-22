@@ -396,6 +396,18 @@ impl Link {
         Self::detached_piped(profile, addr, 0)
     }
 
+    /// A detached link that shows plugins who logs in.
+    pub fn of_caller(caller: &configure::Caller) -> Arc<Link> {
+        let (link, _) = Self::detached(caller.profile.clone(), caller.addr);
+        Arc::new(Link {
+            connection: caller.id,
+            haproxy_address: caller.haproxy,
+            virtual_host: caller.virtual_host.clone(),
+            transferred: caller.transferred,
+            ..Arc::into_inner(link).expect("a fresh link")
+        })
+    }
+
     /// A detached link that reports a plugin pipeline id.
     pub fn detached_piped(
         profile: GameProfile,

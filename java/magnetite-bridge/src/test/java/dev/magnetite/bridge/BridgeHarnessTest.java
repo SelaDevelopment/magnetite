@@ -512,7 +512,7 @@ class BridgeHarnessTest {
         FakeRust.LISTED.put(kai, "early:chan");
         FakeRust.PLAYERS.put(eve, new FakeRust.FakePlayer(eve, "Eve", UUID.randomUUID(), 0, 64, 0));
         assertEquals(0, login(kai), "Kai may log in");
-        assertNotNull(Bukkit.getPlayerExact("Kai"), "login creates the player before the join");
+        assertNull(Bukkit.getPlayerExact("Kai"), "a player who logs in is not online yet");
         int verdict = login(eve);
         assertTrue(verdict > 1, "Eve is denied");
         assertNull(Bukkit.getPlayerExact("Eve"), "a denied login drops the player");

@@ -205,6 +205,20 @@ impl HostPlayer {
         }
     }
 
+    /// Takes over what a login listener set on an earlier record of the player.
+    pub fn adopt(&self, before: &Self) {
+        (*self.tab.lock()).clone_from(&before.tab.lock());
+        (*self.list_name.lock()).clone_from(&before.list_name.lock());
+        let relaxed = Ordering::Relaxed;
+        self.flags.store(before.flags.load(relaxed), relaxed);
+        self.held.store(before.held.load(relaxed), relaxed);
+        self.written.store(before.written.load(relaxed), relaxed);
+        let mut state = self.state.lock();
+        let view = state[field::VIEW_DISTANCE];
+        *state = *before.state.lock();
+        state[field::VIEW_DISTANCE] = view;
+    }
+
     /// The full state record.
     pub fn record(&self) -> [i64; PLAYER_STATE_LEN] {
         let mut s = *self.state.lock();
@@ -343,6 +357,8 @@ pub(crate) struct GameHost {
     pub met: Mutex<std::collections::HashSet<i32>>,
     /// Connections of refused players whose login event has yet to come.
     pub refused: Mutex<HashMap<i32, crate::logins::Refusal>>,
+    /// Connections whose login event let them in.
+    pub early: Mutex<HashMap<i32, crate::logins::Early>>,
     /// The network layer.
     pub net: OnceLock<Arc<magnetite_net::Net>>,
     /// The name to UUID cache and the profile service.
@@ -451,6 +467,7 @@ impl GameHost {
             errands: SegQueue::new(),
             met: Mutex::default(),
             refused: Mutex::default(),
+            early: Mutex::default(),
             net: OnceLock::new(),
             profiles: OnceLock::new(),
             inbox: Arc::new(SegQueue::new()),

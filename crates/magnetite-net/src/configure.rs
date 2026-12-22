@@ -8,7 +8,7 @@ use magnetite_text::Component;
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, spawn_blocking};
 use uuid::Uuid;
@@ -34,6 +34,8 @@ pub struct Caller {
     pub transferred: bool,
     /// Plugin pipeline id of a hooked connection.
     pub pipe: u64,
+    /// The connection is gone.
+    pub gone: Arc<AtomicBool>,
 }
 
 /// A connection in the configuration phase.
@@ -273,6 +275,12 @@ impl Talk {
 }
 
 impl Net {
+    /// Notes a connection that ended before its player joined.
+    pub(crate) fn lose(&self, caller: Caller) {
+        caller.gone.store(true, Ordering::Release);
+        self.lost.push(caller);
+    }
+
     /// Tells whether plugins need the plugin messages of a connection.
     pub(crate) fn hears_messages(&self, connection: i32) -> bool {
         self.connections

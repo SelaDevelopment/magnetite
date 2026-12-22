@@ -210,7 +210,7 @@ pub(crate) struct Game {
     pub(crate) entities: Store<GameEntity>,
     pub(crate) views: HashMap<i32, View>,
     // Profile ids of the views.
-    view_uuids: HashSet<uuid::Uuid>,
+    pub(crate) view_uuids: HashSet<uuid::Uuid>,
     pub(crate) lattice: Lattice,
     pub(crate) online: Arc<AtomicUsize>,
     pub(crate) stats: Arc<Mutex<Stats>>,
@@ -1565,6 +1565,7 @@ impl Game {
         let Join { link, info, place } = join;
         if self.view_uuids.contains(&link.uuid()) {
             self.host.refused.lock().remove(&link.connection);
+            self.forget_early(link.connection);
             link.disconnect(Component::translate(
                 "multiplayer.disconnect.duplicate_login",
                 vec![],
@@ -1576,11 +1577,17 @@ impl Game {
             .config
             .view_distance
             .min(info.view_distance.max(2) as i32);
-        let id = self.entities.reserve_id();
+        let early = self.host.early.lock().remove(&link.connection);
+        let id = early
+            .as_ref()
+            .map_or_else(|| self.entities.reserve_id(), |e| e.id);
         link.entity_id.store(id, Ordering::Relaxed);
         // Saved data is read before the spawn packets.
         let saved = self.store.read_player(link.uuid());
-        self.host.load_pdc(link.uuid(), saved.as_ref());
+        // Listeners of the login event may have changed it.
+        if early.as_ref().is_none_or(|e| !e.own_data) {
+            self.host.load_pdc(link.uuid(), saved.as_ref());
+        }
         // A forced game mode wins over the saved one.
         let usual_mode = saved
             .as_ref()
@@ -1599,12 +1606,15 @@ impl Game {
         ));
         *hp.options.lock() = Some(info.clone());
         *hp.times.lock() = PlayTimes::join(saved.as_ref());
+        if let Some(e) = &early {
+            hp.adopt(&e.player);
+        }
         self.host.players.write().insert(id, hp.clone());
         self.host
             .positions
             .write()
             .insert(id, [start[0], start[1], start[2], 0.0, 0.0]);
-        if !self.plugin_login(id, &link) {
+        if early.is_none() && !self.plugin_login(id, &link) {
             self.host.players.write().remove(&id);
             self.host.positions.write().remove(&id);
             self.closed(&link.profile, link.addr);

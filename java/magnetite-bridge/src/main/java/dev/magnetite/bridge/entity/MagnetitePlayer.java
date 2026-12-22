@@ -174,6 +174,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     private volatile @Nullable Scoreboard scoreboard;
     // Set once the player spawned.
     private volatile boolean joined;
+    private volatile boolean entered;
     // Last operator state Java saw.
     private volatile int seenOp = -1;
     private volatile @Nullable InetSocketAddress address;
@@ -331,18 +332,28 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public boolean isOnline() {
+    boolean linked() {
         return online;
+    }
+
+    /** Lets the player count as online from now on. */
+    void enter() {
+        entered = true;
+    }
+
+    @Override
+    public boolean isOnline() {
+        return online && entered;
     }
 
     @Override
     public boolean isConnected() {
-        return online;
+        return isOnline();
     }
 
     @Override
     public boolean isValid() {
-        return online && !isDead();
+        return isOnline() && !isDead();
     }
 
     @Override

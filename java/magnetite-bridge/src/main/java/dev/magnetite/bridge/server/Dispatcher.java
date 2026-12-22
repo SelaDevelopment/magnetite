@@ -182,7 +182,7 @@ public final class Dispatcher implements UpcallHandler {
     @Override
     @SuppressWarnings("deprecation")
     public @Nullable String login(int id) {
-        MagnetitePlayer player = server.players().getOrCreate(id);
+        MagnetitePlayer player = server.players().awaited(id);
         if (player == null) {
             throw new IllegalStateException("no player " + id);
         }
@@ -194,11 +194,11 @@ public final class Dispatcher implements UpcallHandler {
             String[] parts = refusal.split("\n", 2);
             login.disallow(PlayerLoginEvent.Result.valueOf(parts[0]), Text.fromJson(parts[1]));
         }
-        server.plugins().callEvent(login);
+        server.players().ask(id, () -> server.plugins().callEvent(login));
         if (login.getResult() == PlayerLoginEvent.Result.ALLOWED) {
             return null;
         }
-        server.players().remove(player);
+        server.players().forget(id);
         return reasonJson(login.kickMessage());
     }
 
@@ -250,6 +250,7 @@ public final class Dispatcher implements UpcallHandler {
     public void playerQuit(int id) {
         MagnetitePlayer player = server.players().get(id);
         if (player == null) {
+            server.players().forget(id);
             return;
         }
         // Windows other players have open on this player end first.

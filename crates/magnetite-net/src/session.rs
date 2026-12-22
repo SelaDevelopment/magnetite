@@ -159,7 +159,7 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
                 Ok((joined, done)) => play(&net, r, w, joined, done).await,
                 Err((phase, e)) => {
                     if let Some(caller) = passed {
-                        net.lost.push(caller);
+                        net.lose(caller);
                     }
                     end(&mut r, &mut w, phase, e).await
                 }
@@ -233,7 +233,7 @@ async fn play(
         match again {
             Ok(settled) => done = settled,
             Err((phase, e)) => {
-                net.lost.push(joined.caller);
+                net.lose(joined.caller);
                 return end(&mut r, &mut w, phase, e).await;
             }
         }
@@ -731,6 +731,7 @@ async fn login_phase(
         haproxy: visitor.haproxy,
         virtual_host: format!("{}:{}", visitor.host, visitor.port),
         transferred: visitor.transferred,
+        gone: Arc::default(),
         pipe: w.pipe_id(),
     };
     if let Some(gate) = net.gate.get().cloned() {
@@ -1774,7 +1775,7 @@ async fn play_phase(
     }
     link.late.abandon();
     if link.is_leaving() {
-        net.lost.push(joined.caller.clone());
+        net.lose(joined.caller.clone());
     }
     let mut kicked = link.is_closed();
     if let Err(e) = &result {

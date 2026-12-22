@@ -101,7 +101,6 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - An entity made with createEntity takes every setting at once. Actions such as zombify or damage work only once it is in a world.
 - Entities placed by a world generator through LimitedRegion only have the methods that every entity has.
 - Projectile.hitEntity takes effect one tick later.
-- PlayerLoginEvent comes after the client has loaded its configuration, so a refused player sees the loading screen first.
 
 ## Bridge coverage
 

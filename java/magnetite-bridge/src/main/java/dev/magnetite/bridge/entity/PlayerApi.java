@@ -119,7 +119,7 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     private boolean client(int op, Wire.Writer body) {
-        return isOnline() && PlayerHost.client(id(), op, body);
+        return linked() && PlayerHost.client(id(), op, body);
     }
 
     private static Wire.Writer pos(Wire.Writer w, Location at) {
@@ -297,7 +297,7 @@ public abstract class PlayerApi extends PlayerBase {
     public void showWinScreen() {
         // The credits roll and the client asks to respawn when they end.
         setHasSeenWinScreen(true);
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.flag(id(), PlayerHost.WON_GAME, true);
         }
         gameEvent(4, 1);
@@ -366,7 +366,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void sendMap(MapView map) {
-        if (!isOnline() || !(map instanceof MagnetiteMapView view)) {
+        if (!linked() || !(map instanceof MagnetiteMapView view)) {
             return;
         }
         MagnetiteMapView.Rendered r = view.render((Player) this);
@@ -427,7 +427,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (!sign.isPlaced() || sign.getWorld() != getWorld()) {
             throw new IllegalArgumentException("Sign must be placed in the world of the player");
         }
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_OPEN_SIGN, new byte[0], sign.getX(), sign.getY(), sign.getZ(),
                     side == Side.FRONT ? 1 : 0);
         }
@@ -564,7 +564,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     // Opens a view and returns it unless a listener stopped it.
     private @Nullable InventoryView shown(InventoryView view) {
-        if (!isOnline()) {
+        if (!linked()) {
             return null;
         }
         openInventory(view);
@@ -634,7 +634,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public boolean setWindowProperty(InventoryView.Property prop, int value) {
-        if (!isOnline() || getOpenInventory().getType() != prop.getType()) {
+        if (!linked() || getOpenInventory().getType() != prop.getType()) {
             return false;
         }
         Native.playerMenu(id(), MENU_DATA, new Wire.Writer().i32(prop.getId()).i32(value).toBytes());
@@ -644,7 +644,7 @@ public abstract class PlayerApi extends PlayerBase {
     // Statistics
 
     private Statistics.Target target() {
-        return new Statistics.Target(isOnline() ? id() : -1, getUniqueId());
+        return new Statistics.Target(linked() ? id() : -1, getUniqueId());
     }
 
     @Override
@@ -870,7 +870,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (held.isEmpty()) {
             return false;
         }
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_DROP, new byte[0], dropAll ? 1 : 0);
         }
         return true;
@@ -992,7 +992,7 @@ public abstract class PlayerApi extends PlayerBase {
     @Override
     public @Nullable Firework fireworkBoost(ItemStack fireworkItemStack) {
         Preconditions.checkArgument(fireworkItemStack != null, "boosterItem cannot be null");
-        if (!isOnline()) {
+        if (!linked()) {
             return null;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.FIREWORK)
@@ -1030,12 +1030,12 @@ public abstract class PlayerApi extends PlayerBase {
     @Override
     public @Nullable InetSocketAddress getHAProxyAddress() {
         // The proxy address of the PROXY header.
-        return isOnline() ? PlayerProfiles.haproxy(id()) : null;
+        return linked() ? PlayerProfiles.haproxy(id()) : null;
     }
 
     /** The profile with the properties clients see. */
     protected PlayerProfile liveProfile(UUID uuid, String name) {
-        return isOnline() ? PlayerProfiles.live(id(), uuid, name) : MagnetitePlayerProfile.of(uuid, name);
+        return linked() ? PlayerProfiles.live(id(), uuid, name) : MagnetitePlayerProfile.of(uuid, name);
     }
 
     /** Runs after the profile changed. */
@@ -1045,7 +1045,7 @@ public abstract class PlayerApi extends PlayerBase {
     public void setPlayerProfile(PlayerProfile profile) {
         Objects.requireNonNull(profile, "profile");
         // The player keeps its name and UUID while every client sees the new skin.
-        if (isOnline()) {
+        if (linked()) {
             PlayerProfiles.set(id(), profile);
             profileChanged();
         }
@@ -1056,7 +1056,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (block.getWorld() != getWorld()) {
             throw new IllegalArgumentException("Cannot break blocks across worlds");
         }
-        if (block.getType().isAir() || !isOnline()) {
+        if (block.getType().isAir() || !linked()) {
             return false;
         }
         PlayerHost.action(id(), PlayerHost.ACT_BREAK, new byte[0], block.getX(), block.getY(), block.getZ());
@@ -1065,14 +1065,14 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void saveData() {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_SAVE, new byte[0]);
         }
     }
 
     @Override
     public void loadData() {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_LOAD, new byte[0]);
         }
     }
@@ -1159,7 +1159,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void resetFlyingTicks() {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.action(id(), PlayerHost.ACT_RESET_FLY, new byte[0]);
         }
     }
@@ -1167,7 +1167,7 @@ public abstract class PlayerApi extends PlayerBase {
     // Locator bar icon
 
     private Object[] waypoint() {
-        if (!isOnline()) {
+        if (!linked()) {
             return new Object[] {-1, ""};
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.WAYPOINT_GET));
@@ -1179,7 +1179,7 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     private void waypoint(int color, String style) {
-        if (isOnline()) {
+        if (linked()) {
             PlayerHost.call(PlayerHost.request(id(), PlayerHost.WAYPOINT_SET).i32(color).text(style));
         }
     }
@@ -1210,7 +1210,7 @@ public abstract class PlayerApi extends PlayerBase {
     // Shoulder entities
 
     private @Nullable Entity shoulder(int side) {
-        if (!isOnline()) {
+        if (!linked()) {
             return null;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.SHOULDER_GET).i32(side));
@@ -1228,7 +1228,7 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     private void shoulder(int side, @Nullable Entity entity) {
-        if (!isOnline()) {
+        if (!linked()) {
             return;
         }
         byte[] data = new byte[0];
@@ -1254,7 +1254,7 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     private @Nullable Entity release(int side) {
-        if (!isOnline()) {
+        if (!linked()) {
             return null;
         }
         HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.SHOULDER_RELEASE).i32(side));

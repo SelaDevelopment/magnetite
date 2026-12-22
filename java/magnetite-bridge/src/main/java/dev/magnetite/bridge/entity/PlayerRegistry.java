@@ -26,10 +26,14 @@ public final class PlayerRegistry {
     private final OfflinePlayerStore accounts;
     private final PlayerMetadataStore metadata;
     private final Map<Integer, MagnetitePlayer> byId = new ConcurrentHashMap<>();
+    // Players whose login event ran before they joined.
+    private final Map<Integer, MagnetitePlayer> waiting = new ConcurrentHashMap<>();
     private final Map<UUID, MagnetitePlayer> byUuid = new ConcurrentHashMap<>();
     private final List<MagnetitePlayer> ordered = new CopyOnWriteArrayList<>();
     private final Collection<MagnetitePlayer> view = Collections.unmodifiableList(ordered);
     private volatile @Nullable MagnetitePlayer left;
+    // The player whose login event runs.
+    private volatile int asking = -1;
 
     /** Creates an empty registry. */
     public PlayerRegistry(Server server, World world, LongSupplier tick, OfflinePlayerStore accounts,
@@ -47,29 +51,65 @@ public final class PlayerRegistry {
         if (known != null) {
             return known;
         }
-        String name = Native.playerName(id);
-        UUID uuid = Native.playerUuid(id);
-        if (name == null || uuid == null) {
-            return null;
+        MagnetitePlayer player = awaited(id);
+        if (player == null || id == asking || Native.playerName(id) == null) {
+            return player;
         }
+        waiting.remove(id);
+        UUID uuid = player.getUniqueId();
         MagnetitePlayer stale = byUuid.get(uuid);
         if (stale != null) {
             // Same account under a new entity id.
             remove(stale);
         }
-        accounts.join(uuid, name);
-        MagnetitePlayer player = new MagnetitePlayer(server, world, id, name, uuid, tick.getAsLong(), accounts, metadata);
+        accounts.join(uuid, player.getName());
         PlayerChannels.bind(player, id, uuid);
         player.startChannels();
+        player.enter();
         byId.put(id, player);
         byUuid.put(uuid, player);
         ordered.add(player);
         return player;
     }
 
-    /** Returns a known player. */
+    /** Returns the player of a login that nobody else finds before the join. */
+    public @Nullable MagnetitePlayer awaited(int id) {
+        MagnetitePlayer known = waiting.get(id);
+        if (known != null) {
+            return known;
+        }
+        String name = Native.playerName(id);
+        UUID uuid = Native.playerUuid(id);
+        if (name == null || uuid == null) {
+            return null;
+        }
+        MagnetitePlayer player = new MagnetitePlayer(server, world, id, name, uuid, tick.getAsLong(), accounts, metadata);
+        waiting.put(id, player);
+        return player;
+    }
+
+    /** Keeps a player out of the lists while its login event runs. */
+    public void ask(int id, Runnable event) {
+        asking = id;
+        try {
+            event.run();
+        } finally {
+            asking = -1;
+        }
+    }
+
+    /** Drops the player of a login that never joins. */
+    public void forget(int id) {
+        MagnetitePlayer player = waiting.remove(id);
+        if (player != null) {
+            player.invalidate();
+        }
+    }
+
+    /** Returns a known player. One who logged in counts from the first call for the joining player. */
     public @Nullable MagnetitePlayer get(int id) {
-        return byId.get(id);
+        MagnetitePlayer known = byId.get(id);
+        return known == null && waiting.containsKey(id) && Native.playerName(id) != null ? getOrCreate(id) : known;
     }
 
     /** Returns a known player or the one that left last. */

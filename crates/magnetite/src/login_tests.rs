@@ -4,6 +4,7 @@ use super::*;
 use crate::game::test_server::TestServer;
 use magnetite_entity::plugin_hooks::fake;
 use magnetite_net::offline_uuid;
+use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::types::Property;
 
 fn caller(name: &str) -> Caller {
@@ -24,6 +25,7 @@ fn caller(name: &str) -> Caller {
         haproxy: None,
         virtual_host: "play.example:25565".into(),
         transferred: false,
+        gone: Arc::default(),
         pipe: 0,
     }
 }
@@ -81,6 +83,97 @@ fn a_refused_player_leaves_before_the_world_shows() {
     s.tick();
     let left: Vec<i32> = s.game.host.refused.lock().keys().copied().collect();
     assert_eq!(left, [second.id]);
+}
+
+#[test]
+fn an_early_login_keeps_its_entity_id() {
+    let mut s = TestServer::new("login-early");
+    let early = |s: &TestServer, id: i32, over: Option<&str>| Early {
+        id,
+        over: over.map(Into::into),
+        player: host_player(s),
+        own_data: false,
+    };
+    let first = early(&s, 4242, None);
+    let name = Component::text("shown");
+    *first.player.list_name.lock() = Some(name.clone());
+    s.game.host.early.lock().insert(0, first);
+    s.join(0, 1, false);
+    s.tick();
+    assert!(s.game.views.contains_key(&4242));
+    let shown = s.game.host.players.read()[&4242].list_name.lock().clone();
+    assert_eq!(shown, Some(name), "what a listener set stays");
+    assert!(s.game.host.early.lock().is_empty());
+    // A player who never joins is dropped with the connection.
+    let late = early(&s, 4243, None);
+    s.game.host.early.lock().insert(5, late);
+    s.game.net.lost.push(caller("p1"));
+    s.tick();
+    assert!(s.game.host.early.lock().is_empty());
+    assert!(!s.game.host.players.read().contains_key(&4243));
+}
+
+fn configuring(caller: Caller) -> Configuring {
+    Configuring {
+        caller,
+        info: ClientInformation {
+            language: "en_us".into(),
+            view_distance: 8,
+            chat_visibility: 0,
+            chat_colors: true,
+            skin_parts: 127,
+            main_hand: 1,
+            text_filtering: false,
+            allows_listing: true,
+            particle_status: 0,
+        },
+        brand: "vanilla".into(),
+        channels: Default::default(),
+    }
+}
+
+fn host_player(s: &TestServer) -> Arc<HostPlayer> {
+    let link = Link::of_caller(&caller("p0"));
+    let inbox = s.game.host.inbox.clone();
+    let mode = magnetite_command::GameMode::Survival;
+    Arc::new(HostPlayer::new(link, mode, 8, "en_us", inbox))
+}
+
+#[test]
+fn a_login_event_only_overrules_the_refusal_it_saw() {
+    let s = TestServer::new("login-overruled");
+    let (gate, c) = (gate(&s), configuring(caller("p0")));
+    let over = |kind: Option<&str>| {
+        let early = Early {
+            id: 4242,
+            over: kind.map(Into::into),
+            player: host_player(&s),
+            own_data: false,
+        };
+        s.game.host.early.lock().insert(c.caller.id, early);
+    };
+    s.game.host.max_players.store(0, Ordering::Relaxed);
+    over(Some("KICK_FULL"));
+    assert_eq!(why(gate.enter(&c)), "");
+    // The whitelist came on after the event.
+    s.game.lists.lock().whitelist_on = true;
+    assert!(why(gate.enter(&c)).contains("not_whitelisted"));
+    over(None);
+    s.game.lists.lock().whitelist_on = false;
+    assert!(why(gate.enter(&c)).contains("server_full"));
+}
+
+#[test]
+fn a_connection_that_is_gone_fires_no_login_event() {
+    let mut s = TestServer::new("login-gone");
+    let c = caller("p0");
+    c.gone.store(true, Ordering::Relaxed);
+    assert!(s.game.early_login(&c, None).is_some());
+    assert!(s.game.host.early.lock().is_empty());
+    c.gone.store(false, Ordering::Relaxed);
+    assert!(s.game.early_login(&c, None).is_none());
+    assert!(s.game.host.early.lock().contains_key(&c.id));
+    assert!(s.game.host.players.read().is_empty());
 }
 
 #[test]

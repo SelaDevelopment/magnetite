@@ -1,7 +1,8 @@
 // Login checks and the plugin events of connections before and after their players play.
 
 use crate::game::Game;
-use crate::host::GameHost;
+use crate::host::{GameHost, HostPlayer};
+use crate::play_times::PlayTimes;
 use crate::plugin_profile::{read_properties, write_properties};
 use crate::ui;
 use magnetite_command::Lists;
@@ -80,6 +81,16 @@ impl Refusal {
     pub(crate) fn told(&self) -> String {
         format!("{}\n{}", self.kind, json(Some(&self.why)))
     }
+}
+
+/// A player the login event let in before the client configured.
+pub(crate) struct Early {
+    pub(crate) id: i32,
+    /// The result the listener overruled.
+    pub(crate) over: Option<String>,
+    pub(crate) player: Arc<HostPlayer>,
+    /// The event loaded the plugin data of the player.
+    pub(crate) own_data: bool,
 }
 
 // The payload of an event. It starts with the world.
@@ -213,15 +224,32 @@ impl Gate {
         }
     }
 
-    // The reason to send the player away now. A login listener gets to decide first.
-    fn check(&self, caller: &Caller, settled: Option<&Configuring>) -> Option<Component> {
-        let refusal = self.verdict(caller, settled)?;
+    // The reason to send a player away who logs in. A login listener has the last word.
+    fn first_check(&self, caller: &Caller) -> Option<Component> {
+        let refusal = self.verdict(caller, None);
+        if !self.host.hears(EventKind::Login as u16) {
+            return refusal.map(|r| r.why);
+        }
+        let caller = caller.clone();
+        let answer = self
+            .host
+            .on_server(move |g| g.early_login(&caller, refusal));
+        answer.unwrap_or_else(|| Some(kicked()))
+    }
+
+    // The reason to send a configured player away. An earlier login event has decided.
+    fn last_check(&self, settled: &Configuring) -> Option<Component> {
+        let id = settled.caller.id;
+        let refusal = self.verdict(&settled.caller, Some(settled))?;
+        if let Some(early) = self.host.early.lock().get(&id) {
+            // The listener only knew what was wrong back then.
+            let known = early.over.as_ref() == Some(&refusal.kind);
+            return (!known).then_some(refusal.why);
+        }
         if !self.host.hears(EventKind::Login as u16) {
             return Some(refusal.why);
         }
-        if settled.is_some() {
-            self.host.refused.lock().insert(caller.id, refusal);
-        }
+        self.host.refused.lock().insert(id, refusal);
         None
     }
 
@@ -322,7 +350,7 @@ impl LoginGate for Gate {
     }
 
     fn admit(&self, caller: &Caller) -> Option<Component> {
-        let refused = self.check(caller, None);
+        let refused = self.first_check(caller);
         if refused.is_none() {
             self.displace(caller.profile.id);
         }
@@ -330,7 +358,7 @@ impl LoginGate for Gate {
     }
 
     fn enter(&self, connection: &Configuring) -> Option<Component> {
-        self.check(&connection.caller, Some(connection))
+        self.last_check(connection)
     }
 }
 
@@ -607,7 +635,77 @@ impl Game {
         }
         while let Some(caller) = self.net.lost.pop() {
             self.host.refused.lock().remove(&caller.id);
+            self.forget_early(caller.id);
             self.closed(&caller.profile, caller.addr);
+        }
+    }
+
+    /// Fires the login event while the client still logs in. Some when the player may not join.
+    pub(crate) fn early_login(
+        &mut self,
+        caller: &Caller,
+        refusal: Option<Refusal>,
+    ) -> Option<Component> {
+        // Nobody would clean up after a client that left.
+        if caller.gone.load(Ordering::Acquire) {
+            return Some(kicked());
+        }
+        let id = self.entities.reserve_id();
+        let link = Link::of_caller(caller);
+        link.entity_id.store(id, Ordering::Relaxed);
+        let uuid = link.uuid();
+        let saved = self.store.peek_player(uuid);
+        // The data of a player who is still online stays.
+        let own_data = !self.view_uuids.contains(&uuid);
+        if own_data {
+            self.host.load_pdc(uuid, saved.as_ref());
+        }
+        let usual = saved.as_ref().and_then(crate::storage::saved_game_mode);
+        let mode = self
+            .forced_game_mode()
+            .or(usual)
+            .unwrap_or(self.world.default_game_mode);
+        let inbox = self.host.inbox.clone();
+        let view = self.config.view_distance;
+        let player = HostPlayer::new(link, mode, view, "en_us", inbox);
+        *player.times.lock() = PlayTimes::join(saved.as_ref());
+        let at = self.saved_place(saved.as_ref()).pos;
+        let spot = [at[0], at[1], at[2], 0.0, 0.0];
+        let player = Arc::new(player);
+        self.host.players.write().insert(id, player.clone());
+        self.host.positions.write().insert(id, spot);
+        let over = refusal.as_ref().map(|r| r.kind.clone());
+        if let Some(r) = refusal {
+            self.host.refused.lock().insert(caller.id, r);
+        }
+        let refused = self.login_refusal(id, caller.id);
+        self.host.players.write().remove(&id);
+        self.host.positions.write().remove(&id);
+        if refused.is_none() {
+            let early = Early {
+                id,
+                over,
+                player,
+                own_data,
+            };
+            self.host.early.lock().insert(caller.id, early);
+        } else if own_data {
+            self.host.pdc.lock().remove(&uuid);
+        }
+        refused
+    }
+
+    /// Drops the player of a connection that was let in and never joined.
+    pub(crate) fn forget_early(&self, connection: i32) {
+        let Some(early) = self.host.early.lock().remove(&connection) else {
+            return;
+        };
+        let uuid = early.player.link.uuid();
+        if early.own_data && !self.view_uuids.contains(&uuid) {
+            self.host.pdc.lock().remove(&uuid);
+        }
+        if let Some(b) = &self.bridge {
+            b.player_quit(early.id);
         }
     }
 
