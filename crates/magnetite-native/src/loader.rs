@@ -3,7 +3,7 @@ use crate::commands::CommandTable;
 use crate::sched::Scheduler;
 use libloading::Library;
 use magnetite_api::plugin::{
-    AbiMismatch, AbiStamp, LoadOrder, LogLevel, LogSink, Logger, Plugin, PluginContext,
+    AbiMismatch, AbiStamp, HostMemory, LoadOrder, LogLevel, LogSink, Logger, Plugin, PluginContext,
     PluginDescriptor, PluginId, symbols,
 };
 use magnetite_api::server::Server;
@@ -143,6 +143,11 @@ impl Runtime {
                 .get(format!("{}\0", symbols::DESCRIPTOR).as_bytes())
                 .map_err(|e| lib_err("missing descriptor", e))?;
             let descriptor = std::ptr::read(*descriptor);
+            // The plugin takes over the memory functions before it makes any value.
+            let memory: libloading::Symbol<fn(HostMemory)> = lib
+                .get(format!("{}\0", symbols::MEMORY).as_bytes())
+                .map_err(|e| lib_err("missing memory hook", e))?;
+            (*memory)(HostMemory::CURRENT);
             let create: libloading::Symbol<fn() -> Box<dyn Plugin>> = lib
                 .get(format!("{}\0", symbols::CREATE).as_bytes())
                 .map_err(|e| lib_err("missing constructor", e))?;

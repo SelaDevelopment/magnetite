@@ -1,3 +1,4 @@
+use std::alloc::Layout;
 use std::any::TypeId;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -378,6 +379,8 @@ pub mod symbols {
     pub const TYPE_PROBE: &str = "__magnetite_plugin_type_probe";
     /// The plugin constructor function.
     pub const CREATE: &str = "__magnetite_plugin_create";
+    /// The function that takes the memory functions of the server.
+    pub const MEMORY: &str = "__magnetite_plugin_memory";
 }
 
 const RUSTC_VERSION: &str = env!("MAGNETITE_API_RUSTC_VERSION");
@@ -423,6 +426,29 @@ pub const ABI_HASH: u64 = {
     let h = fnv1a(h, &API_REVISION.to_le_bytes());
     fnv1a(h, RUSTC_VERSION.as_bytes())
 };
+
+/// The memory functions plugins share with the server.
+#[derive(Debug, Clone, Copy)]
+pub struct HostMemory {
+    /// Reserves memory.
+    pub alloc: unsafe fn(Layout) -> *mut u8,
+    /// Reserves memory filled with zeros.
+    pub alloc_zeroed: unsafe fn(Layout) -> *mut u8,
+    /// Changes the size of reserved memory.
+    pub realloc: unsafe fn(*mut u8, Layout, usize) -> *mut u8,
+    /// Gives memory back.
+    pub dealloc: unsafe fn(*mut u8, Layout),
+}
+
+impl HostMemory {
+    /// The memory functions of the binary that reads this.
+    pub const CURRENT: HostMemory = HostMemory {
+        alloc: std::alloc::alloc,
+        alloc_zeroed: std::alloc::alloc_zeroed,
+        realloc: std::alloc::realloc,
+        dealloc: std::alloc::dealloc,
+    };
+}
 
 struct AbiProbe;
 
@@ -618,6 +644,61 @@ macro_rules! magnetite_plugin {
         #[unsafe(no_mangle)]
         pub fn __magnetite_plugin_type_probe() -> ::core::any::TypeId {
             $crate::plugin::AbiStamp::type_probe()
+        }
+
+        #[doc(hidden)]
+        static __MAGNETITE_HOST_MEMORY: ::std::sync::OnceLock<$crate::plugin::HostMemory> =
+            ::std::sync::OnceLock::new();
+
+        #[doc(hidden)]
+        struct __MagnetitePluginMemory;
+
+        // Values cross between plugin and server so both sides use the same memory functions.
+        #[allow(unsafe_code)]
+        unsafe impl ::std::alloc::GlobalAlloc for __MagnetitePluginMemory {
+            unsafe fn alloc(&self, layout: ::std::alloc::Layout) -> *mut u8 {
+                match __MAGNETITE_HOST_MEMORY.get() {
+                    Some(host) => unsafe { (host.alloc)(layout) },
+                    None => unsafe { ::std::alloc::System.alloc(layout) },
+                }
+            }
+
+            unsafe fn alloc_zeroed(&self, layout: ::std::alloc::Layout) -> *mut u8 {
+                match __MAGNETITE_HOST_MEMORY.get() {
+                    Some(host) => unsafe { (host.alloc_zeroed)(layout) },
+                    None => unsafe { ::std::alloc::System.alloc_zeroed(layout) },
+                }
+            }
+
+            unsafe fn realloc(
+                &self,
+                at: *mut u8,
+                layout: ::std::alloc::Layout,
+                size: usize,
+            ) -> *mut u8 {
+                match __MAGNETITE_HOST_MEMORY.get() {
+                    Some(host) => unsafe { (host.realloc)(at, layout, size) },
+                    None => unsafe { ::std::alloc::System.realloc(at, layout, size) },
+                }
+            }
+
+            unsafe fn dealloc(&self, at: *mut u8, layout: ::std::alloc::Layout) {
+                match __MAGNETITE_HOST_MEMORY.get() {
+                    Some(host) => unsafe { (host.dealloc)(at, layout) },
+                    None => unsafe { ::std::alloc::System.dealloc(at, layout) },
+                }
+            }
+        }
+
+        #[global_allocator]
+        static __MAGNETITE_PLUGIN_ALLOCATOR: __MagnetitePluginMemory = __MagnetitePluginMemory;
+
+        #[doc(hidden)]
+        #[allow(unsafe_code)]
+        #[unsafe(no_mangle)]
+        pub fn __magnetite_plugin_memory(host: $crate::plugin::HostMemory) {
+            // The first call counts.
+            let _ = __MAGNETITE_HOST_MEMORY.set(host);
         }
 
         #[doc(hidden)]
