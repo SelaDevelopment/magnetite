@@ -153,8 +153,14 @@ const EXPERIMENTS: [&str; 3] = [
     "minecraft:minecart_improvements",
 ];
 
+// True for the template of a structure.
+fn is_template(path: &str) -> bool {
+    let rest = path.split_once('/').map_or("", |(_, rest)| rest);
+    rest.starts_with("structure/") && rest.ends_with(".nbt")
+}
+
 fn wanted(path: &str) -> bool {
-    path.ends_with(".mcfunction") || path.ends_with(".json")
+    path.ends_with(".mcfunction") || path.ends_with(".json") || is_template(path)
 }
 
 // Reads the description and the features of a pack.

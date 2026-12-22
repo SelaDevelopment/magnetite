@@ -3,7 +3,7 @@
 use super::jigsaw::{PoolAlias, parse_alias};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::RwLock;
 
 /// Set of biome names.
 pub type BiomeSet = HashSet<String>;
@@ -490,11 +490,21 @@ fn parse_placement(v: &Value) -> Option<Placement> {
     }
 }
 
+static DEFS: RwLock<Option<&'static Defs>> = RwLock::new(None);
+
+/// Drops the definitions so the next use reads them again.
+pub(crate) fn forget() {
+    *DEFS.write().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 impl Defs {
     /// The shared definitions.
     pub fn get() -> &'static Defs {
-        static DEFS: OnceLock<Defs> = OnceLock::new();
-        DEFS.get_or_init(Defs::load)
+        if let Some(d) = *DEFS.read().unwrap_or_else(|e| e.into_inner()) {
+            return d;
+        }
+        let mut defs = DEFS.write().unwrap_or_else(|e| e.into_inner());
+        defs.get_or_insert_with(|| Box::leak(Box::new(Defs::load())))
     }
 
     fn load() -> Defs {
@@ -510,7 +520,7 @@ impl Defs {
                 continue;
             };
             structures.push(StructureDef {
-                id: format!("minecraft:{name}"),
+                id: norm(name),
                 kind,
                 biomes: biome_set(v.get("biomes").unwrap_or(&Value::Null)),
                 step: v
@@ -552,7 +562,7 @@ impl Defs {
                 })
                 .unwrap_or_default();
             sets.push(StructureSetDef {
-                id: format!("minecraft:{name}"),
+                id: norm(name),
                 placement,
                 structures: list,
             });

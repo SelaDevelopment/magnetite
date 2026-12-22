@@ -567,6 +567,7 @@ fn overlay_key(ns: &str, rest: &str) -> Option<String> {
     } else if rest.starts_with("dimension_type/")
         || rest.starts_with("dimension/")
         || rest.starts_with("enchantment/")
+        || rest.starts_with("structure/")
         || rest.starts_with("dispense_behavior/")
         || rest.starts_with("block_transformer/")
     {
@@ -896,27 +897,32 @@ fn register_enchantments(list: BTreeMap<String, Value>) {
 }
 
 /// Lays the chosen packs over the data of the game again after plugins brought packs.
-pub(crate) fn join_packs(root: &Path, choice: Option<&PackChoice>) {
+/// True when a pack of a plugin changes the worlds.
+pub(crate) fn join_packs(root: &Path, choice: Option<&PackChoice>) -> bool {
     let dir = root.join("datapacks");
     let all = magnetite_command::datapack::load_packs(&dir);
     let packs = magnetite_command::datapack::chosen(&all, choice);
     let ours = magnetite_command::datapack::plugin_packs(&dir);
-    for p in &packs {
-        let worlds = ["dimension/", "dimension_type/", "worldgen/"];
-        let late = |path: &String| {
-            let rest = path.split_once('/').map_or("", |(_, rest)| rest);
-            worlds.iter().any(|w| rest.starts_with(w))
-        };
-        if ours.packs.iter().any(|o| o.pack.id == p.id) && p.files.keys().any(late) {
-            tracing::warn!(
-                "the worlds of data pack {} need a pack in the datapacks folder",
-                p.id
-            );
-        }
-    }
+    let of_worlds = |path: &String| {
+        let rest = path.split_once('/').map_or("", |(_, rest)| rest);
+        let dirs = [
+            "dimension/",
+            "dimension_type/",
+            "worldgen/",
+            "tags/worldgen/",
+        ];
+        dirs.iter().any(|d| rest.starts_with(d))
+    };
+    let ours =
+        |p: &&magnetite_command::datapack::Pack| ours.packs.iter().any(|o| o.pack.id == p.id);
+    let found = packs
+        .iter()
+        .filter(ours)
+        .any(|p| p.files.keys().any(of_worlds));
     let read = read_packs(&packs);
     magnetite_data::files::set_overlay(read.overlay);
     register_enchantments(read.enchantments);
+    found
 }
 
 /// Reads the dimensions.

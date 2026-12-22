@@ -121,8 +121,63 @@ fn sources(def: &WorldDef, threads: usize) -> Result<(Option<ChunkGen>, FlatGene
     }
 }
 
+/// The chunk source of the main world and what reads it.
+pub(crate) struct MainWorld {
+    /// Generator with threads. None for a flat world.
+    pub chunkgen: Option<ChunkGen>,
+    /// Flat generator.
+    pub generator: FlatGenerator,
+    /// Biome lookup of maps.
+    pub atlas: Option<crate::atlas::Atlas>,
+    /// Water lookup of maps.
+    pub water: Option<crate::maps::WaterAt>,
+}
+
+impl MainWorld {
+    /// Spawn of a new world.
+    pub fn spawn(&self) -> [i32; 3] {
+        match &self.chunkgen {
+            Some(cg) => cg.spawn_point(magnetite_data::dims::type_of(0).has_ceiling),
+            None => crate::worlds::flat_spawn(&self.generator),
+        }
+    }
+}
+
+/// Makes the chunk source of the main world.
+pub(crate) fn main_world(
+    config: &Config,
+    worlds: &crate::worlds::Worlds,
+    store: &crate::storage::WorldStore,
+) -> MainWorld {
+    let (chunkgen, generator) = match worlds.get(0) {
+        Some(d) => start(config, d),
+        None => (None, FlatGenerator::default()),
+    };
+    let mut out = MainWorld {
+        chunkgen,
+        generator,
+        atlas: None,
+        water: None,
+    };
+    if let Some(cg) = &out.chunkgen {
+        cg.set_storage(store.chunks.clone(), store.time.clone());
+        let generator = cg.generator();
+        let sea = cg.sea_level();
+        let wet = crate::maps::watery_biomes();
+        out.water = Some(std::sync::Arc::new(move |x: i32, z: i32| {
+            let b = generator.biome_at(x >> 2, sea >> 2, z >> 2);
+            wet.contains(&*b.name)
+        }));
+        out.atlas = Some(crate::atlas::Atlas {
+            generator,
+            saved: store.chunks.clone(),
+        });
+    }
+    out
+}
+
 /// Starts the generation of the main world.
-pub(crate) fn start(config: &Config, def: &WorldDef) -> (Option<ChunkGen>, FlatGenerator) {
+fn start(config: &Config, def: &WorldDef) -> (Option<ChunkGen>, FlatGenerator) {
     let threads = threads(config);
     match build(def, threads) {
         Ok((Some(cg), flat)) => {

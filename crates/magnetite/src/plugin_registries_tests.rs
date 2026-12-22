@@ -201,6 +201,96 @@ fn packs_of_plugins_load_like_the_ones_of_a_world() {
     assert!(magnetite_command::datapack::load_packs(&dir).is_empty());
 }
 
+// Files of a pack with a dimension and what its land is made of.
+fn land_pack() -> Vec<(&'static str, String)> {
+    let mut biome = magnetite_data::files::data_json("worldgen/biome/plains.json").expect("plains");
+    biome["features"] = json!([["landtest:lamps"]]);
+    let count = json!([
+        {"type": "minecraft:count", "count": 4},
+        {"type": "minecraft:in_square"},
+        {"type": "minecraft:heightmap", "heightmap": "MOTION_BLOCKING"}
+    ]);
+    let file = |v: serde_json::Value| v.to_string();
+    vec![
+        ("landtest/worldgen/biome/moor.json", file(biome)),
+        (
+            "landtest/worldgen/feature/lamp.json",
+            file(
+                json!({"type": "minecraft:simple_block", "to_place": {"id": "minecraft:sea_lantern"}}),
+            ),
+        ),
+        (
+            "landtest/worldgen/placed_feature/lamps.json",
+            file(json!({"feature": "landtest:lamp", "placement": count})),
+        ),
+        (
+            "landtest/worldgen/structure/ruin.json",
+            file(
+                json!({"type": "minecraft:desert_pyramid", "biomes": "landtest:moor",
+                "spawn_overrides": {}, "step": "surface_structures"}),
+            ),
+        ),
+        (
+            "landtest/worldgen/structure_set/ruins.json",
+            file(json!({
+                "placement": {"type": "minecraft:random_spread", "salt": 7, "separation": 1, "spacing": 2},
+                "structures": [{"structure": "landtest:ruin", "weight": 1}]
+            })),
+        ),
+        (
+            "landtest/dimension/land.json",
+            file(json!({"type": "minecraft:overworld", "generator": {
+                "type": "minecraft:noise", "settings": "minecraft:overworld",
+                "biome_source": {"type": "minecraft:fixed", "biome": "landtest:moor"}
+            }})),
+        ),
+    ]
+}
+
+#[test]
+fn packs_of_plugins_bring_worlds() {
+    // Biomes and generators belong to the whole process.
+    if !crate::game::test_server::own_jvm_process(module_path!(), "packs_of_plugins_bring_worlds") {
+        return;
+    }
+    let mut s = TestServer::new("bootstrap-worlds");
+    let files = land_pack();
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    send_pack(&s, "demo/land", true, &files);
+    call(&s, ask::USE_PACKS, |_| {}).expect("used");
+    let moor = magnetite_data::biomes::id_of("landtest:moor").expect("the biome is known");
+    let dim = magnetite_data::dims::id_of("landtest:land").expect("the dimension is known");
+    assert!(s.game.worlds.contains(dim));
+    assert!(
+        s.game
+            .host
+            .world_list
+            .read()
+            .iter()
+            .any(|w| w.key == "landtest:land")
+    );
+    let defs = magnetite_worldgen::structure::defs::Defs::get();
+    assert!(defs.structure_index("landtest:ruin").is_some());
+    assert!(defs.set_index("landtest:ruins").is_some());
+    let lamp = magnetite_data::blocks::default_state("minecraft:sea_lantern").expect("a lamp");
+    let (lamps, biome) = s
+        .game
+        .with_dim(dim, |g| {
+            let pos = magnetite_world::ChunkPos::new(0, 0);
+            g.ensure_chunk(pos);
+            let c = g.chunks.get_mut(&pos).expect("a chunk").inner_mut();
+            let (low, high) = (c.min_y(), c.min_y() + c.height());
+            let column = |i: usize| (low..high).map(move |y| (i % 16, y, i / 16));
+            let lamps = (0..256)
+                .flat_map(column)
+                .filter(|&(x, y, z)| c.block(x, y, z) == lamp);
+            (lamps.count(), c.biome(0, 64, 0))
+        })
+        .expect("the world runs");
+    assert!(lamps > 0, "the feature places blocks");
+    assert_eq!(biome, moor);
+}
+
 #[test]
 fn plugins_change_and_add_game_events() {
     let s = TestServer::new("bootstrap-events");

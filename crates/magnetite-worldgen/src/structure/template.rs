@@ -368,6 +368,12 @@ impl Template {
         EPOCH.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// Drops every cached template.
+    pub(crate) fn forget_all() {
+        cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+        EPOCH.fetch_add(1, Ordering::AcqRel);
+    }
+
     /// Writes a cached template into a generated folder.
     pub fn save_in(dir: &Path, name: &str) -> bool {
         let cached = cache()

@@ -8,6 +8,7 @@ use crate::generator::HeightmapKind;
 use crate::random::{Random, RandomSource};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 const EMPTY_POOL: &str = "minecraft:empty";
@@ -217,24 +218,45 @@ pub(super) fn parse_element(v: &Value, inherited: Option<Projection>) -> Option<
     })
 }
 
+type PoolMap = HashMap<String, Option<Arc<Pool>>>;
+
+static POOLS: OnceLock<Mutex<PoolMap>> = OnceLock::new();
+
+// Bumped whenever the shared pools are dropped.
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Drops every pool read so far.
+pub(crate) fn forget_pools() {
+    if let Some(pools) = POOLS.get() {
+        pools.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    EPOCH.fetch_add(1, Ordering::AcqRel);
+}
+
 /// Loads a pool by id.
 pub fn load_pool(id: &str) -> Option<Arc<Pool>> {
     thread_local! {
         // Per thread copy of the shared cache.
-        static LOCAL: std::cell::RefCell<HashMap<String, Option<Arc<Pool>>>> = Default::default();
+        static LOCAL: std::cell::RefCell<(u64, PoolMap)> = Default::default();
     }
-    if let Some(p) = LOCAL.with(|l| l.borrow().get(id).cloned()) {
+    let epoch = EPOCH.load(Ordering::Acquire);
+    let hit = LOCAL.with_borrow_mut(|l| {
+        if l.0 != epoch {
+            *l = (epoch, PoolMap::new());
+        }
+        l.1.get(id).cloned()
+    });
+    if let Some(p) = hit {
         return p;
     }
     let p = load_pool_shared(id);
-    LOCAL.with(|l| l.borrow_mut().insert(id.to_owned(), p.clone()));
+    LOCAL.with_borrow_mut(|l| l.1.insert(id.to_owned(), p.clone()));
     p
 }
 
 // Loads a pool through the cache shared by every thread.
 fn load_pool_shared(id: &str) -> Option<Arc<Pool>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<Pool>>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cache = POOLS.get_or_init(|| Mutex::new(PoolMap::new()));
     let id = norm(id);
     if let Some(p) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&id) {
         return p.clone();

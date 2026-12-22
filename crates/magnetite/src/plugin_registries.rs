@@ -131,9 +131,51 @@ impl Game {
         self.store.root.join("datapacks")
     }
 
+    // Adds the worlds of plugin packs and starts the main world again with their data.
+    fn use_pack_worlds(&mut self) {
+        let defs = crate::worlds::load_packs(
+            &self.store.root,
+            self.world.cmd.pack_choice.as_ref(),
+            &self.config.level_name,
+            self.world.seed,
+            self.config.generate_structures,
+        );
+        magnetite_chunkgen::forget_generators();
+        for d in defs {
+            if self.worlds.contains(d.id) {
+                continue;
+            }
+            tracing::info!("data pack dimension {} is ready", d.key);
+            if self.store.existed {
+                let (files, root) = (&self.store.files, &self.store.root);
+                crate::world_rules::load(files, root, &d.key, true, &mut self.world);
+                crate::skies::load(files, root, &d.key, true, &mut self.world);
+            }
+            self.worlds.insert(d);
+        }
+        self.follow_respawn();
+        self.publish_worlds();
+        let main = crate::worldgen::main_world(&self.config, &self.worlds, &self.store);
+        if !self.store.existed {
+            self.world.spawn = main.spawn();
+            self.spawn = crate::worlds::middle(self.world.spawn);
+            self.store.save_level(&self.world);
+        }
+        self.chunkgen = main.chunkgen;
+        self.generator = main.generator;
+        let mut maps = self.host.maps.get().expect("the maps are set").lock();
+        maps.atlas
+            .extend(main.atlas.map(|a| (crate::dimension::OVERWORLD, a)));
+        if let Some(w) = main.water {
+            maps.set_water(w);
+        }
+    }
+
     // The packs of plugins join the ones of the world.
     fn use_plugin_packs(&mut self) {
-        crate::worlds::join_packs(&self.store.root, self.world.cmd.pack_choice.as_ref());
+        if crate::worlds::join_packs(&self.store.root, self.world.cmd.pack_choice.as_ref()) {
+            self.use_pack_worlds();
+        }
         self.world.cmd.loaded = false;
     }
 }

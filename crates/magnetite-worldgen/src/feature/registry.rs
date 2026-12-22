@@ -68,6 +68,16 @@ fn placed_map() -> &'static PlacedMap {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Drops every feature read so far.
+pub(crate) fn forget() {
+    let lost = std::sync::PoisonError::into_inner;
+    configured_map().lock().unwrap_or_else(lost).clear();
+    placed_map()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+}
+
 /// A configured feature by registry name.
 pub fn configured(name: &str) -> Arc<dyn Feature> {
     let key = short(name).to_owned();

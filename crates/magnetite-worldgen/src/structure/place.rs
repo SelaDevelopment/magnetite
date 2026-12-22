@@ -124,9 +124,17 @@ pub fn parse_state_text(s: &str) -> u32 {
     states::state_with(name, &pairs)
 }
 
+static TAGS: OnceLock<Mutex<HashMap<String, Names>>> = OnceLock::new();
+
+/// Drops the block tags read so far.
+pub(crate) fn forget_tags() {
+    if let Some(tags) = TAGS.get() {
+        tags.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 pub(super) fn block_tag(name: &str) -> Names {
-    static CACHE: OnceLock<Mutex<HashMap<String, Names>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cache = TAGS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(n) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(name) {
         return n.clone();
     }

@@ -583,13 +583,22 @@ fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos, saved: &Comp
     out
 }
 
-/// A generator kept for the whole process by key.
+static GENERATORS: OnceLock<Mutex<HashMap<String, &'static WorldGenerator>>> = OnceLock::new();
+
+/// Forgets the kept generators and the data they were made from.
+pub fn forget_generators() {
+    magnetite_worldgen::forget_data();
+    if let Some(kept) = GENERATORS.get() {
+        kept.lock().clear();
+    }
+}
+
+/// A generator kept by key until the data packs change.
 pub fn cached_generator(
     key: &str,
     make: impl FnOnce() -> Result<WorldGenerator, String>,
 ) -> Result<&'static WorldGenerator, String> {
-    static CACHE: OnceLock<Mutex<HashMap<String, &'static WorldGenerator>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let cache = GENERATORS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(g) = cache.lock().get(key) {
         return Ok(g);
     }

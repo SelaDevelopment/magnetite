@@ -26,7 +26,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - io.papermc.paper.configuration.Configuration is an empty marker that plugins detecting Paper look for.
 - org.bukkit.craftbukkit.entity.CraftPlayer.getHandle returns Magnetite's ServerPlayer. Its connection leads to a Connection holding the Netty channel, which is how packet libraries find a player's connection.
 - Paper plugins with paper-plugin.yml load with their bootstrapper, loader and Paper's class loader rules. Brigadier commands registered through lifecycle events run and tab complete.
-- Bootstrappers can add and change registry entries such as enchantments, damage types, paintings and songs, fill tags and bring data packs. Game events cannot be added, and a pack of a plugin brings no new worlds or biomes.
+- Bootstrappers can add and change registry entries such as enchantments, damage types, paintings and songs, fill tags and bring data packs. A pack of a plugin can bring dimensions, biomes, structures and other world generation, like a pack in the datapacks folder.
 
 ### Recipes and attributes
 
@@ -98,7 +98,6 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins that add their own net.minecraft entities to the world stay out of reach, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
-- A data pack inside a plugin can add recipes, tags, loot and functions. It cannot add dimensions or world generation yet.
 - An entity made with createEntity takes every setting at once. Actions such as zombify or damage work only once it is in a world.
 - Entities placed by a world generator through LimitedRegion only have the methods that every entity has.
 - Projectile.hitEntity takes effect one tick later.

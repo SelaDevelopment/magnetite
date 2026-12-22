@@ -39,6 +39,17 @@ pub mod structure;
 mod surface;
 mod terrain;
 
+/// Drops what was read from data packs so generators made next read it again.
+pub fn forget_data() {
+    feature::registry::forget();
+    feature::block_states::forget_tags();
+    carver::forget();
+    structure::defs::forget();
+    structure::jigsaw::forget_pools();
+    structure::place::forget_tags();
+    structure::template::Template::forget_all();
+}
+
 pub use generator::{
     DecoratedRegion, Dimension, Grown, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk,
     TerrainStage, WorldGenerator,

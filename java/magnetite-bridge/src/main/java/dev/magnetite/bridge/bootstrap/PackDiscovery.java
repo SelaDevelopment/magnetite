@@ -240,7 +240,7 @@ public final class PackDiscovery implements DatapackRegistrar {
         }
         for (Path file : found) {
             String path = data.relativize(file).toString().replace('\\', '/');
-            if (path.endsWith(".json") || path.endsWith(".mcfunction")) {
+            if (path.endsWith(".json") || path.endsWith(".mcfunction") || path.endsWith(".nbt")) {
                 out.put(path, Files.readAllBytes(file));
             }
         }

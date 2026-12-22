@@ -24,7 +24,7 @@ mod placement;
 mod pos;
 mod provider;
 mod region;
-mod registry;
+pub(crate) mod registry;
 mod structures;
 
 pub use decorate::{FeatureOrder, NoStructures, STEP_COUNT, StepHook, apply};

@@ -343,8 +343,6 @@ impl Game {
         );
         magnetite_anvil::set_sync_writes(config.sync_chunk_writes);
         store.time.store(world.game_time, Ordering::Relaxed);
-        let mut atlas = None;
-        let mut maps_water = None;
         let mut worlds = crate::worlds::Worlds::default();
         let wanted = |env| match env {
             crate::worlds::Env::Nether => config.worlds.nether,
@@ -392,31 +390,10 @@ impl Game {
             crate::world_rules::load(&store.files, &store.root, &d.key, true, &mut world);
             crate::skies::load(&store.files, &store.root, &d.key, true, &mut world);
         }
-        let (chunkgen, generator) = match worlds.get(0) {
-            Some(d) => crate::worldgen::start(&config, d),
-            None => (None, flat),
-        };
-        if chunkgen.is_none() && !store.existed {
-            world.spawn = crate::worlds::flat_spawn(&generator);
+        let main = crate::worldgen::main_world(&config, &worlds, &store);
+        if !store.existed {
+            world.spawn = main.spawn();
             spawn = crate::worlds::middle(world.spawn);
-        }
-        if let Some(cg) = &chunkgen {
-            cg.set_storage(store.chunks.clone(), store.time.clone());
-            let generator = cg.generator();
-            let sea = cg.sea_level();
-            let wet = crate::maps::watery_biomes();
-            maps_water = Some(std::sync::Arc::new(move |x: i32, z: i32| {
-                let b = generator.biome_at(x >> 2, sea >> 2, z >> 2);
-                wet.contains(&*b.name)
-            }) as crate::maps::WaterAt);
-            atlas = Some(crate::atlas::Atlas {
-                generator,
-                saved: store.chunks.clone(),
-            });
-            if !store.existed {
-                world.spawn = cg.spawn_point(magnetite_data::dims::type_of(0).has_ceiling);
-                spawn = crate::worlds::middle(world.spawn);
-            }
         }
         if !store.existed {
             store.save_level(&world);
@@ -434,8 +411,8 @@ impl Game {
         let maps = Arc::new(Mutex::new({
             let mut m = crate::maps::MapStore::new(store.root.clone());
             m.atlas
-                .extend(atlas.map(|a| (crate::dimension::OVERWORLD, a)));
-            if let Some(w) = maps_water {
+                .extend(main.atlas.map(|a| (crate::dimension::OVERWORLD, a)));
+            if let Some(w) = main.water {
                 m.set_water(w);
             }
             m
@@ -459,8 +436,8 @@ impl Game {
             config,
             net,
             chunks: ChunkMap::default(),
-            generator,
-            chunkgen,
+            generator: main.generator,
+            chunkgen: main.chunkgen,
             waypoints: Default::default(),
             entities,
             views: HashMap::new(),

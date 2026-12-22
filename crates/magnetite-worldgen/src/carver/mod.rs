@@ -189,6 +189,17 @@ fn fld<'a>(o: &'a serde_json::Map<String, Value>, k: &str) -> Res<&'a Value> {
     o.get(k).ok_or_else(|| format!("missing carver field {k}"))
 }
 
+type CarverMap = std::sync::Mutex<HashMap<String, &'static Carver>>;
+
+static CARVERS: OnceLock<CarverMap> = OnceLock::new();
+
+/// Drops every carver read so far.
+pub(crate) fn forget() {
+    if let Some(map) = CARVERS.get() {
+        map.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 impl Carver {
     fn parse(v: &Value) -> Res<Self> {
         let o = v.as_object().ok_or("carver must be an object")?;
@@ -246,8 +257,7 @@ impl Carver {
 
     /// Loads a configured carver by name.
     pub fn named(name: &str) -> Res<&'static Carver> {
-        static C: OnceLock<std::sync::Mutex<HashMap<String, &'static Carver>>> = OnceLock::new();
-        let mut map = C
+        let mut map = CARVERS
             .get_or_init(Default::default)
             .lock()
             .unwrap_or_else(|e| e.into_inner());

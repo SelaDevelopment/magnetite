@@ -167,14 +167,22 @@ pub fn state_from_json(v: &serde_json::Value) -> u32 {
     }
 }
 
+type TagMap = Mutex<HashMap<String, &'static [bool]>>;
+
+fn tag_map() -> &'static TagMap {
+    static M: OnceLock<TagMap> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Drops the block tags read so far.
+pub(crate) fn forget_tags() {
+    tag_map().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
 /// Set of states of a block tag.
 pub fn tag(name: &str) -> &'static [bool] {
-    static M: OnceLock<Mutex<HashMap<String, &'static [bool]>>> = OnceLock::new();
     let key = name.strip_prefix("minecraft:").unwrap_or(name);
-    let mut m = M
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut m = tag_map().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(t) = m.get(key) {
         return t;
     }

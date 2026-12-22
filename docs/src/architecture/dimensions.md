@@ -16,12 +16,14 @@ Every world runs in one process and shares the tick, the thread pool and the ent
 
 ## Data pack dimensions
 
+- Packs come from the datapacks folder or from plugins that add them while the server starts.
 - Dimensions in `data/<ns>/dimension/<name>.json` load like vanilla, with a noise, flat or debug generator and their dimension type.
 - Custom dimension types are sent to clients after the vanilla ones.
 - `execute in`, the dimension argument, teleports and respawn rules work in every world.
 - Biomes in `data/<ns>/worldgen/biome` load after the vanilla ones and reach clients. A pack biome with a vanilla key replaces it.
 - Pack dimensions with fixed, checkerboard, multi_noise or flat sources can use them, with their features, carvers, spawns, climate, effects and attributes.
 - Chunks save pack biomes by key, and `locate`, `fillbiome` and `execute if biome` accept them.
+- Structures, structure sets, template pools and `.nbt` templates of packs generate in every world whose biomes they name.
 - Pack tags merge with the vanilla tags unless they set replace.
 - Dimension types may use any vanilla build height. min_y and height are multiples of 16, min_y is -2032 or higher, height is at most 4064 with the top at most y 2031, and logical_height is at most height. A type outside these limits is refused, like vanilla.
 - Every world keeps its own height in chunks, light, saves, packets, generation and every height check. The void floor is 64 blocks below min_y.
