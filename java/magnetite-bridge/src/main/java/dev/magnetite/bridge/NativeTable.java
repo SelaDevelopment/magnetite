@@ -328,6 +328,11 @@ public final class NativeTable {
         current = bound;
     }
 
+    /** Tells whether a table is installed. */
+    static boolean installed() {
+        return current != null;
+    }
+
     /** Returns the installed table. */
     public static NativeTable current() {
         NativeTable t = current;

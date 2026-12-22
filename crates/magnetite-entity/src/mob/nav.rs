@@ -7,6 +7,7 @@ use crate::math::{Aabb, Vec3, mth};
 use crate::physics::BlockView;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_facts::{self, PathStyle};
+use std::collections::BTreeMap;
 
 // Ticks between two checks that the mob still moves.
 const STUCK_EVERY: i32 = 100;
@@ -191,6 +192,20 @@ impl Navigation {
         let left = (self.path.nodes.len() - self.index) as f64;
         let d =
             [0, 1, 2].map(|i| f64::from(changed[i]) + 0.5 - (f64::from(end[i]) + middle[i]) / 2.0);
+        !self.replan && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < left * left
+    }
+
+    /// True when a changed block of a section may lie by the rest of the path.
+    pub fn passes_section(&self, pos: Vec3, section: [i32; 3]) -> bool {
+        // Half the diagonal of a section.
+        const REACH: f64 = 14.0;
+        let Some(end) = self.path.nodes.last().filter(|_| !self.is_done()) else {
+            return false;
+        };
+        let middle = [pos.x, pos.y, pos.z];
+        let left = (self.path.nodes.len() - self.index) as f64 + REACH;
+        let d = [0, 1, 2]
+            .map(|i| f64::from(section[i] * 16 + 8) - (f64::from(end[i]) + middle[i]) / 2.0);
         !self.replan && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < left * left
     }
 
@@ -848,10 +863,12 @@ pub(crate) fn random_pos<P>(
 
 impl<P> Entity<P> {
     /// Makes a mob whose path runs by one of the changed blocks plan it again.
-    pub fn blocks_changed(&mut self, changed: &[[i32; 3]]) {
+    pub fn blocks_changed(&mut self, changed: &BTreeMap<[i32; 3], Vec<[i32; 3]>>) {
         let pos = self.pos;
         if let Some(m) = self.mob_mut()
-            && changed.iter().any(|p| m.nav.passes_by(pos, *p))
+            && changed.iter().any(|(s, list)| {
+                m.nav.passes_section(pos, *s) && list.iter().any(|p| m.nav.passes_by(pos, *p))
+            })
         {
             m.nav.plan_again();
         }

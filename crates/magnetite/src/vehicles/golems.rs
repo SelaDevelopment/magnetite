@@ -116,6 +116,11 @@ pub(crate) fn skull_placed(game: &mut Game, pos: [i32; 3]) {
     });
 }
 
+/// True for a block that may finish an iron golem.
+pub(crate) fn is_head(state: u32) -> bool {
+    Build::Iron.is_head(state)
+}
+
 /// Looks for golems around changed blocks that now hold a pumpkin.
 pub(crate) fn scan(game: &mut Game, changed: &[magnetite_light::BlockChange]) {
     for ch in changed {

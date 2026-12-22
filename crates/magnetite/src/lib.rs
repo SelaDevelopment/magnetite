@@ -150,6 +150,7 @@ mod reload;
 mod remote;
 mod scan;
 mod scores;
+mod sections;
 mod server_settings;
 mod settle;
 mod settled;

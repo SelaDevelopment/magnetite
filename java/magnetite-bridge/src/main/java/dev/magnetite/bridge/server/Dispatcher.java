@@ -40,6 +40,7 @@ import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.vanilla.LiveTick;
 import dev.magnetite.bridge.vanilla.PacketSender;
 import dev.magnetite.bridge.vanilla.SharedMaps;
+import dev.magnetite.bridge.world.ChunkLoads;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
@@ -107,7 +108,9 @@ public final class Dispatcher implements UpcallHandler {
     public void runTasks(long tick) {
         PlayerChannels.runWaiting();
         if (tick < 0) {
-            // Rust asks between ticks while packets wait.
+            // Rust asks between ticks while packets or questions wait.
+            ChunkLoads.tick();
+            ServerThread.answer();
             return;
         }
         long start = System.nanoTime();
@@ -119,6 +122,7 @@ public final class Dispatcher implements UpcallHandler {
         if (ServerTickStartEvent.getHandlerList().getRegisteredListeners().length > 0) {
             server.plugins().callEvent(new ServerTickStartEvent((int) tick));
         }
+        ChunkLoads.tick();
         server.bukkitScheduler().heartbeat(tick);
         server.globalQueue().tick(tick);
         // Plugin mob goals run their code here from what the goal selectors did.

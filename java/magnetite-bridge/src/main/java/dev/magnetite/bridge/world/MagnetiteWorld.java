@@ -168,6 +168,7 @@ public final class MagnetiteWorld extends CraftWorld {
     private final List<BlockPopulator> populators =
             new PopulatorList();
     private final Executor serverThread;
+    private final ChunkLoads loads = new ChunkLoads(this);
     private volatile @Nullable Chunks chunks;
     private volatile @Nullable WorldRecord record;
     private volatile @Nullable Boolean hardcore;
@@ -331,7 +332,7 @@ public final class MagnetiteWorld extends CraftWorld {
         }
         boolean any = false;
         for (long key : chunks) {
-            any |= bring((int) (key >> 32), (int) key, LOAD_GENERATE);
+            any |= load((int) (key >> 32), (int) key, LOAD_GENERATE);
         }
         return any;
     }
@@ -1221,7 +1222,23 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public void getChunkAtAsync(int x, int z, boolean gen, boolean urgent, Consumer<? super Chunk> callback) {
-        callback.accept(getChunkAt(x, z));
+        Chunk chunk = new MagnetiteChunk(this, x, z);
+        if (ServerThread.isCurrent() && isChunkLoaded(x, z)) {
+            callback.accept(chunk);
+            return;
+        }
+        loads.load(x, z, gen).thenAccept(
+                found -> ServerThread.callback(() -> callback.accept(found ? chunk : null)));
+    }
+
+    /** Forgets the list of loaded chunks. */
+    void chunksChanged() {
+        chunks = null;
+    }
+
+    /** The chunks plugins wait for or keep. */
+    ChunkLoads loads() {
+        return loads;
     }
 
     // Loads the chunk now like a Paper sync load. Without generation only saved chunks load.
@@ -1236,6 +1253,10 @@ public final class MagnetiteWorld extends CraftWorld {
         if ((flags & LOAD_KEEP) == 0 && isChunkLoaded(x, z)) {
             return true;
         }
+        return load(x, z, flags);
+    }
+
+    private boolean load(int x, int z, int flags) {
         HostCall.Result r = LevelCalls.chunk(this, LevelCalls.C_LOAD, x, z, new Wire.Writer().i32(flags));
         // The loaded list of this tick is stale now.
         chunks = null;
@@ -1393,19 +1414,14 @@ public final class MagnetiteWorld extends CraftWorld {
     // Loads every chunk of the area.
     @Override
     public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable callback) {
-        Runnable load = () -> {
-            for (int x = minX; x <= maxX; x++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    loadChunk(x, z, true);
-                }
+        List<CompletableFuture<Boolean>> all = new ArrayList<>();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                all.add(loads.load(x, z, true));
             }
-            callback.run();
-        };
-        if (ServerThread.isCurrent()) {
-            load.run();
-        } else {
-            serverThread.execute(load);
         }
+        CompletableFuture.allOf(all.toArray(CompletableFuture[]::new))
+                .thenRun(() -> ServerThread.callback(callback));
     }
 
     // Rust already sends every block and biome change to the players that see the chunk.

@@ -261,7 +261,7 @@ fn uses_portals(e: &GameEntity) -> bool {
     }
 }
 
-fn is_nether_portal(state: u32) -> bool {
+pub(crate) fn is_nether_portal(state: u32) -> bool {
     magnetite_block::state::block_id(state) == ids().nether_portal
 }
 
@@ -698,10 +698,14 @@ impl Game {
         if changed.is_empty() {
             return;
         }
+        let mut sections: BTreeMap<[i32; 3], Vec<[i32; 3]>> = BTreeMap::new();
+        for p in changed {
+            sections.entry(p.map(|v| v >> 4)).or_default().push(p);
+        }
         let dim = self.dims.active;
         for id in self.entities.ids() {
             if let Some(e) = self.entities.get_mut(id).filter(|e| e.dim == dim) {
-                e.blocks_changed(&changed);
+                e.blocks_changed(&sections);
             }
         }
     }
@@ -1815,6 +1819,8 @@ impl Game {
         !s.extra.forced.is_empty()
             || !s.extra.pearl_tickets.is_empty()
             || !s.extra.plugin_tickets.is_empty()
+            || s.extra.left.asks()
+            || !s.load_requests.lock().is_empty()
             || peopled[s.dim as usize >> 6] & (1 << (s.dim & 63)) != 0
     }
 

@@ -2,17 +2,24 @@ package dev.magnetite.bridge.vanilla;
 
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.world.LevelAccess;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -23,9 +30,10 @@ import org.jspecify.annotations.Nullable;
 final class HeldChunk {
 
     private static final VarHandle PLACE = MethodHandles.arrayElementVarHandle(LevelChunkSection[].class);
-    private static final int CELLS = LiveContainer.SIDE * LiveContainer.SIDE * LiveContainer.SIDE;
-    // A whole section came from the plugin.
-    private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE;
+    private static final int PATIENCE = 60;
+    // Ticks a plugin counts as working with a chunk after its last use.
+    private static final int BUSY = 100;
+    private static final int TURNS = 20;
 
     /** The array plugins see. */
     final LevelChunkSection[] sections;
@@ -35,6 +43,7 @@ final class HeldChunk {
     private final int z;
     private final List<LiveContainer<BlockState>> blocks = new ArrayList<>();
     private final List<LiveContainer<Holder<Biome>>> biomes = new ArrayList<>();
+    private volatile long used;
     private volatile WeakReference<LiveChunk> chunk = new WeakReference<>(null);
 
     HeldChunk(WorldLevel level, int x, int z) {
@@ -58,25 +67,62 @@ final class HeldChunk {
     }
 
     /** The blocks of the whole chunk and the containers that show them. */
-    private record Read(long tick, int[] states, List<LiveContainer<BlockState>> into) {
+    private record Read(long tick, byte @Nullable [] sections, List<LiveContainer<BlockState>> into) {
     }
 
     // One answer of the Server thread serves every section.
     private void readAll() {
-        Read read = ServerThread.ask(() -> new Read(LiveTick.now(),
-                LevelAccess.states(level.getWorld(), SectionCells.positions(corner(0), sections.length)),
-                List.copyOf(blocks)));
-        for (int i = 0; i < sections.length; i++) {
+        use();
+        Read read = ask();
+        while (read.sections == null) {
+            bring();
+            read = ask();
+        }
+        FriendlyByteBuf in = new FriendlyByteBuf(Unpooled.wrappedBuffer(read.sections));
+        int count = in.readIntLE();
+        for (int i = 0; i < count; i++) {
             PalettedContainer<BlockState> made = level.palettedContainerFactory().createForBlockStates();
-            for (int cell = 0; cell < CELLS; cell++) {
-                int state = read.states[i * CELLS + cell];
-                // New containers hold air.
-                if (state != 0) {
-                    made.set(cell & 15, cell >> 8, cell >> 4 & 15, Block.stateById(state));
-                }
-            }
+            made.read(in);
             read.into.get(i).show(read.tick, made);
         }
+    }
+
+    private Read ask() {
+        return ServerThread.ask(() -> new Read(LiveTick.now(), LevelAccess.sections(level.getWorld(), x, z),
+                List.copyOf(blocks)));
+    }
+
+    // Waits until the chunk is loaded.
+    private void bring() {
+        if (ServerThread.isCurrent()) {
+            loaded(level.getWorld().loadChunk(x, z, true));
+            return;
+        }
+        try {
+            loaded(LevelAccess.load(level.getWorld(), x, z).get(PATIENCE, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while a chunk loads", e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IllegalStateException("The chunk " + x + " " + z + " did not load", e);
+        }
+    }
+
+    // Stops a read of a chunk that cannot load.
+    private void loaded(boolean ok) {
+        if (!ok) {
+            throw new IllegalStateException("The chunk " + x + " " + z + " did not load");
+        }
+    }
+
+    /** Notes that a plugin works with the chunk. */
+    void use() {
+        used = LiveTick.now();
+    }
+
+    /** Tells whether to look for new sections in a tick. Chunks no plugin used lately take turns. */
+    boolean due(long tick) {
+        return tick - used < BUSY || (tick + x + z) % TURNS == 0;
     }
 
     /** Returns the chunk plugins hold or null once none does. */
@@ -90,6 +136,13 @@ final class HeldChunk {
 
     /** Writes the sections plugins replaced. Server thread only. */
     void settle() {
+        LevelAccess.SectionWrites out = new LevelAccess.SectionWrites();
+        settle(out);
+        LevelAccess.setSections(level.getWorld(), out);
+    }
+
+    /** Collects the sections plugins replaced. Server thread only. */
+    void settle(LevelAccess.SectionWrites out) {
         for (int i = 0; i < sections.length; i++) {
             LevelChunkSection now = (LevelChunkSection) PLACE.getAcquire(sections, i);
             if (now == null) {
@@ -97,7 +150,7 @@ final class HeldChunk {
                 continue;
             }
             if (LiveSection.states(now) != blocks.get(i)) {
-                takeBlocks(i, now);
+                takeBlocks(i, now, out);
             }
             if (LiveSection.biomes(now) != biomes.get(i)) {
                 takeBiomes(i, now);
@@ -106,19 +159,27 @@ final class HeldChunk {
     }
 
     // Only what differs from the blocks the plugin saw is an edit.
-    private void takeBlocks(int index, LevelChunkSection now) {
+    private void takeBlocks(int index, LevelChunkSection now, LevelAccess.SectionWrites out) {
+        use();
         PalettedContainer<BlockState> made = LiveSection.states(now).copy();
         BlockPos corner = corner(index);
-        int[] records = SectionEdits.list(made, blocks.get(index).seen(), corner, Block::getId);
+        byte[] seen = bytes(blocks.get(index).seen());
+        byte[] wanted = bytes(made);
         LiveContainer<BlockState> live = blocks(index);
         live.show(made);
         blocks.set(index, live);
         LiveSection.setStates(now, live);
-        if (records.length > 0) {
-            load();
+        if (!Arrays.equals(seen, wanted)) {
             level.releaseTiles(x, z, corner.getY());
-            LevelAccess.setAll(level.getWorld(), records, FLAGS);
+            out.add(x, corner.getY() >> 4, z, seen, wanted);
         }
+    }
+
+    // The network form of blocks.
+    private static byte[] bytes(PalettedContainer<BlockState> blocks) {
+        ByteBuf out = Unpooled.buffer(blocks.getSerializedSize());
+        blocks.write(new FriendlyByteBuf(out));
+        return ByteBufUtil.getBytes(out);
     }
 
     private void takeBiomes(int index, LevelChunkSection now) {

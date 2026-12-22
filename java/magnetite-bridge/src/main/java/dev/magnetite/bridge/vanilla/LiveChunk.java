@@ -59,11 +59,13 @@ final class LiveChunk extends LevelChunk {
 
     @Override
     public LevelChunkSection getSection(int index) {
+        held.use();
         return sections[index];
     }
 
     @Override
     public LevelChunkSection[] getSections() {
+        held.use();
         return sections;
     }
 

@@ -48,6 +48,16 @@ impl Left {
         self.asked.insert(at, tick + ASKED);
     }
 
+    /// True while a plugin keeps some chunk.
+    pub fn asks(&self) -> bool {
+        !self.asked.is_empty()
+    }
+
+    /// True while a plugin keeps a chunk.
+    pub fn asks_for(&self, at: ChunkPos) -> bool {
+        self.asked.contains_key(&at)
+    }
+
     /// Lets a chunk go that only a plugin kept.
     pub fn let_go(&mut self, at: ChunkPos) {
         if self

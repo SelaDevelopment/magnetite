@@ -1,10 +1,12 @@
 package dev.magnetite.bridge.vanilla;
 
 import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.world.LevelAccess;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -34,6 +36,9 @@ import org.jspecify.annotations.Nullable;
 final class LiveChunks extends ServerChunkCache {
 
     private static final int KEPT = 1024;
+    // Sections one call to Rust carries.
+    private static final int TOGETHER = 256;
+    private static final long LONGEST = TimeUnit.MILLISECONDS.toNanos(10);
 
     private WorldLevel world;
     private AtomicReferenceArray<@Nullable LiveChunk> known;
@@ -166,16 +171,45 @@ final class LiveChunks extends ServerChunkCache {
 
     /** Writes the sections plugins replaced and forgets chunks no plugin holds. */
     void settle() {
+        settle(false);
+    }
+
+    /** Writes every section plugins replaced at once. */
+    void settleAll() {
+        settle(true);
+    }
+
+    private void settle(boolean all) {
+        long start = System.nanoTime();
+        long tick = LiveTick.now();
+        LevelAccess.SectionWrites out = new LevelAccess.SectionWrites();
         for (Map.Entry<Long, HeldChunk> entry : held.entrySet()) {
-            boolean free = entry.getValue().chunk() == null;
-            try {
-                entry.getValue().settle();
-            } catch (RuntimeException e) {
-                Logger.getLogger("Magnetite").log(Level.SEVERE, "Could not write the sections of a plugin", e);
+            HeldChunk chunk = entry.getValue();
+            if (!all && !chunk.due(tick)) {
+                continue;
+            }
+            // The rest of a large edit lands in the next ticks.
+            if (!all && System.nanoTime() - start > LONGEST) {
+                break;
+            }
+            boolean free = chunk.chunk() == null;
+            settle(() -> chunk.settle(out));
+            if (out.count() >= TOGETHER) {
+                settle(() -> LevelAccess.setSections(world.getWorld(), out));
             }
             if (free) {
                 held.computeIfPresent(entry.getKey(), (key, now) -> now.chunk() == null ? null : now);
             }
+        }
+        settle(() -> LevelAccess.setSections(world.getWorld(), out));
+    }
+
+    // One broken section stops no other.
+    private static void settle(Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            Logger.getLogger("Magnetite").log(Level.SEVERE, "Could not write the sections of a plugin", e);
         }
     }
 
@@ -213,7 +247,7 @@ final class LiveChunks extends ServerChunkCache {
 
     @Override
     public void addTicketWithRadius(TicketType type, ChunkPos pos, int radius) {
-        // Chunks load again when a write needs them.
+        LevelAccess.keep(world.getWorld(), pos.x(), pos.z());
     }
 
     @Override

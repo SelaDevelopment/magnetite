@@ -236,6 +236,8 @@ pub(crate) struct Game {
     // Encoded tab list entries of the online players.
     pub(crate) tab: crate::tablist::TabCache,
     pub(crate) load_requests: Mutex<HashSet<ChunkPos>>,
+    /// Worlds with chunks plugins wait for since the last tick.
+    pub(crate) plugin_loads: Vec<u8>,
     pub(crate) tile_out: Mutex<Vec<TileOut>>,
     /// Entity packets and sounds waiting for the publish phase.
     pub(crate) outbox: Vec<Outgoing>,
@@ -461,6 +463,7 @@ impl Game {
             gathered: Default::default(),
             tab: Default::default(),
             load_requests: Mutex::new(HashSet::new()),
+            plugin_loads: Vec::new(),
             tile_out: Mutex::new(Vec::new()),
             outbox: Vec::new(),
             pairing: HashMap::default(),
@@ -732,12 +735,23 @@ impl Game {
     // Sleeps until the next tick and does what waits for this thread in between.
     fn idle(&mut self, until: Instant) {
         const STEP: Duration = Duration::from_millis(2);
-        while (crate::plugin_packets::watched() || crate::plugin_gen::populates())
-            && until.saturating_duration_since(Instant::now()) > STEP
-        {
-            std::thread::sleep(STEP);
+        // Work often leads to more of it at once.
+        const QUICK: Duration = Duration::from_micros(500);
+        const BUSY: u32 = 20;
+        let mut quick = 0;
+        while until.saturating_duration_since(Instant::now()) > STEP {
+            let lit = self.light_while_idle(until);
+            if !lit {
+                if !crate::plugin_packets::watched() && !crate::plugin_gen::populates() {
+                    break;
+                }
+                quick = u32::saturating_sub(quick, 1);
+                std::thread::sleep(if quick > 0 { QUICK } else { STEP });
+            }
             crate::plugin_gen::help(self, until.saturating_duration_since(Instant::now()));
-            if crate::plugin_packets::take_waiting() {
+            let came = self.load_while_idle(until);
+            if crate::plugin_packets::take_waiting() || came {
+                quick = BUSY;
                 crate::world_access::bind(self);
                 if let Some(b) = self.bridge {
                     crate::plugin_hooks::flush();
@@ -1146,87 +1160,9 @@ impl Game {
     // The chunk loading and tile set of the active world.
     pub(crate) fn ingest_world(&mut self) -> [Vec<TilePos>; 4] {
         let mut c = Clock::start();
-        let requests: Vec<ChunkPos> = self
-            .load_requests
-            .lock()
-            .drain()
-            .filter(|p| !self.chunks.contains_key(p))
-            .collect();
-        if let Some(cg) = self.chunkgen.clone() {
-            cg.set_focus(&self.player_focus());
-            if !requests.is_empty() || cg.is_busy() {
-                self.sync_old_chunks();
-            }
-            self.sync_edge_chunks(&requests);
-            cg.request_all(requests);
-            // Finished chunks arrive in bursts.
-            let started = Instant::now();
-            let spare = (PROMOTE_UNTIL_MS - self.mspt).max(PROMOTE_MIN_MS);
-            let budget = Duration::from_secs_f32(spare / 1000.0);
-            loop {
-                let batch = cg.poll_up_to(PROMOTE_BATCH);
-                let full = batch.len() == PROMOTE_BATCH;
-                let mut added = Vec::new();
-                let mut saved = Vec::new();
-                let mut fresh = Vec::new();
-                for c in batch {
-                    let pos = c.pos;
-                    if let std::collections::hash_map::Entry::Vacant(e) = self.chunks.entry(pos) {
-                        fresh.push(c.generated);
-                        e.insert(Box::new(ChunkCell::new(c)));
-                        added.push(pos);
-                        saved.push((pos, cg.take_entities(pos)));
-                    }
-                }
-                self.light_added(&added);
-                self.spawn_saved_entities(saved);
-                for (&p, new) in added.iter().zip(fresh) {
-                    // A chunk the generator just made gets its first animals.
-                    if new {
-                        self.spawn_original_mobs(p);
-                    }
-                    self.chunk_loaded_event(p, new);
-                }
-                self.post_process_ready(&added);
-                if !full || started.elapsed() > budget {
-                    break;
-                }
-            }
-            self.land_ores();
-        } else if !requests.is_empty() {
-            let generator = &self.generator;
-            let chunks = &self.store.chunks;
-            let time = self.world.game_time;
-            let dim = self.dims.active;
-            let world = (dim, self.world_seed(dim));
-            let populate = crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE);
-            let fallback = crate::storage::flat_noise(generator, dim);
-            let load = |p: ChunkPos| {
-                let fresh = populate && !chunks.exists(p);
-                let make = || generator.generate(p);
-                let (mut chunk, entities) =
-                    crate::storage::load_or_generate(chunks, world, p, time, (make, &fallback));
-                chunk.unsaved |= fresh;
-                Some((p, Box::new(ChunkCell::new(chunk)), entities, fresh))
-            };
-            let made = self
-                .lattice
-                .pool()
-                .install(|| pool::filter_map_vec(requests, 1, load));
-            let added: Vec<(ChunkPos, bool)> = made.iter().map(|m| (m.0, m.3)).collect();
-            let mut saved = Vec::new();
-            for (p, cell, entities, _) in made {
-                self.chunks.insert(p, cell);
-                saved.push((p, entities));
-            }
-            let positions: Vec<ChunkPos> = added.iter().map(|a| a.0).collect();
-            self.light_added(&positions);
-            self.spawn_saved_entities(saved);
-            for (p, fresh) in added {
-                self.chunk_loaded_event(p, fresh);
-            }
-            self.post_process_ready(&positions);
-        }
+        let spare = (PROMOTE_UNTIL_MS - self.mspt).max(PROMOTE_MIN_MS);
+        self.plugin_loads.retain(|&dim| dim != self.dims.active);
+        self.take_chunks(Duration::from_secs_f32(spare / 1000.0));
         c.lap(Part::ChunkLoad);
         if self.tick.is_multiple_of(40) {
             self.unload_chunks();
@@ -1291,6 +1227,93 @@ impl Game {
         tiles
     }
 
+    // Passes the wanted chunks on and adds finished ones for a while. Returns how many came.
+    pub(crate) fn take_chunks(&mut self, budget: Duration) -> usize {
+        let mut came = 0;
+        let requests: Vec<ChunkPos> = self
+            .load_requests
+            .lock()
+            .drain()
+            .filter(|p| !self.chunks.contains_key(p))
+            .collect();
+        if let Some(cg) = self.chunkgen.clone() {
+            cg.set_focus(&self.player_focus());
+            if !requests.is_empty() || cg.is_busy() {
+                self.sync_old_chunks();
+            }
+            self.sync_edge_chunks(&requests);
+            cg.request_all(requests);
+            // Finished chunks arrive in bursts.
+            let started = Instant::now();
+            loop {
+                let batch = cg.poll_up_to(PROMOTE_BATCH);
+                let full = batch.len() == PROMOTE_BATCH;
+                let mut added = Vec::new();
+                let mut saved = Vec::new();
+                let mut fresh = Vec::new();
+                for c in batch {
+                    let pos = c.pos;
+                    if let std::collections::hash_map::Entry::Vacant(e) = self.chunks.entry(pos) {
+                        fresh.push(c.generated);
+                        e.insert(Box::new(ChunkCell::new(c)));
+                        added.push(pos);
+                        saved.push((pos, cg.take_entities(pos)));
+                    }
+                }
+                came += added.len();
+                self.light_added(&added);
+                self.spawn_saved_entities(saved);
+                for (&p, new) in added.iter().zip(fresh) {
+                    // A chunk the generator just made gets its first animals.
+                    if new {
+                        self.spawn_original_mobs(p);
+                    }
+                    self.chunk_loaded_event(p, new);
+                }
+                self.post_process_ready(&added);
+                if !full || started.elapsed() > budget {
+                    break;
+                }
+            }
+            self.land_ores();
+        } else if !requests.is_empty() {
+            let generator = &self.generator;
+            let chunks = &self.store.chunks;
+            let time = self.world.game_time;
+            let dim = self.dims.active;
+            let world = (dim, self.world_seed(dim));
+            let populate = crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE);
+            let fallback = crate::storage::flat_noise(generator, dim);
+            let load = |p: ChunkPos| {
+                let fresh = populate && !chunks.exists(p);
+                let make = || generator.generate(p);
+                let (mut chunk, entities) =
+                    crate::storage::load_or_generate(chunks, world, p, time, (make, &fallback));
+                chunk.unsaved |= fresh;
+                Some((p, Box::new(ChunkCell::new(chunk)), entities, fresh))
+            };
+            let made = self
+                .lattice
+                .pool()
+                .install(|| pool::filter_map_vec(requests, 1, load));
+            let added: Vec<(ChunkPos, bool)> = made.iter().map(|m| (m.0, m.3)).collect();
+            let mut saved = Vec::new();
+            for (p, cell, entities, _) in made {
+                self.chunks.insert(p, cell);
+                saved.push((p, entities));
+            }
+            let positions: Vec<ChunkPos> = added.iter().map(|a| a.0).collect();
+            self.light_added(&positions);
+            self.spawn_saved_entities(saved);
+            for (p, fresh) in added {
+                self.chunk_loaded_event(p, fresh);
+            }
+            self.post_process_ready(&positions);
+            came = positions.len();
+        }
+        came
+    }
+
     /// Chunks of a world inside simulation distance of a player or a ticket.
     pub(crate) fn simulated_in(&self, dim: u8) -> Option<&HashSet<ChunkPos>> {
         if dim == self.sim_dim {
@@ -1322,7 +1345,8 @@ impl Game {
         }
         if let Some(cg) = &self.chunkgen {
             let near = crate::area::Near::new(centers, vd + 2);
-            cg.prune(|p| near.near(p));
+            let left = &self.dims.cur.left;
+            cg.prune(|p| near.near(p) || left.asks_for(p));
         }
     }
 

@@ -893,6 +893,12 @@ impl Game {
         true
     }
 
+    /// True while the empty server pauses.
+    pub(crate) fn is_paused(&self) -> bool {
+        let threshold = self.config.pause_when_empty_seconds.saturating_mul(20);
+        threshold > 0 && self.admin.empty_ticks >= threshold
+    }
+
     /// Writes one key of server.properties.
     pub(crate) fn persist(&self, key: &str, value: &str) {
         let path = self.config.server_dir.join("server.properties");

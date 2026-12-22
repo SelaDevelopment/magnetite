@@ -5,6 +5,8 @@ mod props;
 mod region;
 mod sources;
 
+pub use props::differs;
+
 use engine::Engine;
 use magnetite_lattice::pool;
 use magnetite_world::{BitMask, Chunk, ChunkCell, ChunkLight, ChunkPos, Nibbles, Section};

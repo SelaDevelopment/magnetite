@@ -466,6 +466,17 @@ impl Chunk {
         self.sections[i].set(x, (y & 15) as usize, z, state)
     }
 
+    /// Puts new blocks into a section and returns the old ones.
+    pub fn swap_blocks(&mut self, section: usize, blocks: PalettedContainer) -> PalettedContainer {
+        self.clear_packet();
+        self.unsaved = true;
+        self.border_edits += 1;
+        let s = &mut self.sections[section];
+        let biomes = std::mem::replace(&mut s.biomes, PalettedContainer::single(Kind::Biomes, 0));
+        let made = Section::from_parts(blocks, biomes);
+        std::mem::replace(s, made).blocks
+    }
+
     /// Writes a block like a vanilla ore that lands in a complete chunk.
     pub fn land_block(&mut self, x: usize, y: i32, z: usize, state: u32) {
         let unsaved = self.unsaved;

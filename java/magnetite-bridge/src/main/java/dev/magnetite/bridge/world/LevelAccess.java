@@ -9,6 +9,7 @@ import dev.magnetite.bridge.tile.TileTypes;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.jspecify.annotations.Nullable;
@@ -26,6 +27,11 @@ public final class LevelAccess {
     private static final int NEIGHBOR = 6;
     private static final int SHAPE = 7;
     private static final int SCHEDULE = 8;
+    private static final int SECTIONS_READ = 0;
+    private static final int SECTIONS_WRITE = 1;
+    // Most chunks fit into this many bytes.
+    private static final int SECTIONS_SIZE = 1 << 16;
+    private static final int UNLOADED = -3;
 
     private LevelAccess() {
     }
@@ -43,9 +49,55 @@ public final class LevelAccess {
         return ServerThread.ask(() -> known(((MagnetiteWorld) world).blockStates(positions)));
     }
 
-    /** Sets blocks with the same vanilla update flags. A record is a position and a state. */
-    public static void setAll(World world, int[] records, int flags) {
-        Native.setBlocks(((MagnetiteWorld) world).rustId(), records, WITH_FLAGS | flags << FLAGS_AT);
+    /** New blocks of sections that go to Rust together. */
+    public static final class SectionWrites {
+
+        private Wire.Writer out = new Wire.Writer();
+        private int count;
+
+        /** Returns how many sections wait. */
+        public int count() {
+            return count;
+        }
+
+        /** Adds a section with the blocks the plugin saw and those it made in their network form. */
+        public void add(int x, int y, int z, byte[] seen, byte[] made) {
+            out.i32(x).i32(z).i32(y).bytes(seen).bytes(made);
+            count++;
+        }
+    }
+
+    /** Reads the blocks of every section of a chunk in their network form. Null when it is not loaded. */
+    public static byte @Nullable [] sections(World world, int x, int z) {
+        HostCall.Result r = HostCall.ask(HostCall.SECTIONS, ((MagnetiteWorld) world).rustId(),
+                new Wire.Writer().i32(SECTIONS_READ).i32(x).i32(z).toBytes(), SECTIONS_SIZE);
+        if (!r.ok() && r.code() != UNLOADED) {
+            throw new IllegalStateException("The blocks of the world could not be read");
+        }
+        return r.ok() ? r.data() : null;
+    }
+
+    /** Puts the cells plugins changed into sections. */
+    public static void setSections(World world, SectionWrites writes) {
+        if (writes.count == 0) {
+            return;
+        }
+        byte[] in = new Wire.Writer().i32(SECTIONS_WRITE).i32(writes.count).raw(writes.out.toBytes()).toBytes();
+        writes.out = new Wire.Writer();
+        writes.count = 0;
+        if (!HostCall.call(HostCall.SECTIONS, ((MagnetiteWorld) world).rustId(), in).ok()) {
+            throw new IllegalStateException("The sections of a plugin could not be written");
+        }
+    }
+
+    /** Loads a chunk without holding up the Server thread. */
+    public static CompletableFuture<Boolean> load(World world, int x, int z) {
+        return ((MagnetiteWorld) world).loads().load(x, z, true);
+    }
+
+    /** Keeps a chunk loaded for a while. */
+    public static void keep(World world, int x, int z) {
+        ((MagnetiteWorld) world).loads().keep(x, z);
     }
 
     /** Reads the biome of each position. */

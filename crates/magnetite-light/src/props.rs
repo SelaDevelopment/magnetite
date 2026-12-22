@@ -108,7 +108,7 @@ pub(crate) fn edge_occluded(top: Info, bottom: Info) -> bool {
 }
 
 /// True if a change between two states can change light.
-pub(crate) fn differs(old: u32, new: u32) -> bool {
+pub fn differs(old: u32, new: u32) -> bool {
     if old == new {
         return false;
     }

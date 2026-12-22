@@ -36,7 +36,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 8 | player_teleport | int, int id, ptr double pos | x, y, z, yaw, pitch. Applied in the next commit phase, returns 1 |
 | 9 | broadcast | void, ptr json, int len | |
 | 10 | player_tile | int, int id, ptr int out | Tile x and z |
-| 11 | up_run_tasks | void, long tick | Main window, runs sync tasks. A negative tick only sends the packets that wait for the Server thread |
+| 11 | up_run_tasks | void, long tick | Main window, runs sync tasks. A negative tick comes between two ticks. It sends the packets that wait for the Server thread, answers questions of other threads for about 2 ms and completes chunk loads |
 | 12 | up_player_join | void, int id | Called after the player spawns |
 | 13 | up_player_quit | void, int id | |
 | 14 | up_player_moves | void, int count, ptr int ids, ptr double moves, ptr byte cancelled | Ten doubles per move, from then to |
@@ -206,7 +206,8 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 162 | Registry data | 1 to get the frames too, else 0 | the registry generation, then the frames as a count and the registry data and tags packets |
 | 163 | Java memory | the memory figures of the JVM | none |
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
-| 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick |
+| 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick. Questions of other threads use it too |
+| 168 | Sections | sub op 0 reads a chunk, given as x and z. 1 writes a count of sections, each as chunk x, chunk z, section y and the blocks the plugin saw and made. 2 asks for a count of chunks, each as x, z and 1 to load it. Blocks have the network form of a section, for 1 as byte arrays | for 0 a count and the blocks of each section, minus three when the chunk is not loaded; for 2 an int per chunk, 1 when it is loaded |
 | 160 | Send frames | player, a key or 0, count, then each packet as its id and body, at most 4098. Count minus one sends the frames kept under the key | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration, minus four when no frames are kept under the key |
 | 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat, 7 join again after coming back from the game, 8 a dialog with 0 to close it, 1 and a key or 2 and NBT | 1 when the connection was still there |
 | 166 | Forget frames | none | none, drops the frames kept by op 160, called once per tick |

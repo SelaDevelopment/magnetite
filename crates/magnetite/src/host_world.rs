@@ -391,12 +391,7 @@ impl Game {
             let Some((d, changes)) = self.host.ops.lock().world.light.pop_front() else {
                 break;
             };
-            self.with_dim(d, |g| {
-                let chunks = &mut g.chunks;
-                let light = || magnetite_light::blocks_changed(chunks, &changes);
-                let changed = g.lattice.pool().install(light);
-                g.send_light(&changed);
-            });
+            self.with_dim(d, |g| g.light_now(&changes));
         }
     }
 
@@ -415,10 +410,7 @@ impl Game {
             mine.into_iter().map(|(_, c)| c).collect()
         };
         for changes in mine {
-            let chunks = &mut self.chunks;
-            let light = || magnetite_light::blocks_changed(chunks, &changes);
-            let changed = self.lattice.pool().install(light);
-            self.send_light(&changed);
+            self.light_now(&changes);
         }
     }
 
@@ -473,61 +465,23 @@ impl Game {
 
     /// Applies plugin block writes in one batch the way Paper sets blocks without physics.
     pub(crate) fn apply_bulk_blocks(&mut self, writes: &[([i32; 3], u32)]) {
-        use magnetite_block::state::block_id;
         let (olds, changes) = self.write_bulk(writes);
-        if changes.len() <= LIGHT_NOW {
-            let chunks = &mut self.chunks;
-            let light = || magnetite_light::blocks_changed(chunks, &changes);
-            let changed = self.lattice.pool().install(light);
-            self.send_light(&changed);
-        } else {
-            // A large edit lights chunk by chunk over the next drains to keep the tick short.
-            let mut by_chunk: BTreeMap<ChunkPos, Vec<BlockChange>> = BTreeMap::new();
-            for c in changes {
-                by_chunk
-                    .entry(ChunkPos::new(c.pos[0] >> 4, c.pos[2] >> 4))
-                    .or_default()
-                    .push(c);
-            }
-            let d = self.dims.active;
-            self.host
-                .ops
-                .lock()
-                .world
-                .light
-                .extend(by_chunk.into_values().map(|c| (d, c)));
+        let mut by_chunk: BTreeMap<ChunkPos, Vec<BlockChange>> = BTreeMap::new();
+        for c in changes {
+            let at = ChunkPos::new(c.pos[0] >> 4, c.pos[2] >> 4);
+            by_chunk.entry(at).or_default().push(c);
         }
-        // Replaced containers drop what they hold.
-        let gone: Vec<([i32; 3], u32)> = writes
+        self.light_or_queue(by_chunk);
+        let changed: Vec<([i32; 3], u32, u32)> = writes
             .iter()
             .zip(&olds)
-            .filter_map(|(&(pos, state), old)| Some((pos, state, (*old)?)))
-            .filter(|&(_, state, old)| {
-                block_id(old) != block_id(state)
-                    && magnetite_data::block_data::block_entity(old).is_some()
-            })
-            .map(|(pos, _, old)| (pos, old))
+            .filter_map(|(&(pos, state), old)| Some((pos, (*old)?, state)))
+            .filter(|&(_, old, state)| old != state)
             .collect();
-        if !gone.is_empty() {
-            self.with_level(|level| {
-                for (pos, old) in gone {
-                    if magnetite_block::Level::block_entity(level, pos).is_some() {
-                        magnetite_block::behaviour(old).pre_remove(level, old, pos);
-                        magnetite_block::blocks::block_entity_gone(level, pos);
-                    }
-                }
-            });
-        }
+        self.drop_tiles(&changed);
         let mut notes = Vec::new();
         let mut sections: BTreeMap<(i32, i32, i32), Vec<[i32; 3]>> = BTreeMap::new();
-        let mut made = Vec::new();
-        for (&(pos, state), old) in writes.iter().zip(&olds) {
-            let Some(old) = *old else {
-                continue;
-            };
-            if old == state {
-                continue;
-            }
+        for &(pos, old, _) in &changed {
             notes.push(BlockChange {
                 pos,
                 old,
@@ -537,10 +491,67 @@ impl Game {
                 .entry((pos[0] >> 4, pos[1] >> 4, pos[2] >> 4))
                 .or_default()
                 .push(pos);
-            let Some(cell) = self
-                .chunks
-                .get_mut(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
-            else {
+        }
+        let made = self.make_tiles(&changed);
+        self.send_sections(sections);
+        self.show_tiles(made);
+        self.note_portal_writes(&notes);
+        crate::vehicles::golems::scan(self, &notes);
+    }
+
+    /// Lights changed blocks now.
+    pub(crate) fn light_now(&mut self, changes: &[BlockChange]) {
+        let chunks = &mut self.chunks;
+        let light = || magnetite_light::blocks_changed(chunks, changes);
+        let changed = self.lattice.pool().install(light);
+        self.send_light(&changed);
+    }
+
+    /// Lights a small edit now and a large one chunk by chunk later to keep the tick short.
+    pub(crate) fn light_or_queue(&mut self, by_chunk: BTreeMap<ChunkPos, Vec<BlockChange>>) {
+        if by_chunk.values().map(Vec::len).sum::<usize>() <= LIGHT_NOW {
+            let changes: Vec<BlockChange> = by_chunk.into_values().flatten().collect();
+            self.light_now(&changes);
+            return;
+        }
+        let d = self.dims.active;
+        let mut ops = self.host.ops.lock();
+        ops.world
+            .light
+            .extend(by_chunk.into_values().map(|c| (d, c)));
+    }
+
+    /// Replaced containers drop what they hold.
+    pub(crate) fn drop_tiles(&mut self, changed: &[([i32; 3], u32, u32)]) {
+        use magnetite_block::state::block_id;
+        let gone: Vec<([i32; 3], u32)> = changed
+            .iter()
+            .filter(|&&(_, old, state)| {
+                block_id(old) != block_id(state)
+                    && magnetite_data::block_data::block_entity(old).is_some()
+            })
+            .map(|&(pos, old, _)| (pos, old))
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.with_level(|level| {
+            for (pos, old) in gone {
+                if magnetite_block::Level::block_entity(level, pos).is_some() {
+                    magnetite_block::behaviour(old).pre_remove(level, old, pos);
+                    magnetite_block::blocks::block_entity_gone(level, pos);
+                }
+            }
+        });
+    }
+
+    /// Gives changed blocks the block entities they need and returns where.
+    pub(crate) fn make_tiles(&mut self, changed: &[([i32; 3], u32, u32)]) -> Vec<[i32; 3]> {
+        use magnetite_block::state::block_id;
+        let mut made = Vec::new();
+        for &(pos, old, state) in changed {
+            let at = ChunkPos::new(pos[0] >> 4, pos[2] >> 4);
+            let Some(cell) = self.chunks.get_mut(&at) else {
                 continue;
             };
             let chunk = cell.inner_mut();
@@ -556,7 +567,11 @@ impl Game {
                 made.push(pos);
             }
         }
-        self.send_sections(sections);
+        made
+    }
+
+    /// Shows new block entities to the players near them.
+    pub(crate) fn show_tiles(&self, made: Vec<[i32; 3]>) {
         for p in made {
             let cpos = ChunkPos::new(p[0] >> 4, p[2] >> 4);
             // Safe because this runs on the tick thread outside the stages.
@@ -577,8 +592,6 @@ impl Game {
             };
             self.send_near_chunk(cpos, &Arc::new(packet.to_bytes()));
         }
-        self.note_portal_writes(&notes);
-        crate::vehicles::golems::scan(self, &notes);
     }
 
     // Writes blocks without light.
@@ -616,12 +629,15 @@ impl Game {
         (olds, changes)
     }
 
-    // One block update for a single change in a section.
-    fn send_sections(&self, sections: BTreeMap<(i32, i32, i32), Vec<[i32; 3]>>) {
+    /// Sends changed blocks per section. One block update for a single change.
+    pub(crate) fn send_sections(&self, sections: BTreeMap<(i32, i32, i32), Vec<[i32; 3]>>) {
         for ((sx, sy, sz), mut list) in sections {
+            let cpos = ChunkPos::new(sx, sz);
+            if self.chunk_viewers(cpos).next().is_none() {
+                continue;
+            }
             list.sort_unstable();
             list.dedup();
-            let cpos = ChunkPos::new(sx, sz);
             // Safe because this runs on the tick thread outside the stages.
             let Some(chunk) = self.chunks.get(&cpos).map(|c| unsafe { c.get() }) else {
                 continue;

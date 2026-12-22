@@ -2171,7 +2171,7 @@ impl Game {
 
     /// Saves and drops a chunk that left the view of every player.
     pub(crate) fn unload_chunk(&mut self, pos: ChunkPos) {
-        self.flush_light();
+        self.flush_light_near(pos);
         let ids: Vec<i32> = match self.chunks.get_mut(&pos) {
             Some(c) => c.inner_mut().entities.clone(),
             None => return,

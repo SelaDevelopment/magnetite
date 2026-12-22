@@ -192,6 +192,9 @@ public final class HostCall {
     /** Who sees which entity. */
     public static final int SIGHT = 152;
 
+    /** Reads, replaces and asks for whole chunk sections. */
+    public static final int SECTIONS = 168;
+
     private static final int FIRST_CAPACITY = 4096;
 
     private HostCall() {
@@ -213,7 +216,7 @@ public final class HostCall {
 
     /** Tells whether the bound table has the host call. */
     public static boolean available() {
-        return handle() != null;
+        return NativeTable.installed() && handle() != null;
     }
 
     private static @Nullable MethodHandle handle() {
@@ -253,8 +256,18 @@ public final class HostCall {
         return h == null ? new Result(Abi.UNSUPPORTED, new byte[0]) : invoke(h, op, world, input);
     }
 
+    /** Makes one call that changes nothing and gives a long answer. */
+    public static Result ask(int op, int world, byte[] input, int capacity) {
+        MethodHandle h = handle();
+        return h == null ? new Result(Abi.UNSUPPORTED, new byte[0]) : invoke(h, op, world, input, capacity);
+    }
+
     private static Result invoke(MethodHandle h, int op, int world, byte[] input) {
-        int capacity = FIRST_CAPACITY;
+        return invoke(h, op, world, input, FIRST_CAPACITY);
+    }
+
+    private static Result invoke(MethodHandle h, int op, int world, byte[] input, int first) {
+        int capacity = first;
         for (int attempt = 0; attempt < 3; attempt++) {
             try (Scratch arena = Scratch.open()) {
                 MemorySegment in = input.length == 0 ? arena.allocate(1) : arena.allocateFrom(JAVA_BYTE, input);

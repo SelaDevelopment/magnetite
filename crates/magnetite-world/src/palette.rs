@@ -1,4 +1,4 @@
-use magnetite_protocol::write_varint;
+use magnetite_protocol::{read_varint, write_varint};
 
 /// Which values a container holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,12 +19,16 @@ impl Kind {
         }
     }
 
+    // How many values the registry has.
+    fn values(self) -> u32 {
+        match self {
+            Kind::Blocks => magnetite_data::blocks::STATE_COUNT,
+            Kind::Biomes | Kind::NoiseBiomes => crate::biome_count() as u32,
+        }
+    }
+
     fn global_bits(self) -> u8 {
-        let n = match self {
-            Kind::Blocks => magnetite_data::blocks::STATE_COUNT as usize,
-            Kind::Biomes | Kind::NoiseBiomes => crate::biome_count(),
-        };
-        (usize::BITS - (n - 1).leading_zeros()) as u8
+        (u32::BITS - (self.values() - 1).leading_zeros()) as u8
     }
 
     /// Storage bits for a requested bit count.
@@ -270,6 +274,71 @@ impl PalettedContainer {
         *self = next;
     }
 
+    /// Every value in index order.
+    pub fn values(&self) -> Vec<u32> {
+        let n = self.kind.entries();
+        if self.bits == 0 {
+            return vec![self.palette[0]; n];
+        }
+        let (per, bits) = (Self::per_long(self.bits), u32::from(self.bits));
+        let mask = (1u64 << bits) - 1;
+        let global = self.kind.is_global(self.bits);
+        let mut out = Vec::with_capacity(n);
+        for word in &self.data {
+            let mut word = *word;
+            for _ in 0..per.min(n - out.len()) {
+                let raw = (word & mask) as u32;
+                out.push(if global {
+                    raw
+                } else {
+                    self.palette[raw as usize]
+                });
+                word >>= bits;
+            }
+        }
+        out
+    }
+
+    /// Reads the network form. None when a value lies outside the registry.
+    pub fn read(kind: Kind, r: &mut &[u8]) -> Option<Self> {
+        let known = |v: i32| u32::try_from(v).ok().filter(|v| *v < kind.values());
+        let (&bits, rest) = r.split_first()?;
+        *r = rest;
+        if bits == 0 {
+            return Some(Self::single(kind, known(read_varint(r).ok()?)?));
+        }
+        if kind.storage_bits(bits) != bits {
+            return None;
+        }
+        let mut palette = Vec::new();
+        if !kind.is_global(bits) {
+            let n = usize::try_from(read_varint(r).ok()?).ok()?;
+            if n == 0 || n > 1 << bits {
+                return None;
+            }
+            for _ in 0..n {
+                palette.push(known(read_varint(r).ok()?)?);
+            }
+        }
+        let (longs, rest) = r.split_at_checked(Self::longs(kind, bits) * size_of::<u64>())?;
+        *r = rest;
+        let (longs, _) = longs.as_chunks();
+        let out = Self {
+            kind,
+            bits,
+            palette,
+            data: longs.iter().map(|b| u64::from_be_bytes(*b)).collect(),
+        };
+        let most = if kind.is_global(bits) {
+            kind.values()
+        } else {
+            out.palette.len() as u32
+        };
+        (0..kind.entries())
+            .all(|i| out.raw(i) < most)
+            .then_some(out)
+    }
+
     /// Writes the network form.
     pub fn write(&self, w: &mut Vec<u8>) {
         w.push(self.bits);
@@ -288,6 +357,36 @@ impl PalettedContainer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_form_reads_back() {
+        for distinct in [1, 2, 16, 17, 200, 300] {
+            let values: Vec<u32> = (0..4096).map(|i| i % distinct).collect();
+            let made = PalettedContainer::from_values(Kind::Blocks, &values);
+            let mut bytes = Vec::new();
+            made.write(&mut bytes);
+            let mut r = &bytes[..];
+            let back = PalettedContainer::read(Kind::Blocks, &mut r).expect("a container");
+            assert!(r.is_empty());
+            assert_eq!(back.values(), values);
+        }
+    }
+
+    #[test]
+    fn broken_network_forms_are_refused() {
+        let made = PalettedContainer::from_values(Kind::Blocks, &[1; 4095]);
+        let mut bytes = Vec::new();
+        made.write(&mut bytes);
+        assert!(PalettedContainer::read(Kind::Blocks, &mut &bytes[..0]).is_none());
+        // A palette of one value with indexes that point past it.
+        let mut wrong = vec![4, 1, 1];
+        wrong.extend([0xFF; 2048]);
+        assert!(PalettedContainer::read(Kind::Blocks, &mut &wrong[..]).is_none());
+        let mut unknown = vec![0];
+        write_varint(&mut unknown, i32::MAX);
+        assert!(PalettedContainer::read(Kind::Blocks, &mut &unknown[..]).is_none());
+        assert!(PalettedContainer::read(Kind::Blocks, &mut &[1u8, 0][..]).is_none());
+    }
 
     #[test]
     fn grows_through_strategies() {

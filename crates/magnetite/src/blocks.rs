@@ -15,9 +15,7 @@ use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_light::BlockChange;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
-use magnetite_protocol::packets::play::{
-    BlockEntityData, BlockEvent, BlockUpdate, LevelEvent, SectionBlockChange, SectionBlocksUpdate,
-};
+use magnetite_protocol::packets::play::{BlockEntityData, BlockEvent, LevelEvent};
 use magnetite_protocol::types::{BlockPos, ItemStack};
 use magnetite_world::{BlockEntity, Chunk, ChunkPos, ScheduledTick};
 use std::collections::BTreeMap;
@@ -2105,47 +2103,11 @@ impl Game {
     // Sends block changes per section.
     fn send_block_changes(&self, changes: &[BlockChange]) {
         let mut sections: BTreeMap<(i32, i32, i32), Vec<Pos>> = BTreeMap::new();
-        for c in changes {
-            let p = c.pos;
-            let list = sections
-                .entry((p[0] >> 4, p[1] >> 4, p[2] >> 4))
-                .or_default();
-            if !list.contains(&p) {
-                list.push(p);
-            }
+        for p in changes.iter().map(|c| c.pos) {
+            let section = (p[0] >> 4, p[1] >> 4, p[2] >> 4);
+            sections.entry(section).or_default().push(p);
         }
-        for ((sx, sy, sz), list) in sections {
-            let cpos = ChunkPos::new(sx, sz);
-            let Some(cell) = self.chunks.get(&cpos) else {
-                continue;
-            };
-            // Safe because this runs on the tick thread outside the stages.
-            let chunk = unsafe { cell.get() };
-            let state_at = |p: Pos| chunk.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize);
-            let packet = if list.len() == 1 {
-                let p = list[0];
-                BlockUpdate {
-                    pos: block_pos(p),
-                    state: state_at(p) as i32,
-                }
-                .to_bytes()
-            } else {
-                SectionBlocksUpdate {
-                    section: ((sx as i64 & 0x3F_FFFF) << 42)
-                        | (sy as i64 & 0xF_FFFF)
-                        | ((sz as i64 & 0x3F_FFFF) << 20),
-                    changes: list
-                        .iter()
-                        .map(|&p| SectionBlockChange {
-                            local: (((p[0] & 15) << 8) | ((p[2] & 15) << 4) | (p[1] & 15)) as u16,
-                            state: state_at(p) as i32,
-                        })
-                        .collect(),
-                }
-                .to_bytes()
-            };
-            self.send_near_chunk(cpos, &Arc::new(packet));
-        }
+        self.send_sections(sections);
     }
 
     // Sends client data of changed block entities.
