@@ -64,7 +64,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Magnetite keeps its own from-scratch MinecraftServer, DedicatedServer, ServerPlayer, Connection, connection listener and packet listeners, which front the Rust world. They extend the vanilla classes, so packet-level plugins hook player connections and send packets like on Paper.
 - Hooked connections decode only the packet types that plugins name, with the vanilla codecs. Other frames stay raw bytes. Plugins that look packets up by name or walk the protocol get every type.
 - Without eula=true, or when the download fails, these plugins still load. They see only the server objects with their channels, and one warning names them and points to eula.txt.
-- Plugins that subclass server entities stay out of reach, because the world and its entities run in Rust.
+- The code of entity classes that plugins write themselves does not run in the world, because the world and its entities run in Rust.
 
 ### authlib
 
@@ -87,6 +87,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 
 - Plugins written against the Bukkit, Spigot and Paper APIs, including permission, economy, chat, teleport and world management plugins, and plugins that add commands, menus and custom items.
 - Plugins that read and write persistent data containers, config files and databases through the drivers Paper ships.
+- World editing plugins, including those that edit chunk sections from other threads, with the limits listed below.
 - Plugins that register world generators and create or unload worlds at run time.
 - Packet libraries and tab list or scoreboard plugins that hook the Netty pipeline, through tier C and, with the EULA accepted, Mojang's own classes in tier E.
 - Plugins that declare plugin.yml libraries, which are downloaded on first start.
@@ -97,9 +98,11 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 ## What does not work yet
 
 - Every event that Paper sends is connected, and the blocks, entities and items that send it on Paper were compared one by one. A rare cause can still be missing. The few that Paper never sends either are listed under [events that never fire](missing-events.md).
-- World editing plugins cannot regenerate a region, because that builds a second Minecraft world with Paper's own world loader.
+- World editing plugins that edit from other threads set, copy, paste, undo and load schematics like on Paper. They cannot regenerate a region, because that builds a second Minecraft world with Paper's own world loader.
+- World editing plugins cannot grow trees, forests or other features through Minecraft classes, because Paper's block capture is missing.
+- Small edits of such plugins can take up to a second, because reads from other threads wait for the next tick.
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
-- Plugins that add their own net.minecraft entities to the world stay out of reach, because the world and its entities run in Rust.
+- Plugins can add Minecraft's own entities to the world. An entity class that a plugin writes itself joins as a normal entity of its type and its own code does not run, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
 - Entities a world generator places through LimitedRegion cannot take passengers or act on the world and its players until their chunk is ready.
 
