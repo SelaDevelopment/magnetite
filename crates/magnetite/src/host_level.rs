@@ -1821,13 +1821,11 @@ impl Game {
         .unwrap_or(false)
     }
 
-    // Plugins read the loaded chunks of the overworld from a mirror.
+    // Other threads read the loaded chunks from a mirror.
     fn mirror_loaded(&self, dim: u8, at: ChunkPos, loaded: bool) {
-        if dim != crate::dimension::OVERWORLD {
-            return;
-        }
-        let key = (at.x as u32 as i64) | ((at.z as i64) << 32);
-        let mut mirror = self.host.loaded.write();
+        let key = crate::plugins::chunk_key(at);
+        let mut worlds = self.host.loaded.write();
+        let mirror = worlds.entry(dim).or_default();
         if mirror.contains(&key) == loaded {
             return;
         }

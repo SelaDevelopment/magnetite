@@ -380,7 +380,7 @@ pub(crate) struct GameHost {
     /// Pending block states by dimension id.
     pub block_overlay: crate::worlds::PerDim<Mutex<HashMap<[i32; 3], u32>>>,
     /// Loaded chunk keys.
-    pub loaded: RwLock<Arc<Vec<i64>>>,
+    pub loaded: RwLock<HashMap<u8, Arc<Vec<i64>>>>,
     /// Last tick durations in nanoseconds.
     pub tick_times: Mutex<Vec<i64>>,
     /// State fields written by plugins.
@@ -1039,7 +1039,14 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn loaded_chunks(&self, world: i32) -> Option<Vec<i64>> {
-        (world == 0).then(|| self.loaded.read().as_ref().clone())
+        let dim = self.world_dim(world)?;
+        if crate::world_access::in_main_window() {
+            return crate::world_access::game(|g| g.loaded_keys(dim)).flatten();
+        }
+        self.loaded
+            .read()
+            .get(&dim)
+            .map(|keys| keys.as_ref().clone())
     }
 
     fn registry_snapshot(&self, registry: &str) -> Option<Vec<u8>> {

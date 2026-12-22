@@ -1,11 +1,13 @@
 // Host operations of the general World, Block and Chunk API.
 
 use crate::game::test_server::TestServer;
+use crate::world_access;
 use magnetite_block::{Dir, Level};
 use magnetite_entity::Vec3;
 use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::Tag;
+use magnetite_world::ChunkPos;
 
 fn spawner_call(
     s: &TestServer,
@@ -941,4 +943,24 @@ fn storms_strike_rods_and_living_things_under_the_sky() {
         s.tick();
     }
     assert_eq!(strike(&mut s), None, "no storm without rain");
+}
+
+#[test]
+fn every_world_tells_which_chunks_are_loaded() {
+    let mut s = TestServer::new("loaded-keys");
+    let at = ChunkPos::new(9, -4);
+    let nether = crate::dimension::NETHER;
+    s.game.plugin_worlds();
+    s.game.with_dim(nether, |g| g.ensure_chunk(at));
+    s.game.publish_for_plugins();
+    let key = crate::plugins::chunk_key(at);
+    let world = i32::from(nether);
+    let mirror = s.game.host.loaded_chunks(world).expect("a loaded world");
+    assert!(mirror.contains(&key));
+    let next = ChunkPos::new(10, -4);
+    s.game.with_dim(nether, |g| g.ensure_chunk(next));
+    world_access::bind(&s.game);
+    let now = s.game.host.loaded_chunks(world).expect("a loaded world");
+    world_access::unbind();
+    assert!(now.contains(&crate::plugins::chunk_key(next)));
 }

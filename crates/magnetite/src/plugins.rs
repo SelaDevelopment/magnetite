@@ -429,6 +429,11 @@ pub(crate) fn plugin_complete(
 }
 
 // Double bits as a float.
+/// Key of a chunk as plugins see it.
+pub(crate) fn chunk_key(at: magnetite_world::ChunkPos) -> i64 {
+    i64::from(at.x as u32) | (i64::from(at.z) << 32)
+}
+
 fn float(v: i64) -> f32 {
     f64::from_bits(v as u64) as f32
 }
@@ -1056,20 +1061,34 @@ impl Game {
         *self.host.world.lock() = r;
     }
 
+    /// Keys of the loaded chunks of a world as plugins see them.
+    pub(crate) fn loaded_keys(&self, dim: u8) -> Option<Vec<i64>> {
+        let chunks = self.chunk_map_of(dim)?;
+        Some(chunks.keys().map(|p| chunk_key(*p)).collect())
+    }
+
+    // Publishes the loaded chunks of every world for the other threads.
+    fn publish_loaded(&self) {
+        let mut mirror = self.host.loaded.write();
+        let dims = self.loaded_dims();
+        mirror.retain(|dim, _| dims.contains(dim));
+        for dim in dims {
+            let count = self.chunk_map_of(dim).map(|c| c.len());
+            let stale = mirror.get(&dim).map(|keys| keys.len()) != count;
+            if (stale || self.tick.is_multiple_of(20))
+                && let Some(keys) = self.loaded_keys(dim)
+            {
+                mirror.insert(dim, Arc::new(keys));
+            }
+        }
+    }
+
     /// Publishes world info.
     pub(crate) fn publish_for_plugins(&self) {
         self.publish_world();
         self.refresh_entity_mirrors();
         self.publish_ops();
-        let stale = self.host.loaded.read().len() != self.chunks.len();
-        if stale || self.tick.is_multiple_of(20) {
-            let keys: Vec<i64> = self
-                .chunks
-                .keys()
-                .map(|p| (p.x as u32 as i64) | ((p.z as i64) << 32))
-                .collect();
-            *self.host.loaded.write() = Arc::new(keys);
-        }
+        self.publish_loaded();
         *self.host.tick_times.lock() = self.tps.recent_ns();
     }
 }
