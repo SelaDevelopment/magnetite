@@ -179,7 +179,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction, instrument, item key and translation key. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
 | 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool from a state, an item and a flag that counts enchantments, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid | the answer, for a tool whether it gets drops and its speed, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
-| 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target | a mob record for lightning, else the answer |
+| 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target, 6 neighbor change, 7 shape change, 8 scheduled tick. Kinds 6 to 8 take a block, a state and six numbers and run in the main window only. The first number of kind 6 is 0 for the blocks around, 1 for one block and 2 for one block without an event | a mob record for lightning, else the answer |
 | 89 | Chunk | kinds 0 to 16 for forced chunks, plugin tickets, unload, load with flags 1 to generate and 2 to keep it for 600 ticks, inhabited time, load level, persistent data, generation state, sending a chunk again and letting a kept chunk go | the answer |
 | 90 | Locate | kind 0 structures, 1 structure type, 2 biome, 3 POI | positions |
 | 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 a clock by its index, 5 set a clock with its index, 0 ticks, 1 pause or 2 rate and the value, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks, 8 block entity counts, 9 and 10 automatic save of one world | the answer, for 4 the ticks, whether it is paused and the rate bits, for 6 the clear, rain and thunder timers, for 8 all block entities of loaded chunks and those that tick |
@@ -265,7 +265,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 - Players save only permanent attribute modifiers, with changed bases, under attributes. Bases survive death and modifiers do not.
 - Block entity set only applies data whose type matches the block, like vanilla.
 - Bulk plugin writes create and remove block entities the way vanilla does when a block changes. Edits over 4096 changes relight chunk by chunk over the next ticks.
-- In world_set_blocks, flag bit 1 asks for physics. Those writes run through the vanilla update rules in the main window.
+- In world_set_blocks, flag bit 1 asks for physics and flag bit 2 for the vanilla update flags from bit 8 up. Those writes run through the vanilla update rules in the main window.
 - The registry snapshot named magnetite:block_properties lists each block in registry order with its properties and their values in state id order.
 
 - Leaf downcalls are bound with the critical linker option. They never block for long and never call into Java. They never wait on plugin generation either: a block read in a chunk that is not generated yet returns minus 2, and Java loads it through op 60.
@@ -894,4 +894,3 @@ Sub op 28 of the server call does the work of plugin bootstrappers. It needs the
 - Opening plugin made menus needs an open menu and click pair, left for ABI 3.
 - Game rules, the world border and entities other than players stay on the Java side.
 - Packet level plugins need a per player Netty channel facade, tier C on the compatibility page.
-- NMS adapters need tier E facades, which wait for the legal review.

@@ -147,6 +147,14 @@ pub fn neighbor_changed(level: &mut dyn Level, pos: Pos, source: u32) {
     queue(level, Update::Simple(pos, source));
 }
 
+/// Runs neighbor changed on one block at once without asking plugins.
+pub fn neighbor_changed_unasked(level: &mut dyn Level, pos: Pos, source: u32) {
+    if level.is_loaded(pos) {
+        let state = level.block(pos);
+        behaviour(state).neighbor_changed(level, state, pos, source, false);
+    }
+}
+
 // Neighbour update waiting in the collecting updater.
 enum Update {
     Simple(Pos, u32),
@@ -412,7 +420,7 @@ pub fn destroy_block_by(
 }
 
 /// Queues a shape update of a block from a changed neighbour.
-pub(crate) fn neighbour_shape_changed(
+pub fn neighbour_shape_changed(
     level: &mut dyn Level,
     dir: Dir,
     pos: Pos,

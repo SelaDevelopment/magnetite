@@ -39,7 +39,12 @@ public final class ApiGen {
             if (forward) {
                 simpleName = simpleName.substring(0, simpleName.length() - FORWARD_SUFFIX.length());
             }
-            BaseWriter writer = new BaseWriter(args[1], simpleName, ifaces, forward);
+            int below = simpleName.indexOf('<');
+            String parent = below < 0 ? "" : simpleName.substring(below + 1);
+            if (below >= 0) {
+                simpleName = simpleName.substring(0, below);
+            }
+            BaseWriter writer = new BaseWriter(args[1], simpleName, parent, ifaces, forward);
             write(packageDir.resolve(simpleName + ".java"), writer.write());
             System.out.println("apigen " + simpleName + " " + writer.methodCount() + " methods");
         }

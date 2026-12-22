@@ -5,7 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import dev.magnetite.bridge.ShapeClass;
+import dev.magnetite.bridge.entity.EntityClasses;
 import dev.magnetite.bridge.entity.EntityTypeFacts;
+import dev.magnetite.bridge.entity.HandledEntity;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.server.Text;
@@ -55,7 +58,7 @@ public final class GenEntity implements InvocationHandler {
             return null;
         }
         GenEntity handler = new GenEntity(region, type, saved);
-        return (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
+        return EntityClasses.make(shape, handler);
     }
 
     /** Finds an entity type by key. */
@@ -81,8 +84,7 @@ public final class GenEntity implements InvocationHandler {
 
     /** Returns the saved data behind an entity of this kind. */
     static RegionStore.@Nullable Saved savedOf(Object entity) {
-        return Proxy.isProxyClass(entity.getClass()) && Proxy.getInvocationHandler(entity) instanceof GenEntity g
-                ? g.saved : null;
+        return HandledEntity.handlerOf(entity) instanceof GenEntity g ? g.saved : null;
     }
 
     private double[] doubles(String key, int n) {
@@ -552,7 +554,7 @@ public final class GenEntity implements InvocationHandler {
             }
             default -> {
                 if (method.isDefault()) {
-                    return InvocationHandler.invokeDefault(self, method, a);
+                    return ShapeClass.invokeDefault(self, method, a);
                 }
                 throw new UnsupportedOperationException(type + "." + n
                         + " is not supported for entities in a limited region");

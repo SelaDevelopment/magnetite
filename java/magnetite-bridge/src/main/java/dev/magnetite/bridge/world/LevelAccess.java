@@ -1,0 +1,99 @@
+package dev.magnetite.bridge.world;
+
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.tile.TileTypes;
+import java.util.List;
+import java.util.Map;
+import org.bukkit.World;
+import org.jspecify.annotations.Nullable;
+
+/** What the Minecraft level of a world reads and writes in Rust. */
+public final class LevelAccess {
+
+    /** The saved data of one block entity. */
+    public record Tile(int x, int y, int z, String kind, byte[] data) {
+    }
+
+    // Says that the vanilla update flags follow.
+    private static final int WITH_FLAGS = 2;
+    private static final int FLAGS_AT = 8;
+    private static final int NEIGHBOR = 6;
+    private static final int SHAPE = 7;
+    private static final int SCHEDULE = 8;
+
+    private LevelAccess() {
+    }
+
+    /** Reads the state of each position. */
+    public static int[] states(World world, int[] positions) {
+        return ((MagnetiteWorld) world).blockStates(positions);
+    }
+
+    /** Sets a block with vanilla update flags. */
+    public static void set(World world, int x, int y, int z, int state, int flags) {
+        Native.setBlocks(((MagnetiteWorld) world).rustId(), new int[] {x, y, z, state},
+                WITH_FLAGS | flags << FLAGS_AT);
+    }
+
+    private static void update(World world, int kind, int[] args) {
+        Wire.Writer w = new Wire.Writer().i32(kind);
+        for (int arg : args) {
+            w.i32(arg);
+        }
+        HostCall.call(HostCall.WORLD_ACT, ((MagnetiteWorld) world).rustId(), w.toBytes());
+    }
+
+    /** Tells the blocks around one that it changed. A side below zero skips none. */
+    public static void tellAround(World world, int x, int y, int z, int state, int skippedSide) {
+        update(world, NEIGHBOR, new int[] {x, y, z, state, 0, skippedSide, 0, 0, 0, 0});
+    }
+
+    /** Tells a block that one next to it changed. */
+    public static void tell(World world, int x, int y, int z, int state) {
+        update(world, NEIGHBOR, new int[] {x, y, z, state, 1, -1, 0, 0, 0, 0});
+    }
+
+    /** Tells a block that one next to it changed. Fires no event. */
+    public static void tellQuietly(World world, int x, int y, int z, int state) {
+        update(world, NEIGHBOR, new int[] {x, y, z, state, 2, -1, 0, 0, 0, 0});
+    }
+
+    /** Fits a block to a changed one at its side. */
+    public static void fit(World world, int[] at, int side, int[] changed, int state, int flags, int limit) {
+        update(world, SHAPE, new int[] {at[0], at[1], at[2], state, changed[0], changed[1], changed[2], side, flags,
+            limit});
+    }
+
+    /** Schedules a tick of a block or of its fluid. */
+    public static void schedule(World world, int[] at, int state, boolean fluid, int delay, int priority) {
+        update(world, SCHEDULE, new int[] {at[0], at[1], at[2], state, fluid ? 1 : 0, delay, priority, 0, 0, 0});
+    }
+
+    /** Reads the block entity of a block. */
+    public static @Nullable Tile tile(World world, int x, int y, int z) {
+        HostCall.Result r = ((MagnetiteWorld) world).call(HostCall.BLOCK_ENTITY_GET,
+                new Wire.Writer().i32(x).i32(y).i32(z).toBytes(), new int[] {x, y, z});
+        if (!r.ok()) {
+            return null;
+        }
+        Wire.Reader in = r.reader();
+        return new Tile(x, y, z, in.text(), in.bytes());
+    }
+
+    /** Writes the data of a block entity. */
+    public static void setTile(World world, Tile tile) {
+        Map<String, Object> data = Nbt.decodeCompound(tile.data);
+        TileTypes.settle(data);
+        HostCall.call(HostCall.BLOCK_ENTITY_SET, ((MagnetiteWorld) world).rustId(), new Wire.Writer().i32(tile.x)
+                .i32(tile.y).i32(tile.z).text(tile.kind).bytes(Nbt.encode(data)).toBytes());
+    }
+
+    /** Reads every block entity of a chunk. */
+    public static List<Tile> tiles(World world, int chunkX, int chunkZ) {
+        return WorldData.blockEntities((MagnetiteWorld) world, chunkX, chunkZ).stream()
+                .map(t -> new Tile(t.x(), t.y(), t.z(), t.kind(), t.data())).toList();
+    }
+}

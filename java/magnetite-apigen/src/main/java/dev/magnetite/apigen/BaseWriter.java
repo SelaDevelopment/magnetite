@@ -22,6 +22,7 @@ final class BaseWriter {
 
     private final String packageName;
     private final String simpleName;
+    private final String parent;
     private final List<Class<?>> ifaces;
     private final boolean forward;
     private final Map<Class<?>, Map<TypeVariable<?>, ResolvedType>> visited = new LinkedHashMap<>();
@@ -47,7 +48,8 @@ final class BaseWriter {
     private record Pick(Declaration decl, List<Declaration> specific, boolean returnsSelf) {
     }
 
-    BaseWriter(String packageName, String simpleName, List<Class<?>> ifaces, boolean forward) {
+    BaseWriter(String packageName, String simpleName, String parent, List<Class<?>> ifaces, boolean forward) {
+        this.parent = parent;
         for (Class<?> iface : ifaces) {
             if (!iface.isInterface()) {
                 throw new IllegalArgumentException(iface + " is not an interface");
@@ -94,7 +96,8 @@ final class BaseWriter {
         }
         out.append(" */\n");
         out.append("@SuppressWarnings({\"deprecation\", \"removal\", \"rawtypes\", \"unchecked\"})\n");
-        out.append("public abstract class ").append(simpleName).append(" implements ")
+        out.append("public abstract class ").append(simpleName)
+                .append(parent.isEmpty() ? "" : " extends " + parent).append(" implements ")
                 .append(String.join(", ", ifaces.stream().map(Class::getCanonicalName).toList())).append(" {\n\n");
         if (forward) {
             writeForwardTable(out, chosen);

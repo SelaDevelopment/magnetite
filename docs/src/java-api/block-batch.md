@@ -81,4 +81,4 @@ The callback runs on the Server thread in P6, so it may call any Bukkit API.
 
 ## World editors
 
-Magnetite has no code for named plugins. An editor gets native speed by calling BlockBatch itself, or through a community adapter in the adapters folder that does.
+Magnetite has no code for named plugins. Editors work through Mojang's classes with their own adapters. One gets native speed by calling BlockBatch itself, or through a community adapter in the adapters folder that does.

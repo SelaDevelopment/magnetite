@@ -24,7 +24,6 @@ import dev.magnetite.bridge.world.Effects;
 import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.entity.Leashable;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -150,7 +149,7 @@ final class ThingFixtures {
     }
 
     private static @Nullable Material material(Object proxy) {
-        return Material.matchMaterial(((MagnetiteMob) Proxy.getInvocationHandler(proxy)).type().getKey().toString());
+        return Material.matchMaterial(((MagnetiteMob) HandledEntity.handlerOf(proxy)).type().getKey().toString());
     }
 
     private static @Nullable Object minecart(int id, Object proxy, String n, @Nullable Object arg, Object[] a) {
@@ -350,7 +349,7 @@ final class ThingFixtures {
 
     // The wood of a boat type.
     private static String wood(Object proxy) {
-        String type = ((MagnetiteMob) Proxy.getInvocationHandler(proxy)).type().getKey().getKey();
+        String type = ((MagnetiteMob) HandledEntity.handlerOf(proxy)).type().getKey().getKey();
         return type.replace("_chest_boat", "").replace("_chest_raft", "").replace("_boat", "")
                 .replace("_raft", "").toUpperCase(Locale.ROOT);
     }

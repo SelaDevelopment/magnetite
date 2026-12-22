@@ -76,6 +76,9 @@ mod world {
     pub const GAME_EVENT: i32 = 3;
     pub const LIGHTNING_ROD: i32 = 4;
     pub const LIGHTNING_TARGET: i32 = 5;
+    pub const NEIGHBOR: i32 = 6;
+    pub const SHAPE: i32 = 7;
+    pub const SCHEDULE: i32 = 8;
 }
 
 /// Kinds of the chunk operation.
@@ -320,6 +323,50 @@ fn write_clock(c: &mut Clock, field: i32, value: i64) -> Result<(), i32> {
     Ok(())
 }
 
+// Tells blocks of a change next to them or schedules a tick.
+fn block_update(dim: u8, kind: i32, r: &mut WireReader<'_>) -> Result<(), i32> {
+    use magnetite_block::state::block_id;
+    let pos = pos3(r)?;
+    let state = state_arg(r)?;
+    let mut ints = || r.int().ok_or(-1);
+    let args = [ints()?, ints()?, ints()?, ints()?, ints()?, ints()?];
+    now(|g| {
+        g.with_dim(dim, |g| {
+            g.ensure_chunk(crate::dimension::chunk_of(pos));
+            g.with_level(|l| match kind {
+                world::NEIGHBOR if args[0] == 2 => {
+                    magnetite_block::neighbor_changed_unasked(l, pos, block_id(state));
+                }
+                world::NEIGHBOR if args[0] != 0 => {
+                    magnetite_block::neighbor_changed(l, pos, block_id(state));
+                }
+                world::NEIGHBOR => match face(args[1]) {
+                    Some(skip) => {
+                        magnetite_block::update_neighbors_except(l, pos, block_id(state), skip);
+                    }
+                    None => magnetite_block::update_neighbors_at(l, pos, block_id(state)),
+                },
+                world::SHAPE => {
+                    let [x, y, z, side, flags, limit] = args;
+                    if let Some(side) = face(side) {
+                        let from = [x, y, z];
+                        let flags = flags as u32;
+                        magnetite_block::neighbour_shape_changed(
+                            l, side, pos, from, state, flags, limit,
+                        );
+                    }
+                }
+                _ => match magnetite_block::ticking::fluid_of(state) {
+                    Some(f) if args[0] != 0 => l.schedule_fluid_tick(pos, f.type_id(), args[1]),
+                    _ => l.schedule_tick(pos, block_id(state), args[1], args[2] as i8),
+                },
+            });
+        })
+    })
+    .flatten()
+    .ok_or(NOT_NOW)
+}
+
 // Runs a change in the main window now.
 fn now<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     world_access::game_mut(f)
@@ -449,6 +496,7 @@ impl GameHost {
                 }
                 Ok(())
             }
+            world::NEIGHBOR | world::SHAPE | world::SCHEDULE => block_update(dim, kind, r),
             world::GAME_EVENT => {
                 let name = r.str().ok_or(-1)?;
                 let event = magnetite_entity::gameevent::GameEvent::from_name(name).ok_or(-1)?;

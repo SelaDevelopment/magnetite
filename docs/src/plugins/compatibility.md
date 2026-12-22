@@ -19,7 +19,9 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Bukkit hands out a real SimplePluginManager whose paperPluginManager field forwards to the Magnetite plugin manager, like on Paper. Permission data lives in its public permissions, defaultPerms, permSubs and defSubs maps, which permission plugins swap. Plugins that list commands read its commandMap field.
 - org.bukkit.craftbukkit.util.CraftMagicNumbers is the UnsafeValues instance and reports data version 5141 and protocol 779. With Mojang's server jar it also converts materials to blocks and items and back.
 - Block data extends org.bukkit.craftbukkit.block.data.CraftBlockData, whose getState and fromData convert to Minecraft's block states with that jar. CraftParticle, CraftSound and CraftPotionEffectType convert particles, sounds and potion effects.
-- Worlds extend org.bukkit.craftbukkit.CraftWorld. With that jar getHandle returns a level with the dimension, registries, players, blocks, time and seed of the world, so plugins can make entities that exist only in packets. It has no chunks, so plugins cannot add entities or change blocks through it.
+- Worlds extend org.bukkit.craftbukkit.CraftWorld. With that jar getHandle returns a level with the dimension, registries, players, blocks, time and seed of the world, so plugins can make entities that exist only in packets.
+- Its chunks, sections, biomes and block entities read and write the blocks of the Rust world, and entities added through it join the world. Update flags, neighbor updates and scheduled ticks work as in Minecraft, so world editing plugins run with their own adapters.
+- Entities extend org.bukkit.craftbukkit.entity.CraftEntity. With that jar getHandle returns a copy of the entity with its current data. Changes made to the copy stay in the copy.
 - getMapData of that level returns Minecraft's map data, shared with the server. Plugins may write its colors and send the packets themselves to the players in carriedBy. New viewers get the stored colors from the server, and changes made through setColor are sent to everyone. Every map view starts with an org.bukkit.craftbukkit.map.CraftMapRenderer.
 - io.papermc.paper.configuration.Configuration is an empty marker that plugins detecting Paper look for.
 - org.bukkit.craftbukkit.entity.CraftPlayer.getHandle returns Magnetite's ServerPlayer. Its connection leads to a Connection holding the Netty channel, which is how packet libraries find a player's connection.
@@ -92,7 +94,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 ## What does not work yet
 
 - Every event that Paper sends is connected, and the blocks, entities and items that send it on Paper were compared one by one. A rare cause can still be missing. The few that Paper never sends either are listed under [events that never fire](missing-events.md).
-- World editing plugins read block properties and biomes only through their own platform adapter. Selections and entity commands work, but block and biome edits need a community adapter in the adapters folder.
+- World editing plugins cannot regenerate a region, because that builds a second Minecraft world with Paper's own world loader.
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins that add their own net.minecraft entities to the world stay out of reach, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.

@@ -940,8 +940,9 @@ impl Game {
     /// Lands the blocks plugins changed in every world in order.
     pub(crate) fn apply_block_writes(&mut self) {
         let writes = std::mem::take(&mut *self.host.block_writes.lock());
-        for run in writes.chunk_by(|a, b| a.dim == b.dim && a.updates == b.updates) {
-            let (dim, updates) = (run[0].dim, run[0].updates);
+        for run in writes.chunk_by(|a, b| a.dim == b.dim && a.flags.is_some() == b.flags.is_some())
+        {
+            let (dim, updates) = (run[0].dim, run[0].flags.is_some());
             self.with_dim(dim, |g| {
                 let mut last = None;
                 for w in run {
@@ -1095,7 +1096,8 @@ fn land_block(level: &mut dyn magnetite_block::Level, w: &BlockWrite) {
     if let Some(how) = &w.breaking {
         magnetite_block::break_naturally(level, w.pos, how);
     } else {
-        magnetite_block::set_block(level, w.pos, w.state, magnetite_block::flags::ALL);
+        let flags = w.flags.unwrap_or(magnetite_block::flags::ALL);
+        magnetite_block::set_block(level, w.pos, w.state, flags);
     }
 }
 

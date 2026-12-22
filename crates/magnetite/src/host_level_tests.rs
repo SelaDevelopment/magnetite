@@ -1,7 +1,9 @@
 // Host operations of the general World, Block and Chunk API.
 
 use crate::game::test_server::TestServer;
+use magnetite_block::{Dir, Level};
 use magnetite_entity::Vec3;
+use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::Tag;
 
@@ -404,6 +406,78 @@ fn block_actions_grow_and_tick_now_or_in_the_next_window() {
         magnetite_world::is_air(block(&mut s, sand)),
         "the sand fell"
     );
+}
+
+#[test]
+fn plugins_tell_blocks_of_changes_and_schedule_ticks() {
+    let (mut s, _, at) = world("host-level-updates");
+    let fence = [at[0] + 6, at[1] + 1, at[2] + 6];
+    let next = [fence[0] + 1, fence[1], fence[2]];
+    set(&mut s, fence, "oak_fence");
+    let update = |s: &mut TestServer, kind: i32, pos: [i32; 3], state: u32, args: [i32; 6]| {
+        call(s, super::op::WORLD_ACT, true, |w| {
+            w.int(kind).int(pos[0]).int(pos[1]).int(pos[2]);
+            w.int(state as i32);
+            for a in args {
+                w.int(a);
+            }
+        })
+        .expect("update");
+    };
+    let from = [next[0], next[1], next[2], Dir::East as i32, 2, 512];
+    update(&mut s, super::world::SHAPE, fence, state("oak_fence"), from);
+    let joined = block(&mut s, fence);
+    assert_ne!(joined, state("oak_fence"), "the fence reaches east");
+
+    // A torch without its block falls when it hears of the change.
+    let torch = [at[0] + 9, at[1] + 5, at[2] + 9];
+    let bulk = [torch[0], torch[1], torch[2], state("torch") as i32];
+    s.game.host.set_blocks(0, &bulk, 0);
+    s.game.apply_block_writes();
+    assert_eq!(block(&mut s, torch), state("torch"));
+    let one = [1, -1, 0, 0, 0, 0];
+    let below = [torch[0], torch[1] - 1, torch[2]];
+    update(
+        &mut s,
+        super::world::SHAPE,
+        torch,
+        0,
+        [below[0], below[1], below[2], Dir::Down as i32, 2, 512],
+    );
+    update(&mut s, super::world::NEIGHBOR, torch, state("stone"), one);
+    assert!(magnetite_world::is_air(block(&mut s, torch)));
+
+    // The quiet form asks no listener.
+    let torch = [at[0] + 12, at[1] + 5, at[2] + 9];
+    let bulk = [torch[0], torch[1], torch[2], state("torch") as i32];
+    s.game.host.set_blocks(0, &bulk, 0);
+    s.game.apply_block_writes();
+    let mut heard = |kind: i32| {
+        use magnetite_entity::plugin_hooks::{fake, ids};
+        fake::listen();
+        let args = [kind, -1, 0, 0, 0, 0];
+        update(&mut s, super::world::NEIGHBOR, torch, state("stone"), args);
+        let events = fake::fired();
+        events.iter().filter(|e| e.0 == ids::BLOCK_PHYSICS).count()
+    };
+    assert_eq!(heard(2), 0);
+    assert_eq!(heard(1), 1);
+
+    let sand = [at[0] + 9, at[1] + 5, at[2] + 6];
+    let bulk = [sand[0], sand[1], sand[2], state("sand") as i32];
+    s.game.host.set_blocks(0, &bulk, 0);
+    s.game.apply_block_writes();
+    update(
+        &mut s,
+        super::world::SCHEDULE,
+        sand,
+        state("sand"),
+        [0, 1, 0, 0, 0, 0],
+    );
+    let waits = s.game.with_level(|l| {
+        l.has_scheduled_tick(sand, magnetite_block::state::block_id(state("sand")))
+    });
+    assert!(waits, "the tick is scheduled");
 }
 
 #[test]

@@ -1,38 +1,77 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.world.LevelAccess;
+import io.papermc.paper.registry.RegistryKey;
 import java.lang.reflect.Field;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerEntityGetter;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.damagesource.DamageSources;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.flag.FeatureFlagSet;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
+import net.minecraft.world.level.entity.LevelEntityGetter;
+import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.redstone.Orientation;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.ticks.LevelTicks;
+import org.bukkit.HeightMap;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.SoundCategory;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.jspecify.annotations.Nullable;
 
-/** The Minecraft level of a world. */
-public final class WorldLevel extends ServerLevel {
+/** The Minecraft level of a world. Plugins make proxies of the interfaces it names. */
+public final class WorldLevel extends ServerLevel implements WorldGenLevel, ServerEntityGetter {
+
+    private static final int NO_SIDE = -1;
 
     private CraftWorld bukkit;
     private RegistryAccess known;
+    private LiveChunks chunks;
+    private LiveTiles tiles;
+    private LiveEntities entities;
+    private LiveTicks<Block> blockTicks;
+    private LiveTicks<Fluid> fluidTicks;
 
     // Never runs.
     private WorldLevel() {
@@ -65,6 +104,14 @@ public final class WorldLevel extends ServerLevel {
         set(ServerLevel.class, "server", level, MinecraftServer.getServer());
         set(ServerLevel.class, "environmentAttributes", level, EnvironmentAttributeSystem.builder()
                 .addConstantLayer(level.dimensionType().attributes()).build());
+        level.chunks = LiveChunks.of(level);
+        level.tiles = new LiveTiles(level);
+        level.entities = new LiveEntities(world);
+        level.blockTicks = new LiveTicks<>(level, level::scheduleBlock);
+        level.fluidTicks = new LiveTicks<>(level, level::scheduleFluid);
+        set(ServerLevel.class, "chunkSource", level, level.chunks);
+        set(ServerLevel.class, "structureManager", level,
+                new StructureManager(level, new WorldOptions(world.getSeed(), true, false), null));
         if (WorldField.added()) {
             set(Level.class, WorldField.NAME, level, world);
         }
@@ -101,6 +148,288 @@ public final class WorldLevel extends ServerLevel {
     @Override
     public BlockState getBlockState(BlockPos pos) {
         return Blocks.state(bukkit.getBlockData(pos.getX(), pos.getY(), pos.getZ()));
+    }
+
+    // Blocks
+
+    private static int[] at(BlockPos pos) {
+        return new int[] {pos.getX(), pos.getY(), pos.getZ()};
+    }
+
+    private boolean write(BlockPos pos, BlockState state, int flags) {
+        if (isOutsideBuildHeight(pos) || getBlockState(pos) == state) {
+            return false;
+        }
+        tiles.gone(pos);
+        LevelAccess.set(bukkit, pos.getX(), pos.getY(), pos.getZ(), Block.getId(state), flags);
+        return true;
+    }
+
+    /** Sets a block that tells no other. */
+    void setAlone(BlockPos pos, BlockState state) {
+        write(pos, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE);
+    }
+
+    /** Sets a block the way a chunk does. Returns the old state when it changed. */
+    @Nullable BlockState setInChunk(BlockPos pos, BlockState state, int flags) {
+        BlockState old = getBlockState(pos);
+        int alone = flags & ~Block.UPDATE_NEIGHBORS | Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        return write(pos, state, alone) ? old : null;
+    }
+
+    @Override
+    public boolean setBlock(BlockPos pos, BlockState state, int flags, int limit) {
+        return write(pos, state, flags);
+    }
+
+    @Override
+    public boolean destroyBlock(BlockPos pos, boolean drop, @Nullable Entity by, int limit) {
+        if (getBlockState(pos).isAir()) {
+            return false;
+        }
+        tiles.gone(pos);
+        return drop ? bukkit.getBlockAt(pos.getX(), pos.getY(), pos.getZ()).breakNaturally()
+                : write(pos, getFluidState(pos).createLegacyBlock(), Block.UPDATE_ALL);
+    }
+
+    @Override
+    public void updateNeighborsAt(BlockPos pos, Block changed) {
+        updateNeighborsAt(pos, changed, null);
+    }
+
+    @Override
+    public void updateNeighborsAt(BlockPos pos, Block changed, @Nullable Orientation orientation) {
+        LevelAccess.tellAround(bukkit, pos.getX(), pos.getY(), pos.getZ(), Block.getId(changed.defaultBlockState()),
+                NO_SIDE);
+    }
+
+    @Override
+    public void updateNeighborsAtExceptFromFacing(BlockPos pos, Block changed, Direction skipped,
+            @Nullable Orientation orientation) {
+        LevelAccess.tellAround(bukkit, pos.getX(), pos.getY(), pos.getZ(), Block.getId(changed.defaultBlockState()),
+                skipped.get3DDataValue());
+    }
+
+    @Override
+    public void neighborChanged(BlockPos pos, Block changed, @Nullable Orientation orientation) {
+        LevelAccess.tell(bukkit, pos.getX(), pos.getY(), pos.getZ(), Block.getId(changed.defaultBlockState()));
+    }
+
+    @Override
+    public void neighborChanged(BlockState state, BlockPos pos, Block changed, @Nullable Orientation orientation,
+            boolean moved) {
+        neighborChanged(pos, changed, orientation);
+    }
+
+    @Override
+    public void neighborShapeChanged(Direction side, BlockPos pos, BlockPos changed, BlockState state, int flags,
+            int limit) {
+        LevelAccess.fit(bukkit, at(pos), side.get3DDataValue(), at(changed), Block.getId(state), flags, limit);
+    }
+
+    private void scheduleBlock(BlockPos pos, Block block, int delay, int priority) {
+        LevelAccess.schedule(bukkit, at(pos), Block.getId(block.defaultBlockState()), false, delay, priority);
+    }
+
+    private void scheduleFluid(BlockPos pos, Fluid fluid, int delay, int priority) {
+        LevelAccess.schedule(bukkit, at(pos), Block.getId(fluid.defaultFluidState().createLegacyBlock()), true, delay,
+                priority);
+    }
+
+    @Override
+    public LevelTicks<Block> getBlockTicks() {
+        return blockTicks;
+    }
+
+    @Override
+    public LevelTicks<Fluid> getFluidTicks() {
+        return fluidTicks;
+    }
+
+    @Override
+    public void blockEvent(BlockPos pos, Block block, int kind, int value) {
+        // Rust runs the events of blocks.
+    }
+
+    @Override
+    public void sendBlockUpdated(BlockPos pos, BlockState old, BlockState now, int flags) {
+        // Rust sends every block that changes.
+    }
+
+    @Override
+    public void updatePOIOnBlockStateChange(BlockPos pos, BlockState old, BlockState now) {
+        // Rust knows the points of interest.
+    }
+
+    // Block entities
+
+    @Override
+    public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+        return isOutsideBuildHeight(pos) ? null : tiles.get(pos);
+    }
+
+    @Override
+    public void setBlockEntity(BlockEntity made) {
+        tiles.put(made);
+    }
+
+    @Override
+    public void removeBlockEntity(BlockPos pos) {
+        tiles.gone(pos);
+    }
+
+    @Override
+    public void blockEntityChanged(BlockPos pos) {
+        tiles.flush(pos);
+    }
+
+    @Override
+    public void onBlockEntityAdded(BlockEntity made) {
+        // Rust runs the block entities.
+    }
+
+    // Chunks
+
+    @Override
+    public ChunkAccess getChunk(int x, int z, ChunkStatus status, boolean load) {
+        return chunks.getChunk(x, z, status, load);
+    }
+
+    @Override
+    public boolean isLoaded(BlockPos pos) {
+        return chunks.hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
+    }
+
+    @Override
+    public int getHeight(Heightmap.Types type, int x, int z) {
+        return bukkit.getHighestBlockYAt(x, z, HeightMap.valueOf(type.name())) + 1;
+    }
+
+    @Override
+    public Holder<Biome> getBiome(BlockPos pos) {
+        NamespacedKey key = bukkit.getBiome(pos.getX(), pos.getY(), pos.getZ()).getKey();
+        return known.lookupOrThrow(Registries.BIOME).getOrThrow(ResourceKey.create(Registries.BIOME,
+                Identifier.fromNamespaceAndPath(key.getNamespace(), key.getKey())));
+    }
+
+    /** Sets the biome of a block. */
+    void setBiome(BlockPos pos, Holder<Biome> biome) {
+        Identifier id = biome.unwrapKey().orElseThrow().identifier();
+        bukkit.setBiome(pos.getX(), pos.getY(), pos.getZ(),
+                io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME)
+                        .getOrThrow(new NamespacedKey(id.getNamespace(), id.getPath())));
+    }
+
+    @Override
+    public Holder<Biome> getUncachedBiome(int x, int y, int z) {
+        return getBiome(new BlockPos(x, y, z));
+    }
+
+    @Override
+    public int getBrightness(LightLayer layer, BlockPos pos) {
+        org.bukkit.block.Block block = bukkit.getBlockAt(pos.getX(), pos.getY(), pos.getZ());
+        return layer == LightLayer.SKY ? block.getLightFromSky() : block.getLightFromBlocks();
+    }
+
+    @Override
+    public int getRawBrightness(BlockPos pos, int darkening) {
+        return Math.max(getBrightness(LightLayer.BLOCK, pos), getBrightness(LightLayer.SKY, pos) - darkening);
+    }
+
+    // Entities
+
+    @Override
+    protected LevelEntityGetter<Entity> getEntities() {
+        return entities;
+    }
+
+    @Override
+    public @Nullable Entity getEntity(int id) {
+        return entities.get(id);
+    }
+
+    @Override
+    public Iterable<Entity> getAllEntities() {
+        return entities.getAll();
+    }
+
+    @Override
+    public boolean addFreshEntity(Entity entity) {
+        return LiveEntity.add(this, entity, SpawnReason.DEFAULT);
+    }
+
+    @Override
+    public boolean addWithUUID(Entity entity) {
+        return LiveEntity.add(this, entity, SpawnReason.DEFAULT);
+    }
+
+    @Override
+    public void addFreshEntityWithPassengers(Entity entity) {
+        LiveEntity.addAll(this, entity, SpawnReason.DEFAULT);
+    }
+
+    @Override
+    public boolean tryAddFreshEntityWithPassengers(Entity entity) {
+        return LiveEntity.add(this, entity, SpawnReason.DEFAULT);
+    }
+
+    // World
+
+    @Override
+    public Difficulty getDifficulty() {
+        return Difficulty.valueOf(bukkit.getDifficulty().name());
+    }
+
+    @Override
+    public DifficultyInstance getCurrentDifficultyAt(BlockPos pos) {
+        return new DifficultyInstance(getDifficulty(), bukkit.getFullTime(), 0, 0);
+    }
+
+    @Override
+    public boolean isRaining() {
+        return bukkit.hasStorm();
+    }
+
+    @Override
+    public boolean isThundering() {
+        return bukkit.isThundering();
+    }
+
+    @Override
+    public WorldBorder getWorldBorder() {
+        org.bukkit.WorldBorder shown = bukkit.getWorldBorder();
+        WorldBorder border = new WorldBorder();
+        border.setCenter(shown.getCenter().getX(), shown.getCenter().getZ());
+        border.setSize(shown.getSize());
+        return border;
+    }
+
+    @Override
+    public void gameEvent(Holder<GameEvent> event, Vec3 at, GameEvent.Context context) {
+        // Rust sends the events of what it changes.
+    }
+
+    @Override
+    public void levelEvent(@Nullable Entity but, int event, BlockPos pos, int data) {
+        // Rust shows the effects of what it changes.
+    }
+
+    @Override
+    public void playSeededSound(@Nullable Entity but, double x, double y, double z, Holder<SoundEvent> sound,
+            SoundSource source, float volume, float pitch, long seed) {
+        bukkit.playSound(new Location(bukkit, x, y, z), sound.value().location().toString(),
+                SoundCategory.valueOf(source.name()), volume, pitch);
+    }
+
+    @Override
+    public void playSeededSound(@Nullable Entity but, Entity at, Holder<SoundEvent> sound, SoundSource source,
+            float volume, float pitch, long seed) {
+        playSeededSound(but, at.getX(), at.getY(), at.getZ(), sound, source, volume, pitch, seed);
+    }
+
+    @Override
+    public StructureTemplateManager getStructureTemplateManager() {
+        return MinecraftServer.getServer().getStructureManager();
     }
 
     @Override

@@ -3,7 +3,13 @@ package org.bukkit.craftbukkit;
 import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import java.io.File;
+import java.util.AbstractMap;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import net.minecraft.server.dedicated.DedicatedServer;
+import org.bukkit.World;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginManager;
@@ -20,6 +26,16 @@ public final class CraftServer extends MagnetiteServer {
 
     /** The plugin manager. Plugins find it by this name through reflection. */
     private final PluginManager pluginManager;
+
+    /** The worlds by name. Plugins find them by this name through reflection. */
+    private final Map<String, World> worlds = new AbstractMap<>() {
+        @Override
+        public Set<Entry<String, World>> entrySet() {
+            Map<String, World> now = new LinkedHashMap<>();
+            getWorlds().forEach(world -> now.put(world.getName(), world));
+            return Collections.unmodifiableMap(now).entrySet();
+        }
+    };
 
     /** Creates the server. Use MagnetiteServer start instead. */
     public CraftServer(EventFlags flags, File pluginsFolder) {

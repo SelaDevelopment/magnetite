@@ -1,7 +1,10 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.world.LevelAccess;
 import dev.magnetite.bridge.world.StateBlockData;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Material;
@@ -26,6 +29,21 @@ public final class Blocks {
             return data;
         }
         throw new IllegalArgumentException("Magnetite does not know " + state);
+    }
+
+    /** Returns the material of a Minecraft state. */
+    public static Material material(BlockState state) {
+        return data(state).getMaterial();
+    }
+
+    /** Lets Rust tell a block of a change next to it. False when the level is none of the server. */
+    public static boolean tellsRust(Level level, BlockPos pos, Block changed) {
+        if (level instanceof WorldLevel live) {
+            LevelAccess.tellQuietly(live.getWorld(), pos.getX(), pos.getY(), pos.getZ(),
+                    Block.getId(changed.defaultBlockState()));
+            return true;
+        }
+        return false;
     }
 
     /** Returns the block of a material. */

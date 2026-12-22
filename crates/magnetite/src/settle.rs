@@ -112,7 +112,7 @@ impl GameHost {
             dim,
             pos,
             state,
-            updates: true,
+            flags: Some(magnetite_block::flags::ALL),
             breaking: Some(Box::new(how)),
         });
         self.block_overlay[dim].lock().insert(pos, state);

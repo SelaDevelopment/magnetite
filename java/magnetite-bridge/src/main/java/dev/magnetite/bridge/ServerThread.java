@@ -50,6 +50,11 @@ public final class ServerThread {
         }
     }
 
+    /** Runs a task on the Server thread after what runs now. */
+    public static void later(Runnable task) {
+        QUEUED.add(task);
+    }
+
     /** Runs the tasks queued from other threads. Server thread only. */
     public static void runQueued() {
         for (Runnable task = QUEUED.poll(); task != null; task = QUEUED.poll()) {

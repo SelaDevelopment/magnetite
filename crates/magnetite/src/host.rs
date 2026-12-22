@@ -280,10 +280,25 @@ pub(crate) struct BlockWrite {
     pub dim: u8,
     pub pos: [i32; 3],
     pub state: u32,
-    /// True when the blocks around hear of it.
-    pub updates: bool,
+    /// The update flags. Without them nothing but the state changes.
+    pub flags: Option<u32>,
     /// How it breaks when it is not just set.
     pub breaking: Option<Box<magnetite_block::Breaking>>,
+}
+
+// True when other blocks hear of a write.
+fn reaches_others(flags: u32) -> bool {
+    use magnetite_block::flags::{KNOWN_SHAPE, NEIGHBORS};
+    flags & (KNOWN_SHAPE | NEIGHBORS) != KNOWN_SHAPE
+}
+
+// The update flags of a block write from Java.
+fn write_flags(flags: i32) -> Option<u32> {
+    match flags {
+        f if f & 1 != 0 => Some(magnetite_block::flags::ALL),
+        f if f & 2 != 0 => Some(f as u32 >> 8),
+        _ => None,
+    }
 }
 
 /// Game state shared with the Java bridge. Every method is safe from any thread.
@@ -903,7 +918,7 @@ impl magnetite_jvm::Host for GameHost {
         let Some(dim) = self.world_dim(world) else {
             return -1;
         };
-        let updates = flags & 1 != 0;
+        let update = write_flags(flags);
         let mut writes = self.block_writes.lock();
         let mut overlay = self.block_overlay[dim].lock();
         for r in records.chunks_exact(4) {
@@ -915,14 +930,14 @@ impl magnetite_jvm::Host for GameHost {
                 dim,
                 pos,
                 state,
-                updates,
+                flags: update,
                 breaking: None,
             });
             overlay.insert(pos, state);
         }
         drop((writes, overlay));
-        // Writes without updates stay together until something else looks.
-        if updates {
+        // Writes that tell no other block stay together until something else looks.
+        if update.is_some_and(reaches_others) {
             self.settle();
         }
         0

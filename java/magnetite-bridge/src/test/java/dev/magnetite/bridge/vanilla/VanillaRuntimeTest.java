@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.VarInt;
 import net.minecraft.network.chat.Component;
@@ -43,12 +44,21 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import org.bukkit.Material;
+import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.craftbukkit.block.data.CraftBlockData;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.inventory.view.CraftAnvilView;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -180,6 +190,29 @@ class VanillaRuntimeTest {
         List<ByteBuf> out = new ArrayList<>();
         assertTrue(session.clientFrames(packet, out));
         assertTrue(out.get(0).readableBytes() > frames[2].length);
+    }
+
+    @Test
+    void entitiesAndBlocksLeadToBukkit() throws ReflectiveOperationException {
+        assertEquals(CraftEntity.class, Entity.class.getMethod("getBukkitEntity").getReturnType());
+        assertEquals(CraftServer.class, Level.class.getMethod("getCraftServer").getReturnType());
+        assertNotNull(ServerLevel.class.getMethod("addFreshEntity", Entity.class, SpawnReason.class));
+        assertEquals(Material.class, BlockState.class.getMethod("getBukkitMaterial").getReturnType());
+        assertEquals(CraftBlockData.class, BlockState.class.getMethod("asBlockData").getReturnType());
+    }
+
+    @Test
+    void registriesOfTheServerLoadWhenAsked() {
+        assertTrue(VanillaRuntime.registries().lookupOrThrow(Registries.FEATURE).size() > 0);
+    }
+
+    @Test
+    void tagsSurviveTheNamelessForm() {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("id", "minecraft:chest");
+        tag.putInt("x", 4);
+        assertEquals(tag, Tags.read(Tags.write(tag)));
+        assertTrue(Tags.read(new byte[0]).isEmpty());
     }
 
     @Test

@@ -1,9 +1,9 @@
 package dev.magnetite.bridge.entity;
 
+import dev.magnetite.bridge.ShapeClass;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.UUID;
@@ -38,8 +38,8 @@ public final class DragonPart implements InvocationHandler {
 
     /** Wraps a part of a dragon. */
     static EnderDragonPart of(EnderDragon parent, int part) {
-        return (EnderDragonPart) Proxy.newProxyInstance(EnderDragonPart.class.getClassLoader(),
-                new Class<?>[] {EnderDragonPart.class}, new DragonPart(parent, Objects.checkIndex(part, COUNT)));
+        return (EnderDragonPart) EntityClasses.make(EnderDragonPart.class,
+                new DragonPart(parent, Objects.checkIndex(part, COUNT)));
     }
 
     private int id() {
@@ -142,7 +142,7 @@ public final class DragonPart implements InvocationHandler {
             }
             default -> {
                 if (method.isDefault()) {
-                    return InvocationHandler.invokeDefault(proxy, method, a);
+                    return ShapeClass.invokeDefault(proxy, method, a);
                 }
                 return ask(method, a);
             }

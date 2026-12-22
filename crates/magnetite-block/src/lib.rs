@@ -39,7 +39,8 @@ pub use level::{
 pub use registry::{drops, pop_resource};
 pub use update::{
     STRICT, command_block_placed, command_place_block, command_set_block, destroy_block,
-    destroy_block_by, fluid_remainder, neighbor_changed, set_block, set_block_limited,
-    update_neighbors_at, update_neighbors_except, update_neighbour_for_output_signal,
-    update_neighbour_shapes, update_or_destroy,
+    destroy_block_by, fluid_remainder, neighbor_changed, neighbor_changed_unasked,
+    neighbour_shape_changed, set_block, set_block_limited, update_neighbors_at,
+    update_neighbors_except, update_neighbour_for_output_signal, update_neighbour_shapes,
+    update_or_destroy,
 };

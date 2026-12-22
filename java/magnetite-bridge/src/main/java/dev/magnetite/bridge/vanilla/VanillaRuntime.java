@@ -66,6 +66,7 @@ public final class VanillaRuntime {
     public static PacketLayer start(Collection<File> jars) {
         ClassPatch patch = new ClassPatch();
         WorldField.add(patch);
+        BukkitMembers.add(patch);
         PacketMembers.add(patch);
         MenuMembers.add(patch);
         PluginAccess.open(patch, jars);
@@ -189,6 +190,6 @@ public final class VanillaRuntime {
         RegistryAccess.Frozen full = new LayeredRegistryAccess<>(List.of(Layer.STATIC, Layer.REMOTE))
                 .replaceFrom(Layer.STATIC, statics, remote).compositeAccess();
         BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(full).forEach(DataComponentInitializers.PendingComponents::apply);
-        return full;
+        return new LazyRegistries(full);
     }
 }

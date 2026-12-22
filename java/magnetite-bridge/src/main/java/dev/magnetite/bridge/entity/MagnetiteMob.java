@@ -3,6 +3,7 @@ package dev.magnetite.bridge.entity;
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.ShapeClass;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.LiveStack;
@@ -185,7 +186,7 @@ public final class MagnetiteMob implements InvocationHandler {
             }
         }
         MagnetiteMob handler = new MagnetiteMob(rec.id(), type, rec, snapshot);
-        Entity made = (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
+        Entity made = EntityClasses.make(shape, handler);
         if (!snapshot) {
             // The new object goes first so that a dropped one of the same entity frees nothing.
             LIVE.put(rec.id(), new Known(made, handler));
@@ -975,7 +976,7 @@ public final class MagnetiteMob implements InvocationHandler {
                     return common;
                 }
                 if (method.isDefault()) {
-                    return InvocationHandler.invokeDefault(proxy, method, a);
+                    return ShapeClass.invokeDefault(proxy, method, a);
                 }
                 throw Unimplemented.of("Entity." + method.getName() + " on mobs");
             }

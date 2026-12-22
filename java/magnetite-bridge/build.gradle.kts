@@ -3,10 +3,10 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 description = "Magnetite's implementation of the Bukkit/Paper API, backed by the Rust server via FFM."
 
-// Interfaces that get a generated abstract base.
+// Interfaces that get a generated abstract base and the class it extends.
 val apiBases = linkedMapOf(
     "org.bukkit.Server" to "AbstractServer",
-    "org.bukkit.entity.Player" to "AbstractPlayer",
+    "org.bukkit.entity.Player" to "AbstractPlayer<org.bukkit.craftbukkit.entity.CraftLivingEntity",
     "org.bukkit.World" to "AbstractWorld",
     "org.bukkit.plugin.PluginManager" to "AbstractPluginManager",
     "org.bukkit.plugin.PluginLoader" to "AbstractPluginLoader",

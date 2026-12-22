@@ -1,0 +1,146 @@
+package dev.magnetite.bridge.vanilla;
+
+import dev.magnetite.bridge.Epoch;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.Unspawned;
+import dev.magnetite.bridge.nbt.Nbt;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+import org.bukkit.NamespacedKey;
+import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.jspecify.annotations.Nullable;
+
+/** The Minecraft copy of an entity. */
+public final class LiveEntity {
+
+    private final CraftEntity bukkit;
+    private @Nullable Entity copy;
+    private byte @Nullable [] seen;
+    private long readAt = Long.MIN_VALUE;
+
+    /** Starts without a copy. */
+    public LiveEntity(CraftEntity bukkit) {
+        this.bukkit = bukkit;
+    }
+
+    /** Starts with the Minecraft entity a plugin made. */
+    public LiveEntity(CraftEntity bukkit, Entity made) {
+        this.bukkit = bukkit;
+        this.copy = made;
+    }
+
+    /** Returns the copy with the current data. */
+    public Entity current() {
+        long now = Epoch.now();
+        Entity known = copy;
+        if (known != null && (readAt == now || Unspawned.waits(bukkit))) {
+            return known;
+        }
+        HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0,
+                new Wire.Writer().i32(bukkit.getEntityId()).i32(1).toBytes());
+        readAt = now;
+        byte[] data = null;
+        if (r.ok()) {
+            Wire.Reader in = r.reader();
+            in.text();
+            data = in.bytes();
+        }
+        if (known != null && (data == null || Arrays.equals(data, seen))) {
+            return known;
+        }
+        seen = data;
+        if (known == null) {
+            known = create(bukkit);
+            copy = known;
+        }
+        if (data != null) {
+            known.load(TagValueInput.create(ProblemReporter.DISCARDING, known.registryAccess(), Tags.read(data)));
+        }
+        known.setId(bukkit.getEntityId());
+        known.setUUID(bukkit.getUniqueId());
+        return known;
+    }
+
+    private static Entity create(CraftEntity bukkit) {
+        NamespacedKey key = bukkit.getType().getKey();
+        Entity made = BuiltInRegistries.ENTITY_TYPE
+                .getValue(Identifier.fromNamespaceAndPath(key.getNamespace(), key.getKey()))
+                .create(((CraftWorld) bukkit.getWorld()).getHandle(), EntitySpawnReason.LOAD);
+        if (made == null) {
+            throw new IllegalStateException("Minecraft makes no entity of the type " + key);
+        }
+        BukkitMembers.link(made, bukkit);
+        return made;
+    }
+
+    /** Returns the Bukkit entity of a Minecraft one. */
+    public static CraftEntity bukkit(Entity entity) {
+        if (entity instanceof ServerPlayer player) {
+            return player.getBukkitEntity();
+        }
+        CraftEntity known = BukkitMembers.linked(entity);
+        return known != null ? known : wrap(entity);
+    }
+
+    private static CraftEntity wrap(Entity entity) {
+        if (!(entity.level() instanceof WorldLevel level)) {
+            throw new IllegalStateException("The entity has no world of this server");
+        }
+        TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, entity.registryAccess());
+        entity.saveWithoutId(out);
+        CompoundTag tag = out.buildResult();
+        tag.putString("id", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
+        Map<String, Object> saved = Nbt.decodeCompound(Tags.write(tag));
+        if (!(Unspawned.make(level.getWorld(), saved) instanceof CraftEntity made)) {
+            throw new IllegalStateException("Cannot make an entity of the type " + tag.getStringOr("id", ""));
+        }
+        link(entity, made);
+        return made;
+    }
+
+    // Joins an entity and its riders with their Bukkit entities.
+    private static void link(Entity entity, CraftEntity made) {
+        BukkitMembers.link(entity, made);
+        made.adopt(entity);
+        entity.setId(made.getEntityId());
+        List<Entity> riders = entity.getPassengers();
+        List<org.bukkit.entity.Entity> seats = made.getPassengers();
+        for (int i = 0; i < riders.size() && i < seats.size(); i++) {
+            if (seats.get(i) instanceof CraftEntity rider) {
+                link(riders.get(i), rider);
+            }
+        }
+    }
+
+    /** Adds an entity a plugin made and its riders to its world. */
+    public static boolean add(ServerLevel level, Entity entity, SpawnReason reason) {
+        if (!(level instanceof WorldLevel) || entity instanceof ServerPlayer) {
+            return false;
+        }
+        CraftEntity made = bukkit(entity);
+        if (!Unspawned.waits(made)) {
+            return false;
+        }
+        Unspawned.join(made, reason);
+        return !Unspawned.waits(made) && made.isValid();
+    }
+
+    /** Adds an entity and its riders without an answer. */
+    public static void addAll(ServerLevel level, Entity entity, SpawnReason reason) {
+        add(level, entity, reason);
+    }
+}

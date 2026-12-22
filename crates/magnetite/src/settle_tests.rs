@@ -205,6 +205,12 @@ fn changes_that_belong_together_land_together() {
         assert!(h.loose_blocks());
         h.settle_blocks();
         assert!(!h.loose_blocks());
+        // So do writes that reach no other block.
+        h.set_blocks(0, &write, 2 | (18 << 8));
+        assert!(h.loose_blocks());
+        h.settle_blocks();
+        h.set_blocks(0, &write, 2 | (3 << 8));
+        assert!(!h.loose_blocks());
     });
 }
 
