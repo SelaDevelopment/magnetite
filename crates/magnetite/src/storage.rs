@@ -2288,6 +2288,7 @@ impl Game {
                 continue;
             }
             crate::plugin_events::world_save(d);
+            self.dims.cur.pois.save_all();
             let all: Vec<ChunkPos> = self.chunks.keys().copied().collect();
             for pos in all {
                 self.save_loaded_chunk(pos);

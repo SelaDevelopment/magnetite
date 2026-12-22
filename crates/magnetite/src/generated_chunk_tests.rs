@@ -604,3 +604,27 @@ fn desert_wells_hide_their_finds() {
         assert_eq!(loot, Some("minecraft:archaeology/desert_well"));
     }
 }
+
+#[test]
+fn claimed_points_of_other_worlds_survive_a_restart() {
+    const NETHER: u8 = 1;
+    const WORK: [i32; 3] = [40, 100, 40];
+    let dir = WorldDir::new("points-world");
+    let mut s = dir.open("points");
+    let g = &mut s.game;
+    assert!(g.enter(NETHER), "the nether loads");
+    g.ensure_chunk(ChunkPos::new(2, 2));
+    let composter = state("minecraft:composter");
+    put(g, WORK, composter);
+    g.dims.cur.pois.changed(WORK, 0, composter);
+    assert!(g.dims.cur.pois.take(WORK), "someone claims it");
+    g.enter(0);
+    g.save_on_stop();
+    drop(s);
+    let mut s = dir.open("points-again");
+    let g = &mut s.game;
+    assert!(g.enter(NETHER), "the nether loads");
+    g.ensure_chunk(ChunkPos::new(2, 2));
+    let back = g.dims.cur.pois.at(WORK).expect("the point is back");
+    assert_eq!(back.free_tickets, 0, "it is still claimed");
+}
