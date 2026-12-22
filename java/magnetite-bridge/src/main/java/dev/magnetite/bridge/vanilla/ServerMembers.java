@@ -1,0 +1,222 @@
+package dev.magnetite.bridge.vanilla;
+
+import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.CodeModel;
+import java.lang.classfile.CodeTransform;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.Label;
+import java.lang.classfile.MethodModel;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.ChunkAccess;
+
+/** Adds the members Paper gives to levels and chunks. */
+public final class ServerMembers {
+
+    private static final String CHUNKS = "net/minecraft/world/level/chunk/";
+    private static final int OPEN = ClassFile.ACC_PUBLIC;
+    private static final int SHARED = ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC;
+
+    private static final ClassDesc INT = ConstantDescs.CD_int;
+    private static final ClassDesc FLAG = ConstantDescs.CD_boolean;
+    private static final ClassDesc HERE = ClassDesc.of("dev.magnetite.bridge.vanilla.ServerMembers");
+    private static final ClassDesc READS = ClassDesc.of("dev.magnetite.bridge.vanilla.SectionReads");
+    private static final ClassDesc LEVEL = ClassDesc.of("net.minecraft.world.level.Level");
+    private static final ClassDesc CACHE = ClassDesc.of("net.minecraft.server.level.ServerChunkCache");
+    private static final ClassDesc TICKET = ClassDesc.of("net.minecraft.server.level.TicketType");
+    private static final ClassDesc POS = ClassDesc.of("net.minecraft.world.level.ChunkPos");
+    private static final ClassDesc CHUNK = ClassDesc.of("net.minecraft.world.level.chunk.LevelChunk");
+    private static final ClassDesc ACCESS = ClassDesc.of("net.minecraft.world.level.chunk.ChunkAccess");
+    private static final ClassDesc SECTION = ClassDesc.of("net.minecraft.world.level.chunk.LevelChunkSection");
+    private static final ClassDesc CONTAINER = ClassDesc.of("net.minecraft.world.level.chunk.PalettedContainer");
+    private static final ClassDesc READ_ONLY = ClassDesc.of("net.minecraft.world.level.chunk.PalettedContainerRO");
+    private static final ClassDesc LOOKUP =
+            ClassDesc.of("ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup");
+    private static final ClassDesc REASON = ClassDesc.of("org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason");
+    private static final MethodTypeDesc RELIGHT = MethodTypeDesc.of(INT, ClassDesc.of("java.util.Collection"),
+            ClassDesc.of("java.util.function.Consumer"), ClassDesc.of("java.util.function.IntConsumer"));
+    private static final MethodTypeDesc TICKETS = MethodTypeDesc.of(ConstantDescs.CD_void, TICKET, POS, INT);
+    // What a section asks instead of its counters.
+    private static final Map<String, String> COUNTED = Map.of("hasOnlyAir", "empty", "hasFluid", "wet",
+            "isRandomlyTickingBlocks", "ticks", "isRandomlyTickingFluids", "fluidTicks");
+
+    private ServerMembers() {
+    }
+
+    /** The added fields. */
+    private static final class Fields {
+
+        static final VarHandle X;
+        static final VarHandle Z;
+
+        static {
+            try {
+                MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+                X = lookup.findVarHandle(ChunkAccess.class, "locX", int.class);
+                Z = lookup.findVarHandle(ChunkAccess.class, "locZ", int.class);
+            } catch (ReflectiveOperationException e) {
+                throw new ExceptionInInitializerError(e);
+            }
+        }
+    }
+
+    /** Adds the members to the classes before they load. */
+    static void add(ClassPatch patch) {
+        patch.add("net/minecraft/world/level/Level", ServerMembers::level);
+        patch.add("net/minecraft/world/entity/Entity", ServerMembers::entity);
+        patch.add("net/minecraft/server/level/ServerChunkCache", ServerMembers::cache);
+        patch.add("net/minecraft/server/level/ThreadedLevelLightEngine", ServerMembers::light);
+        patch.add(CHUNKS + "ChunkAccess", ServerMembers::access);
+        patch.add(CHUNKS + "LevelChunk", ServerMembers::chunk);
+        patch.add(CHUNKS + "LevelChunkSection", ServerMembers::section);
+        patch.add(CHUNKS + "PalettedContainer", ServerMembers::container);
+    }
+
+    /** Tells a chunk its place. */
+    static void place(ChunkAccess chunk, int x, int z) {
+        Fields.X.set(chunk, x);
+        Fields.Z.set(chunk, z);
+    }
+
+    /** Returns the entities of a level by chunk. */
+    public static EntityLookup lookup(Level level) {
+        if (level instanceof WorldLevel live) {
+            return live.entityLookup();
+        }
+        throw new IllegalStateException("The level belongs to no world of this server");
+    }
+
+    /** Reports chunks as lit. Rust lights every block that changes. */
+    public static int relight(Collection<ChunkPos> chunks, Consumer<ChunkPos> each, IntConsumer done) {
+        Set<ChunkPos> all = Set.copyOf(chunks);
+        if (each != null) {
+            all.forEach(each);
+        }
+        if (done != null) {
+            done.accept(all.size());
+        }
+        return all.size();
+    }
+
+    private static byte[] change(byte[] original, ClassTransform change) {
+        ClassModel model = ClassFile.of().parse(original);
+        return ClassFile.of().transformClass(model, change);
+    }
+
+    private static byte[] level(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> type
+                .withMethodBody("moonrise$getEntityLookup", MethodTypeDesc.of(LOOKUP), OPEN,
+                        code -> code.aload(0).invokestatic(HERE, "lookup", MethodTypeDesc.of(LOOKUP, LEVEL))
+                                .areturn())));
+    }
+
+    private static byte[] entity(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> type.withField("spawnReason", REASON, OPEN)
+                .withField("generation", FLAG, OPEN)));
+    }
+
+    private static byte[] cache(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> {
+            for (String name : new String[] {"getChunkAtIfCachedImmediately", "getChunkAtIfLoadedImmediately"}) {
+                type.withMethodBody(name, MethodTypeDesc.of(CHUNK, INT, INT), OPEN, code -> code.aload(0).iload(1)
+                        .iload(2).invokevirtual(CACHE, "getChunkNow", MethodTypeDesc.of(CHUNK, INT, INT)).areturn());
+            }
+            type.withMethodBody("getChunkAtImmediately", MethodTypeDesc.of(ACCESS, INT, INT), OPEN,
+                    code -> code.aload(0).iload(1).iload(2)
+                            .invokevirtual(CACHE, "getChunkNow", MethodTypeDesc.of(CHUNK, INT, INT)).areturn());
+            type.withMethodBody("addTicketAtLevel", TICKETS, OPEN, code -> code.aload(0).aload(1).aload(2).iload(3)
+                    .invokevirtual(CACHE, "addTicketWithRadius", TICKETS).return_());
+            type.withMethodBody("removeTicketAtLevel", TICKETS, OPEN, code -> code.aload(0).aload(1).aload(2)
+                    .iload(3).invokevirtual(CACHE, "removeTicketWithRadius", TICKETS).return_());
+        }));
+    }
+
+    private static byte[] light(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> type
+                .withMethodBody("starlight$serverRelightChunks", RELIGHT, OPEN, code -> code.aload(1).aload(2)
+                        .aload(3).invokestatic(HERE, "relight", RELIGHT).ireturn())));
+    }
+
+    private static byte[] access(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> type.withField("locX", INT, OPEN)
+                .withField("locZ", INT, OPEN)));
+    }
+
+    private static byte[] chunk(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> type.withField("mustNotSave", FLAG, OPEN)));
+    }
+
+    private static byte[] container(byte[] original) {
+        ClassDesc packed = ClassDesc.of("net.minecraft.world.level.chunk.PalettedContainerRO$PackedData");
+        ClassDesc strategy = ClassDesc.of("net.minecraft.world.level.chunk.Strategy");
+        ClassDesc result = ClassDesc.of("com.mojang.serialization.DataResult");
+        return change(original, ClassTransform.endHandler(type -> type.withMethodBody("unpack",
+                MethodTypeDesc.of(result, strategy, packed, ConstantDescs.CD_Object,
+                        ConstantDescs.CD_Object.arrayType()),
+                SHARED, code -> code.aload(0).aload(1)
+                        .invokestatic(CONTAINER, "unpack", MethodTypeDesc.of(result, strategy, packed)).areturn())));
+    }
+
+    // Sections whose blocks live in Rust look there.
+    private static byte[] section(byte[] original) {
+        ClassTransform fields = (type, element) -> {
+            if (element instanceof FieldModel field && field.fieldName().equalsString("states")) {
+                type.withField("states", CONTAINER, ClassFile.ACC_PRIVATE);
+            } else if (element instanceof MethodModel method && method.methodName().equalsString("getStates")) {
+                type.withMethodBody("getStates", MethodTypeDesc.of(CONTAINER), OPEN,
+                        code -> code.aload(0).getfield(SECTION, "states", CONTAINER)
+                                .invokestatic(READS, "fresh", MethodTypeDesc.of(CONTAINER, CONTAINER)).areturn());
+            } else if (element instanceof MethodModel method
+                    && COUNTED.containsKey(method.methodName().stringValue())) {
+                String answer = COUNTED.get(method.methodName().stringValue());
+                type.transformMethod(method, (made, part) -> {
+                    if (part instanceof CodeModel body) {
+                        made.transformCode(body, first(answer));
+                    } else {
+                        made.with(part);
+                    }
+                });
+            } else {
+                type.with(element);
+            }
+        };
+        ClassTransform more = ClassTransform.endHandler(type -> type.withMethodBody(ConstantDescs.INIT_NAME,
+                MethodTypeDesc.of(ConstantDescs.CD_void, CONTAINER, CONTAINER), OPEN,
+                code -> code.aload(0).aload(1).aload(2).invokespecial(SECTION, ConstantDescs.INIT_NAME,
+                        MethodTypeDesc.of(ConstantDescs.CD_void, CONTAINER, READ_ONLY)).return_()));
+        return change(original, fields.andThen(more));
+    }
+
+    private static CodeTransform first(String answer) {
+        MethodTypeDesc question = MethodTypeDesc.of(FLAG, CONTAINER);
+        return new CodeTransform() {
+            @Override
+            public void atStart(CodeBuilder code) {
+                Label rest = code.newLabel();
+                code.aload(0).getfield(SECTION, "states", CONTAINER).invokestatic(READS, "live", question).ifeq(rest)
+                        .aload(0).getfield(SECTION, "states", CONTAINER).invokestatic(READS, answer, question)
+                        .ireturn().labelBinding(rest);
+            }
+
+            @Override
+            public void accept(CodeBuilder code, CodeElement element) {
+                code.with(element);
+            }
+        };
+    }
+}

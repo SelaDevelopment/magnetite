@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.vanilla;
 
+import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
 import dev.magnetite.bridge.world.LevelAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.lang.reflect.Field;
@@ -17,6 +18,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.server.waypoints.ServerWaypointManager;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.DifficultyInstance;
@@ -40,8 +42,10 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.entity.LevelEntityGetter;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
@@ -72,6 +76,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     private LiveEntities entities;
     private LiveTicks<Block> blockTicks;
     private LiveTicks<Fluid> fluidTicks;
+    private EntityLookup lookup;
+    private GameRules rules;
+    private volatile @Nullable Thread quiet;
 
     // Never runs.
     private WorldLevel() {
@@ -101,12 +108,16 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         set(Level.class, "damageSources", level, new DamageSources(registries));
         set(Level.class, "palettedContainerFactory", level, PalettedContainerFactory.create(registries));
         set(Level.class, "random", level, RandomSource.create());
+        set(Level.class, "soundSeedGenerator", level, new XoroshiroRandomSource(world.getSeed()));
+        set(ServerLevel.class, "waypointManager", level, new ServerWaypointManager());
         set(ServerLevel.class, "server", level, MinecraftServer.getServer());
         set(ServerLevel.class, "environmentAttributes", level, EnvironmentAttributeSystem.builder()
                 .addConstantLayer(level.dimensionType().attributes()).build());
         level.chunks = LiveChunks.of(level);
         level.tiles = new LiveTiles(level);
         level.entities = new LiveEntities(world);
+        level.rules = new LiveRules(world);
+        level.lookup = new EntityLookup(level, world, level.entities);
         level.blockTicks = new LiveTicks<>(level, level::scheduleBlock);
         level.fluidTicks = new LiveTicks<>(level, level::scheduleFluid);
         set(ServerLevel.class, "chunkSource", level, level.chunks);
@@ -135,6 +146,11 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     }
 
     @Override
+    public GameRules getGameRules() {
+        return rules;
+    }
+
+    @Override
     public FeatureFlagSet enabledFeatures() {
         return FeatureFlags.DEFAULT_FLAGS;
     }
@@ -147,6 +163,7 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     @Override
     public BlockState getBlockState(BlockPos pos) {
+        chunks.settle(pos);
         return Blocks.state(bukkit.getBlockData(pos.getX(), pos.getY(), pos.getZ()));
     }
 
@@ -265,6 +282,7 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     @Override
     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+        chunks.settle(pos);
         return isOutsideBuildHeight(pos) ? null : tiles.get(pos);
     }
 
@@ -276,6 +294,17 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     @Override
     public void removeBlockEntity(BlockPos pos) {
         tiles.gone(pos);
+    }
+
+    /** Gives a block a new block entity. */
+    void clearBlockEntity(BlockPos pos) {
+        chunks.settle(pos);
+        tiles.clear(pos);
+    }
+
+    /** Lets the block entities plugins hold in a section go. */
+    void releaseTiles(int chunkX, int chunkZ, int minY) {
+        tiles.gone(chunkX, chunkZ, minY);
     }
 
     @Override
@@ -314,10 +343,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     /** Sets the biome of a block. */
     void setBiome(BlockPos pos, Holder<Biome> biome) {
-        Identifier id = biome.unwrapKey().orElseThrow().identifier();
         bukkit.setBiome(pos.getX(), pos.getY(), pos.getZ(),
                 io.papermc.paper.registry.RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME)
-                        .getOrThrow(new NamespacedKey(id.getNamespace(), id.getPath())));
+                        .getOrThrow(SectionCells.key(biome)));
     }
 
     @Override
@@ -341,6 +369,21 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     @Override
     protected LevelEntityGetter<Entity> getEntities() {
         return entities;
+    }
+
+    /** Runs a task without the sounds it makes. */
+    void quietly(Runnable task) {
+        quiet = Thread.currentThread();
+        try {
+            task.run();
+        } finally {
+            quiet = null;
+        }
+    }
+
+    /** Returns the entities by chunk. */
+    EntityLookup entityLookup() {
+        return lookup;
     }
 
     @Override
@@ -417,6 +460,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     @Override
     public void playSeededSound(@Nullable Entity but, double x, double y, double z, Holder<SoundEvent> sound,
             SoundSource source, float volume, float pitch, long seed) {
+        if (quiet == Thread.currentThread()) {
+            return;
+        }
         bukkit.playSound(new Location(bukkit, x, y, z), sound.value().location().toString(),
                 SoundCategory.valueOf(source.name()), volume, pitch);
     }

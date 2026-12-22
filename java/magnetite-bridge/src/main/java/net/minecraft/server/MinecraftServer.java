@@ -25,6 +25,9 @@ import org.jspecify.annotations.Nullable;
 /** The server object packet plugins start from. */
 public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTask> {
 
+    /** The current server tick. */
+    public static volatile int currentTick;
+
     /** The Bukkit server. */
     public final CraftServer server;
     private final ServerConnectionListener connection;

@@ -36,7 +36,7 @@ final class WorldData {
     }
 
     // Biome keys in network id order.
-    private static List<NamespacedKey> keys() {
+    static List<NamespacedKey> keys() {
         List<NamespacedKey> out = biomeKeys;
         if (out != null) {
             return out;

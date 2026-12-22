@@ -102,7 +102,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testCompileOnly(files(vanillaServer))
     testCompileOnly(fileTree(vanillaLibraries) { include("**/datafixerupper-*.jar") })
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.junit.platform:junit-platform-launcher")
 }
 
 val generateApiBases by tasks.registering(JavaExec::class) {
@@ -257,6 +257,8 @@ tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("vanilla")
     }
+    // These name Minecraft classes in their methods.
+    exclude("**/*VanillaTest*")
     // The markers come first.
     classpath = files(vanillaAbsent.output) + classpath
     val testClasspath: FileCollection = files(vanillaAbsent.output) + sourceSets.named("test").get().runtimeClasspath

@@ -23,4 +23,9 @@ public abstract class CraftBlockData extends HandledBlockData {
     public static CraftBlockData fromData(BlockState data) {
         return Blocks.data(data);
     }
+
+    /** Returns the block data of a Minecraft block state. */
+    public static CraftBlockData createData(BlockState data) {
+        return fromData(data);
+    }
 }

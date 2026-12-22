@@ -59,18 +59,12 @@ import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.inventory.view.CraftAnvilView;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /** Runs the real Minecraft classes with the registries of the Rust server. */
 @Tag("vanilla")
 class VanillaRuntimeTest {
-
-    @BeforeAll
-    static void start() {
-        VanillaRuntime.start(List.of());
-    }
 
     @Test
     void registriesHoldWhatRustSends() {

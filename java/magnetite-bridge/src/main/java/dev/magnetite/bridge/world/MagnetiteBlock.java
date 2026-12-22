@@ -2,7 +2,6 @@ package dev.magnetite.bridge.world;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.base.AbstractBlock;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.registry.GameData;
 import java.util.ArrayList;
@@ -21,6 +20,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.craftbukkit.block.CraftBlock;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -34,7 +34,7 @@ import org.jspecify.annotations.Nullable;
 
 /** A block position whose type is read from and written to Rust. */
 @SuppressWarnings({"deprecation", "removal"})
-public final class MagnetiteBlock extends AbstractBlock {
+public final class MagnetiteBlock extends CraftBlock {
 
     private final MagnetiteWorld world;
     private final int x;

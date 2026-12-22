@@ -2,11 +2,14 @@ package dev.magnetite.bridge.world;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.tile.TileTypes;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.jspecify.annotations.Nullable;
 
@@ -27,9 +30,53 @@ public final class LevelAccess {
     private LevelAccess() {
     }
 
+    // Fails instead of guessing what a block is.
+    private static int[] known(int[] found) {
+        if (Arrays.stream(found).anyMatch(id -> id < 0)) {
+            throw new IllegalStateException("The blocks of the world could not be read");
+        }
+        return found;
+    }
+
     /** Reads the state of each position. */
     public static int[] states(World world, int[] positions) {
-        return ((MagnetiteWorld) world).blockStates(positions);
+        return ServerThread.ask(() -> known(((MagnetiteWorld) world).blockStates(positions)));
+    }
+
+    /** Sets blocks with the same vanilla update flags. A record is a position and a state. */
+    public static void setAll(World world, int[] records, int flags) {
+        Native.setBlocks(((MagnetiteWorld) world).rustId(), records, WITH_FLAGS | flags << FLAGS_AT);
+    }
+
+    /** Reads the biome of each position. */
+    public static List<NamespacedKey> biomes(World world, int[] positions) {
+        int[] ids = ServerThread.ask(() -> known(WorldData.biomeIds((MagnetiteWorld) world, positions)));
+        List<NamespacedKey> keys = WorldData.keys();
+        return Arrays.stream(ids).mapToObj(keys::get).toList();
+    }
+
+    /** Sets biomes. A record is a position and the place of its biome in the list. */
+    public static void setBiomes(World world, int[] records, List<NamespacedKey> biomes) {
+        List<NamespacedKey> keys = WorldData.keys();
+        int[] ids = biomes.stream().mapToInt(keys::indexOf).toArray();
+        int[] out = records.clone();
+        for (int i = 3; i < out.length; i += 4) {
+            out[i] = ids[out[i]];
+            if (out[i] < 0) {
+                throw new IllegalArgumentException("Cannot set the biome to " + biomes.get(records[i]));
+            }
+        }
+        WorldData.setBiomes((MagnetiteWorld) world, out);
+    }
+
+    /** Reads how far each heightmap reaches above the lowest block. The maps follow each other as Rust keeps them. */
+    public static int @Nullable [][] heights(World world, int chunkX, int chunkZ) {
+        return WorldData.heightmaps((MagnetiteWorld) world, chunkX, chunkZ);
+    }
+
+    /** Reads the sky light and the block light of every section of a chunk in turn. */
+    public static byte @Nullable [][] light(World world, int chunkX, int chunkZ) {
+        return WorldData.sectionLight((MagnetiteWorld) world, chunkX, chunkZ);
     }
 
     /** Sets a block with vanilla update flags. */
@@ -89,6 +136,11 @@ public final class LevelAccess {
         TileTypes.settle(data);
         HostCall.call(HostCall.BLOCK_ENTITY_SET, ((MagnetiteWorld) world).rustId(), new Wire.Writer().i32(tile.x)
                 .i32(tile.y).i32(tile.z).text(tile.kind).bytes(Nbt.encode(data)).toBytes());
+    }
+
+    /** Gives a block entity the data of a new one. */
+    public static void clearTile(World world, Tile tile) {
+        setTile(world, new Tile(tile.x, tile.y, tile.z, tile.kind, Nbt.encode(Map.of())));
     }
 
     /** Reads every block entity of a chunk. */

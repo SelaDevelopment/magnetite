@@ -1,7 +1,9 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.Unspawned;
 import dev.magnetite.bridge.nbt.Nbt;
@@ -16,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import org.bukkit.NamespacedKey;
@@ -52,6 +55,9 @@ public final class LiveEntity {
         }
         HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0,
                 new Wire.Writer().i32(bukkit.getEntityId()).i32(1).toBytes());
+        if (known == null && r.code() == Abi.NOT_NOW && !ServerThread.isCurrent()) {
+            return ServerThread.ask(this::current);
+        }
         readAt = now;
         byte[] data = null;
         if (r.ok()) {
@@ -68,11 +74,22 @@ public final class LiveEntity {
             copy = known;
         }
         if (data != null) {
-            known.load(TagValueInput.create(ProblemReporter.DISCARDING, known.registryAccess(), Tags.read(data)));
+            fill(known, data);
         }
         known.setId(bukkit.getEntityId());
         known.setUUID(bukkit.getUniqueId());
         return known;
+    }
+
+    // A copy makes no sounds in the world.
+    private static void fill(Entity copy, byte[] data) {
+        Runnable load = () -> copy.load(TagValueInput.create(ProblemReporter.DISCARDING, copy.registryAccess(),
+                Tags.read(data)));
+        if (copy.level() instanceof WorldLevel level) {
+            level.quietly(load);
+        } else {
+            load.run();
+        }
     }
 
     private static Entity create(CraftEntity bukkit) {
@@ -84,7 +101,25 @@ public final class LiveEntity {
             throw new IllegalStateException("Minecraft makes no entity of the type " + key);
         }
         BukkitMembers.link(made, bukkit);
+        follow(made, bukkit);
         return made;
+    }
+
+    // An entity a plugin removes leaves the world.
+    private static void follow(Entity entity, CraftEntity bukkit) {
+        entity.setLevelCallback(new EntityInLevelCallback() {
+            @Override
+            public void onMove() {
+                // A copy that moves stays a copy.
+            }
+
+            @Override
+            public void onRemove(Entity.RemovalReason reason) {
+                if (reason.shouldDestroy()) {
+                    ServerThread.execute(bukkit::remove);
+                }
+            }
+        });
     }
 
     /** Returns the Bukkit entity of a Minecraft one. */
@@ -136,7 +171,11 @@ public final class LiveEntity {
             return false;
         }
         Unspawned.join(made, reason);
-        return !Unspawned.waits(made) && made.isValid();
+        boolean joined = !Unspawned.waits(made) && made.isValid();
+        if (joined) {
+            follow(entity, made);
+        }
+        return joined;
     }
 
     /** Adds an entity and its riders without an answer. */

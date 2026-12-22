@@ -37,6 +37,7 @@ import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.map.MapPusher;
 import dev.magnetite.bridge.net.PlayerChannels;
+import dev.magnetite.bridge.vanilla.LiveTick;
 import dev.magnetite.bridge.vanilla.PacketSender;
 import dev.magnetite.bridge.vanilla.SharedMaps;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -112,6 +113,9 @@ public final class Dispatcher implements UpcallHandler {
         long start = System.nanoTime();
         server.scoreboards().tick();
         server.runInternalTasks();
+        if (VanillaMode.ready()) {
+            LiveTick.start(tick);
+        }
         if (ServerTickStartEvent.getHandlerList().getRegisteredListeners().length > 0) {
             server.plugins().callEvent(new ServerTickStartEvent((int) tick));
         }

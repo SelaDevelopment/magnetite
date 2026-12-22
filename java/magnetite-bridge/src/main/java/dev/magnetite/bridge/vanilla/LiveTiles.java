@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.TagValueInput;
 import org.jspecify.annotations.Nullable;
 
-/** The Minecraft block entities plugins hold and the way of their changes back to Rust. */
+/** The Minecraft block entities plugins hold and the way of their changes back to Rust. Used on the Server thread. */
 final class LiveTiles {
 
     /** A block entity a plugin got with the data Rust gave and the data it had then. */
@@ -33,12 +33,36 @@ final class LiveTiles {
     }
 
     /** Returns the block entity of a block. */
-    synchronized @Nullable BlockEntity get(BlockPos pos) {
+    @Nullable BlockEntity get(BlockPos pos) {
+        return ServerThread.ask(() -> read(pos));
+    }
+
+    /** Puts the data of a block entity a plugin made on its block. */
+    void put(BlockEntity made) {
+        ServerThread.run(() -> write(made));
+    }
+
+    /** Writes what a plugin changed in a block entity. */
+    void flush(BlockPos pos) {
+        ServerThread.run(() -> save(pos));
+    }
+
+    /** Lets a block entity go and starts its block with a new one. */
+    void clear(BlockPos pos) {
+        ServerThread.run(() -> reset(pos));
+    }
+
+    /** Writes the changes to a block entity whose block goes and lets it go. */
+    void gone(BlockPos pos) {
+        ServerThread.run(() -> release(pos));
+    }
+
+    private @Nullable BlockEntity read(BlockPos pos) {
         BlockPos before = last;
         if (before != null) {
-            flush(before);
+            save(before);
         }
-        flush(pos);
+        save(pos);
         LevelAccess.Tile tile = LevelAccess.tile(level.getWorld(), pos.getX(), pos.getY(), pos.getZ());
         if (tile == null) {
             loans.remove(pos);
@@ -70,17 +94,15 @@ final class LiveTiles {
         last = pos;
     }
 
-    /** Puts the data of a block entity a plugin made on its block. */
-    synchronized void put(BlockEntity made) {
+    private void write(BlockEntity made) {
         BlockPos pos = made.getBlockPos().immutable();
         made.setLevel(level);
         String kind = String.valueOf(BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(made.getType()));
         lend(pos, new Loan(made, kind, new byte[0], new CompoundTag()));
-        flush(pos);
+        save(pos);
     }
 
-    /** Writes what a plugin changed in a block entity. */
-    synchronized void flush(BlockPos pos) {
+    private void save(BlockPos pos) {
         Loan loan = loans.get(pos);
         if (loan == null) {
             return;
@@ -95,15 +117,31 @@ final class LiveTiles {
         loans.put(pos, new Loan(loan.entity, loan.kind, written == null ? new byte[0] : written.data(), now));
     }
 
-    /** Writes the changes to a block entity whose block goes and lets it go. */
-    synchronized void gone(BlockPos pos) {
-        flush(pos);
+    /** Lets the block entities of a section go. */
+    void gone(int chunkX, int chunkZ, int minY) {
+        for (BlockPos pos : List.copyOf(loans.keySet())) {
+            if (pos.getX() >> 4 == chunkX && pos.getZ() >> 4 == chunkZ && pos.getY() >> 4 == minY >> 4) {
+                release(pos);
+            }
+        }
+    }
+
+    private void reset(BlockPos pos) {
+        release(pos);
+        LevelAccess.Tile tile = LevelAccess.tile(level.getWorld(), pos.getX(), pos.getY(), pos.getZ());
+        if (tile != null) {
+            LevelAccess.clearTile(level.getWorld(), tile);
+        }
+    }
+
+    private void release(BlockPos pos) {
+        save(pos);
         loans.remove(pos);
     }
 
     // Writes every change of the last tick.
-    private synchronized void settle() {
-        List.copyOf(loans.keySet()).forEach(this::flush);
+    private void settle() {
+        List.copyOf(loans.keySet()).forEach(this::save);
         loans.clear();
         last = null;
     }

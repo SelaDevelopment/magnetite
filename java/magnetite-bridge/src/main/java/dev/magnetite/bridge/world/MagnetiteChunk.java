@@ -2,7 +2,6 @@ package dev.magnetite.bridge.world;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.base.AbstractChunk;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import java.util.ArrayList;
@@ -19,6 +18,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.craftbukkit.CraftChunk;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.generator.structure.GeneratedStructure;
@@ -27,7 +27,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
 
 /** A chunk handle. */
-public final class MagnetiteChunk extends AbstractChunk {
+public final class MagnetiteChunk extends CraftChunk {
 
     private final MagnetiteWorld world;
     private final int x;

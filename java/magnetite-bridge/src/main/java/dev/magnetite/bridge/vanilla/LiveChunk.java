@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.world.LevelAccess;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,7 +30,7 @@ import org.jspecify.annotations.Nullable;
 final class LiveChunk extends LevelChunk {
 
     private WorldLevel world;
-    private int sectionCount;
+    private HeldChunk held;
 
     // Never runs.
     private LiveChunk(Level level, ChunkPos pos) {
@@ -37,15 +38,18 @@ final class LiveChunk extends LevelChunk {
         throw new IllegalStateException();
     }
 
-    static LiveChunk of(WorldLevel level, int x, int z) {
+    static LiveChunk of(WorldLevel level, int x, int z, HeldChunk held) {
         LiveChunk made = Players.allocate(LiveChunk.class);
         made.world = level;
-        made.sectionCount = level.getSectionsCount();
+        made.held = held;
         WorldLevel.set(LevelChunk.class, "level", made, level);
+        WorldLevel.set(LevelChunk.class, "tickersInLevel", made, new HashMap<>());
         WorldLevel.set(ChunkAccess.class, "chunkPos", made, new ChunkPos(x, z));
         WorldLevel.set(ChunkAccess.class, "levelHeightAccessor", made, level);
-        WorldLevel.set(ChunkAccess.class, "sections", made, new LevelChunkSection[made.sectionCount]);
-        WorldLevel.set(ChunkAccess.class, "heightmaps", made, new HashMap<>());
+        WorldLevel.set(ChunkAccess.class, "sections", made, held.sections);
+        WorldLevel.set(ChunkAccess.class, "heightmaps", made, new LiveHeights(made));
+        WorldLevel.set(ChunkAccess.class, "blockEntities", made, new HashMap<>());
+        ServerMembers.place(made, x, z);
         return made;
     }
 
@@ -55,20 +59,24 @@ final class LiveChunk extends LevelChunk {
 
     @Override
     public LevelChunkSection getSection(int index) {
-        LevelChunkSection known = sections[index];
-        if (known == null) {
-            known = LiveSection.of(world, inside(0, world.getMinY() + index * LiveContainer.SIDE, 0));
-            sections[index] = known;
-        }
-        return known;
+        return sections[index];
     }
 
     @Override
     public LevelChunkSection[] getSections() {
-        for (int i = 0; i < sectionCount; i++) {
-            getSection(i);
-        }
         return sections;
+    }
+
+    /** Writes the sections plugins replaced. */
+    void settle() {
+        if (ServerThread.isCurrent()) {
+            held.settle();
+        }
+    }
+
+    @Override
+    public void setLightCorrect(boolean correct) {
+        settle();
     }
 
     @Override
@@ -113,7 +121,7 @@ final class LiveChunk extends LevelChunk {
 
     @Override
     public void removeBlockEntity(BlockPos pos) {
-        world.removeBlockEntity(pos);
+        world.clearBlockEntity(pos);
     }
 
     @Override
@@ -124,6 +132,7 @@ final class LiveChunk extends LevelChunk {
 
     @Override
     public Set<BlockPos> getBlockEntitiesPos() {
+        settle();
         Set<BlockPos> out = new HashSet<>();
         for (LevelAccess.Tile tile : LevelAccess.tiles(world.getWorld(), chunkPos.x(), chunkPos.z())) {
             out.add(new BlockPos(tile.x(), tile.y(), tile.z()));
@@ -133,14 +142,16 @@ final class LiveChunk extends LevelChunk {
 
     @Override
     public Map<BlockPos, BlockEntity> getBlockEntities() {
-        Map<BlockPos, BlockEntity> out = new HashMap<>();
-        for (BlockPos pos : getBlockEntitiesPos()) {
-            BlockEntity found = world.getBlockEntity(pos);
-            if (found != null) {
-                out.put(pos, found);
+        return ServerThread.ask(() -> {
+            Map<BlockPos, BlockEntity> out = new HashMap<>();
+            for (BlockPos pos : getBlockEntitiesPos()) {
+                BlockEntity found = world.getBlockEntity(pos);
+                if (found != null) {
+                    out.put(pos, found);
+                }
             }
-        }
-        return out;
+            return out;
+        });
     }
 
     @Override

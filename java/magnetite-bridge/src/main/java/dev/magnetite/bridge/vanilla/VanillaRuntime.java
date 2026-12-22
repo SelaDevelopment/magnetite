@@ -67,6 +67,7 @@ public final class VanillaRuntime {
         ClassPatch patch = new ClassPatch();
         WorldField.add(patch);
         BukkitMembers.add(patch);
+        ServerMembers.add(patch);
         PacketMembers.add(patch);
         MenuMembers.add(patch);
         PluginAccess.open(patch, jars);

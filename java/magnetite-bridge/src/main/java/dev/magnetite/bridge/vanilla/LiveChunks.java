@@ -1,22 +1,33 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.ServerThread;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkResult;
 import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LightChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.lighting.LayerLightEventListener;
+import org.bukkit.Bukkit;
 import org.jspecify.annotations.Nullable;
 
 /** The chunks of a world as Minecraft hands them out. */
@@ -27,6 +38,7 @@ final class LiveChunks extends ServerChunkCache {
     private WorldLevel world;
     private AtomicReferenceArray<@Nullable LiveChunk> known;
     private ThreadedLevelLightEngine light;
+    private Map<Long, HeldChunk> held;
     private @Nullable Generation generation;
 
     // Never runs.
@@ -39,7 +51,10 @@ final class LiveChunks extends ServerChunkCache {
         LiveChunks made = Players.allocate(LiveChunks.class);
         made.world = level;
         made.known = new AtomicReferenceArray<>(KEPT);
-        made.light = Players.allocate(Light.class);
+        made.held = new ConcurrentHashMap<>();
+        Light light = Players.allocate(Light.class);
+        light.world = level;
+        made.light = light;
         WorldLevel.set(ServerChunkCache.class, "level", made, level);
         WorldLevel.set(ServerChunkCache.class, "chunkMap", made, Players.allocate(Sent.class));
         return made;
@@ -47,6 +62,8 @@ final class LiveChunks extends ServerChunkCache {
 
     /** Rust lights the blocks. */
     private static final class Light extends ThreadedLevelLightEngine {
+
+        private WorldLevel world;
 
         // Never runs.
         private Light() {
@@ -73,6 +90,21 @@ final class LiveChunks extends ServerChunkCache {
         public boolean hasLightWork() {
             return false;
         }
+
+        @Override
+        public LayerLightEventListener getLayerListener(LightLayer layer) {
+            return new LiveLight(world, layer);
+        }
+
+        @Override
+        public void queueSectionData(LightLayer layer, SectionPos pos, @Nullable DataLayer data) {
+            // Rust computes the light.
+        }
+
+        @Override
+        public int getRawBrightness(BlockPos pos, int darkening) {
+            return world.getRawBrightness(pos, darkening);
+        }
     }
 
     /** Rust sends the chunks. */
@@ -85,6 +117,16 @@ final class LiveChunks extends ServerChunkCache {
         }
 
         @Override
+        protected @Nullable ChunkHolder getVisibleChunkIfPresent(long key) {
+            return null;
+        }
+
+        @Override
+        public List<ServerPlayer> getPlayers(ChunkPos pos, boolean edge) {
+            return List.of();
+        }
+
+        @Override
         public void resendBiomesForChunks(List<ChunkAccess> chunks) {
             // Rust sends every biome that changes.
         }
@@ -94,10 +136,57 @@ final class LiveChunks extends ServerChunkCache {
         int slot = (x & 31) << 5 | z & 31;
         LiveChunk found = known.get(slot);
         if (found == null || found.getPos().x() != x || found.getPos().z() != z) {
-            found = LiveChunk.of(world, x, z);
+            found = held(x, z);
             known.set(slot, found);
         }
+        LiveTick.watch(this);
         return found;
+    }
+
+    // One chunk object per place as long as a plugin holds it.
+    private LiveChunk held(int x, int z) {
+        LiveChunk[] out = new LiveChunk[1];
+        held.compute(ChunkPos.pack(x, z), (key, before) -> {
+            HeldChunk now = before == null ? new HeldChunk(world, x, z) : before;
+            LiveChunk chunk = now.chunk();
+            if (chunk == null) {
+                chunk = LiveChunk.of(world, x, z, now);
+                now.setChunk(chunk);
+            }
+            out[0] = chunk;
+            return now;
+        });
+        return out[0];
+    }
+
+    /** Tells whether the server still has the world. */
+    boolean open() {
+        return Bukkit.getWorld(world.getWorld().getUID()) == world.getWorld();
+    }
+
+    /** Writes the sections plugins replaced and forgets chunks no plugin holds. */
+    void settle() {
+        for (Map.Entry<Long, HeldChunk> entry : held.entrySet()) {
+            boolean free = entry.getValue().chunk() == null;
+            try {
+                entry.getValue().settle();
+            } catch (RuntimeException e) {
+                Logger.getLogger("Magnetite").log(Level.SEVERE, "Could not write the sections of a plugin", e);
+            }
+            if (free) {
+                held.computeIfPresent(entry.getKey(), (key, now) -> now.chunk() == null ? null : now);
+            }
+        }
+    }
+
+    /** Writes the sections plugins replaced in the chunk of a block. */
+    void settle(BlockPos pos) {
+        if (ServerThread.isCurrent() && !held.isEmpty()) {
+            HeldChunk found = held.get(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4));
+            if (found != null) {
+                found.settle();
+            }
+        }
     }
 
     @Override
@@ -120,6 +209,16 @@ final class LiveChunks extends ServerChunkCache {
     @Override
     public @Nullable LightChunk getChunkForLighting(int x, int z) {
         return getChunkNow(x, z);
+    }
+
+    @Override
+    public void addTicketWithRadius(TicketType type, ChunkPos pos, int radius) {
+        // Chunks load again when a write needs them.
+    }
+
+    @Override
+    public void removeTicketWithRadius(TicketType type, ChunkPos pos, int radius) {
+        // No ticket was kept.
     }
 
     @Override
