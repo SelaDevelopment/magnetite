@@ -1,6 +1,6 @@
 # Events that never fire
 
-Magnetite connects every event that Paper sends, but not each of them has been checked for every cause yet.
+Magnetite connects every event that Paper sends. A rare cause can still be missing.
 
 The events below are part of the API too. Paper never sends them either, so a plugin can listen to them without an error and hears nothing on both servers.
 

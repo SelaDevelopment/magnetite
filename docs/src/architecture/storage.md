@@ -9,11 +9,11 @@ The world folder is named by `level-name` in server.properties, `world` by defau
 | Path | Contents |
 |---|---|
 | `level.dat` | Core world fields |
-| `data/minecraft/*.dat` | Seed and world gen settings, weather, clocks, game rules, scheduled events, scoreboard, boss bars, command storage, random sequences |
+| `data/minecraft/*.dat` | Seed and world gen settings, weather, clocks, game rules, scheduled events, scoreboard, boss bars, command storage, random sequences and maps |
 | `dimensions/<ns>/<path>/region/r.x.z.mca` | Chunks of each world, such as minecraft/overworld or a data pack or plugin world |
 | `dimensions/<ns>/<path>/entities/r.x.z.mca` | Mobs, items and other entities per chunk |
 | `dimensions/<ns>/<path>/poi/r.x.z.mca` | Points of interest with their free tickets |
-| `dimensions/<ns>/<path>/data/minecraft/*.dat` | World border, clocks, weather and game rules, forced chunks as chunk_tickets, raids in the overworld, the dragon fight in the end, generator settings for plugin worlds, and the level data Paper keeps for each world |
+| `dimensions/<ns>/<path>/data/minecraft/*.dat` | World border, clocks, weather and game rules, forced chunks as chunk_tickets, the raids and the wandering trader of that world, the dragon fight in the end, generator settings for plugin worlds, and the level data Paper keeps for each world |
 | `dimensions/<ns>/<path>/data/paper/*.dat` | The unique id and plugin data of each world, the spawn of worlds other than the overworld and the overworld settings Paper reads, as Paper writes them |
 | `players/data/<uuid>.dat` | Player position, dimension, inventory, equipment, health, food, experience, effects, the ridden vehicle as RootVehicle and ender pearls in flight |
 | `players/advancements`, `players/stats` | Advancement progress and statistics |
@@ -45,8 +45,8 @@ Blocks that need a shape update or a fluid tick after generation are saved in th
 
 ## IO model
 
-- A background thread per folder reads and writes region files. Reads see queued writes.
-- Chunks load on the generation worker threads, so the tick never waits on disk.
+- A background thread per folder writes region files. Reads happen on the thread that asks and see queued writes.
+- Chunks load on the generation worker threads. Teleports and spawns into unloaded land, point of interest records and flat worlds of bare layers are still read during the tick.
 - A tick takes finished chunks, those nearest players first, in the time its other work leaves below 40 ms and at least 4 ms. Bursts wait for the next tick.
 - Unloaded chunks are saved when they have changes.
 - Autosave runs every 6000 ticks, spread over 600 ticks so no single tick spikes. Player files go 64 per tick.
@@ -65,7 +65,7 @@ Blocks that need a shape update or a fluid tick after generation are saved in th
 
 Paper keeps the seed, the generators, game rules, weather, clocks and scheduled events of each world in the data folder of that world. A world another server saved last is read from there first. When the overworld has these files, Magnetite saves them in both places and also updates the settings Paper reads for the overworld, so the world can go back to Paper.
 
-Each world keeps its unique id in `data/paper/metadata.dat` beside the plugin data in `persistent_data_container.dat`. A world without them takes the id in a `uid.dat` file of the world folder, or else the id earlier Magnetite builds gave it from its name, and writes it down on the next save.
+Each world keeps its unique id in `data/paper/metadata.dat` beside the plugin data in `persistent_data_container.dat`. Without them the overworld takes the id in a `uid.dat` file of the world folder. Otherwise a world takes the id earlier Magnetite builds gave it from its name. The id is written down on the next save.
 
 Each vanilla dimension is made with the generator, seed and structure setting the world saved, so a world keeps its terrain when server.properties changes. Worlds saved by builds that did not keep the generator take the level type of server.properties once and keep it from then on.
 
@@ -85,7 +85,7 @@ Chunks saved before decoration keep the noise biomes their own noise biomes step
 Worlds from versions before 26.3 are upgraded once with vanilla's `--forceUpgrade`. A full Rust DataFixer is out of scope.
 
 - The server does not start on a world that still has the folder layout of an older version, and names the upgrade step.
-- A saved chunk it cannot read, from 1.17 or older or damaged, is made again. The saved one is kept first in the `unreadable_chunks` folder of its dimension, as region files.
+- A saved chunk from 1.17 or older, or one with damaged contents, is made again. The saved one is kept first in the `unreadable_chunks` folder of its dimension, as region files. A chunk whose stored bytes cannot be unpacked at all is made again without a copy.
 
 Generation beside a chunk the game holds reads its blocks as they are now. This matters in worlds whose edge chunks were deleted, as a changed chunk there is saved before its new neighbours are made.
 

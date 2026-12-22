@@ -14,7 +14,7 @@ Magnetite is an alternative to Paper and Folia that keeps your worlds, your serv
 |---|---|---|---|
 | One world ticks | On one main thread | In parallel, by region | In parallel, by tile |
 | A crowd in one place | Shares the main thread | Merges into one region on one thread | Is spread over tiles that tick in four parallel passes |
-| Plugins | All Paper plugins | Only plugins that declare folia-supported | Both. Plugins that declare folia-supported run in parallel, and all others run on one Server thread |
+| Plugins | All Paper plugins | Only plugins that declare folia-supported | Both. All Java plugins run on one Server thread, also those that declare folia-supported |
 | Teleport in plugins | Sync and async | Async only | Sync and async |
 
 Read [how tiles work](architecture/lattice.md) and [which thread runs a plugin](plugins/threading-rules.md) for the details.
@@ -28,6 +28,7 @@ Read [how tiles work](architecture/lattice.md) and [which thread runs a plugin](
    - the plugins folder
    - server.properties and server-icon.png
    - ops.json, whitelist.json, banned-players.json and banned-ips.json
+   - commands.yml, help.yml and permissions.yml, if you changed them
 4. Install Java 25 for the plugins.
 5. Run start.bat on Windows or bash start.sh on Linux. The first start stops until you accept the Minecraft EULA in eula.txt.
 6. If players join through Velocity or BungeeCord, set the mode and the secret in magnetite.toml. See [Proxies](getting-started.md#proxies).

@@ -17,8 +17,8 @@
 
 - World generation, light and redstone are compared with a vanilla server in oracle tests, block by block and tick by tick.
 - Worlds are split into 4 by 4 chunk tiles that tick in four parallel colour passes, so tiles that tick together never share a chunk.
-- Spigot and Paper plugins run unmodified on a Server thread, and plugins that declare folia-supported run in parallel.
-- Plugins can be written against a native Rust API or a Java API built on paper-api.
+- Spigot and Paper plugins run unmodified on a Server thread, next to a world that ticks in parallel.
+- Plugins can also be written against a native Rust API.
 - Packets are encoded once per broadcast and batched per tile.
 
 ## Status
@@ -27,8 +27,8 @@ Magnetite is in active development, so make sure to back up your worlds and serv
 
 <table>
   <tr><td>Minecraft</td><td>Java Edition 26.4.1, protocol 779, data version 5141</td></tr>
-  <tr><td>Gameplay</td><td>Survival, the Nether and the End, mobs, villagers, raids, redstone, the full command set and data packs</td></tr>
-  <tr><td>Plugins</td><td>Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits</td></tr>
+  <tr><td>Gameplay</td><td>Survival, the Nether and the End, mobs, villagers, raids, redstone, nearly the full command set and data packs</td></tr>
+  <tr><td>Plugins</td><td>Permission, economy, chat, world management and packet level plugins work. World editors work, but cannot regenerate regions or grow trees and features</td></tr>
   <tr><td>Proxies</td><td>Velocity, BungeeCord and the PROXY protocol</td></tr>
 </table>
 
@@ -38,7 +38,7 @@ The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.
 
 Download the zip for your platform from the [download page](https://magnetite.rishon.systems/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4.1`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
 
-The binary carries the plugin bridge and unpacks it into `libraries` on first start. Settings live in `magnetite.toml`, which the server writes on first start. Plugins go in `plugins`.
+The binary carries the plugin bridge and unpacks it into `libraries` once you accept the EULA in `eula.txt`. Settings live in `magnetite.toml`, which the server writes on first start. Plugins go in `plugins`.
 
 ## Building from source
 
@@ -55,7 +55,7 @@ cargo xtask dist
 
 ## Documentation
 
-The [Magnetite book](https://magnetite.rishon.systems/introduction.html) covers configuration, plugin compatibility, the Rust and Java plugin APIs and the architecture.
+The [Magnetite book](https://magnetite.rishon.systems/introduction.html) covers configuration, plugin compatibility, the Rust plugin API, the planned Java API and the architecture.
 
 ## Contributing
 

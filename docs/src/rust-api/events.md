@@ -7,9 +7,9 @@ Listeners let a Rust plugin react to what happens in the game, change it or stop
 | Method | Body | Runs on | Use for |
 |---|---|---|---|
 | listen | Fn, Send and Sync | The thread that fires the event, in parallel across tiles | Most listeners |
-| listen_serial | FnMut and Send | The Server thread, through lease lending | State that is not thread safe |
+| listen_serial | FnMut and Send | The thread that fires the event, one call at a time | State that is not thread safe |
 
-Both see the same lease. A serial listener for a tile event borrows that tile's lease.
+Both see the lease of the tile that fires the event.
 
 ```rust
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,7 +26,7 @@ fn register(ctx: &PluginContext) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     ctx.events().listen_serial::<PlayerJoinEvent>(EventPriority::Normal, move |event, _cx| {
         if seen.insert(event.player().uuid()) {
-            event.join_message = Some(Component::text("First visit this session"));
+            let _ = event.player().send_message(Component::text("First visit this session"));
         }
     })?;
     Ok(())
@@ -42,10 +42,10 @@ fn register(ctx: &PluginContext) -> Result<()> {
 | Normal | Default | Yes |
 | High | | Yes |
 | Highest | | Yes |
-| Monitor | Last | No, observe only |
+| Monitor | Last | No, by convention |
 
 - Same priorities as Bukkit and the Java API.
-- At equal priority, Rust listeners run before Java listeners.
+- Rust listeners up to Highest run before all Java listeners, and Monitor ones after them. For damage, Java listeners run first.
 
 ## Cancelling
 
@@ -71,16 +71,19 @@ fn protect_spawn(ctx: &PluginContext) -> Result<()> {
 
 | Event | Phase | Thread | Cancellable |
 |---|---|---|---|
-| PlayerJoinEvent | P2 | Tile that owns the spawn position | No |
-| PlayerQuitEvent | P2 | Player's tile | No |
-| PlayerMoveEvent | P2, batched per tile | Player's tile | Yes |
-| PlayerChatEvent | None | Async pool | Yes |
-| BlockBreakEvent | P2 | Player's tile | Yes |
-| BlockPlaceEvent | P2 | Player's tile | Yes |
-| EntityDamageEvent | P2 for player attacks, P4 otherwise | Attacker's or victim's tile | Yes |
+| PlayerJoinEvent | P0 | Server thread | No |
+| PlayerQuitEvent | P0 | Server thread | No |
+| PlayerMoveEvent | P2 | Player's tile | Yes |
+| PlayerChatEvent | P1 | Server thread | Yes |
+| PlayerCommandEvent | P6 | Server thread | Yes |
+| BlockBreakEvent, BlockPlaceEvent | P2 | Player's tile | Yes |
+| PlayerInteractEvent, PlayerInteractEntityEvent, InventoryClickEvent | P2 | Player's tile | Yes |
+| EntityDamageEvent | P2 for player attacks, P4 otherwise | Attacker's or victim's tile, or the Server thread for damage done there | Yes |
+| EntityDeathEvent | With the damage that killed | As for damage | No |
+| ExplosionEvent | When the explosion is applied | Server thread | Yes |
 | ServerTickEvent | P6, start and end | Server thread | No |
 
-Each event's EventInfo lists its phase and the Java classes it is bridged to.
+The join_message and quit_message fields are not applied yet.
 
 ## Custom events
 
@@ -106,5 +109,5 @@ fn claim(ctx: &PluginContext, hunter: PlayerHandle) -> Result<()> {
 }
 ```
 
-- Custom events fire where call is made. Serial listeners still go through the Server thread.
+- Custom events fire where call is made. Serial listeners run there too, one call at a time.
 - has_listeners reads the event flags. Skip building costly events nobody listens to.

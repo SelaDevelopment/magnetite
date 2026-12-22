@@ -1,5 +1,7 @@
 # Tiles in the Java API
 
+> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+
 Lattice splits each world into a fixed grid of tiles. Tiles are the unit of parallelism, ownership and cost.
 
 ## Geometry

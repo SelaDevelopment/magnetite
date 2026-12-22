@@ -1,6 +1,6 @@
 # Tick phases
 
-Every tick runs eight phases in order, for all worlds together. Target: 50 ms per tick.
+Every tick runs eight phases in order. The overworld runs through all of them. The other loaded worlds run their own ingest, player, world and entity stages one after another inside P5. Target: 50 ms per tick.
 
 ```text
  tick N ──────────────────────────────────────────────────────────────────────►
@@ -18,60 +18,63 @@ Every tick runs eight phases in order, for all worlds together. Target: 50 ms pe
 
 ## Summary
 
+The coordinator and the Server thread are the same thread. Java listeners always run on it, also for events fired by workers. See [The Server thread](server-thread.md).
+
 | Phase | Runs on | Parallel | Plugin code |
 |---|---|---|---|
-| P0 Ingest | Coordinator | No | None |
-| P1 Global | Coordinator | No | Global scheduler tasks |
-| P2 Players | Workers | Four color sub-steps | Player events, player commands |
-| P3 World | Workers | Four color sub-steps | Tile scheduler tasks, block events |
-| P4 Entities | Workers | Four color sub-steps | Entity scheduler tasks, entity events |
-| P5 Commit | Coordinator | No | Events from escaped operations |
-| P6 Main window | Server thread | No | Bukkit sync tasks, console commands, tick events |
+| P0 Ingest | Coordinator | No | Join, quit and chunk events |
+| P1 Global | Coordinator | No | Chat events, global tasks of Rust plugins |
+| P2 Players | Workers | Four color sub-steps | Player events |
+| P3 World | Workers | Four color sub-steps | Block events, tile tasks of Rust plugins |
+| P4 Entities | Workers | Four color sub-steps | Entity events, entity tasks of Rust plugins |
+| P5 Commit | Coordinator | No | Events of the other worlds, vehicles, portals and raids |
+| P6 Main window | Server thread | No | Commands, every Bukkit and Paper scheduler task, tick events |
 | P7 Publish | Workers | Yes, read only | None |
 
 ## P0 Ingest
 
 - Promote chunks that finished loading on the IO pool, nearest players first, in the spare time of the tick.
 - Take joins and quits for about 8 ms each, so a crowd is spread over a few ticks.
-- Rebuild the active tile set from the chunks that changed.
-- Drain decoded input from network queues into per-tile queues.
-- Release entities from limbo when their target chunk arrived.
-- The only phase that changes the chunk map.
+- Update the active tile set.
+- Most chunks join here. Teleports and spawns into unloaded land load theirs in P5 or P6.
 
 ## P1 Global
 
-- World time, weather, world border, raids.
-- Global scheduler tasks, the global region scheduler.
-- World-level state is live. Chunk and entity access uses published state and deferred writes.
+- World time, weather, world border.
+- Tab list and chat, with the chat events of plugins.
+- Global scheduler tasks of Rust plugins.
 
 ## P2 Players
 
-- Movement with validation, digging, placing, using items, commands.
+- Movement with validation, digging, placing, using items.
+- Commands and chat lines are only collected here. Commands run in P6 and chat goes out in P1.
 - Hot events such as moves are batched per tile, so the Server thread gets one handoff per tile.
 - Reach is far below the 32 block halo, so player actions never leave the lease.
 
 ## P3 World
 
-- Scheduled block and fluid ticks, random ticks, mob spawning.
-- Tile scheduler tasks, the region scheduler, run here in their owning tile.
+- Scheduled block and fluid ticks, random ticks, block entities.
+- Tile scheduler tasks of Rust plugins run here in their owning tile.
 
 ## P4 Entities
 
-- Entity AI, physics, block entities.
-- Entity scheduler tasks follow their entity into whatever tile it is in.
+- Mob spawning, entity AI and physics.
+- Entity scheduler tasks of Rust plugins follow their entity into whatever tile it is in.
 
 ## P5 Commit
 
-- Holds a whole-world lease.
-- Applies deferred plugin writes in submission order.
-- Replays the escape queue: TNT cannon projectiles, huge explosions, long teleports.
-- Migrates entities between worlds.
-- Sends the removed entity slots to Java so stale wrappers are dropped.
+- Has the whole world to itself.
+- Applies teleports and the work tiles collected: relighting, block updates, drops and spawned entities.
+- Moves vehicles and sends entities through portals.
+- Runs the other loaded worlds, then raids, traders, boss bars, spawners and hives.
+- Saves chunks and players that are due.
+- Applies the writes plugins queued, in submission order.
 
 ## P6 Main window
 
 - Runs on the Server thread while the whole world is paused. Everything is live and writable.
-- Bukkit runTask, runTaskLater and runTaskTimer, callSyncMethod completions, console commands.
+- Player, console and RCON commands.
+- Bukkit runTask, runTaskLater and runTaskTimer, callSyncMethod completions, then the tasks of Paper's global region, region and entity schedulers.
 - ServerTickEvent fires at the start and end of the window.
 
 ## P7 Publish

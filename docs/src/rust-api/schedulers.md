@@ -20,7 +20,7 @@ Get them from PluginContext: tile_scheduler, entity_scheduler, global_scheduler,
 
 ## Running tasks
 
-Each scheduler offers run, run_delayed and run_at_fixed_rate. One-shot tasks take FnOnce. Repeating tasks take FnMut.
+Tick schedulers offer run, run_delayed and run_at_fixed_rate. AsyncScheduler offers run_now, run_delayed and run_at_fixed_rate. One-shot tasks take FnOnce. Repeating tasks take FnMut.
 
 ```rust
 use magnetite_api::prelude::*;
@@ -68,12 +68,13 @@ fn start(ctx: &PluginContext, world: WorldId, player: &PlayerHandle) -> Result<(
 
 ## Entity tasks and retirement
 
-- An entity task needs a retired callback. It runs instead of the task when the entity is removed first.
+- An entity task needs a retired callback. It runs instead of the task when the entity is removed first or the task is cancelled before it ran.
 - Scheduling for an entity that is already gone fails with Error::EntityGone.
 
 ## Timing rules
 
 - run waits for the next occurrence of the phase. If the phase already passed this tick, that is next tick.
 - run_delayed with Ticks::ZERO behaves like run.
+- A task of a tile that does not tick waits until the tile ticks.
 - A period must be at least one tick. A zero period fails with Error::InvalidArgument.
 - Never block a tile task waiting on work from a later phase. See [Threading rules](../plugins/threading-rules.md).

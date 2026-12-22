@@ -22,13 +22,14 @@ fn hook(ctx: &PluginContext, chat_id: i32) -> Result<()> {
 
 - A PacketEvent holds the connection, the player once in play, direction, state, packet id and payload.
 - The payload is the encoded fields after the packet id, already decrypted and decompressed.
-- cancel drops the packet. replace sends a RawPacket in its place.
+- cancel drops the packet. replace sends a RawPacket in its place. For serverbound packets it must keep the same packet id.
+- Only packets of the play state reach listeners for now.
 
 ## Threads
 
-- Listeners run on **network threads**, never on a tile or the Server thread.
+- Serverbound listeners run on **network threads**. Clientbound listeners run on the thread that sends the packet, which can be a tile worker or the Server thread.
 - They must not block.
-- Reads use published state. Writes are deferred to P5.
+- Entity and player reads use published state, and block reads can fail with Error::WrongContext. Writes are deferred.
 
 ## Filters
 
@@ -39,7 +40,7 @@ fn hook(ctx: &PluginContext, chat_id: i32) -> Result<()> {
 | PacketFilter::clientbound | Clientbound packets in one state |
 | ids | Narrows to the given packet ids |
 
-Only matching packets reach the plugin. Unhooked connections keep the shared encode-once path.
+Only matching packets reach the plugin. While any clientbound listener is registered, every connection gets its packets one by one instead of in shared batches.
 
 ## Packet ids
 
@@ -57,7 +58,7 @@ fn chat_id(server: &dyn Server) -> Option<i32> {
 ## Sending
 
 - Player::send_raw_packet sends a play packet to one player.
-- PacketHooks::send sends to any connection by ConnectionId.
+- PacketHooks::send sends a play packet to a player in the game by ConnectionId.
 - read_varint and write_varint handle the protocol VarInt encoding.
 
 ## Tier C

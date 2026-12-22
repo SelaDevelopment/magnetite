@@ -1,6 +1,6 @@
 # hello-plugin
 
-A sample native Rust plugin. It greets players, filters chat, adds a command and runs a repeating task.
+A sample native Rust plugin. It greets players, filters chat, adds a command and runs a delayed task in a tile and in the global phase.
 
 ## Build
 

@@ -12,7 +12,8 @@ cargo xtask extract --jar <path-to-26.4.1-jar>
 26.4.1 bundler jar
   ├─ vanilla data generator ──► generated/vanilla   reports and the vanilla data pack
   ├─ unpack inner server jar ─► generated/lib       local only, for compiling the extractor
-  └─ magnetite-extractor ─────► generated/          network registry payloads, block, entity, item data
+  ├─ magnetite-extractor ─────► generated/          network registry payloads, block, entity, item data
+  └─ codec oracle ────────────► generated/extracted command trees per permission level
                                      │
                      magnetite-data build.rs ──► Rust tables
 ```
@@ -38,6 +39,7 @@ A Java program compiled against the inner jar. It boots vanilla's registries and
 | Entity types | Size, tracking range, update interval, entity data accessor ids |
 | Items and the rest | Component defaults, sounds, particles, game rules |
 | Loot parameter sets | Required and allowed context keys of every loot table type |
+| World data | Redstone data, map colors, point of interest types and the shapes older versions used |
 
 The magnetite-data build compares the version, protocol and data version of the extracted jar with the root `Cargo.toml` and stops with a hint when they differ.
 

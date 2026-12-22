@@ -12,8 +12,8 @@ Each supported Minecraft version has a branch such as ver/26.4.1, and every push
 | Linux x86_64 | magnetite-26.4.1-build.N-linux-x86_64.zip | bash start.sh |
 
 1. Unzip it into an empty folder. It holds only the binary (magnetite.exe or magnetite) and the start script.
-2. Run the start script. The server creates plugins and adapters, and unpacks the plugin bridge into libraries.
-3. Like vanilla, the first start writes eula.txt and stops. Set eula=true in it to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), then start again.
+2. Run the start script. Like vanilla, the first start writes eula.txt and stops.
+3. Set eula=true in it to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), then start again. The server now creates plugins and adapters, and unpacks the plugin bridge into libraries.
 4. In a 26.4.1 client, add localhost to the server list.
 5. Type stop in the console to shut down.
 
@@ -45,7 +45,7 @@ Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on 
 
 - The build stops with a message naming the missing generated file and telling you to run the extract step, or, when generated holds another Minecraft version than the workspace targets, to extract again. Run the extract step again after switching jars.
 - `cargo xtask release` builds both zips. On Windows the Linux binary is built in WSL, which needs Rust 1.95 there. With cargo-zigbuild and zig in WSL it runs on glibc 2.28 and newer, otherwise it needs the glibc of the WSL distro or newer.
-- On Linux pass a Windows binary with --windows. Either platform also takes a prebuilt binary, --linux or --windows.
+- On Linux pass a binary built on Windows with --windows. On Windows, --linux takes a prebuilt Linux binary instead of building one in WSL.
 - Each release file must stay below 100 MB, and the task fails when one does not.
 - Each binary carries the plugin bridge, compressed. A newer binary replaces the files of the older bundle in libraries and leaves other files alone.
 - Release builds use mimalloc as the global allocator. A plain cargo build keeps the system allocator, which on Windows falls behind from about 700 players. Add `--features mimalloc` to test performance.
@@ -63,7 +63,7 @@ Vanilla settings, written with vanilla defaults on first start. Every key keeps 
 | online-mode | true |
 | level-name | world |
 | level-seed | empty, random |
-| level-type | minecraft:normal, or minecraft:flat |
+| level-type | minecraft:normal, or minecraft:flat, minecraft:amplified, minecraft:large_biomes or minecraft:debug_all_block_states |
 | gamemode | survival |
 | difficulty | easy |
 | hardcore | false |
@@ -83,7 +83,7 @@ Vanilla settings, written with vanilla defaults on first start. Every key keeps 
 | status-contact-details | empty, none |
 | enable-legacy-status | true |
 | allowed-connection-ids | empty, every client |
-| accept-transfers | false |
+| accepts-transfers | false |
 | chat-spam-threshold-seconds | 10 |
 | command-spam-threshold-seconds | 10 |
 | enable-rcon | false |

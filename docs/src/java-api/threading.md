@@ -1,33 +1,37 @@
 # Threading model for Java plugins
 
-Magnetite ticks each world in parallel with the Lattice engine, yet legacy plugins still see one main thread. This page says where your code runs and what it may touch.
+> **Partly planned.** Threads, schedulers and lease lending work as described here. The plugin modes, @ParallelSafe and the ThreadingService are not available yet, and neither is the rest of [magnetite-api](overview.md).
+
+Magnetite ticks each world in parallel with the Lattice engine, yet Java plugins still see one main thread. This page says where your code runs and what it may touch.
 
 ## One tick, eight phases
 
 | Phase | TickPhase | Runs on | Plugin code here |
 |---|---|---|---|
-| P0 Ingest | INGEST | coordinator, serial | none |
-| P1 Global | GLOBAL | coordinator, serial | Global region scheduler tasks |
+| P0 Ingest | INGEST | Server thread, serial | join, quit and chunk events |
+| P1 Global | GLOBAL | Server thread, serial | chat events |
 | P2 Players | PLAYERS | tile workers, 4 colors | player events |
-| P3 World | WORLD | tile workers, 4 colors | block events, region tasks, Tile.execute |
-| P4 Entities | ENTITIES | tile workers, 4 colors | entity events, entity tasks |
-| P5 Commit | COMMIT | native, whole-world lease | none. Deferred writes and block batches apply here |
-| P6 Main window | MAIN_WINDOW | Server thread | legacy sync tasks, callSyncMethod |
-| P7 Publish | PUBLISH | parallel, read-only | none. Snapshot captures happen here |
+| P3 World | WORLD | tile workers, 4 colors | block events |
+| P4 Entities | ENTITIES | tile workers, 4 colors | entity events |
+| P5 Commit | COMMIT | Server thread, serial | events of vehicles, portals, raids and the other worlds. Queued writes apply here |
+| P6 Main window | MAIN_WINDOW | Server thread | commands, sync tasks, callSyncMethod and the tasks of every tick scheduler |
+| P7 Publish | PUBLISH | parallel, read-only | none |
+
+The third column names the thread of the engine. Java listeners always run on the Server thread, also for events of tile workers.
 
 - P2 to P4 run as 4 checkerboard color sub-steps. All active tiles of one color tick at once.
 - There is one global tick at 20 TPS. Tiles never drift apart in time.
 
 ## The Server thread
 
-- One JVM thread named "Server thread" runs all legacy plugin code: listeners, sync tasks, commands and service calls.
+- One JVM thread named "Server thread" runs all Java plugin code except async tasks: listeners, sync tasks, commands and service calls.
 - Bukkit.isPrimaryThread() is true only there, so thread checks and ThreadLocals behave as on Paper.
-- It never waits on a worker or a barrier, and no Rust lock is held while it runs Java.
+- No Rust lock is held while it runs Java.
 - Plugin to plugin calls, such as a chat plugin calling an economy plugin and a permission plugin, are plain Java calls on this one thread.
 
 ## Lease lending
 
-How an event fired inside a tile reaches a legacy listener:
+How an event fired inside a tile reaches a listener:
 
 1. The worker checks a per-event-kind flag byte. With no listener, the event is never built.
 2. Otherwise it queues the event for the Server thread and blocks.
@@ -40,8 +44,8 @@ Hot events such as PlayerMoveEvent are batched per tile in P2: one handoff per t
 
 | Target | Read | Write |
 |---|---|---|
-| Inside the current lease | live | live |
-| Outside it | published state plus your own pending writes | deferred to P5, applied in submission order |
+| The entity the event is about | live | live |
+| Anything else during an event of a tile | live, outside the lease the other tiles stop for a moment | queued and applied in P5, in submission order |
 
 - The read-your-writes overlay makes this work as expected:
 
@@ -55,6 +59,8 @@ player.getLocation(); // returns farAway before P5 applies the move
 
 ## Plugin modes
 
+Planned. Today every plugin works like LEGACY. A plugin that declares folia-supported loads, but its code runs on the Server thread too.
+
 | PluginMode | Declared by | Behavior |
 |---|---|---|
 | LEGACY | default | Everything on the Server thread |
@@ -62,11 +68,11 @@ player.getLocation(); // returns farAway before P5 applies the move
 | PARALLEL_SAFE | magnetite.parallel-safe: true | Runs on tile workers |
 
 - Plugins that declare folia-supported are compatibility tier B.
-- When parallel code calls into a legacy plugin, Magnetite rewrites that call site at class load to route it to the Server thread.
+- A call from parallel code into a legacy plugin will run on the Server thread.
 
 ## @ParallelSafe on listeners
 
-Overrides the plugin mode for one listener class or one handler method. Method beats class beats plugin.
+Planned. Overrides the plugin mode for one listener class or one handler method. Method beats class beats plugin.
 
 ```java
 public final class VoidGuard implements Listener {
@@ -91,6 +97,8 @@ public final class VoidGuard implements Listener {
 
 ## Rules for parallel code
 
+These matter once plugin modes exist. Async tasks have to follow the rules about threads and blocking today.
+
 - Touch only what your lease covers. Check with TileService.owns or Bukkit.isOwnedByCurrentRegion.
 - Expect many threads at once. Your own collections must be concurrent.
 - Never block. No locks held across Bukkit calls, no joins on futures, no sleeps.
@@ -104,9 +112,8 @@ public final class VoidGuard implements Listener {
 | BukkitScheduler runTask, runTaskLater, runTaskTimer | P6 | Server thread |
 | BukkitScheduler async tasks | any time | async pool |
 | callSyncMethod | completes in P6 | Server thread |
-| RegionScheduler | P3 of the owning tile | tile worker, or Server thread for legacy plugins |
-| EntityScheduler | P4, following the entity | tile worker, or Server thread for legacy plugins |
-| GlobalRegionScheduler | P1 | global phase |
+| GlobalRegionScheduler, RegionScheduler | P6, after Bukkit tasks | Server thread |
+| EntityScheduler | P6, after region tasks | Server thread |
 | AsyncScheduler | any time | async pool |
 
 ```java
@@ -120,6 +127,8 @@ Bukkit.getAsyncScheduler().runNow(plugin, task -> saveStats());
 Futures given to the Server thread, such as teleportAsync and getChunkAtAsync, never wait on a barrier.
 
 ## Introspection
+
+Planned.
 
 ```java
 ThreadingService threading = Magnetite.server().threading();

@@ -7,7 +7,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 | Tier | Plugins | Approach |
 |---|---|---|
 | A | Pure Bukkit, Spigot or Paper API | Supported |
-| B | Plugins that declare folia-supported and use the region schedulers | Supported, runs in parallel on workers |
+| B | Plugins that declare folia-supported and use the region schedulers | Supported. The tasks of every scheduler and all listeners run on the Server thread, not in parallel yet |
 | C | Packet level, plugins that hook the Netty pipeline | A real Netty channel per hooked connection with vanilla handler names. Frames pass through Java only for hooked connections. |
 | D | Reflection on org.bukkit.craftbukkit | CraftBukkit-shaped classes, not relocated, with the members plugins actually reflect on |
 | E | net.minecraft internals | Mojang's own classes from the server jar, downloaded once the EULA is accepted, around Magnetite's own server objects |

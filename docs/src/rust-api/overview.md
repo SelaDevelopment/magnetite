@@ -41,22 +41,23 @@ Every call is safe from any thread. What it does depends on where you are:
 
 | ExecutionContext | Reads | Writes |
 |---|---|---|
-| Tile, own or lent | Live inside the lease | Immediate inside the lease, deferred outside |
-| Global, P1 | World-level state live, chunks published | Deferred |
-| MainWindow, P6 | Live everywhere | Immediate everywhere |
-| Commit, P5 | Live everywhere | Immediate everywhere |
-| Async, Network, Foreign | Published state plus your pending writes | Deferred |
+| Tile, in a tile or entity task | Live inside the lease | Blocks inside the lease immediate, everything else deferred |
+| Tile, in a listener | Live inside the lease | Deferred |
+| Global, MainWindow, ServerThread | Live | Deferred |
+| Foreign, which covers async and network threads | Published entity and player state plus your pending writes. Block reads fail with Error::WrongContext | Deferred |
 
 - Writes return WriteOutcome: Immediate or Deferred.
-- Deferred writes apply in P5 in submission order. Your own reads see them at once.
-- server.execution_context tells you where you are.
+- Deferred writes apply in submission order: blocks and player state at the end of P5 or P6, teleports, spawns and mob changes in P6. Your own reads see them at once.
+- server.execution_context tells you where you are. Outside the game threads it reports Foreign.
 
-## Same model as Java
+## Next to the Java APIs
+
+The [Magnetite Java API](../java-api/overview.md) is planned. The rows for tile info, bulk edits and snapshots describe that plan.
 
 | Concept | Rust | Java |
 |---|---|---|
 | Priorities | EventPriority, Lowest to Monitor | EventPriority, LOWEST to MONITOR |
-| Order at equal priority | Rust listeners first | Then Java listeners |
+| Order | Rust listeners up to Highest run first, and Monitor ones last. Damage events reach Java first | All Java listeners run in between |
 | Schedulers | Tile, entity, global, main window, async | Region, entity, global region, Bukkit sync, async |
 | Tile info | TileInfo | TileInfo |
 | Bulk edits | BlockBatch | BlockBatch |

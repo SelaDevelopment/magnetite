@@ -1,66 +1,56 @@
 # Threading rules for plugins
 
-Every plugin is either **legacy** or **parallel-safe**. Legacy is the default and needs no changes.
+All Java plugins run on the Server thread and need no changes. Only async tasks and Rust plugins run beside it.
 
-## Declaring parallel-safe
-
-Either line in plugin.yml marks a plugin parallel-safe:
+## Folia plugins
 
 ```yaml
 folia-supported: true
 ```
 
-```yaml
-magnetite:
-  parallel-safe: true
-```
+A plugin with this line in plugin.yml or paper-plugin.yml loads and works. The region, entity and global region schedulers run its tasks. It does not run in parallel yet: its listeners and tasks use the Server thread like those of every other Java plugin.
 
-Rust plugins choose per listener and per command. See [Rust events](../rust-api/events.md).
+Rust plugins do run on the tile workers. See [Rust events](../rust-api/events.md).
 
 ## What runs where
 
-| | Legacy plugin | Parallel-safe plugin |
-|---|---|---|
-| Event listeners | Server thread, through lease lending | The worker that fires the event |
-| Bukkit.isPrimaryThread in listeners | true | true only on the Server thread |
-| runTask, runTaskLater, runTaskTimer | P6 on the Server thread | P6 on the Server thread |
-| Async tasks | Async pool | Async pool |
-| Region scheduler | P3 in the owning tile | P3 in the owning tile |
-| Entity scheduler | P4, following the entity | P4, following the entity |
-| Global region scheduler | P1 | P1 |
-| Calls into a legacy plugin | Plain Java call | Routed to the Server thread by LegacyGate |
+| Java plugin code | Runs |
+|---|---|
+| Event listeners | Server thread. A tile worker that fires an event lends its lease and waits |
+| Async events, such as AsyncPlayerPreLoginEvent | The thread that fires them |
+| Commands | P6 on the Server thread |
+| runTask, runTaskLater, runTaskTimer | P6 on the Server thread |
+| Global region and region scheduler | P6 on the Server thread, after Bukkit tasks |
+| Entity scheduler | P6 on the Server thread, after region tasks |
+| Async tasks, async scheduler | Async pool |
+| World generators | World generation workers, in parallel |
+| Packet handlers in the Netty pipeline | Network threads |
+
+Bukkit.isPrimaryThread is true only on the Server thread. [Tick phases](../architecture/tick-phases.md) explains names such as P6.
 
 ## What code may touch
 
 | Location | Reads | Writes |
 |---|---|---|
-| Inside the current lease | Live | Immediate |
-| Outside the current lease | Published state plus your own pending writes | Deferred to P5 in submission order |
+| The entity an event is about | Live | Immediate |
+| Anything else during an event of a tile | Live. Outside the lease the other tiles stop for the read | Queued and applied in P5 in submission order |
 | P6 main window | Live everywhere | Immediate everywhere |
-| Async pool, network threads | Published state plus your own pending writes | Deferred to P5 |
 
-- The current lease is the tile your code runs in, plus its 32 block halo.
-- Lent leases count: a legacy listener for a tile event has that tile's lease.
+- The lease is the tile that fired the event, plus its 32 block halo.
+- Queued teleports and block changes show up in later reads at once, for every plugin.
 - Spawned entities are embryos. Setters on them apply before they appear.
+- Off the Server thread, use only what Paper allows there.
 
-## Rules for legacy plugins
+## Rules
 
-- Nothing changes. Paper semantics hold on the Server thread.
+- Paper semantics hold on the Server thread.
 - Long work in a listener or sync task delays the whole server, as on Paper.
 - Blocking IO belongs in async tasks.
-
-## Rules for parallel-safe plugins
-
-- Shared mutable state needs synchronization. Listeners run on many workers at once.
-- Never block a worker on a future that completes in a later phase or on the Server thread. The barrier cannot finish, so the tick stalls.
-- Do not hold your own locks while calling the API. The call may hand off to the Server thread.
-- Prefer the region and entity schedulers for work tied to a place or an entity.
-- Use snapshots for consistent multi-value reads from any thread.
+- Never wait on the Server thread for a future that completes in a later phase. The tick stalls.
 
 ## Common mistakes
 
 | Mistake | Effect | Fix |
 |---|---|---|
-| Reading a far entity's location and expecting this tick's value | Gets last tick's published value | Expected. Use the entity scheduler for live access. |
-| Writing outside the lease and reading through another plugin | The other plugin sees the old value until P5 | Overlay is per plugin. Coordinate in P6 if needed. |
-| Calling join on a P6 future from a listener | Deadlock, reported by the watchdog | Chain the work with a callback instead |
+| Calling join on a P6 future from a listener | Deadlock. The watchdog stops the server after max-tick-time | Chain the work with a callback instead |
+| Expecting folia-supported to make a plugin faster | It still uses the Server thread | Move heavy work to async tasks |

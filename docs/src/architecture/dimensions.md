@@ -11,7 +11,7 @@ Every world runs in one process and shares the tick, the thread pool and the ent
 - A world saved before it had its own clocks and weather starts with those of the overworld.
 - The tick runs the overworld, then each loaded world in turn. A world's state is swapped into the game with a pointer swap that costs microseconds.
 - Entities, views and chunks carry their world, so tracking, sounds, explosions and commands stay inside one world.
-- A world loads when a player travels or logs in there. Only worlds with players, forced chunks or ender pearl tickets tick. An empty world is saved and unloaded after 100 ticks.
+- A world loads when a player travels or logs in there. Only worlds with players, forced chunks, ender pearl tickets or plugin chunk tickets tick. Empty worlds are saved and unloaded at the next check, which runs every 100 ticks.
 - Block behaviour follows the dimension type, such as water evaporating, fast lava, infiniburn, bed and anchor rules and daylight detectors.
 
 ## Data pack dimensions
@@ -48,7 +48,7 @@ Mobs and items travel through portals with their passengers.
 
 ## Respawning
 
-Players respawn at their bed or charged anchor, in that block's dimension, or at the world spawn. Beds explode outside the overworld and anchors only work in the Nether.
+Players respawn at their bed or charged anchor, in that block's dimension, or at the world spawn. The dimension type decides whether beds and anchors work. In vanilla worlds beds explode in the Nether and the End, and anchors work only in the Nether.
 
 ## Files
 

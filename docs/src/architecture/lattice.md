@@ -5,7 +5,7 @@ Lattice is the tick engine. It runs each world on many threads without locks, re
 ## Tiles
 
 - Each world is a fixed grid of **tiles** of T × T chunks. Default T = 4.
-- A tile is **active** when it has loaded, ticking chunks. The active set is rebuilt in P0 each tick, in time proportional to the chunks that changed.
+- A tile is **active** when it has loaded, ticking chunks. The active set is updated in P0 each tick.
 - Tiles are scheduled most expensive first on a work-stealing pool.
 
 ## Colors
@@ -27,9 +27,9 @@ P2, P3 and P4 each run as four **color sub-steps**, C0 then C1, C2, C3. All acti
 
 - During its sub-step a tile holds a **lease**: its own chunks plus a **halo** of M = 2 chunks, 32 blocks, on every side.
 - Inside the lease, the tile reads and writes chunks and entities directly.
-- A write outside the lease fails with **OutOfLease** and goes to the escape queue.
-- In Rust, TileLease is not Clone and lives only for one sub-step. Only the scheduler creates leases, in one audited unsafe block.
-- A debug feature compare-and-swaps a per-chunk lease epoch to catch overlap bugs.
+- Access outside the lease fails with **OutOfLease**. Work that has to reach further is collected per tile and applied in P5.
+- In Rust, TileLease is not Clone and lives only for one sub-step. Only the lattice crate creates leases.
+- Debug builds record which tile leased each chunk in a pass and stop on an overlap.
 
 ## Why same-color leases never overlap
 
@@ -63,32 +63,28 @@ Vanilla mechanics that reach across a tile border stay exact as long as they rea
 | Case | Handling |
 |---|---|
 | Entity moves within the lease into a neighbour tile | Re-homed immediately. A last-ticked stamp stops a second tick in the same phase. |
-| Write outside the lease | OutOfLease, queued on the escape queue, replayed in P5 with a whole-world lease |
-| Very long reach | TNT cannon projectiles, huge plugin explosions and long teleports go through the escape queue |
-| Teleport into an unloaded chunk | Entity parks in limbo until the async load is promoted in P0 |
-| Read beyond the lease | Published state behind sequence locks. Covers mob targeting at 48 blocks and plugin queries. |
+| Write outside the lease | Collected as work of the tile and applied in P5 with the whole world at hand |
+| Long teleport | Applied in P5 |
+| Teleport into an unloaded chunk | P5 loads or generates the chunk at once |
+| Mob targeting beyond the lease | Published entity state behind sequence locks |
+| Java plugin read beyond the lease | The other tiles stop for a moment and the plugin reads live state |
 
 ## Overloaded tiles
 
-Expensive tiles start first. If one tile still exceeds its budget, these apply in order:
+Expensive tiles start first. If one tile still takes too long, the whole tick stretches, like vanilla lag.
 
-1. Pure work inside the tile fans out in parallel: sensing, pathfinding, collision broad phase. Results apply serially.
-2. Non-player systems in that tile are throttled.
-3. **Quarantine**: a tile over budget for K ticks is ticked every other tick.
-4. Otherwise the whole tick stretches, like vanilla lag.
-
-Per-tile MSPT and quarantine state are exposed to admins, the Rust API and the Java API.
+Per-tile MSPT is shown to admins by `/tps` and exposed in the Rust API. The API also has a quarantine state for tiles that tick less often, but nothing sets it yet.
 
 ## Ownership in Rust
 
 | Structure | Rule |
 |---|---|
-| World chunk map | FrozenMap. Changes only in P0, under exclusive access. |
-| ChunkCell | Chunk data in an UnsafeCell, plus its published state |
+| World chunk map | A hash map that changes only in the serial phases, under exclusive access |
+| ChunkCell | Chunk data in an UnsafeCell |
 | TileLease | chunk_mut returns the chunk or OutOfLease |
-| Entities | Generational slab. Mutated only through a lease covering their chunk. |
-| EntityPub slab | Fixed-address hot fields behind sequence locks. The owner writes without waiting; anyone reads without blocking. |
-| Blocks | Paletted containers on atomic words. Owner writes are relaxed stores. Palette resizes are published through epoch reclamation. |
+| Entities | Boxed slots found by entity id. Mutated only through a lease covering their chunk. |
+| EntityPub | Hot fields of an entity behind sequence locks. The owner writes without waiting; anyone reads without blocking. |
+| Blocks | Paletted containers, read and written only through the lease or with the world paused |
 | Events | Firing needs the tile context mutably, so no entity borrow survives an event call. |
 
 ## Lattice and region threaded servers
@@ -99,6 +95,6 @@ Per-tile MSPT and quarantine state are exposed to admins, the Rust API and the J
 | Time | Each region ticks on its own schedule | One global tick |
 | Ownership changes | Merge, split, handoff | None. Disjointness holds by construction. |
 | Crowded areas | Nearby players merge into one region on one thread | Adjacent tiles still run in four parallel color passes |
-| Cross-region writes | Scheduled onto the owning region | Direct inside the halo, escape queue beyond it |
+| Cross-region writes | Scheduled onto the owning region | Direct inside the halo, applied in P5 beyond it |
 | Teleport | teleportAsync only | Sync teleport works, applied in P5 with read-your-writes |
-| Legacy plugins | Refused | Run on the Server thread, with P6 as a real main window |
+| Legacy plugins | Refused | All Java plugins run on the Server thread, with P6 as a real main window |

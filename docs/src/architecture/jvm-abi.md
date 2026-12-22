@@ -7,7 +7,7 @@ Version 5. Rust and the Java bridge share one native table. Rust allocates it, J
 1. Rust loads jvm.dll or libjvm.so and creates the JVM on the tick thread.
 2. Rust calls the static method dev.magnetite.bridge.Bootstrap.init with the table address and ABI version 5.
 3. Java renames the calling thread to Server thread, binds the downcalls, writes upcall stubs into the table, loads and enables plugins.
-4. Every upcall runs on that same Server thread, except the events ServerListPing, Configure, ConfigureAnswer, Handshake, PreLogin, Reconfigure, EntryPlace, Query, the structure events and the profile events, which run on workers.
+4. Every upcall runs on that same Server thread, except the events ServerListPing, Configure, ConfigureAnswer, Handshake, PreLogin, Reconfigure, EntryPlace, Query, the structure events, BlockEntityLost and the profile events, which run on workers. The channel upcalls run on network threads and the generator stub on world generation workers.
 
 ## Layout
 
@@ -19,7 +19,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 4 | table size in bytes, 32 bits | header |
 
 - Java also accepts a version 1 table of 176 bytes with slots 0 to 20, a version 2 table of 408 bytes with slots 0 to 49, a version 3 table of 424 bytes with slots 0 to 51, and a version 4 table of 432 bytes with slots 0 to 52. Newer features then stay on their Java fallbacks.
-- Java requires at least the event kinds of the table version, five for version 1 and nine for version 2.
+- Java requires at least the event kinds of the table version, five for version 1, nine for version 2, 48 for version 3, 64 for version 4 and 145 for version 5.
 
 ### Version 1 slots
 
@@ -85,7 +85,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 
 | Slot | Name | Signature | Thread |
 |---|---|---|---|
-| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a worker for kinds 137, 153, 154, 310, 311, 314, 317, 321, 335 to 341 and 343 |
+| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a worker for kinds 137, 153, 154, 310, 311, 317, 321, 335 to 341, 343 and 345 |
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, done when it returns in the main window and else in the next player stage |
 
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
@@ -100,7 +100,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 
 | Slot | Name | Signature | Thread |
 |---|---|---|---|
-| 53 | up_channel_open | int, long conn, ptr address, int len, ptr out, int cap | Network |
+| 53 | up_channel_open | int, long conn, ptr remote, int remoteLen, ptr local, int localLen | Network |
 | 54 | up_channel_frames | void, long conn, int direction, ptr frames, int len | Network |
 | 55 | up_channel_event | void, long conn, int kind, long value | Network |
 | 56 | channel_emit | int, long conn, int kind, long value, ptr data, int len | Netty event loop |
@@ -109,7 +109,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 - Frame batches are frames with a little endian u32 length in front, one upcall per read or flush.
 - Event kinds are 0 close, 1 compression with the threshold or minus one, and 2 encryption.
 - up_channel_event kind 3 marks the start of play.
-- Java emits kind 7 once every handler is done with a batch of up_channel_frames. Rust measures from it how far the plugins are behind. The next bytes of a connection wait in Rust while the handlers still have 512 KB of it, or 32 KB once they have 64 MB of all connections.
+- Java emits kind 7 once every handler is done with a batch of up_channel_frames. Rust measures from it how far the plugins are behind. The next bytes of a connection wait in Rust while the handlers still have 512 KB of it, or 32 KB once they have 64 MB of all connections. After 10 seconds of waiting they get the bytes anyway.
 - Emit kinds are 0 opened with value 1 when hooked, 1 to server, 2 to client, 3 compression, 4 encryption, 5 closed, 6 fault with the cause text and 7 done with the batches the value counts.
 
 ### Version 4 slots
@@ -187,8 +187,8 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
 | 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
 | 122 | Entity write | entity id, field, value | none, queued outside the main window |
-| 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 32 for entities | the answer |
-| 124 | Entity query | entity id, kinds 0 to 9 | the answer |
+| 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 33 for entities | the answer |
+| 124 | Entity query | entity id, kinds 0 to 10 | the answer |
 | 125 | Mob action | entity id, action name, arguments | the answer |
 | 126 | Mob offers | entity id, sub op get or set, merchant recipes | the recipes |
 | 127 | Mob items | entity id, sub op get or set, container slots | the slots |
@@ -197,9 +197,9 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 136 | World more | kind 0 and 1 void damage get and set, 2 and 3 view, simulation and send distances get and set, 4 structures in a chunk, 5 structure at a block, 6 legacy data table, 7 block shapes | the answer |
 | 137 | Dragon fight | kinds 0 to 10 for the boss bar, portal, respawn phase, crystals and the killed flags | the answer |
 | 138 | Structure templates | kinds 0 to 9 to load, save, register, create, place and fill from the world | the template or none |
-| 139 | Combat and effects | kinds 0 to 7 for the combat tracker and postEffects, 8 parses SNBT | the answer |
+| 139 | Combat and effects | kind 0 entity bytes, 1 to 4 the combat tracker, 5 to 7 post effects, 8 parses SNBT | the answer |
 | 140 | Mob goals | sub ops 0 to 5 list, remove and add goals; 6 calls a vanilla goal with mob id, goal uid and 0 use, 1 stay, 2 start, 3 stop or 4 tick | the goals, or 0 or 1 for 6, minus one for an unknown goal |
-| 141 | Data packs | sub ops 0 list, 1 enable, 2 disable | the packs |
+| 141 | Data packs | sub ops 0 list, 1 enable or disable with the pack id and a flag, 2 rescan the datapacks folder | the packs |
 | 142 | Brewing | sub op 0 resets plugin brewing mixes | none |
 | 143 | Player link | sub op 0 and 1 the player profile, 2 the PROXY header address | the answer |
 | 161 | Player pipeline | player, sub op 0 state, 1 start routing, 2 lower the priority of the calling thread | for 0 the channel id, hooked flag, compression threshold or minus one and encryption flag; for 1 minus two when the link cannot be hooked |
@@ -214,7 +214,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
 | 147 | Profile fetch | UUID as two longs | found flag, then name, UUID, a count and per property its name, value, signature flag and signature. Fetches signed textures from the session server, may block the caller, and caches the account |
 | 148 | Menu view | player | window, view token, menu code, title JSON, what stands behind the menu as mode 0 nothing, 1 a block with its items, 2 a block with a state, 3 an entity with its id as x, 4 the ender chest with the block it opened from or 5 a block without a state, then x, y, z unless the mode is 0, merchant id, data slots, typed ints and typed texts |
-| 149 | Loot | table, then mode 0 roll, 1 place, 2 context keys or 3 draw with its fields below | by mode |
+| 149 | Loot | table, then mode 0 roll, 1 place, 2 context keys, 3 draw or 4 known with its fields below | by mode |
 | 151 | Block entity action | kind, xyz, argument, then the fields of the kind below | by kind |
 | 152 | Sight | sub op 0 entity and player, 1 entity, 2 entity and 1 visible by default, 3 entity, player, 1 visible, 1 listed in the tab list and the plugin name, 4 player | 0 and 1 whether it is seen, 2 the players that now see it differently, 3 whether that changed, 4 the entities plugins hid |
 
@@ -238,12 +238,13 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 - Loot mode 1 spreads stacks over free slots. The input is the stub address, a count and the free slots, then a count and the stacks. The output is a count, then a slot and a stack each.
 - Loot mode 2 answers the name of the context key set of the table, then the required and the allowed keys, each list after its count. It fails with minus three when the build has no extracted sets.
 - Loot mode 3 draws from the random of a running container fill. The input is the fill number of the LootGenerate event or 0 for the random of the table, a draw kind and a long. The output is one long. It fails once the fill is over.
+- Loot mode 4 answers 1 when the table exists and 0 otherwise.
 - Draw kinds are 0 int below a bound, 1 float, 2 boolean, 3 int, 4 long, 5 double, 6 gaussian and 7 set seed. Floats and doubles travel as their bits.
 - The draw stub is one Java upcall that takes a draw kind from 0 to 2 and an int bound and returns a long. Rust asks it for every draw of a roll with a plugin random, so that random moves exactly as in Paper. Rolls without a plugin random never call it. An exception of the random is kept and thrown after the roll.
 
-- A mob record is id, type, uuid, world, position, velocity, yaw, pitch, health, max health, flags, target id, ticks lived, fire ticks, custom name JSON and the equipment items. Flags are 1 alive, 2 no AI, 4 name visible, 8 baby, 16 on ground and 32 living.
+- A mob record is id, type, uuid, world, position, velocity, yaw, pitch, health, max health, flags, target id, ticks lived, fire ticks, custom name JSON and the equipment items. Flags are 1 alive, 2 no AI, 4 name visible, 8 baby, 16 on ground, 32 living, 64 joining and 128 gone.
 - Op 105 values are a kind then the payload: 0 none, 1 long, 2 double bits as a long, 3 string. Booleans are 0 or 1, owners UUID strings, carried blocks state ids, and poses "x,y,z" in degrees. Reads work wherever the Server thread runs plugin code and fail with minus two on other threads. Writes outside the main window are queued.
-- Op 105, 125 and 129 key and action names are in the key tables of host_species_table.rs, host_species_act.rs and plugin_thing.rs.
+- Op 105, 125 and 129 key and action names are in the key tables of host_species_table.rs, host_species_act.rs and plugin_things.rs.
 - Op 105 keys:
   - every mob: glowing, invisible, silent, gravity, invulnerable, fire_ticks, freeze_ticks, fall_distance, spawn_reason, from_spawner, origin, persistent, vehicle, passengers, leash_holder, shooter, ride, unride, eject, leave;
   - creepers and sheep: powered, ignited, fuse_ticks, max_fuse, explosion_radius, sheared, wool_color;
@@ -327,7 +328,7 @@ String and byte results use one rule. The call writes at most cap bytes and retu
 | 2 | A legacy plugin listens |
 | 4 | Some listener can change the result |
 
-Rust skips building an event when its byte is zero. When the join or quit byte is set, Java owns the join and quit broadcast. Rust allocates 128 flag bytes. Kinds 16 to 47 are game events sent through up_event.
+Rust skips building an event when its byte is zero. When the join or quit byte is set, Java owns the join and quit broadcast. Rust allocates 512 flag bytes. Kinds 16 and up are game events sent through up_event.
 
 ## Game events
 
@@ -361,7 +362,7 @@ Hit damage is the damage before anything reduced it, a critical flag and the fla
 | 29 | ItemHeld | player, from, to | none |
 | 30 | SwapHands | player, main item, off hand item | none |
 | 31 | FoodLevel | player, level | new level |
-| 34 | Consume | player, item, hand | none |
+| 34 | Consume | player, item, hand | bit 2 with another item to consume, bit 4 with a replacement, then those items in that order |
 | 36 | BlockDamage | player, xyz, face, item, instant break flag | instant break int |
 | 40 | WorldSave | world index | none |
 | 42 | ChunkUnload | chunk x, chunk z, new flag, world | cancel to leave the blocks unsaved |
@@ -369,7 +370,7 @@ Hit damage is the damage before anything reduced it, a critical flag and the fla
 | 45 | BlockBurn | from xyz, to xyz | none |
 | 46 | LeavesDecay | xyz | none |
 | 32 | PickupItem | player, item, id and xyz of the item entity, items that stay behind | bit 2 when changed, then the item, and bit 4 when it flies to the player |
-| 33 | Explode | world, source id, source type, xyz, power, fire flag, the odds of a drop, block positions, state of the block that blew up or minus one | yield, then the block positions to break |
+| 33 | Explode | world, source id, source type, xyz, power, fire flag, the odds of a drop, block positions, state of the block that blew up or minus one, result 1 destroy, 2 destroy with decay or 3 trigger block | yield, then the block positions to break |
 | 35 | BedEnter | player, bed xyz, problem, respawn point result, message | bit 2 to sleep in spite of a problem |
 | 37 | InteractEntity | player, entity, hand, hit xyz | none |
 | 38 | EntitySpawn | type, reason name, world, xyz, entity id, then the spawner xyz for spawner spawns | bit 2 when the spawner event was cancelled |
@@ -421,13 +422,13 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 88 | Trade | player, merchant, result, cost a, cost b, uses, max uses, 1, exp, price multiplier bits, demand, special price, 1 | reward flag, price increase, result, max uses, exp |
 | 89 | PickupExperience | player, orb, orb xyz, value | none |
 
-Block, entity and world events 100 to 139 lead with the world index, except 137. A block is x, y, z, and an entity is its id, type and position.
+Block, entity and world events 100 to 139 lead with the world index, except 137 and 139. Events from 155 on lead with it too, and where they name an entity it can be the id alone. A block is x, y, z, and an entity is its id, type and position.
 
 | Id | Event | Payload | Result |
 |---|---|---|---|
 | 100 | BlockSpread | block, state, source block | state |
-| 101, 102, 103 | BlockForm, BlockGrow, BlockFade | block, state | state |
-| 104 | BlockIgnite | block, cause 0 lava, 1 flint, 2 spread, 3 lightning, 4 fireball, 5 crystal, 6 explosion or 7 arrow, then a source block, an entity, or id minus one | none |
+| 101, 102, 103 | BlockForm, BlockGrow, BlockFade | block, state, then for BlockForm the entity that forms it, when there is one | state |
+| 104 | BlockIgnite | block, cause 0 lava, 1 flint, 2 spread, 3 lightning, 4 fireball, 5 crystal, 6 explosion or 7 arrow, then 0 or 1 with a source block, then an entity or id minus one | none |
 | 105 | BlockPhysics | block, state, source block | none. Queued into 139 when no listener needs the result |
 | 106 | BlockDispense | block, item, velocity, the entity that puts the item on or minus one | item, velocity |
 | 107 | BlockFertilize | block, player or minus one, changed blocks as block and state | changed blocks |
@@ -455,12 +456,12 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 131 | Transform | sub 0 with entity, reason, count and new entity, or id minus one; sub 1 slime split with the slime and count | count for 1 |
 | 132 | Vehicle | sub 0 create, 1 destroy with attacker and damage type, 2 enter with rider and 3 exit with rider and cancellable flag for every entity that is ridden, 4 damage with attacker, damage type and damage, 5 collision with the other entity | damage for 4, bits 2 and 4 for 5 |
 | 133 | VehicleMove | vehicle, from location, to location | queued only |
-| 134 | Hanging | sub 0 place with player, block, face (6 for a lead knot, which has none), hand and item; 1 break with cause, remover and damage type | none |
+| 134 | Hanging | sub 0 place or 1 break, the hanging entity, then for 0 the player, block, face (6 for a lead knot, which has none), hand and item, and for 1 the cause, remover and damage type | none |
 | 135 | Weather | sub 0 weather or 1 thunder with flag and cause, 2 lightning with the bolt and cause | none |
 | 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 1 portal create with reason, entity and blocks; 2 spawn change with the old spawn; 3 time skip with the clock index, reason and ticks | blocks, or ticks |
 | 137 | ServerListPing | address, port, host, host port, client protocol, motd JSON, online, max, version, protocol, favicon, contact, sampled players | bit 2 hides players, then the fields from motd on |
 | 138 | Raid | sub 0 trigger with player, 1 wave with leader and ids, 2 finish with winners, 3 stop with reason, after the raid record | none |
-| 139 | Batch | records as kind and bytes | none |
+| 139 | Batch | a count, then records as kind and bytes, each record starting with its world index | none |
 | 140 | ClientOptions | player, locale, view distance, chat visibility, colors, skin parts, main hand 0 left, filtering, listing, particles. No world index | none |
 | 141 | TradeResult | player, window, active offer or minus one, result | none |
 | 142 | AdvancementRevoke | player, advancement key, criterion, flag when the revoke undoes the advancement | bit 1 keeps the criterion |
@@ -671,14 +672,14 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 
 - A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host, transferred flag, the name and player id the client claimed and the id of its plugin pipeline as a long, or 0 when no plugin hooked it. A configuring connection adds the brand, the client options and the plugin channels the client listens to.
 - An address is 0 when it is missing, or 1 with the IP as text and the port. An optional text is 0 or 1 and the text. An empty reason means that there is none.
-- The events 310, 311, 314, 317, 321 and 338 to 341 run on network workers. The events 335 to 337 and 343 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
+- The events 137, 153, 154, 310, 311, 317, 321, 338 to 341 and 345 run on network workers, apart from the parts of 154 named above. The events 335 to 337 and 343 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.
-- Events 43 to 47 start their payload with the world index. Event kinds end at 154.
+- Events 44 to 47 start their payload with the world index. Event kinds end at 346.
 - Teleport causes are 0 command, 1 ender pearl, 2 consumable effect, 3 spectate, 4 nether portal, 5 end portal, 6 dismount and 7 exit bed. A location is x, y, z, yaw and pitch.
-- Spawn reasons are 0 natural, 1 spawn egg, 2 breeding, 3 command, 4 spawner, 5 custom for plugin spawns, 6 chunk generation, 7 drowned, 8 infection, 9 cured, 10 piglin zombified, 11 sheared, 12 metamorphosis, 13 frozen and 14 lightning.
+- Spawn reasons travel as the name of the Bukkit SpawnReason, such as NATURAL or SPAWNER_EGG.
 - Action in PlayerInteract is 0 for left air, 1 for left block, 2 for right air and 3 for right block.
 
 ## Plugin menus
@@ -829,7 +830,7 @@ player_scoreboard_ops applies a batch of records to one client. Each record is a
 
 ## World
 
-- World 0 is the overworld. Other ids return -1, except in world_info and world_set_info.
+- World 0 is the overworld and other ids are those of the world list. An unknown id returns -1, and world_loaded_chunks answers only world 0.
 - world_block_states takes x, y and z per position and writes a state id each, minus one when the chunk is not loaded.
 - Chunk data is not safe to read while tile stages run. Rust answers world_block_states only on the Server thread, outside the tile stages or inside a lent lease. A lent read outside that lease stops the other tiles first. Every other call returns -2 and Java falls back.
 - world_set_blocks takes x, y, z and state id per record. Writes are deferred, each sends a BlockUpdate to players that see the chunk, and reads see them at once.
@@ -886,14 +887,8 @@ Sub op 28 of the server call does the work of plugin bootstrappers. It needs the
 
 ## Threads
 
-- Upcalls run on the Server thread, except the events that the table of up_event gives to network workers.
+- Upcalls run on the Server thread, except the channel upcalls, the generator stub and the events that the table of up_event gives to workers.
 - Move events fired during a tile pass reach the Server thread through lease lending. The tile worker waits until Java returns.
 - Downcalls may come from any Java thread. Writes outside the main window are deferred to the commit phase, reads see pending writes.
 - Every upcall body catches Throwable, since an exception escaping an upcall kills the JVM.
 - No Rust lock is held across an upcall. Leaf downcalls take only short locks.
-
-## Not covered by an ABI slot
-
-- Opening plugin made menus needs an open menu and click pair, left for ABI 3.
-- Game rules, the world border and entities other than players stay on the Java side.
-- Packet level plugins need a per player Netty channel facade, tier C on the compatibility page.

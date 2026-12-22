@@ -5,12 +5,12 @@ Networking runs on its own tokio runtime. Tick threads never touch sockets.
 ## Pipeline
 
 ```text
-inbound   socket → frame → AES-CFB8 decrypt → zlib inflate → decode → per-tile queue
+inbound   socket → frame → AES-CFB8 decrypt → zlib inflate → decode → queue per connection
 outbound  P7 build → encode once → compress once → shared bytes → encrypt per connection → socket
 ```
 
 - Packets are decoded off the tick threads.
-- Movement is coalesced per tick: only the latest position per player reaches P2.
+- P2 handles every movement packet of a tick in order.
 - Encryption is AES-CFB8 with AES-NI. Compression uses zlib-rs, and each thread keeps one compressor and reuses it for every packet.
 
 ## Protocol states

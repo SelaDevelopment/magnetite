@@ -24,7 +24,7 @@ Write the Rust from your understanding of the behaviour, with your own structure
 
 - Registries, block states, packet ids and similar data come from generated at build time.
 - Code generated from it is written to the build output, never into the source tree.
-- Tests that need vanilla data skip with a clear message when generated is missing.
+- The build stops with a clear message when generated is missing. Tests that need the comparison files skip without them.
 
 ## Third-party code
 
@@ -34,7 +34,11 @@ Write the Rust from your understanding of the behaviour, with your own structure
 | Netty | Apache-2.0 | Bundled for the tier C Channel facade |
 | SQLite JDBC | Apache-2.0 | Database driver Paper also ships for plugins |
 | MySQL Connector/J | GPL-2.0 with the Universal FOSS Exception | Database driver Paper also ships for plugins |
-| Commons Lang 2 | Apache-2.0 | Utility classes Paper also ships for older plugins |
+| Commons Lang 2 and json-simple | Apache-2.0 | Utility classes Paper also ships for older plugins |
+| Commons Lang 3 and Commons Codec | Apache-2.0 | Libraries Mojang's server classes need |
+| SLF4J | MIT | Logging API plugins use |
+| Log4j to JUL bridge | Apache-2.0 | Routes the Log4j API of plugins to the console |
+| Maven Resolver | Apache-2.0 | Downloads the libraries plugins declare |
 | Vineflower | Apache-2.0 | Decompiler run by the decompile task |
 | mimalloc | MIT | Global allocator of release builds |
 | zstd | MIT or Apache-2.0, zstd itself BSD | Compresses the plugin bridge inside release builds |

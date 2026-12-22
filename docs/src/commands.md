@@ -1,6 +1,6 @@
 # Server commands
 
-Players see the same command tree a vanilla dedicated server of the same version sends. It is dumped from the official jar during `cargo xtask extract`, one tree per permission level, so tab completion and argument hints match vanilla exactly.
+Players see the command tree a vanilla dedicated server of the same version sends, plus Magnetite's own commands and the commands of plugins. The vanilla part is dumped from the official jar during `cargo xtask extract`, one tree per permission level, so tab completion and argument hints of vanilla commands match vanilla exactly.
 
 ## Permissions
 
@@ -18,15 +18,16 @@ In online mode, a name that is neither online nor cached is looked up at Mojang 
 
 | Group | Commands |
 |---|---|
-| Chat | help, list, me, msg, tell, w, teammsg, say, tellraw, title, random, dialog |
-| Players | gamemode, defaultgamemode, teleport, tp, kill, kick, spawnpoint, transfer, spectate, ride, swing, fetchprofile |
+| Chat | help, list, me, msg, tell, w, teammsg, tm, say, tellraw, title, random, dialog |
+| Players | gamemode, defaultgamemode, teleport, tp, kill, kick, spawnpoint, transfer, spectate, ride, rotate, spreadplayers, swing, fetchprofile |
 | Admin | op, deop, ban, ban-ip, banlist, pardon, pardon-ip, whitelist, stop, save-all, save-on, save-off, setidletimeout |
-| World | time, weather, difficulty, seed, setworldspawn, setblock, fill, fillbiome, clone, summon, locate, place, forceload, worldborder, gamerule, tick, version |
+| World | time, weather, difficulty, seed, setworldspawn, setblock, fill, fillbiome, clone, summon, locate, place, forceload, worldborder, gamerule, tick, environmentattribute, version |
 | Items | give, clear, item, loot, enchant, recipe |
 | Survival | effect, experience, xp, damage, attribute |
-| Data | data, execute, function, schedule, return, reload, datapack, scoreboard, team, trigger, tag, bossbar, stopwatch, advancement, debug, perf |
+| Data | data, execute, function, schedule, return, reload, datapack, scoreboard, team, trigger, tag, bossbar, stopwatch, advancement, compute, debug, perf |
 | Effects | particle, playsound, stopsound, posteffect, waypoint |
 | Magnetite | tps, memory, ping |
+| With plugins on | plugins, version, restart, paper, mspt, callback |
 
 - `execute` supports every modifier, condition and store target, with vanilla fork and redirect rules.
 - Data pack functions load from `datapacks` in the world folder, with macros and the load and tick tags.
@@ -66,8 +67,8 @@ Banned players and addresses, players missing from an enabled whitelist and play
 
 ## memory
 
-`/memory` needs level 2. It shows the memory the server process holds now and at its peak, close to the number the panel or docker stats show. It then splits that number up: the Java heap, used, held and maximum; Java memory outside the heap, for loaded classes, compiled code and buffers; and the rest, which is Rust and the JVM's own threads and collector. Java numbers appear only when plugins run, and update once a second.
+`/memory` needs level 1, so every operator can use it. It shows the memory the server process holds now and at its peak, close to the number the panel or docker stats show. It then splits that number up: the Java heap, used, held and maximum; Java memory outside the heap, for loaded classes, compiled code and buffers; and the rest, which is Rust and the JVM's own threads and collector. Java numbers appear only when plugins run, and update once a second.
 
 ## tps
 
-`/tps` needs level 2. In an iron and rust palette with color only on health numbers, it shows ticks per second over 5 seconds, 1 minute and 5 minutes, tick time with percentiles, a load bar, how many Lattice threads ran tile work in the last tick, time per phase, the slowest tiles and world counts.
+`/tps` needs level 1, so every operator can use it. In an iron and rust palette with color only on health numbers, it shows ticks per second over 5 seconds, 1 minute and 5 minutes, tick time with percentiles, a load bar, how many Lattice threads ran tile work in the last tick, time per phase, the slowest tiles and world counts.

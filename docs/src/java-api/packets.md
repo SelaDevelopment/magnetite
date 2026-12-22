@@ -1,5 +1,7 @@
 # Packets in the Java API
 
+> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+
 The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 779 data.
 
 ## Model
@@ -28,7 +30,7 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 - Rust decodes every frame header natively. A frame crosses into Java only if some listener registered for its type.
 - A filtered listener costs nothing for other packet types.
 - register(plugin, listener) without a type set hooks every connection. Every frame of every player then goes through Java. Avoid it on large servers.
-- The compatibility tier C Netty facade works the same way. Once a plugin hooks a player's channel, that connection's frames route through Java.
+- The compatibility tier C Netty facade, which works today, does the same. Once a plugin hooks a player's channel, that connection's frames route through Java.
 - When the handlers of a player need more than 100 ms for its packets, the player gets no new movement, sounds or chunks until they catch up. Then every entity that moved gets its whole position once. Nothing else is left out.
 - When ticks take more than 45 ms, players whose packets plugins read get movement only every 3 to 5 ticks, and every 6 to 20 ticks from more than two chunks away. It becomes frequent again once ticks stay below 35 ms.
 - The log tells when movement becomes rarer, and warns when slow handlers hold back a tenth of it within a minute.

@@ -1,5 +1,7 @@
 # Getting started with the Java API
 
+> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+
 This page adds the Magnetite Java API to a Paper plugin and calls it for the first time.
 
 ## Add the dependency

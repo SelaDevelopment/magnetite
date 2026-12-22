@@ -47,10 +47,11 @@ home [set|<name>]
 | literal, argument | Start a node |
 | then | Add a child |
 | executes | Make the node runnable |
-| requires_permission, requires | Hide and block the node for sources that fail the check |
-| suggests | Tab completion for an argument. Runs off the tick. |
-| description, alias | Help text and aliases, on the root node |
-| affinity | Where executors run, on the root node |
+| requires_permission | Hides and blocks the node for sources without the permission. Only operators have it for now |
+| requires | Blocks the node for sources that fail the check, without hiding it |
+| suggests | Tab completion for an argument. Not used yet |
+| description, alias | Help text and aliases, on the root node. The help text is not shown yet |
+| affinity | Where executors run, on the root node. Has no effect yet |
 
 The root is registered under its name and under the plugin name as a prefix.
 
@@ -84,10 +85,6 @@ Getters return CommandError with kind Syntax when an argument is missing or has 
 
 ## Where executors run
 
-| Source | Affinity::Inline, the default | Affinity::ServerThread |
-|---|---|---|
-| Player | P2 on the player's tile | Server thread, through lease lending |
-| Console, RCON | P6 on the Server thread | P6 on the Server thread |
-| Command block | P3 on the block's tile | Server thread, through lease lending |
+Executors run on the Server thread. Commands of players and the console run in P6. RCON does not reach commands of Rust plugins yet.
 
 Executors must be Fn, Send and Sync.

@@ -27,7 +27,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo xtask roundtrip
 cargo test --workspace --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
 cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
-gradle -p java :magnetite-bridge:test
+gradle -p java :magnetite-bridge:test :magnetite-bridge:testVanilla
 mdbook build docs
 ```
 

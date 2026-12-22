@@ -9,13 +9,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo xtask roundtrip
 cargo test --workspace --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
 cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
-gradle -p java :magnetite-bridge:test
+gradle -p java :magnetite-bridge:test :magnetite-bridge:testVanilla
 mdbook build docs
 ```
 
 The world generation, chunk generation and light crates are tested in release mode because their tests are too slow in debug. `cargo xtask java` builds the plugin bridge the JVM tests start.
 
-On your machine a test prints a note and skips when the vanilla data, the [vanilla fixtures](#vanilla-fixtures) or the plugin bridge is missing. CI makes all three first and sets `MAGNETITE_REQUIRE_FIXTURES=1`, which turns every such skip into a failure. Set it yourself to be sure nothing was left out.
+The workspace builds only after `cargo xtask extract`. On your machine a test prints a note and skips when the [vanilla fixtures](#vanilla-fixtures) or the plugin bridge is missing. CI makes both first and sets `MAGNETITE_REQUIRE_FIXTURES=1`, which turns every such skip into a failure. Set it yourself to be sure nothing was left out.
 
 ## Kinds of tests
 
@@ -24,7 +24,7 @@ On your machine a test prints a note and skips when the vanilla data, the [vanil
 | Unit | Every crate | Codecs, NBT, text, positions, API data types |
 | Oracle | Protocol, worldgen, light, loot and random crates | Output compared with data extracted from the vanilla jar |
 | Property | magnetite-lattice, proptest | Lease and phase invariants |
-| Concurrency | magnetite-entity, loom | Sequence locks and the escape queue |
+| Concurrency | magnetite-entity, loom | Sequence locks |
 | JVM | magnetite crate | Starts the real Java bridge, each test in its own child process |
 | Java bridge | java/magnetite-bridge, Gradle | The bridge and the Bukkit implementation |
 
@@ -34,7 +34,7 @@ On your machine a test prints a note and skips when the vanilla data, the [vanil
 cargo xtask fixtures
 ```
 
-Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, mob paths, random sequences, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process has a heap of 2 GB.
+Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, mob paths, random sequences, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process is a JVM of its own.
 
 ## Codec oracle
 
@@ -63,7 +63,7 @@ A new packet is done when its samples pass this check.
 
 ## Live vanilla comparisons
 
-Some ignored tests drive a real vanilla server, such as the redstone timing check and the entity save round trip. Point them at a vanilla server jar of the supported version. They skip when the variable is not set.
+The ignored redstone timing test drives a real vanilla server. Point it at a vanilla server jar of the supported version. It skips when the variable is not set.
 
 ```sh
 MAGNETITE_VANILLA_JAR=path/to/server.jar cargo test -p magnetite-block --lib matches_vanilla_tick_by_tick -- --ignored
@@ -71,9 +71,9 @@ MAGNETITE_VANILLA_JAR=path/to/server.jar cargo test -p magnetite-block --lib mat
 
 ## Lattice property tests
 
-- Random active tile sets, random geometries that satisfy 2M ≤ T.
-- Assert no two same-color leases share a chunk.
-- Assert every chunk access outside a lease returns OutOfLease.
+- Random pairs of tiles with the same color never share a chunk in their leases.
+- Every random chunk has one owner, and the lease of that tile covers it.
+- A unit test checks that chunk access outside a lease returns OutOfLease.
 - A debug build also checks the per-chunk lease epoch on every access.
 
 ## loom
@@ -91,8 +91,10 @@ JVM tests in the magnetite crate load the bridge bundle from java/magnetite-brid
 ## Java bridge tests
 
 ```sh
-gradle -p java :magnetite-bridge:test
+gradle -p java :magnetite-bridge:test :magnetite-bridge:testVanilla
 ```
+
+The second task runs the tests that need Mojang's classes.
 
 ## Sample native plugin
 

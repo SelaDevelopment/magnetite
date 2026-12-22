@@ -106,7 +106,7 @@ Native plugins load when `native_plugins = true` in magnetite.toml, which is the
 ## Rules
 
 - Use the server's exact toolchain and magnetite-api source.
-- Do not set a global allocator. Both sides must use the system allocator.
+- Do not set a global allocator. The magnetite_plugin macro sets one that uses the memory of the server.
 - Deny unsafe_code instead of forbidding it. The macro allows it on its exported items.
 - Log with ctx.logger. Global tracing or log subscribers do not cross the library boundary.
-- Panics in hooks, listeners and tasks are caught. The plugin is disabled and the error logged.
+- A panic in on_load or on_enable disables the plugin. A panic in a listener is logged and a panicking task is cancelled, and the plugin stays enabled. A panicking command fails with an error and the plugin stays enabled.

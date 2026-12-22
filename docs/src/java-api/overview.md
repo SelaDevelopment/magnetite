@@ -1,8 +1,10 @@
 # Java API overview
 
+> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+
 Magnetite runs unmodified Spigot and Paper plugins. Plugins keep compiling against paper-api and calling the Bukkit, Paper, region scheduler and Adventure APIs as usual.
 
-The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: tiles, consistent snapshots, native block batches, typed packets and detailed metrics.
+The Magnetite Java API is planned as an optional extension on top of paper-api. It is meant to expose what only Magnetite has: tiles, consistent snapshots, native block batches, typed packets and detailed metrics.
 
 ## Relation to paper-api
 

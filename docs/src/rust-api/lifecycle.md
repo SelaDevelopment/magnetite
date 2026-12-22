@@ -6,9 +6,9 @@ The server calls a Rust plugin when it loads, when it is enabled and when it is 
 
 | Hook | When | Thread | Typical work |
 |---|---|---|---|
-| on_load | After loading, before any plugin is enabled | Server thread | Read config, check dependencies |
-| on_enable | Startup or after worlds load, per LoadOrder | Server thread | Register listeners, commands, tasks |
-| on_disable | Shutdown or unload | Server thread | Save state, flush files |
+| on_load | Right before on_enable of the same plugin | Server thread | Read config, check dependencies |
+| on_enable | After worlds load, in the order LoadOrder and the dependencies give | Server thread | Register listeners, commands, tasks |
+| on_disable | Shutdown | Server thread | Save state, flush files |
 
 Only on_enable is required.
 
@@ -48,27 +48,28 @@ impl Plugin for Stats {
 
 | Setting | Effect |
 |---|---|
-| LoadOrder::Startup | Enabled before worlds load |
-| LoadOrder::PostWorld | Enabled after worlds load. The default. |
+| LoadOrder::Startup | Enabled before the other plugins |
+| LoadOrder::PostWorld | Enabled after the Startup plugins. The default. |
 | depend | These plugins load first. Missing ones stop this plugin from loading. |
 | soft_depend | These plugins load first when present |
 | load_before | This plugin loads before the listed ones |
 
-Names in these lists may be Rust or Java plugins.
+Names in these lists are Rust plugins. All of them load before the Java plugins.
 
 ## What the server cleans up
 
 On disable, after on_disable returns:
 
-- all listeners, including packet listeners
+- all event listeners
 - all scheduled tasks
 - all registered commands
+
+Packet listeners stay registered until the server stops.
 
 ## Errors
 
 - An error from on_load or on_enable disables the plugin and logs the error.
-- A panic in a hook, listener or task is caught. The plugin is disabled and the panic logged.
-- New registrations after disable fail with Error::PluginDisabled.
+- A panic in on_load or on_enable disables the plugin. A panic in a listener is logged and a panicking task is cancelled, and the plugin stays enabled. A panicking command fails with an error and the plugin stays enabled.
 
 ## The context
 
@@ -76,6 +77,7 @@ PluginContext is cheap to clone and safe to store:
 
 | Method | Gives |
 |---|---|
+| id, descriptor | Plugin id and metadata |
 | server | The Server facade |
 | logger | Plugin logger |
 | data_dir | Plugin data folder |

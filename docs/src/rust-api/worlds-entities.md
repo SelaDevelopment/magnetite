@@ -11,7 +11,7 @@ Handles and locations let a Rust plugin read and change worlds, entities and pla
 | PlayerHandle | Player trait object | EntityId |
 
 - Handles are cheap clones. Store them, move them across threads, use them as map keys.
-- EntityId is generational. A stale handle never reaches a newer entity in the same slot. is_valid turns false and calls return Error::EntityGone.
+- Entity ids are not reused. After an entity is gone, is_valid turns false and calls return Error::EntityGone, or Error::PlayerOffline for a player who left.
 - PlayerHandle::entity gives the same player as an EntityHandle.
 
 ## Reads and writes
@@ -20,9 +20,8 @@ Every method is safe from any thread. The result depends on where you call it:
 
 | Call site | Reads | Writes return |
 |---|---|---|
-| Inside the lease that owns the target | Live | WriteOutcome::Immediate |
-| Anywhere else | Published state plus your pending writes | WriteOutcome::Deferred, applied in P5 |
-| P6 main window | Live | WriteOutcome::Immediate |
+| Block write in a tile or entity task, inside its lease | Live | WriteOutcome::Immediate |
+| Anything else | Live where the thread may read it, published state otherwise, plus your pending writes | WriteOutcome::Deferred, applied at the end of P5 or in P6 |
 
 ```rust
 use magnetite_api::prelude::*;
@@ -44,7 +43,7 @@ The read after teleport sees the destination either way. That is the read-your-w
 
 ## Immediate or nothing
 
-set_block_in_lease never defers. Outside the current lease it fails with Error::OutOfLease. Use it when you must observe the physical result, such as neighbour updates, in the same tick.
+set_block_in_lease never defers. It works in tile and entity tasks. Outside their lease it fails with Error::OutOfLease, and everywhere else with Error::WrongContext. Use it when you must observe the physical result, such as neighbour updates, in the same tick.
 
 ```rust
 use magnetite_api::prelude::*;
@@ -61,7 +60,7 @@ fn place_now(world: &WorldHandle, pos: BlockPos, state: BlockState) -> Result<bo
 ## Worlds
 
 - The overworld, the_nether and the_end are all first class. Entities, blocks, events and tile tasks work in each.
-- Block reads work in a tile of the same world, in the main window for any loaded world, and otherwise only for the world being ticked. Other cases fail with Error::WrongContext.
+- Block reads work in a tile of the same world, in the main window for any loaded world, and elsewhere on the Server thread for the world being ticked. Other cases fail with Error::WrongContext.
 - Pending block writes show up in reads straight away in every world.
 - Mobs and players can be teleported within a world or across worlds, pushed with a velocity, and renamed.
 
@@ -72,7 +71,7 @@ fn place_now(world: &WorldHandle, pos: BlockPos, state: BlockState) -> Result<bo
 
 ## Snapshots
 
-Snapshots are plain data from one published tick. Every value in one snapshot comes from the same tick.
+Snapshots are plain data. A region snapshot includes your pending writes and shows unloaded chunks as air. It needs a thread that may read blocks and holds at most 4,194,304 blocks.
 
 | Method | Returns |
 |---|---|
@@ -91,7 +90,7 @@ fn count_air(world: &WorldHandle, a: BlockPos, b: BlockPos) -> Result<usize> {
 
 ## Bulk edits
 
-BlockBatch writes many blocks natively, grouped per chunk section.
+BlockBatch writes many blocks in one call.
 
 ```rust
 use magnetite_api::batch::BatchFlags;
@@ -114,8 +113,9 @@ fn clear_box(world: &WorldHandle, a: BlockPos, b: BlockPos) -> Result<()> {
 | DEFER_LIGHTING | Relight touched chunks later in the background |
 | NO_DROPS | Replaced containers keep their contents |
 
-- A batch inside your lease applies at once. Otherwise it applies in P5.
-- on_complete runs on the Server thread in P6 of the tick the batch was applied in.
+- The flags are not applied yet.
+- A batch inside the lease of a tile or entity task applies at once. Otherwise it is queued like any other write.
+- on_complete runs inside apply_batch on the calling thread, also when the batch is only queued. blocks_changed counts every block of the batch.
 
 ## Tiles
 
@@ -126,7 +126,7 @@ server.tiles returns TileInfo:
 | geometry | Tile size and halo |
 | tile_of | Tile owning a block |
 | tile_of_entity | Tile an entity is homed in |
-| stats, active_tiles | Per-tile MSPT, chunk, entity and player counts, quarantine state |
+| stats, active_tiles | Per-tile MSPT, chunk, entity and player counts. The quarantine state is always Normal for now |
 | current_tile | Lease held by the calling thread |
 | in_current_lease | Whether a write would apply immediately |
 

@@ -29,14 +29,14 @@ Writes go straight into the leased chunks. Their side effects are collected per 
 
 Changed blocks are relit in P5 by the vanilla light engine port, in parallel waves of chunks that keep vanilla's order. Only changed sections are sent to clients.
 
-A fresh flat world chunk is lit once per layout. Later chunks copy that light when their neighbours hold the same blocks, and get the full light otherwise.
+In a flat world of bare layers, without structures or features, a fresh chunk is lit once per layout. Later chunks copy that light when their neighbours hold the same blocks, and get the full light otherwise.
 
 ## Game events and vibrations
 
 - All 61 vanilla game events, with their radius, vibration frequency and tags.
 - Blocks and entities queue events during their stage. The tick thread delivers them right after P2 and at the end of P5, so a tile never reaches into another.
 - Listeners are found per chunk section, never by scanning the world. Block listeners are sculk sensors, calibrated sensors, shriekers and catalysts. Entity listeners are wardens and allays.
-- Wool occludes vibrations, sneaking players and dampening items emit none.
+- Wool occludes vibrations. Sneaking silences steps and the other events vanilla lists, and wardens, wool items and dampening blocks make none.
 - Experience from a death travels with the entity die event, so a nearby sculk catalyst can take it.
 
 ## Behaviour notes
@@ -44,13 +44,13 @@ A fresh flat world chunk is lit once per layout. Later chunks copy that light wh
 - Dispensers run every vanilla dispense behaviour, including shearing, equipping armor and saddles on mobs, placing carved pumpkins and wither skulls, and filling bottles.
 - Composters act as a container for hoppers and droppers.
 - Pistons push and carry entities like vanilla, including slime bounce and honey carry.
-- Explosions follow the tnt_explodes and mobGriefing rules and the three explosion drop decay rules.
+- Explosions follow the tnt_explodes and mob_griefing rules and the three explosion drop decay rules.
 - New chunks get their first animals like vanilla. Flat, debug and plugin worlds that turn mob generation off skip it.
 - Natural spawning covers all seven mob categories. Each type follows its vanilla spawn placement, heightmap and rules, with the distance, spawn list and structure override rules, empty overrides included. Spawn costs apply level wide in cost biomes.
 - Spawn groups share variants, babies and jockeys. Creatures from chunk generation fire CreatureSpawnEvent with the CHUNK_GEN reason.
 - Biome feature lists accept tags and inline features.
-- Conduits count their frame, give conduit power to players in water or rain within their range, and hurt a hostile mob in water within eight blocks once the frame is complete.
-- Beds follow the bed rules of the dimension and tell a player why it cannot sleep, such as monsters nearby or a covered bed. A straw bed falls apart after one night and sets no respawn point.
+- Conduits count their frame, give conduit power to players in water or rain within their range, and hurt a hostile mob in water or rain within eight blocks once the frame is complete.
+- Beds follow the bed rules of the dimension and tell a player why it cannot sleep, such as monsters nearby or a covered bed. A straw bed falls apart when the player leaves it and sets no respawn point.
 - Beacons only affect non-spectator players in their own world, and their beam reaches that world's top.
 - Trial spawners track their mobs like vanilla, and support ominous equipment, custom spawn rules and inline configs. A mob that dies, unloads, changes dimension or goes 47 blocks away is dropped. Each player is rewarded once.
 - Players crouch, crawl, swim and glide in the pose that fits the space around them, and others see it.
@@ -105,7 +105,7 @@ A fresh flat world chunk is lit once per layout. Later chunks copy that light wh
 - An angry bee chases its target and stings once, which leaves a stinger and poison by difficulty. A bee without its sting stays out of the hive and dies some time later.
 - Skeletons and their kinds shoot with the enchantments of their bow and the arrows in their other hand. Strays, bogged and parched tip their arrows, and wither skeletons set them on fire.
 - The box and eye height of every entity follow its age, size, pose and scale attribute, and hits, seats, sight and pathfinding use that size.
-- A container that still holds a loot table fills once, when a player opens it, when a hopper, dropper, dispenser or comparator reaches it, when a command or plugin reads its slots, or when it breaks. Chest minecarts and chest boats do the same.
+- A container that still holds a loot table fills once, unless loot.auto_replenish is on in magnetite.toml. It fills when a player opens it, when a hopper, dropper, dispenser or comparator reaches it, when a command or plugin reads its slots, or when it breaks. Chest minecarts and chest boats do the same.
 
 ## Parity
 
