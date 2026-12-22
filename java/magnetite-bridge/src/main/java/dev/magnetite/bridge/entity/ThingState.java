@@ -449,10 +449,15 @@ final class ThingState {
             }
             case "hitEntity" -> {
                 check(arg != null, "Entity cannot be null");
-                yield put(id, "hit", idOf(arg));
+                yield put(id, "hit", a.length > 1 ? hitAt(arg, (Vector) a[1]) : idOf(arg));
             }
             default -> SKIP;
         };
+    }
+
+    // An entity with the place where a projectile hits it.
+    private static String hitAt(Object entity, Vector at) {
+        return idOf(entity) + "," + at.getX() + "," + at.getY() + "," + at.getZ();
     }
 
     private static @Nullable Object arrow(int id, Object proxy, String n, @Nullable Object arg, Object[] a) {

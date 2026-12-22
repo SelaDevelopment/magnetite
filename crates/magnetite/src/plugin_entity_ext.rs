@@ -868,6 +868,26 @@ fn set_art(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
     Some(flag(false))
 }
 
+/// True for a write that only works on an entity in the store.
+pub(crate) fn needs_world(key: &str, v: &Prop) -> bool {
+    match key {
+        "item_health" => v.int().is_some_and(|h| h <= 0),
+        _ => matches!(
+            key,
+            "art"
+                | "splash"
+                | "frame_item"
+                | "frame_rotation"
+                | "wind_explode"
+                | "cart_prime"
+                | "cart_explode"
+                | "pull"
+                | "retrieve"
+                | "bullet_target"
+        ),
+    }
+}
+
 /// Runs a write that needs the whole game.
 pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Option<Prop>> {
     Some(match key {

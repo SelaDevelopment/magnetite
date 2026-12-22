@@ -274,6 +274,9 @@ impl Game {
         });
         if let Some(id) = id {
             self.inherit_tags(uuid, id);
+            if self.host.visits(old) {
+                self.host.hand_over(old, id);
+            }
             let mut fx = Vec::new();
             if let Some(&rider) = riders.first() {
                 fx.push(Effect::Vehicle(VehicleOp::Mount {

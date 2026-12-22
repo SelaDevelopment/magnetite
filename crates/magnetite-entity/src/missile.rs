@@ -427,9 +427,6 @@ impl<P> Entity<P> {
         skip: impl Fn(&NearEntity) -> bool,
     ) -> Option<Hit> {
         let from = self.pos;
-        if let Some(who) = self.thing().and_then(|t| t.api.forced_hit) {
-            return Some(Hit::Entity { at: from, who });
-        }
         let mut to = from + self.vel;
         let mut block = clip_face(level, from, to, &self.shaper());
         if let Some((t, _, _)) = block {
@@ -556,10 +553,74 @@ impl<P> Entity<P> {
             Missile::Fangs(f) => self.tick_fangs(level, f, fx),
             Missile::Cushion(c) => self.tick_cushion(level, *c, fx),
         }
-        // A hit a plugin forced counts for this move only.
-        if let Some(t) = self.thing_mut() {
-            t.api.forced_hit = None;
+    }
+
+    // What a wind charge, spit or shulker bullet does to an entity it hit.
+    pub(crate) fn missile_meets(
+        &mut self,
+        level: &impl Level,
+        m: &Missile,
+        who: NearEntity,
+        at: Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
+        match m {
+            Missile::Wind(w) => self.wind_meets(w.breeze, who, at, fx),
+            Missile::Spit(_) => self.spit_meets(level, who, at, fx),
+            Missile::Bullet(_) => self.bullet_meets(who, at, fx),
+            Missile::Fangs(_) | Missile::Cushion(_) => {}
         }
+    }
+
+    fn wind_meets(&mut self, breeze: bool, who: NearEntity, at: Vec3, fx: &mut Vec<Effect>) {
+        self.redirect_hit(&who, fx);
+        let (owner, by_player) = self.owner_info();
+        let src = DamageSource::projectile("minecraft:wind_charge", owner, by_player, self.pos)
+            .dealt_by(self.id)
+            .flying(self.vel)
+            .answered();
+        fx.push(Effect::Hurt {
+            target: who.id,
+            src,
+            amount: 1.0,
+        });
+        self.wind_burst(self.pos, breeze, fx);
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+        self.remove(Gone::Hit, fx);
+    }
+
+    fn spit_meets(&mut self, level: &impl Level, who: NearEntity, at: Vec3, fx: &mut Vec<Effect>) {
+        self.redirect_hit(&who, fx);
+        let (owner, _) = self.owner_info();
+        if let Some(o) = owner.filter(|o| level.kind_of(*o).is_some()) {
+            let src = DamageSource::projectile("minecraft:spit", Some(o), false, self.pos)
+                .dealt_by(self.id)
+                .flying(self.vel)
+                .answered();
+            fx.push(Effect::Hurt {
+                target: who.id,
+                src,
+                amount: 1.0,
+            });
+        }
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+    }
+
+    fn bullet_meets(&mut self, who: NearEntity, at: Vec3, fx: &mut Vec<Effect>) {
+        self.redirect_hit(&who, fx);
+        let (owner, _) = self.owner_info();
+        let mut src = DamageSource::projectile("minecraft:mob_projectile", owner, false, self.pos)
+            .dealt_by(self.id)
+            .flying(self.vel)
+            .answered();
+        src.note.bullet = true;
+        fx.push(Effect::Hurt {
+            target: who.id,
+            src,
+            amount: 4.0,
+        });
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+        self.destroy_bullet(Gone::Hit, fx);
     }
 
     /// Damage to an entity of this module.
@@ -666,32 +727,13 @@ impl<P> Entity<P> {
         let hit = hit.filter(|h| !self.hit_cancelled(h));
         if let Some(h) = hit {
             match h {
-                Hit::Entity { at, who } => {
-                    self.redirect_hit(&who, fx);
-                    let (owner, by_player) = self.owner_info();
-                    let src = DamageSource::projectile(
-                        "minecraft:wind_charge",
-                        owner,
-                        by_player,
-                        self.pos,
-                    )
-                    .dealt_by(self.id)
-                    .flying(self.vel)
-                    .answered();
-                    fx.push(Effect::Hurt {
-                        target: who.id,
-                        src,
-                        amount: 1.0,
-                    });
-                    self.wind_burst(at, w.breeze, fx);
-                    self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
-                }
+                Hit::Entity { at, who } => self.wind_meets(w.breeze, who, at, fx),
                 Hit::Block { at, normal, cell } => {
                     self.missile_block_event(level, at, cell, fx);
                     self.wind_burst(at + normal * 0.25, w.breeze, fx);
+                    self.remove(Gone::Hit, fx);
                 }
             }
-            self.remove(Gone::Hit, fx);
         }
         if w.no_deflect > 0 {
             w.no_deflect -= 1;
@@ -706,22 +748,7 @@ impl<P> Entity<P> {
             .missile_hit(level, s, |_| false)
             .filter(|h| !self.hit_cancelled(h));
         match hit {
-            Some(Hit::Entity { at, who }) => {
-                self.redirect_hit(&who, fx);
-                let (owner, _) = self.owner_info();
-                if let Some(o) = owner.filter(|o| level.kind_of(*o).is_some()) {
-                    let src = DamageSource::projectile("minecraft:spit", Some(o), false, self.pos)
-                        .dealt_by(self.id)
-                        .flying(self.vel)
-                        .answered();
-                    fx.push(Effect::Hurt {
-                        target: who.id,
-                        src,
-                        amount: 1.0,
-                    });
-                }
-                self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
-            }
+            Some(Hit::Entity { at, who }) => self.spit_meets(level, who, at, fx),
             Some(Hit::Block { at, cell, .. }) => {
                 self.missile_block_event(level, at, cell, fx);
                 self.remove(Gone::Hit, fx);
@@ -905,26 +932,7 @@ impl<P> Entity<P> {
         let hit = hit.filter(|h| !self.hit_cancelled(h));
         if let Some(h) = hit {
             match h {
-                Hit::Entity { at, who } => {
-                    self.redirect_hit(&who, fx);
-                    let (owner, _) = self.owner_info();
-                    let mut src = DamageSource::projectile(
-                        "minecraft:mob_projectile",
-                        owner,
-                        false,
-                        self.pos,
-                    )
-                    .dealt_by(self.id)
-                    .flying(self.vel)
-                    .answered();
-                    src.note.bullet = true;
-                    fx.push(Effect::Hurt {
-                        target: who.id,
-                        src,
-                        amount: 4.0,
-                    });
-                    self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
-                }
+                Hit::Entity { at, who } => self.bullet_meets(who, at, fx),
                 Hit::Block { at, cell, .. } => {
                     self.missile_block_event(level, at, cell, fx);
                     particles("minecraft:explosion", self.pos, 2, 0.2, 0.0, fx);
@@ -935,9 +943,9 @@ impl<P> Entity<P> {
                         1.0,
                         fx,
                     );
+                    self.destroy_bullet(Gone::Hit, fx);
                 }
             }
-            self.destroy_bullet(Gone::Hit, fx);
             return;
         }
         self.rotate_towards_movement(0.5);

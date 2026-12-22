@@ -143,15 +143,25 @@ fn warden_anger(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
     Some(Val::None)
 }
 
-/// Runs one action.
+/// Runs one action in the world of its entity.
 pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
-    // An entity or target a plugin spawned in this window joins the world first.
     let target = match action {
         "ranged_attack" | "ram" | "teleport_towards" => v.int(),
+        "add_anger" | "set_anger" => v
+            .text()
+            .and_then(|s| s.split(',').next()?.trim().parse().ok()),
         _ => None,
     };
     let ids: Vec<i32> = [Some(id), target].into_iter().flatten().collect();
+    // What a plugin spawned in this window joins the world first.
     g.land_spawns(&ids);
+    g.on_entities(&ids, |g| run(g, id, action, v))
+}
+
+fn run(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
+    // The blocks around it have to be there.
+    let chunk = g.ent(id)?.chunk_of_pos();
+    g.ensure_chunk(chunk);
     let now = g.world.game_time;
     let tick = g.tick;
     let mut fx: Vec<Effect> = Vec::new();
@@ -461,6 +471,7 @@ impl crate::host::GameHost {
             let recs: Vec<(i32, Option<crate::host_mobs::MobRec>)> = [Some(id), made]
                 .into_iter()
                 .flatten()
+                .filter(|x| !g.host.ops.lock().waits_for(*x))
                 .map(|x| (x, g.entities.get(x).map(crate::host_mobs::MobRec::of)))
                 .collect();
             Some((out, recs))

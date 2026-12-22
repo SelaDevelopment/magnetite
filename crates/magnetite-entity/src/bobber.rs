@@ -1,7 +1,7 @@
 // The fishing bobber, its flight, the bite timers, hooked entities and the catch.
 
 use crate::Gone;
-use crate::entity::{Body, Effect, Entity, GameOp, Level, entity_rng};
+use crate::entity::{Body, Effect, Entity, GameOp, Level, NearEntity, entity_rng};
 use crate::fresh;
 use crate::gameevent::GameEvent;
 use crate::item::new_item;
@@ -408,15 +408,8 @@ impl<P> Entity<P> {
         self.check_left_owner(level);
         let grace = self.thing().is_some_and(|t| !t.left_owner());
         match self.find_hit(level, to, grace) {
-            Some(Hit::Entity(at, n)) => {
-                // A cancelled hit leaves the bobber flying.
-                if projectile_hooks::hit(self, Some(n.id), || None) || self.deflected_by(&n, fx) {
-                    return;
-                }
-                self.redirect_hit(&n, fx);
-                let item = is_item(n.kind);
-                self.hook_entity(Some(Hooked { id: n.id, item }));
-                self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+            Some(Hit::Entity(at, n)) if !projectile_hooks::hit(self, Some(n.id), || None) => {
+                self.bobber_meets(n, at, fx);
             }
             Some(Hit::Block(stop)) => {
                 let cancelled = projectile_hooks::hit(self, None, || stop.block(level, from, to));
@@ -434,8 +427,20 @@ impl<P> Entity<P> {
                 }
                 self.vel = way.normalize() * at.distance_sqr(from);
             }
-            None => {}
+            // A cancelled hit leaves the bobber flying.
+            Some(Hit::Entity(..)) | None => {}
         }
+    }
+
+    // Hooks an entity the bobber hit.
+    pub(crate) fn bobber_meets(&mut self, n: NearEntity, at: Vec3, fx: &mut Vec<Effect>) {
+        if self.deflected_by(&n, fx) {
+            return;
+        }
+        self.redirect_hit(&n, fx);
+        let item = is_item(n.kind);
+        self.hook_entity(Some(Hooked { id: n.id, item }));
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
     }
 
     // Floats on the water and waits for a fish.

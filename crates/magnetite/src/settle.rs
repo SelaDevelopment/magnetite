@@ -168,7 +168,7 @@ impl GameHost {
         let mut ops = self.ops.lock();
         ops.pending.retain(|p| match p {
             Pending::Spawn(_, e) => e.id != id,
-            Pending::Away(of)
+            Pending::Away(of, _)
             | Pending::Mob(of, _)
             | Pending::MobState(of, ..)
             | Pending::Thing(of, ..)

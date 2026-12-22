@@ -4,8 +4,10 @@ use crate::blocks::ChunkAccess;
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use crate::host_ops::Pending;
+use crate::kept::Held;
 use crate::plugin_player::{act, bit, rec};
 use crate::view::View;
+use magnetite_command::state::WaypointLook;
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{entity, living_entity, mob};
 use magnetite_entity::entity_hooks::Push;
@@ -16,7 +18,6 @@ use magnetite_lattice::ChunkMap;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
-use std::collections::HashSet;
 
 /// Fields of the entity record past the shared player fields.
 pub(crate) mod field {
@@ -100,8 +101,8 @@ pub(crate) struct ApiOps {
 
 impl ApiOps {
     /// True when changes wait for the main window.
-    pub(crate) fn waits(&self, held: &HashSet<i32>) -> bool {
-        self.queued.iter().any(|(id, _)| !held.contains(id))
+    pub(crate) fn waits(&self, held: &Held) -> bool {
+        self.queued.iter().any(|(id, op)| !op.stopped(*id, held))
     }
 
     /// Drops the changes of an entity.
@@ -113,6 +114,26 @@ impl ApiOps {
 enum Op {
     Field(i32, i64),
     Act(i32, Vec<i64>, Vec<u8>),
+}
+
+impl Op {
+    // True while the op has to wait. Nobody rides with an entity that is in no world.
+    fn stopped(&self, id: i32, held: &Held) -> bool {
+        match self {
+            Self::Act(act::MOUNT | act::DISMOUNT, args, _) => {
+                held.stops(id, false) || held.stops(arg(args, 0) as i32, false)
+            }
+            _ => held.stops(id, true),
+        }
+    }
+
+    // Another entity the op works on.
+    fn other(&self) -> Option<i32> {
+        match self {
+            Self::Act(act::ATTACK | action::LEASH, args, _) => Some(arg(args, 0) as i32),
+            _ => None,
+        }
+    }
 }
 
 fn dbits(v: f64) -> i64 {
@@ -714,13 +735,20 @@ impl Game {
     /// Applies the entity writes and actions plugins queued.
     pub(crate) fn apply_entity_api_ops(&mut self) {
         let held = self.host.held();
-        let queued = crate::kept::split_ready(&mut self.host.entity_api.lock().queued, &held);
+        let ready = |(id, op): &mut (i32, Op)| !op.stopped(*id, &held);
+        let queued: Vec<(i32, Op)> = {
+            let mut api = self.host.entity_api.lock();
+            api.queued.extract_if(.., ready).collect()
+        };
         for (id, op) in queued {
+            let ids: Vec<i32> = [Some(id), op.other()].into_iter().flatten().collect();
             match op {
                 Op::Field(f, v) => {
-                    apply_field(self, id, f, v);
+                    self.visiting(&ids, |g| apply_field(g, id, f, v));
                 }
-                Op::Act(kind, args, item) => self.entity_action(id, kind, &args, &item),
+                Op::Act(kind, args, item) => {
+                    self.on_entities(&ids, |g| g.entity_action(id, kind, &args, &item));
+                }
             }
         }
     }
@@ -950,6 +978,17 @@ impl GameHost {
         Ok(())
     }
 
+    // The locator bar icon of an entity.
+    fn icon_of(&self, id: i32) -> Result<Option<WaypointLook>, i32> {
+        let icon = |g: &Game, uuid| g.world.cmd.waypoint_icons.get(&uuid).cloned();
+        let waits = self.ops.lock().uuid_of(id);
+        crate::world_access::game(|g| {
+            let uuid = waits.or_else(|| Some(g.ent(id)?.uuid));
+            uuid.and_then(|uuid| icon(g, uuid))
+        })
+        .ok_or(-2)
+    }
+
     fn entity_query(&self, id: i32, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         match r.int().ok_or(-1)? {
             query::TRACKERS => {
@@ -1064,12 +1103,8 @@ impl GameHost {
                 w.int(reason).str(why.cause().unwrap_or(""));
             }
             query::WAYPOINT => {
-                let (color, style) = crate::world_access::game(|g| {
-                    let uuid = g.ent(id)?.uuid;
-                    g.world.cmd.waypoint_icons.get(&uuid).cloned()
-                })
-                .ok_or(-2)?
-                .unwrap_or((None, None));
+                let icon = self.icon_of(id)?;
+                let (color, style) = icon.unwrap_or((None, None));
                 w.int(color.unwrap_or(-1))
                     .str(style.as_deref().unwrap_or(""));
             }

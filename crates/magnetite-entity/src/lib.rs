@@ -243,7 +243,8 @@ type IdMap = HashMap<i32, u32, IdBuild>;
 
 /// Entity storage keyed by network id with reused slots. Changes only between stages.
 pub struct Store<T> {
-    slots: Vec<Slot<T>>,
+    // Boxed so an entity stays in place while others join.
+    slots: Vec<Box<Slot<T>>>,
     free: Vec<u32>,
     index: IdMap,
     next_id: Arc<AtomicI32>,
@@ -312,14 +313,20 @@ impl<T> Store<T> {
 
     /// Adds an entity under a reserved id.
     pub fn insert_with_id(&mut self, id: i32, value: T, state: PubState) {
+        self.lodge(id, value, state);
+        self.joined += 1;
+    }
+
+    /// Puts an entity under its id for a moment without counting it.
+    pub fn lodge(&mut self, id: i32, value: T, state: PubState) {
         assert!(!self.index.contains_key(&id), "entity id {id} in use");
         let slot = match self.free.pop() {
             Some(s) => s,
             None => {
-                self.slots.push(Slot {
+                self.slots.push(Box::new(Slot {
                     data: UnsafeCell::new(None),
                     published: EntityPub::default(),
-                });
+                }));
                 (self.slots.len() - 1) as u32
             }
         };
@@ -327,7 +334,6 @@ impl<T> Store<T> {
         *s.data.get_mut() = Some(value);
         s.published.publish(&state);
         self.index.insert(id, slot);
-        self.joined += 1;
         if may_be_solid(state.kind) {
             self.solid.push(id);
         }
@@ -352,7 +358,7 @@ impl<T> Store<T> {
     }
 
     fn slot(&self, id: i32) -> Option<&Slot<T>> {
-        self.index.get(&id).map(|&s| &self.slots[s as usize])
+        self.index.get(&id).map(|&s| &*self.slots[s as usize])
     }
 
     /// Exclusive access through a unique borrow.

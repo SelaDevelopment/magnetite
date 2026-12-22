@@ -5,6 +5,7 @@ use crate::host::GameHost;
 use magnetite_entity::mob::GoalCall;
 use magnetite_entity::{Aabb, BlockView, Effect, Mob, NearEntity, NearPlayer, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_lattice::ChunkMap;
 use magnetite_world::ChunkPos;
 
 /// Sub operations of the mob goals host call.
@@ -22,7 +23,7 @@ pub(crate) mod sub {
 const SEEN_CHUNKS: i32 = 3;
 
 // The world as a vanilla goal run by a plugin sees it.
-struct GoalLevel<'a> {
+pub(crate) struct GoalLevel<'a> {
     reader: crate::explosion::Reader<'a>,
     tick: u64,
     world: crate::blocks::WorldInfo,
@@ -117,6 +118,50 @@ impl magnetite_entity::Level for GoalLevel<'_> {
     }
 }
 
+/// What is around an entity in the active world.
+pub(crate) struct Surroundings {
+    tick: u64,
+    world: crate::blocks::WorldInfo,
+    players: Vec<NearPlayer>,
+    spectators: Vec<i32>,
+    near: Vec<NearEntity>,
+}
+
+impl Surroundings {
+    /// Looks around an entity.
+    pub(crate) fn of(g: &Game, id: i32) -> Option<Self> {
+        let (players, near) = near_mob(g, id)?;
+        let watches = |p: &&NearPlayer| g.ent(p.id).is_some_and(crate::survival::is_spectator);
+        Some(Self {
+            tick: g.tick,
+            world: g.world_info(),
+            spectators: players.iter().filter(watches).map(|p| p.id).collect(),
+            players,
+            near,
+        })
+    }
+
+    /// Adds one more entity that is known by its id.
+    pub(crate) fn with(mut self, n: Option<NearEntity>) -> Self {
+        let known = |n: &NearEntity| self.near.iter().any(|o| o.id == n.id);
+        let new = n.filter(|n| !known(n));
+        self.near.extend(new);
+        self
+    }
+
+    /// The level with the blocks of the active world.
+    pub(crate) fn level(self, chunks: &ChunkMap) -> GoalLevel<'_> {
+        GoalLevel {
+            reader: crate::explosion::Reader(chunks),
+            tick: self.tick,
+            world: self.world,
+            players: self.players,
+            spectators: self.spectators,
+            near: self.near,
+        }
+    }
+}
+
 // Players of a world and the entities near a mob.
 fn near_mob(g: &Game, id: i32) -> Option<(Vec<NearPlayer>, Vec<NearEntity>)> {
     // Safe because the main window runs with no stage touching entities.
@@ -185,20 +230,7 @@ fn near_mob(g: &Game, id: i32) -> Option<(Vec<NearPlayer>, Vec<NearEntity>)> {
 fn call_goal(g: &mut Game, id: i32, uid: u32, call: GoalCall) -> Option<bool> {
     let dim = g.dim_of(id);
     g.with_dim(dim, |g| {
-        let (players, near) = near_mob(g, id)?;
-        let watches = |p: &NearPlayer| g.ent(p.id).is_some_and(crate::survival::is_spectator);
-        let level = GoalLevel {
-            spectators: players
-                .iter()
-                .filter(|p| watches(p))
-                .map(|p| p.id)
-                .collect(),
-            reader: crate::explosion::Reader(&g.chunks),
-            tick: g.tick,
-            world: g.world_info(),
-            players,
-            near,
-        };
+        let level = Surroundings::of(g, id)?.level(&g.chunks);
         let mut fx: Vec<Effect> = Vec::new();
         let out = g
             .entities

@@ -4,9 +4,10 @@ use crate::Gone;
 use crate::birth::SpawnReason;
 use crate::edge::Stop;
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
+use crate::ext::Ext;
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
-use crate::missile::shoot_velocity;
+use crate::missile::{Missile, shoot_velocity};
 use crate::mob_hooks::Hatch;
 use crate::physics::clip_entering;
 use crate::sound::{NEUTRAL, sound_packet};
@@ -176,8 +177,6 @@ pub struct ThingApi {
     pub return_ticks: i32,
     /// The shoot game event went out.
     pub shot: bool,
-    /// Entity a plugin made the projectile hit on its next move.
-    pub forced_hit: Option<NearEntity>,
     /// Item an arrow gives back when picked up.
     pub item: Option<magnetite_protocol::types::ItemStack>,
     /// Sound of an arrow hitting a block.
@@ -535,9 +534,6 @@ impl<P> Entity<P> {
     pub(crate) fn find_hit(&mut self, level: &impl Level, to: Vec3, grace: bool) -> Option<Hit> {
         let margin = self.hit_margin();
         let from = self.pos;
-        if let Some(n) = self.thing_mut().and_then(|t| t.api.forced_hit.take()) {
-            return Some(Hit::Entity(from, n));
-        }
         let stop = self.flight_stop(level, from, to);
         let end = stop.map_or(to, |s| s.at);
         let mut near = Vec::new();
@@ -850,14 +846,7 @@ impl<P> Entity<P> {
                 self.pos = at;
                 // A cancelled hit leaves the arrow at the spot and flying.
                 if !crate::projectile_hooks::hit(self, Some(n.id), || None) {
-                    self.needs_sync = true;
-                    self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
-                    if self.redirect_hit(&n, fx) {
-                        // A projectile takes no damage.
-                        self.arrow_bounce(fx);
-                    } else {
-                        self.arrow_hits_entity(n, fx);
-                    }
+                    self.arrow_meets(n, at, fx);
                 }
             }
             Some(Hit::Block(stop)) => {
@@ -880,6 +869,72 @@ impl<P> Entity<P> {
         }
         if !self.no_gravity && !self.thing().is_some_and(Thing::stuck_in_ground) {
             self.vel.y -= 0.05;
+        }
+    }
+
+    // What an arrow does to an entity it hit.
+    fn arrow_meets(&mut self, n: NearEntity, at: Vec3, fx: &mut Vec<Effect>) {
+        self.needs_sync = true;
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+        if self.redirect_hit(&n, fx) {
+            // A projectile takes no damage.
+            self.arrow_bounce(fx);
+        } else {
+            self.arrow_hits_entity(n, fx);
+        }
+    }
+
+    /// Makes a projectile hit an entity at once. False for one that flies no more.
+    pub fn hit_now(
+        &mut self,
+        level: &impl Level,
+        n: NearEntity,
+        at: Vec3,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
+        if self.removed || !self.is_projectile() {
+            return false;
+        }
+        if crate::projectile_hooks::hit(self, Some(n.id), || None) {
+            return true;
+        }
+        match self.thing().map(|t| t.kind.clone()) {
+            Some(ThingKind::Arrow { .. }) => self.arrow_meets(n, at, fx),
+            Some(ThingKind::Thrown(what)) => self.thrown_meets(what, n, at, fx),
+            Some(ThingKind::Fireball { .. }) => self.fireball_meets(level, n, at, fx),
+            Some(ThingKind::Bobber(_)) => self.bobber_meets(n, at, fx),
+            _ => {
+                self.with_ext(|e, x| match x {
+                    Ext::Potion(p) => e.potion_meets(p, n, at, fx),
+                    Ext::Firework(d) => e.rocket_meets(level, d, n, at, fx),
+                    Ext::Missile(m) => e.missile_meets(level, m, n, at, fx),
+                    _ => {}
+                });
+            }
+        }
+        true
+    }
+
+    // True for everything that flies until it hits.
+    fn is_projectile(&self) -> bool {
+        match self.thing().map(|t| &t.kind) {
+            Some(
+                ThingKind::Arrow { .. }
+                | ThingKind::Thrown(_)
+                | ThingKind::Fireball { .. }
+                | ThingKind::Bobber(_),
+            ) => true,
+            Some(ThingKind::Ext(x)) => match &**x {
+                Ext::Potion(_) | Ext::Firework(_) => true,
+                Ext::Missile(m) => {
+                    matches!(
+                        **m,
+                        Missile::Wind(_) | Missile::Spit(_) | Missile::Bullet(_)
+                    )
+                }
+                _ => false,
+            },
+            _ => false,
         }
     }
 
@@ -1184,14 +1239,7 @@ impl<P> Entity<P> {
             return;
         }
         match hit {
-            Some(Hit::Entity(_, n)) => {
-                if self.deflected_by(&n, fx) {
-                    return;
-                }
-                self.redirect_hit(&n, fx);
-                self.game_event_at(GameEvent::ProjectileLand, self.pos.to_array(), None, fx);
-                self.thrown_hit(what, Some(n), None, fx);
-            }
+            Some(Hit::Entity(at, n)) => self.thrown_meets(what, n, at, fx),
             Some(Hit::Block(stop)) => {
                 self.strike_block(level, &stop, to - from, fx);
                 let block = stop.block(level, from, to);
@@ -1199,6 +1247,16 @@ impl<P> Entity<P> {
             }
             None => {}
         }
+    }
+
+    // What a thrown item does to an entity it hit.
+    fn thrown_meets(&mut self, what: Throwable, n: NearEntity, at: Vec3, fx: &mut Vec<Effect>) {
+        if self.deflected_by(&n, fx) {
+            return;
+        }
+        self.redirect_hit(&n, fx);
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+        self.thrown_hit(what, Some(n), None, fx);
     }
 
     fn gravity_of(&self) -> f64 {

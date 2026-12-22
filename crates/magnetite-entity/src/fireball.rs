@@ -173,7 +173,7 @@ impl<P> Entity<P> {
 
     /// One tick of a fireball. Only a missing chunk ends it.
     pub(crate) fn tick_fireball(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let Some((power, damage, skull, accel, last)) = self.fireball_kind() else {
+        let Some((_, _, skull, accel, _)) = self.fireball_kind() else {
             return;
         };
         self.fireball_inertia(accel, skull);
@@ -205,21 +205,31 @@ impl<P> Entity<P> {
         if cancelled {
             return;
         }
+        match hit {
+            Hit::Entity(at, n) => self.fireball_meets(level, n, at, fx),
+            stop => self.fireball_hit(level, stop, (from, to), fx),
+        }
+    }
+
+    // What a fireball does to an entity it hit.
+    pub(crate) fn fireball_meets(
+        &mut self,
+        level: &impl Level,
+        n: NearEntity,
+        at: Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
         // A breeze sends it back once.
-        if let Hit::Entity(_, n) = &hit
-            && crate::ext::in_entity_tag(n.kind, "minecraft:deflects_projectiles")
-        {
-            if last != Some(n.id) && self.deflected_by(n, fx) {
+        if crate::ext::in_entity_tag(n.kind, "minecraft:deflects_projectiles") {
+            if let Some((_, _, _, accel, last)) = self.fireball_kind()
+                && last != Some(n.id)
+                && self.deflected_by(&n, fx)
+            {
                 self.set_fireball_flight(accel * DEFLECTION_SCALE, Some(n.id));
             }
             return;
         }
-        let kind = FireballHit {
-            power,
-            damage,
-            skull,
-        };
-        self.fireball_hit(level, hit, (from, to), kind, fx);
+        self.fireball_hit(level, Hit::Entity(at, n), (at, at), fx);
     }
 
     // What a fireball does where it lands.
@@ -228,9 +238,16 @@ impl<P> Entity<P> {
         level: &impl Level,
         hit: Hit,
         path: (Vec3, Vec3),
-        k: FireballHit,
         fx: &mut Vec<Effect>,
     ) {
+        let Some((power, damage, skull, _, _)) = self.fireball_kind() else {
+            return;
+        };
+        let k = FireballHit {
+            power,
+            damage,
+            skull,
+        };
         let (owner, by_player) = self
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
@@ -244,9 +261,9 @@ impl<P> Entity<P> {
                 }
                 self.land_on(level, stop, self.vel, fx);
             }
-            Hit::Entity(_, n) => {
+            Hit::Entity(at, n) => {
                 self.redirect_hit(n, fx);
-                self.game_event_at(GameEvent::ProjectileLand, self.pos.to_array(), None, fx)
+                self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx)
             }
         }
         if self.kind.name == "minecraft:dragon_fireball" {

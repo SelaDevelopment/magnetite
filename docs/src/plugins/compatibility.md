@@ -98,9 +98,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins that add their own net.minecraft entities to the world stay out of reach, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
-- An entity made with createEntity takes every setting at once. Actions such as zombify or damage work only once it is in a world.
 - Entities a world generator places through LimitedRegion cannot take passengers or act on the world and its players until their chunk is ready.
-- Projectile.hitEntity takes effect one tick later.
 
 ## Bridge coverage
 

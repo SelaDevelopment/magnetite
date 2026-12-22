@@ -84,7 +84,7 @@ impl Val {
         }
     }
 
-    fn int(&self) -> Option<i32> {
+    pub(crate) fn int(&self) -> Option<i32> {
         self.long()
             .map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
     }

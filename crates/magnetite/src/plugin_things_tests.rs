@@ -2,9 +2,11 @@
 
 use super::{CART_BLOCK, CART_FUEL, CLOUD_RADIUS, NEVER, NO_AGE, Prop};
 use crate::game::test_server::TestServer;
+use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_entity::{Body, Ext, Missile, Pickup, ThingKind, Vec3};
+use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use magnetite_protocol::types::{ItemStack, MetaValue};
+use magnetite_protocol::types::{ItemStack, MetaValue, VarInt};
 use magnetite_world::ChunkPos;
 
 // A server with the chunks around the origin loaded.
@@ -555,4 +557,190 @@ fn unknown_keys_and_entities_answer_minus_one() {
         Some(-1),
         "a value of the wrong kind is refused"
     );
+}
+
+// Runs plugin code that no game code waits for.
+fn plugin<R>(s: &mut TestServer, f: impl FnOnce(&crate::host::GameHost) -> R) -> R {
+    let host = s.game.host.clone();
+    crate::world_access::open(&s.game.chunks);
+    let r = crate::world_access::plugin_code(&s.game, || f(&host));
+    s.game.send_gathered();
+    r
+}
+
+fn hit(h: &crate::host::GameHost, id: i32, v: Prop) -> Result<Vec<u8>, i32> {
+    let mut w = WireWriter::new();
+    w.int(id).str("hit").int(1);
+    v.write(&mut w);
+    h.call(crate::host_ops::op::THING_STATE, 0, &w.finish())
+}
+
+fn target(id: i32) -> Prop {
+    Prop::Long(i64::from(id))
+}
+
+fn health(s: &TestServer, id: i32) -> f32 {
+    let of = |e: &crate::game::GameEntity| e.mob().map(|m| m.health);
+    s.game.ent(id).and_then(of).expect("a mob")
+}
+
+fn hits_told(id: i32) -> usize {
+    let told = fake::fired().into_iter();
+    let mine = told.filter(|(k, p)| *k == ids::PROJECTILE_HIT && fake::read(p).int() == Some(id));
+    mine.count()
+}
+
+#[test]
+fn every_projectile_a_plugin_makes_hit_hits_at_once() {
+    let mut s = server("things-hits");
+    // Kind, whether it hurts a cow and whether it is gone after the hit.
+    let all = [
+        ("arrow", true, true),
+        ("spectral_arrow", true, true),
+        ("trident", true, false),
+        ("snowball", false, true),
+        ("egg", false, true),
+        ("ender_pearl", false, true),
+        ("experience_bottle", false, true),
+        ("splash_potion", false, true),
+        ("lingering_potion", false, true),
+        ("fireball", true, true),
+        ("small_fireball", true, true),
+        ("wither_skull", true, true),
+        ("dragon_fireball", false, true),
+        ("wind_charge", true, true),
+        ("breeze_wind_charge", true, true),
+        ("shulker_bullet", true, true),
+        ("llama_spit", true, false),
+        ("firework_rocket", false, true),
+    ];
+    let shooter = summon(&mut s, "minecraft:pig", [-20.5, 90.0, 20.5]);
+    for (kind, hurts, gone) in all {
+        let cow = summon(&mut s, "minecraft:cow", [20.5, 90.0, 20.5]);
+        let id = summon(&mut s, &format!("minecraft:{kind}"), [0.5, 90.0, 0.5]);
+        let e = s.game.entities.get_mut(id).expect("a projectile");
+        e.vel = Vec3::new(1.0, 0.0, 0.0);
+        e.thing_mut().expect("a projectile").owner = Some(shooter);
+        fake::listen();
+        fake::fired();
+        plugin(&mut s, |h| hit(h, id, target(cow))).unwrap_or_else(|e| panic!("{kind} {e}"));
+        assert_eq!(hits_told(id), 1, "{kind}");
+        assert_eq!(health(&s, cow) < 10.0, hurts, "{kind}");
+        assert_eq!(s.game.ent(id).is_none(), gone, "{kind}");
+        // A cancelled hit changes nothing.
+        let id = summon(&mut s, &format!("minecraft:{kind}"), [0.5, 90.0, 0.5]);
+        let before = health(&s, cow);
+        fake::answer(ids::PROJECTILE_HIT, vec![CANCELLED]);
+        plugin(&mut s, |h| hit(h, id, target(cow))).expect("a hit");
+        fake::clear_answers();
+        assert_eq!(health(&s, cow), before, "{kind}");
+        assert!(s.game.ent(id).is_some(), "{kind}");
+        for id in [id, cow] {
+            s.game.remove_entity(id, magnetite_entity::Gone::Plugin);
+        }
+    }
+}
+
+#[test]
+fn a_bobber_hooks_what_a_plugin_makes_it_hit() {
+    let mut s = server("things-hit-bobber");
+    let cow = summon(&mut s, "minecraft:cow", [3.5, 90.0, 0.5]);
+    let id = s.game.entities.reserve_id();
+    let at = Vec3::new(0.5, 90.0, 0.5);
+    let bobber = magnetite_entity::new_bobber(id, cow, at, 0.0, 0.0, 0, 0);
+    s.game
+        .apply_effects(vec![magnetite_entity::Effect::Spawn(Box::new(bobber))]);
+    plugin(&mut s, |h| hit(h, id, target(cow))).expect("a hit");
+    let bobber = s.game.ent(id).and_then(|e| e.bobber_data());
+    let hooked = bobber.and_then(|b| b.hooked).map(|h| h.id);
+    assert_eq!(hooked, Some(cow));
+}
+
+#[test]
+fn a_hit_during_an_event_follows_it() {
+    let mut s = server("things-hit-later");
+    let cow = summon(&mut s, "minecraft:cow", [3.5, 90.0, 0.5]);
+    let arrow = |s: &mut TestServer| {
+        let id = summon(s, "minecraft:arrow", [0.5, 90.0, 0.5]);
+        s.game.entities.get_mut(id).expect("an arrow").vel = Vec3::new(1.0, 0.0, 0.0);
+        id
+    };
+    let first = arrow(&mut s);
+    plugin(&mut s, |h| {
+        crate::world_access::game_mut(|g| {
+            hit(h, first, target(cow)).expect("a queued hit");
+            assert!(g.ent(first).is_some(), "game code still works on it");
+        });
+        h.settle();
+    });
+    assert!(s.game.ent(first).is_none());
+    let after = health(&s, cow);
+    assert!(after < 10.0);
+    // Without a main window it waits for the next one.
+    let second = arrow(&mut s);
+    let calf = summon(&mut s, "minecraft:cow", [3.5, 90.0, 4.5]);
+    hit(&s.game.host.clone(), second, target(calf)).expect("a queued hit");
+    assert!(s.game.ent(second).is_some());
+    s.game.apply_host_ops();
+    assert!(s.game.ent(second).is_none());
+    assert!(health(&s, calf) < 10.0);
+}
+
+#[test]
+fn only_projectiles_hit_and_only_entities_that_exist() {
+    let mut s = server("things-hit-refused");
+    let cow = summon(&mut s, "minecraft:cow", [3.5, 90.0, 0.5]);
+    let boat = summon(&mut s, "minecraft:oak_boat", [0.5, 90.0, 0.5]);
+    let arrow = summon(&mut s, "minecraft:arrow", [0.5, 90.0, 0.5]);
+    plugin(&mut s, |h| {
+        assert_eq!(hit(h, cow, target(arrow)), Err(-1));
+        assert_eq!(hit(h, boat, target(cow)), Err(-1));
+        assert_eq!(hit(h, arrow, target(987_654)), Err(-1));
+    });
+    assert!(s.game.ent(arrow).is_some());
+}
+
+#[test]
+fn a_potion_breaks_where_a_plugin_says_it_hit() {
+    let mut s = server("things-hit-place");
+    let cow = summon(&mut s, "minecraft:cow", [3.5, 90.0, 0.5]);
+    let near = summon(&mut s, "minecraft:cow", [20.5, 90.0, 20.5]);
+    let id = summon(&mut s, "minecraft:splash_potion", [0.5, 100.0, 0.5]);
+    let Some(Ext::Potion(p)) = s.game.entities.get_mut(id).and_then(|e| e.ext_mut()) else {
+        panic!("not a potion");
+    };
+    let mut contents = magnetite_entity::item_info::potion_contents(&p.item);
+    contents.potion = magnetite_data::registries::POTION
+        .id("minecraft:swiftness")
+        .map(|p| VarInt(p as i32));
+    magnetite_entity::item_info::set_potion_contents(&mut p.item, contents);
+    let place = format!("{cow},20.5,90,20.5");
+    plugin(&mut s, |h| hit(h, id, Prop::Text(place))).expect("a hit");
+    let effects = |id| s.game.ent(id).map(|e| e.mob_effects.len());
+    assert_eq!((effects(cow), effects(near)), (Some(0), Some(1)));
+}
+
+#[test]
+fn a_projectile_that_waits_hits_too() {
+    let mut s = server("things-hit-waiting");
+    let cow = summon(&mut s, "minecraft:cow", [3.5, 90.0, 0.5]);
+    let id = plugin(&mut s, |h| {
+        let mut w = WireWriter::new();
+        w.str("minecraft:arrow")
+            .double(0.5)
+            .double(90.0)
+            .double(0.5);
+        w.bytes(&[])
+            .str("DEFAULT")
+            .int(crate::plugin_spawn::flag::KEPT);
+        let out = h.call(crate::host_ops::op::MOB_SPAWN, 0, &w.finish());
+        let id = WireReader::new(&out.expect("an arrow")).int().expect("id");
+        h.change_queued(id, |_, e| e.vel = Vec3::new(1.0, 0.0, 0.0));
+        hit(h, id, target(cow)).expect("a hit");
+        id
+    });
+    assert!(health(&s, cow) < 10.0);
+    assert!(s.game.ent(id).is_none());
+    let ops = s.game.host.ops.lock();
+    assert!(ops.kept.is_empty() && ops.pending.is_empty());
 }

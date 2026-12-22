@@ -1419,6 +1419,16 @@ impl Game {
             }
             self.apply_effects(fx);
         }
+        if self.host.visits(id) {
+            // No world had it.
+            if let Some(e) = self.entities.remove(id) {
+                if destroyed {
+                    self.world.cmd.entity_removed(&e.uuid, &e.uuid.to_string());
+                }
+                self.host.left.lock().keep(e);
+            }
+            return;
+        }
         self.tell_removed(id);
         self.host.sight.forget(id);
         if let Some(e) = self.entities.remove(id) {

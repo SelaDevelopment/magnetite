@@ -259,3 +259,220 @@ fn plugins_see_where_the_head_of_a_mob_turns() {
     (e.yaw, e.head_yaw) = (10.0, 40.0);
     assert_eq!(crate::host_mobs::MobRec::of(e).rot[0], 40.0);
 }
+
+fn hurt(h: &GameHost, id: i32, amount: f64, attacker: i32, kill: bool) {
+    let mut w = WireWriter::new();
+    w.int(id).int(crate::plugin_entity::sub::DAMAGE);
+    w.double(amount).int(attacker).str("minecraft:generic");
+    w.int(i32::from(kill));
+    h.call(op::ENTITY, 0, &w.finish()).expect("damage");
+}
+
+fn action(h: &GameHost, id: i32, name: &str) -> Result<i64, i32> {
+    let mut w = WireWriter::new();
+    w.int(id).str(name);
+    Val::None.write(&mut w);
+    let out = h.call(op::MOB_ACTION, 0, &w.finish())?;
+    match Val::read(&mut WireReader::new(&out)) {
+        Some(Val::Long(v)) => Ok(v),
+        _ => Ok(0),
+    }
+}
+
+fn deed(h: &GameHost, id: i32, kind: i32, args: &[i64]) {
+    let mut w = WireWriter::new();
+    w.int(id).int(kind).int(args.len() as i32);
+    for a in args {
+        w.long(*a);
+    }
+    w.bytes(b"CUSTOM");
+    h.call(crate::plugin_entity_api::ACT, 0, &w.finish())
+        .expect("a deed");
+}
+
+fn health(h: &GameHost, id: i32) -> Option<f32> {
+    h.change_queued(id, |_, e| e.mob().map(|m| m.health))
+        .flatten()
+}
+
+fn no_trace(s: &TestServer, id: i32) -> bool {
+    // Safe because the test owns the server and no stage runs now.
+    let listed = s
+        .game
+        .chunks
+        .iter()
+        .any(|(_, c)| unsafe { c.get() }.entities.contains(&id));
+    let ops = s.game.host.ops.lock();
+    !listed && ops.visiting.is_empty() && !s.game.trackers.contains_key(&id)
+}
+
+#[test]
+fn a_waiting_entity_is_hurt_healed_pushed_and_killed_at_once() {
+    use crate::plugin_player::act as deeds;
+    let (mut s, _, y) = crate::mob_world::tests::world("kept-hurt");
+    let at = [6.5, f64::from(y), 6.5];
+    let id = plugin(&mut s, |h| {
+        let id = make(h, "minecraft:cow", at);
+        hurt(h, id, 4.0, -1, false);
+        assert_eq!(health(h, id), Some(6.0));
+        deed(h, id, deeds::HEAL, &[2f64.to_bits() as i64]);
+        assert_eq!(health(h, id), Some(8.0));
+        let push = [1f64, 1.0, 0.0].map(|v| v.to_bits() as i64);
+        deed(h, id, deeds::KNOCKBACK, &push);
+        let speed = h.change_queued(id, |_, e| e.vel.length());
+        assert!(speed.is_some_and(|v| v > 0.1));
+        for kind in [deeds::SWING, deeds::HURT_ANIMATION, deeds::ENTITY_EVENT] {
+            deed(h, id, kind, &[2]);
+        }
+        assert!(kept(h, act::WAITS, id, 0), "it still waits");
+        id
+    });
+    assert!(live(&s, id, |_| ()).is_none() && no_trace(&s, id));
+    s.tick();
+    plugin(&mut s, |h| {
+        hurt(h, id, 0.0, -1, true);
+        assert_eq!(health(h, id), Some(0.0));
+        assert!(kept(h, act::JOIN, id, OVERWORLD));
+    });
+    assert_eq!(live(&s, id, |e| e.is_alive()), Some(false));
+}
+
+#[test]
+fn a_waiting_entity_attacks_and_is_attacked() {
+    use crate::plugin_player::act::ATTACK;
+    let (mut s, _, y) = crate::mob_world::tests::world("kept-fight");
+    let at = [6.5, f64::from(y), 6.5];
+    let cow = s.game.summon("minecraft:cow", at).expect("a cow");
+    let there = s.game.summon("minecraft:zombie", at).expect("a zombie");
+    plugin(&mut s, |h| {
+        let zombie = make(h, "minecraft:zombie", at);
+        let pig = make(h, "minecraft:pig", at);
+        deed(h, zombie, ATTACK, &[i64::from(cow)]);
+        deed(h, there, ATTACK, &[i64::from(pig)]);
+        assert!(health(h, pig).is_some_and(|v| v < 10.0));
+        assert!(kept(h, act::WAITS, zombie, 0) && kept(h, act::WAITS, pig, 0));
+    });
+    let left = live(&s, cow, |e| e.mob().map(|m| m.health)).flatten();
+    assert!(left.is_some_and(|v| v < 10.0));
+}
+
+#[test]
+fn a_waiting_villager_turns_into_a_zombie_that_is_in_the_world() {
+    let (mut s, _, y) = crate::mob_world::tests::world("kept-zombify");
+    let at = [6.5, f64::from(y), 6.5];
+    let (villager, rider, zombie) = plugin(&mut s, |h| {
+        let villager = make(h, "minecraft:villager", at);
+        let rider = make(h, "minecraft:chicken", at);
+        set(h, villager, "ride", i64::from(rider));
+        tagged(h, villager, "made");
+        let zombie = action(h, villager, "zombify").expect("a zombie") as i32;
+        assert!(!kept(h, act::WAITS, villager, 0), "the villager is gone");
+        assert!(!kept(h, act::JOIN, villager, OVERWORLD));
+        assert!(kept(h, act::WAITS, rider, 0));
+        assert_eq!(action(h, zombie, "zombify"), Err(-1));
+        (villager, rider, zombie)
+    });
+    let kind = live(&s, zombie, |e| (e.kind.name, e.dim));
+    assert_eq!(kind, Some(("minecraft:zombie_villager", OVERWORLD)));
+    let uuid = live(&s, zombie, |e| e.uuid).expect("a uuid");
+    assert_eq!(s.game.world.cmd.tags_of(&uuid), ["made"]);
+    assert!(live(&s, villager, |_| ()).is_none() && no_trace(&s, villager));
+    plugin(&mut s, |h| assert!(kept(h, act::JOIN, rider, OVERWORLD)));
+    assert_eq!(live(&s, rider, |e| e.vehicle), Some(Some(zombie)));
+    s.tick();
+}
+
+#[test]
+fn an_action_happens_in_the_world_of_its_entity() {
+    let (mut s, _, y) = crate::mob_world::tests::world("kept-world");
+    let at = [6.5, f64::from(y), 6.5];
+    let kind = "minecraft:villager";
+    let there = s.game.with_dim(END, |g| g.summon(kind, at)).flatten();
+    let there = there.expect("a villager");
+    let made = plugin(&mut s, |h| {
+        let mut w = WireWriter::new();
+        w.str(kind).double(at[0]).double(at[1]).double(at[2]);
+        w.bytes(&[]).str("DEFAULT").int(flag::KEPT);
+        let out = h.call(op::MOB_SPAWN, i32::from(END), &w.finish());
+        let id = WireReader::new(&out.expect("a villager")).int();
+        [there, id.expect("an id")].map(|id| action(h, id, "zombify").expect("a zombie") as i32)
+    });
+    assert_eq!(made.map(|id| live(&s, id, |e| e.dim)), [Some(END); 2]);
+    // What a killed mob leaves stays with it too.
+    let cart = "minecraft:chest_minecart";
+    let cart = s.game.with_dim(END, |g| g.summon(cart, at)).flatten();
+    let cart = cart.expect("a cart");
+    let next = s.game.entities.reserve_id();
+    plugin(&mut s, |h| hurt(h, cart, 100.0, -1, false));
+    let mut drops = s.game.entities.ids();
+    drops.retain(|id| *id > next);
+    assert!(!drops.is_empty());
+    assert!(drops.iter().all(|id| s.game.dim_of(*id) == END));
+}
+
+#[test]
+fn plugins_may_work_on_a_waiting_entity_while_an_action_runs_on_it() {
+    let (mut s, _, y) = crate::mob_world::tests::world("kept-nested");
+    let at = [6.5, f64::from(y), 6.5];
+    // Runs calls the way an event about the action does.
+    fn during(h: &GameHost, id: i32, f: impl FnOnce(&GameHost)) {
+        let ran = world_access::game_mut(|g| {
+            g.visiting(&[id], |g| {
+                assert!(g.ent(id).is_some());
+                f(h);
+            });
+        });
+        assert!(ran.is_some());
+        h.settle();
+    }
+    plugin(&mut s, |h| {
+        let id = make(h, "minecraft:cow", at);
+        let before = listed(h);
+        during(h, id, |h| {
+            assert_eq!(listed(h), before, "no list has it");
+            assert!(kept(h, act::WAITS, id, 0));
+            hurt(h, id, 3.0, -1, false);
+            set(h, id, "silent", 1);
+        });
+        assert_eq!(health(h, id), Some(7.0), "the damage follows");
+        during(h, id, |h| assert!(kept(h, act::JOIN, id, END)));
+        assert!(!kept(h, act::WAITS, id, 0));
+        let lost = make(h, "minecraft:cow", at);
+        during(h, lost, |h| {
+            let mut w = WireWriter::new();
+            w.int(lost).int(crate::host_mobs::write::REMOVE);
+            h.call(op::MOB_WRITE, 0, &w.finish()).expect("a removal");
+        });
+        assert!(!kept(h, act::JOIN, lost, OVERWORLD), "it is gone");
+        let forgot = make(h, "minecraft:cow", at);
+        during(h, forgot, |h| assert!(kept(h, act::FORGET, forgot, 0)));
+        assert!(!kept(h, act::WAITS, forgot, 0));
+        let ops = h.ops.lock();
+        assert!(ops.kept.is_empty() && ops.visiting.is_empty() && ops.pending.is_empty());
+        drop(ops);
+        let joined = world_access::game(|g| g.ent(id).map(|e| (e.dim, e.birth.reason)));
+        assert_eq!(joined, Some(Some((END, SpawnReason::Custom))));
+    });
+}
+
+#[test]
+fn a_failed_action_gives_the_entity_back() {
+    let (mut s, _, y) = crate::mob_world::tests::world("kept-panic");
+    let at = [6.5, f64::from(y), 6.5];
+    let id = plugin(&mut s, |h| {
+        let id = make(h, "minecraft:cow", at);
+        assert_eq!(action(h, id, "no such action"), Err(-1));
+        assert_eq!(action(h, id, "zombify"), Err(-1));
+        assert!(kept(h, act::WAITS, id, 0));
+        id
+    });
+    let g = std::panic::AssertUnwindSafe(&mut s.game);
+    let fell = std::panic::catch_unwind(move || {
+        let g = g;
+        g.0.visiting(&[id], |_| panic!("on purpose"));
+    });
+    assert!(fell.is_err());
+    assert!(live(&s, id, |_| ()).is_none() && no_trace(&s, id));
+    plugin(&mut s, |h| assert!(kept(h, act::JOIN, id, OVERWORLD)));
+    assert!(live(&s, id, |_| ()).is_some());
+}

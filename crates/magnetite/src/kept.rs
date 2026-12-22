@@ -1,10 +1,12 @@
 // Entities a plugin made that wait until it adds them to a world.
 
-use crate::game::GameEntity;
+use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
-use crate::host_mobs::{MobWrite, write_queued};
+use crate::host_mobs::{MobRec, MobWrite, write_queued};
 use crate::host_ops::{Ops, Pending};
+use crate::host_species::{Val, riding};
 use crate::shown_rides::Ride;
+use crate::view::Outgoing;
 use crate::world_access;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -34,45 +36,119 @@ fn pair(p: &Pending) -> Option<(i32, i32)> {
     }
 }
 
-// True for work about one of the entities.
-fn about(p: &Pending, held: &HashSet<i32>) -> bool {
-    let of = match p {
-        Pending::Spawn(_, e) => e.id,
-        Pending::Away(id)
-        | Pending::Mob(id, _)
-        | Pending::MobState(id, ..)
-        | Pending::Thing(id, ..) => *id,
-        _ => return false,
-    };
-    held.contains(&of) || pair(p).is_some_and(|(rider, _)| held.contains(&rider))
+/// The entities whose work may have to wait.
+pub(crate) struct Held {
+    // Those a plugin did not add yet.
+    kept: HashSet<i32>,
+    // Those a change works on.
+    away: HashSet<i32>,
 }
 
-/// Splits writes into those that can land and leaves the others in the list.
-pub(crate) fn split_ready<T>(list: &mut Vec<(i32, T)>, held: &HashSet<i32>) -> Vec<(i32, T)> {
-    let all = std::mem::take(list);
-    if held.is_empty() {
-        return all;
+impl Held {
+    /// True when work on an entity waits. An action runs on one that is in no world too.
+    pub(crate) fn stops(&self, id: i32, acts: bool) -> bool {
+        self.away.contains(&id) || !acts && self.kept.contains(&id)
     }
-    let (stay, ready) = all.into_iter().partition(|(id, _)| held.contains(id));
-    *list = stay;
-    ready
+
+    fn is_empty(&self) -> bool {
+        self.kept.is_empty() && self.away.is_empty()
+    }
+
+    // True for queued work that has to wait.
+    fn about(&self, p: &Pending) -> bool {
+        match p {
+            Pending::Spawn(_, e) => self.stops(e.id, false),
+            Pending::Away(id, _) => self.stops(*id, false),
+            Pending::Mob(id, w) => self.stops(*id, !matches!(w, MobWrite::Teleport(..))),
+            Pending::MobState(id, key, _) => {
+                self.stops(*id, !riding(key))
+                    || pair(p).is_some_and(|(rider, _)| self.stops(rider, false))
+            }
+            Pending::Thing(id, ..) => self.stops(*id, true),
+            _ => false,
+        }
+    }
+}
+
+// Lets a waiting entity join a world.
+fn arrive(e: &mut GameEntity, dim: u8, why: SpawnReason) {
+    e.dim = dim;
+    // A saved reason stays.
+    if e.birth.told.is_some() {
+        e.birth.told = Some(why);
+    } else {
+        e.birth.reason = why;
+    }
 }
 
 impl Ops {
     // The entities whose work has to wait.
-    fn held(&self) -> HashSet<i32> {
+    fn held(&self) -> Held {
         let away = self.pending.iter().filter_map(|p| match p {
-            Pending::Away(id) => Some(*id),
+            Pending::Away(id, _) => Some(*id),
             _ => None,
         });
-        self.kept.iter().copied().chain(away).collect()
+        Held {
+            kept: self.kept.clone(),
+            away: away.collect(),
+        }
+    }
+
+    // Takes a waiting entity and leaves its place in the queue.
+    fn borrow(&mut self, id: i32) -> Option<(u8, Box<GameEntity>)> {
+        let found = |p: &&mut Pending| matches!(p, Pending::Spawn(_, e) if e.id == id);
+        let place = self.pending.iter_mut().find(found)?;
+        match std::mem::replace(place, Pending::Away(id, None)) {
+            Pending::Spawn(dim, e) => Some((dim, e)),
+            _ => None,
+        }
+    }
+
+    // Puts a waiting entity back. False for one that was thrown away meanwhile.
+    fn give_back(&mut self, dim: u8, mut e: Box<GameEntity>) -> bool {
+        let id = e.id;
+        let place = |p: &&mut Pending| matches!(p, Pending::Away(of, _) if *of == id);
+        let Some(p) = self.pending.iter_mut().find(place) else {
+            return false;
+        };
+        let mut to = dim;
+        if let Pending::Away(_, Some((dim, why))) = p {
+            to = *dim;
+            arrive(&mut e, to, *why);
+        }
+        *p = Pending::Spawn(to, e);
+        true
+    }
+
+    // Moves the riding changes of an entity to the one that took its place.
+    fn hand_over(&mut self, old: i32, new: i32) {
+        for p in &mut self.pending {
+            if let Pending::MobState(id, key, v) = p
+                && riding(key)
+            {
+                if *id == old {
+                    *id = new;
+                }
+                if v.int() == Some(old) {
+                    *v = Val::Long(i64::from(new));
+                }
+            }
+        }
+    }
+
+    /// The uuid of an entity that waits in the queue.
+    pub(crate) fn uuid_of(&self, id: i32) -> Option<Uuid> {
+        self.pending.iter().find_map(|p| match p {
+            Pending::Spawn(_, e) if e.id == id => Some(e.uuid),
+            _ => None,
+        })
     }
 
     /// True for an entity that did not join its world yet.
     pub(crate) fn waits_for(&self, id: i32) -> bool {
         self.pending.iter().any(|p| match p {
             Pending::Spawn(_, e) => e.id == id,
-            Pending::Away(of) => *of == id,
+            Pending::Away(of, _) => *of == id,
             _ => false,
         })
     }
@@ -84,7 +160,7 @@ impl Ops {
         if held.is_empty() {
             return all;
         }
-        let (stay, ready) = all.into_iter().partition(|p| about(p, &held));
+        let (stay, ready) = all.into_iter().partition(|p| held.about(p));
         self.pending = stay;
         ready
     }
@@ -95,7 +171,7 @@ impl Ops {
             return false;
         }
         let held = self.held();
-        self.pending.iter().any(|p| !about(p, &held))
+        self.pending.iter().any(|p| !held.about(p))
     }
 
     /// The entities that will ride one that waits too.
@@ -153,16 +229,17 @@ impl Ops {
         });
         for p in &mut spawns {
             if let Pending::Spawn(to, e) = p {
-                (*to, e.dim) = (dim, dim);
-                // A saved reason stays.
-                if e.birth.told.is_some() {
-                    e.birth.told = Some(why);
-                } else {
-                    e.birth.reason = why;
-                }
+                *to = dim;
+                arrive(e, dim, why);
             }
         }
         for p in &mut self.pending {
+            // One that a change holds joins after it.
+            if let Pending::Away(of, how) = p
+                && ids.contains(of)
+            {
+                *how = Some((dim, why));
+            }
             // Plugins hear nothing about riders that sat down before.
             if let Pending::MobState(of, key, _) = p
                 && key == "ride"
@@ -183,7 +260,7 @@ impl Ops {
 
 impl GameHost {
     /// The entities whose work has to wait.
-    pub(crate) fn held(&self) -> HashSet<i32> {
+    pub(crate) fn held(&self) -> Held {
         self.ops.lock().held()
     }
 
@@ -193,22 +270,24 @@ impl GameHost {
         id: i32,
         change: impl FnOnce(u8, &mut GameEntity) -> R,
     ) -> Option<R> {
-        let found = |p: &&mut Pending| matches!(p, Pending::Spawn(_, e) if e.id == id);
-        let taken = self.ops.lock().pending.iter_mut().find(found).map(|p| {
-            // Its place in the queue stays.
-            std::mem::replace(p, Pending::Away(id))
-        });
-        let Some(Pending::Spawn(dim, mut e)) = taken else {
+        let taken = self.ops.lock().borrow(id);
+        let Some((dim, mut e)) = taken else {
             return self.change_left(id, |e| change(e.dim, e));
         };
         let out = magnetite_entity::apart(id, || change(dim, &mut e));
-        let mut ops = self.ops.lock();
-        // One that was thrown away meanwhile does not come back.
-        let place = |p: &&mut Pending| matches!(p, Pending::Away(of) if *of == id);
-        if let Some(p) = ops.pending.iter_mut().find(place) {
-            *p = Pending::Spawn(dim, e);
-        }
+        self.ops.lock().give_back(dim, e);
         Some(out)
+    }
+
+    /// True for a waiting entity that an action runs on now.
+    pub(crate) fn visits(&self, id: i32) -> bool {
+        self.ops.lock().visiting.contains(&id)
+    }
+
+    /// Lets a new entity take the queued tags and rides of a waiting one it replaces.
+    pub(crate) fn hand_over(&self, old: i32, new: i32) {
+        self.entity_ops.lock().hand_over(old, new);
+        self.ops.lock().hand_over(old, new);
     }
 
     // True when the world has the uuid of an entity or of one of its riders.
@@ -270,6 +349,121 @@ impl GameHost {
         }
         w.int(i32::from(waits));
         Ok(())
+    }
+}
+
+// Waiting entities that stand in the store until the action on them ends.
+struct Visit<'a> {
+    game: &'a mut Game,
+    ids: Vec<i32>,
+    // World that was active before.
+    before: u8,
+    // Packets that waited before.
+    sent: usize,
+}
+
+impl Drop for Visit<'_> {
+    fn drop(&mut self) {
+        // No client knows these entities.
+        let of = &self.ids;
+        let mut at = 0;
+        self.game.outbox.retain(|o| {
+            at += 1;
+            at <= self.sent || !matches!(o, Outgoing::Tracking(id, _) if of.contains(id))
+        });
+        for &id in &self.ids {
+            self.game.end_visit(id);
+        }
+        self.game.enter(self.before);
+    }
+}
+
+impl Game {
+    // Puts a waiting entity into the store. No list or client learns of it.
+    fn begin_visit(&mut self, id: i32) -> bool {
+        let taken = {
+            let mut ops = self.host.ops.lock();
+            if !ops.kept.contains(&id) {
+                return false;
+            }
+            let Some(taken) = ops.borrow(id) else {
+                return false;
+            };
+            ops.visiting.push(id);
+            taken
+        };
+        let (dim, mut e) = taken;
+        e.dim = dim;
+        e.chunk = e.chunk_of_pos();
+        let state = e.pub_state();
+        self.entities.lodge(id, *e, state);
+        true
+    }
+
+    // Puts a waiting entity back into the queue.
+    fn end_visit(&mut self, id: i32) {
+        let e = self.entities.remove(id);
+        self.host.ops.lock().visiting.retain(|v| *v != id);
+        let Some(e) = e else {
+            // The action took it away.
+            self.host.drop_spawn(id);
+            return;
+        };
+        // A move may have put it into the list of a chunk.
+        let (dim, chunk) = (e.dim, e.chunk);
+        self.with_dim(dim, |g| {
+            if let Some(c) = g.chunks.get_mut(&chunk) {
+                c.inner_mut().entities.retain(|&x| x != id);
+            }
+        });
+        let mut ops = self.host.ops.lock();
+        let rec = MobRec {
+            joining: ops.asking.contains(&id),
+            ..MobRec::of(&e)
+        };
+        if ops.give_back(dim, Box::new(e)) {
+            ops.mobs.insert(id, rec);
+        }
+    }
+
+    /// Runs an action that finds its entities even when a plugin did not add them yet.
+    pub(crate) fn visiting<R>(&mut self, ids: &[i32], f: impl FnOnce(&mut Self) -> R) -> R {
+        if self.host.ops.lock().kept.is_empty() {
+            return f(self);
+        }
+        let mut there: Vec<i32> = Vec::new();
+        for &id in ids {
+            if self.begin_visit(id) {
+                there.push(id);
+            }
+        }
+        let Some(&first) = there.first() else {
+            return f(self);
+        };
+        let mut visit = Visit {
+            before: self.dims.active,
+            game: self,
+            ids: there,
+            sent: 0,
+        };
+        let lead = ids.first().copied().unwrap_or(first);
+        let dim = visit.game.dim_of(lead);
+        visit.game.enter(dim);
+        visit.sent = visit.game.outbox.len();
+        magnetite_entity::apart(first, || f(visit.game))
+    }
+
+    /// Runs an action in the world of its first entity.
+    pub(crate) fn on_entities<R>(&mut self, ids: &[i32], f: impl FnOnce(&mut Self) -> R) -> R {
+        self.visiting(ids, |g| {
+            let before = g.dims.active;
+            if let Some(dim) = ids.first().and_then(|&id| g.ent(id)).map(|e| e.dim) {
+                g.enter(dim);
+            }
+            let out = f(g);
+            g.enter(before);
+            out
+        })
     }
 }
 

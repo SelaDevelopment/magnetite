@@ -7,6 +7,7 @@ use crate::world_access;
 use magnetite_block::blocks::{plugin_slot, slot_count};
 use magnetite_block::redstone::container::{container_size, read_items};
 use magnetite_command::rules::{self, GameRules, Kind, RULES, Value};
+use magnetite_entity::birth::SpawnReason;
 use magnetite_jvm::Host as _;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
@@ -112,8 +113,8 @@ pub(crate) enum Pending {
     },
     Mob(i32, crate::host_mobs::MobWrite),
     Spawn(u8, Box<crate::game::GameEntity>),
-    /// The place of a waiting entity while a change holds it.
-    Away(i32),
+    /// The place of a waiting entity while a change holds it and how it joins after that.
+    Away(i32, Option<(u8, SpawnReason)>),
     /// Saved passengers to load onto an entity spawned just before.
     Riders {
         dim: u8,
@@ -174,6 +175,8 @@ pub(crate) struct Ops {
     pub asking: Vec<i32>,
     /// Entities a plugin made that wait until it adds them.
     pub kept: HashSet<i32>,
+    /// Waiting entities that stand in the store while an action runs on them.
+    pub visiting: Vec<i32>,
     /// Waiting entities whose uuid a copy of them has too.
     pub twins: HashSet<i32>,
     /// Non player entities as of the last refresh.
@@ -687,9 +690,11 @@ impl Game {
                     self.host.scoreboard_ops(id, &records);
                 }
                 p @ (Pending::Slot { .. } | Pending::BlockEntity { .. }) => self.land_tile(p),
-                Pending::Mob(id, w) => self.apply_mob_write(id, w),
+                Pending::Mob(id, w) => {
+                    self.on_entities(&[id], |g| g.apply_mob_write(id, w));
+                }
                 Pending::Spawn(dim, e) => self.spawn_pending(dim, e),
-                Pending::Away(_) => {}
+                Pending::Away(..) => {}
                 Pending::Riders { dim, vehicle, tags } => {
                     self.with_dim(dim, |g| {
                         // A cancelled spawn leaves nothing to ride.
@@ -728,10 +733,12 @@ impl Game {
                     });
                 }
                 Pending::MobState(id, key, v) => {
-                    crate::host_species::apply(self, id, &key, &v);
+                    self.visiting(&[id], |g| crate::host_species::apply(g, id, &key, &v));
                 }
                 Pending::Thing(id, key, v) => {
-                    crate::plugin_things::apply_pending(self, id, &key, &v);
+                    self.visiting(&[id], |g| {
+                        crate::plugin_things::apply_pending(g, id, &key, &v);
+                    });
                 }
             }
         }

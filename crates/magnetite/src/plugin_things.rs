@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item as put_item, parse_item};
+use crate::plugin_goals::Surroundings;
 use crate::settled::Settled;
 use magnetite_data::entity_data::{
     abstract_arrow, arrow as tipped, display as dd, display_block_display as bd,
@@ -330,7 +331,7 @@ impl Other {
 fn names_other(key: &str) -> bool {
     matches!(
         key,
-        "owner" | "hit" | "bullet_target" | "attached" | "hooked" | "cause"
+        "owner" | "bullet_target" | "attached" | "hooked" | "cause"
     )
 }
 
@@ -703,8 +704,38 @@ impl Ctx {
     }
 }
 
+// Lets a projectile hit an entity at once. The value names the entity and the place of the hit.
+fn hit_now(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
+    let (target, place) = match v.int() {
+        Some(target) => (target, None),
+        None => match numbers(v.text()?)?[..] {
+            [target, x, y, z] => (target as i32, Some(Vec3::new(x, y, z))),
+            _ => return None,
+        },
+    };
+    game.on_entities(&[id, target], |g| {
+        let near = |id| g.ent(id).map(|e| Other::of(e).near);
+        let who = near(target).or_else(|| g.dragons.near(target))?;
+        let owner = g.ent(id)?.thing()?.owner;
+        let around = Surroundings::of(g, id)?.with(owner.and_then(near));
+        let level = around.level(&g.chunks);
+        let mut fx = Vec::new();
+        let e = g.entities.get_mut(id)?;
+        let done = e.hit_now(&level, who, place.unwrap_or(who.pos), &mut fx);
+        let state = e.pub_state();
+        if let Some(p) = g.entities.published(id) {
+            p.publish(&state);
+        }
+        g.apply_effects(fx);
+        done.then_some(Prop::None)
+    })
+}
+
 /// Writes one property of an entity. Runs in the main window.
 pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Prop> {
+    if key == "hit" {
+        return hit_now(game, id, v);
+    }
     if let Some(done) = crate::plugin_entity_ext::act(game, id, key, v) {
         return done;
     }
@@ -887,11 +918,6 @@ fn apply_thing(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Pro
         }
         "shot" => {
             e.thing_mut()?.api.shot = v.flag()?;
-            return Some(Prop::None);
-        }
-        "hit" => {
-            let o = ctx.other.filter(|o| Some(o.id) == v.int())?;
-            e.thing_mut()?.api.forced_hit = Some(o.near);
             return Some(Prop::None);
         }
         "incendiary" => {
@@ -1367,7 +1393,23 @@ impl crate::host::GameHost {
             read_now(self, id, &key, &v)?.write(w);
             return Ok(());
         }
-        if self.ops.lock().waits_for(id) || self.left.lock().has(id) {
+        let left = self.left.lock().has(id);
+        if key == "hit" && (left || !crate::world_access::free()) {
+            // Game code may still work on both entities until the running event ends.
+            if !left {
+                self.ops.lock().pending.push(Pending::Thing(id, key, v));
+            }
+            Prop::None.write(w);
+            return Ok(());
+        }
+        let waits = {
+            let ops = self.ops.lock();
+            let kept = ops.kept.contains(&id);
+            let world = key == "hit" || crate::plugin_entity_ext::needs_world(&key, &v);
+            // An action finds a waiting entity in the store.
+            ops.waits_for(id) && !ops.visiting.contains(&id) && !(kept && world)
+        };
+        if waits || left {
             // An entity in no world takes plain writes at once.
             let ctx = crate::world_access::game(|g| Ctx::of(g, &key, &v)).ok_or(-2)?;
             let out = self.change_queued(id, |dim, e| {
@@ -1377,7 +1419,7 @@ impl crate::host::GameHost {
             out.flatten().ok_or(-1)?.write(w);
             return Ok(());
         }
-        match crate::world_access::game_mut(|g| apply(g, id, &key, &v)) {
+        match crate::world_access::game_mut(|g| g.on_entities(&[id], |g| apply(g, id, &key, &v))) {
             Some(Some(out)) => {
                 out.write(w);
                 Ok(())

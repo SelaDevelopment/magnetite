@@ -31,10 +31,14 @@ thread_local! {
 
 /// Runs a change of an entity that is in no world yet.
 pub fn apart<R>(id: i32, change: impl FnOnce() -> R) -> R {
-    let before = APART.replace(Some(id));
-    let out = change();
-    APART.set(before);
-    out
+    struct Back(Option<i32>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            APART.set(self.0);
+        }
+    }
+    let _back = Back(APART.replace(Some(id)));
+    change()
 }
 
 /// True while an entity changes before any world has it.

@@ -2,6 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
+use crate::kept::Held;
 use crate::world_access;
 use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::entity_events::{EffectCause, cause};
@@ -9,7 +10,7 @@ use magnetite_entity::{DamageSource, EffectSpec, Modifier, Vec3};
 use magnetite_inventory::PluginRecipe;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Sub operations of the entity host call.
 pub(crate) mod sub {
@@ -158,8 +159,17 @@ pub(crate) struct EntityOps {
 
 impl EntityOps {
     /// True when changes wait for the main window.
-    pub(crate) fn waits(&self, held: &HashSet<i32>) -> bool {
-        !self.player.is_empty() || self.writes.iter().any(|(id, _)| !held.contains(id))
+    pub(crate) fn waits(&self, held: &Held) -> bool {
+        !self.player.is_empty() || self.writes.iter().any(|(id, w)| !held.stops(*id, w.acts()))
+    }
+
+    /// Moves the tags of an entity to the one that took its place.
+    pub(crate) fn hand_over(&mut self, old: i32, new: i32) {
+        for (id, w) in &mut self.writes {
+            if *id == old && !w.acts() {
+                *id = new;
+            }
+        }
     }
 
     /// Gives an entity command tags once it is there.
@@ -796,6 +806,11 @@ fn write_attribute(e: &mut GameEntity, w: EntityWrite) {
 }
 
 impl EntityWrite {
+    // Tags wait until the entity is in a world.
+    fn acts(&self) -> bool {
+        !matches!(self, Self::TagAdd(_) | Self::TagRemove(_))
+    }
+
     fn is_attribute(&self) -> bool {
         matches!(
             self,
@@ -807,19 +822,22 @@ impl EntityWrite {
 impl Game {
     /// Applies queued attribute changes before the health that depends on them.
     pub(crate) fn apply_attribute_writes(&mut self) {
-        let mut ops = self.host.entity_ops.lock();
-        if ops.writes.is_empty() {
+        if self.host.entity_ops.lock().writes.is_empty() {
             return;
         }
-        let (now, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut ops.writes)
-            .into_iter()
-            .partition(|(_, w)| w.is_attribute());
-        ops.writes = rest;
-        drop(ops);
+        let held = self.host.held();
+        let now: Vec<(i32, EntityWrite)> = {
+            let mut ops = self.host.entity_ops.lock();
+            let ready =
+                |(id, w): &mut (i32, EntityWrite)| w.is_attribute() && !held.stops(*id, true);
+            ops.writes.extract_if(.., ready).collect()
+        };
         for (id, w) in now {
-            if let Some(e) = self.entities.get_mut(id) {
-                write_attribute(e, w);
-            }
+            self.visiting(&[id], |g| {
+                if let Some(e) = g.entities.get_mut(id) {
+                    write_attribute(e, w);
+                }
+            });
         }
     }
 
@@ -855,11 +873,20 @@ impl Game {
                 return;
             }
             let player = std::mem::take(&mut ops.player);
-            let writes = crate::kept::split_ready(&mut ops.writes, &held);
+            let ready = |(id, w): &mut (i32, EntityWrite)| !held.stops(*id, w.acts());
+            let writes: Vec<_> = ops.writes.extract_if(.., ready).collect();
             (writes, player)
         };
         for (id, w) in writes {
-            self.apply_entity_write(id, w);
+            match w {
+                EntityWrite::Damage { attacker, .. } => {
+                    self.on_entities(&[id, attacker], |g| g.apply_entity_write(id, w));
+                }
+                EntityWrite::EffectAdd(_) => {
+                    self.on_entities(&[id], |g| g.apply_entity_write(id, w));
+                }
+                w => self.visiting(&[id], |g| g.apply_entity_write(id, w)),
+            }
         }
         for (id, w) in player {
             match w {

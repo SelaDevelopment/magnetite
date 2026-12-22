@@ -102,14 +102,16 @@ impl crate::host::GameHost {
             let stack = parse_item(r.bytes().ok_or(-1)?);
             let done = crate::world_access::game_mut(|g| {
                 g.land_spawns(&[id]);
-                let e = g.entities.get_mut(id)?;
-                if kind(e) != "sulfur_cube" {
-                    return None;
-                }
-                let mut fx = Vec::new();
-                let done = swallow(e, &stack, &mut fx);
-                g.apply_effects(fx);
-                Some(done)
+                g.on_entities(&[id], |g| {
+                    let e = g.entities.get_mut(id)?;
+                    if kind(e) != "sulfur_cube" {
+                        return None;
+                    }
+                    let mut fx = Vec::new();
+                    let done = swallow(e, &stack, &mut fx);
+                    g.apply_effects(fx);
+                    Some(done)
+                })
             })
             .ok_or(-3)?
             .ok_or(-1)?;

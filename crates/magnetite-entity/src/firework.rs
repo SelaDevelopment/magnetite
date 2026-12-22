@@ -202,6 +202,21 @@ impl<P> Entity<P> {
         }
     }
 
+    // A rocket bursts on an entity it hit.
+    pub(crate) fn rocket_meets(
+        &mut self,
+        view: &impl Level,
+        d: &FireworkData,
+        n: NearEntity,
+        at: Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
+        let (owner, by_player) = self.owner_info();
+        self.redirect_hit(&n, fx);
+        self.explode_firework(view, d, owner, by_player, fx);
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
+    }
+
     // What is in the way and the first entity in front of it with the place of the hit.
     fn rocket_hit(
         &self,

@@ -600,13 +600,9 @@ impl<P> Entity<P> {
         }
         self.thrown_inertia(0.05);
         let to = self.pos + self.vel;
-        let (owner, by_player) = self
-            .thing()
-            .map_or((None, false), |t| (t.owner, t.owner_is_player));
+        let owner = self.thing().and_then(|t| t.owner);
         let grace = !self.thing().is_some_and(|t| t.left_owner());
-        let forced = self.thing_mut().and_then(|t| t.api.forced_hit.take());
         let stop = self.flight_stop(view, self.pos, to);
-        let stop = stop.filter(|_| forced.is_none());
         let end = stop.map_or(to, |s| s.at);
         let mut near = Vec::new();
         let area = Aabb::new(
@@ -642,9 +638,6 @@ impl<P> Entity<P> {
                 best = Some((t, n));
             }
         }
-        if let Some(n) = forced {
-            best = Some((0.0, n));
-        }
         let from = self.pos;
         let hit = match (best, stop) {
             (Some((t, n)), _) => Some((from + (end - from) * t, Some(n))),
@@ -667,32 +660,52 @@ impl<P> Entity<P> {
         if cancelled {
             return;
         }
+        if let Some(n) = entity {
+            self.potion_meets(data, n, at, fx);
+            return;
+        }
         // The splash events name the block a potion broke on.
-        let block = if entity.is_none() && crate::projectile_hooks::splash_listening() {
+        let block = if crate::projectile_hooks::splash_listening() {
             struck()
         } else {
             None
         };
-        if let Some(n) = &entity {
-            self.redirect_hit(n, fx);
+        if let Some(s) = stop {
+            self.strike_block(view, &s, to - from, fx);
         }
-        let entity = entity.map(|n| (n.id, n.pos));
-        match (entity, stop) {
-            (None, Some(s)) => self.strike_block(view, &s, to - from, fx),
-            _ => self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx),
-        }
+        self.potion_breaks(data, at, (None, block), fx);
+    }
+
+    // A thrown potion breaks on an entity it hit.
+    pub(crate) fn potion_meets(
+        &mut self,
+        data: &PotionData,
+        n: crate::entity::NearEntity,
+        at: Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
+        self.redirect_hit(&n, fx);
+        self.game_event_at(GameEvent::ProjectileLand, at.to_array(), None, fx);
         // A lingering cloud forms where an entity stood.
-        let pos = match (entity, data.lingering) {
-            (Some((_, p)), true) => p,
-            _ => at,
-        };
+        let pos = if data.lingering { n.pos } else { at };
+        self.potion_breaks(data, pos, (Some(n.id), None), fx);
+    }
+
+    fn potion_breaks(
+        &mut self,
+        data: &PotionData,
+        pos: Vec3,
+        (hit, block): (Option<i32>, Option<([i32; 3], i32)>),
+        fx: &mut Vec<Effect>,
+    ) {
+        let (owner, by_player) = self.owner_info();
         fx.push(Effect::Splash(Box::new(SplashHit {
             pos,
             item: data.item.clone(),
             owner,
             by_player,
             lingering: data.lingering,
-            hit: entity.map(|e| e.0),
+            hit,
             potion: self.id,
             block,
         })));

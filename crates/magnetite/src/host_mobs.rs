@@ -302,7 +302,10 @@ impl crate::host::GameHost {
         let there = world_access::entity(id, |_, e| {
             (!e.is_player() && !e.removed).then(|| MobRec::of(e))
         })?;
-        let there = there.flatten().map(|rec| self.with_writes(rec));
+        let there = there.flatten().map(|mut rec| {
+            rec.joining = self.ops.lock().asking.contains(&id);
+            self.with_writes(rec)
+        });
         Some(there.or_else(queued))
     }
 
@@ -339,6 +342,7 @@ impl crate::host::GameHost {
             .flatten();
         if let Some(mut mobs) = live {
             let ops = self.ops.lock();
+            mobs.retain(|id, _| !ops.visiting.contains(id));
             for p in &ops.pending {
                 match p {
                     Pending::Spawn(d, e)
@@ -473,12 +477,12 @@ impl crate::host::GameHost {
             return Ok(());
         }
         self.relearn(id);
-        let kept = {
+        let (kept, visited) = {
             let mut ops = self.ops.lock();
             w.show(ops.mobs.recs.get_mut(&id).ok_or(-1)?);
-            ops.kept.contains(&id)
+            (ops.kept.contains(&id), ops.visiting.contains(&id))
         };
-        if kept && matches!(w, MobWrite::Remove) {
+        if kept && !visited && matches!(w, MobWrite::Remove) {
             // No world ever sees it.
             self.change_queued(id, |_, e| entity_hooks::gone(e, Gone::Plugin));
             self.drop_spawn(id);
@@ -490,7 +494,15 @@ impl crate::host::GameHost {
             w = w.take().and_then(|w| write_queued(e, dim, w));
         });
         // So does one the running event is about.
-        crate::lent::with(id, |e| w = w.take().and_then(|w| write_fields(e, w)));
+        let mut land = |e: &mut GameEntity| {
+            w = w.take().and_then(|w| match visited {
+                true => write_queued(e, e.dim, w),
+                false => write_fields(e, w),
+            });
+        };
+        if crate::lent::with(id, &mut land).is_none() && visited {
+            world_access::game_mut(|g| g.entities.get_mut(id).map(land));
+        }
         if let Some(w) = w {
             self.ops.lock().pending.push(Pending::Mob(id, w));
         }
