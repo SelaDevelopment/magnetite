@@ -51,7 +51,7 @@ final class LoginHooks {
     static final int RECONFIGURE = 345;
 
     // Events that run on network threads.
-    static final Set<Integer> NETWORK = Set.of(HANDSHAKE, PRE_LOGIN, BEGIN_CONFIGURE, ENTRY_PLACE);
+    static final Set<Integer> NETWORK = Set.of(HANDSHAKE, PRE_LOGIN, RECONFIGURE, ENTRY_PLACE);
 
     private LoginHooks() {
     }
