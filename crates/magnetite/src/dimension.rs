@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity, run_tiles, teleport};
 use crate::life_events::Respawning;
 use crate::native_plugins::Stage;
+use crate::plugin_gen::Helper;
 use crate::portal_hooks::{self, Exit};
 use crate::survival::Spot;
 use crate::view::Outgoing;
@@ -1788,7 +1789,7 @@ impl Game {
             let slot = self.dims.others.swap_remove(i);
             if let Some(cg) = &slot.chunkgen {
                 if save {
-                    cg.finish();
+                    cg.finish(&mut Helper::new(self, cg));
                 } else {
                     cg.prune(|_| false);
                 }

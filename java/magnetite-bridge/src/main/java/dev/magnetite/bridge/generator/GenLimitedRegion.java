@@ -101,6 +101,11 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return blocks;
     }
 
+    /** Returns what makes the entities that calls of region entities run on. */
+    HiddenEntities hidden() {
+        return store.hidden();
+    }
+
     /** Returns the chunks populators wrote blocks or biomes to. */
     int written() {
         return written | biomesWritten;

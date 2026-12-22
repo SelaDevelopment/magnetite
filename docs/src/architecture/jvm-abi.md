@@ -167,7 +167,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 50 | Command tree | player or minus one, labels or the finished list, plugin command nodes | none, the nodes join the client command tree |
 | 51 | Signed | player, argument name | the verified signed argument |
 | 53 | Vanilla commands | none | per vanilla root its label, gate 0 level, 1 permission or 2 open, the level and the permission |
-| 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot, 11 tick with a fluid flag, block and state | spawn, biome, region data, block biome runs or none |
+| 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot, 11 tick with a fluid flag, block and state, 12 a call waits for the Server thread | spawn, biome, region data, block biome runs or none |
 | 61 | Raids | world, sub op 0 list, 1 omen, 2 waves, 3 the boss bar with the raid, a property name, a write flag and the value | raid records, sub op 3 answers the property value |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
 | 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots with yaw and pitch, 10 action where 23 respawns a dead player and 24 sends the open menu again, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
@@ -284,9 +284,12 @@ Worldgen workers call one Java upcall stub with the signature int op, world, x, 
 | 5 | Base height |
 | 6 | Biome at a point |
 | 7 | Structures for one chunk |
+| 8 | Runs waiting calls of region entities on the Server thread. x is the longest time in microseconds, the answer is 1 when more wait |
 
 - Terrain passes the block states and a meta array of steps, min y and height. Populate passes nine state pointers and a meta array of min y and height.
 - While op 1 or 2 runs, generator sub ops 9 and 10 read and write the block biomes of the lent chunks as runs in block order, slot 0 for terrain and 0 to 8 for populate.
+- Some calls about entities of a limited region need the game. The worker queues the call in Java, sends generator sub op 12 and waits up to 30 seconds. The Server thread answers with op 8 in the main window, between ticks, and while it waits for a chunk or for a pipeline to stop. Both ops are optional: a side that does not know them returns minus 1, and the plugin gets an exception.
+- While op 8 runs, the Server thread loads no chunks, because the worker that would make one may be the one that waits.
 - Writes marked deferred below land before the call returns while plugin code runs on its own in the main window, such as a task, a command or an enable. Inside an event handler they land when the game code that fired the event goes on. From other threads they land in the commit phase and again at the end of the main window. Reads see pending writes.
 
 ## Return codes

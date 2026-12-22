@@ -2,6 +2,7 @@ package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.generator.RegionCalls;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.lang.reflect.Method;
@@ -198,6 +199,9 @@ final class MobState {
     static @Nullable Object act(int id, String action, @Nullable Object arg) {
         Wire.Writer w = value(new Wire.Writer().i32(id).text(action), arg);
         HostCall.Result r = HostCall.call(HostCall.MOB_ACTION, 0, w.toBytes());
+        if (!r.ok() && RegionCalls.running()) {
+            throw new UnsupportedOperationException("The action " + action + " needs an entity in a world");
+        }
         return r.ok() ? value(r.reader()) : null;
     }
 

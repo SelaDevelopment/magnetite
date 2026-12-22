@@ -9,6 +9,7 @@ import dev.magnetite.bridge.ShapeClass;
 import dev.magnetite.bridge.entity.EntityClasses;
 import dev.magnetite.bridge.entity.EntityTypeFacts;
 import dev.magnetite.bridge.entity.HandledEntity;
+import dev.magnetite.bridge.generator.HiddenCall.Step;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.server.Text;
@@ -16,6 +17,10 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +32,7 @@ import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Zombie;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
@@ -38,9 +44,21 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public final class GenEntity implements InvocationHandler {
 
+    // Methods that act on a world or its players.
+    private static final Set<String> IN_WORLD = Set.of("addAttachment", "addPassenger", "attack", "collidesAt",
+            "damage", "detonate", "dropItem", "duplicateAllay", "eject", "explode", "getBossBar", "getChunk",
+            "getCombatTracker", "getDragonBattle", "getLastTwoTargetBlocks", "getLineOfSight", "getNearbyEntities",
+            "getParts", "getPathfinder", "getScheduler", "getTargetBlock", "getTargetBlockExact", "getTargetBlockFace",
+            "getTargetBlockInfo", "getTargetEntity", "getTargetEntityInfo", "hasLineOfSight", "hitEntity",
+            "launchProjectile", "pullHookedEntity", "rangedAttack", "rayTraceBlocks", "rayTraceEntities",
+            "removeAttachment", "removePassenger", "setPassenger", "shear", "spawnAt", "spigot", "splash",
+            "teleportRandomly", "teleportTowards", "wouldCollideUsing", "zombify");
+    private static final Method EQUIPMENT = method(LivingEntity.class, "getEquipment");
+
     private final GenLimitedRegion region;
     private final EntityType type;
     private final RegionStore.Saved saved;
+    private @Nullable Entity self;
     private @Nullable MagnetitePersistentDataContainer pdc;
 
     private GenEntity(GenLimitedRegion region, EntityType type, RegionStore.Saved saved) {
@@ -58,7 +76,9 @@ public final class GenEntity implements InvocationHandler {
             return null;
         }
         GenEntity handler = new GenEntity(region, type, saved);
-        return EntityClasses.make(shape, handler);
+        Entity entity = EntityClasses.make(shape, handler);
+        handler.self = entity;
+        return entity;
     }
 
     /** Finds an entity type by key. */
@@ -88,8 +108,12 @@ public final class GenEntity implements InvocationHandler {
     }
 
     private double[] doubles(String key, int n) {
+        return numbers(saved.data.get(key), n);
+    }
+
+    private static double[] numbers(@Nullable Object list, int n) {
         double[] out = new double[n];
-        if (saved.data.get(key) instanceof List<?> l) {
+        if (list instanceof List<?> l) {
             for (int i = 0; i < n && i < l.size(); i++) {
                 out[i] = l.get(i) instanceof Number num ? num.doubleValue() : 0;
             }
@@ -272,9 +296,15 @@ public final class GenEntity implements InvocationHandler {
                     }
                     switch (n) {
                         case "getItem" -> {
+                            if (slot((EquipmentSlot) a[0]) < 0) {
+                                return remote(List.of(new Step(EQUIPMENT, new Object[0])), m, a);
+                            }
                             return equipped(slot((EquipmentSlot) a[0]));
                         }
                         case "setItem" -> {
+                            if (slot((EquipmentSlot) a[0]) < 0) {
+                                return remote(List.of(new Step(EQUIPMENT, new Object[0])), m, a);
+                            }
                             equip(slot((EquipmentSlot) a[0]), (ItemStack) a[1]);
                             return null;
                         }
@@ -307,15 +337,7 @@ public final class GenEntity implements InvocationHandler {
                             return "GenEquipment";
                         }
                         default -> {
-                            // Drop chances keep the vanilla values.
-                            if (n.endsWith("DropChance") && n.startsWith("set")) {
-                                return null;
-                            }
-                            if (n.endsWith("DropChance")) {
-                                return 0.085f;
-                            }
-                            throw new UnsupportedOperationException("EntityEquipment." + n
-                                    + " is not supported for entities in a limited region");
+                            return remote(List.of(new Step(EQUIPMENT, new Object[0])), m, a);
                         }
                     }
                 });
@@ -325,6 +347,10 @@ public final class GenEntity implements InvocationHandler {
     public @Nullable Object invoke(Object self, Method method, Object @Nullable [] args) throws Throwable {
         Object[] a = args == null ? new Object[0] : args;
         String n = method.getName();
+        if (IN_WORLD.contains(n) || n.equals("teleport") && a.length == 0 || n.equals("copy") && a.length > 0) {
+            throw new UnsupportedOperationException(type + "." + n
+                    + " needs an entity in a world and this one still waits for its chunk");
+        }
         switch (n) {
             case "getType" -> {
                 return type;
@@ -556,10 +582,95 @@ public final class GenEntity implements InvocationHandler {
                 if (method.isDefault()) {
                     return ShapeClass.invokeDefault(self, method, a);
                 }
-                throw new UnsupportedOperationException(type + "." + n
-                        + " is not supported for entities in a limited region");
+                return remote(List.of(), method, a);
             }
         }
+    }
+
+    private static Method method(Class<?> shape, String name) {
+        try {
+            return shape.getMethod(name);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Runs a method on the server thread and keeps what it changed. The path leads from the entity to its target. */
+    @Nullable Object remote(List<Step> path, Method method, Object[] args) throws Throwable {
+        for (Object arg : args) {
+            if (HandledEntity.handlerOf(arg) instanceof GenEntity) {
+                throw new UnsupportedOperationException(type + "." + method.getName()
+                        + " cannot take an entity that still waits for its chunk");
+            }
+        }
+        List<Step> steps = new ArrayList<>(path);
+        steps.add(new Step(method, args.clone()));
+        Map<String, Object> data = new LinkedHashMap<>(saved.data);
+        data.remove("Passengers");
+        Map<EquipmentSlot, ItemStack> worn = new EnumMap<>(EquipmentSlot.class);
+        saved.equipment.forEach((slot, item) -> worn.put(HiddenCall.SLOTS.get(slot), item));
+        HiddenCall.Answer answer = RegionCalls.run(new HiddenCall(region.hidden(), region.getWorld(), data, worn, steps,
+                (hidden, value) -> keep(hidden, value, steps)), RegionCalls.LONGEST);
+        take(answer);
+        return answer.value();
+    }
+
+    // Turns what a method returned into something that outlives the hidden entity.
+    private @Nullable Object keep(Entity hidden, @Nullable Object value, List<Step> steps) {
+        if (value == hidden) {
+            return self;
+        }
+        if (value != null && RegionView.live(value)) {
+            return RegionView.of(this, steps, value);
+        }
+        return switch (value) {
+            case ItemStack item -> item.clone();
+            case ItemStack[] items -> Arrays.stream(items).map(i -> i == null ? null : i.clone())
+                    .toArray(ItemStack[]::new);
+            case Entity other when region.hidden().waits(other) -> adopt(other);
+            case Map<?, ?> map -> new LinkedHashMap<>(map);
+            case Set<?> set -> new LinkedHashSet<>(set);
+            case Collection<?> list -> {
+                List<@Nullable Object> out = new ArrayList<>(list.size());
+                list.forEach(v -> out.add(keep(hidden, v, steps)));
+                yield out;
+            }
+            case null, default -> value;
+        };
+    }
+
+    // Takes a new entity a method made into the region.
+    private @Nullable Entity adopt(Entity made) {
+        Map<String, Object> data = region.hidden().save(made);
+        region.hidden().drop(made);
+        return data == null ? null : of(region, new RegionStore.Saved(data));
+    }
+
+    private void take(HiddenCall.Answer answer) {
+        Map<String, Object> fresh = answer.data();
+        if (fresh == null) {
+            saved.removed = true;
+            return;
+        }
+        double[] at = numbers(fresh.get("Pos"), 3);
+        if (!Arrays.equals(at, doubles("Pos", 3))
+                && !region.isInRegion(new Location(region.getWorld(), at[0], at[1], at[2]))) {
+            throw new IllegalArgumentException("The entity cannot leave the region");
+        }
+        Map<String, Object> next = new LinkedHashMap<>(fresh);
+        // These belong to the region and no hidden entity may change them.
+        for (String key : List.of("id", "UUID", "BukkitValues", "Passengers")) {
+            Object own = saved.data.get(key);
+            if (own == null) {
+                next.remove(key);
+            } else {
+                next.put(key, own);
+            }
+        }
+        saved.data.clear();
+        saved.data.putAll(next);
+        saved.equipment.clear();
+        answer.equipment().forEach((slot, item) -> saved.equipment.put(HiddenCall.SLOTS.indexOf(slot), item));
     }
 
     @SuppressWarnings("unchecked")

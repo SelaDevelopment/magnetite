@@ -6,7 +6,7 @@ use crate::host_ops::NOT_NOW;
 use crate::structure_events::StructureWatch;
 use crate::worlds::{Gen, WorldDef, saved_spawn};
 use magnetite_anvil::{ProtoContent, block_entity_from, block_entity_tag};
-use magnetite_chunkgen::{ChunkGen, Plan, Stages};
+use magnetite_chunkgen::{ChunkGen, Plan, Serve, Stages};
 use magnetite_data::dims;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -24,7 +24,8 @@ use parking_lot::Mutex;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// Flag bit of a world with a plugin chunk generator.
 pub(crate) const GENERATOR: u32 = 1;
@@ -42,6 +43,7 @@ const UP_BIOME_LIST: i32 = 4;
 const UP_BASE_HEIGHT: i32 = 5;
 const UP_BIOME_AT: i32 = 6;
 const UP_STRUCTURES: i32 = 7;
+const UP_REGION_CALLS: i32 = 8;
 
 // Plan bits of the plan upcall.
 const PLAN_NOISE: i32 = 1;
@@ -76,6 +78,73 @@ fn call(op: i32, world: u8, x: i32, z: i32, a: Buf, b: Buf) -> Option<i32> {
     Some(f(op, i32::from(world), x, z, a.0, a.1, b.0, b.1))
 }
 
+// True while a populator waits for the server thread.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+// The pipeline the server thread waits for.
+static AWAITED: Mutex<Option<ChunkGen>> = Mutex::new(None);
+
+// Longest work for populators in one main window.
+const WINDOW: Duration = Duration::from_millis(5);
+
+thread_local! {
+    // True while this thread runs calls of populators.
+    static HELPS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// True while the server thread runs calls of populators.
+pub(crate) fn helps() -> bool {
+    HELPS.with(Cell::get)
+}
+
+/// Runs the calls populators wait for on the server thread.
+pub(crate) fn help(game: &Game, longest: Duration) {
+    if helps() || !ASKED.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    let micros = i32::try_from(longest.as_micros()).unwrap_or(i32::MAX);
+    HELPS.with(|h| h.set(true));
+    let left = crate::world_access::lend(game, || call(UP_REGION_CALLS, 0, micros, 0, NONE, NONE));
+    HELPS.with(|h| h.set(false));
+    if left == Some(1) {
+        ASKED.store(true, Ordering::Release);
+    }
+}
+
+/// Runs the calls of populators in the main window.
+pub(crate) fn help_in_window(game: &Game) {
+    help(game, WINDOW);
+}
+
+/// Lets the server thread run calls of populators while it waits for a pipeline.
+pub(crate) struct Helper<'a> {
+    game: &'a Game,
+    before: Option<ChunkGen>,
+}
+
+impl<'a> Helper<'a> {
+    pub fn new(game: &'a Game, awaited: &ChunkGen) -> Self {
+        let before = AWAITED.lock().replace(awaited.clone());
+        Self { game, before }
+    }
+}
+
+impl Serve for Helper<'_> {
+    fn asked(&self) -> bool {
+        !helps() && ASKED.load(Ordering::Acquire)
+    }
+
+    fn run(&mut self) {
+        help(self.game, Duration::MAX);
+    }
+}
+
+impl Drop for Helper<'_> {
+    fn drop(&mut self) {
+        *AWAITED.lock() = self.before.take();
+    }
+}
+
 // One bit per world id.
 struct WorldBits([AtomicU64; 4]);
 
@@ -92,6 +161,10 @@ impl WorldBits {
         } else {
             word.fetch_and(!bit, Ordering::Relaxed);
         }
+    }
+
+    fn any(&self) -> bool {
+        self.0.iter().any(|w| w.load(Ordering::Relaxed) != 0)
     }
 
     fn get(&self, dim: u8) -> bool {
@@ -111,6 +184,11 @@ fn mark(dim: u8, on: bool) {
 /// True when a world generates through Java.
 pub(crate) fn generates(dim: u8) -> bool {
     PLUGIN_WORLDS.get(dim) || POPULATED.get(dim)
+}
+
+/// True when some world has block populators.
+pub(crate) fn populates() -> bool {
+    POPULATED.any()
 }
 
 /// True when the plugin generator wants the first vanilla mobs.
@@ -612,6 +690,7 @@ mod sub {
     pub const BIOMES_READ: i32 = 9;
     pub const BIOMES_WRITE: i32 = 10;
     pub const SCHEDULE: i32 = 11;
+    pub const ASK: i32 = 12;
 }
 
 /// Writes the block biomes of sections as runs in block order from the lowest.
@@ -915,6 +994,14 @@ pub(crate) fn host_op(
             w.int(grown.changed as i32);
             write_grown(w, grown);
         }
+        sub::ASK => {
+            // A populator queued a call for the server thread.
+            ASKED.store(true, Ordering::Release);
+            let awaited = AWAITED.lock().clone();
+            if let Some(cg) = awaited {
+                cg.nudge();
+            }
+        }
         sub::SCHEDULE => {
             let dim = u8::try_from(world).map_err(|_| -1)?;
             SQUARE
@@ -1141,7 +1228,13 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::test_server::TestServer;
+    use crate::host_ops::op;
+    use crate::plugin_spawn::flag;
+    use magnetite_jvm::Host;
     use magnetite_world::Chunk;
+    use std::sync::OnceLock;
+    use std::sync::mpsc::{Sender, channel};
 
     #[test]
     fn plugin_flags_wrap_the_vanilla_generator_once() {
@@ -1383,5 +1476,120 @@ mod tests {
         assert!(generates(203));
         POPULATED.set(203, false);
         assert!(!generates(203));
+    }
+
+    // Workers that wait for the server thread in the test below.
+    static WAITING: Mutex<Vec<Sender<Option<bool>>>> = Mutex::new(Vec::new());
+    static SERVER: OnceLock<Arc<GameHost>> = OnceLock::new();
+    static ANSWERS: Mutex<Vec<Option<bool>>> = Mutex::new(Vec::new());
+
+    const FAR: ChunkPos = ChunkPos { x: 60, z: 60 };
+
+    fn ask_server(input: WireWriter, op: i32) -> Option<Vec<u8>> {
+        SERVER.get()?.call(op, 0, &input.finish()).ok()
+    }
+
+    // Makes a pig from saved data and drops it again. True when no world ever had it.
+    fn hidden_pig() -> Option<bool> {
+        let listed = || {
+            let all = ask_server(WireWriter::new(), op::MOB_LIST)?;
+            WireReader::new(&all).int()
+        };
+        let before = listed()?;
+        let mut w = WireWriter::new();
+        w.str("minecraft:pig").double(8.0).double(70.0).double(8.0);
+        w.bytes(&[]).str("DEFAULT").int(flag::KEPT | flag::SAVED);
+        w.double(0.0).double(0.0);
+        let id = WireReader::new(&ask_server(w, op::MOB_SPAWN)?).int()?;
+        let mut w = WireWriter::new();
+        w.int(id).int(1);
+        let saved = ask_server(w, op::MOB_DATA)?;
+        let kind = WireReader::new(&saved).str()? == "minecraft:pig";
+        let same = listed()? == before;
+        // The chunk that waits for this call does not load meanwhile.
+        crate::world_access::load_chunks(0, &[FAR]);
+        let mut w = WireWriter::new();
+        w.int(crate::plugin_server::sub::KEPT).int(1).int(id);
+        ask_server(w, op::SERVER)?;
+        Some(kind && same)
+    }
+
+    extern "C" fn java(
+        op: i32,
+        _: i32,
+        _: i32,
+        _: i32,
+        _: *mut u8,
+        _: i32,
+        _: *mut u8,
+        _: i32,
+    ) -> i32 {
+        match op {
+            UP_POPULATE => {
+                let (send, answer) = channel();
+                WAITING.lock().push(send);
+                let mut w = WireWriter::new();
+                w.int(sub::ASK);
+                ask_server(w, op::GENERATOR);
+                let got = answer.recv_timeout(Duration::from_secs(20)).ok().flatten();
+                ANSWERS.lock().push(got);
+                0
+            }
+            UP_REGION_CALLS => {
+                for worker in std::mem::take(&mut *WAITING.lock()) {
+                    let _ = worker.send(hidden_pig());
+                }
+                0
+            }
+            _ => -1,
+        }
+    }
+
+    #[test]
+    fn populators_reach_the_server_thread_while_it_waits_for_their_chunk() {
+        // The upcall belongs to the whole process.
+        if !crate::game::test_server::own_jvm_process(
+            module_path!(),
+            "populators_reach_the_server_thread_while_it_waits_for_their_chunk",
+        ) {
+            return;
+        }
+        let mut s = TestServer::new("region-calls");
+        assert!(SERVER.set(s.game.host.clone()).is_ok());
+        UPCALL.store(java as GenFn as usize, Ordering::Release);
+        POPULATED.set(210, true);
+        let stages = Arc::new(JavaStages {
+            world: 210,
+            vanilla: true,
+            base: Base::Noise,
+        });
+        let generator = magnetite_chunkgen::cached_generator("region-calls", || {
+            WorldGenerator::new(magnetite_worldgen::Dimension::Overworld, 5)
+        })
+        .unwrap();
+        s.game.chunkgen = Some(ChunkGen::with_stages(generator, 2, 0, stages).unwrap());
+        s.game.ensure_chunk(FAR);
+        assert!(s.game.chunks.contains_key(&FAR));
+        let answers = std::mem::take(&mut *ANSWERS.lock());
+        assert!(answers.len() >= 9, "every chunk around it was populated");
+        assert!(answers.iter().all(|a| *a == Some(true)), "{answers:?}");
+        assert!(!crate::world_access::in_main_window());
+
+        // Ticks answer the workers of chunks that load in the background.
+        s.game
+            .chunkgen
+            .as_ref()
+            .unwrap()
+            .request(ChunkPos::new(90, 90));
+        let start = std::time::Instant::now();
+        while s.game.chunkgen.as_ref().unwrap().is_busy() && start.elapsed().as_secs() < 60 {
+            help_in_window(&s.game);
+            s.game.chunkgen.as_ref().unwrap().poll();
+        }
+        let answers = std::mem::take(&mut *ANSWERS.lock());
+        assert!(answers.len() >= 9);
+        assert!(answers.iter().all(|a| *a == Some(true)), "{answers:?}");
+        let ops = s.game.host.ops.lock();
+        assert!(ops.kept.is_empty() && ops.pending.is_empty());
     }
 }

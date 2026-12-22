@@ -158,6 +158,25 @@ public final class Unspawned {
         call(RELEASE, ids.size(), rest);
     }
 
+    /** Throws an entity away before anyone adds it. */
+    public static void drop(Entity entity) {
+        dropped(entity.getEntityId());
+    }
+
+    /** Returns the saved data of an entity with its id. */
+    public static @Nullable Map<String, Object> save(Entity entity) {
+        HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0,
+                new Wire.Writer().i32(entity.getEntityId()).i32(1).toBytes());
+        if (!r.ok()) {
+            return null;
+        }
+        Wire.Reader in = r.reader();
+        Map<String, Object> out = Nbt.compound();
+        out.put("id", in.text());
+        out.putAll(Nbt.decodeCompound(in.bytes()));
+        return out;
+    }
+
     private static boolean forgotten(int id) {
         RIDERS.remove(id);
         return IDS.remove(id) != null;

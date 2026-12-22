@@ -1,6 +1,6 @@
 use crate::Config;
 use crate::worlds::{Env, Flat, Gen, WorldDef};
-use magnetite_chunkgen::ChunkGen;
+use magnetite_chunkgen::{ChunkGen, Serve};
 use magnetite_world::FlatGenerator;
 use magnetite_worldgen::Dimension;
 use magnetite_worldgen::biome::{Biome, BiomeSource};
@@ -135,9 +135,9 @@ pub(crate) struct MainWorld {
 
 impl MainWorld {
     /// Spawn of a new world.
-    pub fn spawn(&self) -> [i32; 3] {
+    pub fn spawn(&self, serve: &mut impl Serve) -> [i32; 3] {
         match &self.chunkgen {
-            Some(cg) => cg.spawn_point(magnetite_data::dims::type_of(0).has_ceiling),
+            Some(cg) => cg.spawn_point(magnetite_data::dims::type_of(0).has_ceiling, serve),
             None => crate::worlds::flat_spawn(&self.generator),
         }
     }

@@ -67,6 +67,11 @@ interface RegionStore {
         return null;
     }
 
+    /** Makes the entities that calls of region entities run on. */
+    default HiddenEntities hidden() {
+        return HiddenEntities.SERVER;
+    }
+
     /** Schedules a tick of the block or the fluid a state holds. */
     default void schedule(boolean fluid, int x, int y, int z, int state) {
     }

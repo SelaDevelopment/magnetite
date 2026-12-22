@@ -54,7 +54,7 @@ fn restart_in_the_middle_of_generation_decorates_each_chunk_once() {
             storage.save_chunk(snapshot(c, 0));
             cg.release(c);
         }
-        cg.finish();
+        cg.finish(&mut ());
         storage.close();
         (cg.decorated(), cg.decoration_jobs())
     };
@@ -72,7 +72,7 @@ fn restart_in_the_middle_of_generation_decorates_each_chunk_once() {
         let cg = ChunkGen::new(Dimension::Overworld, SEED, 4).unwrap();
         cg.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
         let got = deliver(&cg, &far);
-        cg.finish();
+        cg.finish(&mut ());
         storage.close();
         (cg.decorated(), cg.decoration_jobs(), got)
     };
@@ -141,6 +141,6 @@ fn nether_chunks_for_vanilla() {
         storage.save_chunk(snapshot(&c, 0));
         cg.release(&c);
     }
-    cg.finish();
+    cg.finish(&mut ());
     storage.close();
 }

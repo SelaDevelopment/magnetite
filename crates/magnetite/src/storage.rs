@@ -1,6 +1,7 @@
 // World saving and loading in the vanilla layout. All disk writes run on background threads.
 
 use crate::game::{Game, GameEntity};
+use crate::plugin_gen::Helper;
 use crate::plugin_things::CLOUD_PARTICLE;
 use crate::skies;
 use magnetite_anvil::{
@@ -2307,14 +2308,14 @@ impl Game {
         for d in self.loaded_dims() {
             if d != 0 && self.enter(d) {
                 if let Some(cg) = &self.chunkgen {
-                    cg.finish();
+                    cg.finish(&mut Helper::new(self, cg));
                 }
                 self.store.chunks.flush();
             }
         }
         self.enter(0);
         if let Some(cg) = &self.chunkgen {
-            cg.finish();
+            cg.finish(&mut Helper::new(self, cg));
         }
         self.store.flush();
         self.store.close();

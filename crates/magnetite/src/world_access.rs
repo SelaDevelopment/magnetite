@@ -91,6 +91,12 @@ pub(crate) fn plugin_code<R>(game: &Game, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Lends the game to plugin calls that change nothing in it.
+pub(crate) fn lend<R>(game: &Game, f: impl FnOnce() -> R) -> R {
+    let _marks = Marks::set(game, false);
+    f()
+}
+
 /// True while plugin changes may land at once.
 pub(crate) fn free() -> bool {
     FREE.with(Cell::get) && HELD.with(Cell::get) == 0 && in_main_window()

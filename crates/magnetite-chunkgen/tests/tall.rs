@@ -71,7 +71,7 @@ fn tall_worlds_generate_light_save_and_load_over_their_height() {
             storage.save_chunk(snapshot(c, 0));
             cg.release(c);
         }
-        cg.finish();
+        cg.finish(&mut ());
         storage.close();
         got
     };
@@ -95,7 +95,7 @@ fn tall_worlds_generate_light_save_and_load_over_their_height() {
         assert_eq!(c.light.sections(), 34);
         assert_eq!(c.block(4, -64, 4), bedrock);
     }
-    cg.finish();
+    cg.finish(&mut ());
     storage.close();
     let _ = std::fs::remove_dir_all(&dir);
 }

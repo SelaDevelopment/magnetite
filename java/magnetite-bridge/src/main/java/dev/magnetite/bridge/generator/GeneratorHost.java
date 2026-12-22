@@ -6,6 +6,7 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.nbt.Nbt;
@@ -18,6 +19,8 @@ import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -69,6 +72,8 @@ public final class GeneratorHost {
     static final int UP_BIOME_AT = 6;
     /** Whether structures may start in a chunk. */
     static final int UP_STRUCTURES = 7;
+    /** The calls of region entities that wait for the server thread. */
+    static final int UP_REGION_CALLS = 8;
 
     /** Hands Rust the upcall. */
     static final int SUB_INSTALL = 0;
@@ -94,6 +99,8 @@ public final class GeneratorHost {
     static final int SUB_BIOMES_WRITE = 10;
     /** Schedules a block or fluid tick in the region being populated. */
     static final int SUB_SCHEDULE = 11;
+    /** Tells Rust that a call waits for the server thread. */
+    static final int SUB_ASK = 12;
 
     // Chunks Rust loads per host call.
     private static final int LOAD_BATCH = 16;
@@ -237,6 +244,13 @@ public final class GeneratorHost {
         return installed;
     }
 
+    /** Asks the server thread to run the waiting calls of region entities. */
+    static void ask() {
+        if (installed) {
+            HostCall.call(HostCall.GENERATOR, 0, new Wire.Writer().i32(SUB_ASK).toBytes());
+        }
+    }
+
     /** Sets the spawn of a new plugin generator world. */
     public static void spawn(World world, int rustId, @Nullable ChunkGenerator generator) {
         Location fixed = generator == null ? null : generator.getFixedSpawnLocation(world, new Random(world.getSeed()));
@@ -366,7 +380,7 @@ public final class GeneratorHost {
 
     // Plugins see worker threads named.
     private static void adoptThread() {
-        if (!NAMED.get()) {
+        if (!NAMED.get() && !ServerThread.isCurrent()) {
             Thread t = Thread.currentThread();
             t.setName("Worldgen Worker #" + WORKERS.incrementAndGet());
             if (t.getContextClassLoader() == null) {
@@ -378,6 +392,9 @@ public final class GeneratorHost {
 
     /** Target of the generator upcall on Rust worldgen threads. */
     static int upcall(int op, int world, int x, int z, MemorySegment a, int aLen, MemorySegment b, int bLen) {
+        if (op == UP_REGION_CALLS) {
+            return RegionCalls.serve(Duration.of(x, ChronoUnit.MICROS)) ? 1 : 0;
+        }
         WorldGeneration gen = WORLDS.get(world);
         if (gen == null) {
             return -1;

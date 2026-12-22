@@ -223,7 +223,7 @@ fn compare(name: &str) {
         failures.extend(lines.into_iter().map(|l| format!("{at} {l}")));
     }
     after.close();
-    cg.finish();
+    cg.finish(&mut ());
     storage.close();
     let _ = std::fs::remove_dir_all(&dir);
     failures.sort();

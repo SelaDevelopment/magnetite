@@ -19,7 +19,7 @@ use magnetite_worldgen::structure::{SavedStarts, StructureGenerator};
 use magnetite_worldgen::{
     Dimension, Grown, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk, WorldGenerator,
 };
-use parking_lot::{Condvar, Mutex};
+use parking_lot::{Condvar, Mutex, MutexGuard};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
@@ -215,6 +215,26 @@ pub trait Stages: Send + Sync {
         false
     }
 }
+
+/// What a thread does for the workers while it waits for them.
+pub trait Serve {
+    /// Tells whether a worker asked for something.
+    fn asked(&self) -> bool;
+    /// Does what the workers asked for.
+    fn run(&mut self);
+}
+
+/// Only waits.
+impl Serve for () {
+    fn asked(&self) -> bool {
+        false
+    }
+
+    fn run(&mut self) {}
+}
+
+// How long a waiting thread sleeps at most before it looks again.
+const NAP: std::time::Duration = std::time::Duration::from_millis(50);
 
 struct Inner {
     generator: &'static WorldGenerator,
@@ -789,10 +809,10 @@ impl ChunkGen {
     }
 
     /// The block players of a new world spawn at.
-    pub fn spawn_point(&self, ceiling: bool) -> [i32; 3] {
+    pub fn spawn_point(&self, ceiling: bool, serve: &mut impl Serve) -> [i32; 3] {
         let site = self.spawn_site(ceiling);
         spawn::find(&site, |pos| {
-            let chunk = self.generate_now(pos);
+            let chunk = self.generate_now(pos, serve);
             let found = spawn::in_chunk(&chunk, &site);
             self.store(chunk);
             found
@@ -946,7 +966,7 @@ impl ChunkGen {
     }
 
     /// Blocks until a chunk is finished and returns it.
-    pub fn generate_now(&self, pos: ChunkPos) -> Chunk {
+    pub fn generate_now(&self, pos: ChunkPos, serve: &mut impl Serve) -> Chunk {
         let mut s = self.inner.state.lock();
         s.delivered.remove(&pos);
         s.wanted.insert(pos);
@@ -960,8 +980,24 @@ impl ChunkGen {
                 self.note_loaded(&c);
                 return c;
             }
-            self.inner.done.wait(&mut s);
+            self.nap(&mut s, serve);
         }
+    }
+
+    // Sleeps until something changed or does what a worker asked for without the lock.
+    fn nap(&self, s: &mut MutexGuard<'_, State>, serve: &mut impl Serve) {
+        if serve.asked() {
+            MutexGuard::unlocked(s, || serve.run());
+        } else {
+            self.inner.done.wait_for(s, NAP);
+        }
+    }
+
+    /// Wakes the thread that waits for this pipeline.
+    pub fn nudge(&self) {
+        // The lock keeps the call from falling between a look and the sleep after it.
+        drop(self.inner.state.lock());
+        self.inner.done.notify_all();
     }
 
     /// Drops requests and spare terrain outside the area still needed.
@@ -1071,8 +1107,8 @@ impl ChunkGen {
         }
     }
 
-    /// Stops generating.
-    pub fn finish(&self) {
+    /// Stops generating and does what the last workers ask for.
+    pub fn finish(&self, serve: &mut impl Serve) {
         let Some(st) = self.inner.storage.get() else {
             return;
         };
@@ -1081,18 +1117,14 @@ impl ChunkGen {
             s.wanted.clear();
             s.pending.clear();
             while self.inner.jobs.load(Ordering::Relaxed) > 0 {
-                self.inner
-                    .done
-                    .wait_for(&mut s, std::time::Duration::from_millis(50));
+                self.nap(&mut s, serve);
             }
         }
         self.save_frontier();
         {
             let mut s = self.inner.state.lock();
             while self.inner.jobs.load(Ordering::Relaxed) > 0 {
-                self.inner
-                    .done
-                    .wait_for(&mut s, std::time::Duration::from_millis(50));
+                self.nap(&mut s, serve);
             }
             // Finished chunks nobody took still hold generation work.
             let time = st.time.load(Ordering::Relaxed);
@@ -2059,6 +2091,8 @@ impl ChunkGen {
 mod tests {
     use super::*;
     use magnetite_worldgen::shape::GenTick;
+    use std::sync::mpsc;
+    use std::thread::ThreadId;
     use std::time::{Duration, Instant};
 
     // An old chunk of stone up to a top y with blending data.
@@ -2264,7 +2298,7 @@ mod tests {
     #[test]
     fn spawn_is_dry_land() {
         let g = ChunkGen::new(Dimension::Overworld, 0, 2).unwrap();
-        let [x, y, z] = g.spawn_point(false);
+        let [x, y, z] = g.spawn_point(false, &mut ());
         assert!(y > g.sea_level(), "spawn {x} {y} {z}");
         let pos = ChunkPos::new(x >> 4, z >> 4);
         // The spawn chunk was handed back.
@@ -2393,7 +2427,100 @@ mod tests {
                 .all(|&(_, s)| s == steps::NOISE | steps::SURFACE | steps::CAVES)
         );
         assert!(stages.populated.load(Ordering::Relaxed) >= 9);
-        assert_eq!(g.spawn_point(false), [0, -60, 0]);
+        assert_eq!(g.spawn_point(false, &mut ()), [0, -60, 0]);
+    }
+
+    // Flat terrain whose populators need an answer from the waiting thread.
+    #[derive(Default)]
+    struct AskingStages {
+        flat: FlatStages,
+        desk: Arc<Desk>,
+        gen_slot: OnceLock<ChunkGen>,
+    }
+
+    // Questions of the workers and how many got an answer.
+    #[derive(Default)]
+    struct Desk {
+        questions: StdMutex<Vec<mpsc::Sender<ThreadId>>>,
+        answered: AtomicUsize,
+    }
+
+    impl Serve for &Desk {
+        fn asked(&self) -> bool {
+            !self.questions.lock().unwrap().is_empty()
+        }
+
+        fn run(&mut self) {
+            for q in std::mem::take(&mut *self.questions.lock().unwrap()) {
+                q.send(std::thread::current().id()).unwrap();
+                self.answered.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    impl Stages for AskingStages {
+        fn plan(&self, pos: ChunkPos) -> Plan {
+            self.flat.plan(pos)
+        }
+
+        fn terrain(
+            &self,
+            pos: ChunkPos,
+            steps: u32,
+            min_y: i32,
+            states: &mut [u32],
+            biomes: &mut ColumnBiomes,
+        ) {
+            self.flat.terrain(pos, steps, min_y, states, biomes);
+        }
+
+        fn populate(
+            &self,
+            _: ChunkPos,
+            _: i32,
+            _: &mut [Vec<u32>],
+            _: &mut [Arc<ColumnBiomes>],
+            _: &mut [ProtoContent],
+        ) -> Grown {
+            let (send, answer) = mpsc::channel();
+            self.desk.questions.lock().unwrap().push(send);
+            self.gen_slot.get().expect("the pipeline").nudge();
+            let by = answer
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the waiting thread answers");
+            assert_ne!(by, std::thread::current().id());
+            Grown::default()
+        }
+
+        fn base_height(&self, x: i32, z: i32, kind: HeightmapKind) -> Option<i32> {
+            self.flat.base_height(x, z, kind)
+        }
+    }
+
+    #[test]
+    fn a_thread_that_waits_for_a_chunk_answers_its_workers() {
+        let stages = Arc::new(AskingStages::default());
+        let g = ChunkGen::with_stages(stage_generator(79), 2, 0, stages.clone()).unwrap();
+        assert!(stages.gen_slot.set(g.clone()).is_ok());
+        let mut desk = &*stages.desk;
+        let pos = ChunkPos::new(4, 7);
+        let c = g.generate_now(pos, &mut desk);
+        assert_eq!(c.pos, pos);
+        assert_eq!(c.block(3, -64, 3), state("minecraft:bedrock"));
+        assert!(stages.desk.answered.load(Ordering::Relaxed) >= 9);
+
+        // Workers still get answers while the pipeline stops.
+        let before = stages.desk.answered.load(Ordering::Relaxed);
+        let (dir, storage) = test_world("asking");
+        g.set_storage(storage, Arc::new(AtomicI64::new(0)));
+        g.request(ChunkPos::new(40, 40));
+        while !Serve::asked(&desk) {
+            std::thread::yield_now();
+        }
+        g.finish(&mut desk);
+        assert!(stages.desk.answered.load(Ordering::Relaxed) > before);
+        drop(g);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     // Keeps vanilla noise and surface.
@@ -2572,7 +2699,7 @@ mod tests {
         g.set_storage(storage.clone(), time.clone());
         let got = wait_for(&g, &[center]);
         storage.save_chunk(magnetite_anvil::snapshot(&got[&center], 0));
-        g.finish();
+        g.finish(&mut ());
         storage.flush();
         drop(g);
 
@@ -2771,7 +2898,7 @@ mod tests {
         storage.flush();
         let g = ChunkGen::new(Dimension::Overworld, 12345, 2).unwrap();
         g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
-        let c = g.generate_now(pos);
+        let c = g.generate_now(pos, &mut ());
         let deepslate = state("minecraft:deepslate");
         // The old blocks stay.
         assert_eq!(c.block(0, 10, 0), glass);
@@ -2840,7 +2967,7 @@ mod tests {
         // The first session saves the chunk with the writes of one neighbour but without its own decoration.
         let first = pipeline(&storage);
         wait_for(&first, &[ChunkPos::new(-2, 0)]);
-        first.finish();
+        first.finish(&mut ());
         let beside = ChunkPos::new(1, 0);
         assert!(storage.exists(beside) && !first.decorated().contains(&beside));
 
@@ -2867,7 +2994,7 @@ mod tests {
             let s = g.inner.state.lock();
             assert!(!s.unlit.contains_key(&beside) && !s.terrain.contains_key(&beside));
         }
-        g.finish();
+        g.finish(&mut ());
         storage.close();
         let _ = std::fs::remove_dir_all(&world);
     }
@@ -2877,7 +3004,7 @@ mod tests {
         let (world, storage) = test_world("read-once");
         let first = pipeline(&storage);
         wait_for(&first, &[ChunkPos::new(-2, 0)]);
-        first.finish();
+        first.finish(&mut ());
         let (near, slow) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
         assert!(first.decorated().contains(&near) && !first.decorated().contains(&slow));
         assert!(storage.exists(near) && storage.exists(slow));
@@ -2906,7 +3033,7 @@ mod tests {
             g.schedule(&mut s);
         }
         wait_for(&g, &[near]);
-        g.finish();
+        g.finish(&mut ());
         storage.close();
         let _ = std::fs::remove_dir_all(&world);
     }
@@ -2923,10 +3050,10 @@ mod tests {
         let g = pipeline(&storage);
         // The game holds one neighbour before the chunk in the middle is made.
         let held = around[0];
-        let mut first = g.generate_now(held);
+        let mut first = g.generate_now(held, &mut ());
         assert!(differences(&stone_block(held), &first).is_empty());
         first.unsaved = false;
-        g.generate_now(center);
+        g.generate_now(center, &mut ());
         for (pos, ores) in g.take_ores() {
             assert_eq!(pos, held);
             land(&mut first, ores);
@@ -2939,7 +3066,7 @@ mod tests {
         for p in around {
             let c = first
                 .take_if(|_| p == held)
-                .unwrap_or_else(|| g.generate_now(p));
+                .unwrap_or_else(|| g.generate_now(p, &mut ()));
             for ([_, y, _], s) in differences(&stone_block(p), &c) {
                 landed += 1;
                 assert!(y <= 60, "only blocks in the ground change");
@@ -2988,7 +3115,7 @@ mod tests {
         storage.save_raw(pos, older_form(&old));
         storage.flush();
         let g = pipeline(&storage);
-        let c = g.generate_now(pos);
+        let c = g.generate_now(pos, &mut ());
         // Everything around it was decorated first.
         assert!(square(pos, 1).all(|p| g.decorated().contains(&p)));
         let changed = differences(&old, &c);
@@ -3087,10 +3214,10 @@ mod tests {
         let g = pipeline(&storage);
         let mut found = 0;
         for p in square(pos, 1) {
-            found += tables(&g.generate_now(p));
+            found += tables(&g.generate_now(p, &mut ()));
         }
         assert!(found > 0, "no chest of the city has a loot table");
-        g.finish();
+        g.finish(&mut ());
         drop(g);
         storage.close();
         let _ = std::fs::remove_dir_all(&world);

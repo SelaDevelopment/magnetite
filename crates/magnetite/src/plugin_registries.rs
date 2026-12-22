@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use crate::host::GameHost;
+use crate::plugin_gen::Helper;
 use magnetite_command::cond::{PluginTags, data_tag_names, tag_lines};
 use magnetite_command::datapack::{PluginPack, edit_plugin_packs};
 use magnetite_data::network::SyncedEntry;
@@ -157,7 +158,10 @@ impl Game {
         self.publish_worlds();
         let main = crate::worldgen::main_world(&self.config, &self.worlds, &self.store);
         if !self.store.existed {
-            self.world.spawn = main.spawn();
+            self.world.spawn = match &main.chunkgen {
+                Some(cg) => main.spawn(&mut Helper::new(self, cg)),
+                None => main.spawn(&mut ()),
+            };
             self.spawn = crate::worlds::middle(self.world.spawn);
             self.store.save_level(&self.world);
         }

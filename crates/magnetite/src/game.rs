@@ -4,6 +4,7 @@ use crate::host::{GameHost, HostPlayer, flag};
 use crate::move_check::Step;
 use crate::packets::Act;
 use crate::play_times::PlayTimes;
+use crate::plugin_gen::Helper;
 use crate::tick_detail::{Clock, Part};
 use crate::view::{EntityTracker, Flight, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
@@ -392,7 +393,7 @@ impl Game {
         }
         let main = crate::worldgen::main_world(&config, &worlds, &store);
         if !store.existed {
-            world.spawn = main.spawn();
+            world.spawn = main.spawn(&mut ());
             spawn = crate::worlds::middle(world.spawn);
         }
         if !store.existed {
@@ -728,13 +729,14 @@ impl Game {
         }
     }
 
-    // Sleeps until the next tick and sends the packets that wait for this thread in between.
+    // Sleeps until the next tick and does what waits for this thread in between.
     fn idle(&mut self, until: Instant) {
         const STEP: Duration = Duration::from_millis(2);
-        while crate::plugin_packets::watched()
+        while (crate::plugin_packets::watched() || crate::plugin_gen::populates())
             && until.saturating_duration_since(Instant::now()) > STEP
         {
             std::thread::sleep(STEP);
+            crate::plugin_gen::help(self, until.saturating_duration_since(Instant::now()));
             if crate::plugin_packets::take_waiting() {
                 crate::world_access::bind(self);
                 if let Some(b) = self.bridge {
@@ -782,6 +784,7 @@ impl Game {
     fn plugin_tasks(&mut self) {
         if let Some(b) = self.bridge {
             crate::plugin_hooks::flush();
+            crate::plugin_gen::help_in_window(self);
             let tick = self.plugin_tick() as i64;
             crate::world_access::plugin_code(self, || b.run_tasks(tick));
         }
@@ -1002,10 +1005,14 @@ impl Game {
         if !self.chunks.contains_key(&pos)
             && let Some(cg) = self.chunkgen.clone()
         {
+            // The worker that would make the chunk waits for the call that runs now.
+            if crate::plugin_gen::helps() {
+                return;
+            }
             self.sync_old_chunks();
             self.sync_edge_chunks(&[pos]);
             // Rare path for teleports and spawns into unknown land.
-            let chunk = cg.generate_now(pos);
+            let chunk = cg.generate_now(pos, &mut Helper::new(self, &cg));
             let fresh = chunk.generated;
             let entities = cg.take_entities(pos);
             self.chunks.insert(pos, Box::new(ChunkCell::new(chunk)));
