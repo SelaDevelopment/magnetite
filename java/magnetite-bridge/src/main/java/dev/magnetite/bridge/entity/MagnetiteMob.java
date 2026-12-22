@@ -56,6 +56,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteMob implements InvocationHandler {
 
+    private static final int KEPT_TICKS = 600;
     private static final int FLAG_ALIVE = 1;
     private static final int FLAG_NO_AI = 2;
     private static final int FLAG_NAME_VISIBLE = 4;
@@ -139,6 +140,8 @@ public final class MagnetiteMob implements InvocationHandler {
     // The object of each live entity.
     private static final Map<Integer, Known> LIVE = new ConcurrentHashMap<>();
     private static final ReferenceQueue<Entity> DROPPED = new ReferenceQueue<>();
+    // Plugins that hold entities weakly find them again for a while.
+    private static final RecentUse<Integer, Entity> RECENT = new RecentUse<>(KEPT_TICKS);
     // Entities no plugin has any more that Rust does not know of yet.
     private static final Queue<Integer> RELEASED = new ConcurrentLinkedQueue<>();
 
@@ -182,6 +185,7 @@ public final class MagnetiteMob implements InvocationHandler {
             Entity same = known == null ? null : known.get();
             if (same != null && known.handler.type == type && known.handler.rec.uuid().equals(rec.uuid())) {
                 known.handler.learn(rec);
+                keep(rec, same);
                 return same;
             }
         }
@@ -190,9 +194,16 @@ public final class MagnetiteMob implements InvocationHandler {
         if (!snapshot) {
             // The new object goes first so that a dropped one of the same entity frees nothing.
             LIVE.put(rec.id(), new Known(made, handler));
+            keep(rec, made);
             collect();
         }
         return made;
+    }
+
+    private static void keep(Rec rec, Entity entity) {
+        if (!rec.has(FLAG_JOINING) && !rec.has(FLAG_GONE)) {
+            RECENT.use(rec.id(), entity);
+        }
     }
 
     // Forgets the objects nobody has any more.
@@ -207,6 +218,7 @@ public final class MagnetiteMob implements InvocationHandler {
 
     /** Tells Rust which entities no plugin has any more. */
     public static void release() {
+        RECENT.tick();
         collect();
         List<Integer> ids = new ArrayList<>();
         for (Integer id = RELEASED.poll(); id != null; id = RELEASED.poll()) {
