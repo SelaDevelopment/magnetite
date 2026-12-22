@@ -57,6 +57,7 @@ import dev.magnetite.bridge.scheduler.MagnetiteScheduler;
 import dev.magnetite.bridge.scheduler.ScheduledTaskQueue;
 import dev.magnetite.bridge.scoreboard.MagnetiteCriteria;
 import dev.magnetite.bridge.scoreboard.MagnetiteScoreboardManager;
+import dev.magnetite.bridge.vanilla.LiveTick;
 import dev.magnetite.bridge.world.KeyLootTable;
 import dev.magnetite.bridge.world.MagnetiteStructureManager;
 import dev.magnetite.bridge.world.MagnetiteWorld;
@@ -666,6 +667,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     void stop() {
         stopping = true;
         pluginManager.disablePlugins();
+        if (VanillaMode.ready()) {
+            LiveTick.finish();
+        }
         saveWorldValues();
         scheduler.cancelAll();
         globalQueue.cancelAll();

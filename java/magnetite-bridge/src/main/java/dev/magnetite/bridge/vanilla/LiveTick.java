@@ -31,4 +31,10 @@ public final class LiveTick {
         OPEN.removeIf(chunks -> !chunks.open());
         OPEN.forEach(LiveChunks::settle);
     }
+
+    /** Writes every edit that still waits. Runs when the server stops. */
+    public static void finish() {
+        OPEN.removeIf(chunks -> !chunks.open());
+        OPEN.forEach(LiveChunks::settleAll);
+    }
 }

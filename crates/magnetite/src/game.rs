@@ -718,10 +718,7 @@ impl Game {
             self.debug_tick_sample(crate::admin::tick_sample(full, worked, ended - now));
         }
         self.management_stopping();
-        self.native.shutdown();
-        if let Some(b) = &self.bridge {
-            b.shutdown();
-        }
+        self.stop_plugins();
         self.save_on_stop();
         self.save_profiles();
         for v in self.views.values() {
@@ -730,6 +727,18 @@ impl Game {
                 vec![],
             ));
         }
+    }
+
+    // Disables the plugins and lands what they change while they stop.
+    fn stop_plugins(&mut self) {
+        crate::world_access::bind(self);
+        self.native.shutdown();
+        if let Some(b) = self.bridge {
+            crate::world_access::plugin_code(self, || b.shutdown());
+        }
+        self.native_ops();
+        self.land_changes();
+        crate::world_access::unbind();
     }
 
     // Sleeps until the next tick and does what waits for this thread in between.
