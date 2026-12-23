@@ -5,6 +5,7 @@ use crate::configure::{
     Answer, Caller, Configuring, Order, Place, Route, Shake, Shaken, Step, Talk,
 };
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
+use crate::terms::{self, Start, Terms};
 use crate::{Join, Link, Net, Out, PacketTap, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
 use magnetite_data::network::{self, FromTags};
@@ -83,7 +84,8 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
     );
     let bungee = net.config.proxy.mode == ProxyMode::Bungeecord;
     let reader = net.connections.get().filter(|h| h.reads_handshakes());
-    let intent = parse_handshake(&body, bungee || reader.is_some())?;
+    let long_host = bungee || reader.is_some() || r.is_hooked();
+    let intent = parse_handshake(&body, long_host)?;
     let (virtual_host, fields) = bungee_fields(&intent.host);
     let (virtual_host, query) = crate::address::split(virtual_host);
     // Vanilla closes the connection without a word when the address lacks an allowed id.
@@ -187,6 +189,7 @@ const UNEXPECTED_QUERY: &str = "multiplayer.disconnect.unexpected_query_response
 const TIMED_OUT: &str = "disconnect.timeout";
 const PACK_NEEDED: &str = "multiplayer.requiredTexturePrompt.disconnect";
 const ILLEGAL: &str = "ILLEGAL_CHARACTERS";
+const NEEDS_VELOCITY: &str = "This server requires you to connect with Velocity.";
 const CHAT_FAILED: &str = "CHAT_VALIDATION_FAILED";
 
 /// A client that wants to log in.
@@ -424,6 +427,12 @@ async fn linger(r: &mut Reader) {
 // Reads a packet and applies the rate limit.
 async fn read(net: &Net, r: &mut Reader, rate: &mut RateTracker) -> Result<(i32, Vec<u8>)> {
     let packet = r.next().await?;
+    count(net, rate)?;
+    Ok(packet)
+}
+
+// Applies the rate limit to one more packet.
+fn count(net: &Net, rate: &mut RateTracker) -> Result<()> {
     if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
         tracing::warn!(
             "Player exceeded rate-limit, sent {:.0} packets per second",
@@ -431,7 +440,35 @@ async fn read(net: &Net, r: &mut Reader, rate: &mut RateTracker) -> Result<(i32,
         );
         return Err(kick("disconnect.exceeded_packet_rate"));
     }
-    Ok(packet)
+    Ok(())
+}
+
+// Reads who wants to log in and what plugins settled about it.
+async fn greeting(
+    net: &Net,
+    r: &mut Reader,
+    rate: &mut RateTracker,
+) -> Result<(LoginHello, Terms)> {
+    let (start, terms) = terms::start(r).await?;
+    let (id, body) = match start {
+        Start::Packet(id, body) => (id, body),
+        Start::Vouched(hello) => {
+            if net.config.proxy.mode == ProxyMode::Velocity {
+                return Err(kick_text(NEEDS_VELOCITY));
+            }
+            tracing::info!("A plugin vouches for {}", hello.name);
+            return Ok((hello, terms));
+        }
+    };
+    count(net, rate)?;
+    if id != login::serverbound::HELLO {
+        return Err(unexpected_login(id));
+    }
+    let hello: LoginHello = decode_exact(&body)?;
+    if !valid_name(&hello.name) && !terms.allows(&hello.name) {
+        return Err(illegal_state("Invalid characters in username"));
+    }
+    Ok((hello, terms))
 }
 
 // What vanilla says about a login packet that came at the wrong time.
@@ -581,9 +618,7 @@ async fn velocity_login(
         return Err(kick(UNEXPECTED_QUERY));
     }
     let Some(payload) = answer.payload else {
-        return Err(kick_text(
-            "This server requires you to connect with Velocity.",
-        ));
+        return Err(kick_text(NEEDS_VELOCITY));
     };
     let verified = proxy::verify_velocity(&net.config.proxy.secret, &payload)
         .context("bad Velocity forwarding signature")
@@ -614,15 +649,8 @@ async fn login_phase(
     visitor: Visitor,
     talk: &mut Talk,
 ) -> Result<Joined> {
-    let mut addr = visitor.addr;
-    let (id, body) = read(net, r, rate).await?;
-    if id != login::serverbound::HELLO {
-        return Err(unexpected_login(id));
-    }
-    let hello: LoginHello = decode_exact(&body)?;
-    if !valid_name(&hello.name) {
-        return Err(illegal_state("Invalid characters in username"));
-    }
+    let (hello, terms) = greeting(net, r, rate).await?;
+    let mut addr = terms.addr.unwrap_or(visitor.addr);
     let claimed = (hello.name.clone(), hello.uuid);
     let forwarded = match (net.config.proxy.mode, visitor.forwarding) {
         (ProxyMode::Velocity, _) => Some(velocity_login(net, r, w, rate).await?),
@@ -656,6 +684,7 @@ async fn login_phase(
         }
         _ => None,
     };
+    let forwarded = terms.settle(net.authenticate, addr.ip(), forwarded);
     let mut key = None;
     let profile = match (forwarded, net.authenticate) {
         (Some(f), _) => {
@@ -2476,32 +2505,39 @@ mod tests {
     pub(super) async fn listen_compressed(
         compression_threshold: Option<usize>,
     ) -> (Arc<Net>, SocketAddr) {
-        let net = Net::new(
-            crate::NetConfig {
-                bind: "127.0.0.1:0".parse().unwrap(),
-                online_mode: false,
-                compression_threshold,
-                motd: Component::text("Hi"),
-                max_players: 20,
-                code_of_conduct: None,
-                motd_raw: "Hi".into(),
-                proxy: Default::default(),
-                rate_limit: 0,
-                prevent_proxy: false,
-                enable_status: true,
-                hide_online_players: false,
-                enforce_secure_profile: false,
-                accept_transfers: false,
-                icon: None,
-                status_contact: String::new(),
-                legacy_status: true,
-                allowed_connection_ids: Vec::new(),
-                chat_spam_seconds: 0,
-                command_spam_seconds: 0,
-            },
-            Arc::new(NoOne),
-        )
-        .unwrap();
+        listen_with(|config| config.compression_threshold = compression_threshold).await
+    }
+
+    /// Listens with changed settings.
+    pub(super) async fn listen_with(
+        change: impl FnOnce(&mut crate::NetConfig),
+    ) -> (Arc<Net>, SocketAddr) {
+        let mut config = crate::NetConfig {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            online_mode: false,
+            compression_threshold: None,
+            motd: Component::text("Hi"),
+            max_players: 20,
+            code_of_conduct: None,
+            motd_raw: "Hi".into(),
+            proxy: Default::default(),
+            rate_limit: 0,
+            prevent_proxy: false,
+            enable_status: true,
+            hide_online_players: false,
+            enforce_secure_profile: false,
+            accept_transfers: false,
+            icon: None,
+            status_contact: String::new(),
+            legacy_status: true,
+            allowed_connection_ids: Vec::new(),
+            chat_spam_seconds: 0,
+            command_spam_seconds: 0,
+        };
+        change(&mut config);
+        let net = Net::new(config, Arc::new(NoOne)).unwrap();
+        // Without keys an online server would ask Mojang for them.
+        net.set_service_keys(Vec::new());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(net.clone().listen(listener));
@@ -3061,6 +3097,10 @@ mod tests {
 #[cfg(test)]
 #[path = "door_tests.rs"]
 mod door_tests;
+
+#[cfg(test)]
+#[path = "terms_tests.rs"]
+mod terms_tests;
 
 #[cfg(test)]
 #[path = "about_tests.rs"]

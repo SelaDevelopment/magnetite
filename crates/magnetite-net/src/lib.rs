@@ -16,6 +16,7 @@ pub mod profiles;
 mod proxy;
 mod session;
 mod shared;
+mod terms;
 pub mod websocket;
 
 pub use address::parse_ids as parse_connection_ids;

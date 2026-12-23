@@ -1,5 +1,6 @@
 use crate::flight::Ticket;
 use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
+use crate::terms::Terms;
 use magnetite_protocol::crypto::{Cfb8, StreamKey};
 use magnetite_protocol::frame::{FrameDecoder, encode_frame};
 use magnetite_protocol::{Packet, read_varint};
@@ -25,6 +26,14 @@ struct HookedRead {
     wire: Arc<Wire>,
     rx: mpsc::UnboundedReceiver<Up>,
     batch: Vec<u8>,
+}
+
+/// What a connection brings next.
+pub(crate) enum Got {
+    /// A packet id and body.
+    Packet(i32, Vec<u8>),
+    /// What a plugin settled about the login.
+    Terms(Box<Terms>),
 }
 
 /// Write side of a connection.
@@ -131,12 +140,22 @@ fn split_id(mut frame: Vec<u8>) -> io::Result<(i32, Vec<u8>)> {
 impl Reader {
     /// Next packet id and body.
     pub async fn next(&mut self) -> io::Result<(i32, Vec<u8>)> {
+        loop {
+            // No plugin settles a login that already went on.
+            if let Got::Packet(id, body) = self.get().await? {
+                return Ok((id, body));
+            }
+        }
+    }
+
+    /// Next packet or what a plugin settled before it.
+    pub(crate) async fn get(&mut self) -> io::Result<Got> {
         let Some(hook) = &mut self.hook else {
             loop {
                 if let Some(p) = take(&mut self.dec, &mut self.starts)? {
                     let mut r = p.as_slice();
                     let id = read_varint(&mut r)?;
-                    return Ok((id, r.to_vec()));
+                    return Ok(Got::Packet(id, r.to_vec()));
                 }
                 fill(&mut self.sock, &mut self.dec, &mut self.cipher).await?;
             }
@@ -145,7 +164,11 @@ impl Reader {
             tokio::select! {
                 biased;
                 up = hook.rx.recv() => match up {
-                    Some(Up::Frame(f)) => return split_id(f),
+                    Some(Up::Frame(f)) => {
+                        let (id, body) = split_id(f)?;
+                        return Ok(Got::Packet(id, body));
+                    }
+                    Some(Up::Login(terms)) => return Ok(Got::Terms(terms)),
                     Some(Up::Opened(_)) => {}
                     Some(Up::Fault(cause)) => {
                         return Err(io::Error::new(io::ErrorKind::InvalidData, PipeFault(cause)));
@@ -164,6 +187,11 @@ impl Reader {
                 }
             }
         }
+    }
+
+    /// True when plugins see the packets first.
+    pub(crate) fn is_hooked(&self) -> bool {
+        self.hook.is_some()
     }
 
     /// Reads and drops raw bytes.

@@ -1,6 +1,7 @@
 // Routes frames of hooked connections through plugin pipelines.
 
 use crate::flight::Ticket;
+use crate::terms::Terms;
 use crate::{Reader, Writer};
 use magnetite_protocol::crypto::StreamKey;
 use parking_lot::Mutex;
@@ -54,6 +55,11 @@ pub const EMIT_FAULT: i32 = 6;
 
 /// Batches for the client that passed the handlers with their count as value.
 pub const EMIT_HANDLED: i32 = 7;
+/// What a plugin settled about the login with its flags as value.
+pub const EMIT_LOGIN: i32 = 8;
+
+// The cause of a login that a plugin settled with nonsense.
+const BROKEN_TERMS: &str = "a plugin gave a broken profile";
 
 /// A plugin handler failed with this cause.
 #[derive(Debug)]
@@ -72,6 +78,7 @@ pub(crate) enum Up {
     Opened(bool),
     Frame(Vec<u8>),
     Fault(String),
+    Login(Box<Terms>),
     Closed,
 }
 
@@ -252,6 +259,13 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
             let _ = wire
                 .up
                 .send(Up::Fault(String::from_utf8_lossy(cause).into_owned()));
+        }
+        EMIT_LOGIN => {
+            let up = match Terms::read(value, data) {
+                Some(terms) => Up::Login(Box::new(terms)),
+                None => Up::Fault(BROKEN_TERMS.into()),
+            };
+            let _ = wire.up.send(up);
         }
         EMIT_CLOSED => {
             wire.closed.store(true, Ordering::Relaxed);
