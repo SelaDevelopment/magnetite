@@ -3,6 +3,7 @@
 use super::{base_menu, interact, keep_base, open_id, send_out, sim};
 use crate::menu_asks;
 use crate::packets::PlayerCtx;
+use magnetite_data::registries::ITEM;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_inventory::{self as inv, Loc, Menu, Remote};
 use magnetite_protocol::packets::play::{
@@ -70,6 +71,10 @@ pub(super) fn creative_slot(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetCreativeModeS
     let Some(s) = sim(ctx).filter(|s| s.creative) else {
         return;
     };
+    let known = |i: i32| u32::try_from(i).is_ok_and(|i| ITEM.name(i).is_some());
+    if !p.item.0.is_empty() && !known(p.item.0.item) {
+        return;
+    }
     let slot = usize::try_from(p.slot).ok();
     let valid = slot.filter(|i| (1..46).contains(i));
     let mut menu = std::mem::replace(base_menu(&mut s.menus), inv::inventory_menu(0));

@@ -4,6 +4,7 @@ use crate::reader::Reader;
 use crate::selector::Source;
 use crate::server::Server;
 use crate::tree::Tree;
+use crate::walk::MAX_STEPS;
 use magnetite_protocol::types::command::{CommandNodeKind, CustomSuggestion};
 
 /// One suggestion with its byte range in the line.
@@ -363,8 +364,15 @@ fn parse_node(env: &Env, node: usize, pos: usize) -> Option<usize> {
     }
 }
 
-fn parse_nodes(env: &Env, node: usize, pos: usize, ctx: &Ctx) -> Parse {
+fn parse_nodes(env: &Env, node: usize, pos: usize, ctx: &Ctx, depth: usize) -> Parse {
     let input = env.input;
+    if depth >= MAX_STEPS {
+        return Parse {
+            ctx: ctx.clone(),
+            pos,
+            errors: true,
+        };
+    }
     let mut potentials: Vec<Parse> = Vec::new();
     let mut errors = false;
     for child in relevant(env.tree, node, input, pos) {
@@ -384,7 +392,7 @@ fn parse_nodes(env: &Env, node: usize, pos: usize, ctx: &Ctx) -> Parse {
             let next = end + 1;
             if let Some(r) = redirect {
                 let inner = Ctx::new(r, next, c.label);
-                let p = parse_nodes(env, r, next, &inner);
+                let p = parse_nodes(env, r, next, &inner, depth + 1);
                 c.child = Some(Box::new(p.ctx));
                 return Parse {
                     ctx: c,
@@ -392,7 +400,7 @@ fn parse_nodes(env: &Env, node: usize, pos: usize, ctx: &Ctx) -> Parse {
                     errors: p.errors,
                 };
             }
-            potentials.push(parse_nodes(env, child, next, &c));
+            potentials.push(parse_nodes(env, child, next, &c, depth + 1));
         } else {
             potentials.push(Parse {
                 ctx: c,
@@ -509,7 +517,7 @@ pub fn complete(
             input: line,
         };
         let ctx = Ctx::new(tree.root, begin, None);
-        parse_nodes(&env, tree.root, begin, &ctx)
+        parse_nodes(&env, tree.root, begin, &ctx, 0)
     };
     let cursor = line.len();
     let (ctx, parent, start) = find(&parsed.ctx, cursor);

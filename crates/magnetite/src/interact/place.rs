@@ -53,7 +53,7 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         pos[2] as f64 + pkt.click_z as f64,
     ];
     let c = player::center(pos);
-    if (0..3).any(|i| (hit[i] - c[i]).abs() >= 1.0000001) {
+    if hit.iter().any(|h| !h.is_finite()) || (0..3).any(|i| (hit[i] - c[i]).abs() >= 1.0000001) {
         return;
     }
     let awaiting = ctx

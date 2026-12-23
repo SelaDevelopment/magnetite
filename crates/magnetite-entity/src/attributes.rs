@@ -267,6 +267,9 @@ impl Attributes {
             total *= 1.0 + m.amount;
         }
         let (lo, hi) = range(a.name);
+        if total.is_nan() {
+            return lo;
+        }
         total.clamp(lo, hi)
     }
 
@@ -439,6 +442,20 @@ impl Attributes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_amount_gives_the_lowest_value() {
+        let mut a = Attributes::player();
+        a.add_modifier(
+            "max_health",
+            Modifier {
+                id: "x".into(),
+                amount: f64::NAN,
+                op: ADD_VALUE,
+            },
+        );
+        assert_eq!(a.value("max_health"), range("max_health").0);
+    }
 
     #[test]
     fn modifiers_follow_vanilla_order() {

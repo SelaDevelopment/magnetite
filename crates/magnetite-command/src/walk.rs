@@ -93,6 +93,9 @@ pub fn walk_for(rules: &Rules, tree: &Tree, input: &str) -> Walk {
     descend(rules, tree, tree.root, input, 0, &mut Vec::new())
 }
 
+/// Most nodes one command line may match.
+pub(crate) const MAX_STEPS: usize = 512;
+
 fn children_of(tree: &Tree, node: usize) -> usize {
     tree.nodes[node].redirect.map_or(node, |r| r as usize)
 }
@@ -138,6 +141,15 @@ fn descend(
     pos: usize,
     steps: &mut Vec<Step>,
 ) -> Walk {
+    if steps.len() >= MAX_STEPS {
+        return Walk {
+            steps: steps.clone(),
+            end: pos,
+            consumed: false,
+            executable: false,
+            errors: Vec::new(),
+        };
+    }
     let parent = children_of(tree, node);
     let word = input[pos..].split(' ').next().unwrap_or("");
     let relevant: Vec<usize> = match tree.literal(parent, word) {
@@ -180,4 +192,18 @@ fn descend(
         executable: tree.nodes[node].executable,
         errors,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endless_command_chains_are_refused() {
+        let tree = Tree::vanilla(4);
+        let line = |n: usize| format!("execute{} run help", " as @s".repeat(n));
+        assert!(walk(tree, &line(100)).consumed);
+        let long = walk(tree, &line(4500));
+        assert!(!long.consumed && long.error().is_some());
+    }
 }
