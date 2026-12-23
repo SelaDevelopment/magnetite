@@ -1,7 +1,9 @@
 package dev.magnetite.bridge.vanilla;
 
 import io.papermc.paper.adventure.PaperAdventure;
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -24,10 +26,13 @@ import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.NameAndId;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.stats.ServerStatsCounter;
+import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.PlayerDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.Bukkit;
@@ -50,7 +55,27 @@ public final class LivePlayerList extends DedicatedPlayerList {
     public static LivePlayerList of(MinecraftServer server) {
         LivePlayerList made = Players.allocate(LivePlayerList.class);
         made.owner = (DedicatedServer) server;
+        try {
+            set(PlayerList.class, "playerIo", made, files(server.server.getLevelDirectory()));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
         return made;
+    }
+
+    /** Returns what reads the player files of a world folder. */
+    static PlayerDataStorage files(Path world) throws ReflectiveOperationException {
+        PlayerDataStorage out = Players.allocate(PlayerDataStorage.class);
+        set(PlayerDataStorage.class, "playerDir", out, world.resolve("players").resolve("data").toFile());
+        set(PlayerDataStorage.class, "fixerUpper", out, DataFixers.getDataFixer());
+        return out;
+    }
+
+    private static void set(Class<?> type, String name, Object target, Object value)
+            throws ReflectiveOperationException {
+        Field field = type.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
     }
 
     private static @Nullable ServerPlayer handle(org.bukkit.entity.@Nullable Player player) {

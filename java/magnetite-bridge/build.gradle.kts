@@ -102,6 +102,7 @@ dependencies {
     // Paper ships these for its own use and plugins read them too.
     runtimeOnly("org.ow2.asm:asm-commons:9.11.1")
     runtimeOnly("commons-io:commons-io:2.22.0")
+    runtimeOnly("io.leangen.geantyref:geantyref:1.3.16")
 
     apiGen(project(":magnetite-apigen"))
 

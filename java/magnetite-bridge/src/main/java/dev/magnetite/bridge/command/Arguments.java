@@ -284,7 +284,7 @@ public final class Arguments {
     }
 
     private static SourceStack stack(CommandSourceStack source) {
-        return source instanceof SourceStack s ? s : new SourceStack(source.getSender(), source.getLocation(),
+        return source instanceof SourceStack s ? s : SourceStack.at(source.getSender(), source.getLocation(),
                 source.getExecutor());
     }
 

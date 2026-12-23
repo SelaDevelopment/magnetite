@@ -44,6 +44,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.entity.LevelEntityGetter;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.entity.PersistentEntitySectionManager;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
@@ -124,6 +125,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         level.entities = new LiveEntities(world);
         level.rules = new LiveRules(world);
         level.lookup = new EntityLookup(level, world, level.entities);
+        PersistentEntitySectionManager<?> manager = Players.allocate(PersistentEntitySectionManager.class);
+        set(PersistentEntitySectionManager.class, "entityGetter", manager, level.entities);
+        set(ServerLevel.class, "entityManager", level, manager);
         level.blockTicks = new LiveTicks<>(level, level::scheduleBlock);
         level.fluidTicks = new LiveTicks<>(level, level::scheduleFluid);
         set(ServerLevel.class, "chunkSource", level, level.chunks);

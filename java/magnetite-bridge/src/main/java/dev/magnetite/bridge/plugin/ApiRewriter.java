@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.plugin;
 
+import dev.magnetite.bridge.map.MagnetiteMapView;
 import dev.magnetite.bridge.net.PacketInterest;
 import dev.magnetite.bridge.net.PlayerChannels;
 import java.lang.classfile.Attributes;
@@ -10,6 +11,7 @@ import java.lang.classfile.CodeModel;
 import java.lang.classfile.CodeTransform;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
+import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.MethodRefEntry;
 import java.lang.classfile.constantpool.PoolEntry;
@@ -35,6 +37,8 @@ final class ApiRewriter {
     private static final ClassDesc KEY = ClassDesc.of("net.kyori.adventure.key.Key");
     private static final ClassDesc SOUND = ClassDesc.of("org.bukkit.Sound");
     private static final ClassDesc OLD_SOUNDS = ClassDesc.of("dev.magnetite.bridge.plugin.OldSounds");
+
+    private static final String MAP_VIEW = "org/bukkit/craftbukkit/map/CraftMapView";
 
     // Looking up a value that is there locks part of the map.
     private static final Set<String> MAPS = Set.of("java/util/Map", "java/util/concurrent/ConcurrentMap",
@@ -80,6 +84,9 @@ final class ApiRewriter {
         }
         boolean needed = false;
         for (PoolEntry entry : model.constantPool()) {
+            if (entry instanceof ClassEntry named && named.asInternalName().equals(MAP_VIEW)) {
+                MagnetiteMapView.shareAll();
+            }
             if (entry instanceof MemberRefEntry ref && (ref instanceof MethodRefEntry
                     && isApiInterface(ref.owner().asInternalName()) || isOldSound(ref) || isMapCall(ref))) {
                 needed = true;

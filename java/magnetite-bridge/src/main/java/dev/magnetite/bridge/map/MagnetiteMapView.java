@@ -1,8 +1,10 @@
 package dev.magnetite.bridge.map;
 
 import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.vanilla.SharedMaps;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -16,7 +18,10 @@ import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.craftbukkit.map.CraftMapRenderer;
+import org.bukkit.craftbukkit.map.CraftMapView;
+import org.bukkit.craftbukkit.map.RenderData;
 import org.bukkit.entity.Player;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
@@ -27,13 +32,15 @@ import org.jspecify.annotations.Nullable;
 
 /** A map by id over the saved map data in Rust. */
 @SuppressWarnings("deprecation")
-public final class MagnetiteMapView implements MapView {
+public final class MagnetiteMapView extends CraftMapView {
 
     private static final int CREATE = 5;
     private static final int GET = 6;
     private static final int SET = 7;
     private static final int RENDER = 8;
     private static final Map<Integer, MagnetiteMapView> VIEWS = new ConcurrentHashMap<>();
+    // Shared data costs time in every tick.
+    private static volatile boolean sharing;
 
     private final int id;
     private final List<MapRenderer> renderers = new CopyOnWriteArrayList<>();
@@ -46,6 +53,21 @@ public final class MagnetiteMapView implements MapView {
     private MagnetiteMapView(int id) {
         this.id = id;
         renderers.add(new CraftMapRenderer());
+        if (sharing) {
+            share();
+        }
+    }
+
+    /** Gives every map the data that plugins of Minecraft classes draw on. */
+    public static void shareAll() {
+        if (!sharing && VanillaMode.ready()) {
+            sharing = true;
+            VIEWS.values().forEach(MagnetiteMapView::share);
+        }
+    }
+
+    private void share() {
+        worldMap = SharedMaps.get(id);
     }
 
     /** Creates a fresh map in a world. */
@@ -252,6 +274,15 @@ public final class MagnetiteMapView implements MapView {
             }
         }
         return new Rendered(buffer, cursors);
+    }
+
+    @Override
+    public RenderData render(CraftPlayer player) {
+        Rendered drawn = render((Player) player);
+        RenderData out = new RenderData();
+        out.buffer = drawn.colors();
+        out.cursors.addAll(drawn.cursors());
+        return out;
     }
 
     private MapCanvasImpl canvasFor(MapRenderer renderer, Player player) {

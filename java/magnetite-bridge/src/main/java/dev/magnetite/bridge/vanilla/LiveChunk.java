@@ -2,6 +2,7 @@ package dev.magnetite.bridge.vanilla;
 
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.world.LevelAccess;
+import java.util.AbstractMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -48,9 +49,39 @@ final class LiveChunk extends LevelChunk {
         WorldLevel.set(ChunkAccess.class, "levelHeightAccessor", made, level);
         WorldLevel.set(ChunkAccess.class, "sections", made, held.sections);
         WorldLevel.set(ChunkAccess.class, "heightmaps", made, new LiveHeights(made));
-        WorldLevel.set(ChunkAccess.class, "blockEntities", made, new HashMap<>());
+        WorldLevel.set(ChunkAccess.class, "blockEntities", made, new Tiles(made));
         ServerMembers.place(made, x, z);
         return made;
+    }
+
+    /** The block entities of a chunk as a map. */
+    private static final class Tiles extends AbstractMap<BlockPos, BlockEntity> {
+
+        private final LiveChunk chunk;
+
+        Tiles(LiveChunk chunk) {
+            this.chunk = chunk;
+        }
+
+        @Override
+        public Set<Map.Entry<BlockPos, BlockEntity>> entrySet() {
+            return chunk.getBlockEntities().entrySet();
+        }
+
+        @Override
+        public Set<BlockPos> keySet() {
+            return chunk.getBlockEntitiesPos();
+        }
+
+        @Override
+        public @Nullable BlockEntity get(Object pos) {
+            return pos instanceof BlockPos at ? chunk.getBlockEntity(at) : null;
+        }
+
+        @Override
+        public boolean containsKey(Object pos) {
+            return get(pos) != null;
+        }
     }
 
     private BlockPos inside(int x, int y, int z) {

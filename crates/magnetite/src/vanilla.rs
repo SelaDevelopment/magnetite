@@ -19,16 +19,21 @@ const SHA1: &str = "20079a472e74225dc17f924ae69eb7710b372f58";
 const SIZE: usize = 64_187_408;
 const TIMEOUT: Duration = Duration::from_secs(600);
 // Libraries of the server the bridge bundle lacks.
-const LIBRARIES: [&str; 5] = [
+const LIBRARIES: [&str; 10] = [
     "com.mojang:datafixerupper",
     "com.mojang:logging",
     "com.mojang:jtracy",
     "commons-io:commons-io",
     "at.yawk.lz4:lz4-java",
+    "com.github.oshi:oshi-common",
+    "com.github.oshi:oshi-core-ffm",
+    "net.java.dev.jna:jna",
+    "net.java.dev.jna:jna-platform",
+    "net.sf.jopt-simple:jopt-simple",
 ];
 // The folder below the libraries folder.
 const DIR: &str = "minecraft";
-const STAMP: &str = ".magnetite-vanilla";
+const STAMP: &str = ".magnetite-vanilla-2";
 const SCAN_CACHE: &str = ".magnetite-plugin-scan-2";
 const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 

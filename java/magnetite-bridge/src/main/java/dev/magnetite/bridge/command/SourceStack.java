@@ -3,6 +3,8 @@ package dev.magnetite.bridge.command;
 import com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import dev.magnetite.bridge.VanillaMode;
+import dev.magnetite.bridge.vanilla.PluginSource;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.util.List;
 import net.kyori.adventure.text.Component;
@@ -21,96 +23,116 @@ import org.jspecify.annotations.Nullable;
 
 /** Command source of a Brigadier command. */
 @SuppressWarnings("removal")
-public record SourceStack(CommandSender sender, Location location, @Nullable Entity executor)
-        implements CommandSourceStack, BukkitBrigadierCommandSource {
+public interface SourceStack extends CommandSourceStack, BukkitBrigadierCommandSource {
 
-    private static final SimpleCommandExceptionType NOT_PLAYER = new SimpleCommandExceptionType(
+    /** The error for a source that is no player. */
+    SimpleCommandExceptionType NOT_PLAYER = new SimpleCommandExceptionType(
             new ComponentMessages.ComponentMessage(Component.translatable("permissions.requires.player")));
-    private static final SimpleCommandExceptionType NOT_ENTITY = new SimpleCommandExceptionType(
+    /** The error for a source without an entity. */
+    SimpleCommandExceptionType NOT_ENTITY = new SimpleCommandExceptionType(
             new ComponentMessages.ComponentMessage(Component.translatable("permissions.requires.entity")));
 
+    /** A source without Minecraft classes. */
+    record Plain(CommandSender sender, Location location, @Nullable Entity executor) implements SourceStack {
+    }
+
+    /** Returns who runs the command. */
+    CommandSender sender();
+
+    /** Returns where the command runs. The caller does not change it. */
+    Location location();
+
+    /** Returns the entity the command runs as. */
+    @Nullable Entity executor();
+
+    /** Makes a source that plugins can use as a Minecraft source when they can see Minecraft classes. */
+    static SourceStack at(CommandSender sender, Location location, @Nullable Entity executor) {
+        return VanillaMode.ready() && location.getWorld() != null ? new PluginSource(sender, location, executor)
+                : new Plain(sender, location, executor);
+    }
+
     /** Builds the source for a sender. */
-    public static SourceStack of(CommandSender sender) {
+    static SourceStack of(CommandSender sender) {
         if (sender instanceof Entity entity) {
-            return new SourceStack(sender, entity.getLocation(), entity);
+            return at(sender, entity.getLocation(), entity);
         }
         List<World> worlds = Bukkit.getWorlds();
         Location spawn = worlds.isEmpty() ? new Location(null, 0, 0, 0) : worlds.get(0).getSpawnLocation();
-        return new SourceStack(sender, spawn, null);
+        return at(sender, spawn, null);
     }
 
     @Override
-    public @Nullable Entity getBukkitEntity() {
-        return executor;
+    default @Nullable Entity getBukkitEntity() {
+        return executor();
     }
 
     @Override
-    public @Nullable World getBukkitWorld() {
-        return location.getWorld();
+    default @Nullable World getBukkitWorld() {
+        return location().getWorld();
     }
 
     @Override
-    public Location getBukkitLocation() {
+    default Location getBukkitLocation() {
         return getLocation();
     }
 
     @Override
-    public CommandSender getBukkitSender() {
-        return sender;
+    default CommandSender getBukkitSender() {
+        return sender();
     }
 
     @Override
-    public Location getLocation() {
-        return location.clone();
+    default Location getLocation() {
+        return location().clone();
     }
 
     @Override
-    public CommandSender getSender() {
-        return sender;
+    default CommandSender getSender() {
+        return sender();
     }
 
     @Override
-    public @Nullable Entity getExecutor() {
-        return executor;
+    default @Nullable Entity getExecutor() {
+        return executor();
     }
 
     @Override
-    public Player getPlayerOrThrow() throws CommandSyntaxException {
-        if (executor instanceof Player player) {
+    default Player getPlayerOrThrow() throws CommandSyntaxException {
+        if (executor() instanceof Player player) {
             return player;
         }
         throw NOT_PLAYER.create();
     }
 
     @Override
-    public Entity getEntityOrThrow() throws CommandSyntaxException {
-        if (executor != null) {
-            return executor;
+    default Entity getEntityOrThrow() throws CommandSyntaxException {
+        if (executor() != null) {
+            return executor();
         }
         throw NOT_ENTITY.create();
     }
 
     @Override
-    public CommandSourceStack withLocation(Location location) {
-        return new SourceStack(sender, location.clone(), executor);
+    default CommandSourceStack withLocation(Location location) {
+        return at(sender(), location.clone(), executor());
     }
 
     @Override
-    public CommandSourceStack withExecutor(Entity executor) {
-        return new SourceStack(sender, location, executor);
+    default CommandSourceStack withExecutor(Entity executor) {
+        return at(sender(), location(), executor);
     }
 
     @Override
-    public void sendReply(ComponentLike message) {
-        sender.sendMessage(message.asComponent());
+    default void sendReply(ComponentLike message) {
+        sender().sendMessage(message.asComponent());
     }
 
     @Override
-    public void sendSuccess(ComponentLike message, boolean allowInformingAdmins) {
+    default void sendSuccess(ComponentLike message, boolean allowInformingAdmins) {
         Component text = message.asComponent();
         boolean feedback = rule(true);
-        if (!(sender instanceof Player) || feedback) {
-            sender.sendMessage(text);
+        if (!(sender() instanceof Player) || feedback) {
+            sender().sendMessage(text);
         }
         if (allowInformingAdmins) {
             informAdmins(text, feedback);
@@ -118,22 +140,22 @@ public record SourceStack(CommandSender sender, Location location, @Nullable Ent
     }
 
     @Override
-    public void sendFailure(ComponentLike message) {
-        sender.sendMessage(Component.empty().append(message.asComponent()).color(NamedTextColor.RED));
+    default void sendFailure(ComponentLike message) {
+        sender().sendMessage(Component.empty().append(message.asComponent()).color(NamedTextColor.RED));
     }
 
     // Vanilla broadcastToAdmins.
     private void informAdmins(Component message, boolean feedback) {
-        Component line = Component.translatable("chat.type.admin", sender.name(), message)
+        Component line = Component.translatable("chat.type.admin", sender().name(), message)
                 .color(NamedTextColor.GRAY).decorate(TextDecoration.ITALIC);
         if (feedback) {
             for (Player player : Bukkit.getOnlinePlayers()) {
-                if (player != sender && player.hasPermission("minecraft.admin.command_feedback")) {
+                if (player != sender() && player.hasPermission("minecraft.admin.command_feedback")) {
                     player.sendMessage(line);
                 }
             }
         }
-        if (!(sender instanceof ConsoleCommandSender) && rule(false)) {
+        if (!(sender() instanceof ConsoleCommandSender) && rule(false)) {
             Bukkit.getConsoleSender().sendMessage(line);
         }
     }

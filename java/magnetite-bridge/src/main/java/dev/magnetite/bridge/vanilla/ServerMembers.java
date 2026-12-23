@@ -62,6 +62,7 @@ public final class ServerMembers {
     private static final ClassDesc ENVIRONMENT = ClassDesc.of("org.bukkit.World$Environment");
     private static final ClassDesc GENERATOR = ClassDesc.of("org.bukkit.generator.ChunkGenerator");
     private static final ClassDesc BIOMES = ClassDesc.of("org.bukkit.generator.BiomeProvider");
+    private static final ClassDesc FILE = ClassDesc.of("java.io.File");
     private static final ClassDesc KEY = ClassDesc.of("net.minecraft.resources.ResourceKey");
     // How Paper makes a level.
     private static final MethodTypeDesc MADE = MethodTypeDesc.of(ConstantDescs.CD_void,
@@ -101,6 +102,7 @@ public final class ServerMembers {
         patch.add("net/minecraft/server/level/ServerChunkCache", ServerMembers::cache);
         patch.add("net/minecraft/server/level/ThreadedLevelLightEngine", ServerMembers::light);
         patch.add("net/minecraft/world/level/storage/SavedDataStorage", ServerMembers::storage);
+        patch.add("net/minecraft/world/level/storage/PlayerDataStorage", ServerMembers::players);
         patch.add(CHUNKS + "ChunkAccess", ServerMembers::access);
         patch.add(CHUNKS + "LevelChunk", ServerMembers::chunk);
         patch.add(CHUNKS + "LevelChunkSection", ServerMembers::section);
@@ -208,6 +210,13 @@ public final class ServerMembers {
                 type.with(element);
             }
         });
+    }
+
+    private static byte[] players(byte[] original) {
+        ClassDesc owner = ClassDesc.of("net.minecraft.world.level.storage.PlayerDataStorage");
+        return change(original, ClassTransform.endHandler(type -> type
+                .withMethodBody("getPlayerDir", MethodTypeDesc.of(FILE), OPEN,
+                        code -> code.aload(0).getfield(owner, "playerDir", FILE).areturn())));
     }
 
     private static byte[] light(byte[] original) {

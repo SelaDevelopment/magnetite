@@ -24,7 +24,7 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.jspecify.annotations.Nullable;
 
 /** The packet listener of a player in the game. */
-public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl {
+public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl implements ServerPlayerConnection {
 
     /** The player this listener belongs to. */
     public ServerPlayer player;
@@ -35,7 +35,7 @@ public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl
         this.player = player;
     }
 
-    /** Returns the player this connection belongs to. */
+    @Override
     public ServerPlayer getPlayer() {
         return player;
     }

@@ -35,7 +35,7 @@ public final class SharedMaps {
     }
 
     /** Returns the data of a saved map. */
-    static @Nullable MapItemSavedData get(int id) {
+    public static @Nullable MapItemSavedData get(int id) {
         Shared known = OPEN.get(id);
         if (known == null) {
             synchronized (SharedMaps.class) {

@@ -54,7 +54,7 @@ final class CommandTree {
     private CommandTree(CommandNode<CommandSourceStack> root, @Nullable CommandSourceStack source) {
         this.root = root;
         this.source = source;
-        this.nobody = new SourceStack(noPermissions(), new Location(null, 0, 0, 0), null);
+        this.nobody = SourceStack.at(noPermissions(), new Location(null, 0, 0, 0), null);
     }
 
     /** A vanilla parser name with its network properties. */

@@ -127,7 +127,7 @@ class CommandTreeTest {
         dispatcher.register(Commands.literal("open").then(Commands.literal("secret").requires(s -> false)
                 .executes(c -> 1)).executes(c -> 1));
         dispatcher.register(Commands.literal("closed").requires(s -> false).executes(c -> 1));
-        CommandSourceStack source = new SourceStack(sender(), new Location(null, 0, 0, 0), null);
+        CommandSourceStack source = SourceStack.at(sender(), new Location(null, 0, 0, 0), null);
         List<Integer> roots = new ArrayList<>();
         List<Node> nodes = decode(CommandTree.encode(dispatcher.getRoot(), List.of("open", "closed"), source), roots);
         assertEquals(1, roots.size());

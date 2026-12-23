@@ -13,8 +13,10 @@ import it.unimi.dsi.fastutil.shorts.ShortSet;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.FriendlyByteBuf;
@@ -26,6 +28,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SyncedDataHolder;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -39,6 +42,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.PlayerDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import org.bukkit.craftbukkit.entity.CraftHumanEntity;
@@ -46,6 +50,7 @@ import org.bukkit.craftbukkit.entity.CraftLivingEntity;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Calls the members Mojang's classes get when they load. */
 @Tag("vanilla")
@@ -225,5 +230,13 @@ class PluginMembersVanillaTest {
         ServerData data = new ServerData();
         assertTrue(data.loaded().getRecipeManager().getRecipes().size() > 1000);
         assertNotNull(data.loaded().getAdvancements().get(Identifier.withDefaultNamespace("story/root")));
+    }
+
+    @Test
+    void playerFilesTellTheirFolder(@TempDir Path world) throws ReflectiveOperationException {
+        PlayerDataStorage files = LivePlayerList.files(world);
+        assertEquals(world.resolve("players/data").toFile(),
+                PlayerDataStorage.class.getMethod("getPlayerDir").invoke(files));
+        assertTrue(files.load(new NameAndId(UUID.randomUUID(), "nobody")).isEmpty());
     }
 }
