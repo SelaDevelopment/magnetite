@@ -14,10 +14,7 @@ use tokio::sync::mpsc;
 /// Read side of a connection.
 pub struct Reader {
     sock: OwnedReadHalf,
-    dec: FrameDecoder,
-    cipher: Option<Cfb8>,
-    // The packet id that starts compression and its threshold.
-    starts: Option<(i32, usize)>,
+    input: Input,
     hook: Option<HookedRead>,
 }
 
@@ -64,9 +61,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
     (
         Reader {
             sock: r,
-            dec: FrameDecoder::default(),
-            cipher: None,
-            starts: None,
+            input: Input::default(),
             hook: None,
         },
         Writer {
@@ -80,53 +75,80 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
     )
 }
 
-// The next buffered packet. Compression starts here when this packet is the one that starts it.
-fn take(dec: &mut FrameDecoder, starts: &mut Option<(i32, usize)>) -> io::Result<Option<Vec<u8>>> {
-    let packet = dec.next_packet()?;
-    if let (Some(p), Some((id, threshold))) = (&packet, *starts)
-        && read_varint(&mut p.as_slice()).is_ok_and(|n| n == id)
-    {
-        dec.set_threshold(Some(threshold));
-        *starts = None;
-    }
-    Ok(packet)
+// Turns the bytes of a socket into packets.
+#[derive(Default)]
+struct Input {
+    dec: FrameDecoder,
+    cipher: Option<Cfb8>,
+    // The packet id that starts compression and its threshold.
+    starts: Option<(i32, usize)>,
+    // The id of the last packet before encryption.
+    last_plain: Option<i32>,
+    // The bytes that follow need the key first.
+    waits_for_key: bool,
 }
 
-// Reads until at least one whole frame is buffered.
-async fn read_frames(
-    sock: &mut OwnedReadHalf,
-    dec: &mut FrameDecoder,
-    cipher: &mut Option<Cfb8>,
-    starts: &mut Option<(i32, usize)>,
-    batch: &mut Vec<u8>,
-) -> io::Result<()> {
-    loop {
-        while let Some(p) = take(dec, starts)? {
-            pipe::pack(batch, &p);
+impl Input {
+    // The next buffered packet. Compression and encryption start between two packets.
+    fn take(&mut self) -> io::Result<Option<Vec<u8>>> {
+        if self.waits_for_key {
+            return Ok(None);
         }
-        if !batch.is_empty() {
-            return Ok(());
+        let packet = self.dec.next_packet()?;
+        if let Some(p) = &packet
+            && (self.starts.is_some() || self.last_plain.is_some())
+            && let Ok(id) = read_varint(&mut p.as_slice())
+        {
+            if let Some((_, threshold)) = self.starts.take_if(|(start, _)| *start == id) {
+                self.dec.set_threshold(Some(threshold));
+            }
+            self.waits_for_key = self.last_plain == Some(id);
         }
-        fill(sock, dec, cipher).await?;
+        Ok(packet)
     }
-}
 
-async fn fill(
-    sock: &mut OwnedReadHalf,
-    dec: &mut FrameDecoder,
-    cipher: &mut Option<Cfb8>,
-) -> io::Result<()> {
-    let buf = dec.buffer();
-    let start = buf.len();
-    buf.reserve(8192);
-    let n = sock.read_buf(buf).await?;
-    if n == 0 {
-        return Err(io::ErrorKind::UnexpectedEof.into());
+    // Reads until at least one whole frame is buffered.
+    async fn read_frames(
+        &mut self,
+        sock: &mut OwnedReadHalf,
+        batch: &mut Vec<u8>,
+    ) -> io::Result<()> {
+        loop {
+            while let Some(p) = self.take()? {
+                pipe::pack(batch, &p);
+            }
+            if !batch.is_empty() {
+                return Ok(());
+            }
+            self.fill(sock).await?;
+        }
     }
-    if let Some(c) = cipher {
-        c.decrypt(&mut buf[start..]);
+
+    async fn fill(&mut self, sock: &mut OwnedReadHalf) -> io::Result<()> {
+        if self.waits_for_key {
+            return std::future::pending().await;
+        }
+        let buf = self.dec.buffer();
+        let start = buf.len();
+        buf.reserve(8192);
+        let n = sock.read_buf(buf).await?;
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        if let Some(c) = &mut self.cipher {
+            c.decrypt(&mut buf[start..]);
+        }
+        Ok(())
     }
-    Ok(())
+
+    // Everything after the last plain packet is encrypted.
+    fn start_cipher(&mut self, key: &StreamKey) {
+        let mut cipher = Cfb8::new(key);
+        cipher.decrypt(&mut self.dec.buffer()[..]);
+        self.cipher = Some(cipher);
+        self.last_plain = None;
+        self.waits_for_key = false;
+    }
 }
 
 fn split_id(mut frame: Vec<u8>) -> io::Result<(i32, Vec<u8>)> {
@@ -152,12 +174,12 @@ impl Reader {
     pub(crate) async fn get(&mut self) -> io::Result<Got> {
         let Some(hook) = &mut self.hook else {
             loop {
-                if let Some(p) = take(&mut self.dec, &mut self.starts)? {
+                if let Some(p) = self.input.take()? {
                     let mut r = p.as_slice();
                     let id = read_varint(&mut r)?;
                     return Ok(Got::Packet(id, r.to_vec()));
                 }
-                fill(&mut self.sock, &mut self.dec, &mut self.cipher).await?;
+                self.input.fill(&mut self.sock).await?;
             }
         };
         loop {
@@ -177,7 +199,7 @@ impl Reader {
                         return Err(io::ErrorKind::ConnectionAborted.into());
                     }
                 },
-                got = read_frames(&mut self.sock, &mut self.dec, &mut self.cipher, &mut self.starts, &mut hook.batch) => {
+                got = self.input.read_frames(&mut self.sock, &mut hook.batch) => {
                     if let Err(e) = got {
                         hook.wire.close();
                         return Err(e);
@@ -202,17 +224,22 @@ impl Reader {
 
     /// Starts decrypting.
     pub fn enable_encryption(&mut self, key: &StreamKey) {
-        self.cipher = Some(Cfb8::new(key));
+        self.input.start_cipher(key);
     }
 
     /// Enables compression.
     pub fn set_threshold(&mut self, t: Option<usize>) {
-        self.dec.set_threshold(t);
+        self.input.dec.set_threshold(t);
     }
 
     /// Enables compression right after the next packet with this id.
     pub(crate) fn compress_after(&mut self, id: i32, threshold: usize) {
-        self.starts = Some((id, threshold));
+        self.input.starts = Some((id, threshold));
+    }
+
+    /// Reads nothing after the next packet with this id until encryption starts.
+    pub(crate) fn encrypt_after(&mut self, id: i32) {
+        self.input.last_plain = Some(id);
     }
 
     // Routes the frames this reader decodes through the plugin pipeline of the wire.

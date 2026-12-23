@@ -696,6 +696,7 @@ async fn login_phase(
         }
         (None, true) => {
             let exchange = KeyExchange::new();
+            r.encrypt_after(login::serverbound::OPTIONS_APPLIED);
             w.send(&KeyRequest {
                 salt: exchange.salt,
                 server_id: SERVER_NAME.into(),

@@ -689,6 +689,37 @@ mod tests {
         assert!(writer.await.unwrap());
     }
 
+    #[tokio::test]
+    async fn bytes_after_the_last_plain_packet_need_the_key() {
+        for hook in [false, true] {
+            let ((mut sr, _sw), (_cr, mut cw)) = pair(hook, false).await;
+            let bump = i32::from(hook);
+            let key = StreamKey {
+                key: [3; 16],
+                iv: [4; 16],
+            };
+            sr.encrypt_after(4);
+            cw.push_raw(&[4]);
+            cw.enable_encryption(&key);
+            cw.push_raw(&[6, 1]);
+            cw.flush().await.unwrap();
+            assert_eq!(sr.next().await.unwrap(), (4 + bump, vec![]));
+            sr.enable_encryption(&key);
+            assert_eq!(sr.next().await.unwrap(), (6 + bump, vec![1]));
+
+            // Plain bytes are not taken for a packet.
+            let ((mut sr, _sw), (_cr, mut cw)) = pair(hook, false).await;
+            sr.encrypt_after(4);
+            cw.push_raw(&[4]);
+            cw.push_raw(&[6, 1]);
+            cw.flush().await.unwrap();
+            assert_eq!(sr.next().await.unwrap(), (4 + bump, vec![]));
+            sr.enable_encryption(&key);
+            drop(cw);
+            assert!(!matches!(sr.next().await, Ok((id, _)) if id == 6 + bump));
+        }
+    }
+
     #[test]
     fn long_batches_split_between_frames() {
         let mut batch = Vec::new();
