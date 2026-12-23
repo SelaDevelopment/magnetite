@@ -180,14 +180,33 @@ public final class LiveEntity {
         Unspawned.join(made, reason);
         boolean joined = !Unspawned.waits(made) && made.isValid();
         if (joined) {
-            follow(entity, made);
+            joined(entity);
         }
         return joined;
+    }
+
+    // The riders joined with the entity.
+    private static void joined(Entity entity) {
+        CraftEntity made = BukkitMembers.linked(entity);
+        if (made != null) {
+            follow(entity, made);
+            OwnEntities.add(entity, made);
+        }
+        entity.getPassengers().forEach(LiveEntity::joined);
     }
 
     /** Adds an entity and its riders without an answer. */
     public static void addAll(ServerLevel level, Entity entity, SpawnReason reason) {
         add(level, entity, reason);
+    }
+
+    // Reads the cause a plugin gave a damage source.
+    private static @Nullable DamageCause knownCause(DamageSource source) {
+        try {
+            return (DamageCause) DamageSource.class.getField("knownCause").get(source);
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
     }
 
     /** Damages an entity of the server. Returns whether it got hurt or a negative number for other entities. */
@@ -201,15 +220,6 @@ public final class LiveEntity {
                 .withCause(knownCause(source));
         if (source.getEntity() != null) {
             damage.withCausingEntity(bukkit(source.getEntity()));
-    // Reads the cause a plugin gave a damage source.
-    private static @Nullable DamageCause knownCause(DamageSource source) {
-        try {
-            return (DamageCause) DamageSource.class.getField("knownCause").get(source);
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
-    }
-
         }
         if (source.getDirectEntity() != null) {
             damage.withDirectEntity(bukkit(source.getDirectEntity()));

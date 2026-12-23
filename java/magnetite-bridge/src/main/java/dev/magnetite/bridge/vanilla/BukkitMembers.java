@@ -34,6 +34,7 @@ final class BukkitMembers {
     private static final ClassDesc MATERIAL = ClassDesc.of("org.bukkit.Material");
     private static final ClassDesc REASON = ClassDesc.of("org.bukkit.event.entity.CreatureSpawnEvent$SpawnReason");
     private static final ClassDesc LIVE = ClassDesc.of("dev.magnetite.bridge.vanilla.LiveEntity");
+    private static final ClassDesc OWN = ClassDesc.of("dev.magnetite.bridge.vanilla.OwnEntities");
     private static final ClassDesc BLOCKS = ClassDesc.of("dev.magnetite.bridge.vanilla.Blocks");
 
     private BukkitMembers() {
@@ -117,6 +118,27 @@ final class BukkitMembers {
         };
         return ClassFile.of().transformClass(model,
                 ClassTransform.transformingMethodBodies(m -> m.methodName().equalsString(CHANGED), first));
+    }
+
+    // Lets the tick of an entity class return when Rust does it.
+    static byte[] tick(byte[] original) {
+        ClassModel model = ClassPatch.BODIES.parse(original);
+        MethodTypeDesc simulated = MethodTypeDesc.of(ConstantDescs.CD_boolean, ENTITY_TYPE);
+        CodeTransform first = new CodeTransform() {
+            @Override
+            public void atStart(CodeBuilder code) {
+                Label rest = code.newLabel();
+                code.aload(0).invokestatic(OWN, "simulated", simulated)
+                        .ifeq(rest).return_().labelBinding(rest);
+            }
+
+            @Override
+            public void accept(CodeBuilder code, CodeElement element) {
+                code.with(element);
+            }
+        };
+        return ClassPatch.BODIES.transformClass(model, ClassTransform.transformingMethodBodies(
+                method -> method.methodName().equalsString("tick") && method.methodType().equalsString("()V"), first));
     }
 
     static byte[] level(byte[] original) {

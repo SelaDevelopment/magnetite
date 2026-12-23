@@ -35,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 final class PluginAccess {
 
     private static final String JAVA = "java/";
+    private static final String ENTITY = "net/minecraft/world/entity/Entity";
     private static final int HIDDEN = ClassFile.ACC_PRIVATE | ClassFile.ACC_PROTECTED;
 
     /** A member as plugin code names it. */
@@ -57,8 +58,8 @@ final class PluginAccess {
         this.source = source;
     }
 
-    /** Opens what the plugin jars name. */
-    static void open(ClassPatch patch, Collection<File> jars) {
+    /** Opens what the plugin jars name and returns the entity classes with a changed tick. */
+    static Set<String> open(ClassPatch patch, Collection<File> jars) {
         PluginAccess access = new PluginAccess("net/minecraft/", ClassPatch::read);
         for (File jar : jars) {
             try (InputStream in = Files.newInputStream(jar.toPath())) {
@@ -68,6 +69,9 @@ final class PluginAccess {
             }
         }
         access.hidden().forEach((type, opened) -> patch.add(type, original -> publish(original, opened)));
+        Set<String> ticks = access.ticks(ENTITY);
+        ticks.forEach(type -> patch.add(type, BukkitMembers::tick));
+        return ticks;
     }
 
     // Jars inside the jar hold the code for single versions.
@@ -131,6 +135,30 @@ final class PluginAccess {
             String owner = declaring(member.owner(), member);
             if (owner != null) {
                 out.computeIfAbsent(owner, t -> new HashSet<>()).add(member.name() + member.type());
+            }
+        }
+        return out;
+    }
+
+    /** Returns a base class and every class whose tick a plugin class inherits. */
+    Set<String> ticks(String base) {
+        Set<String> out = new HashSet<>();
+        out.add(base);
+        for (ClassModel child : children.values()) {
+            String type = child.superclass().map(ClassEntry::asInternalName).orElse("");
+            String found = null;
+            while (type.startsWith(prefix) && !type.equals(base)) {
+                ClassModel model = model(type).orElse(null);
+                if (model == null) {
+                    break;
+                }
+                if (found == null && flags(model, new Member(type, "tick", "()V", false)) >= 0) {
+                    found = type;
+                }
+                type = model.superclass().map(ClassEntry::asInternalName).orElse("");
+            }
+            if (found != null && type.equals(base)) {
+                out.add(found);
             }
         }
         return out;

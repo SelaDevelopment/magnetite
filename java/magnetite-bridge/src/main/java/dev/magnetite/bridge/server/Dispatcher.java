@@ -41,6 +41,7 @@ import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.map.MapPusher;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.vanilla.LiveTick;
+import dev.magnetite.bridge.vanilla.OwnEntities;
 import dev.magnetite.bridge.vanilla.PacketSender;
 import dev.magnetite.bridge.vanilla.SharedMaps;
 import dev.magnetite.bridge.world.ChunkLoads;
@@ -140,6 +141,9 @@ public final class Dispatcher implements UpcallHandler {
         }
         PluginMenu.tick();
         EntityApis.tickSchedulers(tick);
+        if (VanillaMode.ready()) {
+            OwnEntities.tick();
+        }
         MagnetiteMob.release();
         // Maps with plugin renderers draw for the players holding them.
         MapPusher.tick(tick, server.players().online());

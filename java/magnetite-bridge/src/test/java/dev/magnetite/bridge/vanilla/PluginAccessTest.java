@@ -87,6 +87,36 @@ class PluginAccessTest {
         assertEquals(Map.of(PREFIX + "Base", Set.of("nearLjava/lang/String;")), access.hidden());
     }
 
+    /** Stands in for the class of every entity. */
+    public static class Thing {
+        /** Does the work of one tick. */
+        public void tick() {
+        }
+    }
+
+    /** Stands in for an entity class with its own tick. */
+    public static class Walker extends Thing {
+        @Override
+        public void tick() {
+        }
+    }
+
+    /** Stands in for an entity class that ticks like its parent. */
+    public static class Runner extends Walker {
+    }
+
+    /** Stands in for an entity class of a plugin. */
+    static class PluginRunner extends Runner {
+    }
+
+    @Test
+    void findsTheTickAPluginClassInherits() {
+        PluginAccess access = new PluginAccess(PREFIX, PluginAccessTest::read);
+        access.scan(read(PREFIX + "PluginRunner"));
+        access.scan(read(PREFIX + "PluginChild"));
+        assertEquals(Set.of(PREFIX + "Thing", PREFIX + "Walker"), access.ticks(PREFIX + "Thing"));
+    }
+
     @Test
     void opensOnlyTheNamedMembers() throws ReflectiveOperationException {
         byte[] bytes = PluginAccess.publish(read(PREFIX + "Base"), Set.of("namedLjava/lang/String;",

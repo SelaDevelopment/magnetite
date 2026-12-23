@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.LayeredRegistryAccess;
@@ -73,8 +74,9 @@ public final class VanillaRuntime {
         CommandMembers.add(patch);
         PlayerMembers.add(patch);
         MemberTable.add(patch);
-        PluginAccess.open(patch, jars);
+        Set<String> ticks = PluginAccess.open(patch, jars);
         patch.define();
+        OwnEntities.check(patch, ticks);
         WorldField.check(patch);
         PrintStream out = System.out;
         PrintStream err = System.err;
