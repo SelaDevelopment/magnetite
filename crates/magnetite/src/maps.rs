@@ -868,6 +868,26 @@ impl MapStore {
         self.last_id
     }
 
+    /// Stores a map under an id. False when the id is out of range.
+    pub fn put(&mut self, id: i32, data: MapData) -> bool {
+        if !(0..i32::MAX).contains(&id) {
+            return false;
+        }
+        self.raise(id);
+        self.maps.insert(id, data);
+        self.unseen.push(id);
+        true
+    }
+
+    /// Makes new maps start after an id and returns the highest id.
+    pub fn raise(&mut self, id: i32) -> i32 {
+        if id > self.last_id && id < i32::MAX {
+            self.last_id = id;
+            self.index_dirty = true;
+        }
+        self.last_id
+    }
+
     /// Creates a map item centered near a point.
     pub fn create(
         &mut self,

@@ -2,6 +2,7 @@ package dev.magnetite.bridge.vanilla;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.map.MagnetiteMapView;
 import dev.magnetite.bridge.map.MapPatch;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -25,6 +26,8 @@ public final class SharedMaps {
 
     private static final int MAP_LINK = 14;
     private static final int MAP_SYNC = 15;
+    private static final int MAP_PUT = 32;
+    private static final int MAP_LAST = 33;
     private static final int UNSENT = 1;
     private static final int SAVE = 2;
     private static final int IDLE = 20;
@@ -52,6 +55,31 @@ public final class SharedMaps {
             }
         }
         return known.data;
+    }
+
+    /** Stores the data of a plugin as the map of an id. */
+    static void put(int id, MapItemSavedData data) {
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(MAP_PUT).i32(id)
+                .text(data.dimension.identifier().toString()).i32(data.centerX).i32(data.centerZ).i32(data.scale)
+                .i32(Fields.flag(data, "trackingPosition") ? 1 : 0).i32(Fields.flag(data, "unlimitedTracking") ? 1 : 0).i32(data.locked ? 1 : 0)
+                .toBytes());
+        if (!r.ok() || r.reader().i32() == 0) {
+            throw new IllegalArgumentException("Map " + id + " cannot be stored");
+        }
+        Shared made = new Shared(id, data);
+        data.setDirty();
+        synchronized (SharedMaps.class) {
+            sync(List.of(made));
+            OPEN.put(id, made);
+        }
+        MagnetiteMapView.replaced(id);
+    }
+
+    /** Raises the number of the newest map and returns it. */
+    static int last(int atLeast) {
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0,
+                new Wire.Writer().i32(MAP_LAST).i32(atLeast).toBytes());
+        return r.ok() ? r.reader().i32() : atLeast;
     }
 
     private static @Nullable Shared open(int id) {
@@ -257,6 +285,10 @@ public final class SharedMaps {
             } catch (IllegalAccessException e) {
                 throw new IllegalStateException(e);
             }
+        }
+
+        static boolean flag(MapItemSavedData data, String name) {
+            return (boolean) WorldLevel.get(MapItemSavedData.class, name, data);
         }
 
         /** Clears the marks for viewers that still need colors and tells whether there were any. */

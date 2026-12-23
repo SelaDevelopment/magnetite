@@ -15,6 +15,7 @@ import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.craftbukkit.scoreboard.CraftCriteria;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.Criteria;
@@ -267,14 +268,14 @@ public final class MagnetiteScoreboard extends AbstractScoreboard {
     @Override
     public Objective registerNewObjective(String name, String criteria, @Nullable String displayName,
             RenderType renderType) {
-        return registerNewObjective(name, MagnetiteCriteria.of(criteria),
+        return registerNewObjective(name, CraftCriteria.of(criteria),
                 displayName == null ? null : Component.text(displayName), renderType);
     }
 
     @Override
     public Objective registerNewObjective(String name, String criteria, @Nullable Component displayName,
             RenderType renderType) {
-        return registerNewObjective(name, MagnetiteCriteria.of(criteria), displayName, renderType);
+        return registerNewObjective(name, CraftCriteria.of(criteria), displayName, renderType);
     }
 
     @Override

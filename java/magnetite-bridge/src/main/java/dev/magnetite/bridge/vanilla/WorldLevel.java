@@ -549,6 +549,11 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     }
 
     @Override
+    public void setMapData(MapId id, MapItemSavedData data) {
+        SharedMaps.put(id.id(), data);
+    }
+
+    @Override
     public long getGameTime() {
         return bukkit.getGameTime();
     }

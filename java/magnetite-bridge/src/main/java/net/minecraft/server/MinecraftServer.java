@@ -3,6 +3,7 @@ package net.minecraft.server;
 
 import com.mojang.datafixers.DataFixer;
 import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.vanilla.Generation;
 import dev.magnetite.bridge.vanilla.LiveCommands;
 import dev.magnetite.bridge.vanilla.LivePlayerList;
@@ -10,6 +11,7 @@ import dev.magnetite.bridge.vanilla.LiveTickRate;
 import dev.magnetite.bridge.vanilla.LiveWorldData;
 import dev.magnetite.bridge.vanilla.SenderSource;
 import dev.magnetite.bridge.vanilla.ServerData;
+import dev.magnetite.bridge.vanilla.ServerStorage;
 import dev.magnetite.bridge.vanilla.VanillaRuntime;
 import io.papermc.paper.adventure.PaperAdventure;
 import java.net.InetSocketAddress;
@@ -24,6 +26,7 @@ import net.minecraft.core.LayeredRegistryAccess;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.Connection;
 import net.minecraft.network.ServerConnectionDetails;
+import net.minecraft.network.chat.ChatDecorator;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -40,6 +43,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.SavedDataStorage;
 import net.minecraft.world.level.storage.WorldData;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
@@ -68,6 +73,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     private final WorldData worldData = new LiveWorldData();
     private final ServerTickRateManager tickRate = LiveTickRate.make();
     private volatile @Nullable PlayerList players;
+    private volatile @Nullable SavedDataStorage storage;
 
     /** Creates the server object. */
     protected MinecraftServer(CraftServer server) {
@@ -272,6 +278,27 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     /** Returns the folder of the server. */
     public Path getServerDirectory() {
         return server.getWorldContainer().toPath();
+    }
+
+    /** Returns a file or folder of the main world. */
+    public Path getWorldPath(LevelResource place) {
+        return server.getLevelDirectory().resolve(place.id());
+    }
+
+    /** Returns the data plugins share with the server. */
+    public SavedDataStorage getDataStorage() {
+        SavedDataStorage known = storage;
+        if (known == null) {
+            known = new ServerStorage(getWorldPath(LevelResource.DATA));
+            storage = known;
+        }
+        return known;
+    }
+
+    /** Returns what plugins make of a chat message. */
+    public ChatDecorator getChatDecorator() {
+        return (player, message) -> PaperAdventure.asVanilla(((MagnetiteServer) server).decorateChat(
+                player == null ? null : player.getBukkitEntity(), PaperAdventure.asAdventure(message)));
     }
 
     /** Returns a file in the folder of the server. */

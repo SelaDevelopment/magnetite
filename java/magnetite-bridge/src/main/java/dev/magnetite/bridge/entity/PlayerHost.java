@@ -228,6 +228,14 @@ public final class PlayerHost {
     public static final int ACT_RESPAWN = 23;
     /** Sends the open menu to the client again. */
     public static final int ACT_REFRESH_MENU = 24;
+    /** Sends the client what it forgets in a respawn. */
+    public static final int ACT_RESEND = 25;
+    /** Resends health, food, experience, attributes and effects. */
+    public static final int RESEND_HEALTH = 0;
+    /** Resends the inventory and the health. */
+    public static final int RESEND_ITEMS = 1;
+    /** Resends the time, weather and border of the world. */
+    public static final int RESEND_WORLD = 2;
 
     static final int C_SIGN = 0;
     static final int C_BLOCK_DAMAGE = 1;

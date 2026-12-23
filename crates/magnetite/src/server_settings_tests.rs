@@ -388,6 +388,44 @@ fn the_query_line_and_explorer_maps_come_from_plugins() {
 }
 
 #[test]
+fn plugins_store_maps_under_ids_they_choose() {
+    let s = TestServer::new("settings-maps");
+    let last = |at_least: i32| {
+        let out = call(&s, true, |w| {
+            w.int(sub::MAP_LAST).int(at_least);
+        });
+        WireReader::new(&out.expect("last")).int()
+    };
+    let put = |id: i32| {
+        let out = call(&s, true, |w| {
+            w.int(sub::MAP_PUT).int(id).str("minecraft:the_nether");
+            w.int(64).int(-64).int(2).int(1).int(0).int(1);
+        });
+        WireReader::new(&out.expect("put")).int()
+    };
+    assert_eq!(last(-1), Some(-1), "a new world has no maps");
+    assert_eq!(put(7), Some(1));
+    assert_eq!(last(-1), Some(7));
+    let out = call(&s, true, |w| {
+        w.int(sub::MAP_GET).int(7);
+    })
+    .expect("map");
+    let mut r = WireReader::new(&out);
+    assert_eq!(r.int(), Some(1));
+    assert_eq!(r.str(), Some("minecraft:the_nether"));
+    let fields: Vec<_> = (0..6).map(|_| r.int()).collect();
+    assert_eq!(fields, [64, -64, 2, 1, 0, 1].map(Some));
+    assert_eq!(put(-1), Some(0));
+    assert_eq!(put(i32::MAX), Some(0));
+    assert_eq!(last(12), Some(12));
+    assert_eq!(last(3), Some(12), "the number never goes down");
+    let made = call(&s, true, |w| {
+        w.int(sub::MAP_CREATE).str("minecraft:overworld");
+    });
+    assert_eq!(WireReader::new(&made.expect("create")).int(), Some(13));
+}
+
+#[test]
 fn the_world_spawn_moves_to_the_world_of_the_command() {
     let mut s = TestServer::new("settings-spawn");
     s.join(0, 1, false);

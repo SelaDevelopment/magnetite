@@ -157,6 +157,33 @@ fn a_plugin_profile_reaches_every_client_and_later_reads() {
 }
 
 #[test]
+fn a_client_gets_back_what_a_respawn_packet_took() {
+    use crate::plugin_player::act::RESEND;
+    let mut s = TestServer::new("link-resend");
+    s.join(0, 1, false);
+    for _ in 0..5 {
+        s.tick();
+    }
+    let id = ids(&s)[0];
+    let mut after = |what: i64| -> Vec<i32> {
+        s.drain();
+        s.game.apply_player_action(id, RESEND, &[what], &[]);
+        s.tick();
+        s.packets(0)
+            .iter()
+            .filter_map(|p| magnetite_protocol::read_varint(&mut p.as_slice()).ok())
+            .collect()
+    };
+    let (health, slot) = (play::SetHealth::ID, play::SetHeldSlot::ID);
+    let own = after(0);
+    assert!(own.contains(&health) && !own.contains(&slot), "{own:?}");
+    let items = after(1);
+    assert!(items.contains(&health) && items.contains(&slot));
+    let world = after(2);
+    assert!(world.contains(&play::InitializeBorder::ID) && !world.contains(&health));
+}
+
+#[test]
 fn each_player_simulates_its_own_distance() {
     let mut s = TestServer::new("link-sim");
     s.join(0, 1, false);

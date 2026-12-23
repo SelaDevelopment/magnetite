@@ -185,8 +185,8 @@ final class ChatProcessor {
         return out;
     }
 
-    // The message after plugins decorated it.
-    private Component decorated(MagnetitePlayer player, Component typed) {
+    /** Returns a message after plugins decorated it. */
+    Component decorated(@Nullable Player player, Component typed) {
         if (!listens(AsyncChatDecorateEvent.getHandlerList())) {
             return typed;
         }

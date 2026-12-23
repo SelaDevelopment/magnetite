@@ -66,6 +66,14 @@ public final class MagnetiteMapView extends CraftMapView {
         }
     }
 
+    /** Shows the new data of a map that a plugin replaced. */
+    public static void replaced(int id) {
+        MagnetiteMapView known = VIEWS.get(id);
+        if (known != null && sharing) {
+            known.share();
+        }
+    }
+
     private void share() {
         worldMap = SharedMaps.get(id);
     }

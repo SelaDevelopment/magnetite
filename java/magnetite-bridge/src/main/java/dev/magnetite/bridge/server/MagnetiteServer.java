@@ -13,8 +13,8 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.bootstrap.BootstrapEvents;
 import dev.magnetite.bridge.base.AbstractServer;
+import dev.magnetite.bridge.bootstrap.BootstrapEvents;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.Selector;
 import dev.magnetite.bridge.command.SourceStack;
@@ -55,7 +55,6 @@ import dev.magnetite.bridge.scheduler.MagnetiteGlobalScheduler;
 import dev.magnetite.bridge.scheduler.MagnetiteRegionScheduler;
 import dev.magnetite.bridge.scheduler.MagnetiteScheduler;
 import dev.magnetite.bridge.scheduler.ScheduledTaskQueue;
-import dev.magnetite.bridge.scoreboard.MagnetiteCriteria;
 import dev.magnetite.bridge.scoreboard.MagnetiteScoreboardManager;
 import dev.magnetite.bridge.vanilla.LiveTick;
 import dev.magnetite.bridge.world.KeyLootTable;
@@ -152,6 +151,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.craftbukkit.inventory.SerializableMeta;
+import org.bukkit.craftbukkit.scoreboard.CraftCriteria;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityFactory;
@@ -603,6 +603,11 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     ChatProcessor chat() {
         return chat;
+    }
+
+    /** Returns what plugins make of a chat message. */
+    public Component decorateChat(@Nullable Player player, Component message) {
+        return chat.decorated(player, message);
     }
 
     PlayerRegistry players() {
@@ -1364,7 +1369,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public Criteria getScoreboardCriteria(String name) {
-        return MagnetiteCriteria.of(name);
+        return CraftCriteria.of(name);
     }
 
     @Override

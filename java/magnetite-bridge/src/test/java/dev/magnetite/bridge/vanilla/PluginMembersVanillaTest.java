@@ -47,6 +47,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerSynchronizer;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ResolvableProfile;
@@ -143,6 +144,16 @@ class PluginMembersVanillaTest {
         assertEquals(List.of("open"), entered.calls);
         call(new Menu(entered), AbstractContainerMenu.class, "transferTo", new Menu(new SimpleContainer(2)), null);
         assertEquals(List.of("open", "close"), entered.calls);
+    }
+
+    @Test
+    void aStackKeepsItsChangesWhenItsTypeChanges() throws ReflectiveOperationException {
+        ItemStack stack = new ItemStack(Items.DIAMOND_SWORD);
+        stack.setDamageValue(4);
+        ItemStack.class.getMethod("setItem", Item.class).invoke(stack, Items.WOODEN_SWORD);
+        assertSame(Items.WOODEN_SWORD, stack.getItem());
+        assertEquals(4, stack.getDamageValue());
+        assertEquals(new ItemStack(Items.WOODEN_SWORD).getMaxDamage(), stack.getMaxDamage());
     }
 
     @Test

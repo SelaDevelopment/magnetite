@@ -3,12 +3,15 @@ package net.minecraft.server.level;
 
 import com.google.common.cache.LoadingCache;
 import com.mojang.authlib.GameProfile;
+import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.PlayerHost;
 import dev.magnetite.bridge.vanilla.PlayerActs;
 import dev.magnetite.bridge.vanilla.SenderSource;
 import dev.magnetite.bridge.vanilla.SilentMenus;
 import java.net.InetSocketAddress;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.component.TypedDataComponent;
@@ -16,10 +19,12 @@ import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.OutgoingChatMessage;
 import net.minecraft.network.chat.RemoteChatSession;
+import net.minecraft.network.protocol.game.CommonPlayerSpawnInfo;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.stats.ServerStatsCounter;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Player;
@@ -222,6 +227,23 @@ public class ServerPlayer extends Player {
     /** Counts the player as active again. */
     public void resetLastActionTime() {
         getBukkitEntity().resetIdleDuration();
+    }
+
+    /** Returns when the player last did something. */
+    public long getLastActionTime() {
+        return Util.getMillis() - getBukkitEntity().getIdleDuration().toMillis();
+    }
+
+    /** Sends the client its health, food and experience again. */
+    public void resetSentInfo() {
+        ((MagnetitePlayer) getBukkitEntity()).resend(PlayerHost.RESEND_HEALTH);
+    }
+
+    /** Returns what a client learns about the world it appears in. */
+    public CommonPlayerSpawnInfo createCommonSpawnInfo(ServerLevel level) {
+        return new CommonPlayerSpawnInfo(level.dimensionTypeRegistration(), level.dimension(),
+                gameMode.getGameModeForPlayer(), Optional.ofNullable(gameMode.getPreviousGameModeForPlayer()),
+                level.isFlat(), getLastDeathLocation(), getPortalCooldown(), level.getSeaLevel());
     }
 
     /** Shows a message in the chat or above the hotbar. */

@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.craftbukkit.scoreboard.CraftCriteria;
 import org.bukkit.entity.Entity;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
@@ -36,7 +37,7 @@ public final class MagnetiteObjective extends AbstractObjective {
     MagnetiteObjective(MagnetiteScoreboard board, String name, Look look) {
         this.board = board;
         this.name = name;
-        this.criteria = MagnetiteCriteria.of(look.criteria());
+        this.criteria = CraftCriteria.of(look.criteria());
         this.look = look;
     }
 

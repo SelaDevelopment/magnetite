@@ -1306,6 +1306,13 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
+    /** Sends the client again what it forgets in a respawn. */
+    public void resend(int what) {
+        if (online) {
+            PlayerHost.action(id, PlayerHost.ACT_RESEND, new byte[0], what);
+        }
+    }
+
     // Names
 
     @Override

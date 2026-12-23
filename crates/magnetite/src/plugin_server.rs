@@ -44,6 +44,8 @@ pub(crate) mod sub {
     pub const CHANNELS: i32 = 29;
     pub const WORLD_DATA: i32 = 30;
     pub const KEPT: i32 = 31;
+    pub const MAP_PUT: i32 = 32;
+    pub const MAP_LAST: i32 = 33;
 }
 
 /// Server settings of a settings write.
@@ -404,7 +406,13 @@ impl GameHost {
                 crate::maps::point_at(&maps, &mut map, dim, at, 2, decoration);
                 crate::plugin_events::item(w, &map);
             }
-            sub::MAP_CREATE | sub::MAP_GET | sub::MAP_SET | sub::MAP_RENDER | sub::MAP_LINK => {
+            sub::MAP_CREATE
+            | sub::MAP_GET
+            | sub::MAP_SET
+            | sub::MAP_RENDER
+            | sub::MAP_LINK
+            | sub::MAP_PUT
+            | sub::MAP_LAST => {
                 let maps = self.map_store().ok_or(-2)?;
                 self.plugin_map(op, &maps, r, w)?;
             }
@@ -551,6 +559,24 @@ impl GameHost {
             return Ok(());
         }
         let id = r.int().ok_or(-1)?;
+        if op == sub::MAP_LAST {
+            w.int(maps.lock().raise(id));
+            return Ok(());
+        }
+        if op == sub::MAP_PUT {
+            let dim = text(r)?;
+            let mut data = crate::maps::MapData::fresh(0.0, 0.0, 0, false, false, &dim);
+            data.cx = r.int().ok_or(-1)?;
+            data.cz = r.int().ok_or(-1)?;
+            data.scale = r.int().ok_or(-1)?.clamp(0, 4) as u8;
+            data.tracking = r.int().ok_or(-1)? != 0;
+            data.unlimited = r.int().ok_or(-1)? != 0;
+            data.locked = r.int().ok_or(-1)? != 0;
+            let stored = maps.lock().put(id, data);
+            crate::maps::announce(maps);
+            w.int(i32::from(stored));
+            return Ok(());
+        }
         let mut store = maps.lock();
         let Some(m) = store.get(id) else {
             w.int(0);

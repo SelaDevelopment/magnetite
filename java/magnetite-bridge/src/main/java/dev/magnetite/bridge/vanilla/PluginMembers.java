@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.core.component.PatchedDataComponentMap;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -38,6 +40,7 @@ import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -295,6 +298,16 @@ public final class PluginMembers {
             default -> 0;
         };
         return base > 0 ? EnchantmentHelper.processBlockExperience(level, tool, base) : 0;
+    }
+
+    // Items
+
+    /** Changes the type of a stack and keeps what was changed on it. */
+    public static void setItem(ItemStack stack, Item item) {
+        DataComponentPatch changed = stack.getComponentsPatch();
+        WorldLevel.set(ItemStack.class, "item", stack, new ItemStack(item).typeHolder());
+        WorldLevel.set(ItemStack.class, "components", stack, new PatchedDataComponentMap(item.components()));
+        stack.applyComponents(changed);
     }
 
     // Recipes

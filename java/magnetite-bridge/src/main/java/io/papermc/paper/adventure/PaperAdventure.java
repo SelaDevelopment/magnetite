@@ -1,13 +1,15 @@
 // Magnetite class under the Paper name plugins look up. Not Paper or Mojang code.
 package io.papermc.paper.adventure;
 
-import dev.magnetite.bridge.vanilla.Components;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.vanilla.Components;
 import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.scores.TeamColor;
 import org.jspecify.annotations.Nullable;
@@ -16,6 +18,16 @@ import org.jspecify.annotations.Nullable;
 public final class PaperAdventure {
 
     private PaperAdventure() {
+    }
+
+    /** Converts an Adventure key. */
+    public static Identifier asVanilla(Key key) {
+        return Identifier.fromNamespaceAndPath(key.namespace(), key.value());
+    }
+
+    /** Converts a Minecraft identifier. */
+    public static Key asAdventure(Identifier id) {
+        return Key.key(id.getNamespace(), id.getPath());
     }
 
     /** Converts an Adventure component. */

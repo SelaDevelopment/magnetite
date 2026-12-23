@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.VersionHistoryManager;
 import io.papermc.paper.configuration.GlobalConfiguration;
+import java.lang.reflect.Field;
+import java.util.Map;
+import org.bukkit.craftbukkit.scoreboard.CraftCriteria;
 import org.junit.jupiter.api.Test;
 
 /** Checks the Paper classes that plugins look up by name. */
@@ -18,6 +21,15 @@ class PaperNamesTest {
         data.setCurrentVersion("2");
         assertEquals("1", data.getOldVersion());
         assertEquals("2", data.getCurrentVersion());
+    }
+
+    @Test
+    void theDefaultCriteriaAreFoundByField() throws ReflectiveOperationException {
+        Field field = CraftCriteria.class.getDeclaredField("DEFAULTS");
+        field.setAccessible(true);
+        Map<?, ?> defaults = (Map<?, ?>) field.get(null);
+        assertSame(CraftCriteria.of("health"), defaults.get("health"));
+        assertTrue(defaults.containsKey("teamkill.dark_red"));
     }
 
     @Test

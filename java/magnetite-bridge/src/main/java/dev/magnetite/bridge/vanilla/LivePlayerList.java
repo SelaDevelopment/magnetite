@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.PlayerHost;
 import io.papermc.paper.adventure.PaperAdventure;
 import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
@@ -23,6 +25,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedPlayerList;
 import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.NameAndId;
@@ -34,9 +37,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.PlayerDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
-import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
 
@@ -307,6 +310,16 @@ public final class LivePlayerList extends DedicatedPlayerList {
     @Override
     public void reloadResources() {
         Bukkit.reloadData();
+    }
+
+    @Override
+    public void sendLevelInfo(ServerPlayer player, ServerLevel level) {
+        ((MagnetitePlayer) player.getBukkitEntity()).resend(PlayerHost.RESEND_WORLD);
+    }
+
+    @Override
+    public void sendAllPlayerInfo(ServerPlayer player) {
+        ((MagnetitePlayer) player.getBukkitEntity()).resend(PlayerHost.RESEND_ITEMS);
     }
 
     @Override

@@ -70,6 +70,7 @@ final class MemberTable {
                             + "Lnet/minecraft/server/level/ServerLevel;)V"),
             new Row("world/item/crafting/RecipeManager",
                     "addRecipe(Lnet/minecraft/world/item/crafting/RecipeHolder;)V"),
+            new Row("world/item/ItemStack", "setItem(Lnet/minecraft/world/item/Item;)V"),
             new Row("network/syncher/SynchedEntityData", "packAll()Ljava/util/List;",
                     "markDirty(Lnet/minecraft/network/syncher/EntityDataAccessor;)V"),
             new Row("world/inventory/AbstractContainerMenu",

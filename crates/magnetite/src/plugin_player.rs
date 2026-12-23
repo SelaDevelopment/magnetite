@@ -149,6 +149,13 @@ pub(crate) mod act {
     pub const RESET_FLY: i32 = 22;
     pub const RESPAWN: i32 = 23;
     pub const REFRESH_MENU: i32 = 24;
+    pub const RESEND: i32 = 25;
+}
+
+/// What a resend sends besides the health.
+mod resend {
+    pub const ITEMS: i64 = 1;
+    pub const WORLD: i64 = 2;
 }
 
 /// Plugin facing player state that vanilla keeps outside the save or that Paper adds.
@@ -1480,6 +1487,7 @@ impl Game {
                         .queue_plugin(crate::plugin_menus::op::REFRESH, Vec::new());
                 }
             }
+            act::RESEND => self.plugin_resend(id, arg(0)),
             act::LOAD => self.plugin_load_player(id),
             act::DISMOUNT => {
                 self.cmd_dismount(arg(0) as i32);
@@ -1512,6 +1520,33 @@ impl Game {
                 }
             }
             _ => {}
+        }
+    }
+
+    // Sends a client what it forgot after a respawn packet of a plugin.
+    fn plugin_resend(&mut self, id: i32, what: i64) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        if what == resend::WORLD {
+            if let Some(link) = e.player().map(|p| p.link.clone()) {
+                self.send_level_info(id, &link);
+            }
+            return;
+        }
+        // The next sync sends health, food, experience, attributes and effects.
+        if let Some(st) = state(e) {
+            st.started = false;
+        }
+        if what == resend::ITEMS
+            && let Some(p) = e.player_mut()
+        {
+            p.menus
+                .queue_plugin(crate::plugin_menus::op::REFRESH, Vec::new());
+            p.link
+                .send(&magnetite_protocol::packets::play::SetHeldSlot {
+                    slot: p.inventory.selected as i32,
+                });
         }
     }
 

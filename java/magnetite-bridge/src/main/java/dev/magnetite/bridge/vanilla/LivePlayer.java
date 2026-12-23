@@ -8,10 +8,12 @@ import io.papermc.paper.adventure.PaperAdventure;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
@@ -254,6 +256,19 @@ public final class LivePlayer extends ServerPlayer {
     @Override
     public HumanoidArm getMainArm() {
         return bukkit.getMainHand() == MainHand.LEFT ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+    }
+
+    @Override
+    public Optional<GlobalPos> getLastDeathLocation() {
+        Location at = bukkit.getLastDeathLocation();
+        return at == null || !(at.getWorld() instanceof CraftWorld world) ? Optional.empty()
+                : Optional.of(new GlobalPos(world.getHandle().dimension(),
+                        BlockPos.containing(at.getX(), at.getY(), at.getZ())));
+    }
+
+    @Override
+    public int getPortalCooldown() {
+        return bukkit.getPortalCooldown();
     }
 
     @Override
