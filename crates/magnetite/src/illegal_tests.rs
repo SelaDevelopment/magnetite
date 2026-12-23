@@ -172,6 +172,52 @@ fn vehicles_moved_nowhere_get_their_driver_kicked() {
 }
 
 #[test]
+fn many_vehicle_moves_in_one_tick_get_no_further() {
+    let (mut s, id) = server("illegal-vehicle-speed");
+    let at = s.game.ent(id).expect("a player").pos + Vec3::new(0.0, 30.0, 0.0);
+    let boat = s
+        .game
+        .summon("minecraft:oak_boat", at.to_array())
+        .expect("a boat");
+    s.game
+        .run_console_capture("ride @a[limit=1] mount @e[type=minecraft:oak_boat,limit=1]");
+    let e = s.game.entities.get_mut(id).expect("a player");
+    e.player_mut().expect("a player").awaiting_teleport = None;
+    let went = |s: &mut crate::game::test_server::TestServer, times: i32, step: f64| {
+        let boat_at =
+            |s: &crate::game::test_server::TestServer| s.game.ent(boat).expect("a boat").pos;
+        let from = boat_at(s);
+        run(s, id, &|| (), &|ctx| {
+            for i in 1..=times {
+                let pos = p::EntityVec3 {
+                    x: from.x + step * f64::from(i),
+                    y: from.y,
+                    z: from.z,
+                };
+                let to = p::EntityPosRot {
+                    pos,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                };
+                send(
+                    ctx,
+                    &p::MoveVehicleIn {
+                        to,
+                        on_ground: false,
+                    },
+                );
+            }
+        });
+        s.game.tick += 1;
+        boat_at(s).x - from.x
+    };
+    assert_eq!(went(&mut s, 1, 2.0), 2.0);
+    assert_eq!(went(&mut s, 3, -2.0), -6.0);
+    let far = went(&mut s, 40, 1.0);
+    assert!(far < 23.0, "{far}");
+}
+
+#[test]
 fn effects_a_beacon_lacks_get_kicked() {
     let (mut s, id) = server("illegal-beacon");
     let at = beside(&mut s, id);

@@ -5,6 +5,7 @@ use crate::combat::{click_reach, clip_with_fluids};
 use crate::entities::{LeaseView, TileOut};
 use crate::game::{Game, GameEntity, Shared};
 use crate::interact::place::{item_config, trust};
+use crate::move_check::MOST_PACKETS;
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{RightClick, right_click};
 use crate::survival::is_spectator;
@@ -933,6 +934,8 @@ fn resend(ctx: &PlayerCtx<'_, '_, '_>, v: &GameEntity) {
     }
 }
 
+// Squared blocks a vehicle may move per packet.
+const FASTEST: f64 = 100.0;
 // Ticks between two corrections of a rider that does not drive.
 const CORRECTED: u64 = 20;
 
@@ -952,6 +955,40 @@ fn put_back(ctx: &mut PlayerCtx<'_, '_, '_>, mut vid: i32, to: EntityVec3) {
         if let Some(s) = ctx.player.player_mut() {
             s.corrected = now;
         }
+    }
+}
+
+/// Moves of a driven vehicle in one tick.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Drive {
+    tick: u64,
+    vehicle: i32,
+    // Where the vehicle stood when the tick began.
+    from: Vec3,
+    // Its squared speed back then.
+    speed: f64,
+    packets: usize,
+}
+
+impl Drive {
+    // Counts a move. True when the vehicle gets too far in this tick.
+    fn too_far(&mut self, tick: u64, v: &GameEntity, to: Vec3) -> bool {
+        if (self.tick, self.vehicle) != (tick, v.id) || self.packets == 0 {
+            *self = Self {
+                tick,
+                vehicle: v.id,
+                from: v.pos,
+                speed: v.vel.length_sqr(),
+                packets: 0,
+            };
+        }
+        self.packets += 1;
+        let counted = if self.packets > MOST_PACKETS {
+            1
+        } else {
+            self.packets
+        };
+        to.distance_sqr(self.from) - self.speed > FASTEST * counted as f64
     }
 }
 
@@ -989,7 +1026,11 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let from = magnetite_entity::vehicle_events::spot(v);
     let delta = target - old;
     let expected = v.vel.length_sqr();
-    if delta.length_sqr() - expected > 100.0 {
+    let tick = ctx.shared.tick;
+    let sim = ctx.player.player_mut();
+    if sim.is_some_and(|s| s.drive.too_far(tick, v, target))
+        || delta.length_sqr() - expected > FASTEST
+    {
         resend(ctx, v);
         return;
     }

@@ -57,6 +57,8 @@ pub(crate) struct PlayerSim {
     pub awaiting_teleport: Option<i32>,
     /// Tick a rider that does not drive last heard where its vehicle is.
     pub corrected: u64,
+    /// How far its vehicle got in one tick.
+    pub drive: crate::vehicles::Drive,
     /// Ticks left until a client that never says so counts as showing its world.
     pub loading: u8,
     pub next_teleport: i32,
@@ -1723,6 +1725,7 @@ impl Game {
             link: link.clone(),
             awaiting_teleport: None,
             corrected: 0,
+            drive: Default::default(),
             loading: crate::player_events::LOADING_TICKS,
             next_teleport: 0,
             inventory: Inventory::default(),

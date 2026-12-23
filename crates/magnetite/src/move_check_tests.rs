@@ -127,6 +127,23 @@ fn a_door_opened_in_the_same_tick_is_open() {
 }
 
 #[test]
+fn a_tick_looks_only_at_blocks_near_the_player() {
+    let (mut s, id, at) = ready("move-far");
+    s.game
+        .world
+        .cmd
+        .rules
+        .set(rule::PLAYER_MOVEMENT_CHECK, Value::Bool(false));
+    assert!(!check(&mut s, id, &[east(at, 1.0e7), east(at, 0.0)]).0);
+    assert!(!check(&mut s, id, &[east(at, f64::INFINITY), east(at, 0.0)]).0);
+    let around: Vec<Step> = (0..10)
+        .flat_map(|_| [east(at, 13.0), east(at, 0.0)])
+        .collect();
+    assert!(check(&mut s, id, &around[..6]).0);
+    assert!(!check(&mut s, id, &around).0);
+}
+
+#[test]
 fn too_fast_goes_back() {
     let (mut s, id, at) = ready("move-fast");
     assert!(check(&mut s, id, &[east(at, 9.0)]).0);

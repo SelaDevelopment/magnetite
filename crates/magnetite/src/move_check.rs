@@ -24,7 +24,11 @@ const EPS: f64 = 9.999999747378752e-6;
 const WALK_LIMIT: f64 = 100.0;
 const GLIDE_LIMIT: f64 = 300.0;
 /// More packets than this in one tick count as one.
-const MOST_PACKETS: usize = 5;
+pub(crate) const MOST_PACKETS: usize = 5;
+/// Squared blocks no player gets away from where the tick began.
+const MOST_AWAY: f64 = 10_000.0;
+/// Blocks all moves of one tick may add up to.
+const MOST_WAY: f64 = 200.0;
 
 /// One thing a player did in a tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -313,7 +317,7 @@ pub(crate) fn allows(
     let creative = e.player().is_some_and(|p| p.creative);
     let view = LeaseView::new(lease, shared);
     let shape = shaper_of(e);
-    let (mut at, mut packets) = (first, 0);
+    let (mut at, mut packets, mut way) = (first, 0, 0.0);
     for (i, s) in steps.iter().enumerate() {
         let Step::To(to) = *s else { continue };
         let to = Vec3::from_array(to);
@@ -327,6 +331,11 @@ pub(crate) fn allows(
             return false;
         }
         if !free && to != at {
+            way += to.distance_sqr(at).sqrt();
+            // The blocks on a longer way take too much time to look at.
+            if to.distance_sqr(first) > MOST_AWAY || way > MOST_WAY {
+                return false;
+            }
             let near = |gone: &[Pos]| faults(&Near { view: &view, gone }, e, &shape, at, to);
             let mut bad = near(&[]);
             if bad.wrong || bad.clipped {
