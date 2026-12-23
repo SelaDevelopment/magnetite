@@ -37,8 +37,8 @@ public final class OldConstants {
     }
 
     /** Returns the material with a name. */
-    public static @Nullable Material getMaterial(String name) {
-        return Material.getMaterial(OldNames.of(Material.class, name));
+    public static @Nullable Material getMaterial(@Nullable String name) {
+        return name == null ? null : Material.getMaterial(OldNames.of(Material.class, name));
     }
 
     /** Returns the material that fits a name. */

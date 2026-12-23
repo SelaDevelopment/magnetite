@@ -27,6 +27,7 @@ public final class SharedMaps {
     private static final int MAP_SYNC = 15;
     private static final int UNSENT = 1;
     private static final int SAVE = 2;
+    private static final int IDLE = 20;
     private static final int PIXELS = MapPatch.SIZE * MapPatch.SIZE;
 
     private static final Map<Integer, Shared> OPEN = new ConcurrentHashMap<>();
@@ -73,9 +74,15 @@ public final class SharedMaps {
     }
 
     /** Exchanges drawings and viewers with Rust. Server thread. */
-    public static void tick() {
-        if (!OPEN.isEmpty()) {
-            sync(List.copyOf(OPEN.values()));
+    public static void tick(long tick) {
+        if (OPEN.isEmpty()) {
+            return;
+        }
+        // Maps that nobody holds take turns.
+        List<Shared> due = OPEN.values().stream()
+                .filter(map -> map.busy() || Math.floorMod(tick - map.id, IDLE) == 0).toList();
+        if (!due.isEmpty()) {
+            sync(due);
         }
     }
 
@@ -110,6 +117,10 @@ public final class SharedMaps {
         Shared(int id, MapItemSavedData data) {
             this.id = id;
             this.data = data;
+        }
+
+        boolean busy() {
+            return waiting || !viewers.isEmpty() || data.isDirty();
         }
 
         void write(Wire.Writer out) {

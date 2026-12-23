@@ -47,7 +47,7 @@ public class CraftInventoryCrafting extends CraftInventory implements CraftingIn
     public void setMatrix(@Nullable ItemStack[] contents) {
         int cells = grid.getContainerSize();
         if (contents.length > cells) {
-            throw new IllegalArgumentException("Invalid inventory size; expected " + cells + " or less");
+            throw new IllegalArgumentException("The grid holds " + cells + " stacks and got " + contents.length);
         }
         for (int i = 0; i < cells; i++) {
             setItem(i + 1, i < contents.length ? contents[i] : null);

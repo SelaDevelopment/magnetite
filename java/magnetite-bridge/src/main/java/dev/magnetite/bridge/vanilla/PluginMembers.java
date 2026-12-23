@@ -279,6 +279,9 @@ public final class PluginMembers {
     /** Returns the experience a block drops for a tool. */
     public static int getExpDrop(Block block, BlockState state, ServerLevel level, BlockPos pos, ItemStack tool,
             boolean drops) {
+        if (!drops) {
+            return 0;
+        }
         RandomSource random = level.getRandom();
         if (block instanceof SpawnerBlock) {
             return SPAWNER + random.nextInt(SPAWNER) + random.nextInt(SPAWNER);
@@ -291,7 +294,7 @@ public final class PluginMembers {
             case SculkCatalystBlock sculk -> SCULK;
             default -> 0;
         };
-        return drops && base > 0 ? EnchantmentHelper.processBlockExperience(level, tool, base) : 0;
+        return base > 0 ? EnchantmentHelper.processBlockExperience(level, tool, base) : 0;
     }
 
     // Recipes
@@ -396,7 +399,7 @@ public final class PluginMembers {
         }, in -> {
             int size = in.readableBytes();
             if (size > most) {
-                throw new IllegalArgumentException("Payload may not be larger than " + most + " bytes");
+                throw new IllegalArgumentException("The payload is over " + most + " bytes long");
             }
             byte[] data = new byte[size];
             in.readBytes(data);

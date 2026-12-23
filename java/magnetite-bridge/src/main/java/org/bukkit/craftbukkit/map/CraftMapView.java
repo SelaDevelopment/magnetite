@@ -1,3 +1,4 @@
+// Magnetite class under the CraftBukkit name plugins look up. Not Paper or Mojang code.
 package org.bukkit.craftbukkit.map;
 
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;

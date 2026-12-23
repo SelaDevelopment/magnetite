@@ -1,3 +1,4 @@
+// Magnetite class under the Paper name plugins look up. Not Paper or Mojang code.
 package io.papermc.paper.world.saveddata;
 
 import dev.magnetite.bridge.vanilla.LiveLevelData;

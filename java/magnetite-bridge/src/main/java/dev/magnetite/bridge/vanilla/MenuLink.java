@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.HashedStack;
 import net.minecraft.network.chat.Component;
@@ -255,12 +257,17 @@ public final class MenuLink implements ContainerSynchronizer, MenuBacking {
             return;
         }
         open = false;
-        if (ownItems) {
-            menu.removed(player);
-        }
-        PluginMembers.transferTo(menu, player.inventoryMenu, player.getBukkitEntity());
-        if (player.containerMenu == menu) {
-            player.containerMenu = player.inventoryMenu;
+        try {
+            if (ownItems) {
+                menu.removed(player);
+            }
+            PluginMembers.transferTo(menu, player.inventoryMenu, player.getBukkitEntity());
+        } catch (RuntimeException | LinkageError e) {
+            Logger.getLogger("Minecraft").log(Level.WARNING, "A plugin menu failed to close", e);
+        } finally {
+            if (player.containerMenu == menu) {
+                player.containerMenu = player.inventoryMenu;
+            }
         }
     }
 

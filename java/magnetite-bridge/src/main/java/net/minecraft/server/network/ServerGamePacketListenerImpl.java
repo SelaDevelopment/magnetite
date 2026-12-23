@@ -146,7 +146,7 @@ public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl
 
     /** Disconnects the player from any thread. */
     public void disconnectAsync(net.kyori.adventure.text.Component reason, PlayerKickEvent.Cause cause) {
-        ServerThread.run(() -> disconnect(reason, cause));
+        ServerThread.callback(() -> disconnect(reason, cause));
     }
 
     /** Disconnects the player from any thread. */

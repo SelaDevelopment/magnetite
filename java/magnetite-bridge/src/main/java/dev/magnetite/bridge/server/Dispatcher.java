@@ -139,7 +139,7 @@ public final class Dispatcher implements UpcallHandler {
         // Maps with plugin renderers draw for the players holding them.
         MapPusher.tick(tick, server.players().online());
         if (VanillaMode.ready()) {
-            SharedMaps.tick();
+            SharedMaps.tick(tick);
             PacketSender.tick();
         }
         // Trades in plugin merchant menus count on their recipes.

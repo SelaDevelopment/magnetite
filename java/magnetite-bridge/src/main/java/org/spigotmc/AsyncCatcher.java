@@ -12,7 +12,7 @@ public final class AsyncCatcher {
     /** Fails when the caller is not the Server thread. */
     public static void catchOp(String reason) {
         if (!ServerThread.isCurrent()) {
-            throw new IllegalStateException("Asynchronous " + reason + "!");
+            throw new IllegalStateException("Only the Server thread may do this, " + reason);
         }
     }
 }

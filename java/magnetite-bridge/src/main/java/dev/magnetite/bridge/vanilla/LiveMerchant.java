@@ -53,6 +53,9 @@ public final class LiveMerchant implements Merchant {
                 CraftItemStack.asNMSCopy(recipe.getResult()), recipe.getUses(), recipe.getMaxUses(),
                 recipe.getVillagerExperience(), recipe.getPriceMultiplier(), recipe.getDemand());
         made.setSpecialPriceDiff(recipe.getSpecialPrice());
+        if (!recipe.hasExperienceReward()) {
+            WorldLevel.set(MerchantOffer.class, "rewardExp", made, false);
+        }
         return made;
     }
 
