@@ -2,7 +2,13 @@ name: Pages
 
 on:
   push:
-    paths: [docs/**, site/**, .github/workflows/pages.yml]
+    paths:
+      - docs/**
+      - site/**
+      - java/magnetite-api/**
+      - java/build.gradle.kts
+      - java/gradle.properties
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -34,6 +40,15 @@ jobs:
       - run: mdbook build docs
       # The landing page takes the place of the book's own front page.
       - run: cp -r site/. docs/book/
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.5.1"
+      # Plugins get the Java API from this Maven repository.
+      - run: gradle -p java :magnetite-api:publishAllPublicationsToSiteRepository --console=plain
       # Gives every page its own description and address and writes the sitemap.
       - run: python3 docs/theme/seo.py docs/book
       # Gives styles and scripts a new address with every deploy.

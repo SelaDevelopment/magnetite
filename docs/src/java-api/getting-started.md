@@ -6,18 +6,11 @@ This page adds the Magnetite Java API to a Paper plugin and calls it for the fir
 
 ## Add the dependency
 
-Until Magnetite publishes to a public repository, install the API into your local Maven repository:
-
-```sh
-cd java
-gradle :magnetite-api:publishToMavenLocal
-```
-
-Then depend on it as compile-only. It brings paper-api with it.
+The API is on a public Maven repository and needs no login. Depend on it as compile-only. It brings paper-api with it.
 
 ```kotlin
 repositories {
-    mavenLocal()
+    maven("https://magnetite.rishon.systems/maven")
     maven("https://repo.papermc.io/repository/maven-public/")
 }
 
@@ -32,6 +25,14 @@ java {
 
 - Never shade magnetite-api. The server provides it, and a shaded copy breaks the service lookup.
 - Java 25 is required, matching the embedded JVM.
+- The repository holds the API of the newest release. Gradle looks for a newer snapshot once a day, or at once with --refresh-dependencies.
+
+To try your own changes to the API, install it into your local Maven repository and add mavenLocal() to your plugin:
+
+```sh
+cd java
+gradle :magnetite-api:publishToMavenLocal
+```
 
 ## Declare threading in plugin.yml
 

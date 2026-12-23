@@ -34,6 +34,13 @@ tasks.withType<Javadoc>().configureEach {
 }
 
 extensions.configure<PublishingExtension> {
+    repositories {
+        // The Pages workflow serves this folder as magnetite.rishon.systems/maven.
+        maven {
+            name = "site"
+            url = uri(rootProject.file("../docs/book/maven"))
+        }
+    }
     publications {
         create<MavenPublication>("maven") {
             from(components["java"])
