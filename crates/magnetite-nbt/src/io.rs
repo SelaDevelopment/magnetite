@@ -13,6 +13,9 @@ pub enum NbtError {
     /// Unknown tag type id.
     #[error("invalid NBT tag id {0}")]
     BadId(u8),
+    /// More data than a client may send.
+    #[error("NBT too large")]
+    TooLarge,
     /// Nesting deeper than the max depth.
     #[error("NBT nested too deeply")]
     TooDeep,
@@ -42,12 +45,46 @@ pub fn write_network(out: &mut Vec<u8>, tag: Option<&Tag>) {
 
 /// Reads network NBT; None means TAG_End.
 pub fn read_network(input: &mut &[u8]) -> R<Option<Tag>> {
+    read_with(input, &mut Limit::none())
+}
+
+/// Reads network NBT that takes at most so many bytes of memory and levels.
+pub fn read_limited(input: &mut &[u8], bytes: usize, depth: usize) -> R<Option<Tag>> {
+    read_with(input, &mut Limit { bytes, depth })
+}
+
+fn read_with(input: &mut &[u8], limit: &mut Limit) -> R<Option<Tag>> {
     let ty = u8(input)?;
     if ty == id::END {
         return Ok(None);
     }
-    read_payload(input, ty, 0).map(Some)
+    read_payload(input, ty, 0, limit).map(Some)
 }
+
+// What one tag tree may still take.
+struct Limit {
+    bytes: usize,
+    depth: usize,
+}
+
+impl Limit {
+    fn none() -> Self {
+        Self {
+            bytes: usize::MAX,
+            depth: MAX_DEPTH,
+        }
+    }
+
+    // Counts a tag with its elements the way the vanilla accounter does.
+    fn count(&mut self, tag: usize, each: usize, n: usize) -> R<()> {
+        let size = each.saturating_mul(n).saturating_add(tag);
+        self.bytes = self.bytes.checked_sub(size).ok_or(NbtError::TooLarge)?;
+        Ok(())
+    }
+}
+
+// Lists start with room for at most this many tags.
+const FIRST_ROOM: usize = 256;
 
 /// Writes file form NBT with a named root compound.
 pub fn write_named(out: &mut Vec<u8>, name: &str, root: &Compound) {
@@ -62,7 +99,7 @@ pub fn read_named(input: &mut &[u8]) -> R<(String, Compound)> {
         return Err(NbtError::RootNotCompound);
     }
     let name = read_str(input)?;
-    match read_payload(input, id::COMPOUND, 0)? {
+    match read_payload(input, id::COMPOUND, 0, &mut Limit::none())? {
         Tag::Compound(c) => Ok((name, c)),
         _ => unreachable!(),
     }
@@ -177,10 +214,20 @@ fn read_str(input: &mut &[u8]) -> R<String> {
     decode_mutf8(take(input, n)?).ok_or(NbtError::BadString)
 }
 
-fn read_payload(input: &mut &[u8], ty: u8, depth: usize) -> R<Tag> {
-    if depth > MAX_DEPTH {
+fn read_payload(input: &mut &[u8], ty: u8, depth: usize, limit: &mut Limit) -> R<Tag> {
+    if depth > limit.depth {
         return Err(NbtError::TooDeep);
     }
+    let own = match ty {
+        id::BYTE => 9,
+        id::SHORT => 10,
+        id::INT | id::FLOAT => 12,
+        id::LONG | id::DOUBLE => 16,
+        id::STRING | id::LIST => 36,
+        id::COMPOUND => 48,
+        _ => 24,
+    };
+    limit.count(own, 0, 0)?;
     Ok(match ty {
         id::BYTE => Tag::Byte(u8(input)? as i8),
         id::SHORT => Tag::Short(i16::from_be_bytes(arr(input)?)),
@@ -190,9 +237,14 @@ fn read_payload(input: &mut &[u8], ty: u8, depth: usize) -> R<Tag> {
         id::DOUBLE => Tag::Double(f64::from_be_bytes(arr(input)?)),
         id::BYTE_ARRAY => {
             let n = len(input)?;
+            limit.count(0, 1, n)?;
             Tag::ByteArray(take(input, n)?.iter().map(|b| *b as i8).collect())
         }
-        id::STRING => Tag::String(read_str(input)?),
+        id::STRING => {
+            let s = read_str(input)?;
+            limit.count(0, 2, s.len())?;
+            Tag::String(s)
+        }
         id::LIST => {
             let et = u8(input)?;
             let n = i32::from_be_bytes(arr(input)?);
@@ -200,9 +252,10 @@ fn read_payload(input: &mut &[u8], ty: u8, depth: usize) -> R<Tag> {
             if n > input.len() {
                 return Err(NbtError::Eof);
             }
-            let mut items = Vec::with_capacity(n);
+            limit.count(0, 4, n)?;
+            let mut items = Vec::with_capacity(n.min(FIRST_ROOM));
             for _ in 0..n {
-                let t = read_payload(input, et, depth + 1)?;
+                let t = read_payload(input, et, depth + 1, limit)?;
                 // Unwrap elements of mixed lists.
                 items.push(match t {
                     Tag::Compound(mut c) if is_wrapper(&c) => c.swap_remove("").unwrap(),
@@ -219,13 +272,15 @@ fn read_payload(input: &mut &[u8], ty: u8, depth: usize) -> R<Tag> {
                     break;
                 }
                 let k = read_str(input)?;
-                let v = read_payload(input, et, depth + 1)?;
+                limit.count(28 + 36, 2, k.len())?;
+                let v = read_payload(input, et, depth + 1, limit)?;
                 c.insert(k, v);
             }
             Tag::Compound(c)
         }
         id::INT_ARRAY => {
             let n = len(input)?;
+            limit.count(0, 4, n)?;
             let b = take(input, n.checked_mul(4).ok_or(NbtError::Eof)?)?;
             Tag::IntArray(
                 b.chunks_exact(4)
@@ -235,6 +290,7 @@ fn read_payload(input: &mut &[u8], ty: u8, depth: usize) -> R<Tag> {
         }
         id::LONG_ARRAY => {
             let n = len(input)?;
+            limit.count(0, 8, n)?;
             let b = take(input, n.checked_mul(8).ok_or(NbtError::Eof)?)?;
             Tag::LongArray(
                 b.chunks_exact(8)

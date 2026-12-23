@@ -2,7 +2,9 @@ mod io;
 mod mutf8;
 mod snbt;
 
-pub use io::{MAX_DEPTH, NbtError, read_named, read_network, write_named, write_network};
+pub use io::{
+    MAX_DEPTH, NbtError, read_limited, read_named, read_network, write_named, write_network,
+};
 pub use mutf8::{decode_mutf8, encode_mutf8};
 
 use indexmap::IndexMap;
@@ -189,6 +191,24 @@ mod tests {
         write_network(&mut buf, Some(&tag));
         let back = read_network(&mut buf.as_slice()).unwrap().unwrap();
         assert_eq!(back, tag, "wrapped elements unwrap on read");
+    }
+
+    #[test]
+    fn a_limit_stops_long_and_deep_tags() {
+        // A list of bytes costs far more memory than its bytes.
+        let mut long = vec![id::LIST, id::BYTE];
+        long.extend_from_slice(&1_000_000i32.to_be_bytes());
+        long.resize(long.len() + 1_000_000, 0);
+        let read = |b: &[u8], bytes, depth| read_limited(&mut &*b, bytes, depth);
+        assert!(matches!(read(&long, 2 << 20, 512), Err(NbtError::TooLarge)));
+        assert!(read_network(&mut long.as_slice()).is_ok());
+        let mut deep = vec![id::LIST];
+        for _ in 0..20 {
+            deep.extend_from_slice(&[id::LIST, 0, 0, 0, 1]);
+        }
+        deep.extend_from_slice(&[id::END, 0, 0, 0, 0]);
+        assert!(matches!(read(&deep, 32768, 16), Err(NbtError::TooDeep)));
+        assert!(read(&deep, 32768, 32).is_ok());
     }
 
     #[test]

@@ -27,7 +27,7 @@ impl Decode for LengthPrefixedTag {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
         let n = read_len(r, 65536)?;
         let mut inner = take(r, n)?;
-        Ok(Self(magnetite_nbt::read_network(&mut inner)?))
+        Ok(Self(magnetite_nbt::read_limited(&mut inner, 32768, 16)?))
     }
 }
 

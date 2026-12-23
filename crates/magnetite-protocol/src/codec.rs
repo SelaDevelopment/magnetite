@@ -1,10 +1,40 @@
 use magnetite_nbt::Tag;
 use magnetite_text::Component;
+use std::cell::Cell;
 use thiserror::Error;
 use uuid::Uuid;
 
 /// Default max string length in chars.
 pub const MAX_STRING: usize = 32767;
+
+/// Most memory one tag of a packet may take.
+const MAX_TAG_BYTES: usize = 2 << 20;
+
+/// Most values of a kind that may hold each other.
+const MAX_NESTED: usize = 32;
+
+thread_local! {
+    static NESTED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Decodes a value that may hold others of its kind. Fails when too many hold each other.
+pub(crate) fn nested<T>(decode: impl FnOnce() -> DecodeResult<T>) -> DecodeResult<T> {
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            NESTED.with(|n| n.set(n.get() - 1));
+        }
+    }
+    let now = NESTED.with(|n| {
+        n.set(n.get() + 1);
+        n.get()
+    });
+    let _leave = Leave;
+    if now > MAX_NESTED {
+        return Err(DecodeError::Invalid("nested too deeply"));
+    }
+    decode()
+}
 
 /// Decode failure.
 #[derive(Debug, Error)]
@@ -308,7 +338,8 @@ impl Encode for Tag {
 
 impl Decode for Tag {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        magnetite_nbt::read_network(r)?.ok_or(DecodeError::Invalid("empty nbt"))
+        magnetite_nbt::read_limited(r, MAX_TAG_BYTES, magnetite_nbt::MAX_DEPTH)?
+            .ok_or(DecodeError::Invalid("empty nbt"))
     }
 }
 

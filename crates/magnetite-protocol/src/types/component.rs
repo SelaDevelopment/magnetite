@@ -1,6 +1,6 @@
 use super::{GameProfile, GlobalPos, Holder, Property, SoundEvent, VarInt};
 use crate::{
-    Decode, DecodeError, DecodeResult, Encode, read_len, read_varint, take, write_bytes,
+    Decode, DecodeError, DecodeResult, Encode, nested, read_len, read_varint, take, write_bytes,
     write_varint,
 };
 use magnetite_nbt::Tag;
@@ -90,9 +90,11 @@ impl ComponentPatch {
         let added = read_len(r, r.len())?;
         let removed = read_len(r, r.len())?;
         Ok(Self {
-            added: (0..added)
-                .map(|_| TypedComponent::decode_delimited(r))
-                .collect::<DecodeResult<_>>()?,
+            added: nested(|| {
+                (0..added)
+                    .map(|_| TypedComponent::decode_delimited(r))
+                    .collect()
+            })?,
             removed: (0..removed)
                 .map(|_| read_varint(r))
                 .collect::<DecodeResult<_>>()?,
@@ -114,9 +116,7 @@ impl Decode for ComponentPatch {
         let added = read_len(r, r.len())?;
         let removed = read_len(r, r.len())?;
         Ok(Self {
-            added: (0..added)
-                .map(|_| TypedComponent::decode(r))
-                .collect::<DecodeResult<_>>()?,
+            added: nested(|| (0..added).map(|_| TypedComponent::decode(r)).collect())?,
             removed: (0..removed)
                 .map(|_| read_varint(r))
                 .collect::<DecodeResult<_>>()?,
@@ -875,7 +875,7 @@ impl Decode for EffectDetails {
             show_particles: bool::decode(r)?,
             show_icon: bool::decode(r)?,
             hidden: if bool::decode(r)? {
-                Some(Box::new(Self::decode(r)?))
+                Some(Box::new(nested(|| Self::decode(r))?))
             } else {
                 None
             },
@@ -1424,6 +1424,42 @@ impl Decode for SignLines {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn kind(name: &str) -> i32 {
+        let reg = &magnetite_data::registries::DATA_COMPONENT_TYPE;
+        reg.id(name).expect("a component") as i32
+    }
+
+    // Items that hold one item each.
+    fn boxes(levels: usize) -> Vec<u8> {
+        let mut w = Vec::new();
+        for _ in 0..levels {
+            for v in [1, 1, 1, 0, kind("use_remainder")] {
+                write_varint(&mut w, v);
+            }
+        }
+        [1, 1, 0, 0].iter().for_each(|&v| write_varint(&mut w, v));
+        w
+    }
+
+    #[test]
+    fn items_in_items_end_somewhere() {
+        assert!(ItemStackTemplate::decode(&mut boxes(20).as_slice()).is_ok());
+        assert!(ItemStackTemplate::decode(&mut boxes(500_000).as_slice()).is_err());
+        // The count starts again for the next value.
+        assert!(ItemStackTemplate::decode(&mut boxes(20).as_slice()).is_ok());
+    }
+
+    #[test]
+    fn hidden_effects_end_somewhere() {
+        let chain = |n: usize| {
+            let mut w = [0, 0, 0, 0, 0, 1].repeat(n);
+            w.extend([0; 6]);
+            EffectDetails::decode(&mut w.as_slice())
+        };
+        assert!(chain(10).is_ok());
+        assert!(chain(500_000).is_err());
+    }
 
     #[test]
     fn every_component_has_a_shape() {
