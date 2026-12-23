@@ -52,7 +52,13 @@ final class ApiRewriter {
     }
 
     /** Rewrites one class of a plugin if it needs it. */
-    byte[] rewrite(byte[] bytes, ClassLoader plugin) {
+    byte[] rewrite(byte[] original, ClassLoader plugin) {
+        byte[] bytes;
+        try {
+            bytes = OldApi.update(original, this::isApiInterface);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            return original;
+        }
         // The calls keep their stack so the stack maps of the class stay right.
         ClassFile files = ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS);
         ClassModel model;

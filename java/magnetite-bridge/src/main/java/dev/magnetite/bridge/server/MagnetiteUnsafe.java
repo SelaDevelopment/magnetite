@@ -33,10 +33,8 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.advancement.Advancement;
-import org.bukkit.attribute.Attribute;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
@@ -169,8 +167,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
 
     @Override
     public String get(Class<?> type, String name) {
-        return type == Enchantment.class ? OldNames.enchantment(name)
-                : type == Attribute.class ? OldNames.attribute(name) : name;
+        return OldNames.of(type, name);
     }
 
     @Override
