@@ -414,7 +414,10 @@ async fn end(r: &mut Reader, w: &mut Writer, phase: Phase, e: anyhow::Error) -> 
 // Sends the last packet and closes our side.
 async fn close_with(r: &mut Reader, w: &mut Writer, packet: &[u8]) {
     w.push_raw(packet);
-    if w.flush().await.is_ok() {
+    if timeout(READ_TIMEOUT, w.flush())
+        .await
+        .is_ok_and(|sent| sent.is_ok())
+    {
         w.shutdown().await;
         linger(r).await;
     }
@@ -2158,7 +2161,10 @@ async fn legacy_ping(net: &Net, mut stream: TcpStream, addr: SocketAddr) -> Resu
         version: &s.version,
         protocol: s.protocol,
     };
-    Ok(legacy::answer(stream, &asked, &a).await?)
+    timeout(READ_TIMEOUT, legacy::answer(stream, &asked, &a))
+        .await
+        .context("the answer timed out")??;
+    Ok(())
 }
 
 fn status_sample(net: &Net) -> Vec<(String, Uuid)> {

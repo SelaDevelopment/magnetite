@@ -6,10 +6,12 @@ use magnetite_protocol::frame::{FrameDecoder, encode_frame};
 use magnetite_protocol::{Packet, read_varint};
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 
 /// Read side of a connection.
 pub struct Reader {
@@ -45,6 +47,8 @@ pub struct Writer {
     tickets: Vec<Ticket>,
 }
 
+// Longest time a client takes nothing of what it is sent.
+const MOST_STALLED: Duration = Duration::from_secs(30);
 // Bytes of the queue of a hooked connection that stay allocated.
 const MOST_KEPT: usize = 256 * 1024;
 
@@ -149,6 +153,18 @@ impl Input {
         self.last_plain = None;
         self.waits_for_key = false;
     }
+}
+
+// Writes everything unless the client takes nothing for too long.
+async fn write_all(sock: &mut OwnedWriteHalf, mut bytes: &[u8], most: Duration) -> io::Result<()> {
+    while !bytes.is_empty() {
+        let wrote = timeout(most, sock.write(bytes)).await;
+        match wrote.map_err(|_| io::ErrorKind::TimedOut)?? {
+            0 => return Err(io::ErrorKind::WriteZero.into()),
+            n => bytes = &bytes[n..],
+        }
+    }
+    Ok(())
 }
 
 fn split_id(mut frame: Vec<u8>) -> io::Result<(i32, Vec<u8>)> {
@@ -345,7 +361,7 @@ impl Writer {
         match &mut self.sink {
             Sink::Socket(sock) => {
                 if !self.buf.is_empty() {
-                    sock.write_all(&self.buf).await?;
+                    write_all(sock, &self.buf, MOST_STALLED).await?;
                     self.buf.clear();
                 }
                 self.tickets.clear();
@@ -431,5 +447,31 @@ impl Drop for Writer {
             Self::hand_over(wire, &mut self.buf, &mut self.sent, &mut self.tickets);
             wire.close();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn a_client_that_takes_nothing_ends_the_write() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _client = TcpStream::connect(addr).await.unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let (_r, mut w) = server.into_split();
+        let most = Duration::from_millis(200);
+        write_all(&mut w, &[1; 100], most).await.unwrap();
+        // Windows takes a single write of any size.
+        let part = vec![0; 1 << 20];
+        for _ in 0..256 {
+            if let Err(e) = write_all(&mut w, &part, most).await {
+                assert_eq!(e.kind(), io::ErrorKind::TimedOut);
+                return;
+            }
+        }
+        panic!("every write went through");
     }
 }

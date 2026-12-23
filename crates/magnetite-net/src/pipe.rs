@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
+use tokio::time::Instant;
 
 /// Plugin packet pipelines. Frames are packet bytes and a batch packs them with a u32 length.
 pub trait Pipelines: Send + Sync {
@@ -107,6 +108,8 @@ pub(crate) struct Wire {
     waiting: Mutex<Waiting>,
     // Tells the writer that the handlers are done with some of them.
     freed: Notify,
+    // Tells the socket writer that the server side gave up.
+    ending: Notify,
 }
 
 // Batches on their way through the handlers.
@@ -217,6 +220,7 @@ pub(crate) fn late_wire(
         closed: AtomicBool::new(false),
         waiting: Mutex::default(),
         freed: Notify::new(),
+        ending: Notify::new(),
     });
     shard(id).lock().insert(id, wire.clone());
     (wire, up_rx, down_rx)
@@ -366,12 +370,20 @@ impl Wire {
         self.closed.load(Ordering::Relaxed) || self.closing.load(Ordering::Relaxed)
     }
 
+    // Waits until the server side gives up.
+    async fn ends(&self) {
+        while !self.closing.load(Ordering::Relaxed) {
+            self.ending.notified().await;
+        }
+    }
+
     // Asks the pipeline to close after what it already has. Safe to call more than once.
     pub(crate) fn close(&self) {
         if self.closing.swap(true, Ordering::Relaxed) {
             return;
         }
         self.freed.notify_one();
+        self.ending.notify_one();
         self.event(PipeEvent::Close);
         let _ = self.down.send(Down::Deadline);
     }
@@ -398,6 +410,7 @@ pub(crate) async fn attach(
         closed: AtomicBool::new(false),
         waiting: Mutex::default(),
         freed: Notify::new(),
+        ending: Notify::new(),
     });
     shard(id).lock().insert(id, wire.clone());
     if !pipes.open(id, remote, local) {
@@ -417,13 +430,27 @@ pub(crate) async fn attach(
     (r.hooked(wire.clone(), up_rx), Writer::wire(wire))
 }
 
+// Writes what is queued. A client that takes nothing gets only a short time once the end came.
+async fn write_out(w: &mut Writer, wire: &Wire, deadline: &mut Option<Instant>) -> bool {
+    let late = async {
+        wire.ends().await;
+        let at = *deadline.get_or_insert_with(|| Instant::now() + CLOSE_GRACE);
+        tokio::time::sleep_until(at).await;
+    };
+    tokio::select! {
+        biased;
+        sent = w.flush() => sent.is_ok(),
+        _ = late => false,
+    }
+}
+
 // Writes what leaves the pipeline to the socket.
 pub(crate) async fn socket_writer(
     mut w: Writer,
     mut rx: mpsc::UnboundedReceiver<Down>,
     wire: Arc<Wire>,
 ) {
-    let mut deadline: Option<tokio::time::Instant> = None;
+    let mut deadline: Option<Instant> = None;
     'outer: loop {
         let msg = match deadline {
             Some(at) => match tokio::time::timeout_at(at, rx.recv()).await {
@@ -448,10 +475,12 @@ pub(crate) async fn socket_writer(
                     }
                 }
                 Down::Deadline => {
-                    deadline.get_or_insert_with(|| tokio::time::Instant::now() + CLOSE_GRACE);
+                    deadline.get_or_insert_with(|| Instant::now() + CLOSE_GRACE);
                 }
                 Down::Close => {
-                    let _ = w.flush().await;
+                    // The pipeline has nothing more.
+                    wire.close();
+                    write_out(&mut w, &wire, &mut deadline).await;
                     break 'outer;
                 }
             }
@@ -460,7 +489,7 @@ pub(crate) async fn socket_writer(
                 Err(_) => break,
             }
         }
-        if w.flush().await.is_err() {
+        if !write_out(&mut w, &wire, &mut deadline).await {
             break;
         }
     }
@@ -687,6 +716,30 @@ mod tests {
         assert!(!writer.is_finished());
         wire.close();
         assert!(writer.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_client_that_reads_nothing_does_not_hold_a_closed_connection() {
+        let ((_sr, mut sw), _client) = pair(true, false).await;
+        let id = sw.pipe_id();
+        let mut big = Vec::new();
+        pack(&mut big, &vec![7; 1 << 20]);
+        for _ in 0..64 {
+            emit(id, EMIT_TO_CLIENT, 0, &big);
+            tokio::task::yield_now().await;
+        }
+        sw.push_raw(&[1]);
+        sw.flush().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(find(id).is_some());
+        drop(sw);
+        let gone = async {
+            while find(id).is_some() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let most = CLOSE_GRACE + Duration::from_secs(5);
+        assert!(tokio::time::timeout(most, gone).await.is_ok());
     }
 
     #[tokio::test]
