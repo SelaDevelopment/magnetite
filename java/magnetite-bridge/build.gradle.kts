@@ -95,6 +95,10 @@ dependencies {
     // The Maven resolver pieces that paper-api brings at run time.
     implementation("org.apache.maven.resolver:maven-resolver-connector-basic:1.9.18")
     implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
+    constraints {
+        // Older versions unpack archives outside the target folder.
+        runtimeOnly("org.codehaus.plexus:plexus-utils:3.6.1")
+    }
     // Apache 2.0 Netty for the per player channel facade. Paper ships it on its class path too.
     implementation("io.netty:netty-transport:4.2.22.Final")
     implementation("io.netty:netty-codec-base:4.2.22.Final")
