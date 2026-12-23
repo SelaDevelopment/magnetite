@@ -32,6 +32,7 @@ pub(crate) fn gate<F>(upcall: Option<F>) -> Option<F> {
     static WARNED: AtomicBool = AtomicBool::new(false);
     if upcall.is_some() && !WARNED.swap(true, Ordering::Relaxed) {
         tracing::warn!(
+            target: "crash",
             "an upcall was skipped inside a leaf downcall, which may not call Java\n{}",
             std::backtrace::Backtrace::force_capture()
         );

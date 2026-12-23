@@ -880,7 +880,7 @@ impl Server for NativeServer {
     }
 
     fn broadcast(&self, message: &ApiComponent) {
-        tracing::info!("{}", message.plain_text());
+        tracing::info!(target: "plugin", "{}", message.plain_text());
         self.host.broadcast(&to_text(message).to_json().to_string());
     }
 
@@ -1736,7 +1736,7 @@ impl CommandSource for Source {
             Some(p) => {
                 let _ = p.send_message(message);
             }
-            None => tracing::info!("{}", message.plain_text()),
+            None => tracing::info!(target: "plugin", "{}", message.plain_text()),
         }
     }
 }

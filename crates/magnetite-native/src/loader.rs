@@ -62,10 +62,10 @@ struct TracingSink;
 impl LogSink for TracingSink {
     fn log(&self, plugin: &str, level: LogLevel, message: &str) {
         match level {
-            LogLevel::Debug => tracing::debug!("[{plugin}] {message}"),
-            LogLevel::Info => tracing::info!("[{plugin}] {message}"),
-            LogLevel::Warn => tracing::warn!("[{plugin}] {message}"),
-            LogLevel::Error => tracing::error!("[{plugin}] {message}"),
+            LogLevel::Debug => tracing::debug!(target: "plugin", "[{plugin}] {message}"),
+            LogLevel::Info => tracing::info!(target: "plugin", "[{plugin}] {message}"),
+            LogLevel::Warn => tracing::warn!(target: "plugin", "[{plugin}] {message}"),
+            LogLevel::Error => tracing::error!(target: "plugin", "[{plugin}] {message}"),
         }
     }
 }

@@ -2,6 +2,7 @@
 
 use crate::log_queue::LogQueue;
 use parking_lot::Mutex;
+use std::borrow::Cow;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -338,6 +339,18 @@ pub fn flush() {
     LINES.flush(Duration::from_secs(5));
 }
 
+// Targets whose messages may take several lines.
+const LONG_MESSAGES: [&str; 2] = ["plugin", "crash"];
+
+// Keeps text that clients chose from looking like a line of its own.
+fn one_line(text: &str) -> Cow<'_, str> {
+    if text.contains(['\n', '\r']) {
+        text.replace('\n', "\\n").replace('\r', "\\r").into()
+    } else {
+        text.into()
+    }
+}
+
 /// The vanilla pattern, the time, thread and level.
 struct VanillaFormat;
 
@@ -360,8 +373,14 @@ where
             thread_name(thread.name()),
             event.metadata().level()
         )?;
-        ctx.field_format().format_fields(writer.by_ref(), event)?;
-        writeln!(writer)
+        let mut text = String::new();
+        let fields = tracing_subscriber::fmt::format::Writer::new(&mut text);
+        ctx.field_format().format_fields(fields, event)?;
+        if LONG_MESSAGES.contains(&event.metadata().target()) {
+            writeln!(writer, "{text}")
+        } else {
+            writeln!(writer, "{}", one_line(&text))
+        }
     }
 }
 
@@ -597,7 +616,7 @@ pub(crate) fn tick_thread_crashed(server_dir: &Path, payload: &(dyn std::any::An
         .map(|s| (*s).to_owned())
         .or_else(|| payload.downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "Box<dyn Any>".to_owned());
-    tracing::error!("Encountered an unexpected exception\n{message}");
+    tracing::error!(target: "crash", "Encountered an unexpected exception\n{message}");
     CrashReport::new("Exception in server tick loop", message).save(server_dir);
 }
 
@@ -620,10 +639,10 @@ pub fn install_crash_handler(server_dir: &Path) {
         let trace = std::backtrace::Backtrace::force_capture();
         let error = format!("thread '{name}' panicked{place}:\n{message}\n{trace}");
         if name == "Server thread" {
-            tracing::error!("Encountered an unexpected exception\n{error}");
+            tracing::error!(target: "crash", "Encountered an unexpected exception\n{error}");
             CrashReport::new("Exception in server tick loop", error).save(&dir);
         } else {
-            tracing::error!("Caught previously unhandled exception :\n{error}");
+            tracing::error!(target: "crash", "Caught previously unhandled exception :\n{error}");
             previous(info);
         }
     }));
@@ -689,6 +708,43 @@ pub fn start_watchdog(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Keeps what a test logs.
+    #[derive(Clone, Default)]
+    struct Kept(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for Kept {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn text_of_a_client_never_starts_a_new_line() {
+        let kept = Kept::default();
+        let writer = kept.clone();
+        let log = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .event_format(VanillaFormat)
+            .with_writer(move || writer.clone())
+            .finish();
+        let name = "a\r\n[12:00:00] [Server thread/INFO]: Stopping the server";
+        tracing::subscriber::with_default(log, || {
+            tracing::warn!("{name} is wrong");
+            tracing::info!(target: "plugin", "first\nsecond");
+        });
+        let text = String::from_utf8(kept.0.lock().clone()).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 3, "{text}");
+        assert!(lines[0].ends_with("Stopping the server is wrong"), "{text}");
+        assert!(lines[0].contains(r"a\r\n[12:00:00]"), "{text}");
+        assert_eq!(lines[2], "second");
+    }
 
     #[test]
     fn civil_dates() {
