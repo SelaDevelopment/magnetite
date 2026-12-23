@@ -53,6 +53,10 @@ public final class EntityState {
         return HostCall.call(HostCall.ENTITY, 0, w.toBytes());
     }
 
+    private static HostCall.Result ask(Wire.Writer w) {
+        return HostCall.ask(HostCall.ENTITY, 0, w.toBytes());
+    }
+
     static Wire.Writer dbl(Wire.Writer w, double v) {
         return w.i64(Double.doubleToLongBits(v));
     }
@@ -91,7 +95,7 @@ public final class EntityState {
 
     /** Lists the running effects. */
     public static List<PotionEffect> effects(int id) {
-        HostCall.Result r = call(request(id, EFFECTS));
+        HostCall.Result r = ask(request(id, EFFECTS));
         return r.ok() ? readEffects(r.reader()) : new ArrayList<>();
     }
 
@@ -136,7 +140,7 @@ public final class EntityState {
 
     /** Reads one attribute. */
     static MagnetiteAttributeInstance.@Nullable State attributeState(int id, Attribute attribute) {
-        HostCall.Result r = call(request(id, ATTRIBUTE).text(attribute.getKey().toString()));
+        HostCall.Result r = ask(request(id, ATTRIBUTE).text(attribute.getKey().toString()));
         if (!r.ok()) {
             return null;
         }
@@ -191,7 +195,7 @@ public final class EntityState {
     }
 
     private static Vector vector(int id, int what) {
-        HostCall.Result r = call(request(id, what));
+        HostCall.Result r = ask(request(id, what));
         if (!r.ok()) {
             return new Vector();
         }
@@ -204,7 +208,7 @@ public final class EntityState {
     /** Lists the scoreboard tags. */
     public static Set<String> tags(int id) {
         Set<String> out = new LinkedHashSet<>();
-        HostCall.Result r = call(request(id, TAGS));
+        HostCall.Result r = ask(request(id, TAGS));
         if (r.ok()) {
             Wire.Reader in = r.reader();
             int n = in.i32();

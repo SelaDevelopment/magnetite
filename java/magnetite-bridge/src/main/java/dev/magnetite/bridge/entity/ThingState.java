@@ -119,7 +119,8 @@ final class ThingState {
 
     private static HostCall.Result call(int id, String key, boolean write, @Nullable Object value) {
         Wire.Writer w = new Wire.Writer().i32(id).text(key).i32(write ? 1 : 0);
-        return Unspawned.ask(HostCall.THING_STATE, value(w, value).toBytes());
+        byte[] input = value(w, value).toBytes();
+        return write ? Unspawned.ask(HostCall.THING_STATE, input) : Unspawned.read(HostCall.THING_STATE, input);
     }
 
     /** Reads one property. */

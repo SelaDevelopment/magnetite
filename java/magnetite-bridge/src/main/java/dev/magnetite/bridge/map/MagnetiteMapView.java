@@ -118,7 +118,7 @@ public final class MagnetiteMapView extends CraftMapView {
     }
 
     private static @Nullable Data read(int id) {
-        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(GET).i32(id).toBytes());
+        HostCall.Result r = HostCall.ask(HostCall.SERVER, 0, new Wire.Writer().i32(GET).i32(id).toBytes());
         if (!r.ok()) {
             return null;
         }
@@ -380,7 +380,7 @@ public final class MagnetiteMapView extends CraftMapView {
 
     /** Returns the saved colors. */
     public byte[] colors() {
-        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(RENDER).i32(id).toBytes());
+        HostCall.Result r = HostCall.ask(HostCall.SERVER, 0, new Wire.Writer().i32(RENDER).i32(id).toBytes());
         if (r.ok()) {
             Wire.Reader in = r.reader();
             if (in.i32() != 0) {

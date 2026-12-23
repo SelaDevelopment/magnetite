@@ -154,7 +154,7 @@ public final class Statistics {
 
     /** Reads a statistic of a vanilla type and name. */
     public static int get(Target who, String type, String name) {
-        HostCall.Result r = HostCall.call(HostCall.STATISTIC, 0,
+        HostCall.Result r = HostCall.ask(HostCall.STATISTIC, 0,
                 request(GET, who, new String[] {type, name}).toBytes());
         return r.ok() ? r.reader().i32() : 0;
     }

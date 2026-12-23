@@ -26,7 +26,7 @@ public final class MagnetiteTickManager implements ServerTickManager {
     private volatile long[] last = {Float.floatToIntBits(20), 0, 0, 1, 0};
 
     private long[] state() {
-        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(GET).toBytes());
+        HostCall.Result r = HostCall.ask(HostCall.SERVER, 0, new Wire.Writer().i32(GET).toBytes());
         if (r.ok()) {
             Wire.Reader in = r.reader();
             long[] s = new long[5];

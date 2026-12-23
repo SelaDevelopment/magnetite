@@ -155,7 +155,7 @@ final class MobState {
 
     /** Reads one property as a Long, Double or String. */
     static @Nullable Object get(int id, String key) {
-        HostCall.Result r = Unspawned.ask(HostCall.MOB_STATE,
+        HostCall.Result r = Unspawned.read(HostCall.MOB_STATE,
                 new Wire.Writer().i32(id).text(key).i32(0).toBytes());
         if (!r.ok()) {
             return null;

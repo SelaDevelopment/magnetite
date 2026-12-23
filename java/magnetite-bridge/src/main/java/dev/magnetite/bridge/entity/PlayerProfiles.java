@@ -71,7 +71,7 @@ public final class PlayerProfiles {
     /** The profile of an online player with the properties clients see. */
     static PlayerProfile live(int id, UUID uuid, String name) {
         if (HostCall.available()) {
-            HostCall.Result r = HostCall.call(HostCall.PLAYER_LINK, 0, request(id, GET).toBytes());
+            HostCall.Result r = HostCall.ask(HostCall.PLAYER_LINK, 0, request(id, GET).toBytes());
             if (r.ok()) {
                 return readProfile(r.reader());
             }
@@ -93,7 +93,7 @@ public final class PlayerProfiles {
         if (!HostCall.available()) {
             return null;
         }
-        HostCall.Result r = HostCall.call(HostCall.PLAYER_LINK, 0, request(id, HAPROXY).toBytes());
+        HostCall.Result r = HostCall.ask(HostCall.PLAYER_LINK, 0, request(id, HAPROXY).toBytes());
         if (!r.ok()) {
             return null;
         }

@@ -25,17 +25,21 @@ final class Visibility {
     private Visibility() {
     }
 
+    private static HostCall.Result read(Wire.Writer w) {
+        return HostCall.ask(HostCall.SIGHT, 0, w.toBytes());
+    }
+
     private static HostCall.Result ask(Wire.Writer w) {
         return HostCall.call(HostCall.SIGHT, 0, w.toBytes());
     }
 
     static boolean sees(Player viewer, Entity entity) {
-        HostCall.Result r = ask(new Wire.Writer().i32(SEES).i32(entity.getEntityId()).i32(viewer.getEntityId()));
+        HostCall.Result r = read(new Wire.Writer().i32(SEES).i32(entity.getEntityId()).i32(viewer.getEntityId()));
         return !r.ok() || r.reader().i32() != 0;
     }
 
     static boolean byDefault(Entity entity) {
-        HostCall.Result r = ask(new Wire.Writer().i32(DEFAULT).i32(entity.getEntityId()));
+        HostCall.Result r = read(new Wire.Writer().i32(DEFAULT).i32(entity.getEntityId()));
         return !r.ok() || r.reader().i32() != 0;
     }
 
@@ -68,7 +72,7 @@ final class Visibility {
 
     /** The entities a player does not see because of plugins. */
     static List<Integer> hidden(Player viewer) {
-        HostCall.Result r = ask(new Wire.Writer().i32(HIDDEN).i32(viewer.getEntityId()));
+        HostCall.Result r = read(new Wire.Writer().i32(HIDDEN).i32(viewer.getEntityId()));
         return r.ok() ? ids(r.reader()) : List.of();
     }
 

@@ -1170,7 +1170,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (!linked()) {
             return new Object[] {-1, ""};
         }
-        HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.WAYPOINT_GET));
+        HostCall.Result r = PlayerHost.ask(PlayerHost.request(id(), PlayerHost.WAYPOINT_GET));
         if (!r.ok()) {
             return new Object[] {-1, ""};
         }
@@ -1213,7 +1213,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (!linked()) {
             return null;
         }
-        HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.SHOULDER_GET).i32(side));
+        HostCall.Result r = PlayerHost.ask(PlayerHost.request(id(), PlayerHost.SHOULDER_GET).i32(side));
         if (!r.ok()) {
             return null;
         }

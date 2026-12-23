@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.entity;
 
+import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractPlayer;
@@ -81,7 +82,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     private static final Set<String> BYPASSES_INVULNERABILITY = Set.of("minecraft:out_of_world",
             "minecraft:generic_kill");
 
-    private volatile long @Nullable [] lastRecord;
+    private volatile @Nullable Held held;
     private volatile @Nullable EntityDamageEvent lastDamageCause;
     private volatile @Nullable Location origin;
     private volatile boolean noPhysics;
@@ -97,6 +98,10 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     /** Returns the Rust entity id. */
     public abstract int id();
+
+    // A record and when it was read.
+    private record Held(long readAt, long[] record) {
+    }
 
     private static long[] defaults() {
         long[] d = new long[PlayerHost.LEN];
@@ -117,21 +122,25 @@ public abstract class PlayerBase extends AbstractPlayer {
         d[PlayerHost.VIEW_DISTANCE] = 10;
         d[PlayerHost.SIM_DISTANCE] = 10;
         d[PlayerHost.VEHICLE] = -1;
+        d[PlayerHost.WIDTH] = PlayerHost.bits(0.6);
+        d[PlayerHost.HEIGHT] = PlayerHost.bits(1.8);
+        d[PlayerHost.EYE] = PlayerHost.bits(1.62);
         return d;
     }
 
     /** Reads the entity record. */
     protected final long[] record() {
-        d[PlayerHost.WIDTH] = PlayerHost.bits(0.6);
-        d[PlayerHost.HEIGHT] = PlayerHost.bits(1.8);
-        d[PlayerHost.EYE] = PlayerHost.bits(1.62);
+        long now = Epoch.now();
+        Held known = held;
+        if (known != null && known.readAt() == now) {
+            return known.record();
+        }
         long[] r = linked() ? PlayerHost.read(id()) : null;
         if (r != null) {
-            lastRecord = r;
+            held = new Held(now, r);
             return r;
         }
-        long[] last = lastRecord;
-        return last != null ? last : DEFAULTS;
+        return known != null ? known.record() : DEFAULTS;
     }
 
     private long field(int f) {
@@ -651,7 +660,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (!linked()) {
             return null;
         }
-        HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.NAME_GET));
+        HostCall.Result r = PlayerHost.ask(PlayerHost.request(id(), PlayerHost.NAME_GET));
         String json = r.ok() ? r.reader().text() : "";
         return json.isEmpty() ? null : GsonComponentSerializer.gson().deserialize(json);
     }
@@ -1455,7 +1464,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (!linked()) {
             return 0;
         }
-        HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), PlayerHost.COOLDOWN_GET).text(group));
+        HostCall.Result r = PlayerHost.ask(PlayerHost.request(id(), PlayerHost.COOLDOWN_GET).text(group));
         return r.ok() ? r.reader().i32() : 0;
     }
 
@@ -1509,7 +1518,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (!linked()) {
             return null;
         }
-        HostCall.Result r = PlayerHost.call(PlayerHost.request(id(), op));
+        HostCall.Result r = PlayerHost.ask(PlayerHost.request(id(), op));
         if (!r.ok()) {
             return null;
         }

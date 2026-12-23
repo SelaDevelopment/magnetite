@@ -39,12 +39,16 @@ public final class PlayerData {
         return HostCall.call(HostCall.PLAYER_DATA, 0, w.toBytes());
     }
 
+    private static HostCall.Result ask(Wire.Writer w) {
+        return HostCall.ask(HostCall.PLAYER_DATA, 0, w.toBytes());
+    }
+
     // Persistent data
 
     /** Builds the persistent data container from saved BukkitValues. */
     public static CraftPersistentDataContainer container(int id) {
         CraftPersistentDataContainer pdc = new CraftPersistentDataContainer();
-        HostCall.Result r = call(request(id, PDC_GET));
+        HostCall.Result r = ask(request(id, PDC_GET));
         if (r.ok()) {
             byte[] bytes = r.reader().bytes();
             if (bytes.length > 0) {
@@ -73,7 +77,7 @@ public final class PlayerData {
     /** Lists the recipes a player knows. */
     public static Set<NamespacedKey> discovered(int id) {
         Set<NamespacedKey> out = new LinkedHashSet<>();
-        HostCall.Result r = call(request(id, RECIPES));
+        HostCall.Result r = ask(request(id, RECIPES));
         if (r.ok()) {
             Wire.Reader in = r.reader();
             int n = in.i32();
@@ -95,7 +99,7 @@ public final class PlayerData {
 
     /** Reads the progress of a player. */
     public static @Nullable Progress progress(int id, String advancement) {
-        HostCall.Result r = call(request(id, ADVANCEMENT).text(advancement));
+        HostCall.Result r = ask(request(id, ADVANCEMENT).text(advancement));
         if (!r.ok()) {
             return null;
         }
@@ -121,7 +125,7 @@ public final class PlayerData {
 
     /** Lists the loaded advancements. */
     public static Map.Entry<Long, List<String>> advancements() {
-        HostCall.Result r = call(request(-1, ADVANCEMENTS));
+        HostCall.Result r = ask(request(-1, ADVANCEMENTS));
         List<String> out = new ArrayList<>();
         if (!r.ok()) {
             return Map.entry(-1L, out);
@@ -137,7 +141,7 @@ public final class PlayerData {
 
     /** Reads the definition of one advancement. */
     public static Wire.@Nullable Reader advancementInfo(String key) {
-        HostCall.Result r = call(request(-1, ADVANCEMENT_INFO).text(key));
+        HostCall.Result r = ask(request(-1, ADVANCEMENT_INFO).text(key));
         return r.ok() ? r.reader() : null;
     }
 }

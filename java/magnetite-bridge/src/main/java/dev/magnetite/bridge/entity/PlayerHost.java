@@ -282,6 +282,11 @@ public final class PlayerHost {
         return HostCall.call(HostCall.PLAYER_ENTITY, 0, w.toBytes());
     }
 
+    /** Makes a player entity call that only reads. */
+    static HostCall.Result ask(Wire.Writer w) {
+        return HostCall.ask(HostCall.PLAYER_ENTITY, 0, w.toBytes());
+    }
+
     /** Makes a client call. */
     static boolean client(int id, int op, Wire.Writer body) {
         Wire.Writer w = new Wire.Writer().i32(id).i32(op).raw(body.toBytes());
@@ -290,7 +295,7 @@ public final class PlayerHost {
 
     /** Reads the entity record. */
     static long @Nullable [] read(int id) {
-        HostCall.Result r = call(request(id, READ));
+        HostCall.Result r = ask(request(id, READ));
         if (!r.ok()) {
             return null;
         }
@@ -323,7 +328,7 @@ public final class PlayerHost {
 
     /** Reads a list of longs such as entity ids or chunk keys. */
     static long[] list(int id, int op) {
-        HostCall.Result r = call(request(id, op));
+        HostCall.Result r = ask(request(id, op));
         if (!r.ok()) {
             return new long[0];
         }

@@ -190,7 +190,7 @@ final class SpeciesVillagers {
     /** Reads the offers of a merchant through host call 126. */
     static List<MerchantRecipe> offers(int id) {
         List<MerchantRecipe> out = new ArrayList<>();
-        HostCall.Result r = HostCall.call(HostCall.MOB_OFFERS, 0, new Wire.Writer().i32(id).i32(0).toBytes());
+        HostCall.Result r = HostCall.ask(HostCall.MOB_OFFERS, 0, new Wire.Writer().i32(id).i32(0).toBytes());
         if (!r.ok()) {
             return out;
         }

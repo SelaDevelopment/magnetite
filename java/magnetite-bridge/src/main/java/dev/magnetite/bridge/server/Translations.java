@@ -36,7 +36,7 @@ public final class Translations {
         if (known != null) {
             return known;
         }
-        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(TEXT).text(key).toBytes());
+        HostCall.Result r = HostCall.ask(HostCall.SERVER, 0, new Wire.Writer().i32(TEXT).text(key).toBytes());
         if (!r.ok()) {
             return null;
         }

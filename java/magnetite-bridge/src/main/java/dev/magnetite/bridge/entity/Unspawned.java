@@ -190,7 +190,15 @@ public final class Unspawned {
 
     /** Makes a host call about the entity its input starts with. Other threads wait for the answer about a new one. */
     static HostCall.Result ask(int op, byte[] input) {
-        HostCall.Result r = HostCall.call(op, 0, input);
+        return ask(op, input, HostCall.call(op, 0, input));
+    }
+
+    /** Makes a host call that only reads about the entity its input starts with. */
+    static HostCall.Result read(int op, byte[] input) {
+        return ask(op, input, HostCall.ask(op, 0, input));
+    }
+
+    private static HostCall.Result ask(int op, byte[] input, HostCall.Result r) {
         if (r.code() != Abi.NOT_NOW || IDS.isEmpty()
                 || !IDS.containsKey(ByteBuffer.wrap(input).order(ByteOrder.LITTLE_ENDIAN).getInt())) {
             return r;
