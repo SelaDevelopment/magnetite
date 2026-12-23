@@ -14,7 +14,9 @@ import io.papermc.paper.event.entity.EntityLungeEvent;
 import io.papermc.paper.event.entity.EntityMoveEvent;
 import io.papermc.paper.event.entity.EntityPotentSulfurLaunchEvent;
 import io.papermc.paper.event.entity.EntityToggleSitEvent;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -83,10 +85,26 @@ class BodyEventHarness extends BlockEventHarness {
             fire(286, doubles(at.i32(4).i32(5).i32(6), 8));
             expect("COW on 4 5 6 from 8.0", "7.0 8.0 9.0 0.0 0.0 7.0 8.0 9.0 0.0 0.0");
             assertEquals("1.5 80.0 2.5 0.0 0.0", server.run(() -> place(cow[0].getLocation())));
+            ticks(cow[0]);
         } finally {
             FakeRust.mobs = (op, in) -> null;
+            FakeRust.loadLevel = 0;
         }
         return null;
+    }
+
+    // A chunk without a player ticks when Rust says so.
+    private void ticks(Entity cow) throws Exception {
+        Map<Integer, double[]> stood = new HashMap<>();
+        FakeRust.PLAYERS.forEach((id, player) -> stood.put(id, player.location()));
+        FakeRust.PLAYERS.values().forEach(player -> player.move(new double[] {9000, 70, 9000, 0, 0}));
+        try {
+            assertEquals(false, server.run(cow::isTicking));
+            FakeRust.loadLevel = 3;
+            assertEquals(true, server.run(cow::isTicking));
+        } finally {
+            stood.forEach((id, at) -> FakeRust.PLAYERS.get(id).move(at));
+        }
     }
 
     private void amounts() throws Exception {

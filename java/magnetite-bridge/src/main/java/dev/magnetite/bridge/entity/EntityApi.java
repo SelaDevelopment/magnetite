@@ -39,6 +39,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.util.TriState;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Color;
 import org.bukkit.EntityEffect;
 import org.bukkit.FluidCollisionMode;
@@ -942,7 +943,6 @@ final class EntityApi {
     }
 
     private boolean ticking() {
-        // A player within the simulation distance keeps it ticking.
         Location at = location();
         World w = at.getWorld();
         if (w == null || !w.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
@@ -951,6 +951,10 @@ final class EntityApi {
         int reach = Bukkit.getServer().getSimulationDistance();
         int cx = at.getBlockX() >> 4;
         int cz = at.getBlockZ() >> 4;
+        if (w.getChunkAt(cx, cz, false).getLoadLevel() == Chunk.LoadLevel.ENTITY_TICKING) {
+            return true;
+        }
+        // Rust tells the level only while plugin code runs.
         for (Player p : w.getPlayers()) {
             Location pl = p.getLocation();
             if (Math.abs((pl.getBlockX() >> 4) - cx) <= reach && Math.abs((pl.getBlockZ() >> 4) - cz) <= reach) {

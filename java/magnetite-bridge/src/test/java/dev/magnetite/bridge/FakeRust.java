@@ -625,6 +625,9 @@ final class FakeRust {
         return 0;
     }
 
+    /** The load level every chunk has. */
+    static volatile int loadLevel;
+
     // The host call stub.
     /** The answer to a recipe list call. */
     static volatile byte[] recipes = new Wire.Writer().i32(0).toBytes();
@@ -657,6 +660,9 @@ final class FakeRust {
                 kinds.text("minecraft:" + names[0]).text("minecraft:" + names[1]);
             }
             return fill(out, capacity, kinds.toBytes());
+        }
+        if (op == HostCall.CHUNK && request.i32() == 11) {
+            return fill(out, capacity, new Wire.Writer().i32(loadLevel).toBytes());
         }
         if (op == HostCall.ITEM && request.i32() == 10) {
             // No stack has a component.
