@@ -268,6 +268,66 @@ fn a_plugin_ends_a_life_without_a_hit() {
 }
 
 #[test]
+fn a_plugin_names_the_cause_and_the_dealer_of_its_damage() {
+    crate::plugin_events::hook_hurts();
+    let (mut s, player) = server("death-cause");
+    let at = s.game.spawn;
+    let nbt = magnetite_nbt::Compound::new();
+    let mut make = |kind| s.game.cmd_summon_with(kind, at, &nbt).expect("an entity");
+    let (pig, arrow) = (make("minecraft:pig"), make("minecraft:arrow"));
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heard = seen.clone();
+    fake::answer(ev::MOB_DAMAGE, move |payload| {
+        let mut r = WireReader::new(payload);
+        let skip = |r: &mut WireReader<'_>, doubles: usize| {
+            for _ in 0..doubles {
+                r.double();
+            }
+        };
+        r.int();
+        r.str();
+        r.long();
+        r.long();
+        skip(&mut r, 4);
+        let mut dealer = || {
+            let id = r.int().expect("a dealer");
+            r.str();
+            skip(&mut r, 3);
+            id
+        };
+        let who = [dealer(), dealer()];
+        r.str();
+        r.int();
+        r.str();
+        skip(&mut r, 3);
+        let cause = r.str().expect("a cause").to_owned();
+        heard.borrow_mut().push((who, cause));
+        Vec::new()
+    });
+    let hits = [("", -1), ("LIGHTNING", arrow), ("NO_CAUSE", player)];
+    for (stronger, (cause, direct)) in hits.into_iter().enumerate() {
+        let mut w = WireWriter::new();
+        w.int(pig).int(crate::plugin_entity::sub::DAMAGE);
+        w.double(1.0 + stronger as f64);
+        w.int(player).str("minecraft:out_of_world").int(0);
+        w.str(cause).int(direct);
+        let host = s.game.host.clone();
+        world_access::open(&s.game.chunks);
+        world_access::plugin_code(&s.game, || {
+            let bytes = w.finish();
+            let mut out = WireWriter::new();
+            host.plugin_entity(&mut WireReader::new(&bytes), &mut out)
+                .expect("an answer");
+            host.settle();
+        });
+        s.game.send_gathered();
+    }
+    let plain = ([player, player], String::new());
+    let shot = ([player, arrow], "LIGHTNING".to_owned());
+    assert_eq!(*seen.borrow(), [plain.clone(), shot, plain]);
+}
+
+#[test]
 fn the_sound_and_the_gear_wait_for_the_listeners() {
     crate::plugin_events::hook_hurts();
     let (mut s, _) = server("death-sound");

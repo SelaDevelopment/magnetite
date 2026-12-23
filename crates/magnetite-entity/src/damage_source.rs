@@ -49,6 +49,48 @@ pub mod hit_cause {
     pub const MELTING: &str = "MELTING";
     pub const POISON: &str = "POISON";
     pub const SWEEP: &str = "ENTITY_SWEEP_ATTACK";
+
+    // Every cause a plugin can name.
+    const ALL: &[&str] = &[
+        "KILL",
+        "WORLD_BORDER",
+        "CONTACT",
+        "ENTITY_ATTACK",
+        "ENTITY_SWEEP_ATTACK",
+        "PROJECTILE",
+        "SUFFOCATION",
+        "FALL",
+        "FIRE",
+        "FIRE_TICK",
+        "MELTING",
+        "LAVA",
+        "DROWNING",
+        "BLOCK_EXPLOSION",
+        "ENTITY_EXPLOSION",
+        "VOID",
+        "LIGHTNING",
+        "SUICIDE",
+        "STARVATION",
+        "POISON",
+        "MAGIC",
+        "WITHER",
+        "FALLING_BLOCK",
+        "THORNS",
+        "DRAGON_BREATH",
+        "FLY_INTO_WALL",
+        "HOT_FLOOR",
+        "CAMPFIRE",
+        "CRAMMING",
+        "DRYOUT",
+        "FREEZE",
+        "SONIC_BOOM",
+        "CUSTOM",
+    ];
+
+    /// Finds a cause by its Bukkit name.
+    pub fn named(name: &str) -> Option<&'static str> {
+        ALL.iter().find(|c| **c == name).copied()
+    }
 }
 
 fn kind_of(name: &str) -> i32 {

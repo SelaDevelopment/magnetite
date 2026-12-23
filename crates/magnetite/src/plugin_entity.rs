@@ -6,7 +6,7 @@ use crate::kept::Held;
 use crate::world_access;
 use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::entity_events::{EffectCause, cause};
-use magnetite_entity::{DamageSource, EffectSpec, Modifier, Vec3};
+use magnetite_entity::{DamageSource, EffectSpec, Modifier, Vec3, hit_cause};
 use magnetite_inventory::PluginRecipe;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -232,6 +232,10 @@ enum EntityWrite {
         kind: String,
         /// Ends the life without a hit.
         kill: bool,
+        /// Bukkit cause the plugin gave.
+        cause: Option<&'static str>,
+        /// Entity that deals the hit for the attacker.
+        direct: i32,
     },
     Velocity([f64; 3]),
     TagAdd(String),
@@ -497,6 +501,8 @@ impl GameHost {
                 attacker: r.int().ok_or(-1)?,
                 kind: text(r)?,
                 kill: r.int() == Some(1),
+                cause: r.str().and_then(hit_cause::named),
+                direct: r.int().unwrap_or(-1),
             },
             sub::VELOCITY => EntityWrite::Velocity([
                 r.double().ok_or(-1)?,
@@ -879,8 +885,10 @@ impl Game {
         };
         for (id, w) in writes {
             match w {
-                EntityWrite::Damage { attacker, .. } => {
-                    self.on_entities(&[id, attacker], |g| g.apply_entity_write(id, w));
+                EntityWrite::Damage {
+                    attacker, direct, ..
+                } => {
+                    self.on_entities(&[id, attacker, direct], |g| g.apply_entity_write(id, w));
                 }
                 EntityWrite::EffectAdd(_) => {
                     self.on_entities(&[id], |g| g.apply_entity_write(id, w));
@@ -973,6 +981,8 @@ impl Game {
                 attacker,
                 kind,
                 kill,
+                cause,
+                direct,
             } => {
                 let by = (attacker >= 0)
                     .then(|| self.entities.get(attacker).map(|a| (a.pos, a.is_player())))
@@ -981,6 +991,10 @@ impl Game {
                 if let Some((pos, player)) = by {
                     src = src.caused_by(attacker, pos, player);
                 }
+                if direct != attacker && self.entities.get(direct).is_some() {
+                    src = src.dealt_by(direct);
+                }
+                src.note.cause = cause;
                 let src = crate::kills::with_tamer(&mut self.entities, src);
                 if kill {
                     self.die_by(id, &src);

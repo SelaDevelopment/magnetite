@@ -15,6 +15,7 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
@@ -159,13 +160,17 @@ public final class EntityState {
     public static void damage(int id, double amount, @Nullable Entity source) {
         String type = source instanceof Player ? "minecraft:player_attack"
                 : source instanceof LivingEntity ? "minecraft:mob_attack" : "minecraft:generic";
-        sendDamage(id, amount, source == null ? -1 : source.getEntityId(), type);
+        call(dbl(request(id, DAMAGE), amount).i32(source == null ? -1 : source.getEntityId()).text(type));
     }
 
     /** Damages an entity with a damage source whose causing entity is the attacker. */
     public static void damage(int id, double amount, DamageSource source) {
         Entity by = source.getCausingEntity() != null ? source.getCausingEntity() : source.getDirectEntity();
-        sendDamage(id, amount, by == null ? -1 : by.getEntityId(), source.getDamageType().getKey().toString());
+        Entity direct = source.getDirectEntity() != null ? source.getDirectEntity() : by;
+        DamageCause cause = source instanceof MagnetiteDamageSource own ? own.cause() : null;
+        call(dbl(request(id, DAMAGE), amount).i32(by == null ? -1 : by.getEntityId())
+                .text(source.getDamageType().getKey().toString()).i32(0).text(cause == null ? "" : cause.name())
+                .i32(direct == null ? -1 : direct.getEntityId()));
     }
 
     /** Ends the life of an entity with a damage source and no hit. */
@@ -173,10 +178,6 @@ public final class EntityState {
         Entity by = source.getCausingEntity() != null ? source.getCausingEntity() : source.getDirectEntity();
         call(dbl(request(id, DAMAGE), 0).i32(by == null ? -1 : by.getEntityId())
                 .text(source.getDamageType().getKey().toString()).i32(1));
-    }
-
-    private static void sendDamage(int id, double amount, int attacker, String type) {
-        call(dbl(request(id, DAMAGE), amount).i32(attacker).text(type));
     }
 
     /** Sets the motion of an entity. */

@@ -8,11 +8,18 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.jspecify.annotations.Nullable;
 
 /** A damage source built by plugins that only carries data. */
 public record MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @Nullable Entity direct,
-        @Nullable Location location, Pointers context) implements DamageSource {
+        @Nullable Location location, Pointers context, @Nullable DamageCause cause) implements DamageSource {
+
+    /** Creates a source whose cause follows from its type. */
+    public MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @Nullable Entity direct,
+            @Nullable Location location, Pointers context) {
+        this(type, causing, direct, location, context, null);
+    }
 
     @Override
     public DamageType getDamageType() {
@@ -75,6 +82,7 @@ public record MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @
         private @Nullable Entity direct;
         private @Nullable Location location;
         private final Pointers.Builder context = Pointers.builder();
+        private @Nullable DamageCause cause;
 
         /** Starts a builder. */
         public Builder(DamageType type) {
@@ -105,9 +113,15 @@ public record MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @
             return this;
         }
 
+        /** Sets the cause that damage events report. */
+        public Builder withCause(@Nullable DamageCause given) {
+            cause = given;
+            return this;
+        }
+
         @Override
         public DamageSource build() {
-            return new MagnetiteDamageSource(type, causing, direct, location, context.build());
+            return new MagnetiteDamageSource(type, causing, direct, location, context.build(), cause);
         }
     }
 }
