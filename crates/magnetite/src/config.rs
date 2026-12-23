@@ -1,6 +1,7 @@
 use crate::properties::Properties;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// Runtime settings. Vanilla keys come from server.properties.
 #[derive(Debug, Clone, Deserialize)]
@@ -81,6 +82,8 @@ pub struct Config {
     pub worldgen_threads: usize,
     /// Proxy forwarding and PROXY protocol.
     pub proxy: ProxySettings,
+    /// Limits of connections whose player has not joined.
+    pub connections: ConnectionSettings,
     /// Built-in Magnetite commands.
     pub commands: CommandSettings,
     /// Refills of loot containers.
@@ -354,6 +357,77 @@ impl LootSettings {
     }
 }
 
+/// The connections table of magnetite.toml.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct ConnectionSettings {
+    /// Most connections that wait for their player to join. Zero has no limit.
+    pub max_waiting: usize,
+    /// The same for one address.
+    pub max_waiting_per_address: usize,
+    /// Milliseconds between two logins of one address. Zero or less turns the wait off.
+    pub throttle_ms: Option<i64>,
+}
+
+impl Default for ConnectionSettings {
+    fn default() -> Self {
+        Self {
+            max_waiting: 1024,
+            max_waiting_per_address: 32,
+            throttle_ms: None,
+        }
+    }
+}
+
+impl ConnectionSettings {
+    // Milliseconds between two logins when no file sets them.
+    const THROTTLE_MS: i64 = 4000;
+
+    /// Milliseconds between two logins of one address.
+    pub fn throttle(&self) -> i64 {
+        self.throttle_ms.unwrap_or(Self::THROTTLE_MS)
+    }
+
+    /// Builds the limits of the network.
+    pub fn limits(&self) -> magnetite_net::Limits {
+        magnetite_net::Limits {
+            waiting: self.max_waiting,
+            waiting_per_address: self.max_waiting_per_address,
+            login_pause: Duration::from_millis(u64::try_from(self.throttle()).unwrap_or(0)),
+        }
+    }
+}
+
+// A whole number below a section of a YAML file.
+fn yaml_number(text: &str, section: &str, key: &str) -> Option<i64> {
+    let entry = |line: &str| {
+        let line = line.split(" #").next().unwrap_or_default();
+        let (name, value) = line.split_once(':')?;
+        let plain = |s: &str| s.trim().trim_matches(['"', '\'']).to_owned();
+        Some((plain(name), plain(value)))
+    };
+    let mut depth = None;
+    let mut inside = false;
+    for line in text.lines() {
+        let words = line.trim_start();
+        if words.is_empty() || words.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - words.len();
+        if indent == 0 {
+            inside = entry(words).is_some_and(|(name, _)| name == section);
+            depth = None;
+        } else if inside
+            && *depth.get_or_insert(indent) == indent
+            && let Some((name, value)) = entry(words)
+            && name == key
+        {
+            return value.parse().ok();
+        }
+    }
+    None
+}
+
 /// The proxy table of magnetite.toml.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -447,6 +521,7 @@ impl Default for Config {
             region_compression: "deflate".into(),
             worldgen_threads: 0,
             proxy: ProxySettings::default(),
+            connections: ConnectionSettings::default(),
             commands: CommandSettings::default(),
             loot: LootSettings::default(),
             worlds: WorldSettings::default(),
@@ -523,6 +598,16 @@ ping = true
 [worlds]
 nether = true
 end = true
+
+# Limits of connections whose player has not joined yet, 0 turns one off.
+# They never count for connections from a proxy set up below
+[connections]
+max_waiting = 1024
+# Raise this for a load test or for many players who join from one address
+max_waiting_per_address = 32
+# Milliseconds one address waits between two logins. Unless it is set here
+# connection-throttle of bukkit.yml counts, and 4000 without that file
+# throttle_ms = 4000
 
 # Chests and other containers with a loot table can fill again after a while.
 # Times are a number with s, m, h or d
@@ -615,6 +700,12 @@ impl Config {
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .map_or_else(|| ".".into(), |p| p.to_path_buf());
+        if config.connections.throttle_ms.is_none() {
+            let bukkit = std::fs::read_to_string(config.server_dir.join("bukkit.yml"));
+            config.connections.throttle_ms = bukkit
+                .ok()
+                .and_then(|text| yaml_number(&text, "settings", "connection-throttle"));
+        }
         if args.bind.is_some() || args.port.is_some() {
             config.bind = override_bind(&config.bind, args.bind.as_deref(), args.port.as_deref());
         }
@@ -931,6 +1022,56 @@ ping = false
         assert_eq!(of(TEMPLATE), (true, true));
         assert_eq!(of("[worlds]\nnether = false\n"), (false, true));
         assert_eq!(of("[worlds]\nend = false\n"), (true, false));
+    }
+
+    #[test]
+    fn the_connections_table_sets_the_limits() {
+        let of = |text: &str| {
+            let c = toml::from_str::<Config>(text).unwrap().connections;
+            let l = c.limits();
+            let pause = l.login_pause.as_millis();
+            (l.waiting, l.waiting_per_address, pause)
+        };
+        assert_eq!(of(""), (1024, 32, 4000));
+        assert_eq!(of(TEMPLATE), (1024, 32, 4000));
+        assert_eq!(
+            of(
+                "[connections]\nmax_waiting = 0\nmax_waiting_per_address = 1000\nthrottle_ms = -1\n"
+            ),
+            (0, 1000, 0)
+        );
+    }
+
+    #[test]
+    fn bukkit_yml_sets_the_login_throttle() {
+        let of = |text: &str| yaml_number(text, "settings", "connection-throttle");
+        let usual = "# Notes\nsettings:\n  allow-end: true\n  connection-throttle: 2500\n";
+        assert_eq!(of(usual), Some(2500));
+        assert_eq!(
+            of("settings:\r\n    'connection-throttle' : -1 # off\r\n"),
+            Some(-1)
+        );
+        assert_eq!(
+            of("other:\n  connection-throttle: 5\nsettings:\n  a: 1\n"),
+            None
+        );
+        assert_eq!(of("settings:\n  a:\n    connection-throttle: 5\n"), None);
+        assert_eq!(of("settings:\n  connection-throttle: soon\n"), None);
+
+        let dir = std::env::temp_dir().join(format!("magnetite-throttle-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let args = Args {
+            config: dir.join("magnetite.toml"),
+            port: None,
+            bind: None,
+        };
+        let throttle = || Config::load_all(&args).unwrap().connections.throttle();
+        assert_eq!(throttle(), 4000);
+        std::fs::write(dir.join("bukkit.yml"), usual).unwrap();
+        assert_eq!(throttle(), 2500);
+        std::fs::write(&args.config, "[connections]\nthrottle_ms = 100\n").unwrap();
+        assert_eq!(throttle(), 100);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

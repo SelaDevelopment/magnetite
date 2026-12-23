@@ -1562,8 +1562,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public long getConnectionThrottle() {
-        // Joins are never slowed down.
-        return -1;
+        return Long.getLong("magnetite.connection-throttle", -1);
     }
 
     @Override

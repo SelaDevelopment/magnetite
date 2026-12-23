@@ -7,7 +7,8 @@ use crate::configure::{
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::terms::{self, Start, Terms};
 use crate::{
-    Join, Link, Net, Out, PacketTap, Reader, Writer, legacy, offline_uuid, plain, split,
+    Join, Link, Net, Out, PacketTap, Reader, Refused, Seat, Writer, legacy, offline_uuid, plain,
+    split,
 };
 use anyhow::{Context, Result, bail, ensure};
 use magnetite_data::network::{self, FromTags};
@@ -47,6 +48,8 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
     let socket = addr;
     // The proxy address of a PROXY header.
     let mut haproxy = None;
+    // Every player of a proxy comes from its address.
+    let mut limited = net.config.proxy.mode == ProxyMode::None;
     if net.config.proxy.haproxy {
         // Only listed sources may send a PROXY header.
         if !net.config.proxy.trusts(addr.ip()) {
@@ -59,8 +62,13 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
         if let Some(real) = header {
             addr = plain(real.source);
             haproxy = Some(plain(real.destination));
+        } else {
+            limited = false;
         }
     }
+    let Ok(mut seat) = enter(&net, addr, limited) else {
+        return Ok(());
+    };
     if timeout(READ_TIMEOUT, legacy::is_legacy_ping(&stream))
         .await
         .context("handshake timed out")??
@@ -150,19 +158,30 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
                     proxied: bungee,
                 };
                 match net.hook(move |h| h.handshake(&shake)).await.flatten() {
-                    Some(Ok(shaken)) => visitor.heed(shaken),
+                    Some(Ok(shaken)) => {
+                        visitor.heed(shaken);
+                        if let Some(s) = &mut seat {
+                            s.belongs_to(visitor.addr.ip());
+                        }
+                    }
                     Some(Err(reason)) => {
                         return end(&mut r, &mut w, Phase::Login, kick_with(reason)).await;
                     }
                     None => {}
                 }
             }
+            if limited && net.entrance.too_soon(visitor.addr.ip()) {
+                return end(&mut r, &mut w, Phase::Login, kick_text(TOO_SOON)).await;
+            }
             let mut talk = Talk::open(&net);
             let done = before_play(&net, &mut r, &mut w, visitor, &mut talk).await;
             let passed = talk.passed.take();
             talk.close(&net).await;
             match done {
-                Ok((joined, done)) => play(&net, r, w, joined, done).await,
+                Ok((joined, done)) => {
+                    drop(seat);
+                    play(&net, r, w, joined, done).await
+                }
                 Err((phase, e)) => {
                     if let Some(caller) = passed {
                         net.lose(caller);
@@ -175,6 +194,21 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
     }
 }
 
+// Counts a connection until its player joined.
+fn enter(net: &Net, addr: SocketAddr, limited: bool) -> Result<Option<Seat>, Refused> {
+    if !limited {
+        return Ok(None);
+    }
+    let entered = net.entrance.enter(addr.ip());
+    if let Err(Refused { report: Some(n) }) = &entered {
+        let last = net.live.loggable(addr);
+        tracing::warn!("Connections refused over the limits: {n}, the last from {last}");
+    }
+    entered.map(Some)
+}
+
+// What a player reads who logs in again at once.
+const TOO_SOON: &str = "You are reconnecting too fast. Please wait a few seconds.";
 /// Vanilla closes a connection that sends nothing for this long.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// Vanilla gives up on a login after 600 ticks.
@@ -2542,6 +2576,7 @@ mod tests {
             allowed_connection_ids: Vec::new(),
             chat_spam_seconds: 0,
             command_spam_seconds: 0,
+            limits: Default::default(),
         };
         change(&mut config);
         let net = Net::new(config, Arc::new(NoOne)).unwrap();
@@ -3122,3 +3157,7 @@ mod back_tests;
 #[cfg(test)]
 #[path = "ears_tests.rs"]
 mod ears_tests;
+
+#[cfg(test)]
+#[path = "limit_tests.rs"]
+mod limit_tests;

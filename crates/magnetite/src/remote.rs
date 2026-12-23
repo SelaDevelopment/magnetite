@@ -567,6 +567,7 @@ mod tests {
                 allowed_connection_ids: Vec::new(),
                 chat_spam_seconds: 0,
                 command_spam_seconds: 0,
+                limits: Default::default(),
             },
             Arc::new(NoPlayers),
         )

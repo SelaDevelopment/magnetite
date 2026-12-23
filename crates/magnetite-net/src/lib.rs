@@ -9,6 +9,7 @@ pub mod fetch;
 mod flight;
 mod late;
 mod legacy;
+mod limits;
 pub mod ping;
 mod pipe;
 /// Account lookups by name at the Mojang profile service.
@@ -24,6 +25,7 @@ pub use auth::{KeyExchange, SessionKeys, name_uuid, offline_uuid};
 pub use burst::Burst;
 pub use conn::{Reader, Writer, split};
 pub use late::HookError;
+pub use limits::{Entrance, Limits, Refused, Seat};
 pub use pipe::{
     EMIT_HANDLED, PipeEvent, Pipelines, emit as emit_frames, frames as pipe_frames, routed_batches,
 };
@@ -96,6 +98,8 @@ pub struct NetConfig {
     pub chat_spam_seconds: u32,
     /// The same for commands.
     pub command_spam_seconds: u32,
+    /// Limits of connections whose player has not joined.
+    pub limits: Limits,
 }
 
 // A listener or proxy for both address kinds may give IPv4 in its IPv6 form.
@@ -775,6 +779,7 @@ pub struct Net {
     pub listing: parking_lot::Mutex<Vec<Arc<Link>>>,
     /// Settings the game may change while running.
     pub live: Live,
+    entrance: Arc<Entrance>,
     status: Arc<dyn StatusSource>,
     service_keys: std::sync::OnceLock<Vec<rsa::PublicKey>>,
     hooks: std::sync::OnceLock<Arc<dyn ChatHooks>>,
@@ -799,6 +804,7 @@ impl Net {
         let authenticate = config.online_mode && config.proxy.mode == ProxyMode::None;
         Ok(Arc::new(Self {
             live: Live::new(&config),
+            entrance: Entrance::new(config.limits.clone()),
             config,
             joins: SegQueue::new(),
             lost: SegQueue::new(),

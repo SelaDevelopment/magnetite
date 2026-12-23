@@ -141,6 +141,11 @@ reset_seed_on_fill = true
 restrict_player_reloot = true
 restrict_player_reloot_time = "disabled"
 
+[connections]
+max_waiting = 1024
+max_waiting_per_address = 32
+# throttle_ms = 4000
+
 [proxy]
 mode = "none"
 secret = ""
@@ -170,12 +175,25 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | loot.reset_seed_on_fill | true | Every fill rolls new loot |
 | loot.restrict_player_reloot | true | A player loots a container only once |
 | loot.restrict_player_reloot_time | disabled | Wait until the same player may loot it again |
+| connections.max_waiting | 1024 | Most connections whose player has not joined yet, 0 for no limit |
+| connections.max_waiting_per_address | 32 | The same for one address, 0 for no limit |
+| connections.throttle_ms | not set | Milliseconds one address waits between two logins, 0 or less for no wait. When it is not set, `connection-throttle` of bukkit.yml counts, and 4000 without that file |
 | proxy.mode | none | none, velocity or bungeecord |
 | proxy.secret | empty | Velocity forwarding secret |
 | proxy.secret_file | empty | File holding the secret, used when secret is empty |
 | proxy.bungeeguard_tokens | empty | Accepted BungeeGuard tokens, empty accepts any BungeeCord |
 | proxy.haproxy | false | Expect a PROXY protocol v1 or v2 header on every connection |
 | proxy.haproxy_trusted | loopback | Addresses or CIDR ranges allowed to connect while haproxy is on |
+
+### Connection limits
+
+The `[connections]` limits hold back floods of connections. Server list pings count as waiting connections too. Players who are in the world never count.
+
+- An IPv6 address counts with its whole /64 network.
+- Connections from the computer the server runs on have no wait between logins. A load test from there with more than 32 clients at once needs a higher `max_waiting_per_address`, or 0.
+- With a `proxy.mode` the limits are off, because every connection comes from the proxy. Set limits on the proxy instead.
+- With `haproxy` on, the address in the PROXY header counts and not the one of the proxy.
+- A TCP proxy or tunnel without PROXY protocol gives all players the same address. Set `throttle_ms = 0` and raise `max_waiting_per_address` there.
 
 ## Plugins
 
