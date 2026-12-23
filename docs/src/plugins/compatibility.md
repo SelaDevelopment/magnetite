@@ -113,7 +113,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins without an api-version in plugin.yml load, but numbered block and item ids are not translated for them.
 - Minecraft's own classes tell a plugin whether a block or fluid tick is scheduled, but not whether it runs within the current tick.
 - /reload loads data packs again and leaves plugins as they are. Restart the server after you change a plugin.
-- Entities a world generator places through LimitedRegion cannot take passengers or act on the world and its players until their chunk is ready.
+- Entities a world generator places through LimitedRegion can ride each other. They cannot act on the world and its players until their chunk is ready.
 
 ## Bridge coverage
 

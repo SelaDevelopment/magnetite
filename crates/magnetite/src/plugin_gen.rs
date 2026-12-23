@@ -883,6 +883,13 @@ pub(crate) fn read_content(
 
 // Java sends equipment it set as item codec bytes.
 fn resolve_equipment(tag: &mut Compound) {
+    if let Some(Tag::List(riders)) = tag.get_mut("Passengers") {
+        for rider in riders {
+            if let Tag::Compound(rider) = rider {
+                resolve_equipment(rider);
+            }
+        }
+    }
     let Some(Tag::Compound(eq)) = tag.get_mut("equipment") else {
         return;
     };
@@ -1442,6 +1449,21 @@ mod tests {
         // A populator added another chest with loot and a diamond.
         let mut pig = Compound::new();
         pig.insert("id".into(), Tag::String("minecraft:pig".into()));
+        let rider = |hand: Tag| {
+            let mut worn = Compound::new();
+            worn.insert("mainhand".into(), hand);
+            let mut tag = Compound::new();
+            tag.insert("id".into(), Tag::String("minecraft:zombie".into()));
+            tag.insert("equipment".into(), Tag::Compound(worn));
+            Tag::List(vec![Tag::Compound(tag)])
+        };
+        let sword = magnetite_inventory::stack::make("minecraft:iron_sword", 1);
+        let mut coded = Vec::new();
+        sword.encode(&mut coded);
+        let mut item = Compound::new();
+        let coded = coded.iter().map(|b| *b as i8).collect();
+        item.insert("magnetite:item".into(), Tag::ByteArray(coded));
+        pig.insert("Passengers".into(), rider(Tag::Compound(item)));
         let mut w = WireWriter::new();
         w.int(1).int(35).int(70).int(-12).str("minecraft:chest");
         write_compound(&mut w, &loot("minecraft:chests/simple_dungeon").data);
@@ -1463,6 +1485,8 @@ mod tests {
         let mut chunk = Chunk::new(c, 0);
         chunk.set_block(3, 70, 4, chest);
         chunk.set_block(5, 71, 6, chest);
+        let held_item = Tag::Compound(magnetite_entity::item_to_nbt(&sword));
+        pig.insert("Passengers".into(), rider(held_item));
         assert_eq!(held.fill(&mut chunk, 0), vec![pig]);
         let given = chunk.block_entity(3, 70, 4).expect("the given chest");
         assert_eq!(given.kind, "minecraft:chest");

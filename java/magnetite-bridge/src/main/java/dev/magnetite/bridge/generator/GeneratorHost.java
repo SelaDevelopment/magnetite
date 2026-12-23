@@ -663,7 +663,7 @@ public final class GeneratorHost {
         }
         w.i32(extras.entities.size());
         for (RegionStore.Saved s : extras.entities) {
-            w.bytes(Nbt.encode(equipped(s)));
+            w.bytes(Nbt.encode(s.whole()));
         }
     }
 
@@ -677,8 +677,8 @@ public final class GeneratorHost {
         return out;
     }
 
-    // Saved data with the equipment slots set in Java.
-    private static Map<String, Object> equipped(RegionStore.Saved s) {
+    /** Returns saved data with the equipment slots set in Java. */
+    static Map<String, Object> equipped(RegionStore.Saved s) {
         if (s.equipment.isEmpty()) {
             return s.data;
         }

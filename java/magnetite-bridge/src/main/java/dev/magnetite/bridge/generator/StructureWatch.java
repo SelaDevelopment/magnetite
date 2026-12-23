@@ -118,11 +118,11 @@ public final class StructureWatch {
             }
             for (int i = 0; i < fates.length; i++) {
                 RegionStore.Saved saved = extras.entities.get(i);
-                byte[] before = Nbt.encode(saved.data);
+                byte[] before = Nbt.encode(saved.whole());
                 Entity entity = GenEntity.of(region, saved);
                 boolean kept = entity == null
                         || MagnetiteStructure.allowed(region, entity, event.getEntityTransformers().values());
-                if (kept && saved.equipment.isEmpty() && Arrays.equals(before, Nbt.encode(saved.data))) {
+                if (kept && Arrays.equals(before, Nbt.encode(saved.whole()))) {
                     fates[i] = KEPT;
                 } else if (kept) {
                     fates[i] = CHANGED;

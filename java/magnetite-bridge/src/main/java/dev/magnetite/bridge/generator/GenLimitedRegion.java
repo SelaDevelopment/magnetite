@@ -10,6 +10,7 @@ import io.papermc.paper.world.MoonPhase;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -71,7 +72,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
     private final BiomeMapper biomeMap;
     private final RegionStore store;
     private final int buffer;
-    private final List<Entity> added = new ArrayList<>();
+    private final Set<RegionStore.Saved> added = new LinkedHashSet<>();
     private int written;
     private int biomesWritten;
     private boolean closed;
@@ -152,21 +153,11 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         for (int i = 0; i < 9; i++) {
             extras(i);
         }
-        List<RegionStore.Saved> all = new ArrayList<>();
+        Set<RegionStore.Saved> all = roots();
         for (RegionStore.Extras e : extras) {
-            all.addAll(e.entities);
             e.entities.clear();
         }
-        for (Entity entity : added) {
-            RegionStore.Saved s = GenEntity.savedOf(entity);
-            if (s != null && !all.contains(s)) {
-                all.add(s);
-            }
-        }
         for (RegionStore.Saved s : all) {
-            if (s.removed) {
-                continue;
-            }
             double[] p = position(s);
             int bx = (int) Math.floor(p[0]);
             int by = (int) Math.floor(p[1]);
@@ -179,6 +170,28 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         }
         for (int i = 0; i < 9; i++) {
             store.write(centerX + i % 3 - 1, centerZ + i / 3 - 1, extras[i]);
+        }
+    }
+
+    // Every entity of the region that rides no other.
+    private Set<RegionStore.Saved> roots() {
+        Set<RegionStore.Saved> out = new LinkedHashSet<>();
+        for (RegionStore.Extras e : extras) {
+            if (e != null) {
+                e.entities.forEach(s -> out.add(s.root()));
+            }
+        }
+        added.forEach(s -> out.add(s.root()));
+        out.removeIf(s -> s.removed);
+        return out;
+    }
+
+    /** Takes an entity off the one it rides and keeps it in the region. */
+    void dismount(RegionStore.Saved rider) {
+        boolean here = roots().contains(rider.root());
+        rider.leave();
+        if (here) {
+            added.add(rider);
         }
     }
 
@@ -576,21 +589,19 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         open();
         List<Entity> out = new ArrayList<>();
         for (int i = 0; i < 9; i++) {
-            for (RegionStore.Saved s : extras(i).entities) {
-                if (!s.removed) {
-                    Entity e = GenEntity.of(this, s);
-                    if (e != null) {
-                        out.add(e);
-                    }
-                }
-            }
+            extras(i);
         }
-        for (Entity e : added) {
-            if (e.isValid()) {
-                out.add(e);
-            }
-        }
+        roots().forEach(s -> collect(s, out));
         return out;
+    }
+
+    // An entity and all that ride on it.
+    private void collect(RegionStore.Saved s, List<Entity> out) {
+        Entity e = GenEntity.of(this, s);
+        if (e != null) {
+            out.add(e);
+        }
+        s.riders.forEach(rider -> collect(rider, out));
     }
 
     @Override
@@ -647,12 +658,11 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
 
     @Override
     public <T extends Entity> T addEntity(T entity) {
-        if (GenEntity.savedOf(entity) == null) {
+        RegionStore.Saved s = GenEntity.savedOf(entity);
+        if (s == null) {
             throw new IllegalArgumentException("Only entities made by this region can be added");
         }
-        if (!added.contains(entity)) {
-            added.add(entity);
-        }
+        added.add(s);
         return entity;
     }
 

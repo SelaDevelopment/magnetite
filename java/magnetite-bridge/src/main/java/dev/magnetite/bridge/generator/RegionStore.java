@@ -27,13 +27,90 @@ interface RegionStore {
 
     /** One entity as saved data. */
     final class Saved {
+
+        private static final String RIDERS = "Passengers";
+
         final Map<String, Object> data;
         final Map<Integer, ItemStack> equipment = new LinkedHashMap<>();
+        /** The entities that ride it. */
+        final List<Saved> riders = new ArrayList<>();
+        /** The entity it rides. */
+        @Nullable Saved vehicle;
+        /** The entity a region shows for it. */
+        @Nullable GenEntity shown;
         boolean removed;
 
-        /** Wraps saved data. */
+        /** Wraps saved data and the riders in it. */
         Saved(Map<String, Object> data) {
             this.data = data;
+            if (!data.containsKey(RIDERS)) {
+                return;
+            }
+            if (data.remove(RIDERS) instanceof List<?> list) {
+                for (Object rider : list) {
+                    if (rider instanceof Map<?, ?> tag) {
+                        Map<String, Object> own = new LinkedHashMap<>();
+                        tag.forEach((key, value) -> own.put(String.valueOf(key), value));
+                        new Saved(own).ride(this);
+                    }
+                }
+            }
+        }
+
+        /** Gets onto another entity. */
+        void ride(Saved other) {
+            vehicle = other;
+            other.riders.add(this);
+        }
+
+        /** Gets off the entity it rides. */
+        void leave() {
+            if (vehicle != null) {
+                vehicle.riders.remove(this);
+                vehicle = null;
+            }
+        }
+
+        /** Tells whether it rides an entity or one that carries it. */
+        boolean rides(Saved other) {
+            for (Saved on = vehicle; on != null; on = on.vehicle) {
+                if (on == other) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Returns the lowest entity it rides or itself. */
+        Saved root() {
+            Saved on = this;
+            while (on.vehicle != null) {
+                on = on.vehicle;
+            }
+            return on;
+        }
+
+        /** Returns the saved data with the equipment and the riders. */
+        Map<String, Object> whole() {
+            return whole(null);
+        }
+
+        // Riders are saved where the entity below them stands.
+        private Map<String, Object> whole(@Nullable Object at) {
+            Map<String, Object> own = GeneratorHost.equipped(this);
+            if (at == null && riders.isEmpty()) {
+                return own;
+            }
+            Map<String, Object> out = new LinkedHashMap<>(own);
+            if (at != null) {
+                out.put("Pos", at);
+            }
+            if (!riders.isEmpty()) {
+                List<Object> above = new ArrayList<>(riders.size());
+                riders.forEach(rider -> above.add(rider.whole(out.get("Pos"))));
+                out.put(RIDERS, above);
+            }
+            return out;
         }
     }
 

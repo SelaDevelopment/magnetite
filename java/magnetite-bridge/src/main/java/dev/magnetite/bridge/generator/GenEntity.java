@@ -45,13 +45,13 @@ import org.jspecify.annotations.Nullable;
 public final class GenEntity implements InvocationHandler {
 
     // Methods that act on a world or its players.
-    private static final Set<String> IN_WORLD = Set.of("addAttachment", "addPassenger", "attack", "collidesAt",
-            "damage", "detonate", "dropItem", "duplicateAllay", "eject", "explode", "getBossBar", "getChunk",
+    private static final Set<String> IN_WORLD = Set.of("addAttachment", "attack", "collidesAt",
+            "damage", "detonate", "dropItem", "duplicateAllay", "explode", "getBossBar", "getChunk",
             "getCombatTracker", "getDragonBattle", "getLastTwoTargetBlocks", "getLineOfSight", "getNearbyEntities",
             "getParts", "getPathfinder", "getScheduler", "getTargetBlock", "getTargetBlockExact", "getTargetBlockFace",
             "getTargetBlockInfo", "getTargetEntity", "getTargetEntityInfo", "hasLineOfSight", "hitEntity",
             "launchProjectile", "pullHookedEntity", "rangedAttack", "rayTraceBlocks", "rayTraceEntities",
-            "removeAttachment", "removePassenger", "setPassenger", "shear", "spawnAt", "spigot", "splash",
+            "removeAttachment", "shear", "spawnAt", "spigot", "splash",
             "teleportRandomly", "teleportTowards", "wouldCollideUsing", "zombify");
     private static final Method EQUIPMENT = method(LivingEntity.class, "getEquipment");
 
@@ -69,6 +69,10 @@ public final class GenEntity implements InvocationHandler {
 
     /** Wraps saved data as an entity of its type. */
     static @Nullable Entity of(GenLimitedRegion region, RegionStore.Saved saved) {
+        GenEntity shown = saved.shown;
+        if (shown != null && shown.region == region) {
+            return shown.self;
+        }
         NamespacedKey key = saved.data.get("id") instanceof String s ? NamespacedKey.fromString(s) : null;
         EntityType type = key == null ? null : typeOf(key);
         Class<? extends Entity> shape = type == null ? null : type.getEntityClass();
@@ -78,6 +82,7 @@ public final class GenEntity implements InvocationHandler {
         GenEntity handler = new GenEntity(region, type, saved);
         Entity entity = EntityClasses.make(shape, handler);
         handler.self = entity;
+        saved.shown = handler;
         return entity;
     }
 
@@ -131,8 +136,61 @@ public final class GenEntity implements InvocationHandler {
         if (!region.isInRegion(to)) {
             throw new IllegalArgumentException("Location " + to + " is not in the region");
         }
+        region.dismount(saved);
         saved.data.put("Pos", new ArrayList<>(List.of(to.getX(), to.getY(), to.getZ())));
         saved.data.put("Rotation", new ArrayList<>(List.of(to.getYaw(), to.getPitch())));
+    }
+
+    // Riders
+
+    private RegionStore.Saved rider(Object entity) {
+        if (entity == self) {
+            throw new IllegalArgumentException("Entity cannot ride itself.");
+        }
+        if (HandledEntity.handlerOf(entity) instanceof GenEntity g && g.region == region) {
+            return g.saved;
+        }
+        throw new IllegalArgumentException("Only an entity of the same region can ride one that waits for its chunk");
+    }
+
+    private boolean carry(RegionStore.Saved rider) {
+        if (saved.removed || rider.removed || rider.vehicle == saved || saved.rides(rider)) {
+            return false;
+        }
+        region.dismount(rider);
+        rider.ride(saved);
+        return true;
+    }
+
+    private boolean eject() {
+        List<RegionStore.Saved> riders = List.copyOf(saved.riders);
+        riders.forEach(region::dismount);
+        return !riders.isEmpty();
+    }
+
+    private boolean leaveVehicle() {
+        if (saved.vehicle == null) {
+            return false;
+        }
+        region.dismount(saved);
+        return true;
+    }
+
+    private List<Entity> riders() {
+        List<Entity> out = new ArrayList<>();
+        for (RegionStore.Saved rider : saved.riders) {
+            Entity entity = of(region, rider);
+            if (entity != null) {
+                out.add(entity);
+            }
+        }
+        return out;
+    }
+
+    private void remove() {
+        eject();
+        saved.leave();
+        saved.removed = true;
     }
 
     private boolean flag(String key) {
@@ -400,7 +458,7 @@ public final class GenEntity implements InvocationHandler {
                 return false;
             }
             case "remove" -> {
-                saved.removed = true;
+                remove();
                 return null;
             }
             case "teleport", "teleportAsync" -> {
@@ -564,10 +622,41 @@ public final class GenEntity implements InvocationHandler {
                 return equipment(self);
             }
             case "getPassengers" -> {
-                return List.of();
+                return riders();
+            }
+            case "getPassenger" -> {
+                List<Entity> riders = riders();
+                return riders.isEmpty() ? null : riders.getFirst();
+            }
+            case "addPassenger" -> {
+                return carry(rider(a[0]));
+            }
+            case "setPassenger" -> {
+                RegionStore.Saved rider = rider(a[0]);
+                eject();
+                return carry(rider);
+            }
+            case "removePassenger" -> {
+                RegionStore.Saved rider = rider(a[0]);
+                if (rider.vehicle == saved) {
+                    region.dismount(rider);
+                }
+                return true;
+            }
+            case "eject" -> {
+                return eject();
             }
             case "isEmpty" -> {
-                return true;
+                return saved.riders.isEmpty();
+            }
+            case "getVehicle" -> {
+                return saved.vehicle == null ? null : of(region, saved.vehicle);
+            }
+            case "isInsideVehicle" -> {
+                return saved.vehicle != null;
+            }
+            case "leaveVehicle" -> {
+                return leaveVehicle();
             }
             case "hashCode" -> {
                 return System.identityHashCode(self);
@@ -606,7 +695,6 @@ public final class GenEntity implements InvocationHandler {
         List<Step> steps = new ArrayList<>(path);
         steps.add(new Step(method, args.clone()));
         Map<String, Object> data = new LinkedHashMap<>(saved.data);
-        data.remove("Passengers");
         Map<EquipmentSlot, ItemStack> worn = new EnumMap<>(EquipmentSlot.class);
         saved.equipment.forEach((slot, item) -> worn.put(HiddenCall.SLOTS.get(slot), item));
         HiddenCall.Answer answer = RegionCalls.run(new HiddenCall(region.hidden(), region.getWorld(), data, worn, steps,
@@ -649,7 +737,7 @@ public final class GenEntity implements InvocationHandler {
     private void take(HiddenCall.Answer answer) {
         Map<String, Object> fresh = answer.data();
         if (fresh == null) {
-            saved.removed = true;
+            remove();
             return;
         }
         double[] at = numbers(fresh.get("Pos"), 3);

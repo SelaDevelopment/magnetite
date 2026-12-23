@@ -105,7 +105,7 @@ class RegionCallTest {
                 case "getEquipment" -> null;
                 case "wakeup" -> throw new IllegalStateException("not asleep");
                 case "shakeHead" -> of(proxy).put("Pos", new ArrayList<>(List.of(900.5, 70.0, 0.5)));
-                case "leaveVehicle" -> made.remove(proxy) != null;
+                case "sleep" -> made.remove(proxy) != null;
                 case "copy" -> {
                     Map<String, Object> data = new HashMap<>(of(proxy));
                     data.put("UUID", Nbt.uuid(UUID.randomUUID()));
@@ -250,11 +250,11 @@ class RegionCallTest {
         work(() -> {
             Villager villager = region.addEntity(create(region, Villager.class, "villager"));
             UUID id = villager.getUniqueId();
-            Map<String, Object> rider = Map.of("id", "minecraft:pig");
-            GenEntity.savedOf(villager).data.put("Passengers", List.of(rider));
+            Pig rider = create(region, Pig.class, "pig");
+            assertTrue(villager.addPassenger(rider));
             villager.setVillagerLevel(3);
             assertEquals(id, villager.getUniqueId());
-            assertEquals(List.of(rider), GenEntity.savedOf(villager).data.get("Passengers"));
+            assertEquals(List.of(rider), villager.getPassengers());
 
             assertThrows(IllegalArgumentException.class, villager::shakeHead, "it may not leave the region");
             assertEquals(AT, villager.getLocation());
@@ -263,13 +263,57 @@ class RegionCallTest {
             assertNotSame(villager, copy);
             assertNotEquals(id, copy.getUniqueId());
             assertEquals(3, assertInstanceOf(Villager.class, copy).getVillagerLevel());
-            assertEquals(1, region.getEntities().size(), "a copy is not added");
+            assertEquals(List.of(villager, rider), region.getEntities(), "a copy is not added");
 
-            assertTrue(villager.leaveVehicle());
+            assertTrue(villager.sleep(AT));
             assertFalse(villager.isValid(), "an entity that is gone afterwards is not saved");
+            assertEquals(List.of(rider), region.getEntities(), "its rider stays");
             return null;
         });
         assertTrue(workshop.made.isEmpty());
+    }
+
+    @Test
+    void entitiesRideEachOther() {
+        RegionStore store = RegionStore.memory();
+        GenLimitedRegion region = new GenLimitedRegion(WORLD, 0, 0, -64, 320, null, null, null, store);
+        Pig pig = region.addEntity(create(region, Pig.class, "pig"));
+        Villager rider = create(region, Villager.class, "villager");
+        Pig top = create(region, Pig.class, "pig");
+        assertThrows(IllegalArgumentException.class, () -> pig.addPassenger(pig));
+        assertTrue(pig.addPassenger(rider));
+        assertFalse(pig.addPassenger(rider), "it rides already");
+        assertTrue(rider.addPassenger(top));
+        assertFalse(top.addPassenger(pig), "nothing rides in a circle");
+        assertSame(pig, rider.getVehicle());
+        assertSame(rider, pig.getPassengers().getFirst());
+        assertTrue(top.isInsideVehicle());
+        assertEquals(List.of(pig, rider, top), region.getEntities());
+
+        // Riders are saved inside the entity below them.
+        region.breakLink();
+        RegionStore.Extras kept = store.read(0, 0);
+        assertEquals(1, kept.entities.size());
+        Map<String, Object> data = kept.entities.getFirst().whole();
+        RegionStore.Saved back = new RegionStore.Saved(Nbt.decodeCompound(Nbt.encode(data)));
+        assertEquals("minecraft:villager", back.riders.getFirst().data.get("id"));
+        assertEquals("minecraft:pig", back.riders.getFirst().riders.getFirst().data.get("id"));
+
+        // A later region sees them and lets them go.
+        GenLimitedRegion next = new GenLimitedRegion(WORLD, 0, 0, -64, 320, null, null, null, store);
+        Entity below = next.getEntities().getFirst();
+        Entity above = below.getPassengers().getFirst();
+        assertTrue(above.eject());
+        assertFalse(above.eject());
+        assertTrue(above.leaveVehicle());
+        assertTrue(below.isEmpty());
+        assertEquals(3, next.getEntities().size(), "nothing is lost");
+        assertTrue(below.addPassenger(above));
+        below.remove();
+        assertEquals(2, next.getEntities().size(), "riders outlive what they ride");
+        assertNull(above.getVehicle());
+        next.breakLink();
+        assertEquals(2, store.read(0, 0).entities.size());
     }
 
     @Test
