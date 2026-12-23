@@ -108,6 +108,11 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         return apiOrder(api) <= apiOrder(MagnetiteBuildInfo.MINECRAFT_VERSION);
     }
 
+    /** Tells whether an api-version is missing or older than a version. */
+    public static boolean isOlder(@Nullable String apiVersion, String version) {
+        return apiVersion == null || apiOrder(apiVersion) < apiOrder(version);
+    }
+
     // Orders versions like 1.13, 1.21.4 and 26.3 so that newer sorts higher.
     private static long apiOrder(String version) {
         String[] parts = version.trim().split("[.-]");

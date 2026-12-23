@@ -6,16 +6,19 @@ import dev.magnetite.bridge.net.PlayerChannels;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeModel;
 import java.lang.classfile.CodeTransform;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.constantpool.ClassEntry;
+import java.lang.classfile.constantpool.FieldRefEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.MethodRefEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
@@ -25,8 +28,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import org.jspecify.annotations.Nullable;
 
-/** Rewrites plugin bytecode for API types that became interfaces, item sounds that were keys and slow map calls. */
+/** Rewrites plugin bytecode for changed API types, numbered materials, item sounds that were keys and slow map calls. */
 final class ApiRewriter {
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
@@ -49,17 +53,29 @@ final class ApiRewriter {
             "(Ljava/util/Map;Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;");
 
     private final ClassLoader api;
+    private final PluginAge age;
+    private final NumberedCalls numbered;
     private final Map<String, Boolean> interfaces = new ConcurrentHashMap<>();
 
     ApiRewriter(ClassLoader api) {
+        this(api, PluginAge.CURRENT);
+    }
+
+    /** Creates the rewriter of a plugin that may be older than the plugin API. */
+    ApiRewriter(ClassLoader api, PluginAge age) {
         this.api = api;
+        this.age = age;
+        this.numbered = new NumberedCalls(api);
     }
 
     /** Rewrites one class of a plugin if it needs it. */
     byte[] rewrite(byte[] original, ClassLoader plugin) {
         byte[] bytes;
+        OldApi.Numbers numbers;
         try {
-            bytes = OldApi.update(original, this::isApiInterface);
+            ClassNames names = new ClassNames(original);
+            numbers = OldApi.numbers(names, age);
+            bytes = OldApi.update(names, this::isApiInterface, numbers, age);
         } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
             return original;
         }
@@ -88,7 +104,8 @@ final class ApiRewriter {
                 MagnetiteMapView.shareAll();
             }
             if (entry instanceof MemberRefEntry ref && (ref instanceof MethodRefEntry
-                    && isApiInterface(ref.owner().asInternalName()) || isOldSound(ref) || isMapCall(ref))) {
+                    && isApiInterface(ref.owner().asInternalName()) || isOldSound(ref) || isMapCall(ref)
+                    || isNumbered(ref, numbers))) {
                 needed = true;
                 break;
             }
@@ -96,20 +113,25 @@ final class ApiRewriter {
         if (!needed) {
             return bytes;
         }
+        NumberedHandles handles = numbers == OldApi.Numbers.NONE ? null
+                : new NumberedHandles(numbered, model, numbers == OldApi.Numbers.ALL);
         CodeTransform calls = (builder, element) -> {
             if (element instanceof InvokeInstruction call && isOldSound(call.method())) {
                 translateSound(builder, call);
             } else if (element instanceof InvokeInstruction call && isMapCall(call)) {
                 builder.invokestatic(PLUGIN_MAPS, "computeIfAbsent", PLUGIN_COMPUTE);
-            } else if (element instanceof InvokeInstruction call && isOldClassCall(call)) {
-                Opcode opcode = call.opcode() == Opcode.INVOKEVIRTUAL ? Opcode.INVOKEINTERFACE : call.opcode();
-                builder.invoke(opcode, call.owner().asSymbol(), call.name().stringValue(), call.typeSymbol(), true);
+            } else if (handles != null && element instanceof InvokeInstruction call && handles.applies(call)) {
+                handles.write(builder, call, () -> plain(builder, call));
+            } else if (handles != null && element instanceof InvokeDynamicInstruction call) {
+                handles.write(builder, call);
+            } else if (element instanceof InvokeInstruction call) {
+                plain(builder, call);
             } else {
                 builder.with(element);
             }
         };
         try {
-            return translate(files, model, calls);
+            return translate(files, model, calls, handles);
         } catch (RuntimeException e) {
             // Odd class files stay as they are.
             LOGGER.log(Level.FINE, "Could not translate the class " + model.thisClass().asInternalName(), e);
@@ -117,9 +139,25 @@ final class ApiRewriter {
         }
     }
 
-    private byte[] translate(ClassFile files, ClassModel model, CodeTransform calls) {
-        return files.transformClass(model, (type, part) -> {
-            if (part instanceof MethodModel method && hasOldCall(method)) {
+    // Types that became interfaces need the other kind of call.
+    private void plain(CodeBuilder builder, InvokeInstruction call) {
+        if (isOldClassCall(call)) {
+            Opcode opcode = call.opcode() == Opcode.INVOKEVIRTUAL ? Opcode.INVOKEINTERFACE : call.opcode();
+            builder.invoke(opcode, call.owner().asSymbol(), call.name().stringValue(), call.typeSymbol(), true);
+        } else {
+            builder.with(call);
+        }
+    }
+
+    private boolean isNumbered(MemberRefEntry ref, OldApi.Numbers numbers) {
+        return numbers != OldApi.Numbers.NONE && !(ref instanceof FieldRefEntry)
+                && numbered.applies(NumberedHandles.target(Opcode.INVOKEVIRTUAL, ref), numbers == OldApi.Numbers.ALL);
+    }
+
+    private byte[] translate(ClassFile files, ClassModel model, CodeTransform calls,
+            @Nullable NumberedHandles handles) {
+        ClassTransform methods = (type, part) -> {
+            if (part instanceof MethodModel method && hasOldCall(method, handles)) {
                 type.transformMethod(method, (body, element) -> {
                     if (element instanceof CodeModel code) {
                         body.transformCode(code, calls.andThen(CodeTransform.endHandler(end ->
@@ -131,13 +169,17 @@ final class ApiRewriter {
             } else {
                 type.with(part);
             }
-        });
+        };
+        return files.transformClass(model, handles == null ? methods
+                : methods.andThen(ClassTransform.endHandler(handles::finish)));
     }
 
-    private boolean hasOldCall(MethodModel method) {
+    private boolean hasOldCall(MethodModel method, @Nullable NumberedHandles handles) {
         return method.code().stream().flatMap(CodeModel::elementStream).anyMatch(element ->
                 element instanceof InvokeInstruction call
-                        && (isOldSound(call.method()) || isMapCall(call) || isOldClassCall(call)));
+                        && (isOldSound(call.method()) || isMapCall(call) || isOldClassCall(call)
+                                || handles != null && handles.applies(call))
+                        || handles != null && element instanceof InvokeDynamicInstruction);
     }
 
     private static boolean isMapCall(InvokeInstruction call) {
@@ -177,15 +219,18 @@ final class ApiRewriter {
         }
     }
 
-    private boolean isApiInterface(String internalName) {
-        boolean api = false;
+    /** Tells whether a class belongs to the plugin API. */
+    static boolean isApi(String internalName) {
         for (String prefix : API_PREFIXES) {
             if (internalName.startsWith(prefix)) {
-                api = true;
-                break;
+                return true;
             }
         }
-        if (!api) {
+        return false;
+    }
+
+    private boolean isApiInterface(String internalName) {
+        if (!isApi(internalName)) {
             return false;
         }
         return interfaces.computeIfAbsent(internalName, name -> {

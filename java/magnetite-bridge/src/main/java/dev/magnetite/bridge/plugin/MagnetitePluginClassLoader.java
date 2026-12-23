@@ -81,7 +81,11 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         this.logger = logger;
         this.dependencies = List.copyOf(dependencies);
         this.loaders = loaders;
-        this.rewriter = new ApiRewriter(parent);
+        PluginAge age = PluginAge.of(paper != null ? paper.getAPIVersion() : description.getAPIVersion());
+        if (age.numbered()) {
+            logger.info("No api-version of 1.13 or newer in plugin.yml, so this plugin gets the numbered materials");
+        }
+        this.rewriter = new ApiRewriter(parent, age);
         this.jarUrl = file.toURI().toURL();
         try (JarFile jar = new JarFile(file)) {
             this.manifest = jar.getManifest();

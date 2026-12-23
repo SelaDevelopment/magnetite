@@ -1981,7 +1981,7 @@ public final class MagnetiteWorld extends CraftWorld {
         if (material == null || !material.isBlock()) {
             throw new IllegalArgumentException("Material " + material + " must be a block");
         }
-        return spawnFallingBlock(location, material.createBlockData());
+        return spawnFallingBlock(location, LegacyData.blockData(material, data));
     }
 
     // An arrow shot from the location.

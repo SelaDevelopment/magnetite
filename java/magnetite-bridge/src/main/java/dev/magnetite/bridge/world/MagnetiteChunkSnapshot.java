@@ -172,11 +172,10 @@ class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return data != null ? data : MaterialBlockData.of(getBlockType(bx, by, bz));
     }
 
-    // Legacy data values have no meaning for modern block states.
+    // The legacy data value of the flattening table.
     @Override
     public int getData(int bx, int by, int bz) {
-        check(bx, by, bz);
-        return 0;
+        return LegacyData.rawData(getBlockData(bx, by, bz));
     }
 
     @Override

@@ -110,7 +110,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins can add Minecraft's own entities to the world. An entity class that a plugin writes itself joins as an entity of its type that Rust moves. The tick method of the class runs each tick at the place of that entity, and what it changes of the place, the velocity and the removal reaches the world. Calling the tick of the parent class does nothing more, and other methods the class overrides, such as those for damage or its goals, are not called. The plugin has to be there when the server starts, and an entity that loads again with its chunk is a normal one.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
 - Plugins can take over the login of a player, so a plugin can let players without a Java account join. Plugins that run the key exchange and the encryption of a login themselves do not work yet.
-- Plugins without an api-version in plugin.yml load, but numbered block and item ids are not translated for them.
+- Plugins without an api-version in plugin.yml, or with one below 1.13, use the numbered blocks and items with their data values, like on Paper. A block or item that never had a number shows as air to them.
 - Minecraft's own classes tell a plugin whether a block or fluid tick is scheduled, but not whether it runs within the current tick.
 - /reload loads data packs again and leaves plugins as they are. Restart the server after you change a plugin.
 - Entities a world generator places through LimitedRegion can ride each other. They cannot act on the world and its players until their chunk is ready.

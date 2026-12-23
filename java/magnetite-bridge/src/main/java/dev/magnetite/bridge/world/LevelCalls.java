@@ -461,7 +461,8 @@ public final class LevelCalls {
         if (data instanceof JukeboxSong song) {
             return song.getKey().toString();
         }
-        if (data instanceof Material m) {
+        if (data instanceof Material given) {
+            Material m = given.isLegacy() ? LegacyData.modern(given, (byte) 0, true) : given;
             if (m == Material.AIR) {
                 return "";
             }

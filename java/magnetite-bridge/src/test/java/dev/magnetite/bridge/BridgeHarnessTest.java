@@ -35,6 +35,7 @@ import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.inventory.SavedMetaHarness;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
+import dev.magnetite.bridge.plugin.OldPluginHarness;
 import dev.magnetite.bridge.server.Dispatcher;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.server.ServerRecipes;
@@ -1909,6 +1910,15 @@ class BridgeHarnessTest {
     @Order(9)
     void containerReadsRollLootLikePaper() throws Exception {
         ContainerHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void pluginsWithoutAnApiVersionUseNumberedMaterials() throws Exception {
+        HookEventHarness.withHostCalls(() -> onServer(() -> {
+            OldPluginHarness.run();
+            return null;
+        }));
     }
 
     @Test

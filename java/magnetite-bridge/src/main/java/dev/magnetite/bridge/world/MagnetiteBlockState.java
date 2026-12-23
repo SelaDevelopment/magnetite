@@ -223,7 +223,7 @@ final class MagnetiteBlockState implements InvocationHandler {
 
     // The data must be of the class the legacy material uses.
     private void setLegacy(MaterialData legacy) {
-        Material mat = LegacyData.legacyOf(data.getMaterial());
+        Material mat = LegacyData.legacyOf(data);
         Class<?> shape = mat.getData();
         if (shape != null && legacy.getClass() != shape && legacy.getClass() != MaterialData.class) {
             throw new IllegalArgumentException("Provided data is not of type " + shape.getName() + ", found "
@@ -262,8 +262,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return null;
             }
             case "getData" -> {
-                // The legacy material of the block with the data of the state.
-                return LegacyData.legacyOf(data.getMaterial()).getNewData(LegacyData.rawData(data));
+                return LegacyData.materialData(data);
             }
             case "setData" -> {
                 setLegacy((MaterialData) a[0]);

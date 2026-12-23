@@ -26,6 +26,7 @@ import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.server.MagnetiteUnsafe;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.Effects;
+import dev.magnetite.bridge.world.LegacyData;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.StateBlockData;
 import dev.magnetite.bridge.world.Worlds;
@@ -970,7 +971,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     @SuppressWarnings("deprecation")
     public void sendBlockChange(Location loc, Material material, byte data) {
-        sendBlockChange(loc, material.createBlockData());
+        sendBlockChange(loc, LegacyData.blockData(material, data));
     }
 
     @Override

@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.generator;
 
+import dev.magnetite.bridge.world.LegacyData;
 import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.block.Biome;
@@ -98,7 +99,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
 
     @Override
     public void setBlock(int x, int y, int z, MaterialData material) {
-        setBlock(x, y, z, material.getItemType());
+        setBlock(x, y, z, LegacyData.blockData(material));
     }
 
     @Override
@@ -113,7 +114,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
 
     @Override
     public void setRegion(int xMin, int yMin, int zMin, int xMax, int yMax, int zMax, MaterialData material) {
-        setRegion(xMin, yMin, zMin, xMax, yMax, zMax, material.getItemType());
+        setRegion(xMin, yMin, zMin, xMax, yMax, zMax, LegacyData.blockData(material));
     }
 
     @Override
@@ -149,7 +150,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
 
     @Override
     public MaterialData getTypeAndData(int x, int y, int z) {
-        return new MaterialData(getType(x, y, z));
+        return LegacyData.materialData(getBlockData(x, y, z));
     }
 
     @Override
@@ -159,7 +160,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
 
     @Override
     public byte getData(int x, int y, int z) {
-        return 0;
+        return LegacyData.rawData(getBlockData(x, y, z));
     }
 
     @Override

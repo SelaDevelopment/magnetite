@@ -81,6 +81,9 @@ public final class StateBlockData implements InvocationHandler {
 
     /** Creates the default state of a block. */
     public static BlockData ofMaterial(Material material) {
+        if (material.isLegacy()) {
+            return LegacyData.blockData(material, (byte) 0);
+        }
         BlockStates.Info info = material.isBlock() ? BlockStates.of(material) : null;
         if (info == null) {
             if (!GameData.get().hasBlocks() && material.isBlock()) {

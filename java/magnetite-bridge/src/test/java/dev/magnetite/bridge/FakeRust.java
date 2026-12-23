@@ -479,6 +479,8 @@ final class FakeRust {
                 block(w, "minecraft:lectern", 62, 2, 63, 1);
                 block(w, "minecraft:oak_sign", 64, 1, 64, 0);
                 block(w, "minecraft:trial_spawner", 65, 1, 65, 1);
+                block(w, "minecraft:white_wool", 66, 1, 66, 1);
+                block(w, "minecraft:red_wool", 67, 1, 67, 1);
             }
             case "minecraft:item" -> {
                 item(w, "minecraft:air", 64, 0, 0);
@@ -506,6 +508,8 @@ final class FakeRust {
                 properties(w, "minecraft:lectern", "has_book", bool);
                 properties(w, "minecraft:oak_sign");
                 properties(w, "minecraft:trial_spawner");
+                properties(w, "minecraft:white_wool");
+                properties(w, "minecraft:red_wool");
             }
             default -> {
                 return -1;
@@ -654,6 +658,13 @@ final class FakeRust {
             }
             return fill(out, capacity, kinds.toBytes());
         }
+        if (op == HostCall.ITEM && request.i32() == 10) {
+            // No stack has a component.
+            return fill(out, capacity, new Wire.Writer().i32(0).i32(0).toBytes());
+        }
+        if (op == HostCall.WORLD_QUERIES) {
+            return request.i32() == 6 ? fill(out, capacity, numbered()) : Abi.UNSUPPORTED;
+        }
         if (op == HostCall.WORLD_SETTINGS) {
             return clock(request, out, capacity);
         }
@@ -685,6 +696,19 @@ final class FakeRust {
         int id = new Wire.Reader(bytes(in, length)).i32();
         byte[] closed = new Wire.Writer().i32(0).i32(0).i32(0).text("").i32(0).i32(0).i32(0).i32(0).i32(0).toBytes();
         return fill(out, capacity, MENU_VIEWS.getOrDefault(id, closed));
+    }
+
+    // Blocks and items under the numbers of old versions.
+    private static byte[] numbered() {
+        int[][] blocks = {{0, 0, AIR}, {1, 0, STONE}, {2, 0, GRASS_BLOCK}, {3, 0, DIRT}, {41, 0, GOLD_BLOCK},
+            {35, 0, 66}, {35, 14, 67}, {84, 0, 9}, {84, 1, 7}};
+        Wire.Writer w = new Wire.Writer().i32(blocks.length);
+        for (int[] block : blocks) {
+            w.i32(block[0] << 4 | block[1]).i32(block[2]);
+        }
+        w.i32(5).i32(1).i32(0).text("minecraft:stone").i32(35).i32(0).text("minecraft:white_wool");
+        w.i32(35).i32(14).text("minecraft:red_wool").i32(84).i32(0).text("minecraft:jukebox");
+        return w.i32(276).i32(0).text("minecraft:diamond_sword").toBytes();
     }
 
     // Reads or sets a clock. The world record shows the first one.

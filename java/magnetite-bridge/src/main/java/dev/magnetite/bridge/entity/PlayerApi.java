@@ -354,7 +354,8 @@ public abstract class PlayerApi extends PlayerBase {
         if (data instanceof BlockData block) {
             return StateBlockData.stateOf(block);
         }
-        if (data instanceof Material m) {
+        if (data instanceof Material given) {
+            Material m = Bukkit.getUnsafe().fromLegacy(given);
             return m.isBlock() && effect != Effect.RECORD_PLAY ? GameData.get().defaultState(m)
                     : GameData.get().itemId(m);
         }
