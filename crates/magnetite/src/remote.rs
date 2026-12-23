@@ -2,8 +2,8 @@
 
 use crossbeam::queue::SegQueue;
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use magnetite_net::Net;
 use magnetite_net::ping::PingHook;
+use magnetite_net::{Entrance, Limits, Net, Refused, Seat, hmac_sha256};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -21,6 +21,16 @@ const SERVERDATA_RESPONSE_VALUE: i32 = 0;
 const SERVERDATA_AUTH_RESPONSE: i32 = 2;
 /// Characters of command output per RCON response packet.
 const RESPONSE_CHUNK: usize = 4096;
+/// Time an RCON client has to log in.
+const RCON_LOGIN: Duration = Duration::from_secs(10);
+/// Rest before the answer to a wrong password.
+const RCON_PAUSE: Duration = Duration::from_secs(1);
+/// Wrong passwords that end a connection.
+const RCON_TRIES: u32 = 3;
+/// Most RCON connections that did not log in yet.
+const RCON_WAITING: usize = 64;
+/// The same for one address.
+const RCON_WAITING_PER_ADDRESS: usize = 4;
 
 /// An RCON command waiting for the main window.
 pub(crate) struct RconCommand {
@@ -69,57 +79,127 @@ pub(crate) async fn start_rcon(
     };
     let addr = listener.local_addr().ok()?;
     tracing::info!("RCON running on {ip}:{port}");
-    let password: Arc<str> = password.into();
+    let rcon = Arc::new(Rcon {
+        password: password.to_owned(),
+        key: secret(),
+        queue,
+    });
+    let entrance = Entrance::new(Limits {
+        waiting: RCON_WAITING,
+        waiting_per_address: RCON_WAITING_PER_ADDRESS,
+        login_pause: Duration::ZERO,
+    });
     tokio::spawn(async move {
         loop {
             let Ok((stream, peer)) = listener.accept().await else {
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             };
-            let (password, queue) = (password.clone(), queue.clone());
-            tokio::spawn(async move {
-                rcon_client(stream, peer, &password, &queue).await;
-                tracing::info!("Thread RCON Client /{} shutting down", peer.ip());
-            });
+            let peer = SocketAddr::new(peer.ip().to_canonical(), peer.port());
+            match entrance.enter(peer.ip()) {
+                Ok(seat) => {
+                    tokio::spawn(rcon_client(stream, peer, rcon.clone(), seat));
+                }
+                Err(Refused { report: Some(n) }) => tracing::warn!(
+                    "Refused {n} RCON connections over the limit, the last from /{}",
+                    peer.ip()
+                ),
+                Err(_) => {}
+            }
         }
     });
     Some(addr)
 }
 
+/// What every RCON connection needs.
+struct Rcon {
+    password: String,
+    key: [u8; 16],
+    queue: RconQueue,
+}
+
+impl Rcon {
+    // Compares in a time that tells nothing about the password.
+    fn accepts(&self, typed: &str) -> bool {
+        let sealed = |text: &str| hmac_sha256(&self.key, text.as_bytes());
+        !typed.is_empty() && sealed(typed) == sealed(&self.password)
+    }
+}
+
+// Random bytes nobody outside knows.
+fn secret() -> [u8; 16] {
+    uuid::Uuid::new_v4().into_bytes()
+}
+
 // One RCON connection.
-async fn rcon_client(
-    mut stream: TcpStream,
-    peer: SocketAddr,
-    password: &str,
-    queue: &SegQueue<RconCommand>,
-) {
-    let mut authed = false;
-    while let Some((request, kind, body)) = read_rcon(&mut stream).await {
+async fn rcon_client(mut stream: TcpStream, peer: SocketAddr, rcon: Arc<Rcon>, seat: Seat) {
+    let login = tokio::time::timeout(RCON_LOGIN, log_in(&mut stream, peer, &rcon));
+    if !login.await.unwrap_or(false) {
+        return;
+    }
+    drop(seat);
+    serve(&mut stream, peer, &rcon).await;
+    tracing::info!("Thread RCON Client /{} shutting down", peer.ip());
+}
+
+// Waits for the right password. False when the connection has to end.
+async fn log_in(stream: &mut TcpStream, peer: SocketAddr, rcon: &Rcon) -> bool {
+    let mut wrong = 0;
+    while let Some((request, kind, body)) = read_rcon(stream).await {
         let sent = match kind {
-            SERVERDATA_EXECCOMMAND if authed => {
-                let output = run(queue, peer, body.clone())
+            SERVERDATA_AUTH if rcon.accepts(&body) => {
+                return send_rcon(stream, request, SERVERDATA_AUTH_RESPONSE, "")
+                    .await
+                    .is_ok();
+            }
+            SERVERDATA_AUTH => {
+                wrong += 1;
+                refuse_password(stream, peer).await
+            }
+            SERVERDATA_EXECCOMMAND => send_auth_failure(stream).await,
+            other => send_unknown(stream, request, other).await,
+        };
+        if sent.is_err() || wrong >= RCON_TRIES {
+            return false;
+        }
+    }
+    false
+}
+
+// Runs the commands of a client that logged in.
+async fn serve(stream: &mut TcpStream, peer: SocketAddr, rcon: &Rcon) {
+    while let Some((request, kind, body)) = read_rcon(stream).await {
+        let sent = match kind {
+            SERVERDATA_EXECCOMMAND => {
+                let output = run(&rcon.queue, peer, body.clone())
                     .await
                     .unwrap_or_else(|| format!("Error executing: {body} (the server is stopping)"));
-                send_response(&mut stream, request, &output).await
+                send_response(stream, request, &output).await
             }
-            SERVERDATA_EXECCOMMAND => send_auth_failure(&mut stream).await,
+            SERVERDATA_AUTH if rcon.accepts(&body) => {
+                send_rcon(stream, request, SERVERDATA_AUTH_RESPONSE, "").await
+            }
             SERVERDATA_AUTH => {
-                authed = !body.is_empty() && body == password;
-                if authed {
-                    send_rcon(&mut stream, request, SERVERDATA_AUTH_RESPONSE, "").await
-                } else {
-                    send_auth_failure(&mut stream).await
-                }
+                let _ = refuse_password(stream, peer).await;
+                return;
             }
-            other => {
-                let msg = format!("Unknown request {other:x}");
-                send_response(&mut stream, request, &msg).await
-            }
+            other => send_unknown(stream, request, other).await,
         };
         if sent.is_err() {
             return;
         }
     }
+}
+
+// Notes a wrong password and lets the client wait for the answer.
+async fn refuse_password(stream: &mut TcpStream, peer: SocketAddr) -> std::io::Result<()> {
+    tracing::warn!("Wrong RCON password from /{}", peer.ip());
+    tokio::time::sleep(RCON_PAUSE).await;
+    send_auth_failure(stream).await
+}
+
+async fn send_unknown(stream: &mut TcpStream, request: i32, kind: i32) -> std::io::Result<()> {
+    send_response(stream, request, &format!("Unknown request {kind:x}")).await
 }
 
 // Hands a command to the main window and waits for its output.
@@ -640,6 +720,69 @@ mod tests {
             (11, 0, "Unknown request 5".into())
         );
         worker.await.unwrap();
+    }
+
+    async fn rcon(password: &str) -> SocketAddr {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        start_rcon("127.0.0.1", i32::from(port), password, Arc::default())
+            .await
+            .expect("rcon listens")
+    }
+
+    async fn try_password(s: &mut TcpStream, password: &str) -> Option<i32> {
+        let packet = rcon_packet(1, SERVERDATA_AUTH, password);
+        s.write_all(&packet).await.ok()?;
+        Some(read_rcon(s).await?.0)
+    }
+
+    #[tokio::test]
+    async fn wrong_rcon_passwords_wait_and_end_the_connection() {
+        let addr = rcon("pw").await;
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        for wrong in ["", "p", "pw2"] {
+            let start = Instant::now();
+            assert_eq!(try_password(&mut s, wrong).await, Some(-1));
+            assert!(start.elapsed() >= RCON_PAUSE);
+        }
+        assert_eq!(try_password(&mut s, "pw").await, None);
+        // A wrong password after the login ends it too.
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        assert_eq!(try_password(&mut s, "pw").await, Some(1));
+        assert_eq!(try_password(&mut s, "no").await, Some(-1));
+        assert_eq!(try_password(&mut s, "pw").await, None);
+    }
+
+    #[tokio::test]
+    async fn rcon_clients_that_do_not_log_in_are_few_and_short() {
+        let addr = rcon("pw").await;
+        let mut known = Vec::new();
+        for _ in 0..2 * RCON_WAITING_PER_ADDRESS {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            assert_eq!(try_password(&mut s, "pw").await, Some(1));
+            known.push(s);
+        }
+        let start = Instant::now();
+        let mut silent = Vec::new();
+        for _ in 0..RCON_WAITING_PER_ADDRESS {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            // An answer shows that the server has this connection.
+            let packet = rcon_packet(1, SERVERDATA_EXECCOMMAND, "list");
+            s.write_all(&packet).await.unwrap();
+            assert_eq!(read_rcon(&mut s).await.unwrap().0, -1);
+            silent.push(s);
+        }
+        let mut late = TcpStream::connect(addr).await.unwrap();
+        assert_eq!(try_password(&mut late, "pw").await, None);
+        for mut s in silent {
+            assert!(read_rcon(&mut s).await.is_none());
+        }
+        assert!(start.elapsed() >= RCON_LOGIN - Duration::from_secs(1));
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        assert_eq!(try_password(&mut s, "pw").await, Some(1));
+        // Clients that logged in stay.
+        assert_eq!(try_password(&mut known[0], "pw").await, Some(1));
     }
 
     struct Rewrite;

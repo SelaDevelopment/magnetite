@@ -103,7 +103,7 @@ A 64 by 64 `server-icon.png` next to server.properties is shown in the server li
 
 ## Remote access and logs
 
-- RCON needs enable-rcon and an rcon.password. Plugin commands work over RCON, and their output comes back in the reply.
+- RCON needs enable-rcon and an rcon.password. Plugin commands work over RCON, and their output comes back in the reply. RCON is not encrypted, so keep its port away from the internet. A client has 10 seconds and three tries to log in, a wrong password is answered after one second and is written to the log with the address. Four connections of one address and 64 in total can wait for their login.
 - Query answers the vanilla GameSpy4 protocol on query.port.
 - The management server speaks the vanilla JSON-RPC protocol over WebSocket. It has no TLS of its own yet and starts only with management-server-tls-enabled=false. Put a TLS proxy in front of it when other computers can reach it.
 - Logs go to the console and to logs/latest.log. Older logs are kept gzipped by date, and crash reports go to crash-reports.
