@@ -258,13 +258,13 @@ public final class PlayerChannels {
     }
 
     /** Ties a joining player to the channel of its connection. */
-    public static void bind(CraftPlayer player, int entityId, UUID uuid) {
+    public static @Nullable PlayerChannel bind(CraftPlayer player, int entityId, UUID uuid) {
         if (!HostCall.available()) {
-            return;
+            return null;
         }
         HostCall.Result r = HostCall.call(PLAYER_PIPELINE, 0, new Wire.Writer().i32(entityId).i32(0).toBytes());
         if (!r.ok()) {
-            return;
+            return null;
         }
         Wire.Reader in = r.reader();
         long id = in.i64();
@@ -279,15 +279,14 @@ public final class PlayerChannels {
         }
         ConnectionHandler handler = channel == null ? null : channel.packetHandler();
         if (channel == null || handler == null) {
-            return;
+            return null;
         }
         PacketLayer packets = layer;
         if (packets != null) {
             packets.bind(player, handler);
         }
-        PlayerChannel bound = channel;
-        BY_PLAYER.put(uuid, bound);
-        bound.closeFuture().addListener(closed -> BY_PLAYER.remove(uuid, bound));
+        put(uuid, channel);
+        return channel;
     }
 
     /** Creates and registers the passive channel of a player in the play phase. */
@@ -320,10 +319,19 @@ public final class PlayerChannels {
         }
     }
 
+    /** Makes a channel the one of a player. */
+    static void put(UUID uuid, PlayerChannel channel) {
+        PlayerChannel before = BY_PLAYER.put(uuid, channel);
+        if (before != null && before != channel && before.isPassive()) {
+            before.closeQuietly();
+        }
+        channel.closeFuture().addListener(closed -> BY_PLAYER.remove(uuid, channel));
+    }
+
     /** Closes the passive channel of a player who left. */
-    public static void unbind(UUID uuid) {
-        PlayerChannel channel = BY_PLAYER.remove(uuid);
-        if (channel != null && channel.isPassive()) {
+    public static void unbind(UUID uuid, PlayerChannel channel) {
+        BY_PLAYER.remove(uuid, channel);
+        if (channel.isPassive()) {
             channel.closeQuietly();
         }
     }

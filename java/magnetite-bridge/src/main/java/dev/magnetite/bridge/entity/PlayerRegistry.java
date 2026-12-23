@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.net.PlayerChannel;
 import dev.magnetite.bridge.net.PlayerChannels;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -8,6 +9,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,6 +30,8 @@ public final class PlayerRegistry {
     private final Map<Integer, MagnetitePlayer> byId = new ConcurrentHashMap<>();
     // Players whose login event ran before they joined.
     private final Map<Integer, MagnetitePlayer> waiting = new ConcurrentHashMap<>();
+    // The channels of players by entity id.
+    private final Map<Integer, Optional<PlayerChannel>> linked = new ConcurrentHashMap<>();
     private final Map<UUID, MagnetitePlayer> byUuid = new ConcurrentHashMap<>();
     private final List<MagnetitePlayer> ordered = new CopyOnWriteArrayList<>();
     private final Collection<MagnetitePlayer> view = Collections.unmodifiableList(ordered);
@@ -63,13 +67,28 @@ public final class PlayerRegistry {
             remove(stale);
         }
         accounts.join(uuid, player.getName());
-        PlayerChannels.bind(player, id, uuid);
+        link(player);
         player.startChannels();
         player.enter();
         byId.put(id, player);
         byUuid.put(uuid, player);
         ordered.add(player);
         return player;
+    }
+
+    /** Ties a player to the channel of its connection once. */
+    public void link(MagnetitePlayer player) {
+        if (!linked.containsKey(player.id())) {
+            linked.put(player.id(), Optional.ofNullable(
+                    PlayerChannels.bind(player, player.id(), player.getUniqueId())));
+        }
+    }
+
+    private void unlink(MagnetitePlayer player) {
+        Optional<PlayerChannel> channel = linked.remove(player.id());
+        if (channel != null && channel.isPresent()) {
+            PlayerChannels.unbind(player.getUniqueId(), channel.get());
+        }
     }
 
     /** Returns the player of a login that nobody else finds before the join. */
@@ -102,6 +121,7 @@ public final class PlayerRegistry {
     public void forget(int id) {
         MagnetitePlayer player = waiting.remove(id);
         if (player != null) {
+            unlink(player);
             player.invalidate();
         }
     }
@@ -171,7 +191,7 @@ public final class PlayerRegistry {
 
     /** Removes a player and invalidates it. */
     public void remove(MagnetitePlayer player) {
-        PlayerChannels.unbind(player.getUniqueId());
+        unlink(player);
         byId.remove(player.id(), player);
         byUuid.remove(player.getUniqueId(), player);
         ordered.remove(player);

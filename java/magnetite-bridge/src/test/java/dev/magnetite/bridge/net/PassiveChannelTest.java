@@ -3,6 +3,7 @@ package dev.magnetite.bridge.net;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -124,6 +126,25 @@ class PassiveChannelTest {
             assertEquals(1, hooks.get(), "one switch per connection");
         } finally {
             channel.closeQuietly();
+        }
+    }
+
+    @Test
+    void anOldSessionLeavesTheChannelOfANewOne() {
+        UUID account = UUID.randomUUID();
+        PlayerChannel old = PlayerChannels.passive(IDS.incrementAndGet(), REMOTE, 10, false, false);
+        PlayerChannel fresh = PlayerChannels.passive(IDS.incrementAndGet(), REMOTE, 11, false, false);
+        try {
+            PlayerChannels.put(account, old);
+            PlayerChannels.put(account, fresh);
+            PlayerChannels.unbind(account, old);
+            assertSame(fresh, PlayerChannels.of(account));
+            assertTrue(fresh.isOpen());
+            PlayerChannels.unbind(account, fresh);
+            assertNull(PlayerChannels.of(account));
+        } finally {
+            old.closeQuietly();
+            fresh.closeQuietly();
         }
     }
 

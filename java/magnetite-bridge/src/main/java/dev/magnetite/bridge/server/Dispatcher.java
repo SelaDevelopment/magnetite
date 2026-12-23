@@ -202,6 +202,7 @@ public final class Dispatcher implements UpcallHandler {
             String[] parts = refusal.split("\n", 2);
             login.disallow(PlayerLoginEvent.Result.valueOf(parts[0]), Text.fromJson(parts[1]));
         }
+        server.players().link(player);
         server.players().ask(id, () -> server.plugins().callEvent(login));
         if (login.getResult() == PlayerLoginEvent.Result.ALLOWED) {
             return null;
