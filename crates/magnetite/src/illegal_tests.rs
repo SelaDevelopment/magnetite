@@ -1,6 +1,6 @@
 // Kicks for packets no client would send.
 
-use super::handle_packets;
+use super::{MOST_TAKEN, handle_packets};
 use crate::menu_asks::tests::{Fired, beside, got, held, hold, put, run, send, server};
 use crate::packets::PlayerCtx;
 use magnetite_entity::Vec3;
@@ -215,6 +215,30 @@ fn many_vehicle_moves_in_one_tick_get_no_further() {
     assert_eq!(went(&mut s, 3, -2.0), -6.0);
     let far = went(&mut s, 40, 1.0);
     assert!(far < 23.0, "{far}");
+}
+
+#[test]
+fn a_tick_takes_only_so_many_packets_and_one_question() {
+    let (mut s, id) = server("illegal-many");
+    let ask = |n: i32| {
+        Inbound::CommandSuggestion(p::CommandSuggestion {
+            id: n,
+            command: "/he".into(),
+        })
+    };
+    let link = |ctx: &PlayerCtx<'_, '_, '_>| ctx.player.player().expect("a player").link.clone();
+    run(&mut s, id, &|| (), &|ctx| {
+        let link = link(ctx);
+        while link.inbound.pop().is_some() {}
+        (0..MOST_TAKEN as i32 + 5).for_each(|n| link.inbound.push(ask(n)));
+        while ctx.shared.suggestions.pop().is_some() {}
+        handle_packets(ctx.shared, ctx.id, ctx.player);
+        let asked = || ctx.shared.suggestions.pop().map(|(_, n, _)| n);
+        assert_eq!((asked(), asked()), (Some(MOST_TAKEN as i32 - 1), None));
+        handle_packets(ctx.shared, ctx.id, ctx.player);
+        let asked = || ctx.shared.suggestions.pop().map(|(_, n, _)| n);
+        assert_eq!((asked(), asked()), (Some(MOST_TAKEN as i32 + 4), None));
+    });
 }
 
 #[test]

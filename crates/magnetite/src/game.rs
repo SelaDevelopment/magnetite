@@ -50,6 +50,8 @@ const PROMOTE_MIN_MS: f32 = 4.0;
 // Time a tick spends on joins and on quits before the rest wait for the next tick.
 const JOIN_BUDGET: Duration = Duration::from_millis(8);
 const QUIT_BUDGET: Duration = Duration::from_millis(8);
+// Packets of one player that one tick takes. The rest wait for the next tick.
+const MOST_TAKEN: usize = 1000;
 
 /// Player specific state.
 pub(crate) struct PlayerSim {
@@ -2833,7 +2835,12 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
     let Some(link) = e.player().map(|p| p.link.clone()) else {
         return input;
     };
-    while let Some(packet) = link.inbound.pop() {
+    // A client only shows the answer to its newest question.
+    let mut question = None;
+    for _ in 0..MOST_TAKEN {
+        let Some(packet) = link.inbound.pop() else {
+            break;
+        };
         let awaiting = e.player().and_then(|p| p.awaiting_teleport);
         match packet {
             play::Inbound::AcceptTeleportation(t) if awaiting == Some(t.id) => {
@@ -2901,7 +2908,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     .push(Act::Interact(i.entity_id, u8::from(off), at));
             }
             play::Inbound::CommandSuggestion(c) => {
-                shared.suggestions.push((id, c.id, c.command));
+                question = Some((id, c.id, c.command));
             }
             play::Inbound::ChangeGameMode(c) => {
                 let mode = GameMode::from_id(c.mode as u8).unwrap_or(GameMode::Survival);
@@ -3044,6 +3051,9 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
             }
             _ => {}
         }
+    }
+    if let Some(question) = question {
+        shared.suggestions.push(question);
     }
     crate::player_events::loading_tick(e);
     input
