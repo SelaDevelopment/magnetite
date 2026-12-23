@@ -480,6 +480,32 @@ fn plugins_tell_blocks_of_changes_and_schedule_ticks() {
         l.has_scheduled_tick(sand, magnetite_block::state::block_id(state("sand")))
     });
     assert!(waits, "the tick is scheduled");
+
+    // A block event of a plugin runs like one of the block itself.
+    use magnetite_protocol::packets::play::BlockEvent;
+    use magnetite_protocol::{Decode, Packet};
+    let note = [at[0] + 6, at[1] + 5, at[2] + 6];
+    set(&mut s, note, "note_block");
+    s.drain();
+    update(
+        &mut s,
+        super::world::BLOCK_EVENT,
+        note,
+        state("note_block"),
+        [0, 0, 0, 0, 0, 0],
+    );
+    let heard = s
+        .packets(0)
+        .iter()
+        .filter_map(|b| {
+            let mut r = b.as_slice();
+            let pid = magnetite_protocol::read_varint(&mut r).ok()?;
+            (pid == BlockEvent::ID)
+                .then(|| BlockEvent::decode(&mut r).ok())
+                .flatten()
+        })
+        .count();
+    assert_eq!(heard, 1);
 }
 
 #[test]

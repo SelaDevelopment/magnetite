@@ -67,7 +67,7 @@ A reader retries until it sees the same even sequence before and after.
 ## Classpath and loading
 
 - Classpath: magnetite-bridge.jar, paper-api and its runtime libraries, shipped in libraries.
-- Runtime libraries: Adventure, Gson, Guava, SnakeYAML, bungeecord-chat, Brigadier, SLF4J, Log4j API, Netty, the SQLite and MySQL drivers, json-simple, Commons Lang 2 and 3, Commons Codec and Maven Resolver.
+- Runtime libraries: Adventure, Gson, Guava, SnakeYAML, bungeecord-chat, Brigadier, SLF4J, Log4j, Netty, ASM, Commons IO, the SQLite and MySQL drivers, json-simple, Commons Lang 2 and 3, Commons Codec and Maven Resolver.
 - Both plugin.yml and paper-plugin.yml are supported, including bootstrappers, loaders and lifecycle commands.
 - Plugin jars are rewritten at load time with the ClassFile API to:
   - call API types that became interfaces the right way

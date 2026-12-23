@@ -37,7 +37,9 @@ Write the Rust from your understanding of the behaviour, with your own structure
 | Commons Lang 2 and json-simple | Apache-2.0 | Utility classes Paper also ships for older plugins |
 | Commons Lang 3 and Commons Codec | Apache-2.0 | Libraries Mojang's server classes need |
 | SLF4J | MIT | Logging API plugins use |
-| Log4j to JUL bridge | Apache-2.0 | Routes the Log4j API of plugins to the console |
+| Log4j | Apache-2.0 | Logging that plugins filter and extend, as on Paper |
+| ASM | BSD-3-Clause | Library Paper also ships and plugins use |
+| Commons IO | Apache-2.0 | Library Paper also ships and plugins use |
 | Maven Resolver | Apache-2.0 | Downloads the libraries plugins declare |
 | Vineflower | Apache-2.0 | Decompiler run by the decompile task |
 | mimalloc | MIT | Global allocator of release builds |

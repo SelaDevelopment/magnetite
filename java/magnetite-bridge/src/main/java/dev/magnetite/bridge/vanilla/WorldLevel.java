@@ -283,12 +283,17 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     @Override
     public void blockEvent(BlockPos pos, Block block, int kind, int value) {
-        // Rust runs the events of blocks.
+        if (!Captures.grows(this)) {
+            LevelAccess.blockEvent(bukkit, at(pos), Block.getId(block.defaultBlockState()), kind, value);
+        }
     }
 
     @Override
     public void sendBlockUpdated(BlockPos pos, BlockState old, BlockState now, int flags) {
-        // Rust sends every block that changes.
+        if (!Captures.grows(this)) {
+            tiles.flush(pos);
+            LevelAccess.resend(bukkit, pos.getX(), pos.getY(), pos.getZ());
+        }
     }
 
     @Override
@@ -470,12 +475,18 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     @Override
     public void gameEvent(Holder<GameEvent> event, Vec3 at, GameEvent.Context context) {
-        // Rust sends the events of what it changes.
+        if (!Captures.grows(this)) {
+            Entity source = context.sourceEntity();
+            event.unwrapKey().ifPresent(key -> LevelAccess.gameEvent(bukkit, key.identifier().toString(), at.x, at.y,
+                    at.z, source == null ? -1 : source.getId()));
+        }
     }
 
     @Override
     public void levelEvent(@Nullable Entity but, int event, BlockPos pos, int data) {
-        // Rust shows the effects of what it changes.
+        if (!Captures.grows(this)) {
+            LevelAccess.levelEvent(bukkit, event, at(pos), data);
+        }
     }
 
     @Override

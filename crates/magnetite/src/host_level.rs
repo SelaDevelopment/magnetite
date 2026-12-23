@@ -79,6 +79,7 @@ mod world {
     pub const NEIGHBOR: i32 = 6;
     pub const SHAPE: i32 = 7;
     pub const SCHEDULE: i32 = 8;
+    pub const BLOCK_EVENT: i32 = 9;
 }
 
 /// Kinds of the chunk operation.
@@ -356,6 +357,9 @@ fn block_update(dim: u8, kind: i32, r: &mut WireReader<'_>) -> Result<(), i32> {
                         );
                     }
                 }
+                world::BLOCK_EVENT => {
+                    l.block_event(pos, block_id(state), args[0] as u8, args[1] as u8);
+                }
                 _ => match magnetite_block::ticking::fluid_of(state) {
                     Some(f) if args[0] != 0 => l.schedule_fluid_tick(pos, f.type_id(), args[1]),
                     _ => l.schedule_tick(pos, block_id(state), args[1], args[2] as i8),
@@ -496,7 +500,9 @@ impl GameHost {
                 }
                 Ok(())
             }
-            world::NEIGHBOR | world::SHAPE | world::SCHEDULE => block_update(dim, kind, r),
+            world::NEIGHBOR | world::SHAPE | world::SCHEDULE | world::BLOCK_EVENT => {
+                block_update(dim, kind, r)
+            }
             world::GAME_EVENT => {
                 let name = r.str().ok_or(-1)?;
                 let event = magnetite_entity::gameevent::GameEvent::from_name(name).ok_or(-1)?;

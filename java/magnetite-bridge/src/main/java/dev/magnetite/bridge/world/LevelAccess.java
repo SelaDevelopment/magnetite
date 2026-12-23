@@ -10,8 +10,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
 /** What the Minecraft level of a world reads and writes in Rust. */
@@ -27,6 +29,8 @@ public final class LevelAccess {
     private static final int NEIGHBOR = 6;
     private static final int SHAPE = 7;
     private static final int SCHEDULE = 8;
+    private static final int BLOCK_EVENT = 9;
+    private static final int NEAR = 64;
     private static final int SECTIONS_READ = 0;
     private static final int SECTIONS_WRITE = 1;
     // Most chunks fit into this many bytes.
@@ -169,6 +173,29 @@ public final class LevelAccess {
     /** Schedules a tick of a block or of its fluid. */
     public static void schedule(World world, int[] at, int state, boolean fluid, int delay, int priority) {
         update(world, SCHEDULE, new int[] {at[0], at[1], at[2], state, fluid ? 1 : 0, delay, priority, 0, 0, 0});
+    }
+
+    /** Runs an event of a block and tells the players near it. */
+    public static void blockEvent(World world, int[] at, int state, int kind, int value) {
+        update(world, BLOCK_EVENT, new int[] {at[0], at[1], at[2], state, kind, value, 0, 0, 0, 0});
+    }
+
+    /** Shows a level event to the players near it. */
+    public static void levelEvent(World world, int event, int[] at, int data) {
+        LevelCalls.levelEvent(((MagnetiteWorld) world).rustId(), event, at[0], at[1], at[2], data, NEAR, -1, "");
+    }
+
+    /** Emits a game event of an entity. */
+    public static void gameEvent(World world, String key, double x, double y, double z, int source) {
+        LevelCalls.gameEvent((MagnetiteWorld) world, key, x, y, z, source);
+    }
+
+    /** Sends a block to the players who see it. */
+    public static void resend(World world, int x, int y, int z) {
+        Location at = new Location(world, x, y, z);
+        for (Player player : world.getPlayersSeeingChunk(x >> 4, z >> 4)) {
+            player.sendBlockChange(at, world.getBlockData(at));
+        }
     }
 
     /** Reads the block entity of a block. */

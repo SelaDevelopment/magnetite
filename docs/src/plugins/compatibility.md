@@ -23,7 +23,10 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Its chunks, sections, biomes and block entities read and write the blocks of the Rust world, and entities added through it join the world. Update flags, neighbor updates and scheduled ticks work as in Minecraft, so world editing plugins run with their own adapters.
 - Plugins can read chunk sections from other threads and put new sections into the section array of a chunk. Each tick the server writes the blocks and biomes that differ from what the plugin read. Blocks the server changed in the meantime stay unless the plugin changed the same block. The server computes light and heightmaps and updates the clients.
 - Reads from other threads cover the whole chunk. The server answers them between two ticks when it has time, else in the next tick. They fail after 15 seconds without an answer instead of returning air.
-- Relighting requests count as done at once because the server lights every changed block. Regenerating a region and growing trees or features through Paper's world loader and block capture are not supported.
+- Relighting requests count as done at once because the server lights every changed block.
+- Trees, features and structures that a plugin grows through that level can be kept back, as with Paper's block capture, so plugins see the new blocks before they reach the world.
+- A plugin can build a second level with Paper's constructor, for example to regenerate a region. The server then makes a temporary world with the same generator and the wanted seed. No plugin sees that world in the world list, and it is deleted when the plugin closes the level.
+- Effects, block events, game events and block updates that a plugin sends through that level reach the players and blocks near them.
 - Entities extend org.bukkit.craftbukkit.entity.CraftEntity. With that jar getHandle returns a copy of the entity with its current data. Changes made to the copy stay in the copy. Removing the copy removes the entity.
 - getMapData of that level returns Minecraft's map data, shared with the server. Plugins may write its colors and send the packets themselves to the players in carriedBy. New viewers get the stored colors from the server, and changes made through setColor are sent to everyone. Every map view starts with an org.bukkit.craftbukkit.map.CraftMapRenderer.
 - io.papermc.paper.configuration.Configuration is an empty marker that plugins detecting Paper look for.
@@ -98,8 +101,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 ## What does not work yet
 
 - Every event that Paper sends is connected, and the blocks, entities and items that send it on Paper were compared one by one. A rare cause can still be missing. The few that Paper never sends either are listed under [events that never fire](missing-events.md).
-- World editing plugins that edit from other threads set, copy, paste, undo and load schematics like on Paper. They cannot regenerate a region, because that builds a second Minecraft world with Paper's own world loader.
-- World editing plugins cannot grow trees, forests or other features through Minecraft classes, because Paper's block capture is missing.
+- World editing plugins that edit from other threads set, copy, paste, undo and load schematics like on Paper. They also regenerate regions and grow forests, features and structures.
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins can add Minecraft's own entities to the world. An entity class that a plugin writes itself joins as a normal entity of its type and its own code does not run, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
