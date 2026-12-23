@@ -113,6 +113,10 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         set(ServerLevel.class, "server", level, MinecraftServer.getServer());
         set(ServerLevel.class, "environmentAttributes", level, EnvironmentAttributeSystem.builder()
                 .addConstantLayer(level.dimensionType().attributes()).build());
+        LiveLevelData data = new LiveLevelData(world);
+        set(Level.class, "levelData", level, data);
+        set(ServerLevel.class, "serverLevelData", level, data);
+        Captures.prepare(level);
         level.chunks = LiveChunks.of(level);
         level.tiles = new LiveTiles(level);
         level.entities = new LiveEntities(world);
@@ -163,6 +167,10 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     @Override
     public BlockState getBlockState(BlockPos pos) {
+        BlockState kept = Captures.state(this, pos);
+        if (kept != null) {
+            return kept;
+        }
         chunks.settle(pos);
         return Blocks.state(bukkit.getBlockData(pos.getX(), pos.getY(), pos.getZ()));
     }
@@ -174,9 +182,15 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     }
 
     private boolean write(BlockPos pos, BlockState state, int flags) {
-        if (isOutsideBuildHeight(pos) || getBlockState(pos) == state) {
+        BlockState old = isOutsideBuildHeight(pos) ? state : getBlockState(pos);
+        if (old == state) {
             return false;
         }
+        if (Captures.grows(this)) {
+            Captures.keep(this, pos, state, flags);
+            return true;
+        }
+        Captures.before(this, pos, old, flags);
         tiles.gone(pos);
         LevelAccess.set(bukkit, pos.getX(), pos.getY(), pos.getZ(), Block.getId(state), flags);
         return true;
@@ -203,6 +217,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
     public boolean destroyBlock(BlockPos pos, boolean drop, @Nullable Entity by, int limit) {
         if (getBlockState(pos).isAir()) {
             return false;
+        }
+        if (Captures.grows(this)) {
+            return write(pos, getFluidState(pos).createLegacyBlock(), Block.UPDATE_ALL);
         }
         tiles.gone(pos);
         return drop ? bukkit.getBlockAt(pos.getX(), pos.getY(), pos.getZ()).breakNaturally()
@@ -282,6 +299,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
 
     @Override
     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+        if (Captures.state(this, pos) != null) {
+            return Captures.entity(this, pos);
+        }
         chunks.settle(pos);
         return isOutsideBuildHeight(pos) ? null : tiles.get(pos);
     }

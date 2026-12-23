@@ -37,6 +37,7 @@ public final class ServerMembers {
     private static final ClassDesc HERE = ClassDesc.of("dev.magnetite.bridge.vanilla.ServerMembers");
     private static final ClassDesc READS = ClassDesc.of("dev.magnetite.bridge.vanilla.SectionReads");
     private static final ClassDesc LEVEL = ClassDesc.of("net.minecraft.world.level.Level");
+    private static final ClassDesc SERVER_LEVEL = ClassDesc.of("net.minecraft.server.level.ServerLevel");
     private static final ClassDesc CACHE = ClassDesc.of("net.minecraft.server.level.ServerChunkCache");
     private static final ClassDesc TICKET = ClassDesc.of("net.minecraft.server.level.TicketType");
     private static final ClassDesc POS = ClassDesc.of("net.minecraft.world.level.ChunkPos");
@@ -78,6 +79,7 @@ public final class ServerMembers {
     /** Adds the members to the classes before they load. */
     static void add(ClassPatch patch) {
         patch.add("net/minecraft/world/level/Level", ServerMembers::level);
+        patch.add("net/minecraft/server/level/ServerLevel", ServerMembers::world);
         patch.add("net/minecraft/world/entity/Entity", ServerMembers::entity);
         patch.add("net/minecraft/server/level/ServerChunkCache", ServerMembers::cache);
         patch.add("net/minecraft/server/level/ThreadedLevelLightEngine", ServerMembers::light);
@@ -122,7 +124,15 @@ public final class ServerMembers {
         return change(original, ClassTransform.endHandler(type -> type
                 .withMethodBody("moonrise$getEntityLookup", MethodTypeDesc.of(LOOKUP), OPEN,
                         code -> code.aload(0).invokestatic(HERE, "lookup", MethodTypeDesc.of(LOOKUP, LEVEL))
-                                .areturn())));
+                                .areturn())
+                .withField("captureBlockStates", FLAG, OPEN).withField("captureTreeGeneration", FLAG, OPEN)
+                .withField("capturedBlockStates", ConstantDescs.CD_Map, OPEN)
+                .withField("capturedBlockEntities", ConstantDescs.CD_Map, OPEN)));
+    }
+
+    private static byte[] world(byte[] original) {
+        return change(original, ClassTransform.endHandler(type -> type.withMethodBody("getMinecraftWorld",
+                MethodTypeDesc.of(SERVER_LEVEL), OPEN, code -> code.aload(0).areturn())));
     }
 
     private static byte[] entity(byte[] original) {

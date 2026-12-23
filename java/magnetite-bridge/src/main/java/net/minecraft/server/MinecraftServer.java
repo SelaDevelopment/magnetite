@@ -85,6 +85,11 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
         return known;
     }
 
+    /** Returns the structure templates. */
+    public StructureTemplateManager getStructureTemplateManager() {
+        return getStructureManager();
+    }
+
     /** Returns the level of a dimension. */
     public @Nullable ServerLevel getLevel(ResourceKey<Level> dimension) {
         Identifier id = dimension.identifier();
