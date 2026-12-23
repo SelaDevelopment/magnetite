@@ -2,15 +2,33 @@
 package net.minecraft.server.level;
 
 import com.mojang.authlib.GameProfile;
+import dev.magnetite.bridge.vanilla.PlayerActs;
+import dev.magnetite.bridge.vanilla.SenderSource;
+import java.net.InetSocketAddress;
+import java.util.Collection;
+import java.util.List;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.OutgoingChatMessage;
 import net.minecraft.network.chat.RemoteChatSession;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.stats.ServerStatsCounter;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.storage.LevelData;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.util.CraftNamespacedKey;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.jspecify.annotations.Nullable;
 
 /** A server player. Plugins make their own to show players that exist only in packets. */
@@ -18,6 +36,17 @@ public class ServerPlayer extends Player {
 
     /** The game packet listener. Set before plugins see an online player. */
     public ServerGamePacketListenerImpl connection;
+    /** Where a player respawns. */
+    public record RespawnConfig(LevelData.RespawnData respawnData, boolean forced) {
+
+        /** Tells whether another respawn point is the same block. */
+        public boolean isSamePosition(@Nullable RespawnConfig other) {
+            return other != null && respawnData.globalPos().equals(other.respawnData.globalPos());
+        }
+    }
+
+    /** The server. */
+    public MinecraftServer server;
     /** The game mode state. */
     public ServerPlayerGameMode gameMode;
     /** The name in the player list of a player a plugin made. */
@@ -29,6 +58,7 @@ public class ServerPlayer extends Player {
     @SuppressWarnings("this-escape")
     public ServerPlayer(MinecraftServer server, ServerLevel level, GameProfile profile, ClientInformation information) {
         super(level, profile);
+        this.server = server;
         this.gameMode = new ServerPlayerGameMode(this);
         updateOptions(information);
     }
@@ -110,5 +140,139 @@ public class ServerPlayer extends Player {
     /** Returns the chat session. Rust keeps chat keys. */
     public @Nullable RemoteChatSession getChatSession() {
         return null;
+    }
+
+    // Everything below needs a player that is online.
+
+    /** Tells whether the player left. */
+    public boolean hasDisconnected() {
+        return !getBukkitEntity().isOnline();
+    }
+
+    /** Leaves the vehicle before the player goes. */
+    public void disconnect() {
+        getBukkitEntity().leaveVehicle();
+    }
+
+    /** Returns the address of the player as text. */
+    public String getIpAddress() {
+        InetSocketAddress address = getBukkitEntity().getAddress();
+        return address == null || address.getAddress() == null ? "<unknown>" : address.getAddress().getHostAddress();
+    }
+
+    /** Returns the view distance the client asks for. */
+    public int requestedViewDistance() {
+        return clientInformation().viewDistance();
+    }
+
+    /** Returns which messages the client shows. */
+    public ChatVisiblity getChatVisibility() {
+        return clientInformation().chatVisibility();
+    }
+
+    /** Tells whether the client shows colors in the chat. */
+    public boolean canChatInColor() {
+        return clientInformation().chatColors();
+    }
+
+    /** Tells whether the server list may show the player. */
+    public boolean allowsListing() {
+        return clientInformation().allowsListing();
+    }
+
+    /** Tells whether the client wants filtered text. */
+    public boolean isTextFilteringEnabled() {
+        return clientInformation().textFilteringEnabled();
+    }
+
+    /** Counts the player as active again. */
+    public void resetLastActionTime() {
+        getBukkitEntity().resetIdleDuration();
+    }
+
+    /** Shows a message in the chat or above the hotbar. */
+    public void sendSystemMessage(Component message, boolean overlay) {
+        if (overlay) {
+            sendOverlayMessage(message);
+        } else {
+            sendSystemMessage(message);
+        }
+    }
+
+    /** Shows a chat message. */
+    public void sendChatMessage(OutgoingChatMessage message, boolean filtered, ChatType.Bound type) {
+        message.sendToPlayer(this, filtered, type);
+    }
+
+    /** Returns what gets the messages of commands. */
+    public CommandSource commandSource() {
+        return new SenderSource(getBukkitEntity());
+    }
+
+    /** Returns the command source of the player. */
+    public CommandSourceStack createCommandSourceStack() {
+        return SenderSource.stack(getBukkitEntity());
+    }
+
+    /** Sets the game mode. */
+    public boolean setGameMode(GameType type) {
+        return gameMode.changeGameModeForPlayer(type);
+    }
+
+    /** Sets the experience level. */
+    public void setExperienceLevels(int level) {
+        getBukkitEntity().setLevel(level);
+    }
+
+    /** Sets the points towards the next level. */
+    public void setExperiencePoints(int points) {
+        float needed = getBukkitEntity().getExpToLevel();
+        getBukkitEntity().setExp(Math.clamp(points / needed, 0F, (needed - 1) / needed));
+    }
+
+    /** Returns the statistics. */
+    public ServerStatsCounter getStats() {
+        return PlayerActs.stats(this);
+    }
+
+    /** Locks recipes. */
+    public int resetRecipes(Collection<RecipeHolder<?>> recipes) {
+        return getBukkitEntity().undiscoverRecipes(PlayerActs.keys(recipes));
+    }
+
+    /** Unlocks recipes by their keys. */
+    public void awardRecipesByKey(List<ResourceKey<Recipe<?>>> recipes) {
+        getBukkitEntity().discoverRecipes(recipes.stream()
+                .map(key -> CraftNamespacedKey.fromMinecraft(key.identifier())).toList());
+    }
+
+    /** Returns the entity the player looks through. */
+    public Entity getCamera() {
+        return PlayerActs.camera(this);
+    }
+
+    /** Lets the player look through an entity. */
+    public void setCamera(@Nullable Entity entity) {
+        PlayerActs.camera(this, entity == null ? this : entity);
+    }
+
+    /** Returns the respawn point the player set. */
+    public @Nullable RespawnConfig getRespawnConfig() {
+        return PlayerActs.respawn(this);
+    }
+
+    /** Sets the respawn point. */
+    public void setRespawnPosition(@Nullable RespawnConfig respawn, boolean tell) {
+        PlayerActs.respawn(this, respawn, tell);
+    }
+
+    /** Takes the respawn point of another player. */
+    public void copyRespawnPosition(ServerPlayer other) {
+        setRespawnPosition(other.getRespawnConfig(), false);
+    }
+
+    /** Moves the player. */
+    public void teleportTo(double x, double y, double z, PlayerTeleportEvent.TeleportCause cause) {
+        connection.teleport(x, y, z, getYRot(), getXRot(), cause);
     }
 }

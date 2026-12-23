@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public class CraftBlockState implements BlockState {
 
+    private static final int UPDATE_ALL = 3;
+
     private final BlockState shown;
     private int flags;
 
@@ -29,6 +31,19 @@ public class CraftBlockState implements BlockState {
     public CraftBlockState(BlockState shown, int flags) {
         this.shown = shown;
         this.flags = flags;
+    }
+
+    /** Makes a snapshot of a place that shows another state. */
+    protected CraftBlockState(World world, BlockPos position,
+            net.minecraft.world.level.block.state.BlockState state) {
+        this(changed(world, position, state), UPDATE_ALL);
+    }
+
+    private static BlockState changed(World world, BlockPos position,
+            net.minecraft.world.level.block.state.BlockState state) {
+        BlockState made = world.getBlockAt(position.getX(), position.getY(), position.getZ()).getState();
+        made.setBlockData(Blocks.data(state));
+        return made;
     }
 
     /** Returns the position. */

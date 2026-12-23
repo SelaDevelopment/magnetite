@@ -1,6 +1,8 @@
 package dev.magnetite.bridge.plugin;
 
 import dev.magnetite.bridge.VanillaMode;
+import dev.magnetite.bridge.entity.EntityClasses;
+import dev.magnetite.bridge.world.BlockDataClasses;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
@@ -170,6 +172,11 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         // This class speaks Minecraft classes.
         if (name.equals(STACK_CLASS) && !VanillaMode.ready()) {
             throw new ClassNotFoundException(name);
+        }
+        Class<?> made = name.startsWith(EntityClasses.PACKAGE) ? EntityClasses.find(name)
+                : BlockDataClasses.find(name);
+        if (made != null) {
+            return made;
         }
         try {
             Class<?> result = super.loadClass(name, resolve);

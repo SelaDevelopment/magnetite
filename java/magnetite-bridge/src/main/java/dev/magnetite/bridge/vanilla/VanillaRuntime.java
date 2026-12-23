@@ -70,6 +70,8 @@ public final class VanillaRuntime {
         ServerMembers.add(patch);
         PacketMembers.add(patch);
         MenuMembers.add(patch);
+        CommandMembers.add(patch);
+        MemberTable.add(patch);
         PluginAccess.open(patch, jars);
         patch.define();
         WorldField.check(patch);

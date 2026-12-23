@@ -4,7 +4,7 @@ import dev.magnetite.bridge.inventory.SavedMeta;
 import java.util.Map;
 import org.bukkit.configuration.serialization.ConfigurationSerializable;
 import org.bukkit.configuration.serialization.SerializableAs;
-import org.jspecify.annotations.Nullable;
+import org.bukkit.inventory.meta.ItemMeta;
 
 /** Reads item meta from configuration files. */
 @SerializableAs("ItemMeta")
@@ -14,7 +14,7 @@ public final class SerializableMeta implements ConfigurationSerializable {
     }
 
     /** Reads a saved meta. */
-    public static @Nullable ConfigurationSerializable deserialize(Map<String, Object> saved) {
+    public static ItemMeta deserialize(Map<String, Object> saved) {
         return SavedMeta.read(saved);
     }
 

@@ -2,8 +2,10 @@ package dev.magnetite.bridge.vanilla;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.ClassTransform;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.reflect.InaccessibleObjectException;
 import java.lang.reflect.Method;
@@ -12,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -71,6 +74,11 @@ final class ClassPatch {
             Logger.getLogger("Magnetite").log(Level.WARNING,
                     "Could not open " + type.replace('/', '.') + ", plugins that use its internals may fail", e);
         }
+    }
+
+    /** Adds members to a class. */
+    static byte[] append(byte[] original, Consumer<ClassBuilder> members) {
+        return ClassFile.of().transformClass(ClassFile.of().parse(original), ClassTransform.endHandler(members));
     }
 
     /** Reads a Minecraft class. */

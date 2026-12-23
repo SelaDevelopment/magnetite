@@ -1,0 +1,229 @@
+package dev.magnetite.bridge.vanilla;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.shorts.ShortOpenHashSet;
+import it.unimi.dsi.fastutil.shorts.ShortSet;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.DiscardedPayload;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.SyncedDataHolder;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
+import org.bukkit.craftbukkit.entity.CraftHumanEntity;
+import org.bukkit.craftbukkit.entity.CraftLivingEntity;
+import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+/** Calls the members Mojang's classes get when they load. */
+@Tag("vanilla")
+class PluginMembersVanillaTest {
+
+    /** A container that writes down who looks at it. */
+    public static final class Watched extends SimpleContainer {
+
+        private final List<String> calls = new ArrayList<>();
+
+        Watched() {
+            super(2);
+        }
+
+        /** Notes a viewer that came. */
+        public void onOpen(CraftHumanEntity viewer) {
+            calls.add("open");
+        }
+
+        /** Notes a viewer that left. */
+        public void onClose(CraftHumanEntity viewer) {
+            calls.add("close");
+        }
+    }
+
+    /** A menu over one container. */
+    private static final class Menu extends AbstractContainerMenu {
+
+        Menu(Container container) {
+            super(null, 1);
+            addSlot(new Slot(container, 0, 0, 0, null));
+            addSlot(new Slot(container, 1, 0, 0, null));
+        }
+
+        @Override
+        public ItemStack quickMoveStack(Player player, int slot) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public boolean stillValid(Player player) {
+            return true;
+        }
+    }
+
+    private static Object call(Object target, Class<?> owner, String name, Object... args)
+            throws ReflectiveOperationException {
+        for (Method method : owner.getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == args.length) {
+                return method.invoke(target, args);
+            }
+        }
+        throw new NoSuchMethodException(name);
+    }
+
+    @Test
+    void entitiesReturnTheirNarrowBukkitClass() throws NoSuchMethodException {
+        assertEquals(CraftLivingEntity.class, LivingEntity.class.getMethod("getBukkitEntity").getReturnType());
+        assertEquals(CraftHumanEntity.class, Player.class.getMethod("getBukkitEntity").getReturnType());
+    }
+
+    @Test
+    void aContainerListsItsStacks() throws ReflectiveOperationException {
+        SimpleContainer container = new SimpleContainer(3);
+        container.setItem(1, new ItemStack(Items.STONE, 5));
+        List<?> stacks = (List<?>) call(container, Container.class, "getContents");
+        assertEquals(3, stacks.size());
+        assertSame(container.getItem(1), stacks.get(1));
+    }
+
+    @Test
+    void containersHearAboutAViewerOnce() throws ReflectiveOperationException {
+        Watched left = new Watched();
+        Watched entered = new Watched();
+        call(new Menu(left), AbstractContainerMenu.class, "transferTo", new Menu(entered), null);
+        assertEquals(List.of("close"), left.calls);
+        assertEquals(List.of("open"), entered.calls);
+        call(new Menu(entered), AbstractContainerMenu.class, "transferTo", new Menu(new SimpleContainer(2)), null);
+        assertEquals(List.of("open", "close"), entered.calls);
+    }
+
+    @Test
+    void aStateKnowsItsBlock() throws ReflectiveOperationException {
+        Method is = BlockState.class.getMethod("is", Block.class);
+        assertEquals(true, is.invoke(Blocks.STONE.defaultBlockState(), Blocks.STONE));
+        assertEquals(false, is.invoke(Blocks.STONE.defaultBlockState(), Blocks.DIRT));
+    }
+
+    @Test
+    void unknownPayloadsKeepTheirBytes() throws ReflectiveOperationException {
+        Identifier id = Identifier.fromNamespaceAndPath("test", "channel");
+        byte[] bytes = {1, 2, 3};
+        DiscardedPayload payload = DiscardedPayload.class.getConstructor(Identifier.class, byte[].class)
+                .newInstance(id, bytes);
+        StreamCodec<FriendlyByteBuf, DiscardedPayload> codec = DiscardedPayload.codec(id, 100);
+        FriendlyByteBuf wire = new FriendlyByteBuf(Unpooled.buffer());
+        codec.encode(wire, payload);
+        assertEquals(bytes.length, wire.readableBytes());
+        DiscardedPayload read = codec.decode(wire);
+        assertArrayEquals(bytes, (byte[]) DiscardedPayload.class.getMethod("data").invoke(read));
+        assertFalse(wire.isReadable());
+    }
+
+    @Test
+    void aSectionPacketCarriesTheBlocksOfAPlugin() throws ReflectiveOperationException {
+        SectionPos section = SectionPos.of(1, 2, 3);
+        BlockPos at = new BlockPos(17, 34, 51);
+        ShortSet cells = new ShortOpenHashSet(new short[] {SectionPos.sectionRelativePos(at)});
+        BlockState[] states = {Blocks.DIRT.defaultBlockState()};
+        ClientboundSectionBlocksUpdatePacket packet = ClientboundSectionBlocksUpdatePacket.class
+                .getConstructor(SectionPos.class, ShortSet.class, BlockState[].class)
+                .newInstance(section, cells, states);
+        List<String> seen = new ArrayList<>();
+        packet.runUpdates((pos, state) -> seen.add(pos.toShortString() + " " + state.getBlock()));
+        assertEquals(List.of(at.toShortString() + " " + Blocks.DIRT), seen);
+    }
+
+    @Test
+    void aTeamPacketAddsManyPlayers() throws ReflectiveOperationException {
+        PlayerTeam team = new PlayerTeam(new Scoreboard(), "red");
+        ClientboundSetPlayerTeamPacket packet = (ClientboundSetPlayerTeamPacket) call(null,
+                ClientboundSetPlayerTeamPacket.class, "createMultiplePlayerPacket", team, List.of("a", "b"),
+                ClientboundSetPlayerTeamPacket.Action.ADD);
+        assertEquals(ClientboundSetPlayerTeamPacket.Action.ADD, packet.getPlayerAction());
+        assertEquals(List.of("a", "b"), List.copyOf(packet.getPlayers()));
+        assertEquals("red", packet.getName());
+    }
+
+    @Test
+    void entityDataPacksAllAndSendsAMarkedValueAgain() throws ReflectiveOperationException {
+        SyncedDataHolder holder = new SyncedDataHolder() {
+            @Override
+            public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
+                // Nothing listens.
+            }
+
+            @Override
+            public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> values) {
+                // Nothing listens.
+            }
+        };
+        SynchedEntityData data = entityData(holder);
+        assertEquals(1, ((List<?>) call(data, SynchedEntityData.class, "packAll")).size());
+        assertFalse(data.isDirty());
+        call(data, SynchedEntityData.class, "markDirty", flags());
+        assertTrue(data.isDirty());
+        assertEquals(1, data.packDirty().size());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static EntityDataAccessor<Byte> flags() throws ReflectiveOperationException {
+        Field field = Entity.class.getDeclaredField("DATA_SHARED_FLAGS_ID");
+        field.setAccessible(true);
+        return (EntityDataAccessor<Byte>) field.get(null);
+    }
+
+    private static SynchedEntityData entityData(SyncedDataHolder holder) throws ReflectiveOperationException {
+        Constructor<?> made = SynchedEntityData.class.getDeclaredConstructors()[0];
+        made.setAccessible(true);
+        Constructor<?> item = SynchedEntityData.DataItem.class.getDeclaredConstructors()[0];
+        item.setAccessible(true);
+        SynchedEntityData.DataItem<?>[] items = {(SynchedEntityData.DataItem<?>) item.newInstance(flags(), (byte) 0)};
+        return (SynchedEntityData) made.newInstance(holder, items);
+    }
+
+    @Test
+    void aDamageSourceKeepsAKnownCause() throws ReflectiveOperationException {
+        DamageSource source = Players.allocate(DamageSource.class);
+        Method with = DamageSource.class.getMethod("knownCause", DamageCause.class);
+        DamageSource known = (DamageSource) with.invoke(source, DamageCause.LAVA);
+        assertEquals(DamageCause.LAVA, DamageSource.class.getMethod("knownCause").invoke(known));
+        assertEquals(null, DamageSource.class.getMethod("knownCause").invoke(source));
+    }
+
+    @Test
+    void theDataOfTheServerLoadsWhenAsked() {
+        ServerData data = new ServerData();
+        assertTrue(data.loaded().getRecipeManager().getRecipes().size() > 1000);
+        assertNotNull(data.loaded().getAdvancements().get(Identifier.withDefaultNamespace("story/root")));
+    }
+}

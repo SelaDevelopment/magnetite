@@ -5,29 +5,55 @@ import static net.kyori.adventure.text.Component.text;
 import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import io.papermc.paper.adventure.PaperAdventure;
+import java.util.Collection;
 import java.util.List;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ClientboundShowDialogPacket;
+import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenBookPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.dialog.Dialog;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.stats.Stat;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.PositionMoveRotation;
+import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignTextSlot;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.block.Sign;
+import org.bukkit.block.sign.Side;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
@@ -263,5 +289,123 @@ public final class LivePlayer extends ServerPlayer {
     @Override
     public RegistryAccess registryAccess() {
         return VanillaRuntime.registries();
+    }
+
+    // What the server player does for the client
+
+    @Override
+    public ClientInformation clientInformation() {
+        return PlayerActs.settings(this);
+    }
+
+    @Override
+    public PermissionSet permissions() {
+        return bukkit.isOp() ? LevelBasedPermissionSet.OWNER : PermissionSet.NO_PERMISSIONS;
+    }
+
+    @Override
+    public void sendSystemMessage(Component message) {
+        bukkit.sendMessage(PaperAdventure.asAdventure(message));
+    }
+
+    @Override
+    public void sendOverlayMessage(Component message) {
+        bukkit.sendActionBar(PaperAdventure.asAdventure(message));
+    }
+
+    @Override
+    public OptionalInt openMenu(@Nullable MenuProvider provider) {
+        return PlayerActs.open(this, provider);
+    }
+
+    @Override
+    public void openDialog(Holder<Dialog> dialog) {
+        connection.send(new ClientboundShowDialogPacket(dialog));
+    }
+
+    @Override
+    public void sendMerchantOffers(int containerId, MerchantOffers offers, int level, int experience,
+            boolean progress, boolean restocks) {
+        connection.send(new ClientboundMerchantOffersPacket(containerId, offers, level, experience, progress,
+                restocks));
+    }
+
+    @Override
+    public void openItemGui(ItemStack stack, InteractionHand hand) {
+        if (stack.has(DataComponents.WRITTEN_BOOK_CONTENT)) {
+            connection.send(new ClientboundOpenBookPacket(hand));
+        }
+    }
+
+    @Override
+    public void openTextEdit(SignBlockEntity sign, SignTextSlot slot) {
+        BlockPos at = sign.getBlockPos();
+        if (bukkit.getWorld().getBlockAt(at.getX(), at.getY(), at.getZ()).getState() instanceof Sign shown) {
+            bukkit.openSign(shown, slot == SignTextSlot.FRONT ? Side.FRONT : Side.BACK);
+        }
+    }
+
+    @Override
+    public void awardStat(Stat<?> stat, int count) {
+        getStats().increment(this, stat, count);
+    }
+
+    @Override
+    public void resetStat(Stat<?> stat) {
+        getStats().setValue(this, stat, 0);
+    }
+
+    @Override
+    public int awardRecipes(Collection<RecipeHolder<?>> recipes) {
+        return bukkit.discoverRecipes(PlayerActs.keys(recipes));
+    }
+
+    @Override
+    public void giveExperiencePoints(int points) {
+        bukkit.giveExp(points);
+    }
+
+    @Override
+    public void giveExperienceLevels(int levels) {
+        bukkit.giveExpLevels(levels);
+    }
+
+    // Moves
+
+    @Override
+    public void teleportTo(double x, double y, double z) {
+        connection.teleport(x, y, z, getYRot(), getXRot());
+    }
+
+    @Override
+    public void teleportRelative(double x, double y, double z) {
+        Vec3 at = position();
+        teleportTo(at.x + x, at.y + y, at.z + z);
+    }
+
+    @Override
+    public boolean teleportTo(ServerLevel level, double x, double y, double z, Set<Relative> relatives, float yaw,
+            float pitch, boolean resetCamera) {
+        if (resetCamera) {
+            setCamera(this);
+        }
+        return PlayerActs.teleport(this, level, new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, yaw, pitch),
+                relatives, PlayerTeleportEvent.TeleportCause.UNKNOWN);
+    }
+
+    @Override
+    public @Nullable ServerPlayer teleport(TeleportTransition transition) {
+        if (!PlayerActs.teleport(this, transition.newLevel(), PositionMoveRotation.of(transition),
+                transition.relatives(), PlayerTeleportEvent.TeleportCause.UNKNOWN)) {
+            return null;
+        }
+        transition.postTeleportTransition().onTransition(this);
+        return this;
+    }
+
+    @Override
+    public void dismountTo(double x, double y, double z) {
+        bukkit.leaveVehicle();
+        teleportTo(x, y, z);
     }
 }

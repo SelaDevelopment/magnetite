@@ -7,6 +7,7 @@ import dev.magnetite.bridge.vanilla.Players;
 import java.util.Set;
 import net.minecraft.server.level.ServerPlayer;
 import org.bukkit.Bukkit;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.player.PlayerUnregisterChannelEvent;
 import org.bukkit.plugin.messaging.StandardMessenger;
@@ -96,4 +97,7 @@ public abstract class CraftPlayer extends CraftHumanEntity {
 
     /** Records a channel the client registered or unregistered. */
     public abstract void listenChannel(String channel, boolean listen);
+
+    @Override
+    public abstract CraftPersistentDataContainer getPersistentDataContainer();
 }

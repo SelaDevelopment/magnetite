@@ -27,6 +27,13 @@ public final class ServerConfig {
         }
     }
 
+    /** Returns a copy of every value. */
+    public Properties copy() {
+        Properties out = new Properties();
+        out.putAll(properties);
+        return out;
+    }
+
     /** Returns a raw value. */
     public String string(String key, String fallback) {
         String value = properties.getProperty(key);

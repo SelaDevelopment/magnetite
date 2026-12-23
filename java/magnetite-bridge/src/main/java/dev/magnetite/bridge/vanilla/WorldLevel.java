@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.vanilla;
 
 import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.world.LevelAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.world.saveddata.PaperLevelOverrides;
@@ -142,6 +143,17 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
             field.set(target, value);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Cannot set " + name + " of " + owner.getName(), e);
+        }
+    }
+
+    /** Reads a field Minecraft keeps private. */
+    static Object get(Class<?> owner, String name, Object from) {
+        try {
+            Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(from);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot read " + name + " of " + owner.getName(), e);
         }
     }
 
@@ -308,6 +320,12 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         if (Captures.state(this, pos) != null) {
             return Captures.entity(this, pos);
         }
+        // Other threads ask the chunk.
+        return ServerThread.isCurrent() ? blockEntity(pos) : null;
+    }
+
+    /** Returns the block entity of a block to any thread. */
+    @Nullable BlockEntity blockEntity(BlockPos pos) {
         chunks.settle(pos);
         return isOutsideBuildHeight(pos) ? null : tiles.get(pos);
     }

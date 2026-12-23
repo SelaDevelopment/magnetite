@@ -2,20 +2,21 @@ package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.vanilla.LiveMerchant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.kyori.adventure.text.Component;
+import org.bukkit.craftbukkit.inventory.CraftMerchant;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
 import org.jspecify.annotations.Nullable;
 
 /** A plugin merchant. */
-public final class PluginMerchant implements Merchant {
+public final class PluginMerchant implements CraftMerchant {
 
     // Server call sub operation that hands over the trades of plugin merchant menus.
     private static final int MERCHANT_TRADES = 11;
@@ -113,6 +114,11 @@ public final class PluginMerchant implements Merchant {
         PluginMerchant m = TRADING.get(player.getEntityId());
         Player p = m == null ? null : m.trader;
         return p != null && p.getEntityId() == player.getEntityId() ? m : null;
+    }
+
+    @Override
+    public net.minecraft.world.item.trading.Merchant getMerchant() {
+        return new LiveMerchant(this);
     }
 
     @Override

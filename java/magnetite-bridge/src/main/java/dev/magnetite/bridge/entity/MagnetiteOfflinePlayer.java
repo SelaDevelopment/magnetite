@@ -29,13 +29,14 @@ import org.jspecify.annotations.Nullable;
 
 /** An account that may be offline. Online state and names come from the server and the store. */
 @SuppressWarnings({"deprecation", "removal"})
-public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
+public class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
 
     private final Server server;
     private final OfflinePlayerStore store;
     private final UUID uuid;
 
-    MagnetiteOfflinePlayer(Server server, OfflinePlayerStore store, UUID uuid) {
+    /** Creates the account of an id. */
+    protected MagnetiteOfflinePlayer(Server server, OfflinePlayerStore store, UUID uuid) {
         this.server = server;
         this.store = store;
         this.uuid = uuid;

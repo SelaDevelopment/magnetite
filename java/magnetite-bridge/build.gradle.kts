@@ -4,7 +4,7 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 description = "Magnetite's implementation of the Bukkit/Paper API, backed by the Rust server via FFM."
 
 // Interfaces that get a generated abstract base and the class it extends.
-val apiBases = linkedMapOf(
+val apiBases = listOf(
     "org.bukkit.Server" to "AbstractServer",
     "org.bukkit.entity.Player" to "AbstractPlayer<org.bukkit.craftbukkit.entity.CraftLivingEntity",
     "org.bukkit.World" to "AbstractWorld",
@@ -35,6 +35,7 @@ val apiBases = linkedMapOf(
     listOf("SkullMeta", "Damageable", "Repairable", "BlockDataMeta")
         .joinToString("+") { "org.bukkit.inventory.meta.$it" } to "ForwardingSkullMeta:forward",
     "org.bukkit.block.Skull" to "ForwardingSkull:forward",
+    "org.bukkit.inventory.Inventory" to "ForwardingInventory:forward",
 )
 val apiBasePackage = "dev.magnetite.bridge.base"
 
@@ -115,7 +116,7 @@ val generateApiBases by tasks.registering(JavaExec::class) {
     group = "build"
     description = "Generates the abstract Bukkit API bases into build/generated."
     val outDir = layout.buildDirectory.dir("generated/sources/apibase/java/main")
-    val specs = apiBases.map { "${it.key}=${it.value}" }
+    val specs = apiBases.map { "${it.first}=${it.second}" }
     val pkg = apiBasePackage
     classpath = apiGen
     mainClass.set("dev.magnetite.apigen.ApiGen")

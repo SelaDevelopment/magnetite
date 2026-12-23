@@ -3,7 +3,6 @@ package dev.magnetite.bridge.entity;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.nbt.Nbt;
-import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -12,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.bukkit.NamespacedKey;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
 /** Persistent data, recipe book and advancement progress of a player. */
@@ -42,13 +42,13 @@ public final class PlayerData {
     // Persistent data
 
     /** Builds the persistent data container from saved BukkitValues. */
-    public static MagnetitePersistentDataContainer container(int id) {
-        MagnetitePersistentDataContainer pdc = new MagnetitePersistentDataContainer();
+    public static CraftPersistentDataContainer container(int id) {
+        CraftPersistentDataContainer pdc = new CraftPersistentDataContainer();
         HostCall.Result r = call(request(id, PDC_GET));
         if (r.ok()) {
             byte[] bytes = r.reader().bytes();
             if (bytes.length > 0) {
-                pdc.copyFrom(MagnetitePersistentDataContainer.fromNbt(Nbt.decodeCompound(bytes)));
+                pdc.copyFrom(CraftPersistentDataContainer.fromNbt(Nbt.decodeCompound(bytes)));
             }
         }
         pdc.onChange(() -> call(request(id, PDC_SET).bytes(Nbt.encode(pdc.toNbt()))));

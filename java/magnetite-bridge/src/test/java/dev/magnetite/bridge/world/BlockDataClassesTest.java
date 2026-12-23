@@ -3,6 +3,7 @@ package dev.magnetite.bridge.world;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,6 +16,7 @@ import java.util.Set;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Waterlogged;
+import org.bukkit.block.data.type.Beehive;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import org.junit.jupiter.api.Test;
 
@@ -63,6 +65,17 @@ class BlockDataClassesTest {
         assertSame(first.getClass(), second.getClass());
         assertSame(thrown, assertThrows(IllegalStateException.class, first::getMaterial));
         assertTrue(second.equals(second));
+    }
+
+    @Test
+    void pluginsFindTheClassByName() {
+        Class<?> found = BlockDataClasses.find("org.bukkit.craftbukkit.block.impl.CraftBeehive");
+        BlockData made = BlockDataClasses.make(Beehive.class, (self, method, args) -> 5);
+        assertSame(made.getClass(), found);
+        assertEquals("org.bukkit.craftbukkit.block.impl.CraftBeehive", found.getName());
+        assertEquals(5, ((Beehive) found.cast(made)).getHoneyLevel());
+        assertNull(BlockDataClasses.find("org.bukkit.craftbukkit.block.impl.CraftNothing"));
+        assertNull(BlockDataClasses.find("org.bukkit.craftbukkit.block.CraftBlock"));
     }
 
     // A value of a type that is not its default.

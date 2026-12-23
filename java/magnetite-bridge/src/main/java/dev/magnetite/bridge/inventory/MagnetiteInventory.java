@@ -80,6 +80,22 @@ public sealed class MagnetiteInventory extends AbstractInventory implements Menu
         return new MagnetiteInventory((InventoryHolder) null, type, new SlotStore(size));
     }
 
+    /** Creates an inventory that shows the slots of a container. */
+    public static MagnetiteInventory over(@Nullable InventoryHolder holder, InventoryType type, int size,
+            SlotAccess slots) {
+        return new MagnetiteInventory(holder, type, new SlotStore(size, new SlotStore.Mirror() {
+            @Override
+            public byte[][] read() {
+                return slots.read();
+            }
+
+            @Override
+            public void write(int slot, byte[] item) {
+                slots.write(slot, item);
+            }
+        }));
+    }
+
     // Containers for one item per slot and menus that keep the result apart.
     private void limit() {
         if (type == InventoryType.LECTERN || type == InventoryType.CHISELED_BOOKSHELF

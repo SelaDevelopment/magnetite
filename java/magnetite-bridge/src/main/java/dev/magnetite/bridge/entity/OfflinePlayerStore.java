@@ -32,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.ban.IpBanList;
 import org.bukkit.ban.ProfileBanList;
+import org.bukkit.craftbukkit.CraftOfflinePlayer;
 import org.jspecify.annotations.Nullable;
 
 /** Players the server has seen plus the Rust account lists. */
@@ -214,7 +215,7 @@ public final class OfflinePlayerStore {
         if (name != null && !byUuid.containsKey(uuid)) {
             remember(uuid, name);
         }
-        return wrappers.computeIfAbsent(uuid, id -> new MagnetiteOfflinePlayer(server, this, id));
+        return wrappers.computeIfAbsent(uuid, id -> new CraftOfflinePlayer(server, this, id));
     }
 
     /** Returns every account with a save. */

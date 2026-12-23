@@ -89,6 +89,36 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
         }
     }
 
+    /** Returns the registry of a Bukkit type. */
+    public static <T extends Keyed> Registry<T> of(Class<T> type) {
+        Registry<T> found = RegistryAccess.registryAccess() instanceof MagnetiteRegistryAccess access
+                ? access.getRegistry(type) : null;
+        if (found == null) {
+            throw new IllegalArgumentException("Bukkit has no registry of " + type.getName());
+        }
+        return found;
+    }
+
+    /** Returns the key of the registry a value belongs to. */
+    public static RegistryKey<?> of(Keyed value) {
+        for (Map.Entry<RegistryKey<?>, Class<?>> entry : types().entrySet()) {
+            if (entry.getValue().isInstance(value)) {
+                return entry.getKey();
+            }
+        }
+        throw new IllegalArgumentException("Bukkit has no registry of " + value.getClass().getName());
+    }
+
+    /** Returns the registry of a name. */
+    public static Registry<?> named(String name) {
+        for (RegistryKey<?> key : keys()) {
+            if (key.key().value().equals(name)) {
+                return RegistryAccess.registryAccess().getRegistry((RegistryKey<? extends Keyed>) key);
+            }
+        }
+        throw new IllegalArgumentException("Bukkit has no registry " + name);
+    }
+
     @Override
     public <T extends Keyed> @Nullable Registry<T> getRegistry(Class<T> type) {
         for (Map.Entry<RegistryKey<?>, Class<?>> entry : types().entrySet()) {

@@ -11,6 +11,7 @@ import java.net.SocketAddress;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.jspecify.annotations.Nullable;
@@ -107,5 +108,42 @@ public class Connection extends ConnectionHandler {
     /** Sets what handles the packets of this connection once the player joined. */
     public void setListener(PacketListener listener) {
         packetListener = listener;
+    }
+
+    /** Returns the client address for the log. */
+    public String getLoggableAddress(boolean logged) {
+        SocketAddress known = getRemoteAddress();
+        if (known == null) {
+            return "local";
+        }
+        return logged ? known.toString() : "IP hidden";
+    }
+
+    /** Disconnects the client. */
+    public void disconnect(DisconnectionDetails details) {
+        disconnect(details.reason());
+    }
+
+    /** Returns the player once it joined. */
+    public @Nullable ServerPlayer getPlayer() {
+        return packetListener instanceof ServerGamePacketListenerImpl game ? game.player : null;
+    }
+
+    /** Tells whether the client runs in the same program. */
+    public boolean isMemoryConnection() {
+        return false;
+    }
+
+    /** Tells whether the connection still opens. */
+    public boolean isConnecting() {
+        return channel == null && packetListener == null;
+    }
+
+    /** Sends what waits in the channel. */
+    public void flushChannel() {
+        Channel c = channel;
+        if (c != null) {
+            c.flush();
+        }
     }
 }

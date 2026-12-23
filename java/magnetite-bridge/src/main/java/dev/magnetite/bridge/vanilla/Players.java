@@ -4,6 +4,7 @@ import dev.magnetite.bridge.entity.MagnetitePlayer;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import net.minecraft.network.Connection;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.Container;
@@ -76,6 +77,7 @@ public final class Players {
         ServerGamePacketListenerImpl game = new ServerGamePacketListenerImpl(connection, player);
         connection.setListener(game);
         player.attach(bukkit);
+        player.server = MinecraftServer.getServer();
         player.connection = game;
         player.gameMode = LiveGameMode.of(player);
         try {

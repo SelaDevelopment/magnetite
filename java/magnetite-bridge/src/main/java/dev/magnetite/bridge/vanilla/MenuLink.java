@@ -258,6 +258,7 @@ public final class MenuLink implements ContainerSynchronizer, MenuBacking {
         if (ownItems) {
             menu.removed(player);
         }
+        PluginMembers.transferTo(menu, player.inventoryMenu, player.getBukkitEntity());
         if (player.containerMenu == menu) {
             player.containerMenu = player.inventoryMenu;
         }

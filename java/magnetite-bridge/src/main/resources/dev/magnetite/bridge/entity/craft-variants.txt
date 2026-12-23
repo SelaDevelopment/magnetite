@@ -1,0 +1,15 @@
+CraftCat$CraftSoundVariant Cat$SoundVariant cat_sound_variant
+CraftCat$CraftType Cat$Type cat_variant
+CraftChicken$CraftSoundVariant Chicken$SoundVariant chicken_sound_variant
+CraftChicken$CraftVariant Chicken$Variant chicken_variant
+CraftCow$CraftSoundVariant Cow$SoundVariant cow_sound_variant
+CraftCow$CraftVariant Cow$Variant cow_variant
+CraftFrog$CraftVariant Frog$Variant frog_variant
+CraftPig$CraftSoundVariant Pig$SoundVariant pig_sound_variant
+CraftPig$CraftVariant Pig$Variant pig_variant
+CraftSulfurCube$CraftArchetype SulfurCube$Archetype sulfur_cube_archetype
+CraftVillager$CraftProfession Villager$Profession villager_profession
+CraftVillager$CraftType Villager$Type villager_type
+CraftWolf$CraftSoundVariant Wolf$SoundVariant wolf_sound_variant
+CraftWolf$CraftVariant Wolf$Variant wolf_variant
+CraftZombieNautilus$CraftVariant ZombieNautilus$Variant zombie_nautilus_variant

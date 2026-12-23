@@ -23,6 +23,7 @@ import org.bukkit.conversations.ConversationContext;
 import org.bukkit.conversations.ConversationFactory;
 import org.bukkit.conversations.Prompt;
 import org.bukkit.conversations.StringPrompt;
+import org.bukkit.craftbukkit.util.ApiVersion;
 import org.bukkit.plugin.Plugin;
 
 /** Server services plugins call without an event. */
@@ -43,6 +44,7 @@ final class ServiceApiHarness extends BodyEventHarness {
         try {
             server.run(h::conversations);
             server.run(h::explorerMaps);
+            server.run(h::versions);
             HookEventHarness.withHostCalls(() -> {
                 server.run(h::points);
                 return null;
@@ -67,6 +69,15 @@ final class ServiceApiHarness extends BodyEventHarness {
                 return Prompt.END_OF_CONVERSATION;
             }
         };
+    }
+
+    private Void versions() {
+        assertEquals(Bukkit.getMinecraftVersion(), ApiVersion.CURRENT.getVersionString());
+        ApiVersion old = ApiVersion.getOrCreateVersion("1.20.6");
+        assertTrue(ApiVersion.CURRENT.isNewerThan(old));
+        assertTrue(old.isOlderThanOrSameAs(ApiVersion.getOrCreateVersion("1.20.6")));
+        assertThrows(IllegalArgumentException.class, () -> ApiVersion.getOrCreateVersion("1"));
+        return null;
     }
 
     // The second conversation waits for the first one.

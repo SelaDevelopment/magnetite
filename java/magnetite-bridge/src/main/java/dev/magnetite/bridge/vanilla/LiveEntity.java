@@ -16,14 +16,19 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.phys.Vec3;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.damage.DamageType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
 import org.jspecify.annotations.Nullable;
 
@@ -181,5 +186,28 @@ public final class LiveEntity {
     /** Adds an entity and its riders without an answer. */
     public static void addAll(ServerLevel level, Entity entity, SpawnReason reason) {
         add(level, entity, reason);
+    }
+
+    /** Damages an entity of the server. Returns whether it got hurt or a negative number for other entities. */
+    public static int hurt(Entity entity, DamageSource source, float amount) {
+        CraftEntity known = entity instanceof LivePlayer player ? player.getBukkitEntity()
+                : BukkitMembers.linked(entity);
+        if (!(known instanceof LivingEntity bukkit) || Unspawned.waits(known)) {
+            return -1;
+        }
+        var damage = org.bukkit.damage.DamageSource.builder(Holders.bukkit(source.typeHolder(), DamageType.class));
+        if (source.getEntity() != null) {
+            damage.withCausingEntity(bukkit(source.getEntity()));
+        }
+        if (source.getDirectEntity() != null) {
+            damage.withDirectEntity(bukkit(source.getDirectEntity()));
+        }
+        Vec3 from = source.sourcePositionRaw();
+        if (from != null) {
+            damage.withDamageLocation(new Location(bukkit.getWorld(), from.x, from.y, from.z));
+        }
+        double before = bukkit.getHealth() + bukkit.getAbsorptionAmount();
+        bukkit.damage(amount, damage.build());
+        return bukkit.isDead() || bukkit.getHealth() + bukkit.getAbsorptionAmount() < before ? 1 : 0;
     }
 }

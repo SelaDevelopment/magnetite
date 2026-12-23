@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.server.dedicated.DedicatedPlayerList;
 import net.minecraft.server.dedicated.DedicatedServer;
 import org.bukkit.World;
 import org.bukkit.command.SimpleCommandMap;
@@ -51,6 +52,11 @@ public final class CraftServer extends MagnetiteServer {
             throw new IllegalStateException("The server has not started");
         }
         return known;
+    }
+
+    /** Returns the players that are online. */
+    public DedicatedPlayerList getHandle() {
+        return getServer().getPlayerList();
     }
 
     /** Makes the Minecraft server object. */

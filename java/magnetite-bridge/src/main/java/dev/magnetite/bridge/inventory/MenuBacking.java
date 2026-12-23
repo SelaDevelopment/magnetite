@@ -3,17 +3,11 @@ package dev.magnetite.bridge.inventory;
 import org.jspecify.annotations.Nullable;
 
 /** A menu whose slots and rules a plugin keeps in Java. */
-public interface MenuBacking {
+public interface MenuBacking extends SlotAccess {
 
     /** The result of an anvil a plugin runs. */
     record Result(byte[] item, int cost, boolean resend) {
     }
-
-    /** Returns the slots as network items. */
-    byte[][] read();
-
-    /** Sets one slot. */
-    void write(int slot, byte[] item);
 
     /** Sends the menu to its player. */
     void open();

@@ -16,11 +16,12 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.advancement.AdvancementRequirement;
 import org.bukkit.advancement.AdvancementRequirements;
+import org.bukkit.craftbukkit.advancement.CraftAdvancement;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** An advancement of the loaded data packs. */
-public final class MagnetiteAdvancement implements Advancement {
+public final class MagnetiteAdvancement extends CraftAdvancement {
 
     private static final Object LOCK = new Object();
     private static long generation = Long.MIN_VALUE;

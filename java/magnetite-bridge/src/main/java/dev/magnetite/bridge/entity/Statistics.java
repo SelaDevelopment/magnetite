@@ -149,8 +149,19 @@ public final class Statistics {
     /** Reads a statistic. */
     public static int get(Target who, Statistic stat, @Nullable Material material, @Nullable EntityType entity) {
         String[] key = key(stat, material, entity);
-        HostCall.Result r = HostCall.call(HostCall.STATISTIC, 0, request(GET, who, key).toBytes());
+        return get(who, key[0], key[1]);
+    }
+
+    /** Reads a statistic of a vanilla type and name. */
+    public static int get(Target who, String type, String name) {
+        HostCall.Result r = HostCall.call(HostCall.STATISTIC, 0,
+                request(GET, who, new String[] {type, name}).toBytes());
         return r.ok() ? r.reader().i32() : 0;
+    }
+
+    /** Sets a statistic of a vanilla type and name. */
+    public static void set(Target who, String type, String name, int value) {
+        HostCall.call(HostCall.STATISTIC, 0, request(SET, who, new String[] {type, name}).i32(value).toBytes());
     }
 
     /** Sets a statistic. */
@@ -160,7 +171,7 @@ public final class Statistics {
             throw new IllegalArgumentException("Value must be greater than or equal to 0");
         }
         String[] key = key(stat, material, entity);
-        HostCall.call(HostCall.STATISTIC, 0, request(SET, who, key).i32(value).toBytes());
+        set(who, key[0], key[1], value);
     }
 
     /** Adds to a statistic. */

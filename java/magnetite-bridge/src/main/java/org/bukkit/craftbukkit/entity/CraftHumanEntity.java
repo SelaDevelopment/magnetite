@@ -1,6 +1,7 @@
 package org.bukkit.craftbukkit.entity;
 
 import dev.magnetite.bridge.entity.PlayerApi;
+import net.minecraft.world.entity.player.Player;
 import org.bukkit.permissions.PermissibleBase;
 import org.jspecify.annotations.Nullable;
 
@@ -13,4 +14,7 @@ public abstract class CraftHumanEntity extends PlayerApi {
     /** Creates the entity. The subclass sets the permissible once it is fully built. */
     protected CraftHumanEntity() {
     }
+
+    /** Returns the Minecraft player. */
+    public abstract Player getHandle();
 }

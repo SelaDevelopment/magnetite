@@ -103,7 +103,7 @@ final class LiveChunk extends LevelChunk {
 
     @Override
     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
-        return world.getBlockEntity(inside(pos.getX(), pos.getY(), pos.getZ()));
+        return world.blockEntity(inside(pos.getX(), pos.getY(), pos.getZ()));
     }
 
     @Override
@@ -147,7 +147,7 @@ final class LiveChunk extends LevelChunk {
         return ServerThread.ask(() -> {
             Map<BlockPos, BlockEntity> out = new HashMap<>();
             for (BlockPos pos : getBlockEntitiesPos()) {
-                BlockEntity found = world.getBlockEntity(pos);
+                BlockEntity found = world.blockEntity(pos);
                 if (found != null) {
                     out.put(pos, found);
                 }

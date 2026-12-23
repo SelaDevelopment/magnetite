@@ -1535,6 +1535,12 @@ public abstract class PlayerBase extends AbstractPlayer {
         return at == null ? null : at.at(loadLocationAndValidate);
     }
 
+    /** Tells whether the respawn point works without a block. */
+    public boolean hasForcedRespawn() {
+        RespawnSpot at = spot(PlayerHost.RESPAWN_GET);
+        return at != null && at.forced();
+    }
+
     @Override
     public void setRespawnLocation(@Nullable Location location, boolean force) {
         if (!linked()) {

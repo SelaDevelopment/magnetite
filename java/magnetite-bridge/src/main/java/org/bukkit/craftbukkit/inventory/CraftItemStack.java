@@ -86,6 +86,21 @@ public final class CraftItemStack extends ItemStack implements StackMirror {
         return new CraftItemStack(original);
     }
 
+    /** Returns a stack itself or a mirror of a copy of it. */
+    public static CraftItemStack getCraftStack(ItemStack bukkit) {
+        return bukkit instanceof CraftItemStack mirror ? mirror : asCraftCopy(bukkit);
+    }
+
+    /** Makes a copy with a Minecraft stack behind it. */
+    public static CraftItemStack asCraftCopy(ItemStack original) {
+        return new CraftItemStack(asNMSCopy(original));
+    }
+
+    /** Makes a stack whose changes reach the Minecraft one. */
+    public static CraftItemStack asCraftMirror(net.minecraft.world.item.@Nullable ItemStack original) {
+        return new CraftItemStack(original);
+    }
+
     /** Returns a copy of the meta of a Minecraft stack. */
     public static ItemMeta getItemMeta(net.minecraft.world.item.@Nullable ItemStack item) {
         return new CraftItemStack(item).getItemMeta();

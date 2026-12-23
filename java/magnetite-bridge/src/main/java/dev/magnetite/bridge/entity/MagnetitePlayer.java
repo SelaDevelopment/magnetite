@@ -18,7 +18,6 @@ import dev.magnetite.bridge.inventory.MenuTop;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.map.MapPusher;
-import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.scheduler.MagnetiteEntityScheduler;
 import dev.magnetite.bridge.scoreboard.MagnetiteScoreboard;
 import dev.magnetite.bridge.server.BungeeText;
@@ -97,6 +96,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -107,8 +107,8 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerKickEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
-import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
@@ -183,7 +183,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     private volatile @Nullable MagnetitePlayerInventory inventory;
     private volatile @Nullable MagnetiteInventory enderChest;
     // Built on first use from the saved BukkitValues.
-    private volatile @Nullable MagnetitePersistentDataContainer persistentData;
+    private volatile @Nullable CraftPersistentDataContainer persistentData;
 
     /** Wraps a Rust player. */
     public MagnetitePlayer(Server server, World world, int id, String name, UUID uuid, long startTick,
@@ -2673,8 +2673,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     // Persistent data, recipe book and advancements
 
     @Override
-    public PersistentDataContainer getPersistentDataContainer() {
-        MagnetitePersistentDataContainer pdc = persistentData;
+    public CraftPersistentDataContainer getPersistentDataContainer() {
+        CraftPersistentDataContainer pdc = persistentData;
         if (pdc == null) {
             synchronized (this) {
                 pdc = persistentData;

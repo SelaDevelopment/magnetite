@@ -6,6 +6,7 @@ import static java.lang.constant.ConstantDescs.INIT_NAME;
 
 import java.lang.classfile.Annotation;
 import java.lang.classfile.AnnotationElement;
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.bukkit.configuration.serialization.DelegateDeserialization;
 import org.jspecify.annotations.Nullable;
 
@@ -45,23 +47,25 @@ public final class ShapeClass<P> {
     }
 
     private final Class<P> parent;
-    private final Constructor<?> constructor;
+    private final Class<?> type;
+    private final @Nullable Constructor<?> constructor;
     private final Method[] methods;
 
-    private ShapeClass(Class<P> parent, Constructor<?> constructor, Method[] methods) {
+    private ShapeClass(Class<P> parent, Class<?> type, @Nullable Constructor<?> constructor, Method[] methods) {
         this.parent = parent;
+        this.type = type;
         this.constructor = constructor;
         this.methods = methods;
     }
 
     /** Makes the class. The parent needs a constructor for the handler and the methods and a run method. */
     public static <P> ShapeClass<P> of(Class<P> parent, String name, Class<?> shape) {
-        return of(parent, name, shape, false);
+        return of(parent, parent, name, shape);
     }
 
-    /** Makes a class whose handler may also answer the methods the interface wrote. */
-    public static <P> ShapeClass<P> of(Class<P> parent, String name, Class<?> shape, boolean all) {
-        Method[] methods = methods(parent, shape, all);
+    /** Makes the class in the package of a neighbor. */
+    public static <P> ShapeClass<P> of(Class<P> parent, Class<?> neighbor, String name, Class<?> shape) {
+        Method[] methods = methods(parent, shape);
         ClassDesc superclass = describe(parent);
         DelegateDeserialization saved = parent.getAnnotation(DelegateDeserialization.class);
         byte[] bytes = ClassFile.of().build(ClassDesc.of(name), type -> {
@@ -81,19 +85,98 @@ public final class ShapeClass<P> {
             }
         });
         try {
-            Class<?> made = MethodHandles.privateLookupIn(parent, MethodHandles.lookup()).defineClass(bytes);
-            return new ShapeClass<>(parent, made.getConstructor(InvocationHandler.class, Method[].class), methods);
+            Class<?> made = MethodHandles.privateLookupIn(neighbor, MethodHandles.lookup()).defineClass(bytes);
+            return new ShapeClass<>(parent, made, made.getConstructor(InvocationHandler.class, Method[].class), methods);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Cannot make the class " + name, e);
         }
     }
 
+    /** Wraps a written class whose children answer more interfaces. */
+    public static <P> ShapeClass<P> root(Class<P> written) {
+        return new ShapeClass<>(written, written, null, new Method[0]);
+    }
+
+    /** Makes a class below this one that also answers an interface. The handler gets every method. */
+    public ShapeClass<P> child(String name, Class<?> shape, Consumer<ClassBuilder> more) {
+        Method[] all = below(shape);
+        ClassDesc superclass = describe(type);
+        byte[] bytes = ClassFile.of().build(ClassDesc.of(name), made -> {
+            made.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SYNTHETIC)
+                    .withSuperclass(superclass)
+                    .withInterfaceSymbols(describe(shape))
+                    .withMethodBody(INIT_NAME, CREATE, ClassFile.ACC_PUBLIC, code -> code.aload(0).aload(1).aload(2)
+                            .invokespecial(superclass, INIT_NAME, CREATE).return_());
+            more.accept(made);
+            for (int i = methods.length; i < all.length; i++) {
+                int number = i;
+                made.withMethodBody(all[i].getName(), describe(all[i]), ClassFile.ACC_PUBLIC,
+                        code -> call(code, superclass, number, all[number]));
+            }
+        });
+        try {
+            Class<?> made = MethodHandles.privateLookupIn(type, MethodHandles.lookup()).defineClass(bytes);
+            return new ShapeClass<>(parent, made, made.getConstructor(InvocationHandler.class, Method[].class), all);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot make the class " + name, e);
+        }
+    }
+
+    /** Returns the made class. */
+    public Class<?> type() {
+        return type;
+    }
+
+    // The numbers of this class stay valid in every child.
+    private Method[] below(Class<?> shape) {
+        Map<String, Method> slots = new LinkedHashMap<>();
+        for (Method m : methods) {
+            slots.put(signature(m), m);
+        }
+        Set<String> written = new HashSet<>();
+        Map<String, Method> found = new LinkedHashMap<>();
+        for (Method m : type.getMethods()) {
+            if (Modifier.isStatic(m.getModifiers()) || slots.containsKey(signature(m))) {
+                continue;
+            }
+            if (m.isDefault() || Modifier.isAbstract(m.getModifiers())) {
+                found.put(signature(m), m);
+            } else if (m.getDeclaringClass() != Object.class) {
+                written.add(signature(m));
+            } else if (OF_OBJECT.contains(m.getName())) {
+                found.put(signature(m), m);
+            }
+        }
+        for (Method m : shape.getMethods()) {
+            if (Modifier.isStatic(m.getModifiers())) {
+                continue;
+            }
+            Map<String, Method> into = slots.containsKey(signature(m)) ? slots : found;
+            into.merge(signature(m), m, ShapeClass::closer);
+        }
+        found.keySet().removeAll(written);
+        slots.putAll(found);
+        return slots.values().toArray(Method[]::new);
+    }
+
+    // A body wins and then the interface further down.
+    private static Method closer(Method known, Method next) {
+        if (known.isDefault() != next.isDefault()) {
+            return known.isDefault() ? known : next;
+        }
+        return known.getDeclaringClass().isAssignableFrom(next.getDeclaringClass()) ? next : known;
+    }
+
     /** Makes an object that answers through a handler. */
     public P make(InvocationHandler handler) {
+        Constructor<?> maker = constructor;
+        if (maker == null) {
+            throw new IllegalStateException(type.getName() + " needs a child to make objects");
+        }
         try {
-            return parent.cast(constructor.newInstance(handler, methods));
+            return parent.cast(maker.newInstance(handler, methods));
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot make a " + constructor.getName(), e);
+            throw new IllegalStateException("Cannot make a " + maker.getName(), e);
         }
     }
 
@@ -114,18 +197,11 @@ public final class ShapeClass<P> {
     }
 
     // The methods nothing implements yet and the ones every object has.
-    private static Method[] methods(Class<?> parent, Class<?> shape, boolean all) {
+    private static Method[] methods(Class<?> parent, Class<?> shape) {
         Set<String> written = new HashSet<>();
         Map<String, Method> found = new LinkedHashMap<>();
-        if (all) {
-            for (Method m : shape.getMethods()) {
-                if (m.isDefault()) {
-                    found.put(signature(m), m);
-                }
-            }
-        }
         for (Method m : parent.getMethods()) {
-            if (all && m.isDefault() || Modifier.isStatic(m.getModifiers())) {
+            if (Modifier.isStatic(m.getModifiers())) {
                 continue;
             }
             if (Modifier.isAbstract(m.getModifiers())) {

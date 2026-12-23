@@ -1093,6 +1093,15 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public Spigot spigot() {
         return new Spigot() {
+            @Override
+            public LightningStrike strikeLightning(Location loc, boolean isSilent) {
+                return MagnetiteWorld.this.strikeLightning(loc);
+            }
+
+            @Override
+            public LightningStrike strikeLightningEffect(Location loc, boolean isSilent) {
+                return MagnetiteWorld.this.strikeLightningEffect(loc);
+            }
         };
     }
 

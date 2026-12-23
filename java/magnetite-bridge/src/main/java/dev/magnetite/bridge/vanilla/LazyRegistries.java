@@ -48,6 +48,12 @@ final class LazyRegistries implements RegistryAccess.Frozen {
         return known;
     }
 
+    /** Returns the registries clients get along with those only a server has. */
+    RegistryAccess.Frozen all() {
+        return new RegistryAccess.ImmutableRegistryAccess(Stream.concat(shared.registries(), loaded().registries()))
+                .freeze();
+    }
+
     @Override
     public <E> Optional<Registry<E>> lookup(ResourceKey<? extends Registry<? extends E>> key) {
         Optional<Registry<E>> found = shared.lookup(key);
