@@ -175,6 +175,11 @@ public final class LevelAccess {
         update(world, SCHEDULE, new int[] {at[0], at[1], at[2], state, fluid ? 1 : 0, delay, priority, 0, 0, 0});
     }
 
+    /** Tells whether a tick of a block or of its fluid waits. */
+    public static boolean scheduled(World world, int[] at, int state, boolean fluid) {
+        return LevelCalls.scheduled((MagnetiteWorld) world, at, state, fluid);
+    }
+
     /** Runs an event of a block and tells the players near it. */
     public static void blockEvent(World world, int[] at, int state, int kind, int value) {
         update(world, BLOCK_EVENT, new int[] {at[0], at[1], at[2], state, kind, value, 0, 0, 0, 0});

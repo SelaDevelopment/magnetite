@@ -7,6 +7,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.world.saveddata.PaperLevelOverrides;
 import java.lang.reflect.Field;
 import java.util.List;
+import java.util.function.ToIntFunction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -61,6 +62,7 @@ import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.SoundCategory;
+import org.bukkit.World;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
@@ -128,8 +130,10 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         PersistentEntitySectionManager<?> manager = Players.allocate(PersistentEntitySectionManager.class);
         set(PersistentEntitySectionManager.class, "entityGetter", manager, level.entities);
         set(ServerLevel.class, "entityManager", level, manager);
-        level.blockTicks = new LiveTicks<>(level, level::scheduleBlock);
-        level.fluidTicks = new LiveTicks<>(level, level::scheduleFluid);
+        level.blockTicks = new LiveTicks<>(level, new TickTarget<>(world, false,
+                block -> Block.getId(block.defaultBlockState())));
+        level.fluidTicks = new LiveTicks<>(level, new TickTarget<>(world, true,
+                fluid -> Block.getId(fluid.defaultFluidState().createLegacyBlock())));
         set(ServerLevel.class, "chunkSource", level, level.chunks);
         set(ServerLevel.class, "structureManager", level,
                 new StructureManager(level, new WorldOptions(world.getSeed(), true, false), null));
@@ -278,13 +282,18 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         LevelAccess.fit(bukkit, at(pos), side.get3DDataValue(), at(changed), Block.getId(state), flags, limit);
     }
 
-    private void scheduleBlock(BlockPos pos, Block block, int delay, int priority) {
-        LevelAccess.schedule(bukkit, at(pos), Block.getId(block.defaultBlockState()), false, delay, priority);
-    }
+    // Ticks of one kind in the lists of Rust.
+    private record TickTarget<T>(World world, boolean fluid, ToIntFunction<T> state) implements LiveTicks.Target<T> {
 
-    private void scheduleFluid(BlockPos pos, Fluid fluid, int delay, int priority) {
-        LevelAccess.schedule(bukkit, at(pos), Block.getId(fluid.defaultFluidState().createLegacyBlock()), true, delay,
-                priority);
+        @Override
+        public void schedule(BlockPos pos, T type, int delay, int priority) {
+            LevelAccess.schedule(world, at(pos), state.applyAsInt(type), fluid, delay, priority);
+        }
+
+        @Override
+        public boolean waits(BlockPos pos, T type) {
+            return LevelAccess.scheduled(world, at(pos), state.applyAsInt(type), fluid);
+        }
     }
 
     @Override

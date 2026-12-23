@@ -48,6 +48,7 @@ public final class LevelCalls {
     private static final int Q_TOOL = 3;
     private static final int Q_SUFFOCATING = 4;
     private static final int Q_CLIMATE = 5;
+    private static final int Q_SCHEDULED = 7;
     private static final int W_LIGHTNING = 0;
     private static final int W_EXPLODE = 1;
     private static final int W_LEVEL_EVENT = 2;
@@ -224,6 +225,13 @@ public final class LevelCalls {
     static boolean canPlace(MagnetiteWorld world, int x, int y, int z, int state) {
         HostCall.Result r = world.call(HostCall.BLOCK_QUERY, at(Q_CAN_PLACE, x, y, z).i32(state).toBytes(),
                 block(x, y, z));
+        return r.ok() && r.reader().i32() != 0;
+    }
+
+    /** Tells whether a tick of a block or of its fluid waits. */
+    static boolean scheduled(MagnetiteWorld world, int[] at, int state, boolean fluid) {
+        HostCall.Result r = world.call(HostCall.BLOCK_QUERY,
+                at(Q_SCHEDULED, at[0], at[1], at[2]).i32(state).i32(fluid ? 1 : 0).toBytes(), at);
         return r.ok() && r.reader().i32() != 0;
     }
 

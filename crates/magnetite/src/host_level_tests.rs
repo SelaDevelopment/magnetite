@@ -480,6 +480,24 @@ fn plugins_tell_blocks_of_changes_and_schedule_ticks() {
         l.has_scheduled_tick(sand, magnetite_block::state::block_id(state("sand")))
     });
     assert!(waits, "the tick is scheduled");
+    let asks = |s: &mut TestServer, pos: [i32; 3], name: &str, fluid: bool| {
+        let out = call(s, super::op::BLOCK_QUERY, true, |w| {
+            w.int(super::query::SCHEDULED);
+            w.int(pos[0]).int(pos[1]).int(pos[2]);
+            w.int(state(name) as i32).int(i32::from(fluid));
+        })
+        .expect("answer");
+        WireReader::new(&out).int() == Some(1)
+    };
+    assert!(asks(&mut s, sand, "sand", false));
+    assert!(!asks(&mut s, sand, "gravel", false), "another block");
+    assert!(!asks(&mut s, sand, "sand", true), "no fluid");
+    assert!(!asks(&mut s, sand, "water", true), "no fluid tick waits");
+    let args = [1, 40, 0, 0, 0, 0];
+    update(&mut s, super::world::SCHEDULE, sand, state("water"), args);
+    assert!(asks(&mut s, sand, "water", true));
+    let far = [sand[0] + 100_000, sand[1], sand[2]];
+    assert!(!asks(&mut s, far, "sand", false), "no chunk loads for this");
 
     // A block event of a plugin runs like one of the block itself.
     use magnetite_protocol::packets::play::BlockEvent;

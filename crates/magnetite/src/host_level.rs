@@ -57,6 +57,7 @@ mod query {
     pub const SUFFOCATING: i32 = 4;
     pub const CLIMATE: i32 = 5;
     pub const FLUID: i32 = 6;
+    pub const SCHEDULED: i32 = 7;
 }
 
 /// Kinds of the block action.
@@ -1052,9 +1053,39 @@ fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<()
             readable(dim, &reach)?;
             fluid(dim, pos, w);
         }
+        query::SCHEDULED => {
+            let pos = pos3(r)?;
+            let state = state_arg(r)?;
+            let of_fluid = r.int().ok_or(-1)? != 0;
+            w.int(i32::from(scheduled(dim, pos, state, of_fluid)?));
+        }
         _ => return Err(-1),
     }
     Ok(())
+}
+
+// Tells whether a tick of a block or of its fluid waits.
+fn scheduled(dim: u8, pos: Pos, state: u32, of_fluid: bool) -> Result<bool, i32> {
+    let kind = if of_fluid {
+        match magnetite_block::ticking::fluid_of(state) {
+            Some(f) => f.type_id(),
+            None => return Ok(false),
+        }
+    } else {
+        magnetite_block::state::block_id(state)
+    };
+    let waits = world_access::with_chunk(dim, [pos[0] >> 4, pos[2] >> 4], |c| {
+        let ticks = if of_fluid {
+            &c.fluid_ticks
+        } else {
+            &c.block_ticks
+        };
+        ticks.iter().any(|t| t.pos == pos && t.kind == kind)
+    });
+    match waits {
+        Err(-3) => Ok(false),
+        other => other,
+    }
 }
 
 // Power facts of a block.

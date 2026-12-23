@@ -111,7 +111,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
 - Plugins can take over the login of a player, so a plugin can let players without a Java account join. Plugins that run the key exchange and the encryption of a login themselves do not work yet.
 - Plugins without an api-version in plugin.yml load, but numbered block and item ids are not translated for them.
-- Minecraft's own classes do not tell a plugin whether a block tick is already scheduled. Scheduling one works.
+- Minecraft's own classes tell a plugin whether a block or fluid tick is scheduled, but not whether it runs within the current tick.
 - /reload loads data packs again and leaves plugins as they are. Restart the server after you change a plugin.
 - Entities a world generator places through LimitedRegion cannot take passengers or act on the world and its players until their chunk is ready.
 
