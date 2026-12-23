@@ -19,15 +19,20 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.craftbukkit.CraftChunk;
+import org.bukkit.entity.ComplexEntityPart;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.generator.structure.GeneratedStructure;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.util.BoundingBox;
 
 /** A chunk handle. */
 public final class MagnetiteChunk extends CraftChunk {
+
+    // Higher and lower than any entity.
+    private static final double FAR = 3.0e7;
 
     private final MagnetiteWorld world;
     private final int x;
@@ -184,9 +189,11 @@ public final class MagnetiteChunk extends CraftChunk {
     @Override
     public Entity[] getEntities() {
         List<Entity> out = new ArrayList<>();
-        for (Entity entity : world.getEntities()) {
+        // The column is a block wider because entities on its edge count by their place.
+        BoundingBox column = new BoundingBox((x << 4) - 1, -FAR, (z << 4) - 1, (x << 4) + 17, FAR, (z << 4) + 17);
+        for (Entity entity : world.getNearbyEntities(column)) {
             Location at = entity.getLocation();
-            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z) {
+            if (at.getBlockX() >> 4 == x && at.getBlockZ() >> 4 == z && !(entity instanceof ComplexEntityPart)) {
                 out.add(entity);
             }
         }

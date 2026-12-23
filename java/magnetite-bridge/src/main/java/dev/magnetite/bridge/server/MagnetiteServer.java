@@ -441,7 +441,18 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // The worlds Rust runs.
     private List<World> worlds() {
-        return worldMap.values().stream().filter(w -> !temporary.contains(w.rustId())).<World>map(w -> w).toList();
+        List<World> out = new ArrayList<>(worldMap.size());
+        for (MagnetiteWorld w : worldMap.values()) {
+            if (!temporary.contains(w.rustId())) {
+                out.add(w);
+            }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /** Returns a world plugins can see by its Rust id. */
+    public @Nullable MagnetiteWorld shownWorld(int id) {
+        return worldsLoaded && !temporary.contains(id) ? worldMap.get(id) : null;
     }
 
     /** Returns a world by its Rust id. */

@@ -18,6 +18,7 @@ import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.GameData;
 import dev.magnetite.bridge.registry.Unimplemented;
+import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.server.ServerConfig;
 import dev.magnetite.bridge.server.SyncLoadFinder;
 import io.papermc.paper.block.fluid.FluidData;
@@ -99,6 +100,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Waterlogged;
 import org.bukkit.boss.DragonBattle;
 import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.ComplexEntityPart;
 import org.bukkit.entity.EnderDragon;
@@ -131,7 +133,6 @@ import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.StructureSearchResult;
-import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -222,6 +223,9 @@ public final class MagnetiteWorld extends CraftWorld {
 
     /** The loaded world with this Rust world index. */
     public static @Nullable MagnetiteWorld byRustId(int id) {
+        if (Bukkit.getServer() instanceof MagnetiteServer server) {
+            return server.shownWorld(id);
+        }
         for (var world : Bukkit.getWorlds()) {
             if (world instanceof MagnetiteWorld w && w.rustId() == id) {
                 return w;

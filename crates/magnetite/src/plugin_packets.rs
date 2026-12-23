@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Host call that sends frames plugins built to one player.
 pub(crate) const PACKET_SEND: i32 = 160;
 
-/// Host call that returns the registry generation and.
+/// Host call that returns the registry generation and its frames.
 pub(crate) const REGISTRY_DATA: i32 = 162;
 
 /// Host call that returns the synched entity data of a player as its packet.
