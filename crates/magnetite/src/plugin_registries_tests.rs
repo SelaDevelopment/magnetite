@@ -276,19 +276,24 @@ fn packs_of_plugins_bring_worlds() {
     let (lamps, biome) = s
         .game
         .with_dim(dim, |g| {
-            let pos = magnetite_world::ChunkPos::new(0, 0);
-            g.ensure_chunk(pos);
-            let c = g.chunks.get_mut(&pos).expect("a chunk").inner_mut();
-            let (low, high) = (c.min_y(), c.min_y() + c.height());
-            let column = |i: usize| (low..high).map(move |y| (i % 16, y, i / 16));
-            let lamps = (0..256)
-                .flat_map(column)
-                .filter(|&(x, y, z)| c.block(x, y, z) == lamp);
-            (lamps.count(), c.biome(0, 64, 0))
+            let mut lamps = 0;
+            let mut biome = None;
+            // The ruins of some seeds cover every lamp of one chunk.
+            for i in 0..9 {
+                let pos = magnetite_world::ChunkPos::new(i % 3, i / 3);
+                g.ensure_chunk(pos);
+                let c = g.chunks.get_mut(&pos).expect("a chunk").inner_mut();
+                let (low, high) = (c.min_y(), c.min_y() + c.height());
+                let column = |i: usize| (low..high).map(move |y| (i % 16, y, i / 16));
+                let blocks = (0..256).flat_map(column);
+                lamps += blocks.filter(|&(x, y, z)| c.block(x, y, z) == lamp).count();
+                biome = Some(c.biome(0, 64, 0));
+            }
+            (lamps, biome)
         })
         .expect("the world runs");
     assert!(lamps > 0, "the feature places blocks");
-    assert_eq!(biome, moor);
+    assert_eq!(biome, Some(moor));
 }
 
 #[test]
