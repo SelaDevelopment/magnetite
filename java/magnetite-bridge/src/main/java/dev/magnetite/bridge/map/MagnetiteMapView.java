@@ -285,6 +285,11 @@ public final class MagnetiteMapView extends CraftMapView {
         return out;
     }
 
+    @Override
+    protected boolean isContextual() {
+        return renderers.stream().anyMatch(MapRenderer::isContextual);
+    }
+
     private MapCanvasImpl canvasFor(MapRenderer renderer, Player player) {
         // A renderer that draws the same for everyone keeps one canvas.
         if (!renderer.isContextual()) {

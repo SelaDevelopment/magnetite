@@ -227,6 +227,7 @@ final class Upcalls {
     static int channelOpen(long connection, MemorySegment remote, int remoteLength, MemorySegment local,
             int localLength) {
         try {
+            lendLoader();
             byte[] from = remoteLength <= 0 ? new byte[0] : remote.reinterpret(remoteLength).toArray(JAVA_BYTE);
             byte[] to = localLength <= 0 ? new byte[0] : local.reinterpret(localLength).toArray(JAVA_BYTE);
             return PlayerChannels.open(connection, PlayerChannels.address(from), PlayerChannels.address(to)) ? 1 : 0;
@@ -269,10 +270,20 @@ final class Upcalls {
         if (h == null) {
             throw new IllegalStateException(name + " called before the bridge finished init");
         }
-        if (!anyThread) {
+        if (anyThread) {
+            lendLoader();
+        } else {
             Epoch.advance();
         }
         return h;
+    }
+
+    // Threads of Rust start without a loader for plugin libraries.
+    private static void lendLoader() {
+        Thread thread = Thread.currentThread();
+        if (thread.getContextClassLoader() == null) {
+            thread.setContextClassLoader(Upcalls.class.getClassLoader());
+        }
     }
 
     private static byte @Nullable [] cached(String key, String input) {

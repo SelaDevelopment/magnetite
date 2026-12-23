@@ -7,6 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.common.cache.LoadingCache;
+import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.inventory.ItemMetaHandler;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.shorts.ShortOpenHashSet;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
@@ -19,6 +23,8 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
@@ -28,7 +34,10 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SyncedDataHolder;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
+import net.minecraft.util.HashOps;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -36,18 +45,22 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerSynchronizer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.PlayerDataStorage;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import org.bukkit.Material;
 import org.bukkit.craftbukkit.entity.CraftHumanEntity;
 import org.bukkit.craftbukkit.entity.CraftLivingEntity;
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -230,6 +243,33 @@ class PluginMembersVanillaTest {
         ServerData data = new ServerData();
         assertTrue(data.loaded().getRecipeManager().getRecipes().size() > 1000);
         assertNotNull(data.loaded().getAdvancements().get(Identifier.withDefaultNamespace("story/root")));
+    }
+
+    @Test
+    void menusOfAPlayerHashItemComponents() throws ReflectiveOperationException {
+        LoadingCache<TypedDataComponent<?>, Integer> hashes = SilentMenus.hashes(() -> VanillaRuntime.protocols().access);
+        TypedDataComponent<Integer> three = new TypedDataComponent<>(DataComponents.MAX_DAMAGE, 3);
+        assertEquals(HashOps.CRC32C_INSTANCE.createInt(3).asInt(), hashes.getUnchecked(three));
+        assertEquals(1, hashes.size());
+        assertEquals(LoadingCache.class, Class.forName(ServerPlayer.class.getName() + "$1").getDeclaredField("cache")
+                .getType());
+        assertEquals(ContainerSynchronizer.class,
+                ServerPlayer.class.getDeclaredField("containerSynchronizer").getType());
+    }
+
+    @Test
+    void headsTakeProfilesInTheirField() throws ReflectiveOperationException {
+        SkullMeta meta = (SkullMeta) ItemMetaHandler.create(Material.PLAYER_HEAD);
+        Field profile = meta.getClass().getDeclaredField("profile");
+        profile.setAccessible(true);
+        profile.set(meta, ResolvableProfile.createUnresolved("New"));
+        assertEquals("New", meta.getPlayerProfile().getName());
+    }
+
+    @Test
+    void worldsAndPlayersNameTheirHandlesThemselves() throws ReflectiveOperationException {
+        assertEquals(ServerLevel.class, MagnetiteWorld.class.getDeclaredMethod("getHandle").getReturnType());
+        assertEquals(ServerPlayer.class, MagnetitePlayer.class.getDeclaredMethod("getHandle").getReturnType());
     }
 
     @Test

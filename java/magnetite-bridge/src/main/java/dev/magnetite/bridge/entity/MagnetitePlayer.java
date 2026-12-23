@@ -74,6 +74,7 @@ import net.kyori.adventure.title.Title;
 import net.kyori.adventure.title.TitlePart;
 import net.md_5.bungee.api.ChatMessageType;
 import net.md_5.bungee.api.chat.BaseComponent;
+import net.minecraft.server.level.ServerPlayer;
 import org.bukkit.ChatColor;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
@@ -289,6 +290,12 @@ public final class MagnetitePlayer extends CraftPlayer {
             throw new IllegalStateException("Permissible of " + name + " is not set");
         }
         return current;
+    }
+
+    // Plugins look this method up on the class of the player.
+    @Override
+    public ServerPlayer getHandle() {
+        return super.getHandle();
     }
 
     // Identity

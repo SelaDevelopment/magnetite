@@ -11,9 +11,12 @@ import java.util.Set;
 import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.GameProtocols;
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.StringUtil;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.phys.Vec3;
@@ -24,7 +27,8 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.jspecify.annotations.Nullable;
 
 /** The packet listener of a player in the game. */
-public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl implements ServerPlayerConnection {
+public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl
+        implements ServerPlayerConnection, GameProtocols.Context {
 
     /** The player this listener belongs to. */
     public ServerPlayer player;
@@ -68,6 +72,41 @@ public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl
     @Override
     public boolean isAcceptingMessages() {
         return player.getBukkitEntity().isOnline();
+    }
+
+    @Override
+    public boolean hasInfiniteMaterials() {
+        return player.hasInfiniteMaterials();
+    }
+
+    @Override
+    public boolean canUseCommandBlocks() {
+        return player.canUseGameMasterBlocks();
+    }
+
+    /** Sends a chat message of the player. */
+    public void chat(String text, PlayerChatMessage message, boolean async) {
+        player.getBukkitEntity().chat(text);
+    }
+
+    // Plugins call this by reflection to run a command of the player.
+    private void handleCommand(String command) {
+        player.getBukkitEntity().chat(command.startsWith("/") ? command : "/" + command);
+    }
+
+    // Plugins call this by reflection.
+    private static boolean isChatMessageIllegal(String text) {
+        return !text.chars().allMatch(StringUtil::isAllowedChatCharacter);
+    }
+
+    // Plugins call this by reflection.
+    private void detectChatRateSpam() {
+        // Rust counts chat messages.
+    }
+
+    // Plugins call this by reflection.
+    private void detectCommandRateSpam() {
+        // Rust counts commands.
     }
 
     /** Returns the Bukkit player. */

@@ -11,6 +11,9 @@ public abstract class CraftMapView implements MapView {
     /** The map data plugins share with the server. */
     protected volatile @Nullable MapItemSavedData worldMap;
 
+    /** Tells whether players see different pictures. */
+    protected abstract boolean isContextual();
+
     /** Draws the map for a player. */
     public abstract RenderData render(CraftPlayer player);
 }

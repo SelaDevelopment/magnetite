@@ -146,12 +146,14 @@ final class LoginEventHarness extends BodyEventHarness {
 
         on(AsyncPlayerPreLoginEvent.class,
                 e -> e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, Component.text("no")));
+        Thread.currentThread().setContextClassLoader(null);
         out = whole(onNetwork(311, world().raw(caller().toBytes())));
         out.text();
         out.i64();
         out.i64();
         out.i32();
         assertEquals("KICK_BANNED", out.text());
+        assertEquals(Upcalls.class.getClassLoader(), Thread.currentThread().getContextClassLoader());
         assertEquals(Component.text("no"), Text.fromJson(out.text()));
 
         on(PlayerPreLoginEvent.class, e -> {

@@ -19,6 +19,7 @@ target/
 /world/
 /plugins/
 /logs/
+/java/*/logs/
 /magnetite.toml
 /server.properties
 usercache.json

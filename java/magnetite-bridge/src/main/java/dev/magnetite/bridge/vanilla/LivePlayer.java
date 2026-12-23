@@ -79,6 +79,7 @@ public final class LivePlayer extends ServerPlayer {
     /** Ties the player to its Bukkit player. Called once right after allocation. */
     void attach(CraftPlayer player) {
         this.bukkit = player;
+        keepMenuHashes();
     }
 
     @Override

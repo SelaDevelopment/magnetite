@@ -65,6 +65,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.logging.Level;
+import net.minecraft.server.level.ServerLevel;
 import org.bukkit.BlockChangeDelegate;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -277,6 +278,12 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public Environment getEnvironment() {
         return environment;
+    }
+
+    // Plugins look this method up on the class of the world.
+    @Override
+    public ServerLevel getHandle() {
+        return super.getHandle();
     }
 
     // Blocks

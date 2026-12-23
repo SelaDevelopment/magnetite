@@ -1,14 +1,17 @@
 // Magnetite's own server player under the Minecraft name. Not Mojang code.
 package net.minecraft.server.level;
 
+import com.google.common.cache.LoadingCache;
 import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.vanilla.PlayerActs;
 import dev.magnetite.bridge.vanilla.SenderSource;
+import dev.magnetite.bridge.vanilla.SilentMenus;
 import java.net.InetSocketAddress;
 import java.util.Collection;
 import java.util.List;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.OutgoingChatMessage;
@@ -21,11 +24,14 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerSynchronizer;
+import net.minecraft.world.inventory.RemoteSlot;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.level.storage.ValueInput;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -53,6 +59,7 @@ public class ServerPlayer extends Player {
     public @Nullable Component listName;
     private ClientInformation information;
     private int windows;
+    private ContainerSynchronizer containerSynchronizer;
 
     /** Creates a player that exists only for the packets a plugin sends. */
     @SuppressWarnings("this-escape")
@@ -61,6 +68,27 @@ public class ServerPlayer extends Player {
         this.server = server;
         this.gameMode = new ServerPlayerGameMode(this);
         updateOptions(information);
+        keepMenuHashes();
+    }
+
+    /** Gives the player the item hashes that plugins read. */
+    protected final void keepMenuHashes() {
+        this.containerSynchronizer = new SilentMenus() {
+
+            // Plugins look this field up by its name.
+            private final LoadingCache<TypedDataComponent<?>, Integer> cache =
+                    hashes(ServerPlayer.this::registryAccess);
+
+            @Override
+            public RemoteSlot createSlot() {
+                return new RemoteSlot.Synchronized(cache::getUnchecked);
+            }
+        };
+    }
+
+    /** Returns what menus without a window tell their changes to. */
+    public final ContainerSynchronizer menuHashes() {
+        return containerSynchronizer;
     }
 
     /** Never runs. */
@@ -79,6 +107,12 @@ public class ServerPlayer extends Player {
         this.information = settings;
         getEntityData().set(DATA_PLAYER_MODE_CUSTOMISATION, (byte) settings.modelCustomisation());
         getEntityData().set(DATA_PLAYER_MAIN_HAND, settings.mainHand());
+    }
+
+    // Plugins look this method up on the class of the player.
+    @Override
+    protected void readAdditionalSaveData(ValueInput input) {
+        super.readAdditionalSaveData(input);
     }
 
     /** Returns the next window id. */
