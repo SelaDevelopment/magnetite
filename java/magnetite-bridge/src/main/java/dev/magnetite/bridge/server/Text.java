@@ -41,9 +41,15 @@ public final class Text {
         return legacy.indexOf('.') < 0 ? c : c.replaceText(LINKS);
     }
 
+    // Texts many players get at once are read and written once.
+    private static final LastUsed<String, Component> LEGACY =
+            new LastUsed<>(LegacyComponentSerializer.legacySection()::deserialize);
+    private static final LastUsed<Component, String> JSON =
+            new LastUsed<>(GsonComponentSerializer.gson()::serialize);
+
     /** Parses legacy section sign text. */
     public static Component fromLegacy(String legacy) {
-        return LegacyComponentSerializer.legacySection().deserialize(legacy);
+        return LEGACY.get(legacy);
     }
 
     /** Renders a component as legacy section sign text. */
@@ -58,7 +64,7 @@ public final class Text {
 
     /** Renders a component as the JSON text Rust expects. */
     public static String toJson(Component component) {
-        return GsonComponentSerializer.gson().serialize(component);
+        return JSON.get(component);
     }
 
     /** Renders a component as plain text. */

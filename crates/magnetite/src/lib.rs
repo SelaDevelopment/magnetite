@@ -171,6 +171,7 @@ mod structure_events;
 mod sulfur;
 mod survival;
 mod tablist;
+mod tab_text;
 mod texts;
 mod textsave;
 mod tick_detail;

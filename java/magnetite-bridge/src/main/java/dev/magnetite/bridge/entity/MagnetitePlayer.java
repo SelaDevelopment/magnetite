@@ -1387,6 +1387,19 @@ public final class MagnetitePlayer extends CraftPlayer {
         ui(Abi.UI_FOOTER, footer == null ? Component.empty() : footer);
     }
 
+    // Sets both with one packet.
+    private void tabList(@Nullable Component header, @Nullable Component footer) {
+        listHeader = header;
+        listFooter = footer;
+        if (online) {
+            Native.sendUi(id, Abi.UI_TAB_LIST, new Wire.Writer().bytes(json(header)).bytes(json(footer)).toBytes());
+        }
+    }
+
+    private static byte[] json(@Nullable Component text) {
+        return Text.toJson(text == null ? Component.empty() : text).getBytes(StandardCharsets.UTF_8);
+    }
+
     @Override
     public void setPlayerListHeader(@Nullable String header) {
         listHeader(header == null ? null : Text.fromLegacy(header));
@@ -1399,20 +1412,17 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void setPlayerListHeaderFooter(@Nullable String header, @Nullable String footer) {
-        setPlayerListHeader(header);
-        setPlayerListFooter(footer);
+        tabList(header == null ? null : Text.fromLegacy(header), footer == null ? null : Text.fromLegacy(footer));
     }
 
     @Override
     public void setPlayerListHeaderFooter(BaseComponent @Nullable [] header, BaseComponent @Nullable [] footer) {
-        listHeader(fromBungee(header));
-        listFooter(fromBungee(footer));
+        tabList(fromBungee(header), fromBungee(footer));
     }
 
     @Override
     public void setPlayerListHeaderFooter(@Nullable BaseComponent header, @Nullable BaseComponent footer) {
-        listHeader(header == null ? null : fromBungee(header));
-        listFooter(footer == null ? null : fromBungee(footer));
+        tabList(header == null ? null : fromBungee(header), footer == null ? null : fromBungee(footer));
     }
 
     @Override
@@ -1427,8 +1437,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void sendPlayerListHeaderAndFooter(Component header, Component footer) {
-        listHeader(header);
-        listFooter(footer);
+        tabList(header, footer);
     }
 
     // Resource packs, server links and report details

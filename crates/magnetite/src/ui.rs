@@ -32,6 +32,7 @@ pub(crate) mod kind {
     pub const PACK_POP: i32 = 11;
     pub const LINKS: i32 = 12;
     pub const REPORT_DETAILS: i32 = 13;
+    pub const TAB_LIST: i32 = 14;
 }
 
 fn json(data: &[u8]) -> Component {

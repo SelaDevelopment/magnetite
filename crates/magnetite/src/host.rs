@@ -9,8 +9,7 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_jvm::{Bridge, PLAYER_STATE_LEN, WORLD_INFO_LEN};
 use magnetite_net::Link;
 use magnetite_protocol::packets::play::{
-    CustomPayloadPlay, PlayerAbilities, PlayerInfoEntry, PlayerInfoUpdate, SystemChat, TabList,
-    info_action,
+    CustomPayloadPlay, PlayerAbilities, PlayerInfoEntry, PlayerInfoUpdate, SystemChat, info_action,
 };
 use magnetite_protocol::types::{DataValue, ItemStack};
 use magnetite_protocol::{Decode, Encode, Packet};
@@ -116,7 +115,7 @@ pub(crate) struct HostPlayer {
     /// Stack on the cursor as plugins set it.
     pub cursor: Mutex<ItemStack>,
     /// Tab list header and footer.
-    pub tab: Mutex<(Component, Component)>,
+    pub tab: Mutex<crate::tab_text::Tab>,
     /// Custom tab list name.
     pub list_name: Mutex<Option<Component>>,
     /// Plugin command labels in the last command tree.
@@ -192,7 +191,7 @@ impl HostPlayer {
             ender: Mutex::new(vec![ItemStack::empty(); 27]),
             worn_extra: Mutex::default(),
             cursor: Mutex::new(ItemStack::empty()),
-            tab: Mutex::new((Component::text(""), Component::text(""))),
+            tab: Mutex::default(),
             list_name: Mutex::new(None),
             labels: Mutex::new(Vec::new()),
             rights: AtomicU32::new(0),
@@ -441,6 +440,8 @@ pub(crate) struct GameHost {
     pub java_memory: Mutex<Option<magnetite_command::JavaMemory>>,
     /// Packets plugins send to several players within this tick.
     pub kept_frames: Mutex<crate::plugin_packets::KeptFrames>,
+    /// The tab list texts plugins sent last.
+    pub tab_texts: Mutex<crate::tab_text::TabTexts>,
     /// The packets Java listeners want.
     pub ears: Arc<crate::plugin_ears::Wanted>,
 }
@@ -511,6 +512,7 @@ impl GameHost {
             command_roots: OnceLock::new(),
             java_memory: Mutex::default(),
             kept_frames: Mutex::default(),
+            tab_texts: Mutex::default(),
             ears: Arc::default(),
         }
     }
@@ -776,16 +778,29 @@ impl magnetite_jvm::Host for GameHost {
         };
         match kind {
             ui::kind::HEADER | ui::kind::FOOTER => {
+                let text = self.tab_texts.lock().get(data);
                 let mut tab = p.tab.lock();
                 if kind == ui::kind::HEADER {
-                    tab.0 = ui::text(data);
+                    tab.header = text;
                 } else {
-                    tab.1 = ui::text(data);
+                    tab.footer = text;
                 }
-                p.link.send(&TabList {
-                    header: tab.0.clone(),
-                    footer: tab.1.clone(),
-                });
+                p.link.send_raw(Arc::new(tab.packet()));
+            }
+            ui::kind::TAB_LIST => {
+                let mut r = WireReader::new(data);
+                let (Some(header), Some(footer)) = (r.bytes(), r.bytes()) else {
+                    return false;
+                };
+                let mut tab = p.tab.lock();
+                *tab = {
+                    let mut texts = self.tab_texts.lock();
+                    crate::tab_text::Tab {
+                        header: texts.get(header),
+                        footer: texts.get(footer),
+                    }
+                };
+                p.link.send_raw(Arc::new(tab.packet()));
             }
             ui::kind::LIST_NAME => {
                 let name = (!data.is_empty()).then(|| ui::text(data));

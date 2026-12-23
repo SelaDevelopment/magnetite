@@ -780,8 +780,9 @@ player_state fills sixteen longs. Doubles travel as their bits.
 | 11 | Resource pack pop: 0 for all, or 1 and the UUID as two longs |
 | 12 | Server links: count, then per link a known kind or minus one, a label JSON used for minus one, and the URL. Player id minus one sets the links every joining player gets |
 | 13 | Custom report details: count up to 32, then key and value strings |
+| 14 | Tab list header JSON and footer JSON as two byte strings |
 
-- Rust keeps the header and footer per player and sends both on each change.
+- Rust keeps the header and footer per player and sends both on each change. Kind 14 changes both with one packet.
 - A boss bar record is the UUID as two longs, an int op, then the op data.
 
 | Op | Data |

@@ -1144,8 +1144,8 @@ class BridgeHarnessTest {
         steve.playerListName(null);
         List<FakeRust.Ui> sent = ui(start, STEVE);
         assertEquals(List.of(Abi.UI_ACTION_BAR, Abi.UI_TIMES, Abi.UI_SUBTITLE, Abi.UI_TITLE, Abi.UI_TIMES,
-                Abi.UI_SUBTITLE, Abi.UI_TITLE, Abi.UI_CLEAR, Abi.UI_RESET, Abi.UI_ACTION_BAR, Abi.UI_HEADER,
-                Abi.UI_FOOTER, Abi.UI_LIST_NAME, Abi.UI_LIST_NAME), sent.stream().map(FakeRust.Ui::kind).toList());
+                Abi.UI_SUBTITLE, Abi.UI_TITLE, Abi.UI_CLEAR, Abi.UI_RESET, Abi.UI_ACTION_BAR, Abi.UI_TAB_LIST,
+                Abi.UI_LIST_NAME, Abi.UI_LIST_NAME), sent.stream().map(FakeRust.Ui::kind).toList());
         assertEquals("bar", plain(sent.get(0).text()));
         Wire.Reader times = new Wire.Reader(sent.get(1).data());
         assertEquals(List.of(20, 40, 60), List.of(times.i32(), times.i32(), times.i32()));
@@ -1155,10 +1155,11 @@ class BridgeHarnessTest {
         assertEquals("a", plain(sent.get(6).text()));
         assertEquals(0, sent.get(7).data().length);
         assertEquals("spigot", plain(sent.get(9).text()));
-        assertEquals("head", plain(sent.get(10).text()));
-        assertEquals("foot", plain(sent.get(11).text()));
-        assertEquals("Stevie", plain(sent.get(12).text()));
-        assertEquals(0, sent.get(13).data().length, "a null list name resets it");
+        Wire.Reader tab = new Wire.Reader(sent.get(10).data());
+        assertEquals("head", plain(new String(tab.bytes(), StandardCharsets.UTF_8)));
+        assertEquals("foot", plain(new String(tab.bytes(), StandardCharsets.UTF_8)));
+        assertEquals("Stevie", plain(sent.get(11).text()));
+        assertEquals(0, sent.get(12).data().length, "a null list name resets it");
         assertEquals("head", steve.getPlayerListHeader());
 
         BossBar bar = BossBar.bossBar(Component.text("Boss"),

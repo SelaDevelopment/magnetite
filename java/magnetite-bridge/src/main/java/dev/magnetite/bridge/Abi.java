@@ -118,6 +118,8 @@ public final class Abi {
     public static final int UI_LINKS = 12;
     /** Crash report details as a count and key and value texts. */
     public static final int UI_REPORT_DETAILS = 13;
+    /** Tab list header and footer JSON as two byte strings. */
+    public static final int UI_TAB_LIST = 14;
 
     /** Boss bar operation. */
     public static final int BAR_ADD = 0;
