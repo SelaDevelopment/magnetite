@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.LayeredRegistryAccess;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.Connection;
@@ -33,10 +34,14 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.ServerConnectionListener;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.permissions.LevelBasedPermissionSet;
+import net.minecraft.server.permissions.PermissionLevel;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.debug.ServerDebugSubscribers;
 import net.minecraft.util.thread.ReentrantBlockableEventLoop;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -299,6 +304,46 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     public ChatDecorator getChatDecorator() {
         return (player, message) -> PaperAdventure.asVanilla(((MagnetiteServer) server).decorateChat(
                 player == null ? null : player.getBukkitEntity(), PaperAdventure.asAdventure(message)));
+    }
+
+    /** Returns what an account may do. */
+    public LevelBasedPermissionSet getProfilePermissions(NameAndId who) {
+        return getPlayerList().isOp(who) ? operatorUserPermissions()
+                : LevelBasedPermissionSet.forLevel(PermissionLevel.ALL);
+    }
+
+    /** Returns what operators may do. */
+    public LevelBasedPermissionSet operatorUserPermissions() {
+        return LevelBasedPermissionSet.OWNER;
+    }
+
+    /** Tells whether the spawn protection keeps a player from changing a block. */
+    public boolean isUnderSpawnProtection(ServerLevel level, BlockPos pos, Player player) {
+        int radius = server.getSpawnRadius();
+        BlockPos spawn = getRespawnData().pos();
+        return radius > 0 && level.dimension() == Level.OVERWORLD && !server.getOperators().isEmpty()
+                && !getPlayerList().isOp(player.nameAndId())
+                && Math.max(Math.abs(pos.getX() - spawn.getX()), Math.abs(pos.getZ() - spawn.getZ())) <= radius;
+    }
+
+    /** Tells whether players on other computers can join. */
+    public boolean isPublished() {
+        return true;
+    }
+
+    /** Tells whether the server runs without a game window. */
+    public boolean isDedicatedServer() {
+        return true;
+    }
+
+    /** Tells whether the worlds run. */
+    public boolean isReady() {
+        return true;
+    }
+
+    /** Tells whether an account owns a single player world. */
+    public boolean isSingleplayerOwner(NameAndId who) {
+        return false;
     }
 
     /** Returns a file in the folder of the server. */

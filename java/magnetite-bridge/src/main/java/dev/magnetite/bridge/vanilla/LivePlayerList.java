@@ -21,6 +21,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.OutgoingChatMessage;
 import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedPlayerList;
@@ -46,6 +47,9 @@ import org.jspecify.annotations.Nullable;
 /** The players that are online now. */
 public final class LivePlayerList extends DedicatedPlayerList {
 
+    // The entity event of permission level zero.
+    private static final int FIRST_LEVEL_EVENT = 24;
+
     private DedicatedServer owner;
 
     // Never runs.
@@ -59,6 +63,7 @@ public final class LivePlayerList extends DedicatedPlayerList {
         LivePlayerList made = Players.allocate(LivePlayerList.class);
         made.owner = (DedicatedServer) server;
         try {
+            set(PlayerList.class, "server", made, server);
             set(PlayerList.class, "playerIo", made, files(server.server.getLevelDirectory()));
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
@@ -161,6 +166,13 @@ public final class LivePlayerList extends DedicatedPlayerList {
     @Override
     public ServerStatsCounter getPlayerStats(Player player) {
         return ((LivePlayer) player).getStats();
+    }
+
+    @Override
+    public void sendPlayerPermissionLevel(ServerPlayer player) {
+        int level = owner.getProfilePermissions(player.nameAndId()).level().id();
+        player.connection.send(new ClientboundEntityEventPacket(player, (byte) (FIRST_LEVEL_EVENT + level)));
+        player.getBukkitEntity().updateCommands();
     }
 
     // Packets and messages
