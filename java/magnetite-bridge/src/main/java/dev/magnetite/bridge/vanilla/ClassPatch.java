@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.constantpool.ClassEntry;
@@ -22,6 +23,10 @@ import org.jspecify.annotations.Nullable;
 
 /** Changes to Minecraft classes. */
 final class ClassPatch {
+
+    /** Changes method bodies without loading the classes they name. */
+    static final ClassFile BODIES = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(
+            ClassHierarchyResolver.ofResourceParsing(ClassPatch.class.getClassLoader())));
 
     private static final String MINECRAFT = "net/minecraft/";
 

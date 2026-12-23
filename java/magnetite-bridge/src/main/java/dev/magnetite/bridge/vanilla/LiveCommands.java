@@ -3,8 +3,8 @@ package dev.magnetite.bridge.vanilla;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import dev.magnetite.bridge.command.MagnetiteCommands;
 import java.util.List;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
@@ -67,8 +67,9 @@ public final class LiveCommands extends Commands {
 
         @Override
         public List<String> tabComplete(CommandSender sender, String alias, String[] args) {
-            return dispatcher.getCompletionSuggestions(dispatcher.parse(line(args), SenderSource.stack(sender)))
-                    .join().getList().stream().map(Suggestion::getText).toList();
+            String line = line(args);
+            return MagnetiteCommands.lastWords(line,
+                    MagnetiteCommands.suggest(dispatcher, SenderSource.stack(sender), line));
         }
     }
 

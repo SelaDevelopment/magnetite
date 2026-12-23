@@ -53,6 +53,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.SimpleCommandMap;
@@ -79,10 +80,15 @@ public final class MagnetiteCommands implements Commands {
     private final Map<Integer, byte[]> changed = new HashMap<>();
     // Labels of Bukkit commands with nodes from a listener. Raw ones only show them to the client.
     private final Map<String, Boolean> shaped = new HashMap<>();
+    private volatile @Nullable Asker asker;
     private volatile @Nullable PluginMeta current;
     private volatile boolean valid;
     // Fingerprint of the commands in the last server wide tree sent to Rust.
     private int serverTreePrint;
+
+    /** The source of a sender in one tick. */
+    private record Asker(CommandSender sender, int tick, SourceStack source) {
+    }
 
     /** Creates the registrar. */
     public MagnetiteCommands(SimpleCommandMap map, Logger logger) {
@@ -527,11 +533,22 @@ public final class MagnetiteCommands implements Commands {
     boolean canUse(String label, CommandSender sender) {
         CommandNode<CommandSourceStack> node = dispatcher.getRoot().getChild(label);
         try {
-            return node != null && node.canUse(SourceStack.of(sender));
+            return node != null && node.canUse(asker(sender));
         } catch (RuntimeException e) {
             logger.log(Level.WARNING, "Requirement of /" + label + " failed", e);
             return false;
         }
+    }
+
+    // The command list of a player asks for every label in a row.
+    private SourceStack asker(CommandSender sender) {
+        Asker last = asker;
+        int tick = Bukkit.getCurrentTick();
+        if (last == null || last.sender != sender || last.tick != tick) {
+            last = new Asker(sender, tick, SourceStack.of(sender));
+            asker = last;
+        }
+        return last.source;
     }
 
     /** Runs a command line. */
@@ -623,20 +640,29 @@ public final class MagnetiteCommands implements Commands {
 
     /** Suggests for a command line. */
     public Suggestions suggest(CommandSender sender, String line) {
+        return suggest(dispatcher, SourceStack.of(sender), line);
+    }
+
+    /** Suggests for a line of a dispatcher and gives up on slow plugins. */
+    public static <S> Suggestions suggest(CommandDispatcher<S> dispatcher, S source, String line) {
         try {
-            return dispatcher.getCompletionSuggestions(dispatcher.parse(line, SourceStack.of(sender)), line.length())
+            return dispatcher.getCompletionSuggestions(dispatcher.parse(line, source), line.length())
                     .get(2, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            logger.log(Level.WARNING, "Suggestions failed for /" + line, e);
+            Logger.getLogger("Magnetite").log(Level.WARNING, "Suggestions failed for /" + line, e);
         }
         return new Suggestions(StringRange.at(line.length()), List.of());
     }
 
     /** Completes a command line. */
     public List<String> complete(CommandSender sender, String line) {
-        Suggestions suggestions = suggest(sender, line);
+        return lastWords(line, suggest(sender, line));
+    }
+
+    /** Returns what suggestions make of the last word of a line. */
+    public static List<String> lastWords(String line, Suggestions suggestions) {
         int word = line.lastIndexOf(' ') + 1;
         String head = line.substring(0, word);
         List<String> out = new ArrayList<>();
