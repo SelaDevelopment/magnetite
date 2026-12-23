@@ -128,9 +128,9 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
         return ServerData.resources();
     }
 
-    /** Returns the recipes of Mojang's jar. */
+    /** Returns the recipes of the game, its data packs and plugins. */
     public RecipeManager getRecipeManager() {
-        return data.loaded().getRecipeManager();
+        return data.recipes();
     }
 
     /** Returns the advancements of Mojang's jar. */

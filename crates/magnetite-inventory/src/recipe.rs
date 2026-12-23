@@ -541,6 +541,29 @@ fn rebuild(layers: &Layers) {
     GENERATION.fetch_add(1, Ordering::Relaxed);
 }
 
+/// What data packs and plugins changed in the recipes of the game.
+pub struct ChangedRecipes {
+    /// The generation that has these changes.
+    pub generation: u64,
+    /// True when no recipe of the game is left.
+    pub cleared: bool,
+    /// New recipes by id with null for a removed one.
+    pub recipes: Vec<(String, Value)>,
+}
+
+/// Lists the changed recipes in the order they apply.
+pub fn changed_recipes() -> ChangedRecipes {
+    let layers = LAYERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let pack = layers.pack.iter().filter(|_| !layers.cleared);
+    ChangedRecipes {
+        generation: recipes_generation(),
+        cleared: layers.cleared,
+        recipes: pack.chain(&layers.plugin).cloned().collect(),
+    }
+}
+
 /// Changes whenever the recipes were replaced.
 pub fn recipes_generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)

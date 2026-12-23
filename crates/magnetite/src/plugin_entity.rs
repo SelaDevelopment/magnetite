@@ -1062,6 +1062,7 @@ pub(crate) mod recipe {
     pub const LIST: i32 = 3;
     pub const CLEAR: i32 = 4;
     pub const RESET: i32 = 5;
+    pub const CHANGES: i32 = 6;
 }
 
 /// Marks a predicate choice in recipe descriptions.
@@ -1255,6 +1256,27 @@ impl GameHost {
                     w.str(&brew.id);
                     if full {
                         crate::plugin_brewing::describe(brew, w);
+                    }
+                }
+                return Ok(());
+            }
+            recipe::CHANGES => {
+                let since = r.long().ok_or(-1)?;
+                let generation = magnetite_inventory::recipe::recipes_generation() as i64;
+                if since == generation {
+                    w.long(generation);
+                    return Ok(());
+                }
+                let changed = magnetite_inventory::recipe::changed_recipes();
+                w.long(changed.generation as i64);
+                w.int(i32::from(changed.cleared));
+                w.int(changed.recipes.len() as i32);
+                for (id, json) in &changed.recipes {
+                    w.str(id);
+                    if json.is_null() {
+                        w.str("");
+                    } else {
+                        w.str(&json.to_string());
                     }
                 }
                 return Ok(());

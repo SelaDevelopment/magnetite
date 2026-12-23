@@ -68,6 +68,7 @@ public final class ServerRecipes {
     static final int LIST = 3;
     static final int CLEAR = 4;
     static final int RESET = 5;
+    static final int CHANGES = 6;
 
     private static final int SHAPED = 0;
     private static final int SHAPELESS = 1;
@@ -80,7 +81,9 @@ public final class ServerRecipes {
     private static final int BREWING = 8;
 
     /** Key of the ingredient object that lists exact stacks. */
-    static final String EXACT = "magnetite:exact";
+    public static final String EXACT = "magnetite:exact";
+    /** Key of the result field that holds the exact stack. */
+    public static final String ITEM = "magnetite:item";
     /** Key of the ingredient object that names a predicate choice. */
     static final String PREDICATE = "magnetite:predicate";
     /** Key of the recipe flag that turns off copying the smithing base components. */
@@ -108,6 +111,36 @@ public final class ServerRecipes {
 
     private static HostCall.Result call(Wire.Writer w) {
         return HostCall.call(HostCall.RECIPE, 0, w.toBytes());
+    }
+
+    /** A recipe that differs from the game or no text for a removed one. */
+    public record Change(String id, @Nullable String json) {
+    }
+
+    /** The recipes data packs and plugins changed. */
+    public record Changes(long generation, boolean cleared, List<Change> recipes) {
+    }
+
+    /** Reads the changed recipes or null when nothing changed since a generation. */
+    public static @Nullable Changes changes(long since) {
+        HostCall.Result r = call(new Wire.Writer().i32(CHANGES).i64(since));
+        if (!r.ok()) {
+            return null;
+        }
+        Wire.Reader in = r.reader();
+        long generation = in.i64();
+        if (generation == since) {
+            return null;
+        }
+        boolean cleared = in.i32() != 0;
+        int count = in.i32();
+        List<Change> out = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String id = in.text();
+            String json = in.text();
+            out.add(new Change(id, json.isEmpty() ? null : json));
+        }
+        return new Changes(generation, cleared, out);
     }
 
     /** Adds a recipe. */
@@ -317,7 +350,7 @@ public final class ServerRecipes {
         JsonObject o = new JsonObject();
         o.addProperty("id", stack.getType().getKey().toString());
         o.addProperty("count", stack.getAmount());
-        o.addProperty("magnetite:item", HexFormat.of().formatHex(ItemCodec.encode(stack)));
+        o.addProperty(ITEM, HexFormat.of().formatHex(ItemCodec.encode(stack)));
         return o;
     }
 

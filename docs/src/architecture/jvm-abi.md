@@ -164,7 +164,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 46 | Connection | player, sub op | transferred flag, transfer, store or request cookie, poll answers, back to configuration |
 | 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity, the last movement and scoreboard tags. Damage is the amount, the attacker, the damage type, 1 to end the life without a hit, then a Bukkit cause or an empty text and the entity that deals the hit. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
 | 48 | Player data | player, sub op | persistent data, recipe discovery, advancement progress |
-| 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes |
+| 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes. Sub op 6 takes the last generation the caller knows and gives the current one. When they differ, 1 for a game without its own recipes and the changed recipes follow, each as id and JSON with an empty text for a removed one |
 | 50 | Command tree | player or minus one, labels or the finished list, plugin command nodes | none, the nodes join the client command tree |
 | 51 | Signed | player, argument name | the verified signed argument |
 | 53 | Vanilla commands | none | per vanilla root its label, gate 0 level, 1 permission or 2 open, the level and the permission |

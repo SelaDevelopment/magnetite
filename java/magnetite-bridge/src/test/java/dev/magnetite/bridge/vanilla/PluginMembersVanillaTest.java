@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.common.cache.LoadingCache;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.inventory.ItemMetaHandler;
+import dev.magnetite.bridge.server.ServerRecipes;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.shorts.ShortOpenHashSet;
@@ -25,6 +26,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
@@ -34,6 +36,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SyncedDataHolder;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
@@ -51,6 +54,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -254,6 +259,30 @@ class PluginMembersVanillaTest {
         ServerData data = new ServerData();
         assertTrue(data.loaded().getRecipeManager().getRecipes().size() > 1000);
         assertNotNull(data.loaded().getAdvancements().get(Identifier.withDefaultNamespace("story/root")));
+    }
+
+    @Test
+    void changedRecipesReplaceTheOnesOfTheGame() {
+        ServerData data = new ServerData();
+        RecipeManager game = data.loaded().getRecipeManager();
+        String clay = "{\"type\":\"minecraft:stonecutting\",\"ingredient\":\"#minecraft:planks\","
+                + "\"result\":{\"id\":\"minecraft:clay\",\"count\":3}}";
+        ServerRecipes.Changes changes = new ServerRecipes.Changes(1, false, List.of(
+                new ServerRecipes.Change("minecraft:stick", null), new ServerRecipes.Change("some:clay", clay),
+                new ServerRecipes.Change("some:broken", "{\"type\":\"some:unknown\"}")));
+        RecipeManager now = RecipeChanges.over(game, data.layers().compositeAccess(), changes);
+        assertEquals(game.getRecipes().size(), now.getRecipes().size(), "one left and one came");
+        assertTrue(game.byKey(recipe("minecraft:stick")).isPresent());
+        assertFalse(now.byKey(recipe("minecraft:stick")).isPresent());
+        assertTrue(now.byKey(recipe("some:clay")).isPresent());
+        assertEquals(game.stonecutterRecipes().size() + 1, now.stonecutterRecipes().size());
+        ServerRecipes.Changes cleared = new ServerRecipes.Changes(2, true,
+                List.of(new ServerRecipes.Change("some:clay", clay)));
+        assertEquals(1, RecipeChanges.over(game, data.layers().compositeAccess(), cleared).getRecipes().size());
+    }
+
+    private static ResourceKey<Recipe<?>> recipe(String id) {
+        return ResourceKey.create(Registries.RECIPE, Identifier.parse(id));
     }
 
     @Test

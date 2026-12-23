@@ -127,6 +127,52 @@ mod tests {
     }
 
     #[test]
+    fn changed_recipes_are_listed_until_the_caller_knows_them() {
+        let host = GameHost::new(Default::default(), Default::default());
+        let id = "magnetite_test:listed";
+        let ask = |build: &dyn Fn(&mut WireWriter)| {
+            let mut req = WireWriter::new();
+            build(&mut req);
+            let mut out = WireWriter::new();
+            host.plugin_recipe(&mut WireReader::new(&req.finish()), &mut out)
+                .expect("an answer");
+            out.finish()
+        };
+        // Other tests change recipes too so only this one is looked at.
+        let listed = || {
+            let out = ask(&|w| {
+                w.int(crate::plugin_entity::recipe::CHANGES).long(-1);
+            });
+            let mut r = WireReader::new(&out);
+            let generation = r.long().expect("a generation");
+            r.int();
+            let mut found = None;
+            for _ in 0..r.int().expect("a count") {
+                let key = r.str().expect("an id").to_owned();
+                let json = r.str().expect("a recipe").to_owned();
+                if key == id {
+                    found = Some(json);
+                }
+            }
+            (generation, found)
+        };
+        let json = r#"{"type":"minecraft:stonecutting","ingredient":"minecraft:dirt","result":{"id":"minecraft:clay","count":1}}"#;
+        ask(&|w| {
+            w.int(crate::plugin_entity::recipe::ADD).str(id).str(json);
+        });
+        let (first, found) = listed();
+        let found: serde_json::Value =
+            serde_json::from_str(&found.expect("the recipe")).expect("JSON");
+        assert_eq!(found["result"]["id"], "minecraft:clay");
+        ask(&|w| {
+            w.int(crate::plugin_entity::recipe::REMOVE).str(id);
+        });
+        let (second, found) = listed();
+        assert_eq!(found.as_deref(), Some(""), "a removed recipe has no text");
+        assert!(second > first);
+    }
+
+    #[test]
     fn vanilla_brews_describe_their_potion_as_an_exact_bottle() {
         let all = recipes();
         let b = all
