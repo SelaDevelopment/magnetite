@@ -4,7 +4,6 @@ use crossbeam::queue::SegQueue;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_net::ping::PingHook;
 use magnetite_net::{Entrance, Limits, Net, Refused, Seat, hmac_sha256};
-use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,6 +30,8 @@ const RCON_TRIES: u32 = 3;
 const RCON_WAITING: usize = 64;
 /// The same for one address.
 const RCON_WAITING_PER_ADDRESS: usize = 4;
+/// How long the answer to a query challenge counts.
+const QUERY_WINDOW: Duration = Duration::from_secs(30);
 
 /// An RCON command waiting for the main window.
 pub(crate) struct RconCommand {
@@ -348,19 +349,13 @@ impl Status {
     }
 }
 
-/// One client challenge of the query protocol.
-struct Challenge {
-    made: Instant,
-    token: i32,
-    ident: [u8; 4],
-}
-
 /// Query state of one socket.
 pub(crate) struct Query {
     info: QueryInfo,
     host_ip: String,
-    challenges: HashMap<SocketAddr, Challenge>,
-    last_prune: Instant,
+    // Tokens are made from this and the address. No list of clients is needed.
+    key: [u8; 16],
+    started: Instant,
     rules: Vec<u8>,
     rules_at: Option<Instant>,
 }
@@ -371,8 +366,8 @@ impl Query {
         Self {
             info,
             host_ip,
-            challenges: HashMap::new(),
-            last_prune: Instant::now(),
+            key: secret(),
+            started: Instant::now(),
             rules: Vec::new(),
             rules_at: None,
         }
@@ -385,34 +380,27 @@ impl Query {
         from: SocketAddr,
         now: Instant,
     ) -> Option<Vec<u8>> {
-        self.prune(now);
         if packet.len() < 3 || packet[0] != 0xFE || packet[1] != 0xFD {
             return None;
         }
+        // The number the client chose comes back in every answer.
+        let mut ident = [0u8; 4];
+        for (i, b) in ident.iter_mut().enumerate() {
+            *b = packet.get(3 + i).copied().unwrap_or(0);
+        }
+        let window = now.duration_since(self.started).as_secs() / QUERY_WINDOW.as_secs();
         match packet[2] {
             9 => {
-                let mut ident = [0u8; 4];
-                for (i, b) in ident.iter_mut().enumerate() {
-                    *b = packet.get(3 + i).copied().unwrap_or(0);
-                }
-                let token = rand_token();
+                let token = self.token(from, window);
                 let text = String::from_utf8_lossy(&ident).into_owned();
-                self.challenges.insert(
-                    from,
-                    Challenge {
-                        made: now,
-                        token,
-                        ident,
-                    },
-                );
                 Some(format!("\t{text}{token}\0").into_bytes())
             }
             0 => {
-                let c = self.challenges.get(&from)?;
-                if c.token != network_int(packet, 7) {
+                let token = network_int(packet, 7);
+                let known = [window, window.saturating_sub(1)];
+                if !known.iter().any(|&w| self.token(from, w) == token) {
                     return None;
                 }
-                let ident = c.ident;
                 if packet.len() == 15 {
                     Some(self.rules(ident, now, from))
                 } else {
@@ -423,12 +411,10 @@ impl Query {
         }
     }
 
-    // Every thirty seconds all older challenges go.
-    fn prune(&mut self, now: Instant) {
-        if now.duration_since(self.last_prune) >= Duration::from_secs(30) {
-            self.last_prune = now;
-            self.challenges.retain(|_, c| c.made >= now);
-        }
+    // The challenge below 16777216 for an address in one span of time.
+    fn token(&self, from: SocketAddr, window: u64) -> i32 {
+        let mac = hmac_sha256(&self.key, format!("{from} {window}").as_bytes());
+        i32::from_be_bytes([0, mac[0], mac[1], mac[2]])
     }
 
     fn status(&self, full: bool, from: SocketAddr) -> Status {
@@ -529,11 +515,6 @@ fn network_int(b: &[u8], at: usize) -> i32 {
     b.get(at..at + 4)
         .and_then(|s| s.try_into().ok())
         .map_or(0, i32::from_be_bytes)
-}
-
-/// A random challenge below 16777216.
-fn rand_token() -> i32 {
-    (uuid::Uuid::new_v4().as_u128() % 16_777_216) as i32
 }
 
 /// The address vanilla reports without server-ip.
@@ -858,10 +839,10 @@ mod tests {
         let mut bad = req.clone();
         bad[7] ^= 0x7f;
         assert!(q.answer(&bad, from, now).is_none());
-        // Challenges go after the thirty second check.
-        let later = now + Duration::from_secs(31);
-        let _ = q.answer(&[0xFE, 0xFD, 1], from, later);
-        let much_later = later + Duration::from_secs(31);
-        assert!(q.answer(&req, from, much_later).is_none());
+        // The token of another address or an old one gets nothing.
+        let other: SocketAddr = "127.0.0.1:5001".parse().unwrap();
+        assert!(q.answer(&req, other, now).is_none());
+        assert!(q.answer(&req, from, now + QUERY_WINDOW).is_some());
+        assert!(q.answer(&req, from, now + 3 * QUERY_WINDOW).is_none());
     }
 }
