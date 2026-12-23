@@ -20,22 +20,32 @@ class TemporaryFilesTest {
     }
 
     @Test
-    void onlyUnusedTemporaryWorldsGo(@TempDir Path level) throws IOException {
+    void leftTemporaryWorldsGo(@TempDir Path level) throws IOException {
         Path namespace = level.resolve("dimensions/magnetite");
         Path left = world(namespace, "temporary-1");
-        Path open = world(namespace, "temporary-2");
         Path other = world(namespace, "arena");
-        TemporaryFiles.sweep(namespace, "temporary-2"::equals);
+        TemporaryFiles.sweep(level);
         assertFalse(Files.exists(left));
-        assertTrue(Files.exists(open.resolve("region/r.0.0.mca")));
         assertTrue(Files.exists(other.resolve("region/r.0.0.mca")));
     }
 
     @Test
+    void onlyTheClosedWorldGoes(@TempDir Path level) throws IOException {
+        Path namespace = level.resolve("dimensions/magnetite");
+        Path closed = world(namespace, "temporary-1");
+        Path open = world(namespace, "temporary-2");
+        TemporaryFiles.delete(closed);
+        assertFalse(Files.exists(closed));
+        assertTrue(Files.exists(open.resolve("region/r.0.0.mca")));
+    }
+
+    @Test
     void otherFoldersStay(@TempDir Path level) throws IOException {
-        Path elsewhere = level.resolve("plugins/magnetite");
-        Path kept = world(elsewhere, "temporary-1");
-        TemporaryFiles.sweep(elsewhere, name -> false);
-        assertTrue(Files.exists(kept));
+        Path elsewhere = world(level.resolve("plugins/magnetite"), "temporary-1");
+        Path named = world(level.resolve("dimensions/magnetite"), "arena");
+        TemporaryFiles.delete(elsewhere);
+        TemporaryFiles.delete(named);
+        assertTrue(Files.exists(elsewhere));
+        assertTrue(Files.exists(named));
     }
 }

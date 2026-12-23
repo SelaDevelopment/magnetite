@@ -278,6 +278,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private volatile boolean worldsLoaded;
     // Worlds plugins make for a short time.
     private final Set<Integer> temporary = ConcurrentHashMap.newKeySet();
+    // Temporary worlds that were busy when a plugin closed them.
+    private final Set<MagnetiteWorld> closing = ConcurrentHashMap.newKeySet();
     private volatile boolean netherEnabled = true;
     private volatile boolean endEnabled = true;
     private volatile int maxPlayers;
@@ -388,6 +390,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             logger.log(Level.WARNING, "Could not initialize GameRule", e);
         }
         worldsLoaded = true;
+        if (ownsServerDir()) {
+            TemporaryFiles.sweep(getLevelDirectory());
+        }
         netherEnabled = worldMap.containsKey(1);
         endEnabled = worldMap.containsKey(2);
         File bukkitYml = new File(worldContainer, "bukkit.yml");
@@ -652,6 +657,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         Runnable task;
         while ((task = internalTasks.poll()) != null) {
             task.run();
+        }
+        if (!closing.isEmpty()) {
+            closing.removeIf(w -> !isOpen(w) || dropTemporary(w));
         }
     }
 
@@ -1199,18 +1207,24 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     /** Removes a temporary world and its files. */
     public void closeTemporary(World world) {
-        if (!(world instanceof MagnetiteWorld w) || !temporary.contains(w.rustId())) {
-            return;
+        if (world instanceof MagnetiteWorld w && isOpen(w) && temporary.contains(w.rustId())
+                && !(isPrimaryThread() && dropTemporary(w))) {
+            closing.add(w);
         }
+    }
+
+    private boolean dropTemporary(MagnetiteWorld w) {
         Path folder = w.getWorldPath();
         if (!drop(w, false)) {
-            logger.warning("The temporary world " + world.getName() + " is still open");
-            return;
+            return false;
         }
-        temporary.remove(w.rustId());
-        Set<String> open = new HashSet<>();
-        temporary.forEach(id -> open.add(worldMap.get(id).getKey().getKey()));
-        Thread.ofVirtual().start(() -> TemporaryFiles.sweep(folder.getParent(), open::contains));
+        Thread.ofVirtual().start(() -> TemporaryFiles.delete(folder));
+        return true;
+    }
+
+    /** Tells whether Rust still runs a world. */
+    public boolean isOpen(World world) {
+        return world instanceof MagnetiteWorld w && worldMap.get(w.rustId()) == w;
     }
 
     private @Nullable World create(WorldCreator creator, boolean hidden) {
@@ -1315,6 +1329,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             return false;
         }
         worldMap.remove(w.rustId(), w);
+        temporary.remove(w.rustId());
         GeneratorHost.forget(w.rustId());
         return true;
     }

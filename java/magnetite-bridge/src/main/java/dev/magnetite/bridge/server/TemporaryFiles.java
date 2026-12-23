@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -22,23 +21,37 @@ final class TemporaryFiles {
     private TemporaryFiles() {
     }
 
-    /** Deletes the folders of temporary worlds that nobody uses. */
-    static void sweep(Path namespace, Predicate<String> used) {
-        if (!namespace.endsWith(Path.of("dimensions", NAMESPACE)) || !Files.isDirectory(namespace)) {
+    /** Deletes the temporary worlds an earlier run left in a level. Nothing may use them. */
+    static void sweep(Path level) {
+        Path namespace = level.resolve("dimensions").resolve(NAMESPACE);
+        if (!Files.isDirectory(namespace)) {
             return;
         }
         try (DirectoryStream<Path> folders = Files.newDirectoryStream(namespace, PREFIX + "*")) {
-            for (Path folder : folders) {
-                if (!used.test(folder.getFileName().toString())) {
-                    delete(folder);
-                }
-            }
+            folders.forEach(TemporaryFiles::delete);
         } catch (IOException e) {
-            Logger.getLogger("Magnetite").log(Level.WARNING, "Could not delete a temporary world", e);
+            warn(e);
         }
     }
 
-    private static void delete(Path folder) throws IOException {
+    /** Deletes the folder of a closed temporary world. */
+    static void delete(Path folder) {
+        if (!folder.getFileName().toString().startsWith(PREFIX)
+                || !folder.getParent().endsWith(Path.of("dimensions", NAMESPACE)) || !Files.isDirectory(folder)) {
+            return;
+        }
+        try {
+            remove(folder);
+        } catch (IOException e) {
+            warn(e);
+        }
+    }
+
+    private static void warn(IOException e) {
+        Logger.getLogger("Magnetite").log(Level.WARNING, "Could not delete a temporary world", e);
+    }
+
+    private static void remove(Path folder) throws IOException {
         Files.walkFileTree(folder, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes facts) throws IOException {

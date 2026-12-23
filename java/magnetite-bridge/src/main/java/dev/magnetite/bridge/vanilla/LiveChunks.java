@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.vanilla;
 
 import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.world.LevelAccess;
 import java.util.List;
 import java.util.Map;
@@ -168,7 +169,7 @@ final class LiveChunks extends ServerChunkCache {
 
     /** Tells whether the server still has the world. */
     boolean open() {
-        return Bukkit.getWorld(world.getWorld().getUID()) == world.getWorld();
+        return ((MagnetiteServer) Bukkit.getServer()).isOpen(world.getWorld());
     }
 
     /** Writes the sections plugins replaced and forgets chunks no plugin holds. */
