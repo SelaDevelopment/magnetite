@@ -683,29 +683,17 @@ public final class MagnetitePlayer extends CraftPlayer {
     // Vanilla player dimensions per pose.
     @Override
     public double getHeight() {
-        if (isSleeping()) {
-            return 0.2;
-        }
-        if (isSwimming() || isGliding()) {
-            return 0.6;
-        }
-        return isSneaking() ? 1.5 : 1.8;
+        return PlayerHost.dbl(record()[PlayerHost.HEIGHT]);
     }
 
     @Override
     public double getWidth() {
-        return isSleeping() ? 0.2 : 0.6;
+        return PlayerHost.dbl(record()[PlayerHost.WIDTH]);
     }
 
     @Override
     public double getEyeHeight() {
-        if (isSleeping()) {
-            return 0.2;
-        }
-        if (isSwimming() || isGliding()) {
-            return 0.4;
-        }
-        return isSneaking() ? 1.27 : 1.62;
+        return PlayerHost.dbl(record()[PlayerHost.EYE]);
     }
 
     @Override

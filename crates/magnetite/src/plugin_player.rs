@@ -62,7 +62,10 @@ pub(crate) mod rec {
     pub const SIM_DISTANCE: i32 = 41;
     pub const VEHICLE: i32 = 42;
     pub const INPUT: i32 = 43;
-    pub const LEN: usize = 44;
+    pub const WIDTH: i32 = 44;
+    pub const HEIGHT: i32 = 45;
+    pub const EYE: i32 = 46;
+    pub const LEN: usize = 47;
 }
 
 /// Flag bits of the record flags field.
@@ -648,6 +651,10 @@ fn record_of(g: &Game, e: &GameEntity) -> Option<[i64; rec::LEN]> {
     set(&mut r, rec::SIM_DISTANCE, i64::from(sim));
     set(&mut r, rec::VEHICLE, i64::from(e.vehicle.unwrap_or(-1)));
     set(&mut r, rec::INPUT, i64::from(pl.input));
+    let size = e.size();
+    set(&mut r, rec::WIDTH, dbits(f64::from(size.width)));
+    set(&mut r, rec::HEIGHT, dbits(f64::from(size.height)));
+    set(&mut r, rec::EYE, dbits(f64::from(size.eye)));
     Some(r)
 }
 
@@ -734,7 +741,7 @@ impl GameHost {
             sub::WRITE => {
                 let f = r.int().ok_or(-1)?;
                 let v = r.long().ok_or(-1)?;
-                if !(0..rec::LEN as i32).contains(&f) {
+                if !(0..rec::WIDTH).contains(&f) {
                     return Err(-1);
                 }
                 let mut ops = self.player_ops.lock();

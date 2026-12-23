@@ -95,8 +95,14 @@ public final class PlayerHost {
     public static final int VEHICLE = 42;
     /** Movement keys of the last input. */
     public static final int INPUT = 43;
+    /** Width of the box as double bits. */
+    public static final int WIDTH = 44;
+    /** Height of the box as double bits. */
+    public static final int HEIGHT = 45;
+    /** Eye height as double bits. */
+    public static final int EYE = 46;
     /** Longs in a record. */
-    public static final int LEN = 44;
+    public static final int LEN = 47;
 
     /** The entity invulnerable flag. */
     public static final long INVULNERABLE = 1;

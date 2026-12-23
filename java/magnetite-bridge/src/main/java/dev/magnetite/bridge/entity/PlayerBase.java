@@ -122,6 +122,9 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     /** Reads the entity record. */
     protected final long[] record() {
+        d[PlayerHost.WIDTH] = PlayerHost.bits(0.6);
+        d[PlayerHost.HEIGHT] = PlayerHost.bits(1.8);
+        d[PlayerHost.EYE] = PlayerHost.bits(1.62);
         long[] r = linked() ? PlayerHost.read(id()) : null;
         if (r != null) {
             lastRecord = r;
