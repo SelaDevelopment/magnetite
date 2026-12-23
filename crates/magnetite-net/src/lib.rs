@@ -3,6 +3,7 @@ mod address;
 mod auth;
 mod burst;
 pub mod chat;
+mod chunk_pace;
 pub mod configure;
 mod conn;
 pub mod fetch;
@@ -23,6 +24,7 @@ pub mod websocket;
 pub use address::parse_ids as parse_connection_ids;
 pub use auth::{KeyExchange, SessionKeys, name_uuid, offline_uuid};
 pub use burst::Burst;
+pub use chunk_pace::ChunkPace;
 pub use conn::{Reader, Writer, split};
 pub use late::HookError;
 pub use limits::{Entrance, Limits, Refused, Seat};
@@ -42,9 +44,7 @@ use magnetite_protocol::types::GameProfile;
 use magnetite_text::Component;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{
-    AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicUsize, Ordering,
-};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 // Most bytes of packets that wait for the game.
@@ -393,8 +393,8 @@ pub struct Link {
     pub keepalive_ack: AtomicI64,
     /// Smoothed round trip time in milliseconds.
     pub latency: AtomicI32,
-    /// Chunks per tick the client asked for.
-    pub chunk_rate: AtomicU32,
+    /// How fast the client takes chunks.
+    pub chunks: ChunkPace,
     /// Remote address.
     pub addr: SocketAddr,
     /// Proxy address of a PROXY protocol header.
@@ -479,7 +479,7 @@ impl Link {
             left: Default::default(),
             keepalive_ack: AtomicI64::new(0),
             latency: AtomicI32::new(0),
-            chunk_rate: AtomicU32::new(9.0f32.to_bits()),
+            chunks: ChunkPace::unlimited(),
             addr,
             haproxy_address: None,
             virtual_host: String::new(),
@@ -729,11 +729,6 @@ impl Link {
 
     fn close(&self) {
         self.closed.store(true, Ordering::Relaxed);
-    }
-
-    /// Chunks per tick the client asked for.
-    pub fn chunk_rate(&self) -> f32 {
-        f32::from_bits(self.chunk_rate.load(Ordering::Relaxed))
     }
 
     /// Player UUID.

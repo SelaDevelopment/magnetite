@@ -30,7 +30,7 @@ outbound  P7 build → encode once → compress once → shared bytes → encryp
 
 - **Broadcast once.** A broadcast packet is encoded and compressed once, then shared across connections. Only encryption is per connection.
 - **Chunk cache.** Chunk packets are cached per chunk and invalidated on change.
-- **Flow control.** Chunk send rate follows the client's chunk batch acknowledgements.
+- **Flow control.** Chunk send rate follows the client's chunk batch acknowledgements. One batch goes out until the client acknowledges the first one, and later at most ten wait for an answer. This keeps memory low when a client is slow or a plugin holds chunks back.
 - **Batches.** A list of packets shared by many players, such as system chat lines, goes out as one batch through Link send_batch. Large packets in a shared batch are still compressed once. With a plugin tap on the connection, a batch is sent packet by packet.
 - **Player chat.** A chat line is encoded once. Each receiver gets its own message index and last seen list around the shared bytes.
 - **Bursts.** Everything a tick sends to one player goes to its connection as one burst. Small packets are copied into one buffer, while large ones stay shared and are still compressed once. Entity tracking encodes each update once and copies it to every viewer.

@@ -1243,7 +1243,12 @@ impl View {
         } else {
             MOST_HOOKED_CHUNKS
         };
-        let budget = self.link.chunk_rate().ceil().clamp(1.0, most) as usize;
+        // Missing chunks load while the client is busy with earlier batches.
+        let budget = if self.link.chunks.is_open() {
+            self.link.chunks.rate().ceil().clamp(1.0, most) as usize
+        } else {
+            0
+        };
         let mut batch = Vec::new();
         let mut unloaded = Vec::new();
         let mut missing = false;
@@ -1291,6 +1296,7 @@ impl View {
             }
         }
         out.push(&ChunkBatchFinished { size: n });
+        self.link.chunks.sent();
     }
 
     // Entity events go to current trackers and sounds to players in earshot.

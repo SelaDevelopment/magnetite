@@ -2,9 +2,12 @@
 
 use super::Held;
 use crate::game::test_server::TestServer;
-use magnetite_net::{EMIT_HANDLED, Link, PipeEvent, Pipelines, emit_frames, pipe_frames};
+use magnetite_net::{
+    ChunkPace, EMIT_HANDLED, Link, Out, PipeEvent, Pipelines, emit_frames, pipe_frames,
+};
 use magnetite_protocol::packets::play::{
-    EntityPositionSync, KeepAlivePlay, MoveEntityPos, MoveEntityPosRot, SetEntityData,
+    ChunkBatchFinished, EntityPositionSync, KeepAlivePlay, MoveEntityPos, MoveEntityPosRot,
+    SetEntityData,
 };
 use magnetite_protocol::types::{GameProfile, MetaValue};
 use magnetite_protocol::{Decode, Packet, read_varint};
@@ -126,6 +129,45 @@ fn moves(got: &[Vec<u8>], cow: i32) -> usize {
     of::<MoveEntityPos>(got, cow).len()
         + of::<MoveEntityPosRot>(got, cow).len()
         + of::<EntityPositionSync>(got, cow).len()
+}
+
+#[test]
+fn new_chunks_wait_until_the_client_confirmed_earlier_ones() {
+    let mut s = TestServer::new("view-batches");
+    s.join(0, 1, false);
+    s.ingest();
+    let profile = GameProfile {
+        id: magnetite_net::offline_uuid("p0"),
+        name: "p0".into(),
+        properties: Vec::new(),
+    };
+    let (mut link, mut rx) = Link::detached(profile, "127.0.0.1:1".parse().unwrap());
+    Arc::get_mut(&mut link).unwrap().chunks = ChunkPace::default();
+    for v in s.game.views.values_mut() {
+        v.link = link.clone();
+    }
+    let mut batches = |s: &mut TestServer| {
+        for _ in 0..40 {
+            s.tick();
+        }
+        let mut n = 0;
+        while let Ok(m) = rx.try_recv() {
+            let Out::Burst(b) = m else {
+                continue;
+            };
+            let is_end = |p: &Arc<Vec<u8>>| {
+                read_varint(&mut p.as_slice()).is_ok_and(|id| id == ChunkBatchFinished::ID)
+            };
+            n += b.to_packets().iter().filter(|p| is_end(p)).count();
+        }
+        n
+    };
+    assert_eq!(batches(&mut s), 1);
+    link.chunks.confirmed(1.0);
+    assert_eq!(batches(&mut s), 10);
+    assert_eq!(batches(&mut s), 0);
+    link.chunks.confirmed(1.0);
+    assert_eq!(batches(&mut s), 1);
 }
 
 #[test]

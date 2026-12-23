@@ -1,6 +1,7 @@
 use crate::about::{About, REGISTER, UNREGISTER};
 use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
+use crate::chunk_pace::ChunkPace;
 use crate::configure::{
     Answer, Caller, Configuring, Order, Place, Route, Shake, Shaken, Step, Talk,
 };
@@ -35,7 +36,7 @@ use magnetite_text::Component;
 use rand::Rng;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
@@ -1593,7 +1594,7 @@ async fn play_phase(
         left: Default::default(),
         keepalive_ack: AtomicI64::new(0),
         latency: AtomicI32::new(latency),
-        chunk_rate: AtomicU32::new(9.0f32.to_bits()),
+        chunks: ChunkPace::default(),
         addr: caller.addr,
         haproxy_address: caller.haproxy,
         virtual_host: caller.virtual_host,
@@ -1848,14 +1849,7 @@ async fn play_phase(
                 _ => {}
             }
             match packet {
-                play::Inbound::ChunkBatchReceived(rate) => {
-                    let rate = if rate.is_finite() {
-                        rate.clamp(0.01, 64.0)
-                    } else {
-                        9.0
-                    };
-                    link.chunk_rate.store(rate.to_bits(), Ordering::Relaxed);
-                }
+                play::Inbound::ChunkBatchReceived(rate) => link.chunks.confirmed(rate),
                 play::Inbound::KeepAlive(id) => {
                     link.keepalive_ack.store(id, Ordering::Relaxed);
                     // The game sends the time in milliseconds as the id.
