@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Magnetite is in active development. Security fixes land on the latest commit of `master`.
+Magnetite is in active development. Security fixes land on the latest commit of `ver/26.4.1`, the default branch, and in the newest build.
 
 ## Reporting a vulnerability
 

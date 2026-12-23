@@ -92,7 +92,7 @@ Vanilla settings, written with vanilla defaults on first start. Every key keeps 
 | query.port | 25565 |
 | management-server-enabled | false |
 
-The other vanilla keys are read too, such as allow-flight, force-gamemode, enforce-whitelist, the resource pack keys and the management server host, port, secret and TLS keys.
+The other vanilla keys are read too, such as allow-flight, force-gamemode, enforce-whitelist, the resource pack keys and the management server host, port and secret.
 
 - status-contact-details is shown to players in the server list, for example an email address or a link. Plugins can change it in the ping event.
 - allowed-connection-ids is a comma separated list. When it is set, only clients whose address carries one of the ids, as in `play.example.com?_id=lobby`, can ping or join. Other connections are closed without a message, like vanilla.
@@ -104,7 +104,7 @@ A 64 by 64 `server-icon.png` next to server.properties is shown in the server li
 
 - RCON needs enable-rcon and an rcon.password. Plugin commands work over RCON, and their output comes back in the reply.
 - Query answers the vanilla GameSpy4 protocol on query.port.
-- The management server speaks the vanilla JSON-RPC protocol over WebSocket, with TLS on by default.
+- The management server speaks the vanilla JSON-RPC protocol over WebSocket. It has no TLS of its own yet and starts only with management-server-tls-enabled=false. Put a TLS proxy in front of it when other computers can reach it.
 - Logs go to the console and to logs/latest.log. Older logs are kept gzipped by date, and crash reports go to crash-reports.
 - The console shows the colors of plugin messages, with warnings in yellow and errors in red, in terminals and hosting panel consoles. Set NO_COLOR=1 to turn colors off, or FORCE_COLOR=1 to turn them on where they are not detected. logs/latest.log stays plain.
 
