@@ -4,6 +4,7 @@ mod fixtures;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -212,7 +213,14 @@ fn has_zigbuild() -> bool {
 // Builds the release server for this host with the bridge embedded and returns the binary.
 fn build_host(bundle: &Path) -> Result<PathBuf> {
     // Release builds use mimalloc.
-    let args = ["--release", "-p", "magnetite", "--features", "mimalloc"];
+    let args = [
+        "--locked",
+        "--release",
+        "-p",
+        "magnetite",
+        "--features",
+        "mimalloc",
+    ];
     let mut cmd = Command::new("cargo");
     cmd.env("MAGNETITE_EMBED_LIBRARIES", bundle)
         .current_dir(root());
@@ -256,10 +264,10 @@ export CARGO_TARGET_DIR="$HOME/.cache/magnetite-target"
 export CARGO_PROFILE_RELEASE_STRIP=debuginfo
 target=x86_64-unknown-linux-gnu
 if "$cargo" zigbuild --help >/dev/null 2>&1 && { command -v zig >/dev/null || python3 -c "import ziglang" 2>/dev/null; }; then
-  "$cargo" zigbuild --release -p magnetite --features mimalloc --target "$target.2.28"
+  "$cargo" zigbuild --locked --release -p magnetite --features mimalloc --target "$target.2.28"
 else
   echo "cargo-zigbuild with zig is not in WSL, so the Linux binary needs the glibc of this distro or newer" >&2
-  "$cargo" build --release -p magnetite --features mimalloc --target "$target"
+  "$cargo" build --locked --release -p magnetite --features mimalloc --target "$target"
 fi
 mkdir -p "$MAGNETITE_LINUX_OUT"
 cp "$CARGO_TARGET_DIR/$target/release/magnetite" "$MAGNETITE_LINUX_OUT/magnetite"
@@ -332,6 +340,7 @@ fn build_java() -> Result<()> {
 
 const VINEFLOWER: &str =
     "https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar";
+const VINEFLOWER_SHA256: &str = "1dfcfe974395734fa467ce620661c7623d05ba83670de0529b1fbd63ff548b9d";
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -436,15 +445,28 @@ fn extract(jar: &Path) -> Result<()> {
     Ok(())
 }
 
+fn sha256_hex(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 fn decompile() -> Result<()> {
     let generated = root().join("generated");
     let tool = generated.join("tools/vineflower.jar");
     if !tool.exists() {
         fs::create_dir_all(tool.parent().unwrap())?;
         run(Command::new("curl")
-            .args(["-sSLo"])
+            .args(["-fsSLo"])
             .arg(&tool)
             .arg(VINEFLOWER))?;
+    }
+    if sha256_hex(&fs::read(&tool)?) != VINEFLOWER_SHA256 {
+        bail!(
+            "{} has the wrong SHA-256, delete it and try again",
+            tool.display()
+        );
     }
     let server = generated.join("lib/server.jar");
     if !server.exists() {
