@@ -6,7 +6,9 @@ use crate::configure::{
 };
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::terms::{self, Start, Terms};
-use crate::{Join, Link, Net, Out, PacketTap, Reader, Writer, legacy, offline_uuid, split};
+use crate::{
+    Join, Link, Net, Out, PacketTap, Reader, Writer, legacy, offline_uuid, plain, split,
+};
 use anyhow::{Context, Result, bail, ensure};
 use magnetite_data::network::{self, FromTags};
 use magnetite_data::packets::{handshake, login, status};
@@ -55,8 +57,8 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
             .await
             .context("PROXY header timed out")??;
         if let Some(real) = header {
-            addr = real.source;
-            haproxy = Some(real.destination);
+            addr = plain(real.source);
+            haproxy = Some(plain(real.destination));
         }
     }
     if timeout(READ_TIMEOUT, legacy::is_legacy_ping(&stream))
@@ -217,7 +219,7 @@ impl Visitor {
             self.host.clone_from(host);
         }
         if let Some(ip) = shaken.address.as_ref().and_then(|a| a.parse().ok()) {
-            self.addr = SocketAddr::new(ip, self.addr.port());
+            self.addr = plain(SocketAddr::new(ip, self.addr.port()));
         }
         self.forwarding = Forwarding::Plugin(shaken);
     }
@@ -688,7 +690,7 @@ async fn login_phase(
     let mut key = None;
     let profile = match (forwarded, net.authenticate) {
         (Some(f), _) => {
-            addr = SocketAddr::new(f.ip, addr.port());
+            addr = plain(SocketAddr::new(f.ip, addr.port()));
             key = f.key;
             f.profile
         }

@@ -98,6 +98,11 @@ pub struct NetConfig {
     pub command_spam_seconds: u32,
 }
 
+// A listener or proxy for both address kinds may give IPv4 in its IPv6 form.
+fn plain(addr: SocketAddr) -> SocketAddr {
+    SocketAddr::new(addr.ip().to_canonical(), addr.port())
+}
+
 /// Reads a 64 by 64 png as a server list icon data URI.
 pub fn load_icon(path: &std::path::Path) -> Option<String> {
     use base64::Engine;
@@ -926,8 +931,7 @@ impl Net {
                     continue;
                 }
             };
-            // A listener for both address kinds reports IPv4 in its IPv6 form.
-            let addr = SocketAddr::new(addr.ip().to_canonical(), addr.port());
+            let addr = plain(addr);
             let net = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = session::run(net, stream, addr).await {
