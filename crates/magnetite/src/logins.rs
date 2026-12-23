@@ -227,6 +227,11 @@ impl Gate {
     // The reason to send a player away who logs in. A login listener has the last word.
     fn first_check(&self, caller: &Caller) -> Option<Component> {
         let refusal = self.verdict(caller, None);
+        let (id, refused) = (caller.profile.id, refusal.is_some());
+        // Nothing is read for players who may not join.
+        if !refused {
+            self.prefetch.start(&self.world_dir, id);
+        }
         if !self.host.hears(EventKind::Login as u16) {
             return refusal.map(|r| r.why);
         }
@@ -234,7 +239,11 @@ impl Gate {
         let answer = self
             .host
             .on_server(move |g| g.early_login(&caller, refusal));
-        answer.unwrap_or_else(|| Some(kicked()))
+        let why = answer.unwrap_or_else(|| Some(kicked()));
+        if refused && why.is_none() {
+            self.prefetch.start(&self.world_dir, id);
+        }
+        why
     }
 
     // The reason to send a configured player away. An earlier login event has decided.
@@ -281,13 +290,21 @@ impl Gate {
     // Kicks an online player with the same id and waits until it left.
     fn displace(&self, id: Uuid) {
         let started = Instant::now();
+        let mut was_online = false;
         while started.elapsed() < PATIENCE {
             let players = self.host.players.read();
             let double = players.iter().find(|(_, p)| p.link.uuid() == id);
-            let Some(player) = double.map(|(&player, _)| player) else {
+            let player = double.map(|(&player, _)| player);
+            drop(players);
+            let Some(player) = player else {
+                if was_online {
+                    // The files are read again once the last save is through.
+                    self.host.on_server(|_| ());
+                    self.prefetch.start(&self.world_dir, id);
+                }
                 return;
             };
-            drop(players);
+            was_online = true;
             self.host.on_server(move |g| {
                 if let Some(v) = g.views.get(&player).filter(|v| !v.link.is_closed()) {
                     kick(
@@ -309,7 +326,6 @@ fn kicked() -> Component {
 
 impl LoginGate for Gate {
     fn login(&self, caller: &Caller) -> Result<GameProfile, Box<Component>> {
-        self.prefetch.start(&self.world_dir, caller.profile.id);
         let mut profile = caller.profile.clone();
         let mut verdict = Verdict::default();
         if let Some(bridge) = self
@@ -342,9 +358,6 @@ impl LoginGate for Gate {
         }
         if !verdict.result.is_empty() {
             return Err(Box::new(verdict.reason.unwrap_or_else(kicked)));
-        }
-        if profile.id != caller.profile.id {
-            self.prefetch.start(&self.world_dir, profile.id);
         }
         Ok(profile)
     }

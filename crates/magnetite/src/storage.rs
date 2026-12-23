@@ -212,6 +212,7 @@ impl FileWriter {
 pub(crate) struct SavedPlayers {
     folder: PathBuf,
     files: Arc<FileWriter>,
+    ahead: Ahead<Compound>,
 }
 
 impl SavedPlayers {
@@ -255,21 +256,80 @@ impl SavedPlayers {
     /// Queues the save of a player.
     pub(crate) fn write(&self, uuid: uuid::Uuid, tag: Compound) {
         self.files.write(self.path(uuid), tag, true);
+        // What a login read before is old now.
+        self.ahead.forget(uuid);
     }
 }
 
 /// Player files read ahead during login.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct Prefetch {
-    map: Arc<Mutex<HashMap<uuid::Uuid, Option<Compound>>>>,
-    adv: Arc<Mutex<HashMap<uuid::Uuid, Option<serde_json::Value>>>>,
+    files: Arc<FileWriter>,
+    map: Ahead<Compound>,
+    adv: Ahead<serde_json::Value>,
+}
+
+/// Files of one kind that were read ahead.
+struct Ahead<T>(Arc<Mutex<HashMap<uuid::Uuid, Slot<T>>>>);
+
+enum Slot<T> {
+    Reading,
+    Read(Option<T>),
+}
+
+impl<T> Clone for Ahead<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T> Default for Ahead<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+impl<T> Ahead<T> {
+    // Most players whose files are kept.
+    const MOST: usize = 1024;
+
+    fn put(&self, uuid: uuid::Uuid, slot: Slot<T>) {
+        let mut slots = self.0.lock();
+        if slots.len() > Self::MOST {
+            slots.clear();
+        }
+        slots.insert(uuid, slot);
+    }
+
+    // Keeps what was read unless a newer save came in between.
+    fn finish(&self, uuid: uuid::Uuid, value: Option<T>) {
+        if let Some(slot @ Slot::Reading) = self.0.lock().get_mut(&uuid) {
+            *slot = Slot::Read(value);
+        }
+    }
+
+    fn take(&self, uuid: uuid::Uuid) -> Option<Option<T>> {
+        let mut slots = self.0.lock();
+        match slots.remove(&uuid)? {
+            Slot::Read(value) => Some(value),
+            reading => {
+                slots.insert(uuid, reading);
+                None
+            }
+        }
+    }
+
+    fn forget(&self, uuid: uuid::Uuid) {
+        self.0.lock().remove(&uuid);
+    }
 }
 
 impl Prefetch {
     /// Starts reading the file of a player on another thread.
     pub(crate) fn start(&self, root: &Path, uuid: uuid::Uuid) {
-        let map = self.map.clone();
-        let adv = self.adv.clone();
+        let ahead = self.clone();
+        ahead.map.put(uuid, Slot::Reading);
+        ahead.adv.put(uuid, Slot::Reading);
         let adv_path = root.join(format!("players/advancements/{uuid}.json"));
         let path = root.join(format!("players/data/{uuid}.dat"));
         let _ = std::thread::Builder::new()
@@ -277,29 +337,20 @@ impl Prefetch {
             .spawn(move || {
                 let progress = crate::textsave::read(&adv_path)
                     .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-                {
-                    let mut a = adv.lock();
-                    if a.len() > 1024 {
-                        a.clear();
-                    }
-                    a.insert(uuid, progress);
-                }
-                let tag = read_file(&path);
-                let mut m = map.lock();
-                if m.len() > 1024 {
-                    m.clear();
-                }
-                m.insert(uuid, tag);
+                ahead.adv.finish(uuid, progress);
+                ahead.map.finish(uuid, ahead.files.read(&path));
             });
     }
 
-    fn take(&self, uuid: uuid::Uuid) -> Option<Option<Compound>> {
-        self.map.lock().remove(&uuid)
+    // Whether the files of a player were asked for.
+    #[cfg(test)]
+    pub(crate) fn knows(&self, uuid: uuid::Uuid) -> bool {
+        self.map.0.lock().contains_key(&uuid)
     }
 
     /// The advancement progress read ahead for a player.
     pub(crate) fn take_adv(&self, uuid: uuid::Uuid) -> Option<Option<serde_json::Value>> {
-        self.adv.lock().remove(&uuid)
+        self.adv.take(uuid)
     }
 }
 
@@ -547,6 +598,7 @@ impl WorldStore {
                 gen_settings.get("dimensions") == Some(&Tag::Compound(default_dimensions(flat)))
             });
         let known_generators = gen_settings.contains_key("dimensions") && !guessed;
+        let files = Arc::new(FileWriter::new());
         Self {
             game_rules: data("game_rules").unwrap_or_default(),
             weather: data("weather").unwrap_or_default(),
@@ -561,8 +613,12 @@ impl WorldStore {
             root,
             chunks,
             time: Arc::new(AtomicI64::new(0)),
-            files: Arc::new(FileWriter::new()),
-            prefetch: Prefetch::default(),
+            prefetch: Prefetch {
+                files: files.clone(),
+                map: Ahead::default(),
+                adv: Ahead::default(),
+            },
+            files,
             level_name: config.level_name.clone(),
             flat: config.level_type.trim_start_matches("minecraft:") == "flat",
             entity_chunks: HashSet::new(),
@@ -979,7 +1035,7 @@ impl WorldStore {
         if let Some(t) = self.files.queued(&path) {
             return Some(t);
         }
-        match self.prefetch.take(uuid) {
+        match self.prefetch.map.take(uuid) {
             Some(read) => read,
             None => read_file(&path),
         }
@@ -988,7 +1044,7 @@ impl WorldStore {
     /// Saved data of a player that stays read ahead.
     pub(crate) fn peek_player(&self, uuid: uuid::Uuid) -> Option<Compound> {
         let saved = self.read_player(uuid);
-        self.prefetch.map.lock().insert(uuid, saved.clone());
+        self.prefetch.map.put(uuid, Slot::Read(saved.clone()));
         saved
     }
 
@@ -997,12 +1053,13 @@ impl WorldStore {
         SavedPlayers {
             folder: self.root.join("players/data"),
             files: self.files.clone(),
+            ahead: self.prefetch.map.clone(),
         }
     }
 
     /// Queues the saved data of a player.
     pub(crate) fn write_player(&self, uuid: uuid::Uuid, tag: Compound) {
-        self.files.write(self.player_path(uuid), tag, true);
+        self.saved_players().write(uuid, tag);
     }
 
     /// Waits for every queued write.
@@ -2430,6 +2487,37 @@ mod tests {
         w.flush();
         assert!(dir.join("a/b.dat_old").exists());
         w.close();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_login_never_loads_data_older_than_the_last_save() {
+        let dir = temp("ahead");
+        let config = crate::Config {
+            server_dir: dir.clone(),
+            ..Default::default()
+        };
+        let store = WorldStore::open(&config);
+        let id = uuid::Uuid::from_u128(7);
+        let data = |v: i32| compound(vec![("v", Tag::Int(v))]);
+        store.write_player(id, data(1));
+        store.flush();
+        store.prefetch.start(&store.root, id);
+        let read = |s: &Slot<Compound>| matches!(s, Slot::Read(_));
+        while !store.prefetch.map.0.lock().get(&id).is_some_and(read) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // The player who was still online is saved after the read.
+        store.write_player(id, data(2));
+        store.flush();
+        assert_eq!(store.read_player(id), Some(data(2)));
+        // A read that ends after the save counts for nothing.
+        store.prefetch.map.put(id, Slot::Reading);
+        store.write_player(id, data(3));
+        store.prefetch.map.finish(id, Some(data(2)));
+        store.flush();
+        assert_eq!(store.read_player(id), Some(data(3)));
+        drop(store);
         let _ = std::fs::remove_dir_all(dir);
     }
 

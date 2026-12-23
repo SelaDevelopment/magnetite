@@ -50,7 +50,12 @@ fn checks_follow_the_vanilla_order() {
     let s = TestServer::new("login-checks");
     let (gate, p0) = (gate(&s), caller("p0"));
     assert_eq!(why(gate.admit(&p0)), "");
+    assert!(gate.prefetch.knows(p0.profile.id));
     s.game.host.max_players.store(0, Ordering::Relaxed);
+    let late = caller("late");
+    assert!(gate.login(&late).is_ok());
+    assert!(why(gate.admit(&late)).contains("server_full"));
+    assert!(!gate.prefetch.knows(late.profile.id), "nothing is read");
     assert!(why(gate.admit(&p0)).contains("server_full"));
     s.game.lists.lock().whitelist_on = true;
     assert!(why(gate.admit(&p0)).contains("not_whitelisted"));
