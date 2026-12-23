@@ -258,10 +258,13 @@ public final class Packets implements PacketService {
 
         // A listener that fails does not stop the others.
         void hear(PacketCall call) {
+            PluginCosts.Span span = PluginCosts.begin(plugin.getName(), PluginCosts.Kind.OTHER);
             try {
                 listener.onPacket(call);
             } catch (Throwable t) {
                 plugin.getLogger().log(Level.SEVERE, "Could not handle the packet " + call.type().key().asString(), t);
+            } finally {
+                PluginCosts.end(span);
             }
         }
 

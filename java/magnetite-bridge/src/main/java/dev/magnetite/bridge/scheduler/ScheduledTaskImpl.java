@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.scheduler;
 
+import dev.magnetite.bridge.api.PluginCosts;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
@@ -43,11 +44,14 @@ final class ScheduledTaskImpl extends TickQueue.Entry implements ScheduledTask {
         if (!state.compareAndSet(ExecutionState.IDLE, ExecutionState.RUNNING)) {
             return false;
         }
+        PluginCosts.Span span = PluginCosts.begin(owner.getName(), PluginCosts.Kind.TASK);
         try {
             body.accept(this);
         } catch (Throwable t) {
             Bukkit.getLogger().log(Level.WARNING,
                     "Scheduled task for " + owner.getPluginMeta().getDisplayName() + " generated an exception", t);
+        } finally {
+            PluginCosts.end(span);
         }
         if (isRepeatingTask()) {
             if (state.compareAndSet(ExecutionState.RUNNING, ExecutionState.IDLE)) {

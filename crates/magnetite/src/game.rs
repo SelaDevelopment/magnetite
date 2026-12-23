@@ -252,6 +252,8 @@ pub(crate) struct Game {
     pub(crate) paused_ticks: u64,
     pub(crate) spawn: [f64; 3],
     pub(crate) timings: TickTimings,
+    /// Phase times of the tick in progress for the metrics.
+    pub(crate) laps: Mutex<crate::plugin_metrics::Laps>,
     pub(crate) mspt: f32,
     pub(crate) server_ms: f32,
     pub(crate) dispatcher: Arc<Dispatcher>,
@@ -473,6 +475,7 @@ impl Game {
             paused_ticks: 0,
             spawn,
             timings: TickTimings::default(),
+            laps: Default::default(),
             mspt: 0.0,
             server_ms: 0.0,
             dispatcher: Arc::new(Dispatcher::with_options(ping_command, namespaced)),
@@ -642,6 +645,7 @@ impl Game {
             crate::tick_detail::tick_end(ms);
             self.native.note_tick_time(start.elapsed());
             self.tps.record(start, ms as f64);
+            self.host.meter.tick(start, ms);
             self.profile_tick((f64::from(ms) * 1.0e6) as u64);
             if self.stopping {
                 stop.store(true, Ordering::Relaxed);
@@ -823,17 +827,20 @@ impl Game {
         let _native = self
             .native
             .enter(magnetite_api::tick::ExecutionContext::ServerThread);
+        self.begin_laps();
         let mut t = [0f32; 8];
         let mut phase = |i: usize, start: Instant| t[i] = start.elapsed().as_secs_f32() * 1000.0;
 
         let s = Instant::now();
         let tiles = self.ingest();
         phase(0, s);
+        self.lap(0);
 
         let s = Instant::now();
         self.global();
         self.native_stage(crate::native_plugins::Stage::Global);
         phase(1, s);
+        self.lap(1);
 
         let s = Instant::now();
         let world = self.world_info();
@@ -871,6 +878,7 @@ impl Game {
         self.flush_player_events();
         c.lap(Part::PlayerEvents);
         phase(2, s);
+        self.lap(2);
 
         let s = Instant::now();
         {
@@ -908,6 +916,7 @@ impl Game {
             }
         }
         phase(3, s);
+        self.lap(3);
 
         let s = Instant::now();
         let mut c = Clock::start();
@@ -947,6 +956,8 @@ impl Game {
             run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, stage);
         }
         phase(4, s);
+        self.lap(4);
+        self.lap_tiles();
 
         let s = Instant::now();
         let mut c = Clock::start();
@@ -1004,10 +1015,12 @@ impl Game {
         self.sync_plugins(true);
         c.lap(Part::Plugins);
         phase(5, s);
+        self.lap(5);
 
         let s = Instant::now();
         self.main_window();
         phase(6, s);
+        self.lap(6);
 
         let s = Instant::now();
         self.publish();
@@ -1015,6 +1028,8 @@ impl Game {
         self.native_mirror();
         c.lap(Part::Mirror);
         phase(7, s);
+        self.lap(7);
+        self.end_laps();
 
         let lent = self.lending.take_busy_ns() as f32 / 1.0e6;
         if self.bridge.is_some() {

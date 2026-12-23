@@ -15,6 +15,7 @@ import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.api.Packets;
+import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.api.ServerApi;
 import dev.magnetite.bridge.base.AbstractServer;
 import dev.magnetite.bridge.bootstrap.BootstrapEvents;
@@ -146,6 +147,7 @@ import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.ReloadCommand;
@@ -314,7 +316,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         worldMap.put(2, newWorld(2, "world_the_end", "the_end", World.Environment.THE_END, config));
         refreshWorlds();
         this.players = new PlayerRegistry(this, world, Native::currentTick, accounts, playerMetadata);
-        this.magnetite = new ServerApi(new Packets(players::get));
+        this.magnetite = new ServerApi(new Packets(players::get), worldMap::get);
         this.scheduler = new MagnetiteScheduler(tick, pool);
         this.globalQueue = new ScheduledTaskQueue(tick);
         this.globalScheduler = new MagnetiteGlobalScheduler(globalQueue);
@@ -2478,6 +2480,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (!isPrimaryThread()) {
             throw new IllegalStateException("Command dispatched off the Server thread " + commandLine);
         }
+        PluginCosts.Span span = null;
         try {
             // A label may begin with a slash of its own.
             boolean slashed = commandLine.startsWith("/") && commandMap.getCommand(label(commandLine)) == null;
@@ -2488,6 +2491,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             Command target = commandMap.getCommand(label);
             if (target instanceof VanillaCommand) {
                 return dispatchVanilla(sender, line);
+            }
+            if (target instanceof PluginIdentifiableCommand known && known.getPlugin() != null) {
+                span = PluginCosts.begin(known.getPlugin().getName(), PluginCosts.Kind.OTHER);
             }
             String literal = commands.literal(label, target);
             if (literal != null) {
@@ -2503,6 +2509,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             sender.sendMessage(Component.text("An internal error occurred while attempting to perform this command",
                     NamedTextColor.RED));
             return true;
+        } finally {
+            PluginCosts.end(span);
         }
     }
 }

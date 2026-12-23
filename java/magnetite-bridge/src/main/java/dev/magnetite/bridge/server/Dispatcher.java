@@ -22,6 +22,7 @@ import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.UpcallHandler;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.VanillaCommand;
@@ -156,6 +157,7 @@ public final class Dispatcher implements UpcallHandler {
                     Math.max(0, 50_000_000L - used)));
         }
         server.tickStats().record(start, end);
+        PluginCosts.roll();
     }
 
     @Override

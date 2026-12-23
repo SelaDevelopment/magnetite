@@ -1,8 +1,13 @@
 # Metrics in the Java API
 
-> **Not available yet.** This page describes the plan. On Magnetite today the metrics service throws UnsupportedOperationException. The [packet](packets.md) and [map](maps.md) services work.
-
 MetricsService exposes how each tick spends its time: overall, per phase, per tile, on the Server thread and per plugin. All calls are cheap and thread-safe, and values are as of the last completed tick.
+
+The server always keeps the tick rate, the tick times, the phases and the Server thread load. It times tiles and plugins only while a plugin wants to know them:
+
+- The first call of tiles starts to time the tiles.
+- The first call of plugin, plugins or serverThread starts to time the plugins.
+- So the first answer has no tile and no plugin times. Ask again a few seconds later.
+- The server stops after 18,000 ticks without such a call.
 
 ## Windows
 
@@ -14,14 +19,16 @@ MetricsService exposes how each tick spends its time: overall, per phase, per ti
 | MINUTES_5 | 6,000 |
 | MINUTES_15 | 18,000 |
 
-Windows count ticks, so a lagging server covers more wall time.
+Windows count ticks, so a lagging server covers more wall time. Until the server ran that long, a window covers the ticks so far.
+
+tps and tickTimes cover exactly the last ticks. The other values move on in steps of a tenth of the window, so they cover between nine and ten tenths of it.
 
 ## What is measured
 
 | Call | Returns | Use it for |
 |---|---|---|
 | tps(window) | TPS, at most 20 | headline health |
-| tickTimes(window) | TickHistogram | MSPT mean, min, max, percentiles, buckets |
+| tickTimes(window) | TickHistogram | MSPT mean, min, max, percentiles and buckets that double in size |
 | phase(phase, window), phases(window) | PhaseTiming for P0 to P7 | which phase is slow |
 | tiles(window, limit) | TileTiming list | hot spots in the world |
 | serverThread(window) | ServerThreadLoad | legacy plugin pressure |
@@ -40,8 +47,9 @@ sender.sendMessage(String.format("TPS %.2f  mean %.1f ms  p99 %.1f ms  max %.1f 
 
 ## Phases
 
-- meanMillis is wall time. workerMillis is CPU time summed over all threads.
-- parallelism() is their ratio. A low value for P2 to P4 means a few tiles dominate.
+- meanMillis is wall time per tick and maxMillis the longest one. workerMillis is the work of the Server thread and all tile workers added up.
+- parallelism() is their ratio, so about how many threads worked at once. A low value for P2 to P4 means a few tiles dominate.
+- Every world counts. The players, blocks and entities of the other worlds are part of P2, P3 and P4 too.
 
 ```java
 metrics.phases(MetricsWindow.SECONDS_10).forEach((phase, t) ->
@@ -51,14 +59,20 @@ metrics.phases(MetricsWindow.SECONDS_10).forEach((phase, t) ->
 
 ## Tiles
 
+The list holds the tiles of all worlds. The one that took most time in the window comes first. A tile covers 4 by 4 chunks.
+
+| TileTiming field | Meaning |
+|---|---|
+| worldId, pos | world and tile |
+| meanMillis, maxMillis | mean and longest time of the ticks in which the tile ran |
+| activeTicks | ticks in which the tile ran |
+
 ```java
 for (TileTiming t : metrics.tiles(MetricsWindow.MINUTE_1, 10)) {
-    sender.sendMessage(String.format("%d,%d  mean %.2f ms  max %.2f ms  quarantined %d ticks",
-            t.pos().x(), t.pos().z(), t.meanMillis(), t.maxMillis(), t.quarantinedTicks()));
+    sender.sendMessage(String.format("%d,%d  mean %.2f ms  max %.2f ms  active %d ticks",
+            t.pos().x(), t.pos().z(), t.meanMillis(), t.maxMillis(), t.activeTicks()));
 }
 ```
-
-Tile.msptAverage gives the same mean over the last 100 ticks without a window.
 
 ## Server thread
 
@@ -66,10 +80,10 @@ The Server thread runs every legacy listener and sync task. Its budget is about 
 
 | ServerThreadLoad field | Meaning |
 |---|---|
-| busyMillis | total busy time per tick |
-| eventMillis | event dispatch on lent leases |
-| taskMillis | P6 sync tasks |
-| handoffsPerTick | worker to Server thread handoffs |
+| busyMillis | all work per tick, without the time it waited for workers |
+| eventMillis | event listeners of plugins |
+| taskMillis | sync scheduler tasks of plugins |
+| handoffsPerTick | how often a worker gave work to the Server thread |
 | meanHandoffMicros | how long a worker waited per handoff |
 
 ```java
@@ -83,11 +97,13 @@ if (load.busyMillis() > 35) {
 
 | PluginTiming field | Meaning |
 |---|---|
-| serverThreadMillis | Server thread time per tick, all sources |
-| eventMillis | in event handlers |
-| taskMillis | in scheduler tasks |
-| workerMillis | parallel code on workers and in P1 |
+| serverThreadMillis | Server thread time in listeners, tasks, commands and packet listeners |
+| eventMillis | the part in event listeners |
+| taskMillis | the part in scheduler tasks |
+| workerMillis | the same code on every other thread, such as async tasks |
 | eventCalls, taskRuns | counts over the window |
+
+Times are per tick. When a listener calls an event itself, the time of the listeners of that event counts for their own plugins. plugins returns the most expensive plugin first.
 
 ```java
 for (PluginTiming p : metrics.plugins(MetricsWindow.MINUTE_1)) {
@@ -96,4 +112,4 @@ for (PluginTiming p : metrics.plugins(MetricsWindow.MINUTE_1)) {
 }
 ```
 
-A plugin high on this list is a good candidate for @ParallelSafe on its hottest listeners. See [Threading](threading.md).
+Time in callbacks the server runs for other reasons, such as inventory or chunk load callbacks, is not counted for a plugin.

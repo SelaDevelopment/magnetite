@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.scheduler;
 
 import com.destroystokyo.paper.exception.ServerSchedulerException;
+import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.server.Faults;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -67,6 +68,7 @@ final class SchedulerTask extends TickQueue.Entry implements BukkitTask {
         if (worker != null) {
             scheduler.started(worker);
         }
+        PluginCosts.Span span = PluginCosts.begin(owner.getName(), PluginCosts.Kind.TASK);
         try {
             if (runnable != null) {
                 runnable.run();
@@ -78,6 +80,7 @@ final class SchedulerTask extends TickQueue.Entry implements BukkitTask {
                     "Task #" + id + " for " + owner.getPluginMeta().getDisplayName() + " generated an exception", t);
             Faults.report(new ServerSchedulerException(t, this));
         } finally {
+            PluginCosts.end(span);
             if (worker != null) {
                 scheduler.stopped(worker);
             }

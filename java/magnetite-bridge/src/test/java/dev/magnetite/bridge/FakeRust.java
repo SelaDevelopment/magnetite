@@ -17,7 +17,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 
 /** Stand in for the Rust host. */
 @SuppressWarnings("restricted")
@@ -658,6 +660,10 @@ final class FakeRust {
         if (op == PACKET_SERVICE) {
             return packetService(request, out, capacity);
         }
+        if (op == METRICS) {
+            byte[] answer = metrics.apply(request);
+            return answer == null ? -1 : fill(out, capacity, answer);
+        }
         if (op == HostCall.SERVER) {
             return server(bytes(in, length), out, capacity);
         }
@@ -693,6 +699,11 @@ final class FakeRust {
     }
 
     private static final int PACKET_SERVICE = 169;
+    private static final int METRICS = 170;
+
+    /** Answers the metrics call. */
+    static volatile Function<Wire.Reader, byte @Nullable []> metrics = request -> null;
+
     private static final String[][] PACKETS = {{"serverbound", "chat"}, {"clientbound", "bundle", "sound", "motion"}};
     private static final int[][] WANTED = {{}, {}};
 

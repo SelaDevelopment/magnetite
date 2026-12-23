@@ -1,6 +1,6 @@
 # Getting started with the Java API
 
-> **Partly available.** The entry point, the [packet service](packets.md) and the [map service](maps.md) work. The tile, snapshot, block batch, metrics and threading services are planned and throw UnsupportedOperationException.
+> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md) and the [metrics service](metrics.md) work. The tile, snapshot, block batch and threading services are planned and throw UnsupportedOperationException.
 
 This page adds the Magnetite Java API to a Paper plugin and calls it for the first time.
 

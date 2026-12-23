@@ -104,4 +104,4 @@ for (Tile tile : tiles.hottest(5)) {
 }
 ```
 
-For windowed history per tile, see MetricsService.tiles in [Metrics](metrics.md).
+For the time each tile takes, see MetricsService.tiles in [Metrics](metrics.md).

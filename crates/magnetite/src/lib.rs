@@ -130,6 +130,7 @@ mod plugin_hanging;
 mod plugin_hooks;
 mod plugin_items;
 mod plugin_menus;
+mod plugin_metrics;
 mod plugin_packets;
 mod plugin_player;
 mod plugin_profile;

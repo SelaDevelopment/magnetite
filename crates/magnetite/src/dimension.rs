@@ -1848,7 +1848,9 @@ impl Game {
             if !self.enter(d) {
                 continue;
             }
+            self.lap(5);
             let tiles = self.ingest_world();
+            self.lap(0);
             let world = self.world_info();
             {
                 let shared = crate::game::Shared {
@@ -1881,6 +1883,7 @@ impl Game {
             }
             // Player events reach listeners before the world stage.
             self.flush_player_events();
+            self.lap(2);
             self.plan_paths_again();
             {
                 let shared = crate::game::Shared {
@@ -1912,6 +1915,7 @@ impl Game {
                         let _e = crate::plugin_events::enter(&shared, lease);
                         crate::world_tick::world_stage(lease, &shared)
                     });
+                    self.lap(3);
                     self.begin_spawning();
                 }
                 run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
@@ -1921,6 +1925,8 @@ impl Game {
                     crate::entities::entities_stage(lease, &shared)
                 });
             }
+            self.lap(4);
+            self.lap_tiles();
             self.lattice.commit(&mut self.chunks);
             self.apply_tile_work();
             self.entity_block_hooks();

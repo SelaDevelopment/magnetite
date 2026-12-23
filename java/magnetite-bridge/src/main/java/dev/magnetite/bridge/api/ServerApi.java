@@ -10,17 +10,21 @@ import dev.magnetite.api.tile.TileService;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.server.MagnetiteBuildInfo;
 import dev.magnetite.bridge.server.MinecraftVersion;
+import java.util.function.IntFunction;
 import org.bukkit.World;
+import org.jspecify.annotations.Nullable;
 
 /** What Magnetite.server returns. */
 public final class ServerApi implements MagnetiteServer {
 
     private final Packets packets;
     private final Maps maps = new Maps();
+    private final Metrics metrics;
 
-    /** Creates the services of a server. */
-    public ServerApi(Packets packets) {
+    /** Creates the services of a server. Worlds are found by their Rust id. */
+    public ServerApi(Packets packets, IntFunction<@Nullable World> worlds) {
         this.packets = packets;
+        this.metrics = new Metrics(worlds);
     }
 
     private static UnsupportedOperationException planned(String service) {
@@ -74,7 +78,7 @@ public final class ServerApi implements MagnetiteServer {
 
     @Override
     public MetricsService metrics() {
-        throw planned("metrics");
+        return metrics;
     }
 
     @Override

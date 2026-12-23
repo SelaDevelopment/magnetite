@@ -42,6 +42,11 @@ pub struct Lending {
     lock: Mutex<()>,
     wake: Condvar,
     busy_ns: AtomicU64,
+    // Time the Server thread had no job to serve.
+    idle_ns: AtomicU64,
+    jobs: AtomicU64,
+    // Time the lending threads waited.
+    waited_ns: AtomicU64,
     gate: Mutex<Gate>,
     moved: Condvar,
 }
@@ -117,6 +122,7 @@ impl Lending {
     /// Runs the closure on the Server thread and returns its result. None if it panicked.
     pub fn lend<R: Send>(&self, f: impl FnOnce() -> R + Send) -> Option<R> {
         let mut out = None;
+        let start = Instant::now();
         {
             let slot = &mut out;
             let job: Box<dyn FnOnce() + Send + '_> = Box::new(move || *slot = Some(f()));
@@ -140,7 +146,21 @@ impl Lending {
                 self.join();
             }
         }
+        self.jobs.fetch_add(1, Ordering::Relaxed);
+        self.waited_ns
+            .fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
         out
+    }
+
+    /// Jobs lent since the last call and the nanoseconds their threads waited.
+    pub fn take_handoffs(&self) -> (u64, u64) {
+        let take = |n: &AtomicU64| n.swap(0, Ordering::Relaxed);
+        (take(&self.jobs), take(&self.waited_ns))
+    }
+
+    /// Nanoseconds the Server thread waited for jobs since the last call.
+    pub fn take_idle_ns(&self) -> u64 {
+        self.idle_ns.swap(0, Ordering::Relaxed)
     }
 
     /// Nanoseconds spent running lent jobs since the last call.
@@ -156,6 +176,8 @@ impl Lending {
 
     /// Serves jobs until the flag is set and the queue is empty. Runs on the Server thread.
     pub fn serve_until(&self, done: &AtomicBool) {
+        let entered = Instant::now();
+        let mut worked = Duration::ZERO;
         loop {
             while let Some(JobPtr(p)) = self.queue.pop() {
                 let job = unsafe { &*p };
@@ -163,14 +185,19 @@ impl Lending {
                     let start = Instant::now();
                     let _ = catch_unwind(AssertUnwindSafe(f));
                     self.resume();
+                    let took = start.elapsed();
+                    worked += took;
                     self.busy_ns
-                        .fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                        .fetch_add(took.as_nanos() as u64, Ordering::Relaxed);
                 }
                 let waiter = job.waiter.clone();
                 job.done.store(true, Ordering::Release);
                 waiter.unpark();
             }
             if done.load(Ordering::Acquire) && self.queue.is_empty() {
+                let idle = entered.elapsed().saturating_sub(worked);
+                self.idle_ns
+                    .fetch_add(idle.as_nanos() as u64, Ordering::Relaxed);
                 return;
             }
             let mut g = self.lock.lock();
@@ -222,6 +249,10 @@ mod tests {
         lending.serve_until(&done);
         stopper.join().unwrap();
         assert_eq!(hits.load(Ordering::Relaxed), 1600);
+        let (jobs, waited) = lending.take_handoffs();
+        assert_eq!(jobs, 1600);
+        assert!(waited > 0 && lending.take_idle_ns() > 0);
+        assert_eq!(lending.take_handoffs(), (0, 0));
     }
 
     #[test]

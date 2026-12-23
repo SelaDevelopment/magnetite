@@ -7,6 +7,7 @@ import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.EventKind;
 import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.base.AbstractPluginManager;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.inventory.MenuViews;
@@ -621,6 +622,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             if (!registration.getPlugin().isEnabled()) {
                 continue;
             }
+            PluginCosts.Span span = PluginCosts.begin(registration.getPlugin().getName(), PluginCosts.Kind.EVENT);
             try {
                 registration.callEvent(event);
             } catch (AuthorNagException nag) {
@@ -633,6 +635,8 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                 logger.log(Level.SEVERE, "Could not pass event " + event.getEventName() + " to "
                         + registration.getPlugin().getPluginMeta().getDisplayName(), t);
                 Faults.report(new ServerEventException(t, registration.getPlugin(), registration.getListener(), event));
+            } finally {
+                PluginCosts.end(span);
             }
         }
     }

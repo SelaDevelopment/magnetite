@@ -1,7 +1,7 @@
 // Worker threads for the parallel work of a tick.
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -17,6 +17,38 @@ const WAKES: usize = 2;
 
 thread_local! {
     static WORKER: RefCell<Option<(Arc<Shared>, usize)>> = const { RefCell::new(None) };
+    // Nanoseconds this thread waited for other workers.
+    static WAITED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Nanoseconds the calling thread waited for workers since the last call.
+pub fn take_waited_ns() -> u64 {
+    WAITED.replace(0)
+}
+
+// Adds the time a worker spends on a job until it drops.
+struct Busy<'a> {
+    total: &'a AtomicU64,
+    start: Instant,
+    waited: u64,
+}
+
+impl<'a> Busy<'a> {
+    fn new(total: &'a AtomicU64) -> Self {
+        Self {
+            total,
+            start: Instant::now(),
+            waited: WAITED.get(),
+        }
+    }
+}
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        let waited = WAITED.get().saturating_sub(self.waited);
+        let worked = (self.start.elapsed().as_nanos() as u64).saturating_sub(waited);
+        self.total.fetch_add(worked, Ordering::Relaxed);
+    }
 }
 
 // A lock that never yields the core while it waits.
@@ -45,7 +77,7 @@ impl Job {
     }
 
     // Takes indexes until none are left.
-    fn work(&self) {
+    fn work(&self, mut busy: Option<Busy<'_>>) {
         while self.open() > 0 {
             let i = self.next.fetch_add(1, Ordering::Relaxed);
             if i >= self.count {
@@ -56,6 +88,10 @@ impl Job {
             if let Err(e) = catch_unwind(AssertUnwindSafe(|| run(i))) {
                 lock(&self.failed).get_or_insert(e);
             }
+            // The owner may look at the time as soon as the last call counts as done.
+            if self.open() == 0 {
+                drop(busy.take());
+            }
             if self.left.fetch_sub(1, Ordering::AcqRel) == 1 {
                 self.owner.unpark();
             }
@@ -64,8 +100,12 @@ impl Job {
 
     // Waits for every call and passes the first panic on.
     fn finish(&self) {
-        while self.left.load(Ordering::Acquire) > 0 {
-            std::thread::park();
+        if self.left.load(Ordering::Acquire) > 0 {
+            let start = Instant::now();
+            while self.left.load(Ordering::Acquire) > 0 {
+                std::thread::park();
+            }
+            WAITED.set(WAITED.get() + start.elapsed().as_nanos() as u64);
         }
         if let Some(e) = lock(&self.failed).take() {
             resume_unwind(e);
@@ -92,6 +132,8 @@ struct Shared {
     // Counts the jobs that were added.
     version: AtomicU64,
     beds: Vec<Bed>,
+    // Nanoseconds the workers worked.
+    busy: AtomicU64,
 }
 
 impl Shared {
@@ -165,7 +207,7 @@ impl Shared {
             let seen = self.version.load(Ordering::Acquire);
             if let Some(job) = self.job() {
                 self.wake(job.open().saturating_sub(1).min(WAKES));
-                job.work();
+                job.work(Some(Busy::new(&self.busy)));
                 continue;
             }
             let start = Instant::now();
@@ -192,6 +234,7 @@ impl Pool {
             state: Mutex::default(),
             version: AtomicU64::new(0),
             beds: (0..threads.max(1)).map(|_| Bed::default()).collect(),
+            busy: AtomicU64::new(0),
         });
         let mut pool = Self {
             shared: shared.clone(),
@@ -211,6 +254,11 @@ impl Pool {
     /// Worker threads.
     pub fn threads(&self) -> usize {
         self.shared.beds.len()
+    }
+
+    /// Nanoseconds the workers worked since the last call.
+    pub fn take_busy_ns(&self) -> u64 {
+        self.shared.busy.swap(0, Ordering::Relaxed)
     }
 
     // True on a worker of this pool.
@@ -287,7 +335,7 @@ pub fn each(count: usize, f: impl Fn(usize) + Sync) {
         return;
     };
     let job = shared.add(count, &f);
-    job.work();
+    job.work(None);
     job.finish();
 }
 
@@ -397,6 +445,28 @@ mod tests {
         // Without a pool everything runs here.
         let here = std::thread::current().id();
         each(5, |_| assert_eq!(std::thread::current().id(), here));
+    }
+
+    #[test]
+    fn workers_and_waiting_callers_count_their_time() {
+        const NAP: Duration = Duration::from_millis(20);
+        let p = pool(3);
+        take_waited_ns();
+        p.each(3, |_| std::thread::sleep(NAP));
+        let (busy, waited) = (p.take_busy_ns(), take_waited_ns());
+        assert!(busy >= 3 * NAP.as_nanos() as u64, "{busy}");
+        assert!(waited >= NAP.as_nanos() as u64, "{waited}");
+        // A worker that waits for others does not work.
+        p.install(|| {
+            each(3, |i| {
+                if i > 0 {
+                    std::thread::sleep(NAP);
+                }
+            });
+        });
+        let busy = p.take_busy_ns();
+        assert!(busy >= 2 * NAP.as_nanos() as u64, "{busy}");
+        assert!(busy < 10 * NAP.as_nanos() as u64, "{busy}");
     }
 
     #[test]

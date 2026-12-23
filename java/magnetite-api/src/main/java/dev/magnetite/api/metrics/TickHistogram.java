@@ -5,7 +5,7 @@ import java.util.List;
 /** Distribution of whole-tick durations over one window. Immutable. */
 public interface TickHistogram {
 
-    /** One histogram bucket with an inclusive upper bound. */
+    /** One histogram bucket with an inclusive upper bound. The bucket before it ends at half the bound. */
     record Bucket(double upperBoundMillis, long count) {
     }
 
@@ -27,6 +27,6 @@ public interface TickHistogram {
     /** Returns a percentile from 0 to 100 in milliseconds. */
     double percentileMillis(double percentile);
 
-    /** Returns the buckets on a log scale. */
+    /** Returns the buckets on a log scale from the shortest to the longest tick. */
     List<Bucket> buckets();
 }

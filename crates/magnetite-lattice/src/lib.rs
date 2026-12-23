@@ -188,6 +188,8 @@ pub struct Lattice {
     escapes: Mutex<Vec<(TilePos, Vec<Escape>)>>,
     claims: Mutex<HashMap<ChunkPos, (u64, TilePos)>>,
     busy: AtomicU64,
+    // What each tile took since the last look while somebody wants to know.
+    log: Mutex<Option<HashMap<TilePos, f32>>>,
 }
 
 impl Lattice {
@@ -202,6 +204,7 @@ impl Lattice {
             escapes: Mutex::new(Vec::new()),
             claims: Mutex::new(HashMap::new()),
             busy: AtomicU64::new(0),
+            log: Mutex::new(None),
         }
     }
 
@@ -213,6 +216,20 @@ impl Lattice {
     /// Distinct workers that ran tile work since the last call.
     pub fn take_busy(&self) -> usize {
         self.busy.swap(0, Ordering::Relaxed).count_ones() as usize
+    }
+
+    /// Starts or stops to keep what each tile takes.
+    pub fn log_tiles(&self, on: bool) {
+        let mut log = self.log.lock();
+        if log.is_some() != on {
+            *log = on.then(HashMap::new);
+        }
+    }
+
+    /// Milliseconds of each tile that ran since the last call.
+    pub fn take_tiles(&self) -> Vec<(TilePos, f32)> {
+        let mut log = self.log.lock();
+        log.as_mut().map_or_else(Vec::new, |l| l.drain().collect())
     }
 
     /// The worker pool.
@@ -270,8 +287,12 @@ impl Lattice {
                 }
             });
             let mut stats = self.tile_ms.lock();
+            let mut log = self.log.lock();
             for (&tile, ms) in color.iter().zip(times) {
                 let ms = f32::from_bits(ms.into_inner());
+                if let Some(l) = log.as_mut() {
+                    *l.entry(tile).or_default() += ms;
+                }
                 let e = stats.entry(tile).or_insert(ms);
                 *e = *e * 0.9 + ms * 0.1;
             }
@@ -434,6 +455,25 @@ mod tests {
         );
         assert!(lattice.take_busy() >= 2);
         assert_eq!(lattice.take_busy(), 0);
+    }
+
+    #[test]
+    fn tiles_are_logged_only_while_somebody_asks() {
+        let lattice = Lattice::new(2);
+        let mut chunks = map(8);
+        let tiles = lattice.colorize(chunks.keys().map(|&p| TilePos::of_chunk(p)));
+        let nap = |_: &mut TileLease<'_>| std::thread::sleep(std::time::Duration::from_millis(2));
+        lattice.run_stage(&mut chunks, &tiles, nap);
+        assert!(lattice.take_tiles().is_empty());
+        lattice.log_tiles(true);
+        lattice.run_stage(&mut chunks, &tiles, nap);
+        lattice.run_stage(&mut chunks, &tiles, nap);
+        let log = lattice.take_tiles();
+        assert_eq!(log.len(), tiles.iter().map(Vec::len).sum::<usize>());
+        assert!(log.iter().all(|(_, ms)| *ms >= 3.5), "both stages count");
+        lattice.log_tiles(false);
+        lattice.run_stage(&mut chunks, &tiles, nap);
+        assert!(lattice.take_tiles().is_empty());
     }
 
     #[test]

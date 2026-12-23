@@ -444,6 +444,8 @@ pub(crate) struct GameHost {
     pub tab_texts: Mutex<crate::tab_text::TabTexts>,
     /// The packets Java listeners want.
     pub ears: Arc<crate::plugin_ears::Wanted>,
+    /// Times the metrics service reads.
+    pub meter: crate::plugin_metrics::Meter,
 }
 
 impl GameHost {
@@ -514,6 +516,7 @@ impl GameHost {
             kept_frames: Mutex::default(),
             tab_texts: Mutex::default(),
             ears: Arc::default(),
+            meter: Default::default(),
         }
     }
 
