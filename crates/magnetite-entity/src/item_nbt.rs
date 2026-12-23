@@ -135,6 +135,16 @@ pub fn item_from_nbt(tag: &Compound) -> Option<ItemStack> {
     })
 }
 
+/// The stack without parts that no registry knows. None for an unknown item.
+pub fn known_item(stack: &ItemStack) -> Option<ItemStack> {
+    let patch = &stack.components;
+    if patch.added.is_empty() && patch.removed.is_empty() {
+        ITEM.name(u32::try_from(stack.item).ok()?)?;
+        return Some(stack.clone());
+    }
+    item_from_nbt(&item_to_nbt(stack))
+}
+
 type Defaults = Vec<(i32, V)>;
 
 /// Default components of an item with their type ids.
@@ -1399,6 +1409,7 @@ mod tests {
             ),
         ];
         s.components.removed = vec![DATA_COMPONENT_TYPE.id("minecraft:max_damage").unwrap() as i32];
+        assert_eq!(known_item(&s), Some(s.clone()));
         let tag = item_to_nbt(&s);
         let comps = tag.get("components").unwrap().as_compound().unwrap();
         assert_eq!(comps.get("minecraft:damage"), Some(&Tag::Int(12)));
@@ -1417,6 +1428,58 @@ mod tests {
             V::Container(vec![None, Some(ItemStackTemplate::new(apple, 3))]),
         )];
         assert_eq!(item_from_nbt(&item_to_nbt(&s)).unwrap(), s);
+    }
+
+    #[test]
+    fn parts_no_registry_knows_are_left_out() {
+        const UNKNOWN: i32 = 1_000_000;
+        let id = |name: &str| ITEM.id(name).unwrap() as i32;
+        let (stone, apple) = (id("minecraft:stone"), id("minecraft:apple"));
+        let plain = ItemStack::new(stone, 1);
+        assert_eq!(known_item(&plain), Some(plain.clone()));
+        for item in [UNKNOWN, -1] {
+            assert_eq!(known_item(&ItemStack::new(item, 1)), None);
+        }
+        let with = |added: Vec<TypedComponent>| {
+            let mut stack = plain.clone();
+            stack.components.added = added;
+            stack
+        };
+        let of_unknown = |value: i32| {
+            V::Enchantments(vec![EnchantmentLevel {
+                enchantment: value,
+                level: 1,
+            }])
+        };
+        let mut inner = ItemStackTemplate::new(apple, 1);
+        let bad = named("minecraft:enchantments", of_unknown(UNKNOWN));
+        inner.components.added = vec![bad.clone()];
+        for stack in [
+            with(vec![bad]),
+            with(vec![TypedComponent {
+                kind: UNKNOWN,
+                value: V::Unit,
+            }]),
+            with(vec![named(
+                "minecraft:instrument",
+                V::Instrument(Holder::Reference(UNKNOWN)),
+            )]),
+        ] {
+            assert_eq!(known_item(&stack), Some(plain.clone()), "{stack:?}");
+        }
+        let items = |list: Vec<ItemStackTemplate>| {
+            with(vec![named(
+                "minecraft:bundle_contents",
+                V::TemplateList(list),
+            )])
+        };
+        assert_eq!(
+            known_item(&items(vec![inner])),
+            Some(items(vec![ItemStackTemplate::new(apple, 1)]))
+        );
+        let mut removed = plain.clone();
+        removed.components.removed = vec![UNKNOWN];
+        assert_eq!(known_item(&removed), Some(plain));
     }
 
     #[test]

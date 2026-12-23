@@ -3,7 +3,7 @@
 use super::{base_menu, interact, keep_base, open_id, send_out, sim};
 use crate::menu_asks;
 use crate::packets::PlayerCtx;
-use magnetite_data::registries::ITEM;
+use magnetite_entity::known_item;
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_inventory::{self as inv, Loc, Menu, Remote};
 use magnetite_protocol::packets::play::{
@@ -71,16 +71,20 @@ pub(super) fn creative_slot(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetCreativeModeS
     let Some(s) = sim(ctx).filter(|s| s.creative) else {
         return;
     };
-    let known = |i: i32| u32::try_from(i).is_ok_and(|i| ITEM.name(i).is_some());
-    if !p.item.0.is_empty() && !known(p.item.0.item) {
-        return;
-    }
+    // Other clients cannot read what no registry knows.
+    let sent = if p.item.0.is_empty() {
+        ItemStack::empty()
+    } else {
+        match known_item(&p.item.0) {
+            Some(known) => known,
+            None => return,
+        }
+    };
     let slot = usize::try_from(p.slot).ok();
     let valid = slot.filter(|i| (1..46).contains(i));
     let mut menu = std::mem::replace(base_menu(&mut s.menus), inv::inventory_menu(0));
     menu.reload_inv(&s.inventory.slots);
     menu.creative = true;
-    let sent = p.item.0;
     let news = match valid {
         Some(i) => *menu.get(i) != sent,
         None => slot.is_none(),
@@ -112,7 +116,7 @@ pub(super) fn creative_slot(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetCreativeModeS
             }
         }
         (Some((put, any)), at) if any || put.count <= inv::stack::max_stack(&put) => match at {
-            Some(i) => set_slot(ctx, &mut menu, i, &sent, put),
+            Some(i) => set_slot(ctx, &mut menu, i, &p.item.0, put),
             None if slot.is_none() => thrown = Some(put),
             None => {}
         },

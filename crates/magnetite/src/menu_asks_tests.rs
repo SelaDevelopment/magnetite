@@ -13,7 +13,9 @@ use magnetite_nbt::Tag;
 use magnetite_protocol::packets::play::{
     ContainerButtonClick, OpenScreen, PlaceRecipe, SetActionBarText, SetCreativeModeSlot, UseItemOn,
 };
-use magnetite_protocol::types::{BlockPos, ComponentValue, Filterable, UntrustedItemStack};
+use magnetite_protocol::types::{
+    BlockPos, ComponentValue, Filterable, Holder, TypedComponent, UntrustedItemStack,
+};
 use magnetite_protocol::{Decode, Packet, read_varint};
 use magnetite_world::BlockEntity;
 use parking_lot::Mutex;
@@ -301,6 +303,25 @@ fn plugins_change_what_creative_players_take() {
         .expect("a player");
     assert_eq!(p.inventory.slots[1], make("minecraft:dirt", 1));
     assert!(p.inventory.slots[2].is_empty());
+}
+
+#[test]
+fn creative_items_keep_only_what_registries_know() {
+    let (mut s, id) = server("creative-unknown");
+    s.game.run_console_capture("gamemode creative @a");
+    s.tick();
+    let mut item = make("minecraft:stone", 3);
+    let unknown = ComponentValue::Instrument(Holder::Reference(1_000_000));
+    let part = TypedComponent::named("minecraft:instrument", unknown);
+    item.components.added.push(part);
+    run(&mut s, id, &|| {}, &|ctx| {
+        let p = SetCreativeModeSlot {
+            slot: 36,
+            item: UntrustedItemStack(item.clone()),
+        };
+        send(ctx, &p);
+    });
+    assert_eq!(held(&mut s, id), make("minecraft:stone", 3));
 }
 
 #[test]

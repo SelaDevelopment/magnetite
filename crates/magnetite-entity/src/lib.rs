@@ -135,7 +135,7 @@ pub use item_entity::{Trust, dress};
 pub use item_info::Json;
 pub use item_nbt::{
     component_from_nbt, component_to_nbt, default_components, item_from_nbt, item_to_nbt,
-    profile_to_nbt, put_component, tag_to_json, text_from_tag, uuid_from_tag,
+    known_item, profile_to_nbt, put_component, tag_to_json, text_from_tag, uuid_from_tag,
 };
 pub use landing::{Landing, landing};
 pub use leash::{Holder, link_packet, quad_leash_holder};
