@@ -11,9 +11,11 @@ import dev.magnetite.bridge.vanilla.SilentMenus;
 import java.net.InetSocketAddress;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
@@ -25,6 +27,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.stats.ServerStatsCounter;
 import net.minecraft.util.Util;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Player;
@@ -38,6 +42,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.ValueInput;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.potion.CraftPotionEffectType;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.jspecify.annotations.Nullable;
@@ -237,6 +242,56 @@ public class ServerPlayer extends Player {
     /** Sends the client its health, food and experience again. */
     public void resetSentInfo() {
         ((MagnetitePlayer) getBukkitEntity()).resend(PlayerHost.RESEND_HEALTH);
+    }
+
+    /** Sends the client again what it may do. */
+    @Override
+    public void onUpdateAbilities() {
+        ((MagnetitePlayer) getBukkitEntity()).resend(PlayerHost.RESEND_ABILITIES);
+    }
+
+    /** Returns a copy of the effects by their type. */
+    @Override
+    public Map<Holder<MobEffect>, MobEffectInstance> getActiveEffectsMap() {
+        return PlayerActs.effects(getBukkitEntity());
+    }
+
+    /** Returns a copy of the effects. */
+    @Override
+    public Collection<MobEffectInstance> getActiveEffects() {
+        return getActiveEffectsMap().values();
+    }
+
+    /** Tells whether the player has an effect. */
+    @Override
+    public boolean hasEffect(Holder<MobEffect> effect) {
+        return getEffect(effect) != null;
+    }
+
+    /** Returns one effect. */
+    @Override
+    public @Nullable MobEffectInstance getEffect(Holder<MobEffect> effect) {
+        return getActiveEffectsMap().get(effect);
+    }
+
+    /** Gives the player an effect. */
+    @Override
+    public boolean addEffect(MobEffectInstance effect, @Nullable Entity source) {
+        return getBukkitEntity().addPotionEffect(PlayerActs.effect(effect));
+    }
+
+    /** Takes an effect from the player. */
+    @Override
+    public boolean removeEffect(Holder<MobEffect> effect) {
+        boolean had = hasEffect(effect);
+        getBukkitEntity().removePotionEffect(CraftPotionEffectType.minecraftToBukkit(effect.value()));
+        return had;
+    }
+
+    /** Takes every effect from the player. */
+    @Override
+    public boolean removeAllEffects() {
+        return getBukkitEntity().clearActivePotionEffects();
     }
 
     /** Returns what a client learns about the world it appears in. */

@@ -14,11 +14,15 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BoundingBox;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,7 +32,9 @@ import org.junit.jupiter.api.Test;
 class LivePlayerVanillaTest {
 
     /** What the Bukkit player answers by method. */
-    static final Map<String, Object> ANSWERS = Map.of("getLocation", new Location(null, 40.5, 70, -8.5),
+    static final Map<String, Object> ANSWERS = Map.of("getActivePotionEffects",
+            List.of(new PotionEffect(PotionEffectType.SPEED, 200, 1, true, false, true)),
+            "getLocation", new Location(null, 40.5, 70, -8.5),
             "getBoundingBox", new BoundingBox(40.2, 70, -8.8, 40.8, 71.8, -8.2), "getPassengers", List.of(),
             "getEyeHeight", 1.62);
 
@@ -82,6 +88,18 @@ class LivePlayerVanillaTest {
         assertEquals(71.62, player.getEyeY(), 0.001);
         assertEquals(1.62F, player.getEyeHeight());
         assertEquals(9, player.distanceToSqr(40.5, 73, -8.5), 0.001);
+    }
+
+    @Test
+    void theEffectsOfAPlayerAreTheOnesOfItsBukkitPlayer() throws ReflectiveOperationException {
+        LivePlayer player = Made.player();
+        assertEquals(1, player.getActiveEffects().size());
+        assertTrue(player.hasEffect(MobEffects.SPEED));
+        assertFalse(player.hasEffect(MobEffects.JUMP_BOOST));
+        assertEquals(new MobEffectInstance(MobEffects.SPEED, 200, 1, true, false, true),
+                player.getEffect(MobEffects.SPEED));
+        assertEquals(new PotionEffect(PotionEffectType.SPEED, 200, 1, true, false, true),
+                PlayerActs.effect(player.getEffect(MobEffects.SPEED)));
     }
 
     @Test

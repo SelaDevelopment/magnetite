@@ -156,6 +156,7 @@ pub(crate) mod act {
 mod resend {
     pub const ITEMS: i64 = 1;
     pub const WORLD: i64 = 2;
+    pub const ABILITIES: i64 = 3;
 }
 
 /// Plugin facing player state that vanilla keeps outside the save or that Paper adds.
@@ -1531,6 +1532,12 @@ impl Game {
         if what == resend::WORLD {
             if let Some(link) = e.player().map(|p| p.link.clone()) {
                 self.send_level_info(id, &link);
+            }
+            return;
+        }
+        if what == resend::ABILITIES {
+            if let Some(p) = e.player() {
+                p.link.send(&p.host.abilities());
             }
             return;
         }

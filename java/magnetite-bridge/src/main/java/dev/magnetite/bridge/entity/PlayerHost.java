@@ -236,6 +236,8 @@ public final class PlayerHost {
     public static final int RESEND_ITEMS = 1;
     /** Resends the time, weather and border of the world. */
     public static final int RESEND_WORLD = 2;
+    /** Resends what the player may do. */
+    public static final int RESEND_ABILITIES = 3;
 
     static final int C_SIGN = 0;
     static final int C_BLOCK_DAMAGE = 1;

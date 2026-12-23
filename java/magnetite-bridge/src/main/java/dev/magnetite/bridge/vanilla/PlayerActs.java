@@ -5,10 +5,12 @@ import dev.magnetite.bridge.entity.MagnetitePlayer;
 import io.papermc.paper.entity.TeleportFlag;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.server.level.ClientInformation;
@@ -17,6 +19,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.ServerStatsCounter;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.Relative;
@@ -31,10 +35,12 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.potion.CraftPotionEffectType;
 import org.bukkit.craftbukkit.util.CraftLocation;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.craftbukkit.util.CraftVector;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.potion.PotionEffect;
 import org.jspecify.annotations.Nullable;
 
 /** What server players do through their Bukkit player. */
@@ -48,6 +54,23 @@ public final class PlayerActs {
             Relative.ROTATE_DELTA, TeleportFlag.Relative.VELOCITY_ROTATION);
 
     private PlayerActs() {
+    }
+
+    /** Returns the effects of a player by their Minecraft type. */
+    public static Map<Holder<MobEffect>, MobEffectInstance> effects(CraftPlayer player) {
+        Map<Holder<MobEffect>, MobEffectInstance> out = new LinkedHashMap<>();
+        for (PotionEffect effect : player.getActivePotionEffects()) {
+            Holder<MobEffect> type = CraftPotionEffectType.bukkitToMinecraftHolder(effect.getType());
+            out.put(type, new MobEffectInstance(type, effect.getDuration(), effect.getAmplifier(), effect.isAmbient(),
+                    effect.hasParticles(), effect.hasIcon()));
+        }
+        return out;
+    }
+
+    /** Returns the Bukkit form of an effect. */
+    public static PotionEffect effect(MobEffectInstance effect) {
+        return new PotionEffect(CraftPotionEffectType.minecraftToBukkit(effect.getEffect().value()), effect.getDuration(),
+                effect.getAmplifier(), effect.isAmbient(), effect.isVisible(), effect.showIcon());
     }
 
     /** Returns the statistics of a player. */

@@ -181,6 +181,8 @@ fn a_client_gets_back_what_a_respawn_packet_took() {
     assert!(items.contains(&health) && items.contains(&slot));
     let world = after(2);
     assert!(world.contains(&play::InitializeBorder::ID) && !world.contains(&health));
+    let abilities = after(3);
+    assert!(abilities.contains(&play::PlayerAbilities::ID) && !abilities.contains(&health));
 }
 
 #[test]
