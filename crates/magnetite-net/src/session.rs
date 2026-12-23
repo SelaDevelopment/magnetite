@@ -1,7 +1,9 @@
 use crate::about::{About, REGISTER, UNREGISTER};
 use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
-use crate::configure::{Answer, Caller, Configuring, Order, Place, Shake, Shaken, Step, Talk};
+use crate::configure::{
+    Answer, Caller, Configuring, Order, Place, Route, Shake, Shaken, Step, Talk,
+};
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
@@ -737,6 +739,7 @@ async fn login_phase(
         transferred: visitor.transferred,
         gone: Arc::default(),
         pipe: w.pipe_id(),
+        route: Route::new(w.pipe_id(), net.config.compression_threshold, w.codec().1),
     };
     if let Some(gate) = net.gate.get().cloned() {
         let (judge, seen) = (gate.clone(), caller.clone());
@@ -1505,7 +1508,7 @@ async fn play_phase(
         cookies: parking_lot::Mutex::default(),
         won_game: AtomicBool::new(false),
         tap: net.tap.get().cloned(),
-        late: crate::late::LateState::new(w.pipe_id(), true),
+        late: caller.route.0,
         flight: Some(Arc::default()),
     });
     let (threshold, encrypted) = w.codec();
@@ -2252,6 +2255,7 @@ mod tests {
     use magnetite_protocol::packets::ServerLinkEntry;
     use magnetite_protocol::types::ByteArray;
     use std::sync::OnceLock;
+    use std::sync::atomic::AtomicU64;
 
     type Payloads = (Arc<Vec<Vec<u8>>>, &'static [u8]);
 
@@ -2741,6 +2745,54 @@ mod tests {
         w.flush().await.unwrap();
         ticks_ended(&link, 1).await;
         assert_eq!(link.pipe_id(), id);
+    }
+
+    // A plugin that adds its handler while the player logs in.
+    struct EarlyHook {
+        pipes: Arc<dyn crate::Pipelines>,
+        pipe: AtomicU64,
+    }
+
+    impl crate::LoginGate for EarlyHook {
+        fn login(&self, caller: &Caller) -> Result<GameProfile, Box<Component>> {
+            let link = Link::of_caller(caller);
+            assert_eq!(link.codec(), (Some(64), false));
+            let id = link.reserve_pipe();
+            assert_eq!(link.hook(&self.pipes), Ok(id));
+            self.pipe.store(id, Ordering::Relaxed);
+            Ok(caller.profile.clone())
+        }
+
+        fn admit(&self, _: &Caller) -> Option<Component> {
+            None
+        }
+
+        fn enter(&self, _: &Configuring) -> Option<Component> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn a_player_hooked_at_the_login_event_keeps_the_pipeline_in_the_game() {
+        use magnetite_data::packets::play::serverbound as sb;
+        let (net, addr) = listen_compressed(Some(64)).await;
+        let pipes: Arc<dyn crate::Pipelines> = Arc::new(Bump);
+        net.set_pipelines(pipes.clone());
+        let plugin = Arc::new(EarlyHook {
+            pipes,
+            pipe: AtomicU64::new(0),
+        });
+        net.set_gate(plugin.clone());
+        let (seen, mut r, mut w) = configure_halves(addr, "en_us", &[]).await;
+        assert!(seen.finished, "the login itself passes unchanged");
+        let link = joined(&net).await;
+        assert_eq!(link.pipe_id(), plugin.pipe.load(Ordering::Relaxed));
+        assert_eq!(link.reserve_pipe(), link.pipe_id());
+        link.send_raw(Arc::new(vec![50, 2]));
+        assert_eq!(r.next().await.unwrap(), (51, vec![2]));
+        w.push_raw(&[(sb::CLIENT_TICK_END - 1) as u8]);
+        w.flush().await.unwrap();
+        ticks_ended(&link, 1).await;
     }
 
     fn pack(required: bool) -> crate::ServerPack {

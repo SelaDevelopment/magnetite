@@ -27,6 +27,7 @@ fn caller(name: &str) -> Caller {
         transferred: false,
         gone: Arc::default(),
         pipe: 0,
+        route: Default::default(),
     }
 }
 

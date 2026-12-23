@@ -2,6 +2,7 @@
 
 use crate::pipe::{self, Down, Pipelines, Up, Wire};
 use parking_lot::Mutex;
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use tokio::sync::{Notify, mpsc};
@@ -22,7 +23,7 @@ struct Pending {
     down: Option<mpsc::UnboundedReceiver<Down>>,
 }
 
-/// Pipeline state of one link.
+/// Pipeline state of one connection.
 pub(crate) struct LateState {
     // The pipeline id once hooked.
     pipe: AtomicU64,
@@ -34,6 +35,28 @@ pub(crate) struct LateState {
     // The compression threshold or minus one.
     threshold: AtomicI64,
     encrypted: AtomicBool,
+}
+
+impl Default for LateState {
+    fn default() -> Self {
+        Self::new(0, true)
+    }
+}
+
+impl fmt::Debug for LateState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LateState")
+            .field("pipe", &self.pipe)
+            .field("reserved", &self.reserved)
+            .finish_non_exhaustive()
+    }
+}
+
+// A connection may end before its session picks up a switch.
+impl Drop for LateState {
+    fn drop(&mut self) {
+        self.abandon();
+    }
 }
 
 impl LateState {
@@ -307,6 +330,12 @@ mod tests {
         );
         // A connection hooked at the handshake keeps its id.
         assert_eq!(LateState::new(7, true).reserve(), 7);
+        // A connection that ends before the game takes its pipeline along.
+        let state = LateState::default();
+        let id = state.hook(&pipes, false).unwrap();
+        assert_eq!(emit(id, EMIT_TO_CLIENT, 0, &[]), 0);
+        drop(state);
+        assert_eq!(emit(id, EMIT_TO_CLIENT, 0, &[]), -1);
     }
 
     #[tokio::test]

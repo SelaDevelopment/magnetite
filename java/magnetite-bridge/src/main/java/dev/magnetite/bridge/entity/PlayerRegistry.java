@@ -68,6 +68,7 @@ public final class PlayerRegistry {
         }
         accounts.join(uuid, player.getName());
         link(player);
+        linked.get(id).ifPresent(channel -> PlayerChannels.put(uuid, channel));
         player.startChannels();
         player.enter();
         byId.put(id, player);
@@ -78,9 +79,10 @@ public final class PlayerRegistry {
 
     /** Ties a player to the channel of its connection once. */
     public void link(MagnetitePlayer player) {
-        if (!linked.containsKey(player.id())) {
+        Optional<PlayerChannel> known = linked.get(player.id());
+        if (known == null || known.isEmpty()) {
             linked.put(player.id(), Optional.ofNullable(
-                    PlayerChannels.bind(player, player.id(), player.getUniqueId())));
+                    PlayerChannels.bind(player, player.id())));
         }
     }
 

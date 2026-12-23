@@ -257,8 +257,8 @@ public final class PlayerChannels {
         return packets == null ? null : packets.playing(player);
     }
 
-    /** Ties a joining player to the channel of its connection. */
-    public static @Nullable PlayerChannel bind(CraftPlayer player, int entityId, UUID uuid) {
+    /** Ties a player who logs in to the channel of its connection. */
+    public static @Nullable PlayerChannel bind(CraftPlayer player, int entityId) {
         if (!HostCall.available()) {
             return null;
         }
@@ -285,7 +285,6 @@ public final class PlayerChannels {
         if (packets != null) {
             packets.bind(player, handler);
         }
-        put(uuid, channel);
         return channel;
     }
 
@@ -319,8 +318,8 @@ public final class PlayerChannels {
         }
     }
 
-    /** Makes a channel the one of a player. */
-    static void put(UUID uuid, PlayerChannel channel) {
+    /** Makes a channel the one of a player who joined. */
+    public static void put(UUID uuid, PlayerChannel channel) {
         PlayerChannel before = BY_PLAYER.put(uuid, channel);
         if (before != null && before != channel && before.isPassive()) {
             before.closeQuietly();

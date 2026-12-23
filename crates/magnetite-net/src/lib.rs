@@ -422,7 +422,7 @@ pub struct Link {
     /// Set by the game while the credits show.
     pub won_game: AtomicBool,
     tap: Option<Arc<dyn PacketTap>>,
-    late: late::LateState,
+    late: Arc<late::LateState>,
     // None when nothing reports what left.
     flight: Option<Arc<flight::Flight>>,
 }
@@ -436,7 +436,7 @@ impl Link {
         Self::detached_piped(profile, addr, 0)
     }
 
-    /// A detached link that shows plugins who logs in.
+    /// A detached link that shows plugins who logs in. A pipeline it hooks stays for the session.
     pub fn of_caller(caller: &configure::Caller) -> Arc<Link> {
         let (link, _) = Self::detached(caller.profile.clone(), caller.addr);
         Arc::new(Link {
@@ -444,6 +444,7 @@ impl Link {
             haproxy_address: caller.haproxy,
             virtual_host: caller.virtual_host.clone(),
             transferred: caller.transferred,
+            late: caller.route.0.clone(),
             ..Arc::into_inner(link).expect("a fresh link")
         })
     }
@@ -487,7 +488,7 @@ impl Link {
             cookies: Default::default(),
             won_game: AtomicBool::new(false),
             tap: None,
-            late: late::LateState::new(pipe, false),
+            late: Arc::new(late::LateState::new(pipe, false)),
             flight: None,
         });
         (link, rx)
@@ -503,7 +504,7 @@ impl Link {
         let (outer_tx, outer_rx) = mpsc::unbounded_channel();
         let link = Arc::new(Link {
             out: inner_tx,
-            late: late::LateState::new(0, true),
+            late: Arc::default(),
             flight: Some(Arc::default()),
             ..Arc::into_inner(link).expect("a fresh link")
         });

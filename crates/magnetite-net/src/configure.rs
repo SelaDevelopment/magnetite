@@ -1,6 +1,7 @@
 // Plugins that act on connections before their players join.
 
 use crate::Net;
+use crate::late::LateState;
 use magnetite_protocol::packets::ServerLinkEntry;
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::types::GameProfile;
@@ -34,8 +35,22 @@ pub struct Caller {
     pub transferred: bool,
     /// Plugin pipeline id of a hooked connection.
     pub pipe: u64,
+    /// The pipeline plugins can still hook.
+    pub route: Route,
     /// The connection is gone.
     pub gone: Arc<AtomicBool>,
+}
+
+/// The plugin pipeline of a connection from its login to its end.
+#[derive(Debug, Clone, Default)]
+pub struct Route(pub(crate) Arc<LateState>);
+
+impl Route {
+    pub(crate) fn new(pipe: u64, threshold: Option<usize>, encrypted: bool) -> Self {
+        let state = LateState::new(pipe, true);
+        state.set_codec(threshold, encrypted);
+        Self(Arc::new(state))
+    }
 }
 
 /// A connection in the configuration phase.
