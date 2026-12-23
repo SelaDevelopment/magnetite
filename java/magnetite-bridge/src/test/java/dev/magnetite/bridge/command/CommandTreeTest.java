@@ -3,6 +3,7 @@ package dev.magnetite.bridge.command;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.brigadier.CommandDispatcher;
@@ -15,6 +16,8 @@ import com.mojang.brigadier.tree.LiteralCommandNode;
 import dev.magnetite.bridge.Wire;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.command.brigadier.argument.ArgumentTypes;
+import io.papermc.paper.command.brigadier.argument.SerializableArgumentMapper;
 import java.lang.reflect.Array;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -167,5 +170,14 @@ class CommandTreeTest {
                     }
                     return Array.get(Array.newInstance(r, 1), 0);
                 });
+    }
+
+    @Test
+    void pluginsLearnWhichArgumentTypesClientsKnow() {
+        assertTrue(SerializableArgumentMapper.canMapToSerializable(IntegerArgumentType.integer()));
+        assertTrue(SerializableArgumentMapper.canMapToSerializable(ArgumentTypes.player()));
+        ArgumentType<String> own = reader -> reader.readString();
+        assertFalse(SerializableArgumentMapper.canMapToSerializable(own));
+        assertThrows(IllegalArgumentException.class, () -> SerializableArgumentMapper.serializableOrThrow(own));
     }
 }

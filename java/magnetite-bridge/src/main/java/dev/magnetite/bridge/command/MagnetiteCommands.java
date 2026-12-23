@@ -69,7 +69,7 @@ public final class MagnetiteCommands implements Commands {
     private final SimpleCommandMap map;
     private final Logger logger;
     // Root nodes registered through this registrar.
-    private final Map<CommandNode<CommandSourceStack>, PluginMeta> owned = new HashMap<>();
+    private final Map<CommandNode<CommandSourceStack>, PluginMeta> owned = new IdentityHashMap<>();
     private final Map<String, String> descriptions = new HashMap<>();
     // Bukkit commands whose event ran by label.
     private final Map<String, Command> announced = new HashMap<>();
@@ -174,27 +174,27 @@ public final class MagnetiteCommands implements Commands {
         return registerWithFlags(pluginMeta, node, description, aliases, Set.of());
     }
 
+    // Every label holds the whole command so plugins find their words in the parsed input.
     @Override
     @SuppressWarnings("deprecation")
     public Set<String> registerWithFlags(PluginMeta pluginMeta, LiteralCommandNode<CommandSourceStack> node,
             @Nullable String description, Collection<String> aliases, Set<CommandRegistrationFlag> flags) {
         checkValid();
-        boolean flatten = flags.contains(CommandRegistrationFlag.FLATTEN_ALIASES);
         String namespace = pluginMeta.namespace();
         LiteralCommandNode<CommandSourceStack> main = copy(namespace + ":" + node.getLiteral(), node);
         Set<String> labels = new LinkedHashSet<>();
         if (add(main, pluginMeta, description, true)) {
             labels.add(main.getLiteral());
         }
-        if (add(redirect(node.getLiteral(), main, flatten), pluginMeta, description, true)) {
+        if (add(node, pluginMeta, description, true)) {
             labels.add(node.getLiteral());
         }
         for (String alias : aliases) {
-            if (add(redirect(alias, main, flatten), pluginMeta, description, false)) {
+            if (add(copy(alias, node), pluginMeta, description, false)) {
                 labels.add(alias);
             }
             String namespaced = namespace + ":" + alias;
-            if (add(redirect(namespaced, main, flatten), pluginMeta, description, false)) {
+            if (add(copy(namespaced, node), pluginMeta, description, false)) {
                 labels.add(namespaced);
             }
         }
@@ -261,19 +261,6 @@ public final class MagnetiteCommands implements Commands {
             out.addChild(child);
         }
         return out;
-    }
-
-    // Paper flattens childless nodes and redirects the rest to the namespaced node.
-    private static LiteralCommandNode<CommandSourceStack> redirect(String literal,
-            LiteralCommandNode<CommandSourceStack> target, boolean flatten) {
-        if (target.getChildren().isEmpty() || flatten) {
-            return copy(literal, target);
-        }
-        return Commands.literal(literal)
-                .executes(target.getCommand())
-                .requires(target.getRequirement())
-                .redirect(target)
-                .build();
     }
 
     private synchronized boolean add(LiteralCommandNode<CommandSourceStack> node, PluginMeta owner,

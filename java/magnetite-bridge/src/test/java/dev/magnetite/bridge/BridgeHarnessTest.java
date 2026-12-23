@@ -449,8 +449,8 @@ class BridgeHarnessTest {
                         placed));
         assertTrue(MagnetiteCommands.greedyForm(root.getChild("demo")));
         assertNotNull(root.getChild("adapterbase:demobrig").getChild("text"), "the Brigadier copy keeps its argument");
-        assertSame(root.getChild("adapterbase:demobrig"), root.getChild("demobrig").getRedirect(),
-                "the label redirects to the copy of the namespaced node, like Paper registers it");
+        assertNull(root.getChild("demobrig").getRedirect(), "every label holds the whole command");
+        assertNotNull(root.getChild("demobrig").getChild("text"));
         assertTrue(root.getChild("give").getChildren().isEmpty(), "a vanilla label is a bare literal");
         assertEquals(placed.get("demo"), root.getChild("demo"));
         assertEquals(4, placed.size());
