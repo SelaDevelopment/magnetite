@@ -52,6 +52,23 @@ public final class ServerMembers {
     private static final MethodTypeDesc RELIGHT = MethodTypeDesc.of(INT, ClassDesc.of("java.util.Collection"),
             ClassDesc.of("java.util.function.Consumer"), ClassDesc.of("java.util.function.IntConsumer"));
     private static final MethodTypeDesc TICKETS = MethodTypeDesc.of(ConstantDescs.CD_void, TICKET, POS, INT);
+    private static final ClassDesc TEMPORARY = ClassDesc.of("dev.magnetite.bridge.vanilla.TemporaryLevels");
+    private static final ClassDesc OVERRIDES =
+            ClassDesc.of("io.papermc.paper.world.saveddata.PaperLevelOverrides");
+    private static final ClassDesc CONFIG = ClassDesc.of("io.papermc.paper.configuration.WorldConfiguration");
+    private static final ClassDesc LOADED = ClassDesc.of("io.papermc.paper.world.PaperWorldLoader$LoadedWorldData");
+    private static final ClassDesc SETTINGS = ClassDesc.of("net.minecraft.world.level.levelgen.WorldGenSettings");
+    private static final ClassDesc STORAGE = ClassDesc.of("net.minecraft.world.level.storage.SavedDataStorage");
+    private static final ClassDesc ENVIRONMENT = ClassDesc.of("org.bukkit.World$Environment");
+    private static final ClassDesc GENERATOR = ClassDesc.of("org.bukkit.generator.ChunkGenerator");
+    private static final ClassDesc BIOMES = ClassDesc.of("org.bukkit.generator.BiomeProvider");
+    private static final ClassDesc KEY = ClassDesc.of("net.minecraft.resources.ResourceKey");
+    // How Paper makes a level.
+    private static final MethodTypeDesc MADE = MethodTypeDesc.of(ConstantDescs.CD_void,
+            ClassDesc.of("net.minecraft.server.MinecraftServer"), ClassDesc.of("java.util.concurrent.Executor"),
+            ClassDesc.of("net.minecraft.world.level.storage.LevelStorageSource$LevelStorageAccess"), SETTINGS, KEY,
+            ClassDesc.of("net.minecraft.world.level.dimension.LevelStem"), ConstantDescs.CD_List, FLAG, KEY,
+            ENVIRONMENT, GENERATOR, BIOMES, STORAGE, LOADED);
     // What a section asks instead of its counters.
     private static final Map<String, String> COUNTED = Map.of("hasOnlyAir", "empty", "hasFluid", "wet",
             "isRandomlyTickingBlocks", "ticks", "isRandomlyTickingFluids", "fluidTicks");
@@ -83,6 +100,7 @@ public final class ServerMembers {
         patch.add("net/minecraft/world/entity/Entity", ServerMembers::entity);
         patch.add("net/minecraft/server/level/ServerChunkCache", ServerMembers::cache);
         patch.add("net/minecraft/server/level/ThreadedLevelLightEngine", ServerMembers::light);
+        patch.add("net/minecraft/world/level/storage/SavedDataStorage", ServerMembers::storage);
         patch.add(CHUNKS + "ChunkAccess", ServerMembers::access);
         patch.add(CHUNKS + "LevelChunk", ServerMembers::chunk);
         patch.add(CHUNKS + "LevelChunkSection", ServerMembers::section);
@@ -125,14 +143,37 @@ public final class ServerMembers {
                 .withMethodBody("moonrise$getEntityLookup", MethodTypeDesc.of(LOOKUP), OPEN,
                         code -> code.aload(0).invokestatic(HERE, "lookup", MethodTypeDesc.of(LOOKUP, LEVEL))
                                 .areturn())
+                .withField("paperConfig", CONFIG, ClassFile.ACC_PRIVATE)
+                .withMethodBody("paperConfig", MethodTypeDesc.of(CONFIG), OPEN,
+                        code -> code.aload(0).getfield(LEVEL, "paperConfig", CONFIG).areturn())
+                .withMethodBody(ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, LOADED),
+                        ClassFile.ACC_PROTECTED, code -> code.aload(0).invokespecial(ConstantDescs.CD_Object,
+                                ConstantDescs.INIT_NAME, ConstantDescs.MTD_void).return_())
                 .withField("captureBlockStates", FLAG, OPEN).withField("captureTreeGeneration", FLAG, OPEN)
                 .withField("capturedBlockStates", ConstantDescs.CD_Map, OPEN)
                 .withField("capturedBlockEntities", ConstantDescs.CD_Map, OPEN)));
     }
 
     private static byte[] world(byte[] original) {
-        return change(original, ClassTransform.endHandler(type -> type.withMethodBody("getMinecraftWorld",
-                MethodTypeDesc.of(SERVER_LEVEL), OPEN, code -> code.aload(0).areturn())));
+        ClassDesc progress = ClassDesc.of("net.minecraft.util.ProgressListener");
+        ClassTransform open = (type, element) -> {
+            if (element instanceof FieldModel field && field.fieldName().equalsString("serverLevelData")) {
+                type.withField("serverLevelData", field.fieldTypeSymbol(), OPEN);
+            } else {
+                type.with(element);
+            }
+        };
+        return change(original, open.andThen(ClassTransform.endHandler(type -> type.withMethodBody("getMinecraftWorld",
+                MethodTypeDesc.of(SERVER_LEVEL), OPEN, code -> code.aload(0).areturn())
+                .withField("serverLevelData", OVERRIDES, OPEN).withField("worldGenSettings", SETTINGS, OPEN)
+                .withMethodBody("save", MethodTypeDesc.of(ConstantDescs.CD_void, progress, FLAG, FLAG, FLAG), OPEN,
+                        code -> code.aload(0).aload(1).iload(2).iload(3).invokevirtual(SERVER_LEVEL, "save",
+                                MethodTypeDesc.of(ConstantDescs.CD_void, progress, FLAG, FLAG)).return_())
+                .withMethodBody(ConstantDescs.INIT_NAME, MADE, OPEN, code -> code.aload(0).aconst_null()
+                        .invokespecial(LEVEL, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, LOADED))
+                        .aload(0).aload(4).aload(10).aload(11).aload(12).aload(13).aload(14)
+                        .invokestatic(TEMPORARY, "open", MethodTypeDesc.of(ConstantDescs.CD_void, SERVER_LEVEL,
+                                SETTINGS, ENVIRONMENT, GENERATOR, BIOMES, STORAGE, LOADED)).return_()))));
     }
 
     private static byte[] entity(byte[] original) {
@@ -149,11 +190,24 @@ public final class ServerMembers {
             type.withMethodBody("getChunkAtImmediately", MethodTypeDesc.of(ACCESS, INT, INT), OPEN,
                     code -> code.aload(0).iload(1).iload(2)
                             .invokevirtual(CACHE, "getChunkNow", MethodTypeDesc.of(CHUNK, INT, INT)).areturn());
+            type.withMethodBody("close", MethodTypeDesc.of(ConstantDescs.CD_void, FLAG), OPEN,
+                    code -> code.aload(0).invokevirtual(CACHE, "close", ConstantDescs.MTD_void).return_());
             type.withMethodBody("addTicketAtLevel", TICKETS, OPEN, code -> code.aload(0).aload(1).aload(2).iload(3)
                     .invokevirtual(CACHE, "addTicketWithRadius", TICKETS).return_());
             type.withMethodBody("removeTicketAtLevel", TICKETS, OPEN, code -> code.aload(0).aload(1).aload(2)
                     .iload(3).invokevirtual(CACHE, "removeTicketWithRadius", TICKETS).return_());
         }));
+    }
+
+    // Paper opens the cache of the storage.
+    private static byte[] storage(byte[] original) {
+        return change(original, (type, element) -> {
+            if (element instanceof FieldModel field && field.fieldName().equalsString("cache")) {
+                type.withField("cache", ConstantDescs.CD_Map, OPEN | ClassFile.ACC_FINAL);
+            } else {
+                type.with(element);
+            }
+        });
     }
 
     private static byte[] light(byte[] original) {

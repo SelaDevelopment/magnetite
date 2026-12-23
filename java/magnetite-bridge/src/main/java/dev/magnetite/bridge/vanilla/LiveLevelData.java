@@ -15,12 +15,18 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 
 /** The data of a level from its world. */
-final class LiveLevelData implements ServerLevelData {
+public class LiveLevelData implements ServerLevelData {
 
     private final World world;
 
-    LiveLevelData(World world) {
+    /** Creates the data of a world. */
+    public LiveLevelData(World world) {
         this.world = world;
+    }
+
+    /** Returns the world. */
+    public World world() {
+        return world;
     }
 
     @Override

@@ -29,6 +29,7 @@ import net.minecraft.world.level.chunk.LightChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.lighting.LayerLightEventListener;
+import net.minecraft.world.level.storage.SavedDataStorage;
 import org.bukkit.Bukkit;
 import org.jspecify.annotations.Nullable;
 
@@ -45,6 +46,7 @@ final class LiveChunks extends ServerChunkCache {
     private ThreadedLevelLightEngine light;
     private Map<Long, HeldChunk> held;
     private @Nullable Generation generation;
+    private @Nullable SavedDataStorage storage;
 
     // Never runs.
     private LiveChunks() {
@@ -309,8 +311,26 @@ final class LiveChunks extends ServerChunkCache {
         return "Chunks " + getLoadedChunksCount();
     }
 
+    /** Keeps the storage a plugin made for this level. */
+    void keep(SavedDataStorage made) {
+        storage = made;
+    }
+
+    @Override
+    public SavedDataStorage getDataStorage() {
+        return storage;
+    }
+
+    @Override
+    public boolean pollTask() {
+        return false;
+    }
+
+    /** Removes the world when a plugin made it for a short time. */
     @Override
     public void close() {
-        // The world stays open.
+        if (storage != null) {
+            TemporaryLevels.close(world.getWorld());
+        }
     }
 }

@@ -1519,6 +1519,10 @@ impl crate::game::Game {
         }
         self.host.block_overlay[dim].lock().clear();
         self.host.block_writes.lock().retain(|w| w.dim != dim);
+        if dim > dims::END {
+            let key = dims::key_of(dim);
+            self.world.cmd.other_borders.remove(key);
+        }
         let removed = self.worlds.remove(dim);
         crate::host_world_queries::reset_world(dim);
         if removed.is_some_and(|d| d.source == Source::Plugin) {

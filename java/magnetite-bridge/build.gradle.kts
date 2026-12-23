@@ -70,9 +70,9 @@ dependencies {
     compileOnly(fileTree(vanillaLibraries) {
         include("**/datafixerupper-*.jar", "**/logging-*.jar")
     })
-    // Routes SLF4J and the Log4j API.
-    runtimeOnly("org.slf4j:slf4j-jdk14:2.0.20")
-    runtimeOnly("org.apache.logging.log4j:log4j-to-jul:2.26.1")
+    // Paper logs with Log4j and plugins add filters and appenders to it.
+    implementation("org.apache.logging.log4j:log4j-core:2.26.1")
+    runtimeOnly("org.apache.logging.log4j:log4j-slf4j2-impl:2.26.1")
     // Paper ships the SQLite driver on its class path and plugins open it.
     runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
     // Paper ships the MySQL driver too.
@@ -95,6 +95,12 @@ dependencies {
     implementation("io.netty:netty-transport:4.2.22.Final")
     implementation("io.netty:netty-codec-base:4.2.22.Final")
     implementation("io.netty:netty-handler:4.2.22.Final")
+    // Plugins with their own sockets ask these which system they run on.
+    runtimeOnly("io.netty:netty-transport-classes-epoll:4.2.22.Final")
+    runtimeOnly("io.netty:netty-transport-classes-kqueue:4.2.22.Final")
+    // Paper ships these for its own use and plugins read them too.
+    runtimeOnly("org.ow2.asm:asm-commons:9.11.1")
+    runtimeOnly("commons-io:commons-io:2.22.0")
 
     apiGen(project(":magnetite-apigen"))
 

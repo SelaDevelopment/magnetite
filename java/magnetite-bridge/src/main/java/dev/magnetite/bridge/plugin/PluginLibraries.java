@@ -40,6 +40,8 @@ final class PluginLibraries {
             locator.addService(TransporterFactory.class, HttpTransporterFactory.class);
             RepositorySystem system = locator.getService(RepositorySystem.class);
             DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession();
+            // Some library files ask for the Java version.
+            session.setSystemProperties(System.getProperties());
             session.setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_FAIL);
             session.setLocalRepositoryManager(system.newLocalRepositoryManager(session, new LocalRepository(folder)));
             CollectRequest request = new CollectRequest();

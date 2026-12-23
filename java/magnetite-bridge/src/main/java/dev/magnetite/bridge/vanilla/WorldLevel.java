@@ -3,6 +3,7 @@ package dev.magnetite.bridge.vanilla;
 import ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup;
 import dev.magnetite.bridge.world.LevelAccess;
 import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.world.saveddata.PaperLevelOverrides;
 import java.lang.reflect.Field;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -113,9 +114,9 @@ public final class WorldLevel extends ServerLevel implements WorldGenLevel, Serv
         set(ServerLevel.class, "server", level, MinecraftServer.getServer());
         set(ServerLevel.class, "environmentAttributes", level, EnvironmentAttributeSystem.builder()
                 .addConstantLayer(level.dimensionType().attributes()).build());
-        LiveLevelData data = new LiveLevelData(world);
+        PaperLevelOverrides data = new PaperLevelOverrides(world);
         set(Level.class, "levelData", level, data);
-        set(ServerLevel.class, "serverLevelData", level, data);
+        TemporaryLevels.describe(level, data, world);
         Captures.prepare(level);
         level.chunks = LiveChunks.of(level);
         level.tiles = new LiveTiles(level);

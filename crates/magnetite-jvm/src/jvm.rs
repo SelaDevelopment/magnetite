@@ -82,6 +82,18 @@ unsafe fn check(env: *mut JNIEnv, what: &str) -> Result<()> {
     Ok(())
 }
 
+// Loads the launcher library that Java agents need on Windows.
+fn load_launcher(home: &Path) {
+    if !cfg!(windows) {
+        return;
+    }
+    let path = home.join("bin").join("jli.dll");
+    match unsafe { libloading::Library::new(&path) } {
+        Ok(lib) => std::mem::forget(lib),
+        Err(e) => tracing::debug!("{} did not load, {e}", path.display()),
+    }
+}
+
 /// Creates the JVM on this thread and calls the bridge bootstrap.
 pub(crate) fn start(config: &JvmConfig, table: &'static NativeTable) -> Result<()> {
     let home = config
@@ -90,6 +102,7 @@ pub(crate) fn start(config: &JvmConfig, table: &'static NativeTable) -> Result<(
         .or_else(detect_java_home)
         .context("no Java found, set java_home or JAVA_HOME")?;
     let lib_path = library_path(&home);
+    load_launcher(&home);
     // The library stays loaded for the life of the process.
     let lib = Box::leak(Box::new(
         unsafe { libloading::Library::new(&lib_path) }

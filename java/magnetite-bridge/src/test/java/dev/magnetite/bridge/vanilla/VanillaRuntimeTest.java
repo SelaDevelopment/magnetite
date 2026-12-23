@@ -17,6 +17,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
+import io.papermc.paper.world.PaperWorldLoader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
@@ -25,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -53,6 +55,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
+import net.minecraft.world.level.storage.SavedDataStorage;
 import org.bukkit.Material;
 import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
@@ -207,6 +211,23 @@ class VanillaRuntimeTest {
         tag.putInt("x", 4);
         assertEquals(tag, Tags.read(Tags.write(tag)));
         assertTrue(Tags.read(new byte[0]).isEmpty());
+    }
+
+    @Test
+    void levelsHaveTheMembersToMakeAnother() throws ReflectiveOperationException {
+        assertEquals(WorldGenSettings.class, ServerLevel.class.getField("worldGenSettings").getType());
+        assertNotNull(Level.class.getMethod("paperConfig"));
+        assertTrue(Arrays.stream(ServerLevel.class.getConstructors()).anyMatch(made ->
+                made.getParameterCount() == 14
+                        && made.getParameterTypes()[13] == PaperWorldLoader.LoadedWorldData.class));
+        assertNotNull(SavedDataStorage.class.getField("cache"));
+    }
+
+    @Test
+    void levelsKeepBlocksForPlugins() throws ReflectiveOperationException {
+        assertEquals(boolean.class, Level.class.getField("captureBlockStates").getType());
+        assertEquals(boolean.class, Level.class.getField("captureTreeGeneration").getType());
+        assertEquals(Map.class, Level.class.getField("capturedBlockStates").getType());
     }
 
     @Test

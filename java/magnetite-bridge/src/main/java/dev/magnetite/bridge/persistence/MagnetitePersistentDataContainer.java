@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Persistent data held in Java. */
 @SuppressWarnings({"deprecation", "removal"})
-public final class MagnetitePersistentDataContainer implements PersistentDataContainer, PersistentDataAdapterContext {
+public class MagnetitePersistentDataContainer implements PersistentDataContainer, PersistentDataAdapterContext {
 
     private static final List<PersistentDataType<?, ?>> PRIMITIVES = List.of(PersistentDataType.BYTE,
             PersistentDataType.SHORT, PersistentDataType.INTEGER, PersistentDataType.LONG, PersistentDataType.FLOAT,

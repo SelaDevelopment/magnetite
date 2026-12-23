@@ -130,6 +130,7 @@ import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.StructureSearchResult;
+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -156,7 +157,7 @@ public final class MagnetiteWorld extends CraftWorld {
     private final ServerConfig config;
     private final LongSupplier ticks;
     private final Map<String, Object> gameRules = new ConcurrentHashMap<>();
-    private final MagnetitePersistentDataContainer pdc = new MagnetitePersistentDataContainer();
+    private final MagnetitePersistentDataContainer pdc = new CraftPersistentDataContainer();
     private final AtomicBoolean valuesChanged = new AtomicBoolean();
     private volatile boolean valuesRead;
     private final WorldMetadata metadata = new WorldMetadata();

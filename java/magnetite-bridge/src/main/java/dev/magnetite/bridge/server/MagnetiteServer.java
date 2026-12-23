@@ -276,6 +276,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private volatile int reloadCount;
     // Worlds appear only after STARTUP plugins are enabled.
     private volatile boolean worldsLoaded;
+    // Worlds plugins make for a short time.
+    private final Set<Integer> temporary = ConcurrentHashMap.newKeySet();
     private volatile boolean netherEnabled = true;
     private volatile boolean endEnabled = true;
     private volatile int maxPlayers;
@@ -429,7 +431,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // The worlds Rust runs.
     private List<World> worlds() {
-        return List.copyOf(worldMap.values());
+        return worldMap.values().stream().filter(w -> !temporary.contains(w.rustId())).<World>map(w -> w).toList();
     }
 
     /** Returns a world by its Rust id. */
@@ -1181,6 +1183,37 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
             return byName != null ? byName : byKey;
         }
+        return create(creator, false);
+    }
+
+    /** Makes a world that no plugin finds. */
+    public World openTemporary(WorldCreator like) {
+        NamespacedKey key = new NamespacedKey(TemporaryFiles.NAMESPACE, TemporaryFiles.PREFIX + UUID.randomUUID());
+        WorldCreator creator = WorldCreator.ofKey(key).copy(like);
+        World made = create(creator, true);
+        if (made == null) {
+            throw new IllegalStateException("The temporary world could not be made");
+        }
+        return made;
+    }
+
+    /** Removes a temporary world and its files. */
+    public void closeTemporary(World world) {
+        if (!(world instanceof MagnetiteWorld w) || !temporary.contains(w.rustId())) {
+            return;
+        }
+        Path folder = w.getWorldPath();
+        if (!drop(w, false)) {
+            logger.warning("The temporary world " + world.getName() + " is still open");
+            return;
+        }
+        temporary.remove(w.rustId());
+        Set<String> open = new HashSet<>();
+        temporary.forEach(id -> open.add(worldMap.get(id).getKey().getKey()));
+        Thread.ofVirtual().start(() -> TemporaryFiles.sweep(folder.getParent(), open::contains));
+    }
+
+    private @Nullable World create(WorldCreator creator, boolean hidden) {
         // The generator may bring its biome provider and is asked about structures per chunk.
         ChunkGenerator generator = creator.generator();
         BiomeProvider provider = creator.biomeProvider();
@@ -1226,11 +1259,17 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
                 created.getPopulators().addAll(generator.getDefaultPopulators(created));
             }
         }
-        pluginManager.callEvent(new WorldInitEvent(created));
+        if (hidden) {
+            temporary.add(created.rustId());
+        } else {
+            pluginManager.callEvent(new WorldInitEvent(created));
+        }
         if (flags != 0 && needsSpawn) {
             GeneratorHost.spawn(created, created.rustId(), generator);
         }
-        pluginManager.callEvent(new WorldLoadEvent(created));
+        if (!hidden) {
+            pluginManager.callEvent(new WorldLoadEvent(created));
+        }
         return created;
     }
 
@@ -1263,6 +1302,10 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (!new WorldUnloadEvent(w).callEvent()) {
             return false;
         }
+        return drop(w, save);
+    }
+
+    private boolean drop(MagnetiteWorld w, boolean save) {
         if (save) {
             w.saveValues();
         }

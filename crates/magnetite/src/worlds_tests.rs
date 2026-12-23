@@ -78,6 +78,8 @@ fn unloading_without_save_drops_what_changed_since_the_last_save() {
     assert_eq!(second, air, "an unload without save drops new blocks");
     assert_eq!(n, 1, "an unload without save drops new entities");
     s.game.plugin_unload_world(id, true).expect("unloads");
+    let border = s.game.world.cmd.border_of(&c.key);
+    assert!(border.is_none(), "later saves leave the world alone");
 }
 
 // A data pack biome that uses vanilla features and carvers.
