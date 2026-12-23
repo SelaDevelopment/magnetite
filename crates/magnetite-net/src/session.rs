@@ -5,7 +5,7 @@ use crate::configure::{
     Answer, Caller, Configuring, Order, Place, Route, Shake, Shaken, Step, Talk,
 };
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
-use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, split};
+use crate::{Join, Link, Net, Out, PacketTap, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
 use magnetite_data::network::{self, FromTags};
 use magnetite_data::packets::{handshake, login, status};
@@ -1431,15 +1431,52 @@ enum After {
     Leave,
 }
 
-fn put(m: Out, w: &mut Writer) -> After {
+// The id of a packet somebody listens for and its body.
+fn heard<'a>(ears: &dyn PacketTap, outbound: bool, packet: &'a [u8]) -> Option<(i32, &'a [u8])> {
+    let mut body = packet;
+    let id = magnetite_protocol::read_varint(&mut body).ok()?;
+    ears.wants(outbound, id).then_some((id, body))
+}
+
+// Queues what the listeners leave of a packet.
+fn put_heard(w: &mut Writer, link: &Link, ears: &dyn PacketTap, packet: &[u8]) -> bool {
+    let Some((id, body)) = heard(ears, true, packet) else {
+        return false;
+    };
+    match ears.outbound(link, id, body) {
+        crate::TapVerdict::Pass => w.push_raw(packet),
+        crate::TapVerdict::Cancel => {}
+        crate::TapVerdict::Replace(b) => w.push_raw(&b),
+    }
+    true
+}
+
+fn put(m: Out, w: &mut Writer, link: &Link, ears: Option<&dyn PacketTap>) -> After {
+    let ears = ears.filter(|e| e.active(true));
+    let one = |w: &mut Writer, p: &Arc<Vec<u8>>| {
+        if !ears.is_some_and(|e| put_heard(w, link, e, p)) {
+            w.push_arc(p);
+        }
+    };
     match m {
-        Out::Packet(b) => w.push_arc(&b),
-        Out::Batch(b) => w.push_batch(&b),
+        Out::Packet(b) => one(w, &b),
+        Out::Unheard(b) => w.push_arc(&b),
+        Out::Batch(b) => {
+            if ears.is_some_and(|e| b.iter().any(|p| heard(e, true, p).is_some())) {
+                b.iter().for_each(|p| one(w, p));
+            } else {
+                w.push_batch(&b);
+            }
+        }
         Out::Burst(mut b) => {
             w.hold(b.ticket.take());
             b.for_each(|frame, shared| match shared {
-                Some(p) => w.push_arc(p),
-                None => w.push_raw(frame),
+                Some(p) => one(w, p),
+                None => {
+                    if !ears.is_some_and(|e| put_heard(w, link, e, frame)) {
+                        w.push_raw(frame);
+                    }
+                }
             });
         }
         Out::Close(b) => {
@@ -1520,6 +1557,7 @@ async fn play_phase(
     });
 
     let writer_link = link.clone();
+    let writer_net = net.clone();
     // Told once nobody reads from this connection anymore.
     let over = Arc::new(tokio::sync::Notify::new());
     let writer_over = over.clone();
@@ -1537,11 +1575,12 @@ async fn play_phase(
                 let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
                 tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
             }
-            let mut after = put(msg, &mut w);
+            let ears = writer_net.ears.get().map(|e| &**e);
+            let mut after = put(msg, &mut w, &writer_link, ears);
             while after == After::More
                 && let Ok(m) = rx.try_recv()
             {
-                after = put(m, &mut w);
+                after = put(m, &mut w, &writer_link, ears);
             }
             // A client that stops reading must not hold the socket.
             let sent = tokio::select! {
@@ -1606,13 +1645,17 @@ async fn play_phase(
             };
             last_read = Instant::now();
             let mut body = body;
-            if let Some(tap) = net.tap.get()
-                && tap.active(false)
-                && tap.wants(false, id)
-            {
+            let mut dropped = false;
+            for tap in [net.tap.get(), net.ears.get()].into_iter().flatten() {
+                if !tap.active(false) || !tap.wants(false, id) {
+                    continue;
+                }
                 match tap.inbound(&link, id, &body) {
                     crate::TapVerdict::Pass => {}
-                    crate::TapVerdict::Cancel => continue,
+                    crate::TapVerdict::Cancel => {
+                        dropped = true;
+                        break;
+                    }
                     crate::TapVerdict::Replace(b) => {
                         // A replacement carries its own packet id.
                         let mut r = b.as_slice();
@@ -1621,6 +1664,9 @@ async fn play_phase(
                         }
                     }
                 }
+            }
+            if dropped {
+                continue;
             }
             if id == magnetite_data::packets::play::serverbound::CONFIGURATION_ACKNOWLEDGED {
                 let _: play::ConfigurationAcknowledged = decode_exact(&body)?;
@@ -3023,3 +3069,7 @@ mod about_tests;
 #[cfg(test)]
 #[path = "back_tests.rs"]
 mod back_tests;
+
+#[cfg(test)]
+#[path = "ears_tests.rs"]
+mod ears_tests;

@@ -1,6 +1,7 @@
 package dev.magnetite.api;
 
 import dev.magnetite.api.block.BlockBatch;
+import dev.magnetite.api.map.MapService;
 import dev.magnetite.api.metrics.MetricsService;
 import dev.magnetite.api.packet.PacketService;
 import dev.magnetite.api.snapshot.SnapshotService;
@@ -34,6 +35,9 @@ public interface MagnetiteServer {
 
     /** Returns the service for packet listeners and raw sends. */
     PacketService packets();
+
+    /** Returns the service that draws on maps. */
+    MapService maps();
 
     /** Returns tick, phase, tile and plugin metrics. */
     MetricsService metrics();

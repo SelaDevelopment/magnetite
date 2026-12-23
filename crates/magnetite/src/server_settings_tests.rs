@@ -426,6 +426,39 @@ fn plugins_store_maps_under_ids_they_choose() {
 }
 
 #[test]
+fn plugins_draw_only_what_changes_on_a_map() {
+    let s = TestServer::new("settings-map-draw");
+    let made = call(&s, true, |w| {
+        w.int(sub::MAP_CREATE).str("minecraft:overworld");
+    });
+    let id = WireReader::new(&made.expect("create")).int().expect("id");
+    let draw = |x: i32, y: i32, width: i32, height: i32, colors: &[u8]| {
+        call(&s, true, |w| {
+            w.int(sub::MAP_DRAW).int(id).int(x).int(y);
+            w.int(width).int(height).bytes(colors);
+        })
+        .map(|out| WireReader::new(&out).int())
+    };
+    let picture = vec![9u8; 128 * 128];
+    assert_eq!(draw(0, 0, 128, 128, &picture), Ok(Some(1)));
+    assert_eq!(draw(0, 0, 128, 128, &picture), Ok(Some(0)), "nothing new");
+    assert_eq!(draw(126, 3, 2, 1, &[4, 9]), Ok(Some(1)));
+    let out = call(&s, true, |w| {
+        w.int(sub::MAP_RENDER).int(id);
+    })
+    .expect("render");
+    let mut r = WireReader::new(&out);
+    assert_eq!(r.int(), Some(1));
+    let colors = r.bytes().expect("colors");
+    assert_eq!((colors[3 * 128 + 126], colors[3 * 128 + 127]), (4, 9));
+    // A part outside the map changes nothing.
+    assert!(draw(127, 0, 2, 1, &[1, 1]).is_err());
+    assert!(draw(0, 128, 1, 1, &[1]).is_err());
+    assert!(draw(0, 0, 2, 2, &[1]).is_err());
+    assert!(draw(-1, 0, 1, 1, &[1]).is_err());
+}
+
+#[test]
 fn the_world_spawn_moves_to_the_world_of_the_command() {
     let mut s = TestServer::new("settings-spawn");
     s.join(0, 1, false);

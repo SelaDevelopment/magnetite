@@ -18,6 +18,9 @@ public interface PacketService {
     /** Lists all packet types of one state and direction. */
     List<PacketType> types(ProtocolState state, PacketDirection direction);
 
+    /** Names a registry entry by the number packets carry for it. */
+    Optional<Key> registryKey(Key registry, int id);
+
     /** Registers a listener for some packet types at normal priority. */
     default PacketRegistration register(Plugin plugin, Set<PacketType> types, PacketListener listener) {
         return register(plugin, types, EventPriority.NORMAL, listener);

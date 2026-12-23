@@ -441,6 +441,8 @@ pub(crate) struct GameHost {
     pub java_memory: Mutex<Option<magnetite_command::JavaMemory>>,
     /// Packets plugins send to several players within this tick.
     pub kept_frames: Mutex<crate::plugin_packets::KeptFrames>,
+    /// The packets Java listeners want.
+    pub ears: Arc<crate::plugin_ears::Wanted>,
 }
 
 impl GameHost {
@@ -509,6 +511,7 @@ impl GameHost {
             command_roots: OnceLock::new(),
             java_memory: Mutex::default(),
             kept_frames: Mutex::default(),
+            ears: Arc::default(),
         }
     }
 

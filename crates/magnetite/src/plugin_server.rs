@@ -7,7 +7,9 @@ use crate::server_settings::Running;
 use crate::survival::SpawnPoint;
 use magnetite_command::rules::{RULES, Value as RuleValue, index_of};
 use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_protocol::Packet;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 /// Sub operations of the server host call.
@@ -46,6 +48,8 @@ pub(crate) mod sub {
     pub const KEPT: i32 = 31;
     pub const MAP_PUT: i32 = 32;
     pub const MAP_LAST: i32 = 33;
+    /// Draws on a map. Id, x, y, width, height and the colors. Returns 1 when something changed.
+    pub const MAP_DRAW: i32 = 34;
 }
 
 /// Server settings of a settings write.
@@ -412,7 +416,8 @@ impl GameHost {
             | sub::MAP_RENDER
             | sub::MAP_LINK
             | sub::MAP_PUT
-            | sub::MAP_LAST => {
+            | sub::MAP_LAST
+            | sub::MAP_DRAW => {
                 let maps = self.map_store().ok_or(-2)?;
                 self.plugin_map(op, &maps, r, w)?;
             }
@@ -583,6 +588,26 @@ impl GameHost {
             return Ok(());
         };
         match op {
+            sub::MAP_DRAW => {
+                let mut size = || usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1);
+                let (x, y, width, height) = (size()?, size()?, size()?, size()?);
+                let colors = r.bytes().ok_or(-1)?;
+                let fits = |at: usize, len: usize| len > 0 && at <= 128 && len <= 128 - at;
+                if !fits(x, width) || !fits(y, height) || colors.len() != width * height {
+                    return Err(-1);
+                }
+                let drawn = m.draw(id, (x, y), width, colors);
+                w.int(i32::from(drawn.is_some()));
+                let Some((update, players)) = drawn else {
+                    return Ok(());
+                };
+                let packet = Arc::new(update.to_bytes());
+                for player in players {
+                    if let Some(p) = self.player(player) {
+                        p.link.send_raw(packet.clone());
+                    }
+                }
+            }
             sub::MAP_GET | sub::MAP_LINK => {
                 if op == sub::MAP_LINK {
                     // The first sync brings the colors and the players.

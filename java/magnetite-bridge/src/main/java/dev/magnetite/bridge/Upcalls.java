@@ -3,6 +3,7 @@ package dev.magnetite.bridge;
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 
 import com.destroystokyo.paper.exception.ServerInternalException;
+import dev.magnetite.bridge.api.Packets;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.server.Faults;
 import dev.magnetite.bridge.server.GameEvent;
@@ -213,6 +214,9 @@ final class Upcalls {
     }
 
     private static byte[] run(int kind, byte[] payload) {
+        if (kind == Packets.EVENT) {
+            return Packets.hear(payload);
+        }
         UpcallHandler h = handler("up_event", NETWORK_EVENTS.contains(kind) || Hooks.onNetwork(kind));
         long outer = Epoch.enter();
         try {

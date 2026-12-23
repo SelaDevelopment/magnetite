@@ -17,5 +17,5 @@ Builds for every supported Minecraft version are on the [download page](/downloa
 | You are | Read |
 |---|---|
 | Server admin | [Getting started](getting-started.md), [Moving from Paper or Folia](moving-from-paper.md), [Compatibility](plugins/compatibility.md) |
-| Plugin author | [Threading rules](plugins/threading-rules.md), then the [Rust API](rust-api/overview.md). Java plugins use the Paper API. An [own Java API](java-api/overview.md) is planned |
+| Plugin author | [Threading rules](plugins/threading-rules.md), then the [Rust API](rust-api/overview.md). Java plugins use the Paper API and the [Magnetite Java API](java-api/overview.md) |
 | Contributor | [Architecture overview](architecture/overview.md), then [Contributing](contributing/legal.md) |

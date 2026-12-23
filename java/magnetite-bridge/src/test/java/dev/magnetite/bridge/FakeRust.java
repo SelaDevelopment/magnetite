@@ -655,6 +655,9 @@ final class FakeRust {
         if (op == HostCall.WORLD_SETTINGS) {
             return clock(request, out, capacity);
         }
+        if (op == PACKET_SERVICE) {
+            return packetService(request, out, capacity);
+        }
         if (op == HostCall.SERVER) {
             return server(bytes(in, length), out, capacity);
         }
@@ -689,6 +692,35 @@ final class FakeRust {
         }
     }
 
+    private static final int PACKET_SERVICE = 169;
+    private static final String[][] PACKETS = {{"serverbound", "chat"}, {"clientbound", "bundle", "sound", "motion"}};
+    private static final int[][] WANTED = {{}, {}};
+
+    /** The packets listeners want in one direction. */
+    static int[] wanted(int direction) {
+        return WANTED[direction].clone();
+    }
+
+    // Three packets for the game.
+    private static int packetService(Wire.Reader request, MemorySegment out, int capacity) {
+        int sub = request.i32();
+        if (sub == 1) {
+            int direction = request.i32();
+            int[] ids = new int[request.i32()];
+            Arrays.setAll(ids, i -> request.i32());
+            WANTED[direction] = ids;
+            return 0;
+        }
+        Wire.Writer names = new Wire.Writer().i32(PACKETS.length);
+        for (String[] packets : PACKETS) {
+            names.text("play").text(packets[0]).i32(packets.length - 1);
+            for (int i = 1; i < packets.length; i++) {
+                names.text(packets[i]);
+            }
+        }
+        return fill(out, capacity, names.toBytes());
+    }
+
     // Registry entries and the scoreboard of the server.
     private static int server(byte[] all, MemorySegment out, int capacity) {
         Wire.Reader request = new Wire.Reader(all);
@@ -696,6 +728,9 @@ final class FakeRust {
         if (sub == 17) {
             return fill(out, capacity, new Wire.Writer().text(ENTRIES.getOrDefault(request.text() + " " + request.text(),
                     "")).toBytes());
+        }
+        if (sub == 5 || sub == 34) {
+            return fill(out, capacity, new Wire.Writer().i32(1).toBytes());
         }
         if (sub == 29) {
             announced = request.text();

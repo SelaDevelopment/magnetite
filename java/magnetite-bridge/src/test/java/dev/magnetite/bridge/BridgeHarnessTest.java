@@ -1829,6 +1829,12 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void theMagnetiteServicesReachRust() throws Exception {
+        PacketServiceHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void everyApiMethodHasCodeBehindIt() throws Exception {
         ApiGapHarness.run(BridgeHarnessTest::onServer);
     }

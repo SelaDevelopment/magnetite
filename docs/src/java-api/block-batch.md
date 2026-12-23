@@ -1,6 +1,6 @@
 # BlockBatch in the Java API
 
-> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+> **Not available yet.** This page describes the plan. On Magnetite today the block batch service throws UnsupportedOperationException. The [packet](packets.md) and [map](maps.md) services work.
 
 BlockBatch is how World editing plugins get native speed. You describe the edit in Java; Rust applies it in P5 Commit with no per-block Java calls.
 

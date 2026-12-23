@@ -167,7 +167,7 @@ impl TestServer {
         let mut out = Vec::new();
         while let Ok(m) = self.rx[i].try_recv() {
             match m {
-                Out::Packet(p) | Out::Close(p) | Out::Leave(p) => out.push(p),
+                Out::Packet(p) | Out::Unheard(p) | Out::Close(p) | Out::Leave(p) => out.push(p),
                 Out::Batch(b) => out.extend(b.iter().cloned()),
                 Out::Burst(b) => out.extend(b.to_packets()),
             }

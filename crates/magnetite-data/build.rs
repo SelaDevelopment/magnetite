@@ -254,6 +254,28 @@ pub fn id_of(state: &str, flow: &str, name: &str) -> Option<i32> {{
 "
     )
     .unwrap();
+    writeln!(
+        s,
+        "/// State, direction and packet names by id.\npub static ALL: &[(&str, &str, &[&str])] = &["
+    )
+    .unwrap();
+    for (state, flows) in v.as_object().unwrap() {
+        for (flow, packets) in flows.as_object().unwrap() {
+            let mut names: Vec<(i64, &str)> = packets
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, p)| (p["protocol_id"].as_i64().unwrap(), short(name)))
+                .collect();
+            names.sort_unstable();
+            for (i, (id, name)) in names.iter().enumerate() {
+                assert_eq!(*id, i as i64, "{state} {flow} {name}");
+            }
+            let names: Vec<&str> = names.into_iter().map(|(_, name)| name).collect();
+            writeln!(s, "    ({state:?}, {flow:?}, &{names:?}),").unwrap();
+        }
+    }
+    writeln!(s, "];").unwrap();
     for (state, flows) in v.as_object().unwrap() {
         writeln!(s, "/// {state} state packet ids.\npub mod {state} {{").unwrap();
         for (flow, packets) in flows.as_object().unwrap() {

@@ -475,6 +475,7 @@ impl GameHost {
                 self.section_call(dim, &mut r, &mut w)?
             }
             crate::plugin_packets::PACKETS_WAIT => crate::plugin_packets::note_waiting(),
+            crate::plugin_ears::PACKET_SERVICE => self.packet_service(&mut r, &mut w)?,
             crate::plugin_packets::PACKETS_FORGET => self.kept_frames.lock().clear(),
             crate::plugin_packets::ENTITY_DATA => self.plugin_entity_data(&mut r, &mut w)?,
             crate::configuring::CONFIGURING => self.plugin_configuring(&mut r, &mut w)?,

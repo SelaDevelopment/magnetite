@@ -1,6 +1,6 @@
 # Getting started with the Java API
 
-> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+> **Partly available.** The entry point, the [packet service](packets.md) and the [map service](maps.md) work. The tile, snapshot, block batch, metrics and threading services are planned and throw UnsupportedOperationException.
 
 This page adds the Magnetite Java API to a Paper plugin and calls it for the first time.
 
@@ -35,6 +35,8 @@ java {
 
 ## Declare threading in plugin.yml
 
+> **Planned.** The server does not read these keys yet. Every plugin runs as LEGACY.
+
 Plugins are legacy by default and need no new keys. Opt in to parallel execution only when your code follows the rules in [Threading](threading.md).
 
 ```yaml
@@ -64,8 +66,7 @@ public final class MyPlugin extends JavaPlugin {
     public void onEnable() {
         Magnetite.find().ifPresentOrElse(
                 server -> getLogger().info("Magnetite " + server.version()
-                        + ", protocol " + server.protocolVersion()
-                        + ", tile size " + server.tiles().tileSize()),
+                        + ", protocol " + server.protocolVersion()),
                 () -> getLogger().info("Not running on Magnetite"));
     }
 }
@@ -97,7 +98,7 @@ public final class MyPlugin extends JavaPlugin {
 final class MagnetiteHooks {
     static void enable(JavaPlugin plugin) {
         MagnetiteServer server = Magnetite.server();
-        plugin.getLogger().info("Magnetite extras on, mode " + server.threading().mode(plugin));
+        plugin.getLogger().info("Magnetite extras on, tick " + server.currentTick());
     }
 }
 ```

@@ -6,6 +6,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.google.common.base.Preconditions;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import dev.magnetite.api.MagnetiteHost;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.HostCall;
@@ -13,6 +14,8 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.api.Packets;
+import dev.magnetite.bridge.api.ServerApi;
 import dev.magnetite.bridge.base.AbstractServer;
 import dev.magnetite.bridge.bootstrap.BootstrapEvents;
 import dev.magnetite.bridge.command.MagnetiteCommands;
@@ -201,7 +204,7 @@ import org.yaml.snakeyaml.Yaml;
 
 /** The Bukkit server. */
 @SuppressWarnings({"deprecation", "removal"})
-public abstract class MagnetiteServer extends AbstractServer implements PluginHost {
+public abstract class MagnetiteServer extends AbstractServer implements PluginHost, MagnetiteHost {
 
     /** System property naming the plugins folder. */
     public static final String PLUGINS_PROPERTY = "magnetite.plugins";
@@ -229,6 +232,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final ConcurrentSkipListMap<Integer, MagnetiteWorld> worldMap =
             new ConcurrentSkipListMap<>();
     private final PlayerRegistry players;
+    private final ServerApi magnetite;
     private final AsyncPool pool = new AsyncPool();
     private final MagnetiteScheduler scheduler;
     private final ScheduledTaskQueue globalQueue;
@@ -310,6 +314,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         worldMap.put(2, newWorld(2, "world_the_end", "the_end", World.Environment.THE_END, config));
         refreshWorlds();
         this.players = new PlayerRegistry(this, world, Native::currentTick, accounts, playerMetadata);
+        this.magnetite = new ServerApi(new Packets(players::get));
         this.scheduler = new MagnetiteScheduler(tick, pool);
         this.globalQueue = new ScheduledTaskQueue(tick);
         this.globalScheduler = new MagnetiteGlobalScheduler(globalQueue);
@@ -732,6 +737,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         EntityApis.cancelSchedulers(plugin);
         live.allowPausing(plugin, true);
         servicesManager.unregisterAll(plugin);
+        magnetite.packets().release(plugin);
         messenger.unregisterIncomingPluginChannel(plugin);
         messenger.unregisterOutgoingPluginChannel(plugin);
         // The chunk tickets of a plugin go with it.
@@ -766,6 +772,11 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     @Override
     public String getName() {
         return MagnetiteBuildInfo.BRAND;
+    }
+
+    @Override
+    public ServerApi magnetite() {
+        return magnetite;
     }
 
     @Override

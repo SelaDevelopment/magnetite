@@ -1,6 +1,6 @@
 # Metrics in the Java API
 
-> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+> **Not available yet.** This page describes the plan. On Magnetite today the metrics service throws UnsupportedOperationException. The [packet](packets.md) and [map](maps.md) services work.
 
 MetricsService exposes how each tick spends its time: overall, per phase, per tile, on the Server thread and per plugin. All calls are cheap and thread-safe, and values are as of the last completed tick.
 

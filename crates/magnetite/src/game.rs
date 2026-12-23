@@ -600,6 +600,7 @@ impl Game {
                     }));
                 }
                 crate::pipelines::install(&self.net, b);
+                crate::plugin_ears::install(&self.net, b, self.host.ears.clone());
                 self.net
                     .set_ping_hook(Arc::new(crate::world_events::PingHook(b)));
                 self.net.set_connection_hook(Arc::new(crate::logins::Hook {

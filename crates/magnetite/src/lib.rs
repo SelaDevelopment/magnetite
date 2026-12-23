@@ -118,6 +118,7 @@ mod plugin_brewing;
 mod plugin_client;
 mod plugin_commands;
 mod plugin_datapacks;
+mod plugin_ears;
 mod plugin_entity;
 mod plugin_entity_api;
 mod plugin_entity_ext;

@@ -1,6 +1,6 @@
 # Packets in the Java API
 
-> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+> **Partly available.** Listeners hear play packets only. Registering a type of another state throws UnsupportedOperationException, and so does ExecutionContext, which belongs to the planned threading service.
 
 The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 779 data.
 
@@ -29,8 +29,8 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 
 - Rust decodes every frame header natively. A frame crosses into Java only if some listener registered for its type.
 - A filtered listener costs nothing for other packet types.
-- register(plugin, listener) without a type set hooks every connection. Every frame of every player then goes through Java. Avoid it on large servers.
-- The compatibility tier C Netty facade, which works today, does the same. Once a plugin hooks a player's channel, that connection's frames route through Java.
+- register(plugin, listener) without a type set hears every play packet. Every frame of every player then goes through Java. Avoid it on large servers.
+- The compatibility tier C Netty facade does the same. Once a plugin hooks a player's channel, that connection's frames route through Java.
 - When the handlers of a player need more than 100 ms for its packets, the player gets no new movement, sounds or chunks until they catch up. Then every entity that moved gets its whole position once. Nothing else is left out.
 - When ticks take more than 45 ms, players whose packets plugins read get movement only every 3 to 5 ticks, and every 6 to 20 ticks from more than two chunks away. It becomes frequent again once ticks stay below 35 ms.
 - The log tells when movement becomes rarer, and warns when slow handlers hold back a tenth of it within a minute.
@@ -65,7 +65,7 @@ packets.register(plugin, Set.of(chat), event -> {
 - payload() is the body after the packet id, decrypted and decompressed. Each call returns a fresh read-only view at the body start.
 - cancel() drops the packet. Later listeners still see it with isCancelled() true.
 - replace(payload) swaps the body. replace(type, payload) also swaps the type within the same state and direction. Bytes are copied at the call.
-- player() is null before the PLAY state.
+- player() is null when the player is not known yet.
 
 ## Priorities
 
@@ -95,3 +95,16 @@ packets.send(player, heldSlot, body);
 - send works from any thread and skips packet listeners.
 - The type must be clientbound and match the player's current state.
 - Bodies use the vanilla wire format of protocol 779.
+- The server keeps control of a player's protocol state, so packets such as minecraft:start_configuration are refused with IllegalArgumentException.
+
+## Registry numbers
+
+Packets carry registry entries as numbers. registryKey names them:
+
+```java
+packets.register(plugin, Set.of(sound), event -> {
+    // Zero means the sound is written out in the packet.
+    int id = PacketBuffers.readVarInt(event.payload()) - 1;
+    Optional<Key> name = packets.registryKey(Key.key("minecraft:sound_event"), id);
+});
+```

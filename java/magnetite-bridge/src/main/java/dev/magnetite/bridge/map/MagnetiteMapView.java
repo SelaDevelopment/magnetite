@@ -38,6 +38,7 @@ public final class MagnetiteMapView extends CraftMapView {
     private static final int GET = 6;
     private static final int SET = 7;
     private static final int RENDER = 8;
+    private static final int DRAW = 34;
     private static final Map<Integer, MagnetiteMapView> VIEWS = new ConcurrentHashMap<>();
     // Shared data costs time in every tick.
     private static volatile boolean sharing;
@@ -368,6 +369,25 @@ public final class MagnetiteMapView extends CraftMapView {
         }
         w.bytes(rendered.colors());
         return HostCall.call(HostCall.PLAYER_CLIENT, 0, w.toBytes()).ok();
+    }
+
+    /** Draws on the saved colors. True when something changed. */
+    public boolean draw(int x, int y, int width, int height, byte[] colors) {
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(DRAW).i32(id)
+                .i32(x).i32(y).i32(width).i32(height).bytes(colors).toBytes());
+        return r.ok() && r.reader().i32() != 0;
+    }
+
+    /** Returns the saved colors. */
+    public byte[] colors() {
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(RENDER).i32(id).toBytes());
+        if (r.ok()) {
+            Wire.Reader in = r.reader();
+            if (in.i32() != 0) {
+                return in.bytes();
+            }
+        }
+        return new byte[128 * 128];
     }
 
     /** The scale id of the saved data. */

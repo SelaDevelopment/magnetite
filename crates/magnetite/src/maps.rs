@@ -341,6 +341,63 @@ impl MapData {
         true
     }
 
+    /// Draws colors at a place and returns the update with the players that need it now.
+    pub fn draw(
+        &mut self,
+        map_id: i32,
+        at: (usize, usize),
+        width: usize,
+        colors: &[u8],
+    ) -> Option<(MapItemData, Vec<i32>)> {
+        let mut min = (128, 128);
+        let mut max = (0, 0);
+        for (i, row) in colors.chunks_exact(width).enumerate() {
+            let y = at.1 + i;
+            let old = &mut self.colors[y * 128 + at.0..][..width];
+            let Some(first) = old.iter().zip(row).position(|(a, b)| a != b) else {
+                continue;
+            };
+            let last = old.iter().zip(row).rposition(|(a, b)| a != b)?;
+            min = (min.0.min(at.0 + first), min.1.min(y));
+            max = (max.0.max(at.0 + last), y);
+            old.copy_from_slice(row);
+        }
+        if min.1 == 128 {
+            return None;
+        }
+        self.dirty = true;
+        self.drawn = true;
+        let mut now = Vec::new();
+        for (&id, h) in &mut self.holders {
+            // A player who waits for the rest gets this with it.
+            if h.dirty_data {
+                h.mark((min.0 as i32, min.1 as i32), (max.0 as i32, max.1 as i32));
+            } else {
+                now.push(id);
+            }
+        }
+        let patch = MapColorPatch {
+            width: (max.0 + 1 - min.0) as u8,
+            height: (max.1 + 1 - min.1) as u8,
+            start_x: min.0 as u8,
+            start_y: min.1 as u8,
+            colors: ByteArray(
+                (min.1..=max.1)
+                    .flat_map(|y| &self.colors[y * 128 + min.0..=y * 128 + max.0])
+                    .copied()
+                    .collect(),
+            ),
+        };
+        let update = MapItemData {
+            map_id,
+            scale: self.scale as i8,
+            locked: self.locked,
+            decorations: None,
+            color_patch: Some(patch),
+        };
+        Some((update, now))
+    }
+
     /// The players that get the map when that changed.
     pub fn take_viewers(&mut self) -> Option<Vec<i32>> {
         if !std::mem::take(&mut self.viewers_changed) {

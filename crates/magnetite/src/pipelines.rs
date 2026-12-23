@@ -9,7 +9,7 @@ use std::sync::Arc;
 struct JvmPipelines(Bridge);
 
 // The raw IP bytes followed by the port in two big endian bytes.
-fn address(a: SocketAddr) -> Vec<u8> {
+pub(crate) fn address(a: SocketAddr) -> Vec<u8> {
     let mut out = match a.ip() {
         std::net::IpAddr::V4(ip) => ip.octets().to_vec(),
         std::net::IpAddr::V6(ip) => ip.octets().to_vec(),

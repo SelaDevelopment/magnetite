@@ -1166,6 +1166,7 @@ final class GameEvents {
         GameData.forgetTags();
         BootstrapEvents.afterReload();
         server.commands().reload();
+        server.magnetite().packets().forgetRegistries();
         server.plugins().callEvent(new ServerResourcesReloadedEvent(
                 ServerResourcesReloadedEvent.Cause.COMMAND));
         return NONE;

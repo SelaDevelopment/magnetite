@@ -1,10 +1,10 @@
 # Java API overview
 
-> **Not available yet.** magnetite-api holds only the interfaces. The server does not provide them, so on Magnetite too Magnetite.find() is empty and Magnetite.server() throws IllegalStateException. This page describes the plan. Java plugins use the Paper API today.
+> **Partly available.** The entry point, the [packet service](packets.md) and the [map service](maps.md) work. The tile, snapshot, block batch, metrics and threading services are planned and throw UnsupportedOperationException.
 
 Magnetite runs unmodified Spigot and Paper plugins. Plugins keep compiling against paper-api and calling the Bukkit, Paper, region scheduler and Adventure APIs as usual.
 
-The Magnetite Java API is planned as an optional extension on top of paper-api. It is meant to expose what only Magnetite has: tiles, consistent snapshots, native block batches, typed packets and detailed metrics.
+The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets and native map drawing today, and tiles, consistent snapshots, native block batches and detailed metrics later.
 
 ## Relation to paper-api
 
@@ -21,12 +21,13 @@ The Magnetite Java API is planned as an optional extension on top of paper-api. 
 
 | Package | Main types | Purpose |
 |---|---|---|
-| dev.magnetite.api | Magnetite, MagnetiteServer | Entry point and service root |
+| dev.magnetite.api | Magnetite, MagnetiteServer, MagnetiteHost | Entry point and service root |
 | dev.magnetite.api.threading | ThreadingService, ExecutionContext, TickPhase, Lease, PluginMode, ParallelSafe | Where code runs and what it may touch |
 | dev.magnetite.api.tile | TileService, Tile, TilePos | Lattice tiles, ownership, per-tile cost |
 | dev.magnetite.api.snapshot | SnapshotService, SnapshotRequest, WorldSnapshot, EntitySnapshot, PlayerSnapshot, ChunkSnapshotView | Thread-safe consistent reads |
 | dev.magnetite.api.block | BlockBatch, BatchResult, LightingMode | Native bulk block edits |
 | dev.magnetite.api.packet | PacketService, PacketListener, PacketEvent, PacketType, PacketBuffers | Packets without NMS |
+| dev.magnetite.api.map | MapService | Fast drawing on maps |
 | dev.magnetite.api.metrics | MetricsService, TickHistogram, PhaseTiming, PluginTiming, TileTiming, ServerThreadLoad | Performance data |
 
 ## Entry point
@@ -38,6 +39,7 @@ server.threading();          // ThreadingService
 server.tiles();              // TileService
 server.snapshots();          // SnapshotService
 server.packets();            // PacketService
+server.maps();               // MapService
 server.metrics();            // MetricsService
 server.blockBatch(world);    // new BlockBatch
 ```
@@ -64,4 +66,5 @@ server.blockBatch(world);    // new BlockBatch
 | [Snapshots](snapshots.md) | Seqlock reads and P7 captures |
 | [BlockBatch](block-batch.md) | Native bulk edits in P5 |
 | [Packets](packets.md) | Typed packet listeners and sends |
+| [Maps](maps.md) | Drawing whole maps or parts of them |
 | [Metrics](metrics.md) | TPS, MSPT, phases, tiles, plugins |

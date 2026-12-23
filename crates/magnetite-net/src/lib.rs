@@ -320,6 +320,8 @@ pub trait LoginGate: Send + Sync {
 pub enum Out {
     /// Packet id and body.
     Packet(Arc<Vec<u8>>),
+    /// A packet that no listener on the network threads sees.
+    Unheard(Arc<Vec<u8>>),
     /// Packets sent in this order.
     Batch(Arc<[Arc<Vec<u8>>]>),
     /// Packets one tick gathered for this connection.
@@ -642,6 +644,13 @@ impl Link {
         }
     }
 
+    /// Sends packet bytes past every packet listener.
+    pub fn send_unheard(&self, bytes: Arc<Vec<u8>>) {
+        if self.out.send(Out::Unheard(bytes)).is_err() {
+            self.closed.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn send_raw_now(&self, bytes: Arc<Vec<u8>>) {
         if self.out.send(Out::Packet(bytes)).is_err() {
             self.closed.store(true, Ordering::Relaxed);
@@ -769,6 +778,7 @@ pub struct Net {
     session_id: Uuid,
     gate: std::sync::OnceLock<Arc<dyn LoginGate>>,
     tap: std::sync::OnceLock<Arc<dyn PacketTap>>,
+    ears: std::sync::OnceLock<Arc<dyn PacketTap>>,
     pipes: std::sync::OnceLock<Arc<dyn Pipelines>>,
     ping: std::sync::OnceLock<Arc<dyn ping::PingHook>>,
     connections: std::sync::OnceLock<Arc<dyn configure::ConnectionHook>>,
@@ -798,6 +808,7 @@ impl Net {
             session_id: Uuid::new_v4(),
             gate: std::sync::OnceLock::new(),
             tap: std::sync::OnceLock::new(),
+            ears: std::sync::OnceLock::new(),
             pipes: std::sync::OnceLock::new(),
             ping: std::sync::OnceLock::new(),
             connections: std::sync::OnceLock::new(),
@@ -828,6 +839,11 @@ impl Net {
     /// Installs the packet tap for plugin packet listeners.
     pub fn set_packet_tap(&self, tap: Arc<dyn PacketTap>) {
         let _ = self.tap.set(tap);
+    }
+
+    /// Installs the packet listeners that run on the network threads.
+    pub fn set_packet_ears(&self, ears: Arc<dyn PacketTap>) {
+        let _ = self.ears.set(ears);
     }
 
     /// Installs the join check for bans, whitelist and full servers.

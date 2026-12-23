@@ -51,6 +51,7 @@
 - [Snapshots](java-api/snapshots.md)
 - [BlockBatch](java-api/block-batch.md)
 - [Packet API](java-api/packets.md)
+- [Maps](java-api/maps.md)
 - [Metrics](java-api/metrics.md)
 
 # Contributing
