@@ -132,11 +132,11 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 8 | Block drops | x, y, z, tool, then the id of the entity that breaks it or minus one | count, items |
 | 9 | Break block | x, y, z, tool, flags: bit 0 effect, 1 experience, 2 effect without drops, 3 uses the tool | 1 when it broke and dropped |
 | 10 | World list | none | per world id, name, key, environment, loaded, min y, height, logical height, sea level, seed, structures, hardcore, world type, folder, flags and the unique id as two longs |
-| 11 | Player world | player | world index |
+| 11 | Player world | player, or minus one for every player | world index, or a count and the player and world index of each |
 | 12 | Player travel | player, x, y, z, yaw, pitch, then optionally an int with the relative flags of the position packet | none, the target world is the world argument and may be the world the player is in |
 | 13 | Item meta get | item | meta record |
 | 14 | Item meta set | item, meta record | item |
-| 15 | Mob list | none | count, then one mob record each |
+| 15 | Mob list | none, or the corners of a box as six doubles | count, then one mob record each. With a box first a count of players with an id and 1 when the player surely touches it, then a count of the entities that touch it and the dragons with a mob record and 1 when it touches |
 | 16 | Mob get | entity id, or minus one and the unique id | mob record |
 | 17 | Mob write | entity id, kind, payload | none, applied in the main window or at once to the entity the running event is about |
 | 18 | Block sound | state id | volume, pitch, then break, step, place, hit and fall sound names |

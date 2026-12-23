@@ -4,7 +4,7 @@ use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
-use magnetite_entity::{Effect, Gone, Vec3, entity_hooks};
+use magnetite_entity::{Aabb, Effect, Gone, Vec3, entity_hooks};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_text::Component;
@@ -36,6 +36,8 @@ pub(crate) struct MobRec {
     pub uuid: Uuid,
     pub dim: u8,
     pub pos: [f64; 3],
+    /// The space it takes.
+    pub bbox: Aabb,
     pub vel: [f64; 3],
     pub rot: [f32; 2],
     pub health: f32,
@@ -70,6 +72,7 @@ impl MobRec {
             uuid: e.uuid,
             dim: e.dim,
             pos: e.pos.to_array(),
+            bbox: e.bbox(),
             vel: e.vel.to_array(),
             // A mob looks where its head turns.
             rot: [mob.map_or(e.yaw, |_| e.head_yaw), e.pitch],
@@ -106,6 +109,12 @@ impl MobRec {
         }
     }
 
+    // The world and chunk it stands in.
+    fn chunk(&self) -> InChunk {
+        let at = |v: f64| (v / 16.0).floor() as i32;
+        (self.dim, [at(self.pos[0]), at(self.pos[2])])
+    }
+
     /// Writes the record.
     pub(crate) fn write(&self, w: &mut WireWriter) {
         let (hi, lo) = self.uuid.as_u64_pair();
@@ -138,28 +147,46 @@ impl MobRec {
     }
 }
 
+// A world and one of its chunks.
+type InChunk = (u8, [i32; 2]);
+
 /// Records of the non player entities.
 #[derive(Default)]
 pub(crate) struct Mirror {
     recs: HashMap<i32, MobRec>,
     // Filled by the first search by unique id.
     ids: Option<HashMap<Uuid, i32>>,
+    // The entities of each chunk since the first search by place.
+    chunks: Option<HashMap<InChunk, Vec<i32>>>,
+    // Entities that may have changed their chunk since.
+    moved: Vec<i32>,
 }
 
 impl From<HashMap<i32, MobRec>> for Mirror {
     fn from(recs: HashMap<i32, MobRec>) -> Self {
-        Self { recs, ids: None }
+        Self {
+            recs,
+            ids: None,
+            chunks: None,
+            moved: Vec::new(),
+        }
     }
 }
 
 impl Mirror {
     pub fn get_mut(&mut self, id: i32) -> Option<&mut MobRec> {
+        if self.chunks.is_some() {
+            self.moved.push(id);
+        }
         self.recs.get_mut(&id)
     }
 
     pub fn insert(&mut self, id: i32, rec: MobRec) {
         if let Some(ids) = &mut self.ids {
             ids.insert(rec.uuid, id);
+        }
+        if self.chunks.is_some() {
+            self.moved.push(id);
         }
         self.recs.insert(id, rec);
     }
@@ -170,6 +197,39 @@ impl Mirror {
 
     pub fn get(&self, id: i32) -> Option<&MobRec> {
         self.recs.get(&id)
+    }
+
+    /// Copies of the records whose entities can stand in an area.
+    pub fn near(&mut self, dim: u8, area: &Aabb) -> Vec<MobRec> {
+        let recs = &self.recs;
+        let Some(wanted) = crate::near::chunks(area) else {
+            let here = recs.values().filter(|m| m.dim == dim && m.touches(area));
+            return here.cloned().collect();
+        };
+        let chunks = self.chunks.get_or_insert_with(|| {
+            let mut out: HashMap<_, Vec<i32>> = HashMap::new();
+            for (&id, rec) in recs {
+                out.entry(rec.chunk()).or_default().push(id);
+            }
+            out
+        });
+        for id in self.moved.drain(..) {
+            if let Some(rec) = recs.get(&id) {
+                let there = chunks.entry(rec.chunk()).or_default();
+                if !there.contains(&id) {
+                    there.push(id);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for chunk in wanted {
+            let there = chunks.get(&(dim, chunk)).into_iter().flatten();
+            // An entity that moved on is in the list of its new chunk too.
+            let known = there.filter_map(|id| recs.get(id));
+            let near = known.filter(|m| m.chunk() == (dim, chunk) && m.touches(area));
+            out.extend(near.cloned());
+        }
+        out
     }
 
     fn find(&mut self, uuid: Uuid) -> Option<&MobRec> {
@@ -221,7 +281,11 @@ impl MobWrite {
                 }
             }
             Self::Remove => (rec.alive, rec.gone) = (false, true),
-            Self::Teleport(dim, pos, rot, _) => (rec.dim, rec.pos, rec.rot) = (*dim, *pos, *rot),
+            Self::Teleport(dim, pos, rot, _) => {
+                let way = Vec3::from_array(*pos) - Vec3::from_array(rec.pos);
+                rec.bbox = crate::near::shifted(&rec.bbox, way);
+                (rec.dim, rec.pos, rec.rot) = (*dim, *pos, *rot);
+            }
             Self::Name(json, visible) => {
                 rec.name.clone_from(json);
                 rec.name_visible = *visible;

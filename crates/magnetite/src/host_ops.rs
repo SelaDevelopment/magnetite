@@ -358,15 +358,24 @@ impl GameHost {
                 world_access::game_mut(|g| g.plugin_unload_world(dim, save)).ok_or(NOT_NOW)??;
             }
             op::PLAYER_WORLD => {
-                let id = r.int().ok_or(-1)?;
-                let live = world_access::in_main_window()
-                    .then(|| world_access::entity(id, |_, e| e.dim).flatten())
-                    .flatten();
-                let dim = match live {
-                    Some(dim) => dim,
-                    None => self.player_dims.read().get(&id).copied().ok_or(-1)?,
+                let world_of = |id: i32| {
+                    let live = world_access::in_main_window()
+                        .then(|| world_access::entity(id, |_, e| e.dim).flatten())
+                        .flatten();
+                    live.or_else(|| self.player_dims.read().get(&id).copied())
                 };
-                w.int(i32::from(dim));
+                let id = r.int().ok_or(-1)?;
+                if id < 0 {
+                    let players: Vec<i32> = self.players.read().keys().copied().collect();
+                    let worlds = players.iter().filter_map(|&p| Some((p, world_of(p)?)));
+                    let worlds: Vec<(i32, u8)> = worlds.collect();
+                    w.int(worlds.len() as i32);
+                    for (player, dim) in worlds {
+                        w.int(player).int(i32::from(dim));
+                    }
+                } else {
+                    w.int(i32::from(world_of(id).ok_or(-1)?));
+                }
             }
             op::PLAYER_TRAVEL => {
                 let id = r.int().ok_or(-1)?;
@@ -399,7 +408,13 @@ impl GameHost {
                 let stack = crate::item_meta::set(&stack, &mut r).ok_or(-1)?;
                 item(&mut w, &stack);
             }
-            op::MOB_LIST => self.mob_list(self.world_dim(world).ok_or(-1)?, &mut w),
+            op::MOB_LIST => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                match crate::near::area(&mut r) {
+                    Some(area) => self.near(dim, &area, &mut w),
+                    None => self.mob_list(dim, &mut w),
+                }
+            }
             op::MOB_GET => self.mob_get(&mut r, &mut w)?,
             op::MOB_WRITE => self.mob_write(self.world_dim(world).ok_or(-1)?, &mut r)?,
             op::MOB_SPAWN => self.mob_spawn(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?,

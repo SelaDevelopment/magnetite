@@ -153,7 +153,7 @@ class ThingStateTest {
         rc.setAccessible(true);
         // Alive and not living.
         Object rec = rc.newInstance(id, type.getKey().toString(), new UUID(0, id), 0, new double[3], new double[3],
-                0f, 0f, 0.0, 0.0, 1, -1, 0, 0, "", new ArrayList<>());
+                0f, 0f, 0.0, 0.0, 1, -1, 0, 0, "", WornItems.none());
         Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
         Field unsafeField = unsafeType.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);

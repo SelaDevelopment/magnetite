@@ -18,6 +18,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -86,7 +88,7 @@ public final class MagnetiteMob implements InvocationHandler {
     /** One entity record as Rust sends it. */
     private record Rec(int id, String type, UUID uuid, int dim, double[] pos, double[] vel, float yaw, float pitch,
             double health, double maxHealth, int flags, int target, int age, int fire, String name,
-            List<ItemStack> equip) {
+            WornItems worn) {
 
         static Rec read(Wire.Reader in) {
             int id = in.i32();
@@ -104,14 +106,12 @@ public final class MagnetiteMob implements InvocationHandler {
             int age = in.i32();
             int fire = in.i32();
             String name = in.text();
-            int n = in.i32();
-            List<ItemStack> equip = new ArrayList<>();
-            for (int i = 0; i < n; i++) {
-                ItemStack s = ItemCodec.decode(in.bytes());
-                equip.add(s == null ? ItemStack.empty() : s);
-            }
             return new Rec(id, type, uuid, dim, pos, vel, yaw, pitch, health, max, flags, target, age, fire, name,
-                    equip);
+                    WornItems.read(in));
+        }
+
+        List<ItemStack> equip() {
+            return worn.items();
         }
 
         private static double d(Wire.Reader in) {
@@ -137,6 +137,8 @@ public final class MagnetiteMob implements InvocationHandler {
     private double @Nullable [] place;
     private long placeIn;
 
+    // The type of each key Rust sent.
+    private static final Map<String, EntityType> TYPES = new ConcurrentHashMap<>();
     // The object of each live entity.
     private static final Map<Integer, Known> LIVE = new ConcurrentHashMap<>();
     private static final ReferenceQueue<Entity> DROPPED = new ReferenceQueue<>();
@@ -166,6 +168,18 @@ public final class MagnetiteMob implements InvocationHandler {
     }
 
     private static @Nullable EntityType typeOf(String typeKey) {
+        EntityType known = TYPES.get(typeKey);
+        if (known != null) {
+            return known;
+        }
+        EntityType found = findType(typeKey);
+        if (found != null) {
+            TYPES.put(typeKey, found);
+        }
+        return found;
+    }
+
+    private static @Nullable EntityType findType(String typeKey) {
         NamespacedKey key = NamespacedKey.fromString(typeKey);
         return key == null ? null : Registry.ENTITY_TYPE.get(key);
     }
@@ -253,13 +267,13 @@ public final class MagnetiteMob implements InvocationHandler {
             double health, boolean dead) {
         int flags = (dead ? 0 : FLAG_ALIVE) | FLAG_LIVING;
         Rec rec = new Rec(id, typeKey, uuid, dimOf(world), at, new double[3], 0, 0, health, health, flags, -1, 0, 0,
-                "", new ArrayList<>());
+                "", WornItems.none());
         HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
         if (r.ok()) {
             Rec live = Rec.read(r.reader());
             rec = new Rec(id, typeKey, uuid, live.dim(), at, live.vel(), live.yaw(), live.pitch(), health,
                     Math.max(health, live.maxHealth()), (live.flags() & ~FLAG_ALIVE) | (flags & FLAG_ALIVE),
-                    live.target(), live.age(), live.fire(), live.name(), live.equip());
+                    live.target(), live.age(), live.fire(), live.name(), live.worn());
         }
         return tell(rec) instanceof LivingEntity living ? living : null;
     }
@@ -267,7 +281,7 @@ public final class MagnetiteMob implements InvocationHandler {
     /** Creates a mob that is about to spawn and has no id yet. */
     public static @Nullable Entity embryo(String typeKey, World world, double[] at) {
         Rec rec = new Rec(-1, typeKey, UUID.randomUUID(), dimOf(world), at, new double[3], 0, 0, 20, 20,
-                FLAG_ALIVE | FLAG_LIVING, -1, 0, 0, "", new ArrayList<>());
+                FLAG_ALIVE | FLAG_LIVING, -1, 0, 0, "", WornItems.none());
         return make(rec, true);
     }
 
@@ -312,7 +326,7 @@ public final class MagnetiteMob implements InvocationHandler {
         EntityType type = typeOf(typeKey);
         int flags = FLAG_ALIVE | (type != null && type.isAlive() ? FLAG_LIVING : 0);
         Rec rec = new Rec(id, typeKey, new UUID(0x4d61676eL, id), dimOf(world), at, new double[3], 0, 0, 20, 20,
-                flags, -1, 0, 0, "", new ArrayList<>());
+                flags, -1, 0, 0, "", WornItems.none());
         return make(rec, true);
     }
 
@@ -407,6 +421,39 @@ public final class MagnetiteMob implements InvocationHandler {
             }
         }
         return out;
+    }
+
+    /** The players and other entities close to an area. A player maps to true when it surely touches the area. */
+    public record Near(Map<Integer, Boolean> players, List<Entity> inside, List<EnderDragon> dragons) {
+    }
+
+    /** Lists the entities that touch an area of a world. None when Rust does not answer. */
+    public static @Nullable Near near(int dim, BoundingBox box) {
+        Wire.Writer area = new Wire.Writer();
+        dbl(dbl(dbl(area, box.getMinX()), box.getMinY()), box.getMinZ());
+        dbl(dbl(dbl(area, box.getMaxX()), box.getMaxY()), box.getMaxZ());
+        HostCall.Result r = HostCall.call(HostCall.MOB_LIST, dim, area.toBytes());
+        if (!r.ok()) {
+            return null;
+        }
+        Wire.Reader in = r.reader();
+        Map<Integer, Boolean> players = new HashMap<>();
+        for (int i = in.i32(); i > 0; i--) {
+            players.put(in.i32(), in.i32() != 0);
+        }
+        List<Entity> inside = new ArrayList<>();
+        List<EnderDragon> dragons = new ArrayList<>();
+        for (int i = in.i32(); i > 0; i--) {
+            Entity e = make(Rec.read(in), false);
+            boolean touches = in.i32() != 0;
+            if (e != null && touches) {
+                inside.add(e);
+            }
+            if (e instanceof EnderDragon dragon) {
+                dragons.add(dragon);
+            }
+        }
+        return new Near(players, inside, dragons);
     }
 
     /** The entity id. */

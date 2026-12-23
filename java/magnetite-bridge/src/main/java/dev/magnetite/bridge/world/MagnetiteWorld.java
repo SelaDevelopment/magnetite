@@ -415,6 +415,7 @@ public final class MagnetiteWorld extends CraftWorld {
     @Override
     public List<Player> getPlayers() {
         List<Player> out = new ArrayList<>();
+        Worlds.learnPlayers();
         for (Player p : players.get()) {
             if (p.getWorld() == this) {
                 out.add(p);
@@ -478,17 +479,26 @@ public final class MagnetiteWorld extends CraftWorld {
     public Collection<Entity> getNearbyEntities(BoundingBox box, @Nullable Predicate<? super Entity> filter) {
         Preconditions.checkArgument(box != null, "BoundingBox cannot be null");
         List<Entity> out = new ArrayList<>();
-        for (Entity entity : everyone()) {
-            if (box.overlaps(entity.getBoundingBox()) && (filter == null || filter.test(entity))) {
-                out.add(entity);
+        MagnetiteMob.Near near = MagnetiteMob.near(id, box);
+        if (near == null) {
+            return out;
+        }
+        for (Player player : players.get()) {
+            Boolean sure = near.players().get(player.getEntityId());
+            if (sure != null && (sure || box.overlaps(player.getBoundingBox()))) {
+                out.add(player);
             }
-            if (entity instanceof EnderDragon dragon) {
-                for (ComplexEntityPart part : dragon.getParts()) {
-                    if (box.overlaps(part.getBoundingBox()) && (filter == null || filter.test(part))) {
-                        out.add(part);
-                    }
+        }
+        out.addAll(near.inside());
+        for (EnderDragon dragon : near.dragons()) {
+            for (ComplexEntityPart part : dragon.getParts()) {
+                if (box.overlaps(part.getBoundingBox())) {
+                    out.add(part);
                 }
             }
+        }
+        if (filter != null) {
+            out.removeIf(entity -> !filter.test(entity));
         }
         return out;
     }

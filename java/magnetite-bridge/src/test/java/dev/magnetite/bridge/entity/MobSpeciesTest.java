@@ -152,7 +152,7 @@ class MobSpeciesTest {
         Constructor<?> rc = recType.getDeclaredConstructors()[0];
         rc.setAccessible(true);
         Object rec = rc.newInstance(id, type.getKey().toString(), new UUID(0, id), 0, new double[3], new double[3],
-                0f, 0f, 20.0, 20.0, 1 | 32, -1, 0, 0, "", new ArrayList<>());
+                0f, 0f, 20.0, 20.0, 1 | 32, -1, 0, 0, "", WornItems.none());
         // The constructor reads the tick through the native table.
         Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
         Field unsafeField = unsafeType.getDeclaredField("theUnsafe");

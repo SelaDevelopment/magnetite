@@ -18,7 +18,10 @@ final class RecentUse<K, V> {
 
     /** Records a use of a value. */
     void use(K key, V value) {
-        now.put(key, value);
+        Map<K, V> held = now;
+        if (held.get(key) != value) {
+            held.put(key, value);
+        }
     }
 
     /** Tells whether a value is still held. */
