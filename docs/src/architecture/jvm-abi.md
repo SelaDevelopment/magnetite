@@ -110,7 +110,8 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 - Event kinds are 0 close, 1 compression with the threshold or minus one, and 2 encryption.
 - up_channel_event kind 3 marks the start of play.
 - Java emits kind 7 once every handler is done with a batch of up_channel_frames. Rust measures from it how far the plugins are behind. The next bytes of a connection wait in Rust while the handlers still have 512 KB of it, or 32 KB once they have 64 MB of all connections. After 10 seconds of waiting they get the bytes anyway.
-- Emit kinds are 0 opened with value 1 when hooked, 1 to server, 2 to client, 3 compression, 4 encryption, 5 closed, 6 fault with the cause text and 7 done with the batches the value counts.
+- Emit kinds are 0 opened with value 1 when hooked, 1 to server, 2 to client, 3 compression, 4 encryption, 5 closed, 6 fault with the cause text, 7 done with the batches the value counts and 8 what a plugin settled about the login.
+- Emit kind 8 has two frames, the address of the player as the IP bytes and the port, and the profile in its network form. Either may be empty. Value bit 1 lets the player in without an account check, and bit 2 allows names that clients cannot type. Rust ignores it once the first login packet arrived.
 
 ### Version 4 slots
 

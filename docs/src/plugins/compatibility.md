@@ -59,6 +59,9 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - The pipeline starts with the vanilla names timeout, legacy_query, splitter, decoder, prepender, encoder and packet_handler. Compression and encryption handlers are added in vanilla positions.
 - Every player gets a channel with the vanilla handler names. Its frames skip Java until a plugin adds a handler, then the connection switches to Java at the next packet in each direction, keeping compression and encryption.
 - Handlers between the decoder and the encoder see vanilla packet objects for the packet types plugins use, when Mojang's classes are present, and a raw packet with the exact bytes for every other packet.
+- A hooked connection that logs in has Minecraft's login listener, and its state follows the login. A plugin can finish the login there with its own profile, disconnect the player or put its own listener in place to get the login packets.
+- Only a plugin can skip the account check, and only before the server gets the first login packet. Bans, the whitelist, the player limit and the login events still apply. With Velocity forwarding turned on these players are refused.
+- An address that a plugin sets on the connection before the login counts as the address of the player. A player id and a skin that it sets there count when the server runs without account checks and without a proxy.
 - A handler error ends the connection with the vanilla disconnect message.
 
 ### Tier E details
@@ -106,7 +109,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins can add Minecraft's own entities to the world. An entity class that a plugin writes itself joins as a normal entity of its type and its own code does not run, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
-- Plugins that replace the login handler of the server cannot log players in, because the handshake and the login run in Rust. A plugin that lets players without a Java account join this way does not work yet.
+- Plugins can take over the login of a player, so a plugin can let players without a Java account join. Plugins that run the key exchange and the encryption of a login themselves do not work yet.
 - Plugins without an api-version in plugin.yml load, but numbered block and item ids are not translated for them.
 - Minecraft's own classes do not tell a plugin whether a block tick is already scheduled. Scheduling one works.
 - /reload loads data packs again and leaves plugins as they are. Restart the server after you change a plugin.
