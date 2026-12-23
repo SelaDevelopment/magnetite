@@ -1,6 +1,7 @@
 // Magnetite's own connection class under the Minecraft name. Not Mojang code.
 package net.minecraft.network;
 
+import com.mojang.authlib.properties.Property;
 import dev.magnetite.bridge.net.ConnectionHandler;
 import dev.magnetite.bridge.vanilla.PacketSender;
 import io.netty.channel.Channel;
@@ -8,12 +9,14 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import java.net.SocketAddress;
+import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.network.ServerLoginPacketListenerImpl;
 import org.jspecify.annotations.Nullable;
 
 /** One client connection. */
@@ -21,8 +24,12 @@ public class Connection extends ConnectionHandler {
 
     /** The Netty channel. Plugins may swap it. */
     public volatile @Nullable Channel channel;
-    /** The client address. */
+    /** The client address. The server uses the one plugins set before the login. */
     public volatile @Nullable SocketAddress address;
+    /** The id a plugin gives the player of a server without account checks. */
+    public volatile @Nullable UUID spoofedUUID;
+    /** The properties a plugin gives the player of a server without account checks. */
+    public volatile Property @Nullable [] spoofedProfile;
     private volatile @Nullable PacketListener packetListener;
 
     /** Creates a connection. */
@@ -87,6 +94,8 @@ public class Connection extends ConnectionHandler {
     public void disconnect(Component reason) {
         if (packetListener instanceof ServerCommonPacketListenerImpl listener) {
             listener.disconnect(reason);
+        } else if (packetListener instanceof ServerLoginPacketListenerImpl login) {
+            login.disconnect(reason);
         }
     }
 
@@ -105,9 +114,19 @@ public class Connection extends ConnectionHandler {
         return packetListener;
     }
 
-    /** Sets what handles the packets of this connection once the player joined. */
+    /** Sets what handles the packets of this connection. */
     public void setListener(PacketListener listener) {
         packetListener = listener;
+    }
+
+    /** Sets what handles the packets of this connection. The decoder follows the packets by itself. */
+    public <T extends PacketListener> void setupInboundProtocol(ProtocolInfo<T> protocol, T listener) {
+        setListener(listener);
+    }
+
+    /** Does nothing. The encoder follows the packets by itself. */
+    public void setupOutboundProtocol(ProtocolInfo<?> protocol) {
+        // The session of the channel knows the protocol.
     }
 
     /** Returns the client address for the log. */

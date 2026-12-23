@@ -66,6 +66,9 @@ dependencies {
     compileOnly("com.mojang:authlib:13.0.85") {
         isTransitive = false
     }
+    testCompileOnly("com.mojang:authlib:13.0.85") {
+        isTransitive = false
+    }
     // Mojang's server jar from cargo xtask extract.
     compileOnly(files(vanillaServer))
     compileOnly(fileTree(vanillaLibraries) {

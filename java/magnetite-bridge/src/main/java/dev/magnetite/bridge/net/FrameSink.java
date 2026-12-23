@@ -23,6 +23,8 @@ public interface FrameSink {
     int FAULT = 6;
     /** This many batches for the client passed the handlers. */
     int HANDLED = 7;
+    /** What plugins settled about the login. */
+    int LOGIN = 8;
 
     /** Hands frames or a signal to Rust. The frames are only read. */
     void emit(long connection, int kind, long value, List<ByteBuf> frames);

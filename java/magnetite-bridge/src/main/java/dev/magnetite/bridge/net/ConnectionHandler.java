@@ -21,6 +21,11 @@ public class ConnectionHandler extends ChannelInboundHandlerAdapter {
         }
     }
 
+    /** Returns the channel of the player. */
+    public final @Nullable PlayerChannel playerChannel() {
+        return home;
+    }
+
     /** Hands the server a packet as if the client sent it. */
     protected final void receive(Object msg) {
         PlayerChannel channel = home;

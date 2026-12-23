@@ -413,8 +413,20 @@ public final class PlayerChannel extends AbstractChannel {
         sink.emit(connection, FrameSink.ENCRYPTION, 0, List.of());
     }
 
-    /** Hands a frame that passed the pipeline to Rust and releases it. */
-    void toServer(Object msg) {
+    /** Tells Rust what plugins settled about the login. Call it on the event loop. */
+    public void login(int flags, @Nullable InetSocketAddress player, byte[] profile) {
+        if (!open || faulted) {
+            return;
+        }
+        ByteBuf address = Unpooled.buffer();
+        if (player != null) {
+            address.writeBytes(player.getAddress().getAddress()).writeShort(player.getPort());
+        }
+        sink.emit(connection, FrameSink.LOGIN, flags, List.of(address, Unpooled.wrappedBuffer(profile)));
+    }
+
+    /** Hands a frame that passed the pipeline to Rust and releases it. Call it on the event loop. */
+    public void toServer(Object msg) {
         try {
             if (!open || faulted) {
                 return;

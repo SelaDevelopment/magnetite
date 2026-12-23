@@ -3,15 +3,18 @@ package dev.magnetite.bridge.vanilla;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
+import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 
-/** Adds the constructors plugins use to show entities that exist only in packets. */
+/** Changes packet classes the way plugins expect them. */
 final class PacketMembers {
 
     private static final String PLAYER_INFO = "net/minecraft/network/protocol/game/ClientboundPlayerInfoUpdatePacket";
     private static final String TRACKER = "net/minecraft/server/level/ServerEntity";
+    private static final String HANDSHAKE = "net/minecraft/network/protocol/handshake/ClientIntentionPacket";
+    private static final int LONGEST_HOST = 32767;
 
     private static final ClassDesc LIST = ConstantDescs.CD_List;
     private static final ClassDesc ENUM_SET = ClassDesc.of("java.util.EnumSet");
@@ -19,10 +22,25 @@ final class PacketMembers {
     private PacketMembers() {
     }
 
-    /** Adds the constructors to the classes before they load. */
+    /** Changes the classes before they load. */
     static void add(ClassPatch patch) {
         patch.add(PLAYER_INFO, PacketMembers::playerInfo);
         patch.add(TRACKER, PacketMembers::tracker);
+        patch.add(HANDSHAKE, PacketMembers::handshake);
+    }
+
+    // Raises the limit of the host to what proxies send.
+    private static byte[] handshake(byte[] original) {
+        ClassModel model = ClassPatch.BODIES.parse(original);
+        return ClassPatch.BODIES.transformClass(model, ClassTransform.transformingMethodBodies(
+                method -> method.methodName().equalsString(ConstantDescs.CLASS_INIT_NAME),
+                (code, step) -> {
+                    if (step instanceof ConstantInstruction number && number.constantValue() instanceof Integer) {
+                        code.loadConstant(LONGEST_HOST);
+                    } else {
+                        code.with(step);
+                    }
+                }));
     }
 
     /** Adds the constructors that take finished entries to the player list packet. */

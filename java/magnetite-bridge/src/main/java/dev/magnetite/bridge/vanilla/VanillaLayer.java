@@ -47,6 +47,9 @@ final class VanillaLayer implements PacketLayer {
 
     private static final String BUNDLE = "net/minecraft/network/protocol/game/ClientboundBundlePacket";
 
+    // The intent of a client another server sends.
+    private static final int TRANSFER = 3;
+
     // Which ids of each state and direction plugins want as objects.
     private record Wanted(Protocols protocols, int version, boolean[][][] ids, boolean bundles, byte[] reach) {
         byte reach(int id) {
@@ -247,6 +250,7 @@ final class VanillaLayer implements PacketLayer {
         private final KnownFrames forClient = new KnownFrames();
         private final Queue<Sent> sent = new ConcurrentLinkedQueue<>();
         private volatile @Nullable Connection connection;
+        private volatile @Nullable LoginLink login;
         private int inDecode;
         private int inEncode;
         private int outDecode;
@@ -280,6 +284,10 @@ final class VanillaLayer implements PacketLayer {
             inDecode = advance(state, Protocols.SERVERBOUND, id, frame);
             if (state == Protocols.PLAY && id == VanillaRuntime.protocols().serverClose) {
                 menu(0);
+            }
+            LoginLink link = state == Protocols.LOGIN ? login : null;
+            if (link != null) {
+                link.arrives(type(state, Protocols.SERVERBOUND, id));
             }
             byte[] bytes;
             try {
@@ -523,12 +531,12 @@ final class VanillaLayer implements PacketLayer {
         public boolean clientFrames(Object msg, List<ByteBuf> out) {
             switch (msg) {
                 case ByteBuf frame -> {
-                    outEncode = advance(outEncode, Protocols.CLIENTBOUND, id(frame), frame);
+                    leaves(id(frame), frame);
                     out.add(frame);
                 }
                 case RawPacket raw -> {
                     ByteBuf frame = Frames.buffer(raw.frame(), 0, raw.frame().length);
-                    outEncode = advance(outEncode, Protocols.CLIENTBOUND, raw.id(), frame);
+                    leaves(raw.id(), frame);
                     out.add(frame);
                 }
                 case BundlePacket<?> bundle -> {
@@ -545,7 +553,7 @@ final class VanillaLayer implements PacketLayer {
                     byte[] bytes = FIXED.get(packet.getClass()) ? forClient.take(packet) : null;
                     ByteBuf frame = bytes != null ? Frames.buffer(bytes, 0, bytes.length)
                             : encode(VanillaRuntime.protocols().table(outEncode, Protocols.CLIENTBOUND), packet);
-                    outEncode = advance(outEncode, Protocols.CLIENTBOUND, id(frame), frame);
+                    leaves(id(frame), frame);
                     out.add(frame);
                 }
                 default -> {
@@ -555,8 +563,22 @@ final class VanillaLayer implements PacketLayer {
             return true;
         }
 
+        // Follows a frame for the client.
+        private void leaves(int id, ByteBuf frame) {
+            int state = outEncode;
+            LoginLink link = state == Protocols.LOGIN ? login : null;
+            if (link != null) {
+                link.toClient(type(state, Protocols.CLIENTBOUND, id), frame);
+            }
+            outEncode = advance(state, Protocols.CLIENTBOUND, id, frame);
+        }
+
         @Override
         public @Nullable ByteBuf serverFrame(Object msg) {
+            LoginLink link = inEncode == Protocols.LOGIN ? login : null;
+            if (link != null && link.diverts(msg)) {
+                return null;
+            }
             ByteBuf frame;
             if (msg instanceof ByteBuf b) {
                 frame = b.retain();
@@ -569,8 +591,36 @@ final class VanillaLayer implements PacketLayer {
             } else {
                 return null;
             }
-            inEncode = advance(inEncode, Protocols.SERVERBOUND, id(frame), frame);
+            int id = id(frame);
+            if (link != null) {
+                link.toServer(type(Protocols.LOGIN, Protocols.SERVERBOUND, id), frame);
+            }
+            int state = inEncode;
+            inEncode = advance(state, Protocols.SERVERBOUND, id, frame);
+            if (state == Protocols.HANDSHAKE && inEncode != state) {
+                greet(frame);
+            }
             return frame;
+        }
+
+        // The server answers in the protocol the client asked for.
+        private void greet(ByteBuf handshake) {
+            outEncode = inEncode;
+            Connection c = connection;
+            PlayerChannel channel = c == null ? null : c.playerChannel();
+            if (channel != null && inEncode == Protocols.LOGIN) {
+                login = new LoginLink(c, channel, intent(handshake) == TRANSFER);
+            }
+        }
+
+        private static @Nullable Class<?> type(int state, int dir, int id) {
+            Class<?>[] classes = VanillaRuntime.protocols().table(state, dir).classes;
+            return id >= 0 && id < classes.length ? classes[id] : null;
+        }
+
+        /** Returns the login of this connection. */
+        @Nullable LoginLink login() {
+            return login;
         }
 
         @Override
