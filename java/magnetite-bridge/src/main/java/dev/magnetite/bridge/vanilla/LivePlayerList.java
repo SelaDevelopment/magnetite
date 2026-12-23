@@ -65,6 +65,10 @@ public final class LivePlayerList extends DedicatedPlayerList {
         try {
             set(PlayerList.class, "server", made, server);
             set(PlayerList.class, "playerIo", made, files(server.server.getLevelDirectory()));
+            set(PlayerList.class, "ops", made, AccountLists.operators(server.operatorUserPermissions()));
+            set(PlayerList.class, "whitelist", made, AccountLists.allowed());
+            set(PlayerList.class, "bans", made, AccountLists.bans());
+            set(PlayerList.class, "ipBans", made, AccountLists.addressBans());
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }
