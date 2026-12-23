@@ -39,8 +39,15 @@ use magnetite_protocol::types::GameProfile;
 use magnetite_text::Component;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicUsize, Ordering,
+};
 use std::time::{Duration, Instant};
+
+// Most bytes of packets that wait for the game.
+const MAX_WAITING: usize = 1 << 20;
+// Rest after a connection that could not be accepted.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -323,6 +330,39 @@ pub enum Out {
     Leave(Arc<Vec<u8>>),
 }
 
+/// Packets of one client that wait for the game.
+#[derive(Default)]
+pub struct Inbox {
+    packets: SegQueue<(play::Inbound, usize)>,
+    // Bytes of all waiting packets.
+    waiting: AtomicUsize,
+}
+
+impl Inbox {
+    /// Adds a packet that counts nothing.
+    pub fn push(&self, packet: play::Inbound) {
+        self.add(packet, 0);
+    }
+
+    // Adds a packet of so many bytes.
+    fn add(&self, packet: play::Inbound, size: usize) {
+        self.waiting.fetch_add(size, Ordering::Relaxed);
+        self.packets.push((packet, size));
+    }
+
+    /// Takes the oldest packet.
+    pub fn pop(&self) -> Option<play::Inbound> {
+        let (packet, size) = self.packets.pop()?;
+        self.waiting.fetch_sub(size, Ordering::Relaxed);
+        Some(packet)
+    }
+
+    // Whether the client sent more than the game keeps up with.
+    fn is_full(&self) -> bool {
+        self.waiting.load(Ordering::Relaxed) > MAX_WAITING
+    }
+}
+
 /// Shared handle between a connection and the game.
 pub struct Link {
     /// Number of the connection.
@@ -330,7 +370,7 @@ pub struct Link {
     /// Player profile.
     pub profile: GameProfile,
     /// Packets from the client waiting for the game.
-    pub inbound: SegQueue<play::Inbound>,
+    pub inbound: Inbox,
     out: mpsc::UnboundedSender<Out>,
     closed: AtomicBool,
     // The player goes back to configuration.
@@ -845,7 +885,7 @@ impl Net {
     }
 
     /// Accepts connections forever.
-    pub async fn listen(self: Arc<Self>, listener: TcpListener) -> std::io::Result<()> {
+    pub async fn listen(self: Arc<Self>, listener: TcpListener) {
         // Behind an online proxy players keep their Mojang chat keys.
         if self.config.online_mode && self.service_keys.get().is_none() {
             let net = self.clone();
@@ -859,7 +899,17 @@ impl Net {
             });
         }
         loop {
-            let (stream, addr) = listener.accept().await?;
+            let (stream, addr) = match listener.accept().await {
+                Ok(c) => c,
+                // A client that left at once or too many open files.
+                Err(e) => {
+                    tracing::warn!("Could not accept a connection: {e}");
+                    tokio::time::sleep(ACCEPT_PAUSE).await;
+                    continue;
+                }
+            };
+            // A listener for both address kinds reports IPv4 in its IPv6 form.
+            let addr = SocketAddr::new(addr.ip().to_canonical(), addr.port());
             let net = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = session::run(net, stream, addr).await {

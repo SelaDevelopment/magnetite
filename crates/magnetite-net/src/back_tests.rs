@@ -2,6 +2,7 @@
 
 use super::tests::{Pass, configure_halves, listen, listen_compressed, next_join};
 use super::*;
+use crate::MAX_WAITING;
 use crate::configure::ConnectionHook;
 use magnetite_data::packets::configuration::clientbound as ccb;
 use magnetite_data::packets::play::{clientbound as pcb, serverbound as psb};
@@ -147,6 +148,70 @@ async fn a_player_who_drops_out_on_the_way_back_counts_as_lost() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("nobody was lost");
+}
+
+// Waits until only this test holds the link.
+async fn let_loose(link: &Arc<Link>) -> bool {
+    for _ in 0..1000 {
+        if Arc::strong_count(link) == 1 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_connection_ends_with_its_player() {
+    for stuck in [false, true] {
+        let (net, addr) = listen().await;
+        let (_, r, w) = configure_halves(addr, "he_il", &[]).await;
+        let link = next_join(&net).await.link;
+        if stuck {
+            // The client reads nothing until the socket is full.
+            let big = Arc::new([vec![50], vec![0; 1 << 20]].concat());
+            (0..64).for_each(|_| link.send_raw(big.clone()));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            link.disconnect(Component::text("Bye"));
+        } else {
+            drop((r, w));
+        }
+        assert!(let_loose(&link).await, "stuck {stuck}");
+    }
+}
+
+#[tokio::test]
+async fn a_flood_waits_for_the_game() {
+    let (net, addr) = listen().await;
+    let (_, _r, mut w) = configure_halves(addr, "he_il", &[]).await;
+    let link = next_join(&net).await.link;
+    let sent = 200;
+    let flood = tokio::spawn(async move {
+        for _ in 0..sent {
+            let mut p = vec![psb::CUSTOM_PAYLOAD as u8, 3];
+            p.extend(b"a:b");
+            p.resize(30_000, 0);
+            w.push_raw(&p);
+            w.flush().await.unwrap();
+        }
+        w
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let most = link.inbound.waiting.load(Ordering::Relaxed);
+    assert!(most > MAX_WAITING && most < MAX_WAITING + 40_000, "{most}");
+    let mut got = 0;
+    for _ in 0..1000 {
+        while link.inbound.pop().is_some() {
+            got += 1;
+        }
+        if got == sent {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(got, sent);
+    assert_eq!(link.inbound.waiting.load(Ordering::Relaxed), 0);
+    flood.await.unwrap();
 }
 
 #[tokio::test]

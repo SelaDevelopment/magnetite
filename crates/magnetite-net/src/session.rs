@@ -177,6 +177,8 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 /// How long a kicked client gets to read the reason before the socket closes.
 const LINGER: Duration = Duration::from_secs(5);
+// Rest of a client that is ahead of the game.
+const FLOOD_PAUSE: Duration = Duration::from_millis(10);
 /// Largest plugin message payload vanilla takes from a client.
 const MAX_PAYLOAD: usize = 32767;
 const UNEXPECTED_QUERY: &str = "multiplayer.disconnect.unexpected_query_response";
@@ -278,6 +280,8 @@ impl Configured {
 }
 
 fn log_bad_payload(channel: &str, e: &anyhow::Error) {
+    // Client text stays on one line of the log.
+    let e = e.to_string().replace(char::is_control, " ");
     tracing::error!("Couldn't handle custom payload on channel {channel}: {e}");
 }
 
@@ -1513,8 +1517,18 @@ async fn play_phase(
     });
 
     let writer_link = link.clone();
+    // Told once nobody reads from this connection anymore.
+    let over = Arc::new(tokio::sync::Notify::new());
+    let writer_over = over.clone();
     let writer = tokio::spawn(async move {
-        while let Some(msg) = rx.recv().await {
+        let ended = writer_over.notified();
+        tokio::pin!(ended);
+        loop {
+            let msg = tokio::select! {
+                m = rx.recv() => m,
+                _ = &mut ended => None,
+            };
+            let Some(msg) = msg else { break };
             // A plugin hooked the passive channel.
             if let Some((wire, down)) = writer_link.late.take_writer() {
                 let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
@@ -1526,7 +1540,12 @@ async fn play_phase(
             {
                 after = put(m, &mut w);
             }
-            if w.flush().await.is_err() || after == After::Close {
+            // A client that stops reading must not hold the socket.
+            let sent = tokio::select! {
+                r = w.flush() => r.is_ok(),
+                _ = &mut ended => false,
+            };
+            if !sent || after == After::Close {
                 break;
             }
             if after == After::Leave {
@@ -1545,6 +1564,11 @@ async fn play_phase(
         let mut second = tokio::time::interval(Duration::from_secs(1));
         second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
+            // The client waits until the game caught up.
+            while link.inbound.is_full() && !link.is_closed() {
+                tokio::time::sleep(FLOOD_PAUSE).await;
+                last_read = Instant::now();
+            }
             let (id, body) = tokio::select! {
                 packet = r.next() => packet?,
                 _ = link.late.wake().notified() => {
@@ -1740,9 +1764,10 @@ async fn play_phase(
                         continue;
                     }
                     about.brand().clone_into(&mut link.brand.lock());
-                    link.inbound.push(play::Inbound::CustomPayload(p));
+                    link.inbound
+                        .add(play::Inbound::CustomPayload(p), body.len());
                 }
-                p => link.inbound.push(p),
+                p => link.inbound.add(p, body.len()),
             }
             if link.is_closed() && !link.is_leaving() {
                 return Ok::<_, anyhow::Error>(false);
@@ -1751,7 +1776,7 @@ async fn play_phase(
     }
     .await;
     if matches!(result, Ok(true))
-        && let Ok(Some(mut w)) = writer.await
+        && let Ok(Ok(Some(mut w))) = timeout(READ_TIMEOUT, writer).await
         && timeout(READ_TIMEOUT, link.left.notified()).await.is_ok()
     {
         if let Some((wire, down)) = link.late.take_writer() {
@@ -1795,6 +1820,7 @@ async fn play_phase(
     if kicked {
         linger(&mut r).await;
     }
+    over.notify_one();
     result.map(|_| None)
 }
 
@@ -2154,10 +2180,13 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                         return Ok(true);
                     }
                     link.chat.lock().push_verified(v);
-                    link.inbound.push(play::Inbound::Chat(Chat {
-                        message: c.message,
-                        timestamp: c.timestamp,
-                    }));
+                    link.inbound.add(
+                        play::Inbound::Chat(Chat {
+                            message: c.message,
+                            timestamp: c.timestamp,
+                        }),
+                        body.len(),
+                    );
                 }
                 Err(r) => {
                     tracing::warn!("{}: chat refused, {}", link.profile.name, r.key());
@@ -2201,7 +2230,8 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                 Ok(()) => {
                     link.chat.lock().keep_command(&c.command);
                     if !spammed(net, link, true) {
-                        link.inbound.push(play::Inbound::ChatCommand(c.command));
+                        link.inbound
+                            .add(play::Inbound::ChatCommand(c.command), body.len());
                     }
                 }
                 Err(crate::chat::CommandRefusal::Chat(r)) => refuse(r),
