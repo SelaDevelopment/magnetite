@@ -316,7 +316,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         worldMap.put(2, newWorld(2, "world_the_end", "the_end", World.Environment.THE_END, config));
         refreshWorlds();
         this.players = new PlayerRegistry(this, world, Native::currentTick, accounts, playerMetadata);
-        this.magnetite = new ServerApi(new Packets(players::get), worldMap::get);
+        this.magnetite = new ServerApi(new Packets(players::get), worldMap::get, pool.workers());
         this.scheduler = new MagnetiteScheduler(tick, pool);
         this.globalQueue = new ScheduledTaskQueue(tick);
         this.globalScheduler = new MagnetiteGlobalScheduler(globalQueue);

@@ -802,6 +802,7 @@ impl Game {
         self.land_batches(crate::block_batches::BUDGET);
         self.plugin_tasks();
         self.sync_plugins(false);
+        self.publish_snapshots();
         crate::world_access::unbind();
     }
 
@@ -1026,6 +1027,7 @@ impl Game {
 
         let s = Instant::now();
         self.publish();
+        self.publish_snapshots();
         let mut c = Clock::start();
         self.native_mirror();
         c.lap(Part::Mirror);

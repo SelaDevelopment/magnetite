@@ -1848,6 +1848,12 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void theSnapshotServiceReadsTheCopiesOfRust() throws Exception {
+        SnapshotServiceHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void everyApiMethodHasCodeBehindIt() throws Exception {
         ApiGapHarness.run(BridgeHarnessTest::onServer);
     }

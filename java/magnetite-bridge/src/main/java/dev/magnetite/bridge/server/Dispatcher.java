@@ -24,6 +24,7 @@ import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.api.BlockBatches;
 import dev.magnetite.bridge.api.PluginCosts;
+import dev.magnetite.bridge.api.Snapshots;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.VanillaCommand;
@@ -109,6 +110,7 @@ public final class Dispatcher implements UpcallHandler {
     @Override
     public void runTasks(long tick) {
         PlayerChannels.runWaiting();
+        Snapshots.poll();
         if (tick < 0) {
             // Rust asks between ticks while packets or questions wait.
             ChunkLoads.tick();

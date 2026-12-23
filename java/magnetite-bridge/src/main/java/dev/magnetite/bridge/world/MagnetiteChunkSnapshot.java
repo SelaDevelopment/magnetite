@@ -3,6 +3,7 @@ package dev.magnetite.bridge.world;
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.registry.GameData;
 import java.util.Arrays;
+import java.util.function.IntUnaryOperator;
 import net.kyori.adventure.key.Key;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.HeightMap;
@@ -13,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Blocks, light, heightmap and biomes of a chunk copied at once. */
 @SuppressWarnings({"deprecation", "removal"})
-final class MagnetiteChunkSnapshot implements ChunkSnapshot {
+class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
     private static final int SECTION = 4096;
     private static final int LAYER = 2048;
@@ -26,27 +27,37 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
     private final int minY;
     private final int sections;
     private final int seaLevel;
-    private final int[] states;
+    // Block states in block order from the lowest.
+    private final IntUnaryOperator states;
     private final byte[][] light;
     private final int @Nullable [] heights;
     private final @Nullable BiomeRuns biomes;
     private final long captured;
 
-    private MagnetiteChunkSnapshot(MagnetiteWorld world, int x, int z, int[] states, byte[][] light,
-            int @Nullable [] heights, @Nullable BiomeRuns biomes) {
+    /** The copied parts of a chunk. */
+    record Copy(int x, int z, int minY, int sections, IntUnaryOperator states, byte[][] light,
+            int @Nullable [] heights, @Nullable BiomeRuns biomes, long fullTime) {
+    }
+
+    MagnetiteChunkSnapshot(MagnetiteWorld world, Copy copy) {
         this.world = world;
         this.worldName = world.getName();
         this.worldKey = world.getKey();
-        this.x = x;
-        this.z = z;
-        this.minY = world.getMinHeight();
-        this.sections = (world.getMaxHeight() - minY) >> 4;
+        this.x = copy.x();
+        this.z = copy.z();
+        this.minY = copy.minY();
+        this.sections = copy.sections();
         this.seaLevel = world.getSeaLevel();
-        this.states = states;
-        this.light = light;
-        this.heights = heights;
-        this.biomes = biomes;
-        this.captured = world.getFullTime();
+        this.states = copy.states();
+        this.light = copy.light();
+        this.heights = copy.heights();
+        this.biomes = copy.biomes();
+        this.captured = copy.fullTime();
+    }
+
+    /** Returns how many sections the chunk has. */
+    final int sections() {
+        return sections;
     }
 
     /** Copies a chunk. */
@@ -87,7 +98,8 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
                 runs = BiomeRuns.uniform(minY, sections << 4, -1);
             }
         }
-        return new MagnetiteChunkSnapshot(world, x, z, states, layers, heights, runs);
+        return new MagnetiteChunkSnapshot(world,
+                new Copy(x, z, minY, sections, i -> states[i], layers, heights, runs, world.getFullTime()));
     }
 
     /** Makes the snapshot of an empty chunk. */
@@ -102,7 +114,8 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         }
         BiomeRuns runs = biome ? BiomeRuns.uniform(world.getMinHeight(), sections << 4,
                 WorldData.biomeId(Biome.PLAINS)) : null;
-        return new MagnetiteChunkSnapshot(world, x, z, new int[sections * SECTION], layers, new int[256], runs);
+        return new MagnetiteChunkSnapshot(world, new Copy(x, z, world.getMinHeight(), sections, i -> 0, layers,
+                new int[256], runs, world.getFullTime()));
     }
 
     private void check(int bx, int by, int bz) {
@@ -112,7 +125,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
     private int state(int bx, int by, int bz) {
         check(bx, by, bz);
-        return states[((by - minY) << 8) | (bz << 4) | bx];
+        return states.applyAsInt(((by - minY) << 8) | (bz << 4) | bx);
     }
 
     // One nibble of a light layer.
@@ -226,7 +239,8 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         Preconditions.checkArgument(sy >= 0 && sy < sections, "section %s is outside the world", sy);
         GameData data = GameData.get();
         for (int i = sy * SECTION, end = i + SECTION; i < end; i++) {
-            if (states[i] >= 0 && !data.blockMaterial(states[i]).isAir()) {
+            int state = states.applyAsInt(i);
+            if (state >= 0 && !data.blockMaterial(state).isAir()) {
                 return false;
             }
         }
@@ -236,8 +250,8 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
     @Override
     public boolean contains(BlockData block) {
         int want = StateBlockData.stateOf(block);
-        for (int state : states) {
-            if (state == want) {
+        for (int i = 0, end = sections * SECTION; i < end; i++) {
+            if (states.applyAsInt(i) == want) {
                 return true;
             }
         }

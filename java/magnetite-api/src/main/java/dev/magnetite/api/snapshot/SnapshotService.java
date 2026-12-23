@@ -7,22 +7,22 @@ import java.util.concurrent.CompletableFuture;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 
-/** Thread-safe reads of published state. */
+/** Thread-safe reads of published state. The first question may wait for the tick in progress. */
 public interface SnapshotService {
 
     /** Returns the last tick whose P7 Publish completed. */
     long publishedTick();
 
-    /** Copies an entity's published state now. Atomic per entity; never blocks. */
+    /** Returns an entity as of the last published tick. */
     Optional<EntitySnapshot> entity(Entity entity);
 
-    /** Copies the published state of a loaded entity. */
+    /** Returns a loaded entity as of the last published tick. */
     Optional<EntitySnapshot> entity(UUID uniqueId);
 
-    /** Copies an online player's published state. */
+    /** Returns an online player as of the last published tick. */
     Optional<PlayerSnapshot> player(UUID uniqueId);
 
-    /** Copies every online player's published state. */
+    /** Returns every online player as of the last published tick. */
     List<PlayerSnapshot> players();
 
     /** Starts a consistent capture of a world. */

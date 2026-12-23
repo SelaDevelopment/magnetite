@@ -448,6 +448,8 @@ pub(crate) struct GameHost {
     pub meter: crate::plugin_metrics::Meter,
     /// Block batches that wait or are done.
     pub batches: crate::block_batches::Batches,
+    /// Copies the snapshot service reads.
+    pub snapshots: crate::plugin_snapshots::Snapshots,
 }
 
 impl GameHost {
@@ -520,6 +522,7 @@ impl GameHost {
             ears: Arc::default(),
             meter: Default::default(),
             batches: Default::default(),
+            snapshots: Default::default(),
         }
     }
 

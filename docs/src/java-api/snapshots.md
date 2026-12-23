@@ -1,14 +1,12 @@
 # Snapshots in the Java API
 
-> **Not available yet.** This page describes the plan. On Magnetite today the snapshot service throws UnsupportedOperationException. The [packet](packets.md) and [map](maps.md) services work.
-
 Snapshots are immutable copies of published state. They are safe on any thread, never block the tick, and say which tick they reflect.
 
 ## Two kinds of read
 
 | Read | Call | Consistency | Cost |
 |---|---|---|---|
-| Single object | entity, player, players | atomic per object | cheap, immediate |
+| Single object | entity, player, players | the last published tick | cheap, immediate |
 | World capture | request(world).submit(), capture(world) | the whole capture is one tick | copied in the next P7, async |
 
 ## Tick numbers
@@ -17,22 +15,28 @@ Snapshots are immutable copies of published state. They are safe on any thread, 
 - SnapshotService.publishedTick() is the last tick whose P7 Publish finished.
 - Compare ticks to detect staleness or to order results from different calls.
 
-## Seqlock semantics
+## How single reads work
 
-Hot published fields such as position, rotation, velocity, health and flags live in a fixed-address slab. Each record has a sequence counter.
+At the end of each tick, in P7 Publish, Magnetite copies the fields of every entity: position, rotation, velocity, health, flags and the player fields. Readers of any thread share that copy.
 
-- The owning tile writes without waiting. It makes the counter odd, writes the fields, then makes it even again.
-- A reader copies the record and checks that the counter was even and did not change. If it changed, the reader retries.
-- So a single EntitySnapshot never mixes two writes, and neither side ever blocks.
-- Different single-object reads may come from different ticks. players() can differ by one tick between elements.
+- Every value of one answer comes from the same tick. Two calls can see two different ticks.
+- A change a plugin makes shows in the snapshots after the P7 of that tick.
+- The copies are made only while somebody reads them. They start with the first call and stop after 1,200 ticks without one.
+- So the first call finds no copy. It reads the live server and carries the tick in progress. On another thread than the Server thread it waits until the server is between two pieces of work, usually less than one tick.
+- When the server is busy for more than 15 seconds that first call throws IllegalStateException.
 
 ## Consistent world captures
 
 - request(world) builds a SnapshotRequest. submit() queues it for the next P7 Publish.
 - P7 is read-only, so nothing changes while Magnetite copies. Every entity, player and chunk in one WorldSnapshot reflects the same tick.
 - The copy cost is charged to that P7. Request only the chunks you need.
+- Blocks, biomes, light and the heightmap come along with each chunk. Block entities such as chests and signs do not.
+- The light is what the chunk had then. After a very large edit it can still be on its way.
 - Unloaded chunks are skipped, never loaded. Load them first with getChunkAtAsync if needed.
 - The future completes on the async pool, never on a tick thread, so heavy callbacks are fine.
+- When the world closes before the capture, the future completes with an IllegalStateException.
+- A capture that still waits when the server stops never completes.
+- A request is single-use. Calling its methods after submit throws IllegalStateException.
 
 ## Examples
 
@@ -93,6 +97,8 @@ snapshots.capture(world).thenAccept(snap -> {
 ## ChunkSnapshotView
 
 - Extends Bukkit's ChunkSnapshot, so existing code that takes a ChunkSnapshot accepts it.
+- Always has the heightmap and the biomes.
+- Keeps the blocks packed the way the server does, so many chunks fit in memory.
 - Adds tick(), worldId(), minHeight() and maxHeight().
 
 ## Snapshots or live Bukkit calls

@@ -137,6 +137,7 @@ mod plugin_player;
 mod plugin_profile;
 mod plugin_registries;
 mod plugin_server;
+mod plugin_snapshots;
 mod plugin_spawn;
 mod plugin_stats;
 mod plugin_things;

@@ -12,7 +12,7 @@ use magnetite_protocol::packets::play::{
     SectionBlocksUpdate,
 };
 use magnetite_protocol::types::{BlockPos, ByteArray};
-use magnetite_world::{Chunk, ChunkLight, ChunkPos};
+use magnetite_world::{Chunk, ChunkLight, ChunkPos, Section};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -226,12 +226,12 @@ pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(),
 }
 
 // Vanilla heightmaps of a chunk.
-fn heightmaps(c: &Chunk) -> [[i32; 256]; 4] {
+pub(crate) fn heightmaps(sections: &[Section]) -> [[i32; 256]; 4] {
     let flags = magnetite_world::heightmap_flags();
     let mut out = [[0i32; 256]; 4];
     for (i, col) in (0..256).map(|i| (i, [i & 15, i >> 4])) {
         let mut left = 0b1111u8;
-        'down: for (si, s) in c.sections.iter().enumerate().rev() {
+        'down: for (si, s) in sections.iter().enumerate().rev() {
             if s.is_empty() {
                 continue;
             }
@@ -253,7 +253,7 @@ fn heightmaps(c: &Chunk) -> [[i32; 256]; 4] {
 }
 
 // Light of one block section.
-fn section_light(light: &ChunkLight, s: usize) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn section_light(light: &ChunkLight, s: usize) -> (Vec<u8>, Vec<u8>) {
     // Light sections start one below the lowest block section.
     let li = s + 1;
     let block = light.block[li]
@@ -293,7 +293,7 @@ impl GameHost {
                 if pending {
                     return Err(-1);
                 }
-                let maps = read_chunk(dim, chunk, heightmaps)?;
+                let maps = read_chunk(dim, chunk, |c| heightmaps(&c.sections))?;
                 w.int(maps.len() as i32);
                 for m in &maps {
                     for &h in m {
@@ -692,7 +692,7 @@ mod tests {
         c.set_block(1, -50, 2, state("oak_leaves"));
         c.set_block(1, -55, 2, state("water"));
         c.set_block(1, -60, 2, state("stone"));
-        let [surface, floor, motion, no_leaves] = heightmaps(&c);
+        let [surface, floor, motion, no_leaves] = heightmaps(&c.sections);
         let i = 2 * 16 + 1;
         // Heights are the first free block above the match.
         assert_eq!(surface[i], -50 + 1 - MIN_Y);
@@ -702,7 +702,7 @@ mod tests {
         // An empty column stays at zero.
         assert_eq!(surface[0], 0);
         c.set_block(1, -50, 2, 0);
-        let [surface, floor, motion, no_leaves] = heightmaps(&c);
+        let [surface, floor, motion, no_leaves] = heightmaps(&c.sections);
         assert_eq!(surface[i], -55 + 1 - MIN_Y);
         assert_eq!(floor[i], -60 + 1 - MIN_Y);
         assert_eq!(motion[i], -55 + 1 - MIN_Y);

@@ -94,6 +94,11 @@ impl PalettedContainer {
         self.kind
     }
 
+    /// Bits of one entry and the packed entries.
+    pub fn packed(&self) -> (u8, &[u64]) {
+        (self.bits, &self.data)
+    }
+
     /// Distinct values the palette lists.
     pub fn palette(&self) -> Option<&[u32]> {
         (!self.kind.is_global(self.bits)).then_some(&self.palette[..])

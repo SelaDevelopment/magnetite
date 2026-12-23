@@ -1,10 +1,10 @@
 # Java API overview
 
-> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md), the [metrics service](metrics.md) and [block batches](block-batch.md) work. The tile, snapshot and threading services are planned and throw UnsupportedOperationException.
+> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md), the [snapshot service](snapshots.md), [block batches](block-batch.md) and the [metrics service](metrics.md) work. The tile and threading services are planned and throw UnsupportedOperationException.
 
 Magnetite runs unmodified Spigot and Paper plugins. Plugins keep compiling against paper-api and calling the Bukkit, Paper, region scheduler and Adventure APIs as usual.
 
-The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets, native map drawing, native block batches and detailed metrics today, and tiles and consistent snapshots later.
+The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets, native map drawing, consistent snapshots, native block batches and detailed metrics today, and tiles later.
 
 ## Relation to paper-api
 
@@ -54,7 +54,7 @@ server.blockBatch(world);    // new BlockBatch
 - Services, Tile handles and snapshots are thread-safe.
 - Builders such as BlockBatch and SnapshotRequest are single-thread and single-use.
 - Futures say in their Javadoc which thread completes them.
-- Snapshot and metrics values are as of a stated tick.
+- Snapshots say which tick they reflect. Metrics are as of the last tick.
 
 ## Pages in this section
 
@@ -63,7 +63,7 @@ server.blockBatch(world);    // new BlockBatch
 | [Getting started](getting-started.md) | Dependency, plugin.yml keys, detecting Magnetite |
 | [Threading](threading.md) | Server thread, phases, parallel-safe, region schedulers |
 | [Tiles](tiles.md) | Tiles, colors, leases, quarantine, Tile.execute |
-| [Snapshots](snapshots.md) | Seqlock reads and P7 captures |
+| [Snapshots](snapshots.md) | Reads of the last tick and P7 captures |
 | [BlockBatch](block-batch.md) | Native bulk edits in P5 |
 | [Packets](packets.md) | Typed packet listeners and sends |
 | [Maps](maps.md) | Drawing whole maps or parts of them |

@@ -39,7 +39,7 @@ public interface EntitySnapshot {
     /** Returns the velocity as a new vector in blocks per tick. */
     Vector velocity();
 
-    /** Returns the tile that owned the entity. */
+    /** Returns the tile the entity stood in. */
     TilePos tile();
 
     /** Returns the health of a living entity. */

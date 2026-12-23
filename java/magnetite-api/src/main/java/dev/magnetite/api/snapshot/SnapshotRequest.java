@@ -14,6 +14,6 @@ public interface SnapshotRequest {
     /** Adds an inclusive rectangle of chunks. Unloaded chunks are skipped. */
     SnapshotRequest chunks(int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ);
 
-    /** Queues the capture for the next P7 Publish. */
+    /** Queues the capture for the next P7 Publish. The future completes on the async pool. */
     CompletableFuture<WorldSnapshot> submit();
 }
