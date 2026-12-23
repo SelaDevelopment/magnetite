@@ -84,6 +84,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 
 - Plugin classes are defined through the ClassFile API. Calls that name an API type as a class, while paper-api now declares it as an interface, such as Biome and Sound, are turned into interface calls. Plugins that call Biome.values need this.
 - Sounds of item data components were keys in the API until 26.3 and are Sound objects since 26.4. Calls of older plugins are translated both ways.
+- Constants that have a new name are found under their old one, such as EntityType.DROPPED_ITEM, Enchantment.DURABILITY and Attribute.GENERIC_MAX_HEALTH, in code and through valueOf. Moved classes and changed return types are translated too, and Material.values leaves out the numbered materials.
 - Plugin class loaders search their own jar, then declared dependencies, then every other plugin with a warning, like Paper does for plugin.yml plugins. A plugin finds the classes of an API plugin it does not declare this way.
 
 ## What works
@@ -105,6 +106,10 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins can add Minecraft's own entities to the world. An entity class that a plugin writes itself joins as a normal entity of its type and its own code does not run, because the world and its entities run in Rust.
 - Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
+- Plugins that replace the login handler of the server cannot log players in, because the handshake and the login run in Rust. A plugin that lets players without a Java account join this way does not work yet.
+- Plugins without an api-version in plugin.yml load, but numbered block and item ids are not translated for them.
+- Minecraft's own classes do not tell a plugin whether a block tick is already scheduled. Scheduling one works.
+- /reload loads data packs again and leaves plugins as they are. Restart the server after you change a plugin.
 - Entities a world generator places through LimitedRegion cannot take passengers or act on the world and its players until their chunk is ready.
 
 ## Bridge coverage

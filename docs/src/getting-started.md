@@ -97,6 +97,7 @@ The other vanilla keys are read too, such as allow-flight, force-gamemode, enfor
 - status-contact-details is shown to players in the server list, for example an email address or a link. Plugins can change it in the ping event.
 - allowed-connection-ids is a comma separated list. When it is set, only clients whose address carries one of the ids, as in `play.example.com?_id=lobby`, can ping or join. Other connections are closed without a message, like vanilla.
 - key-rotation-period-seconds is accepted but has no effect. Magnetite makes a new login key for every connection, which is what vanilla does when the period is 0.
+- text-filtering-config is accepted but has no effect. Magnetite does not send chat to a filter service.
 
 A 64 by 64 `server-icon.png` next to server.properties is shown in the server list.
 
