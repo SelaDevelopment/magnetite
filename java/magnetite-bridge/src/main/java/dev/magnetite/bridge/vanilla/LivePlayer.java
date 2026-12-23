@@ -5,6 +5,7 @@ import static net.kyori.adventure.text.Component.text;
 import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import io.papermc.paper.adventure.PaperAdventure;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.OptionalInt;
@@ -29,6 +30,7 @@ import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.stats.Stat;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.HumanoidArm;
@@ -41,20 +43,24 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.trading.MerchantOffers;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.entity.SignTextSlot;
 import net.minecraft.world.level.portal.TeleportTransition;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.block.Sign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.MainHand;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -93,6 +99,7 @@ public final class LivePlayer extends ServerPlayer {
         if (tick != syncedTick) {
             syncedTick = tick;
             getEntityData();
+            Players.showSize(this);
         }
     }
 
@@ -259,6 +266,79 @@ public final class LivePlayer extends ServerPlayer {
     public Vec3 position() {
         Location at = bukkit.getLocation();
         return new Vec3(at.getX(), at.getY(), at.getZ());
+    }
+
+    @Override
+    public ChunkPos chunkPosition() {
+        return ChunkPos.containing(blockPosition());
+    }
+
+    @Override
+    public double getEyeY() {
+        return position().y + bukkit.getEyeHeight();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean onGround() {
+        return bukkit.isOnGround();
+    }
+
+    @Override
+    public boolean isVehicle() {
+        return !bukkit.isEmpty();
+    }
+
+    @Override
+    public @Nullable Entity getVehicle() {
+        return bukkit.getVehicle() instanceof CraftEntity vehicle ? vehicle.getHandle() : null;
+    }
+
+    @Override
+    public Set<String> entityTags() {
+        return bukkit.getScoreboardTags();
+    }
+
+    @Override
+    public boolean addTag(String tag) {
+        return bukkit.addScoreboardTag(tag);
+    }
+
+    @Override
+    public boolean removeTag(String tag) {
+        return bukkit.removeScoreboardTag(tag);
+    }
+
+    /** Answers getBoundingBox. */
+    public AABB box() {
+        BoundingBox box = bukkit.getBoundingBox();
+        return new AABB(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ());
+    }
+
+    /** Answers getPassengers. */
+    public List<Entity> riders() {
+        List<Entity> out = new ArrayList<>();
+        for (var rider : bukkit.getPassengers()) {
+            if (rider instanceof CraftEntity known) {
+                out.add(known.getHandle());
+            }
+        }
+        return out;
+    }
+
+    /** Answers getBbWidth. */
+    public float width() {
+        return (float) bukkit.getWidth();
+    }
+
+    /** Answers getBbHeight. */
+    public float height() {
+        return (float) bukkit.getHeight();
+    }
+
+    /** Answers getEyeHeight. */
+    public float eyes() {
+        return (float) bukkit.getEyeHeight();
     }
 
     @Override

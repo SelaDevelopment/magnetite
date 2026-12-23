@@ -7,6 +7,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
@@ -28,6 +29,8 @@ public final class Players {
     private static final Field GAME_PROFILE;
     private static final Field ENTITY_DATA;
     private static final Field REMOVAL;
+    private static final Field RANDOM;
+    private static final Field DIMENSIONS;
 
     static {
         try {
@@ -46,6 +49,10 @@ public final class Players {
             ENTITY_DATA.setAccessible(true);
             REMOVAL = Entity.class.getDeclaredField("removalReason");
             REMOVAL.setAccessible(true);
+            RANDOM = Entity.class.getDeclaredField("random");
+            RANDOM.setAccessible(true);
+            DIMENSIONS = Entity.class.getDeclaredField("dimensions");
+            DIMENSIONS.setAccessible(true);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -82,6 +89,8 @@ public final class Players {
         player.gameMode = LiveGameMode.of(player);
         try {
             ENTITY_DATA.set(player, player.getEntityData());
+            RANDOM.set(player, RandomSource.create());
+            showSize(player);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }
@@ -98,6 +107,15 @@ public final class Players {
     public static void showProfile(ServerPlayer player) {
         try {
             GAME_PROFILE.set(player, player.getGameProfile());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Puts the size of the current pose into the field Minecraft reads. */
+    static void showSize(LivePlayer player) {
+        try {
+            DIMENSIONS.set(player, player.getDimensions(player.getPose()));
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }

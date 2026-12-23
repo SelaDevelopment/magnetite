@@ -71,6 +71,7 @@ public final class VanillaRuntime {
         PacketMembers.add(patch);
         MenuMembers.add(patch);
         CommandMembers.add(patch);
+        PlayerMembers.add(patch);
         MemberTable.add(patch);
         PluginAccess.open(patch, jars);
         patch.define();
