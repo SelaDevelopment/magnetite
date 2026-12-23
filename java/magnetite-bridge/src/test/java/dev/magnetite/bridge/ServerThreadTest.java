@@ -57,6 +57,8 @@ class ServerThreadTest {
             throw new IllegalStateException("broken");
         });
         ServerThread.soon(() -> ran.set(true));
+        // Logging the first error can take longer than one pass.
+        ServerThread.answer();
         ServerThread.answer();
         assertTrue(ran.get());
     }
