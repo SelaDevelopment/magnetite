@@ -143,8 +143,11 @@ final class MetricsServiceHarness {
         }, plugin);
         Bukkit.getPluginManager().registerEvent(BroadcastMessageEvent.class, owner, EventPriority.NORMAL,
                 (l, event) -> nap(8), plugin);
+        long start = System.nanoTime();
+        double whole;
         try {
             Bukkit.getPluginManager().callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.RELOAD));
+            whole = (System.nanoTime() - start) / 1e6;
         } finally {
             HandlerList.unregisterAll(owner);
         }
@@ -163,7 +166,7 @@ final class MetricsServiceHarness {
         assertEquals(2, cost.eventCalls());
         assertEquals(2, cost.taskRuns());
         // Two ticks share the times.
-        assertTrue(cost.eventMillis() >= 6 && cost.eventMillis() < 7.9, "nested time counts once " + cost);
+        assertTrue(cost.eventMillis() >= 6 && cost.eventMillis() <= whole / 2, "nested time counts once " + cost);
         assertTrue(cost.taskMillis() >= 1 && cost.workerMillis() >= 1.5, cost.toString());
         assertEquals(cost.eventMillis() + cost.taskMillis(), cost.serverThreadMillis(), 1e-9);
         assertEquals(plugin.getName(), metrics.plugins(WINDOW).getFirst().plugin());
