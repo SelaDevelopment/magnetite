@@ -111,7 +111,7 @@ public final class PacketSender {
     private static HostCall.Result deliver(int player, Written written, boolean again) {
         if (again && written.inRust) {
             Wire.Writer w = new Wire.Writer().i32(player).i64(written.key).i32(KEPT);
-            HostCall.Result result = HostCall.call(PACKET_SEND, 0, w.toBytes());
+            HostCall.Result result = HostCall.ask(PACKET_SEND, 0, w.toBytes());
             if (result.code() != NOT_KEPT) {
                 return result;
             }
@@ -120,7 +120,7 @@ public final class PacketSender {
         for (byte[] frame : written.frames) {
             w.bytes(frame);
         }
-        HostCall.Result result = HostCall.call(PACKET_SEND, 0, w.toBytes());
+        HostCall.Result result = HostCall.ask(PACKET_SEND, 0, w.toBytes());
         if (again && result.ok()) {
             written.inRust = true;
             kept = true;
