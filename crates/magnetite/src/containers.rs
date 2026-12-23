@@ -1257,7 +1257,7 @@ fn open_block_as(
         None => with_level(ctx, |l| title_of(l, pos, key)),
     };
     let mut menu = inv::new_menu(0, kind, title);
-    let ender = sim(ctx).map(|s| s.menus.ender.clone());
+    let ender = sim(ctx).map(|s| ender_items(s).clone());
     let mut bookshelves = 0;
     let mut generated = Vec::new();
     if let Backing::Chest(list) = &backing {
@@ -2168,8 +2168,45 @@ fn open_id(ctx: &mut PlayerCtx<'_, '_, '_>) -> i32 {
         .unwrap_or(0)
 }
 
+// Whether the player can still use what is behind a menu.
+fn usable(ctx: &mut PlayerCtx<'_, '_, '_>, open: &Open) -> bool {
+    if open.menu.kind == Kind::Merchant && open.merchant != 0 {
+        return crate::villager_life::still_trading(ctx, open.merchant);
+    }
+    if let Backing::Entity(eid) = open.backing {
+        return match open.menu.kind {
+            Kind::Mount(cols) => crate::mount_menu::still_valid(ctx, eid, cols),
+            _ => crate::mount_menu::in_reach(ctx, eid).is_some(),
+        };
+    }
+    let Some(p) = open.pos else { return true };
+    let alive = with_level(ctx, |l| match open.backing {
+        Backing::None => station_stands(open.menu.kind, bs::name(l.block(p))),
+        Backing::Lectern(_) => l
+            .block_entity(p)
+            .is_some_and(|be| be.data.contains_key("Book")),
+        _ => l.block_entity(p).is_some(),
+    });
+    alive && within_reach(ctx.player, p)
+}
+
+// Whether the open menu of a player still works. One that does not closes in the next tick.
+fn open_works(ctx: &mut PlayerCtx<'_, '_, '_>) -> bool {
+    let Some(open) = sim(ctx).and_then(|s| s.menus.open.take()) else {
+        return true;
+    };
+    let works = usable(ctx, &open);
+    if let Some(s) = sim(ctx) {
+        s.menus.open = Some(open);
+    }
+    works
+}
+
 /// Runs a change on a menu with the inventory and block entity synced around it.
 fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&mut Menu)) {
+    if container_id != 0 && !open_works(ctx) {
+        return;
+    }
     let Some(s) = sim(ctx) else { return };
     let mut open = if container_id == 0 {
         let menu = std::mem::replace(base_menu(&mut s.menus), inv::inventory_menu(0));
@@ -2269,6 +2306,9 @@ fn take_plugin_writes(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) -> bool 
 const DRAG: i32 = 5;
 
 fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) {
+    if cid != 0 && !open_works(ctx) {
+        return;
+    }
     let Some(s) = sim(ctx) else { return };
     let mut open = if cid == 0 {
         let menu = std::mem::replace(base_menu(&mut s.menus), inv::inventory_menu(0));
@@ -2701,26 +2741,7 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
         return;
     };
     // Close when too far away or when the block is gone.
-    let mut keep = true;
-    if let Some(p) = open.pos {
-        let alive = with_level(ctx, |l| match open.backing {
-            Backing::None => station_stands(open.menu.kind, bs::name(l.block(p))),
-            Backing::Lectern(_) => l
-                .block_entity(p)
-                .is_some_and(|be| be.data.contains_key("Book")),
-            _ => l.block_entity(p).is_some(),
-        });
-        keep = alive && within_reach(ctx.player, p);
-    }
-    if let Backing::Entity(eid) = open.backing {
-        keep = match open.menu.kind {
-            Kind::Mount(cols) => crate::mount_menu::still_valid(ctx, eid, cols),
-            _ => crate::mount_menu::in_reach(ctx, eid).is_some(),
-        };
-    }
-    if open.menu.kind == Kind::Merchant && open.merchant != 0 {
-        keep = crate::villager_life::still_trading(ctx, open.merchant);
-    }
+    let keep = usable(ctx, &open);
     // A container that a plugin opened from afar closes with its chunk.
     let far = open.pos.is_none();
     let unloaded = far
@@ -2814,7 +2835,7 @@ pub(crate) fn tick_block_entity(level: &mut dyn Level, pos: [i32; 3], kind: &str
 pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
     let Some(p) = player.player() else { return };
     let mut c = Compound::new();
-    write_items(&mut c, &p.menus.ender);
+    write_items(&mut c, ender_items(p));
     if let Some(items) = c.shift_remove("Items") {
         tag.insert("EnderItems".into(), items);
     }
@@ -3474,6 +3495,9 @@ pub(crate) fn release_viewers(e: &mut GameEntity) -> Released {
     if let Some(open) = p.menus.open.take() {
         let lids = open.lids().into_iter();
         out.viewers = lids.map(|q| (open.dim.clone(), q)).collect();
+        if backing_is_ender(&open.backing) {
+            p.menus.ender.clone_from(&open.menu.own);
+        }
         menus.push(open.menu);
     }
     if let Some(base) = p.menus.base.take() {
@@ -3585,13 +3609,20 @@ pub(crate) fn set_extra_worn(p: &mut PlayerSim, i: usize, s: ItemStack) {
     }
 }
 
-/// Stack in a slot of the ender chest of a player.
-pub(crate) fn ender_slot(p: &PlayerSim, i: usize) -> ItemStack {
-    let list = match &p.menus.open {
+// Items in the ender chest of a player. The open menu has the newest ones.
+fn ender_items(p: &PlayerSim) -> &Vec<ItemStack> {
+    match &p.menus.open {
         Some(open) if backing_is_ender(&open.backing) => &open.menu.own,
         _ => &p.menus.ender,
-    };
-    list.get(i).cloned().unwrap_or_else(ItemStack::empty)
+    }
+}
+
+/// Stack in a slot of the ender chest of a player.
+pub(crate) fn ender_slot(p: &PlayerSim, i: usize) -> ItemStack {
+    ender_items(p)
+        .get(i)
+        .cloned()
+        .unwrap_or_else(ItemStack::empty)
 }
 
 /// Puts a stack in the ender chest of a player.

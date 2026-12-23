@@ -47,6 +47,66 @@ fn clicks_for_a_menu_that_is_not_open_do_nothing() {
 }
 
 #[test]
+fn items_of_a_broken_block_cannot_be_taken_from_its_menu() {
+    let (mut s, id) = server("click-broken");
+    let at = beside(&mut s, id);
+    let coal = magnetite_nbt::compound! {
+        "Slot" => 1i8,
+        "id" => "minecraft:coal",
+        "count" => 7i32,
+    };
+    let items = Tag::List(vec![Tag::Compound(coal)]);
+    put(&mut s, at, "minecraft:furnace", &[("Items", items)]);
+    hold(&mut s, id, ItemStack::empty());
+    run(&mut s, id, &|| (), &|ctx| open_block(ctx, at));
+    let window = got::<p::OpenScreen>(&mut s).pop().expect("a menu");
+    let own = &s
+        .game
+        .entities
+        .get(id)
+        .and_then(|e| e.player())
+        .expect("a player")
+        .menus;
+    let own = &own.open.as_ref().expect("a menu").menu.own;
+    assert_eq!(own[1].count, 7);
+    run(&mut s, id, &|| (), &|ctx| {
+        with_level(ctx, |l| {
+            magnetite_block::set_block(l, at, 0, magnetite_block::flags::ALL);
+            assert!(l.block_entity(at).is_none());
+        });
+        (0..3).for_each(|slot| send(ctx, &quick(window.container_id, slot)));
+        let p = ctx.player.player().expect("a player");
+        assert!(p.inventory.slots.iter().all(ItemStack::is_empty));
+    });
+}
+
+#[test]
+fn an_open_ender_chest_is_saved_with_its_items() {
+    let (mut s, id) = server("click-ender");
+    let at = beside(&mut s, id);
+    put(&mut s, at, "minecraft:ender_chest", &[]);
+    hold(&mut s, id, make("minecraft:dirt", 5));
+    run(&mut s, id, &|| (), &|ctx| open_block(ctx, at));
+    let window = got::<p::OpenScreen>(&mut s).pop().expect("a menu");
+    run(&mut s, id, &|| (), &|ctx| {
+        send(ctx, &quick(window.container_id, HOTBAR))
+    });
+    assert!(held(&mut s, id).is_empty());
+    let e = s.game.entities.get_mut(id).expect("a player");
+    let mut tag = Compound::new();
+    save(e, &mut tag);
+    let count = |t: &Compound| match t.get("EnderItems") {
+        Some(Tag::List(l)) => l.len(),
+        _ => 0,
+    };
+    assert_eq!(count(&tag), 1, "saved while open");
+    release_viewers(e);
+    let mut tag = Compound::new();
+    save(e, &mut tag);
+    assert_eq!(count(&tag), 1, "saved after leaving");
+}
+
+#[test]
 fn clicks_on_slots_a_menu_lacks_are_not_answered() {
     let (mut s, id, window) = at_a_chest("click-nowhere");
     run(&mut s, id, &|| (), &|ctx| send(ctx, &quick(window, 400)));
