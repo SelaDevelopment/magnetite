@@ -3,6 +3,7 @@
 use anyhow::{Result, bail, ensure};
 use magnetite_protocol::{read_string, read_varint};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 
 /// Channel on which a client lists the plugin channels it hears.
 pub(crate) const REGISTER: &str = "minecraft:register";
@@ -23,7 +24,7 @@ const MAX_MOD_PROPERTIES: usize = 32;
 const MAX_PROPERTY_ID: usize = 64;
 const MAX_PROPERTY_VALUE: usize = 128;
 // Properties of all mods of one client.
-const MAX_PROPERTIES: usize = 262_144;
+const MAX_PROPERTIES: usize = 65_536;
 // Characters all properties of one client may take.
 const MAX_PROPERTY_TEXT: usize = 8_388_608;
 
@@ -35,8 +36,10 @@ type Id = (String, String);
 pub(crate) struct About {
     brand: Option<String>,
     channels: BTreeSet<String>,
-    properties: HashSet<(Id, Id)>,
+    // Hashes of the mod properties the client listed.
+    properties: HashSet<u64>,
     property_text: usize,
+    hasher: RandomState,
 }
 
 impl About {
@@ -111,10 +114,8 @@ impl About {
                     self.property_text <= MAX_PROPERTY_TEXT,
                     "the mods take too much space"
                 );
-                ensure!(
-                    self.properties.insert((id.clone(), key)),
-                    "a mod lists a property again"
-                );
+                let hash = self.hasher.hash_one((&id, &key));
+                ensure!(self.properties.insert(hash), "a mod lists a property again");
             }
         }
         Ok(())
