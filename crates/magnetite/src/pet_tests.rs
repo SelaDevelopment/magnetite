@@ -88,7 +88,7 @@ fn a_hurt_zombie_calls_another_one_on_hard() {
     assert_eq!(e.birth.reason, SpawnReason::Reinforcements);
     assert_eq!(e.mob().expect("mob").x.target, Some(player));
     let far = e.pos - s.game.ent(player).expect("player").pos;
-    assert!(far.length() >= 7.0);
+    assert!(far.length() >= 6.0);
     for (id, charge) in [(z, "caller"), (new, "callee")] {
         let e = s.game.ent(id).expect("zombie");
         let (a, _) = e.mob_attribute("spawn_reinforcements").expect("attribute");

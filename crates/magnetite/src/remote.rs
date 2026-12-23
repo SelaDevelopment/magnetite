@@ -73,6 +73,7 @@ pub(crate) async fn start_rcon(
     tokio::spawn(async move {
         loop {
             let Ok((stream, peer)) = listener.accept().await else {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 continue;
             };
             let (password, queue) = (password.clone(), queue.clone());
@@ -132,7 +133,7 @@ async fn run(queue: &SegQueue<RconCommand>, peer: SocketAddr, line: String) -> O
 pub(crate) async fn read_rcon(stream: &mut TcpStream) -> Option<(i32, i32, String)> {
     let size = stream.read_i32_le().await.ok()?;
     // Vanilla needs at least ten bytes and reads one buffer of at most 1460.
-    if !(6..=(MAX_PACKET - 4) as i32).contains(&size) {
+    if !(10..=(MAX_PACKET - 4) as i32).contains(&size) {
         return None;
     }
     let mut buf = vec![0; size as usize];

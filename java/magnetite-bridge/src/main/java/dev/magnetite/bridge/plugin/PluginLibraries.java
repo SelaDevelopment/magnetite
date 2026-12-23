@@ -15,6 +15,7 @@ import org.eclipse.aether.graph.Dependency;
 import org.eclipse.aether.impl.DefaultServiceLocator;
 import org.eclipse.aether.repository.LocalRepository;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.repository.RepositoryPolicy;
 import org.eclipse.aether.resolution.ArtifactResult;
 import org.eclipse.aether.resolution.DependencyRequest;
 import org.eclipse.aether.spi.connector.RepositoryConnectorFactory;
@@ -39,6 +40,7 @@ final class PluginLibraries {
             locator.addService(TransporterFactory.class, HttpTransporterFactory.class);
             RepositorySystem system = locator.getService(RepositorySystem.class);
             DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession();
+            session.setChecksumPolicy(RepositoryPolicy.CHECKSUM_POLICY_FAIL);
             session.setLocalRepositoryManager(system.newLocalRepositoryManager(session, new LocalRepository(folder)));
             CollectRequest request = new CollectRequest();
             request.setRepositories(List.of(new RemoteRepository.Builder("central", "default",

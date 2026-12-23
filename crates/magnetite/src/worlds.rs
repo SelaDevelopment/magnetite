@@ -422,7 +422,9 @@ pub(crate) fn valid_key(key: &str) -> bool {
                     || extra.contains(c)
             })
     };
-    ok(ns, "") && ok(path, "/")
+    // The key is also a folder name.
+    let named = |s: &str| !matches!(s, "" | "." | "..");
+    ok(ns, "") && ok(path, "/") && named(ns) && path.split('/').all(named)
 }
 
 /// The worlds of one server by id.
@@ -981,6 +983,9 @@ fn stem_def(
     seed: i64,
     structures: bool,
 ) -> Result<WorldDef, String> {
+    if !valid_key(key) {
+        return Err("invalid key".into());
+    }
     let v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let ty = match v.get("type") {
         Some(Value::String(t)) => full(t),
