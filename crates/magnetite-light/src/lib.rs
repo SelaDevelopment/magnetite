@@ -309,6 +309,23 @@ pub fn blocks_changed<S: ChunkStore + Sync>(
     store: &mut S,
     changes: &[BlockChange],
 ) -> Vec<Changed> {
+    note_changes(store, changes, true)
+}
+
+/// Notes blocks that were already written and leaves the light as it is.
+pub fn blocks_changed_dark<S: ChunkStore + Sync>(
+    store: &mut S,
+    changes: &[BlockChange],
+) -> Vec<Changed> {
+    note_changes(store, changes, false)
+}
+
+// Follows written blocks. Light spreads only when asked for.
+fn note_changes<S: ChunkStore + Sync>(
+    store: &mut S,
+    changes: &[BlockChange],
+    spread: bool,
+) -> Vec<Changed> {
     // Checks and the first emptiness of touched sections.
     type Work = (Vec<[i32; 3]>, BTreeMap<usize, bool>);
     let mut work: BTreeMap<ChunkPos, Work> = BTreeMap::new();
@@ -335,7 +352,9 @@ pub fn blocks_changed<S: ChunkStore + Sync>(
                 } = chunk;
                 sources::update(&mut light.sources, sections, min_y, x, pos[1], z);
             }
-            w.0.push(pos);
+            if spread {
+                w.0.push(pos);
+            }
         }
     }
     // Sections that gained or lost all blocks.

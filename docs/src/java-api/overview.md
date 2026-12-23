@@ -1,10 +1,10 @@
 # Java API overview
 
-> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md) and the [metrics service](metrics.md) work. The tile, snapshot, block batch and threading services are planned and throw UnsupportedOperationException.
+> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md), the [metrics service](metrics.md) and [block batches](block-batch.md) work. The tile, snapshot and threading services are planned and throw UnsupportedOperationException.
 
 Magnetite runs unmodified Spigot and Paper plugins. Plugins keep compiling against paper-api and calling the Bukkit, Paper, region scheduler and Adventure APIs as usual.
 
-The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets, native map drawing and detailed metrics today, and tiles, consistent snapshots and native block batches later.
+The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets, native map drawing, native block batches and detailed metrics today, and tiles and consistent snapshots later.
 
 ## Relation to paper-api
 

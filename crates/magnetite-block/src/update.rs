@@ -72,7 +72,6 @@ pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, l
     if level.write(pos, state).is_none() {
         return false;
     }
-    let moved = fl & flags::MOVE_BY_PISTON != 0;
     let changed_block = block_id(old) != block_id(state);
     if changed_block && level.block_entity(pos).is_some() {
         if fl & flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0 {
@@ -81,6 +80,22 @@ pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, l
         crate::blocks::block_entity_gone(level, pos);
         level.remove_block_entity(pos);
     }
+    follow_block(level, pos, [old, state], fl, limit);
+    true
+}
+
+/// Runs the updates of a block that was written without them.
+pub fn block_written(level: &mut dyn Level, pos: Pos, old: u32, state: u32) {
+    // Updates of another block can have changed it again.
+    if level.block(pos) == state {
+        follow_block(level, pos, [old, state], flags::ALL, flags::LIMIT);
+    }
+}
+
+// Runs what follows after the state of a block changed.
+fn follow_block(level: &mut dyn Level, pos: Pos, [old, state]: [u32; 2], fl: u32, limit: i32) {
+    let moved = fl & flags::MOVE_BY_PISTON != 0;
+    let changed_block = block_id(old) != block_id(state);
     if (changed_block || crate::redstone::rail::is_rail(state))
         && (fl & flags::NEIGHBORS != 0 || moved)
     {
@@ -109,7 +124,6 @@ pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, l
             behaviour(state).update_indirect_neighbour_shapes(level, state, pos, inner, limit - 1);
         }
     }
-    true
 }
 
 /// Tells comparators next to or behind a conductor that a container changed.

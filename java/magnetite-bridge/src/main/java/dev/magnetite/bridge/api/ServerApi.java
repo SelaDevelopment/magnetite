@@ -83,6 +83,6 @@ public final class ServerApi implements MagnetiteServer {
 
     @Override
     public BlockBatch blockBatch(World world) {
-        throw planned("block batch");
+        return new Batch(world);
     }
 }

@@ -446,6 +446,8 @@ pub(crate) struct GameHost {
     pub ears: Arc<crate::plugin_ears::Wanted>,
     /// Times the metrics service reads.
     pub meter: crate::plugin_metrics::Meter,
+    /// Block batches that wait or are done.
+    pub batches: crate::block_batches::Batches,
 }
 
 impl GameHost {
@@ -517,6 +519,7 @@ impl GameHost {
             tab_texts: Mutex::default(),
             ears: Arc::default(),
             meter: Default::default(),
+            batches: Default::default(),
         }
     }
 

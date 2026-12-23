@@ -5,6 +5,7 @@ mod area;
 mod atlas;
 mod authlib;
 mod bells;
+mod block_batches;
 mod block_effects;
 mod blocks;
 mod borders;

@@ -769,6 +769,9 @@ impl Game {
             return;
         }
         self.land_changes();
+        if commit {
+            self.land_batches(crate::block_batches::BUDGET);
+        }
         self.plugin_worlds();
         self.deliver_plugin_chat();
         self.send_gathered();

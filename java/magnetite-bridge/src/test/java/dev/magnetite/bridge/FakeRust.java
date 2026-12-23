@@ -660,6 +660,10 @@ final class FakeRust {
         if (op == PACKET_SERVICE) {
             return packetService(request, out, capacity);
         }
+        if (op == BLOCK_BATCH) {
+            byte[] answer = batches.apply(world, request);
+            return answer == null ? -1 : fill(out, capacity, answer);
+        }
         if (op == METRICS) {
             byte[] answer = metrics.apply(request);
             return answer == null ? -1 : fill(out, capacity, answer);
@@ -700,6 +704,10 @@ final class FakeRust {
 
     private static final int PACKET_SERVICE = 169;
     private static final int METRICS = 170;
+    private static final int BLOCK_BATCH = 171;
+
+    /** Answers the block batch call. */
+    static volatile BiFunction<Integer, Wire.Reader, byte @Nullable []> batches = (world, request) -> null;
 
     /** Answers the metrics call. */
     static volatile Function<Wire.Reader, byte @Nullable []> metrics = request -> null;

@@ -1842,6 +1842,12 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void blockBatchesReachRustAndComplete() throws Exception {
+        BlockBatchHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void everyApiMethodHasCodeBehindIt() throws Exception {
         ApiGapHarness.run(BridgeHarnessTest::onServer);
     }

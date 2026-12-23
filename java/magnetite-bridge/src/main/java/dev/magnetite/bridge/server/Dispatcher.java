@@ -22,6 +22,7 @@ import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.UpcallHandler;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.api.BlockBatches;
 import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
@@ -117,6 +118,7 @@ public final class Dispatcher implements UpcallHandler {
         long start = System.nanoTime();
         server.scoreboards().tick();
         server.runInternalTasks();
+        BlockBatches.poll();
         if (VanillaMode.ready()) {
             LiveTick.start(tick);
         }

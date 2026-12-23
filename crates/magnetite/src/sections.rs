@@ -52,11 +52,39 @@ pub(crate) struct SectionWrite {
     made: PalettedContainer,
 }
 
+impl SectionWrite {
+    /// New blocks for a section that held others before.
+    pub(crate) fn new(
+        chunk: ChunkPos,
+        y: i32,
+        seen: PalettedContainer,
+        made: PalettedContainer,
+    ) -> Self {
+        Self {
+            chunk,
+            y,
+            seen,
+            made,
+        }
+    }
+}
+
 /// A block a section write changed.
-struct Changed {
-    pos: [i32; 3],
-    old: u32,
-    now: u32,
+pub(crate) struct Changed {
+    pub(crate) pos: [i32; 3],
+    pub(crate) old: u32,
+    pub(crate) now: u32,
+}
+
+/// When the light of changed blocks spreads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Light {
+    /// Before the section write ends.
+    Now,
+    /// At once for a small edit and chunk by chunk later for a large one.
+    Soon,
+    /// Not at all.
+    Never,
 }
 
 /// What else has to follow a change from one state to another.
@@ -258,6 +286,16 @@ fn merge(chunk: &mut Chunk, index: usize, write: SectionWrite, out: &mut Vec<Cha
 impl Game {
     /// Lands sections plugins replaced. Tells no other block.
     pub(crate) fn land_sections(&mut self, writes: Vec<SectionWrite>) {
+        self.land_lit_sections(writes, Light::Soon);
+    }
+
+    /// Lands sections with a choice for their light and returns the changed blocks.
+    pub(crate) fn land_lit_sections(
+        &mut self,
+        writes: Vec<SectionWrite>,
+        when: Light,
+    ) -> Vec<Changed> {
+        let mut all = Vec::new();
         let mut light: BTreeMap<ChunkPos, Vec<BlockChange>> = BTreeMap::new();
         let mut sent: BTreeMap<ChunkPos, Vec<[i32; 3]>> = BTreeMap::new();
         let mut notes = Vec::new();
@@ -304,14 +342,27 @@ impl Game {
             }
             let list = sent.entry(at).or_default();
             list.extend(changed.iter().map(|c| c.pos));
+            all.append(&mut changed);
         }
-        self.light_or_queue(light);
+        match when {
+            Light::Now => {
+                let changes: Vec<BlockChange> = light.into_values().flatten().collect();
+                self.light_now(&changes);
+            }
+            Light::Soon => self.light_or_queue(light),
+            Light::Never => {
+                let changes: Vec<BlockChange> = light.into_values().flatten().collect();
+                let shown = magnetite_light::blocks_changed_dark(&mut self.chunks, &changes);
+                self.send_light(&shown);
+            }
+        }
         self.drop_tiles(&tiles);
         let made = self.make_tiles(&tiles);
         self.show_sections(sent);
         self.show_tiles(made);
         self.note_portal_writes(&notes);
         crate::vehicles::golems::scan(self, &notes);
+        all
     }
 
     // Shows changed blocks to the players near them.
