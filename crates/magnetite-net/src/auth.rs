@@ -4,6 +4,7 @@ use magnetite_protocol::crypto::{StreamKey, parse_x509_x25519, x509_x25519};
 use magnetite_protocol::types::{GameProfile, Property};
 use md5::{Digest as _, Md5};
 use rand::{Rng as _, RngExt as _};
+use reqwest::StatusCode;
 use serde::Deserialize;
 use uuid::Uuid;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -210,12 +211,8 @@ pub async fn has_joined(
     }
     let resp = http.get(url).query(&query).send().await?;
     let status = resp.status();
-    // No content or a client error means not joined.
-    if status == reqwest::StatusCode::NO_CONTENT || status.is_client_error() {
+    if !found(status)? {
         return Ok(None);
-    }
-    if status != reqwest::StatusCode::OK {
-        bail!("session server answered with status {status}");
     }
     let p: MojangProfile = resp.json().await.context("bad session server reply")?;
     Ok(Some(GameProfile {
@@ -233,9 +230,29 @@ pub async fn has_joined(
     }))
 }
 
+// Whether the session server knows the login. A busy session server says nothing about it.
+fn found(status: StatusCode) -> Result<bool> {
+    match status {
+        StatusCode::OK => Ok(true),
+        StatusCode::NO_CONTENT => Ok(false),
+        StatusCode::TOO_MANY_REQUESTS => bail!("the session server gets too many logins"),
+        s if s.is_client_error() => Ok(false),
+        s => bail!("session server answered with status {s}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_session_server_does_not_make_a_session_invalid() {
+        assert!(found(StatusCode::OK).unwrap());
+        assert!(!found(StatusCode::NO_CONTENT).unwrap());
+        assert!(!found(StatusCode::FORBIDDEN).unwrap());
+        assert!(found(StatusCode::TOO_MANY_REQUESTS).is_err());
+        assert!(found(StatusCode::SERVICE_UNAVAILABLE).is_err());
+    }
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
