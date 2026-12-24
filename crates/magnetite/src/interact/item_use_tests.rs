@@ -336,3 +336,52 @@ fn a_left_click_with_a_debug_stick_only_picks_a_property() {
         assert_eq!(shown.iter().any(|m| m.overlay), master);
     }
 }
+
+#[test]
+fn a_rod_has_one_bobber_and_one_catch() {
+    let (mut s, id) = server("rod-once");
+    hold(&mut s, id, make("minecraft:fishing_rod", 1));
+    let clicks = |s: &mut TestServer| {
+        let packet = UseItem {
+            hand: EntityHand::Main,
+            sequence: 1,
+            yaw: 0.0,
+            pitch: -80.0,
+        };
+        let work = |ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>| {
+            (0..5).for_each(|_| send(ctx, &packet));
+        };
+        run(s, id, &|| (), &work).1.effects
+    };
+    let bobbers = |s: &TestServer| -> Vec<i32> {
+        let ours = |e: &crate::game::GameEntity| {
+            matches!(e.thing().map(|t| &t.kind), Some(ThingKind::Bobber(_))) && !e.removed
+        };
+        let ids = s.game.entities.ids().into_iter();
+        ids.filter(|&i| s.game.ent(i).is_some_and(ours)).collect()
+    };
+    let fx = clicks(&mut s);
+    s.game.apply_effects(fx);
+    let cast = bobbers(&s);
+    assert_eq!(cast.len(), 1);
+    // A cow on the hook is pulled once.
+    let at = s.game.ent(id).expect("a player").pos + Vec3::new(3.0, 0.0, 0.0);
+    let cow = s
+        .game
+        .summon("minecraft:cow", at.to_array())
+        .expect("a cow");
+    let e = s.game.entities.get_mut(cast[0]).expect("a bobber");
+    let data = e.bobber_data_mut().expect("a bobber");
+    data.hooked = Some(magnetite_entity::Hooked {
+        id: cow,
+        item: false,
+    });
+    s.game.tick += 1;
+    let fx = clicks(&mut s);
+    let pulls = fx.iter().filter(|f| matches!(f, Effect::Push { .. }));
+    assert_eq!(pulls.count(), 1);
+    assert_eq!(damage(&held(&mut s, id)), 5);
+    s.game.apply_effects(fx);
+    let next = bobbers(&s);
+    assert!(next.len() == 1 && next != cast);
+}

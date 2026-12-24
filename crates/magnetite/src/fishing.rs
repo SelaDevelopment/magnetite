@@ -26,6 +26,7 @@ pub(crate) fn cast_bobber(ctx: &PlayerCtx<'_, '_, '_>) -> Option<i32> {
             .published(id)
             .is_some_and(|s| s.read().kind == kind)
             && (unsafe { view.entities.get_unchecked(id) })
+                .filter(|e| !e.removed)
                 .and_then(|e| e.thing())
                 .is_some_and(|t| t.owner == Some(ctx.id) && matches!(t.kind, ThingKind::Bobber(_)))
     })
@@ -123,6 +124,15 @@ pub(crate) fn use_rod(
         );
         return true;
     }
+    let now = Some(ctx.shared.tick);
+    // A bobber cast in this tick is not in the world yet.
+    if ctx
+        .player
+        .player()
+        .is_some_and(|p| p.actions.cast_tick == now)
+    {
+        return false;
+    }
     let luck = rod_value(ctx.player, item, "fishing_luck_bonus") as i32;
     let lure = (rod_value(ctx.player, item, "fishing_time_reduction") * 20.0) as i32;
     let id = ctx.shared.entities.reserve_id();
@@ -145,6 +155,9 @@ pub(crate) fn use_rod(
             Some((left, false)) => b = left,
             _ => return false,
         }
+    }
+    if let Some(p) = ctx.player.player_mut() {
+        p.actions.cast_tick = now;
     }
     ctx.out.effects.push(Effect::Spawn(Box::new(b)));
     sound(ctx, "minecraft:entity.fishing_bobber.throw", 0.5);

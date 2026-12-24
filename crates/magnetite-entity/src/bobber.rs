@@ -697,6 +697,9 @@ impl<P> Entity<P> {
     /// Reels the bobber in and tells plugins each step.
     pub fn reel_in(&mut self, by: &Angler, fx: &mut Vec<Effect>) -> Reel {
         let mut reel = Reel::default();
+        if self.removed {
+            return reel;
+        }
         let Some((hooked, nibble, luck)) = self.bobber_data().map(|b| (b.hooked, b.nibble, b.luck))
         else {
             return reel;

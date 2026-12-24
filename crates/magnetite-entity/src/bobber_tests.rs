@@ -151,6 +151,10 @@ fn a_fish_comes_with_a_trail_and_bites() {
     let caught = reel(&mut e, &mut fx);
     assert_eq!(caught.wear, 1);
     assert!(!caught.catch.expect("a catch").is_empty());
+    let left = fx.len();
+    let again = reel(&mut e, &mut fx);
+    assert!(again.catch.is_none() && again.wear == 0, "one catch a bite");
+    assert_eq!(fx.len(), left);
 }
 
 #[test]

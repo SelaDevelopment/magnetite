@@ -85,6 +85,8 @@ pub(crate) struct PlayerActions {
     pub(crate) glide: i32,
     /// Tick of the last edit of a book.
     pub(crate) book_tick: Option<u64>,
+    /// Tick of the last cast of a fishing rod.
+    pub(crate) cast_tick: Option<u64>,
     // The tick of the last drop and how many came before it in that tick.
     drops: (u64, u32),
 }
