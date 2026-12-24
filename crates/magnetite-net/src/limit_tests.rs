@@ -78,6 +78,24 @@ async fn through_proxy(addr: SocketAddr, header: &str) -> TcpStream {
     stream
 }
 
+#[test]
+fn waiting_packets_count_even_without_a_body() {
+    let inbox = crate::Inbox::default();
+    let entry = size_of::<(play::Inbound, usize)>();
+    for body in [0, 1, 5000] {
+        let mut added = 0;
+        while !inbox.is_full() {
+            inbox.add(play::Inbound::ClientTickEnd, body);
+            added += 1;
+        }
+        assert_eq!(added, crate::MAX_WAITING / (entry + body) + 1);
+        assert!(inbox.pop().is_some());
+        assert!(!inbox.is_full(), "one packet less has room again");
+        while inbox.pop().is_some() {}
+        assert_eq!(inbox.waiting.load(Ordering::Relaxed), 0);
+    }
+}
+
 const PLAYER: &str = "PROXY TCP4 10.0.0.1 10.0.0.9 5000 25565\r\n";
 const OTHER: &str = "PROXY TCP4 10.0.0.2 10.0.0.9 5000 25565\r\n";
 const MAPPED: &str = "PROXY TCP6 ::ffff:10.0.0.1 ::ffff:10.0.0.9 5000 25565\r\n";

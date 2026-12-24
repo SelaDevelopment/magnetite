@@ -387,18 +387,19 @@ pub enum Out {
 #[derive(Default)]
 pub struct Inbox {
     packets: SegQueue<(play::Inbound, usize)>,
-    // Bytes of all waiting packets.
+    // Bytes of all waiting packets with their places in the queue.
     waiting: AtomicUsize,
 }
 
 impl Inbox {
-    /// Adds a packet that counts nothing.
+    /// Adds a packet without a body.
     pub fn push(&self, packet: play::Inbound) {
         self.add(packet, 0);
     }
 
-    // Adds a packet of so many bytes.
-    fn add(&self, packet: play::Inbound, size: usize) {
+    // Adds a packet whose body has so many bytes.
+    fn add(&self, packet: play::Inbound, body: usize) {
+        let size = size_of::<(play::Inbound, usize)>() + body;
         self.waiting.fetch_add(size, Ordering::Relaxed);
         self.packets.push((packet, size));
     }
