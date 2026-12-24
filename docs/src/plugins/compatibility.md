@@ -70,7 +70,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Magnetite keeps its own from-scratch MinecraftServer, DedicatedServer, ServerPlayer, Connection, connection listener and packet listeners, which front the Rust world. They extend the vanilla classes, so packet-level plugins hook player connections and send packets like on Paper.
 - Hooked connections decode only the packet types that plugins name, with the vanilla codecs. Other frames stay raw bytes. Plugins that look packets up by name or walk the protocol get every type.
 - Without eula=true, or when the download fails, these plugins still load. They see only the server objects with their channels, and one warning names them and points to eula.txt.
-- The code of entity classes that plugins write themselves does not run in the world, because the world and its entities run in Rust.
+- Of the entity classes that plugins write themselves, only the tick method runs, because the world and its entities run in Rust.
 
 ### authlib
 

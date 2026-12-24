@@ -6,7 +6,7 @@ Magnetite is an alternative to Paper and Folia that keeps your worlds, your serv
 
 - Magnetite fits when many players share one world, you need your Paper plugins and you are fine with young software.
 - Stay on Paper when you run a network today and every plugin has to work.
-- World editors work, and they also regenerate regions and grow trees and features. Entity classes that plugins write themselves do not run their own code in the world. The compatibility page lists [what does not work yet](plugins/compatibility.md#what-does-not-work-yet).
+- World editors work, and they also regenerate regions and grow trees and features. Of the entity classes that plugins write themselves, only the tick method runs. The compatibility page lists [what does not work yet](plugins/compatibility.md#what-does-not-work-yet).
 
 ## What changes
 

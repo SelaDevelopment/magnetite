@@ -28,7 +28,7 @@ Magnetite is in active development, so make sure to back up your worlds and serv
 <table>
   <tr><td>Minecraft</td><td>Java Edition 26.4.1, protocol 779, data version 5141</td></tr>
   <tr><td>Gameplay</td><td>Survival, the Nether and the End, mobs, villagers, raids, redstone, nearly the full command set and data packs</td></tr>
-  <tr><td>Plugins</td><td>Permission, economy, chat, world management and packet level plugins work. World editors work, but cannot regenerate regions or grow trees and features</td></tr>
+  <tr><td>Plugins</td><td>Permission, economy, chat, world management and packet level plugins work. World editors work, including regenerating regions and growing trees and features</td></tr>
   <tr><td>Proxies</td><td>Velocity, BungeeCord and the PROXY protocol</td></tr>
 </table>
 
