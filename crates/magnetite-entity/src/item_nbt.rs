@@ -1360,6 +1360,61 @@ mod tests {
         TypedComponent::named(n, v)
     }
 
+    // Whether a file around the item can be read again.
+    fn stays_readable(stack: &ItemStack) -> bool {
+        let around = (0..60).fold(item_to_nbt(stack), |inner, _| {
+            Compound::from_iter([("a".to_owned(), Tag::Compound(inner))])
+        });
+        let mut file = Vec::new();
+        magnetite_nbt::write_named(&mut file, "", &around);
+        magnetite_nbt::read_named(&mut file.as_slice()).is_ok()
+    }
+
+    #[test]
+    fn the_deepest_items_of_clients_stay_readable_in_files() {
+        use magnetite_protocol::types::UntrustedItemStack;
+        let read = |bytes: &[u8]| magnetite_protocol::decode_exact::<UntrustedItemStack>(bytes);
+        // Lists of texts get deeper once they are saved.
+        let text = |levels: usize| {
+            let plain = || Tag::List(vec![Tag::String("a".into())]);
+            let tag = (1..levels).fold(plain(), |inner, _| Tag::List(vec![plain(), inner]));
+            let mut bytes = vec![1, 1, 1, 0];
+            let kind = DATA_COMPONENT_TYPE.id("minecraft:custom_name").unwrap();
+            magnetite_protocol::write_varint(&mut bytes, kind as i32);
+            let mut body = Vec::new();
+            magnetite_nbt::write_network(&mut body, Some(&tag));
+            magnetite_protocol::write_varint(&mut bytes, body.len() as i32);
+            bytes.extend(body);
+            read(&bytes)
+        };
+        let deepest = (1..600).rev().find_map(|n| text(n).ok()).unwrap();
+        assert!(stays_readable(&deepest.0));
+
+        let boxed = |boxes: usize, levels: usize| {
+            let deep = (1..levels).fold(Tag::Compound(Compound::new()), |inner, _| {
+                Tag::Compound(Compound::from_iter([("a".to_owned(), inner)]))
+            });
+            let mut stack = ItemStack::new(1, 1);
+            stack.components.added = vec![named("custom_data", V::Nbt(deep))];
+            for _ in 0..boxes {
+                let inner = ItemStackTemplate {
+                    item: stack.item,
+                    count: stack.count,
+                    components: stack.components,
+                };
+                stack = ItemStack::new(1, 1);
+                stack.components.added = vec![named("container", V::Container(vec![Some(inner)]))];
+            }
+            let mut bytes = Vec::new();
+            UntrustedItemStack(stack).encode(&mut bytes);
+            read(&bytes)
+        };
+        let boxes = (0..100).rev().find(|&n| boxed(n, 1).is_ok()).unwrap();
+        let levels = (1..600).rev().find(|&n| boxed(0, n).is_ok()).unwrap();
+        assert!(boxes > 1 && levels > 100);
+        assert!(stays_readable(&boxed(boxes, levels).unwrap().0));
+    }
+
     #[test]
     fn plain_stack_roundtrip() {
         let s = ItemStack::new(ITEM.id("minecraft:stone").unwrap() as i32, 7);

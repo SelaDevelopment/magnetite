@@ -19,6 +19,9 @@ const MAX_CLIENT_LIST: usize = 4096;
 /// Most levels of a tag in an item from a client. Files around it need levels too.
 const MAX_CLIENT_DEPTH: usize = 256;
 
+/// Most levels of a text in an item from a client. Saved lists of texts take twice as many.
+const MAX_CLIENT_TEXT_DEPTH: usize = MAX_CLIENT_DEPTH / 2;
+
 /// Most values of a kind that may hold each other.
 const MAX_NESTED: usize = 32;
 
@@ -435,10 +438,20 @@ impl Encode for Tag {
     }
 }
 
+// Reads a tag with at most so many levels when a client made it.
+fn read_level_tag(r: &mut &[u8], levels: usize) -> DecodeResult<Tag> {
+    let depth = most_from_client(levels).min(magnetite_nbt::MAX_DEPTH);
+    read_tag(r, MAX_TAG_BYTES, depth)?.ok_or(DecodeError::Invalid("empty nbt"))
+}
+
+/// Reads the tag of a text.
+pub(crate) fn read_text_tag(r: &mut &[u8]) -> DecodeResult<Tag> {
+    read_level_tag(r, MAX_CLIENT_TEXT_DEPTH)
+}
+
 impl Decode for Tag {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        let depth = most_from_client(MAX_CLIENT_DEPTH).min(magnetite_nbt::MAX_DEPTH);
-        read_tag(r, MAX_TAG_BYTES, depth)?.ok_or(DecodeError::Invalid("empty nbt"))
+        read_level_tag(r, MAX_CLIENT_DEPTH)
     }
 }
 

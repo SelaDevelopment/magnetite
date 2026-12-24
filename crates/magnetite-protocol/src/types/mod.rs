@@ -19,8 +19,8 @@ pub mod command;
 pub mod recipe;
 
 use crate::{
-    Decode, DecodeError, DecodeResult, Encode, hold, read_bytes, read_string, read_varint, take,
-    write_bytes, write_varint,
+    Decode, DecodeError, DecodeResult, Encode, hold, read_bytes, read_string, read_text_tag,
+    read_varint, take, write_bytes, write_varint,
 };
 use magnetite_nbt::Tag;
 use magnetite_text::Component;
@@ -446,7 +446,7 @@ pub struct PosMoveRot {
 
 impl Decode for Component {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        let tag = Tag::decode(r)?;
+        let tag = read_text_tag(r)?;
         hold(texts(&tag).saturating_mul(size_of::<Component>()))?;
         Ok(Component::from_nbt(&tag))
     }
