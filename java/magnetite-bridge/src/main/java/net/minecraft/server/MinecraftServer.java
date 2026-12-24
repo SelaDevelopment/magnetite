@@ -7,6 +7,7 @@ import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.vanilla.Generation;
 import dev.magnetite.bridge.vanilla.LiveCommands;
 import dev.magnetite.bridge.vanilla.LivePlayerList;
+import dev.magnetite.bridge.vanilla.LiveServices;
 import dev.magnetite.bridge.vanilla.LiveTickRate;
 import dev.magnetite.bridge.vanilla.LiveWorldData;
 import dev.magnetite.bridge.vanilla.SenderSource;
@@ -114,6 +115,11 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     /** Returns the keys of the server for logins that plugins run. */
     public KeyPair getKeyPair() {
         return LoginKeys.PAIR;
+    }
+
+    /** Returns the account services. */
+    public Services services() {
+        return LiveServices.get();
     }
 
     /** Returns the registries clients get. */
