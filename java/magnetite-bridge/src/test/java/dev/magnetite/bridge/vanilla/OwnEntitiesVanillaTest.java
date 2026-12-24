@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.magnetite.bridge.entity.EntityClasses;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -23,11 +24,13 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Location;
+import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
@@ -295,6 +298,39 @@ class OwnEntitiesVanillaTest {
         private static OwnEntities.Own own(Entity entity, Real real) {
             return new OwnEntities.Own(entity, real, OwnMethod.writtenBy(entity.getClass()), null);
         }
+
+        // Names the shooters of a snowball and returns what its Bukkit entity was told.
+        private static List<Object> shooters(@Nullable Beast owner, org.bukkit.entity.Entity shooter) {
+            List<Object> told = new ArrayList<>();
+            Snowball ball = new Snowball(EntityTypes.SNOWBALL, Players.allocate(Nowhere.class));
+            BukkitMembers.link(ball, (CraftEntity) bukkit(org.bukkit.entity.Snowball.class, told));
+            if (owner != null) {
+                BukkitMembers.link(owner, (CraftEntity) shooter);
+                ball.setOwner(owner);
+            }
+            LiveEntity.nameShooters(ball);
+            return told;
+        }
+
+        private static org.bukkit.entity.Entity bukkit(Class<? extends org.bukkit.entity.Entity> type,
+                List<Object> told) {
+            return EntityClasses.make(type, (self, method, args) -> switch (method.getName()) {
+                case "setShooter" -> {
+                    told.add(args[0]);
+                    yield null;
+                }
+                case "hashCode" -> 1;
+                case "equals" -> self == args[0];
+                default -> throw new UnsupportedOperationException(method.getName());
+            });
+        }
+    }
+
+    @Test
+    void aProjectileOfAPluginJoinsWithItsShooter() {
+        org.bukkit.entity.Entity shooter = Made.bukkit(org.bukkit.entity.Sheep.class, new ArrayList<>());
+        assertEquals(List.of(shooter), Made.shooters(new Made.Beast(), shooter));
+        assertEquals(List.of(), Made.shooters(null, shooter));
     }
 
     @Test

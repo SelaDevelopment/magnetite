@@ -20,6 +20,7 @@ import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
@@ -28,6 +29,7 @@ import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
+import org.bukkit.projectiles.ProjectileSource;
 import org.jspecify.annotations.Nullable;
 
 /** The Minecraft copy of an entity. */
@@ -196,12 +198,24 @@ public final class LiveEntity {
         if (!Unspawned.waits(made)) {
             return false;
         }
+        nameShooters(entity);
         Unspawned.join(made, reason);
         boolean joined = !Unspawned.waits(made) && made.isValid();
         if (joined) {
             joined(entity);
         }
         return joined;
+    }
+
+    /** Names the shooters of an entity and its riders before they join. */
+    static void nameShooters(Entity entity) {
+        entity.getSelfAndPassengers().forEach(each -> {
+            if (each instanceof Projectile projectile && projectile.getOwner() instanceof Entity owner
+                    && BukkitMembers.linked(each) instanceof org.bukkit.entity.Projectile thrown
+                    && bukkit(owner) instanceof ProjectileSource source) {
+                thrown.setShooter(source);
+            }
+        });
     }
 
     // The riders joined with the entity.

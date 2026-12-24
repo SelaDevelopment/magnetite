@@ -49,7 +49,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 
 ### Hits and doors
 
-- The damager of EntityDamageByEntityEvent is the entity that dealt the hit, such as the arrow or the lit tnt, and getShooter of a projectile answers inside the hit, damage and death events. The damage source also names the entity behind it.
+- The damager of EntityDamageByEntityEvent is the entity that dealt the hit, such as the arrow or the lit tnt, and getShooter of a projectile answers inside the hit, damage and death events. A Minecraft projectile that a plugin makes joins with its owner as the shooter. The damage source also names the entity behind it.
 - A zombie that breaks a door fires EntityBreakDoorEvent. When a plugin cancels it the door stays and the zombie starts over.
 
 ### Tier C details
