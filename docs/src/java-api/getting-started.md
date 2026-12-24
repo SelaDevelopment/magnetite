@@ -36,7 +36,7 @@ gradle :magnetite-api:publishToMavenLocal
 
 ## Declare threading in plugin.yml
 
-> **Planned.** The server does not read these keys yet. Every plugin runs as LEGACY.
+> **Planned.** Every plugin runs as LEGACY. A plugin with folia-supported loads, and magnetite.parallel-safe is not read yet.
 
 Plugins are legacy by default and need no new keys. Opt in to parallel execution only when your code follows the rules in [Threading](threading.md).
 

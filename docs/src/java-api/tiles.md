@@ -1,6 +1,6 @@
 # Tiles in the Java API
 
-> **Not available yet.** This page describes the plan. On Magnetite today the tile service throws UnsupportedOperationException. The [packet](packets.md) and [map](maps.md) services work.
+> **Not available yet.** This page describes the plan. On Magnetite today the tile service throws UnsupportedOperationException. The [other services](overview.md) work.
 
 Lattice splits each world into a fixed grid of tiles. Tiles are the unit of parallelism, ownership and cost.
 

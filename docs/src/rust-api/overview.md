@@ -52,7 +52,7 @@ Every call is safe from any thread. What it does depends on where you are:
 
 ## Next to the Java APIs
 
-The [Magnetite Java API](../java-api/overview.md) is planned. The rows for tile info, bulk edits and snapshots describe that plan.
+The [Magnetite Java API](../java-api/overview.md) has bulk edits and snapshots. Its tile service is still planned.
 
 | Concept | Rust | Java |
 |---|---|---|
@@ -61,7 +61,7 @@ The [Magnetite Java API](../java-api/overview.md) is planned. The rows for tile 
 | Schedulers | Tile, entity, global, main window, async | Region, entity, global region, Bukkit sync, async |
 | Tile info | TileInfo | TileInfo |
 | Bulk edits | BlockBatch | BlockBatch |
-| Snapshots | snapshot module | Snapshot API |
+| Snapshots | snapshot module | SnapshotService |
 
 ## ABI
 

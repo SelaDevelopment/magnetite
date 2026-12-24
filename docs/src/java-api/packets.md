@@ -1,6 +1,6 @@
 # Packets in the Java API
 
-> **Partly available.** Listeners hear play packets only. Registering a type of another state throws UnsupportedOperationException, and so does ExecutionContext, which belongs to the planned threading service.
+> **Partly available.** Listeners hear play packets only. Registering a type of another state throws UnsupportedOperationException.
 
 The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 779 data.
 
@@ -38,7 +38,7 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 
 ## Threading
 
-- Listeners run on network threads, never on the Server thread. ExecutionContext is NETWORK.
+- Listeners run on network threads, never on the Server thread.
 - Many connections dispatch at once. Listeners must be thread-safe, fast and non-blocking.
 - Reading player state is fine. It returns published state.
 - To change the world, schedule it, for example with player.getScheduler().

@@ -1,6 +1,6 @@
 # Threading model for Java plugins
 
-> **Partly planned.** Threads, schedulers and lease lending work as described here. The plugin modes, @ParallelSafe and the ThreadingService are not available yet, and neither is the rest of [magnetite-api](overview.md).
+> **Partly planned.** Threads, schedulers and lease lending work as described here. The plugin modes, @ParallelSafe, the ThreadingService and the [tile service](tiles.md) are not available yet.
 
 Magnetite ticks each world in parallel with the Lattice engine, yet Java plugins still see one main thread. This page says where your code runs and what it may touch.
 

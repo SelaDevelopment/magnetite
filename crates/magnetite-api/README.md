@@ -4,8 +4,8 @@ The public Rust plugin API for the Magnetite server.
 
 - A plugin is a cdylib crate that implements Plugin and exports it with the magnetite_plugin macro.
 - Behaviour lives in traits the server implements. Plain data types are concrete.
-- Inside your lease, reads and writes are live.
-- Outside it, reads see published state plus your own pending writes, and writes are deferred to P5.
+- In a tile or entity task, reads inside your lease are live and block writes there apply at once.
+- Other writes are deferred, and your own reads see them.
 
 ```rust
 use magnetite_api::prelude::*;
@@ -16,8 +16,7 @@ struct Greeter;
 impl Plugin for Greeter {
     fn on_enable(&mut self, ctx: &PluginContext) -> Result<()> {
         ctx.events().listen::<PlayerJoinEvent>(EventPriority::Normal, |event, _cx| {
-            let name = event.player().name().to_owned();
-            event.join_message = Some(Component::text(format!("{name} joined")));
+            let _ = event.player().send_message(Component::text("Welcome!"));
         })?;
         Ok(())
     }

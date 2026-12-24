@@ -85,6 +85,6 @@ Getters return CommandError with kind Syntax when an argument is missing or has 
 
 ## Where executors run
 
-Executors run on the Server thread. Commands of players and the console run in P6. RCON does not reach commands of Rust plugins yet.
+Executors run on the Server thread. Players, command blocks and command block minecarts can run these commands. The console and RCON do not reach them yet.
 
 Executors must be Fn, Send and Sync.
