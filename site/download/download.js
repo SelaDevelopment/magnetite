@@ -11,6 +11,12 @@ const PLATFORMS = [
   { key: "linux", label: "Linux", script: "start.sh" },
 ];
 
+// The font may arrive after the page.
+const font = document.querySelector("link[data-font]");
+const showFont = () => { font.media = "all"; };
+if (font.sheet) showFont();
+else font.addEventListener("load", showFont);
+
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
@@ -328,6 +334,7 @@ function render(versions) {
 }
 
 async function main() {
+  document.getElementById("status").hidden = false;
   try {
     const versions = parseBuilds(await fetchReleases());
     if (versions.size === 0) {

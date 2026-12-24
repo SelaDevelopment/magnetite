@@ -2,6 +2,12 @@
 
 const REPO = "SelaDevelopment/magnetite";
 
+// The font may arrive after the page.
+const font = document.querySelector("link[data-font]");
+const showFont = () => { font.media = "all"; };
+if (font.sheet) showFont();
+else font.addEventListener("load", showFont);
+
 // Newest build
 
 const PLATFORMS = [
