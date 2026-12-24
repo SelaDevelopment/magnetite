@@ -141,7 +141,8 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool, told: bool)
     let (p_vehicle, p_removed, cooldown, p_sneak) =
         (p.vehicle, p.removed, p.boarding_cooldown, sneaking(p));
     let p_player = p.is_player();
-    if p_removed || v.removed || p_vehicle == Some(vehicle) || !v.can_carry() {
+    let apart = p.dim != v.dim;
+    if apart || p_removed || v.removed || p_vehicle == Some(vehicle) || !v.can_carry() {
         return;
     }
     let refused = || {
@@ -371,10 +372,13 @@ fn carriers(game: &Game, id: i32) -> usize {
 pub(crate) fn tick(game: &mut Game) {
     super::spin::tick(game);
     crate::dispense_entity::tick_fuses(game);
+    let before = game.dims.active;
     let mut ids: Vec<i32> = game.ridden.keys().copied().collect();
-    // A stack of riders is placed from the ground up.
-    ids.sort_by_cached_key(|&id| (carriers(game, id), id));
+    // A stack of riders is placed from the ground up in one world after the other.
+    ids.sort_by_cached_key(|&id| (game.dim_of(id), carriers(game, id), id));
     for vid in ids {
+        let dim = game.dim_of(vid);
+        game.enter(dim);
         let Some(v) = peek(game, vid) else {
             release_all(game, vid);
             continue;
@@ -410,6 +414,7 @@ pub(crate) fn tick(game: &mut Game) {
         super::rider_effects::tell(game, vid);
         send_passengers(game, vid);
     }
+    game.enter(before);
 }
 
 // A mob in the front seat leads a mob it rides.

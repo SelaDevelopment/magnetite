@@ -69,13 +69,19 @@ fn spin_hit(game: &mut Game, id: i32, target: i32, spin: &Spin) {
 
 /// Hits what a spinning player touches and ends spins that are over.
 pub(crate) fn tick(game: &mut Game) {
-    let ids: Vec<i32> = game.world_views().map(|(&id, _)| id).collect();
+    let before = game.dims.active;
+    let ids: Vec<i32> = game.views.keys().copied().collect();
     let now = game.tick;
     for id in ids {
         let Some(p) = game.entities.get(id) else {
             continue;
         };
         let Some(spin) = p.player().and_then(|s| s.actions.spin.clone()) else {
+            continue;
+        };
+        let dim = p.dim;
+        game.enter(dim);
+        let Some(p) = game.entities.get(id) else {
             continue;
         };
         // The box the player sweeps this tick.
@@ -123,6 +129,7 @@ pub(crate) fn tick(game: &mut Game) {
             }
         }
     }
+    game.enter(before);
 }
 
 #[cfg(test)]

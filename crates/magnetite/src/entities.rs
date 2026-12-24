@@ -1262,7 +1262,7 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             let Some(e) = (unsafe { shared.entities.get_unchecked(id) }) else {
                 continue;
             };
-            if e.is_player() || e.removed || e.last_tick == tick {
+            if e.is_player() || e.removed || e.last_tick == tick || e.dim != shared.world.dim {
                 continue;
             }
             e.last_tick = tick;

@@ -2084,3 +2084,7 @@ impl Game {
         self.apply_block_writes();
     }
 }
+
+#[cfg(test)]
+#[path = "other_world_tests.rs"]
+mod other_world_tests;

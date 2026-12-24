@@ -574,8 +574,11 @@ pub(crate) fn tick_fuses(game: &mut Game) {
         return;
     }
     let fuses = std::mem::take(&mut game.sulfur_fuses);
+    let before = game.dims.active;
     let mut keep = Vec::new();
     for (id, left) in fuses {
+        let dim = game.dim_of(id);
+        game.enter(dim);
         let Some(e) = game.entities.get(id) else {
             continue;
         };
@@ -622,6 +625,7 @@ pub(crate) fn tick_fuses(game: &mut Game) {
             });
         }
     }
+    game.enter(before);
     keep.extend(std::mem::take(&mut game.sulfur_fuses));
     game.sulfur_fuses = keep;
 }

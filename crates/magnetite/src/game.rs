@@ -1550,6 +1550,14 @@ impl Game {
         let Some(e) = self.entities.get_mut(id).filter(|e| !e.is_player()) else {
             return;
         };
+        let dim = e.dim;
+        if dim != self.dims.active && !self.host.visits(id) {
+            self.with_dim(dim, |g| g.remove_entity(id, why));
+            return;
+        }
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
         let destroyed = why.destroys();
         if destroyed && why != Gone::Quiet {
             let killed = crate::last_effects::kills(e, why);
@@ -1595,13 +1603,17 @@ impl Game {
         self.trackers.remove(&id);
     }
 
-    /// Moves an entity into the chunk list of its position.
+    /// Moves an entity into the chunk list of its position in its world.
     pub(crate) fn rehome(&mut self, id: i32) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
-        let (from, to) = (e.chunk, e.chunk_of_pos());
+        let (from, to, dim) = (e.chunk, e.chunk_of_pos(), e.dim);
         if from == to {
+            return;
+        }
+        if dim != self.dims.active {
+            self.with_dim(dim, |g| g.rehome(id));
             return;
         }
         e.chunk = to;
@@ -2436,7 +2448,13 @@ impl Game {
     // Applies teleports requested by plugins. Runs in P5 with the world paused.
     pub(crate) fn apply_teleports(&mut self) {
         let pending = std::mem::take(&mut *self.host.pending.lock());
+        if pending.is_empty() {
+            return;
+        }
+        let before = self.dims.active;
         for (id, pos, keep) in pending {
+            let dim = self.dim_of(id);
+            self.enter(dim);
             let to = Vec3::new(pos[0], pos[1], pos[2]);
             let turned = self
                 .entities
@@ -2484,6 +2502,7 @@ impl Game {
             self.host.overlay.lock().remove(&id);
             crate::vehicles::place_riders(self, id);
         }
+        self.enter(before);
     }
 
     // Snapshots of every entity for tracking.
@@ -2767,7 +2786,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
                 continue;
             };
-            if !p.is_player() || p.last_tick == shared.tick {
+            if !p.is_player() || p.last_tick == shared.tick || p.dim != shared.world.dim {
                 continue;
             }
             p.last_tick = shared.tick;
