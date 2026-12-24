@@ -115,7 +115,6 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 - Plugins can take over the login of a player, so a plugin can let players without a Java account join. They can also run the key exchange and the encryption of a login themselves. A plugin that brings its own cipher library for this has to give the connection the plain key, because Rust runs the encryption and can only read the key out of the ciphers of Java.
 - Plugins without an api-version in plugin.yml, or with one below 1.13, use the numbered blocks and items with their data values, like on Paper. A block or item that never had a number shows as air to them.
 - Minecraft's own classes tell a plugin whether a block or fluid tick is scheduled, but not whether it runs within the current tick.
-- /reload loads data packs again and leaves plugins as they are. Restart the server after you change a plugin.
 - Entities a world generator places through LimitedRegion can ride each other. They cannot act on the world and its players until their chunk is ready.
 
 ## Bridge coverage
@@ -128,6 +127,7 @@ The ABI is described on the [JVM bridge ABI](../architecture/jvm-abi.md) page.
 - **Items:** full ItemMeta through the item components, including persistent data containers and the typed metas.
 - **Menus:** Bukkit inventories open as real menus, with click cancelling. Every MenuType builder works, and open menus show as typed views such as AnvilView, FurnaceView and MerchantView.
 - **Commands:** plugin commands in the command tree with tab completion.
+- **Reloading:** /bukkit:reload confirm disables every plugin, loads the jars again and enables them. /reload only loads data packs again. Both work as on Paper.
 - **Accounts:** ops, whitelist and bans in the vanilla files.
 
 Plugin.yml libraries are resolved with maven-resolver. Rust keeps usercache.json like vanilla, and plugin name lookups use it and, in online mode, Mojang's profile API.
