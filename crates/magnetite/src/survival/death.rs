@@ -709,3 +709,7 @@ mod tests {
         assert!(!st.attrs.is_permanent("armor", "plugin:plate"));
     }
 }
+
+#[cfg(test)]
+#[path = "death_tests.rs"]
+mod death_tests;

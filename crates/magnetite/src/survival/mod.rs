@@ -26,7 +26,7 @@ pub(crate) use death::{NextLife, body_gone, come_back, respawn_for, respawn_play
 pub(crate) use effects::{ActiveEffect, add_effect, dig_speed_factor};
 pub(crate) use equip::attack_damage;
 pub(crate) use food::add_exhaustion;
-pub(crate) use persist::{load, save};
+pub(crate) use persist::{load, save, save_next_life};
 pub(crate) use sleep::{SleepStatus, global_tick, set_spawn, sleep, wake, wake_up};
 pub(crate) use spot::Spot;
 pub(crate) use xp::give_experience_points;

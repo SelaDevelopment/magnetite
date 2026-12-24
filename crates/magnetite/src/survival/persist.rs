@@ -1,9 +1,11 @@
 // Survival fields in the vanilla player data.
 
 use super::effects::{self, ActiveEffect};
-use super::{SpawnPoint, state};
+use super::{NextLife, PlayerState, SpawnPoint, set_meta, state};
 use crate::game::GameEntity;
+use magnetite_data::entity_data::entity;
 use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::types::MetaValue;
 
 fn float(tag: &Compound, key: &str) -> Option<f32> {
     match tag.get(key)? {
@@ -187,8 +189,39 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
                 .unwrap_or(0);
             Some((pos_of(c, "pos")?, dim))
         });
-    // A dead player in old data comes back alive.
-    if st.health <= 0.0 {
-        st.health = max;
+    let dead = st.health <= 0.0;
+    st.dead = dead;
+    if dead {
+        st.next_life = tag
+            .get("bukkit")
+            .and_then(Tag::as_compound)
+            .and_then(next_life);
+    } else {
+        st.death_time = 0;
     }
+    player.dead = dead;
+    if dead {
+        set_meta(player, entity::DATA_POSE.index, MetaValue::Pose(7));
+    }
+}
+
+/// Saves the experience a dead player starts its next life with.
+pub(crate) fn save_next_life(st: &PlayerState, bukkit: &mut Compound) {
+    let Some(next) = st.next_life.filter(|_| st.dead) else {
+        return;
+    };
+    bukkit.insert("keepLevel".into(), Tag::Byte(next.keep.into()));
+    bukkit.insert("newExp".into(), Tag::Int(next.points));
+    bukkit.insert("newLevel".into(), Tag::Int(next.level));
+    bukkit.insert("newTotalExp".into(), Tag::Int(next.total));
+}
+
+fn next_life(bukkit: &Compound) -> Option<NextLife> {
+    let read = |key: &str| int(bukkit, key);
+    Some(NextLife {
+        keep: read("keepLevel")? != 0,
+        points: read("newExp").unwrap_or(0),
+        level: read("newLevel").unwrap_or(0).max(0),
+        total: read("newTotalExp").unwrap_or(0).max(0),
+    })
 }

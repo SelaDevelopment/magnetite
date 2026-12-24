@@ -64,6 +64,7 @@ pub(crate) fn save(e: &GameEntity, tag: &mut Compound) {
         "lastKnownName".into(),
         Tag::from(p.link.profile.name.as_str()),
     );
+    crate::survival::save_next_life(&p.survival, &mut bukkit);
     tag.insert(BUKKIT.into(), Tag::Compound(bukkit));
     let mut paper = Compound::new();
     paper.insert("LastLogin".into(), Tag::Long(times.login));
