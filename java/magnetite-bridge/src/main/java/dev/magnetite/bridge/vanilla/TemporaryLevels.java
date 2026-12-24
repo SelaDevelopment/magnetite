@@ -22,6 +22,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.ChunkGenerator;
+import org.jspecify.annotations.Nullable;
 
 /** The levels that plugins make for a short time. */
 public final class TemporaryLevels {
@@ -53,12 +54,16 @@ public final class TemporaryLevels {
 
     /** Gives a level what plugins read to make another one like it. */
     static void describe(ServerLevel level, PaperLevelOverrides data, World world) {
-        WorldDimensions dimensions = WorldPresets.createNormalWorldDimensions(level.registryAccess());
         Fields.DATA.set(level, data);
         Fields.OVERRIDES.set(level, data);
         Fields.SETTINGS.set(level, new WorldGenSettings(
-                new WorldOptions(world.getSeed(), world.canGenerateStructures(), false), dimensions));
+                new WorldOptions(world.getSeed(), world.canGenerateStructures(), false), null));
         Fields.CONFIG.set(level, new WorldConfiguration());
+    }
+
+    /** Returns the dimensions of generator settings. Those of Mojang's jar load when a plugin asks for them. */
+    public static WorldDimensions dimensions(@Nullable WorldDimensions own) {
+        return own != null ? own : WorldPresets.createNormalWorldDimensions(VanillaRuntime.registries());
     }
 
     /** Fills a level that a plugin makes with a world Rust generates. */

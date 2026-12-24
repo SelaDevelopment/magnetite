@@ -55,7 +55,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.WorldGenSettings;
+import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.storage.SavedDataStorage;
 import org.bukkit.Material;
 import org.bukkit.craftbukkit.CraftServer;
@@ -202,6 +204,14 @@ class VanillaRuntimeTest {
     @Test
     void registriesOfTheServerLoadWhenAsked() {
         assertTrue(VanillaRuntime.registries().lookupOrThrow(Registries.FEATURE).size() > 0);
+    }
+
+    @Test
+    void generatorSettingsLoadTheirDimensionsWhenAsked() {
+        WorldOptions options = new WorldOptions(7, true, false);
+        WorldDimensions loaded = new WorldGenSettings(options, null).dimensions();
+        assertNotNull(loaded.overworld());
+        assertSame(loaded, new WorldGenSettings(options, loaded).dimensions());
     }
 
     @Test

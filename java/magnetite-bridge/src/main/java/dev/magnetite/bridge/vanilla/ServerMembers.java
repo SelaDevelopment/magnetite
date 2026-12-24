@@ -58,6 +58,7 @@ public final class ServerMembers {
     private static final ClassDesc CONFIG = ClassDesc.of("io.papermc.paper.configuration.WorldConfiguration");
     private static final ClassDesc LOADED = ClassDesc.of("io.papermc.paper.world.PaperWorldLoader$LoadedWorldData");
     private static final ClassDesc SETTINGS = ClassDesc.of("net.minecraft.world.level.levelgen.WorldGenSettings");
+    private static final ClassDesc DIMENSIONS = ClassDesc.of("net.minecraft.world.level.levelgen.WorldDimensions");
     private static final ClassDesc STORAGE = ClassDesc.of("net.minecraft.world.level.storage.SavedDataStorage");
     private static final ClassDesc ENVIRONMENT = ClassDesc.of("org.bukkit.World$Environment");
     private static final ClassDesc GENERATOR = ClassDesc.of("org.bukkit.generator.ChunkGenerator");
@@ -99,6 +100,7 @@ public final class ServerMembers {
         patch.add("net/minecraft/world/level/Level", ServerMembers::level);
         patch.add("net/minecraft/server/level/ServerLevel", ServerMembers::world);
         patch.add("net/minecraft/world/entity/Entity", ServerMembers::entity);
+        patch.add("net/minecraft/world/level/levelgen/WorldGenSettings", ServerMembers::settings);
         patch.add("net/minecraft/server/level/ServerChunkCache", ServerMembers::cache);
         patch.add("net/minecraft/server/level/ThreadedLevelLightEngine", ServerMembers::light);
         patch.add("net/minecraft/world/level/storage/SavedDataStorage", ServerMembers::storage);
@@ -176,6 +178,19 @@ public final class ServerMembers {
                         .aload(0).aload(4).aload(10).aload(11).aload(12).aload(13).aload(14)
                         .invokestatic(TEMPORARY, "open", MethodTypeDesc.of(ConstantDescs.CD_void, SERVER_LEVEL,
                                 SETTINGS, ENVIRONMENT, GENERATOR, BIOMES, STORAGE, LOADED)).return_()))));
+    }
+
+    private static byte[] settings(byte[] original) {
+        return change(original, (type, element) -> {
+            if (element instanceof MethodModel method && method.methodName().equalsString("dimensions")) {
+                type.withMethodBody("dimensions", MethodTypeDesc.of(DIMENSIONS), OPEN,
+                        code -> code.aload(0).getfield(SETTINGS, "dimensions", DIMENSIONS)
+                                .invokestatic(TEMPORARY, "dimensions", MethodTypeDesc.of(DIMENSIONS, DIMENSIONS))
+                                .areturn());
+            } else {
+                type.with(element);
+            }
+        });
     }
 
     private static byte[] entity(byte[] original) {
