@@ -295,18 +295,16 @@ impl Validator {
     }
 }
 
-/// Signatures the client already knows.
+// Signatures a client remembers.
+const KNOWN_SIGNATURES: usize = 128;
+
+/// Signatures the client already knows. Empty until the first signed message.
+#[derive(Default)]
 struct SigCache {
     entries: Vec<Option<Sig>>,
 }
 
 impl SigCache {
-    fn new() -> Self {
-        Self {
-            entries: vec![None; 128],
-        }
-    }
-
     fn pack(&self, sig: &Sig) -> Option<usize> {
         self.entries.iter().position(|e| e.as_ref() == Some(sig))
     }
@@ -316,6 +314,10 @@ impl SigCache {
         if let Some(s) = sig {
             queue.push_back(*s);
         }
+        if queue.is_empty() {
+            return;
+        }
+        self.entries.resize(KNOWN_SIGNATURES, None);
         let fresh: HashSet<Sig> = queue.iter().copied().collect();
         for i in 0..self.entries.len() {
             if queue.is_empty() {
@@ -392,7 +394,7 @@ impl ChatState {
             next_index: None,
             last_ts: 0,
             validator: Validator::new(),
-            cache: SigCache::new(),
+            cache: SigCache::default(),
             next_global: 0,
             verified: VecDeque::new(),
             chat_spam: (0.0, None),
@@ -1059,7 +1061,7 @@ mod tests {
 
     #[test]
     fn cache_packs_known_signatures() {
-        let mut c = SigCache::new();
+        let mut c = SigCache::default();
         let a: Sig = [1; 256];
         let b: Sig = [2; 256];
         assert!(c.pack(&a).is_none());

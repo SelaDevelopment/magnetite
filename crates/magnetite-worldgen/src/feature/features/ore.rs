@@ -19,7 +19,7 @@ pub enum Rule {
     Block(block_states::StateRange),
     /// An exact state.
     State(u32),
-    Tag(Arc<Vec<bool>>),
+    Tag(&'static [bool]),
     /// A block with a probability.
     RandomBlock(block_states::StateRange, f32),
     /// A state with a probability.
@@ -47,7 +47,7 @@ impl Rule {
             "always_true" => Rule::True,
             "block_match" => Rule::Block(block_states::block(jstr(v, "block"))),
             "blockstate_match" => Rule::State(block_states::state_from_json(&v["block_state"])),
-            "tag_match" => Rule::Tag(Arc::new(block_states::tag(jstr(v, "tag")).to_vec())),
+            "tag_match" => Rule::Tag(block_states::tag(jstr(v, "tag"))),
             "random_block_match" => Rule::RandomBlock(
                 block_states::block(jstr(v, "block")),
                 jf(v, "probability", 0.0) as f32,
