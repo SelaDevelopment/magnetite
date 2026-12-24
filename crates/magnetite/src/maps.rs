@@ -831,10 +831,15 @@ impl MapData {
 /// File with the structures that maps and searches already led to.
 const KNOWN_FILE: &str = "data/magnetite_known_structures.dat";
 
+/// How many ids without a map are remembered.
+const MOST_MISSING: usize = 4096;
+
 /// Every map of a world.
 pub(crate) struct MapStore {
     root: PathBuf,
     maps: HashMap<i32, MapData>,
+    // Ids without a readable file.
+    missing: HashSet<i32>,
     last_id: i32,
     index_dirty: bool,
     time: u64,
@@ -890,6 +895,7 @@ impl MapStore {
         Self {
             root,
             maps: HashMap::new(),
+            missing: HashSet::new(),
             last_id,
             index_dirty: false,
             unseen: Vec::new(),
@@ -907,13 +913,26 @@ impl MapStore {
     /// Map data by id.
     pub fn get(&mut self, id: i32) -> Option<&mut MapData> {
         if !self.maps.contains_key(&id) {
-            let c = crate::storage::read_file(&self.path(id))?;
-            let data = c.get("data")?.as_compound()?.clone();
-            let m = MapData::from_nbt(&data, self.time)?;
+            if self.missing.contains(&id) {
+                return None;
+            }
+            let Some(m) = self.read(id) else {
+                if self.missing.len() >= MOST_MISSING {
+                    self.missing.clear();
+                }
+                self.missing.insert(id);
+                return None;
+            };
             self.maps.insert(id, m);
             self.unseen.push(id);
         }
         self.maps.get_mut(&id)
+    }
+
+    // Reads a map from its file.
+    fn read(&self, id: i32) -> Option<MapData> {
+        let c = crate::storage::read_file(&self.path(id))?;
+        MapData::from_nbt(c.get("data")?.as_compound()?, self.time)
     }
 
     /// Adds a map and returns its id.
@@ -1585,3 +1604,7 @@ impl Game {
 pub(crate) fn surface_y(chunks: &magnetite_lattice::ChunkMap, x: i32, z: i32) -> Option<i32> {
     Column { chunks }.top(x, z)
 }
+
+#[cfg(test)]
+#[path = "maps_tests.rs"]
+mod tests;
