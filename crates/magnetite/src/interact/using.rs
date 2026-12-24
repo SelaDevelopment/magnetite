@@ -1,12 +1,14 @@
 // Using items in the air.
 
+use super::adventure::may_use;
 use super::player::{self, Me, me, set_hand};
 use crate::game::{GameEntity, PlayerSim};
 use crate::herds::scare;
 use crate::packets::PlayerCtx;
+use magnetite_block::items::bucket::{Content, content_of, raycast, raycast_solid};
 use magnetite_block::items::stack;
 use magnetite_block::ticking::fluid_at;
-use magnetite_block::{Dir, Level, Pos, UseContext, UseResult};
+use magnetite_block::{Dir, Level, Pos, UseContext, UseResult, offset};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
 use magnetite_entity::enchant_fx;
@@ -135,7 +137,7 @@ fn raised(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
 fn brushed(ctx: &mut PlayerCtx<'_, '_, '_>, uctx: &UseContext) -> Option<([i32; 3], Dir)> {
     let (pos, face, at) = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-        magnetite_block::items::bucket::raycast_solid(&level, uctx)?
+        raycast_solid(&level, uctx)?
     };
     (!crate::combat::entity_before(ctx, at)).then_some((pos, face))
 }
@@ -177,6 +179,14 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
         return;
     };
     if (elapsed + 1) % 10 != 5 {
+        return;
+    }
+    let listed = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        may_use(&level, m, &held, aimed.0)
+    };
+    if !listed || !player::may_interact(ctx, aimed.0) {
+        stop(ctx.player, &mut ctx.out.effects);
         return;
     }
     let (state, stroke) = {
@@ -550,7 +560,7 @@ pub(crate) fn aimed_water(
 ) -> bool {
     let look = player::air_use(ctx, m, hand, item.clone());
     let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-    let hit = magnetite_block::items::bucket::raycast(&level, &look, true);
+    let hit = raycast(&level, &look, true);
     let wet = |pos: &Pos| fluid_at(&level, *pos).is_some_and(|f| f.is_water());
     let Some(pos) = hit.map(|h| h.0).filter(wet) else {
         return false;
@@ -705,6 +715,10 @@ fn equip(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: &ItemStack) ->
 
 fn bucket(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
     let mut uctx = player::air_use(ctx, m, hand, item.clone());
+    if !may_use_bucket(ctx, m, &uctx) {
+        resend_bucket_blocks(ctx, &uctx);
+        return UseResult::Fail;
+    }
     let r = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         magnetite_block::items::bucket::use_item(&mut level, &mut uctx)
@@ -723,13 +737,32 @@ fn bucket(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) ->
     r
 }
 
+// True when a player may use a bucket on the block it aims at and on the block it fills.
+fn may_use_bucket(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, uctx: &UseContext) -> bool {
+    let content = match content_of(uctx.item.item) {
+        None | Some(Content::PowderSnow) => return true,
+        Some(content) => content,
+    };
+    let takes = content == Content::Empty;
+    let (aim, listed) = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let aim = raycast(&level, uctx, takes);
+        let listed = aim.is_none_or(|(pos, _)| may_use(&level, m, &uctx.item, pos));
+        (aim, listed)
+    };
+    aim.is_none_or(|(pos, face)| {
+        let filled = offset(pos, face);
+        listed && player::may_interact(ctx, pos) && (takes || player::may_interact(ctx, filled))
+    })
+}
+
 // The blocks a bucket aims at and the hands.
 fn resend_bucket_blocks(ctx: &mut PlayerCtx<'_, '_, '_>, uctx: &UseContext) {
     let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
     for fluids in [true, false] {
-        if let Some((pos, face)) = magnetite_block::items::bucket::raycast(&level, uctx, fluids) {
+        if let Some((pos, face)) = raycast(&level, uctx, fluids) {
             player::send_block(ctx.player, &level, pos);
-            player::send_block(ctx.player, &level, magnetite_block::offset(pos, face));
+            player::send_block(ctx.player, &level, offset(pos, face));
         }
     }
     drop(level);
@@ -887,7 +920,7 @@ fn ender_eye(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack)
     let uctx = player::air_use(ctx, m, hand, item);
     let frame = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-        magnetite_block::items::bucket::raycast(&level, &uctx, false).is_some_and(|(pos, _)| {
+        raycast(&level, &uctx, false).is_some_and(|(pos, _)| {
             magnetite_block::state::name(level.block(pos)) == "minecraft:end_portal_frame"
         })
     };

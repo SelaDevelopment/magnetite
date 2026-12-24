@@ -549,7 +549,7 @@ pub fn use_on(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> 
         return UseResult::Fail;
     }
     let placed = default_of("minecraft:powder_snow");
-    if !level.is_loaded(target) {
+    if !level.is_loaded(target) || super::refused(level, ctx, pos, target, placed) {
         return UseResult::Fail;
     }
     crate::update::set_block(level, target, placed, flags::ALL);
