@@ -245,13 +245,20 @@ pub(crate) fn land_in(level: &mut dyn Level, p: Pending) -> bool {
             cont.store(level);
             true
         }
-        Pending::BlockEntity { pos, be, .. } => {
+        Pending::BlockEntity { pos, mut be, .. } => {
             // Data lands only on a block of the matching type.
             let state = level.block(pos);
             if magnetite_data::block_data::block_entity(state) != Some(be.kind.as_str()) {
                 return false;
             }
             let holds = item_container_size(&be.kind).is_some();
+            // New lines leave the player at the editor of a sign.
+            let key = crate::interact::SIGN_EDITOR;
+            let editor = level.block_entity(pos).and_then(|old| old.data.get(key));
+            match editor.cloned() {
+                Some(id) => be.data.insert(key.into(), id),
+                None => be.data.shift_remove(key),
+            };
             level.set_block_entity(pos, be);
             if holds {
                 magnetite_block::update_neighbour_for_output_signal(level, pos, block_id(state));

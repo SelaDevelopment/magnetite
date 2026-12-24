@@ -187,6 +187,10 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(be) = level.block_entity_quiet(pos) else {
         return;
     };
+    let editor = be.data.get(EDITOR).and_then(Tag::as_i64);
+    if editor != Some(ctx.id.into()) {
+        return;
+    }
     be.data.shift_remove(EDITOR);
     if waxed(&be.data) {
         return;

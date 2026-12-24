@@ -147,7 +147,9 @@ fn typed_lines_take_the_old_style_and_the_text_of_plugins() {
     let host = s.game.host.clone();
     let mut waxes = Vec::new();
     let mut write = |data: &[(&str, Tag)], answer: &(dyn Fn() + Sync)| -> Vec<Component> {
-        put(&mut s, at, "minecraft:oak_sign", data);
+        let mut data = data.to_vec();
+        data.push((EDITOR, Tag::Int(id)));
+        put(&mut s, at, "minecraft:oak_sign", &data);
         run(&mut s, id, answer, &|ctx| {
             ctx.player.player_mut().expect("player").actions.sign = Some(at);
             let p = SignUpdate {
@@ -223,4 +225,54 @@ fn typed_lines_lose_only_real_color_codes() {
     assert_eq!(strip_formatting("\u{a7}aHi\u{a7}L!"), "Hi!");
     assert_eq!(strip_formatting("5\u{a7} off\u{a7}"), "5\u{a7} off\u{a7}");
     assert_eq!(strip_formatting("\u{a7}\u{a7}ab"), "\u{a7}b");
+}
+
+#[test]
+fn only_the_last_player_at_the_editor_writes_a_sign() {
+    let (mut s, id) = server("sign-other");
+    let at = beside(&mut s, id);
+    let [x, y, z] = at;
+    let mut write = |change: &dyn Fn(&mut TestServer)| {
+        put(&mut s, at, "minecraft:oak_sign", &[]);
+        click(&mut s, id, at, &|| {});
+        change(&mut s);
+        run(&mut s, id, &|| {}, &|ctx| {
+            let p = SignUpdate {
+                pos: BlockPos { x, y, z },
+                lines: ["Hi", "", "", ""].map(String::from),
+                side: 1,
+            };
+            send(ctx, &p);
+        });
+        let sign = s.game.with_level(|l| {
+            let be = l.block_entity(at).expect("the sign");
+            be.data.clone()
+        });
+        let lines = lines_of(&sign, "front_text");
+        (!lines.is_empty(), sign.get(EDITOR).cloned())
+    };
+    let editor = |who: i32| {
+        move |s: &mut TestServer| {
+            s.game.with_level(|l| {
+                let be = l.block_entity_mut(at).expect("the sign");
+                be.data.insert(EDITOR.into(), Tag::Int(who));
+            });
+        }
+    };
+    assert_eq!(write(&|_| {}), (true, None));
+    assert_eq!(write(&editor(id + 1)), (false, Some(Tag::Int(id + 1))));
+    // New data of a plugin leaves the player at the editor.
+    let plugin = |s: &mut TestServer| {
+        s.game.with_level(|l| {
+            let mut be = magnetite_world::BlockEntity::new("minecraft:sign");
+            be.data.insert(EDITOR.into(), Tag::Int(id + 1));
+            let new = Pending::BlockEntity {
+                dim: 0,
+                pos: at,
+                be,
+            };
+            assert!(crate::host_tiles::land_in(l, new));
+        });
+    };
+    assert_eq!(write(&plugin), (true, None));
 }
