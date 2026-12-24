@@ -43,8 +43,8 @@ cargo xtask oracle
 ```
 
 1. The Java harness encodes chosen packets with vanilla's StreamCodecs.
-2. Fixtures hold the field values and the exact bytes.
-3. Rust decodes, compares fields, re-encodes and requires byte equality.
+2. The fixture holds the exact bytes of each packet by name.
+3. Rust builds the same packets, encodes them and requires byte equality.
 
 Fixtures live in generated and are rebuilt locally. Oracle tests skip when they are missing.
 
