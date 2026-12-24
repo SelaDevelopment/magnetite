@@ -16,6 +16,9 @@ const MAX_PACKET_MEMORY: usize = 32 << 20;
 /// Most entries of a list in an item from a client.
 const MAX_CLIENT_LIST: usize = 4096;
 
+/// Most levels of a tag in an item from a client. Files around it need levels too.
+const MAX_CLIENT_DEPTH: usize = 256;
+
 /// Most values of a kind that may hold each other.
 const MAX_NESTED: usize = 32;
 
@@ -55,7 +58,7 @@ pub(crate) fn from_client<T>(decode: impl FnOnce() -> T) -> T {
     as_packet(decode)
 }
 
-/// The most entries of a list with this bound for clients.
+/// A bound that only holds for clients.
 pub(crate) fn most_from_client(bound: usize) -> usize {
     if FROM_CLIENT.get() { bound } else { usize::MAX }
 }
@@ -434,8 +437,8 @@ impl Encode for Tag {
 
 impl Decode for Tag {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        read_tag(r, MAX_TAG_BYTES, magnetite_nbt::MAX_DEPTH)?
-            .ok_or(DecodeError::Invalid("empty nbt"))
+        let depth = most_from_client(MAX_CLIENT_DEPTH).min(magnetite_nbt::MAX_DEPTH);
+        read_tag(r, MAX_TAG_BYTES, depth)?.ok_or(DecodeError::Invalid("empty nbt"))
     }
 }
 

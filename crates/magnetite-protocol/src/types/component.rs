@@ -1552,6 +1552,32 @@ mod tests {
     }
 
     #[test]
+    fn tags_in_items_from_clients_leave_levels_for_files() {
+        use magnetite_nbt::{Compound, Tag};
+        let item = |levels: usize| {
+            let deep = (1..levels).fold(Tag::Compound(Compound::new()), |tag, _| {
+                Tag::Compound(Compound::from_iter([("a".to_owned(), tag)]))
+            });
+            let mut stack = crate::types::ItemStack::new(1, 1);
+            stack.components.added = vec![TypedComponent::named(
+                "custom_data",
+                ComponentValue::Nbt(deep),
+            )];
+            stack
+        };
+        let sent = |stack: crate::types::ItemStack| {
+            let mut w = Vec::new();
+            crate::types::UntrustedItemStack(stack).encode(&mut w);
+            crate::decode_exact::<crate::types::UntrustedItemStack>(&w)
+        };
+        assert!(sent(item(256)).is_ok());
+        assert!(sent(item(300)).is_err());
+        let mut w = Vec::new();
+        item(300).encode(&mut w);
+        assert!(crate::types::ItemStack::decode(&mut w.as_slice()).is_ok());
+    }
+
+    #[test]
     fn a_full_box_of_long_books_fits_into_a_packet() {
         let mut book = ItemStackTemplate::new(1, 1);
         let page = Filterable {
