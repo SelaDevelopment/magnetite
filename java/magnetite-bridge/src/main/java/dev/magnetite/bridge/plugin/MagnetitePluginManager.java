@@ -773,6 +773,12 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
 
     /** Recomputes the flag byte of every event kind and writes those that changed. */
     public void updateEventFlags() {
+        synchronized (flags) {
+            writeEventFlags();
+        }
+    }
+
+    private void writeEventFlags() {
         for (EventKind kind : EventKind.values()) {
             // A version 1 table has fewer flag bytes.
             if (kind.index() < flags.kindCount()) {
