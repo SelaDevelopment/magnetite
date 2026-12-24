@@ -176,7 +176,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
         let bottle = Aabb::new(hit.pos, hit.pos).inflate(0.125, 0.0, 0.125);
         let area = bottle.inflate(4.0, 2.0, 4.0);
         let mut targets = Vec::new();
-        for id in game.entities.ids() {
+        for id in game.ids_in(&area) {
             let Some(p) = game.entities.published(id) else {
                 continue;
             };
