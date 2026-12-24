@@ -13,6 +13,8 @@ mod item_use_tests;
 mod pick_tests;
 pub(crate) mod place;
 mod player;
+#[cfg(test)]
+mod rights_tests;
 mod sign;
 mod using;
 

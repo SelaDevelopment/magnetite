@@ -1,5 +1,6 @@
 // Using an item on a block.
 
+use super::adventure::may_use;
 use super::player::{self, Me, me, pos_of, set_hand, tracking};
 use crate::blocks::GameLevel;
 use crate::entities::LeaseView;
@@ -16,7 +17,6 @@ use magnetite_block::{
     Dir, Level, PlaceContext, Pos, UseAction, UseContext, UseResult, behaviour, flags, offset,
     set_block,
 };
-use magnetite_command::GameMode;
 use magnetite_data::{block_data, item_components};
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::pre_spawn::pre_spawn;
@@ -100,7 +100,7 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
                 result = UseResult::Success;
             }
         } else {
-            let mapped = if denied.item {
+            let mapped = if denied.item || !allows(ctx, &m, &held, pos) {
                 None
             } else {
                 map_on_banner(ctx, &held, pos)
@@ -155,6 +155,11 @@ enum By {
 
 fn state_at(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> u32 {
     player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos)
+}
+
+fn allows(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, item: &ItemStack, pos: Pos) -> bool {
+    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    may_use(&level, m, item, pos)
 }
 
 // True for blocks a spectator may click.
@@ -346,7 +351,7 @@ fn interact(
             vec![("location", crate::advancements::Arg::Loc(place))]
         });
     }
-    let result = if result == UseResult::Pass && !item_denied {
+    let result = if result == UseResult::Pass && !item_denied && allows(ctx, m, &uctx.item, pos) {
         by = By::Item;
         entity_item(ctx, m, &mut uctx, pos)
     } else {
@@ -410,14 +415,7 @@ fn use_item_on(
         return UseResult::Pass;
     }
     // Adventure players only place on and use items on blocks the item lists.
-    if m.mode == GameMode::Adventure
-        && !super::adventure::listed(
-            &uctx.item,
-            "minecraft:can_place_on",
-            state,
-            level.block_entity(pos),
-        )
-    {
+    if !may_use(level, m, &uctx.item, pos) {
         return UseResult::Pass;
     }
     let count = uctx.item.count;
@@ -1036,7 +1034,6 @@ pub(super) fn place_on_water(
     item: ItemStack,
 ) -> UseResult {
     let mut uctx = player::air_use(ctx, m, hand, item.clone());
-    let allowed = |ctx: &PlayerCtx<'_, '_, '_>, pos: Pos| player::may_interact(ctx, pos);
     let aim = {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
         items::bucket::raycast(&level, &uctx, true)
@@ -1044,7 +1041,7 @@ pub(super) fn place_on_water(
     let Some((pos, face)) = aim else {
         return UseResult::Pass;
     };
-    if !allowed(ctx, pos) {
+    if !player::may_interact(ctx, pos) {
         return UseResult::Fail;
     }
     uctx.face = face;
@@ -1290,7 +1287,8 @@ pub(super) fn spawn_egg_on_water(
     let Some((pos, face)) = aim.filter(|_| liquid) else {
         return UseResult::Pass;
     };
-    if !player::may_interact(ctx, pos) {
+    let behind = offset(pos, face.opposite());
+    if !player::may_interact(ctx, pos) || !allows(ctx, m, &item, behind) {
         return UseResult::Fail;
     }
     uctx.face = face;

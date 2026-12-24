@@ -1,7 +1,10 @@
 // The blocks a held item may change in adventure mode.
 
+use super::player::Me;
 use magnetite_block::items::{blockentity, stack};
 use magnetite_block::state::{block_id, info, prop};
+use magnetite_block::{Level, Pos};
+use magnetite_command::GameMode;
 use magnetite_entity::item_sub::{component_is, nbt_matches, test};
 use magnetite_entity::{component_to_nbt, partial_name, tag_to_json};
 use magnetite_nbt::{Compound, Tag};
@@ -21,6 +24,17 @@ pub(super) fn listed(
         return false;
     };
     list.iter().any(|p| matches(p, state, data))
+}
+
+/// True when the game mode lets a player use an item on a block.
+pub(super) fn may_use(level: &dyn Level, m: &Me, item: &ItemStack, pos: Pos) -> bool {
+    m.mode != GameMode::Adventure
+        || listed(
+            item,
+            "minecraft:can_place_on",
+            level.block(pos),
+            level.block_entity(pos),
+        )
 }
 
 fn matches(p: &BlockPredicate, state: u32, data: Option<&BlockEntity>) -> bool {
