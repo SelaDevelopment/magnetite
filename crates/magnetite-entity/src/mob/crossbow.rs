@@ -188,6 +188,7 @@ pub fn charged(bow: &ItemStack) -> Vec<ItemStack> {
         return Vec::new();
     };
     l.iter()
+        .take(MOST_LOADED)
         .map(|t| ItemStack {
             count: t.count,
             item: t.item,
@@ -196,6 +197,9 @@ pub fn charged(bow: &ItemStack) -> Vec<ItemStack> {
         .collect()
 }
 
+// The most projectiles one crossbow holds.
+const MOST_LOADED: usize = 1024;
+
 /// Loads a crossbow with these items.
 pub fn set_charged(bow: &mut ItemStack, with: Vec<ItemStack>) {
     let Some(kind) = DATA_COMPONENT_TYPE.id("charged_projectiles") else {
@@ -203,6 +207,7 @@ pub fn set_charged(bow: &mut ItemStack, with: Vec<ItemStack>) {
     };
     let list = with
         .into_iter()
+        .take(MOST_LOADED)
         .map(|s| ItemStackTemplate {
             item: s.item,
             count: s.count,

@@ -1,6 +1,6 @@
 // Unit tests of pillagers and piglins with a crossbow.
 
-use super::{CrossbowAttack, angle, charged, turned};
+use super::{CrossbowAttack, MOST_LOADED, angle, charged, set_charged, turned};
 use crate::entity::{Effect, Entity, Level, NearPlayer, spawned};
 use crate::fresh::Fresh;
 use crate::item_info::item_name;
@@ -228,4 +228,14 @@ fn a_piglin_backs_up_and_shoots() {
     assert_eq!(e.m().x.target, Some(PLAYER), "its brain keeps the target");
     e.set_equipment(MAINHAND, ItemStack::empty());
     assert!(!goal.can_use(&mut e, &w));
+}
+
+#[test]
+fn a_crossbow_holds_only_so_many_projectiles() {
+    let arrow = crate::mob::brain::item_id("minecraft:arrow");
+    let mut bow = crossbow(&[]);
+    set_charged(&mut bow, vec![ItemStack::new(arrow, 1); 3]);
+    assert_eq!(charged(&bow).len(), 3);
+    set_charged(&mut bow, vec![ItemStack::new(arrow, 1); MOST_LOADED + 5]);
+    assert_eq!(charged(&bow).len(), MOST_LOADED);
 }
