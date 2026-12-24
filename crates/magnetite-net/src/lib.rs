@@ -481,6 +481,7 @@ pub struct Link {
     late: Arc<late::LateState>,
     // None when nothing reports what left.
     flight: Option<Arc<flight::Flight>>,
+    answers: flight::Answers,
 }
 
 impl Link {
@@ -547,6 +548,7 @@ impl Link {
             tap: None,
             late: Arc::new(late::LateState::new(pipe, false)),
             flight: None,
+            answers: Default::default(),
         });
         (link, rx)
     }
@@ -581,6 +583,19 @@ impl Link {
     /// Sends a typed packet.
     pub fn send<P: Packet>(&self, p: &P) {
         self.send_raw(Arc::new(p.to_bytes()));
+    }
+
+    // Sends a packet the client asked for. The reader rests while too many of them wait.
+    fn answer<P: Packet>(&self, p: &P) {
+        let Some(bytes) = self.tapped(Arc::new(p.to_bytes())) else {
+            return;
+        };
+        let mut burst = Burst::new();
+        burst.push_shared(&bytes);
+        burst.ticket = Some(self.answers.board(bytes.len()));
+        if self.out.send(Out::Burst(burst)).is_err() {
+            self.closed.store(true, Ordering::Relaxed);
+        }
     }
 
     /// Plugin pipeline id of a hooked connection.
@@ -740,7 +755,8 @@ impl Link {
 
     // Whether nothing more is read for now.
     fn holds_reader(&self) -> bool {
-        !self.is_closed() && (self.inbound.is_full() || Arc::strong_count(&self.asked) > 1)
+        let full = self.inbound.is_full() || self.answers.is_full();
+        !self.is_closed() && (full || Arc::strong_count(&self.asked) > 1)
     }
 
     /// Kicks the player.

@@ -1684,6 +1684,7 @@ async fn play_phase(
         tap: net.tap.get().cloned(),
         late: caller.route.0,
         flight: Some(Arc::default()),
+        answers: Default::default(),
     });
     let (threshold, encrypted) = w.codec();
     link.late.set_codec(threshold, encrypted);
@@ -1743,7 +1744,7 @@ async fn play_phase(
         let mut second = tokio::time::interval(Duration::from_secs(1));
         second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            // The client waits until the game caught up.
+            // The client waits until it read the answers and the game caught up.
             while link.holds_reader() {
                 tokio::time::sleep(FLOOD_PAUSE).await;
                 last_read = Instant::now();
@@ -1841,7 +1842,7 @@ async fn play_phase(
             // Vanilla answers a ping right on the network thread.
             if id == magnetite_data::packets::play::serverbound::PING_REQUEST {
                 let p: play::PingRequestPlay = decode_exact(&body)?;
-                link.send(&play::PongResponsePlay { time: p.time });
+                link.answer(&play::PongResponsePlay { time: p.time });
                 continue;
             }
             if id == magnetite_data::packets::play::serverbound::RESOURCE_PACK {
@@ -2165,7 +2166,7 @@ fn illegal_chat(s: &str) -> bool {
 }
 
 fn send_red(link: &Link, key: &str) {
-    link.send(&play::SystemChat {
+    link.answer(&play::SystemChat {
         message: Component::translate(key, vec![]).color(magnetite_text::NamedColor::Red),
         overlay: false,
     });
@@ -2291,7 +2292,7 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
         return Ok(false);
     };
     let refuse = |r: crate::chat::Refusal| {
-        link.send(&SystemChat {
+        link.answer(&SystemChat {
             message: r.component().color(magnetite_text::NamedColor::Red),
             overlay: false,
         });

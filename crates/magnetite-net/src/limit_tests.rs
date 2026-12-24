@@ -96,6 +96,55 @@ fn waiting_packets_count_even_without_a_body() {
     }
 }
 
+#[test]
+fn answers_a_client_does_not_read_stop_the_reader() {
+    let profile = GameProfile {
+        id: Uuid::nil(),
+        name: "Tester".into(),
+        properties: Vec::new(),
+    };
+    let (link, mut sent) = Link::detached(profile, "127.0.0.1:1".parse().unwrap());
+    let mut asked = 0;
+    while !link.holds_reader() {
+        link.answer(&play::PongResponsePlay { time: 5 });
+        asked += 1;
+    }
+    assert!((100..10_000).contains(&asked), "{asked}");
+    // The next packets are read once some answers left.
+    let first = sent.try_recv().unwrap();
+    assert!(link.holds_reader(), "it did not leave yet");
+    drop(first);
+    assert!(!link.holds_reader());
+    while sent.try_recv().is_ok() {}
+    // Packets nobody asked for do not count.
+    for _ in 0..asked * 2 {
+        link.send(&play::PongResponsePlay { time: 5 });
+    }
+    assert!(!link.holds_reader());
+}
+
+#[tokio::test]
+async fn every_ping_gets_its_answer() {
+    use magnetite_data::packets::play::clientbound as cb;
+    let (net, addr) = listen(Limits::default(), false).await;
+    let (seen, mut r, mut w) = configure_halves(addr, "en_us", &[]).await;
+    assert!(seen.finished);
+    let link = next_join(&net).await.link;
+    let asks = tokio::spawn(async move {
+        for time in 0..20_000 {
+            w.push(&play::PingRequestPlay { time });
+        }
+        w.flush().await.unwrap();
+        w
+    });
+    for time in 0..20_000i64 {
+        let (id, body) = r.next().await.unwrap();
+        assert_eq!((id, body), (cb::PONG_RESPONSE, time.to_be_bytes().to_vec()));
+    }
+    asks.await.unwrap();
+    assert!(!link.is_closed());
+}
+
 const PLAYER: &str = "PROXY TCP4 10.0.0.1 10.0.0.9 5000 25565\r\n";
 const OTHER: &str = "PROXY TCP4 10.0.0.2 10.0.0.9 5000 25565\r\n";
 const MAPPED: &str = "PROXY TCP6 ::ffff:10.0.0.1 ::ffff:10.0.0.9 5000 25565\r\n";
