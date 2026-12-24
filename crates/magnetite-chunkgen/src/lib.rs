@@ -22,6 +22,7 @@ use magnetite_worldgen::{
 use parking_lot::{Condvar, Mutex, MutexGuard};
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
@@ -252,6 +253,12 @@ struct Inner {
     // Jobs waiting for a free worker.
     queue: Mutex<Queue>,
     running: AtomicUsize,
+    // Jobs that ended in a panic and never count down.
+    failed: AtomicUsize,
+    // What the first of them said.
+    failure: OnceLock<String>,
+    // The thread that takes the chunks knows of it.
+    told: AtomicBool,
     // Jobs ran since the last rest.
     worked: AtomicBool,
     workers: usize,
@@ -689,6 +696,9 @@ impl ChunkGen {
                 storage: OnceLock::new(),
                 queue: Mutex::new(Queue::default()),
                 running: AtomicUsize::new(0),
+                failed: AtomicUsize::new(0),
+                failure: OnceLock::new(),
+                told: AtomicBool::new(false),
                 worked: AtomicBool::new(false),
                 workers: threads.max(1),
                 seq: AtomicU64::new(0),
@@ -795,7 +805,7 @@ impl ChunkGen {
             };
             let me = self.clone();
             self.inner.pool.spawn(move || {
-                (next.job)();
+                me.attempt(next.job);
                 me.inner.worked.store(true, Ordering::Relaxed);
                 me.inner.running.fetch_sub(1, Ordering::Relaxed);
                 me.pump();
@@ -870,9 +880,35 @@ impl ChunkGen {
         list
     }
 
+    // Runs a job. A panic in it waits for the thread that takes the chunks.
+    fn attempt(&self, job: impl FnOnce()) {
+        let Err(panic) = catch_unwind(AssertUnwindSafe(job)) else {
+            return;
+        };
+        let said = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        let _ = self
+            .inner
+            .failure
+            .set(said.unwrap_or("no message").to_owned());
+        self.inner.failed.fetch_add(1, Ordering::Relaxed);
+        self.nudge();
+    }
+
+    // Jobs that still end.
+    fn open_jobs(&self) -> usize {
+        let failed = self.inner.failed.load(Ordering::Relaxed);
+        self.inner
+            .jobs
+            .load(Ordering::Relaxed)
+            .saturating_sub(failed)
+    }
+
     /// True while requested chunks are missing or jobs run.
     pub fn is_busy(&self) -> bool {
-        self.inner.jobs.load(Ordering::Relaxed) > 0 || !self.inner.state.lock().wanted.is_empty()
+        self.open_jobs() > 0 || !self.inner.state.lock().wanted.is_empty()
     }
 
     /// Finished chunks since the last call.
@@ -882,6 +918,11 @@ impl ChunkGen {
 
     /// At most this many finished chunks nearest the players. The rest wait for the next call.
     pub fn poll_up_to(&self, max: usize) -> Vec<Chunk> {
+        if let Some(why) = self.inner.failure.get()
+            && !self.inner.told.swap(true, Ordering::Relaxed)
+        {
+            panic!("a chunk could not be generated: {why}");
+        }
         let focus = (max < usize::MAX).then(|| self.inner.focus.lock().clone());
         let mut s = self.inner.state.lock();
         // Walk the smaller side.
@@ -996,6 +1037,14 @@ impl ChunkGen {
                 self.note_loaded(&c);
                 return c;
             }
+            if let Some(why) = self.inner.failure.get() {
+                self.inner.told.store(true, Ordering::Relaxed);
+                drop(s);
+                panic!(
+                    "the chunk {} {} could not be generated: {why}",
+                    pos.x, pos.z
+                );
+            }
             self.nap(&mut s, serve);
         }
     }
@@ -1092,7 +1141,7 @@ impl ChunkGen {
             let time = st.time.clone();
             self.inner.jobs.fetch_add(1, Ordering::Relaxed);
             let me = self.clone();
-            self.inner.pool.spawn(move || {
+            let save = move || {
                 let t = packed.unpack();
                 // Chunks before decoration keep the noise biomes their noise biomes step made.
                 let noise = t
@@ -1119,7 +1168,9 @@ impl ChunkGen {
                 chunks.save_raw(pos, write_proto(&data, time.load(Ordering::Relaxed)));
                 me.inner.jobs.fetch_sub(1, Ordering::Relaxed);
                 me.inner.done.notify_all();
-            });
+            };
+            let me = self.clone();
+            self.inner.pool.spawn(move || me.attempt(save));
         }
     }
 
@@ -1132,14 +1183,14 @@ impl ChunkGen {
             let mut s = self.inner.state.lock();
             s.wanted.clear();
             s.pending.clear();
-            while self.inner.jobs.load(Ordering::Relaxed) > 0 {
+            while self.open_jobs() > 0 {
                 self.nap(&mut s, serve);
             }
         }
         self.save_frontier();
         {
             let mut s = self.inner.state.lock();
-            while self.inner.jobs.load(Ordering::Relaxed) > 0 {
+            while self.open_jobs() > 0 {
                 self.nap(&mut s, serve);
             }
             // Finished chunks nobody took still hold generation work.
@@ -3231,5 +3282,30 @@ mod tests {
         drop(g);
         storage.close();
         let _ = std::fs::remove_dir_all(&world);
+    }
+
+    #[test]
+    fn a_failed_job_ends_the_waits_with_its_message() {
+        let failed = |f: &mut dyn FnMut()| {
+            let panic = catch_unwind(AssertUnwindSafe(f)).expect_err("a panic");
+            panic
+                .downcast_ref::<String>()
+                .cloned()
+                .expect("a text message")
+        };
+        let g = ChunkGen::new(Dimension::Overworld, 12345, 1).unwrap();
+        g.inner.jobs.fetch_add(1, Ordering::Relaxed);
+        g.spawn_prio(ChunkPos::new(0, 0), 0.0, || panic!("no such provider"));
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while g.inner.failure.get().is_none() && std::time::Instant::now() < end {
+            std::thread::yield_now();
+        }
+        assert!(failed(&mut || drop(g.poll())).contains("no such provider"));
+        // The message comes once so that the end of the server goes on.
+        assert!(g.poll().is_empty());
+        g.inner.state.lock().wanted.clear();
+        assert!(!g.is_busy());
+        let said = failed(&mut || drop(g.generate_now(ChunkPos::new(90, 0), &mut ())));
+        assert!(said.contains("90 0"), "{said}");
     }
 }

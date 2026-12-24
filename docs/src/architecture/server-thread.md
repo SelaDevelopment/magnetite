@@ -66,6 +66,7 @@ Futures handed to the Server thread, such as teleportAsync and getChunkAtAsync, 
 3. Plugin to plugin calls stay on one thread.
 4. A barrier only completes once the Server thread's queue is empty.
 5. A watchdog stops the server when a tick takes longer than max-tick-time and writes a crash report with the tick, tile and player counts.
+6. A tick that fails or a chunk that cannot be generated ends the server too. It writes a crash report, stops the plugins and saves the worlds and players first. A plugin call that fails in Rust only answers as failed, and the server goes on.
 
 ## Budget
 

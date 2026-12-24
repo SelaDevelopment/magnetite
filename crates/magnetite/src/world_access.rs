@@ -5,6 +5,7 @@ use magnetite_jvm::Lending;
 use magnetite_lattice::{ChunkMap, LeaseChunks, TilePos};
 use magnetite_world::ChunkPos;
 use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 #[derive(Clone, Copy)]
 enum View {
@@ -29,6 +30,8 @@ thread_local! {
     static VIEW: Cell<View> = const { Cell::new(View::Closed) };
     // Dimension whose chunks the view and any lent lease hold.
     static ACTIVE: Cell<u8> = const { Cell::new(0) };
+    // Dimensions that waiting game code works in with one bit each.
+    static USED: Cell<[u64; 4]> = const { Cell::new([0; 4]) };
 }
 
 /// Records which dimension is swapped into the game.
@@ -65,11 +68,19 @@ struct Marks {
     game: *const Game,
     free: bool,
     held: u32,
+    used: [u64; 4],
 }
 
 impl Marks {
     fn set(game: *const Game, free: bool) -> Self {
+        let mut used = [0; 4];
+        if !free {
+            used = USED.get();
+            let dim = usize::from(active());
+            used[dim / 64] |= 1 << (dim % 64);
+        }
         Self {
+            used: USED.replace(used),
             game: GAME.with(|g| g.replace(game)),
             free: FREE.with(|f| f.replace(free)),
             held: HELD.with(|h| h.replace(0)),
@@ -82,6 +93,7 @@ impl Drop for Marks {
         GAME.with(|g| g.set(self.game));
         FREE.with(|f| f.set(self.free));
         HELD.with(|h| h.set(self.held));
+        USED.set(self.used);
     }
 }
 
@@ -100,6 +112,12 @@ pub(crate) fn lend<R>(game: &Game, f: impl FnOnce() -> R) -> R {
 /// True while plugin changes may land at once.
 pub(crate) fn free() -> bool {
     FREE.with(Cell::get) && HELD.with(Cell::get) == 0 && in_main_window()
+}
+
+/// True while game code that waits for a plugin works in a world.
+pub(crate) fn in_use(dim: u8) -> bool {
+    let bit = 1 << (dim % 64);
+    !FREE.get() && (active() == dim || USED.get()[usize::from(dim / 64)] & bit != 0)
 }
 
 /// Keeps plugin changes together until the matching release.
@@ -238,7 +256,14 @@ pub(crate) fn game_mut<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     // Plugin code the closure causes may not change what the closure works on.
     let _marks = Marks::set(game, false);
     // Safe because plugin code runs on the Server thread in the main window that bound the game.
-    Some(f(unsafe { &mut *game.cast_mut() }))
+    let game = unsafe { &mut *game.cast_mut() };
+    let dim = game.dims.active;
+    let changed = catch_unwind(AssertUnwindSafe(|| f(game)));
+    // The tick goes on in its own world after a call that failed.
+    if changed.is_err() && game.dims.active != dim {
+        game.enter(dim);
+    }
+    Some(changed.unwrap_or_else(|p| resume_unwind(p)))
 }
 
 /// Loads chunks of a world plugin code reads. Only the main window loads.

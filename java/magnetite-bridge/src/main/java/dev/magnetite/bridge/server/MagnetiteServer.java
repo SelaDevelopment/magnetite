@@ -280,6 +280,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private static final Pattern SPACES = Pattern.compile("\\s+");
     private static final int NO_SETTING = -1;
 
+    // Asks only whether a world may unload now.
+    private static final int ASK_UNLOAD = 2;
+
     private volatile int reloadCount;
     // Worlds appear only after STARTUP plugins are enabled.
     private volatile boolean worldsLoaded;
@@ -1343,6 +1346,10 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         }
         if (!w.getPlayers().isEmpty()) {
             return false;
+        }
+        byte[] ask = new Wire.Writer().i32(ASK_UNLOAD).toBytes();
+        if (HostCall.call(HostCall.WORLD_UNLOAD, w.rustId(), ask).code() == Abi.NOT_NOW) {
+            throw new IllegalStateException("Cannot unload a world while worlds are being ticked");
         }
         if (!new WorldUnloadEvent(w).callEvent()) {
             return false;

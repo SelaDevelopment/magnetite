@@ -101,6 +101,9 @@ pub(crate) mod op {
 /// The status of a call that needs the main window while the game is not bound to this thread.
 pub(crate) const NOT_NOW: i32 = -2;
 
+// Asks only whether a world may unload now.
+const ASK_UNLOAD: i32 = 2;
+
 /// Work queued for the main window.
 pub(crate) enum Pending {
     Rule(u8, usize, Value),
@@ -355,8 +358,14 @@ impl GameHost {
             }
             op::WORLD_UNLOAD => {
                 let dim = self.world_dim(world).ok_or(-1)?;
-                let save = r.int().unwrap_or(1) != 0;
-                world_access::game_mut(|g| g.plugin_unload_world(dim, save)).ok_or(NOT_NOW)??;
+                let how = r.int().unwrap_or(1);
+                if world_access::in_use(dim) || !world_access::in_main_window() {
+                    return Err(NOT_NOW);
+                }
+                if how != ASK_UNLOAD {
+                    world_access::game_mut(|g| g.plugin_unload_world(dim, how != 0))
+                        .ok_or(NOT_NOW)??;
+                }
             }
             op::PLAYER_WORLD => {
                 let world_of = |id: i32| {

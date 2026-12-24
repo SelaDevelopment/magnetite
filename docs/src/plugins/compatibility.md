@@ -100,7 +100,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Plugins written against the Bukkit, Spigot and Paper APIs, including permission, economy, chat, teleport and world management plugins, and plugins that add commands, menus and custom items.
 - Plugins that read and write persistent data containers, config files and databases through the drivers Paper ships.
 - World editing plugins, including those that edit chunk sections from other threads, with the limits listed below.
-- Plugins that register world generators and create or unload worlds at run time.
+- Plugins that register world generators and create or unload worlds at run time. A world where an event is running cannot unload until the event is over, and unloadWorld throws then.
 - Packet libraries and tab list or scoreboard plugins that hook the Netty pipeline, through tier C and, with the EULA accepted, Mojang's own classes in tier E.
 - Plugins that declare plugin.yml libraries, which are downloaded on first start.
 - Protocol translation plugins that sit in the connection pipeline, so older clients can join.

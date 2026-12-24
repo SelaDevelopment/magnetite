@@ -626,45 +626,44 @@ impl CrashReport {
     }
 }
 
-/// Writes the crash report of a tick thread that ended in a panic.
-pub(crate) fn tick_thread_crashed(server_dir: &Path, payload: &(dyn std::any::Any + Send)) {
-    if crashed() {
-        return;
-    }
-    let message = payload
+// The message and the full text of the latest panic.
+static LATEST: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+// The message of a panic.
+fn message_of(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
         .downcast_ref::<&str>()
         .map(|s| (*s).to_owned())
         .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "Box<dyn Any>".to_owned());
-    tracing::error!(target: "crash", "Encountered an unexpected exception\n{message}");
-    CrashReport::new("Exception in server tick loop", message).save(server_dir);
+        .unwrap_or_else(|| "Box<dyn Any>".to_owned())
 }
 
-/// Writes a crash report when the tick thread panics.
-pub fn install_crash_handler(server_dir: &Path) {
-    let dir = server_dir.to_owned();
+/// Writes the crash report of a tick thread that ended in a panic.
+pub(crate) fn tick_thread_crashed(server_dir: &Path, payload: &(dyn std::any::Any + Send)) {
+    let message = message_of(payload);
+    let latest = LATEST.lock().take().filter(|l| l.0 == message);
+    let error = latest.map_or(message, |l| l.1);
+    tracing::error!(target: "crash", "Encountered an unexpected exception\n{error}");
+    CrashReport::new("Exception in server tick loop", error).save(server_dir);
+}
+
+/// Logs every panic with its trace.
+pub fn install_crash_handler() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let name = thread_name(thread.name()).into_owned();
-        let message = info
-            .payload()
-            .downcast_ref::<&str>()
-            .map(|s| (*s).to_owned())
-            .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "Box<dyn Any>".to_owned());
+        let message = message_of(info.payload());
         let place = info
             .location()
             .map_or(String::new(), |l| format!(" at {}:{}", l.file(), l.line()));
         let trace = std::backtrace::Backtrace::force_capture();
         let error = format!("thread '{name}' panicked{place}:\n{message}\n{trace}");
-        if name == "Server thread" {
-            tracing::error!(target: "crash", "Encountered an unexpected exception\n{error}");
-            CrashReport::new("Exception in server tick loop", error).save(&dir);
-        } else {
-            tracing::error!(target: "crash", "Caught previously unhandled exception :\n{error}");
+        tracing::error!(target: "crash", "Caught previously unhandled exception :\n{error}");
+        if name != "Server thread" {
             previous(info);
         }
+        *LATEST.lock() = Some((message, error));
     }));
 }
 

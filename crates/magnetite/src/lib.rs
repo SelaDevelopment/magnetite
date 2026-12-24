@@ -285,6 +285,9 @@ pub struct Handle {
 /// Seconds plugin listeners on network workers get to end when the server stops.
 const WORKER_GRACE: Duration = Duration::from_secs(2);
 
+/// Stack of the tick thread. Entities that ride each other load in calls inside calls.
+pub(crate) const TICK_STACK: usize = 16 << 20;
+
 impl Handle {
     /// Stops the server and waits for the tick thread.
     pub fn shutdown(self) {
@@ -367,7 +370,7 @@ pub fn init_logging() {
 /// Sets up vanilla logging to the console and logs/latest.log.
 pub fn init_server_logging(dir: &std::path::Path) {
     logs::init(dir);
-    logs::install_crash_handler(dir);
+    logs::install_crash_handler();
 }
 
 /// Starts the max-tick-time watchdog of a running server.
@@ -431,12 +434,14 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
     let completions = game.admin.completions.clone();
     let thread = std::thread::Builder::new()
         .name("magnetite-tick".into())
+        .stack_size(TICK_STACK)
         .spawn(move || {
             magnetite_lattice::raise_tick_thread();
             let run = std::panic::AssertUnwindSafe(|| game.run(&stop2, ready_tx));
-            // A panic of a tile worker reaches this thread without the panic hook.
             if let Err(p) = std::panic::catch_unwind(run) {
                 logs::tick_thread_crashed(&dir, p.as_ref());
+                stop2.store(true, Ordering::Relaxed);
+                game.end_after_crash();
             }
         })?;
     ready_rx

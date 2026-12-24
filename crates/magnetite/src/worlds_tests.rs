@@ -2,7 +2,10 @@
 
 use super::*;
 use crate::game::test_server::TestServer;
+use crate::host_ops::{NOT_NOW, op};
+use crate::world_access;
 use magnetite_command::datapack::Pack;
+use magnetite_jvm::wire::WireWriter;
 use magnetite_world::ChunkPos;
 use magnetite_worldgen::biome::{BiomeSource, BiomeTable};
 
@@ -441,4 +444,129 @@ fn data_pack_enchantments_join_the_registry_and_work() {
     let ctx = magnetite_entity::enchant_fx::EnchantContext::default();
     let dmg = magnetite_entity::enchant_fx::modify_value("damage", &sword, ctx, 5.0, &mut rng);
     assert_eq!(dmg, 5.0 + 2.0 + 1.5);
+}
+
+#[test]
+fn a_world_in_use_does_not_unload() {
+    let mut s = TestServer::new("worlds-in-use");
+    let id = s
+        .game
+        .plugin_create_world(&creator("worlds_test:used"))
+        .expect("created")
+        .id;
+    let world = i32::from(id);
+    let host = s.game.host.clone();
+    let unload = |how: i32| {
+        let mut input = WireWriter::new();
+        input.int(how);
+        host.host_call(op::WORLD_UNLOAD, world, &input.finish())
+    };
+    s.game.with_dim(id, |g| {
+        g.ensure_chunk(ChunkPos::new(0, 0));
+        let refused = world_access::lend(g, || (unload(2), unload(1)));
+        assert_eq!(refused, (Err(NOT_NOW), Err(NOT_NOW)));
+        // Another world is no way around it.
+        let refused = world_access::lend(g, || {
+            world_access::game_mut(|g| {
+                g.with_dim(dims::OVERWORLD, |g| world_access::lend(g, || unload(1)))
+            })
+        });
+        assert_eq!(refused, Some(Some(Err(NOT_NOW))));
+    });
+    assert!(s.game.loaded_dims().contains(&id));
+    assert!(world_access::plugin_code(&s.game, || unload(2)).is_ok());
+    assert!(s.game.worlds.contains(id), "a question changes nothing");
+    assert!(world_access::plugin_code(&s.game, || unload(1)).is_ok());
+    assert!(!s.game.worlds.contains(id));
+}
+
+#[test]
+fn a_failed_call_leaves_the_game_in_its_world_and_a_crash_saves() {
+    let mut s = TestServer::new("worlds-crash");
+    let stone = magnetite_data::blocks::default_state("minecraft:stone").unwrap();
+    let c = creator("worlds_test:crash");
+    let id = s.game.plugin_create_world(&c).expect("created").id;
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        world_access::plugin_code(&s.game, || {
+            world_access::game_mut(|g| {
+                g.with_dim(id, |g| {
+                    g.ensure_chunk(ChunkPos::new(0, 0));
+                    g.apply_bulk_blocks(&[([2, -50, 2], stone)]);
+                    panic!("a panic of the test");
+                })
+            });
+        })
+    }));
+    assert!(failed.is_err());
+    assert_eq!(s.game.dims.active, dims::OVERWORLD);
+    // A tick that fails in the middle of a world.
+    assert!(s.game.enter(id));
+    s.game.stats.lock().loops = 1;
+    s.game.end_after_crash();
+    let folder = s.game.config.server_dir.clone();
+    let region = files_below(&folder)
+        .into_iter()
+        .filter(|p| p.ends_with("region/r.0.0.mca") && p.to_string_lossy().contains("crash"))
+        .count();
+    assert_eq!(region, 1, "the changed world is saved");
+}
+
+fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(files_below(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+#[test]
+fn a_function_of_many_lines_that_calls_itself_ends() {
+    let mut s = TestServer::new("worlds-loop");
+    let pack = s.game.config.server_dir.join("world/datapacks/loop");
+    std::fs::create_dir_all(pack.join("data/demo/function")).unwrap();
+    std::fs::write(
+        pack.join("pack.mcmeta"),
+        json!({"pack": {"description": "", "min_format": 82, "max_format": 9999}}).to_string(),
+    )
+    .unwrap();
+    let mut text = "function demo:loop\n".to_owned();
+    text.push_str(&"scoreboard players add n runs 1\n".repeat(20_000));
+    std::fs::write(pack.join("data/demo/function/loop.mcfunction"), text).unwrap();
+    s.game.run_command(None, "reload");
+    s.game.run_command(None, "datapack enable \"file/loop\"");
+    s.game
+        .run_command(None, "scoreboard objectives add runs dummy");
+    s.game.run_command(None, "scoreboard players set n runs 7");
+    s.game.run_command(None, "function demo:loop");
+    let (runs, _) = s.game.run_console_capture("scoreboard players get n runs");
+    assert_eq!(runs, 7, "the calls use the sequence limit up");
+}
+
+#[test]
+fn a_tower_as_high_as_data_may_nest_joins() {
+    let tick = std::thread::Builder::new().stack_size(crate::TICK_STACK);
+    assert!(tick.spawn(tower).unwrap().join().is_ok());
+}
+
+fn tower() {
+    let mut s = TestServer::new("worlds-tower");
+    s.game.run_command(None, "forceload add 0 0");
+    let mut tower = "{id:\"minecraft:pig\"}".to_owned();
+    for _ in 0..240 {
+        tower = format!("{{id:\"minecraft:pig\",Passengers:[{tower}]}}");
+    }
+    let (n, said) = s
+        .game
+        .run_console_capture(&format!("summon minecraft:pig 1 -50 1 {tower}"));
+    assert_eq!(n, 1, "{said}");
+    let (pigs, _) = s
+        .game
+        .run_console_capture("execute if entity @e[type=minecraft:pig]");
+    assert_eq!(pigs, 241);
+    s.game.save_on_stop();
 }

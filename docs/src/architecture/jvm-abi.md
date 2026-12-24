@@ -155,7 +155,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 28 | Light get | chunk x, chunk z, optional mode 1, or mode 2 with block positions | sky and block light nibbles, with 1 the four heightmaps, with 2 the sky darkening then sky and block light per block |
 | 30 | Player channel | entity id | pipeline id, 0 when nothing hooked the connection |
 | 31 | World create | name, environment, seed, world type, generator settings, structures, hardcore, flags 1 chunk generator, 2 biome provider, 4 provider reads climate | world record and 1 when Java must set the spawn, minus 4 when it cannot be created |
-| 32 | World unload | world, save flag | none, minus 5 while players are there |
+| 32 | World unload | world, save flag or 2 to only ask | none, minus 5 while players are there, minus 2 while game code that waits for the plugin works in the world |
 | 35 | Spawner | kind 0 with spawner xyz and player range for isActivated, 1 with spawner xyz and its data as network NBT for resetTimer, 2 with an item for setSpawnedItem | 0 the activated flag, 1 the new data with the block event queued, 2 the item as network NBT |
 | 40 | Chat deliver | chat ticket, result | none |
 | 41 | Quit reason | player | reason |
@@ -311,7 +311,7 @@ Worldgen workers call one Java upcall stub with the signature int op, world, x, 
 | Code | Meaning |
 |---|---|
 | 0 | Success |
-| -1 | The player, world, list or registry is unknown or gone |
+| -1 | The player, world, list or registry is unknown or gone, or the call failed in Rust |
 | -2 | Not now, or the field is not writable. Java falls back |
 
 ## Buffer rule

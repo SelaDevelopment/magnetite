@@ -749,10 +749,38 @@ impl Game {
             last_end = ended;
             self.debug_tick_sample(crate::admin::tick_sample(full, worked, ended - now));
         }
-        self.management_stopping();
-        self.stop_plugins();
-        self.save_on_stop();
-        self.save_profiles();
+        for step in Self::LAST_STEPS {
+            step(self);
+        }
+    }
+
+    // What a server does before it ends.
+    const LAST_STEPS: [fn(&mut Self); 5] = [
+        |g| g.management_stopping(),
+        Self::stop_plugins,
+        Self::save_on_stop,
+        |g| g.save_profiles(),
+        Self::send_everyone_off,
+    ];
+
+    /// Stops the plugins and saves what a failed tick left. A step that fails too is left out.
+    pub(crate) fn end_after_crash(&mut self) {
+        // Nothing changed before the first tick.
+        if self.stats.lock().loops == 0 {
+            return;
+        }
+        crate::world_access::end_tick();
+        crate::world_access::set_stage(None);
+        crate::world_access::open(&self.chunks);
+        for step in Self::LAST_STEPS {
+            let run = std::panic::AssertUnwindSafe(|| step(self));
+            if std::panic::catch_unwind(run).is_err() {
+                tracing::error!("Could not end the server in order after the crash");
+            }
+        }
+    }
+
+    fn send_everyone_off(&mut self) {
         for v in self.views.values() {
             v.link.disconnect(Component::translate(
                 "multiplayer.disconnect.server_shutdown",

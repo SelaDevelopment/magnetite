@@ -1,6 +1,7 @@
 // Frames of hooked connections between Rust and the Java channel pipelines.
 
 use crate::Bridge;
+use crate::downcalls::guarded;
 use std::sync::OnceLock;
 
 /// Receives what leaves a Java pipeline.
@@ -20,13 +21,15 @@ pub(crate) extern "C" fn channel_emit(
     data: *const u8,
     len: i32,
 ) -> i32 {
-    let data = if data.is_null() || len <= 0 {
-        &[][..]
-    } else {
-        unsafe { std::slice::from_raw_parts(data, len as usize) }
-    };
-    SINK.get()
-        .map_or(-1, |sink| sink(id as u64, kind, value, data))
+    guarded(-1, || {
+        let data = if data.is_null() || len <= 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(data, len as usize) }
+        };
+        SINK.get()
+            .map_or(-1, |sink| sink(id as u64, kind, value, data))
+    })
 }
 
 impl Bridge {
