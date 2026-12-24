@@ -23,7 +23,7 @@ body:
     id: version
     attributes:
       label: Magnetite version or commit
-      placeholder: 0.1.0 or a commit hash
+      placeholder: The version that /version shows or a commit hash
     validations:
       required: true
   - type: dropdown

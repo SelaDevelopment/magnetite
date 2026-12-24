@@ -15,7 +15,6 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Location;
@@ -230,14 +229,15 @@ final class BuiltInCommands {
 
         @Override
         public Component getVersionMessage() {
-            String version = MagnetiteBuildInfo.bridgeVersion();
-            if (version.equals("dev") || version.endsWith("-SNAPSHOT")) {
+            return status(MinecraftVersion.BUILD);
+        }
+
+        static Component status(int build) {
+            if (build == 0) {
                 return Component.text("You are running a development version.", TextColor.color(0xFF5300));
             }
-            TextComponent.Builder out = Component.text();
-            out.append(Component.text("You are running Magnetite " + version + ", which does not check for updates",
-                    NamedTextColor.YELLOW));
-            return out.build();
+            return Component.text("You are running build " + build + ". Magnetite does not check for updates.",
+                    NamedTextColor.YELLOW);
         }
     }
 

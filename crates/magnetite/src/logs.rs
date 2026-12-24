@@ -554,7 +554,7 @@ impl CrashReport {
                 ("Operating System".into(), os),
                 (
                     "Server Software".into(),
-                    format!("Magnetite {}", env!("CARGO_PKG_VERSION")),
+                    format!("Magnetite {}", magnetite_command::server_version()),
                 ),
                 ("CPUs".into(), cpus.to_string()),
                 (

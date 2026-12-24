@@ -716,7 +716,7 @@ fn version(c: &mut Ctx) -> Result<i32, CommandError> {
             ],
         ),
         tr("commands.version.stable.yes", vec![]),
-        text(format!("server = Magnetite {}", env!("CARGO_PKG_VERSION"))),
+        text(format!("server = Magnetite {}", crate::server_version())),
     ];
     for l in lines {
         c.send(l);

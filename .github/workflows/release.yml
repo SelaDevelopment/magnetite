@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.log.outputs.code }}
+      number: ${{ steps.log.outputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +32,7 @@ jobs:
             code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "number=$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.platform }}
@@ -98,6 +100,8 @@ jobs:
         if: steps.vanilla.outputs.cache-hit != 'true'
         run: cargo xtask extract --jar "$RUNNER_TEMP/server.jar"
       - name: Build and pack
+        env:
+          MAGNETITE_BUILD: ${{ needs.changes.outputs.number }}
         run: cargo xtask dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -107,7 +111,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: build
+    needs: [changes, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -123,10 +127,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          build: ${{ needs.changes.outputs.number }}
         run: |
           version="${GITHUB_REF_NAME#ver/}"
           last=$(git tag -l "$version-build.*" | sed 's/.*-build\.//' | sort -n | tail -1)
-          build=$(( ${last:-0} + 1 ))
           if [ -n "$last" ]; then
             changes=$(git log --no-merges --format='- %s' "$version-build.$last..$GITHUB_SHA")
           else

@@ -69,7 +69,10 @@ impl Game {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ),
-            format!("Server Brand: magnetite {}", env!("CARGO_PKG_VERSION")),
+            format!(
+                "Server Brand: magnetite {}",
+                magnetite_command::server_version()
+            ),
             format!("CPUs: {cpus}"),
             format!("Tile Workers: {}", self.lattice.threads()),
             format!(

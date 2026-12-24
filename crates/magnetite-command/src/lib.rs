@@ -167,3 +167,29 @@ pub use server::{
 pub use state::CommandState;
 pub use survival::SurvivalOp;
 pub use tree::Tree;
+
+/// The version of this server with the number of a published build.
+pub fn server_version() -> String {
+    version_of(option_env!("MAGNETITE_BUILD"))
+}
+
+fn version_of(build: Option<&str>) -> String {
+    match build {
+        Some(number) if !number.is_empty() => {
+            format!("{}-build.{number}", magnetite_data::version::VERSION_NAME)
+        }
+        _ => env!("CARGO_PKG_VERSION").to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version_of;
+
+    #[test]
+    fn published_builds_show_their_number() {
+        assert!(version_of(Some("12")).ends_with("-build.12"));
+        assert_eq!(version_of(Some("")), env!("CARGO_PKG_VERSION"));
+        assert_eq!(version_of(None), env!("CARGO_PKG_VERSION"));
+    }
+}

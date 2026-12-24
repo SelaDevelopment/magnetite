@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
 import java.util.EnumSet;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.BrewingRecipe;
@@ -29,6 +30,16 @@ class ServerApiTest {
         assertEquals(EnumSet.allOf(GoalType.class), MagnetiteMobGoals.typesOf(31));
         assertEquals(EnumSet.of(GoalType.JUMP), MagnetiteMobGoals.typesOf(4));
         assertTrue(MagnetiteMobGoals.typesOf(0).isEmpty());
+    }
+
+    @Test
+    void publishedBuildsShowTheirNumber() {
+        PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
+        assertEquals("You are running a development version.",
+                plain.serialize(BuiltInCommands.Fetcher.status(0)));
+        assertTrue(plain.serialize(BuiltInCommands.Fetcher.status(12)).startsWith("You are running build 12."));
+        assertEquals("build.12", MagnetiteBuildInfo.serverVersion(12));
+        assertEquals(MagnetiteBuildInfo.bridgeVersion(), MagnetiteBuildInfo.serverVersion(0));
     }
 
     @Test

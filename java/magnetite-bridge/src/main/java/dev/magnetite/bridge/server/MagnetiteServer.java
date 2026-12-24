@@ -794,7 +794,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public String getVersion() {
-        return MagnetiteBuildInfo.bridgeVersion() + " (MC: " + MagnetiteBuildInfo.MINECRAFT_VERSION + ")";
+        return MagnetiteBuildInfo.serverVersion(MinecraftVersion.BUILD) + " (MC: " + MagnetiteBuildInfo.MINECRAFT_VERSION + ")";
     }
 
     @Override

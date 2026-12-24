@@ -30,6 +30,11 @@ public final class MagnetiteBuildInfo implements ServerBuildInfo {
         return version != null ? version : "dev";
     }
 
+    // The part of the version after the Minecraft release.
+    static String serverVersion(int build) {
+        return build > 0 ? "build." + build : bridgeVersion();
+    }
+
     @Override
     public Key brandId() {
         return BRAND_ID;
@@ -57,7 +62,7 @@ public final class MagnetiteBuildInfo implements ServerBuildInfo {
 
     @Override
     public OptionalInt buildNumber() {
-        return OptionalInt.empty();
+        return MinecraftVersion.BUILD > 0 ? OptionalInt.of(MinecraftVersion.BUILD) : OptionalInt.empty();
     }
 
     @Override
@@ -77,7 +82,7 @@ public final class MagnetiteBuildInfo implements ServerBuildInfo {
 
     @Override
     public String asString(StringRepresentation representation) {
-        String simple = MINECRAFT_VERSION + "-" + bridgeVersion();
+        String simple = MINECRAFT_VERSION + "-" + serverVersion(MinecraftVersion.BUILD);
         return switch (representation) {
             case VERSION_SIMPLE -> simple;
             case VERSION_FULL -> simple + " (MC: " + MINECRAFT_VERSION + ")";

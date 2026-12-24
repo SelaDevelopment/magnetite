@@ -152,7 +152,9 @@ val generateMinecraftVersion by tasks.registering {
     description = "Generates the Minecraft version constants from the root Cargo.toml."
     val outDir = layout.buildDirectory.dir("generated/sources/minecraft/java/main")
     val release = minecraftRelease
+    val build = providers.environmentVariable("MAGNETITE_BUILD").map { it.toInt() }.orElse(0)
     inputs.property("release", release)
+    inputs.property("build", build)
     outputs.dir(outDir)
     doLast {
         val file = outDir.get().file("dev/magnetite/bridge/server/MinecraftVersion.java").asFile
@@ -172,6 +174,9 @@ val generateMinecraftVersion by tasks.registering {
             |
             |    /** The world data version. */
             |    public static final int DATA = ${release.getValue("data-version")};
+            |
+            |    /** The number of the published build or zero. */
+            |    public static final int BUILD = ${build.get()};
             |
             |    private MinecraftVersion() {
             |    }
