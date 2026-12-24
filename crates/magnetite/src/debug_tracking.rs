@@ -208,13 +208,12 @@ impl Game {
             .admin
             .debug
             .iter()
-            .filter_map(|(&id, subs)| {
+            .filter_map(|(&id, &bits)| {
                 let v = self.views.get(&id)?;
                 if lists.level(v.link.uuid()) == 0 {
                     return None;
                 }
-                let bits = subs.iter().fold(0, |b, s| b | bit(*s));
-                (bits != 0).then_some(Subscriber {
+                Some(Subscriber {
                     id,
                     dim: v.dim,
                     bits,

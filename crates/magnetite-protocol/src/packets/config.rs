@@ -68,6 +68,7 @@ packet!(
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct SelectKnownPacksIn {
     /// Accepted packs.
+    #[mc(list = 64)]
     pub packs: Vec<KnownPack>,
 }
 packet!(

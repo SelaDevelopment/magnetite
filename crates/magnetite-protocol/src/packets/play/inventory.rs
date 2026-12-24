@@ -276,6 +276,7 @@ pub struct ContainerClick {
     #[mc(varint)]
     pub input: i32,
     /// Slots the client changed.
+    #[mc(list = 128)]
     pub changed_slots: Vec<(i16, HashedStack)>,
     /// Cursor stack.
     pub carried: HashedStack,
@@ -314,6 +315,7 @@ pub struct EditBook {
     /// Inventory slot.
     #[mc(varint)]
     pub slot: i32,
+    #[mc(list = 100)]
     pub pages: Vec<String>,
     /// Title when signing.
     pub title: Option<String>,
@@ -1847,6 +1849,7 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DecodeError;
     use std::collections::BTreeSet;
 
     #[test]
@@ -1856,6 +1859,38 @@ mod tests {
             seen.insert(c.kind);
         }
         assert_eq!(seen.len(), 122);
+    }
+
+    #[test]
+    fn lists_of_clicks_and_books_have_a_bound() {
+        let click = |n: usize| {
+            let click = ContainerClick {
+                container_id: 1,
+                state_id: 1,
+                slot: 0,
+                button: 0,
+                input: 0,
+                changed_slots: vec![(1, HashedStack::Empty); n],
+                carried: HashedStack::Empty,
+            };
+            let mut w = Vec::new();
+            click.encode(&mut w);
+            crate::decode_exact::<ContainerClick>(&w)
+        };
+        assert_eq!(click(128).unwrap().changed_slots.len(), 128);
+        assert!(matches!(click(129), Err(DecodeError::TooMany(129, 128))));
+        let book = |n: usize| {
+            let book = EditBook {
+                slot: 0,
+                pages: vec!["x".repeat(1024); n],
+                title: None,
+            };
+            let mut w = Vec::new();
+            book.encode(&mut w);
+            crate::decode_exact::<EditBook>(&w)
+        };
+        assert_eq!(book(100).unwrap().pages.len(), 100);
+        assert!(matches!(book(101), Err(DecodeError::TooMany(101, 100))));
     }
 
     #[test]

@@ -1453,12 +1453,6 @@ async fn settle(
             }
             config::Inbound::SelectKnownPacks(p) => {
                 task.finish(Task::Registries)?;
-                if p.packs.len() > 64 {
-                    return Err(decoder_error(&format!(
-                        "{} elements exceeded max size of: 64",
-                        p.packs.len()
-                    )));
-                }
                 // Vanilla trusts the core pack only when the reply matches the offer exactly.
                 let known = p.packs == [core_pack()];
                 for packet in registry_packets(known).iter() {

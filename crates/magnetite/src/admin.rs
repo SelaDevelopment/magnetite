@@ -38,8 +38,8 @@ pub(crate) struct Admin {
     pub keep_awake: bool,
     /// Tab completion requests of the console.
     pub completions: crate::console::CompletionQueue,
-    /// Debug subscription ids each player asked for.
-    pub debug: std::collections::HashMap<i32, Vec<i32>>,
+    /// Debug subscriptions each player asked for as bits.
+    pub debug: std::collections::HashMap<i32, u32>,
     /// Chunk debug values subscribed operators got.
     pub chunk_values: debug_values::ChunkValues,
     /// The running command comes from the game mode switcher.
@@ -307,16 +307,18 @@ pub(crate) fn difficulty_packet(
     ctx.shared.commands.push((ctx.id, line));
 }
 
-/// Debug subscriptions the client asks for.
+/// Debug subscriptions the client asks for. Only operators get their values.
 pub(crate) fn debug_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body: &[u8]) {
     use magnetite_protocol::packets::play::DebugSubscriptionRequest;
     let Ok(p) = magnetite_protocol::decode_exact::<DebugSubscriptionRequest>(body) else {
         return;
     };
-    let ids: Vec<String> = p.subscriptions.iter().map(|v| v.0.to_string()).collect();
+    let known = magnetite_data::registries::DEBUG_SUBSCRIPTION.len() as i32;
+    let ids = p.subscriptions.iter().map(|v| v.0).filter(|&i| i < known);
+    let bits = ids.fold(0, |b, i| b | debug_tracking::bit(i));
     ctx.shared
         .commands
-        .push((ctx.id, format!("\u{1}debug {}", ids.join(" "))));
+        .push((ctx.id, format!("\u{1}debug {bits}")));
 }
 
 /// A click on a custom action of a text or dialog. Vanilla only logs it.
@@ -741,15 +743,10 @@ impl Game {
                 true
             }
             "debug" => {
-                let ids: Vec<i32> = arg
-                    .split_whitespace()
-                    .filter_map(|s| s.parse().ok())
-                    .collect();
-                if ids.is_empty() {
-                    self.admin.debug.remove(&id);
-                } else {
-                    self.admin.debug.insert(id, ids);
-                }
+                match arg.trim().parse() {
+                    Ok(bits) if bits != 0 => self.admin.debug.insert(id, bits),
+                    _ => self.admin.debug.remove(&id),
+                };
                 true
             }
             "tab" => {
@@ -790,7 +787,7 @@ impl Game {
         }
         let tick_time = magnetite_data::registries::DEBUG_SUBSCRIPTION
             .id("minecraft:dedicated_server_tick_time")
-            .map_or(0, |i| i as i32);
+            .map_or(0, |i| debug_tracking::bit(i as i32));
         let views = &self.views;
         self.admin.debug.retain(|id, _| views.contains_key(id));
         let packet = std::sync::Arc::new(
@@ -804,7 +801,7 @@ impl Game {
         for (id, subs) in &self.admin.debug {
             // Only operators get debug data.
             if let Some(v) = self.views.get(id)
-                && subs.contains(&tick_time)
+                && subs & tick_time != 0
                 && lists.level(v.link.uuid()) > 0
             {
                 v.link.send_raw(packet.clone());

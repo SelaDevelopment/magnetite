@@ -1,7 +1,7 @@
 use super::{GameProfile, GlobalPos, Holder, Property, SoundEvent, VarInt};
 use crate::{
-    Decode, DecodeError, DecodeResult, Encode, nested, read_len, read_many, read_varint, take,
-    write_bytes, write_varint,
+    Decode, DecodeError, DecodeResult, Encode, most_from_client, nested, read_len, read_list,
+    read_many, read_varint, take, write_bytes, write_varint,
 };
 use magnetite_nbt::Tag;
 use magnetite_text::Component;
@@ -440,7 +440,7 @@ impl ComponentValue {
             "enchantment_glint_override" => V::Bool(bool::decode(r)?),
             "custom_name" | "item_name" => V::Text(Component::decode(r)?),
             "item_model" | "tooltip_style" | "note_block_sound" => V::Ident(String::decode(r)?),
-            "lore" => V::Lore(Decode::decode(r)?),
+            "lore" => V::Lore(read_list(r, most_from_client(256))?),
             "enchantments" | "stored_enchantments" => V::Enchantments(Decode::decode(r)?),
             "can_place_on" | "can_break" => V::AdventurePredicate(Decode::decode(r)?),
             "attribute_modifiers" => V::AttributeModifiers(Decode::decode(r)?),
@@ -463,10 +463,11 @@ impl ComponentValue {
             "kinetic_weapon" => V::KineticWeapon(Decode::decode(r)?),
             "attack_animation" | "interact_animation" => V::Swing(Decode::decode(r)?),
             "use_effects" => V::UseEffects(Decode::decode(r)?),
-            "charged_projectiles" | "bundle_contents" => V::TemplateList(Decode::decode(r)?),
+            "charged_projectiles" => V::TemplateList(read_list(r, most_from_client(1024))?),
+            "bundle_contents" => V::TemplateList(Decode::decode(r)?),
             "potion_contents" => V::PotionContents(Decode::decode(r)?),
             "suspicious_stew_effects" => V::StewEffects(Decode::decode(r)?),
-            "writable_book_content" => V::WritableBook(Decode::decode(r)?),
+            "writable_book_content" => V::WritableBook(read_list(r, most_from_client(100))?),
             "written_book_content" => V::WrittenBook(Decode::decode(r)?),
             "trim" => V::Trim(Box::new(Decode::decode(r)?)),
             "entity_data" | "block_entity_data" => V::TypedData(Decode::decode(r)?),
@@ -479,7 +480,7 @@ impl ComponentValue {
             "profile" => V::Profile(Decode::decode(r)?),
             "banner_patterns" => V::BannerLayers(Decode::decode(r)?),
             "pot_decorations" => V::PotDecorations(Decode::decode(r)?),
-            "container" => V::Container(Decode::decode(r)?),
+            "container" => V::Container(read_list(r, most_from_client(256))?),
             "block_state" => V::BlockState(Decode::decode(r)?),
             "bees" => V::Bees(Decode::decode(r)?),
             "break_sound" => V::Sound(Decode::decode(r)?),
@@ -523,7 +524,9 @@ impl Decode for HolderIdSet {
             0 => Ok(Self::Tag(String::decode(r)?)),
             n if n > 0 => {
                 let n = (n - 1) as usize;
-                if n > r.len() {
+                // No registry with sets has more entries than the items.
+                let most = most_from_client(magnetite_data::registries::ITEM.len());
+                if n > r.len().min(most) {
                     return Err(DecodeError::BadLength(n as i64));
                 }
                 Ok(Self::Ids(read_many(r, n, read_varint)?))
@@ -618,6 +621,7 @@ pub struct ComponentMatchers {
     /// Components that must match exactly.
     pub exact: Vec<TypedComponent>,
     /// Predicates on components.
+    #[mc(list = 64)]
     pub partial: Vec<PartialPredicate>,
 }
 
@@ -1188,11 +1192,20 @@ pub struct FireworkExplosion {
     pub has_twinkle: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Encode)]
 pub struct Fireworks {
     #[mc(varint)]
     pub flight_duration: i32,
     pub explosions: Vec<FireworkExplosion>,
+}
+
+impl Decode for Fireworks {
+    fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
+        Ok(Self {
+            flight_duration: read_varint(r)?,
+            explosions: read_list(r, most_from_client(256))?,
+        })
+    }
 }
 
 /// A profile that may still need resolving.
@@ -1427,6 +1440,7 @@ impl Decode for SignLines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::from_client;
 
     fn kind(name: &str) -> i32 {
         let reg = &magnetite_data::registries::DATA_COMPONENT_TYPE;
@@ -1481,6 +1495,59 @@ mod tests {
                 read(&counts, false),
                 Err(DecodeError::BadLength(_))
             ));
+        }
+    }
+
+    #[test]
+    fn lists_in_items_from_clients_have_a_bound() {
+        let floats = |n: usize| {
+            let mut stack = crate::types::ItemStack::new(1, 1);
+            let data = CustomModelData {
+                floats: vec![1.0; n],
+                ..Default::default()
+            };
+            let value = ComponentValue::CustomModelData(data);
+            stack.components.added = vec![TypedComponent::named("custom_model_data", value)];
+            stack
+        };
+        let sent = |stack: crate::types::ItemStack| {
+            let mut w = Vec::new();
+            crate::types::UntrustedItemStack(stack).encode(&mut w);
+            crate::decode_exact::<crate::types::UntrustedItemStack>(&w)
+        };
+        assert!(sent(floats(4096)).is_ok());
+        assert!(matches!(
+            sent(floats(4097)),
+            Err(DecodeError::TooMany(4097, 4096))
+        ));
+        // Items of the server and its plugins keep longer lists.
+        let mut w = Vec::new();
+        floats(5000).encode(&mut w);
+        let back = crate::types::ItemStack::decode(&mut w.as_slice()).unwrap();
+        assert_eq!(back, floats(5000));
+
+        let entries = |name: &str, n: usize| {
+            let mut w = Vec::new();
+            write_varint(&mut w, n as i32);
+            // An empty entry of each of these lists is all zero.
+            w.resize(w.len() + n * 8, 0);
+            if name == "fireworks" {
+                w.insert(0, 0);
+            }
+            from_client(|| ComponentValue::decode_for(kind(name), &mut w.as_slice()))
+        };
+        for (name, most) in [
+            ("writable_book_content", 100),
+            ("container", 256),
+            ("fireworks", 256),
+            ("charged_projectiles", 1024),
+        ] {
+            assert!(entries(name, most).is_ok(), "{name}");
+            let n = most + 1;
+            assert!(
+                matches!(entries(name, n), Err(DecodeError::TooMany(a, b)) if (a, b) == (n, most)),
+                "{name}"
+            );
         }
     }
 

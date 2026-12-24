@@ -1,5 +1,7 @@
 use super::{ComponentPatch, ItemStack};
-use crate::{Decode, DecodeResult, Encode, read_len, read_varint, write_varint};
+use crate::{
+    Decode, DecodeResult, Encode, from_client, read_len, read_many, read_varint, write_varint,
+};
 
 /// An item stack from an untrusted client.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -27,7 +29,7 @@ impl Decode for UntrustedItemStack {
         Ok(Self(ItemStack {
             count,
             item: read_varint(r)?,
-            components: ComponentPatch::decode_delimited(r)?,
+            components: from_client(|| ComponentPatch::decode_delimited(r))?,
         }))
     }
 }
@@ -56,13 +58,9 @@ impl Encode for HashedPatchMap {
 impl Decode for HashedPatchMap {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
         let n = read_len(r, 256)?;
-        let added = (0..n)
-            .map(|_| Ok((read_varint(r)?, i32::decode(r)?)))
-            .collect::<DecodeResult<_>>()?;
+        let added = read_many(r, n, |r| Ok((read_varint(r)?, i32::decode(r)?)))?;
         let n = read_len(r, 256)?;
-        let removed = (0..n)
-            .map(|_| read_varint(r))
-            .collect::<DecodeResult<_>>()?;
+        let removed = read_many(r, n, read_varint)?;
         Ok(Self { added, removed })
     }
 }

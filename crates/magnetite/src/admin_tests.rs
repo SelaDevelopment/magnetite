@@ -268,6 +268,36 @@ fn debug_tick_time_goes_to_subscribed_operators() {
 }
 
 #[test]
+fn only_operators_get_debug_values() {
+    let mut s = TestServer::new("admin-debug-set");
+    let ids = join(&mut s, 2);
+    op(&mut s, ids[0]);
+    let mut ask = |list: Vec<i32>| {
+        let request = DebugSubscriptionRequest {
+            subscriptions: list.into_iter().map(VarInt).collect(),
+        };
+        ids.iter().for_each(|&id| other(&s, id, &request));
+        s.tick();
+        let asked = s.game.admin.debug.clone();
+        assert_eq!(asked.get(&ids[0]), asked.get(&ids[1]));
+        let watch: Vec<i32> = s.game.debug_subscribers().iter().map(|w| w.id).collect();
+        assert!(!watch.contains(&ids[1]), "no operator");
+        assert_eq!(watch.contains(&ids[0]), !asked.is_empty());
+        asked.get(&ids[0]).copied()
+    };
+    assert_eq!(ask(vec![1, 3, 3, 1]), Some(0b1010));
+    // Ids without a subscription count as none.
+    assert_eq!(ask(vec![2, -1, 31, 5000]), Some(0b100));
+    // A list that is too long changes nothing.
+    assert_eq!(ask(vec![1; 33]), Some(0b100));
+    assert_eq!(ask(vec![]), None);
+    // Who becomes an operator later has them at once.
+    assert_eq!(ask(vec![2]), Some(0b100));
+    op(&mut s, ids[1]);
+    assert_eq!(s.game.debug_subscribers().len(), 2);
+}
+
+#[test]
 fn rcon_runs_commands_and_tells_operators() {
     let mut s = TestServer::new("admin-rcon");
     let ids = join(&mut s, 1);

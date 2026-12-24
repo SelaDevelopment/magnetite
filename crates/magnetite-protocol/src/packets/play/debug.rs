@@ -63,6 +63,7 @@ packet!(DebugSample, Play, Clientbound, cb::DEBUG_SAMPLE);
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct DebugSubscriptionRequest {
     /// Subscription registry ids.
+    #[mc(list = 32)]
     pub subscriptions: Vec<VarInt>,
 }
 packet!(

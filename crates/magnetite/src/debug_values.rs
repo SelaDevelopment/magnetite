@@ -1,5 +1,6 @@
 // Chunk debug values for subscribed operators.
 
+use crate::admin::debug_tracking::bit;
 use crate::game::Game;
 use magnetite_nbt::Tag;
 use magnetite_protocol::packets::play::{
@@ -127,7 +128,7 @@ impl Game {
                 .filter_map(|(&id, wanted)| {
                     let v = self.views.get(&id)?;
                     let (raids, structures) =
-                        (wanted.contains(&RAIDS), wanted.contains(&STRUCTURES));
+                        (wanted & bit(RAIDS) != 0, wanted & bit(STRUCTURES) != 0);
                     // Only operators get debug data.
                     ((raids || structures) && lists.level(v.link.uuid()) > 0).then_some(Sub {
                         id,

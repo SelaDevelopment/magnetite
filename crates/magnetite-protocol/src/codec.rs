@@ -13,6 +13,9 @@ const MAX_TAG_BYTES: usize = 2 << 20;
 /// Most memory the lists and tags of one packet may take.
 const MAX_PACKET_MEMORY: usize = 32 << 20;
 
+/// Most entries of a list in an item from a client.
+const MAX_CLIENT_LIST: usize = 4096;
+
 /// Most values of a kind that may hold each other.
 const MAX_NESTED: usize = 32;
 
@@ -20,6 +23,8 @@ thread_local! {
     static NESTED: Cell<usize> = const { Cell::new(0) };
     // Memory the packet that is read may still take. None outside of packets.
     static MEMORY: Cell<Option<usize>> = const { Cell::new(None) };
+    // Whether a client made the item that is read.
+    static FROM_CLIENT: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Reads a value whose lists and tags share the memory of one packet.
@@ -36,6 +41,23 @@ pub fn as_packet<T>(decode: impl FnOnce() -> T) -> T {
     MEMORY.set(Some(MAX_PACKET_MEMORY));
     let _leave = Leave;
     decode()
+}
+
+/// Reads an item that a client made. Its lists get a bound.
+pub(crate) fn from_client<T>(decode: impl FnOnce() -> T) -> T {
+    struct Leave(bool);
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            FROM_CLIENT.set(self.0);
+        }
+    }
+    let _leave = Leave(FROM_CLIENT.replace(true));
+    as_packet(decode)
+}
+
+/// The most entries of a list with this bound for clients.
+pub(crate) fn most_from_client(bound: usize) -> usize {
+    if FROM_CLIENT.get() { bound } else { usize::MAX }
 }
 
 /// Takes memory from what the packet has left.
@@ -59,6 +81,19 @@ pub(crate) fn read_many<T>(
         out.push(decode(r)?);
     }
     Ok(out)
+}
+
+/// Reads a list of at most so many values.
+pub fn read_list<T: Decode>(r: &mut &[u8], most: usize) -> DecodeResult<Vec<T>> {
+    let n = read_len(r, usize::MAX)?;
+    if n > most {
+        return Err(DecodeError::TooMany(n, most));
+    }
+    // Each element takes at least one byte.
+    if n > r.len() {
+        return Err(DecodeError::BadLength(n as i64));
+    }
+    read_many(r, n, T::decode)
 }
 
 /// Reads a tag that takes its memory from the packet.
@@ -111,6 +146,9 @@ pub enum DecodeError {
     /// More memory than one packet may take.
     #[error("packet takes too much memory")]
     TooLarge,
+    /// More values than a list may hold.
+    #[error("{0} elements exceeded max size of: {1}")]
+    TooMany(usize, usize),
     /// Invalid enum or flag value.
     #[error("invalid value: {0}")]
     Invalid(&'static str),
@@ -365,9 +403,7 @@ impl<T: Encode> Encode for Vec<T> {
 
 impl<T: Decode> Decode for Vec<T> {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        // Each element takes at least one byte.
-        let n = read_len(r, r.len())?;
-        read_many(r, n, T::decode)
+        read_list(r, most_from_client(MAX_CLIENT_LIST))
     }
 }
 
