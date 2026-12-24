@@ -149,7 +149,7 @@ final class PluginAccess {
                     .ifPresent(m -> out.computeIfAbsent(type, t -> new HashSet<>()));
         }
         for (Member member : members) {
-            String owner = declaring(member.owner(), member);
+            String owner = declaring(member.owner(), member, new HashSet<>());
             if (owner != null) {
                 out.computeIfAbsent(owner, t -> new HashSet<>()).add(member.name() + member.type());
             }
@@ -180,7 +180,9 @@ final class PluginAccess {
     private List<ClassModel> parents(ClassModel child, String base) {
         List<ClassModel> out = new ArrayList<>();
         ClassModel at = child;
-        while (at != null) {
+        Set<ClassModel> seen = new HashSet<>();
+        // A broken jar may hold a class that is its own parent.
+        while (at != null && seen.add(at)) {
             String type = at.superclass().map(ClassEntry::asInternalName).orElse("");
             boolean game = type.startsWith(prefix);
             at = game ? model(type).orElse(null) : children.get(type);
@@ -195,7 +197,10 @@ final class PluginAccess {
     }
 
     // The class or parent that declares a member.
-    private @Nullable String declaring(String type, Member member) {
+    private @Nullable String declaring(String type, Member member, Set<String> seen) {
+        if (!seen.add(type)) {
+            return null;
+        }
         boolean plugin = !type.startsWith(prefix);
         ClassModel model = plugin ? children.get(type) : model(type).orElse(null);
         if (model == null) {
@@ -205,10 +210,10 @@ final class PluginAccess {
         if (flags >= 0) {
             return !plugin && (flags & ClassFile.ACC_PUBLIC) == 0 ? type : null;
         }
-        String found = model.superclass().map(up -> declaring(up.asInternalName(), member)).orElse(null);
+        String found = model.superclass().map(up -> declaring(up.asInternalName(), member, seen)).orElse(null);
         for (ClassEntry up : model.interfaces()) {
             if (found == null) {
-                found = declaring(up.asInternalName(), member);
+                found = declaring(up.asInternalName(), member, seen);
             }
         }
         return found;

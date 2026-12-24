@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.Map;
@@ -107,6 +110,24 @@ class PluginAccessTest {
 
     /** Stands in for an entity class of a plugin. */
     static class PluginRunner extends Runner {
+    }
+
+    @Test
+    void aClassThatIsItsOwnParentEndsTheSearch() {
+        PluginAccess access = new PluginAccess(PREFIX, PluginAccessTest::read);
+        ClassDesc hidden = ClassDesc.ofInternalName(PREFIX + "Base");
+        for (String[] pair : new String[][] {{"A", "B"}, {"B", "A"}, {"Self", "Self"}}) {
+            access.scan(ClassFile.of().build(ClassDesc.of(pair[0]), type -> type
+                    .withSuperclass(ClassDesc.of(pair[1]))
+                    .withField("field", hidden, 0)
+                    .withMethodBody("use", ConstantDescs.MTD_void, 0, code -> code
+                            .aload(0)
+                            .getfield(ClassDesc.of(pair[1]), "missing", hidden)
+                            .pop()
+                            .return_())));
+        }
+        assertEquals(Map.of(), access.hidden());
+        assertEquals(Map.of(PREFIX + "Thing", Set.of(OwnMethod.TICK)), access.guarded(PREFIX + "Thing"));
     }
 
     @Test

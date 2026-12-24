@@ -511,7 +511,8 @@ public final class OwnEntities {
 
     /** Runs one tick of every entity. */
     public static void tick() {
-        LIVE.values().removeIf(own -> !own.tick());
+        LIVE.values().removeIf(own ->
+                Boolean.FALSE.equals(OwnCalls.attempt(own.entity().getClass(), "tick", own::tick)));
     }
 
     /** Notes the classes whose methods were changed. */
