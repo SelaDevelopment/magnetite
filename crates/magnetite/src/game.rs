@@ -839,6 +839,7 @@ impl Game {
         for made in self.dims.waiting_generators().chain(&self.chunkgen) {
             made.after_work(crate::memory::give_back);
         }
+        magnetite_inventory::recipe::forget_files();
         let players = !self.views.is_empty();
         if self.had_players && !players {
             crate::memory::give_back();

@@ -1216,7 +1216,7 @@ impl GameHost {
                     return Err(-1);
                 }
                 // A recipe id that exists is refused.
-                if magnetite_inventory::recipes().contains(&id) {
+                if magnetite_inventory::recipe_exists(&id) {
                     w.int(0);
                     return Ok(());
                 }
@@ -1225,7 +1225,7 @@ impl GameHost {
             }
             recipe::REMOVE => {
                 let id = text(r)?;
-                let known = magnetite_inventory::recipes().contains(&id);
+                let known = magnetite_inventory::recipe_exists(&id);
                 w.int(i32::from(known));
                 if !known {
                     return Ok(());

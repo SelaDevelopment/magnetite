@@ -5,9 +5,9 @@ use crate::stack::{self, item_id, make};
 use magnetite_data::files;
 use magnetite_protocol::types::{ComponentValue, ItemStack, StewEffect};
 use serde_json::Value;
-use std::collections::HashMap;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// A set of items that satisfy one recipe slot.
 #[derive(Debug, Clone, Default)]
@@ -386,9 +386,14 @@ pub struct Recipes {
 /// Recipes with data pack recipes merged in.
 static PACK: AtomicPtr<Recipes> = AtomicPtr::new(std::ptr::null_mut());
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+// The recipes changed since the merged set was built.
+static STALE: AtomicBool = AtomicBool::new(false);
 
 /// The loaded recipes.
 pub fn recipes() -> &'static Recipes {
+    if STALE.load(Ordering::Acquire) {
+        merge();
+    }
     let p = PACK.load(Ordering::Acquire);
     if p.is_null() {
         return vanilla();
@@ -399,7 +404,7 @@ pub fn recipes() -> &'static Recipes {
 
 fn vanilla() -> &'static Recipes {
     static R: OnceLock<Recipes> = OnceLock::new();
-    R.get_or_init(|| build(vanilla_entries()))
+    R.get_or_init(|| build(vanilla_entries().iter()))
 }
 
 /// Recipes of the loaded data packs and of plugins.
@@ -411,7 +416,7 @@ struct Layers {
     cleared: bool,
 }
 
-static LAYERS: std::sync::Mutex<Layers> = std::sync::Mutex::new(Layers {
+static LAYERS: Mutex<Layers> = Mutex::new(Layers {
     pack: Vec::new(),
     plugin: Vec::new(),
     cleared: false,
@@ -419,12 +424,10 @@ static LAYERS: std::sync::Mutex<Layers> = std::sync::Mutex::new(Layers {
 
 /// Merges data pack recipes by id over vanilla ones. Old sets stay allocated.
 pub fn set_pack_recipes(pack: Vec<(String, Value)>) {
-    let mut layers = LAYERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
     layers.pack = pack;
     layers.cleared = false;
-    rebuild(&layers);
+    changed(&layers);
 }
 
 /// One change plugins make to the recipes.
@@ -442,9 +445,7 @@ pub enum PluginRecipe {
 
 /// Applies one plugin change and builds the recipe set again.
 pub fn change_plugin_recipes(change: PluginRecipe) {
-    let mut layers = LAYERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
     let (id, recipe) = match change {
         PluginRecipe::Set(id, v) if is_brewing(&v) => {
             let mut v = v;
@@ -458,7 +459,7 @@ pub fn change_plugin_recipes(change: PluginRecipe) {
             let known = v.get(KNOWN_KEY).and_then(Value::as_str);
             let found = known.and_then(|known| {
                 let vanilla = vanilla_entries();
-                let mut all = layers.pack.iter().rev().chain(&vanilla);
+                let mut all = layers.pack.iter().rev().chain(vanilla.iter());
                 all.find(|(i, _)| i == known).map(|(_, v)| v.clone())
             });
             (id, found.unwrap_or(v))
@@ -467,7 +468,7 @@ pub fn change_plugin_recipes(change: PluginRecipe) {
         PluginRecipe::Clear | PluginRecipe::Reset => {
             layers.plugin.clear();
             layers.cleared = matches!(change, PluginRecipe::Clear);
-            rebuild(&layers);
+            changed(&layers);
             return;
         }
     };
@@ -475,7 +476,24 @@ pub fn change_plugin_recipes(change: PluginRecipe) {
         Some(slot) => slot.1 = recipe,
         None => layers.plugin.push((id, recipe)),
     }
-    rebuild(&layers);
+    changed(&layers);
+}
+
+/// True when a recipe of any kind has the id. It does not build a changed set.
+pub fn recipe_exists(id: &str) -> bool {
+    if !STALE.load(Ordering::Acquire) {
+        return recipes().contains(id);
+    }
+    let layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let of = |layer: &[(String, Value)]| {
+        let found = layer.iter().rev().find(|(i, _)| i == id);
+        found.map(|(_, v)| !v.is_null())
+    };
+    match of(&layers.plugin) {
+        Some(there) => there,
+        None if layers.cleared => false,
+        None => of(&layers.pack).unwrap_or_else(|| vanilla().contains(id)),
+    }
 }
 
 fn is_brewing(v: &Value) -> bool {
@@ -485,14 +503,19 @@ fn is_brewing(v: &Value) -> bool {
 
 /// Drops every brewing change plugins made. Other recipes stay.
 pub fn reset_plugin_brewing() {
-    let mut layers = LAYERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let base: std::collections::HashSet<String> = vanilla_entries()
-        .into_iter()
-        .chain(layers.pack.iter().cloned())
+    let mut layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if !layers
+        .plugin
+        .iter()
+        .any(|(_, v)| v.is_null() || is_brewing(v))
+    {
+        return;
+    }
+    let base: HashSet<String> = vanilla_entries()
+        .iter()
+        .chain(&layers.pack)
         .filter(|(_, v)| is_brewing(v))
-        .map(|(id, _)| id)
+        .map(|(id, _)| id.clone())
         .collect();
     let before = layers.plugin.len();
     layers.plugin.retain(|(id, v)| {
@@ -503,42 +526,62 @@ pub fn reset_plugin_brewing() {
         }
     });
     if layers.plugin.len() != before {
-        rebuild(&layers);
+        changed(&layers);
     }
 }
 
-fn rebuild(layers: &Layers) {
+// Notes a change. The next reader merges all changes at once.
+fn changed(layers: &Layers) {
     let plain = layers.pack.is_empty() && layers.plugin.is_empty() && !layers.cleared;
-    if plain && PACK.load(Ordering::Acquire).is_null() {
+    if plain && PACK.load(Ordering::Acquire).is_null() && !STALE.load(Ordering::Acquire) {
         return;
     }
+    STALE.store(true, Ordering::Release);
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+// Builds the merged set when it is stale.
+fn merge() {
+    let layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if !STALE.load(Ordering::Acquire) {
+        return;
+    }
+    let plain = layers.pack.is_empty() && layers.plugin.is_empty() && !layers.cleared;
     let p = if plain {
         std::ptr::null_mut()
     } else {
-        let mut all = if layers.cleared {
-            Vec::new()
+        let vanilla = if layers.cleared {
+            Arc::default()
         } else {
             vanilla_entries()
         };
-        let extra = if layers.cleared {
-            &[][..]
-        } else {
-            &layers.pack[..]
-        };
-        for (id, v) in extra.iter().chain(&layers.plugin) {
-            match all.iter_mut().position(|(i, _)| i == id) {
-                Some(at) if v.is_null() => {
-                    all.remove(at);
+        let pack: &[_] = if layers.cleared { &[] } else { &layers.pack };
+        let mut all: Vec<Option<&(String, Value)>> = vanilla.iter().map(Some).collect();
+        let mut places: HashMap<&str, usize> = HashMap::with_capacity(all.len());
+        for (at, (id, _)) in vanilla.iter().enumerate() {
+            places.insert(id, at);
+        }
+        // Later layers replace and remove earlier recipes by id.
+        for entry in pack.iter().chain(&layers.plugin) {
+            let (id, v) = entry;
+            match places.get(id.as_str()).copied() {
+                Some(_) if v.is_null() => {
+                    if let Some(at) = places.remove(id.as_str()) {
+                        all[at] = None;
+                    }
                 }
-                Some(at) => all[at].1 = v.clone(),
-                None if !v.is_null() => all.push((id.clone(), v.clone())),
+                Some(at) => all[at] = Some(entry),
+                None if !v.is_null() => {
+                    places.insert(id, all.len());
+                    all.push(Some(entry));
+                }
                 None => {}
             }
         }
-        Box::into_raw(Box::new(build(all)))
+        Box::into_raw(Box::new(build(all.into_iter().flatten())))
     };
     PACK.store(p, Ordering::Release);
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+    STALE.store(false, Ordering::Release);
 }
 
 /// What data packs and plugins changed in the recipes of the game.
@@ -553,9 +596,7 @@ pub struct ChangedRecipes {
 
 /// Lists the changed recipes in the order they apply.
 pub fn changed_recipes() -> ChangedRecipes {
-    let layers = LAYERS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
     let pack = layers.pack.iter().filter(|_| !layers.cleared);
     ChangedRecipes {
         generation: recipes_generation(),
@@ -569,20 +610,26 @@ pub fn recipes_generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
-fn vanilla_entries() -> Vec<(String, Value)> {
-    // Read once.
-    static ENTRIES: OnceLock<Vec<(String, Value)>> = OnceLock::new();
-    ENTRIES
-        .get_or_init(|| {
-            files::list("recipe/")
-                .iter()
-                .filter_map(|path| {
-                    let name = path.strip_prefix("recipe/")?.strip_suffix(".json")?;
-                    Some((format!("minecraft:{name}"), files::data_json(path)?))
-                })
-                .collect()
-        })
-        .clone()
+type Entries = Vec<(String, Value)>;
+
+// The recipe files of the game while something needs them.
+static ENTRIES: Mutex<Option<Arc<Entries>>> = Mutex::new(None);
+
+fn vanilla_entries() -> Arc<Entries> {
+    let mut entries = ENTRIES.lock().unwrap_or_else(PoisonError::into_inner);
+    let read = || {
+        let name = |path: &String| {
+            let name = path.strip_prefix("recipe/")?.strip_suffix(".json")?;
+            Some((format!("minecraft:{name}"), files::data_json(path)?))
+        };
+        Arc::new(files::list("recipe/").iter().filter_map(name).collect())
+    };
+    entries.get_or_insert_with(read).clone()
+}
+
+/// Frees the recipe files read for building the recipes.
+pub fn forget_files() {
+    *ENTRIES.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 fn parse_result(v: Option<&Value>) -> ItemStack {
@@ -630,13 +677,13 @@ fn field(v: &Value, k: &str) -> Ingredient {
     v.get(k).map(Ingredient::parse).unwrap_or_default()
 }
 
-fn build(entries: Vec<(String, Value)>) -> Recipes {
+fn build<'a>(entries: impl Iterator<Item = &'a (String, Value)>) -> Recipes {
     let mut out = Recipes::default();
     for (id, v) in entries {
         let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
         let ty = ty.strip_prefix("minecraft:").unwrap_or(ty);
         if ty == "brewing" {
-            if let Some(b) = parse_brew(&id, &v) {
+            if let Some(b) = parse_brew(id, v) {
                 out.brewing.push(b);
             }
             continue;
@@ -653,7 +700,7 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
             .to_owned();
         let result = parse_result(v.get("result"));
         let (kind, bucket) = match ty {
-            "crafting_shaped" => (parse_shaped(&v), 0),
+            "crafting_shaped" => (parse_shaped(v), 0),
             "crafting_shapeless" => (
                 Some(Kind::Shapeless(
                     v.get("ingredients")
@@ -665,8 +712,8 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
             ),
             "crafting_transmute" => (
                 Some(Kind::Transmute {
-                    input: field(&v, "input"),
-                    material: field(&v, "material"),
+                    input: field(v, "input"),
+                    material: field(v, "material"),
                 }),
                 0,
             ),
@@ -685,7 +732,7 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
                 (
                     Some(Kind::Cooking {
                         station,
-                        ingredient: field(&v, "ingredient"),
+                        ingredient: field(v, "ingredient"),
                         xp: v.get("experience").and_then(Value::as_f64).unwrap_or(0.0) as f32,
                         time: v
                             .get("cookingtime")
@@ -695,20 +742,20 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
                     1,
                 )
             }
-            "stonecutting" => (Some(Kind::Stonecutting(field(&v, "ingredient"))), 2),
+            "stonecutting" => (Some(Kind::Stonecutting(field(v, "ingredient"))), 2),
             "smithing_transform" => (
                 Some(Kind::SmithTransform {
-                    template: field(&v, "template"),
-                    base: field(&v, "base"),
-                    addition: field(&v, "addition"),
+                    template: field(v, "template"),
+                    base: field(v, "base"),
+                    addition: field(v, "addition"),
                 }),
                 3,
             ),
             "smithing_trim" => (
                 Some(Kind::SmithTrim {
-                    template: field(&v, "template"),
-                    base: field(&v, "base"),
-                    addition: field(&v, "addition"),
+                    template: field(v, "template"),
+                    base: field(v, "base"),
+                    addition: field(v, "addition"),
                     pattern: v
                         .get("pattern")
                         .and_then(Value::as_str)
@@ -761,7 +808,7 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
                         Kind::Special(
                             s,
                             keys.into_iter()
-                                .map(|k| (k.to_owned(), field(&v, k)))
+                                .map(|k| (k.to_owned(), field(v, k)))
                                 .chain(shapes)
                                 .collect(),
                         )
@@ -786,7 +833,7 @@ fn build(entries: Vec<(String, Value)>) -> Recipes {
         let shown = v.get("show_notification").and_then(Value::as_bool);
         let notifies = shown.unwrap_or(true) && !matches!(kind, Kind::Special(..));
         out.all.push(Recipe {
-            id,
+            id: id.clone(),
             display_id: idx as i32,
             kind,
             result,
@@ -1201,6 +1248,36 @@ mod tests {
     }
 
     #[test]
+    fn many_changes_merge_once() {
+        let id = |i: i32| format!("magnetite_test:many_{i}");
+        let before = recipes() as *const Recipes;
+        for i in 0..300 {
+            assert!(!recipe_exists(&id(i)));
+            let json = serde_json::json!({
+                "type": "minecraft:stonecutting",
+                "ingredient": "minecraft:emerald",
+                "result": { "id": "minecraft:diamond", "count": 1 },
+            });
+            change_plugin_recipes(PluginRecipe::Set(id(i), json));
+            assert!(recipe_exists(&id(i)));
+        }
+        change_plugin_recipes(PluginRecipe::Remove(id(7)));
+        assert!(!recipe_exists(&id(7)));
+        assert!(recipe_exists("minecraft:stick"));
+        let all = recipes();
+        assert!(!std::ptr::eq(before, all));
+        assert!(all.contains(&id(299)) && !all.contains(&id(7)));
+        for i in 0..300 {
+            change_plugin_recipes(PluginRecipe::Remove(id(i)));
+        }
+        assert!(!recipes().contains(&id(299)) && recipes().contains("minecraft:stick"));
+    }
+
+    fn built(entries: Vec<(String, Value)>) -> Recipes {
+        build(entries.iter())
+    }
+
+    #[test]
     fn shapeless_planks() {
         let log = make("minecraft:oak_log", 1);
         let cells = vec![
@@ -1347,7 +1424,7 @@ mod tests {
         let gem = named("minecraft:diamond", 2, "Gem");
         let e = || ItemStack::empty();
         let cook = |ty: &str| serde_json::json!({ "type": ty, "ingredient": exact(&[&key]), "result": result(&gem) });
-        let set = build(vec![
+        let set = built(vec![
             (
                 "t:shaped".into(),
                 serde_json::json!({
@@ -1541,7 +1618,7 @@ mod tests {
         assert!(!ing.test(&ItemStack::empty()));
         let unknown = serde_json::json!({ PREDICATE_KEY: 8, EXACT_KEY: [hex(&example)] });
         assert!(!Ingredient::parse(&unknown).test(&example));
-        let set = build(vec![(
+        let set = built(vec![(
             "t:pred".into(),
             serde_json::json!({ "type": "minecraft:smelting", "ingredient": choice, "result": result(&gem) }),
         )]);
@@ -1569,7 +1646,7 @@ mod tests {
                 COPY_KEY: copy,
             })
         };
-        let set = build(vec![
+        let set = built(vec![
             ("t:copy".into(), recipe(true)),
             ("t:plain".into(), recipe(false)),
         ]);

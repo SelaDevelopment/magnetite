@@ -31,8 +31,8 @@ pub use menu::{
     WorkstationState,
 };
 pub use recipe::{
-    Cook, Grid, Ingredient, PluginRecipe, Recipe, Recipes, change_plugin_recipes, recipes,
-    recipes_generation, set_pack_recipes,
+    Cook, Grid, Ingredient, PluginRecipe, Recipe, Recipes, change_plugin_recipes, recipe_exists,
+    recipes, recipes_generation, set_pack_recipes,
 };
 pub use workstations::{
     anvil_rename, cost_a, enchant_apply, enchant_list, loom_pick, merchant_active,
