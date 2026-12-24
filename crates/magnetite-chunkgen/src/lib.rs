@@ -24,7 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 
 pub mod spawn;
 
@@ -252,6 +252,8 @@ struct Inner {
     // Jobs waiting for a free worker.
     queue: Mutex<Queue>,
     running: AtomicUsize,
+    // Jobs ran since the last rest.
+    worked: AtomicBool,
     workers: usize,
     seq: AtomicU64,
     focus: Mutex<Vec<Focus>>,
@@ -687,6 +689,7 @@ impl ChunkGen {
                 storage: OnceLock::new(),
                 queue: Mutex::new(Queue::default()),
                 running: AtomicUsize::new(0),
+                worked: AtomicBool::new(false),
                 workers: threads.max(1),
                 seq: AtomicU64::new(0),
                 focus: Mutex::new(Vec::new()),
@@ -707,6 +710,15 @@ impl ChunkGen {
             })
             .map_err(|e| e.to_string())?;
         Ok(me)
+    }
+
+    /// Runs a task on every worker thread when the workers rest after some work.
+    pub fn after_work(&self, task: fn()) {
+        if self.inner.running.load(Ordering::Relaxed) == 0
+            && self.inner.worked.swap(false, Ordering::Relaxed)
+        {
+            self.inner.pool.spawn_broadcast(move |_| task());
+        }
     }
 
     /// Tells the pipeline where players stand as x, z and yaw degrees.
@@ -781,6 +793,7 @@ impl ChunkGen {
             let me = self.clone();
             self.inner.pool.spawn(move || {
                 (next.job)();
+                me.inner.worked.store(true, Ordering::Relaxed);
                 me.inner.running.fetch_sub(1, Ordering::Relaxed);
                 me.pump();
             });

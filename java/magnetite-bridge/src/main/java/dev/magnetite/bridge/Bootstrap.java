@@ -45,6 +45,7 @@ public final class Bootstrap {
             throw e;
         }
         table = bound;
+        StartGarbage.clearSoon();
     }
 
     /** Tells whether init completed. */

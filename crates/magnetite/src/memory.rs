@@ -12,6 +12,20 @@ pub(crate) fn process() -> (Option<u64>, Option<u64>) {
     os::process()
 }
 
+/// Gives the memory this thread no longer uses back to the system.
+#[cfg(feature = "mimalloc")]
+pub(crate) fn give_back() {
+    unsafe extern "C" {
+        fn mi_collect(force: bool);
+    }
+    // Safe because the call only touches the heap of this thread and free memory.
+    unsafe { mi_collect(true) }
+}
+
+/// The system allocator returns memory on its own.
+#[cfg(not(feature = "mimalloc"))]
+pub(crate) fn give_back() {}
+
 /// Bytes a new process could take now.
 pub(crate) fn free() -> Option<u64> {
     os::free()

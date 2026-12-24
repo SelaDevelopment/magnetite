@@ -438,6 +438,7 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
     ready_rx
         .recv()
         .map_err(|_| anyhow::anyhow!("tick thread stopped during startup"))?;
+    memory::give_back();
     Ok(Handle {
         addr,
         stop,

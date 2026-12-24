@@ -218,6 +218,8 @@ pub(crate) struct Game {
     pub(crate) view_uuids: HashSet<uuid::Uuid>,
     pub(crate) lattice: Lattice,
     pub(crate) online: Arc<AtomicUsize>,
+    // Players were here at the last look.
+    had_players: bool,
     pub(crate) stats: Arc<Mutex<Stats>>,
     pub(crate) chat: SegQueue<Component>,
     pub(crate) chat_in: SegQueue<(i32, String)>,
@@ -443,6 +445,7 @@ impl Game {
             prefetch: store.prefetch.clone(),
         }));
         Self {
+            had_players: true,
             config,
             net,
             chunks: ChunkMap::default(),
@@ -641,6 +644,8 @@ impl Game {
         self.start_native();
         self.start_bridge();
         let _ = ready.send(());
+        // The start leaves much unused memory behind.
+        self.give_memory_back();
         let mut next = Instant::now();
         let mut last_log = Instant::now();
         let mut last_end = Instant::now();
@@ -697,6 +702,7 @@ impl Game {
             }
             if last_log.elapsed() > Duration::from_secs(30) {
                 last_log = Instant::now();
+                self.give_memory_back();
                 let n = window.1.max(1) as f64;
                 let p = window.0.map(|t| t / n);
                 // Tick stats for profiling.
@@ -822,6 +828,18 @@ impl Game {
         self.sync_plugins(false);
         self.publish_snapshots();
         crate::world_access::unbind();
+    }
+
+    // Returns memory after worlds were made and after the last player left.
+    fn give_memory_back(&mut self) {
+        for made in self.dims.waiting_generators().chain(&self.chunkgen) {
+            made.after_work(crate::memory::give_back);
+        }
+        let players = !self.views.is_empty();
+        if self.had_players && !players {
+            crate::memory::give_back();
+        }
+        self.had_players = players;
     }
 
     /// The tick plugins see.

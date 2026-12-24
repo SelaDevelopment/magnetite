@@ -193,6 +193,11 @@ impl Dims {
         self.others.iter().find(|s| s.dim == dim).map(|s| &s.extra)
     }
 
+    /// The terrain generators of the waiting worlds.
+    pub fn waiting_generators(&self) -> impl Iterator<Item = &ChunkGen> {
+        self.others.iter().filter_map(|s| s.chunkgen.as_ref())
+    }
+
     /// The natural spawning state of a waiting world.
     pub fn waiting_spawn(&self, dim: u8) -> Option<&crate::spawning::SpawnState> {
         self.others
