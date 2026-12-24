@@ -217,3 +217,21 @@ fn an_enchanted_item_gets_no_more_offers() {
     m.put(0, make("minecraft:diamond_sword", 1));
     assert!(m.x.costs.iter().all(|c| *c > 0));
 }
+
+#[test]
+fn a_result_costs_one_of_every_input_without_a_recipe_too() {
+    let mut m = open(Kind::Crafting);
+    m.own[1] = make("minecraft:dirt", 3);
+    m.own[5] = make("minecraft:water_bucket", 1);
+    m.own[9] = make("minecraft:diamond", 1);
+    m.slots_changed();
+    assert!(m.own[0].is_empty(), "no recipe takes these");
+    m.own[0] = make("minecraft:emerald", 2);
+    m.click(0, 0, 0);
+    assert_eq!(m.carried.count, 2);
+    assert_eq!(m.own[1].count, 2);
+    assert!([0, 5, 9].iter().all(|&i| m.own[i].is_empty()));
+    let crafted = |e: &Event| matches!(e, Event::Crafted(..));
+    assert!(!m.events.iter().any(crafted));
+    assert!(m.events.iter().any(|e| matches!(e, Event::Made(_))));
+}

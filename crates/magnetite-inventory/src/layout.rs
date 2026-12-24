@@ -381,11 +381,10 @@ fn craft_take(m: &mut Menu, _i: usize, taken: &ItemStack) {
         h,
         cells: &cells,
     };
-    let Some(r) = recipes().craft(&g) else {
-        return;
-    };
-    let remaining = r.remaining(&g);
-    let id = r.id.clone();
+    // Every take costs one of each input with or without a recipe.
+    let recipe = recipes().craft(&g);
+    let remaining = recipe.map(|r| r.remaining(&g)).unwrap_or_default();
+    let id = recipe.map(|r| r.id.clone());
     let slots = grid_slots(m);
     for (n, &s) in slots.iter().enumerate() {
         let mut cur = m.get(s).clone();
@@ -395,8 +394,7 @@ fn craft_take(m: &mut Menu, _i: usize, taken: &ItemStack) {
                 cur = ItemStack::empty();
             }
         }
-        let rem = &remaining[n];
-        if !rem.is_empty() {
+        if let Some(rem) = remaining.get(n).filter(|r| !r.is_empty()) {
             if cur.is_empty() {
                 cur = rem.clone();
             } else if stack::same_stack(&cur, rem) {
@@ -407,7 +405,9 @@ fn craft_take(m: &mut Menu, _i: usize, taken: &ItemStack) {
         }
         m.put_quiet(s, cur);
     }
-    m.events.push(Event::Crafted(id, cells));
+    if let Some(id) = id {
+        m.events.push(Event::Crafted(id, cells));
+    }
     m.events.push(Event::Made(taken.clone()));
     m.slots_changed();
 }
