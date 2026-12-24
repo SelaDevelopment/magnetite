@@ -2752,9 +2752,9 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             acts.push((id, std::mem::take(&mut input.acts)));
             out.effects.append(&mut input.effects);
             // A move that cannot be right goes no further.
-            if input.target.is_some_and(sane)
-                && !crate::move_check::allows(lease, shared, p, &input.steps)
-            {
+            if input.target.is_some_and(|to| {
+                !sane(to) || !crate::move_check::allows(lease, shared, p, &input.steps)
+            }) {
                 let at = p.pos.to_array();
                 teleport(p, at);
                 continue;

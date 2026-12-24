@@ -374,6 +374,31 @@ fn step(s: &mut TestServer, id: i32, pos: Option<[f64; 3]>, yaw: f32) {
 }
 
 #[test]
+fn listeners_hear_no_move_out_of_the_world() -> Result<()> {
+    let mut s = TestServer::new("native-far-move");
+    let id = join(&mut s, 1)[0];
+    let seen = Seen::default();
+    let note = seen.clone();
+    events(&s).listen::<PlayerMoveEvent>(EventPriority::Normal, move |e, _| {
+        note.lock().push(e.to.position.x.to_string());
+    })?;
+    let home = s.game.ent(id).expect("player").pos.to_array();
+    let [x, y, z] = home;
+    for far in [f64::INFINITY, 3.0e7, -4.0e9] {
+        for to in [[far, y, z], [x, far, z], [x, y, far]] {
+            step(&mut s, id, Some(to), 0.0);
+            let e = s.game.ent(id).expect("player");
+            assert_eq!(e.pos.to_array(), home);
+            assert!(e.player().expect("player").awaiting_teleport.is_some());
+        }
+    }
+    assert!(seen.lock().is_empty(), "{:?}", seen.lock());
+    step(&mut s, id, Some([x + 0.1, y, z]), 0.0);
+    assert_eq!(seen.lock().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn listeners_hear_change_and_stop_moves_and_turns() -> Result<()> {
     let mut s = TestServer::new("native-move");
     let id = join(&mut s, 1)[0];
