@@ -2982,6 +2982,8 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     .acts
                     .push(Act::Interact(i.entity_id, u8::from(off), at));
             }
+            // The server marks its own lines with control characters.
+            play::Inbound::CommandSuggestion(c) if c.command.contains(char::is_control) => {}
             play::Inbound::CommandSuggestion(c) => {
                 question = Some((id, c.id, c.command));
             }

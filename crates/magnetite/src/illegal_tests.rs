@@ -258,6 +258,29 @@ fn a_tick_takes_only_so_many_packets_and_one_question() {
 }
 
 #[test]
+fn questions_with_control_characters_get_no_answer() {
+    let (mut s, id) = server("illegal-question");
+    let asked = |ctx: &mut PlayerCtx<'_, '_, '_>, command: &str| {
+        let ask = p::CommandSuggestion {
+            id: 1,
+            command: command.into(),
+        };
+        let link = ctx.player.player().expect("a player").link.clone();
+        link.inbound.push(Inbound::CommandSuggestion(ask));
+        while ctx.shared.suggestions.pop().is_some() {}
+        handle_packets(ctx.shared, ctx.id, ctx.player);
+        ctx.shared.suggestions.pop().is_some()
+    };
+    run(&mut s, id, &|| (), &|ctx| {
+        assert!(asked(ctx, "/say h\u{e9} "));
+        for mark in ['\u{1}', '\n', '\u{7f}'] {
+            assert!(!asked(ctx, &format!("{mark}say ")));
+            assert!(!asked(ctx, &format!("/say {mark}")));
+        }
+    });
+}
+
+#[test]
 fn effects_a_beacon_lacks_get_kicked() {
     let (mut s, id) = server("illegal-beacon");
     let at = beside(&mut s, id);
