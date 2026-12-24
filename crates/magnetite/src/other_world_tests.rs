@@ -162,6 +162,44 @@ fn nobody_rides_an_entity_of_another_world() {
 }
 
 #[test]
+fn a_death_ends_the_ride() {
+    for home in [NETHER, OVERWORLD] {
+        let (mut s, _, down) = worlds(&format!("other-death-{home}"));
+        run(&mut s, "gamerule immediate_respawn false");
+        let cart = put(&mut s, NETHER, "minecraft:minecart", AT);
+        let hen = put(&mut s, NETHER, "minecraft:chicken", AT);
+        board(&mut s, NETHER, down, cart);
+        board(&mut s, NETHER, hen, down);
+        if home == NETHER {
+            let e = s.game.entities.get_mut(down).expect("a player");
+            let st = crate::survival::state(e).expect("a player");
+            st.spawn = Some(crate::survival::SpawnPoint {
+                dim: NETHER,
+                pos: [100, 200, 100],
+                angle: 0.0,
+                pitch: 0.0,
+                forced: true,
+            });
+        }
+        s.tick();
+        run(&mut s, "kill p1");
+        (0..3).for_each(|_| s.tick());
+        crate::survival::respawn_player(&mut s.game, down);
+        accept(&mut s);
+        let there = s.game.ent(down).expect("a player").pos;
+        (0..3).for_each(|_| s.tick());
+        check_lists(&s);
+        assert_eq!(s.game.dim_of(down), home);
+        let e = s.game.ent(down).expect("a player");
+        assert!(e.vehicle.is_none() && e.passengers.is_empty());
+        assert_eq!(e.pos, there);
+        let [cart, hen] = [cart, hen].map(|id| s.game.ent(id).expect("an entity"));
+        assert!(cart.passengers.is_empty() && hen.vehicle.is_none());
+        assert_eq!((cart.dim, hen.dim), (NETHER, NETHER));
+    }
+}
+
+#[test]
 fn a_lit_sulfur_cube_blows_up_in_its_own_world() {
     let (mut s, ..) = worlds("other-fuse");
     let block = [8, 199, 8];

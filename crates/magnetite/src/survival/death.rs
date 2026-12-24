@@ -10,7 +10,7 @@ use magnetite_command::GameMode;
 use magnetite_data::entity_data::{entity, living_entity};
 use magnetite_entity::enchant_fx::has_component;
 use magnetite_entity::{
-    Attributes, BLOCKS, DeathCry, Effect, GameOp, Kill, PLAYERS, Passing, Vec3, entity_rng,
+    Attributes, BLOCKS, DeathCry, Effect, GameOp, Gone, Kill, PLAYERS, Passing, Vec3, entity_rng,
     new_item, sound_packet,
 };
 use magnetite_protocol::packets::play::{
@@ -469,8 +469,16 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
 
 /// Brings a dead player back and tells plugins the reason.
 pub(crate) fn respawn_for(game: &mut Game, id: i32, reason: &'static str) {
+    let dim = game.dim_of(id);
+    game.with_dim(dim, |g| respawn_from_here(g, id, reason));
+}
+
+// Brings back a player who died in the active world.
+fn respawn_from_here(game: &mut Game, id: i32, reason: &'static str) {
     if game.entities.get(id).is_some_and(|e| e.dead) {
         game.last_effects(id, true);
+        // The body leaves its mount and its riders behind.
+        crate::vehicles::part(game, id, Gone::Death);
     }
     if crate::dimension::respawn_elsewhere(game, id, reason) {
         return;
