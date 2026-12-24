@@ -551,6 +551,7 @@ fn sweep_attack(
             || p.pos.distance_sqr(other.pos) >= 9.0
             || crate::survival::is_spectator(other)
             || super::allies::allied(a.teams, p, other)
+            || !super::allies::can_harm(a, p, other)
         {
             continue;
         }

@@ -284,6 +284,28 @@ fn sweeping_edge_spreads_the_hit() {
 }
 
 #[test]
+fn a_sweep_spares_players_the_attacker_may_not_harm() {
+    let (mut s, ids, y) = world("sweep-pvp", 2);
+    let (pid, side) = (ids[0], ids[1]);
+    let sword = enchanted_stack("diamond_sword", &[("sweeping_edge", 3)]);
+    let mut swept = |pvp: bool| {
+        let rule = magnetite_command::rules::id::PVP;
+        s.game
+            .set_rule(rule, magnetite_command::rules::Value::Bool(pvp));
+        s.tick();
+        ready(&mut s, pid, Vec3::new(0.5, y, 0.5), sword.clone());
+        ready(&mut s, side, Vec3::new(2.0, y, 1.6), ItemStack::empty());
+        let target = mob(&mut s, "minecraft:cow", Vec3::new(2.0, y, 0.5));
+        let before = health(&mut s, side);
+        hit(&mut s, pid, target);
+        s.tick();
+        before - health(&mut s, side)
+    };
+    assert_eq!(swept(false), 0.0);
+    assert!(swept(true) > 0.0);
+}
+
+#[test]
 fn a_plain_sword_sweeps_for_one() {
     let (mut s, ids, y) = world("sweep-plain", 1);
     let pid = ids[0];
