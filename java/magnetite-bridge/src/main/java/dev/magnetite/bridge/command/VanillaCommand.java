@@ -51,7 +51,7 @@ public final class VanillaCommand extends BukkitCommand {
         if (root.gate() == VanillaCommands.GATE_VANILLA) {
             return "A Mojang provided command.";
         }
-        return root.label().equals("tps") ? "Gets the current ticks per second for the server" : "";
+        return root.label().equals("tps") ? "Gets the current ticks per second for the server" : root.description();
     }
 
     private static String usage(VanillaCommands.Root root) {

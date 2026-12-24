@@ -190,6 +190,9 @@ impl Game {
 
     /// Runs a command line for a player or the console.
     pub(crate) fn run_command(&mut self, player: Option<i32>, line: &str) {
+        if self.native_line(player, line) {
+            return;
+        }
         // A line whose player names need the profile service runs once it answered.
         if self.defer_for_profiles(player, line) {
             return;
@@ -333,7 +336,10 @@ impl Game {
         // Completion works on chat lines.
         let line = format!("/{text}");
         // The async event goes first.
-        let found = match self.plugin_async_suggest(-1, &line) {
+        let found = match self
+            .plugin_async_suggest(-1, &line)
+            .or_else(|| self.native_suggest(None, &line))
+        {
             Some(found) => found,
             None => {
                 let source = self.console_source();
@@ -364,9 +370,32 @@ impl Game {
         (start.saturating_sub(1).min(text.len()), s.list)
     }
 
+    /// Completes a line against a tree that asks for every custom suggestion.
+    pub(crate) fn complete_in(
+        &mut self,
+        player: Option<i32>,
+        tree: &magnetite_command::Tree,
+        line: &str,
+        ask: &mut dyn FnMut(&str, usize) -> Option<Vec<magnetite_command::complete::Suggestion>>,
+    ) -> Option<magnetite_command::complete::Found> {
+        let source = match player {
+            Some(id) => self.source_for(id)?,
+            None => self.console_source(),
+        };
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        let found = magnetite_command::complete::complete(&mut host, &source, tree, line, 0, ask);
+        Some(found)
+    }
+
     /// Answers a tab completion request.
     pub(crate) fn suggest(&mut self, id: i32, txn: i32, text: &str) {
-        let found = match self.plugin_async_suggest(id, text) {
+        let found = match self
+            .plugin_async_suggest(id, text)
+            .or_else(|| self.native_suggest(Some(id), text))
+        {
             Some(found) => found,
             None => {
                 let Some(source) = self.source_for(id) else {
@@ -879,6 +908,10 @@ impl Server for Host<'_> {
     fn enforce_game_mode(&mut self) -> i32 {
         let forced = self.game.forced_game_mode();
         self.game.enforce_game_mode(forced)
+    }
+
+    fn plugin_help(&self, source: &Source, label: Option<&str>) -> Vec<String> {
+        self.game.native.help(source.player, label)
     }
 
     fn ping(&self, player: i32) -> Option<i32> {

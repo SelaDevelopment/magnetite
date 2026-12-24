@@ -19,6 +19,8 @@ public final class VanillaCommands {
     public static final int GATE_PERMISSION = 1;
     /** Gate of a command everyone may use. */
     public static final int GATE_OPEN = 2;
+    /** Gate of a command of a Rust plugin. */
+    public static final int GATE_PLUGIN = 3;
 
     // Commands every player may use.
     private static final Set<String> FOR_EVERYONE = Set.of("minecraft.command.help", "minecraft.command.me",
@@ -30,7 +32,7 @@ public final class VanillaCommands {
     }
 
     /** One top level command. */
-    public record Root(String label, int gate, int level, String permission) {
+    public record Root(String label, int gate, int level, String permission, String description) {
 
         /** Tells whether a sender may use the command. */
         public boolean allowed(Permissible sender, int opLevel) {
@@ -38,6 +40,7 @@ public final class VanillaCommands {
                 case GATE_VANILLA -> level == 0 ? sender.hasPermission(permission)
                         : opLevel >= level || sender.hasPermission(permission);
                 case GATE_PERMISSION -> sender.hasPermission(permission);
+                case GATE_PLUGIN -> permission.isEmpty() || sender.hasPermission(permission);
                 default -> true;
             };
         }
@@ -66,7 +69,7 @@ public final class VanillaCommands {
         int n = in.i32();
         List<Root> out = new ArrayList<>(Math.max(0, n));
         for (int i = 0; i < n; i++) {
-            out.add(new Root(in.text(), in.i32(), in.i32(), in.text()));
+            out.add(new Root(in.text(), in.i32(), in.i32(), in.text(), in.text()));
         }
         return List.copyOf(out);
     }

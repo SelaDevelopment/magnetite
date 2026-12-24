@@ -35,6 +35,17 @@ pub struct Bridge {
     flags: &'static [AtomicU8; table::EVENT_KINDS],
 }
 
+/// What Java did with a command line of a player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ran {
+    /// Rust runs the line.
+    No,
+    /// A plugin ran the line.
+    Yes,
+    /// A listener cancelled the line.
+    Cancelled,
+}
+
 static STARTED: OnceLock<()> = OnceLock::new();
 
 // Calls an upcall under the buffer rule.
@@ -165,10 +176,25 @@ impl Bridge {
             .map_or(0, |f| f(id, message.as_ptr(), message.len() as i32))
     }
 
-    /// Runs a plugin command. True when a plugin handled it.
-    pub fn player_command(&self, id: i32, command: &str) -> bool {
-        leaf::gate(self.table.up_player_command)
-            .is_some_and(|f| f(id, command.as_ptr(), command.len() as i32) == 1)
+    /// Shows a command to plugins and runs it when it is one of theirs.
+    pub fn player_command(&self, id: i32, command: &str) -> Ran {
+        match leaf::gate(self.table.up_player_command)
+            .map_or(0, |f| f(id, command.as_ptr(), command.len() as i32))
+        {
+            0 => Ran::No,
+            2 => Ran::Cancelled,
+            _ => Ran::Yes,
+        }
+    }
+
+    /// Asks a player permission. None when Java does not know the player.
+    pub fn has_permission(&self, id: i32, permission: &str) -> Option<bool> {
+        let mut w = wire::WireWriter::new();
+        w.int(id).str(permission);
+        match self.event(events::HAS_PERMISSION, &w.finish())?.first()? {
+            0 => None,
+            granted => Some(*granted == 1),
+        }
     }
 
     /// Plugin command labels and aliases a player may see.

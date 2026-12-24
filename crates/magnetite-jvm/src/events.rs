@@ -267,6 +267,9 @@ pub struct Verdict {
     rest: Vec<u8>,
 }
 
+/// Asks a permission of a player. No plugin listens to it.
+pub const HAS_PERMISSION: u16 = 511;
+
 impl Verdict {
     /// Splits the result bytes of Bridge::event.
     pub fn parse(mut bytes: Vec<u8>) -> Self {

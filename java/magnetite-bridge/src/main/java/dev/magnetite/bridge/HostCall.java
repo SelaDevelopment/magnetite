@@ -192,6 +192,9 @@ public final class HostCall {
     /** Who sees which entity. */
     public static final int SIGHT = 152;
 
+    /** The join or quit message Rust plugins changed. */
+    public static final int NOTICE = 181;
+
     /** Reads, replaces and asks for whole chunk sections. */
     public static final int SECTIONS = 168;
 

@@ -97,6 +97,9 @@ public final class Dispatcher implements UpcallHandler {
 
     @Override
     public byte[] event(int kind, byte[] payload) {
+        if (kind == HAS_PERMISSION) {
+            return hasPermission(new Wire.Reader(payload));
+        }
         // The ping arrives on a network thread and must not touch the Server thread event state.
         if (kind == GameEvent.SERVER_PING.id()) {
             try {
@@ -107,6 +110,12 @@ public final class Dispatcher implements UpcallHandler {
             }
         }
         return events.handle(kind, payload);
+    }
+
+    // One grants and two refuses. Zero means that Java does not know the player.
+    private byte[] hasPermission(Wire.Reader in) {
+        MagnetitePlayer player = server.players().get(in.i32());
+        return new byte[]{(byte) (player == null ? 0 : player.hasPermission(in.text()) ? 1 : 2)};
     }
 
     @Override
@@ -193,13 +202,10 @@ public final class Dispatcher implements UpcallHandler {
         String former = NameCache.takeFormerName(player.getUniqueId());
         String text = former == null ? player.getName() + " joined the game"
                 : player.getName() + " (formerly known as " + former + ") joined the game";
-        Component message = Component.text(text, NamedTextColor.YELLOW);
-        PlayerJoinEvent event = new PlayerJoinEvent(player, message);
+        Notice notice = Notice.of(id, Component.text(text, NamedTextColor.YELLOW));
+        PlayerJoinEvent event = new PlayerJoinEvent(player, notice.message());
         server.plugins().callEvent(event);
-        Component result = event.joinMessage();
-        if (result != null) {
-            server.broadcastToAll(result);
-        }
+        notice.finish(server, id, event.joinMessage());
     }
 
     @Override
@@ -280,15 +286,12 @@ public final class Dispatcher implements UpcallHandler {
         // Windows other players have open on this player end first.
         PluginMenu.leave((MenuTop) player.getInventory(), (MenuTop) player.getEnderChest());
         Component kicked = player.takeKickLeaveMessage();
-        Component message = kicked != null ? kicked
-                : Component.text(player.getName() + " left the game", NamedTextColor.YELLOW);
-        PlayerQuitEvent event = new PlayerQuitEvent(player, message, quitReason(id));
+        Notice notice = Notice.of(id, kicked != null ? kicked
+                : Component.text(player.getName() + " left the game", NamedTextColor.YELLOW));
+        PlayerQuitEvent event = new PlayerQuitEvent(player, notice.message(), quitReason(id));
         try {
             server.plugins().callEvent(event);
-            Component result = event.quitMessage();
-            if (result != null) {
-                server.broadcastToAll(result);
-            }
+            notice.finish(server, id, event.quitMessage());
             // The own inventory closes last when the player leaves the world.
             server.plugins().callEvent(
                     new InventoryCloseEvent(player.inventoryView(), InventoryCloseEvent.Reason.UNLOADED));
@@ -373,24 +376,31 @@ public final class Dispatcher implements UpcallHandler {
         if (player == null) {
             return 1;
         }
+        boolean nativeCommand = isNative(command);
         // The wire form has no leading slash.
-        String line = "/" + command;
+        String line = "/" + (nativeCommand ? command.substring(1) : command);
         PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, line,
                 new LinkedHashSet<>(server.players().online()));
         server.plugins().callEvent(event);
         if (event.isCancelled()) {
-            return 1;
+            return CANCELLED;
         }
         String text = event.getMessage();
+        boolean same = text.equals(line);
         if (text.startsWith("/")) {
             text = text.substring(1);
         }
-        if (!hasJavaCommand(text)) {
+        if (same && (nativeCommand || !hasJavaCommand(text))) {
             return 0;
         }
         server.getLogger().info(player.getName() + " issued server command: /" + text);
         server.runCommand(player, text);
         return 1;
+    }
+
+    // Rust runs a marked line when no listener stops or changes it.
+    private static boolean isNative(String line) {
+        return !line.isEmpty() && line.charAt(0) == NATIVE;
     }
 
     private boolean hasJavaCommand(String text) {
@@ -409,6 +419,15 @@ public final class Dispatcher implements UpcallHandler {
 
     /** Leads a completion request that only asks the plugin command. */
     public static final char PLUGIN_ONLY = '\u0001';
+
+    /** Leads a command line that a Rust plugin runs. */
+    public static final char NATIVE = '\u0001';
+
+    // The event id that asks a permission instead.
+    private static final int HAS_PERMISSION = 511;
+
+    // The answer for a player command a listener cancelled.
+    private static final int CANCELLED = 2;
 
     /** Marks a vanilla label the player sees. */
     public static final char VISIBLE = '\u0001';
@@ -689,7 +708,9 @@ public final class Dispatcher implements UpcallHandler {
 
     /** Runs a command line as the console after ServerCommandEvent. */
     @Override
-    public int consoleCommand(String line) {
+    public int consoleCommand(String given) {
+        boolean nativeCommand = isNative(given);
+        String line = nativeCommand ? given.substring(1) : given;
         // An RCON line gets the remote console sender and its own event.
         RemoteConsole rcon = RemoteConsole.running(server);
         CommandSender console = rcon != null ? rcon : server.getConsoleSender();
@@ -701,15 +722,10 @@ public final class Dispatcher implements UpcallHandler {
             return 1;
         }
         String command = event.getCommand();
-        if (hasJavaCommand(command)) {
-            server.runCommand(console, command);
-            return 1;
+        if (command.equals(line) && (nativeCommand || !hasJavaCommand(command))) {
+            return 0;
         }
-        if (!command.equals(line)) {
-            // A listener turned the line into another vanilla command.
-            server.runCommand(console, command);
-            return 1;
-        }
-        return 0;
+        server.runCommand(console, command);
+        return 1;
     }
 }

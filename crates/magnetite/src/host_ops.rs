@@ -50,6 +50,7 @@ pub(crate) mod op {
     pub const PLAYER_CHANNEL: i32 = 30;
     pub const CHAT_DELIVER: i32 = 40;
     pub const QUIT_REASON: i32 = 41;
+    pub const NOTICE: i32 = 181;
     pub const VANILLA_COMMAND: i32 = 42;
     pub const SOUND: i32 = 43;
     pub const PARTICLE: i32 = 44;
@@ -516,6 +517,7 @@ impl GameHost {
             op::DATAPACK => self.plugin_datapacks(&mut r, &mut w)?,
             op::MOB_GOALS => self.plugin_goals(&mut r, &mut w)?,
             op::PAPER_INFO => self.paper_info(world, &mut r, &mut w)?,
+            op::NOTICE => self.plugin_notice(&mut r, &mut w)?,
             op::QUIT_REASON => {
                 let id = r.int().ok_or(-1)?;
                 w.int(

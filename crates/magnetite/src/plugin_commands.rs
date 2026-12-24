@@ -174,10 +174,23 @@ impl GameHost {
         Ok(())
     }
 
-    /// Top level vanilla commands. Gates are 0 vanilla.
+    /// Top level commands Rust runs with who may use them and their help text.
     pub(crate) fn vanilla_commands(&self, w: &mut WireWriter) {
+        const PLUGIN: i32 = 3;
         let roots = self.command_roots.get().map_or(&[][..], |r| &r[..]);
-        w.int(roots.len() as i32);
+        let native = self.native_commands.get().map(|c| c.roots());
+        let native = native.unwrap_or_default();
+        let labels: usize = native.iter().map(|r| r.labels.len()).sum();
+        w.int((labels + roots.len()) as i32);
+        for r in &native {
+            for label in &r.labels {
+                w.str(label)
+                    .int(PLUGIN)
+                    .int(0)
+                    .str(r.node.permission().unwrap_or_default())
+                    .str(r.node.help().unwrap_or_default());
+            }
+        }
         for r in roots {
             let (gate, level) = match r.gate {
                 magnetite_command::Gate::Vanilla(l) => (0, l),
@@ -187,7 +200,8 @@ impl GameHost {
             w.str(&r.label)
                 .int(gate)
                 .int(i32::from(level))
-                .str(&r.permission);
+                .str(&r.permission)
+                .str("");
         }
     }
 

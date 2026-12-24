@@ -87,6 +87,40 @@ impl CommandTable {
         self.roots.read().iter().any(|r| r.labels.contains(&label))
     }
 
+    /// The candidates of the suggestion providers at the end of a line with the byte they start at.
+    pub fn suggest(&self, source: &dyn CommandSource, line: &str) -> Vec<(usize, String)> {
+        let mut out = Vec::new();
+        let Some(space) = line.find(' ') else {
+            return out;
+        };
+        let (Some(root), Some(server)) = (
+            self.root(&line[..space].to_ascii_lowercase()),
+            self.server.get().and_then(Weak::upgrade),
+        ) else {
+            return out;
+        };
+        let env = Env {
+            server: &*server,
+            resolver: self.resolver.get(),
+        };
+        if root.node.can_use(source) {
+            let asked = catch_unwind(AssertUnwindSafe(|| {
+                candidates(&root.node, line, space + 1, source, &env, &mut out);
+            }));
+            if asked.is_err() {
+                tracing::error!("a plugin panicked while it completed /{line}");
+            }
+        }
+        out
+    }
+
+    // The command with a label.
+    fn root(&self, label: &str) -> Option<RegisteredCommand> {
+        let roots = self.roots.read();
+        let has = |r: &&RegisteredCommand| r.labels.iter().any(|l| l == label);
+        roots.iter().find(has).cloned()
+    }
+
     /// Removes every command of a plugin.
     pub fn unregister_plugin(&self, plugin: PluginId) {
         self.roots.write().retain(|r| r.plugin != plugin);
@@ -149,11 +183,7 @@ impl CommandRegistry for CommandTable {
         let line = line.trim_start().trim_start_matches('/');
         let label = first_word(line).to_ascii_lowercase();
         let root = self
-            .roots
-            .read()
-            .iter()
-            .find(|r| r.labels.contains(&label))
-            .cloned()
+            .root(&label)
             .ok_or_else(|| CommandError::syntax("Unknown command"))?;
         let server = self
             .server
@@ -186,6 +216,42 @@ impl CommandRegistry for CommandTable {
 
 type Exec = magnetite_api::command::Executor;
 
+// Asks the providers of the arguments that end the line.
+fn candidates(
+    node: &CommandNode,
+    line: &str,
+    at: usize,
+    source: &dyn CommandSource,
+    env: &Env<'_>,
+    out: &mut Vec<(usize, String)>,
+) {
+    let typed = &line[at..];
+    for child in node.children().iter().filter(|c| c.can_use(source)) {
+        let left = match child.kind() {
+            NodeKind::Literal(_) => {
+                let (w, left) = word(typed);
+                if !child.matches(w) {
+                    continue;
+                }
+                left.to_owned()
+            }
+            NodeKind::Argument { ty, .. } => match parse(*ty, typed, source, env) {
+                Some((_, left)) => left,
+                None if typed.contains(' ') && !spaced(*ty) => continue,
+                None => String::new(),
+            },
+        };
+        if left.starts_with(' ') {
+            candidates(child, line, line.len() - left.len() + 1, source, env, out);
+        } else if let Some(provider) = child.suggestion_provider() {
+            let start = typed.to_lowercase();
+            let fits = |c: &String| c.to_lowercase().starts_with(&start);
+            let found = provider(source, typed).into_iter().filter(fits);
+            out.extend(found.map(|c| (at, c)));
+        }
+    }
+}
+
 // What argument parsing may use besides the source.
 struct Env<'a> {
     server: &'a dyn Server,
@@ -211,9 +277,10 @@ fn walk(
     for child in order {
         let before = args.clone();
         let attempt = match child.kind() {
-            NodeKind::Literal(name) => {
+            NodeKind::Literal(_) => {
                 let word = rest.split(' ').next().unwrap_or("");
-                (word == name || child.aliases().iter().any(|a| a == word))
+                child
+                    .matches(word)
                     .then(|| (rest[word.len()..].to_owned(), None))
             }
             NodeKind::Argument { name, ty } => {
@@ -239,6 +306,14 @@ fn walk(
         return Err(CommandError::permission());
     }
     Ok(None)
+}
+
+// True for arguments that may hold spaces.
+fn spaced(ty: ArgumentType) -> bool {
+    matches!(
+        ty,
+        ArgumentType::BlockPos | ArgumentType::Vec3 | ArgumentType::QuotableString
+    )
 }
 
 fn word(s: &str) -> (&str, &str) {

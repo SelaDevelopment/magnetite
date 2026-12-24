@@ -358,6 +358,8 @@ pub(crate) struct GameHost {
     pub refused: Mutex<HashMap<i32, crate::logins::Refusal>>,
     /// Connections whose login event let them in.
     pub early: Mutex<HashMap<i32, crate::logins::Early>>,
+    /// Join and quit messages on their way through Java by player.
+    pub notices: Mutex<HashMap<i32, crate::notices::Notice>>,
     /// The network layer.
     pub net: OnceLock<Arc<magnetite_net::Net>>,
     /// The name to UUID cache and the profile service.
@@ -436,6 +438,8 @@ pub(crate) struct GameHost {
     pub left: Mutex<crate::left::Left>,
     /// Top level vanilla commands with how each is allowed.
     pub command_roots: OnceLock<Vec<magnetite_command::RootCommand>>,
+    /// Commands of native plugins.
+    pub native_commands: OnceLock<Arc<magnetite_native::CommandTable>>,
     /// What the Java side last said it holds.
     pub java_memory: Mutex<Option<magnetite_command::JavaMemory>>,
     /// Packets plugins send to several players within this tick.
@@ -478,6 +482,7 @@ impl GameHost {
             errands: SegQueue::new(),
             met: Mutex::default(),
             refused: Mutex::default(),
+            notices: Mutex::default(),
             early: Mutex::default(),
             net: OnceLock::new(),
             profiles: OnceLock::new(),
@@ -518,6 +523,7 @@ impl GameHost {
             departures: Default::default(),
             left: Default::default(),
             command_roots: OnceLock::new(),
+            native_commands: OnceLock::new(),
             java_memory: Mutex::default(),
             kept_frames: Mutex::default(),
             tab_texts: Mutex::default(),

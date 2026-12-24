@@ -390,8 +390,8 @@ impl Player for NativePlayer {
         Ok(())
     }
 
-    fn has_permission(&self, _permission: &str) -> bool {
-        self.is_op()
+    fn has_permission(&self, permission: &str) -> bool {
+        crate::plugin_events::has_permission(self.id, permission).unwrap_or_else(|| self.is_op())
     }
 
     fn is_op(&self) -> bool {
@@ -1058,6 +1058,8 @@ pub(crate) struct NativeHost {
     dyn_server: Arc<dyn Server>,
     active: AtomicBool,
     last_tick: Mutex<Duration>,
+    // The command set the clients know.
+    listed: std::sync::atomic::AtomicU64,
 }
 
 fn key(ns: &str, path: &str) -> Key {
@@ -1111,12 +1113,14 @@ impl NativeHost {
             }));
         let dyn_server: Arc<dyn Server> = server.clone();
         rt.attach(&dyn_server);
+        let _ = server.host.native_commands.set(rt.cmds.clone());
         Arc::new(Self {
             rt,
             server,
             dyn_server,
             active: AtomicBool::new(false),
             last_tick: Mutex::new(Duration::ZERO),
+            listed: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -1136,6 +1140,13 @@ impl NativeHost {
     pub(crate) fn shutdown(&self) {
         self.active.store(false, Ordering::Relaxed);
         self.rt.disable_all();
+    }
+
+    /// Turns the hooks on without a library and gives what a plugin registers with.
+    #[cfg(test)]
+    pub(crate) fn as_loaded(&self) -> Arc<Runtime> {
+        self.active.store(true, Ordering::Relaxed);
+        self.rt.clone()
     }
 
     pub(crate) fn stop_requested(&self) -> bool {
@@ -1315,56 +1326,62 @@ impl NativeHost {
 
     // Commands.
 
-    /// Runs a native command line for a player or the console. None when it is not a native command.
-    pub(crate) fn run_command(&self, player: Option<i32>, line: &str) -> Option<i32> {
-        use magnetite_api::command::CommandRegistry;
-        if !self.rt.cmds.handles(line) {
-            return None;
-        }
+    /// True when a line starts with a native command.
+    pub(crate) fn runs(&self, line: &str) -> bool {
+        self.is_active() && self.rt.cmds.handles(line)
+    }
+
+    // A player or the console.
+    fn sender(&self, player: Option<i32>) -> Source {
         let name = player
             .and_then(|id| self.server.host.player(id))
             .map_or_else(|| "Server".to_owned(), |p| p.link.profile.name.clone());
-        let source = Source {
+        Source {
             server: self.server.clone(),
             player,
             name,
-            block: None,
-        };
-        let result = self.rt.cmds.dispatch(&source, line);
-        Some(match result {
-            Ok(n) => n,
+            kind: match player {
+                Some(_) => SourceKind::Player,
+                None => SourceKind::Console,
+            },
+            at: None,
+            said: None,
+        }
+    }
+
+    // Runs a native command line and tells the sender what went wrong.
+    fn dispatch(self: &Arc<Self>, source: &Source, line: &str) -> bool {
+        use magnetite_api::command::CommandRegistry;
+        let _guard = self.enter(ExecutionContext::MainWindow);
+        match self.rt.cmds.dispatch(source, line) {
+            Ok(_) => true,
             Err(e) => {
                 source.send_message(e.message().clone());
-                0
+                false
             }
-        })
+        }
     }
 
     /// Runs a native command line for a command block or minecart. None when not native.
     pub(crate) fn run_block_command(
-        &self,
+        self: &Arc<Self>,
         name: &str,
         at: Location,
         line: &str,
     ) -> Option<(i32, Vec<Component>)> {
-        use magnetite_api::command::CommandRegistry;
-        if !self.rt.cmds.handles(line) {
+        if !self.runs(line) {
             return None;
         }
-        let said = Arc::new(Mutex::new(Vec::new()));
+        let said = Said::default();
         let source = Source {
             server: self.server.clone(),
             player: None,
             name: name.to_owned(),
-            block: Some((at, said.clone())),
+            kind: SourceKind::CommandBlock,
+            at: Some(at),
+            said: Some(said.clone()),
         };
-        let ok = match self.rt.cmds.dispatch(&source, line) {
-            Ok(_) => 1,
-            Err(e) => {
-                source.send_message(e.message().clone());
-                0
-            }
-        };
+        let ok = i32::from(self.dispatch(&source, line));
         let said = said.lock().iter().map(to_text).collect();
         Some((ok, said))
     }
@@ -1374,33 +1391,89 @@ impl NativeHost {
         self.rt.cmds.roots()
     }
 
-    // Events the Java bridge also hears: pre runs before the Java call.
-
-    pub(crate) fn join_pre(&self, id: i32) {
-        if let Some(p) = self.handle(id) {
-            let mut e = PlayerJoinEvent::new(p, None);
-            self.fire(&mut e, Band::Changing);
+    /// Help lines of the native commands a sender may use.
+    pub(crate) fn help(&self, player: Option<i32>, label: Option<&str>) -> Vec<String> {
+        if !self.is_active() {
+            return Vec::new();
         }
+        let sender = self.sender(player);
+        let asked = |r: &magnetite_native::RegisteredCommand| {
+            label.is_none_or(|l| r.labels.iter().any(|x| x.eq_ignore_ascii_case(l)))
+        };
+        let line = |r: magnetite_native::RegisteredCommand| match r.node.help() {
+            Some(text) => format!("/{} {text}", r.node.usage()),
+            None => format!("/{}", r.node.usage()),
+        };
+        self.command_roots()
+            .into_iter()
+            .filter(|r| asked(r) && r.node.can_use(&sender))
+            .map(line)
+            .collect()
     }
 
-    pub(crate) fn join_post(&self, id: i32) {
-        if let Some(p) = self.handle(id) {
-            let mut e = PlayerJoinEvent::new(p, None);
+    /// The labels of the native commands the console may use.
+    pub(crate) fn console_labels(&self) -> Vec<String> {
+        if !self.is_active() {
+            return Vec::new();
+        }
+        let console = self.sender(None);
+        self.command_roots()
+            .into_iter()
+            .filter(|r| r.node.can_use(&console))
+            .flat_map(|r| r.labels)
+            .collect()
+    }
+
+    // Events the Java bridge also hears: pre runs before the Java call.
+
+    /// The join event before Java. True when listeners changed the message.
+    pub(crate) fn join_pre(&self, id: i32, message: &mut Option<Component>) -> bool {
+        let first = self.active_listener::<PlayerJoinEvent>(Band::Changing, id);
+        first.is_some_and(|p| {
+            changed(message, |m| {
+                let mut e = PlayerJoinEvent::new(p, m);
+                self.fire(&mut e, Band::Changing);
+                e.join_message
+            })
+        })
+    }
+
+    /// The join event with the message everyone gets.
+    pub(crate) fn join_post(&self, id: i32, message: Option<&Component>) {
+        if let Some(p) = self.active_listener::<PlayerJoinEvent>(Band::Monitor, id) {
+            let mut e = PlayerJoinEvent::new(p, message.map(from_text));
             self.fire(&mut e, Band::Monitor);
         }
     }
 
-    pub(crate) fn quit_pre(&self, id: i32, reason: u8) {
-        if let Some(p) = self.handle(id) {
-            let reason = match reason {
-                magnetite_net::Link::QUIT_KICKED => QuitReason::Kicked,
-                magnetite_net::Link::QUIT_TIMED_OUT => QuitReason::TimedOut,
-                magnetite_net::Link::QUIT_ERROR => QuitReason::Error,
-                _ => QuitReason::Disconnected,
-            };
-            let mut e = PlayerQuitEvent::new(p, reason, None);
-            self.fire(&mut e, Band::All);
+    /// The quit event before Java. True when listeners changed the message.
+    pub(crate) fn quit_pre(&self, id: i32, reason: u8, message: &mut Option<Component>) -> bool {
+        let first = self.active_listener::<PlayerQuitEvent>(Band::Changing, id);
+        first.is_some_and(|p| {
+            changed(message, |m| {
+                let mut e = PlayerQuitEvent::new(p, quit_reason(reason), m);
+                self.fire(&mut e, Band::Changing);
+                e.quit_message
+            })
+        })
+    }
+
+    /// The quit event with the message everyone gets.
+    pub(crate) fn quit_post(&self, id: i32, reason: u8, message: Option<&Component>) {
+        if let Some(p) = self.active_listener::<PlayerQuitEvent>(Band::Monitor, id) {
+            let mut e = PlayerQuitEvent::new(p, quit_reason(reason), message.map(from_text));
+            self.fire(&mut e, Band::Monitor);
         }
+    }
+
+    /// True when listeners wait for the end of an event.
+    pub(crate) fn watches<E: Event>(&self) -> bool {
+        self.is_active() && self.listens::<E>(Band::Monitor)
+    }
+
+    // The player of an event that somebody listens to.
+    fn active_listener<E: Event>(&self, band: Band, id: i32) -> Option<PlayerHandle> {
+        (self.is_active() && self.listens::<E>(band)).then(|| self.handle(id))?
     }
 
     /// Chat before Java. Returns the cancelled flag and may rewrite the text.
@@ -1682,7 +1755,7 @@ impl NativeHost {
     }
 }
 
-/// Messages a command block source keeps for its output.
+/// Messages a source keeps for its output.
 type Said = Arc<Mutex<Vec<ApiComponent>>>;
 
 /// Source of a native command.
@@ -1690,8 +1763,11 @@ struct Source {
     server: Arc<NativeServer>,
     player: Option<i32>,
     name: String,
-    // A command block or minecart with where it is and what it was told.
-    block: Option<(Location, Said)>,
+    kind: SourceKind,
+    // Where a command block or minecart is.
+    at: Option<Location>,
+    // What a source without a screen was told.
+    said: Option<Said>,
 }
 
 impl CommandSource for Source {
@@ -1700,13 +1776,7 @@ impl CommandSource for Source {
     }
 
     fn kind(&self) -> SourceKind {
-        if self.block.is_some() {
-            SourceKind::CommandBlock
-        } else if self.player.is_some() {
-            SourceKind::Player
-        } else {
-            SourceKind::Console
-        }
+        self.kind
     }
 
     fn player(&self) -> Option<PlayerHandle> {
@@ -1714,31 +1784,56 @@ impl CommandSource for Source {
     }
 
     fn location(&self) -> Option<Location> {
-        if let Some((at, _)) = &self.block {
-            return Some(*at);
-        }
-        self.player().and_then(|p| p.location().ok())
+        self.at
+            .or_else(|| self.player().and_then(|p| p.location().ok()))
     }
 
     fn has_permission(&self, permission: &str) -> bool {
-        match self.player() {
-            Some(p) => p.has_permission(permission),
+        match self.player {
+            Some(_) => self.player().is_some_and(|p| p.has_permission(permission)),
             None => true,
         }
     }
 
     fn send_message(&self, message: ApiComponent) {
-        if let Some((_, said)) = &self.block {
+        if let Some(said) = &self.said {
             said.lock().push(message);
-            return;
-        }
-        match self.player() {
-            Some(p) => {
-                let _ = p.send_message(message);
+        } else if let Some(p) = self.player() {
+            let _ = p.send_message(message);
+        } else if self.player.is_none() {
+            for line in shown(&message).lines() {
+                tracing::info!(target: "plugin", "{line}");
             }
-            None => tracing::info!(target: "plugin", "{}", message.plain_text()),
         }
     }
+}
+
+fn quit_reason(reason: u8) -> QuitReason {
+    match reason {
+        magnetite_net::Link::QUIT_KICKED => QuitReason::Kicked,
+        magnetite_net::Link::QUIT_TIMED_OUT => QuitReason::TimedOut,
+        magnetite_net::Link::QUIT_ERROR => QuitReason::Error,
+        _ => QuitReason::Disconnected,
+    }
+}
+
+// Lets listeners change a message. Empty text hides it.
+fn changed(
+    message: &mut Option<Component>,
+    ask: impl FnOnce(Option<ApiComponent>) -> Option<ApiComponent>,
+) -> bool {
+    let before = message.as_ref().map(from_text);
+    let after = ask(before.clone()).filter(|m| *m != ApiComponent::text(""));
+    let differs = after != before;
+    if differs {
+        *message = after.as_ref().map(to_text);
+    }
+    differs
+}
+
+// A message as the console prints it.
+fn shown(message: &ApiComponent) -> String {
+    magnetite_command::lang::render(&to_text(message))
 }
 
 // Merging native commands into the command tree of a client.
@@ -1780,14 +1875,16 @@ fn parser_of(ty: magnetite_api::command::ArgumentType) -> ArgumentParser {
     }
 }
 
+// Adds a node under one of its words with everything the source may use below it.
 fn add_node(
     nodes: &mut Vec<WireNode>,
     node: &magnetite_api::command::CommandNode,
-    can_see: &dyn Fn(&magnetite_api::command::CommandNode) -> bool,
+    word: &str,
+    source: &dyn CommandSource,
 ) -> i32 {
     use magnetite_api::command::NodeKind;
     let kind = match node.kind() {
-        NodeKind::Literal(n) => CommandNodeKind::Literal(n.clone()),
+        NodeKind::Literal(_) => CommandNodeKind::Literal(word.to_owned()),
         NodeKind::Argument { name, ty } => CommandNodeKind::Argument {
             name: name.clone(),
             parser: parser_of(*ty),
@@ -1804,12 +1901,15 @@ fn add_node(
         redirect: None,
         kind,
     });
-    let children: Vec<i32> = node
-        .children()
-        .iter()
-        .filter(|c| can_see(c))
-        .map(|c| add_node(nodes, c, can_see))
-        .collect();
+    let mut children = Vec::new();
+    for c in node.children().iter().filter(|c| c.can_use(source)) {
+        children.push(add_node(nodes, c, c.name(), source));
+        if matches!(c.kind(), NodeKind::Literal(_)) {
+            for alias in c.aliases() {
+                children.push(add_node(nodes, c, alias, source));
+            }
+        }
+    }
     nodes[index].children = children;
     index as i32
 }
@@ -1818,10 +1918,10 @@ fn add_node(
 pub(crate) fn merge_commands(
     packet: &mut Commands,
     roots: &[magnetite_native::RegisteredCommand],
-    can_see: &dyn Fn(&magnetite_api::command::CommandNode) -> bool,
+    source: &dyn CommandSource,
 ) {
     let root = packet.root as usize;
-    for r in roots.iter().filter(|r| can_see(&r.node)) {
+    for r in roots.iter().filter(|r| r.node.can_use(source)) {
         for label in &r.labels {
             // A label can only appear once at the top of the tree.
             let taken = packet.nodes[root].children.iter().position(|&c| {
@@ -1830,32 +1930,10 @@ pub(crate) fn merge_commands(
             if let Some(i) = taken {
                 packet.nodes[root].children.remove(i);
             }
-            let mut tree = r.node.clone();
-            if tree.name() != label {
-                tree = relabel(&tree, label);
-            }
-            let at = add_node(&mut packet.nodes, &tree, can_see);
+            let at = add_node(&mut packet.nodes, &r.node, label, source);
             packet.nodes[root].children.push(at);
         }
     }
-}
-
-fn relabel(
-    node: &magnetite_api::command::CommandNode,
-    label: &str,
-) -> magnetite_api::command::CommandNode {
-    // Same tree under another name.
-    let mut out = magnetite_api::command::literal(label);
-    if let Some(e) = node.executor().cloned() {
-        out = out.executes(move |c| e(c));
-    }
-    if let Some(p) = node.permission() {
-        out = out.requires_permission(p);
-    }
-    for c in node.children() {
-        out = out.then(c.clone());
-    }
-    out
 }
 
 // Game hooks.
@@ -1877,41 +1955,96 @@ impl Game {
         self.native.load(&dir, &dir);
     }
 
-    /// Runs the command event and native commands. True when the line is dealt with.
-    pub(crate) fn native_command(&mut self, id: i32, cmd: &mut String) -> bool {
-        if !self.native.is_active() || !self.views.contains_key(&id) {
+    /// Runs a native command line for a player or the console. False when it is not native.
+    pub(crate) fn native_line(&mut self, player: Option<i32>, line: &str) -> bool {
+        if !self.native.runs(line) {
             return false;
         }
-        if self.native.command_pre(id, cmd) {
-            self.native.command_post(id, cmd, true);
-            return true;
+        let mut source = self.native.sender(player);
+        let said = Said::default();
+        if player.is_none() && self.admin.capture.is_some() {
+            source.kind = SourceKind::Remote;
+            source.name = "Rcon".to_owned();
+            source.said = Some(said.clone());
         }
-        let handled = self.native.run_command(Some(id), cmd).is_some();
-        // Java plugin command event call goes here for lines native commands did not take.
-        self.native.command_post(id, cmd, handled);
-        handled
+        self.native.dispatch(&source, line);
+        if let Some(out) = &mut self.admin.capture {
+            for message in said.lock().iter() {
+                out.push_str(&shown(message));
+                out.push('\n');
+            }
+        }
+        true
+    }
+
+    /// Completes the arguments of a native command. None when the line is not one.
+    pub(crate) fn native_suggest(
+        &mut self,
+        player: Option<i32>,
+        line: &str,
+    ) -> Option<magnetite_command::complete::Found> {
+        let begin = usize::from(line.starts_with('/'));
+        if !line.contains(' ') || !self.native.runs(&line[begin..]) {
+            return None;
+        }
+        let native = self.native.clone();
+        let _guard = native.enter(ExecutionContext::MainWindow);
+        let source = native.sender(player);
+        let mut packet = Commands {
+            nodes: vec![WireNode::new(CommandNodeKind::Root)],
+            root: 0,
+        };
+        merge_commands(&mut packet, &native.command_roots(), &source);
+        let tree = magnetite_command::Tree {
+            nodes: packet.nodes,
+            root: 0,
+        };
+        let mut ask = |line: &str, _: usize| {
+            let found = native.rt.cmds.suggest(&source, &line[begin..]);
+            let entry = |(start, text)| magnetite_command::complete::Suggestion {
+                start: start + begin,
+                end: line.len(),
+                text,
+                tooltip: None,
+            };
+            Some(found.into_iter().map(entry).collect())
+        };
+        self.complete_in(player, &tree, line, &mut ask)
+    }
+
+    /// Sends the command lists again after native commands changed.
+    pub(crate) fn native_commands_changed(&self) {
+        let now = self.native.rt.cmds.generation();
+        if self.native.listed.swap(now, Ordering::Relaxed) != now {
+            for (&id, v) in &self.views {
+                self.send_permissions(id, &v.link);
+            }
+        }
     }
 
     /// Command tree with native commands merged in.
     pub(crate) fn native_command_tree(
         &self,
-        level: u8,
+        id: i32,
         tree: &magnetite_command::Tree,
         labels: &[String],
         graft: Option<&crate::plugin_commands::Graft>,
+        marks: &[String],
     ) -> Option<Arc<Vec<u8>>> {
         if !self.native.is_active() {
             return None;
         }
-        let roots = self.native.command_roots();
+        let mut roots = self.native.command_roots();
         if roots.is_empty() {
             return None;
         }
-        let op = level > 0;
+        for r in &mut roots {
+            r.labels.retain(|l| !crate::plugins::hidden(marks, l));
+        }
         let mut packet =
             self.dispatcher
                 .packet_in(tree, labels, graft.map(|g| (&g.nodes[..], &g.roots[..])));
-        merge_commands(&mut packet, &roots, &|n| op || n.permission().is_none());
+        merge_commands(&mut packet, &roots, &self.native.sender(Some(id)));
         Some(Arc::new(magnetite_protocol::Packet::to_bytes(&packet)))
     }
 
@@ -2035,21 +2168,5 @@ pub(crate) fn hurt_death(f: &magnetite_entity::HurtFacts, src: &magnetite_entity
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_survives_a_round_trip() {
-        let c = ApiComponent::text("Rusty")
-            .color(api_text::NamedColor::Gold)
-            .bold(true)
-            .hover(api_text::HoverEvent::ShowText(Box::new(
-                ApiComponent::text("a pig"),
-            )))
-            .append(ApiComponent::translatable(
-                "entity.minecraft.pig",
-                vec![ApiComponent::keybind("key.jump")],
-            ));
-        assert_eq!(from_text(&to_text(&c)), c);
-    }
-}
+#[path = "native_plugins_tests.rs"]
+mod tests;

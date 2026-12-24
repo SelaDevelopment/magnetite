@@ -7,7 +7,6 @@ use crate::error::Result;
 use crate::plugin::PluginId;
 use crate::server::Server;
 use crate::text::Component;
-use crate::tick::Affinity;
 use crate::world::{BlockPos, Location, Vec3, WorldId};
 
 /// Return value of a command that succeeded once.
@@ -198,9 +197,9 @@ pub enum SourceKind {
     Console,
     /// A command block or minecart.
     CommandBlock,
-    /// RCON or the management server.
+    /// The RCON console.
     Remote,
-    /// Another plugin.
+    /// A source a plugin made.
     Plugin,
 }
 
@@ -231,7 +230,7 @@ pub type Executor = Arc<dyn Fn(&CommandContext<'_>) -> CommandResult + Send + Sy
 /// Extra check on who may use a node.
 pub type Requirement = Arc<dyn Fn(&dyn CommandSource) -> bool + Send + Sync>;
 
-/// Tab completion for an argument. Gets the partial input and returns candidates.
+/// Tab completion for an argument. Gets the typed text of the argument and returns candidates.
 pub type SuggestionProvider = Arc<dyn Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync>;
 
 /// Literal word or typed argument.
@@ -259,7 +258,6 @@ pub struct CommandNode {
     suggestions: Option<SuggestionProvider>,
     description: Option<String>,
     aliases: Vec<String>,
-    affinity: Affinity,
 }
 
 /// Starts a literal node.
@@ -286,7 +284,6 @@ impl CommandNode {
             suggestions: None,
             description: None,
             aliases: Vec::new(),
-            affinity: Affinity::Inline,
         }
     }
 
@@ -320,7 +317,7 @@ impl CommandNode {
         self
     }
 
-    /// Sets tab completion. Runs off the tick.
+    /// Sets tab completion. The server keeps the candidates that start with the typed text.
     pub fn suggests(
         mut self,
         provider: impl Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync + 'static,
@@ -329,21 +326,15 @@ impl CommandNode {
         self
     }
 
-    /// Sets the help description. Used on root nodes.
+    /// Sets the text the help command shows. Used on root nodes.
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = Some(description.into());
         self
     }
 
-    /// Adds an alias. Used on root nodes.
+    /// Adds another word for a literal node.
     pub fn alias(mut self, alias: impl Into<String>) -> Self {
         self.aliases.push(alias.into());
-        self
-    }
-
-    /// Sets where executors in this tree run. Player commands run inline in P2.
-    pub fn affinity(mut self, affinity: Affinity) -> Self {
-        self.affinity = affinity;
         self
     }
 
@@ -357,6 +348,11 @@ impl CommandNode {
         match &self.kind {
             NodeKind::Literal(name) | NodeKind::Argument { name, .. } => name,
         }
+    }
+
+    /// True if a word is the literal word or an alias of this node.
+    pub fn matches(&self, word: &str) -> bool {
+        matches!(&self.kind, NodeKind::Literal(n) if n == word || self.aliases.iter().any(|a| a == word))
     }
 
     /// Child nodes.
@@ -389,14 +385,9 @@ impl CommandNode {
         self.description.as_deref()
     }
 
-    /// Extra labels that run the same command.
+    /// Other words that match this node.
     pub fn aliases(&self) -> &[String] {
         &self.aliases
-    }
-
-    /// Thread the executor must run on.
-    pub fn thread_affinity(&self) -> Affinity {
-        self.affinity
     }
 
     /// True if this node has an executor.
@@ -603,7 +594,7 @@ pub trait CommandRegistry: Send + Sync {
     /// Removes a command the plugin registered. Returns false if it was not found.
     fn unregister(&self, plugin: PluginId, name: &str) -> bool;
 
-    /// Runs a command line as a source.
+    /// Runs a line of a native plugin command as a source.
     fn dispatch(&self, source: &dyn CommandSource, line: &str) -> CommandResult;
 }
 

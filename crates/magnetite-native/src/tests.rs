@@ -1,6 +1,8 @@
 use super::Runtime;
 use magnetite_api::Result;
-use magnetite_api::command::{CommandRegistry, CommandSource, SourceKind, literal};
+use magnetite_api::command::{
+    ArgumentType, CommandRegistry, CommandSource, SourceKind, argument, literal,
+};
 use magnetite_api::entity::{EntityHandle, EntityId, PlayerHandle};
 use magnetite_api::event::EventBus;
 use magnetite_api::key::Key;
@@ -111,5 +113,35 @@ fn a_panicking_command_fails_alone() -> Result<()> {
         .register(PLUGIN, literal("fine").executes(|_| Ok(3)))?;
     assert!(rt.cmds.dispatch(&Console, "broken").is_err());
     assert_eq!(rt.cmds.dispatch(&Console, "fine").ok(), Some(3));
+    Ok(())
+}
+
+#[test]
+fn providers_answer_for_the_argument_at_the_end() -> Result<()> {
+    let rt = Runtime::new(TileGeometry::default());
+    let server: Arc<dyn Server> = Arc::new(Empty);
+    rt.attach(&server);
+    let word = |name: &str, all: &'static [&'static str]| {
+        argument(name, ArgumentType::Word)
+            .suggests(move |_, _| all.iter().map(|w| (*w).to_owned()).collect())
+    };
+    let node = literal("go")
+        .then(literal("to").then(word("place", &["home", "hill"]).then(word("how", &["fast"]))))
+        .then(word("hidden", &["secret"]).requires(|_| false))
+        .then(
+            literal("boom")
+                .then(argument("x", ArgumentType::Word).suggests(|_, _| panic!("broken"))),
+        );
+    rt.cmds.register(PLUGIN, node)?;
+    let ask = |line: &str| rt.cmds.suggest(&Console, line);
+    let own = |at: usize, words: &[&str]| -> Vec<(usize, String)> {
+        words.iter().map(|w| (at, (*w).to_owned())).collect()
+    };
+    assert_eq!(ask("go to "), own(6, &["home", "hill"]));
+    assert_eq!(ask("go to HO"), own(6, &["home"]));
+    assert_eq!(ask("go to home "), own(11, &["fast"]));
+    assert!(ask("go s").is_empty());
+    assert!(ask("go boom ").is_empty());
+    assert!(ask("go").is_empty());
     Ok(())
 }

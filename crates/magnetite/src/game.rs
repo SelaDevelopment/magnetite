@@ -9,6 +9,7 @@ use crate::tick_detail::{Clock, Part};
 use crate::view::{EntityTracker, Flight, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
 use crossbeam::queue::SegQueue;
+use magnetite_api::event::{PlayerJoinEvent, PlayerQuitEvent};
 use magnetite_chunkgen::ChunkGen;
 use magnetite_command::datapack::PackChoice;
 use magnetite_command::rules::id as rule;
@@ -806,6 +807,9 @@ impl Game {
 
     // While paused only connections, console and remote commands run.
     pub(crate) fn paused_tick(&mut self) {
+        let _native = self
+            .native
+            .enter(magnetite_api::tick::ExecutionContext::ServerThread);
         while let Some(join) = self.net.joins.pop() {
             self.join(join);
         }
@@ -824,11 +828,16 @@ impl Game {
         self.host
             .tick
             .store(self.plugin_tick() as i64, Ordering::Relaxed);
+        self.native.begin_tick(self.plugin_tick());
+        self.native_stage(crate::native_plugins::Stage::Global);
         self.host.desk.begin(3);
         self.tile_tasks();
         self.host.desk.begin(6);
         self.land_batches(crate::block_batches::BUDGET);
         self.plugin_tasks();
+        self.native_ops();
+        self.native_stage(crate::native_plugins::Stage::MainWindow);
+        self.stopping |= self.native.stop_requested();
         self.sync_plugins(false);
         self.publish_snapshots();
         crate::world_access::unbind();
@@ -1921,18 +1930,15 @@ impl Game {
             );
         }
         let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Join));
-        if !java_owns_message {
-            // A player whose cached name differs joins as renamed.
-            let text = match &former {
-                Some(old) => format!(
-                    "{} (formerly known as {old}) joined the game",
-                    link.profile.name
-                ),
-                None => format!("{} joined the game", link.profile.name),
-            };
-            self.chat
-                .push(Component::text(text).color(NamedColor::Yellow));
-        } else if let Some(old) = former {
+        // A player whose cached name differs joins as renamed.
+        let mut message = Some(crate::notices::usual(match &former {
+            Some(old) => format!(
+                "{} (formerly known as {old}) joined the game",
+                link.profile.name
+            ),
+            None => format!("{} joined the game", link.profile.name),
+        }));
+        if java_owns_message && let Some(old) = former {
             self.keep_former_name(link.uuid(), old);
         }
         self.management_player(&link.profile, true);
@@ -1947,14 +1953,15 @@ impl Game {
         self.tab_adds.push(id);
         self.online.store(self.views.len(), Ordering::Relaxed);
         self.tell_added(id);
-        if self.native.is_active() {
-            self.native.join_pre(id);
+        let changed = self.native.join_pre(id, &mut message);
+        if java_owns_message {
+            let back = self.native.watches::<PlayerJoinEvent>();
+            let call = |b: magnetite_jvm::Bridge| b.player_join(id);
+            message = self.notice_through_java(id, message, changed, back, call);
         }
-        if java_owns_message && let Some(b) = self.bridge {
-            crate::world_access::plugin_code(self, || b.player_join(id));
-        }
-        if self.native.is_active() {
-            self.native.join_post(id);
+        self.native.join_post(id, message.as_ref());
+        if let Some(message) = message.filter(|_| !java_owns_message) {
+            self.chat.push(message);
         }
     }
 
@@ -1969,10 +1976,11 @@ impl Game {
         if let Some(e) = self.entities.get_mut(id) {
             crate::stats::custom(e, "minecraft:leave_game", 1);
         }
-        if self.native.is_active() {
-            let reason = self.views.get(&id).map_or(0, |v| v.link.quit_reason());
-            self.native.quit_pre(id, reason);
-        }
+        let (reason, name) = self.views.get(&id).map_or((0, ""), |v| {
+            (v.link.quit_reason(), v.link.profile.name.as_str())
+        });
+        let mut message = Some(crate::notices::usual(format!("{name} left the game")));
+        let changed = self.native.quit_pre(id, reason, &mut message);
         // Nobody leaves the game asleep.
         if let Some(dim) = self.views.get(&id).map(|v| v.dim) {
             self.enter(dim);
@@ -1982,9 +1990,12 @@ impl Game {
             crate::containers::quit_event(id, e);
         }
         let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Quit));
-        if java_owns_message && let Some(b) = self.bridge {
-            crate::world_access::plugin_code(self, || b.player_quit(id));
+        if java_owns_message {
+            let back = self.native.watches::<PlayerQuitEvent>();
+            let call = |b: magnetite_jvm::Bridge| b.player_quit(id);
+            message = self.notice_through_java(id, message, changed, back, call);
         }
+        self.native.quit_post(id, reason, message.as_ref());
         self.host.players.write().remove(&id);
         self.host.positions.write().remove(&id);
         self.host.player_dims.write().remove(&id);
@@ -2033,11 +2044,8 @@ impl Game {
         self.trackers.remove(&id);
         tracing::info!("{} left", view.link.profile.name);
         self.management_player(&view.link.profile, false);
-        if !java_owns_message {
-            self.chat.push(
-                Component::text(format!("{} left the game", view.link.profile.name))
-                    .color(NamedColor::Yellow),
-            );
+        if let Some(message) = message.filter(|_| !java_owns_message) {
+            self.chat.push(message);
         }
         self.tab_removes.push((id, view.link.uuid()));
         self.online.store(self.views.len(), Ordering::Relaxed);
@@ -2170,14 +2178,21 @@ impl Game {
             {
                 continue;
             }
-            if self.native_command(id, &mut cmd) {
+            let native = self.native.is_active();
+            if native && self.native.command_pre(id, &mut cmd) {
+                self.native.command_post(id, &cmd, true);
                 continue;
             }
             self.begin_signed(id, &cmd);
-            let ran = self.bridge.is_some_and(|b| {
-                crate::world_access::plugin_code(self, || b.player_command(id, &cmd))
+            let said = self.bridge.map_or(magnetite_jvm::Ran::No, |b| {
+                let told = self.java_line(&cmd);
+                crate::world_access::plugin_code(self, || b.player_command(id, &told))
             });
-            if ran {
+            if native {
+                let cancelled = said == magnetite_jvm::Ran::Cancelled;
+                self.native.command_post(id, &cmd, cancelled);
+            }
+            if said != magnetite_jvm::Ran::No {
                 continue;
             }
             if cmd == "jvmbench" && self.is_owner(id) {
@@ -2191,14 +2206,6 @@ impl Game {
             }
         }
         while let Some(line) = self.console.pop() {
-            if self.native.is_active()
-                && self
-                    .native
-                    .run_command(None, crate::plugins::console_text(&line))
-                    .is_some()
-            {
-                continue;
-            }
             if line.trim() == "magnetite:end_dragon_killed" {
                 // Developer hook that runs what the dragon does when it dies.
                 self.end_dragon_killed();
@@ -2217,11 +2224,10 @@ impl Game {
         self.plugin_tasks();
         self.native_ops();
         self.native_stage(crate::native_plugins::Stage::MainWindow);
+        self.native_commands_changed();
         self.native
             .server_tick(self.plugin_tick(), magnetite_api::event::TickStage::End);
-        if self.native.stop_requested() {
-            self.stopping = true;
-        }
+        self.stopping |= self.native.stop_requested();
         self.sync_plugins(false);
         if crate::player_events::motions(self) {
             self.sync_plugins(false);

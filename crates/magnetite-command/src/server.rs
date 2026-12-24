@@ -366,6 +366,10 @@ pub trait Server {
     fn known_names(&self, _source: &Source) -> Vec<String> {
         self.players().into_iter().map(|p| p.name).collect()
     }
+    /// Help lines of the plugin commands a source may use. A label asks for one command.
+    fn plugin_help(&self, _source: &Source, _label: Option<&str>) -> Vec<String> {
+        Vec::new()
+    }
     /// Smoothed latency of a player in milliseconds.
     fn ping(&self, _player: i32) -> Option<i32> {
         None

@@ -151,6 +151,11 @@ pub(crate) fn fire_payload(id: u16, payload: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// Asks Java a permission of a player. None when it cannot tell.
+pub(crate) fn has_permission(player: i32, permission: &str) -> Option<bool> {
+    BRIDGE.get()?.has_permission(player, permission)
+}
+
 /// The flag byte of an event.
 pub(crate) fn flags(id: u16) -> u8 {
     BRIDGE.get().map_or(0, |b| b.flags(id))

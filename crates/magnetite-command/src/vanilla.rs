@@ -188,7 +188,8 @@ fn help(c: &mut Ctx) -> Result<i32, CommandError> {
     let tree = c.tree();
     match c.arg("command") {
         None => {
-            let lines = tree.usage(tree.root, "/");
+            let mut lines = tree.usage(tree.root, "/");
+            lines.extend(c.server.plugin_help(c.source, None));
             let n = lines.len() as i32;
             for l in lines {
                 c.send(text(l));
@@ -196,6 +197,12 @@ fn help(c: &mut Ctx) -> Result<i32, CommandError> {
             Ok(n)
         }
         Some(cmd) => {
+            let own = c.server.plugin_help(c.source, Some(cmd));
+            if !own.is_empty() {
+                let n = own.len() as i32;
+                own.into_iter().for_each(|l| c.send(text(l)));
+                return Ok(n);
+            }
             let w = crate::walk::walk(tree, cmd);
             let Some(last) = w.steps.last().filter(|_| w.consumed) else {
                 return Err(tr("commands.help.failed", vec![]).into());

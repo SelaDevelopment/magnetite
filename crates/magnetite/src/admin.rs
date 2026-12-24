@@ -847,7 +847,8 @@ impl Game {
         // Java runs plugin commands with a remote console sender whose messages come back here.
         let java = match self.bridge {
             Some(b) => with_rcon(peer, || {
-                crate::world_access::plugin_code(self, || b.console_command(line))
+                let told = self.java_line(line);
+                crate::world_access::plugin_code(self, || b.console_command(&told))
             }),
             None => RconSaid {
                 handled: false,

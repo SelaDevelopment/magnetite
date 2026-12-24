@@ -105,6 +105,7 @@ mod native_plugins;
 mod native_world;
 mod nautilus;
 mod near;
+mod notices;
 mod orbs;
 mod pace;
 mod packets;

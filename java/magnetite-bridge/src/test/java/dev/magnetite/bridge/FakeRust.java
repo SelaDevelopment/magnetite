@@ -691,6 +691,10 @@ final class FakeRust {
             byte[] answer = tiles.apply(world, request);
             return answer == null ? NOT_NOW : fill(out, capacity, answer);
         }
+        if (op == HostCall.NOTICE) {
+            byte[] answer = notices.apply(request);
+            return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
+        }
         if (op == METRICS) {
             byte[] answer = metrics.apply(request);
             return answer == null ? -1 : fill(out, capacity, answer);
@@ -760,6 +764,9 @@ final class FakeRust {
 
     /** Answers the metrics call. */
     static volatile Function<Wire.Reader, byte @Nullable []> metrics = request -> null;
+
+    /** Answers the join and quit message call. */
+    static volatile Function<Wire.Reader, byte @Nullable []> notices = request -> null;
 
     private static final String[][] PACKETS = {{"login", "serverbound", "hello"}, {"play", "serverbound", "chat"},
         {"play", "clientbound", "bundle", "sound", "motion"}};

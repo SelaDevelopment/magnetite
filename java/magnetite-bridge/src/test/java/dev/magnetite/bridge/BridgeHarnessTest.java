@@ -148,11 +148,14 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerEditBookEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRecipeDiscoverEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerStatisticIncrementEvent;
@@ -173,6 +176,7 @@ import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.InvalidPluginException;
 import org.bukkit.plugin.Plugin;
@@ -376,6 +380,108 @@ class BridgeHarnessTest {
 
         assertEquals(0, text(upCommand, STEVE, "gamemode creative"), "unknown commands go back to Rust");
         assertEquals(1, text(upCommand, 999, "demo ping"), "a vanished player is handled without a crash");
+    }
+
+    @Test
+    @Order(5)
+    void listenersDecideAboutTheCommandsOfRustPlugins() throws Exception {
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
+        List<String> seen = new CopyOnWriteArrayList<>();
+        Listener listener = new Listener() { };
+        try {
+            onServer(() -> {
+                Bukkit.getPluginManager().registerEvent(PlayerCommandPreprocessEvent.class, listener,
+                        EventPriority.NORMAL, (l, e) -> {
+                            PlayerCommandPreprocessEvent event = (PlayerCommandPreprocessEvent) e;
+                            seen.add(event.getMessage());
+                            event.setCancelled(event.getMessage().endsWith("stop"));
+                            if (event.getMessage().endsWith("other")) {
+                                event.setMessage("/demo ping");
+                            }
+                        }, plugin);
+                return null;
+            });
+            char mark = Dispatcher.NATIVE;
+            assertEquals(0, text(upCommand, STEVE, mark + "demo go"), "Rust runs its own label");
+            assertEquals(2, text(upCommand, STEVE, mark + "demo stop"));
+            assertEquals(1, text(upCommand, STEVE, mark + "demo other"));
+            assertEquals("pong tick=100 thread=Server thread primary=true", lastMessage(STEVE));
+            assertEquals(List.of("/demo go", "/demo stop", "/demo other"), seen);
+        } finally {
+            HandlerList.unregisterAll(listener);
+        }
+    }
+
+    @Test
+    @Order(5)
+    void rustAsksForThePermissionsOfAPlayer() throws Exception {
+        Dispatcher dispatcher = ((MagnetiteServer) Bukkit.getServer()).dispatcher();
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
+        Player steve = Bukkit.getPlayerExact("Steve");
+        assertNotNull(steve);
+        PermissionAttachment granted = onServer(() -> steve.addAttachment(plugin, "rust.home", true));
+        assertArrayEquals(new byte[]{1}, askPermission(dispatcher, STEVE, "rust.home"));
+        assertArrayEquals(new byte[]{2}, askPermission(dispatcher, STEVE, "rust.admin"));
+        assertArrayEquals(new byte[]{0}, askPermission(dispatcher, 999, "rust.home"));
+        onServer(() -> {
+            granted.remove();
+            return null;
+        });
+        assertArrayEquals(new byte[]{2}, askPermission(dispatcher, STEVE, "rust.home"));
+    }
+
+    private static byte[] askPermission(Dispatcher dispatcher, int player, String permission) {
+        return dispatcher.event(511, new Wire.Writer().i32(player).text(permission).toBytes());
+    }
+
+    @Test
+    @Order(5)
+    void joinAndQuitMessagesOfRustPluginsReachListeners() throws Exception {
+        int kim = 77;
+        FakeRust.PLAYERS.put(kim, new FakeRust.FakePlayer(kim, "Kim", new UUID(7, 7), 0, 64, 0));
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
+        Listener listener = new Listener() { };
+        List<String> told = new CopyOnWriteArrayList<>();
+        AtomicReference<byte[]> first = new AtomicReference<>();
+        FakeRust.notices = in -> {
+            if (in.i32() == 0) {
+                return first.get();
+            }
+            in.i32();
+            told.add(in.i32() == 2 ? plain(in.text()) : "hidden");
+            return new byte[0];
+        };
+        try {
+            onServer(() -> {
+                Bukkit.getPluginManager().registerEvent(PlayerJoinEvent.class, listener, EventPriority.HIGH,
+                        (l, e) -> {
+                            PlayerJoinEvent event = (PlayerJoinEvent) e;
+                            event.joinMessage(event.joinMessage().append(Component.text(" and more")));
+                        }, plugin);
+                Bukkit.getPluginManager().registerEvent(PlayerQuitEvent.class, listener, EventPriority.HIGH,
+                        (l, e) -> {
+                            PlayerQuitEvent event = (PlayerQuitEvent) e;
+                            assertNull(event.quitMessage());
+                            event.quitMessage(Component.empty());
+                        }, plugin);
+                return null;
+            });
+            HookEventHarness.withHostCalls(() -> {
+                first.set(new Wire.Writer().i32(2).text("\"Kim is here\"").i32(1).toBytes());
+                call(upJoin, kim);
+                assertEquals("Kim is here and more", plain(FakeRust.BROADCASTS.getLast()));
+                int before = FakeRust.BROADCASTS.size();
+                first.set(new Wire.Writer().i32(1).i32(1).toBytes());
+                call(upQuit, kim);
+                assertEquals(before, FakeRust.BROADCASTS.size(), "an empty message hides it");
+                assertEquals(List.of("Kim is here and more", "hidden"), told);
+                return null;
+            });
+        } finally {
+            FakeRust.notices = request -> null;
+            HandlerList.unregisterAll(listener);
+            FakeRust.PLAYERS.remove(kim);
+        }
     }
 
     @Test
@@ -904,12 +1010,12 @@ class BridgeHarnessTest {
         assertNotNull(plugin);
         int vanilla = VanillaCommands.GATE_VANILLA;
         VanillaCommands.set(List.of(
-                new VanillaCommands.Root("gamemode", vanilla, 2, "minecraft.command.gamemode"),
-                new VanillaCommands.Root("msg", vanilla, 0, "minecraft.command.msg"),
-                new VanillaCommands.Root("minecraft:msg", vanilla, 0, "minecraft.command.msg"),
-                new VanillaCommands.Root("help", vanilla, 0, "minecraft.command.help"),
+                new VanillaCommands.Root("gamemode", vanilla, 2, "minecraft.command.gamemode", ""),
+                new VanillaCommands.Root("msg", vanilla, 0, "minecraft.command.msg", ""),
+                new VanillaCommands.Root("minecraft:msg", vanilla, 0, "minecraft.command.msg", ""),
+                new VanillaCommands.Root("help", vanilla, 0, "minecraft.command.help", ""),
                 new VanillaCommands.Root("tps",
-                        VanillaCommands.GATE_PERMISSION, 0, "bukkit.command.tps")));
+                        VanillaCommands.GATE_PERMISSION, 0, "bukkit.command.tps", "")));
         Listener listener = new Listener() { };
         try {
             onServer(() -> {

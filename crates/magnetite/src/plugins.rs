@@ -306,7 +306,8 @@ impl crate::host::GameHost {
             .get()
             .is_some_and(|roots| roots.iter().any(|r| r.label == label));
         let tree = magnetite_command::Tree::vanilla(4);
-        if !known && tree.literal(tree.root, label).is_none() {
+        let native = self.native_commands.get().is_some_and(|c| c.handles(line));
+        if !known && !native && tree.literal(tree.root, label).is_none() {
             return Err(-1);
         }
         // The remote console.
@@ -364,6 +365,14 @@ const WAITING: char = '\u{4}';
 const PASS: &str = "\u{3}";
 /// Leads a completion request that only asks the plugin command.
 const PLUGIN_ONLY: char = '\u{1}';
+/// Leads a command line Java only shows to its listeners.
+const NATIVE: char = '\u{1}';
+
+/// True when a plugin took a label out of the list a player sees.
+pub(crate) fn hidden(marks: &[String], label: &str) -> bool {
+    let marked = |mark| marks.iter().any(|m| m.strip_prefix(mark) == Some(label));
+    marked(USABLE) && !marked(VISIBLE)
+}
 
 // The vanilla commands with a mark.
 fn root_set(
@@ -481,7 +490,8 @@ impl Game {
         // Brigadier commands of Java plugins come as real nodes in place of their greedy form.
         let graft = self.host.take_graft(id);
         // Native plugin commands join the tree as real nodes.
-        if let Some(bytes) = self.native_command_tree(level, &tree, &labels, graft.as_deref()) {
+        if let Some(bytes) = self.native_command_tree(id, &tree, &labels, graft.as_deref(), &marks)
+        {
             return bytes;
         }
         if labels.is_empty() && graft.is_none() && visible.is_none() {
@@ -538,6 +548,7 @@ impl Game {
                 !l.is_empty() && !l.contains(' ') && !l.starts_with([VISIBLE, USABLE, DECIDED])
             })
             .collect();
+        labels.extend(self.native.console_labels());
         labels.sort();
         labels.dedup();
         labels
@@ -582,15 +593,25 @@ impl Game {
         }
     }
 
+    /// A command line for Java. A mark leads a line that Rust plugins run.
+    pub(crate) fn java_line<'a>(&self, line: &'a str) -> std::borrow::Cow<'a, str> {
+        if self.native.runs(line) {
+            format!("{NATIVE}{line}").into()
+        } else {
+            line.into()
+        }
+    }
+
     /// Runs a console line. Only one leading slash goes.
     pub(crate) fn console_line(&mut self, line: &str) {
         let line = console_text(line);
         if line.is_empty() {
             return;
         }
-        let ran = self
-            .bridge
-            .is_some_and(|b| crate::world_access::plugin_code(self, || b.console_command(line)));
+        let ran = self.bridge.is_some_and(|b| {
+            let told = self.java_line(line);
+            crate::world_access::plugin_code(self, || b.console_command(&told))
+        });
         if !ran {
             self.run_command(None, line);
         }
