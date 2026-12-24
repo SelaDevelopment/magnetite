@@ -3,13 +3,14 @@
 use crate::flight::Ticket;
 use crate::terms::Terms;
 use crate::{Reader, Writer};
+use magnetite_data::packets::login;
 use magnetite_protocol::crypto::StreamKey;
 use parking_lot::Mutex;
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
@@ -58,9 +59,28 @@ pub const EMIT_FAULT: i32 = 6;
 pub const EMIT_HANDLED: i32 = 7;
 /// What a plugin settled about the login with its flags as value.
 pub const EMIT_LOGIN: i32 = 8;
+/// The key a plugin agreed on with the client for the direction in the value.
+pub const EMIT_KEY: i32 = 9;
+
+/// The direction of what the client sends.
+pub const KEY_FROM_CLIENT: i64 = 0;
+/// The direction of what the client gets.
+pub const KEY_FOR_CLIENT: i64 = 1;
 
 // The cause of a login that a plugin settled with nonsense.
 const BROKEN_TERMS: &str = "a plugin gave a broken profile";
+// The causes of a login whose encryption a plugin got wrong.
+const BROKEN_KEY: &str = "a plugin gave a broken encryption key";
+const LATE_KEY: &str = "a plugin gave an encryption key at the wrong time";
+
+// The server takes no key of a plugin any more.
+const KEYS_CLOSED: u8 = 1;
+// A plugin asked the client for its key.
+const KEY_ASKED: u8 = 2;
+// The direction from the client has the key of a plugin.
+const INBOUND_KEY: u8 = 4;
+// The direction to the client has the key of a plugin.
+const OUTBOUND_KEY: u8 = 8;
 
 /// A plugin handler failed with this cause.
 #[derive(Debug)]
@@ -80,6 +100,8 @@ pub(crate) enum Up {
     Frame(Vec<u8>),
     Fault(String),
     Login(Box<Terms>),
+    // The bytes after the last packet need this key.
+    Key(StreamKey),
     Closed,
 }
 
@@ -88,6 +110,8 @@ pub(crate) enum Down {
     Frames(Vec<u8>),
     Compression(Option<usize>),
     Encryption,
+    // The frames that follow need this key.
+    Key(StreamKey),
     // These bursts went out with the frames before.
     Done(Vec<Ticket>),
     // The server side gave up.
@@ -102,6 +126,8 @@ pub(crate) struct Wire {
     up: mpsc::UnboundedSender<Up>,
     down: mpsc::UnboundedSender<Down>,
     secret: Mutex<Option<StreamKey>>,
+    // What plugins did about the encryption.
+    keys: AtomicU8,
     closing: AtomicBool,
     closed: AtomicBool,
     // The batches for the client that the handlers still have.
@@ -216,6 +242,7 @@ pub(crate) fn late_wire(
         up,
         down,
         secret: Mutex::new(None),
+        keys: AtomicU8::new(KEYS_CLOSED),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         waiting: Mutex::default(),
@@ -241,6 +268,7 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
             }
         }
         EMIT_TO_CLIENT => {
+            wire.watch(data);
             let _ = wire.down.send(Down::Frames(data.to_vec()));
         }
         EMIT_HANDLED => {
@@ -271,6 +299,11 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
             };
             let _ = wire.up.send(up);
         }
+        EMIT_KEY => {
+            if let Err(cause) = wire.take_key(value, data) {
+                let _ = wire.up.send(Up::Fault(cause.into()));
+            }
+        }
         EMIT_CLOSED => {
             wire.closed.store(true, Ordering::Relaxed);
             wire.freed.notify_one();
@@ -280,6 +313,14 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
         _ => return -1,
     }
     0
+}
+
+// A key and its first cipher register of exactly sixteen bytes each.
+fn stream_key(data: &[u8]) -> Option<StreamKey> {
+    let mut parts = frames(data);
+    let key = parts.next()?.try_into().ok()?;
+    let iv = parts.next()?.try_into().ok()?;
+    parts.next().is_none().then_some(StreamKey { key, iv })
 }
 
 /// Splits a packed batch into frames.
@@ -366,6 +407,46 @@ impl Wire {
         *self.secret.lock() = Some(secret);
     }
 
+    // Notes that a plugin asks the client for its key.
+    fn watch(&self, batch: &[u8]) {
+        if self.keys.load(Ordering::Acquire) & (KEYS_CLOSED | KEY_ASKED) == 0
+            && frames(batch).any(|f| f.first() == Some(&(login::clientbound::KEY as u8)))
+        {
+            self.keys.fetch_or(KEY_ASKED, Ordering::AcqRel);
+        }
+    }
+
+    // Starts the cipher of one direction with the key of a plugin.
+    fn take_key(&self, way: i64, data: &[u8]) -> Result<(), &'static str> {
+        let given = match way {
+            KEY_FROM_CLIENT => INBOUND_KEY,
+            KEY_FOR_CLIENT => OUTBOUND_KEY,
+            _ => return Err(BROKEN_KEY),
+        };
+        let key = stream_key(data).ok_or(BROKEN_KEY)?;
+        self.keys
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |now| {
+                (now & (KEYS_CLOSED | given) == 0).then_some(now | given)
+            })
+            .map_err(|_| LATE_KEY)?;
+        if given == INBOUND_KEY {
+            let _ = self.up.send(Up::Key(key));
+        } else {
+            let _ = self.down.send(Down::Key(key));
+        }
+        Ok(())
+    }
+
+    /// True while the client owes a plugin the switch to encryption.
+    pub(crate) fn awaits_key(&self) -> bool {
+        self.keys.load(Ordering::Acquire) & (KEYS_CLOSED | KEY_ASKED | INBOUND_KEY) == KEY_ASKED
+    }
+
+    /// Takes no more keys from plugins. True when they gave one before.
+    pub(crate) fn close_keys(&self) -> bool {
+        self.keys.fetch_or(KEYS_CLOSED, Ordering::AcqRel) & (INBOUND_KEY | OUTBOUND_KEY) != 0
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Relaxed) || self.closing.load(Ordering::Relaxed)
     }
@@ -406,6 +487,7 @@ pub(crate) async fn attach(
         up,
         down,
         secret: Mutex::new(None),
+        keys: AtomicU8::new(0),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         waiting: Mutex::default(),
@@ -474,6 +556,7 @@ pub(crate) async fn socket_writer(
                         w.enable_encryption(&secret);
                     }
                 }
+                Down::Key(key) => w.enable_encryption(&key),
                 Down::Deadline => {
                     deadline.get_or_insert_with(|| Instant::now() + CLOSE_GRACE);
                 }
@@ -514,6 +597,12 @@ mod tests {
     }
 
     const HELD: u8 = 99;
+    // Handlers encrypt right behind packets with this id.
+    const KEYED: u8 = 98;
+    const KEY: StreamKey = StreamKey {
+        key: [3; 16],
+        iv: [4; 16],
+    };
 
     fn bumped(batch: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -543,6 +632,13 @@ mod tests {
 
         fn outbound(&self, id: u64, batch: &[u8]) {
             emit(id, EMIT_TO_CLIENT, 0, &bumped(batch));
+            if batch.get(4) == Some(&KEYED) {
+                let mut key = Vec::new();
+                pack(&mut key, &KEY.key);
+                pack(&mut key, &KEY.iv);
+                emit(id, EMIT_KEY, KEY_FOR_CLIENT, &key);
+                emit(id, EMIT_TO_CLIENT, 0, &bumped(batch));
+            }
             // Handlers keep packets with this id for later.
             if batch.get(4) != Some(&HELD) {
                 emit(id, EMIT_HANDLED, 1, &[]);
@@ -770,6 +866,40 @@ mod tests {
             sr.enable_encryption(&key);
             drop(cw);
             assert!(!matches!(sr.next().await, Ok((id, _)) if id == 6 + bump));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_key_of_a_plugin_counts_from_the_next_packet_on() {
+        let ((_sr, mut sw), (mut cr, _cw)) = pair(true, false).await;
+        sw.push_raw(&[KEYED, 1]);
+        sw.flush().await.unwrap();
+        let sent = (i32::from(KEYED + 1), vec![1]);
+        assert_eq!(cr.next().await.unwrap(), sent);
+        cr.enable_encryption(&KEY);
+        assert_eq!(cr.next().await.unwrap(), sent);
+    }
+
+    #[tokio::test]
+    async fn only_a_client_that_a_plugin_asked_waits_for_a_key() {
+        for (asked, closed) in [(false, false), (true, false), (true, true)] {
+            let ((mut sr, mut sw), (mut cr, mut cw)) = pair(true, false).await;
+            if closed {
+                assert!(!sr.close_keys());
+            }
+            let question = login::clientbound::KEY as u8 - u8::from(asked);
+            sw.push_raw(&[question]);
+            sw.flush().await.unwrap();
+            cr.next().await.unwrap();
+            cw.push_raw(&[login::serverbound::OPTIONS_APPLIED as u8]);
+            cw.push_raw(&[20]);
+            cw.flush().await.unwrap();
+            assert_eq!(
+                sr.next().await.unwrap().0,
+                login::serverbound::OPTIONS_APPLIED + 1
+            );
+            let next = tokio::time::timeout(Duration::from_millis(100), sr.next()).await;
+            assert_eq!(next.is_err(), asked && !closed);
         }
     }
 

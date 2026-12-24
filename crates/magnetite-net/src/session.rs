@@ -733,6 +733,9 @@ async fn login_phase(
             f.profile
         }
         (None, true) => {
+            if r.close_keys() {
+                return Err(illegal_state("The connection is already encrypted"));
+            }
             let exchange = KeyExchange::new();
             r.encrypt_after(login::serverbound::OPTIONS_APPLIED);
             w.send(&KeyRequest {
@@ -824,6 +827,7 @@ async fn login_phase(
             return Err(kick_with(reason));
         }
     }
+    r.close_keys();
     let threshold = net.config.compression_threshold;
     if let Some(t) = threshold {
         w.send(&SetupCompression {
@@ -2364,6 +2368,7 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
 mod tests {
     use super::*;
     use crate::configure::ConnectionHook;
+    use magnetite_protocol::crypto::StreamKey;
     use magnetite_protocol::packets::ServerLinkEntry;
     use magnetite_protocol::types::ByteArray;
     use std::sync::OnceLock;
@@ -2582,6 +2587,17 @@ mod tests {
         (net, addr)
     }
 
+    /// What a raw client encrypts with.
+    pub(super) const CLIENT_KEY: StreamKey = StreamKey {
+        key: [3; 16],
+        iv: [4; 16],
+    };
+    /// What a raw client decrypts with.
+    pub(super) const SERVER_KEY: StreamKey = StreamKey {
+        key: [5; 16],
+        iv: [6; 16],
+    };
+
     /// What a raw client saw in configuration.
     #[derive(Debug, Default)]
     pub(super) struct Seen {
@@ -2627,7 +2643,7 @@ mod tests {
         use magnetite_data::packets::login::clientbound as lcb;
         use magnetite_protocol::packets::config::{FinishConfigurationIn, SelectKnownPacksIn};
         use magnetite_protocol::packets::handshake::Intention;
-        use magnetite_protocol::packets::login::LoginAcknowledged;
+        use magnetite_protocol::packets::login::{LoginAcknowledged, OptionsApplied};
         let (mut r, mut w) = split(TcpStream::connect(addr).await.unwrap());
         w.push(&Intention {
             protocol: PROTOCOL_VERSION,
@@ -2651,6 +2667,24 @@ mod tests {
                 let CookieRequestLogin { key } = decode_exact(&body).unwrap();
                 let payload = Some(ByteArray(vec![7]));
                 w.send(&CookieResponseLogin { key, payload }).await.unwrap();
+            } else if id == lcb::KEY {
+                w.send(&KeyResponse {
+                    client_key: vec![1],
+                    signature: [2; 32],
+                })
+                .await
+                .unwrap();
+            } else if id == lcb::APPLY_OPTIONS {
+                // An encrypted packet follows the answer at once.
+                w.push(&OptionsApplied);
+                w.enable_encryption(&CLIENT_KEY);
+                r.enable_encryption(&SERVER_KEY);
+                w.send(&LoginHello {
+                    name: "Again".into(),
+                    uuid: Uuid::nil(),
+                })
+                .await
+                .unwrap();
             } else if id == lcb::LOGIN_DISCONNECT {
                 let why: LoginDisconnect = decode_exact(&body).unwrap();
                 seen.kicked = Some(why.reason_json);
@@ -3139,6 +3173,10 @@ mod door_tests;
 #[cfg(test)]
 #[path = "terms_tests.rs"]
 mod terms_tests;
+
+#[cfg(test)]
+#[path = "key_tests.rs"]
+mod key_tests;
 
 #[cfg(test)]
 #[path = "about_tests.rs"]

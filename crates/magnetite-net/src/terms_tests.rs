@@ -222,6 +222,9 @@ async fn a_client_cannot_vouch_for_itself() {
         }
         let mut bodies = vec![terms(FAR, Some(profile(PLAYER))), Vec::new()];
         profile(PLAYER).encode(&mut bodies[1]);
+        // The shape of a key.
+        bodies.push(terms(&[7; 16], None));
+        bodies.push([16, 0, 0, 0].iter().copied().chain([7; 16]).collect());
         for body in bodies {
             // The number of the signal itself is among the ids.
             for first in 0..=16u8 {

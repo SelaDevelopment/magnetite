@@ -1,6 +1,7 @@
 use crate::flight::Ticket;
 use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
 use crate::terms::Terms;
+use magnetite_data::packets::login;
 use magnetite_protocol::crypto::{Cfb8, StreamKey};
 use magnetite_protocol::frame::{FrameDecoder, encode_frame};
 use magnetite_protocol::{Packet, read_varint};
@@ -94,19 +95,24 @@ struct Input {
 
 impl Input {
     // The next buffered packet. Compression and encryption start between two packets.
-    fn take(&mut self) -> io::Result<Option<Vec<u8>>> {
+    fn take(&mut self, wire: Option<&Wire>) -> io::Result<Option<Vec<u8>>> {
         if self.waits_for_key {
             return Ok(None);
         }
         let packet = self.dec.next_packet()?;
+        let last_plain = if wire.is_some_and(Wire::awaits_key) {
+            Some(login::serverbound::OPTIONS_APPLIED)
+        } else {
+            self.last_plain
+        };
         if let Some(p) = &packet
-            && (self.starts.is_some() || self.last_plain.is_some())
+            && (self.starts.is_some() || last_plain.is_some())
             && let Ok(id) = read_varint(&mut p.as_slice())
         {
             if let Some((_, threshold)) = self.starts.take_if(|(start, _)| *start == id) {
                 self.dec.set_threshold(Some(threshold));
             }
-            self.waits_for_key = self.last_plain == Some(id);
+            self.waits_for_key = last_plain == Some(id);
         }
         Ok(packet)
     }
@@ -115,10 +121,11 @@ impl Input {
     async fn read_frames(
         &mut self,
         sock: &mut OwnedReadHalf,
+        wire: &Wire,
         batch: &mut Vec<u8>,
     ) -> io::Result<()> {
         loop {
-            while let Some(p) = self.take()? {
+            while let Some(p) = self.take(Some(wire))? {
                 pipe::pack(batch, &p);
             }
             if !batch.is_empty() {
@@ -190,7 +197,7 @@ impl Reader {
     pub(crate) async fn get(&mut self) -> io::Result<Got> {
         let Some(hook) = &mut self.hook else {
             loop {
-                if let Some(p) = self.input.take()? {
+                if let Some(p) = self.input.take(None)? {
                     let mut r = p.as_slice();
                     let id = read_varint(&mut r)?;
                     return Ok(Got::Packet(id, r.to_vec()));
@@ -207,6 +214,7 @@ impl Reader {
                         return Ok(Got::Packet(id, body));
                     }
                     Some(Up::Login(terms)) => return Ok(Got::Terms(terms)),
+                    Some(Up::Key(key)) => self.input.start_cipher(&key),
                     Some(Up::Opened(_)) => {}
                     Some(Up::Fault(cause)) => {
                         return Err(io::Error::new(io::ErrorKind::InvalidData, PipeFault(cause)));
@@ -215,7 +223,7 @@ impl Reader {
                         return Err(io::ErrorKind::ConnectionAborted.into());
                     }
                 },
-                got = self.input.read_frames(&mut self.sock, &mut hook.batch) => {
+                got = self.input.read_frames(&mut self.sock, &hook.wire, &mut hook.batch) => {
                     if let Err(e) = got {
                         hook.wire.close();
                         return Err(e);
@@ -251,6 +259,11 @@ impl Reader {
     /// Enables compression right after the next packet with this id.
     pub(crate) fn compress_after(&mut self, id: i32, threshold: usize) {
         self.input.starts = Some((id, threshold));
+    }
+
+    /// Takes no more keys from plugins. True when they encrypted the connection before.
+    pub(crate) fn close_keys(&self) -> bool {
+        self.hook.as_ref().is_some_and(|h| h.wire.close_keys())
     }
 
     /// Reads nothing after the next packet with this id until encryption starts.
