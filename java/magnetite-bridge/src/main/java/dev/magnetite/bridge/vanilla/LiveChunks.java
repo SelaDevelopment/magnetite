@@ -3,6 +3,7 @@ package dev.magnetite.bridge.vanilla;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import dev.magnetite.bridge.world.LevelAccess;
+import java.lang.reflect.Constructor;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -65,11 +66,27 @@ final class LiveChunks extends ServerChunkCache {
         made.light = light;
         WorldLevel.set(ServerChunkCache.class, "level", made, level);
         WorldLevel.set(ServerChunkCache.class, "chunkMap", made, Players.allocate(Sent.class));
+        WorldLevel.set(ServerChunkCache.class, "lightEngine", made, light);
+        WorldLevel.set(ServerChunkCache.class, "mainThread", made, ServerThread.get());
+        WorldLevel.set(ServerChunkCache.class, "mainThreadProcessor", made, queue(made, level));
+        LiveTick.watch(made);
         return made;
     }
 
+    // The queue of tasks that plugins hand to the chunk source.
+    static Object queue(LiveChunks chunks, WorldLevel level) {
+        try {
+            Constructor<?> made = Class.forName(ServerChunkCache.class.getName() + "$MainThreadExecutor")
+                    .getDeclaredConstructors()[0];
+            made.setAccessible(true);
+            return made.newInstance(chunks, level);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot make the task queue of a chunk source", e);
+        }
+    }
+
     /** Rust lights the blocks. */
-    private static final class Light extends ThreadedLevelLightEngine {
+    static final class Light extends ThreadedLevelLightEngine {
 
         private WorldLevel world;
 
@@ -185,6 +202,9 @@ final class LiveChunks extends ServerChunkCache {
     private void settle(boolean all) {
         long start = System.nanoTime();
         long tick = LiveTick.now();
+        while (pollTask() && System.nanoTime() - start < LONGEST) {
+            // Tasks of plugins run one by one.
+        }
         LevelAccess.SectionWrites out = new LevelAccess.SectionWrites();
         for (Map.Entry<Long, HeldChunk> entry : held.entrySet()) {
             HeldChunk chunk = entry.getValue();
@@ -320,11 +340,6 @@ final class LiveChunks extends ServerChunkCache {
     @Override
     public SavedDataStorage getDataStorage() {
         return storage;
-    }
-
-    @Override
-    public boolean pollTask() {
-        return false;
     }
 
     /** Removes the world when a plugin made it for a short time. */

@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.vanilla;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +32,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -46,8 +48,10 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+import net.minecraft.util.thread.BlockableEventLoop;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
@@ -212,6 +216,27 @@ class VanillaRuntimeTest {
         WorldDimensions loaded = new WorldGenSettings(options, null).dimensions();
         assertNotNull(loaded.overworld());
         assertSame(loaded, new WorldGenSettings(options, loaded).dimensions());
+    }
+
+    @Test
+    void chunkSourcesRunTheTasksOfPlugins() throws ReflectiveOperationException {
+        WorldLevel level = Players.allocate(WorldLevel.class);
+        WorldLevel.set(Level.class, "dimension", level, Level.OVERWORLD);
+        LiveChunks chunks = Players.allocate(LiveChunks.class);
+        WorldLevel.set(ServerChunkCache.class, "lightEngine", chunks, Players.allocate(LiveChunks.Light.class));
+        Field queue = ServerChunkCache.class.getDeclaredField("mainThreadProcessor");
+        queue.setAccessible(true);
+        queue.set(chunks, LiveChunks.queue(chunks, level));
+        BlockableEventLoop<?> tasks = (BlockableEventLoop<?>) queue.get(chunks);
+        AtomicInteger ran = new AtomicInteger();
+        tasks.execute(ran::incrementAndGet);
+        assertEquals(0, ran.get());
+        assertTrue(chunks.pollTask());
+        assertEquals(1, ran.get());
+        assertFalse(chunks.pollTask());
+        tasks.execute(ran::incrementAndGet);
+        tasks.managedBlock(() -> ran.get() == 2);
+        assertEquals(2, ran.get());
     }
 
     @Test

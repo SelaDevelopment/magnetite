@@ -198,8 +198,24 @@ public final class ServerMembers {
                 .withField("generation", FLAG, OPEN)));
     }
 
+    // The chunk source has no tickets of its own.
     private static byte[] cache(byte[] original) {
-        return change(original, ClassTransform.endHandler(type -> {
+        MethodTypeDesc future = MethodTypeDesc.of(ClassDesc.of("java.util.concurrent.CompletableFuture"), INT, INT,
+                ClassDesc.of("net.minecraft.world.level.chunk.status.ChunkStatus"), FLAG);
+        ClassTransform asked = (type, element) -> {
+            if (element instanceof MethodModel method && method.methodName().equalsString("getChunkFutureMainThread")) {
+                type.withMethodBody("getChunkFutureMainThread", future, method.flags().flagsMask(),
+                        code -> code.aload(0).iload(1).iload(2).aload(3).iload(4)
+                                .invokevirtual(CACHE, "getChunkFuture", future).areturn());
+            } else if (element instanceof MethodModel method
+                    && method.methodName().equalsString("runDistanceManagerUpdates")) {
+                type.withMethodBody("runDistanceManagerUpdates", MethodTypeDesc.of(FLAG), method.flags().flagsMask(),
+                        code -> code.iconst_0().ireturn());
+            } else {
+                type.with(element);
+            }
+        };
+        return change(original, asked.andThen(ClassTransform.endHandler(type -> {
             for (String name : new String[] {"getChunkAtIfCachedImmediately", "getChunkAtIfLoadedImmediately"}) {
                 type.withMethodBody(name, MethodTypeDesc.of(CHUNK, INT, INT), OPEN, code -> code.aload(0).iload(1)
                         .iload(2).invokevirtual(CACHE, "getChunkNow", MethodTypeDesc.of(CHUNK, INT, INT)).areturn());
@@ -213,7 +229,7 @@ public final class ServerMembers {
                     .invokevirtual(CACHE, "addTicketWithRadius", TICKETS).return_());
             type.withMethodBody("removeTicketAtLevel", TICKETS, OPEN, code -> code.aload(0).aload(1).aload(2)
                     .iload(3).invokevirtual(CACHE, "removeTicketWithRadius", TICKETS).return_());
-        }));
+        })));
     }
 
     // Paper opens the cache of the storage.
