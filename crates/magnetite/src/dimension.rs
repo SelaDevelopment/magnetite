@@ -1781,7 +1781,6 @@ impl Game {
         if let Some((path, tag)) = self.raids.unload(dim, true) {
             self.store.files.write(path, tag, false);
         }
-        self.store.flush();
         // The slot goes away.
         self.enter(OVERWORLD);
         self.drop_slot(dim, true);
@@ -1797,6 +1796,11 @@ impl Game {
                 } else {
                     cg.prune(|_| false);
                 }
+            }
+            if save {
+                let folder = crate::worlds::folder(dim);
+                self.store
+                    .close_dimension(folder, slot.disk, slot.extra.pois);
             }
             self.forget_sim_area(dim);
             tracing::info!("unloaded {}", name(dim));

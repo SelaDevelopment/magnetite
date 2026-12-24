@@ -1138,7 +1138,6 @@ impl ChunkGen {
                 }
             }
         }
-        st.chunks.flush();
     }
 
     /// Chunks decorated so far.

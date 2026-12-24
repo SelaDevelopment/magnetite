@@ -3,6 +3,7 @@
 use super::*;
 use crate::cmd_host::bounds_tests::load_square;
 use crate::game::test_server::TestServer;
+use magnetite_data::dims::NETHER;
 use magnetite_entity::plugin_hooks::{fake, ids};
 
 fn at(x: i32) -> ChunkPos {
@@ -29,6 +30,35 @@ fn a_left_chunk_waits_and_a_returning_player_resets_the_wait() {
     assert!(left.due(vec![at(1)], around(&[]), 439).is_empty());
     assert_eq!(left.due(vec![at(1)], around(&[]), 440), vec![at(1)]);
     assert!(!left.holds(at(1)));
+}
+
+#[test]
+fn an_empty_world_unloads_and_keeps_what_changed() {
+    let mut s = TestServer::new("unload-world");
+    let gold = magnetite_data::blocks::by_name("minecraft:gold_block")
+        .unwrap()
+        .default_state;
+    let g = &mut s.game;
+    for round in 1..4 {
+        g.with_dim(NETHER, |g| {
+            load_square(g, 1);
+            for y in 1..round {
+                assert_eq!(g.bs([1, 100 + y, 1]), gold, "round {round}");
+            }
+            g.run_command(
+                None,
+                &format!("setblock 1 {} 1 minecraft:gold_block", 100 + round),
+            );
+        });
+        assert!(g.loaded_dims().contains(&NETHER));
+        g.unload_idle_dims();
+        assert!(!g.loaded_dims().contains(&NETHER));
+    }
+    // The world on disk is whole once a flush returns.
+    g.store.flush();
+    let folder = g.store.root.join(crate::worlds::folder(NETHER));
+    let disk = magnetite_anvil::ChunkStorage::open(&folder, magnetite_anvil::Compression::Zlib);
+    assert!(disk.exists(ChunkPos::new(0, 0)));
 }
 
 #[test]

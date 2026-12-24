@@ -3,6 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::plugin_gen::Helper;
 use crate::plugin_things::CLOUD_PARTICLE;
+use crate::poi::PoiIndex;
 use crate::skies;
 use magnetite_anvil::{
     BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot,
@@ -24,6 +25,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::thread::JoinHandle;
 
 const OVERWORLD: &str = "minecraft:overworld";
 // Ticket level of a forced chunk.
@@ -387,6 +389,8 @@ pub(crate) struct WorldStore {
     opaque: HashMap<(u8, ChunkPos), Vec<Compound>>,
     // The overworld forced chunks were read.
     tickets_read: bool,
+    // Threads that write and close the files of unloaded worlds by folder.
+    closing: Mutex<HashMap<String, JoinHandle<()>>>,
     /// Ender pearls in the world.
     pub pearls: HashSet<i32>,
     // Dimension.
@@ -627,6 +631,7 @@ impl WorldStore {
             compression,
             opaque: HashMap::new(),
             tickets_read: false,
+            closing: Mutex::default(),
             pearls: HashSet::new(),
             pearl_timers: HashMap::new(),
         }
@@ -682,8 +687,43 @@ impl WorldStore {
 
     /// Opens the region files of another dimension by its folder.
     pub(crate) fn open_dimension(&self, folder: &str) -> Arc<ChunkStorage> {
+        // Two writers must never share a file.
+        let closing = self.closing.lock().remove(folder);
+        if let Some(t) = closing {
+            let _ = t.join();
+        }
         let dir = self.root.join(folder);
         Arc::new(ChunkStorage::open(&dir, self.compression))
+    }
+
+    /// Writes and closes the files of an unloaded world without holding up the caller.
+    pub(crate) fn close_dimension(
+        &self,
+        folder: String,
+        chunks: Arc<ChunkStorage>,
+        pois: PoiIndex,
+    ) {
+        let mut closing = self.closing.lock();
+        closing.retain(|_, t| !t.is_finished());
+        let work = move || {
+            chunks.flush();
+            drop(pois);
+        };
+        // The files close right here when no thread starts.
+        if let Ok(t) = std::thread::Builder::new()
+            .name("io-close".into())
+            .spawn(work)
+        {
+            closing.insert(folder, t);
+        }
+    }
+
+    // Waits until the files of every unloaded world are closed.
+    fn wait_for_closed(&self) {
+        let closing = std::mem::take(&mut *self.closing.lock());
+        for t in closing.into_values() {
+            let _ = t.join();
+        }
     }
 
     /// Swaps the per world save state with another world.
@@ -1064,6 +1104,7 @@ impl WorldStore {
 
     /// Waits for every queued write.
     pub(crate) fn flush(&self) {
+        self.wait_for_closed();
         self.chunks.flush();
         self.files.flush();
         crate::textsave::flush();
@@ -1071,6 +1112,7 @@ impl WorldStore {
 
     /// Flushes and stops the IO threads.
     pub(crate) fn close(&mut self) {
+        self.wait_for_closed();
         self.chunks.close();
         self.files.close();
         self.lock = None;
@@ -2326,7 +2368,7 @@ impl Game {
         self.save_portal_index();
         self.store
             .write_chunk_tickets(self.dims.active, &self.dims.cur.forced);
-        self.save_other_worlds();
+        self.save_other_worlds(flush);
         self.save_world_data();
         if flush {
             self.store.flush();
@@ -2336,7 +2378,7 @@ impl Game {
     }
 
     // Saves the nether and the end.
-    fn save_other_worlds(&mut self) {
+    fn save_other_worlds(&mut self, flush: bool) {
         if self.dims.active != 0 {
             return;
         }
@@ -2356,7 +2398,9 @@ impl Game {
             self.save_portal_index();
             self.store
                 .write_chunk_tickets(self.dims.active, &self.dims.cur.forced);
-            self.store.flush();
+            if flush {
+                self.store.flush();
+            }
         }
         self.enter(0);
     }
