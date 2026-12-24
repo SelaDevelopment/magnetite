@@ -40,6 +40,11 @@ fn take_spare() -> Vec<Vec<f32>> {
     SPARE.with(|s| std::mem::take(&mut *s.borrow_mut()))
 }
 
+/// Frees the spare buffers of this thread.
+pub(crate) fn forget_spare() {
+    SPARE.with(|s| *s.borrow_mut() = Vec::new());
+}
+
 impl Drop for SamplerContext {
     fn drop(&mut self) {
         let mut pool = std::mem::take(&mut self.pool);

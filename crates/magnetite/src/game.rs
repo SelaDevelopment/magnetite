@@ -1422,6 +1422,13 @@ impl Game {
         for pos in self.dims.cur.left.due(far, near, self.tick) {
             self.drop_chunk(pos, true);
         }
+        // Each pass looks at some of the chunks.
+        let turn = (self.tick / 40 % 8) as i32;
+        for (pos, chunk) in self.chunks.iter_mut() {
+            if (pos.x ^ pos.z) & 7 == turn {
+                chunk.inner_mut().rest_packet();
+            }
+        }
         if let Some(cg) = &self.chunkgen {
             let near = crate::area::Near::new(centers, vd + 2);
             let left = &self.dims.cur.left;

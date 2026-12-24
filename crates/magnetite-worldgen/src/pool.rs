@@ -31,6 +31,12 @@ pub fn take_zeroed(len: usize) -> Vec<u32> {
     v
 }
 
+/// Frees every buffer this thread keeps for the next chunk.
+pub fn forget() {
+    STASH.with(|s| *s.borrow_mut() = Vec::new());
+    crate::density::forget_spare();
+}
+
 /// Hands a buffer back for reuse on this thread.
 pub fn recycle(v: Vec<u32>) {
     if v.capacity() < 4096 {

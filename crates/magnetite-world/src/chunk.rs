@@ -277,6 +277,14 @@ pub struct ChunkMeta {
     pub post_processing: Vec<[i32; 3]>,
 }
 
+// The packet of a chunk while players ask for it.
+#[derive(Debug, Default)]
+struct PacketSlot {
+    bytes: Option<Arc<Vec<u8>>>,
+    // Asked for since the last rest.
+    asked: bool,
+}
+
 /// A loaded chunk column.
 pub struct Chunk {
     /// Position.
@@ -303,7 +311,7 @@ pub struct Chunk {
     pub dim: u8,
     // Section y of the lowest section.
     min_section: i32,
-    packet: Mutex<Option<Arc<Vec<u8>>>>,
+    packet: Mutex<PacketSlot>,
     // Block writes so far into the columns blending samples.
     border_edits: u64,
 }
@@ -329,7 +337,7 @@ impl Chunk {
             meta: ChunkMeta::default(),
             dim: 0,
             min_section: min_y >> 4,
-            packet: Mutex::new(None),
+            packet: Mutex::default(),
             border_edits: 0,
         }
     }
@@ -395,14 +403,14 @@ impl Chunk {
     pub fn block_entity_mut(&mut self, x: i32, y: i32, z: i32) -> Option<&mut BlockEntity> {
         let be = self.block_entities.get_mut(&local_key(x, y, z))?;
         self.unsaved = true;
-        *self.packet.get_mut() = None;
+        self.packet.get_mut().bytes = None;
         Some(be)
     }
 
     /// Adds or replaces a block entity.
     pub fn set_block_entity(&mut self, x: i32, y: i32, z: i32, be: BlockEntity) {
         self.unsaved = true;
-        *self.packet.get_mut() = None;
+        self.packet.get_mut().bytes = None;
         self.block_entities.insert(local_key(x, y, z), be);
     }
 
@@ -410,7 +418,7 @@ impl Chunk {
     pub fn remove_block_entity(&mut self, x: i32, y: i32, z: i32) -> Option<BlockEntity> {
         let be = self.block_entities.remove(&local_key(x, y, z))?;
         self.unsaved = true;
-        *self.packet.get_mut() = None;
+        self.packet.get_mut().bytes = None;
         Some(be)
     }
 
@@ -460,7 +468,7 @@ impl Chunk {
         let Some(i) = self.section_index(y) else {
             return 0;
         };
-        *self.packet.get_mut() = None;
+        self.packet.get_mut().bytes = None;
         self.unsaved = true;
         self.border_edits += u64::from(is_border_sample(x, z));
         self.sections[i].set(x, (y & 15) as usize, z, state)
@@ -491,7 +499,7 @@ impl Chunk {
 
     /// Drops the cached packet after a light change.
     pub fn clear_packet(&mut self) {
-        *self.packet.get_mut() = None;
+        self.packet.get_mut().bytes = None;
     }
 
     /// The world surface.
@@ -628,8 +636,22 @@ impl Chunk {
     /// Cached packet bytes with id.
     pub fn packet_bytes(&self) -> Arc<Vec<u8>> {
         let mut slot = self.packet.lock();
-        slot.get_or_insert_with(|| Arc::new(self.to_packet().to_bytes()))
+        slot.asked = true;
+        slot.bytes
+            .get_or_insert_with(|| {
+                let mut bytes = self.to_packet().to_bytes();
+                bytes.shrink_to_fit();
+                Arc::new(bytes)
+            })
             .clone()
+    }
+
+    /// Forgets the packet bytes when nobody asked for them since the last call.
+    pub fn rest_packet(&mut self) {
+        let slot = self.packet.get_mut();
+        if !std::mem::take(&mut slot.asked) {
+            slot.bytes = None;
+        }
     }
 }
 
@@ -737,6 +759,18 @@ impl ChunkCell {
 mod tests {
     use super::*;
     use magnetite_data::blocks::default_state;
+
+    #[test]
+    fn packets_nobody_asks_for_are_forgotten() {
+        let mut c = Chunk::new(ChunkPos::new(0, 0), 0);
+        let first = c.packet_bytes();
+        c.rest_packet();
+        assert!(Arc::ptr_eq(&first, &c.packet_bytes()));
+        c.rest_packet();
+        c.rest_packet();
+        assert!(c.packet.lock().bytes.is_none());
+        assert_eq!(first, c.packet_bytes());
+    }
 
     #[test]
     fn plants_under_water_count_as_fluid_like_vanilla() {

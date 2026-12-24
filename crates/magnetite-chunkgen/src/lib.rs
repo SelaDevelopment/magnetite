@@ -712,12 +712,15 @@ impl ChunkGen {
         Ok(me)
     }
 
-    /// Runs a task on every worker thread when the workers rest after some work.
+    /// Frees the buffers of the workers and runs a task on each when they rest after some work.
     pub fn after_work(&self, task: fn()) {
         if self.inner.running.load(Ordering::Relaxed) == 0
             && self.inner.worked.swap(false, Ordering::Relaxed)
         {
-            self.inner.pool.spawn_broadcast(move |_| task());
+            self.inner.pool.spawn_broadcast(move |_| {
+                magnetite_worldgen::pool::forget();
+                task();
+            });
         }
     }
 

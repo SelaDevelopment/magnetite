@@ -45,6 +45,8 @@ pub struct Writer {
     cipher: Option<Cfb8>,
     threshold: Option<usize>,
     buf: Vec<u8>,
+    // Flushes in a row that needed little of the queue.
+    quiet: u8,
     // Queued bytes the plugin pipeline already has.
     sent: usize,
     // The bursts whose packets are queued.
@@ -56,6 +58,10 @@ pub struct Writer {
 const MOST_STALLED: Duration = Duration::from_secs(30);
 // Bytes of the queue of a hooked connection that stay allocated.
 const MOST_KEPT: usize = 256 * 1024;
+// Bytes of the queue of a quiet connection that stay allocated.
+const QUIET_KEPT: usize = 16 * 1024;
+// Flushes in a row that need little of the queue before it shrinks.
+const QUIET_FLUSHES: u8 = 40;
 
 enum Sink {
     Socket(OwnedWriteHalf),
@@ -79,6 +85,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
             cipher: None,
             threshold: None,
             buf: Vec::with_capacity(4096),
+            quiet: 0,
             sent: 0,
             tickets: Vec::new(),
             ears: None,
@@ -293,6 +300,17 @@ impl Reader {
     }
 }
 
+// Empties a sent queue. Its memory goes back once the queue stays small.
+fn clear_queue(buf: &mut Vec<u8>, quiet: &mut u8) {
+    let small = buf.len() < buf.capacity() / 4;
+    buf.clear();
+    *quiet = if small { quiet.saturating_add(1) } else { 0 };
+    if *quiet >= QUIET_FLUSHES && buf.capacity() > QUIET_KEPT {
+        buf.shrink_to((buf.capacity() / 4).max(QUIET_KEPT));
+        *quiet = 0;
+    }
+}
+
 impl Writer {
     // The plugin pipeline id of a hooked connection.
     pub(crate) fn pipe_id(&self) -> u64 {
@@ -322,6 +340,7 @@ impl Writer {
             cipher: None,
             threshold: None,
             buf: Vec::with_capacity(4096),
+            quiet: 0,
             sent: 0,
             tickets: Vec::new(),
             ears: None,
@@ -391,7 +410,7 @@ impl Writer {
             Sink::Socket(sock) => {
                 if !self.buf.is_empty() {
                     write_all(sock, &self.buf, MOST_STALLED).await?;
-                    self.buf.clear();
+                    clear_queue(&mut self.buf, &mut self.quiet);
                 }
                 self.tickets.clear();
             }
@@ -483,6 +502,21 @@ impl Drop for Writer {
 mod tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn quiet_queues_give_their_memory_back() {
+        let (mut buf, mut quiet) = (Vec::with_capacity(1 << 20), 0);
+        for _ in 0..200 {
+            buf.resize(300_000, 0);
+            clear_queue(&mut buf, &mut quiet);
+        }
+        assert!(buf.capacity() >= 1 << 20);
+        for _ in 0..500 {
+            buf.resize(100, 0);
+            clear_queue(&mut buf, &mut quiet);
+        }
+        assert!(buf.is_empty() && buf.capacity() < 1 << 16);
+    }
 
     #[tokio::test]
     async fn a_client_that_takes_nothing_ends_the_write() {

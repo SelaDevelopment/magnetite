@@ -202,24 +202,18 @@ fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 // Sorts blocks.
-fn sort_blocks(blocks: Vec<BlockInfo>) -> Vec<BlockInfo> {
-    let (mut full, mut other, mut entities) = (Vec::new(), Vec::new(), Vec::new());
-    for info in blocks {
-        if info.nbt.is_some() {
-            entities.push(info);
-        } else if is_full_block(info.state) {
-            full.push(info);
+fn sort_blocks(mut blocks: Vec<BlockInfo>) -> Vec<BlockInfo> {
+    // Full blocks come first and blocks with data last.
+    blocks.sort_by_cached_key(|b| {
+        let class = if b.nbt.is_some() {
+            2u8
         } else {
-            other.push(info);
-        }
-    }
-    let key = |b: &BlockInfo| (b.pos.1, b.pos.0, b.pos.2);
-    full.sort_by_key(key);
-    other.sort_by_key(key);
-    entities.sort_by_key(key);
-    full.extend(other);
-    full.extend(entities);
-    full
+            u8::from(!is_full_block(b.state))
+        };
+        (class, b.pos.1, b.pos.0, b.pos.2)
+    });
+    blocks.shrink_to_fit();
+    blocks
 }
 
 // True for a path segment vanilla FileUtil accepts and that is portable.
