@@ -2,9 +2,12 @@ package dev.magnetite.bridge.nbt;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.UTFDataFormatException;
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,6 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.IntStream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -19,6 +24,9 @@ import org.jspecify.annotations.Nullable;
 
 /** NBT values as plain Java objects and the nameless network format Rust speaks. */
 public final class Nbt {
+
+    // Values may not lie deeper than this in each other.
+    private static final int MAX_DEPTH = 512;
 
     private Nbt() {
     }
@@ -55,7 +63,7 @@ public final class Nbt {
         }
         ByteBuffer in = ByteBuffer.wrap(bytes);
         int id = in.get();
-        return id == 0 ? compound() : read(in, id);
+        return id == 0 ? compound() : read(in, id, 0);
     }
 
     /** Decodes a root compound. */
@@ -220,19 +228,64 @@ public final class Nbt {
         return value instanceof Map<?, ?> map && map.size() == 1 && map.containsKey("");
     }
 
+    // Saved texts end at 65535 bytes and a longer one becomes empty.
     private static void writeString(DataOutputStream out, String s) throws IOException {
-        byte[] b = s.getBytes(StandardCharsets.UTF_8);
-        out.writeShort(b.length);
-        out.write(b);
+        try {
+            out.writeUTF(s);
+        } catch (UTFDataFormatException e) {
+            Logger.getLogger("Magnetite").log(Level.WARNING, "A text of " + s.length()
+                    + " characters is too long for saved data and becomes empty", e);
+            out.writeUTF("");
+        }
     }
 
     private static String readString(ByteBuffer in) {
-        byte[] b = new byte[in.getShort() & 0xFFFF];
-        in.get(b);
-        return new String(b, StandardCharsets.UTF_8);
+        int start = in.position();
+        byte[] text = new byte[in.getShort() & 0xFFFF];
+        in.get(text);
+        for (byte b : text) {
+            if (b <= 0) {
+                return readWide(in, start, text.length + Short.BYTES);
+            }
+        }
+        return new String(text, StandardCharsets.US_ASCII);
     }
 
-    private static Object read(ByteBuffer in, int id) {
+    // A text with other characters than plain ones in the form Java saves.
+    private static String readWide(ByteBuffer in, int start, int length) {
+        byte[] whole = new byte[length];
+        in.get(start, whole);
+        try {
+            return new DataInputStream(new ByteArrayInputStream(whole)).readUTF();
+        } catch (UTFDataFormatException e) {
+            return readPlain(ByteBuffer.wrap(whole, Short.BYTES, length - Short.BYTES), e);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("The text does not read", e);
+        }
+    }
+
+    // Earlier versions saved wide characters as plain UTF-8.
+    private static String readPlain(ByteBuffer text, IOException other) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(text).toString();
+        } catch (CharacterCodingException e) {
+            throw new IllegalArgumentException("The text does not read", other);
+        }
+    }
+
+    // The length of an array whose values are really there.
+    private static int length(ByteBuffer in, int width) {
+        int length = in.getInt();
+        if (length < 0 || length > in.remaining() / width) {
+            throw new IllegalArgumentException("Bad length " + length);
+        }
+        return length;
+    }
+
+    private static Object read(ByteBuffer in, int id, int depth) {
+        if (depth > MAX_DEPTH) {
+            throw new IllegalArgumentException("The data nests too deep");
+        }
         switch (id) {
             case 1:
                 return in.get();
@@ -247,7 +300,7 @@ public final class Nbt {
             case 6:
                 return in.getDouble();
             case 7: {
-                byte[] a = new byte[in.getInt()];
+                byte[] a = new byte[length(in, Byte.BYTES)];
                 in.get(a);
                 return a;
             }
@@ -258,7 +311,7 @@ public final class Nbt {
                 int n = in.getInt();
                 List<Object> list = new ArrayList<>();
                 for (int i = 0; i < n; i++) {
-                    Object element = read(in, type);
+                    Object element = read(in, type, depth + 1);
                     list.add(isWrapper(element) ? ((Map<?, ?>) element).get("") : element);
                 }
                 return list;
@@ -267,19 +320,19 @@ public final class Nbt {
                 Map<String, Object> map = compound();
                 for (int t = in.get(); t != 0; t = in.get()) {
                     String key = readString(in);
-                    map.put(key, read(in, t));
+                    map.put(key, read(in, t, depth + 1));
                 }
                 return map;
             }
             case 11: {
-                int[] a = new int[in.getInt()];
+                int[] a = new int[length(in, Integer.BYTES)];
                 for (int i = 0; i < a.length; i++) {
                     a[i] = in.getInt();
                 }
                 return a;
             }
             case 12: {
-                long[] a = new long[in.getInt()];
+                long[] a = new long[length(in, Long.BYTES)];
                 for (int i = 0; i < a.length; i++) {
                     a[i] = in.getLong();
                 }

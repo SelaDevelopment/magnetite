@@ -137,8 +137,14 @@ pub(crate) fn set(stack: &ItemStack, r: &mut WireReader<'_>) -> Option<ItemStack
     for _ in 0..r.int()? {
         let key = r.str()?.to_owned();
         let mut bytes = r.bytes()?;
-        if let Ok(Some(tag)) = magnetite_nbt::read_network(&mut bytes) {
-            c.insert(key, tag);
+        match magnetite_nbt::read_network(&mut bytes) {
+            Ok(Some(tag)) => {
+                c.insert(key, tag);
+            }
+            other => {
+                tracing::error!("the {key} of an item did not read: {other:?}");
+                return None;
+            }
         }
     }
     // A set component is no longer a removed one.

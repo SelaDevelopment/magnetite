@@ -21,7 +21,7 @@ pub fn encode_mutf8(s: &str, out: &mut Vec<u8>) {
     }
 }
 
-/// Decodes modified UTF-8; returns None on malformed input.
+/// Decodes modified UTF-8. None when the bytes are malformed and half characters become a mark.
 pub fn decode_mutf8(bytes: &[u8]) -> Option<String> {
     if bytes.iter().all(|&b| b != 0 && b < 0x80) {
         return String::from_utf8(bytes.to_vec()).ok();
@@ -46,7 +46,7 @@ pub fn decode_mutf8(bytes: &[u8]) -> Option<String> {
             return None;
         }
     }
-    String::from_utf16(&units).ok()
+    Some(String::from_utf16_lossy(&units))
 }
 
 #[cfg(test)]
@@ -63,5 +63,14 @@ mod tests {
         let mut v = Vec::new();
         encode_mutf8("\0", &mut v);
         assert_eq!(v, [0xC0, 0x80]);
+    }
+
+    #[test]
+    fn half_a_character_does_not_lose_the_text() {
+        assert_eq!(
+            decode_mutf8(&[b'a', 0xED, 0xA0, 0xBD, b'b']).as_deref(),
+            Some("a\u{FFFD}b")
+        );
+        assert_eq!(decode_mutf8(&[b'a', 0xF0, 0x9F, 0xA6, 0x80]), None);
     }
 }
