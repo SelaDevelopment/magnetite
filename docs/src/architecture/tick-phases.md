@@ -29,7 +29,7 @@ The coordinator and the Server thread are the same thread. Java listeners always
 | P4 Entities | Workers | Four color sub-steps | Entity events, entity tasks of Rust plugins |
 | P5 Commit | Coordinator | No | Events of the other worlds, vehicles, portals and raids |
 | P6 Main window | Server thread | No | Commands, every Bukkit and Paper scheduler task, tick events |
-| P7 Publish | Workers | Yes, read only | None |
+| P7 Publish | Workers | Yes, read only | Chunk and entity tracking events, on the Server thread |
 
 ## P0 Ingest
 
@@ -67,25 +67,30 @@ The coordinator and the Server thread are the same thread. Java listeners always
 - Has the whole world to itself.
 - Applies teleports and the work tiles collected: relighting, block updates, drops and spawned entities.
 - Moves vehicles and sends entities through portals.
-- Runs the other loaded worlds, then raids, traders, boss bars, spawners and hives.
 - Saves chunks and players that are due.
-- Applies the writes plugins queued, in submission order.
+- Runs the other loaded worlds, then raids, traders, boss bars, spawners and hives.
+- Applies the writes plugins queued, one kind after another, each kind in submission order.
 
 ## P6 Main window
 
 - Runs on the Server thread while the whole world is paused. Everything is live and writable.
 - Player, console and RCON commands.
 - Bukkit runTask, runTaskLater and runTaskTimer, callSyncMethod completions, then the tasks of Paper's global region, region and entity schedulers.
-- ServerTickEvent fires at the start and end of the window.
+- Paper's ServerTickStartEvent and ServerTickEndEvent fire before and after the scheduler tasks. The tick events of Rust plugins fire at the start and end of the window.
 
 ## P7 Publish
 
 - Read only, parallel.
 - Entity tracking, chunk and entity packet building. Broadcast packets are encoded once and shared.
 - Publishes the state that off-tile readers see during the next tick.
+- Plugins then hear which chunks and entities players started or stopped seeing.
 
 ## Barriers
 
 - A barrier separates every color sub-step and every phase.
 - A barrier completes only once the Server thread's request queue is empty.
 - Background pools never wait on a barrier.
+
+## Empty server
+
+After `pause-when-empty-seconds` without players the phases stop. Connections, commands and plugin tasks still run.

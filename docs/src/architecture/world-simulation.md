@@ -34,7 +34,7 @@ In a flat world of bare layers, without structures or features, a fresh chunk is
 ## Game events and vibrations
 
 - All 61 vanilla game events, with their radius, vibration frequency and tags.
-- Blocks and entities queue events during their stage. The tick thread delivers them right after P2 and at the end of P5, so a tile never reaches into another.
+- Blocks and entities queue events during their stage. The tick thread delivers them right after P2 and again when P5 applies the work of the tiles, so a tile never reaches into another.
 - Listeners are found per chunk section, never by scanning the world. Block listeners are sculk sensors, calibrated sensors, shriekers and catalysts. Entity listeners are wardens and allays.
 - Wool occludes vibrations. Sneaking silences steps and the other events vanilla lists, and wardens, wool items and dampening blocks make none.
 - Experience from a death travels with the entity die event, so a nearby sculk catalyst can take it.

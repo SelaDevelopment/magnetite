@@ -26,7 +26,7 @@ Every world runs in one process and shares the tick, the thread pool and the ent
 - Structures, structure sets, template pools and `.nbt` templates of packs generate in every world whose biomes they name.
 - Pack tags merge with the vanilla tags unless they set replace.
 - Dimension types may use any vanilla build height. min_y and height are multiples of 16, min_y is -2032 or higher, height is at most 4064 with the top at most y 2031, and logical_height is at most height. A type outside these limits is refused, like vanilla.
-- Every world keeps its own height in chunks, light, saves, packets, generation and every height check. The void floor is 64 blocks below min_y.
+- Every world keeps its own height in chunks, light, saves, packets, generation and every height check. The void floor is 64 blocks below min_y by default.
 
 ## Plugin worlds
 
