@@ -124,6 +124,7 @@ native_plugins = true
 java_home = ""
 libraries_dir = "libraries"
 jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
+class_archive = true
 
 [commands]
 ping = true
@@ -160,13 +161,14 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | workers | 0 | Lattice worker threads, 0 means one per core |
 | worldgen_threads | 0 | Generation threads, 0 means half the cores |
 | code_of_conduct | empty | Rules shown before joining, empty disables them |
-| plugins | true | Run Bukkit and Paper plugins |
+| plugins | true | Run Bukkit and Paper plugins. Java starts only when there is a plugin or an adapter |
 | plugins_dir | plugins | Plugin jars and native plugins |
 | adapters_dir | adapters | Community adapter jars, loaded with the plugins. A relative path sits next to the plugins folder |
 | native_plugins | true | Load Rust plugins from the plugins folder |
 | java_home | empty | JDK 25 home, empty uses JAVA_HOME or java on the path |
 | libraries_dir | libraries | Bridge jars |
-| jvm_args | Xmx2G, G1 | JVM options |
+| jvm_args | Xmx2G, G1 | JVM options, see [Java options](#java-options) |
+| class_archive | true | Keep the Java classes ready so later starts are faster |
 | commands.ping | true | Offer /ping to every player |
 | worlds.nether, worlds.end | true | The server has the Nether and the End. Portals to a world that is off do nothing |
 | loot.auto_replenish | false | Chests and other containers with a loot table fill again after a while |
@@ -185,6 +187,28 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | proxy.haproxy | false | Expect a PROXY protocol v1 or v2 header on every connection |
 | proxy.haproxy_trusted | loopback | Addresses or CIDR ranges allowed to connect while haproxy is on |
 
+### Java options
+
+Java starts only when a plugin or an adapter is installed, or when commands.yml or permissions.yml has own entries. A server without them runs without Java and needs less than 100 MB of memory.
+
+Magnetite adds a few options that save memory. An option in jvm_args replaces the one it touches.
+
+| Option | What it does |
+|---|---|
+| UseCompactObjectHeaders | Makes every Java object a little smaller |
+| MinHeapFreeRatio=15, MaxHeapFreeRatio=30 | Gives unused heap back to the system |
+| G1PeriodicGCInterval=300000 | Cleans up an idle server every 5 minutes |
+| TrimNativeHeapInterval=60000 | Gives unused native memory back to the system, on Linux |
+
+### Faster starts
+
+The first start with a new set of plugins is slower, because Magnetite prepares two things for the next ones in libraries/.magnetite-cache:
+
+- The Minecraft classes it changed for the plugins.
+- A class archive with the classes the server and its plugins loaded. A second JVM makes it with low priority about a minute after the start. It takes about 200 MB of disk and needs 1.5 GB of free memory while it is made. On machines with less than four processors it waits until nobody plays.
+
+A changed plugin, Java version or JVM option makes new files and deletes the old ones. The folder can be deleted at any time. class_archive = false turns the archive off. It is also off while jvm_args holds a Java agent or an archive of your own.
+
 ### Connection limits
 
 The `[connections]` limits hold back floods of connections. Server list pings count as waiting connections too. Players who are in the world never count.
@@ -200,7 +224,7 @@ The `[connections]` limits hold back floods of connections. Server list pings co
 1. Put Bukkit or Paper plugin jars in plugins.
 2. Put Rust plugins, the dll or so files, in plugins too. They must be built with the same Rust version as the server.
 3. Put community adapter jars, which extend another plugin, in adapters. The server creates the folder.
-4. With plugins on, the first start downloads Mojang's authlib from Mojang's library server into libraries, for plugins that use player profiles. The server starts without it if the download fails.
+4. With a plugin installed, the first start downloads Mojang's authlib from Mojang's library server into libraries, for plugins that use player profiles. The server starts without it if the download fails.
 5. When a plugin uses Minecraft classes, the first start also downloads Mojang's server jar into libraries/minecraft. It is never shipped with Magnetite.
 6. Plugins load before the Done line.
 

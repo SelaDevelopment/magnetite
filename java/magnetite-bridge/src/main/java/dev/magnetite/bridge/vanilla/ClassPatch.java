@@ -33,6 +33,7 @@ final class ClassPatch {
     private final Map<String, UnaryOperator<byte[]>> changes = new HashMap<>();
     private final Set<String> visited = new HashSet<>();
     private final Set<String> defined = new HashSet<>();
+    private final Map<String, byte[]> made = new HashMap<>();
 
     /** Adds a change to a class. */
     void add(String type, UnaryOperator<byte[]> change) {
@@ -49,6 +50,16 @@ final class ClassPatch {
     /** Tells whether the changes of a class were made. */
     boolean defined(String type) {
         return defined.contains(type);
+    }
+
+    /** Takes over the changes a jar on the class path holds. */
+    void accept(Set<String> types) {
+        defined.addAll(types);
+    }
+
+    /** Returns the changed classes. */
+    Map<String, byte[]> made() {
+        return made;
     }
 
     private void define(String type) {
@@ -75,6 +86,7 @@ final class ClassPatch {
             define.setAccessible(true);
             define.invoke(ClassPatch.class.getClassLoader(), type.replace('/', '.'), changed, 0, changed.length);
             defined.add(type);
+            made.put(type, changed);
         } catch (ReflectiveOperationException | InaccessibleObjectException | IllegalArgumentException e) {
             Logger.getLogger("Magnetite").log(Level.WARNING,
                     "Could not open " + type.replace('/', '.') + ", plugins that use its internals may fail", e);

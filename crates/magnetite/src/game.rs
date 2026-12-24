@@ -567,7 +567,8 @@ impl Game {
         if !tail_jars.is_empty() {
             properties.push(("magnetite.vanilla".into(), "true".into()));
         }
-        let config = JvmConfig {
+        let vanilla = !tail_jars.is_empty();
+        let mut config = JvmConfig {
             java_home: (!self.config.java_home.is_empty())
                 .then(|| self.config.java_home.clone().into()),
             libraries,
@@ -576,6 +577,15 @@ impl Game {
             properties,
             args: self.config.jvm_args.clone(),
         };
+        config.add_defaults();
+        if vanilla {
+            crate::class_cache::use_patched(&mut config);
+        }
+        let recording = self
+            .config
+            .class_archive
+            .then(|| crate::class_archive::prepare(&mut config))
+            .flatten();
         for dir in [
             std::path::PathBuf::from(&self.config.plugins_dir),
             self.config.adapters_path(),
@@ -598,6 +608,9 @@ impl Game {
         crate::world_access::unbind();
         match started {
             Ok(b) => {
+                if let Some(recording) = recording {
+                    crate::class_archive::make_later(recording, self.online.clone());
+                }
                 let _ = self.host.bridge.set(b);
                 crate::plugin_events::init(b);
                 crate::fresh::init(self.host.clone());

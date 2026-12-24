@@ -4,10 +4,11 @@ Magnetite embeds a JDK 25 JVM that hosts paper-api, magnetite-bridge and plugin 
 
 ## Bootstrap
 
-1. Rust loads the JVM library and creates the JVM through JNI with the jvm_args of the config, --enable-native-access and --add-opens for java.lang, which lets the bridge change Minecraft classes before they load.
-2. Rust calls Bootstrap.init once, passing the address of a repr(C) function table.
-3. Java builds FFM downcall handles from that table and hands back upcall stubs.
-4. The JVM is created on the thread that becomes the Server thread. Other threads enter Java only through the upcall stubs.
+1. Rust looks for plugin jars, adapters and own entries in commands.yml and permissions.yml. Without any of them it creates no JVM.
+2. Rust loads the JVM library and creates the JVM through JNI with the jvm_args of the config, --enable-native-access and --add-opens for java.lang, which lets the bridge change Minecraft classes before they load. The [class archive](../getting-started.md#faster-starts) of an earlier start is used when there is one.
+3. Rust calls Bootstrap.init once, passing the address of a repr(C) function table.
+4. Java builds FFM downcall handles from that table and hands back upcall stubs.
+5. The JVM is created on the thread that becomes the Server thread. Other threads enter Java only through the upcall stubs.
 
 ## Calls by direction
 

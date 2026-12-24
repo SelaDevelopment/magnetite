@@ -11,7 +11,7 @@ mod table;
 pub mod wire;
 
 pub use channels::{ChannelSink, set_channel_sink};
-pub use jvm::JvmConfig;
+pub use jvm::{BASE_ARGS, JvmConfig, launcher, library_path};
 pub use lending::Lending;
 pub use table::{ABI_VERSION, EVENT_KINDS, EventKind, Host, PLAYER_STATE_LEN, WORLD_INFO_LEN};
 

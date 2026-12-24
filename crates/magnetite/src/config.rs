@@ -42,6 +42,8 @@ pub struct Config {
     pub adapters_dir: String,
     /// Extra JVM options when Magnetite starts its own JVM.
     pub jvm_args: Vec<String>,
+    /// Keep the Java classes ready for faster starts.
+    pub class_archive: bool,
     /// Game mode for new players.
     #[serde(skip)]
     pub game_mode: String,
@@ -515,6 +517,7 @@ impl Default for Config {
             plugins_dir: "plugins".into(),
             adapters_dir: "adapters".into(),
             jvm_args: vec!["-Xmx2G".into(), "-XX:+UseG1GC".into()],
+            class_archive: true,
             game_mode: "survival".into(),
             difficulty: "easy".into(),
             hardcore: false,
@@ -597,6 +600,8 @@ native_plugins = true
 java_home = ""
 libraries_dir = "libraries"
 jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
+# Keeps the Java classes ready so later starts are faster. It takes about 200 MB of disk
+class_archive = true
 
 # Built-in Magnetite commands
 [commands]

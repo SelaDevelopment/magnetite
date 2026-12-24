@@ -4,6 +4,7 @@ use jni_sys::{JNI_OK, JNI_VERSION_21, JNIEnv, JavaVM, JavaVMInitArgs, JavaVMOpti
 use std::ffi::{CString, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 /// Where to find Java, the bridge libraries and plugins.
 #[derive(Debug, Clone, Default)]
@@ -22,11 +23,134 @@ pub struct JvmConfig {
     pub args: Vec<String>,
 }
 
+/// Options every JVM of the bridge starts with.
+pub const BASE_ARGS: [&str; 2] = [
+    "--enable-native-access=ALL-UNNAMED",
+    // The bridge adds the members plugins expect to Minecraft classes before they load.
+    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+];
+
 type CreateVm = unsafe extern "system" fn(*mut *mut JavaVM, *mut *mut c_void, *mut c_void) -> jint;
+
+impl JvmConfig {
+    /// The Java home of the settings or the one found on this system.
+    pub fn home(&self) -> Option<PathBuf> {
+        static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+        self.java_home
+            .clone()
+            .or_else(|| FOUND.get_or_init(detect_java_home).clone())
+    }
+
+    /// Puts the options that save memory ahead of the options of the settings.
+    pub fn add_defaults(&mut self) {
+        let release = self
+            .home()
+            .and_then(|home| std::fs::read_to_string(home.join("release")).ok());
+        if release.is_some_and(|text| plain_hotspot(&text)) {
+            let own = defaults(&self.args);
+            self.args.splice(0..0, own);
+        }
+    }
+
+    /// Every jar of the class path in its order.
+    pub fn jars(&self) -> Result<Vec<PathBuf>> {
+        let dir = &self.libraries;
+        let mut jars: Vec<PathBuf> = std::fs::read_dir(dir)
+            .with_context(|| format!("missing bridge libraries at {}", dir.display()))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "jar"))
+            .collect();
+        if jars.is_empty() {
+            bail!("no jars in {}", dir.display());
+        }
+        jars.sort();
+        jars.splice(0..0, self.extra_jars.iter().cloned());
+        jars.extend(self.tail_jars.iter().cloned());
+        Ok(jars)
+    }
+
+    /// The class path as Java reads it.
+    pub fn class_path(&self) -> Result<String> {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let jars = self.jars()?;
+        let names: Vec<String> = jars.iter().map(|p| p.display().to_string()).collect();
+        Ok(names.join(sep))
+    }
+}
+
+// Tells from the release file of a Java home whether it knows the options below.
+fn plain_hotspot(release: &str) -> bool {
+    let value = |key: &str| {
+        release
+            .lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"'))
+    };
+    let major = value("JAVA_VERSION").and_then(|v| v.split(['.', '-', '+']).next()?.parse().ok());
+    major.is_some_and(|major: u32| major >= 25)
+        && value("GRAALVM_VERSION").is_none()
+        && value("JVM_VARIANT").is_none_or(|v| v.eq_ignore_ascii_case("hotspot"))
+}
+
+// An option of the settings turns off every default it touches.
+fn defaults(args: &[String]) -> Vec<String> {
+    let named = |name: &str| args.iter().any(|a| a.contains(name));
+    let mut out = Vec::new();
+    let mut add = |names: &[&str], options: &[&str]| {
+        if !names.iter().any(|n| named(n)) {
+            out.extend(options.iter().map(|o| (*o).to_owned()));
+        }
+    };
+    add(
+        &["UseCompactObjectHeaders"],
+        &["-XX:+UseCompactObjectHeaders"],
+    );
+    // The heap shrinks again after busy times.
+    add(
+        &["HeapFreeRatio"],
+        &["-XX:MinHeapFreeRatio=15", "-XX:MaxHeapFreeRatio=30"],
+    );
+    add(
+        &["G1PeriodicGCInterval"],
+        &["-XX:G1PeriodicGCInterval=300000"],
+    );
+    if cfg!(target_os = "linux") {
+        add(
+            &["TrimNativeHeapInterval"],
+            &["-XX:TrimNativeHeapInterval=60000"],
+        );
+    }
+    out
+}
+
+/// The java program of a Java home.
+pub fn launcher(home: &Path) -> PathBuf {
+    home.join("bin")
+        .join(if cfg!(windows) { "java.exe" } else { "java" })
+}
+
+// Follows java on the path to a Java home without running it.
+fn home_on_path() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "java.exe" } else { "java" };
+    let paths = std::env::var_os("PATH")?;
+    let first = std::env::split_paths(&paths)
+        .map(|dir| dir.join(name))
+        .find(|p| p.is_file())?;
+    let real = if cfg!(windows) {
+        first
+    } else {
+        first.canonicalize().ok()?
+    };
+    let home = real.parent()?.parent()?.to_path_buf();
+    library_path(&home).is_file().then_some(home)
+}
 
 fn detect_java_home() -> Option<PathBuf> {
     if let Some(h) = std::env::var_os("JAVA_HOME") {
         return Some(h.into());
+    }
+    if let Some(home) = home_on_path() {
+        return Some(home);
     }
     // Ask the java launcher on PATH for its home.
     let out = Command::new("java")
@@ -39,7 +163,8 @@ fn detect_java_home() -> Option<PathBuf> {
         .map(|h| PathBuf::from(h.trim()))
 }
 
-fn library_path(home: &Path) -> PathBuf {
+/// The JVM library of a Java home.
+pub fn library_path(home: &Path) -> PathBuf {
     if cfg!(windows) {
         home.join("bin/server/jvm.dll")
     } else if cfg!(target_os = "macos") {
@@ -47,26 +172,6 @@ fn library_path(home: &Path) -> PathBuf {
     } else {
         home.join("lib/server/libjvm.so")
     }
-}
-
-fn class_path(dir: &Path, extra: &[PathBuf], tail: &[PathBuf]) -> Result<String> {
-    let mut jars: Vec<PathBuf> = std::fs::read_dir(dir)
-        .with_context(|| format!("missing bridge libraries at {}", dir.display()))?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "jar"))
-        .collect();
-    if jars.is_empty() {
-        bail!("no jars in {}", dir.display());
-    }
-    jars.sort();
-    jars.splice(0..0, extra.iter().cloned());
-    jars.extend(tail.iter().cloned());
-    let sep = if cfg!(windows) { ";" } else { ":" };
-    Ok(jars
-        .iter()
-        .map(|p| p.display().to_string())
-        .collect::<Vec<_>>()
-        .join(sep))
 }
 
 // Throws the pending Java exception as a Rust error.
@@ -97,9 +202,7 @@ fn load_launcher(home: &Path) {
 /// Creates the JVM on this thread and calls the bridge bootstrap.
 pub(crate) fn start(config: &JvmConfig, table: &'static NativeTable) -> Result<()> {
     let home = config
-        .java_home
-        .clone()
-        .or_else(detect_java_home)
+        .home()
         .context("no Java found, set java_home or JAVA_HOME")?;
     let lib_path = library_path(&home);
     load_launcher(&home);
@@ -110,15 +213,13 @@ pub(crate) fn start(config: &JvmConfig, table: &'static NativeTable) -> Result<(
     ));
     let create: libloading::Symbol<CreateVm> = unsafe { lib.get(b"JNI_CreateJavaVM\0") }?;
 
-    let mut opts: Vec<CString> = vec![
-        CString::new(format!(
-            "-Djava.class.path={}",
-            class_path(&config.libraries, &config.extra_jars, &config.tail_jars)?
-        ))?,
-        CString::new("--enable-native-access=ALL-UNNAMED")?,
-        // The bridge adds the members plugins expect to Minecraft classes before they load.
-        CString::new("--add-opens=java.base/java.lang=ALL-UNNAMED")?,
-    ];
+    let mut opts: Vec<CString> = vec![CString::new(format!(
+        "-Djava.class.path={}",
+        config.class_path()?
+    ))?];
+    for a in BASE_ARGS {
+        opts.push(CString::new(a)?);
+    }
     for (k, v) in &config.properties {
         opts.push(CString::new(format!("-D{k}={v}"))?);
     }
@@ -162,4 +263,44 @@ pub(crate) fn start(config: &JvmConfig, table: &'static NativeTable) -> Result<(
     unsafe { check(env, "Bootstrap.init") }?;
     tracing::info!("Java bridge started with {}", home.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_java_gets_the_defaults() {
+        assert!(plain_hotspot(
+            "IMPLEMENTOR=\"A\"\nJAVA_VERSION=\"25.0.3\"\n"
+        ));
+        assert!(plain_hotspot(
+            "JAVA_VERSION=\"26\"\nJVM_VARIANT=\"Hotspot\"\n"
+        ));
+        assert!(!plain_hotspot("JAVA_VERSION=\"21.0.4\"\n"));
+        assert!(!plain_hotspot(
+            "JAVA_VERSION=\"25.0.1\"\nGRAALVM_VERSION=\"25\"\n"
+        ));
+        assert!(!plain_hotspot(
+            "JAVA_VERSION=\"25\"\nJVM_VARIANT=\"Openj9\"\n"
+        ));
+        assert!(!plain_hotspot(""));
+    }
+
+    #[test]
+    fn an_option_of_the_settings_wins_over_a_default() {
+        let args = |all: &[&str]| -> Vec<String> { all.iter().map(|a| (*a).to_owned()).collect() };
+        let all = defaults(&args(&["-Xmx2G"]));
+        assert!(all.contains(&"-XX:+UseCompactObjectHeaders".to_owned()));
+        assert!(all.contains(&"-XX:MaxHeapFreeRatio=30".to_owned()));
+        let some = defaults(&args(&[
+            "-XX:-UseCompactObjectHeaders",
+            "-XX:MinHeapFreeRatio=50",
+        ]));
+        assert!(
+            !some
+                .iter()
+                .any(|a| a.contains("Compact") || a.contains("FreeRatio"))
+        );
+    }
 }

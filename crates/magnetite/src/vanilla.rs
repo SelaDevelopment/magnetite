@@ -38,6 +38,8 @@ const SCAN_CACHE: &str = ".magnetite-plugin-scan-2";
 const EULA_URL: &str = "https://aka.ms/MinecraftEULA";
 
 static JARS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+// The scan of the plugin jars.
+static PLUGINS: OnceLock<String> = OnceLock::new();
 
 /// Readies Mojang's server jar when plugins name Minecraft classes and the EULA is accepted.
 pub(crate) fn prepare(config: &Config) {
@@ -106,6 +108,11 @@ pub(crate) fn absent_marker(libraries: &Path) -> Option<PathBuf> {
 /// The server jar and its libraries when plugins use Minecraft classes.
 pub(crate) fn jars() -> Option<&'static [PathBuf]> {
     JARS.get().map(Vec::as_slice)
+}
+
+/// Names, sizes and times of the plugin jars.
+pub(crate) fn plugin_record() -> &'static str {
+    PLUGINS.get().map_or("", String::as_str)
 }
 
 /// Reads eula.txt and writes it when missing.
@@ -182,7 +189,8 @@ fn plugins_naming_minecraft(dirs: &[PathBuf], cache: &Path) -> Vec<String> {
     if let Some(parent) = cache.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let _ = fs::write(cache, record);
+    let _ = fs::write(cache, &record);
+    let _ = PLUGINS.set(record);
     found
 }
 

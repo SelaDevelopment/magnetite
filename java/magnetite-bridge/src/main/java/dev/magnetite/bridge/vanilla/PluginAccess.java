@@ -61,17 +61,27 @@ final class PluginAccess {
     /** Opens what the plugin jars name and returns the entity classes with a changed tick. */
     static Set<String> open(ClassPatch patch, Collection<File> jars) {
         PluginAccess access = new PluginAccess("net/minecraft/", ClassPatch::read);
-        for (File jar : jars) {
-            try (InputStream in = Files.newInputStream(jar.toPath())) {
-                access.scanJar(in);
-            } catch (IOException | IllegalArgumentException e) {
-                Logger.getLogger("Magnetite").log(Level.WARNING, "Could not look for Minecraft members in " + jar, e);
-            }
-        }
+        jars.parallelStream().map(PluginAccess::scanned).toList().forEach(access::take);
         access.hidden().forEach((type, opened) -> patch.add(type, original -> publish(original, opened)));
         Set<String> ticks = access.ticks(ENTITY);
         ticks.forEach(type -> patch.add(type, BukkitMembers::tick));
         return ticks;
+    }
+
+    private static PluginAccess scanned(File jar) {
+        PluginAccess access = new PluginAccess("net/minecraft/", ClassPatch::read);
+        try (InputStream in = Files.newInputStream(jar.toPath())) {
+            access.scanJar(in);
+        } catch (IOException | IllegalArgumentException e) {
+            Logger.getLogger("Magnetite").log(Level.WARNING, "Could not look for Minecraft members in " + jar, e);
+        }
+        return access;
+    }
+
+    private void take(PluginAccess other) {
+        types.addAll(other.types);
+        members.addAll(other.members);
+        children.putAll(other.children);
     }
 
     // Jars inside the jar hold the code for single versions.

@@ -34,6 +34,7 @@ public final class Bootstrap {
         Thread.currentThread().setContextClassLoader(Bootstrap.class.getClassLoader());
         NativeTable.install(bound);
         NativeLogHandler.install();
+        ClassArchive.check();
         try {
             File plugins = new File(System.getProperty(MagnetiteServer.PLUGINS_PROPERTY, "plugins"));
             MagnetiteServer server = MagnetiteServer.start(bound.eventFlags(), plugins);

@@ -14,6 +14,8 @@ mod bottles;
 mod box_lids;
 mod camels;
 mod chat;
+mod class_archive;
+mod class_cache;
 mod cmd_host;
 mod combat;
 mod command_blocks;
@@ -296,6 +298,7 @@ impl Handle {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        class_archive::stop();
         self.runtime.shutdown_timeout(WORKER_GRACE);
     }
 }

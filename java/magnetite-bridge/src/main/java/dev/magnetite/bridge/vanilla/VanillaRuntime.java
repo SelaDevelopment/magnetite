@@ -65,24 +65,14 @@ public final class VanillaRuntime {
 
     /** Starts the Minecraft classes for these plugin jars and builds the registries. Server thread only. */
     public static PacketLayer start(Collection<File> jars) {
-        ClassPatch patch = new ClassPatch();
-        WorldField.add(patch);
-        BukkitMembers.add(patch);
-        ServerMembers.add(patch);
-        PacketMembers.add(patch);
-        MenuMembers.add(patch);
-        CommandMembers.add(patch);
-        PlayerMembers.add(patch);
-        MemberTable.add(patch);
-        Set<String> ticks = PluginAccess.open(patch, jars);
-        patch.define();
-        OwnEntities.check(patch, ticks);
-        WorldField.check(patch);
+        patch(jars);
         PrintStream out = System.out;
         PrintStream err = System.err;
         BuiltInExceptionProvider brigadier = CommandSyntaxException.BUILT_IN_EXCEPTIONS;
         ResourceLeakDetector.Level leaks = ResourceLeakDetector.getLevel();
         try {
+            // The check builds every data upgrade and only writes log lines.
+            SharedConstants.CHECK_DATA_FIXER_SCHEMA = false;
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
         } finally {
@@ -98,6 +88,32 @@ public final class VanillaRuntime {
             generation = payloads.generation();
         }
         return new VanillaLayer();
+    }
+
+    // Changes the classes or takes over the changes an earlier start made for the same plugins.
+    private static void patch(Collection<File> jars) {
+        ClassPatch patch = new ClassPatch();
+        PatchedJar.Content earlier = PatchedJar.read();
+        Set<String> ticks;
+        if (earlier != null) {
+            patch.accept(earlier.types());
+            ticks = earlier.ticks();
+        } else {
+            WorldField.add(patch);
+            BukkitMembers.add(patch);
+            ServerMembers.add(patch);
+            PacketMembers.add(patch);
+            MenuMembers.add(patch);
+            CommandMembers.add(patch);
+            PlayerMembers.add(patch);
+            BlockCaches.add(patch);
+            MemberTable.add(patch);
+            ticks = PluginAccess.open(patch, jars);
+            patch.define();
+            PatchedJar.save(patch.made(), ticks);
+        }
+        OwnEntities.check(patch, ticks);
+        WorldField.check(patch);
     }
 
     /** Rebuilds the registries when Rust changed them. */
