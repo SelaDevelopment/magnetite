@@ -50,6 +50,9 @@ public final class PlayerChannel extends AbstractChannel {
     private static final ChannelMetadata METADATA = new ChannelMetadata(false, 16);
     // Closes a faulted channel even when the disconnect never comes.
     private static final long FAULT_GRACE_SECONDS = 10;
+    // Rust learns of finished batches from the client once there are this many of them or of their bytes.
+    private static final int TAKEN_BATCHES = 256;
+    private static final int TAKEN_BYTES = 64 * 1024;
 
     private final long connection;
     private final InetSocketAddress remote;
@@ -68,6 +71,9 @@ public final class PlayerChannel extends AbstractChannel {
     private volatile @Nullable ConnectionHandler packetHandler;
     // Batches and events on their way over the Server thread.
     private final AtomicInteger waiting = new AtomicInteger();
+    // Batches from the client that Rust does not know of yet. Only the event loop uses these.
+    private int takenBatches;
+    private int takenBytes;
 
     /** Creates the channel. It still has to be registered with an event loop. */
     public PlayerChannel(long connection, InetSocketAddress remote, InetSocketAddress local, FrameSink sink) {
@@ -227,8 +233,28 @@ public final class PlayerChannel extends AbstractChannel {
         return false;
     }
 
-    /** Runs frames from the client through the pipeline. Call it on the event loop. */
-    void fromClient(List<ByteBuf> frames) {
+    /** Runs a batch from the client through the pipeline. Call it on the event loop. */
+    void fromClient(Frames frames) {
+        try {
+            read(frames.buffers());
+        } finally {
+            taken(frames.data().length);
+        }
+    }
+
+    // Tells Rust from time to time how many batches from the client are done.
+    private void taken(int bytes) {
+        takenBatches++;
+        takenBytes += bytes;
+        if (takenBatches >= TAKEN_BATCHES || takenBytes >= TAKEN_BYTES) {
+            int count = takenBatches;
+            takenBatches = 0;
+            takenBytes = 0;
+            sink.emit(connection, FrameSink.TAKEN, count, List.of());
+        }
+    }
+
+    private void read(List<ByteBuf> frames) {
         if (!open || faulted) {
             frames.forEach(ReferenceCountUtil::release);
             return;

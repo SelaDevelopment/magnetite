@@ -127,6 +127,33 @@ class PlayerChannelTest {
     }
 
     @Test
+    void finishedBatchesOfTheClientAreReportedTogether() throws InterruptedException {
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> ch.pipeline().addLast("quiet",
+                new MessageToMessageDecoder<ByteBuf>() {
+                    @Override
+                    protected void decode(ChannelHandlerContext ctx, ByteBuf msg, List<Object> out) {
+                        throw new IllegalStateException("broken");
+                    }
+                }));
+        long id = open(true);
+        try (Arena arena = Arena.ofConfined()) {
+            // Batches count even when their packets fail or come after a fault.
+            for (int i = 0; i < 600; i++) {
+                PlayerChannels.frames(id, PlayerChannels.FROM_CLIENT, pack(arena, new byte[] {1, 2}));
+            }
+            PlayerChannels.frames(id, PlayerChannels.FROM_CLIENT, pack(arena, new byte[100_000]));
+        }
+        List<Long> taken = new ArrayList<>();
+        while (taken.size() < 3) {
+            Emit e = next(id);
+            if (e.kind() == FrameSink.TAKEN) {
+                taken.add(e.value());
+            }
+        }
+        assertEquals(List.of(256L, 256L, 89L), taken);
+    }
+
+    @Test
     void noListenerMeansNoChannel() {
         assertFalse(PlayerChannels.open(IDS.incrementAndGet(), REMOTE, LOCAL));
     }

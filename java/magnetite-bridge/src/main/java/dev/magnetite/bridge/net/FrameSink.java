@@ -27,6 +27,8 @@ public interface FrameSink {
     int LOGIN = 8;
     /** The key and the first register of a direction. The value is 1 for what the client gets. */
     int KEY = 9;
+    /** This many batches from the client passed the handlers. */
+    int TAKEN = 10;
 
     /** Hands frames or a signal to Rust. The frames are only read. */
     void emit(long connection, int kind, long value, List<ByteBuf> frames);

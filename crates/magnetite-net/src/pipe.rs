@@ -64,6 +64,9 @@ pub const EMIT_LOGIN: i32 = 8;
 /// The key a plugin agreed on with the client for the direction in the value.
 pub const EMIT_KEY: i32 = 9;
 
+/// Batches from the client that passed the handlers with their count as value.
+pub const EMIT_TAKEN: i32 = 10;
+
 /// The direction of what the client sends.
 pub const KEY_FROM_CLIENT: i64 = 0;
 /// The direction of what the client gets.
@@ -104,6 +107,8 @@ pub(crate) enum Up {
     Login(Box<Terms>),
     // The bytes after the last packet need this key.
     Key(StreamKey),
+    // So many batches from the client passed the handlers.
+    Taken(usize),
     Closed,
 }
 
@@ -280,6 +285,10 @@ pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
             if !done.is_empty() {
                 let _ = wire.down.send(Down::Done(done));
             }
+        }
+        EMIT_TAKEN => {
+            let count = usize::try_from(value).unwrap_or(0);
+            let _ = wire.up.send(Up::Taken(count));
         }
         EMIT_COMPRESSION => {
             let t = usize::try_from(value).ok();
@@ -622,6 +631,8 @@ mod tests {
     }
 
     const HELD: u8 = 99;
+    // Handlers never say that they are done with batches that start like this.
+    const STUCK: u8 = 97;
     // Handlers encrypt right behind packets with this id.
     const KEYED: u8 = 98;
     const KEY: StreamKey = StreamKey {
@@ -653,6 +664,9 @@ mod tests {
                 return;
             }
             emit(id, EMIT_TO_SERVER, 0, &bumped(batch));
+            if batch.get(4) != Some(&STUCK) {
+                emit(id, EMIT_TAKEN, 1, &[]);
+            }
         }
 
         fn outbound(&self, id: u64, batch: &[u8]) {
@@ -854,6 +868,41 @@ mod tests {
         assert!(!writer.is_finished());
         wire.close();
         assert!(writer.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_client_waits_while_the_handlers_have_too_much_of_it() {
+        const LONG: usize = 10_000;
+        for id in [5, STUCK] {
+            let ((mut sr, sw), (_cr, mut cw)) = pair(true, false).await;
+            let count = 1000;
+            tokio::spawn(async move {
+                for i in 0..count {
+                    let mut packet = vec![id; LONG];
+                    packet[1..5].copy_from_slice(&(i as u32).to_be_bytes());
+                    cw.push_raw(&packet);
+                }
+                let _ = cw.flush().await;
+                std::future::pending::<()>().await;
+            });
+            let (mut seen, mut waits) = (0, 0);
+            while seen < count {
+                match tokio::time::timeout(Duration::from_millis(200), sr.next()).await {
+                    Ok(packet) => {
+                        let (_, body) = packet.unwrap();
+                        assert_eq!(body[..4], (seen as u32).to_be_bytes());
+                        seen += 1;
+                    }
+                    Err(_) => {
+                        assert_eq!(id, STUCK, "nothing holds the reader");
+                        waits += 1;
+                        assert!(seen * LONG < waits * crate::conn::MOST_GIVEN * 2);
+                        emit(sw.pipe_id(), EMIT_TAKEN, i64::MAX, &[]);
+                    }
+                }
+            }
+            assert_eq!(waits > 3, id == STUCK);
+        }
     }
 
     #[tokio::test]

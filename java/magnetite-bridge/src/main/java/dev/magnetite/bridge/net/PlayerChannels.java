@@ -348,7 +348,7 @@ public final class PlayerChannels {
             channel.eventLoop().execute(() -> {
                 Frames frames = Frames.of(data);
                 if (direction == FROM_CLIENT) {
-                    channel.fromClient(frames.buffers());
+                    channel.fromClient(frames);
                 } else {
                     channel.toClient(frames);
                 }

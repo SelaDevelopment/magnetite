@@ -7,6 +7,7 @@ use magnetite_data::packets::login;
 use magnetite_protocol::crypto::{Cfb8, StreamKey};
 use magnetite_protocol::frame::{FrameDecoder, encode_frame, unpack};
 use magnetite_protocol::{Packet, read_varint};
+use std::collections::VecDeque;
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +30,32 @@ struct HookedRead {
     wire: Arc<Wire>,
     rx: mpsc::UnboundedReceiver<Up>,
     batch: Vec<u8>,
+    // The sizes of the batches the handlers still have.
+    given: VecDeque<usize>,
+    unread: usize,
+}
+
+impl HookedRead {
+    // True when the handlers may get more of the client.
+    fn has_room(&self) -> bool {
+        self.unread < MOST_GIVEN
+    }
+
+    // Hands the batch to the handlers.
+    fn give(&mut self) {
+        let size = self.batch.len() + BATCH_ROOM;
+        self.given.push_back(size);
+        self.unread += size;
+        self.wire.inbound(&self.batch);
+        self.batch.clear();
+        self.batch.shrink_to(MOST_KEPT);
+    }
+
+    // Notes that the handlers are done with the oldest batches.
+    fn taken(&mut self, count: usize) {
+        let count = count.min(self.given.len());
+        self.unread -= self.given.drain(..count).sum::<usize>();
+    }
 }
 
 /// What a connection brings next.
@@ -58,6 +85,12 @@ pub struct Writer {
 const MOST_STALLED: Duration = Duration::from_secs(30);
 // Bytes of the queue of a hooked connection that stay allocated.
 const MOST_KEPT: usize = 256 * 1024;
+// The handlers get at most this many bytes of a client and one packet at once.
+const MOST_BATCH: usize = 256 * 1024;
+// Most bytes of a client the handlers hold before it has to wait.
+pub(crate) const MOST_GIVEN: usize = 512 * 1024;
+// What a batch takes besides its bytes.
+const BATCH_ROOM: usize = 256;
 // Bytes of the queue of a quiet connection that stay allocated.
 const QUIET_KEPT: usize = 16 * 1024;
 // Flushes in a row that need little of the queue before it shrinks.
@@ -131,7 +164,7 @@ impl Input {
         Ok(packet)
     }
 
-    // Reads until at least one whole frame is buffered.
+    // Reads until at least one whole frame is buffered. The rest of a long batch stays compressed.
     async fn read_frames(
         &mut self,
         sock: &mut OwnedReadHalf,
@@ -139,7 +172,9 @@ impl Input {
         batch: &mut Vec<u8>,
     ) -> io::Result<()> {
         loop {
-            while let Some(p) = self.take(Some(wire))? {
+            while batch.len() < MOST_BATCH
+                && let Some(p) = self.take(Some(wire))?
+            {
                 pipe::pack(batch, &p);
             }
             if !batch.is_empty() {
@@ -235,6 +270,7 @@ impl Reader {
                     }
                     Some(Up::Login(terms)) => return Ok(Got::Terms(terms)),
                     Some(Up::Key(key)) => self.input.start_cipher(&key),
+                    Some(Up::Taken(count)) => hook.taken(count),
                     Some(Up::Opened(_)) => {}
                     Some(Up::Fault(cause)) => {
                         return Err(io::Error::new(io::ErrorKind::InvalidData, PipeFault(cause)));
@@ -243,13 +279,14 @@ impl Reader {
                         return Err(io::ErrorKind::ConnectionAborted.into());
                     }
                 },
-                got = self.input.read_frames(&mut self.sock, &hook.wire, &mut hook.batch) => {
+                got = self.input.read_frames(&mut self.sock, &hook.wire, &mut hook.batch),
+                    if hook.has_room() =>
+                {
                     if let Err(e) = got {
                         hook.wire.close();
                         return Err(e);
                     }
-                    hook.wire.inbound(&hook.batch);
-                    hook.batch.clear();
+                    hook.give();
                 }
             }
         }
@@ -309,6 +346,8 @@ impl Reader {
             wire,
             rx,
             batch: Vec::new(),
+            given: VecDeque::new(),
+            unread: 0,
         });
     }
 }
