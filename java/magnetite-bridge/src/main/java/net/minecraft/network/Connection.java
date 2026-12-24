@@ -3,13 +3,19 @@ package net.minecraft.network;
 
 import com.mojang.authlib.properties.Property;
 import dev.magnetite.bridge.net.ConnectionHandler;
+import dev.magnetite.bridge.net.PlayerChannel;
+import dev.magnetite.bridge.net.StreamKey;
 import dev.magnetite.bridge.vanilla.PacketSender;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelId;
 import java.net.SocketAddress;
 import java.util.UUID;
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.IvParameterSpec;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
@@ -127,6 +133,59 @@ public class Connection extends ConnectionHandler {
     /** Does nothing. The encoder follows the packets by itself. */
     public void setupOutboundProtocol(ProtocolInfo<?> protocol) {
         // The session of the channel knows the protocol.
+    }
+
+    /** Returns the id of the channel. */
+    public @Nullable ChannelId channelId() {
+        Channel c = channel;
+        return c == null ? null : c.id();
+    }
+
+    /** Encrypts both directions from here on. */
+    public void setEncryptionKey(SecretKey fromClient, IvParameterSpec fromClientStart, SecretKey forClient,
+            IvParameterSpec forClientStart) {
+        encrypt(StreamKey.of(false, fromClient, fromClientStart), StreamKey.of(true, forClient, forClientStart));
+    }
+
+    /** Encrypts both directions from here on. */
+    public void setEncryptionKey(Cipher decrypt, Cipher encrypt) {
+        encrypt(StreamKey.of(false, decrypt), StreamKey.of(true, encrypt));
+    }
+
+    /** Decrypts what the client sends from here on. */
+    public void setInboundEncryptionKey(Cipher decrypt) {
+        encrypt(StreamKey.of(false, decrypt));
+    }
+
+    /** Encrypts what the client gets from here on. */
+    public void setOutboundEncryptionKey(Cipher encrypt) {
+        encrypt(StreamKey.of(true, encrypt));
+    }
+
+    /** Encrypts both directions with one key the way older clients do. */
+    public void setupEncryption(SecretKey key) {
+        IvParameterSpec start = new IvParameterSpec(key.getEncoded());
+        setEncryptionKey(key, start, key, start);
+    }
+
+    private void encrypt(StreamKey key) {
+        home().encrypt(key);
+    }
+
+    private void encrypt(StreamKey fromClient, StreamKey forClient) {
+        PlayerChannel home = home();
+        if (!home.isEncrypted()) {
+            home.encrypt(fromClient);
+            home.encrypt(forClient);
+        }
+    }
+
+    private PlayerChannel home() {
+        PlayerChannel home = playerChannel();
+        if (home == null) {
+            throw new IllegalStateException("The connection is not open");
+        }
+        return home;
     }
 
     /** Returns the client address for the log. */

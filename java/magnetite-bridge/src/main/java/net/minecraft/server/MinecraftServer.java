@@ -16,6 +16,8 @@ import dev.magnetite.bridge.vanilla.VanillaRuntime;
 import io.papermc.paper.adventure.PaperAdventure;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.SecureRandom;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +40,7 @@ import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionLevel;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.util.crypto.SessionKeyExchange;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.debug.ServerDebugSubscribers;
 import net.minecraft.util.thread.ReentrantBlockableEventLoop;
@@ -101,6 +104,16 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     /** Returns the listener that holds the listening channels and the open connections. */
     public ServerConnectionListener getConnection() {
         return connection;
+    }
+
+    /** Returns what starts the key exchange of a login. */
+    public SessionKeyExchange.ServerSideFactory connectionPeerFactory() {
+        return LoginKeys.PEERS;
+    }
+
+    /** Returns the keys of the server for logins that plugins run. */
+    public KeyPair getKeyPair() {
+        return LoginKeys.PAIR;
     }
 
     /** Returns the registries clients get. */
@@ -541,5 +554,14 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     @Override
     protected Thread getRunningThread() {
         return ServerThread.get();
+    }
+
+    /** Made when a plugin first asks for it. */
+    private static final class LoginKeys {
+        private static final long REKEY_MILLIS = TimeUnit.MINUTES.toMillis(1);
+        private static final SecureRandom RANDOM = new SecureRandom();
+        static final SessionKeyExchange.ServerSideFactory PEERS =
+                new SessionKeyExchange.ServerSideFactory(RANDOM, REKEY_MILLIS);
+        static final KeyPair PAIR = SessionKeyExchange.createKeyPair(RANDOM);
     }
 }

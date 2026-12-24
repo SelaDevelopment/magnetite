@@ -47,7 +47,7 @@ public final class LoginLink {
     private final PlayerChannel channel;
     // The server knows who logs in.
     private volatile boolean known;
-    private boolean ticking;
+    private boolean greeted;
     private boolean passing;
 
     /** Gives a connection its login listener. */
@@ -106,10 +106,11 @@ public final class LoginLink {
                 new PropertyMap(properties.build()));
     }
 
-    /** Gives a packet to the listener a plugin put on the connection. False without one. */
-    boolean diverts(Object msg) {
+    /** Gives a packet to the listener when it is one of a plugin or waits for it. */
+    boolean diverts(Object msg, @Nullable Class<?> type) {
         if (passing || !(connection.getPacketListener() instanceof ServerLoginPacketListener listener)
-                || listener.getClass() == ServerLoginPacketListenerImpl.class) {
+                || listener.getClass() == ServerLoginPacketListenerImpl.class
+                && !((ServerLoginPacketListenerImpl) listener).awaits(type)) {
             return false;
         }
         Packet<?> packet = switch (msg) {
@@ -128,8 +129,12 @@ public final class LoginLink {
 
     /** Watches a login packet that enters the pipeline. */
     void arrives(@Nullable Class<?> type) {
-        if (type == ServerboundHelloPacket.class && !ticking) {
-            ticking = true;
+        if (type == ServerboundHelloPacket.class) {
+            // Another one could get past a plugin that already deals with the first.
+            if (greeted) {
+                throw new IllegalStateException("Unexpected hello packet");
+            }
+            greeted = true;
             tickLater();
         }
     }
@@ -139,7 +144,7 @@ public final class LoginLink {
         if (type == ServerboundHelloPacket.class) {
             if (!known) {
                 known = true;
-                greeted(frame);
+                greet(frame);
             }
         } else if (type == ServerboundKeyPacket.class) {
             reach(State.AUTHENTICATING);
@@ -152,6 +157,10 @@ public final class LoginLink {
 
     /** Follows a login packet for the client. */
     void toClient(@Nullable Class<?> type, ByteBuf frame) {
+        // Until then only plugins send something.
+        if (!known) {
+            return;
+        }
         if (type == ClientboundKeyPacket.class) {
             reach(State.KEY);
         } else if (type == ClientboundApplyOptionsPacket.class) {
@@ -166,7 +175,7 @@ public final class LoginLink {
     }
 
     // Tells Rust about the changes of plugins before the first packet of the client.
-    private void greeted(ByteBuf frame) {
+    private void greet(ByteBuf frame) {
         ServerboundHelloPacket hello;
         try {
             hello = (ServerboundHelloPacket) decode(Protocols.SERVERBOUND, frame);
@@ -234,7 +243,13 @@ public final class LoginLink {
         if (channel.eventLoop().inEventLoop()) {
             task.run();
         } else {
-            channel.eventLoop().execute(task);
+            channel.eventLoop().execute(() -> {
+                try {
+                    task.run();
+                } catch (RuntimeException e) {
+                    channel.pipeline().fireExceptionCaught(e);
+                }
+            });
         }
     }
 

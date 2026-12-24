@@ -21,6 +21,7 @@ import java.net.SocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -62,6 +63,7 @@ public final class PlayerChannel extends AbstractChannel {
     private volatile boolean open = true;
     private volatile boolean quiet;
     private volatile boolean faulted;
+    private volatile boolean playing;
     private volatile @Nullable ConnectionHandler packetHandler;
     // Batches and events on their way over the Server thread.
     private final AtomicInteger waiting = new AtomicInteger();
@@ -81,6 +83,7 @@ public final class PlayerChannel extends AbstractChannel {
         this.config = new DefaultChannelConfig(this);
         this.player = player;
         this.passive = new AtomicBoolean(player >= 0);
+        this.playing = player >= 0;
         PacketLayer layer = PlayerChannels.layer();
         this.session = layer != null ? layer.session(player >= 0) : null;
         this.watched = new WatchedPipeline(super.pipeline(), this::handlerAdded);
@@ -112,6 +115,17 @@ public final class PlayerChannel extends AbstractChannel {
     private void handlerAdded(@Nullable String name) {
         if ((name == null || !VANILLA_NAMES.contains(name)) && open && passive.compareAndSet(true, false)) {
             PlayerChannels.hookLate(this);
+        }
+        if (!playing && isRegistered()) {
+            onLoop(this::takeCiphers);
+        }
+    }
+
+    private void onLoop(Runnable task) {
+        if (eventLoop().inEventLoop()) {
+            task.run();
+        } else {
+            eventLoop().execute(task);
         }
     }
 
@@ -175,6 +189,7 @@ public final class PlayerChannel extends AbstractChannel {
                 case "decoder" -> session != null ? session.decoder() : new PacketCodec.Decoder();
                 case "encoder" -> encoder();
                 case "outbound_config" -> new PacketCodec.Encoder();
+                case "prepender" -> playing ? new VanillaHandler() : new Prepender();
                 default -> new VanillaHandler();
             });
         }
@@ -185,6 +200,7 @@ public final class PlayerChannel extends AbstractChannel {
 
     /** Marks that play packets follow in both directions. */
     void enterPlay() {
+        playing = true;
         if (session != null) {
             session.enterPlay();
             session.align(real());
@@ -217,12 +233,14 @@ public final class PlayerChannel extends AbstractChannel {
             return;
         }
         ChannelPipeline pipeline = real();
+        takeCiphers();
         for (ByteBuf frame : frames) {
             // A fault stops reading.
             if (faulted || !open) {
                 frame.release();
             } else {
                 pipeline.fireChannelRead(frame);
+                takeCiphers();
             }
         }
         pipeline.fireChannelReadComplete();
@@ -413,8 +431,61 @@ public final class PlayerChannel extends AbstractChannel {
         sink.emit(connection, FrameSink.ENCRYPTION, 0, List.of());
     }
 
+    /** Encrypts one direction from here on with a key a plugin agreed on with the client. */
+    public void encrypt(StreamKey key) {
+        if (playing) {
+            throw new IllegalStateException("Encryption only starts during a login");
+        }
+        boolean out = key.forClient();
+        real().addBefore(out ? "prepender" : "splitter", out ? "encrypt" : "decrypt", new VanillaHandler());
+        onLoop(() -> switchTo(key));
+    }
+
+    /** Tells whether both directions are encrypted or about to be. */
+    public boolean isEncrypted() {
+        return real().get("decrypt") != null && real().get("encrypt") != null;
+    }
+
+    // Rust runs the ciphers that plugins put in front of the packets.
+    private void takeCiphers() {
+        if (playing || faulted) {
+            return;
+        }
+        boolean splitter = false;
+        boolean prepender = false;
+        for (Map.Entry<String, ChannelHandler> entry : real()) {
+            splitter |= entry.getKey().equals("splitter");
+            prepender |= entry.getKey().equals("prepender");
+            if (splitter && prepender) {
+                return;
+            }
+            try {
+                List<StreamKey> keys = StreamKey.in(entry.getValue());
+                if (!keys.isEmpty()) {
+                    real().replace(entry.getValue(), entry.getKey(), new VanillaHandler());
+                    keys.forEach(this::switchTo);
+                }
+            } catch (IllegalArgumentException e) {
+                fault(real().firstContext(), e);
+                return;
+            }
+        }
+    }
+
+    // Tells Rust that everything after the frames so far needs this key.
+    private void switchTo(StreamKey key) {
+        if (!open || faulted) {
+            return;
+        }
+        // What plugins wrote before leaves without it.
+        unsafe().flush();
+        sink.emit(connection, FrameSink.KEY, key.forClient() ? 1 : 0,
+                List.of(Unpooled.wrappedBuffer(key.key()), Unpooled.wrappedBuffer(key.iv())));
+    }
+
     /** Tells Rust what plugins settled about the login. Call it on the event loop. */
     public void login(int flags, @Nullable InetSocketAddress player, byte[] profile) {
+        takeCiphers();
         if (!open || faulted) {
             return;
         }
@@ -427,6 +498,7 @@ public final class PlayerChannel extends AbstractChannel {
 
     /** Hands a frame that passed the pipeline to Rust and releases it. Call it on the event loop. */
     public void toServer(Object msg) {
+        takeCiphers();
         try {
             if (!open || faulted) {
                 return;
@@ -626,6 +698,17 @@ public final class PlayerChannel extends AbstractChannel {
             for (int i = from; i < to; i++) {
                 target.write(batch.packet(i), failures);
             }
+        }
+    }
+
+    /** Looks for ciphers in front of it before a packet leaves. */
+    private static final class Prepender extends ChannelDuplexHandler {
+        @Override
+        public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+            if (ctx.channel() instanceof PlayerChannel channel) {
+                channel.takeCiphers();
+            }
+            ctx.write(msg, promise);
         }
     }
 

@@ -3,7 +3,9 @@ package net.minecraft.server.network;
 
 import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.vanilla.LoginLink;
+import dev.magnetite.bridge.vanilla.SessionCheck;
 import io.netty.channel.ChannelFutureListener;
+import java.security.MessageDigest;
 import java.util.UUID;
 import net.minecraft.network.Connection;
 import net.minecraft.network.DisconnectionDetails;
@@ -11,7 +13,9 @@ import net.minecraft.network.TickablePacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.cookie.ServerboundCookieResponsePacket;
+import net.minecraft.network.protocol.login.ClientboundApplyOptionsPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
+import net.minecraft.network.protocol.login.ConnectionOptionsPacket;
 import net.minecraft.network.protocol.login.ServerLoginPacketListener;
 import net.minecraft.network.protocol.login.ServerboundCustomQueryAnswerPacket;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
@@ -19,6 +23,10 @@ import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
 import net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.crypto.PublicPeerInfo;
+import net.minecraft.util.crypto.SessionKeyExchange;
+import net.minecraft.util.crypto.SessionKeys;
+import net.minecraft.util.crypto.StreamCryptoUtils;
 import org.bukkit.craftbukkit.util.CraftChatMessage;
 import org.jspecify.annotations.Nullable;
 
@@ -39,6 +47,10 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
     public final boolean transferred;
     /** Lets names in that clients cannot type. */
     public boolean iKnowThisMayNotBeTheBestIdeaButPleaseDisableUsernameValidation;
+    // Plugins set it when they ask the client for its key and leave the rest to the listener.
+    private volatile @Nullable SessionKeyExchange sessionKeyExchange;
+    private volatile @Nullable SessionKeys pendingSessionKeys;
+    private volatile StreamCryptoUtils.@Nullable IVPair pendingIvSeeds;
 
     /** Creates the listener. */
     public ServerLoginPacketListenerImpl(@Nullable MinecraftServer server, Connection connection, boolean transferred) {
@@ -60,6 +72,20 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
         resolvedUserProfile = profile;
         state = State.VERIFYING;
         LoginLink.vouch(connection, profile);
+    }
+
+    // Asks the client to encrypt once its account is known.
+    private void applyConnectionEncryption(GameProfile profile, SessionKeys keys) {
+        resolvedUserProfile = profile;
+        pendingSessionKeys = keys;
+        state = State.APPLYING_ENCRYPTION;
+        connection.send(new ClientboundApplyOptionsPacket(ConnectionOptionsPacket.FLAG_ENCRYPTION));
+    }
+
+    /** Tells whether the listener itself waits for a packet of this kind. */
+    public boolean awaits(@Nullable Class<?> packet) {
+        return packet == ServerboundKeyPacket.class && sessionKeyExchange != null
+                || packet == ServerboundOptionsAppliedPacket.class && pendingSessionKeys != null;
     }
 
     // The Rust server calls the events once the login goes on.
@@ -100,7 +126,25 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
 
     @Override
     public void handleKey(ServerboundKeyPacket packet) {
-        LoginLink.pass(connection, packet);
+        SessionKeyExchange exchange = sessionKeyExchange;
+        if (exchange == null) {
+            LoginLink.pass(connection, packet);
+            return;
+        }
+        sessionKeyExchange = null;
+        String name = requestedUsername;
+        if (state != State.KEY || name == null) {
+            throw new IllegalStateException("Unexpected key packet");
+        }
+        SessionKeys keys = exchange.createSessionKeys(new PublicPeerInfo(packet.clientKey(), name));
+        byte[] signature = keys.computeIntegrityDigest();
+        if (!MessageDigest.isEqual(signature, packet.signature())) {
+            throw new IllegalStateException("Protocol error");
+        }
+        pendingIvSeeds = new StreamCryptoUtils.IVGenerator(signature).generatePair();
+        state = State.AUTHENTICATING;
+        SessionCheck.start(name, keys.computeKeysAuthenticationDigest(), connection.getRemoteAddress(),
+                profile -> applyConnectionEncryption(profile, keys), this::disconnect);
     }
 
     @Override
@@ -110,7 +154,21 @@ public class ServerLoginPacketListenerImpl implements ServerLoginPacketListener,
 
     @Override
     public void handleOptionsEnabled(ServerboundOptionsAppliedPacket packet) {
-        LoginLink.pass(connection, packet);
+        SessionKeys keys = pendingSessionKeys;
+        StreamCryptoUtils.IVPair starts = pendingIvSeeds;
+        GameProfile profile = resolvedUserProfile;
+        if (keys == null) {
+            LoginLink.pass(connection, packet);
+            return;
+        }
+        pendingSessionKeys = null;
+        if (state != State.APPLYING_ENCRYPTION || starts == null || profile == null) {
+            throw new IllegalStateException("Unexpected acknowledgement packet");
+        }
+        connection.setEncryptionKey(keys.inboundStreamKey(SessionKeyExchange.DEFAULT_SERVER_SIDE),
+                starts.clientToServer(), keys.outboundStreamKey(SessionKeyExchange.DEFAULT_SERVER_SIDE),
+                starts.serverToClient());
+        startOfflineClientVerification(profile);
     }
 
     @Override

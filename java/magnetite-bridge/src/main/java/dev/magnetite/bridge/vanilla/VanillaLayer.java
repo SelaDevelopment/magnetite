@@ -286,11 +286,11 @@ final class VanillaLayer implements PacketLayer {
                 menu(0);
             }
             LoginLink link = state == Protocols.LOGIN ? login : null;
-            if (link != null) {
-                link.arrives(type(state, Protocols.SERVERBOUND, id));
-            }
             byte[] bytes;
             try {
+                if (link != null) {
+                    link.arrives(type(state, Protocols.SERVERBOUND, id));
+                }
                 // Frames from Rust are exact heap arrays.
                 bytes = ByteBufUtil.getBytes(frame, frame.readerIndex(), frame.readableBytes(), false);
             } finally {
@@ -576,7 +576,7 @@ final class VanillaLayer implements PacketLayer {
         @Override
         public @Nullable ByteBuf serverFrame(Object msg) {
             LoginLink link = inEncode == Protocols.LOGIN ? login : null;
-            if (link != null && link.diverts(msg)) {
+            if (link != null && link.diverts(msg, serverType(msg))) {
                 return null;
             }
             ByteBuf frame;
@@ -611,6 +611,14 @@ final class VanillaLayer implements PacketLayer {
             if (channel != null && inEncode == Protocols.LOGIN) {
                 login = new LoginLink(c, channel, intent(handshake) == TRANSFER);
             }
+        }
+
+        private static @Nullable Class<?> serverType(Object msg) {
+            return switch (msg) {
+                case RawPacket raw -> type(Protocols.LOGIN, Protocols.SERVERBOUND, raw.id());
+                case ByteBuf frame -> type(Protocols.LOGIN, Protocols.SERVERBOUND, id(frame));
+                default -> msg.getClass();
+            };
         }
 
         private static @Nullable Class<?> type(int state, int dir, int id) {

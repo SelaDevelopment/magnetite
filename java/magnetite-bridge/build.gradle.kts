@@ -273,6 +273,9 @@ val bundle by tasks.registering(Sync::class) {
     doNotTrackState("the bundle must hold exactly the bridge jar and its runtime classpath")
 }
 
+// The bridge reads the keys of ciphers that plugins make.
+val cipherOpens = listOf("javax.crypto", "com.sun.crypto.provider").map { "--add-opens=java.base/$it=ALL-UNNAMED" }
+
 tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("vanilla")
@@ -283,6 +286,7 @@ tasks.named<Test>("test") {
     classpath = files(vanillaAbsent.output) + classpath
     val testClasspath: FileCollection = files(vanillaAbsent.output) + sourceSets.named("test").get().runtimeClasspath
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+    jvmArgs(cipherOpens)
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dmagnetite.test.classpath=" + testClasspath.asPath)
     })
@@ -311,6 +315,7 @@ val testVanilla by tasks.registering(Test::class) {
     classpath = test.output + sourceSets.named("main").get().output + authlib + test.runtimeClasspath +
         files(vanillaUnsigned) + libs
     val payloads = rootProject.layout.projectDirectory.file("../generated/oracle/registry-payloads.bin").asFile
+    jvmArgs(cipherOpens)
     jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED",
         "-Dmagnetite.vanilla=true",
         "-Dmagnetite.test.registry-payloads=" + payloads.absolutePath)

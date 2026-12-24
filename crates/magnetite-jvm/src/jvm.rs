@@ -24,10 +24,13 @@ pub struct JvmConfig {
 }
 
 /// Options every JVM of the bridge starts with.
-pub const BASE_ARGS: [&str; 2] = [
+pub const BASE_ARGS: [&str; 4] = [
     "--enable-native-access=ALL-UNNAMED",
     // The bridge adds the members plugins expect to Minecraft classes before they load.
     "--add-opens=java.base/java.lang=ALL-UNNAMED",
+    // The bridge hands the keys of ciphers that plugins make to Rust.
+    "--add-opens=java.base/javax.crypto=ALL-UNNAMED",
+    "--add-opens=java.base/com.sun.crypto.provider=ALL-UNNAMED",
 ];
 
 type CreateVm = unsafe extern "system" fn(*mut *mut JavaVM, *mut *mut c_void, *mut c_void) -> jint;
