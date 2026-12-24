@@ -3,6 +3,7 @@
 use super::{MOST_TAKEN, handle_packets};
 use crate::menu_asks::tests::{Fired, beside, got, held, hold, put, run, send, server};
 use crate::packets::PlayerCtx;
+use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::Vec3;
 use magnetite_entity::plugin_hooks::{fake, ids};
 use magnetite_inventory::stack::item_id;
@@ -45,6 +46,21 @@ fn step(x: f64, yaw: f32) -> Inbound {
         on_ground: true,
         horizontal_collision: false,
     })
+}
+
+#[test]
+fn only_items_of_creative_players_are_read() {
+    let sent = |ctx: &mut PlayerCtx<'_, '_, '_>| {
+        for body in [vec![0, 36, 0], vec![0, 36, 1, 1, 200]] {
+            crate::packets::route(ctx, sb::SET_CREATIVE_MODE_SLOT, &body);
+        }
+    };
+    assert!(kicks("unread-item", &sent).is_empty());
+    let got = kicks("unreadable-item", &|ctx| {
+        ctx.player.player_mut().expect("a player").creative = true;
+        sent(ctx);
+    });
+    assert_eq!(got, ["ILLEGAL_ACTION"]);
 }
 
 #[test]

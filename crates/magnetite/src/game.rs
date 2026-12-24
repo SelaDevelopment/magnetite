@@ -3081,13 +3081,6 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 crate::player_events::kick_illegal(e, "Invalid hotbar selection (Hacking?)");
             }
             play::Inbound::SetCarriedItem(c) => input.acts.push(Act::Slot(c.slot as usize)),
-            play::Inbound::SetCreativeModeSlot(c) => {
-                let mut body = Vec::new();
-                magnetite_protocol::Encode::encode(&c, &mut body);
-                input
-                    .acts
-                    .push(Act::Packet(sb::SET_CREATIVE_MODE_SLOT, body));
-            }
             play::Inbound::CustomPayload(c) => {
                 if shared.bridge.is_some()
                     && let Some(p) = e.player()

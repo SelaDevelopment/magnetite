@@ -2128,8 +2128,16 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
             }
         }
         sb::SET_CREATIVE_MODE_SLOT => {
-            if let Ok(p) = SetCreativeModeSlot::decode(&mut r) {
-                input::creative_slot(ctx, p);
+            // Items of other players are not even read.
+            if sim(ctx).is_none_or(|s| !s.creative) {
+                return;
+            }
+            match magnetite_protocol::decode_exact::<SetCreativeModeSlot>(r) {
+                Ok(p) => input::creative_slot(ctx, p),
+                Err(e) => {
+                    let why = format!("Invalid creative item: {e}");
+                    crate::player_events::kick_illegal(ctx.player, &why);
+                }
             }
         }
         sb::RECIPE_BOOK_CHANGE_SETTINGS => {

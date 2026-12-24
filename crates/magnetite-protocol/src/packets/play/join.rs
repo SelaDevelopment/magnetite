@@ -819,8 +819,6 @@ pub enum Inbound {
     ChangeGameMode(super::ChangeGameMode),
     /// Plugin channel message.
     CustomPayload(super::CustomPayloadPlayIn),
-    /// Creative inventory change.
-    SetCreativeModeSlot(super::SetCreativeModeSlot),
     /// Flying toggled by the client.
     PlayerAbilities(super::PlayerAbilitiesIn),
     /// Selected hotbar slot.
@@ -864,9 +862,6 @@ impl Inbound {
             sb::COMMAND_SUGGESTION => Self::CommandSuggestion(super::CommandSuggestion::decode(r)?),
             sb::CHANGE_GAME_MODE => Self::ChangeGameMode(super::ChangeGameMode::decode(r)?),
             sb::CUSTOM_PAYLOAD => Self::CustomPayload(super::CustomPayloadPlayIn::decode(r)?),
-            sb::SET_CREATIVE_MODE_SLOT => {
-                Self::SetCreativeModeSlot(super::SetCreativeModeSlot::decode(r)?)
-            }
             sb::PLAYER_ABILITIES => Self::PlayerAbilities(super::PlayerAbilitiesIn::decode(r)?),
             sb::SET_CARRIED_ITEM => Self::SetCarriedItem(super::SetCarriedItem::decode(r)?),
             other => return Ok(Self::Other(other, body.to_vec())),
