@@ -22,7 +22,7 @@ fn hook(ctx: &PluginContext, chat_id: i32) -> Result<()> {
 
 - A PacketEvent holds the connection, the player once in play, direction, state, packet id and payload.
 - The payload is the encoded fields after the packet id, already decrypted and decompressed.
-- cancel drops the packet. replace sends a RawPacket in its place. For serverbound packets it must keep the same packet id.
+- cancel drops the packet. replace puts a RawPacket in its place, which may be of another type.
 - Only packets of the play state reach listeners for now.
 
 ## Threads

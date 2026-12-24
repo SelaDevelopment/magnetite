@@ -46,6 +46,7 @@ final class PacketServiceHarness {
                 PacketServiceHarness h = new PacketServiceHarness();
                 h.names();
                 h.listeners();
+                h.early();
                 h.maps();
                 return null;
             });
@@ -58,12 +59,16 @@ final class PacketServiceHarness {
     }
 
     private static byte[] hear(int direction, int id, int... body) {
+        return hear(ProtocolState.PLAY, direction, id, body);
+    }
+
+    private static byte[] hear(ProtocolState state, int direction, int id, int... body) {
         byte[] bytes = new byte[body.length];
         for (int i = 0; i < body.length; i++) {
             bytes[i] = (byte) body[i];
         }
-        return Packets.hear(new Wire.Writer().i32(-7).i64(9).i32(direction).i32(id).bytes(ADDRESS).bytes(bytes)
-                .toBytes());
+        return Packets.hear(new Wire.Writer().i32(-7).i64(9).i32(state.ordinal()).i32(direction).i32(id)
+                .bytes(ADDRESS).bytes(bytes).toBytes());
     }
 
     private void names() {
@@ -112,8 +117,29 @@ final class PacketServiceHarness {
         assertArrayEquals(new int[] {1}, FakeRust.wanted(CLIENTBOUND));
         late.unregister();
         assertArrayEquals(new int[0], FakeRust.wanted(CLIENTBOUND));
-        PacketType status = new PacketType(ProtocolState.STATUS, PacketDirection.CLIENTBOUND, Key.key("pong"), 0);
-        assertThrows(UnsupportedOperationException.class, () -> packets.register(plugin, Set.of(status), event -> { }));
+    }
+
+    // The same number names another packet in another state.
+    private void early() {
+        PacketType hello = packets.type(ProtocolState.LOGIN, PacketDirection.SERVERBOUND, Key.key("hello"))
+                .orElseThrow();
+        heard.clear();
+        PacketRegistration login = packets.register(plugin, Set.of(hello), event -> {
+            heard.add(event.type().state() + " " + event.type().key().value() + " " + event.player());
+            event.replace(ByteBuffer.wrap(new byte[] {6}));
+        });
+        assertArrayEquals(new int[] {0}, FakeRust.wanted(ProtocolState.LOGIN.ordinal(), 0));
+        assertArrayEquals(new int[0], FakeRust.wanted(0));
+        assertArrayEquals(new byte[] {2, 0, 6}, hear(ProtocolState.LOGIN, 0, 0, 5));
+        assertEquals(0, hear(0, 0, 5).length, "nobody listens to chat");
+        assertEquals(List.of("LOGIN hello null"), heard);
+        login.unregister();
+        PacketRegistration every = packets.register(plugin, event -> heard.add(event.type().key().value()));
+        assertTrue(every.allPackets() && every.types().contains(hello));
+        assertArrayEquals(new int[] {0}, FakeRust.wanted(ProtocolState.LOGIN.ordinal(), 0));
+        assertArrayEquals(new int[] {0, 1, 2}, FakeRust.wanted(CLIENTBOUND));
+        every.unregister();
+        assertArrayEquals(new int[0], FakeRust.wanted(ProtocolState.LOGIN.ordinal(), 0));
     }
 
     private void maps() {

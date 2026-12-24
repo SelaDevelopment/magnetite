@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntFunction;
 import java.util.logging.Level;
+import java.util.stream.Collectors;
 import net.kyori.adventure.key.Key;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventPriority;
@@ -42,6 +43,8 @@ public final class Packets implements PacketService {
     private static final int WANT = 1;
     private static final int SEND = 2;
 
+    private static final ProtocolState[] STATES = ProtocolState.values();
+    private static final PacketDirection[] DIRECTIONS = PacketDirection.values();
     private static final byte[] PASS = {};
     private static final byte[] CANCEL = {1};
     private static final byte REPLACE = 2;
@@ -51,8 +54,8 @@ public final class Packets implements PacketService {
     private final IntFunction<? extends @Nullable Player> players;
     private final Map<Key, List<Key>> registries = new ConcurrentHashMap<>();
     private final List<Ear> ears = new ArrayList<>();
-    // Listeners by direction and packet id.
-    private volatile Ear[][][] wanted = {{}, {}};
+    // Listeners by state, direction and packet id.
+    private volatile Ear[][][][] wanted = {};
     private volatile @Nullable Map<ProtocolState, Map<PacketDirection, List<PacketType>>> types;
 
     /** Creates the service of a server that finds online players by entity id. */
@@ -70,13 +73,18 @@ public final class Packets implements PacketService {
     private byte[] run(Wire.Reader in) {
         int entity = in.i32();
         long connection = in.i64();
+        ProtocolState state = STATES[in.i32()];
         PacketDirection direction = in.i32() != 0 ? PacketDirection.CLIENTBOUND : PacketDirection.SERVERBOUND;
         int id = in.i32();
-        Ear[][] byId = wanted[direction.ordinal()];
+        Ear[][][][] known = wanted;
+        if (known.length == 0) {
+            return PASS;
+        }
+        Ear[][] byId = known[state.ordinal()][direction.ordinal()];
         if (id < 0 || id >= byId.length || byId[id].length == 0) {
             return PASS;
         }
-        PacketType type = types(ProtocolState.PLAY, direction).get(id);
+        PacketType type = types(state, direction).get(id);
         InetSocketAddress address = PlayerChannels.address(in.bytes());
         PacketCall call = new PacketCall(type, in.bytes(), players.apply(entity), address, connection);
         for (Ear ear : byId[id]) {
@@ -169,21 +177,14 @@ public final class Packets implements PacketService {
     @Override
     public PacketRegistration register(Plugin plugin, Set<PacketType> types, EventPriority priority,
             PacketListener listener) {
-        for (PacketType type : types) {
-            if (type.state() != ProtocolState.PLAY) {
-                throw new UnsupportedOperationException("Listeners hear only play packets, not " + type);
-            }
-        }
         return add(new Ear(plugin, Set.copyOf(types), false, priority, listener));
     }
 
     @Override
     public PacketRegistration register(Plugin plugin, PacketListener listener) {
-        Set<PacketType> every = ConcurrentHashMap.newKeySet();
-        for (PacketDirection direction : PacketDirection.values()) {
-            every.addAll(types(ProtocolState.PLAY, direction));
-        }
-        return add(new Ear(plugin, Set.copyOf(every), true, EventPriority.NORMAL, listener));
+        Set<PacketType> every = all().values().stream().flatMap(state -> state.values().stream())
+                .flatMap(List::stream).collect(Collectors.toUnmodifiableSet());
+        return add(new Ear(plugin, every, true, EventPriority.NORMAL, listener));
     }
 
     private Ear add(Ear ear) {
@@ -209,24 +210,29 @@ public final class Packets implements PacketService {
 
     // Tells Rust which packets to hand over.
     private void apply() {
-        Ear[][][] next = new Ear[PacketDirection.values().length][][];
-        for (PacketDirection direction : PacketDirection.values()) {
-            List<PacketType> all = types(ProtocolState.PLAY, direction);
-            Ear[][] byId = new Ear[all.size()][];
-            List<Integer> ids = new ArrayList<>();
-            for (PacketType type : all) {
-                byId[type.id()] = ears.stream().filter(ear -> ear.types.contains(type)).toArray(Ear[]::new);
-                if (byId[type.id()].length > 0) {
-                    ids.add(type.id());
+        Ear[][][][] next = new Ear[STATES.length][DIRECTIONS.length][][];
+        List<byte[]> calls = new ArrayList<>();
+        for (ProtocolState state : STATES) {
+            for (PacketDirection direction : DIRECTIONS) {
+                List<PacketType> all = types(state, direction);
+                Ear[][] byId = new Ear[all.size()][];
+                List<Integer> ids = new ArrayList<>();
+                for (PacketType type : all) {
+                    byId[type.id()] = ears.stream().filter(ear -> ear.types.contains(type)).toArray(Ear[]::new);
+                    if (byId[type.id()].length > 0) {
+                        ids.add(type.id());
+                    }
                 }
+                next[state.ordinal()][direction.ordinal()] = byId;
+                Wire.Writer w = new Wire.Writer().i32(WANT).i32(state.ordinal())
+                        .i32(direction == PacketDirection.CLIENTBOUND ? 1 : 0).i32(ids.size());
+                ids.forEach(w::i32);
+                calls.add(w.toBytes());
             }
-            next[direction.ordinal()] = byId;
-            Wire.Writer w = new Wire.Writer().i32(WANT).i32(direction == PacketDirection.CLIENTBOUND ? 1 : 0)
-                    .i32(ids.size());
-            ids.forEach(w::i32);
-            HostCall.call(CALL, 0, w.toBytes());
         }
+        // Rust sends no packet that has no listeners here yet.
         wanted = next;
+        calls.forEach(call -> HostCall.call(CALL, 0, call));
     }
 
     @Override

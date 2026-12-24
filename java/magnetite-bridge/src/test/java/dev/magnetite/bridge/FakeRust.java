@@ -761,28 +761,36 @@ final class FakeRust {
     /** Answers the metrics call. */
     static volatile Function<Wire.Reader, byte @Nullable []> metrics = request -> null;
 
-    private static final String[][] PACKETS = {{"serverbound", "chat"}, {"clientbound", "bundle", "sound", "motion"}};
-    private static final int[][] WANTED = {{}, {}};
+    private static final String[][] PACKETS = {{"login", "serverbound", "hello"}, {"play", "serverbound", "chat"},
+        {"play", "clientbound", "bundle", "sound", "motion"}};
+    private static final int PLAY = 4;
+    private static final int[][][] WANTED = new int[PLAY + 1][2][0];
 
-    /** The packets listeners want in one direction. */
+    /** The play packets listeners want in one direction. */
     static int[] wanted(int direction) {
-        return WANTED[direction].clone();
+        return wanted(PLAY, direction);
     }
 
-    // Three packets for the game.
+    /** The packets of a state listeners want in one direction. */
+    static int[] wanted(int state, int direction) {
+        return WANTED[state][direction].clone();
+    }
+
+    // A few packets by their names.
     private static int packetService(Wire.Reader request, MemorySegment out, int capacity) {
         int sub = request.i32();
         if (sub == 1) {
+            int state = request.i32();
             int direction = request.i32();
             int[] ids = new int[request.i32()];
             Arrays.setAll(ids, i -> request.i32());
-            WANTED[direction] = ids;
+            WANTED[state][direction] = ids;
             return 0;
         }
         Wire.Writer names = new Wire.Writer().i32(PACKETS.length);
         for (String[] packets : PACKETS) {
-            names.text("play").text(packets[0]).i32(packets.length - 1);
-            for (int i = 1; i < packets.length; i++) {
+            names.text(packets[0]).text(packets[1]).i32(packets.length - 2);
+            for (int i = 2; i < packets.length; i++) {
                 names.text(packets[i]);
             }
         }

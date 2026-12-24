@@ -3,8 +3,10 @@ use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
 use crate::chunk_pace::ChunkPace;
 use crate::configure::{
-    Answer, Caller, Configuring, Order, Place, Route, Shake, Shaken, Step, Talk,
+    self, Answer, Caller, Configuring, Order, Place, Route, Shake, Shaken, Step, Talk,
 };
+use crate::conn::split_id;
+use crate::early::{self, Early};
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::terms::{self, Start, Terms};
 use crate::{
@@ -31,7 +33,9 @@ use magnetite_protocol::packets::{
     ResourcePackPushConfig, ServerLinksConfig,
 };
 use magnetite_protocol::types::{GameProfile, KnownPack, Raw, VarInt};
-use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
+use magnetite_protocol::{
+    Decode, Packet, State, decode_exact, read_string, read_varint, write_string,
+};
 use magnetite_text::Component;
 use rand::Rng;
 use std::net::SocketAddr;
@@ -86,9 +90,18 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
         Some(pipes) => crate::pipe::attach(pipes, r, w, addr, local).await,
         None => (r, w),
     };
+    let mut from = Early {
+        connection: configure::number(),
+        addr,
+        state: State::Handshake,
+    };
+    early::listen(&net, &mut r, &mut w, from);
     let (id, body) = timeout(READ_TIMEOUT, r.next())
         .await
         .context("handshake timed out")??;
+    let Some((id, body)) = r.heard(id, body) else {
+        return Ok(());
+    };
     ensure!(
         id == handshake::serverbound::INTENTION,
         "expected handshake"
@@ -103,6 +116,12 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
     if !crate::address::allowed(query, &net.config.allowed_connection_ids) {
         return Ok(());
     }
+    from.state = if intent.intent == 1 {
+        State::Status
+    } else {
+        State::Login
+    };
+    early::listen(&net, &mut r, &mut w, from);
     match intent.intent {
         1 => {
             if !net.live.enable_status.load(Ordering::Relaxed) {
@@ -174,7 +193,7 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
             if limited && net.entrance.too_soon(visitor.addr.ip()) {
                 return end(&mut r, &mut w, Phase::Login, kick_text(TOO_SOON)).await;
             }
-            let mut talk = Talk::open(&net);
+            let mut talk = Talk::open(&net, from.connection);
             let done = before_play(&net, &mut r, &mut w, visitor, &mut talk).await;
             let passed = talk.passed.take();
             talk.close(&net).await;
@@ -270,7 +289,7 @@ async fn play(
 ) -> Result<()> {
     while let Some(back) = play_phase(net, r, w, &joined, done).await? {
         (r, w) = (back.reader, back.writer);
-        let mut talk = Talk::open(net);
+        let mut talk = Talk::open(net, configure::number());
         joined.caller.id = talk.id;
         let again = configure_again(net, &mut r, &mut w, &joined, back.done, &mut talk).await;
         talk.close(net).await;
@@ -466,9 +485,13 @@ async fn linger(r: &mut Reader) {
 
 // Reads a packet and applies the rate limit.
 async fn read(net: &Net, r: &mut Reader, rate: &mut RateTracker) -> Result<(i32, Vec<u8>)> {
-    let packet = r.next().await?;
-    count(net, rate)?;
-    Ok(packet)
+    loop {
+        let (id, body) = r.next().await?;
+        count(net, rate)?;
+        if let Some(packet) = r.heard(id, body) {
+            return Ok(packet);
+        }
+    }
 }
 
 // Applies the rate limit to one more packet.
@@ -501,6 +524,10 @@ async fn greeting(
         }
     };
     count(net, rate)?;
+    let (id, body) = match r.heard(id, body) {
+        Some(packet) => packet,
+        None => read(net, r, rate).await?,
+    };
     if id != login::serverbound::HELLO {
         return Err(unexpected_login(id));
     }
@@ -579,10 +606,18 @@ async fn status_loop(
     client: &crate::ping::Client<'_>,
 ) -> Result<()> {
     let mut answered = false;
+    let mut dropped = false;
     loop {
         let (id, body) = timeout(READ_TIMEOUT, r.next())
             .await
             .context("status timed out")??;
+        let Some((id, body)) = r.heard(id, body) else {
+            // A client has no more than two packets to say here.
+            if std::mem::replace(&mut dropped, true) {
+                return Ok(());
+            }
+            continue;
+        };
         match id {
             status::serverbound::STATUS_REQUEST => {
                 // Vanilla answers once and closes on a second request.
@@ -918,11 +953,22 @@ async fn before_play(
             return Err((Phase::Login, e));
         }
     };
+    hear_configuration(net, r, w, &joined, talk.id);
     let done = configuration(net, r, w, rate, &joined, talk)
         .await
         .map_err(|e| (Phase::Config, e))?;
+    early::finish(r, w);
     pass_gate(net, &joined, &done).await?;
     Ok((joined, done))
+}
+
+fn hear_configuration(net: &Net, r: &mut Reader, w: &mut Writer, joined: &Joined, id: i32) {
+    let from = Early {
+        connection: id,
+        addr: joined.caller.addr,
+        state: State::Configuration,
+    };
+    early::listen(net, r, w, from);
 }
 
 // Checks a configured connection before its player joins.
@@ -952,6 +998,7 @@ async fn configure_again(
     done: Configured,
     talk: &mut Talk,
 ) -> Result<Configured, (Phase, anyhow::Error)> {
+    hear_configuration(net, r, w, joined, talk.id);
     let shown = done.shown(joined);
     net.hook(move |h| h.came_back(&shown)).await;
     let stage = Stage {
@@ -962,6 +1009,7 @@ async fn configure_again(
     let done = settle(net, r, w, joined, talk, stage)
         .await
         .map_err(|e| (Phase::Config, e))?;
+    early::finish(r, w);
     pass_gate(net, joined, &done).await?;
     Ok(done)
 }
@@ -1718,7 +1766,7 @@ async fn play_phase(
                 }
             };
             last_read = Instant::now();
-            let mut body = body;
+            let (mut id, mut body) = (id, body);
             let mut dropped = false;
             for tap in [net.tap.get(), net.ears.get()].into_iter().flatten() {
                 if !tap.active(false) || !tap.wants(false, id) {
@@ -1731,10 +1779,8 @@ async fn play_phase(
                         break;
                     }
                     crate::TapVerdict::Replace(b) => {
-                        // A replacement carries its own packet id.
-                        let mut r = b.as_slice();
-                        if magnetite_protocol::read_varint(&mut r).is_ok_and(|n| n == id) {
-                            body = r.to_vec();
+                        if let Ok(packet) = split_id(b) {
+                            (id, body) = packet;
                         }
                     }
                 }

@@ -1,6 +1,6 @@
 # Java API overview
 
-> Every service works. Java plugins do not run in parallel yet: the [plugin modes](threading.md#plugin-modes) and @ParallelSafe have no effect, and packet listeners hear play packets only.
+> Every service works. Java plugins do not run in parallel yet: the [plugin modes](threading.md#plugin-modes) and @ParallelSafe have no effect.
 
 Magnetite runs unmodified Spigot and Paper plugins. Plugins keep compiling against paper-api and calling the Bukkit, Paper, region scheduler and Adventure APIs as usual.
 

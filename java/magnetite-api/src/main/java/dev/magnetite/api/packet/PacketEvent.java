@@ -16,7 +16,7 @@ public interface PacketEvent {
         return type().direction();
     }
 
-    /** Returns the player of this connection. */
+    /** Returns the player of this connection. Null outside the play state. */
     @Nullable Player player();
 
     /** Returns the remote address of the connection. */

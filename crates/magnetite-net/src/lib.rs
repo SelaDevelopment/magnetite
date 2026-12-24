@@ -6,6 +6,7 @@ pub mod chat;
 mod chunk_pace;
 pub mod configure;
 mod conn;
+mod early;
 pub mod fetch;
 mod flight;
 mod late;
@@ -26,6 +27,7 @@ pub use auth::{KeyExchange, SessionKeys, name_uuid, offline_uuid};
 pub use burst::Burst;
 pub use chunk_pace::ChunkPace;
 pub use conn::{Reader, Writer, split};
+pub use early::Early;
 pub use late::HookError;
 pub use limits::{Entrance, Limits, Refused, Seat};
 pub use pipe::{
@@ -35,12 +37,12 @@ pub use proxy::{Cidr, ForwardedKey, ProxyConfig, ProxyHeader, ProxyMode, hmac_sh
 pub use session::{raw_chat_type_id, registry_generation, registry_payloads};
 
 use crossbeam::queue::SegQueue;
-use magnetite_protocol::Packet;
 use magnetite_protocol::packets::ServerLinkEntry;
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::packets::play::ChatFilterMask;
 use magnetite_protocol::packets::play::{self, DisconnectPlay, StartConfiguration};
 use magnetite_protocol::types::GameProfile;
+use magnetite_protocol::{Packet, State};
 use magnetite_text::Component;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -299,7 +301,7 @@ pub enum TapVerdict {
     Replace(Vec<u8>),
 }
 
-/// Sees play packets of every connection.
+/// Sees the packets of every connection.
 pub trait PacketTap: Send + Sync {
     /// True when anything may want packets of this direction.
     fn active(&self, outbound: bool) -> bool;
@@ -312,6 +314,16 @@ pub trait PacketTap: Send + Sync {
 
     /// A packet to the client.
     fn outbound(&self, link: &Link, id: i32, body: &[u8]) -> TapVerdict;
+
+    /// True when a listener wants this packet of a state before the game.
+    fn wants_early(&self, _state: State, _outbound: bool, _id: i32) -> bool {
+        false
+    }
+
+    /// A packet of a connection that is not in the game.
+    fn early(&self, _from: &Early, _outbound: bool, _id: i32, _body: &[u8]) -> TapVerdict {
+        TapVerdict::Pass
+    }
 }
 
 /// Decides whether a player may join. Runs on a blocking worker.

@@ -3,7 +3,9 @@
 use crate::host::GameHost;
 use magnetite_jvm::Bridge;
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use magnetite_net::{Link, PacketTap, TapVerdict};
+use magnetite_net::{Early, Link, PacketTap, TapVerdict};
+use magnetite_protocol::State;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -17,7 +19,7 @@ const PACKET: u16 = 350;
 pub(crate) mod sub {
     /// The names of all packets by state, direction and id.
     pub const NAMES: i32 = 0;
-    /// Sets the packets of one direction that listeners want.
+    /// Sets the packets of one state and direction that listeners want.
     pub const WANT: i32 = 1;
     /// Sends one packet past the listeners.
     pub const SEND: i32 = 2;
@@ -28,32 +30,35 @@ const CANCEL: u8 = 1;
 const REPLACE: u8 = 2;
 
 const WORDS: usize = 4;
+const STATES: usize = 5;
 
-/// The play packets listeners want as one bit each for both directions.
+/// The packets listeners want as one bit each by state and direction.
 #[derive(Default)]
-pub(crate) struct Wanted([[AtomicU64; WORDS]; 2]);
+pub(crate) struct Wanted([[[AtomicU64; WORDS]; 2]; STATES]);
 
 impl Wanted {
-    fn any(&self, outbound: bool) -> bool {
-        self.0[usize::from(outbound)]
-            .iter()
-            .any(|w| w.load(Ordering::Relaxed) != 0)
+    fn of(&self, state: State, outbound: bool) -> &[AtomicU64; WORDS] {
+        &self.0[state as usize][usize::from(outbound)]
     }
 
-    fn has(&self, outbound: bool, id: i32) -> bool {
+    fn any(&self, state: State, outbound: bool) -> bool {
+        let words = self.of(state, outbound);
+        words.iter().any(|w| w.load(Ordering::Relaxed) != 0)
+    }
+
+    fn has(&self, state: State, outbound: bool, id: i32) -> bool {
         usize::try_from(id).is_ok_and(|id| {
-            self.0[usize::from(outbound)]
-                .get(id / 64)
-                .is_some_and(|w| w.load(Ordering::Relaxed) >> (id % 64) & 1 == 1)
+            let word = self.of(state, outbound).get(id / 64);
+            word.is_some_and(|w| w.load(Ordering::Relaxed) >> (id % 64) & 1 == 1)
         })
     }
 
-    fn set(&self, outbound: bool, ids: &[usize]) {
+    fn set(&self, state: usize, outbound: bool, ids: &[usize]) {
         let mut words = [0u64; WORDS];
         for id in ids {
             words[id / 64] |= 1 << (id % 64);
         }
-        for (to, from) in self.0[usize::from(outbound)].iter().zip(words) {
+        for (to, from) in self.0[state][usize::from(outbound)].iter().zip(words) {
             to.store(from, Ordering::Relaxed);
         }
     }
@@ -73,35 +78,67 @@ fn verdict(answer: &[u8]) -> TapVerdict {
     }
 }
 
+/// Who a packet belongs to.
+struct Whose {
+    entity: i32,
+    connection: i32,
+    addr: SocketAddr,
+    state: State,
+}
+
 impl JavaEars {
-    fn ask(&self, link: &Link, outbound: bool, id: i32, body: &[u8]) -> TapVerdict {
+    fn ask(&self, whose: &Whose, outbound: bool, id: i32, body: &[u8]) -> TapVerdict {
         let mut w = WireWriter::new();
-        w.int(link.entity_id())
-            .long(i64::from(link.connection))
+        w.int(whose.entity)
+            .long(i64::from(whose.connection))
+            .int(whose.state as i32)
             .int(i32::from(outbound))
             .int(id)
-            .bytes(&crate::pipelines::address(link.addr))
+            .bytes(&crate::pipelines::address(whose.addr))
             .bytes(body);
         let answer = self.bridge.event(PACKET, &w.finish());
         verdict(&answer.unwrap_or_default())
     }
 }
 
+fn player(link: &Link) -> Whose {
+    Whose {
+        entity: link.entity_id(),
+        connection: link.connection,
+        addr: link.addr,
+        state: State::Play,
+    }
+}
+
 impl PacketTap for JavaEars {
     fn active(&self, outbound: bool) -> bool {
-        self.wanted.any(outbound)
+        self.wanted.any(State::Play, outbound)
     }
 
     fn wants(&self, outbound: bool, id: i32) -> bool {
-        self.wanted.has(outbound, id)
+        self.wanted.has(State::Play, outbound, id)
     }
 
     fn inbound(&self, link: &Link, id: i32, body: &[u8]) -> TapVerdict {
-        self.ask(link, false, id, body)
+        self.ask(&player(link), false, id, body)
     }
 
     fn outbound(&self, link: &Link, id: i32, body: &[u8]) -> TapVerdict {
-        self.ask(link, true, id, body)
+        self.ask(&player(link), true, id, body)
+    }
+
+    fn wants_early(&self, state: State, outbound: bool, id: i32) -> bool {
+        self.wanted.has(state, outbound, id)
+    }
+
+    fn early(&self, from: &Early, outbound: bool, id: i32, body: &[u8]) -> TapVerdict {
+        let whose = Whose {
+            entity: -1,
+            connection: from.connection,
+            addr: from.addr,
+            state: from.state,
+        };
+        self.ask(&whose, outbound, id, body)
     }
 }
 
@@ -129,6 +166,10 @@ impl GameHost {
                 }
             }
             sub::WANT => {
+                let state = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+                if state >= STATES {
+                    return Err(-1);
+                }
                 let outbound = r.int().ok_or(-1)? != 0;
                 let mut ids = Vec::new();
                 for _ in 0..r.int().ok_or(-1)? {
@@ -138,7 +179,7 @@ impl GameHost {
                     }
                     ids.push(id);
                 }
-                self.ears.set(outbound, &ids);
+                self.ears.set(state, outbound, &ids);
             }
             sub::SEND => {
                 let player = r.int().ok_or(-1)?;
@@ -163,17 +204,33 @@ mod tests {
     #[test]
     fn only_wanted_packets_are_heard() {
         let wanted = Wanted::default();
-        assert!(!wanted.any(true) && !wanted.any(false));
-        wanted.set(true, &[3, 64, 200]);
-        assert!(wanted.any(true) && !wanted.any(false));
+        let (play, login) = (State::Play, State::Login);
+        assert!(!wanted.any(play, true) && !wanted.any(play, false));
+        wanted.set(play as usize, true, &[3, 64, 200]);
+        assert!(wanted.any(play, true) && !wanted.any(play, false));
+        assert!(!wanted.any(login, true));
         for id in [3, 64, 200] {
-            assert!(wanted.has(true, id) && !wanted.has(false, id));
+            assert!(wanted.has(play, true, id) && !wanted.has(play, false, id));
+            assert!(!wanted.has(login, true, id));
         }
         for id in [-1, 0, 2, 65, 256, i32::MAX] {
-            assert!(!wanted.has(true, id), "{id}");
+            assert!(!wanted.has(play, true, id), "{id}");
         }
-        wanted.set(true, &[]);
-        assert!(!wanted.any(true));
+        wanted.set(play as usize, true, &[]);
+        assert!(!wanted.any(play, true));
+    }
+
+    #[test]
+    fn states_have_the_numbers_java_uses() {
+        let order = [
+            State::Handshake,
+            State::Status,
+            State::Login,
+            State::Configuration,
+            State::Play,
+        ];
+        assert_eq!(order.map(|s| s as usize), [0, 1, 2, 3, 4]);
+        assert_eq!(order.len(), STATES);
     }
 
     #[test]

@@ -199,11 +199,15 @@ pub(crate) struct Talk {
     pub passed: Option<Caller>,
 }
 
+/// The next number of a connection.
+pub(crate) fn number() -> i32 {
+    static NEXT: AtomicI32 = AtomicI32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 impl Talk {
-    /// Numbers a connection and lets plugins give it orders.
-    pub(crate) fn open(net: &Net) -> Self {
-        static NEXT: AtomicI32 = AtomicI32::new(1);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    /// Lets plugins give orders to a numbered connection.
+    pub(crate) fn open(net: &Net, id: i32) -> Self {
         let (tx, orders) = mpsc::unbounded_channel();
         net.configuring.lock().insert(id, tx);
         Self {

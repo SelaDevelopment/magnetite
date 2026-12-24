@@ -1,7 +1,5 @@
 # Packets in the Java API
 
-> **Partly available.** Listeners hear play packets only. Registering a type of another state throws UnsupportedOperationException.
-
 The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 779 data.
 
 ## Model
@@ -29,7 +27,7 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 
 - Rust decodes every frame header natively. A frame crosses into Java only if some listener registered for its type.
 - A filtered listener costs nothing for other packet types.
-- register(plugin, listener) without a type set hears every play packet. Every frame of every player then goes through Java. Avoid it on large servers.
+- register(plugin, listener) without a type set hears every packet of every connection, also of server list pings. Every frame then goes through Java. Avoid it on large servers.
 - The compatibility tier C Netty facade does the same. Once a plugin hooks a player's channel, that connection's frames route through Java.
 - When the handlers of a player need more than 100 ms for its packets, the player gets no new movement, sounds or chunks until they catch up. Then every entity that moved gets its whole position once. Nothing else is left out.
 - When ticks take more than 45 ms, players whose packets plugins read get movement only every 3 to 5 ticks, and every 6 to 20 ticks from more than two chunks away. It becomes frequent again once ticks stay below 35 ms.
@@ -38,7 +36,7 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 
 ## Threading
 
-- Listeners run on network threads, never on the Server thread. ThreadingService.context() is NETWORK there.
+- Listeners run on network threads, never on the Server thread. That holds for the packets of every state. ThreadingService.context() is NETWORK there.
 - Many connections dispatch at once. Listeners must be thread-safe, fast and non-blocking.
 - Reading player state is fine. It returns published state.
 - To change the world, schedule it, for example with player.getScheduler().
@@ -65,7 +63,27 @@ packets.register(plugin, Set.of(chat), event -> {
 - payload() is the body after the packet id, decrypted and decompressed. Each call returns a fresh read-only view at the body start.
 - cancel() drops the packet. Later listeners still see it with isCancelled() true.
 - replace(payload) swaps the body. replace(type, payload) also swaps the type within the same state and direction. Bytes are copied at the call.
-- player() is null when the player is not known yet.
+- player() is null when the player is not known yet. That is so for every packet outside the play state, also when a player goes back to configuration.
+- connectionId() stays the same from the handshake until the player leaves or goes back to configuration.
+
+## Before the game
+
+Listeners hear the handshake, status, login and configuration packets too:
+
+```java
+PacketType hello = packets.type(ProtocolState.LOGIN, PacketDirection.SERVERBOUND,
+        Key.key("minecraft:hello")).orElseThrow();
+
+packets.register(plugin, Set.of(hello), event -> {
+    String name = PacketBuffers.readString(event.payload(), 16);
+    getLogger().info(name + " logs in from " + event.address());
+});
+```
+
+- The server still expects the packets it waits for. A login whose answer a listener drops ends after 30 seconds.
+- A dropped handshake closes the connection.
+- Packets that a plugin changes here are not checked against each other. To change who joins, use the login events.
+- send reaches players in the game only.
 
 ## Priorities
 

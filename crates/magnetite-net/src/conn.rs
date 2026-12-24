@@ -1,3 +1,5 @@
+use crate::TapVerdict;
+use crate::early::Ears;
 use crate::flight::Ticket;
 use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
 use crate::terms::Terms;
@@ -19,6 +21,7 @@ pub struct Reader {
     sock: OwnedReadHalf,
     input: Input,
     hook: Option<HookedRead>,
+    pub(crate) ears: Option<Ears>,
 }
 
 // Frames of a hooked connection come back from the plugin pipeline.
@@ -46,6 +49,7 @@ pub struct Writer {
     sent: usize,
     // The bursts whose packets are queued.
     tickets: Vec<Ticket>,
+    pub(crate) ears: Option<Ears>,
 }
 
 // Longest time a client takes nothing of what it is sent.
@@ -68,6 +72,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
             sock: r,
             input: Input::default(),
             hook: None,
+            ears: None,
         },
         Writer {
             sink: Sink::Socket(w),
@@ -76,6 +81,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
             buf: Vec::with_capacity(4096),
             sent: 0,
             tickets: Vec::new(),
+            ears: None,
         },
     )
 }
@@ -174,7 +180,7 @@ async fn write_all(sock: &mut OwnedWriteHalf, mut bytes: &[u8], most: Duration) 
     Ok(())
 }
 
-fn split_id(mut frame: Vec<u8>) -> io::Result<(i32, Vec<u8>)> {
+pub(crate) fn split_id(mut frame: Vec<u8>) -> io::Result<(i32, Vec<u8>)> {
     let mut r = frame.as_slice();
     let id = read_varint(&mut r)?;
     let head = frame.len() - r.len();
@@ -318,6 +324,7 @@ impl Writer {
             buf: Vec::with_capacity(4096),
             sent: 0,
             tickets: Vec::new(),
+            ears: None,
         }
     }
 
@@ -328,6 +335,14 @@ impl Writer {
 
     /// Queues one packet given as id and body bytes.
     pub fn push_raw(&mut self, packet: &[u8]) {
+        match self.heard(packet) {
+            None | Some(TapVerdict::Pass) => self.queue(packet),
+            Some(TapVerdict::Cancel) => {}
+            Some(TapVerdict::Replace(b)) => self.queue(&b),
+        }
+    }
+
+    fn queue(&mut self, packet: &[u8]) {
         if let Sink::Wire(_) = self.sink {
             pipe::pack(&mut self.buf, packet);
             return;
@@ -353,7 +368,8 @@ impl Writer {
     }
 
     fn push_shared(&mut self, packet: &Arc<Vec<u8>>, shared: bool) {
-        let (Sink::Socket(_), Some(t)) = (&self.sink, self.threshold) else {
+        let wanted = self.is_wanted(packet);
+        let (Sink::Socket(_), Some(t), false) = (&self.sink, self.threshold, wanted) else {
             self.push_raw(packet);
             return;
         };
