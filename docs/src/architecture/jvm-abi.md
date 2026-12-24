@@ -172,7 +172,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot, 11 tick with a fluid flag, block and state, 12 a call waits for the Server thread | spawn, biome, region data, block biome runs or none |
 | 61 | Raids | world, sub op 0 list, 1 omen, 2 waves, 3 the boss bar with the raid, a property name, a write flag and the value | raid records, sub op 3 answers the property value |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
-| 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots with yaw and pitch, 10 action where 23 respawns a dead player, 24 sends the open menu again and 25 sends what a client forgets in a respawn with 0 for the health, 1 for the inventory and the health or 2 for the time, weather and border, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
+| 71 | Player entity | player, sub op 0 read a record of 47 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots with yaw and pitch, 10 action where 23 respawns a dead player, 24 sends the open menu again and 25 sends what a client forgets in a respawn with 0 for the health, 1 for the inventory and the health, 2 for the time, weather and border or 3 for the abilities, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
 | 72 | Player client | player, sub op 0 to 22, where 21 shows a part of a border with 0 size, 1 size change, 2 center, 3 warning time and 4 warning distance, and 22 points the compass to a world, a block, a yaw and a pitch | none, sent at once from any thread |
 | 73 | Statistic | sub op, 0 with an entity id or 1 with a UUID, type key, value key, amount | the value |
 | 74 | Offline player | sub op, UUID | 0 and 1 read and write persistent data, 2 saved spots with yaw and pitch, 3 the first join and the last time seen, and 4 every player with saved data. Reads work from any thread |
@@ -181,7 +181,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction, instrument, item key and translation key. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
 | 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool from a state, an item and a flag that counts enchantments, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid, 7 whether a tick waits from a state and a flag for its fluid | the answer, for a tool whether it gets drops and its speed, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
-| 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target, 6 neighbor change, 7 shape change, 8 scheduled tick. Kinds 6 to 8 take a block, a state and six numbers and run in the main window only. The first number of kind 6 is 0 for the blocks around, 1 for one block and 2 for one block without an event | a mob record for lightning, else the answer |
+| 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target, 6 neighbor change, 7 shape change, 8 scheduled tick, 9 block event. Kinds 6 to 9 take a block, a state and six numbers and run in the main window only. The first number of kind 6 is 0 for the blocks around, 1 for one block and 2 for one block without an event. A block event takes its kind and value as the first two | a mob record for lightning, else the answer |
 | 89 | Chunk | kinds 0 to 16 for forced chunks, plugin tickets, unload, load with flags 1 to generate and 2 to keep it for 600 ticks, inhabited time, load level, persistent data, generation state, sending a chunk again and letting a kept chunk go | the answer |
 | 90 | Locate | kind 0 structures, 1 structure type, 2 biome, 3 POI | positions |
 | 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 a clock by its index, 5 set a clock with its index, 0 ticks, 1 pause or 2 rate and the value, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks, 8 block entity counts, 9 and 10 automatic save of one world | the answer, for 4 the ticks, whether it is paused and the rate bits, for 6 the clear, rain and thunder timers, for 8 all block entities of loaded chunks and those that tick |
@@ -267,7 +267,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
   - slimes and golems: size, player_created.
   - mannequins: profile as JSON, description as component JSON with empty meaning hidden, main_hand, skin_parts;
   - withers: bar_title, bar_color, bar_style, bar_flags, bar_progress, bar_visible, bar_players, bar_add, bar_remove, bar_clear.
-- Mob write kinds are 0 health, 1 target, 2 equipment slot, 3 remove, 4 teleport with the relative flags of the position packet, 5 name, 6 AI, 7 velocity and 8 age. Equipment slots are 0 main hand, 1 off hand, 2 feet, 3 legs, 4 chest and 5 head.
+- Mob write kinds are 0 health, 1 target, 2 equipment slot, 3 remove, 4 teleport with the relative flags of the position packet, 5 name, 6 AI, 7 velocity and 8 age. Equipment slots are 0 main hand, 1 off hand, 2 feet, 3 legs, 4 chest, 5 head, 6 body and 7 saddle. An equipment write may end with 1 to change the slot without its sound or 2 to edit what stands in it.
 - The item meta record ends with raw components as key and network NBT pairs. Persistent data lives in custom_data under PublicBukkitValues.
 - Border fields for op 5 are 0 center, 1 size, 2 resize with the ticks in b, 3 damage, 4 safe zone, 5 warning blocks and 6 warning ticks.
 - World indexes are 0 for the overworld, 1 for the Nether and 2 for the End. Data pack and plugin worlds get higher indexes. Border calls use the world argument, since each dimension has its own border.
@@ -410,9 +410,9 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 
 | Id | Event | Payload | Result |
 |---|---|---|---|
-| 66, 67 | BucketEmpty, BucketFill | player, block xyz, clicked xyz, face or minus one, hand, held item | item |
+| 66, 67 | BucketEmpty, BucketFill | player, block xyz, clicked xyz, face or minus one, hand, held item, result item | item |
 | 68 | BucketEntity | player, mob, original item, filled item, hand | item |
-| 69 | Fish | player, hook, state, hand or minus one, caught id or minus one, item, exp, hook velocity | exp, item |
+| 69 | Fish | player, hook, state, hand or minus one, caught id or minus one, item, exp, hook position | exp, item |
 | 70 | ExpChange | player, orb, amount | amount |
 | 71 | LevelChange | player, old, new | none |
 | 72 | ExpCooldownChange | player, cooldown, reason | cooldown |
@@ -431,7 +431,7 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 85 | EnchantItem | player, xyz, slots, cost, hint key, hint level, button, enchantments as key and level | cost, enchantments |
 | 86 | PrepareItemEnchant | player, xyz, slots, bonus, preset cancel flag, three offers as key, level and cost | three offers |
 | 87 | PrepareResult | player, menu code, slots with the result last, rename text | bit 2 with a new item, bit 4 to send the whole menu again, then the cost of an anvil a plugin worked out |
-| 88 | Trade | player, merchant, result, cost a, cost b, uses, max uses, 1, exp, price multiplier bits, demand, special price, 1 | reward flag, price increase, result, max uses, exp |
+| 88 | Trade | player, merchant, result, cost a, cost b, uses, max uses, 1 for an orb, exp, price multiplier bits, demand, special price, 1 | reward flag, price increase, result, max uses, exp, orb flag |
 | 89 | PickupExperience | player, orb, orb xyz, value | none |
 
 Block, entity and world events 100 to 139 lead with the world index, except 137 and 139. Events from 155 on lead with it too, and where they name an entity it can be the id alone. A block is x, y, z, and an entity is its id, type and position.
@@ -846,7 +846,7 @@ player_scoreboard_ops applies a batch of records to one client. Each record is a
 
 ## World
 
-- World 0 is the overworld and other ids are those of the world list. An unknown id returns -1, and world_loaded_chunks answers only world 0.
+- World 0 is the overworld and other ids are those of the world list. An unknown id returns -1, and world_loaded_chunks answers every world.
 - world_block_states takes x, y and z per position and writes a state id each, minus one when the chunk is not loaded.
 - Chunk data is not safe to read while tile stages run. Rust answers world_block_states only on the Server thread, outside the tile stages or inside a lent lease. A lent read outside that lease stops the other tiles first. Every other call returns -2 and Java falls back.
 - world_set_blocks takes x, y, z and state id per record. Writes are deferred, each sends a BlockUpdate to players that see the chunk, and reads see them at once.
