@@ -35,7 +35,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 7 | player_kick | int, int id, ptr json, int len | |
 | 8 | player_teleport | int, int id, ptr double pos | x, y, z, yaw, pitch. Applied in the next commit phase, returns 1 |
 | 9 | broadcast | void, ptr json, int len | |
-| 10 | player_tile | int, int id, ptr int out | Tile x and z |
+| 10 | reserved_tile | long | Not used, zero |
 | 11 | up_run_tasks | void, long tick | Main window, runs sync tasks. A negative tick comes between two ticks. It sends the packets that wait for the Server thread, answers questions of other threads for about 2 ms and completes chunk loads |
 | 12 | up_player_join | void, int id | Called after the player spawns |
 | 13 | up_player_quit | void, int id | |

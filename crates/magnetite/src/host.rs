@@ -660,13 +660,6 @@ impl magnetite_jvm::Host for GameHost {
         }
     }
 
-    fn player_tile(&self, id: i32) -> Option<[i32; 2]> {
-        let p = self.player_location(id)?;
-        let chunk = magnetite_world::ChunkPos::of_block(p[0], p[2]);
-        let tile = magnetite_lattice::TilePos::of_chunk(chunk);
-        Some([tile.x, tile.z])
-    }
-
     fn op_level(&self, id: i32) -> Option<u8> {
         let uuid = self.link(id)?.uuid();
         Some(self.lists.lock().level(uuid))

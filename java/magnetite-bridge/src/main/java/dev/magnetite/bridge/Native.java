@@ -30,7 +30,6 @@ public final class Native {
     private static final MethodHandle PLAYER_KICK = TABLE.downcall(Slot.PLAYER_KICK);
     private static final MethodHandle PLAYER_TELEPORT = TABLE.downcall(Slot.PLAYER_TELEPORT);
     private static final MethodHandle BROADCAST = TABLE.downcall(Slot.BROADCAST);
-    private static final MethodHandle PLAYER_TILE = TABLE.downcall(Slot.PLAYER_TILE);
 
     // Version 2 slots.
     private static final boolean ABI2 = TABLE.version() >= 2;
@@ -194,20 +193,6 @@ public final class Native {
             BROADCAST.invokeExact(text, bytes.length);
         } catch (Throwable t) {
             throw failure(Slot.BROADCAST, t);
-        }
-    }
-
-    /** Returns the tile x and z of a player. */
-    public static int @Nullable [] playerTile(int id) {
-        try (Scratch arena = Scratch.open()) {
-            MemorySegment out = arena.allocate(JAVA_INT, 2);
-            int code = (int) PLAYER_TILE.invokeExact(id, out);
-            if (code < 0) {
-                return null;
-            }
-            return out.toArray(JAVA_INT);
-        } catch (Throwable t) {
-            throw failure(Slot.PLAYER_TILE, t);
         }
     }
 

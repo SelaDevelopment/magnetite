@@ -102,17 +102,6 @@ pub(crate) extern "C" fn broadcast(json: *const u8, len: i32) {
     host().broadcast(unsafe { text(json, len) });
 }
 
-pub(crate) extern "C" fn player_tile(id: i32, out: *mut i32) -> i32 {
-    let _leaf = crate::leaf::Leaf::enter();
-    match host().player_tile(id) {
-        Some(t) if !out.is_null() => {
-            unsafe { slice::from_raw_parts_mut(out, 2) }.copy_from_slice(&t);
-            0
-        }
-        _ => -1,
-    }
-}
-
 pub(crate) extern "C" fn player_op_level(id: i32) -> i32 {
     let _leaf = crate::leaf::Leaf::enter();
     host().op_level(id).map_or(-1, i32::from)

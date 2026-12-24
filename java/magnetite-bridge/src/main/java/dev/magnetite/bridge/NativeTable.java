@@ -88,8 +88,8 @@ public final class NativeTable {
         PLAYER_TELEPORT(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), false, null),
         /** Sends a JSON component to every player. */
         BROADCAST(Kind.DOWNCALL, FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT), false, null),
-        /** Writes the tile x and z of a player. */
-        PLAYER_TILE(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), true, null),
+        /** Not used. */
+        RESERVED_TILE(Kind.DATA, null, false, null),
         /** Runs sync tasks for one tick. */
         UP_RUN_TASKS(Kind.UPCALL, FunctionDescriptor.ofVoid(JAVA_LONG), false, "runTasks"),
         /** A player spawned. */

@@ -166,18 +166,6 @@ final class FakeRust {
         BROADCASTS.add(utf8(json, length));
     }
 
-    static int playerTile(int id, MemorySegment out) {
-        FakePlayer player = PLAYERS.get(id);
-        if (player == null) {
-            return -1;
-        }
-        double[] loc = player.location();
-        MemorySegment view = out.reinterpret(8);
-        view.setAtIndex(JAVA_INT, 0, (int) Math.floor(loc[0] / 64));
-        view.setAtIndex(JAVA_INT, 1, (int) Math.floor(loc[2] / 64));
-        return 0;
-    }
-
     // Version 2
 
     /** One UI downcall. */

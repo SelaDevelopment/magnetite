@@ -59,8 +59,6 @@ pub trait Host: Send + Sync {
     fn teleport(&self, id: i32, pos: [f64; 5]) -> bool;
     /// Sends JSON text to everyone.
     fn broadcast(&self, json: &str);
-    /// Tile of a player.
-    fn player_tile(&self, id: i32) -> Option<[i32; 2]>;
     /// Operator level of a player.
     fn op_level(&self, id: i32) -> Option<u8>;
     /// Grants or revokes operator status.
@@ -141,7 +139,7 @@ pub(crate) struct NativeTable {
     pub player_kick: extern "C" fn(i32, Text, i32) -> i32,
     pub player_teleport: extern "C" fn(i32, *const f64) -> i32,
     pub broadcast: extern "C" fn(Text, i32),
-    pub player_tile: extern "C" fn(i32, *mut i32) -> i32,
+    pub reserved_tile: u64,
     pub up_run_tasks: Option<extern "C" fn(i64)>,
     pub up_player_join: Option<extern "C" fn(i32)>,
     pub up_player_quit: Option<extern "C" fn(i32)>,
@@ -241,7 +239,7 @@ pub(crate) fn new_table() -> (&'static NativeTable, &'static [AtomicU8; EVENT_KI
         player_kick,
         player_teleport,
         broadcast,
-        player_tile,
+        reserved_tile: 0,
         up_run_tasks: None,
         up_player_join: None,
         up_player_quit: None,
