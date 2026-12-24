@@ -30,6 +30,8 @@ pub mod method {
     pub const VOICE: i32 = 1 << 10;
     /// It strikes an entity.
     pub const ATTACK: i32 = 1 << 11;
+    /// It shoots at an entity.
+    pub const SHOOT: i32 = 1 << 12;
 }
 
 /// The plugin class did what was asked.
@@ -234,6 +236,14 @@ impl<P> Entity<P> {
     pub fn own_attack(&mut self, target: i32) -> bool {
         let answer = self.ask(method::ATTACK, |p| {
             p.int(target);
+        });
+        answer.is_some()
+    }
+
+    /// True when the plugin class shoots at an entity its own way.
+    pub(crate) fn own_shoot(&mut self, target: i32, power: f32) -> bool {
+        let answer = self.ask(method::SHOOT, |p| {
+            p.int(target).double(f64::from(power));
         });
         answer.is_some()
     }

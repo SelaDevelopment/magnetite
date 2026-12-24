@@ -191,3 +191,48 @@ fn a_strike_the_plugin_class_knows_of_does_not_ask_it_again() {
     assert!(e.answers(method::ATTACK), "it is asked the next time");
     fake::clear_answers();
 }
+
+#[test]
+fn a_shot_of_the_parent_class_does_not_ask_it_again() {
+    let (mut s, _, at) = zombie("plugin-shot");
+    let pos = |x: i32| [f64::from(x) + 0.5, f64::from(at[1]), f64::from(at[2]) + 0.5];
+    let cow = s
+        .game
+        .summon("minecraft:cow", pos(at[0] + 6))
+        .expect("a cow");
+    let id = s
+        .game
+        .summon("minecraft:snow_golem", pos(at[0]))
+        .expect("a golem");
+    let balls = |s: &TestServer| {
+        let ids = s.game.entities.ids();
+        let kind = |i: &i32| s.game.ent(*i).map(|e| e.kind.name);
+        ids.iter()
+            .filter(|i| kind(i) == Some("minecraft:snowball"))
+            .count()
+    };
+    act(&mut s, id, action::OWN_CLASS, &[i64::from(method::SHOOT)]);
+    fake::listen();
+    fake::answer(ids::OWN_ENTITY, vec![2]);
+    fake::fired();
+    for _ in 0..3 {
+        act(
+            &mut s,
+            id,
+            action::SHOOT,
+            &[i64::from(cow), 1.0f64.to_bits() as i64],
+        );
+    }
+    s.game.apply_entity_api_ops();
+    assert_eq!(balls(&s), 3, "each call of the parent method shoots once");
+    let asked = |(kind, _): &(u16, Vec<u8>)| *kind == ids::OWN_ENTITY;
+    assert!(!fake::fired().iter().any(asked));
+    assert!(s.game.ent(id).expect("the golem").answers(method::SHOOT));
+    assert!(
+        s.game.mob_shoots(id, cow, 1.0),
+        "the class shot its own way"
+    );
+    assert_eq!(balls(&s), 3);
+    assert!(!s.game.mob_shoots(cow, id, 1.0), "a cow cannot shoot");
+    fake::clear_answers();
+}

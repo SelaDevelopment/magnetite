@@ -83,3 +83,22 @@ fn a_killer_rabbit_is_armed_and_hops_at_its_prey() {
     assert!(sounds(&fx, "minecraft:entity.rabbit.jump") >= 2);
     assert!(e.pos.x > 1.0, "{:?}", e.pos);
 }
+
+#[test]
+fn a_new_killer_rabbit_lists_its_goals_and_leaves_removed_ones_out() {
+    let w = Meadow::default();
+    let mut e = animal("rabbit", HOME, 3);
+    let usual = e.list_goals().expect("a mob").len();
+    e.meta.set(rabbit::DATA_TYPE_ID.index, MetaValue::Int(99));
+    let fierce = |g: &&crate::mob::GoalInfo| {
+        matches!(g.key, "melee_attack" | "hurt_by" | "nearest_attackable")
+    };
+    let goals = e.list_goals().expect("a mob");
+    assert_eq!(goals.len(), usual + 4, "before its first tick");
+    let gone: Vec<u32> = goals.iter().filter(fierce).map(|g| g.uid).collect();
+    assert_eq!(gone.len(), 4);
+    assert_eq!(e.m().remove_goals(&gone), 4);
+    live(&mut e, &w, 3);
+    let left = e.list_goals().expect("a mob");
+    assert_eq!(left.iter().filter(fierce).count(), 0);
+}

@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.vanilla;
 
+import com.destroystokyo.paper.entity.RangedEntity;
 import com.destroystokyo.paper.entity.ai.Goal;
 import dev.magnetite.bridge.entity.MobControls;
 import dev.magnetite.bridge.server.MagnetiteMobGoals;
@@ -105,6 +106,15 @@ record LiveMob(Mob bukkit, MobControls controls) implements OwnControls.Real, Ow
     @Override
     public void strike(Entity target) {
         controls.strike(LiveEntity.bukkit(target));
+    }
+
+    @Override
+    public boolean shoot(LivingEntity target, float power) {
+        if (!(bukkit instanceof RangedEntity)) {
+            return false;
+        }
+        controls.shoot(LiveEntity.bukkit(target), power);
+        return true;
     }
 
     @Override

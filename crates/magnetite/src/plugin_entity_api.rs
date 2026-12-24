@@ -69,6 +69,7 @@ pub(crate) mod action {
     pub const OWN_CLASS: i32 = 34;
     pub const STEER: i32 = 35;
     pub const JUMP: i32 = 36;
+    pub const SHOOT: i32 = 37;
 }
 
 /// Queries of the entity query op.
@@ -136,7 +137,9 @@ impl Op {
     // Another entity the op works on.
     fn other(&self) -> Option<i32> {
         match self {
-            Self::Act(act::ATTACK | action::LEASH, args, _) => Some(arg(args, 0) as i32),
+            Self::Act(act::ATTACK | action::LEASH | action::SHOOT, args, _) => {
+                Some(arg(args, 0) as i32)
+            }
             _ => None,
         }
     }
@@ -706,6 +709,14 @@ impl Game {
                 })]);
                 if asked {
                     self.hush(id, method::ATTACK, false);
+                }
+            }
+            action::SHOOT => {
+                // The plugin class of the shooter knows of the shot already.
+                let asked = self.hush(id, method::SHOOT, true);
+                self.mob_shoots(id, arg(args, 0) as i32, dval(arg(args, 1)) as f32);
+                if asked {
+                    self.hush(id, method::SHOOT, false);
                 }
             }
             action::WAYPOINT => {

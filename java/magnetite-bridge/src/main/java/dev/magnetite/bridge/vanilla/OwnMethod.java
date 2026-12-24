@@ -49,6 +49,7 @@ enum OwnMethod {
     AI_STEP("aiStep", "()V", 0, true),
     SERVER_AI("customServerAiStep", Types.of("V", Types.LEVEL), 0, true),
     ATTACK("doHurtTarget", Types.of("Z", Types.LEVEL, Types.ENTITY), Asks.ATTACK, true),
+    SHOOT("performRangedAttack", Types.of("V", Types.LIVING, "F"), Asks.SHOOT, true),
     SWING("swing", Types.of("Z", Types.HAND, Types.SWING, "Z"), 0, true);
 
     /** The bits of what Rust asks. */
@@ -66,6 +67,7 @@ enum OwnMethod {
         static final int CARRY = 1 << 9;
         static final int VOICE = 1 << 10;
         static final int ATTACK = 1 << 11;
+        static final int SHOOT = 1 << 12;
 
         private Asks() {
         }
@@ -76,6 +78,7 @@ enum OwnMethod {
         static final String LEVEL = "Lnet/minecraft/server/level/ServerLevel;";
         static final String SOURCE = "Lnet/minecraft/world/damagesource/DamageSource;";
         static final String ENTITY = "Lnet/minecraft/world/entity/Entity;";
+        static final String LIVING = "Lnet/minecraft/world/entity/LivingEntity;";
         static final String REASON = "Lnet/minecraft/world/entity/Entity$RemovalReason;";
         static final String PLAYER = "Lnet/minecraft/world/entity/player/Player;";
         static final String HAND = "Lnet/minecraft/world/InteractionHand;";
@@ -135,7 +138,7 @@ enum OwnMethod {
 
     /** Tells whether every plugin class needs the guard of the method. */
     boolean always() {
-        return this == TICK || this == ATTACK || this == SWING;
+        return this == TICK || this == ATTACK || this == SHOOT || this == SWING;
     }
 
     /** Tells whether a class is part of the game. */

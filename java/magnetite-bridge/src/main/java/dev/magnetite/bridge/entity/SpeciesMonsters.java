@@ -342,7 +342,7 @@ final class SpeciesMonsters {
             if ((s instanceof AbstractSkeleton || s instanceof Illusioner) && unarmed((LivingEntity) s)) {
                 throw new IllegalArgumentException("Invalid weapon firing an arrow");
             }
-            MobState.act(id, "ranged_attack", target.getEntityId());
+            MobState.act(id, "ranged_attack", target.getEntityId() + "," + a[1]);
             return null;
         });
     }

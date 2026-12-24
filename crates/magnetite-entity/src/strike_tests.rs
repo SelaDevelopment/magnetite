@@ -27,6 +27,10 @@ impl Level for Flat {
 
 // The arrow a mob shoots at a player ten blocks away.
 fn arrow_of(name: &str, bow: &ItemStack) -> Entity<std::convert::Infallible> {
+    arrow_with(name, bow, 1.0)
+}
+
+fn arrow_with(name: &str, bow: &ItemStack, power: f32) -> Entity<std::convert::Infallible> {
     let kind = magnetite_data::entities::by_name(name).expect("type");
     let mob = new_mob(1, kind, Vec3::ZERO, Rng::new(3)).expect("a mob");
     let mut e: Entity<()> = spawned(mob);
@@ -38,7 +42,7 @@ fn arrow_of(name: &str, bow: &ItemStack) -> Entity<std::convert::Infallible> {
         attackable: true,
     };
     let mut fx = Vec::new();
-    e.shoot_arrow_at(&t, &Flat, &mut fx);
+    e.shoot_arrow_at(&t, power, &Flat, &mut fx);
     fx.into_iter()
         .find_map(|f| match f {
             Effect::Spawn(a) => Some(*a),
@@ -64,6 +68,19 @@ fn a_stray_tips_its_arrows() {
         .and_then(|t| t.api.item.clone())
         .expect("item");
     assert!(item_info::potion_contents(&item).custom_effects.is_empty());
+}
+
+#[test]
+fn a_weak_shot_hurts_less() {
+    let damage = |power| {
+        let a = arrow_with("minecraft:skeleton", &bow(&[]), power);
+        match a.thing().map(|t| &t.kind) {
+            Some(ThingKind::Arrow { base_damage, .. }) => *base_damage,
+            _ => panic!("an arrow"),
+        }
+    };
+    let (full, weak) = (damage(1.0), damage(0.1));
+    assert!(full > 1.4 && weak < 1.1, "{full} and {weak}");
 }
 
 #[test]

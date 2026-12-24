@@ -1,6 +1,6 @@
 // Goal selectors of mobs for the Paper MobGoals API. Every call needs the main window.
 
-use crate::game::Game;
+use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use magnetite_entity::mob::GoalCall;
 use magnetite_entity::{Aabb, BlockView, Effect, Mob, NearEntity, NearPlayer, Vec3};
@@ -254,8 +254,17 @@ const MOST: i32 = 65_536;
 impl GameHost {
     // Runs on the goal selector of a mob.
     fn with_mob<R>(&self, id: i32, f: impl FnOnce(&mut Mob) -> R) -> Result<R, i32> {
+        self.with_entity(id, |e| e.mob_mut().map(f))
+    }
+
+    // Runs on an entity that is a mob.
+    fn with_entity<R>(
+        &self,
+        id: i32,
+        f: impl FnOnce(&mut GameEntity) -> Option<R>,
+    ) -> Result<R, i32> {
         let mut f = Some(f);
-        let lent = crate::lent::with(id, |e| Some(f.take()?(e.mob_mut()?)));
+        let lent = crate::lent::with(id, |e| f.take()?(e));
         if let Some(r) = lent {
             return r.ok_or(-1);
         }
@@ -267,15 +276,11 @@ impl GameHost {
         })
         .ok_or(-2)?;
         if live {
-            return crate::world_access::game_mut(|g| {
-                g.entities.get_mut(id).and_then(|e| e.mob_mut()).map(f)
-            })
-            .flatten()
-            .ok_or(-1);
+            return crate::world_access::game_mut(|g| g.entities.get_mut(id).and_then(f))
+                .flatten()
+                .ok_or(-1);
         }
-        self.change_queued(id, |_, e| e.mob_mut().map(f))
-            .flatten()
-            .ok_or(-1)
+        self.change_queued(id, |_, e| f(e)).flatten().ok_or(-1)
     }
 
     /// Handles the mob goals host call.
@@ -287,7 +292,7 @@ impl GameHost {
         match r.int().ok_or(-1)? {
             sub::LIST => {
                 let id = r.int().ok_or(-1)?;
-                let goals = self.with_mob(id, |m| m.goal_infos())?;
+                let goals = self.with_entity(id, |e| e.list_goals())?;
                 w.int(goals.len() as i32);
                 for g in goals {
                     w.int(g.uid as i32)

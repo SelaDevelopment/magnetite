@@ -330,9 +330,13 @@ impl<P> Entity<P> {
     pub fn ranged_attack(
         &mut self,
         t: &NearPlayer,
+        power: f32,
         level: &impl Level,
         fx: &mut Vec<Effect>,
     ) -> bool {
+        if self.own_shoot(t.id, power) {
+            return true;
+        }
         let Some(m) = self.mob() else {
             return false;
         };
@@ -344,7 +348,7 @@ impl<P> Entity<P> {
             "drowned" => self.throw_trident_at(t, level, fx),
             "frostbite" => self.throw_ice_ball_at(t, level, fx),
             "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" | "illusioner" => {
-                self.shoot_arrow_at(t, level, fx);
+                self.shoot_arrow_at(t, power, level, fx);
             }
             // Only a loaded crossbow shoots.
             "pillager" | "piglin" => self.shoot_crossbow_at(t, level, fx),
@@ -900,6 +904,11 @@ pub(crate) fn stop<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) 
     }
 }
 
+/// The power of a shot over a share of the radius.
+pub(super) fn power_over(share: f64) -> f32 {
+    share.clamp(0.1, 1.0) as f32
+}
+
 pub(crate) fn tick<P>(
     g: &mut SpellGoal,
     e: &mut Entity<P>,
@@ -935,7 +944,7 @@ pub(crate) fn tick<P>(
                     return;
                 }
                 let dist = d2.sqrt() / *radius;
-                e.ranged_attack(&t, level, fx);
+                e.ranged_attack(&t, power_over(dist), level, fx);
                 *attack_time = mth::floor(dist * (*max - *min) as f64 + *min as f64);
             } else if *attack_time < 0 {
                 let f = d2.sqrt() / *radius;
@@ -968,7 +977,7 @@ pub(crate) fn tick<P>(
                     return;
                 }
                 let dist = d2.sqrt() / *radius;
-                e.ranged_attack(&t, level, fx);
+                e.ranged_attack(&t, power_over(dist), level, fx);
                 *attack_time = mth::floor(dist * f64::from(max - min) + f64::from(min));
             } else if *attack_time < 0 {
                 let f = d2.sqrt() / *radius;

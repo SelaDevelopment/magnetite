@@ -183,3 +183,116 @@ fn a_class_strikes_its_own_way_or_leaves_it() {
     assert_eq!(asked(method::ATTACK), 2);
     assert!(!mob("minecraft:zombie", 0).own_attack(9));
 }
+
+// Ticks a mob that goes after a player for a while. Counts what it made.
+fn hunts(kind: &str, held: &str, answers: i32) -> usize {
+    let mut e = mob(kind, answers);
+    e.on_ground = true;
+    if let Some(item) = magnetite_data::registries::ITEM.id(held) {
+        let stack = magnetite_protocol::types::ItemStack::new(item as i32, 1);
+        e.set_equipment(crate::mob::equip::MAINHAND, stack);
+    }
+    let range = Range::default();
+    let mut fx = Vec::new();
+    for tick in 1..400 {
+        range.now.set(tick);
+        e.mob_mut().expect("mob").x.target = Some(9);
+        e.tick_mob(&range, &mut fx);
+    }
+    fx.iter().filter(|f| matches!(f, Effect::Spawn(_))).count()
+}
+
+#[derive(Default)]
+struct Range {
+    blocks: crate::physics::tests::TestWorld,
+    now: std::cell::Cell<u64>,
+}
+
+impl crate::BlockView for Range {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        self.blocks.block(x, y - 64, z)
+    }
+}
+
+impl crate::Level for Range {
+    fn tick(&self) -> u64 {
+        self.now.get()
+    }
+
+    fn nearest_player(&self, _: Vec3, _: f64) -> Option<crate::NearPlayer> {
+        self.player(9)
+    }
+
+    fn player(&self, id: i32) -> Option<crate::NearPlayer> {
+        (id == 9).then(|| crate::NearPlayer {
+            id,
+            pos: Vec3::new(6.5, 64.0, 0.5),
+            eye_height: 1.62,
+            attackable: true,
+        })
+    }
+
+    fn living(&self, id: i32) -> Option<crate::NearPlayer> {
+        self.player(id)
+    }
+}
+
+const SHOOTERS: [(&str, &str); 11] = [
+    ("minecraft:skeleton", "bow"),
+    ("minecraft:stray", "bow"),
+    ("minecraft:illusioner", "bow"),
+    ("minecraft:pillager", "crossbow"),
+    ("minecraft:piglin", "crossbow"),
+    ("minecraft:drowned", "trident"),
+    ("minecraft:frostbite", "ice_ball"),
+    ("minecraft:snow_golem", ""),
+    ("minecraft:witch", ""),
+    ("minecraft:llama", ""),
+    ("minecraft:wither", ""),
+];
+
+#[test]
+fn every_shot_of_a_goal_asks_the_class() {
+    for (kind, held) in SHOOTERS {
+        fake::answer(ids::OWN_ENTITY, vec![DONE]);
+        fake::fired();
+        let made = hunts(kind, held, method::SHOOT);
+        // The side heads of a wither shoot on their own.
+        assert!(
+            made == 0 || kind == "minecraft:wither",
+            "{kind} made {made}"
+        );
+        let shots: Vec<(i32, f64)> = fake::fired()
+            .into_iter()
+            .filter(|(id, _)| *id == ids::OWN_ENTITY)
+            .filter_map(|(_, p)| {
+                let mut r = fake::read(&p);
+                assert_eq!((r.int(), r.int()), (Some(7), Some(method::SHOOT)));
+                Some((r.int()?, r.double()?))
+            })
+            .collect();
+        assert!(!shots.is_empty(), "{kind} never asked");
+        assert!(
+            shots
+                .iter()
+                .all(|&(at, power)| at == 9 && (0.099..=1.0).contains(&power)),
+            "{kind} asked for {shots:?}"
+        );
+        fake::clear_answers();
+    }
+}
+
+#[test]
+fn a_class_that_leaves_the_shot_shoots_as_usual() {
+    for (kind, held) in SHOOTERS {
+        fake::answer(ids::OWN_ENTITY, vec![NOTHING]);
+        assert!(hunts(kind, held, method::SHOOT) > 0, "{kind} left it");
+        assert!(asked(method::SHOOT) > 0, "{kind} never asked");
+        assert!(
+            hunts(kind, held, method::ATTACK) > 0,
+            "{kind} without a class"
+        );
+        assert_eq!(asked(method::SHOOT), 0, "{kind} answers other things");
+        fake::clear_answers();
+    }
+}

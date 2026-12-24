@@ -80,7 +80,7 @@ public final class LiveEntity {
         if (own != null) {
             own.refresh(data);
         } else if (data != null) {
-            fill(known, data);
+            fill(known, Tags.read(data));
         }
         known.setId(bukkit.getEntityId());
         known.setUUID(bukkit.getUniqueId());
@@ -102,10 +102,17 @@ public final class LiveEntity {
         }
     }
 
+    /** Returns the saved data of an entity. */
+    static CompoundTag saved(Entity entity) {
+        TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, entity.registryAccess());
+        entity.saveWithoutId(out);
+        return out.buildResult();
+    }
+
     // A copy makes no sounds in the world.
-    static void fill(Entity copy, byte[] data) {
+    static void fill(Entity copy, CompoundTag data) {
         Runnable load = () -> copy.load(TagValueInput.create(ProblemReporter.DISCARDING, copy.registryAccess(),
-                Tags.read(data)));
+                data));
         if (copy.level() instanceof WorldLevel level) {
             level.quietly(load);
         } else {
@@ -156,9 +163,7 @@ public final class LiveEntity {
         if (!(entity.level() instanceof WorldLevel level)) {
             throw new IllegalStateException("The entity has no world of this server");
         }
-        TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, entity.registryAccess());
-        entity.saveWithoutId(out);
-        CompoundTag tag = out.buildResult();
+        CompoundTag tag = saved(entity);
         tag.putString("id", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
         Map<String, Object> saved = Nbt.decodeCompound(Tags.write(tag));
         if (!(Unspawned.make(level.getWorld(), saved) instanceof CraftEntity made)) {

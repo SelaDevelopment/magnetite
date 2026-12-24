@@ -242,7 +242,12 @@ fn withers_fire_skulls_and_drowned_throw_tridents_for_plugins() {
     let pig = spawn(&mut s, "pig", 12.5, y);
     let skulls = count(&s, "minecraft:wither_skull");
     assert_eq!(
-        super::super::act::act(&mut s.game, w, "ranged_attack", &Val::Long(i64::from(pig))),
+        super::super::act::act(
+            &mut s.game,
+            w,
+            "ranged_attack",
+            &Val::Text(format!("{pig},1.0"))
+        ),
         Some(Val::None)
     );
     assert_eq!(count(&s, "minecraft:wither_skull"), skulls + 1);
@@ -264,7 +269,12 @@ fn withers_fire_skulls_and_drowned_throw_tridents_for_plugins() {
     assert!(e.vel.x > 0.0, "toward the pig");
     let tridents = count(&s, "minecraft:trident");
     assert_eq!(
-        super::super::act::act(&mut s.game, d, "ranged_attack", &Val::Long(i64::from(pig))),
+        super::super::act::act(
+            &mut s.game,
+            d,
+            "ranged_attack",
+            &Val::Text(format!("{pig},1.0"))
+        ),
         Some(Val::None)
     );
     assert_eq!(count(&s, "minecraft:trident"), tridents + 1);

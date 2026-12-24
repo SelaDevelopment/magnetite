@@ -6,6 +6,7 @@ import dev.magnetite.bridge.vanilla.OwnEntities;
 import dev.magnetite.bridge.vanilla.OwnEntities.Answer;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -28,6 +29,7 @@ public final class OwnHooks {
     private static final int CARRY = 1 << 9;
     private static final int VOICE = 1 << 10;
     private static final int ATTACK = 1 << 11;
+    private static final int SHOOT = 1 << 12;
 
     // Bits of the answer.
     private static final int DONE = 2;
@@ -67,6 +69,12 @@ public final class OwnHooks {
             case ATTACK -> {
                 Entity target = in.byId(in.i32());
                 yield target == null ? Hooks.NONE : answer(OwnEntities.attack(id, target));
+            }
+            case SHOOT -> {
+                Entity target = in.byId(in.i32());
+                double power = in.f64();
+                yield target instanceof LivingEntity living ? answer(OwnEntities.shoot(id, living, power))
+                        : Hooks.NONE;
             }
             case VOICE -> {
                 int which = in.i32();

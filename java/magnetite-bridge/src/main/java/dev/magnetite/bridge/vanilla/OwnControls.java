@@ -73,6 +73,9 @@ public final class OwnControls {
 
         /** Strikes an entity without asking the plugin class. */
         void strike(Entity target);
+
+        /** Shoots at an entity without asking the plugin class. Returns false when its type cannot. */
+        boolean shoot(LivingEntity target, float power);
     }
 
     /** The fields that only their package sees. */
@@ -147,6 +150,11 @@ public final class OwnControls {
     /** Strikes an entity without asking the plugin class. */
     void strike(Entity target) {
         real.strike(target);
+    }
+
+    /** Shoots at an entity without asking the plugin class. Returns false when its type cannot. */
+    boolean shoot(LivingEntity target, float power) {
+        return real.shoot(target, power);
     }
 
     /** Takes over what Rust changed. */

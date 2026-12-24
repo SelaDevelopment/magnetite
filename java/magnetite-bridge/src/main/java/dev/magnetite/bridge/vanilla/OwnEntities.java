@@ -253,10 +253,11 @@ public final class OwnEntities {
         /** Takes over the saved data of the entity without losing what the plugin class changed. */
         void refresh(byte @Nullable [] data) {
             push();
-            if (data != null && controls != null) {
-                controls.keep(() -> LiveEntity.fill(entity, data));
-            } else if (data != null) {
-                LiveEntity.fill(entity, data);
+            Runnable load = data == null ? () -> { } : () -> LiveEntity.fill(entity, Tags.read(data));
+            if (controls != null && goals != null) {
+                goals.keep(() -> controls.keep(load));
+            } else {
+                load.run();
             }
             pull();
         }
@@ -285,6 +286,15 @@ public final class OwnEntities {
                 controls.strike(target);
                 pull();
             }
+        }
+
+        /** Shoots at an entity as the parent class does. Returns false when its type cannot. */
+        boolean shoot(LivingEntity target, float power) {
+            if (controls == null) {
+                return false;
+            }
+            push();
+            return controls.shoot(target, power);
         }
 
         Entity entity() {
@@ -558,6 +568,12 @@ public final class OwnEntities {
             Boolean hit = OwnCalls.attack(own, ((CraftEntity) target).getHandle());
             return hit == null ? Answer.USUAL : Answer.of(hit);
         });
+    }
+
+    /** Shoots at another entity. */
+    public static Answer shoot(int id, org.bukkit.entity.LivingEntity target, double power) {
+        return ask(id, Answer.USUAL, own -> OwnCalls.shoot(own, (LivingEntity) ((CraftEntity) target).getHandle(),
+                (float) power) ? Answer.YES : Answer.USUAL);
     }
 
     /** Ends the life of an entity. */

@@ -131,7 +131,7 @@ impl CrossbowAttack {
             }
             Load::Ready => {
                 if sees {
-                    e.shoot_crossbow_at(&t, level, fx);
+                    e.ranged_attack(&t, 1.0, level, fx);
                     self.load = Load::Empty;
                 }
             }

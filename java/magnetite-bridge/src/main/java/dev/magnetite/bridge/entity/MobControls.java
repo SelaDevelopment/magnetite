@@ -77,6 +77,11 @@ public record MobControls(int id) {
         EntityApis.refresh(target);
     }
 
+    /** Shoots at an entity without asking the plugin class. */
+    public void shoot(Entity target, float power) {
+        EntityHost.action(id, EntityHost.SHOOT, NONE, target.getEntityId(), EntityHost.bits(power));
+    }
+
     /** Returns who hurt the mob last. */
     public @Nullable Hit hurtBy() {
         HostCall.Result r = EntityHost.ask(EntityHost.query(id, EntityHost.Q_HURT_BY));

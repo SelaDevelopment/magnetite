@@ -16,6 +16,8 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.CrossbowAttackMob;
+import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.Vec3;
@@ -186,6 +188,18 @@ public final class OwnCalls {
         return call.passed ? null : done;
     }
 
+    /** Lets a plugin class shoot at an entity. Returns false when Rust does it. */
+    static boolean shoot(OwnEntities.Own own, LivingEntity target, float power) {
+        if (!(own.entity() instanceof RangedAttackMob mob)) {
+            return false;
+        }
+        Call call = new Call(own, OwnMethod.SHOOT, null);
+        return call.run(() -> {
+            mob.performRangedAttack(target, power);
+            return call;
+        }) != null || call.passed;
+    }
+
     /** Lets a plugin class take a hit. Returns null when Rust does it. */
     static @Nullable Boolean hurt(OwnEntities.Own own, DamageSource source, float amount) {
         if (!own.writes(OwnMethod.HURT)) {
@@ -353,6 +367,18 @@ public final class OwnCalls {
             }
             own.strike(target);
         }
+        return 1;
+    }
+
+    /** Guards the shots of Minecraft classes. */
+    public static int performRangedAttack(Entity entity, LivingEntity target, float power) {
+        OwnEntities.Own own = OwnEntities.of(entity);
+        // A goal of Java loads the crossbow in Java.
+        boolean loaded = entity instanceof CrossbowAttackMob && in(entity, OwnMethod.SHOOT) == null;
+        if (own == null || loaded || !own.shoot(target, power)) {
+            return USUAL;
+        }
+        passes(entity, OwnMethod.SHOOT);
         return 1;
     }
 

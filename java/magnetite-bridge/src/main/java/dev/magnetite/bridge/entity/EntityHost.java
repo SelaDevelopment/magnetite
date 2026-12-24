@@ -55,6 +55,7 @@ final class EntityHost {
     static final int OWN_CLASS = 34;
     static final int STEER = 35;
     static final int JUMP = 36;
+    static final int SHOOT = 37;
 
     // Queries.
     static final int Q_TRACKERS = 0;

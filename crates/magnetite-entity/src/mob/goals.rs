@@ -2141,14 +2141,13 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                     if *draw > 20 {
                         *draw = 0;
                         put_down_bow(e, fx);
-                        if e.m().x.name == "snow_golem" {
-                            e.throw_snowball_at(&t, fx);
-                        } else if e.m().x.name == "drowned" {
-                            // The trident goal of a drowned throws.
-                            e.throw_trident_at(&t, level, fx);
+                        // A bow is always drawn to the end.
+                        let power = if draws_bow(e) {
+                            1.0
                         } else {
-                            e.shoot_arrow_at(&t, level, fx);
-                        }
+                            super::spells::power_over((d / *radius_sqr).sqrt())
+                        };
+                        e.ranged_attack(&t, power, level, fx);
                         *attack_time = bow_interval(e, level, *interval);
                     }
                 }

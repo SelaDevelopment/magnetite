@@ -750,12 +750,12 @@ fn wardens_goats_and_shooters_take_plugin_orders() {
     };
     let before = arrows(&s);
     assert_eq!(
-        act(&mut s, sk, "ranged_attack", Val::Long(i64::from(z))),
+        act(&mut s, sk, "ranged_attack", text(&format!("{z},1.0"))),
         Some(Val::None)
     );
     assert_eq!(arrows(&s), before + 1, "the skeleton shot");
     assert_eq!(
-        act(&mut s, goat, "ranged_attack", Val::Long(i64::from(z))),
+        act(&mut s, goat, "ranged_attack", text(&format!("{z},1.0"))),
         None
     );
 }

@@ -274,11 +274,11 @@ fn the_aim_leads_a_moving_target() {
     level.difficulty = 3;
     let t = level.living(RAIDER).unwrap();
     let mut still = Vec::new();
-    witch().ranged_attack(&t, &level, &mut still);
+    witch().ranged_attack(&t, 1.0, &level, &mut still);
     assert!(heading(&still).abs() < 0.05, "{}", heading(&still));
     // A target running two blocks a tick along z is met where it will be.
     level.lead = Some(Vec3::new(0.0, 0.0, 2.0));
     let mut led = Vec::new();
-    witch().ranged_attack(&t, &level, &mut led);
+    witch().ranged_attack(&t, 1.0, &level, &mut led);
     assert!((heading(&led) - 0.5).abs() < 0.05, "{}", heading(&led));
 }

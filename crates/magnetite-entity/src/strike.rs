@@ -284,6 +284,7 @@ impl<P> Entity<P> {
     pub(crate) fn shoot_arrow_at(
         &mut self,
         t: &crate::entity::NearPlayer,
+        power: f32,
         level: &impl Level,
         fx: &mut Vec<Effect>,
     ) {
@@ -328,7 +329,7 @@ impl<P> Entity<P> {
         if let Some(ThingKind::Arrow { base_damage, .. }) = arrow.thing_mut().map(|t| &mut t.kind)
             && !crossbow
         {
-            *base_damage += more;
+            *base_damage += (f64::from(power) - 1.0) * 2.0 + more;
         }
         if self.kind.name == "minecraft:wither_skeleton" {
             arrow.set_burn(FLAME_TICKS);

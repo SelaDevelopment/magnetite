@@ -146,8 +146,8 @@ fn warden_anger(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
 /// Runs one action in the world of its entity.
 pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
     let target = match action {
-        "ranged_attack" | "ram" | "teleport_towards" => v.int(),
-        "add_anger" | "set_anger" => v
+        "ram" | "teleport_towards" => v.int(),
+        "add_anger" | "set_anger" | "ranged_attack" => v
             .text()
             .and_then(|s| s.split(',').next()?.trim().parse().ok()),
         _ => None,
@@ -208,23 +208,9 @@ fn run(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             }
         }
         "ranged_attack" => {
-            // The mob fires once at a living entity.
-            let t = g.ent(v.int()?)?;
-            if t.id == id || !t.is_alive() {
-                return None;
-            }
-            let target = NearPlayer {
-                id: t.id,
-                pos: t.pos,
-                eye_height: t.eye_height(),
-                attackable: true,
-            };
-            let level = Settled::new(&g.chunks, g.world_info(), tick);
-            let e = g.entities.get_mut(id)?;
-            if !e.is_alive() || !e.ranged_attack(&target, &level, &mut fx) {
-                return None;
-            }
-            Val::None
+            let (target, power) = v.text()?.split_once(',')?;
+            let shot = g.mob_shoots(id, target.parse().ok()?, power.parse().ok()?);
+            return shot.then_some(Val::None);
         }
         "can_dig" | "dig_spot" => {
             let level = Settled::new(&g.chunks, g.world_info(), tick);
@@ -452,6 +438,32 @@ fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
         });
     }
     Some(out)
+}
+
+impl Game {
+    /// Lets a mob of the active world fire once at a living entity. False when it cannot.
+    pub(crate) fn mob_shoots(&mut self, id: i32, target: i32, power: f32) -> bool {
+        let Some(t) = self.ent(target).filter(|t| t.id != id && t.is_alive()) else {
+            return false;
+        };
+        if !power.is_finite() {
+            return false;
+        }
+        let target = NearPlayer {
+            id: t.id,
+            pos: t.pos,
+            eye_height: t.eye_height(),
+            attackable: true,
+        };
+        let level = Settled::new(&self.chunks, self.world_info(), self.tick);
+        let mut fx = Vec::new();
+        let shot = self
+            .entities
+            .get_mut(id)
+            .is_some_and(|e| e.is_alive() && e.ranged_attack(&target, power, &level, &mut fx));
+        self.apply_effects(fx);
+        shot
+    }
 }
 
 impl crate::host::GameHost {

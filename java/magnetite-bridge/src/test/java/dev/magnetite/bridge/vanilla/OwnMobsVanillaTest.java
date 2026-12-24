@@ -15,18 +15,26 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.PanicGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
+import net.minecraft.world.entity.animal.rabbit.Rabbit;
 import net.minecraft.world.entity.animal.sheep.Sheep;
 import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.player.Player;
@@ -56,6 +64,7 @@ class OwnMobsVanillaTest {
         private List<Usual> usual = List.of();
         private int[] path;
         private LivingEntity target;
+        private boolean shoots = true;
 
         @Override
         public boolean present() {
@@ -206,6 +215,12 @@ class OwnMobsVanillaTest {
         }
 
         @Override
+        public boolean shoot(LivingEntity to, float power) {
+            writes.add("shoot " + power);
+            return shoots;
+        }
+
+        @Override
         public List<Usual> usual() {
             return usual;
         }
@@ -278,6 +293,26 @@ class OwnMobsVanillaTest {
             @Override
             public FeatureFlagSet enabledFeatures() {
                 return FeatureFlags.DEFAULT_FLAGS;
+            }
+
+            @Override
+            public int getSeaLevel() {
+                return 63;
+            }
+
+            @Override
+            public long getGameTime() {
+                return 0;
+            }
+
+            @Override
+            public ServerScoreboard getScoreboard() {
+                return new ServerScoreboard(null);
+            }
+
+            @Override
+            public RegistryAccess registryAccess() {
+                return VanillaRuntime.registries();
             }
         }
 
@@ -362,17 +397,76 @@ class OwnMobsVanillaTest {
             }
         }
 
+        /** A rabbit as a plugin writes it. */
+        private static final class Hopper extends Rabbit {
+
+            Hopper() {
+                super(EntityTypes.RABBIT, Players.allocate(Nowhere.class));
+            }
+
+            private int goals() {
+                return goalSelector.getAvailableGoals().size() + targetSelector.getAvailableGoals().size();
+            }
+
+            private void bite() {
+                goalSelector.addGoal(4, new MeleeAttackGoal(this, 1.4, true));
+            }
+
+            private void calm() {
+                goalSelector.removeAllGoals(goal -> goal instanceof MeleeAttackGoal);
+            }
+        }
+
         /** A skeleton with a bow. */
         private static final class Archer extends Skeleton {
 
+            private int volley;
+            private boolean fails;
+
             Archer() {
                 super(EntityTypes.SKELETON, Players.allocate(Nowhere.class));
+            }
+
+            @Override
+            public void performRangedAttack(LivingEntity target, float power) {
+                for (int i = 0; i < volley; i++) {
+                    super.performRangedAttack(target, power / 2);
+                }
+                if (fails) {
+                    throw new IllegalStateException("a fault of a plugin");
+                }
             }
 
             private void arm(boolean bow) {
                 setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(bow ? Items.BOW : Items.STONE_SWORD));
                 reassessWeaponGoal();
             }
+        }
+
+        private static byte[] data(int rabbit) {
+            CompoundTag tag = new CompoundTag();
+            tag.putInt("RabbitType", rabbit);
+            tag.putInt("Age", -1);
+            for (String flag : List.of("IsBaby", "CanBreakDoors", "SkeletonTrap", "Trusting", "Sitting")) {
+                tag.putBoolean(flag, true);
+            }
+            return Tags.write(tag);
+        }
+
+        // What a mob of a type of the game with some data gives to Java.
+        private static List<String> added(EntityType<?> type, byte[] data) {
+            Real real = new Real();
+            if (type.create(Players.allocate(Nowhere.class), EntitySpawnReason.LOAD)
+                    instanceof net.minecraft.world.entity.Mob mob) {
+                OwnEntities.Own own = own(mob, real);
+                for (int i = 0; i < 3; i++) {
+                    own.learn();
+                    own.refresh(data);
+                }
+                own.learn();
+            }
+            return real.writes.stream().filter(write -> write.startsWith("add")).map(write -> type + " " + write)
+                    .toList();
         }
 
         private static OwnEntities.Own own(net.minecraft.world.entity.Mob mob, Real real) {
@@ -446,6 +540,78 @@ class OwnMobsVanillaTest {
         archer.arm(false);
         own.learn();
         assertEquals(List.of(), real.said());
+    }
+
+    @Test
+    void theGoalsOfTheDataRunOnce() {
+        Real real = new Real();
+        real.usual = List.of(new Usual(1, "float", 1, false), new Usual(2, "melee_attack", 4, false),
+                new Usual(3, "hurt_by", 1, true), new Usual(4, "nearest_attackable", 2, true),
+                new Usual(5, "nearest_attackable", 2, true));
+        Made.Hopper hopper = new Made.Hopper();
+        OwnEntities.Own own = Made.own(hopper, real);
+        own.learn();
+        own.push();
+        real.said();
+        int calm = hopper.goals();
+        for (int i = 0; i < 3; i++) {
+            own.refresh(Made.data(99));
+            own.learn();
+            assertEquals(calm + 4, hopper.goals(), "the same data brings nothing more");
+        }
+        assertEquals(List.of(), real.said());
+        hopper.bite();
+        own.learn();
+        assertEquals(List.of("add melee_attack at 4 true false"), real.said(), "one more of the plugin runs in Java");
+        hopper.calm();
+        own.learn();
+        assertEquals(List.of("remove melee_attack", "drop [2]"), real.said());
+    }
+
+    @Test
+    void theDataOfNoTypeBringsAGoalToJava() {
+        List<String> added = new ArrayList<>();
+        int types = 0;
+        for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+            // A villager has no goals and needs a whole world.
+            if (type == EntityTypes.VILLAGER) {
+                continue;
+            }
+            types++;
+            added.addAll(Made.added(type, Made.data(0)));
+            added.addAll(Made.added(type, Made.data(99)));
+        }
+        assertTrue(types > 100);
+        assertEquals(List.of(), added);
+    }
+
+    @Test
+    void aClassShootsItsOwnWay() {
+        Real real = new Real();
+        Made.Archer archer = new Made.Archer();
+        OwnEntities.Own own = Made.own(archer, real);
+        assertTrue(OwnMethod.writtenBy(Made.Archer.class).contains(OwnMethod.SHOOT));
+        assertTrue(OwnCalls.shoot(own, archer, 1));
+        assertEquals(List.of(), real.said(), "it may shoot nothing");
+        archer.volley = 3;
+        assertTrue(OwnCalls.shoot(own, archer, 1));
+        assertEquals(List.of("shoot 0.5", "shoot 0.5", "shoot 0.5"), real.said());
+        archer.fails = true;
+        assertTrue(OwnCalls.shoot(own, archer, 1), "the parent method shot before the failure");
+        real.said();
+        archer.volley = 0;
+        assertFalse(OwnCalls.shoot(own, archer, 1));
+        assertFalse(OwnCalls.shoot(Made.own(new Made.Animal(), real), archer, 1), "a sheep cannot shoot");
+    }
+
+    @Test
+    void aGoalShootsThroughTheServer() {
+        Real real = new Real();
+        Made.Archer archer = new Made.Archer();
+        archer.volley = 1;
+        Made.own(archer, real).learn();
+        archer.performRangedAttack(archer, 1);
+        assertEquals(List.of("shoot 0.5"), real.said());
     }
 
     @Test

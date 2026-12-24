@@ -364,6 +364,14 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Lists the goals with those that its doors and weapon and kind bring.
+    pub fn list_goals(&mut self) -> Option<Vec<super::GoalInfo>> {
+        self.mob()?;
+        self.sync_door_goal();
+        self.sync_weapon_goal();
+        Some(self.m().goal_infos())
+    }
+
     /// Gives a skeleton the goal of its weapon and a killer rabbit its teeth.
     pub(crate) fn sync_weapon_goal(&mut self) {
         static BOW: std::sync::OnceLock<i32> = std::sync::OnceLock::new();

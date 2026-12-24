@@ -11,13 +11,17 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.minecraft.core.Holder;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
@@ -38,8 +42,10 @@ final class OwnGoals {
 
     // Ticks a mob remembers who hurt it.
     private static final int GRUDGE = 100;
-    // A part of a goal that differs between two mobs of a type.
+    // A part of a goal that differs between mobs of a type.
     private static final Object ANY = new Object();
+    // Mobs of a type that are compared to find what chance decides.
+    private static final int TWINS = 8;
 
     private static final Map<EntityType<?>, List<Shape>> USUAL = new ConcurrentHashMap<>();
     private static final ClassValue<Field[]> FIELDS = new ClassValue<>() {
@@ -149,6 +155,8 @@ final class OwnGoals {
     private final List<Slot> slots = new ArrayList<>();
     // Goals of Rust that no goal of the type stands for.
     private final List<Usual> others = new ArrayList<>();
+    // The numbers of the goals that Rust listed.
+    private final Set<Integer> listed = new HashSet<>();
     private WrappedGoal[] seen = new WrappedGoal[0];
     private boolean numbered;
     private int runs;
@@ -176,11 +184,14 @@ final class OwnGoals {
     private static List<Shape> usual(Mob mob) {
         List<Shape> known = USUAL.get(mob.getType());
         if (known == null) {
-            List<Shape> out = new ArrayList<>();
-            List<Shape> twin = shapes(mob);
-            for (Shape shape : shapes(mob)) {
-                boolean paired = out.size() < twin.size() && twin.get(out.size()).type() == shape.type();
-                out.add(paired ? shape.without(twin.get(out.size())) : shape);
+            List<Shape> out = shapes(mob, plain -> { });
+            for (int i = 0; i < TWINS; i++) {
+                List<Shape> twin = shapes(mob, plain -> { });
+                for (int at = 0; at < Math.min(out.size(), twin.size()); at++) {
+                    if (twin.get(at).type() == out.get(at).type()) {
+                        out.set(at, out.get(at).without(twin.get(at)));
+                    }
+                }
             }
             known = List.copyOf(out);
             USUAL.put(mob.getType(), known);
@@ -188,9 +199,11 @@ final class OwnGoals {
         return known;
     }
 
-    private static List<Shape> shapes(Mob mob) {
+    // The goals of a new mob of the type after it was changed.
+    private static List<Shape> shapes(Mob mob, Consumer<Mob> change) {
         List<Shape> out = new ArrayList<>();
         if (mob.getType().create(mob.level(), EntitySpawnReason.LOAD) instanceof Mob plain) {
+            change.accept(plain);
             Selectors all = Selectors.of(plain);
             goals(all.goals()).forEach(goal -> out.add(shape(plain, goal, false)));
             goals(all.targets()).forEach(goal -> out.add(shape(plain, goal, true)));
@@ -263,6 +276,43 @@ final class OwnGoals {
         };
     }
 
+    // The goals a mob of the type has with the data of this one.
+    private List<Shape> bred() {
+        List<Shape> out = OwnCalls.attempt(mob.getClass(), "addAdditionalSaveData", () -> {
+            CompoundTag data = LiveEntity.saved(mob);
+            return shapes(mob, plain -> LiveEntity.fill(plain, data));
+        });
+        return out == null ? List.of() : out;
+    }
+
+    // Tells whether Rust has one more goal like this than the known ones.
+    private boolean more(List<Shape> bred, Shape shape) {
+        return bred.stream().filter(other -> other.like(shape)).count()
+                > slots.stream().filter(slot -> slot.run == null && slot.shape.like(shape)).count();
+    }
+
+    /** Loads data that brings goals the mob may have already. */
+    void keep(Runnable load) {
+        Selectors all = Selectors.of(mob);
+        List<WrappedGoal> goals = List.copyOf(goals(all.goals()));
+        List<WrappedGoal> targets = List.copyOf(goals(all.targets()));
+        load.run();
+        trim(all.goals(), goals);
+        trim(all.targets(), targets);
+    }
+
+    // Takes new goals away that the mob had before.
+    private static void trim(GoalSelector selector, List<WrappedGoal> before) {
+        List<WrappedGoal> now = List.copyOf(goals(selector));
+        for (WrappedGoal goal : now) {
+            if (!holds(before, goal) && before.stream().anyMatch(old -> holds(now, old)
+                    && old.getPriority() == goal.getPriority()
+                    && old.getGoal().getClass() == goal.getGoal().getClass())) {
+                selector.removeGoal(goal.getGoal());
+            }
+        }
+    }
+
     /** Tells Rust about goals that came or went. */
     void sync() {
         Selectors all = Selectors.of(mob);
@@ -275,6 +325,7 @@ final class OwnGoals {
         seen = now.toArray(new WrappedGoal[0]);
         slots.removeIf(slot -> slot.held != null && !holds(now, slot.held) && leaves(slot));
         List<Slot> made = new ArrayList<>();
+        List<Shape> bred = null;
         for (int i = 0; i < now.size(); i++) {
             WrappedGoal goal = now.get(i);
             if (slots.stream().noneMatch(slot -> slot.held == goal)) {
@@ -282,6 +333,14 @@ final class OwnGoals {
                 Slot slot = free(shape);
                 if (slot == null && shape.traded()) {
                     continue;
+                }
+                if (slot == null && OwnMethod.ofGame(shape.type())) {
+                    bred = bred == null ? bred() : bred;
+                    if (more(bred, shape)) {
+                        slot = new Slot(shape);
+                        slots.add(slot);
+                        numbered = false;
+                    }
                 }
                 if (slot == null) {
                     slot = new Slot(shape);
@@ -388,7 +447,7 @@ final class OwnGoals {
             return;
         }
         numbered = true;
-        others.addAll(real.usual());
+        real.usual().stream().filter(goal -> listed.add(goal.uid())).forEach(others::add);
         pair((slot, goal) -> goal.priority() == slot.shape.priority() && goal.key().equals(key(slot.shape.type())));
         pair((slot, goal) -> goal.key().equals(key(slot.shape.type())));
         pair((slot, goal) -> goal.priority() == slot.shape.priority());
