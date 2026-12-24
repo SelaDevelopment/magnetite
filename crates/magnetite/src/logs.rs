@@ -3,6 +3,7 @@
 use crate::log_queue::LogQueue;
 use parking_lot::Mutex;
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -384,12 +385,31 @@ where
     }
 }
 
+/// Host call that logs a line of a plugin with the name of its Java thread.
+pub(crate) const PLUGIN_LOG: i32 = 173;
+
+thread_local! {
+    // Name of the Java thread whose line is written now.
+    static JAVA_THREAD: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Runs `log` for a line of the named Java thread.
+pub(crate) fn from_java_thread(name: &str, log: impl FnOnce()) {
+    let shown = name.chars().filter(|c| !c.is_control()).collect();
+    JAVA_THREAD.set(shown);
+    log();
+    JAVA_THREAD.take();
+}
+
 /// The thread name vanilla shows.
-fn thread_name(name: Option<&str>) -> &str {
+fn thread_name(name: Option<&str>) -> Cow<'_, str> {
     match name {
-        Some("magnetite-tick") => "Server thread",
-        Some(n) => n,
-        None => "unnamed",
+        Some("magnetite-tick") => "Server thread".into(),
+        Some(n) => n.into(),
+        None => JAVA_THREAD.with_borrow(|java| match java.as_str() {
+            "" => "unnamed".into(),
+            java => java.to_owned().into(),
+        }),
     }
 }
 
@@ -626,7 +646,7 @@ pub fn install_crash_handler(server_dir: &Path) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
-        let name = thread_name(thread.name()).to_owned();
+        let name = thread_name(thread.name()).into_owned();
         let message = info
             .payload()
             .downcast_ref::<&str>()
@@ -825,6 +845,15 @@ mod tests {
     #[test]
     fn vanilla_line_format() {
         assert_eq!(thread_name(Some("magnetite-tick")), "Server thread");
+        assert_eq!(thread_name(None), "unnamed");
+    }
+
+    #[test]
+    fn lines_of_java_threads_show_their_name() {
+        from_java_thread("Chat\nThread", || {
+            assert_eq!(thread_name(None), "ChatThread");
+            assert_eq!(thread_name(Some("magnetite-tick")), "Server thread");
+        });
         assert_eq!(thread_name(None), "unnamed");
     }
 }

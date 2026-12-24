@@ -498,6 +498,12 @@ impl GameHost {
             crate::plugin_packets::ENTITY_DATA => self.plugin_entity_data(&mut r, &mut w)?,
             crate::configuring::CONFIGURING => self.plugin_configuring(&mut r, &mut w)?,
             crate::memory::JAVA_MEMORY => self.java_memory_report(&mut r)?,
+            crate::logs::PLUGIN_LOG => {
+                let level = r.int().ok_or(-1)?;
+                let thread = r.str().ok_or(-1)?;
+                let line = r.str().ok_or(-1)?;
+                crate::logs::from_java_thread(thread, || self.log(level, line));
+            }
             crate::pipelines::PLAYER_PIPELINE => self.player_pipeline(&mut r, &mut w)?,
             op::BREWING => self.plugin_brewing(&mut r, &mut w)?,
             op::MENU_VIEW => {

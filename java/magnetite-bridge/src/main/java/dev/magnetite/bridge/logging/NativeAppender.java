@@ -1,6 +1,9 @@
 package dev.magnetite.bridge.logging;
 
+import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.Wire;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Set;
@@ -21,6 +24,9 @@ import org.jspecify.annotations.Nullable;
 public final class NativeAppender extends AbstractAppender {
 
     private static final Set<String> UNPREFIXED = Set.of("", "global", NativeLogHandler.SERVER_LOGGER);
+
+    /** The host call that logs a line with a thread name. */
+    static final int CALL = 173;
 
     private static final String DOWNLOADS = "org.apache.http";
     // The numbers of the JUL levels.
@@ -113,11 +119,23 @@ public final class NativeAppender extends AbstractAppender {
         return out.toString();
     }
 
+    // Rust does not know the names of Java threads.
+    private static boolean named(int level, @Nullable String thread, String text) {
+        if (thread == null || thread.isEmpty()) {
+            return false;
+        }
+        byte[] line = new Wire.Writer().i32(level).text(thread).text(text).toBytes();
+        return HostCall.ask(CALL, 0, line).ok();
+    }
+
     @Override
     public void append(LogEvent event) {
         String text = line(event);
         try {
-            Native.log(rustLevel(event.getLevel()), text);
+            int level = rustLevel(event.getLevel());
+            if (ServerThread.isCurrent() || !named(level, event.getThreadName(), text)) {
+                Native.log(level, text);
+            }
         } catch (Throwable t) {
             System.err.println(text);
         }

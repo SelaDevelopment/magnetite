@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -63,6 +64,10 @@ final class FakeRust {
     static final Map<Integer, String> KICKS = new ConcurrentHashMap<>();
     static final AtomicLong TICK_CALLS = new AtomicLong();
 
+    // Names of the threads that logged.
+    static final Set<String> LOG_THREADS = ConcurrentHashMap.newKeySet();
+    private static final int LOG_LINE = 173;
+
     private FakeRust() {
     }
 
@@ -78,7 +83,10 @@ final class FakeRust {
     }
 
     static void log(int level, MemorySegment text, int length) {
-        String line = utf8(text, length);
+        log(level, utf8(text, length));
+    }
+
+    private static void log(int level, String line) {
         RAW_LOGS.add(level + " " + line);
         LOGS.add(level + " " + line.replaceAll("\u00a7[0-9a-fk-orxA-FK-ORX]", ""));
         System.out.println("[rust log " + level + "] " + line);
@@ -636,6 +644,12 @@ final class FakeRust {
         Wire.Reader request = new Wire.Reader(bytes(in, length));
         if (op == HostCall.PLAYER_DATA && request.i32() == -1 && request.i32() == 8) {
             return fill(out, capacity, new Wire.Writer().i64(1).i32(1).text("minecraft:story/root").toBytes());
+        }
+        if (op == LOG_LINE) {
+            int level = request.i32();
+            LOG_THREADS.add(request.text());
+            log(level, request.text());
+            return 0;
         }
         if (op == HostCall.RECIPE && request.i32() == 3) {
             return fill(out, capacity, recipes);

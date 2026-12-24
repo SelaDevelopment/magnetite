@@ -644,6 +644,32 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void linesOfPluginThreadsCarryTheirName() throws Exception {
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
+        assertNotNull(plugin);
+        Field current = NativeTable.class.getDeclaredField("current");
+        current.setAccessible(true);
+        Object previous = current.get(null);
+        current.set(null, MenuViewHarness.withHostCall((NativeTable) previous));
+        try {
+            Thread worker = new Thread(() -> plugin.getLogger().info("Work is done"), "Plugin worker");
+            worker.start();
+            worker.join();
+            onServer(() -> {
+                plugin.getLogger().info("The tick goes on");
+                return null;
+            });
+        } finally {
+            current.set(null, previous);
+        }
+        assertTrue(FakeRust.LOG_THREADS.contains("Plugin worker"));
+        assertTrue(FakeRust.LOGS.contains("2 [AdapterBase] Work is done"));
+        assertTrue(FakeRust.LOGS.contains("2 [AdapterBase] The tick goes on"));
+        assertFalse(FakeRust.LOG_THREADS.contains(ServerThread.NAME));
+    }
+
+    @Test
+    @Order(9)
     void foliaSchedulersRunOnTheServerThread() throws Exception {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
