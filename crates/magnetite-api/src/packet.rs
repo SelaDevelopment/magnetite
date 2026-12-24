@@ -68,7 +68,7 @@ impl RawPacket {
     }
 }
 
-/// Which packets a listener receives. Unmatched packets never reach the plugin.
+/// Which play packets a listener receives. Unmatched packets never reach the plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PacketFilter {
     direction: Option<PacketDirection>,
@@ -104,6 +104,16 @@ impl PacketFilter {
     pub fn ids(mut self, ids: impl IntoIterator<Item = i32>) -> Self {
         self.ids = Some(ids.into_iter().collect());
         self
+    }
+
+    /// The state the filter asks for.
+    pub fn state(&self) -> Option<ConnectionState> {
+        self.state
+    }
+
+    /// True if the filter lets packets of a direction through.
+    pub fn hears(&self, direction: PacketDirection) -> bool {
+        self.direction.is_none_or(|d| d == direction)
     }
 
     /// True if a packet passes the filter.
@@ -222,7 +232,7 @@ impl fmt::Debug for PacketEvent<'_> {
     }
 }
 
-/// Receives raw packets on network threads. Must not block.
+/// Receives raw packets on the thread that reads or sends them. Must not block.
 pub trait PacketListener: Send + Sync {
     /// Called for each matching packet.
     fn on_packet(&self, event: &mut PacketEvent<'_>);
@@ -239,7 +249,7 @@ where
 
 /// Packet hooks. Implemented by the server.
 pub trait PacketHooks: Send + Sync {
-    /// Adds a listener. Hooked connections get per connection encoding for matching packets.
+    /// Adds a listener for play packets. Fails for filters of another state.
     fn register(
         &self,
         plugin: PluginId,

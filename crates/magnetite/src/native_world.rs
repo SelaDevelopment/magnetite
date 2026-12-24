@@ -235,9 +235,7 @@ impl World for NativeWorld {
             })
             .map(|p| p.entity())
             .collect();
-        self.mirror
-            .queried
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.mirror.wake();
         let recs: Vec<_> = self
             .mirror
             .recs
@@ -336,12 +334,13 @@ impl BlockRegistry for NativeBlocks {
         let (name, props) = split_spec(spec.trim());
         let info = blocks::by_name(name)
             .ok_or_else(|| Error::InvalidArgument(format!("unknown block {name}")))?;
-        let values: Vec<(&str, &str)> = props
+        let values: Option<Vec<(&str, &str)>> = props
             .split(',')
             .filter(|p| !p.is_empty())
-            .filter_map(|p| p.split_once('='))
+            .map(|p| p.split_once('='))
             .collect();
-        info.state_with(&values)
+        values
+            .and_then(|v| info.state_with(&v))
             .map(BlockState::from_id)
             .ok_or_else(|| Error::InvalidArgument(format!("bad properties for {name}")))
     }

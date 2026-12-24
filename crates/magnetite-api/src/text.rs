@@ -266,6 +266,22 @@ impl Component {
         }
     }
 
+    /// Translated text with arguments and a text for clients that lack the key.
+    pub fn translatable_or(
+        key: impl Into<String>,
+        fallback: impl Into<String>,
+        args: Vec<Component>,
+    ) -> Self {
+        Self {
+            content: Content::Translatable {
+                key: key.into(),
+                fallback: Some(fallback.into()),
+                args,
+            },
+            ..Self::default()
+        }
+    }
+
     /// The key bound to a control.
     pub fn keybind(key: impl Into<String>) -> Self {
         Self {
@@ -431,6 +447,8 @@ mod tests {
         );
         assert!(Component::empty().is_empty());
         assert!(Component::empty().style().is_empty());
+        let named = Component::translatable_or("item.my.sword", "Sword", vec![]);
+        assert_eq!(named.plain_text(), "Sword");
     }
 
     #[test]

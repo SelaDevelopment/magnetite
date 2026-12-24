@@ -2,7 +2,8 @@ mod builtin;
 
 pub use builtin::*;
 
-use std::any::{Any, TypeId};
+use std::alloc::Layout;
+use std::any::Any;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -63,8 +64,6 @@ pub enum FiredOn {
     Tile(&'static [Phase]),
     /// On the Server thread during one phase.
     ServerThread(Phase),
-    /// On the async pool and off the tick.
-    Async,
     /// Wherever the caller fires it. Used by custom plugin events.
     Caller,
 }
@@ -132,14 +131,16 @@ bitflags! {
 /// Runtime identity of an event type.
 #[derive(Clone, Copy)]
 pub struct EventKey {
-    type_id: TypeId,
     info: EventInfo,
+    // The path and layout of the event type tell equal names apart.
+    path: &'static str,
+    layout: Layout,
 }
 
-// Casts an event back to its type. TypeId would fail across plugin and server copies of this crate.
+// Casts an event back to its type. A type id differs between the plugin and server copies of this crate.
 #[allow(unsafe_code)]
 fn cast_event<E: Event>(event: &mut dyn Any) -> &mut E {
-    // Safe because the server fired this event name and the ABI stamp guarantees the layout.
+    // Safe because a listener only gets events with an equal key.
     unsafe { &mut *(event as *mut dyn Any as *mut E) }
 }
 
@@ -147,14 +148,10 @@ impl EventKey {
     /// Key for an event type.
     pub fn of<E: Event>() -> Self {
         Self {
-            type_id: TypeId::of::<E>(),
             info: E::INFO,
+            path: std::any::type_name::<E>(),
+            layout: Layout::new::<E>(),
         }
-    }
-
-    /// Rust type id of the event in the crate copy that made the key.
-    pub fn type_id(&self) -> TypeId {
-        self.type_id
     }
 
     /// Event name.
@@ -170,7 +167,7 @@ impl EventKey {
 
 impl PartialEq for EventKey {
     fn eq(&self, other: &Self) -> bool {
-        self.info.name == other.info.name
+        self.info.name == other.info.name && self.path == other.path && self.layout == other.layout
     }
 }
 

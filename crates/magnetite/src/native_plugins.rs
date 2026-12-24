@@ -125,9 +125,16 @@ fn api_color(c: magnetite_text::Color) -> api_text::TextColor {
 pub(crate) fn from_text(c: &Component) -> ApiComponent {
     let mut out = match &c.content {
         magnetite_text::Content::Text(t) => ApiComponent::text(t.clone()),
-        // The plugin model has no way to set a fallback.
-        magnetite_text::Content::Translate { key, args, .. } => {
-            ApiComponent::translatable(key.clone(), args.iter().map(from_text).collect())
+        magnetite_text::Content::Translate {
+            key,
+            args,
+            fallback,
+        } => {
+            let args = args.iter().map(from_text).collect();
+            match fallback {
+                Some(text) => ApiComponent::translatable_or(key.clone(), text.clone(), args),
+                None => ApiComponent::translatable(key.clone(), args),
+            }
         }
         magnetite_text::Content::Keybind(k) => ApiComponent::keybind(k.clone()),
         // The plugin model has none of the other contents.
@@ -193,7 +200,7 @@ fn float(bits: i64) -> f64 {
 
 impl Entity for NativePlayer {
     fn id(&self) -> EntityId {
-        EntityId::new(self.id as u32, 0)
+        EntityId::from_raw(self.id as u32)
     }
 
     fn uuid(&self) -> Uuid {
@@ -237,7 +244,7 @@ impl Entity for NativePlayer {
         if !self.is_valid() {
             return self.gone();
         }
-        self.mirror.queried.store(true, Ordering::Relaxed);
+        self.mirror.wake();
         let v = self.mirror.player_vel.read().get(&self.id).copied();
         Ok(v.map_or(Vec3::ZERO, |v| Vec3::new(v[0], v[1], v[2])))
     }
@@ -297,6 +304,14 @@ impl Entity for NativePlayer {
     }
 
     fn set_health(&self, health: f32) -> Result<WriteOutcome> {
+        let most = float(
+            self.state(field::MAX_HEALTH)
+                .map_or_else(|| self.gone(), Ok)?,
+        );
+        if !(0.0..=most).contains(&f64::from(health)) {
+            let what = format!("health must be between 0 and {most}");
+            return Err(Error::InvalidArgument(what));
+        }
         let bits = f64::from(health).to_bits() as i64;
         if self
             .host
@@ -374,6 +389,9 @@ impl Player for NativePlayer {
     }
 
     fn send_action_bar(&self, message: ApiComponent) -> Result<()> {
+        if !self.is_valid() {
+            return self.gone();
+        }
         self.link
             .send(&magnetite_protocol::packets::play::SetActionBarText {
                 text: to_text(&message),
@@ -382,6 +400,9 @@ impl Player for NativePlayer {
     }
 
     fn kick(&self, reason: ApiComponent) -> Result<()> {
+        if !self.is_valid() {
+            return self.gone();
+        }
         // Plugins may change or stop a kick on the server thread.
         let (id, link, reason) = (self.id, self.link.clone(), to_text(&reason));
         self.host.errands.push(Box::new(move |_| {
@@ -414,10 +435,10 @@ impl Player for NativePlayer {
     }
 
     fn send_raw_packet(&self, packet: RawPacket) -> Result<()> {
-        let mut bytes = Vec::with_capacity(packet.payload.len() + 5);
-        magnetite_protocol::write_varint(&mut bytes, packet.id);
-        bytes.extend_from_slice(&packet.payload);
-        self.link.send_raw(Arc::new(bytes));
+        if !self.is_valid() {
+            return self.gone();
+        }
+        self.link.send_raw(Arc::new(raw_bytes(&packet)));
         Ok(())
     }
 
@@ -486,16 +507,62 @@ impl TileInfo for Tiles {
 
 struct PacketListenerEntry {
     id: u64,
+    plugin: PluginId,
     filter: PacketFilter,
     listener: Box<dyn PacketListener>,
+}
+
+// A packet as it goes over the wire.
+fn raw_bytes(packet: &RawPacket) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(packet.payload.len() + 5);
+    magnetite_protocol::write_varint(&mut bytes, packet.id);
+    bytes.extend_from_slice(&packet.payload);
+    bytes
+}
+
+fn direction_of(outbound: bool) -> PacketDirection {
+    if outbound {
+        PacketDirection::Clientbound
+    } else {
+        PacketDirection::Serverbound
+    }
+}
+
+#[derive(Default)]
+struct PacketListeners {
+    all: parking_lot::RwLock<Arc<Vec<Arc<PacketListenerEntry>>>>,
+    // True where somebody listens to packets from clients and to clients.
+    heard: [AtomicBool; 2],
+}
+
+impl PacketListeners {
+    // Listeners may add and remove others while they run.
+    fn now(&self) -> Arc<Vec<Arc<PacketListenerEntry>>> {
+        self.all.read().clone()
+    }
+
+    fn change(&self, f: impl FnOnce(&mut Vec<Arc<PacketListenerEntry>>)) {
+        let old = {
+            let mut all = self.all.write();
+            let mut list = all.to_vec();
+            f(&mut list);
+            for (outbound, heard) in [false, true].into_iter().zip(&self.heard) {
+                let direction = direction_of(outbound);
+                let any = list.iter().any(|l| l.filter.hears(direction));
+                heard.store(any, Ordering::Relaxed);
+            }
+            std::mem::replace(&mut *all, Arc::new(list))
+        };
+        // Plugin values drop without the lock.
+        drop(old);
+    }
 }
 
 /// Raw packet listeners of plugins.
 struct Packets {
     host: Arc<GameHost>,
     next: std::sync::atomic::AtomicU64,
-    listeners: Arc<parking_lot::RwLock<Vec<PacketListenerEntry>>>,
-    count: Arc<std::sync::atomic::AtomicUsize>,
+    listeners: Arc<PacketListeners>,
     server: std::sync::OnceLock<std::sync::Weak<NativeServer>>,
 }
 
@@ -509,11 +576,7 @@ impl Packets {
     ) -> magnetite_net::TapVerdict {
         use magnetite_api::packet::PacketEvent;
         use magnetite_net::TapVerdict;
-        let direction = if outbound {
-            PacketDirection::Clientbound
-        } else {
-            PacketDirection::Serverbound
-        };
+        let direction = direction_of(outbound);
         let entity = link.entity_id();
         let player = self
             .server
@@ -528,7 +591,7 @@ impl Packets {
             id,
             body,
         );
-        for l in self.listeners.read().iter() {
+        for l in self.listeners.now().iter() {
             if !l.filter.matches(direction, ConnectionState::Play, id) {
                 continue;
             }
@@ -537,35 +600,26 @@ impl Packets {
                 tracing::error!("a plugin packet listener panicked");
             }
         }
-        if let Some(r) = event.take_replacement() {
-            let mut bytes = Vec::with_capacity(r.payload.len() + 5);
-            magnetite_protocol::write_varint(&mut bytes, r.id);
-            bytes.extend_from_slice(&r.payload);
-            return TapVerdict::Replace(bytes);
-        }
         if event.is_cancelled() {
-            TapVerdict::Cancel
-        } else {
-            TapVerdict::Pass
+            return TapVerdict::Cancel;
+        }
+        match event.take_replacement() {
+            Some(r) => TapVerdict::Replace(raw_bytes(&r)),
+            None => TapVerdict::Pass,
         }
     }
 }
 
 impl magnetite_net::PacketTap for Packets {
-    fn active(&self, _outbound: bool) -> bool {
-        self.count.load(Ordering::Relaxed) > 0
+    fn active(&self, outbound: bool) -> bool {
+        self.listeners.heard[usize::from(outbound)].load(Ordering::Relaxed)
     }
 
     fn wants(&self, outbound: bool, id: i32) -> bool {
-        let direction = if outbound {
-            PacketDirection::Clientbound
-        } else {
-            PacketDirection::Serverbound
-        };
-        self.listeners
-            .read()
-            .iter()
-            .any(|l| l.filter.matches(direction, ConnectionState::Play, id))
+        let direction = direction_of(outbound);
+        let wants =
+            |l: &Arc<PacketListenerEntry>| l.filter.matches(direction, ConnectionState::Play, id);
+        self.listeners.all.read().iter().any(wants)
     }
 
     fn inbound(
@@ -590,27 +644,25 @@ impl magnetite_net::PacketTap for Packets {
 impl PacketHooks for Packets {
     fn register(
         &self,
-        _plugin: PluginId,
+        plugin: PluginId,
         filter: PacketFilter,
         listener: Box<dyn PacketListener>,
     ) -> Result<magnetite_api::event::ListenerRegistration> {
+        if filter.state().is_some_and(|s| s != ConnectionState::Play) {
+            return Err(Error::Unsupported("packet listeners before the play state"));
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.listeners.write().push(PacketListenerEntry {
+        let entry = Arc::new(PacketListenerEntry {
             id,
+            plugin,
             filter,
             listener,
         });
-        self.count.fetch_add(1, Ordering::Relaxed);
+        self.listeners.change(|list| list.push(entry));
         let listeners = self.listeners.clone();
-        let count = self.count.clone();
         Ok(magnetite_api::event::ListenerRegistration::new(
             id,
-            move || {
-                let mut list = listeners.write();
-                let before = list.len();
-                list.retain(|l| l.id != id);
-                count.fetch_sub(before - list.len(), Ordering::Relaxed);
-            },
+            move || listeners.change(|list| list.retain(|l| l.id != id)),
         ))
     }
 
@@ -642,10 +694,7 @@ impl PacketHooks for Packets {
         let Some(p) = self.host.player(id) else {
             return Err(Error::InvalidArgument("unknown connection".into()));
         };
-        let mut bytes = Vec::new();
-        magnetite_protocol::write_varint(&mut bytes, packet.id);
-        bytes.extend_from_slice(&packet.payload);
-        p.link.send_raw(Arc::new(bytes));
+        p.link.send_raw(Arc::new(raw_bytes(&packet)));
         Ok(())
     }
 }
@@ -653,7 +702,7 @@ impl PacketHooks for Packets {
 pub(crate) struct NativeServer {
     rt: Arc<Runtime>,
     host: Arc<GameHost>,
-    settings: ServerSettings,
+    settings: parking_lot::RwLock<ServerSettings>,
     tiles: Tiles,
     blocks: crate::native_world::NativeBlocks,
     packets: Arc<Packets>,
@@ -720,13 +769,13 @@ impl NativeServer {
         let level = match source.kind() {
             SourceKind::Player => player
                 .as_ref()
-                .and_then(|p| self.host.op_level(p.id().index() as i32))
+                .and_then(|p| self.host.op_level(p.id().raw() as i32))
                 .unwrap_or(0),
             SourceKind::CommandBlock => 2,
             _ => 4,
         };
         let allowed = magnetite_command::argument::entity(&sel, single, players_only);
-        let by = player.as_ref().map(|p| p.id().index() as i32);
+        let by = player.as_ref().map(|p| p.id().raw() as i32);
         let by = by.and_then(|id| self.host.player(id));
         let selectors = level >= 2 || by.is_some_and(|p| p.may(right::SELECTORS, false));
         if allowed.is_err() || text.starts_with('@') && !selectors {
@@ -736,7 +785,7 @@ impl NativeServer {
             .location()
             .or_else(|| self.world(WorldId::from_raw(0)).map(|w| w.spawn_location()));
         let src = CmdSource {
-            player: player.as_ref().map(|p| p.id().index() as i32),
+            player: player.as_ref().map(|p| p.id().raw() as i32),
             name: source.name().to_owned(),
             uuid: player.as_ref().map(|p| p.uuid()),
             level,
@@ -808,7 +857,7 @@ impl Server for NativeServer {
     }
 
     fn settings(&self) -> ServerSettings {
-        self.settings.clone()
+        self.settings.read().clone()
     }
 
     fn current_tick(&self) -> u64 {
@@ -849,7 +898,7 @@ impl Server for NativeServer {
     }
 
     fn entity(&self, id: EntityId) -> Option<EntityHandle> {
-        let id = id.index() as i32;
+        let id = id.raw() as i32;
         match self.player_handle(id) {
             Some(p) => Some(p.entity()),
             None => self.mirror.rec(id).map(|r| self.mob_handle(r)),
@@ -973,12 +1022,9 @@ pub(crate) fn set_block_in_task(dim: u8, pos: [i32; 3], state: u32) -> Result<()
     let (lease, out) = unsafe { (&mut *t.lease, &mut *t.out) };
     let seed = t.tick.wrapping_mul(0x9e37_79b9);
     let mut level = crate::blocks::GameLevel::new(lease, t.info, seed, out);
-    if magnetite_block::set_block(
-        &mut level,
-        pos,
-        state,
-        magnetite_block::flags::ALL_IMMEDIATE,
-    ) {
+    let flags = magnetite_block::flags::ALL_IMMEDIATE;
+    let same = magnetite_block::Level::block(&level, pos) == state;
+    if same || magnetite_block::set_block(&mut level, pos, state, flags) {
         Ok(())
     } else {
         Err(Error::InvalidArgument(
@@ -1045,6 +1091,20 @@ pub(crate) fn current() -> Option<Arc<NativeHost>> {
     })
 }
 
+/// A position with yaw and pitch.
+pub(crate) type Spot = ([f64; 3], [f32; 2]);
+
+/// What listeners made of a move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Moved {
+    /// It goes on.
+    On,
+    /// The player stays.
+    Back,
+    /// The player is teleported elsewhere.
+    Away,
+}
+
 /// Result of a cancellable event.
 pub(crate) struct Fired {
     /// A listener cancelled the event.
@@ -1062,6 +1122,17 @@ pub(crate) struct NativeHost {
     listed: std::sync::atomic::AtomicU64,
 }
 
+fn settings_of(config: &crate::config::Config, tile_geometry: TileGeometry) -> ServerSettings {
+    ServerSettings {
+        max_players: config.max_players as u32,
+        online_mode: config.online_mode,
+        view_distance: config.view_distance.clamp(2, 32) as u8,
+        simulation_distance: config.simulation_distance.clamp(2, 32) as u8,
+        motd: config.motd.clone(),
+        tile_geometry,
+    }
+}
+
 fn key(ns: &str, path: &str) -> Key {
     Key::new(ns, path).expect("valid key")
 }
@@ -1073,14 +1144,7 @@ impl NativeHost {
         let server = Arc::new_cyclic(|me| NativeServer {
             rt: rt.clone(),
             host: host.clone(),
-            settings: ServerSettings {
-                max_players: config.max_players as u32,
-                online_mode: config.online_mode,
-                view_distance: config.view_distance.clamp(2, 32) as u8,
-                simulation_distance: config.simulation_distance.clamp(2, 32) as u8,
-                motd: config.motd.clone(),
-                tile_geometry: geometry,
-            },
+            settings: parking_lot::RwLock::new(settings_of(config, geometry)),
             tiles: Tiles {
                 geometry,
                 spent: Mutex::default(),
@@ -1091,8 +1155,7 @@ impl NativeHost {
             packets: Arc::new(Packets {
                 host,
                 next: std::sync::atomic::AtomicU64::new(1),
-                listeners: Arc::new(parking_lot::RwLock::new(Vec::new())),
-                count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                listeners: Arc::default(),
                 server: std::sync::OnceLock::new(),
             }),
             stop: AtomicBool::new(false),
@@ -1113,6 +1176,10 @@ impl NativeHost {
             }));
         let dyn_server: Arc<dyn Server> = server.clone();
         rt.attach(&dyn_server);
+        let listeners = server.packets.listeners.clone();
+        rt.on_remove(Box::new(move |plugin| {
+            listeners.change(|list| list.retain(|l| l.plugin != plugin));
+        }));
         let _ = server.host.native_commands.set(rt.cmds.clone());
         Arc::new(Self {
             rt,
@@ -1226,6 +1293,13 @@ impl NativeHost {
         }
     }
 
+    /// True when an event may need handles of other entities.
+    pub(crate) fn hears_entities(&self) -> bool {
+        self.listens::<EntityDamageEvent>(Band::All)
+            || self.listens::<EntityDeathEvent>(Band::All)
+            || self.listens::<PlayerInteractEntityEvent>(Band::All)
+    }
+
     pub(crate) fn mirror(&self) -> &Arc<crate::native_entity::Mirror> {
         &self.server.mirror
     }
@@ -1248,9 +1322,18 @@ impl NativeHost {
 
     // Schedulers and ticks.
 
-    pub(crate) fn begin_tick(&self, tick: u64) {
+    pub(crate) fn begin_tick(&self, tick: u64, config: &crate::config::Config) {
+        if !self.is_active() {
+            return;
+        }
         self.rt.tick.store(tick, Ordering::Relaxed);
         self.rt.timing.roll();
+        // Commands and other plugins change settings while the server runs.
+        let now = settings_of(config, self.server.tiles.geometry);
+        let mut shown = self.server.settings.write();
+        if *shown != now {
+            *shown = now;
+        }
     }
 
     /// Runs the tile and entity tasks of the leased tile. Block writes go to the commit phase.
@@ -1515,61 +1598,62 @@ impl NativeHost {
         self.fire(&mut e, Band::Monitor);
     }
 
-    /// A move before the Java call. May change the destination and returns the cancelled flag.
-    pub(crate) fn move_pre(
-        &self,
-        id: i32,
-        from: [f64; 3],
-        to: &mut [f64; 3],
-        rot: [f32; 2],
-    ) -> bool {
-        if !self.listens::<PlayerMoveEvent>(Band::All) {
-            return false;
-        }
+    pub(crate) fn hears_moves(&self) -> bool {
+        self.listens::<PlayerMoveEvent>(Band::All)
+    }
+
+    /// A move or turn before the Java call.
+    pub(crate) fn move_pre(&self, id: i32, from: Spot, to: Spot) -> Moved {
         let Some(p) = self.handle(id) else {
-            return false;
+            return Moved::On;
         };
-        let mut e = PlayerMoveEvent::new(
-            p,
-            self.loc(from, rot[0], rot[1]),
-            self.loc(*to, rot[0], rot[1]),
-        );
+        let aim = self.loc(to.0, to.1[0], to.1[1]);
+        let from = self.loc(from.0, from.1[0], from.1[1]);
+        let mut e = PlayerMoveEvent::new(p.clone(), from, aim);
         self.fire(&mut e, Band::Changing);
-        let t = e.to.position;
-        *to = [t.x, t.y, t.z];
-        e.is_cancelled()
+        if e.is_cancelled() {
+            return Moved::Back;
+        }
+        if e.to == aim {
+            return Moved::On;
+        }
+        if let Err(err) = p.teleport(e.to) {
+            tracing::warn!("a plugin moved {} to a bad place: {err}", p.name());
+            return Moved::Back;
+        }
+        self.fire(&mut e, Band::Monitor);
+        Moved::Away
     }
 
     /// The move after the Java call. The flag tells it was cancelled.
-    pub(crate) fn move_post(
-        &self,
-        id: i32,
-        from: [f64; 3],
-        to: [f64; 3],
-        rot: [f32; 2],
-        cancelled: bool,
-    ) {
-        if !self.listens::<PlayerMoveEvent>(Band::Monitor) {
+    pub(crate) fn move_post(&self, id: i32, from: Spot, to: Spot, cancelled: bool) {
+        if from == to || !self.listens::<PlayerMoveEvent>(Band::Monitor) {
             return;
         }
         let Some(p) = self.handle(id) else {
             return;
         };
-        let mut e = PlayerMoveEvent::new(
-            p,
-            self.loc(from, rot[0], rot[1]),
-            self.loc(to, rot[0], rot[1]),
-        );
+        let place = |s: Spot| self.loc(s.0, s.1[0], s.1[1]);
+        let mut e = PlayerMoveEvent::new(p, place(from), place(to));
         e.set_cancelled(cancelled);
         self.fire(&mut e, Band::Monitor);
     }
 
     // Events fired in full to native plugins.
 
-    pub(crate) fn block_break(&self, id: i32, pos: [i32; 3], state: u32) -> Fired {
-        if !self.listens::<BlockBreakEvent>(Band::All) {
-            return Fired { cancelled: false };
-        }
+    pub(crate) fn hears_breaking(&self) -> bool {
+        self.listens::<BlockBreakEvent>(Band::All)
+    }
+
+    /// A block a player breaks. Listeners may change whether it drops items and its experience.
+    pub(crate) fn block_break(
+        &self,
+        id: i32,
+        pos: [i32; 3],
+        state: u32,
+        drops: &mut bool,
+        xp: &mut i32,
+    ) -> Fired {
         let Some(p) = self.handle(id) else {
             return Fired { cancelled: false };
         };
@@ -1578,9 +1662,12 @@ impl NativeHost {
             self.world_here(),
             BlockPos::new(pos[0], pos[1], pos[2]),
             BlockState::from_id(state),
-            0,
+            u32::try_from(*xp).unwrap_or(0),
         );
+        e.drop_items = *drops;
         self.fire(&mut e, Band::All);
+        *drops = e.drop_items;
+        *xp = i32::try_from(e.experience).unwrap_or(i32::MAX);
         Fired {
             cancelled: e.is_cancelled(),
         }
@@ -2169,4 +2256,4 @@ pub(crate) fn hurt_death(f: &magnetite_entity::HurtFacts, src: &magnetite_entity
 
 #[cfg(test)]
 #[path = "native_plugins_tests.rs"]
-mod tests;
+pub(crate) mod tests;

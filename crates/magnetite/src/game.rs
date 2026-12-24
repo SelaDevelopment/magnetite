@@ -828,7 +828,7 @@ impl Game {
         self.host
             .tick
             .store(self.plugin_tick() as i64, Ordering::Relaxed);
-        self.native.begin_tick(self.plugin_tick());
+        self.native.begin_tick(self.plugin_tick(), &self.config);
         self.native_stage(crate::native_plugins::Stage::Global);
         self.host.desk.begin(3);
         self.tile_tasks();
@@ -877,7 +877,7 @@ impl Game {
         self.host
             .tick
             .store(self.plugin_tick() as i64, Ordering::Relaxed);
-        self.native.begin_tick(self.plugin_tick());
+        self.native.begin_tick(self.plugin_tick(), &self.config);
         let _native = self
             .native
             .enter(magnetite_api::tick::ExecutionContext::ServerThread);
@@ -2708,6 +2708,9 @@ pub(crate) fn run_tiles(
     crate::world_access::open(chunks);
 }
 
+// The player, goal, last told place and old look of a move for Java listeners.
+type Heard = (i32, [f64; 3], [f64; 5], [f32; 2]);
+
 // P2 work for one tile applies each player's packets.
 pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let events = shared.bridge.filter(|b| b.has(EventKind::Move));
@@ -2715,7 +2718,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let _tile = crate::loot_world::enter(shared, lease);
     let mut out = TileOut::new(2, lease.tile());
     let mut ids = Vec::new();
-    let mut moves: Vec<(i32, [f64; 3], [f64; 5])> = Vec::new();
+    let native = crate::native_plugins::current().filter(|n| n.hears_moves());
+    let mut moves: Vec<Heard> = Vec::new();
     let mut acts: Vec<(i32, Vec<Act>)> = Vec::new();
     let mut c = Clock::start();
     for cpos in lease.own_chunks() {
@@ -2760,32 +2764,33 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 teleport(p, at);
                 continue;
             }
-            if let Some(mut to) = input.target {
-                // Native plugin move event.
-                if let Some(n) = crate::native_plugins::current() {
-                    let from = p.pos.to_array();
-                    if n.move_pre(id, from, &mut to, [p.yaw, p.pitch]) {
-                        teleport(p, from);
-                        n.move_post(id, from, to, [p.yaw, p.pitch], true);
-                        continue;
+            // Rust plugins hear of a move or turn first.
+            let from = (p.pos.to_array(), look);
+            let to = (input.target.unwrap_or(from.0), [p.yaw, p.pitch]);
+            if let Some(n) = native.as_ref().filter(|_| from != to) {
+                let moved = n.move_pre(id, from, to);
+                if moved != crate::native_plugins::Moved::On {
+                    [p.yaw, p.pitch] = look;
+                    teleport(p, from.0);
+                    if moved == crate::native_plugins::Moved::Back {
+                        n.move_post(id, from, to, true);
                     }
+                    continue;
                 }
-                if events.is_some()
-                    && let Some(from) = crate::move_check::news(p, to)
-                {
-                    moves.push((id, to, from));
-                } else {
-                    let from = p.pos.to_array();
-                    move_player(lease, id, p, to);
-                    if let Some(n) = crate::native_plugins::current() {
-                        n.move_post(id, from, to, [p.yaw, p.pitch], false);
-                    }
-                    crate::move_check::arrived(p);
-                }
-            } else if events.is_some() {
-                // Turning alone counts as a move too.
-                let at = p.pos.to_array();
-                moves.extend(crate::move_check::news(p, at).map(|from| (id, at, from)));
+            }
+            // Turning alone counts as a move too.
+            if events.is_some()
+                && let Some(told) = crate::move_check::news(p, to.0)
+            {
+                moves.push((id, to.0, told, look));
+                continue;
+            }
+            if input.target.is_some() {
+                move_player(lease, id, p, to.0);
+                crate::move_check::arrived(p);
+            }
+            if let Some(n) = &native {
+                n.move_post(id, from, to, false);
             }
         }
     }
@@ -2795,7 +2800,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         let move_ids: Vec<i32> = moves.iter().map(|m| m.0).collect();
         let data: Vec<[f64; 10]> = moves
             .iter()
-            .map(|&(id, to, from)| {
+            .map(|&(id, to, from, _)| {
                 // Safe for the same reason as above.
                 let p = unsafe { shared.entities.get_unchecked(id) }.expect("listed entity");
                 let [a, b, c, d, e] = from;
@@ -2813,7 +2818,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 crate::world_access::with_lease(view, || bridge.player_moves(&move_ids, &data))
             })
             .unwrap_or_default();
-        for (i, &(id, to, from)) in moves.iter().enumerate() {
+        for (i, &(id, to, from, look)) in moves.iter().enumerate() {
             let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
                 continue;
             };
@@ -2826,8 +2831,9 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 let back = p.pos.to_array();
                 teleport(p, back);
                 crate::move_check::arrived(p);
-                if let Some(n) = crate::native_plugins::current() {
-                    n.move_post(id, back, to, [p.yaw, p.pitch], true);
+                if let Some(n) = &native {
+                    let aim = [data[i][8] as f32, data[i][9] as f32];
+                    n.move_post(id, (back, look), (to, aim), true);
                 }
             } else {
                 if [p.yaw, p.pitch] == [from[3] as f32, from[4] as f32] {
@@ -2835,8 +2841,8 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 }
                 let from = p.pos.to_array();
                 move_player(lease, id, p, to);
-                if let Some(n) = crate::native_plugins::current() {
-                    n.move_post(id, from, to, [p.yaw, p.pitch], false);
+                if let Some(n) = &native {
+                    n.move_post(id, (from, look), (to, [p.yaw, p.pitch]), false);
                 }
                 crate::move_check::told_all(p);
             }

@@ -436,7 +436,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let mut mined_with = false;
     let mut exhaustion = false;
     let first_item = ctx.out.blocks.items.len();
-    // Java BlockBreakEvent verdict.
+    // What plugins made of the drops.
     let (mut plugin_drops, mut plugin_xp) = (true, None);
     // Debug sticks and swords in creative mode break nothing unless a plugin lets them.
     let blunt = m.creative() && stack::tool(&held).is_some_and(|t| !t.creative_destroy);
@@ -500,11 +500,19 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         if restricted(&m, &held, state, level.block_entity(pos)) {
             return false;
         }
-        // Native plugin event first.
-        if let Some(n) = crate::native_plugins::current()
-            && n.block_break(ctx.id, pos, state).cancelled
-        {
-            return false;
+        if let Some(n) = crate::native_plugins::current().filter(|n| n.hears_breaking()) {
+            let mut xp = match plugin_xp {
+                Some(xp) => xp,
+                None if !m.creative() && correct_tool(&held, state) => {
+                    block_xp(&mut level, state, &held)
+                }
+                None => 0,
+            };
+            let fired = n.block_break(ctx.id, pos, state, &mut plugin_drops, &mut xp);
+            if fired.cancelled {
+                return false;
+            }
+            plugin_xp = Some(xp);
         }
         let be = level.block_entity(pos).cloned();
         if stack::is_item(&held, "minecraft:shears") {

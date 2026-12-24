@@ -106,13 +106,20 @@ pub(crate) struct Mirror {
 
 impl Mirror {
     pub(crate) fn rec(&self, id: i32) -> Option<Rec> {
-        self.queried.store(true, Ordering::Relaxed);
+        self.wake();
         self.recs.read().get(&id).cloned()
+    }
+
+    /// Keeps the mirror up to date from now on and fills it at once where the game can be read.
+    pub(crate) fn wake(&self) {
+        if !self.queried.swap(true, Ordering::Relaxed) {
+            crate::world_access::game(|g| g.mirror_entities(self));
+        }
     }
 
     /// Queues a change and shows it to reads at once.
     pub(crate) fn push(&self, op: Op) {
-        self.queried.store(true, Ordering::Relaxed);
+        self.wake();
         let mut ops = self.ops.lock();
         self.overlay(&op);
         ops.push(op);
@@ -164,7 +171,9 @@ impl Mirror {
 
     /// True when a chunk of a dimension was loaded at the last mirror.
     pub(crate) fn chunk_loaded(&self, dim: u8, key: i64) -> bool {
-        self.chunks_queried.store(true, Ordering::Relaxed);
+        if !self.chunks_queried.swap(true, Ordering::Relaxed) {
+            crate::world_access::game(|g| g.native_chunks(self));
+        }
         self.chunks[dim].read().contains(&key)
     }
 }
@@ -246,7 +255,7 @@ pub(crate) fn check_velocity(v: Vec3) -> Result<[f64; 3]> {
 
 impl Entity for NativeEntity {
     fn id(&self) -> EntityId {
-        EntityId::new(self.seed.id as u32, 0)
+        EntityId::from_raw(self.seed.id as u32)
     }
 
     fn uuid(&self) -> Uuid {
@@ -344,7 +353,7 @@ impl Entity for NativeEntity {
 
 impl Game {
     /// Refreshes the mirror plugins read.
-    pub(crate) fn native_mirror(&mut self) {
+    pub(crate) fn native_mirror(&self) {
         let mirror = self.native.mirror().clone();
         if !self.native.is_active() {
             return;
@@ -353,16 +362,23 @@ impl Game {
             self.native_chunks(&mirror);
         }
         self.native_tile_stats();
-        if !mirror.queried.load(Ordering::Relaxed) {
-            return;
+        if self.native.hears_entities() {
+            mirror.queried.store(true, Ordering::Relaxed);
         }
+        if mirror.queried.load(Ordering::Relaxed) {
+            self.mirror_entities(&mirror);
+        }
+    }
+
+    // Copies what plugins may read about every entity.
+    fn mirror_entities(&self, mirror: &Mirror) {
         let mut recs = HashMap::new();
         let mut vel = HashMap::new();
         for id in self.entities.ids() {
             let Some(p) = self.entities.published(id).map(|p| p.read()) else {
                 continue;
             };
-            // Safe because the publish phase runs on the Server thread with no stage running.
+            // Safe because no tile changes entities while the game is read.
             let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
                 continue;
             };

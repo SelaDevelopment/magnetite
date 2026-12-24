@@ -17,7 +17,7 @@ macro_rules! cancellable {
     };
 }
 
-/// A player finished joining and is about to become visible. Fires in P2 on the spawn tile.
+/// A player finished joining and is about to become visible. Fires on the Server thread in P0.
 #[derive(Debug, Clone)]
 pub struct PlayerJoinEvent {
     player: PlayerHandle,
@@ -45,7 +45,7 @@ impl Event for PlayerJoinEvent {
         name: "PlayerJoinEvent",
         java_classes: &["org.bukkit.event.player.PlayerJoinEvent"],
         cancellable: false,
-        fired_on: FiredOn::Tile(&[Phase::Players]),
+        fired_on: FiredOn::ServerThread(Phase::Ingest),
     };
 }
 
@@ -62,7 +62,7 @@ pub enum QuitReason {
     Error,
 }
 
-/// A player is leaving. Fires in P2 on the tile that owns the player.
+/// A player is leaving. Fires on the Server thread in P0.
 #[derive(Debug, Clone)]
 pub struct PlayerQuitEvent {
     player: PlayerHandle,
@@ -97,16 +97,16 @@ impl Event for PlayerQuitEvent {
         name: "PlayerQuitEvent",
         java_classes: &["org.bukkit.event.player.PlayerQuitEvent"],
         cancellable: false,
-        fired_on: FiredOn::Tile(&[Phase::Players]),
+        fired_on: FiredOn::ServerThread(Phase::Ingest),
     };
 }
 
-/// A player moved or turned. Fires in P2.
+/// A player moved or turned. Fires in P2 on the player's tile.
 #[derive(Debug, Clone)]
 pub struct PlayerMoveEvent {
     player: PlayerHandle,
     from: Location,
-    /// Destination. Listeners may change it.
+    /// Destination. A listener that changes it teleports the player there instead.
     pub to: Location,
     cancelled: bool,
 }
@@ -157,7 +157,7 @@ impl Event for PlayerMoveEvent {
 
 cancellable!(PlayerMoveEvent);
 
-/// A player sent a chat message. Fires on the async pool.
+/// A player sent a chat message. Fires on the Server thread in P1.
 #[derive(Debug, Clone)]
 pub struct PlayerChatEvent {
     player: PlayerHandle,
@@ -190,7 +190,7 @@ impl Event for PlayerChatEvent {
             "org.bukkit.event.player.AsyncPlayerChatEvent",
         ],
         cancellable: true,
-        fired_on: FiredOn::Async,
+        fired_on: FiredOn::ServerThread(Phase::Global),
     };
     fn is_cancelled(&self) -> bool {
         self.cancelled
@@ -208,7 +208,7 @@ pub struct BlockBreakEvent {
     state: BlockState,
     /// Whether the block drops items.
     pub drop_items: bool,
-    /// Experience dropped.
+    /// Experience dropped. Listeners may change it.
     pub experience: u32,
     cancelled: bool,
 }
@@ -744,7 +744,7 @@ impl Event for PlayerInteractEntityEvent {
 
 cancellable!(PlayerInteractEntityEvent);
 
-/// An explosion is about to break blocks and hurt entities. Listeners may trim the block list.
+/// An explosion is about to break blocks and hurt entities. Fires on the Server thread in P5 or P6.
 #[derive(Debug, Clone)]
 pub struct ExplosionEvent {
     world: WorldId,
@@ -796,7 +796,7 @@ impl Event for ExplosionEvent {
             "org.bukkit.event.block.BlockExplodeEvent",
         ],
         cancellable: true,
-        fired_on: FiredOn::ServerThread(Phase::MainWindow),
+        fired_on: FiredOn::ServerThread(Phase::Commit),
     };
     fn is_cancelled(&self) -> bool {
         self.cancelled

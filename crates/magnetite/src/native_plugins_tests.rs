@@ -164,7 +164,7 @@ fn a_dispatched_line_and_help_reach_native_commands() {
     assert!(help.contains("/echo <word> Repeats a word"), "{help}");
 }
 
-fn events(s: &TestServer) -> EventRegistry {
+pub(crate) fn events(s: &TestServer) -> EventRegistry {
     EventRegistry::new(s.game.native.as_loaded().bus.clone(), PLUGIN)
 }
 
@@ -356,4 +356,154 @@ fn the_flags_of_a_batch_do_what_they_say() {
     assert_eq!(land(BatchFlags::empty(), 2), (false, 2));
     assert_eq!(land(quiet, 4), (true, 1));
     assert_eq!(land(quiet | BatchFlags::NO_DROPS, 6), (true, 0));
+}
+
+// Sends a move of the client.
+fn step(s: &mut TestServer, id: i32, pos: Option<[f64; 3]>, yaw: f32) {
+    let to = magnetite_protocol::packets::play::MovePlayer {
+        pos,
+        rot: Some([yaw, 0.0]),
+        on_ground: true,
+        horizontal_collision: false,
+    };
+    let e = s.game.entities.get_mut(id).expect("player");
+    e.player_mut().expect("player").awaiting_teleport = None;
+    let inbound = &s.game.views[&id].link.inbound;
+    inbound.push(magnetite_protocol::packets::play::Inbound::Move(to));
+    s.tick();
+}
+
+#[test]
+fn listeners_hear_change_and_stop_moves_and_turns() -> Result<()> {
+    let mut s = TestServer::new("native-move");
+    let id = join(&mut s, 1)[0];
+    let seen = Seen::default();
+    let note = seen.clone();
+    let events = events(&s);
+    // A yaw of 90 stops a move and a yaw of 45 sends the player up.
+    events.listen::<PlayerMoveEvent>(EventPriority::Normal, |e, _| {
+        if e.to.yaw == 90.0 {
+            e.set_cancelled(true);
+        } else if e.to.yaw == 45.0 {
+            e.to.position.y += 50.0;
+            e.to.yaw = 10.0;
+        }
+    })?;
+    events.listen::<PlayerMoveEvent>(EventPriority::Monitor, move |e, _| {
+        let moved = e.has_changed_position();
+        let line = format!("{} {} {moved} {}", e.from().yaw, e.to.yaw, e.is_cancelled());
+        note.lock().push(line);
+    })?;
+    let place = |s: &TestServer| {
+        let e = s.game.ent(id).expect("player");
+        (e.pos.to_array(), e.yaw)
+    };
+    let (home, _) = place(&s);
+    let [x, y, z] = home;
+    step(&mut s, id, None, 20.0);
+    assert_eq!(place(&s), (home, 20.0));
+    let near = [x + 0.1, y, z];
+    step(&mut s, id, Some(near), 90.0);
+    assert_eq!(place(&s), (home, 20.0));
+    step(&mut s, id, None, 90.0);
+    assert_eq!(place(&s), (home, 20.0));
+    step(&mut s, id, Some(near), 30.0);
+    assert_eq!(place(&s), (near, 30.0));
+    step(&mut s, id, None, 45.0);
+    assert_eq!(place(&s), ([x + 0.1, y + 50.0, z], 10.0));
+    s.tick();
+    let wanted = [
+        "0 20 false false",
+        "20 90 true true",
+        "20 90 false true",
+        "20 30 true false",
+        "30 10 true false",
+    ];
+    assert_eq!(*seen.lock(), wanted);
+    Ok(())
+}
+
+#[test]
+fn packet_listeners_get_their_direction_and_go_with_their_plugin() -> Result<()> {
+    use magnetite_net::TapVerdict;
+    let mut s = TestServer::new("native-packets");
+    let id = join(&mut s, 1)[0];
+    let link = s.game.views[&id].link.clone();
+    let rt = s.game.native.as_loaded();
+    let tap = s.game.native.packet_tap();
+    let hooks = s.game.native.server.packets();
+    let to_client = |ids: [i32; 1]| PacketFilter::clientbound(ConnectionState::Play).ids(ids);
+    assert!(!tap.active(true) && !tap.active(false));
+    let hooks_again = s.game.native.server.packets();
+    let first = hooks.register(
+        PLUGIN,
+        to_client([5]),
+        Box::new(move |e: &mut magnetite_api::packet::PacketEvent<'_>| {
+            assert_eq!(e.payload(), [1, 2]);
+            e.replace(RawPacket::new(300, vec![9]));
+            // A listener may add others while it runs.
+            let quiet = |_: &mut magnetite_api::packet::PacketEvent<'_>| {};
+            let more = hooks_again.register(PLUGIN, PacketFilter::all(), Box::new(quiet));
+            more.expect("a listener").unregister();
+        }),
+    )?;
+    assert!(tap.active(true) && !tap.active(false));
+    assert!(tap.wants(true, 5) && !tap.wants(true, 6) && !tap.wants(false, 5));
+    let TapVerdict::Replace(bytes) = tap.outbound(&link, 5, &[1, 2]) else {
+        panic!("the packet stays");
+    };
+    assert_eq!(bytes, [0xac, 2, 9]);
+    let early = PacketFilter::serverbound(ConnectionState::Login);
+    let quiet = |e: &mut magnetite_api::packet::PacketEvent<'_>| e.cancel();
+    assert!(hooks.register(PLUGIN, early, Box::new(quiet)).is_err());
+    let all = PacketFilter::serverbound(ConnectionState::Play);
+    hooks.register(PLUGIN, all, Box::new(quiet))?;
+    assert!(matches!(tap.inbound(&link, 1, &[]), TapVerdict::Cancel));
+    first.unregister();
+    assert!(!tap.active(true) && tap.active(false));
+    rt.remove(PLUGIN);
+    assert!(!tap.active(false));
+    Ok(())
+}
+
+#[test]
+fn settings_entities_and_players_show_what_is_true_now() -> Result<()> {
+    let mut s = TestServer::new("native-now");
+    let id = join(&mut s, 1)[0];
+    s.game.native.as_loaded();
+    let server = s.game.native.dyn_server.clone();
+    s.game.config.motd = "Fresh".into();
+    s.game.config.max_players = 7;
+    s.tick();
+    let now = server.settings();
+    assert_eq!((now.motd.as_str(), now.max_players), ("Fresh", 7));
+    let at = s.game.ent(id).expect("player").pos;
+    let pig = s
+        .game
+        .summon("minecraft:pig", at.to_array())
+        .expect("a pig");
+    s.tick();
+    // The first question gets an answer already.
+    let world = server.worlds().remove(0);
+    crate::world_access::bind(&s.game);
+    let near = world.entities_near(Vec3::new(at.x, at.y, at.z), 3.0);
+    let chunk = BlockPos::new(at.x as i32, 0, at.z as i32).chunk();
+    let loaded = world.is_chunk_loaded(chunk);
+    crate::world_access::unbind();
+    assert!(
+        near.iter()
+            .any(|e| e.id() == EntityId::from_raw(pig as u32))
+    );
+    assert!(loaded);
+    let player = server.online_players().remove(0);
+    assert!(player.set_health(f32::NAN).is_err());
+    assert!(player.set_health(21.0).is_err());
+    assert_eq!(player.set_health(5.0)?, WriteOutcome::Deferred);
+    s.tick();
+    assert_eq!(player.health()?, Some(5.0));
+    let text = ApiComponent::translatable_or("item.my.sword", "Sword", vec![]);
+    assert_eq!(from_text(&to_text(&text)), text);
+    assert!(server.blocks().parse("minecraft:oak_log[axis]").is_err());
+    assert!(server.blocks().parse("minecraft:oak_log[axis=x]").is_ok());
+    Ok(())
 }

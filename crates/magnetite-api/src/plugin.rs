@@ -1,5 +1,4 @@
 use std::alloc::Layout;
-use std::any::TypeId;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -37,9 +36,9 @@ impl PluginId {
 /// When a plugin is enabled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum LoadOrder {
-    /// Before worlds load.
+    /// Before the other plugins.
     Startup,
-    /// After worlds load.
+    /// After the Startup plugins.
     #[default]
     PostWorld,
 }
@@ -375,8 +374,6 @@ pub mod symbols {
     pub const ABI_STAMP: &str = "__MAGNETITE_PLUGIN_ABI";
     /// The descriptor static.
     pub const DESCRIPTOR: &str = "__MAGNETITE_PLUGIN_DESCRIPTOR";
-    /// The type identity probe function.
-    pub const TYPE_PROBE: &str = "__magnetite_plugin_type_probe";
     /// The plugin constructor function.
     pub const CREATE: &str = "__magnetite_plugin_create";
     /// The function that takes the memory functions of the server.
@@ -449,8 +446,6 @@ impl HostMemory {
         dealloc: std::alloc::dealloc,
     };
 }
-
-struct AbiProbe;
 
 /// Fixed layout stamp read before anything else.
 #[repr(C)]
@@ -541,20 +536,6 @@ impl AbiStamp {
         }
         Ok(())
     }
-
-    /// Type id of a private marker type. Differs between builds of this crate.
-    pub fn type_probe() -> TypeId {
-        TypeId::of::<AbiProbe>()
-    }
-
-    /// Compares a plugin's probe with this build's. Call only after check_plugin passed.
-    pub fn check_type_probe(plugin: TypeId) -> Result<(), AbiMismatch> {
-        if plugin == Self::type_probe() {
-            Ok(())
-        } else {
-            Err(AbiMismatch::TypeIdentity)
-        }
-    }
 }
 
 /// Why a plugin library was refused.
@@ -599,11 +580,6 @@ pub enum AbiMismatch {
         /// Server value.
         server: u64,
     },
-    /// Same version and compiler.
-    #[error(
-        "plugin uses a different build of magnetite-api; use the same source and features as the server"
-    )]
-    TypeIdentity,
 }
 
 /// Exports a plugin from a cdylib crate. The plugin crate should deny unsafe code.
@@ -638,13 +614,6 @@ macro_rules! magnetite_plugin {
         #[allow(unsafe_code)]
         #[unsafe(no_mangle)]
         pub static __MAGNETITE_PLUGIN_DESCRIPTOR: $crate::plugin::PluginDescriptor = $descriptor;
-
-        #[doc(hidden)]
-        #[allow(unsafe_code)]
-        #[unsafe(no_mangle)]
-        pub fn __magnetite_plugin_type_probe() -> ::core::any::TypeId {
-            $crate::plugin::AbiStamp::type_probe()
-        }
 
         #[doc(hidden)]
         static __MAGNETITE_HOST_MEMORY: ::std::sync::OnceLock<$crate::plugin::HostMemory> =
@@ -741,7 +710,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Alice", "Bob"]
         );
-        assert!(AbiStamp::check_type_probe(__magnetite_plugin_type_probe()).is_ok());
         let _plugin: Box<dyn Plugin> = __magnetite_plugin_create();
     }
 
@@ -773,10 +741,6 @@ mod tests {
             server.check_plugin(&hashed),
             Err(AbiMismatch::Hash { .. })
         ));
-        assert_eq!(
-            AbiStamp::check_type_probe(TypeId::of::<u8>()),
-            Err(AbiMismatch::TypeIdentity)
-        );
     }
 
     #[test]

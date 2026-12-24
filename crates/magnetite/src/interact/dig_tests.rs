@@ -1,7 +1,10 @@
 // Mining speed under water and swords in creative mode.
 
 use super::{destroy, me, progress_in};
+use crate::entities::TileOut;
+use crate::game::test_server::on_tile;
 use crate::menu_asks::tests::{beside, hold, run, server};
+use crate::packets::PlayerCtx;
 use crate::plugin_events::fake;
 use crate::stats::Kind;
 use magnetite_block::state::default_of;
@@ -145,4 +148,60 @@ fn shears_cut_a_tripwire_without_a_signal() {
             assert_eq!(flag(hook, "powered"), rings, "{tool}");
         });
     }
+}
+
+#[test]
+fn rust_listeners_change_the_drops_and_experience_of_a_block() {
+    use magnetite_api::event::{BlockBreakEvent, EventPriority};
+    use parking_lot::Mutex;
+    use std::sync::Arc;
+    let (mut s, id) = server("dig-native");
+    let at = beside(&mut s, id);
+    let answer = Arc::new(Mutex::new((true, None, false)));
+    let given = answer.clone();
+    crate::native_plugins::tests::events(&s)
+        .listen::<BlockBreakEvent>(EventPriority::Normal, move |e, _| {
+            assert!(e.drop_items);
+            let (drops, xp, stop) = *given.lock();
+            e.drop_items = drops;
+            e.experience = xp.unwrap_or(e.experience);
+            magnetite_api::event::Cancellable::set_cancelled(e, stop);
+        })
+        .expect("a listener");
+    let native = s.game.native.clone();
+    let mut dig = |tool: &str, drops: bool, xp: Option<u32>, stop: bool| {
+        *answer.lock() = (drops, xp, stop);
+        hold(&mut s, id, make(&format!("minecraft:{tool}"), 1));
+        let done = Mutex::new((0, 0));
+        on_tile(&mut s, id, &|lease, shared| {
+            let phase = magnetite_api::tick::Phase::Players;
+            let _here = native.stage_guard(lease.tile(), phase, lease);
+            let mut out = TileOut::new(2, lease.tile());
+            // Safe because the test runs this one tile alone.
+            let player = unsafe { shared.entities.get_unchecked(id) }.expect("a player");
+            let mut ctx = PlayerCtx {
+                lease,
+                shared,
+                id,
+                player,
+                out: &mut out,
+            };
+            let ore = default_of("minecraft:emerald_ore");
+            let mut level = crate::interact::level_of(&mut ctx);
+            magnetite_block::set_block(&mut level, at, ore, magnetite_block::flags::ALL);
+            drop(level);
+            assert_eq!(destroy(&mut ctx, at), !stop);
+            let xp: i32 = out.blocks.awards.iter().map(|a| a.amount).sum();
+            *done.lock() = (out.blocks.items.len(), xp);
+        });
+        done.into_inner()
+    };
+    let (items, xp) = dig("diamond_pickaxe", true, None, false);
+    assert!(items == 1 && xp > 0, "{items} {xp}");
+    assert_eq!(dig("diamond_pickaxe", false, Some(0), false), (0, 0));
+    assert_eq!(dig("diamond_pickaxe", true, Some(40), false), (1, 40));
+    // The wrong tool gives only what a listener adds.
+    assert_eq!(dig("stick", true, None, false), (0, 0));
+    assert_eq!(dig("stick", true, Some(5), false), (0, 5));
+    assert_eq!(dig("diamond_pickaxe", true, Some(5), true), (0, 0));
 }

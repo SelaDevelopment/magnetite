@@ -5,8 +5,9 @@ use magnetite_api::event::{
 };
 use magnetite_api::plugin::PluginId;
 use magnetite_api::server::Server;
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{ReentrantMutex, RwLock};
 use std::any::Any;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,8 +15,25 @@ use std::sync::{Arc, OnceLock, Weak};
 
 enum Handler {
     Inline(InlineHandler),
-    // Server thread listeners run on the calling thread.
-    Serial(Mutex<magnetite_api::event::SerialHandler>),
+    // Serial listeners run on the calling thread one at a time.
+    Serial(ReentrantMutex<RefCell<magnetite_api::event::SerialHandler>>),
+}
+
+impl Handler {
+    // False when a serial listener is asked while it still runs on this thread.
+    fn call(&self, event: &mut dyn Any, cx: &EventContext<'_>) -> bool {
+        match self {
+            Handler::Inline(h) => h(event, cx),
+            Handler::Serial(h) => {
+                let h = h.lock();
+                let Ok(mut run) = h.try_borrow_mut() else {
+                    return false;
+                };
+                run(event, cx);
+            }
+        }
+        true
+    }
 }
 
 struct Entry {
@@ -38,7 +56,7 @@ pub enum Band {
 
 /// Priority ordered event dispatch for native plugins.
 pub struct EventDispatcher {
-    listeners: RwLock<HashMap<&'static str, Vec<Entry>>>,
+    listeners: RwLock<HashMap<EventKey, Vec<Entry>>>,
     next: AtomicU64,
     server: OnceLock<Weak<dyn Server>>,
     names: RwLock<HashMap<PluginId, String>>,
@@ -91,7 +109,7 @@ impl EventDispatcher {
     pub fn has(&self, key: EventKey, band: Band) -> bool {
         self.listeners
             .read()
-            .get(key.name())
+            .get(&key)
             .is_some_and(|l| l.iter().any(|e| in_band(e.priority, band)))
     }
 
@@ -101,7 +119,7 @@ impl EventDispatcher {
             return;
         };
         // Handlers are copied out so a listener may register or fire without a lock held.
-        let todo: Vec<(PluginId, Arc<Handler>)> = match self.listeners.read().get(key.name()) {
+        let todo: Vec<(PluginId, Arc<Handler>)> = match self.listeners.read().get(&key) {
             Some(list) => list
                 .iter()
                 .filter(|e| in_band(e.priority, band))
@@ -112,18 +130,14 @@ impl EventDispatcher {
         for (plugin, handler) in todo {
             let exec = server.execution_context();
             let cx = EventContext::new(&*server, plugin, exec);
-            let run = AssertUnwindSafe(|| match &*handler {
-                Handler::Inline(h) => h(event, &cx),
-                Handler::Serial(h) => (h.lock())(event, &cx),
-            });
-            if self
-                .timing
-                .measure(plugin, exec, || catch_unwind(run))
-                .is_err()
-            {
-                let name = self.names.read().get(&plugin).cloned().unwrap_or_default();
-                tracing::error!("plugin {name} panicked in a {} listener", key.info().name);
-            }
+            let run = AssertUnwindSafe(|| handler.call(event, &cx));
+            let fault = match self.timing.measure(plugin, exec, || catch_unwind(run)) {
+                Ok(true) => continue,
+                Ok(false) => "fired its own event",
+                Err(_) => "panicked",
+            };
+            let name = self.names.read().get(&plugin).cloned().unwrap_or_default();
+            tracing::error!("plugin {name} {fault} in a {} listener", key.name());
         }
     }
 }
@@ -149,7 +163,7 @@ impl EventBus for EventDispatcher {
     fn flags(&self, key: EventKey) -> EventFlags {
         let map = self.listeners.read();
         let mut flags = EventFlags::empty();
-        for e in map.get(key.name()).into_iter().flatten() {
+        for e in map.get(&key).into_iter().flatten() {
             flags |= EventFlags::HAS_ANY;
             if matches!(*e.handler, Handler::Serial(_)) {
                 flags |= EventFlags::HAS_LEGACY;
@@ -167,7 +181,7 @@ impl EventDispatcher {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let handler = match spec.handler {
             ErasedHandler::Inline(h) => Handler::Inline(h),
-            ErasedHandler::ServerThread(h) => Handler::Serial(Mutex::new(h)),
+            ErasedHandler::ServerThread(h) => Handler::Serial(ReentrantMutex::new(RefCell::new(h))),
         };
         let entry = Entry {
             id,
@@ -175,10 +189,10 @@ impl EventDispatcher {
             priority: spec.options.priority,
             handler: Arc::new(handler),
         };
-        let type_id = spec.key.name();
+        let key = spec.key;
         {
             let mut map = self.listeners.write();
-            let list = map.entry(type_id).or_default();
+            let list = map.entry(key).or_default();
             // Equal priorities keep registration order.
             let at = list.partition_point(|e| e.priority <= entry.priority);
             list.insert(at, entry);
@@ -186,7 +200,7 @@ impl EventDispatcher {
         let bus = self.me.clone();
         Ok(ListenerRegistration::new(id, move || {
             if let Some(bus) = bus.upgrade()
-                && let Some(list) = bus.listeners.write().get_mut(type_id)
+                && let Some(list) = bus.listeners.write().get_mut(&key)
             {
                 list.retain(|e| e.id != id);
             }

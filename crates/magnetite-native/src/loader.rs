@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 
 /// Why a plugin was not loaded.
 #[derive(Debug, thiserror::Error)]
@@ -84,6 +84,8 @@ pub struct Runtime {
     pub timing: Arc<crate::timing::Timing>,
     plugins: Mutex<Vec<Loaded>>,
     next_id: AtomicU32,
+    // Forgets what a plugin registered with the server itself.
+    forget: OnceLock<Box<dyn Fn(PluginId) + Send + Sync>>,
 }
 
 fn extension() -> &'static str {
@@ -109,7 +111,13 @@ impl Runtime {
             timing,
             plugins: Mutex::new(Vec::new()),
             next_id: AtomicU32::new(1),
+            forget: OnceLock::new(),
         })
+    }
+
+    /// Sets what else to do when a plugin goes away.
+    pub fn on_remove(&self, forget: Box<dyn Fn(PluginId) + Send + Sync>) {
+        let _ = self.forget.set(forget);
     }
 
     /// Hands the server facade to the parts that call plugins.
@@ -279,7 +287,7 @@ impl Runtime {
             Err(_) => Some("the plugin panicked".to_owned()),
         };
         if let Some(msg) = failure {
-            self.cleanup(id);
+            self.remove(id);
             return Err(LoadError::Plugin(msg));
         }
         tracing::info!("Enabled native plugin {} {}", d.name, d.version);
@@ -293,11 +301,15 @@ impl Runtime {
         Ok((d.name.to_owned(), d.version.to_owned()))
     }
 
-    fn cleanup(&self, id: PluginId) {
+    /// Removes everything a plugin registered.
+    pub fn remove(&self, id: PluginId) {
         self.bus.remove_plugin(id);
         self.cmds.unregister_plugin(id);
         self.sched.retire_plugin(id);
         self.timing.remove(id);
+        if let Some(forget) = self.forget.get() {
+            forget(id);
+        }
     }
 
     /// Disables every plugin, newest first, and removes what they registered.
@@ -309,7 +321,7 @@ impl Runtime {
                 if !matches!(r, Ok(Ok(()))) {
                     tracing::warn!("{} did not disable cleanly", p.name);
                 }
-                self.cleanup(p.id);
+                self.remove(p.id);
                 // The plugin value came from the library.
                 std::mem::forget(plugin);
             }

@@ -1733,7 +1733,7 @@ async fn play_phase(
                 tokio::time::sleep(FLOOD_PAUSE).await;
                 last_read = Instant::now();
             }
-            let (id, body) = tokio::select! {
+            let (mut id, mut body) = tokio::select! {
                 packet = r.next() => packet?,
                 _ = link.late.wake().notified() => {
                     if let Some((wire, up)) = link.late.take_reader() {
@@ -1766,7 +1766,6 @@ async fn play_phase(
                 }
             };
             last_read = Instant::now();
-            let (mut id, mut body) = (id, body);
             let mut dropped = false;
             for tap in [net.tap.get(), net.ears.get()].into_iter().flatten() {
                 if !tap.active(false) || !tap.wants(false, id) {

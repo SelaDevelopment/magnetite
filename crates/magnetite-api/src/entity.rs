@@ -14,46 +14,25 @@ use crate::text::Component;
 use crate::tick::WriteOutcome;
 use crate::world::{Location, Vec3};
 
-/// Generational entity id. A stale id never matches a newer entity in the same slot.
+/// Runtime id of an entity. The server never gives one to two entities while it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct EntityId {
-    index: u32,
-    generation: u32,
-}
+pub struct EntityId(u32);
 
 impl EntityId {
-    /// Creates an id from a slot index and a generation.
-    pub const fn new(index: u32, generation: u32) -> Self {
-        Self { index, generation }
+    /// Wraps a raw id.
+    pub const fn from_raw(raw: u32) -> Self {
+        Self(raw)
     }
 
-    /// Slot index in the entity slab.
-    pub const fn index(self) -> u32 {
-        self.index
-    }
-
-    /// Generation of the slot.
-    pub const fn generation(self) -> u32 {
-        self.generation
-    }
-
-    /// Packs into the 64 bit handle the Java bridge uses.
-    pub const fn to_bits(self) -> u64 {
-        ((self.generation as u64) << 32) | self.index as u64
-    }
-
-    /// Unpacks a 64 bit bridge handle.
-    pub const fn from_bits(bits: u64) -> Self {
-        Self {
-            index: bits as u32,
-            generation: (bits >> 32) as u32,
-        }
+    /// The raw id that packets use.
+    pub const fn raw(self) -> u32 {
+        self.0
     }
 }
 
 impl fmt::Display for EntityId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "entity {}v{}", self.index, self.generation)
+        write!(f, "entity {}", self.0)
     }
 }
 
@@ -106,7 +85,7 @@ pub enum Hand {
 
 /// An entity. Writes outside the owning lease wait for P5.
 pub trait Entity: Send + Sync {
-    /// Generational id.
+    /// Runtime id.
     fn id(&self) -> EntityId;
 
     /// Persistent UUID.
@@ -175,7 +154,7 @@ pub trait Player: Entity {
     /// Disconnects the player.
     fn kick(&self, reason: Component) -> Result<()>;
 
-    /// Checks a permission against the player's cached permission set.
+    /// Checks a permission. Only operators have any without Java plugins.
     fn has_permission(&self, permission: &str) -> bool;
 
     /// True if the player is an operator.
@@ -288,14 +267,6 @@ impl From<PlayerHandle> for EntityHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn id_bits_round_trip() {
-        let id = EntityId::new(7, 3);
-        assert_eq!(id.to_bits(), (3 << 32) | 7);
-        assert_eq!(EntityId::from_bits(id.to_bits()), id);
-        assert_ne!(EntityId::new(7, 4), id);
-    }
 
     #[test]
     fn game_mode_ids() {

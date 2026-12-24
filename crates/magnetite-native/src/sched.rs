@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 /// Which phase hook runs a task.
@@ -58,8 +58,10 @@ pub struct Scheduler {
     // Tile and entity tasks.
     local: Mutex<Vec<Task>>,
     local_count: std::sync::atomic::AtomicUsize,
-    jobs: Mutex<mpsc::Sender<Job>>,
-    server: std::sync::OnceLock<Weak<dyn Server>>,
+    // The async pool starts with the first async task.
+    jobs: OnceLock<Mutex<mpsc::Sender<Job>>>,
+    me: Weak<Scheduler>,
+    server: OnceLock<Weak<dyn Server>>,
     stop: AtomicBool,
     timing: Arc<crate::timing::Timing>,
 }
@@ -70,6 +72,23 @@ impl Scheduler {
         geometry: TileGeometry,
         timing: Arc<crate::timing::Timing>,
     ) -> Arc<Self> {
+        Arc::new_cyclic(|me| Self {
+            tick,
+            geometry,
+            next: AtomicU64::new(1),
+            tasks: Mutex::new(Vec::new()),
+            local: Mutex::new(Vec::new()),
+            local_count: std::sync::atomic::AtomicUsize::new(0),
+            jobs: OnceLock::new(),
+            me: me.clone(),
+            server: OnceLock::new(),
+            stop: AtomicBool::new(false),
+            timing,
+        })
+    }
+
+    // Starts the async workers and the thread that looks for due tasks.
+    fn start_async(&self) -> Mutex<mpsc::Sender<Job>> {
         let (tx, rx) = mpsc::channel::<Job>();
         let rx = Arc::new(Mutex::new(rx));
         for i in 0..2 {
@@ -85,19 +104,7 @@ impl Scheduler {
                 })
                 .expect("the OS refused to start a plugin async worker thread");
         }
-        let s = Arc::new(Self {
-            tick,
-            geometry,
-            next: AtomicU64::new(1),
-            tasks: Mutex::new(Vec::new()),
-            local: Mutex::new(Vec::new()),
-            local_count: std::sync::atomic::AtomicUsize::new(0),
-            jobs: Mutex::new(tx),
-            server: std::sync::OnceLock::new(),
-            stop: AtomicBool::new(false),
-            timing,
-        });
-        let weak = Arc::downgrade(&s);
+        let weak = self.me.clone();
         std::thread::Builder::new()
             .name("magnetite-plugin-timer".into())
             .spawn(move || {
@@ -111,7 +118,7 @@ impl Scheduler {
                 }
             })
             .expect("the OS refused to start the plugin timer thread");
-        s
+        Mutex::new(tx)
     }
 
     pub(crate) fn set_server(&self, server: Weak<dyn Server>) {
@@ -199,7 +206,7 @@ impl Scheduler {
                     (Stage::World, TaskTarget::Tile { world, chunk }) => {
                         world == tile.world && self.geometry.tile_of_chunk(chunk) == tile.pos
                     }
-                    (Stage::Entities, TaskTarget::Entity(id)) => owns_entity(id.index()),
+                    (Stage::Entities, TaskTarget::Entity(id)) => owns_entity(id.raw()),
                     _ => false,
                 };
                 if t.handle.status().is_done() || (mine && self.is_due(t.due, tick)) {
@@ -406,7 +413,8 @@ impl Scheduler {
             }
             let sched = self.clone();
             let server = server.clone();
-            let _ = self.jobs.lock().send(Box::new(move || {
+            let jobs = self.jobs.get_or_init(|| self.start_async());
+            let _ = jobs.lock().send(Box::new(move || {
                 let tick = sched.tick.load(Ordering::Relaxed);
                 sched.execute(&mut t, &*server, tick, ExecutionContext::Async);
             }));
@@ -422,6 +430,9 @@ fn retire(t: &Task) {
 
 impl SchedulerBackend for Scheduler {
     fn submit(&self, spec: TaskSpec) -> Result<TaskHandle> {
+        if spec.target == TaskTarget::Async {
+            self.jobs.get_or_init(|| self.start_async());
+        }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let handle = TaskHandle::new(id, spec.plugin);
         self.push(Task {
@@ -443,6 +454,25 @@ mod tests {
     use std::sync::atomic::AtomicU32;
 
     #[test]
+    fn the_async_pool_starts_with_its_first_task() {
+        let timing = Arc::new(crate::timing::Timing::default());
+        let sched = Scheduler::new(Arc::default(), TileGeometry::default(), timing);
+        let server: Arc<dyn Server> = Arc::new(Empty);
+        sched.set_server(Arc::downgrade(&server));
+        assert!(sched.jobs.get().is_none());
+        let (tx, rx) = mpsc::channel();
+        let tasks = magnetite_api::scheduler::AsyncScheduler::new(sched, PluginId::from_raw(1));
+        for n in 0..2 {
+            let tx = tx.clone();
+            let run = move |_: &TaskContext<'_>| tx.send(n).expect("the test waits");
+            tasks.run_now(run).expect("a task");
+        }
+        let wait = Duration::from_secs(20);
+        let got = [(); 2].map(|()| rx.recv_timeout(wait).expect("both run"));
+        assert_eq!(got.iter().sum::<i32>(), 1);
+    }
+
+    #[test]
     fn tasks_of_entities_that_left_retire() {
         let tick = Arc::new(AtomicU64::new(0));
         let timing = Arc::new(crate::timing::Timing::default());
@@ -452,7 +482,7 @@ mod tests {
         let handle = TaskHandle::new(1, PluginId::from_raw(1));
         sched.push(Task {
             handle: handle.clone(),
-            target: TaskTarget::Entity(EntityId::new(7, 0)),
+            target: TaskTarget::Entity(EntityId::from_raw(7)),
             due: Due::Tick(1),
             period: None,
             run: Arc::new(Mutex::new(Box::new(|_| panic!("the entity is gone")))),
