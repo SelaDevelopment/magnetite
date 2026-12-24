@@ -5,6 +5,7 @@ use crate::entity::{DamageSource, Effect, Entity, Level, kind_name};
 use crate::ext::{Ext, in_entity_tag, make, prop};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::BlockView;
+use crate::push::MAX_PUSHES;
 use crate::ride::VehicleOp;
 use crate::vehicle_events::Ref;
 use magnetite_data::blocks::{self, Fluid};
@@ -482,6 +483,7 @@ impl<P> Entity<P> {
         view.touching(&own.inflate(0.2, -0.01, 0.2), self.id, &mut near);
         let most = if data.chest { 1 } else { 2 };
         let mut aboard = self.passengers.len();
+        let mut pushed = 0;
         for n in near.iter().filter(|n| n.contact.pushable) {
             if self.rides_with(n) || !view.may_push(self.id, n.id) {
                 continue;
@@ -508,8 +510,11 @@ impl<P> Entity<P> {
             } else {
                 low <= own.min.y
             };
-            if reaches
-                && !crate::vehicle_events::collision(Ref::of(self), n.met()).no_push
+            if !reaches || pushed == MAX_PUSHES {
+                continue;
+            }
+            pushed += 1;
+            if !crate::vehicle_events::collision(Ref::of(self), n.met()).no_push
                 && !crate::body_hooks::collide(self, n.who())
             {
                 self.part_from(n, aboard > 0, fx);

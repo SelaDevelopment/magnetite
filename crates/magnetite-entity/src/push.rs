@@ -15,6 +15,8 @@ use uuid::Uuid;
 const PUSH: f64 = 0.05000000074505806;
 /// Closer entities do not push each other.
 const TOO_CLOSE: f64 = 0.009999999776482582;
+/// Most entities one vehicle pushes in a tick.
+pub(crate) const MAX_PUSHES: usize = 8;
 /// Damage of a crowd.
 pub const CRAMMING_DAMAGE: f32 = 6.0;
 

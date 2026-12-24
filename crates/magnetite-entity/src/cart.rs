@@ -8,6 +8,7 @@ use crate::ext::{Ext, make, prop};
 use crate::fall::{BLAST_FALL, blast_speed};
 use crate::math::{Rng, Vec3, mth};
 use crate::physics::BlockView;
+use crate::push::MAX_PUSHES;
 use crate::ride::VehicleOp;
 use crate::sound::BLOCKS;
 use crate::vehicle_events::{Ref, collision};
@@ -718,6 +719,7 @@ impl<P> Entity<P> {
         view.touching(&self.bbox().inflate(0.2, 0.0, 0.2), self.id, &mut near);
         let fast = data.kind == CartKind::Rideable && self.vel.horizontal_distance_sqr() >= 0.01;
         let mut full = self.is_vehicle();
+        let mut pushed = 0;
         for n in near.iter().filter(|n| n.contact.pushable) {
             let kind = kind_name(n.kind);
             let cart = kind.ends_with("minecart");
@@ -729,12 +731,15 @@ impl<P> Entity<P> {
             if !meets || self.rides_with(n) {
                 continue;
             }
-            let touch = collision(Ref::of(self), n.met());
             let boards = fast
                 && !full
                 && n.contact.vehicle.is_none()
                 && !cart
                 && !matches!(kind, "minecraft:player" | "minecraft:iron_golem");
+            if !boards && pushed == MAX_PUSHES {
+                continue;
+            }
+            let touch = collision(Ref::of(self), n.met());
             if boards {
                 if !touch.no_pickup {
                     full = true;
@@ -746,6 +751,7 @@ impl<P> Entity<P> {
                 }
                 continue;
             }
+            pushed += 1;
             if touch.no_push || body_hooks::bump(n.who(), Who::of(self)) {
                 continue;
             }

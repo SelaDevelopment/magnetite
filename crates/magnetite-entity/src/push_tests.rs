@@ -314,6 +314,38 @@ fn a_fast_cart_takes_a_boat_but_no_golem() {
 }
 
 #[test]
+fn a_vehicle_pushes_only_some_of_a_big_heap() {
+    let shoves = |fx: &[Effect]| {
+        let one = |f: &&Effect| match f {
+            Effect::Push { .. } => true,
+            Effect::Vehicle(op) => matches!(op, crate::ride::VehicleOp::CartPush { .. }),
+            _ => false,
+        };
+        fx.iter().filter(one).count()
+    };
+    let carts = |many: i32| {
+        let one = |id: i32| {
+            let mut t = touch(&rolling(0.0));
+            (t.id, t.pos) = (id, at(1.2));
+            t
+        };
+        (10..10 + many).map(one).collect::<Vec<_>>()
+    };
+    let boats = |many: i32| {
+        let one = |id: i32| touch(&boat(id, at(1.5)));
+        (10..10 + many).map(one).collect::<Vec<_>>()
+    };
+    for (many, most) in [(3, 3), (300, MAX_PUSHES)] {
+        assert_eq!(shoves(&met(&mut rolling(0.0), carts(many))), most);
+        assert_eq!(shoves(&met(&mut boat(1, at(0.5)), boats(many))), most);
+    }
+    // A mob behind the heap still gets in.
+    let mut near = carts(50);
+    near.push(touch(&mob(2, "minecraft:pig", at(1.2))));
+    assert_eq!(boarded(&met(&mut rolling(0.3), near)), [2]);
+}
+
+#[test]
 fn paddles_sound_while_a_player_uses_them() {
     let sounds = |rider: bool, left: bool| {
         let mut b = boat(1, at(0.5));
