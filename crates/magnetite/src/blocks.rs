@@ -201,10 +201,8 @@ pub(crate) struct BlockOut {
         magnetite_block::plugin::Grower,
         magnetite_block::Fertilize,
     )>,
-    /// Item entity stack changes.
-    pub item_edits: Vec<(i32, Option<ItemStack>)>,
-    /// Item lists to write into container entities.
-    pub container_edits: Vec<(i32, Vec<ItemStack>)>,
+    /// Item entities that hoppers took whole.
+    pub taken_items: Vec<i32>,
     /// Container entities whose loot a hopper asked for.
     pub container_unpacks: Vec<i32>,
     /// Piston steps that move entities.
@@ -269,8 +267,7 @@ impl BlockOut {
             && self.entities.is_empty()
             && self.features.is_empty()
             && self.fertilized.is_empty()
-            && self.item_edits.is_empty()
-            && self.container_edits.is_empty()
+            && self.taken_items.is_empty()
             && self.container_unpacks.is_empty()
             && self.pushes.is_empty()
             && self.entity_uses.is_empty()
@@ -536,6 +533,19 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         let mut rng = magnetite_entity::Rng::new(self.rng.next_long() as u64);
         let drops = crate::dispense_entity::shear_drops(e, tool, &mut rng);
         magnetite_block::asks::dispenser_shear(from, id, tool, drops)
+    }
+
+    // Changes an entity at once so that nothing reads its old state in the same tick.
+    fn edit_entity(&self, id: i32, edit: impl FnOnce(&mut crate::game::GameEntity)) {
+        // Safe because only this thread works on the entities in the chunks of the level.
+        if let Some(store) = self.entities
+            && let Some(e) = unsafe { store.get_unchecked(id) }
+        {
+            edit(e);
+            if let Some(p) = store.published(id) {
+                p.publish(&e.pub_state());
+            }
+        }
     }
 
     fn entity_ids(&self, min: [f64; 3], max: [f64; 3]) -> Vec<i32> {
@@ -1222,7 +1232,11 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn set_container_entity(&mut self, id: i32, items: Vec<ItemStack>) {
-        self.out.container_edits.push((id, items));
+        self.edit_entity(id, |e| {
+            if let Some(list) = e.chest_items_mut() {
+                *list = items;
+            }
+        });
     }
 
     fn item_frame_signal(&self, pos: Pos, dir: Dir) -> Option<i32> {
@@ -1268,7 +1282,13 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn set_item_entity(&mut self, id: i32, stack: Option<ItemStack>) {
-        self.out.item_edits.push((id, stack));
+        if stack.is_none() {
+            self.out.taken_items.push(id);
+        }
+        self.edit_entity(id, |e| match stack {
+            Some(s) => e.set_item_stack(s),
+            None => e.removed = true,
+        });
     }
 
     fn trigger(
@@ -1688,27 +1708,15 @@ impl Game {
         crate::gm_blocks::apply(self, out.master);
     }
 
-    // Item stack edits and pushes block code asked for.
+    // Entity work block code asked for.
     fn apply_entity_edits(&mut self, out: &BlockOut) {
         for id in &out.container_unpacks {
             if let Some(e) = self.entities.get_mut(*id) {
                 crate::plugin_entity_ext::unpack(e, None);
             }
         }
-        for (id, items) in &out.container_edits {
-            if let Some(list) = self.entities.get_mut(*id).and_then(|e| e.chest_items_mut()) {
-                *list = items.clone();
-            }
-        }
-        for (id, stack) in &out.item_edits {
-            match stack {
-                Some(s) => {
-                    if let Some(e) = self.entities.get_mut(*id) {
-                        e.set_item_stack(s.clone());
-                    }
-                }
-                None => self.remove_entity(*id, Gone::Pickup),
-            }
+        for id in &out.taken_items {
+            self.remove_entity(*id, Gone::Pickup);
         }
         for push in &out.pushes {
             self.piston_push(push);
@@ -2154,3 +2162,7 @@ impl Game {
 #[cfg(test)]
 #[path = "block_touch_tests.rs"]
 mod touch_tests;
+
+#[cfg(test)]
+#[path = "hopper_tests.rs"]
+mod hopper_tests;

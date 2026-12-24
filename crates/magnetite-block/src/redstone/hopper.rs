@@ -217,6 +217,8 @@ struct Puller<'a> {
     /// Block the hopper is in.
     at: Pos,
     items: &'a mut [ItemStack],
+    /// A part of a stack came in.
+    some: bool,
 }
 
 impl Puller<'_> {
@@ -360,6 +362,7 @@ fn pick_up(
         }
         if rest.count < count {
             level.set_item_entity(id, Some(rest));
+            me.some = true;
         }
     }
     false
@@ -394,6 +397,7 @@ pub fn suck_into_cart(
         holder: Holder::Entity(cart),
         at: [pos[0], pos[1] + 0.5, pos[2]].map(|v| v.floor() as i32),
         items,
+        some: false,
     };
     let done = suck_above(level, &mut me).unwrap_or_else(|| {
         let area = (
@@ -418,7 +422,7 @@ fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) ->
     let Some(mut me) = opened(level, pos) else {
         return false;
     };
-    let mut changed = false;
+    let (mut changed, mut some) = (false, false);
     if !me.is_empty() {
         changed = eject(level, pos, &mut me, facing(s));
     }
@@ -427,12 +431,16 @@ fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) ->
             holder: Holder::Block(pos),
             at: pos,
             items: &mut me.items,
+            some: false,
         };
         changed |= suck_items(level, &mut to, only);
+        some = to.some;
     }
-    if changed {
+    if changed || some {
         me.touch();
         me.store(level);
+    }
+    if changed {
         set_cooldown(level, pos, 8);
     }
     changed
