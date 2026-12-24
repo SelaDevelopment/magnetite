@@ -286,14 +286,15 @@ fn merge(chunk: &mut Chunk, index: usize, write: SectionWrite, out: &mut Vec<Cha
 impl Game {
     /// Lands sections plugins replaced. Tells no other block.
     pub(crate) fn land_sections(&mut self, writes: Vec<SectionWrite>) {
-        self.land_lit_sections(writes, Light::Soon);
+        self.land_lit_sections(writes, Light::Soon, true);
     }
 
-    /// Lands sections with a choice for their light and returns the changed blocks.
+    /// Lands sections with a choice for light and drops and returns the changed blocks.
     pub(crate) fn land_lit_sections(
         &mut self,
         writes: Vec<SectionWrite>,
         when: Light,
+        drops: bool,
     ) -> Vec<Changed> {
         let mut all = Vec::new();
         let mut light: BTreeMap<ChunkPos, Vec<BlockChange>> = BTreeMap::new();
@@ -356,7 +357,7 @@ impl Game {
                 self.send_light(&shown);
             }
         }
-        self.drop_tiles(&tiles);
+        self.drop_tiles(&tiles, drops);
         let made = self.make_tiles(&tiles);
         self.show_sections(sent);
         self.show_tiles(made);

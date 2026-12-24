@@ -386,7 +386,7 @@ pub trait World: Send + Sync {
     /// Block state at a position. Fails if the chunk is not loaded.
     fn block(&self, pos: BlockPos) -> Result<BlockState>;
 
-    /// Sets a block. Immediate inside your lease.
+    /// Sets a block and tells its neighbours. Immediate inside your lease.
     fn set_block(&self, pos: BlockPos, state: BlockState) -> Result<WriteOutcome>;
 
     /// Sets a block now or fails with an out of lease error. Never defers.
@@ -401,10 +401,10 @@ pub trait World: Send + Sync {
     /// Spawns an entity. Returns an embryo whose setters apply before it appears.
     fn spawn_entity(&self, entity_type: &Key, at: Location) -> Result<EntityHandle>;
 
-    /// Consistent copy of a block region from the last published tick.
+    /// Copy of a block region with the writes that wait. Blocks that are not loaded are air.
     fn snapshot_region(&self, min: BlockPos, max: BlockPos) -> Result<RegionSnapshot>;
 
-    /// Queues a bulk edit. Applied natively in P5.
+    /// Queues a bulk edit. It lands in the commit phase and a large one takes several ticks.
     fn apply_batch(&self, batch: BlockBatch) -> Result<BatchReceipt>;
 }
 

@@ -836,6 +836,7 @@ impl Game {
         self.land_batches(crate::block_batches::BUDGET);
         self.plugin_tasks();
         self.native_ops();
+        self.finish_batches();
         self.native_stage(crate::native_plugins::Stage::MainWindow);
         self.stopping |= self.native.stop_requested();
         self.sync_plugins(false);
@@ -2223,6 +2224,7 @@ impl Game {
         self.management_tick();
         self.plugin_tasks();
         self.native_ops();
+        self.finish_batches();
         self.native_stage(crate::native_plugins::Stage::MainWindow);
         self.native_commands_changed();
         self.native

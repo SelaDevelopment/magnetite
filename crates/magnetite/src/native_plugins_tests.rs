@@ -1,8 +1,10 @@
 use super::*;
 use crate::game::test_server::TestServer;
+use magnetite_api::batch::{BatchFlags, BatchReport, BlockBatch};
 use magnetite_api::command::{ArgumentType, CommandRegistry, argument, literal};
 use magnetite_api::event::{EventPriority, EventRegistry};
 use magnetite_api::plugin::PluginId;
+use magnetite_api::world::{BlockPos, BlockState, WorldHandle};
 use magnetite_protocol::Decode;
 
 const PLUGIN: PluginId = PluginId::from_raw(1);
@@ -233,4 +235,125 @@ fn listeners_change_and_hide_join_and_quit_messages() {
         some("p2 left the game"),
     ];
     assert_eq!(*ends.lock(), all);
+}
+
+const HIGH: i32 = 100;
+
+fn stone() -> BlockState {
+    named("stone")
+}
+
+fn named(name: &str) -> BlockState {
+    let id = magnetite_data::blocks::default_state(&format!("minecraft:{name}"));
+    BlockState::from_id(id.expect("block"))
+}
+
+// A server with a loaded chunk and its overworld.
+fn world(name: &str) -> (TestServer, WorldHandle) {
+    let mut s = TestServer::new(name);
+    s.game.ensure_chunk(magnetite_world::ChunkPos::new(0, 0));
+    s.game.publish_worlds();
+    s.game.native.as_loaded();
+    let world = s.game.native.dyn_server.worlds().remove(0);
+    (s, world)
+}
+
+fn column(world: &WorldHandle, x: i32, bottom: i32, top: i32) -> BlockBatch {
+    let mut batch = BlockBatch::new(world.id());
+    batch.fill(
+        BlockPos::new(x, bottom, 1),
+        BlockPos::new(x, top, 1),
+        stone(),
+    );
+    batch
+}
+
+#[test]
+fn a_batch_reports_in_the_main_window_after_it_landed() {
+    let (mut s, world) = world("native-batch");
+    let seen: Arc<Mutex<Vec<BatchReport>>> = Arc::default();
+    let note = seen.clone();
+    // The box leaves the world at the top and reaches a chunk that is not loaded.
+    let mut batch = column(&world, 1, HIGH, 5000);
+    batch.fill(
+        BlockPos::new(15, HIGH, 2),
+        BlockPos::new(16, HIGH, 2),
+        stone(),
+    );
+    let batch = batch.on_complete(move |r| note.lock().push(r));
+    let receipt = world.apply_batch(batch).expect("queued");
+    assert_eq!(receipt.blocks, 5001 - HIGH as u64 + 2);
+    s.game.land_batches(Duration::MAX);
+    assert_eq!(s.game.bs([1, HIGH, 1]), stone().id());
+    assert!(seen.lock().is_empty());
+    s.game.finish_batches();
+    let top = world.min_y() + world.height() as i32;
+    let report = seen.lock()[0];
+    assert_eq!(report.batch_id, receipt.batch_id);
+    assert_eq!(report.blocks_changed, (top - HIGH) as u64 + 1);
+    assert_eq!(report.blocks_skipped, (5001 - top) as u64 + 1);
+    assert_eq!(report.chunks_touched, 1);
+    let next = world
+        .apply_batch(column(&world, 1, HIGH, HIGH))
+        .expect("queued");
+    assert_ne!(next.batch_id, receipt.batch_id);
+}
+
+#[test]
+fn reads_and_single_blocks_follow_the_batches_that_wait() {
+    let (mut s, world) = world("native-batch-order");
+    let _main = s.game.native.enter(ExecutionContext::MainWindow);
+    crate::world_access::bind(&s.game);
+    let at = |y| BlockPos::new(3, y, 1);
+    world
+        .apply_batch(column(&world, 3, HIGH, HIGH + 2))
+        .expect("queued");
+    let glass = named("glass");
+    let outcome = world.set_block(at(HIGH + 1), glass).expect("queued");
+    assert_eq!(outcome, WriteOutcome::Deferred);
+    let sides =
+        |w: &WorldHandle| [HIGH, HIGH + 1, HIGH + 3].map(|y| w.block(at(y)).expect("loaded"));
+    let wanted = [stone(), glass, BlockState::AIR];
+    assert_eq!(sides(&world), wanted);
+    let region = world
+        .snapshot_region(at(HIGH), at(HIGH + 3))
+        .expect("small");
+    assert_eq!(region.get(at(HIGH + 1)), Some(glass));
+    s.game.land_changes();
+    s.game.land_batches(Duration::MAX);
+    assert_eq!(sides(&world), wanted);
+    crate::world_access::unbind();
+}
+
+#[test]
+fn the_flags_of_a_batch_do_what_they_say() {
+    let (mut s, world) = world("native-batch-flags");
+    // A torch on a block falls when its ground goes and a chest drops what it holds.
+    let mut land = |flags: BatchFlags, x: i32| {
+        s.game.with_level(|level| {
+            use magnetite_block::{Level, set_block};
+            for (at, name) in [([0, 1], "stone"), ([1, 1], "torch"), ([0, 5], "chest")] {
+                let pos = [x, HIGH + at[0], at[1]];
+                set_block(level, pos, named(name).id(), magnetite_block::flags::ALL);
+            }
+            let mut held = vec![magnetite_protocol::types::ItemStack::empty(); 27];
+            held[0] = magnetite_inventory::stack::make("minecraft:dirt", 3);
+            let chest = level.block_entity_mut([x, HIGH, 5]).expect("chest");
+            magnetite_inventory::furnace::write_items(&mut chest.data, &held);
+        });
+        let mut batch = BlockBatch::new(world.id()).with_flags(flags);
+        for z in [1, 5] {
+            batch.set(BlockPos::new(x, HIGH, z), BlockState::AIR);
+        }
+        let before = s.game.entities.len();
+        world.apply_batch(batch).expect("queued");
+        s.game.land_batches(Duration::MAX);
+        let torch = s.game.bs([x, HIGH + 1, 1]) == named("torch").id();
+        (torch, s.game.entities.len() - before)
+    };
+    let quiet = BatchFlags::NO_NEIGHBOR_UPDATES;
+    // The fallen torch drops itself.
+    assert_eq!(land(BatchFlags::empty(), 2), (false, 2));
+    assert_eq!(land(quiet, 4), (true, 1));
+    assert_eq!(land(quiet | BatchFlags::NO_DROPS, 6), (true, 0));
 }

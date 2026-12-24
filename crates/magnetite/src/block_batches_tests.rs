@@ -144,7 +144,7 @@ fn chunks_that_are_not_loaded_are_skipped() {
     assert_eq!(done[1], [2, 1, all, loaded * 256 - 1, all - loaded * 256]);
     // A batch for a world that is gone changes nothing.
     submit(&s, 3, NO_UPDATES, 1, &[stone, 0, HIGH, 1]);
-    s.game.host.batches.0.lock().waiting[0].dim = 200;
+    s.game.host.batches.queue.lock().waiting[0].dim = 200;
     s.game.land_batches(Duration::MAX);
     assert_eq!(self::done(&s), [[3, 1, 1, 0, 1]]);
 }

@@ -2,12 +2,12 @@
 
 use crate::host::GameHost;
 use crate::world_access::{self, Read};
-use magnetite_api::batch::{BatchOp, BatchReceipt, BatchReport, BlockBatch};
+use magnetite_api::batch::{BatchOp, BatchReceipt, BlockBatch};
 use magnetite_api::entity::{EntityHandle, PlayerHandle};
 use magnetite_api::key::Key;
 use magnetite_api::server::Server;
 use magnetite_api::snapshot::RegionSnapshot;
-use magnetite_api::tick::{ExecutionContext, Phase, WriteOutcome};
+use magnetite_api::tick::{ExecutionContext, WriteOutcome};
 use magnetite_api::world::{
     BlockPos, BlockRegistry, BlockState, ChunkPos, Location, Vec3, World, WorldId,
 };
@@ -53,8 +53,14 @@ impl NativeWorld {
             .map_or(0, |i| i[f])
     }
 
-    fn read(&self, positions: &[BlockPos]) -> Result<Vec<Option<BlockState>>> {
-        let flat: Vec<[i32; 3]> = positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+    // Reads a box by x and z and y with the writes that wait. Nothing for blocks that are not loaded.
+    fn read(&self, lo: [i32; 3], hi: [i32; 3]) -> Result<Vec<Option<BlockState>>> {
+        let mut flat = Vec::new();
+        for y in lo[1]..=hi[1] {
+            for z in lo[2]..=hi[2] {
+                flat.extend((lo[0]..=hi[0]).map(|x| [x, y, z]));
+            }
+        }
         let mut out = vec![None; flat.len()];
         let mut put = |i: usize, r: Read| {
             out[i] = match r {
@@ -91,11 +97,21 @@ impl NativeWorld {
         }
         // Plugins read their own pending writes in every world.
         let overlay = self.host.block_overlay[self.dim].lock();
-        for (i, p) in flat.iter().enumerate() {
-            if let Some(&s) = overlay.get(p) {
-                out[i] = Some(BlockState::from_id(s));
+        if !overlay.is_empty() {
+            for (i, p) in flat.iter().enumerate() {
+                if let Some(&s) = overlay.get(p) {
+                    out[i] = Some(BlockState::from_id(s));
+                }
             }
         }
+        drop(overlay);
+        let side = |i: usize| (hi[i] - lo[i] + 1) as usize;
+        self.host.batches.waiting(self.dim, [lo, hi], |p, state| {
+            let [x, y, z] = std::array::from_fn(|i| (p[i] - lo[i]) as usize);
+            // Batches skip chunks that are not loaded.
+            let cell = &mut out[(y * side(2) + z) * side(0) + x];
+            *cell = cell.map(|_| BlockState::from_id(state));
+        });
         Ok(out)
     }
 
@@ -103,28 +119,14 @@ impl NativeWorld {
         self.host.worlds_loaded.contains(self.dim)
     }
 
-    // Applies writes now when every block lies in the lease the running task holds.
-    fn write_in_lease(&self, writes: &[([i32; 3], u32)]) -> bool {
-        let covered = writes
-            .iter()
-            .all(|(p, _)| crate::native_plugins::task_covers(self.dim, *p));
-        if !covered || writes.is_empty() {
-            return false;
+    // Refuses a block that no world can hold.
+    fn check(&self, pos: BlockPos, state: BlockState) -> Result<()> {
+        if !crate::dimension::in_build_height(self.dim, pos.y) {
+            return Err(Error::InvalidArgument(
+                "the block is outside the build height".into(),
+            ));
         }
-        for (p, s) in writes {
-            let _ = crate::native_plugins::set_block_in_task(self.dim, *p, *s);
-        }
-        true
-    }
-
-    fn write(&self, records: &[i32]) -> Result<()> {
-        if self.host.set_blocks(i32::from(self.dim), records, 0) == 0 {
-            Ok(())
-        } else {
-            Err(Error::WorldNotLoaded(WorldId::from_raw(u32::from(
-                self.dim,
-            ))))
-        }
+        known(state)
     }
 }
 
@@ -174,27 +176,33 @@ impl World for NativeWorld {
     }
 
     fn block(&self, pos: BlockPos) -> Result<BlockState> {
-        match self.read(&[pos])?.first().copied().flatten() {
+        let at = [pos.x, pos.y, pos.z];
+        match self.read(at, at)?.first().copied().flatten() {
             Some(s) => Ok(s),
             None => Err(Error::ChunkNotLoaded(pos.chunk())),
         }
     }
 
     fn set_block(&self, pos: BlockPos, state: BlockState) -> Result<WriteOutcome> {
-        if blocks::block_of_state(state.id()).is_none() {
-            return Err(Error::InvalidArgument(format!(
-                "unknown block state {}",
-                state.id()
-            )));
+        self.check(pos, state)?;
+        let at = [pos.x, pos.y, pos.z];
+        if self.host.batches.follow(self.dim, at, state.id()) {
+            return Ok(WriteOutcome::Deferred);
         }
-        if self.write_in_lease(&[([pos.x, pos.y, pos.z], state.id())]) {
+        if crate::native_plugins::task_covers(self.dim, at) {
+            crate::native_plugins::set_block_in_task(self.dim, at, state.id())?;
             return Ok(WriteOutcome::Immediate);
         }
-        self.write(&[pos.x, pos.y, pos.z, state.id() as i32])?;
+        const UPDATES: i32 = 1;
+        let record = [pos.x, pos.y, pos.z, state.id() as i32];
+        if self.host.set_blocks(i32::from(self.dim), &record, UPDATES) != 0 {
+            return Err(Error::WorldNotLoaded(self.id()));
+        }
         Ok(WriteOutcome::Deferred)
     }
 
     fn set_block_in_lease(&self, pos: BlockPos, state: BlockState) -> Result<()> {
+        self.check(pos, state)?;
         crate::native_plugins::set_block_in_task(self.dim, [pos.x, pos.y, pos.z], state.id())
     }
 
@@ -269,87 +277,48 @@ impl World for NativeWorld {
             BlockPos::new(min.x.max(max.x), min.y.max(max.y), min.z.max(max.z)),
         );
         let span = |a: i32, b: i32| (i64::from(b) - i64::from(a) + 1) as usize;
-        let volume = span(lo.x, hi.x) * span(lo.y, hi.y) * span(lo.z, hi.z);
+        let volume = span(lo.x, hi.x)
+            .saturating_mul(span(lo.y, hi.y))
+            .saturating_mul(span(lo.z, hi.z));
         if volume > MAX_SNAPSHOT {
             return Err(Error::InvalidArgument("the region is too large".into()));
         }
-        let mut positions = Vec::with_capacity(volume);
-        for y in lo.y..=hi.y {
-            for z in lo.z..=hi.z {
-                for x in lo.x..=hi.x {
-                    positions.push(BlockPos::new(x, y, z));
-                }
-            }
-        }
         let states = self
-            .read(&positions)?
+            .read([lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])?
             .into_iter()
             .map(|s| s.unwrap_or(BlockState::AIR))
             .collect();
         RegionSnapshot::new(lo, hi, self.host.current_tick() as u64, states)
     }
 
-    fn apply_batch(&self, mut batch: BlockBatch) -> Result<BatchReceipt> {
-        let blocks = batch.block_count();
-        if blocks > MAX_SNAPSHOT as u64 * 4 {
-            return Err(Error::InvalidArgument("the batch is too large".into()));
+    fn apply_batch(&self, batch: BlockBatch) -> Result<BatchReceipt> {
+        if batch.world() != self.id() {
+            return Err(Error::InvalidArgument(
+                "the batch is for another world".into(),
+            ));
         }
-        let mut records = Vec::new();
+        if !self.loaded() {
+            return Err(Error::WorldNotLoaded(self.id()));
+        }
         for op in batch.ops() {
-            match *op {
-                BatchOp::Set { pos, state } => {
-                    records.extend_from_slice(&[pos.x, pos.y, pos.z, state.id() as i32]);
-                }
-                BatchOp::Fill { min, max, state } => {
-                    for y in min.y..=max.y {
-                        for z in min.z..=max.z {
-                            for x in min.x..=max.x {
-                                records.extend_from_slice(&[x, y, z, state.id() as i32]);
-                            }
-                        }
-                    }
-                }
-            }
+            let (BatchOp::Set { state, .. } | BatchOp::Fill { state, .. }) = op;
+            known(*state)?;
         }
-        let tick = self.host.current_tick() as u64;
-        let chunks = batch.chunks().len() as u32;
-        let now: Vec<([i32; 3], u32)> = records
-            .chunks_exact(4)
-            .map(|r| ([r[0], r[1], r[2]], r[3] as u32))
-            .collect();
-        if self.write_in_lease(&now) {
-            if let Some(done) = batch.take_on_complete() {
-                done(BatchReport {
-                    batch_id: tick,
-                    blocks_changed: blocks,
-                    chunks_touched: chunks,
-                    tick,
-                });
-            }
-            return Ok(BatchReceipt {
-                batch_id: tick,
-                blocks,
-                applied_in: crate::native_plugins::current_exec()
-                    .phase()
-                    .unwrap_or(Phase::World),
-            });
-        }
-        self.write(&records)?;
-        if let Some(done) = batch.take_on_complete() {
-            // The writes apply in the commit phase of this tick.
-            done(BatchReport {
-                batch_id: tick,
-                blocks_changed: blocks,
-                chunks_touched: chunks,
-                tick,
-            });
-        }
+        let blocks = batch.block_count();
+        let id = self.host.batches.submit(self.dim, batch);
         Ok(BatchReceipt {
-            batch_id: tick,
+            batch_id: id as u64,
             blocks,
-            applied_in: Phase::Commit,
         })
     }
+}
+
+fn known(state: BlockState) -> Result<()> {
+    if blocks::block_of_state(state.id()).is_some() {
+        return Ok(());
+    }
+    let what = format!("unknown block state {}", state.id());
+    Err(Error::InvalidArgument(what))
 }
 
 /// Block and state lookup from the generated block table.

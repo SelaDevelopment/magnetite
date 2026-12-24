@@ -478,7 +478,7 @@ impl Game {
             .filter_map(|(&(pos, state), old)| Some((pos, (*old)?, state)))
             .filter(|&(_, old, state)| old != state)
             .collect();
-        self.drop_tiles(&changed);
+        self.drop_tiles(&changed, true);
         let mut notes = Vec::new();
         let mut sections: BTreeMap<(i32, i32, i32), Vec<[i32; 3]>> = BTreeMap::new();
         for &(pos, old, _) in &changed {
@@ -521,8 +521,8 @@ impl Game {
             .extend(by_chunk.into_values().map(|c| (d, c)));
     }
 
-    /// Replaced containers drop what they hold.
-    pub(crate) fn drop_tiles(&mut self, changed: &[([i32; 3], u32, u32)]) {
+    /// Closes replaced containers and may drop what they hold.
+    pub(crate) fn drop_tiles(&mut self, changed: &[([i32; 3], u32, u32)], drops: bool) {
         use magnetite_block::state::block_id;
         let gone: Vec<([i32; 3], u32)> = changed
             .iter()
@@ -538,7 +538,9 @@ impl Game {
         self.with_level(|level| {
             for (pos, old) in gone {
                 if magnetite_block::Level::block_entity(level, pos).is_some() {
-                    magnetite_block::behaviour(old).pre_remove(level, old, pos);
+                    if drops {
+                        magnetite_block::behaviour(old).pre_remove(level, old, pos);
+                    }
                     magnetite_block::blocks::block_entity_gone(level, pos);
                 }
             }

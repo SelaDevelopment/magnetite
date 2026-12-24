@@ -3,16 +3,15 @@ use std::fmt;
 
 use bitflags::bitflags;
 
-use crate::tick::Phase;
 use crate::world::{BlockPos, BlockState, ChunkPos, WorldId};
 
 bitflags! {
-    /// Options for applying a batch. Empty means vanilla behaviour.
+    /// Options for applying a batch. Empty means that each block acts like one set alone.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
     pub struct BatchFlags: u32 {
-        /// Skip neighbour and shape updates.
+        /// Neighbours are not told and placed blocks do nothing.
         const NO_NEIGHBOR_UPDATES = 1;
-        /// Skip lighting now and relight the touched chunks in the background.
+        /// The light of a large edit spreads between the next ticks.
         const DEFER_LIGHTING = 1 << 1;
         /// Replaced containers do not drop their contents.
         const NO_DROPS = 1 << 2;
@@ -47,7 +46,9 @@ impl BatchOp {
             BatchOp::Set { .. } => 1,
             BatchOp::Fill { min, max, .. } => {
                 let span = |a: i32, b: i32| (b as i64 - a as i64 + 1) as u64;
-                span(min.x, max.x) * span(min.y, max.y) * span(min.z, max.z)
+                span(min.x, max.x)
+                    .saturating_mul(span(min.y, max.y))
+                    .saturating_mul(span(min.z, max.z))
             }
         }
     }
@@ -105,7 +106,7 @@ impl BlockBatch {
         self.flags
     }
 
-    /// Runs a callback on the Server thread in P6 of the tick the batch was applied in.
+    /// Runs a callback in the first main window after the whole batch was applied.
     pub fn on_complete(mut self, callback: impl FnOnce(BatchReport) + Send + 'static) -> Self {
         self.on_complete = Some(Box::new(callback));
         self
@@ -128,7 +129,8 @@ impl BlockBatch {
 
     /// Total blocks written.
     pub fn block_count(&self) -> u64 {
-        self.ops.iter().map(BatchOp::block_count).sum()
+        let counts = self.ops.iter().map(BatchOp::block_count);
+        counts.fold(0, u64::saturating_add)
     }
 
     /// Chunks the batch touches.
@@ -172,8 +174,6 @@ pub struct BatchReceipt {
     pub batch_id: u64,
     /// Blocks the batch will write.
     pub blocks: u64,
-    /// Phase the batch is applied in.
-    pub applied_in: Phase,
 }
 
 /// Outcome of an applied batch.
@@ -183,9 +183,11 @@ pub struct BatchReport {
     pub batch_id: u64,
     /// Blocks whose state actually changed.
     pub blocks_changed: u64,
-    /// Chunks touched.
+    /// Blocks outside the world or in chunks that are not loaded.
+    pub blocks_skipped: u64,
+    /// Loaded chunks with writes.
     pub chunks_touched: u32,
-    /// Tick the batch was applied in.
+    /// Tick the last block was applied in.
     pub tick: u64,
 }
 
@@ -208,6 +210,16 @@ mod tests {
         assert!(
             matches!(batch.ops()[1], BatchOp::Fill { min, .. } if min == BlockPos::new(16, 60, 0))
         );
+    }
+
+    #[test]
+    fn huge_boxes_count_without_overflow() {
+        let corner = |v| BlockPos::new(v, v, v);
+        let mut batch = BlockBatch::new(WorldId::from_raw(0));
+        batch
+            .fill(corner(i32::MIN), corner(i32::MAX), BlockState::AIR)
+            .fill(corner(0), corner(1), BlockState::AIR);
+        assert_eq!(batch.block_count(), u64::MAX);
     }
 
     #[test]
