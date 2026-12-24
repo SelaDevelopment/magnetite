@@ -593,11 +593,6 @@ impl WorldGenerator {
         Arc::new(up.column())
     }
 
-    /// Runs the terrain stages up to a stage and returns the raw states and heightmaps.
-    pub fn generate_terrain_blocks(&self, pos: ChunkPos, stage: TerrainStage) -> TerrainBlocks {
-        self.generate_terrain_blocks_with(pos, stage, true)
-    }
-
     /// Generates terrain blocks with or without structure terrain adaptation.
     pub fn generate_terrain_blocks_with(
         &self,

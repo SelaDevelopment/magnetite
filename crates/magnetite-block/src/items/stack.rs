@@ -181,18 +181,6 @@ pub fn json_matches_block(v: &Value, block: u32) -> bool {
     }
 }
 
-/// True when an item id matches JSON.
-pub fn json_matches_item(v: &Value, item: i32) -> bool {
-    match v {
-        Value::String(s) => match s.strip_prefix('#') {
-            Some(tag) => item_in_tag(tag, item),
-            None => item_name(item) == normalize(s),
-        },
-        Value::Array(a) => a.iter().any(|x| json_matches_item(x, item)),
-        _ => false,
-    }
-}
-
 /// One rule of a tool.
 #[derive(Debug, Clone)]
 pub struct ToolRule {

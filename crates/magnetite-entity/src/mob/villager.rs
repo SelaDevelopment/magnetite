@@ -6,7 +6,6 @@ use crate::entity::{Effect, Entity};
 use crate::entity_events::{EffectCause, cause};
 use crate::math::Rng;
 use crate::potion::EffectSpec;
-use magnetite_data::files::list;
 use magnetite_data::registries::{VILLAGER_PROFESSION, VILLAGER_TYPE};
 use magnetite_protocol::types::{MerchantOffer, MetaValue, VillagerData};
 
@@ -298,18 +297,6 @@ pub fn villager_meta(profession: &str, level: i32) -> MetaValue {
         profession: VILLAGER_PROFESSION.id(profession).unwrap_or(0) as i32,
         level,
     })
-}
-
-/// Professions that have trade data.
-pub fn professions() -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for p in list("trade_set/") {
-        let name = p["trade_set/".len()..].split('/').next().unwrap_or("");
-        if name != "wandering_trader" && !out.iter().any(|o| o == name) {
-            out.push(name.to_owned());
-        }
-    }
-    out
 }
 
 impl<P> Entity<P> {
@@ -670,6 +657,5 @@ mod tests {
         let offers = level_offers("farmer", 1, (&Default::default(), Vec3::ZERO), &mut rng);
         assert!(!offers.is_empty() && offers.len() <= 2, "{offers:?}");
         assert!(offers.iter().all(|o| o.max_uses > 0));
-        assert!(professions().iter().any(|p| p == "farmer"));
     }
 }

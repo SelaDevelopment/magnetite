@@ -64,11 +64,6 @@ pub fn faces(state: u32) -> [u16; 6] {
         .map_or([FACE_EMPTY; 6], |&i| LIGHT_FACESETS[i as usize])
 }
 
-/// Boxes of a face id in its plane.
-pub fn face_boxes(face: u16) -> &'static [[f64; 4]] {
-    LIGHT_FACES.get(face as usize).map_or(&[], |f| f.1)
-}
-
 fn pair_bits() -> &'static (usize, Vec<u64>) {
     static BITS: OnceLock<(usize, Vec<u64>)> = OnceLock::new();
     BITS.get_or_init(|| {
@@ -124,6 +119,5 @@ mod tests {
             faces_occlude(fb[2], ft[2]),
             "bottom and top halves cover the side"
         );
-        assert_eq!(face_boxes(fb[2]).len(), 1);
     }
 }

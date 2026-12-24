@@ -141,11 +141,6 @@ impl PackedTerrain {
         self.noise_biomes.as_ref()
     }
 
-    /// Drops the noise biomes once the chunk is decorated.
-    pub fn drop_noise_biomes(&mut self) {
-        self.noise_biomes = None;
-    }
-
     /// Approximate heap bytes.
     pub fn heap_bytes(&self) -> usize {
         self.sections

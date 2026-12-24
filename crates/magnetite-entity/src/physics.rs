@@ -535,10 +535,6 @@ pub fn clip_blocks_for(view: &impl BlockView, from: Vec3, to: Vec3, s: &Shaper) 
 pub struct MoveResult {
     /// Movement actually applied.
     pub movement: Vec3,
-    /// Hit something on X.
-    pub x_collision: bool,
-    /// Hit something on Z.
-    pub z_collision: bool,
 }
 
 #[cfg(test)]

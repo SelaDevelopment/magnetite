@@ -4,9 +4,6 @@ use std::sync::OnceLock;
 
 static RAW: &str = include_str!(concat!(env!("OUT_DIR"), "/api_facts.json"));
 
-// Bit of a state that hides the faces of its neighbours.
-const OCCLUDES: u32 = 18;
-
 /// The part of a block face that has to hold something up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Support {
@@ -80,11 +77,6 @@ pub fn supports(state: u32, face: usize, part: Support) -> bool {
     state_bits(state) >> (face * 3 + part as usize) & 1 != 0
 }
 
-/// True when a block state can hide the faces of its neighbours.
-pub fn can_occlude(state: u32) -> bool {
-    state_bits(state) >> OCCLUDES & 1 != 0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,7 +96,6 @@ mod tests {
         assert!(supports(fence, 1, Support::Center) && !supports(fence, 1, Support::Rigid));
         assert!((0..6).all(|f| !supports(leaves, f, Support::Center)));
         assert!(supports(state("minecraft:hopper"), 1, Support::Rigid));
-        assert!(can_occlude(stone) && !can_occlude(state("minecraft:glass")));
     }
 
     #[test]

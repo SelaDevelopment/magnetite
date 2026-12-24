@@ -27,15 +27,6 @@ impl From<&str> for NumError {
     }
 }
 
-impl NumError {
-    /// The reason as text.
-    pub fn text(&self) -> &str {
-        match self {
-            Self::Broken(why) | Self::Math(why) => why,
-        }
-    }
-}
-
 /// A number or why there is none.
 pub type NumResult<T> = Result<T, NumError>;
 

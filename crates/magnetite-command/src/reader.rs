@@ -248,31 +248,6 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// Reads a bracketed section with the brackets and strings inside it.
-    pub fn balanced(&mut self) -> bool {
-        let mut open = Vec::new();
-        while let Some(c) = self.peek() {
-            match c {
-                '"' | '\'' => {
-                    if self.string().is_err() {
-                        return false;
-                    }
-                    continue;
-                }
-                '[' => open.push(']'),
-                '{' => open.push('}'),
-                '(' => open.push(')'),
-                ']' | '}' | ')' if open.pop() != Some(c) => return false,
-                _ => {}
-            }
-            self.skip();
-            if open.is_empty() {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Reads everything left.
     pub fn take_rest(&mut self) -> &'a str {
         let r = self.rest();

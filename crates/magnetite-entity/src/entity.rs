@@ -2232,14 +2232,7 @@ impl<P> Entity<P> {
         }
         let f = self.block_speed_factor(view) as f64;
         self.vel = self.vel.multiply(f, 1.0, f);
-        (
-            MoveResult {
-                movement,
-                x_collision: x_col,
-                z_collision: z_col,
-            },
-            landed,
-        )
+        (MoveResult { movement }, landed)
     }
 
     /// Asks plugins about a fall that ended. Returns the fall that counts.

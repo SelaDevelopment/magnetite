@@ -501,11 +501,6 @@ impl<'a> StructureGenerator<'a> {
         self.seed
     }
 
-    /// Biomes the dimension can produce.
-    pub fn possible_biomes(&self) -> &BiomeSet {
-        &self.shared.possible
-    }
-
     /// Indexes of the structure sets usable in this dimension.
     pub fn active_sets(&self) -> &[usize] {
         &self.shared.active_sets

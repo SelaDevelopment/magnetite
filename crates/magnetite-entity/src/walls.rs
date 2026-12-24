@@ -31,11 +31,7 @@ impl<P> Entity<P> {
         self.horizontal_collision = false;
         self.vertical_collision = false;
         self.on_ground = false;
-        let result = MoveResult {
-            movement: delta,
-            x_collision: false,
-            z_collision: false,
-        };
+        let result = MoveResult { movement: delta };
         (result, 0.0)
     }
 

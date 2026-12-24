@@ -412,11 +412,6 @@ impl ChatState {
         self.forwarded = Some(key);
     }
 
-    /// The chat key the proxy forwarded.
-    pub fn forwarded_key(&self) -> Option<&crate::proxy::ForwardedKey> {
-        self.forwarded.as_ref()
-    }
-
     /// Handles a session update after checking the key against the services keys.
     pub fn update_session(&mut self, data: SessionData, services: &[PublicKey]) -> SessionChange {
         if let Some(old) = &self.session {

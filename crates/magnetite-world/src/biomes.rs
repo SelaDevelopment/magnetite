@@ -72,21 +72,6 @@ impl ColumnBiomes {
         out
     }
 
-    /// Fills every quart whose value changed from the first list to the second.
-    pub fn apply_quarts(&mut self, before: &[u32], after: &[u32]) {
-        for (i, (&b, &a)) in before.iter().zip(after).enumerate() {
-            if a == b {
-                continue;
-            }
-            let (s, q) = (i / 64, i % 64);
-            let Some(section) = self.sections.get_mut(s) else {
-                continue;
-            };
-            let (qx, qz, qy) = (q % 4 * 4, q / 4 % 4 * 4, q / 16 * 4);
-            section.fill_box(16, [qx, qy, qz], [qx + 3, qy + 3, qz + 3], a);
-        }
-    }
-
     /// Column filled from quart biomes by quart y.
     pub fn from_quarts(min_y: i32, quarts: &[u32]) -> Self {
         let sections = quarts
@@ -332,12 +317,6 @@ mod tests {
         let quarts: Vec<u32> = (0..128).map(|i| i % 5).collect();
         let c = ColumnBiomes::from_quarts(0, &quarts);
         assert_eq!(c.quarts(), quarts);
-        let mut d = c.clone();
-        let mut after = quarts.clone();
-        after[70] = 9;
-        d.apply_quarts(&quarts, &after);
-        assert_eq!(d.quarts(), after);
-        assert_eq!(d.get(9, 17, 4), 9);
     }
 
     #[test]

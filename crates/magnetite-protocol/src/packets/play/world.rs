@@ -91,8 +91,6 @@ pub mod block_face_id {
 pub mod player_action_kind {
     /// Start digging.
     pub const START_DESTROY_BLOCK: i32 = 0;
-    /// Change digging direction.
-    pub const CHANGE_DESTROY_DIRECTION: i32 = 1;
     /// Abort digging.
     pub const ABORT_DESTROY_BLOCK: i32 = 2;
     /// Finish digging.

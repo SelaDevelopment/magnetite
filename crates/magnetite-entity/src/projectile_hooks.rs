@@ -175,11 +175,6 @@ fn write_hit(p: &mut hooks::Payload, victim: Option<i32>, block: Option<([i32; 3
     };
 }
 
-/// True when a plugin listens to the projectile hit event here.
-pub fn hit_listening() -> bool {
-    hooks::listening(ids::PROJECTILE_HIT)
-}
-
 /// A projectile hit an entity or a block. True when cancelled.
 pub fn hit<P>(
     e: &Entity<P>,

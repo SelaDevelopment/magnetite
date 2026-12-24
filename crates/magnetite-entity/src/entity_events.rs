@@ -12,15 +12,12 @@ pub mod reason {
     pub const CLOSEST_PLAYER: &str = "CLOSEST_PLAYER";
     /// The entity that hurt the mob.
     pub const TARGET_ATTACKED_ENTITY: &str = "TARGET_ATTACKED_ENTITY";
-    /// Angered piglins join in.
-    pub const PIG_ZOMBIE_TARGET: &str = "PIG_ZOMBIE_TARGET";
     /// The target was forgotten.
     pub const FORGOT_TARGET: &str = "FORGOT_TARGET";
     /// The entity that hurt the owner.
     pub const TARGET_ATTACKED_OWNER: &str = "TARGET_ATTACKED_OWNER";
     /// The entity the owner attacked.
     pub const OWNER_ATTACKED_TARGET: &str = "OWNER_ATTACKED_TARGET";
-    pub const RANDOM_TARGET: &str = "RANDOM_TARGET";
     /// A golem defends its village.
     pub const DEFEND_VILLAGE: &str = "DEFEND_VILLAGE";
     /// The entity that hurt a nearby mob of the same kind.
