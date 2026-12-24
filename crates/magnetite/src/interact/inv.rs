@@ -313,7 +313,7 @@ pub(super) fn pick_entity(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(m) = me(ctx.player) else {
         return;
     };
-    let Some(s) = ctx.shared.entities.published(pkt.id).map(|p| p.read()) else {
+    let Some(s) = ctx.shared.state(pkt.id) else {
         return;
     };
     let Some(kind) = entities::by_id(s.kind) else {

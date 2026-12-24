@@ -58,6 +58,20 @@ fn state_pos(s: &PubState) -> Vec3 {
     Vec3::new(s.x, s.y, s.z)
 }
 
+impl Shared<'_> {
+    /// The published state of an entity of this world. Clients may name ids of other worlds.
+    pub(crate) fn state(&self, id: i32) -> Option<PubState> {
+        let s = self.entities.published(id)?.read();
+        (s.dim == self.world.dim).then_some(s)
+    }
+
+    /// The published state of an entity in a chunk of a lease.
+    pub(crate) fn state_in(&self, lease: &TileLease<'_>, id: i32) -> Option<PubState> {
+        self.state(id)
+            .filter(|s| lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)))
+    }
+}
+
 /// The world as an entity sees it during a stage.
 pub(crate) struct LeaseView<'a, 'l> {
     pub lease: &'a TileLease<'l>,
@@ -155,7 +169,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         unsafe { self.entities.get_shared(id) }.filter(|e| e.is_player())
     }
 
-    fn state(&self, id: i32) -> Option<PubState> {
+    pub(crate) fn state(&self, id: i32) -> Option<PubState> {
         let s = self.entities.published(id).map(|p| p.read())?;
         // Entities of other worlds may stand at the same place.
         (s.dim == self.world.dim).then_some(s)
@@ -1538,7 +1552,7 @@ pub(crate) fn attack_target(
         return;
     }
     let (whole, _) = shared.dragons.owner(target);
-    let Some(s) = shared.entities.published(whole).map(|p| p.read()) else {
+    let Some(s) = shared.state(whole) else {
         return;
     };
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);

@@ -603,7 +603,8 @@ fn edit_cart(game: &mut Game, player: i32, p: SetCommandMinecart) {
         return;
     }
     let enabled = game.world.cmd.rules.bool(rule::COMMAND_BLOCKS_WORK);
-    let Some(e) = game.entities.get_mut(p.entity) else {
+    let dim = game.dim_of(player);
+    let Some(e) = game.entities.get_mut(p.entity).filter(|e| e.dim == dim) else {
         return;
     };
     let Some(Ext::Cart(c)) = e.ext_mut() else {

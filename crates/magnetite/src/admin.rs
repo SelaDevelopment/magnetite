@@ -609,13 +609,7 @@ fn driven_vehicle(ctx: &crate::packets::PlayerCtx<'_, '_, '_>) -> Option<f64> {
     let mut id = ctx.player.vehicle?;
     let mut seen = 0;
     loop {
-        let s = ctx.shared.entities.published(id)?.read();
-        if !ctx
-            .lease
-            .covers(magnetite_world::ChunkPos::new(s.chunk_x, s.chunk_z))
-        {
-            return None;
-        }
+        ctx.shared.state_in(ctx.lease, id)?;
         // Safe because the lease covers the chunk the entity is listed in and nothing writes it now.
         let v = unsafe { ctx.shared.entities.get_shared(id) }?;
         seen += 1;

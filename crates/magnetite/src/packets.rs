@@ -43,7 +43,7 @@ pub(crate) fn act(ctx: &mut PlayerCtx<'_, '_, '_>, act: Act) {
 
 fn attack(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
     let (whole, _) = ctx.shared.dragons.owner(target);
-    if ctx.shared.entities.published(whole).is_none() {
+    if ctx.shared.state(whole).is_none() {
         crate::player_events::use_unknown(ctx.id, target, 0, None);
         return;
     }
@@ -57,7 +57,7 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32, hand: u8, at: [f64; 3]
     if !crate::player_events::may_click(shared, ctx.player, target) {
         return;
     }
-    if shared.entities.published(known).is_none() {
+    if shared.state(known).is_none() {
         crate::player_events::use_unknown(id, target, hand, Some(at));
         return;
     }

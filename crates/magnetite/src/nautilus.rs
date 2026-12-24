@@ -6,7 +6,6 @@ use crate::packets::PlayerCtx;
 use magnetite_entity::Effect;
 use magnetite_protocol::read_varint;
 use magnetite_protocol::types::ItemStack;
-use magnetite_world::ChunkPos;
 
 /// Player command action of a riding jump start.
 const START_RIDING_JUMP: i32 = 3;
@@ -101,10 +100,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(vid) = ctx.player.vehicle else {
         return;
     };
-    let Some(s) = ctx.shared.entities.published(vid).map(|p| p.read()) else {
-        return;
-    };
-    if !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+    if ctx.shared.state_in(ctx.lease, vid).is_none() {
         return;
     }
     // Safe because the nautilus sits in a chunk of this lease and is not the player.

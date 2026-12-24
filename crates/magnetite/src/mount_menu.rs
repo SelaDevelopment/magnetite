@@ -7,7 +7,6 @@ use magnetite_entity::{Effect, NEUTRAL, sound_packet};
 use magnetite_inventory::MountFacts;
 use magnetite_protocol::read_varint;
 use magnetite_protocol::types::ItemStack;
-use magnetite_world::ChunkPos;
 
 fn in_entity_tag(kind: u32, tag: &str) -> bool {
     magnetite_data::network::tags()
@@ -161,10 +160,7 @@ pub(crate) fn still_valid(ctx: &mut PlayerCtx<'_, '_, '_>, mount: i32, cols: usi
 
 /// The living entity behind an open menu while the player can reach it.
 pub(crate) fn in_reach<'a>(ctx: &mut PlayerCtx<'_, '_, 'a>, target: i32) -> Option<&'a GameEntity> {
-    let s = ctx.shared.entities.published(target)?.read();
-    if !s.alive || !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
-        return None;
-    }
+    ctx.shared.state_in(ctx.lease, target).filter(|s| s.alive)?;
     // Safe because the entity sits in a chunk of this lease and is not the player.
     let e = unsafe { ctx.shared.entities.get_unchecked(target) }?;
     if e.removed || !e.is_alive() {
@@ -187,10 +183,7 @@ pub(crate) fn command(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(vid) = ctx.player.vehicle else {
         return;
     };
-    let Some(s) = ctx.shared.entities.published(vid).map(|p| p.read()) else {
-        return;
-    };
-    if !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+    if ctx.shared.state_in(ctx.lease, vid).is_none() {
         return;
     }
     // Safe because the mount sits in a chunk of this lease and is not the player.

@@ -184,11 +184,10 @@ pub(crate) fn interaction_in_lease(
     shared: &crate::game::Shared<'_>,
     target: i32,
 ) -> bool {
-    let Some(s) = shared.entities.published(target).map(|p| p.read()) else {
-        return false;
-    };
-    magnetite_data::entities::by_name(INTERACTION).is_some_and(|k| k.id == s.kind)
-        && lease.covers(magnetite_world::ChunkPos::new(s.chunk_x, s.chunk_z))
+    let kind = magnetite_data::entities::by_name(INTERACTION).map(|k| k.id);
+    shared
+        .state_in(lease, target)
+        .is_some_and(|s| Some(s.kind) == kind)
 }
 
 /// Records a player attacking or using an interaction entity.

@@ -115,12 +115,7 @@ pub(crate) fn in_lease<R>(
         view.ids_near(area, &mut ids);
         ids
     };
-    let ours = |id: i32| {
-        shared.entities.published(id).is_some_and(|pb| {
-            let s = pb.read();
-            lease.covers(magnetite_world::ChunkPos::new(s.chunk_x, s.chunk_z))
-        })
-    };
+    let ours = |id: i32| shared.state_in(lease, id).is_some();
     let arena = Arena {
         entities: shared.entities,
         tick: shared.tick,

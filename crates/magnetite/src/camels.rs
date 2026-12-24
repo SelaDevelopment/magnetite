@@ -3,17 +3,13 @@
 use crate::packets::PlayerCtx;
 use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::read_varint;
-use magnetite_world::ChunkPos;
 
 /// Riding jump commands and movement keys of a player on a camel or horse.
 pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     let Some(vid) = ctx.player.vehicle else {
         return;
     };
-    let Some(s) = ctx.shared.entities.published(vid).map(|p| p.read()) else {
-        return;
-    };
-    if !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+    if ctx.shared.state_in(ctx.lease, vid).is_none() {
         return;
     }
     // Safe because the mount sits in a chunk of this lease and is not the player.

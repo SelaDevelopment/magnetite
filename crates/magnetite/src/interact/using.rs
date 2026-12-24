@@ -879,15 +879,7 @@ fn food_on_a_stick(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: ItemStack) -
     };
     let held = crate::mounts::held_items(ctx.player);
     let boosted = ctx.player.vehicle.is_some_and(|vid| {
-        let covered = ctx
-            .shared
-            .entities
-            .published(vid)
-            .map(|p| p.read())
-            .is_some_and(|s| {
-                ctx.lease
-                    .covers(magnetite_world::ChunkPos::new(s.chunk_x, s.chunk_z))
-            });
+        let covered = ctx.shared.state_in(ctx.lease, vid).is_some();
         // Safe because the mount sits in a chunk of this lease and is not the player.
         let v = covered
             .then(|| unsafe { ctx.shared.entities.get_unchecked(vid) })

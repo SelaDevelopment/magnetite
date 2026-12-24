@@ -46,7 +46,7 @@ pub(crate) fn may_click(
     }
     let reach = crate::combat::click_reach(p).1 + LENIENCY;
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
-    let body = || shared.entities.published(target).map(|s| s.read().bbox());
+    let body = || shared.state(target).map(|s| s.bbox());
     shared
         .dragons
         .part(target)

@@ -34,12 +34,9 @@ pub(crate) fn grab<'a>(
     lease: &TileLease<'_>,
     id: i32,
 ) -> Option<&'a mut GameEntity> {
-    let s = shared.entities.published(id)?.read();
-    if !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
-        return None;
-    }
+    shared.state_in(lease, id)?;
     // Safe because the lease covers the chunk the entity is listed in.
-    unsafe { shared.entities.get_unchecked(id) }
+    unsafe { shared.entities.get_unchecked(id) }.filter(|e| !e.removed)
 }
 
 fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) {
@@ -146,7 +143,7 @@ pub(crate) fn click_entity(
 ) {
     use crate::advancements::{Arg, EntF, ItemF, fire, listens};
     let id = p.id;
-    let spot = shared.entities.published(target).map(|s| s.read().pos());
+    let spot = shared.state(target).map(|s| s.pos());
     if spot.is_some_and(|at| shared.world.beyond_border(at)) {
         return;
     }
@@ -348,10 +345,7 @@ fn interact(
 
 /// Holder of a lead for the leash physics.
 pub(crate) fn leash_holder(view: &LeaseView<'_, '_>, id: i32) -> Option<magnetite_entity::Holder> {
-    let s = view.entities.published(id)?.read();
-    if !s.alive {
-        return None;
-    }
+    let s = view.state(id).filter(|s| s.alive)?;
     let k = magnetite_data::entities::by_id(s.kind)?;
     let motion = match view.covered_entity(id) {
         Some(e) if e.mob().is_some_and(|m| m.x.no_ai) => Vec3::ZERO,
@@ -386,6 +380,10 @@ impl Game {
 /// Ticks a lead.
 pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     if let Some(hid) = e.leash {
+        // A lead rests while its holder is in another world.
+        if magnetite_entity::Level::away(view, hid) == Some(true) {
+            return;
+        }
         let h = leash_holder(view, hid);
         e.tick_leash(h, view, fx);
         return;
@@ -819,10 +817,7 @@ pub(crate) fn open_container(
     target: i32,
     title: Option<Component>,
 ) {
-    let Some(at) = ctx.shared.entities.published(target).map(|p| p.read()) else {
-        return;
-    };
-    if !ctx.lease.covers(ChunkPos::new(at.chunk_x, at.chunk_z)) || target == ctx.id {
+    if target == ctx.id || ctx.shared.state_in(ctx.lease, target).is_none() {
         return;
     }
     // Safe because the entity sits in a chunk of this lease and is not the player.

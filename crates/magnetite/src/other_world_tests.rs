@@ -1,9 +1,19 @@
 // Entities of two worlds at the same coordinates.
 
 use crate::game::test_server::TestServer;
+use crate::menu_asks::tests::run as run_on_tile;
+use crate::packets::{Act, PlayerCtx, act};
+use crate::plugin_events::fake as events;
 use magnetite_data::dims::{NETHER, OVERWORLD};
+use magnetite_data::packets::play::serverbound as sb;
 use magnetite_entity::{Effect, Vec3, VehicleOp};
+use magnetite_jvm::events::USE_UNKNOWN_ENTITY;
+use magnetite_protocol::packets::play::{ContainerClose, OpenScreen, PickItemFromEntity};
+use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::{Packet, read_varint};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Where the entities of both worlds stand.
 const AT: [f64; 3] = [8.5, 200.0, 8.5];
@@ -231,4 +241,149 @@ fn a_spin_hits_and_ends_in_every_world() {
     assert!(hurt < 10.0);
     let p = s.game.ent(down).and_then(|e| e.player()).expect("a player");
     assert!(p.actions.spin.is_none());
+}
+
+// True when a player got a kind of packet since the last look.
+fn sent(s: &mut TestServer, player: i32, kind: i32) -> bool {
+    let name = &s.game.views[&player].link.profile.name;
+    let at = usize::from(name == "p1");
+    let is = |p: &Arc<Vec<u8>>| read_varint(&mut p.as_slice()).is_ok_and(|id| id == kind);
+    s.packets(at).iter().any(is)
+}
+
+// Does what a client asks for and counts how often plugins heard of an unknown entity.
+fn acts(s: &mut TestServer, player: i32, asked: &(dyn Fn() -> Act + Sync)) -> usize {
+    let unknown = Arc::new(AtomicUsize::new(0));
+    let answers = || {
+        let unknown = unknown.clone();
+        events::answer(USE_UNKNOWN_ENTITY, move |_| {
+            unknown.fetch_add(1, Ordering::Relaxed);
+            vec![0]
+        });
+    };
+    let dim = s.game.dim_of(player);
+    s.game.enter(dim);
+    let work = |ctx: &mut PlayerCtx<'_, '_, '_>| {
+        act(ctx, asked());
+        events::forget();
+    };
+    let (_, out) = run_on_tile(s, player, &answers, &work);
+    s.game.apply_effects(out.effects);
+    s.game.enter(OVERWORLD);
+    unknown.load(Ordering::Relaxed)
+}
+
+#[test]
+fn clicks_reach_only_entities_of_the_same_world() {
+    let (mut s, up, down) = worlds("other-click");
+    let near = [AT[0] + 1.0, AT[1], AT[2]];
+    let kinds = ["minecraft:cow", "minecraft:chest_minecart"];
+    for (player, dim) in [(up, NETHER), (up, OVERWORLD), (down, OVERWORLD)] {
+        let own = s.game.dim_of(player) == dim;
+        let [cow, cart] = kinds.map(|k| put(&mut s, dim, k, near));
+        let e = s.game.entities.get_mut(player).expect("a player");
+        crate::survival::state(e).expect("a player").melee.ticker = 100;
+        let sim = e.player_mut().expect("a player");
+        sim.inventory.slots[0] = ItemStack::empty();
+        sim.inventory.selected = 0;
+        let health = |s: &TestServer| s.game.ent(cow).and_then(|c| c.mob()).map(|m| m.health);
+        let before = health(&s);
+        let heard = acts(&mut s, player, &|| Act::Attack(cow));
+        assert_eq!(health(&s) != before, own);
+        assert_eq!(heard, usize::from(!own));
+        let heard = acts(&mut s, player, &|| Act::Interact(cart, 0, [0.0; 3]));
+        assert_eq!(heard, usize::from(!own));
+        assert_eq!(sent(&mut s, player, OpenScreen::ID), own);
+        run(&mut s, "gamemode creative @a");
+        let pick = PickItemFromEntity {
+            id: cow,
+            include_data: false,
+        };
+        let mut body = pick.to_bytes();
+        body.remove(0);
+        acts(&mut s, player, &|| {
+            Act::Packet(sb::PICK_ITEM_FROM_ENTITY, body.clone())
+        });
+        let sim = s.game.ent(player).and_then(|e| e.player());
+        let picked = &sim.expect("a player").inventory.slots[0];
+        assert_eq!(!picked.is_empty(), own);
+        run(&mut s, "gamemode survival @a");
+        let gone = magnetite_entity::Gone::Discard;
+        for id in [cow, cart] {
+            s.game.remove_entity(id, gone);
+        }
+    }
+}
+
+#[test]
+fn a_menu_closes_when_its_entity_is_in_another_world() {
+    let (mut s, up, _) = worlds("other-menu");
+    let near = [AT[0] + 1.0, AT[1], AT[2]];
+    let cart = put(&mut s, OVERWORLD, "minecraft:chest_minecart", near);
+    acts(&mut s, up, &|| Act::Interact(cart, 0, [0.0; 3]));
+    s.tick();
+    assert!(sent(&mut s, up, OpenScreen::ID));
+    s.tick();
+    assert!(!sent(&mut s, up, ContainerClose::ID));
+    let [x, y, z] = near;
+    let away = format!("execute in the_nether run tp @e[type=chest_minecart] {x} {y} {z}");
+    run(&mut s, &away);
+    assert_eq!(s.game.dim_of(cart), NETHER);
+    s.tick();
+    assert!(sent(&mut s, up, ContainerClose::ID));
+}
+
+#[test]
+fn a_splash_reaches_only_its_own_world() {
+    let (mut s, up, _) = worlds("other-splash");
+    run(&mut s, "give p0 splash_potion[potion_contents=harming]");
+    let sim = s.game.ent(up).and_then(|e| e.player()).expect("a player");
+    let bottle = sim.inventory.slots[0].clone();
+    let cows = [OVERWORLD, NETHER].map(|dim| put(&mut s, dim, "minecraft:cow", AT));
+    for (i, dim) in [(0, OVERWORLD), (1, NETHER)] {
+        let health = |s: &TestServer| {
+            cows.map(|c| s.game.ent(c).and_then(|c| c.mob()).expect("a cow").health)
+        };
+        let before = health(&s);
+        let hit = magnetite_entity::SplashHit {
+            pos: Vec3::from_array(AT),
+            item: bottle.clone(),
+            owner: None,
+            by_player: false,
+            lingering: false,
+            hit: None,
+            potion: -1,
+            block: None,
+        };
+        s.game
+            .with_dim(dim, |g| crate::vehicles::potions::splash(g, hit));
+        let after = health(&s);
+        assert!(after[i] < before[i]);
+        assert_eq!(after[1 - i], before[1 - i]);
+    }
+}
+
+#[test]
+fn a_lead_rests_while_its_holder_is_in_another_world() {
+    let (mut s, up, _) = worlds("other-lead");
+    let cow = put(&mut s, OVERWORLD, "minecraft:cow", AT);
+    s.game.entities.get_mut(cow).expect("a cow").leash = Some(up);
+    let [x, y, z] = [AT[0] + 40.0, AT[1], AT[2]];
+    run(
+        &mut s,
+        &format!("execute in the_nether run tp p0 {x} {y} {z}"),
+    );
+    // Somebody else keeps the cow awake.
+    run(&mut s, "execute in overworld run tp p1 20 200 8");
+    accept(&mut s);
+    (0..5).for_each(|_| s.tick());
+    let e = s.game.ent(cow).expect("a cow");
+    assert_eq!((e.leash, e.pos.to_array()), (Some(up), AT));
+    run(
+        &mut s,
+        &format!("execute in overworld run tp p0 {x} {y} {z}"),
+    );
+    accept(&mut s);
+    (0..5).for_each(|_| s.tick());
+    assert_eq!(s.game.ent(cow).expect("a cow").leash, None);
 }

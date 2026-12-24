@@ -68,10 +68,8 @@ pub(crate) fn still_trading(
     ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
     merchant: i32,
 ) -> bool {
-    let Some(s) = ctx.shared.entities.published(merchant).map(|p| p.read()) else {
-        return false;
-    };
-    if !s.alive || !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+    let here = ctx.shared.state_in(ctx.lease, merchant);
+    if here.is_none_or(|s| !s.alive) {
         return false;
     }
     // Safe because the merchant sits in a chunk of this lease and is not the player.

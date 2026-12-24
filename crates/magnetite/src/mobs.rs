@@ -351,10 +351,8 @@ pub(crate) fn name_tag(
     let Some(name) = crate::mob_items::tag_name(&held) else {
         return false;
     };
-    let seen = shared.entities.published(target).map(|p| p.read());
-    if target == p.id
-        || seen.is_none_or(|s| !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) || !s.alive)
-    {
+    let seen = shared.state_in(lease, target);
+    if target == p.id || seen.is_none_or(|s| !s.alive) {
         return false;
     }
     // Safe because the target is in this lease and is not the player.
@@ -390,9 +388,8 @@ pub(crate) fn interact(
     target: i32,
     fx: &mut Vec<Effect>,
 ) -> Option<Clicked> {
-    let s = shared.entities.published(target).map(|p| p.read())?;
-    if !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) || s.kind == player_type().id || !s.alive
-    {
+    let s = shared.state_in(lease, target)?;
+    if s.kind == player_type().id || !s.alive {
         return None;
     }
     let sim = p.player()?;
@@ -745,10 +742,7 @@ fn own_merchant<'a>(
     ctx: &crate::packets::PlayerCtx<'a, '_, '_>,
     id: i32,
 ) -> Option<&'a mut GameEntity> {
-    let s = ctx.shared.entities.published(id).map(|p| p.read())?;
-    if !ctx.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
-        return None;
-    }
+    ctx.shared.state_in(ctx.lease, id)?;
     // Safe because the merchant is in this lease and is not the player.
     unsafe { ctx.shared.entities.get_unchecked(id) }
 }
