@@ -1056,18 +1056,18 @@ impl Game {
     }
 
     // Keeps the plugin class of an entity from being asked. False when it is not asked anyway.
-    fn hush(&mut self, id: i32, what: i32, on: bool) -> bool {
-        let Some(e) = self.entities.get_mut(id).filter(|e| e.answers(-1)) else {
+    pub(crate) fn hush(&mut self, id: i32, what: i32, on: bool) -> bool {
+        let asked = |e: &&mut GameEntity| !on || e.answers(what);
+        let Some(e) = self.entities.get_mut(id).filter(asked) else {
             return false;
         };
         let own = &mut e.plugin_state_mut().own;
-        let had = own.answers & what != 0;
         if on {
             own.answers &= !what;
         } else {
             own.answers |= what;
         }
-        had
+        true
     }
 
     fn edit_tag(&mut self, id: i32, tag: String, add: bool) {

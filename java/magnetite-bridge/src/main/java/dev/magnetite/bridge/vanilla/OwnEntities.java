@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import java.lang.reflect.Method;
@@ -18,6 +19,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
@@ -34,8 +36,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Runs the entity classes that plugins write. */
 public final class OwnEntities {
-
-    private static final String MINECRAFT = "net.minecraft.";
 
     private static final Map<Integer, Own> LIVE = new ConcurrentHashMap<>();
     // Methods of Minecraft classes that leave their work to Rust.
@@ -81,6 +81,15 @@ public final class OwnEntities {
 
         /** Lets other entities push it or not. */
         void collide(boolean on);
+
+        /** Tells whether it stands on the ground. */
+        boolean grounded();
+
+        /** Tells whether it is in water or lava. */
+        boolean wet();
+
+        /** Swings a hand. */
+        void swing(boolean main);
 
         /** Ends its life without asking the plugin class. */
         void end(DamageSource source);
@@ -147,6 +156,27 @@ public final class OwnEntities {
         }
 
         @Override
+        public boolean grounded() {
+            return bukkit.isOnGround();
+        }
+
+        @Override
+        public boolean wet() {
+            return bukkit.isInWater() || bukkit.isInLava();
+        }
+
+        @Override
+        public void swing(boolean main) {
+            if (bukkit instanceof org.bukkit.entity.LivingEntity living) {
+                if (main) {
+                    living.swingMainHand();
+                } else {
+                    living.swingOffHand();
+                }
+            }
+        }
+
+        @Override
         public void end(DamageSource source) {
             EntityApis.end(bukkit, HitSources.bukkit(source, world));
         }
@@ -183,17 +213,78 @@ public final class OwnEntities {
         private final Entity entity;
         private final Body body;
         private final Set<OwnMethod> writes;
+        private final boolean acts;
+        private final @Nullable OwnControls controls;
+        private final @Nullable OwnGoals goals;
         private boolean pushable = true;
+        // The place and the health came from Rust once.
+        private boolean synced;
         private Location place;
         private Vec3 speed = Vec3.ZERO;
         private float health;
 
         /** Follows an entity whose class writes some methods. */
-        Own(Entity entity, Body body, Set<OwnMethod> writes) {
+        <M extends OwnControls.Real & OwnGoals.Real> Own(Entity entity, Body body, Set<OwnMethod> writes,
+                @Nullable M real) {
             this.entity = entity;
             this.body = body;
             this.writes = writes;
+            this.acts = writes(OwnMethod.TICK) || writes(OwnMethod.AI_STEP) || writes(OwnMethod.SERVER_AI);
             this.place = body.place();
+            boolean thinks = real != null && entity instanceof Mob;
+            this.controls = thinks ? new OwnControls((Mob) entity, real) : null;
+            this.goals = thinks ? new OwnGoals(this, (Mob) entity, real) : null;
+        }
+
+        @Nullable OwnControls controls() {
+            return controls;
+        }
+
+        /** Tells Rust about goals that came or went. */
+        void learn() {
+            if (goals != null) {
+                OwnCalls.attempt(entity.getClass(), "registerGoals", () -> {
+                    goals.sync();
+                    return true;
+                });
+            }
+        }
+
+        /** Takes over the saved data of the entity without losing what the plugin class changed. */
+        void refresh(byte @Nullable [] data) {
+            push();
+            if (data != null && controls != null) {
+                controls.keep(() -> LiveEntity.fill(entity, data));
+            } else if (data != null) {
+                LiveEntity.fill(entity, data);
+            }
+            pull();
+        }
+
+        /** Tells whether the entity is in water or lava. */
+        boolean wet() {
+            return body.wet();
+        }
+
+        /** Brings what a mob goes after up to date. */
+        void see() {
+            if (controls != null) {
+                controls.see();
+            }
+        }
+
+        /** Swings a hand. */
+        void swing(InteractionHand hand) {
+            body.swing(hand == InteractionHand.MAIN_HAND);
+        }
+
+        /** Strikes an entity as the parent class does. */
+        void strike(Entity target) {
+            if (controls != null) {
+                push();
+                controls.strike(target);
+                pull();
+            }
         }
 
         Entity entity() {
@@ -221,7 +312,12 @@ public final class OwnEntities {
             if (!body.ticks()) {
                 return true;
             }
+            learn();
+            push();
             entity.commonTick();
+            if (controls != null) {
+                controls.count();
+            }
             pull();
             if (writes(OwnMethod.PUSHABLE)) {
                 boolean now = OwnCalls.pushable(this);
@@ -233,7 +329,8 @@ public final class OwnEntities {
             if (writes(OwnMethod.TOUCH) && !collected()) {
                 body.near().forEach(player -> OwnCalls.touch(this, player));
             }
-            if (writes(OwnMethod.TICK)) {
+            if (acts) {
+                see();
                 OwnCalls.tick(this);
             }
             push();
@@ -259,6 +356,13 @@ public final class OwnEntities {
                 living.setHealth((float) body.health());
                 health = living.getHealth();
             }
+            if (entity.onGround() != body.grounded()) {
+                entity.setOnGround(!entity.onGround());
+            }
+            if (controls != null) {
+                controls.pull();
+            }
+            synced = true;
         }
 
         private Location at() {
@@ -269,6 +373,12 @@ public final class OwnEntities {
         /** Hands what the plugin class changed to Rust. */
         void push() {
             if (entity.isRemoved()) {
+                return;
+            }
+            if (controls != null) {
+                controls.push();
+            }
+            if (!synced) {
                 return;
             }
             Location now = at();
@@ -324,11 +434,16 @@ public final class OwnEntities {
 
     /** Follows an entity of a plugin class that joined its world. */
     static void add(Entity entity, CraftEntity bukkit) {
-        if (entity.getClass().getName().startsWith(MINECRAFT)) {
+        if (OwnMethod.ofGame(entity.getClass())) {
             return;
         }
         Set<OwnMethod> writes = RUNS.get(entity.getClass());
-        LIVE.put(bukkit.getEntityId(), new Own(entity, new Joined(bukkit, bukkit.getWorld()), writes));
+        Own own = new Own(entity, new Joined(bukkit, bukkit.getWorld()), writes,
+                bukkit instanceof org.bukkit.entity.Mob mob ? new LiveMob(mob) : null);
+        follow(own);
+        if (ServerThread.isCurrent()) {
+            own.learn();
+        }
         int asks = writes.stream().mapToInt(method -> method.ask).reduce(0, (a, b) -> a | b);
         if (asks == 0) {
             return;
@@ -338,6 +453,11 @@ public final class OwnEntities {
             ((MagnetiteServer) Bukkit.getServer()).plugins().updateEventFlags();
         }
         EntityApis.answers(bukkit, asks);
+    }
+
+    /** Remembers the entity by its number. */
+    static void follow(Own own) {
+        LIVE.put(own.entity.getId(), own);
     }
 
     /** Tells whether Rust asks a plugin class about anything. */
@@ -354,7 +474,7 @@ public final class OwnEntities {
     /** Returns the methods a class writes that run without a second simulation. */
     static Set<OwnMethod> runnable(Class<?> type) {
         Class<?> game = type;
-        while (!game.getName().startsWith(MINECRAFT)) {
+        while (!OwnMethod.ofGame(game)) {
             game = game.getSuperclass();
         }
         Set<OwnMethod> out = new HashSet<>(OwnMethod.writtenBy(type));
@@ -417,9 +537,7 @@ public final class OwnEntities {
         if (own == null) {
             return usual;
         }
-        if (OwnCalls.runs(own)) {
-            own.push();
-        }
+        own.push();
         own.pull();
         R answer = question.ask(own);
         own.push();
@@ -430,6 +548,14 @@ public final class OwnEntities {
     public static Answer hurt(int id, org.bukkit.damage.DamageSource source, double amount) {
         return ask(id, Answer.USUAL, own -> {
             Boolean hit = OwnCalls.hurt(own, HitSources.minecraft(source), (float) amount);
+            return hit == null ? Answer.USUAL : Answer.of(hit);
+        });
+    }
+
+    /** Strikes another entity. */
+    public static Answer attack(int id, org.bukkit.entity.Entity target) {
+        return ask(id, Answer.USUAL, own -> {
+            Boolean hit = OwnCalls.attack(own, ((CraftEntity) target).getHandle());
             return hit == null ? Answer.USUAL : Answer.of(hit);
         });
     }

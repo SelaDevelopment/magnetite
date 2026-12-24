@@ -76,7 +76,10 @@ public final class LiveEntity {
             known = create(bukkit);
             copy = known;
         }
-        if (data != null) {
+        OwnEntities.Own own = OwnEntities.of(known);
+        if (own != null) {
+            own.refresh(data);
+        } else if (data != null) {
             fill(known, data);
         }
         known.setId(bukkit.getEntityId());
@@ -84,8 +87,23 @@ public final class LiveEntity {
         return known;
     }
 
+    /** Brings the copy of an entity up to date. A copy of an entity that is gone is gone too. */
+    static void refresh(Entity copy) {
+        CraftEntity known = BukkitMembers.linked(copy);
+        if (known == null || copy.isRemoved() || copy instanceof ServerPlayer || Unspawned.waits(known)
+                || OwnEntities.of(copy) != null) {
+            return;
+        }
+        if (known.isInWorld()) {
+            known.getHandle();
+        } else {
+            copy.setLevelCallback(EntityInLevelCallback.NULL);
+            copy.setRemoved(Entity.RemovalReason.KILLED);
+        }
+    }
+
     // A copy makes no sounds in the world.
-    private static void fill(Entity copy, byte[] data) {
+    static void fill(Entity copy, byte[] data) {
         Runnable load = () -> copy.load(TagValueInput.create(ProblemReporter.DISCARDING, copy.registryAccess(),
                 Tags.read(data)));
         if (copy.level() instanceof WorldLevel level) {

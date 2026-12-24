@@ -12,6 +12,7 @@ use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{entity, living_entity, mob};
 use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::mob::PluginPath;
+use magnetite_entity::own::method;
 use magnetite_entity::{DamageSource, Effect, GameOp, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_lattice::ChunkMap;
@@ -66,6 +67,8 @@ pub(crate) mod action {
     pub const WAYPOINT: i32 = 32;
     pub const PATH_RULE: i32 = 33;
     pub const OWN_CLASS: i32 = 34;
+    pub const STEER: i32 = 35;
+    pub const JUMP: i32 = 36;
 }
 
 /// Queries of the entity query op.
@@ -82,6 +85,7 @@ pub(crate) mod query {
     pub const DEPARTURE: i32 = 9;
     pub const PATH_RULES: i32 = 10;
     pub const AS_PARENT: i32 = 11;
+    pub const HURT_BY: i32 = 12;
 }
 
 /// The host op numbers.
@@ -693,11 +697,16 @@ impl Game {
                 if target == id || self.entities.get(target).is_none() {
                     return;
                 }
+                // The plugin class of the attacker may know of the strike already.
+                let asked = arg(args, 1) != 0 && self.hush(id, method::ATTACK, true);
                 self.apply_effects(vec![Effect::Game(GameOp::Melee {
                     attacker: id,
                     target,
                     damage,
                 })]);
+                if asked {
+                    self.hush(id, method::ATTACK, false);
+                }
             }
             action::WAYPOINT => {
                 // The locator bar icon.
@@ -769,6 +778,8 @@ fn immediate(kind: i32) -> bool {
             | action::PATH_FOLLOW
             | action::PATH_RULE
             | action::OWN_CLASS
+            | action::STEER
+            | action::JUMP
             | action::WAYPOINT
             | act::USE_START
             | act::USE_STOP
@@ -792,6 +803,11 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
             e.plugin_look_at(at, dval(arg(args, 3)) as f32, dval(arg(args, 4)) as f32);
         }
         action::PATH_STOP => e.plugin_stop_path(),
+        action::STEER => {
+            let to = Vec3::new(dval(arg(args, 0)), dval(arg(args, 1)), dval(arg(args, 2)));
+            e.plugin_steer(to, dval(arg(args, 3)));
+        }
+        action::JUMP => e.plugin_jump(),
         action::PATH_RULE => e.set_plugin_path_rule(arg(args, 0) as usize, arg(args, 1) != 0),
         action::OWN_CLASS => e.plugin_state_mut().own.answers = arg(args, 0) as i32,
         act::USE_START | act::USE_STOP | act::USE_COMPLETE => {
@@ -1063,6 +1079,11 @@ impl GameHost {
                 })
                 .unwrap_or(0);
                 w.int(xp);
+            }
+            query::HURT_BY => {
+                let by = self.read_entity(id, |_, e| e.plugin_hurt_by())?;
+                let (by, tick) = by.unwrap_or((-1, 0));
+                w.int(by).long(tick as i64);
             }
             query::PATH => {
                 let path = self.read_entity(id, |_, e| e.plugin_path())?;

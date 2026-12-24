@@ -28,6 +28,8 @@ pub mod method {
     pub const CARRY: i32 = 1 << 9;
     /// It makes a sound.
     pub const VOICE: i32 = 1 << 10;
+    /// It strikes an entity.
+    pub const ATTACK: i32 = 1 << 11;
 }
 
 /// The plugin class did what was asked.
@@ -226,6 +228,14 @@ impl<P> Entity<P> {
             p.int(player);
         });
         answer.is_none_or(|a| a.has(YES))
+    }
+
+    /// True when the plugin class strikes an entity its own way.
+    pub fn own_attack(&mut self, target: i32) -> bool {
+        let answer = self.ask(method::ATTACK, |p| {
+            p.int(target);
+        });
+        answer.is_some()
     }
 
     // What the plugin class makes of a push by another entity.

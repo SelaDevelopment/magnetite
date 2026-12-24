@@ -53,6 +53,8 @@ final class EntityHost {
     static final int WAYPOINT = 32;
     static final int PATH_RULE = 33;
     static final int OWN_CLASS = 34;
+    static final int STEER = 35;
+    static final int JUMP = 36;
 
     // Queries.
     static final int Q_TRACKERS = 0;
@@ -67,6 +69,7 @@ final class EntityHost {
     static final int Q_DEPARTURE = 9;
     static final int Q_PATH_RULES = 10;
     static final int Q_AS_PARENT = 11;
+    static final int Q_HURT_BY = 12;
 
     private EntityHost() {
     }

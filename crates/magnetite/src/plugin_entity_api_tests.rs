@@ -1,7 +1,9 @@
 // In process checks of the paths plugins plan for mobs.
 
-use super::{ACT, QUERY, action, query};
+use super::{ACT, QUERY, act, action, query};
 use crate::game::test_server::TestServer;
+use magnetite_entity::own::method;
+use magnetite_entity::plugin_hooks::{fake, ids};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_world::ChunkPos;
 
@@ -139,4 +141,53 @@ fn the_sun_burns_a_mob_now_and_then_by_day_under_the_open_sky() {
         e.pos.y = f64::from(at[1]) - 2.0;
     }
     assert_eq!(burns(&mut s, id), 0, "under the ground");
+}
+
+#[test]
+fn a_plugin_walks_and_jumps_a_mob_without_a_path() {
+    let (mut s, id, at) = zombie("entity-steer");
+    s.join(0, 1, false);
+    let x = f64::from(at[0]);
+    let to = [x + 6.5, f64::from(at[1]), f64::from(at[2]) + 0.5];
+    for _ in 0..10 {
+        let args = [to[0], to[1], to[2], 1.0].map(|v| v.to_bits() as i64);
+        act(&mut s, id, action::STEER, &args);
+        s.tick();
+    }
+    let e = s.game.entities.get(id).expect("the zombie");
+    assert!(e.pos.x > x + 0.8, "it walked to {:?}", e.pos);
+    let y = e.pos.y;
+    act(&mut s, id, action::JUMP, &[]);
+    s.tick();
+    s.tick();
+    let e = s.game.entities.get(id).expect("the zombie");
+    assert!(e.pos.y > y, "it jumped to {:?}", e.pos);
+}
+
+#[test]
+fn a_strike_the_plugin_class_knows_of_does_not_ask_it_again() {
+    let (mut s, id, at) = zombie("entity-strike");
+    let pos = [
+        f64::from(at[0]) + 1.5,
+        f64::from(at[1]),
+        f64::from(at[2]) + 0.5,
+    ];
+    let cow = s.game.summon("minecraft:cow", pos).expect("a cow");
+    let asks = i64::from(method::ATTACK);
+    act(&mut s, id, action::OWN_CLASS, &[asks]);
+    fake::listen();
+    fake::answer(ids::OWN_ENTITY, vec![2]);
+    act(&mut s, id, act::ATTACK, &[i64::from(cow)]);
+    s.game.apply_entity_api_ops();
+    let hurt_by = |s: &mut TestServer| {
+        let out = ask(s, cow, query::HURT_BY);
+        WireReader::new(&out).int()
+    };
+    assert_eq!(hurt_by(&mut s), Some(-1), "the class struck its own way");
+    act(&mut s, id, act::ATTACK, &[i64::from(cow), 1]);
+    s.game.apply_entity_api_ops();
+    assert_eq!(hurt_by(&mut s), Some(id));
+    let e = s.game.entities.get(id).expect("the zombie");
+    assert!(e.answers(method::ATTACK), "it is asked the next time");
+    fake::clear_answers();
 }

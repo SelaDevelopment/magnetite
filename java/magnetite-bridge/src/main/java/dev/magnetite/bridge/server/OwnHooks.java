@@ -27,6 +27,7 @@ public final class OwnHooks {
     private static final int RIDE = 1 << 8;
     private static final int CARRY = 1 << 9;
     private static final int VOICE = 1 << 10;
+    private static final int ATTACK = 1 << 11;
 
     // Bits of the answer.
     private static final int DONE = 2;
@@ -62,6 +63,10 @@ public final class OwnHooks {
             case RIDE, CARRY -> {
                 Entity other = in.byId(in.i32());
                 yield other == null ? Hooks.NONE : answer(OwnEntities.ride(id, what == CARRY, other, in.flag()));
+            }
+            case ATTACK -> {
+                Entity target = in.byId(in.i32());
+                yield target == null ? Hooks.NONE : answer(OwnEntities.attack(id, target));
             }
             case VOICE -> {
                 int which = in.i32();

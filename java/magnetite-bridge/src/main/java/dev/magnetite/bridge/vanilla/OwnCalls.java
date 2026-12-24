@@ -17,6 +17,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -67,11 +68,7 @@ public final class OwnCalls {
             } catch (VirtualMachineError e) {
                 throw e;
             } catch (Throwable e) {
-                String type = own.entity().getClass().getName();
-                if (FAILED.add(type + " " + method)) {
-                    Logger.getLogger("Magnetite").log(Level.SEVERE, "The method " + method.method
-                            + " of the entity class " + type + " failed, so the entity does the usual instead", e);
-                }
+                fault(own.entity().getClass(), method.method, e);
                 return null;
             } finally {
                 running = outer;
@@ -79,10 +76,30 @@ public final class OwnCalls {
         }
     }
 
+    private static void fault(Class<?> type, String method, Throwable e) {
+        if (FAILED.add(type.getName() + " " + method)) {
+            Logger.getLogger("Magnetite").log(Level.SEVERE, "The method " + method + " of the class "
+                    + type.getName() + " failed, so its entity does the usual instead", e);
+        }
+    }
+
+    /** Runs a method of a class that belongs to an entity. Returns null when it failed. */
+    static <R> @Nullable R attempt(Class<?> type, String method, Body<R> body) {
+        try {
+            return body.run();
+        } catch (VirtualMachineError e) {
+            throw e;
+        } catch (Throwable e) {
+            fault(type, method, e);
+            return null;
+        }
+    }
+
     /** The methods that only their package sees. */
     private static final class Hidden {
 
         static final MethodHandle USE = find(Mob.class, OwnMethod.USE);
+        static final MethodHandle SERVER_AI = find(Mob.class, OwnMethod.SERVER_AI);
         static final MethodHandle MAY_RIDE = find(Entity.class, OwnMethod.MAY_RIDE);
         static final MethodHandle CARRY = find(Entity.class, OwnMethod.CARRY);
         static final MethodHandle AMBIENT_SOUND = find(Mob.class, OwnMethod.AMBIENT_SOUND);
@@ -136,12 +153,37 @@ public final class OwnCalls {
         return done == null || call.passed;
     }
 
-    /** Runs the tick of a plugin class. Returns false when it failed. */
-    static boolean tick(OwnEntities.Own own) {
-        return new Call(own, OwnMethod.TICK, null).run(() -> {
-            own.entity().tick();
-            return own;
-        }) != null;
+    /** Runs what a plugin class does in each tick. */
+    static void tick(OwnEntities.Own own) {
+        Entity entity = own.entity();
+        if (own.writes(OwnMethod.TICK)) {
+            passed(own, OwnMethod.TICK, () -> {
+                entity.tick();
+                return own;
+            });
+        }
+        if (own.writes(OwnMethod.AI_STEP) && entity instanceof LivingEntity living) {
+            passed(own, OwnMethod.AI_STEP, () -> {
+                living.aiStep();
+                return own;
+            });
+        }
+        if (own.writes(OwnMethod.SERVER_AI) && entity instanceof Mob mob) {
+            passed(own, OwnMethod.SERVER_AI, () -> {
+                Hidden.SERVER_AI.invoke(mob, own.level());
+                return own;
+            });
+        }
+    }
+
+    /** Lets a plugin class strike an entity. Returns null when Rust does it. */
+    static @Nullable Boolean attack(OwnEntities.Own own, Entity target) {
+        if (!(own.entity() instanceof Mob mob)) {
+            return null;
+        }
+        Call call = new Call(own, OwnMethod.ATTACK, null);
+        Boolean done = call.run(() -> mob.doHurtTarget(own.level(), target));
+        return call.passed ? null : done;
     }
 
     /** Lets a plugin class take a hit. Returns null when Rust does it. */
@@ -290,6 +332,38 @@ public final class OwnCalls {
     /** Guards the tick of Minecraft classes. */
     public static int tick(Entity entity) {
         return passes(entity, OwnMethod.TICK);
+    }
+
+    /** Guards the movement of Minecraft classes. */
+    public static int aiStep(Entity entity) {
+        return passes(entity, OwnMethod.AI_STEP);
+    }
+
+    /** Guards the thoughts of Minecraft classes. */
+    public static int customServerAiStep(Entity entity, ServerLevel level) {
+        return passes(entity, OwnMethod.SERVER_AI);
+    }
+
+    /** Guards the strikes of Minecraft classes. */
+    public static int doHurtTarget(Entity entity, ServerLevel level, Entity target) {
+        if (passes(entity, OwnMethod.ATTACK) == USUAL) {
+            OwnEntities.Own own = OwnEntities.of(entity);
+            if (own == null) {
+                return USUAL;
+            }
+            own.strike(target);
+        }
+        return 1;
+    }
+
+    /** Guards the swings of Minecraft classes. */
+    public static int swing(Entity entity, InteractionHand hand, SwingAnimation animation, boolean self) {
+        OwnEntities.Own own = OwnEntities.of(entity);
+        if (own == null) {
+            return USUAL;
+        }
+        own.swing(hand);
+        return 1;
     }
 
     /** Guards the hits of Minecraft classes. */

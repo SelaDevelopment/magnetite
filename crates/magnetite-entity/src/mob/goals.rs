@@ -20,6 +20,10 @@ pub(super) const JUMP: u8 = 4;
 const TARGET: u8 = 8;
 /// The Paper UNKNOWN_BEHAVIOR flag plugin goals may lock.
 const UNKNOWN: u8 = 16;
+/// A plugin goal that ticks in every tick.
+pub const EACH_TICK: u8 = 32;
+/// A plugin goal that no other goal stops.
+pub const FIRM: u8 = 64;
 const FLAGS: [u8; 5] = [MOVE, LOOK, JUMP, TARGET, UNKNOWN];
 
 /// Goal behaviours with their running state.
@@ -210,6 +214,8 @@ pub(crate) struct PluginGoal {
     can_stay: bool,
     asked: u8,
     events: Vec<u8>,
+    each_tick: bool,
+    firm: bool,
 }
 
 impl PluginGoal {
@@ -626,6 +632,8 @@ impl GoalSelector {
                 can_stay: true,
                 asked: 0,
                 events: Vec::new(),
+                each_tick: flags & EACH_TICK != 0,
+                firm: flags & FIRM != 0,
             }),
         )
     }
@@ -950,6 +958,7 @@ impl GoalSelector {
                         Kind::Fox(f) => f.firm(),
                         Kind::Panda(p) => p.firm(),
                         Kind::Goat(g) => g.firm(),
+                        Kind::Plugin(p) => p.firm,
                         _ => false,
                     };
                     !firm && old.priority > goal.priority
@@ -1094,7 +1103,8 @@ fn every_tick(g: &Goal) -> bool {
             | Kind::Breed { .. }
             | Kind::Goat(_)
             | Kind::Sting(_)
-    ) || matches!(&g.kind, Kind::Turtle(t) if t.every_tick())
+    ) || matches!(&g.kind, Kind::Plugin(p) if p.each_tick)
+        || matches!(&g.kind, Kind::Turtle(t) if t.every_tick())
         || matches!(&g.kind, Kind::Spell(t) if t.every_tick())
         || matches!(&g.kind, Kind::Grief(t) if t.every_tick())
         || matches!(&g.kind, Kind::Drowned(t) if t.every_tick())

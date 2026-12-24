@@ -26,10 +26,12 @@ final class MobPathfinder implements Pathfinder {
 
     private final Mob mob;
     private final int id;
+    private final MobControls controls;
 
     MobPathfinder(Mob mob, int id) {
         this.mob = mob;
         this.id = id;
+        this.controls = new MobControls(id);
     }
 
     /** A planned path as the numbers that Rust gave for it. */
@@ -74,16 +76,8 @@ final class MobPathfinder implements Pathfinder {
         }
     }
 
-    private @Nullable Result read(HostCall.Result r) {
-        if (!r.ok()) {
-            return null;
-        }
-        Wire.Reader in = r.reader();
-        int[] raw = new int[in.i32()];
-        for (int i = 0; i < raw.length; i++) {
-            raw[i] = in.i32();
-        }
-        return raw.length <= NODES ? null : new Result(mob.getWorld(), raw);
+    private @Nullable Result read(int @Nullable [] raw) {
+        return raw == null ? null : new Result(mob.getWorld(), raw);
     }
 
     private boolean rule(int rule) {
@@ -109,7 +103,7 @@ final class MobPathfinder implements Pathfinder {
 
     @Override
     public void stopPathfinding() {
-        EntityHost.action(id, EntityHost.PATH_STOP, new byte[0]);
+        controls.stop();
     }
 
     @Override
@@ -119,7 +113,7 @@ final class MobPathfinder implements Pathfinder {
 
     @Override
     public @Nullable PathResult getCurrentPath() {
-        return read(EntityHost.ask(EntityHost.query(id, EntityHost.Q_PATH)));
+        return read(controls.path());
     }
 
     @Override
@@ -136,8 +130,7 @@ final class MobPathfinder implements Pathfinder {
 
     private @Nullable PathResult find(Location at, int target, int reach) {
         Preconditions.checkArgument(reach >= 0, "Reach range can not be negative");
-        return read(EntityHost.ask(EntityHost.query(id, EntityHost.Q_FIND_PATH).i32(at.getBlockX())
-                .i32(at.getBlockY()).i32(at.getBlockZ()).i32(reach).i32(target)));
+        return read(controls.plan(at.getBlockX(), at.getBlockY(), at.getBlockZ(), reach, target));
     }
 
     @Override
@@ -147,12 +140,7 @@ final class MobPathfinder implements Pathfinder {
         if (path.getNextPoint() == null) {
             return false;
         }
-        long[] args = new long[1 + raw.length];
-        args[0] = EntityHost.bits(speed);
-        for (int i = 0; i < raw.length; i++) {
-            args[i + 1] = raw[i];
-        }
-        EntityHost.action(id, EntityHost.PATH_FOLLOW, new byte[0], args);
+        controls.follow(raw, speed);
         return true;
     }
 

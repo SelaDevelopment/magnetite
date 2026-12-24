@@ -171,3 +171,15 @@ fn the_class_picks_the_sounds() {
     assert!(v.usual && v.sound.is_none());
     fake::clear_answers();
 }
+
+#[test]
+fn a_class_strikes_its_own_way_or_leaves_it() {
+    let mut e = mob("minecraft:zombie", method::ATTACK);
+    fake::answer(ids::OWN_ENTITY, vec![NOTHING]);
+    assert!(!e.own_attack(9));
+    fake::clear_answers();
+    fake::answer(ids::OWN_ENTITY, vec![DONE]);
+    assert!(e.own_attack(9));
+    assert_eq!(asked(method::ATTACK), 2);
+    assert!(!mob("minecraft:zombie", 0).own_attack(9));
+}

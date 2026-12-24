@@ -10,10 +10,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkResult;
@@ -21,6 +24,7 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -33,6 +37,9 @@ import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.storage.SavedDataStorage;
 import org.bukkit.Bukkit;
+import org.bukkit.craftbukkit.entity.CraftEntity;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
 /** The chunks of a world as Minecraft hands them out. */
@@ -266,6 +273,35 @@ final class LiveChunks extends ServerChunkCache {
     @Override
     public @Nullable LightChunk getChunkForLighting(int x, int z) {
         return getChunkNow(x, z);
+    }
+
+    @Override
+    public void sendToTrackingPlayers(Entity entity, Packet<? super ClientGamePacketListener> packet) {
+        sendToTrackingPlayersFiltered(entity, packet, player -> true);
+    }
+
+    @Override
+    public void sendToTrackingPlayersAndSelf(Entity entity, Packet<? super ClientGamePacketListener> packet) {
+        sendToTrackingPlayers(entity, packet);
+        if (entity instanceof ServerPlayer self) {
+            self.connection.send(packet);
+        }
+    }
+
+    @Override
+    public void sendToTrackingPlayersFiltered(Entity entity, Packet<? super ClientGamePacketListener> packet,
+            Predicate<ServerPlayer> to) {
+        CraftEntity known = entity instanceof ServerPlayer player ? player.getBukkitEntity()
+                : BukkitMembers.linked(entity);
+        if (known == null) {
+            return;
+        }
+        for (Player player : known.getTrackedBy()) {
+            ServerPlayer viewer = ((CraftPlayer) player).getHandle();
+            if (to.test(viewer)) {
+                viewer.connection.send(packet);
+            }
+        }
     }
 
     @Override

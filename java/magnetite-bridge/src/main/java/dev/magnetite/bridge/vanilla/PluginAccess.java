@@ -68,6 +68,10 @@ final class PluginAccess {
         access.hidden().forEach((type, opened) -> patch.add(type, original -> publish(original, opened)));
         Map<String, Set<OwnMethod>> guarded = access.guarded(ENTITY);
         guarded.forEach((type, methods) -> patch.add(type, original -> OwnMethod.guard(original, methods)));
+        // Only mobs strike.
+        if (guarded.values().stream().anyMatch(methods -> methods.contains(OwnMethod.ATTACK))) {
+            patch.add(OwnMethod.NAVIGATION, OwnMethod::navigation);
+        }
         return guarded;
     }
 
@@ -161,7 +165,7 @@ final class PluginAccess {
             List<ClassModel> parents = parents(child, base);
             for (OwnMethod method : parents.isEmpty() ? new OwnMethod[0] : OwnMethod.values()) {
                 Member member = new Member("", method.method, method.type, false);
-                if (!method.guarded || method != OwnMethod.TICK && flags(child, member) < 0) {
+                if (!method.guarded || !method.always() && flags(child, member) < 0) {
                     continue;
                 }
                 parents.stream().filter(parent -> flags(parent, member) >= 0).findFirst()

@@ -50,6 +50,8 @@ public final class MagnetiteMobGoals implements MobGoals {
     private static final int F_JUMP = 4;
     private static final int F_TARGET = 8;
     private static final int F_UNKNOWN = 16;
+    private static final int EACH_TICK = 32;
+    private static final int FIRM = 64;
 
     private static final int START = 1;
     private static final int TICK = 2;
@@ -72,6 +74,10 @@ public final class MagnetiteMobGoals implements MobGoals {
             this.mob = mob;
             this.goal = goal;
         }
+    }
+
+    /** A goal that Rust runs itself. */
+    public record Usual(int uid, String key, int priority, boolean targets) {
     }
 
     /** One goal of a listing. */
@@ -178,6 +184,27 @@ public final class MagnetiteMobGoals implements MobGoals {
         call(w);
     }
 
+    /** Returns the goals of a mob that Rust runs itself. */
+    public static List<Usual> usual(Mob mob) {
+        List<Usual> out = new ArrayList<>();
+        for (Info info : list(mob.getEntityId())) {
+            if (info.plugin() < 0) {
+                out.add(new Usual(info.uid(), info.key(), info.priority(), (info.flags() & F_TARGET) != 0));
+            }
+        }
+        return out;
+    }
+
+    /** Takes goals that Rust runs itself away. */
+    public static void drop(Mob mob, List<Integer> uids) {
+        remove(mob.getEntityId(), uids);
+    }
+
+    /** Gives a goal that Rust runs itself back with a priority. */
+    public static void restore(Mob mob, int uid, int priority) {
+        call(new Wire.Writer().i32(RESTORE).i32(mob.getEntityId()).i32(uid).i32(priority));
+    }
+
     // The API goal of a listed goal.
     @SuppressWarnings("unchecked")
     private <T extends Mob> @Nullable Goal<T> goalOf(T mob, Info info) {
@@ -255,14 +282,21 @@ public final class MagnetiteMobGoals implements MobGoals {
         if (goal instanceof VanillaGoalView<?> view) {
             // Adding a vanilla goal object back.
             if (view.mob == id) {
-                call(new Wire.Writer().i32(RESTORE).i32(id).i32(view.uid).i32(priority));
+                restore(mob, view.uid, priority);
             }
             return;
         }
+        add(id, priority, goal, 0);
+    }
+
+    /** Adds a goal that may tick in every tick and may keep others from stopping it. */
+    public void addGoal(Mob mob, int priority, Goal<?> goal, boolean eachTick, boolean firm) {
+        add(mob.getEntityId(), priority, goal, (eachTick ? EACH_TICK : 0) | (firm ? FIRM : 0));
+    }
+
+    private void add(int id, int priority, Goal<?> goal, int more) {
         int pluginId = nextId++;
-        Wire.Reader in = call(new Wire.Writer().i32(ADD).i32(id).i32(pluginId).i32(priority)
-                .i32(flagsOf(goal.getTypes())));
-        in.i32();
+        call(new Wire.Writer().i32(ADD).i32(id).i32(pluginId).i32(priority).i32(flagsOf(goal.getTypes()) | more));
         entries.put(pluginId, new Entry(id, goal));
         byMob.computeIfAbsent(id, k -> new ArrayList<>()).add(pluginId);
     }

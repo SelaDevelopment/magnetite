@@ -541,6 +541,25 @@ impl<P> Entity<P> {
         src.attacker.filter(|_| src.by_player)
     }
 
+    /// The entity that hurt it last with the tick.
+    pub fn plugin_hurt_by(&self) -> Option<(i32, u64)> {
+        self.mob()?.last_hurt_by
+    }
+
+    /// Walks straight to a place at a speed.
+    pub fn plugin_steer(&mut self, to: Vec3, speed: f64) {
+        if let Some(m) = self.mob_mut() {
+            m.move_ctl.set_wanted(to, speed);
+        }
+    }
+
+    /// Jumps in its next tick.
+    pub fn plugin_jump(&mut self) {
+        if let Some(m) = self.mob_mut() {
+            m.jump_requested = true;
+        }
+    }
+
     /// Ends the path it follows.
     pub fn plugin_stop_path(&mut self) {
         if let Some(m) = self.mob_mut() {

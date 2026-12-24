@@ -176,3 +176,63 @@ fn a_young_happy_ghast_has_no_goals() {
     let now = e.m().goals.infos("happy_ghast");
     assert!(now.len() == 3 && now.iter().all(|g| g.uid != own));
 }
+
+#[test]
+fn a_plugin_goal_can_tick_each_tick_and_hold_its_flags() {
+    let kind = magnetite_data::entities::by_name("cow").unwrap();
+    let mut e: Entity<()> =
+        spawned(new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(5)).unwrap());
+    let field = Field {
+        world: TestWorld::default(),
+        now: Cell::new(0),
+    };
+    let mut ticks = |more: u8| {
+        let m = e.mob_mut().unwrap();
+        let all: Vec<u32> = m.goal_infos().iter().map(|g| g.uid).collect();
+        m.remove_goals(&all);
+        m.add_plugin_goal(7, 5, MOVE | more);
+        m.answer_plugin_goal(7, Some(true), Some(true));
+        run(&mut e, &field, 4);
+        let m = e.mob_mut().unwrap();
+        m.drain_plugin_goals();
+        m.add_plugin_goal(8, 1, MOVE);
+        m.answer_plugin_goal(8, Some(true), Some(true));
+        run(&mut e, &field, 8);
+        let states = e.mob_mut().unwrap().drain_plugin_goals();
+        let ticks = |e: &&u8| **e == plugin_event::TICK;
+        let first = states.iter().find(|s| s.id == 7).unwrap();
+        (first.running, first.events.iter().filter(ticks).count())
+    };
+    assert!(!ticks(0).0, "a goal with a better priority takes the flag");
+    assert!(ticks(crate::mob::goals::FIRM).0);
+    let slow = ticks(crate::mob::goals::FIRM).1;
+    assert_eq!(
+        ticks(crate::mob::goals::FIRM | crate::mob::goals::EACH_TICK).1,
+        slow * 2
+    );
+}
+
+#[test]
+fn a_plugin_steers_a_mob_without_a_path() {
+    let kind = magnetite_data::entities::by_name("cow").unwrap();
+    let mut e: Entity<()> =
+        spawned(new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(5)).unwrap());
+    e.on_ground = true;
+    let field = Field {
+        world: TestWorld::default(),
+        now: Cell::new(0),
+    };
+    let all: Vec<u32> = e
+        .mob()
+        .unwrap()
+        .goal_infos()
+        .iter()
+        .map(|g| g.uid)
+        .collect();
+    e.mob_mut().unwrap().remove_goals(&all);
+    for _ in 0..20 {
+        e.plugin_steer(Vec3::new(8.5, 0.0, 0.5), 1.5);
+        run(&mut e, &field, 1);
+    }
+    assert!(e.pos.x > 1.0, "it walked to {:?}", e.pos);
+}

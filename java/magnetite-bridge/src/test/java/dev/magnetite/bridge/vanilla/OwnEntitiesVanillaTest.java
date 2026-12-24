@@ -94,6 +94,21 @@ class OwnEntitiesVanillaTest {
         }
 
         @Override
+        public boolean grounded() {
+            return false;
+        }
+
+        @Override
+        public boolean wet() {
+            return false;
+        }
+
+        @Override
+        public void swing(boolean main) {
+            writes.add("swing " + main);
+        }
+
+        @Override
         public void end(DamageSource source) {
             writes.add("end");
         }
@@ -278,7 +293,7 @@ class OwnEntitiesVanillaTest {
         }
 
         private static OwnEntities.Own own(Entity entity, Real real) {
-            return new OwnEntities.Own(entity, real, OwnMethod.writtenBy(entity.getClass()));
+            return new OwnEntities.Own(entity, real, OwnMethod.writtenBy(entity.getClass()), null);
         }
     }
 

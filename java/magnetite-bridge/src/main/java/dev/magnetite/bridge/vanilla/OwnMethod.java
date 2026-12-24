@@ -16,6 +16,8 @@ import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
@@ -43,7 +45,11 @@ enum OwnMethod {
     HURT_SOUND("getHurtSound", Types.of(Types.SOUND, Types.SOURCE), Asks.VOICE, false),
     DEATH_SOUND("getDeathSound", Types.of(Types.SOUND), Asks.VOICE, false),
     VOLUME("getSoundVolume", "()F", Asks.VOICE, false),
-    PITCH("getVoicePitch", "()F", Asks.VOICE, false);
+    PITCH("getVoicePitch", "()F", Asks.VOICE, false),
+    AI_STEP("aiStep", "()V", 0, true),
+    SERVER_AI("customServerAiStep", Types.of("V", Types.LEVEL), 0, true),
+    ATTACK("doHurtTarget", Types.of("Z", Types.LEVEL, Types.ENTITY), Asks.ATTACK, true),
+    SWING("swing", Types.of("Z", Types.HAND, Types.SWING, "Z"), 0, true);
 
     /** The bits of what Rust asks. */
     static final class Asks {
@@ -59,6 +65,7 @@ enum OwnMethod {
         static final int RIDE = 1 << 8;
         static final int CARRY = 1 << 9;
         static final int VOICE = 1 << 10;
+        static final int ATTACK = 1 << 11;
 
         private Asks() {
         }
@@ -74,6 +81,7 @@ enum OwnMethod {
         static final String HAND = "Lnet/minecraft/world/InteractionHand;";
         static final String PLACE = "Lnet/minecraft/world/phys/Vec3;";
         static final String RESULT = "Lnet/minecraft/world/InteractionResult;";
+        static final String SWING = "Lnet/minecraft/world/item/component/SwingAnimation;";
         static final String SOUND = "Lnet/minecraft/sounds/SoundEvent;";
 
         private Types() {
@@ -84,7 +92,13 @@ enum OwnMethod {
         }
     }
 
+    /** The class that plans the ways of mobs. */
+    static final String NAVIGATION = "net/minecraft/world/entity/ai/navigation/PathNavigation";
+
+    private static final String PLAN = "createPath";
+    private static final String PLANS = "(Ljava/util/Set;IZIF)Lnet/minecraft/world/level/pathfinder/Path;";
     private static final String MINECRAFT = "net.minecraft.";
+    private static final ClassDesc CONTROLS = ClassDesc.of("dev.magnetite.bridge.vanilla.OwnControls");
     private static final ClassDesc CALLS = ClassDesc.of("dev.magnetite.bridge.vanilla.OwnCalls");
     private static final ClassDesc ENTITY = ClassDesc.ofDescriptor(Types.ENTITY);
     private static final ClassDesc PASS = ClassDesc.of("net.minecraft.world.InteractionResult$Pass");
@@ -95,7 +109,7 @@ enum OwnMethod {
             Set<OwnMethod> out = EnumSet.noneOf(OwnMethod.class);
             for (OwnMethod method : values()) {
                 Method found = method.find(type);
-                if (found != null && !found.getDeclaringClass().getName().startsWith(MINECRAFT)) {
+                if (found != null && !ofGame(found.getDeclaringClass())) {
                     out.add(method);
                 }
             }
@@ -117,6 +131,16 @@ enum OwnMethod {
         this.type = type;
         this.ask = ask;
         this.guarded = guarded;
+    }
+
+    /** Tells whether every plugin class needs the guard of the method. */
+    boolean always() {
+        return this == TICK || this == ATTACK || this == SWING;
+    }
+
+    /** Tells whether a class is part of the game. */
+    static boolean ofGame(Class<?> type) {
+        return type.getName().startsWith(MINECRAFT);
     }
 
     /** Returns the methods a plugin class or a plugin parent of it writes. */
@@ -144,21 +168,15 @@ enum OwnMethod {
 
     /** Lets methods of a Minecraft class leave their work to Rust while a plugin class runs. */
     static byte[] guard(byte[] original, Set<OwnMethod> methods) {
-        ClassTransform change = (type, element) -> {
-            OwnMethod own = element instanceof MethodModel method && method.code().isPresent()
-                    ? of(method, methods) : null;
-            if (own == null) {
-                type.with(element);
-            } else {
-                type.transformMethod((MethodModel) element, MethodTransform.transformingCode(own.first()));
-            }
-        };
-        return ClassPatch.BODIES.transformClass(ClassPatch.BODIES.parse(original), change);
+        return change(original, method -> {
+            OwnMethod own = of(method, methods);
+            return own == null ? null : own.first();
+        });
     }
 
     private static @Nullable OwnMethod of(MethodModel method, Set<OwnMethod> methods) {
         for (OwnMethod own : methods) {
-            if (method.methodName().equalsString(own.method) && method.methodType().equalsString(own.type)) {
+            if (is(method, own.method, own.type)) {
                 return own;
             }
         }
@@ -169,23 +187,63 @@ enum OwnMethod {
     private CodeTransform first() {
         MethodTypeDesc desc = MethodTypeDesc.ofDescriptor(type);
         MethodTypeDesc helper = desc.insertParameterTypes(0, ENTITY).changeReturnType(ConstantDescs.CD_int);
+        return before(code -> {
+            Label rest = code.newLabel();
+            code.aload(0);
+            for (int i = 0; i < desc.parameterCount(); i++) {
+                code.loadLocal(TypeKind.from(desc.parameterType(i)), code.parameterSlot(i));
+            }
+            code.invokestatic(CALLS, method, helper).dup().iflt(rest);
+            if (desc.returnType().equals(ConstantDescs.CD_boolean)) {
+                code.ireturn();
+            } else if (desc.returnType().equals(ConstantDescs.CD_void)) {
+                code.pop().return_();
+            } else {
+                code.pop().getstatic(desc.returnType(), "PASS", PASS).areturn();
+            }
+            code.labelBinding(rest).pop();
+        });
+    }
+
+    /** Lets Rust plan the ways of mobs with a plugin class. */
+    static byte[] navigation(byte[] original) {
+        ClassDesc self = ClassDesc.ofInternalName(NAVIGATION);
+        MethodTypeDesc plan = MethodTypeDesc.ofDescriptor(PLANS);
+        CodeTransform plans = before(code -> {
+            Label rest = code.newLabel();
+            code.aload(0).invokestatic(CONTROLS, "plans", MethodTypeDesc.of(ConstantDescs.CD_boolean, self))
+                    .ifeq(rest).aload(0).aload(1).iload(2).iload(3).iload(4).fload(5)
+                    .invokestatic(CONTROLS, "plan", plan.insertParameterTypes(0, self)).areturn()
+                    .labelBinding(rest);
+        });
+        CodeTransform stops = before(code -> code.aload(0)
+                .invokestatic(CONTROLS, "stops", MethodTypeDesc.of(ConstantDescs.CD_void, self)));
+        return change(original, method -> is(method, PLAN, PLANS) ? plans : is(method, "stop", "()V") ? stops : null);
+    }
+
+    private static boolean is(MethodModel method, String name, String type) {
+        return method.methodName().equalsString(name) && method.methodType().equalsString(type);
+    }
+
+    // Changes the methods that have a change.
+    private static byte[] change(byte[] original, Function<MethodModel, @Nullable CodeTransform> changes) {
+        ClassTransform change = (type, element) -> {
+            CodeTransform own = element instanceof MethodModel method && method.code().isPresent()
+                    ? changes.apply(method) : null;
+            if (own == null) {
+                type.with(element);
+            } else {
+                type.transformMethod((MethodModel) element, MethodTransform.transformingCode(own));
+            }
+        };
+        return ClassPatch.BODIES.transformClass(ClassPatch.BODIES.parse(original), change);
+    }
+
+    private static CodeTransform before(Consumer<CodeBuilder> start) {
         return new CodeTransform() {
             @Override
             public void atStart(CodeBuilder code) {
-                Label rest = code.newLabel();
-                code.aload(0);
-                for (int i = 0; i < desc.parameterCount(); i++) {
-                    code.loadLocal(TypeKind.from(desc.parameterType(i)), code.parameterSlot(i));
-                }
-                code.invokestatic(CALLS, method, helper).dup().iflt(rest);
-                if (desc.returnType().equals(ConstantDescs.CD_boolean)) {
-                    code.ireturn();
-                } else if (desc.returnType().equals(ConstantDescs.CD_void)) {
-                    code.pop().return_();
-                } else {
-                    code.pop().getstatic(desc.returnType(), "PASS", PASS).areturn();
-                }
-                code.labelBinding(rest).pop();
+                start.accept(code);
             }
 
             @Override

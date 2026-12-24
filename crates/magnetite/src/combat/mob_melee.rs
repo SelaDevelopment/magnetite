@@ -193,6 +193,10 @@ fn singe(game: &mut Game, blow: &Blow) -> Option<Effect> {
 
 /// A mob hits its target in the commit phase with the damage its attack worked out.
 pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
+    let own = game.entities.get_mut(attacker);
+    if own.is_some_and(|a| a.own_attack(target)) {
+        return;
+    }
     let Some(mut blow) = Blow::new(game, attacker, target, damage) else {
         return;
     };

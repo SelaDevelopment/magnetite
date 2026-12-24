@@ -30,7 +30,7 @@ public final class PatchedSession implements LauncherSessionListener {
                     .resolve(PatchedSession.class.getPackageName().replace('.', '/'));
             Path jar = Files.createTempFile("entities", ".jar");
             try (var out = new ZipOutputStream(Files.newOutputStream(jar));
-                    var types = Files.newDirectoryStream(tests, "OwnEntitiesVanillaTest$Made$*.class")) {
+                    var types = Files.newDirectoryStream(tests, "Own*VanillaTest$Made$*.class")) {
                 for (Path type : types) {
                     out.putNextEntry(new ZipEntry(type.getFileName().toString()));
                     Files.copy(type, out);
