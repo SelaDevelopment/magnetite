@@ -235,6 +235,21 @@ fn plugins_may_stop_a_kick_or_change_its_reason() {
 }
 
 #[test]
+fn errands_that_come_while_others_run_wait_for_the_next_tick() {
+    // Every errand leaves two more.
+    fn split(g: &mut Game) {
+        g.host.errands.push(Box::new(split));
+        g.host.errands.push(Box::new(split));
+    }
+    let mut s = TestServer::new("login-errands");
+    s.game.host.errands.push(Box::new(split));
+    for want in [2, 4, 8] {
+        s.game.run_errands();
+        assert_eq!(s.game.host.errands.len(), want);
+    }
+}
+
+#[test]
 fn ended_connections_are_reported() {
     let mut s = TestServer::new("login-close");
     s.join(0, 1, false);

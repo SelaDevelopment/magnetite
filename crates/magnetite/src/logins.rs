@@ -581,10 +581,10 @@ impl ConnectionHook for Hook {
             }
             Answer::Click { id, payload } => {
                 crate::admin::write_click(w.int(3), &id, payload.as_ref());
-                // Clicks reach plugins on the server thread.
-                self.host.errands.push(Box::new(move |_| {
+                // Clicks reach plugins on the server thread. The next packet waits for that.
+                self.host.on_server(move |_| {
                     crate::plugin_events::fire_payload(ev::CONFIGURE_ANSWER, &w.finish());
-                }));
+                });
                 return;
             }
             Answer::Closed => {
@@ -671,7 +671,11 @@ pub(crate) fn kick(id: i32, link: &Link, reason: Component, cause: &str) -> bool
 impl Game {
     /// Runs what network threads wait for.
     pub(crate) fn run_errands(&mut self) {
-        while let Some(errand) = self.host.errands.pop() {
+        // Errands that come while these run wait for the next tick.
+        for _ in 0..self.host.errands.len() {
+            let Some(errand) = self.host.errands.pop() else {
+                break;
+            };
             errand(self);
         }
         let heard = hooks::listening(ids::KICK);
