@@ -223,3 +223,39 @@ async fn clients_cannot_leave_the_game_on_their_own() {
     assert_eq!(r.next().await.unwrap().0, pcb::DISCONNECT);
     assert!(link.is_closed() && !link.is_leaving());
 }
+
+#[tokio::test]
+async fn a_packet_with_bytes_left_over_ends_the_connection() {
+    let close = play::ContainerCloseIn { container_id: 1 };
+    for (more, ends) in [(0, false), (1, true)] {
+        let (net, addr) = listen().await;
+        let (_, mut r, mut w) = configure_halves(addr, "he_il", &[]).await;
+        let link = next_join(&net).await.link;
+        let mut bytes = close.to_bytes();
+        bytes.resize(bytes.len() + more, 0);
+        w.push_raw(&bytes);
+        w.flush().await.unwrap();
+        if ends {
+            assert_eq!(r.next().await.unwrap().0, pcb::DISCONNECT);
+            assert!(link.inbound.pop().is_none() && link.is_closed());
+            continue;
+        }
+        let arrives = async {
+            while link.inbound.pop().is_none() {
+                tokio::task::yield_now().await;
+            }
+        };
+        timeout(Duration::from_secs(20), arrives).await.unwrap();
+        assert!(!link.is_closed());
+    }
+}
+
+#[test]
+fn a_handshake_has_no_bytes_left_over() {
+    let mut body = vec![1, 1, b'h', 0x63, 0xdd, 2];
+    let read = parse_handshake(&body, false).unwrap();
+    assert_eq!((read.host.as_str(), read.intent), ("h", 2));
+    body.push(0);
+    assert!(parse_handshake(&body, false).is_err());
+    assert!(parse_handshake(&body, true).is_err());
+}

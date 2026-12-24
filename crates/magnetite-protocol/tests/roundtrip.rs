@@ -1,8 +1,11 @@
 // Every sample must decode back in Rust and be accepted by vanilla.
 
+use magnetite_data::packets::play::serverbound as sb;
+use magnetite_protocol::packets::play::Inbound;
 use magnetite_protocol::samples::{self, direction_name, state_name};
+use magnetite_protocol::{DecodeError, Direction, State, read_varint};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -11,6 +14,30 @@ fn hex(b: &[u8]) -> String {
 #[test]
 fn every_sample_decodes_in_rust() {
     assert!(samples::all().len() > 50);
+}
+
+#[test]
+fn play_packets_with_bytes_left_over_are_refused() {
+    let play =
+        |s: &samples::Sample| s.state == State::Play && s.direction == Direction::Serverbound;
+    let mut seen = HashSet::new();
+    for s in samples::all().into_iter().filter(play) {
+        let mut body = s.bytes.as_slice();
+        let id = read_varint(&mut body).expect("a packet id");
+        let whole = Inbound::decode(id, body);
+        assert!(whole.is_ok(), "{} {whole:?}", s.name);
+        // The payload takes every byte.
+        if id == sb::CUSTOM_PAYLOAD {
+            continue;
+        }
+        seen.insert(id);
+        let mut long = body.to_vec();
+        long.push(0);
+        let left = Inbound::decode(id, &long);
+        let refused = matches!(left, Err(DecodeError::Trailing(1)));
+        assert!(refused, "{} {left:?}", s.name);
+    }
+    assert!(seen.len() > 50, "{}", seen.len());
 }
 
 #[test]

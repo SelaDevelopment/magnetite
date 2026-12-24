@@ -15,6 +15,7 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelPipeline;
+import io.netty.handler.codec.DecoderException;
 import io.netty.util.concurrent.FastThreadLocal;
 import java.lang.reflect.RecordComponent;
 import java.net.InetAddress;
@@ -515,6 +516,7 @@ final class VanillaLayer implements PacketLayer {
             Protocols.Table table = w.protocols.table(state, dir);
             boolean[] want = w.ids[state][dir];
             if (id >= 0 && id < want.length && want[id] && table.codec != null) {
+                RuntimeException broken = null;
                 try {
                     ByteBuf in = Unpooled.wrappedBuffer(bytes);
                     Packet<?> packet = table.codec.decode(in);
@@ -526,7 +528,11 @@ final class VanillaLayer implements PacketLayer {
                         return packet;
                     }
                 } catch (RuntimeException e) {
-                    // A body that does not decode stays raw.
+                    broken = e;
+                }
+                if (dir == Protocols.SERVERBOUND) {
+                    throw new DecoderException("Packet " + table.classes[id].getSimpleName() + " does not decode whole",
+                            broken);
                 }
             }
             PacketFlow flow = dir == Protocols.CLIENTBOUND ? PacketFlow.CLIENTBOUND : PacketFlow.SERVERBOUND;

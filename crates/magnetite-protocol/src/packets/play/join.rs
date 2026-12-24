@@ -1,7 +1,7 @@
 use crate::types::{Angle, BitMask, ByteArray, GlobalPos, LpVec3, PosMoveRot, Property, VarInt};
 use crate::{
-    Decode, DecodeError, DecodeResult, Encode, decode_exact, empty_packet, packet, read_len,
-    read_string, read_varint, write_varint,
+    Decode, DecodeError, DecodeResult, Encode, Packet, decode_exact, empty_packet, packet,
+    read_len, read_string, read_varint, write_varint,
 };
 use magnetite_data::packets::play::{clientbound as cb, serverbound as sb};
 use magnetite_text::Component;
@@ -827,6 +827,32 @@ pub enum Inbound {
     Other(i32, Vec<u8>),
 }
 
+// Refuses the body of a packet for later unless it decodes to its end.
+fn whole(id: i32, body: &[u8]) -> DecodeResult<()> {
+    macro_rules! check {
+        ($($packet:ident)*) => {
+            match id {
+                $(<super::$packet as Packet>::ID => {
+                    decode_exact::<super::$packet>(body).map(drop)
+                })*
+                _ => Ok(()),
+            }
+        };
+    }
+    check!(
+        BlockEntityTagQuery ChangeDifficultyIn ChatAck ChatCommandSigned ChatSessionUpdate
+        ClientCommand ConfigurationAcknowledged ContainerButtonClick ContainerClick
+        ContainerCloseIn ContainerSlotStateChanged CookieResponsePlay CustomClickActionPlay
+        DebugSubscriptionRequest EditBook EntityTagQuery JigsawGenerate LockDifficulty
+        MoveVehicleIn PaddleBoat PickItemFromBlock PickItemFromEntity PingRequestPlay
+        PlaceRecipe PlayerAction PongPlay RecipeBookChangeSettings RecipeBookSeenRecipe
+        RenameItem ResourcePackPlay SeenAdvancements SelectBundleItem SelectTrade SetBeacon
+        SetCommandBlock SetCommandMinecart SetGameRule SetJigsawBlock SetStructureBlock
+        SetTestBlock SignUpdate SpectatorAction TeleportToEntity TestInstanceBlockAction
+        UseItem UseItemOn
+    )
+}
+
 impl Inbound {
     /// Decodes a packet body by id.
     pub fn decode(id: i32, body: &[u8]) -> DecodeResult<Self> {
@@ -864,7 +890,10 @@ impl Inbound {
             sb::CUSTOM_PAYLOAD => Self::CustomPayload(super::CustomPayloadPlayIn::decode(r)?),
             sb::PLAYER_ABILITIES => Self::PlayerAbilities(super::PlayerAbilitiesIn::decode(r)?),
             sb::SET_CARRIED_ITEM => Self::SetCarriedItem(super::SetCarriedItem::decode(r)?),
-            other => return Ok(Self::Other(other, body.to_vec())),
+            other => {
+                whole(other, body)?;
+                return Ok(Self::Other(other, body.to_vec()));
+            }
         };
         if !matches!(v, Self::ClientInformation(_)) && !r.is_empty() {
             return Err(DecodeError::Trailing(r.len()));

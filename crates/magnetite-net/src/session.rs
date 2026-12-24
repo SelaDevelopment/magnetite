@@ -570,6 +570,7 @@ fn parse_handshake(body: &[u8], long_host: bool) -> Result<Handshake> {
     let host = read_string(&mut b, if long_host { 32767 } else { 255 })?;
     let port = u16::decode(&mut b)?;
     let intent = read_varint(&mut b)?;
+    ensure!(b.is_empty(), "handshake with bytes left over");
     Ok(Handshake {
         protocol,
         host,
@@ -2005,9 +2006,7 @@ async fn play_phase(
 
 // Stores the answer to a cookie request. False when nobody asked for that key.
 fn answer_cookie(link: &Link, body: &[u8]) -> bool {
-    use magnetite_protocol::Decode;
-    let mut r = body;
-    let Ok(answer) = magnetite_protocol::packets::play::CookieResponsePlay::decode(&mut r) else {
+    let Ok(answer) = decode_exact::<play::CookieResponsePlay>(body) else {
         return false;
     };
     let mut wait = link.cookie_wait.lock();

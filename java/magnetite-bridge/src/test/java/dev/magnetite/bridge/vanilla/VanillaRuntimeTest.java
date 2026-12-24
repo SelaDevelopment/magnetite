@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.profile.CraftPlayerProfile;
@@ -18,6 +19,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.handler.codec.DecoderException;
 import io.papermc.paper.world.PaperWorldLoader;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -116,6 +118,20 @@ class VanillaRuntimeTest {
             assertEquals(42, ByteBuffer.wrap(frame).getLong(frame.length - Long.BYTES));
         } finally {
             PlayerChannels.useLayer(before);
+        }
+    }
+
+    @Test
+    void aPacketWithBytesLeftOverEndsTheConnection() {
+        Protocols.Table play = VanillaRuntime.protocols().table(Protocols.PLAY, Protocols.SERVERBOUND);
+        byte id = (byte) Arrays.asList(play.classes).indexOf(ServerboundKeepAlivePacket.class);
+        byte[] whole = {id, 0, 0, 0, 0, 0, 0, 0, 42};
+        PacketInterest.wantAll();
+        PacketLayer.Session session = new VanillaLayer().session(true);
+        assertEquals(42, ((ServerboundKeepAlivePacket) session.fromClient(Unpooled.wrappedBuffer(whole))).getId());
+        for (int length : new int[] {whole.length - 1, whole.length + 1}) {
+            byte[] frame = Arrays.copyOf(whole, length);
+            assertThrows(DecoderException.class, () -> session.fromClient(Unpooled.wrappedBuffer(frame)));
         }
     }
 
