@@ -832,6 +832,10 @@ pub enum Inbound {
 impl Inbound {
     /// Decodes a packet body by id.
     pub fn decode(id: i32, body: &[u8]) -> DecodeResult<Self> {
+        crate::as_packet(|| Self::read(id, body))
+    }
+
+    fn read(id: i32, body: &[u8]) -> DecodeResult<Self> {
         let mut r = body;
         let r = &mut r;
         let v = match id {

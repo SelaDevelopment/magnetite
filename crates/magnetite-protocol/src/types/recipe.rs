@@ -1,7 +1,7 @@
 // Recipe book, slot display and stonecutter recipe types.
 
 use super::{ComponentPatch, Holder};
-use crate::{Decode, DecodeError, DecodeResult, Encode, read_varint, write_varint};
+use crate::{Decode, DecodeError, DecodeResult, Encode, read_many, read_varint, write_varint};
 use magnetite_text::Component;
 
 /// Item holder set, either a tag or a direct list of item ids.
@@ -37,11 +37,7 @@ impl Decode for ItemHolderSet {
                 if n > r.len() {
                     return Err(DecodeError::BadLength(n as i64));
                 }
-                Ok(Self::Items(
-                    (0..n)
-                        .map(|_| read_varint(r))
-                        .collect::<DecodeResult<_>>()?,
-                ))
+                Ok(Self::Items(read_many(r, n, read_varint)?))
             }
             n => Err(DecodeError::BadLength(n as i64)),
         }

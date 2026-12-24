@@ -1,7 +1,7 @@
 use super::{GameProfile, GlobalPos, Holder, Property, SoundEvent, VarInt};
 use crate::{
-    Decode, DecodeError, DecodeResult, Encode, nested, read_len, read_varint, take, write_bytes,
-    write_varint,
+    Decode, DecodeError, DecodeResult, Encode, nested, read_len, read_many, read_varint, take,
+    write_bytes, write_varint,
 };
 use magnetite_nbt::Tag;
 use magnetite_text::Component;
@@ -87,18 +87,32 @@ impl ComponentPatch {
 
     /// Decodes the length prefixed form.
     pub fn decode_delimited(r: &mut &[u8]) -> DecodeResult<Self> {
-        let added = read_len(r, r.len())?;
-        let removed = read_len(r, r.len())?;
-        Ok(Self {
-            added: nested(|| {
-                (0..added)
-                    .map(|_| TypedComponent::decode_delimited(r))
-                    .collect()
-            })?,
-            removed: (0..removed)
-                .map(|_| read_varint(r))
-                .collect::<DecodeResult<_>>()?,
-        })
+        Self::read(r, TypedComponent::decode_delimited)
+    }
+
+    // Every component type comes at most once.
+    fn read(
+        r: &mut &[u8],
+        component: fn(&mut &[u8]) -> DecodeResult<TypedComponent>,
+    ) -> DecodeResult<Self> {
+        let types = magnetite_data::registries::DATA_COMPONENT_TYPE.len();
+        let added = read_len(r, types)?;
+        let removed = read_len(r, types - added)?;
+        let patch = Self {
+            added: nested(|| read_many(r, added, component))?,
+            removed: read_many(r, removed, read_varint)?,
+        };
+        let kinds = || {
+            let added = patch.added.iter().map(|c| c.kind);
+            added.chain(patch.removed.iter().copied())
+        };
+        if kinds()
+            .enumerate()
+            .any(|(i, kind)| kinds().take(i).any(|k| k == kind))
+        {
+            return Err(DecodeError::Invalid("component type twice"));
+        }
+        Ok(patch)
     }
 }
 
@@ -113,14 +127,7 @@ impl Encode for ComponentPatch {
 
 impl Decode for ComponentPatch {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        let added = read_len(r, r.len())?;
-        let removed = read_len(r, r.len())?;
-        Ok(Self {
-            added: nested(|| (0..added).map(|_| TypedComponent::decode(r)).collect())?,
-            removed: (0..removed)
-                .map(|_| read_varint(r))
-                .collect::<DecodeResult<_>>()?,
-        })
+        Self::read(r, TypedComponent::decode)
     }
 }
 
@@ -519,11 +526,7 @@ impl Decode for HolderIdSet {
                 if n > r.len() {
                     return Err(DecodeError::BadLength(n as i64));
                 }
-                Ok(Self::Ids(
-                    (0..n)
-                        .map(|_| read_varint(r))
-                        .collect::<DecodeResult<_>>()?,
-                ))
+                Ok(Self::Ids(read_many(r, n, read_varint)?))
             }
             n => Err(DecodeError::BadLength(n as i64)),
         }
@@ -1448,6 +1451,71 @@ mod tests {
         assert!(ItemStackTemplate::decode(&mut boxes(500_000).as_slice()).is_err());
         // The count starts again for the next value.
         assert!(ItemStackTemplate::decode(&mut boxes(20).as_slice()).is_ok());
+    }
+
+    #[test]
+    fn a_component_type_comes_once_in_a_patch() {
+        let types = magnetite_data::registries::DATA_COMPONENT_TYPE.len() as i32;
+        let (glider, unit) = (kind("glider"), kind("unbreakable"));
+        let read = |numbers: &[i32], delimited: bool| {
+            let mut w = Vec::new();
+            numbers.iter().for_each(|&v| write_varint(&mut w, v));
+            let r = &mut w.as_slice();
+            if delimited {
+                ComponentPatch::decode_delimited(r)
+            } else {
+                ComponentPatch::decode(r)
+            }
+        };
+        let good = read(&[2, 1, glider, unit, 5], false).unwrap();
+        assert_eq!((good.added.len(), good.removed), (2, vec![5]));
+        assert!(read(&[2, 0, glider, 0, unit, 0], true).is_ok());
+        assert!(read(&[2, 0, glider, glider], false).is_err());
+        assert!(read(&[2, 0, glider, 0, glider, 0], true).is_err());
+        assert!(read(&[1, 1, glider, glider], false).is_err());
+        assert!(read(&[0, 2, 5, 5], false).is_err());
+        let all: Vec<i32> = [0, types].into_iter().chain(0..types).collect();
+        assert_eq!(read(&all, false).unwrap().removed.len(), types as usize);
+        for counts in [[types, 1], [0, types + 1], [i32::MAX, 0], [-1, 0]] {
+            assert!(matches!(
+                read(&counts, false),
+                Err(DecodeError::BadLength(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_full_box_of_long_books_fits_into_a_packet() {
+        let mut book = ItemStackTemplate::new(1, 1);
+        let page = Filterable {
+            raw: Component::text("x".repeat(1024)).bold(true),
+            filtered: None,
+        };
+        let content = WrittenBookContent {
+            title: Filterable {
+                raw: "title".into(),
+                filtered: None,
+            },
+            author: "author".into(),
+            generation: 0,
+            pages: vec![page; 100],
+            resolved: true,
+        };
+        book.components.added = vec![TypedComponent::named(
+            "written_book_content",
+            ComponentValue::WrittenBook(content),
+        )];
+        let mut full = crate::types::ItemStack::new(2, 1);
+        full.components.added = vec![TypedComponent::named(
+            "container",
+            ComponentValue::Container(vec![Some(book); 27]),
+        )];
+        let sent = crate::types::UntrustedItemStack(full);
+        let mut w = Vec::new();
+        sent.encode(&mut w);
+        assert!(w.len() > 2 << 20);
+        let back: crate::types::UntrustedItemStack = crate::decode_exact(&w).unwrap();
+        assert_eq!(back, sent);
     }
 
     #[test]

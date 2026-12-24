@@ -19,7 +19,7 @@ pub mod command;
 pub mod recipe;
 
 use crate::{
-    Decode, DecodeError, DecodeResult, Encode, read_bytes, read_string, read_varint, take,
+    Decode, DecodeError, DecodeResult, Encode, hold, read_bytes, read_string, read_varint, take,
     write_bytes, write_varint,
 };
 use magnetite_nbt::Tag;
@@ -446,8 +446,24 @@ pub struct PosMoveRot {
 
 impl Decode for Component {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        Ok(Component::from_nbt(&Tag::decode(r)?))
+        let tag = Tag::decode(r)?;
+        hold(texts(&tag).saturating_mul(size_of::<Component>()))?;
+        Ok(Component::from_nbt(&tag))
     }
+}
+
+// The most texts a tag turns into.
+fn texts(tag: &Tag) -> usize {
+    let inner = match tag {
+        Tag::List(l) => l.iter().map(texts).sum(),
+        Tag::Compound(c) => c
+            .values()
+            .filter(|v| matches!(v, Tag::List(_) | Tag::Compound(_)))
+            .map(texts)
+            .sum(),
+        _ => 0,
+    };
+    1 + inner
 }
 
 /// A registry reference or an inline value. References are sent as id plus one.

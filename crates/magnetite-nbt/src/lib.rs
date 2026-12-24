@@ -3,7 +3,7 @@ mod mutf8;
 mod snbt;
 
 pub use io::{
-    MAX_DEPTH, NbtError, read_limited, read_named, read_network, write_named, write_network,
+    MAX_DEPTH, NbtError, Quota, read_limited, read_named, read_network, write_named, write_network,
 };
 pub use mutf8::{decode_mutf8, encode_mutf8};
 
@@ -218,7 +218,17 @@ mod tests {
         let mut long = vec![id::LIST, id::BYTE];
         long.extend_from_slice(&1_000_000i32.to_be_bytes());
         long.resize(long.len() + 1_000_000, 0);
-        let read = |b: &[u8], bytes, depth| read_limited(&mut &*b, bytes, depth);
+        let read = |b: &[u8], size, depth| {
+            let memory = usize::MAX;
+            read_limited(
+                &mut &*b,
+                &mut Quota {
+                    size,
+                    memory,
+                    depth,
+                },
+            )
+        };
         assert!(matches!(read(&long, 2 << 20, 512), Err(NbtError::TooLarge)));
         assert!(read_network(&mut long.as_slice()).is_ok());
         let mut deep = vec![id::LIST];
@@ -228,6 +238,55 @@ mod tests {
         deep.extend_from_slice(&[id::END, 0, 0, 0, 0]);
         assert!(matches!(read(&deep, 32768, 16), Err(NbtError::TooDeep)));
         assert!(read(&deep, 32768, 32).is_ok());
+    }
+
+    #[test]
+    fn a_quota_pays_for_the_memory_of_every_tag() {
+        // Memory the tags inside a tag take.
+        fn taken(tag: &Tag) -> usize {
+            match tag {
+                Tag::ByteArray(v) => v.len(),
+                Tag::IntArray(v) => v.len() * 4,
+                Tag::LongArray(v) => v.len() * 8,
+                Tag::String(s) => s.len(),
+                Tag::List(l) => {
+                    l.capacity() * size_of::<Tag>() + l.iter().map(taken).sum::<usize>()
+                }
+                Tag::Compound(c) => c.iter().fold(
+                    c.capacity() * size_of::<(usize, String, Tag)>(),
+                    |sum, (k, v)| sum + k.len() + taken(v),
+                ),
+                _ => 0,
+            }
+        }
+        let list = |n: usize, of: Tag| Tag::List(vec![of; n]);
+        let one = Tag::Compound(compound! { "a" => 1i8 });
+        let mut wide = Compound::new();
+        for i in 0..1000 {
+            wide.insert(i.to_string(), Tag::Byte(0));
+        }
+        for tag in [
+            list(5000, Tag::Byte(1)),
+            list(3000, one.clone()),
+            list(2000, list(1, Tag::String("abc".into()))),
+            Tag::Compound(wide),
+            Tag::LongArray(vec![1; 500]),
+            Tag::IntArray(vec![1; 500]),
+            Tag::ByteArray(vec![1; 500]),
+        ] {
+            let mut buf = Vec::new();
+            write_network(&mut buf, Some(&tag));
+            let mut quota = Quota {
+                memory: 1 << 30,
+                ..Quota::none()
+            };
+            let back = read_limited(&mut buf.as_slice(), &mut quota).unwrap();
+            let (paid, real) = ((1 << 30) - quota.memory, taken(&back.unwrap()));
+            assert!(paid >= real && paid < real * 3 / 2, "{paid} for {real}");
+            quota.memory = paid - 1;
+            let short = read_limited(&mut buf.as_slice(), &mut quota);
+            assert!(matches!(short, Err(NbtError::TooLarge)));
+        }
     }
 
     #[test]

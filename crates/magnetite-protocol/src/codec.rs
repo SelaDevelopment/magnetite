@@ -1,4 +1,4 @@
-use magnetite_nbt::Tag;
+use magnetite_nbt::{Quota, Tag};
 use magnetite_text::Component;
 use std::cell::Cell;
 use thiserror::Error;
@@ -7,14 +7,71 @@ use uuid::Uuid;
 /// Default max string length in chars.
 pub const MAX_STRING: usize = 32767;
 
-/// Most memory one tag of a packet may take.
+/// Most bytes one tag of a packet may count.
 const MAX_TAG_BYTES: usize = 2 << 20;
+
+/// Most memory the lists and tags of one packet may take.
+const MAX_PACKET_MEMORY: usize = 32 << 20;
 
 /// Most values of a kind that may hold each other.
 const MAX_NESTED: usize = 32;
 
 thread_local! {
     static NESTED: Cell<usize> = const { Cell::new(0) };
+    // Memory the packet that is read may still take. None outside of packets.
+    static MEMORY: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Reads a value whose lists and tags share the memory of one packet.
+pub fn as_packet<T>(decode: impl FnOnce() -> T) -> T {
+    struct Leave;
+    impl Drop for Leave {
+        fn drop(&mut self) {
+            MEMORY.set(None);
+        }
+    }
+    if MEMORY.get().is_some() {
+        return decode();
+    }
+    MEMORY.set(Some(MAX_PACKET_MEMORY));
+    let _leave = Leave;
+    decode()
+}
+
+/// Takes memory from what the packet has left.
+pub(crate) fn hold(bytes: usize) -> DecodeResult<()> {
+    if let Some(left) = MEMORY.get() {
+        let left = left.checked_sub(bytes).ok_or(DecodeError::TooLarge)?;
+        MEMORY.set(Some(left));
+    }
+    Ok(())
+}
+
+/// Reads so many values.
+pub(crate) fn read_many<T>(
+    r: &mut &[u8],
+    n: usize,
+    mut decode: impl FnMut(&mut &[u8]) -> DecodeResult<T>,
+) -> DecodeResult<Vec<T>> {
+    hold(n.saturating_mul(size_of::<T>()))?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        out.push(decode(r)?);
+    }
+    Ok(out)
+}
+
+/// Reads a tag that takes its memory from the packet.
+pub(crate) fn read_tag(r: &mut &[u8], size: usize, depth: usize) -> DecodeResult<Option<Tag>> {
+    let left = MEMORY.get();
+    let mut quota = Quota {
+        size,
+        memory: left.unwrap_or(usize::MAX),
+        depth,
+    };
+    let tag = magnetite_nbt::read_limited(r, &mut quota)?;
+    MEMORY.set(left.map(|_| quota.memory));
+    Ok(tag)
 }
 
 /// Decodes a value that may hold others of its kind. Fails when too many hold each other.
@@ -51,6 +108,9 @@ pub enum DecodeError {
     /// Collection over its limit.
     #[error("length {0} out of range")]
     BadLength(i64),
+    /// More memory than one packet may take.
+    #[error("packet takes too much memory")]
+    TooLarge,
     /// Invalid enum or flag value.
     #[error("invalid value: {0}")]
     Invalid(&'static str),
@@ -79,7 +139,7 @@ pub trait Decode: Sized {
 
 /// Decodes a full body and rejects trailing bytes.
 pub fn decode_exact<T: Decode>(mut body: &[u8]) -> DecodeResult<T> {
-    let v = T::decode(&mut body)?;
+    let v = as_packet(|| T::decode(&mut body))?;
     if !body.is_empty() {
         return Err(DecodeError::Trailing(body.len()));
     }
@@ -307,7 +367,7 @@ impl<T: Decode> Decode for Vec<T> {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
         // Each element takes at least one byte.
         let n = read_len(r, r.len())?;
-        (0..n).map(|_| T::decode(r)).collect()
+        read_many(r, n, T::decode)
     }
 }
 
@@ -338,7 +398,7 @@ impl Encode for Tag {
 
 impl Decode for Tag {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        magnetite_nbt::read_limited(r, MAX_TAG_BYTES, magnetite_nbt::MAX_DEPTH)?
+        read_tag(r, MAX_TAG_BYTES, magnetite_nbt::MAX_DEPTH)?
             .ok_or(DecodeError::Invalid("empty nbt"))
     }
 }
@@ -386,5 +446,50 @@ mod tests {
         write_string(&mut w, "héllo");
         assert_eq!(read_string(&mut w.as_slice(), 16).unwrap(), "héllo");
         assert!(read_string(&mut w.as_slice(), 2).is_err());
+    }
+
+    #[test]
+    fn the_lists_and_tags_of_a_packet_share_its_memory() {
+        let bytes = |v: &dyn Encode| {
+            let mut w = Vec::new();
+            v.encode(&mut w);
+            w
+        };
+        // One tag may use the whole vanilla quota.
+        let tag = |n: usize| Tag::List(vec![Tag::Byte(0); n]);
+        let most = (MAX_TAG_BYTES - 36) / 13;
+        assert!(decode_exact::<Tag>(&bytes(&tag(most))).is_ok());
+        assert!(decode_exact::<Tag>(&bytes(&tag(most + 1))).is_err());
+        // Tags that fit alone do not fit together.
+        let many = bytes(&vec![tag(most); 4]);
+        let full = decode_exact::<Vec<Tag>>(&many);
+        assert!(matches!(
+            full,
+            Err(DecodeError::TooLarge | DecodeError::Nbt(_))
+        ));
+        // Trusted data has no such limit.
+        assert_eq!(Vec::<Tag>::decode(&mut many.as_slice()).unwrap().len(), 4);
+
+        let fits = MAX_PACKET_MEMORY / size_of::<String>();
+        let words = |n: usize| {
+            let mut w = Vec::new();
+            write_varint(&mut w, n as i32);
+            w.resize(w.len() + n, 0);
+            decode_exact::<Vec<String>>(&w)
+        };
+        assert!(matches!(words(fits + 1), Err(DecodeError::TooLarge)));
+        // The next packet starts with all of its memory again.
+        for _ in 0..3 {
+            assert_eq!(words(fits).unwrap().len(), fits);
+        }
+    }
+
+    #[test]
+    fn texts_pay_for_what_their_tags_turn_into() {
+        let mut w = Vec::new();
+        let all = Tag::List(vec![Tag::String("a".into()); 20_000]);
+        vec![all; 8].encode(&mut w);
+        assert!(decode_exact::<Vec<Tag>>(&w).is_ok());
+        assert!(decode_exact::<Vec<Component>>(&w).is_err());
     }
 }

@@ -3,7 +3,8 @@
 use crate::samples::{Sample, add};
 use crate::types::ByteArray;
 use crate::{
-    Decode, DecodeResult, Encode, empty_packet, packet, read_len, read_varint, take, write_varint,
+    Decode, DecodeResult, Encode, empty_packet, packet, read_len, read_tag, read_varint, take,
+    write_varint,
 };
 use magnetite_data::packets::configuration::{clientbound as cb, serverbound as sb};
 use magnetite_nbt::Tag;
@@ -27,7 +28,7 @@ impl Decode for LengthPrefixedTag {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
         let n = read_len(r, 65536)?;
         let mut inner = take(r, n)?;
-        Ok(Self(magnetite_nbt::read_limited(&mut inner, 32768, 16)?))
+        Ok(Self(read_tag(&mut inner, 32768, 16)?))
     }
 }
 
