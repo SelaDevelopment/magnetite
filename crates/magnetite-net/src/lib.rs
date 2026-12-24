@@ -463,6 +463,8 @@ pub struct Link {
     pub quit_reason: AtomicU8,
     // Kicks that wait for plugins.
     kicks: Arc<Kicks>,
+    // Every waiting kick of this player holds one more.
+    asked: Arc<()>,
     /// Entity id of the player.
     pub entity_id: AtomicI32,
     /// When the player last did something.
@@ -535,6 +537,7 @@ impl Link {
             chat_synced: AtomicBool::new(false),
             quit_reason: AtomicU8::new(0),
             kicks: Arc::default(),
+            asked: Arc::default(),
             entity_id: AtomicI32::new(-1),
             last_action: parking_lot::Mutex::new(Instant::now()),
             transferred: false,
@@ -727,11 +730,17 @@ impl Link {
     pub fn expel(&self, reason: Component, cause: &'static str) -> bool {
         let player = self.entity_id();
         if player >= 0 && self.kicks.heard.load(Ordering::Relaxed) {
-            self.kicks.waiting.push((player, reason, cause));
+            let kick = (player, reason, cause, self.asked.clone());
+            self.kicks.waiting.push(kick);
             return false;
         }
         self.disconnect_for(reason, cause);
         true
+    }
+
+    // Whether nothing more is read for now.
+    fn holds_reader(&self) -> bool {
+        !self.is_closed() && (self.inbound.is_full() || Arc::strong_count(&self.asked) > 1)
     }
 
     /// Kicks the player.
@@ -784,8 +793,8 @@ impl Link {
 pub struct Kicks {
     /// Whether plugins want to hear about kicks.
     pub heard: AtomicBool,
-    /// Player entity ids with the reason and the cause.
-    pub waiting: SegQueue<(i32, Component, &'static str)>,
+    /// Player entity ids with the reason, the cause and what keeps the connection from reading.
+    pub waiting: SegQueue<(i32, Component, &'static str, Arc<()>)>,
 }
 
 /// A player who finished configuration.

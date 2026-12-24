@@ -680,7 +680,7 @@ impl Game {
         }
         let heard = hooks::listening(ids::KICK);
         self.net.kicks.heard.store(heard, Ordering::Relaxed);
-        while let Some((id, reason, cause)) = self.net.kicks.waiting.pop() {
+        while let Some((id, reason, cause, _asked)) = self.net.kicks.waiting.pop() {
             if let Some(v) = self.views.get(&id).filter(|v| !v.link.is_closed()) {
                 kick(id, &v.link, reason, cause);
             }

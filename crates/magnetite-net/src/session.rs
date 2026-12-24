@@ -1674,6 +1674,7 @@ async fn play_phase(
         chat_synced: AtomicBool::new(false),
         quit_reason: std::sync::atomic::AtomicU8::new(0),
         kicks: net.kicks.clone(),
+        asked: Arc::default(),
         entity_id: AtomicI32::new(-1),
         last_action: parking_lot::Mutex::new(Instant::now()),
         transferred: caller.transferred,
@@ -1743,9 +1744,13 @@ async fn play_phase(
         second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             // The client waits until the game caught up.
-            while link.inbound.is_full() && !link.is_closed() {
+            while link.holds_reader() {
                 tokio::time::sleep(FLOOD_PAUSE).await;
                 last_read = Instant::now();
+            }
+            // Nothing a kicked player sent counts any more.
+            if link.is_closed() && !link.is_leaving() {
+                return Ok::<_, anyhow::Error>(false);
             }
             let (mut id, mut body) = tokio::select! {
                 packet = r.next() => packet?,
@@ -1876,13 +1881,13 @@ async fn play_phase(
                         }
                         continue;
                     }
+                    if spammed(net, &link, false) {
+                        return Ok(false);
+                    }
                     if chat_hidden(&link) {
                         continue;
                     }
                     link.acted();
-                    if spammed(net, &link, false) {
-                        return Ok(false);
-                    }
                 }
                 play::Inbound::ChatCommand(c) => {
                     if illegal_chat(c) {
@@ -1891,12 +1896,12 @@ async fn play_phase(
                         }
                         continue;
                     }
+                    if spammed(net, &link, true) {
+                        return Ok(false);
+                    }
                     if net.enforce_secure_chat() && !net.signable_arguments(c).is_empty() {
                         send_red(&link, "chat.disabled.invalid_command_signature");
                         continue;
-                    }
-                    if spammed(net, &link, true) {
-                        return Ok(false);
                     }
                 }
                 play::Inbound::ClientInformation(i) => {
@@ -1944,9 +1949,6 @@ async fn play_phase(
                         .add(play::Inbound::CustomPayload(p), body.len());
                 }
                 p => link.inbound.add(p, body.len()),
-            }
-            if link.is_closed() && !link.is_leaving() {
-                return Ok::<_, anyhow::Error>(false);
             }
         }
     }
@@ -2339,7 +2341,8 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                 link.expel(illegal_reason(), ILLEGAL);
                 return Ok(true);
             }
-            if chat_hidden(link) {
+            // Messages count even when they are refused.
+            if spammed(net, link, false) || chat_hidden(link) {
                 return Ok(true);
             }
             let verified = {
@@ -2355,9 +2358,6 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
             };
             match verified {
                 Ok(v) => {
-                    if spammed(net, link, false) {
-                        return Ok(true);
-                    }
                     link.chat.lock().push_verified(v);
                     link.inbound.add(
                         play::Inbound::Chat(Chat {
@@ -2387,6 +2387,9 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                 link.expel(illegal_reason(), ILLEGAL);
                 return Ok(true);
             }
+            if spammed(net, link, true) {
+                return Ok(true);
+            }
             let signable = net.signable_arguments(&c.command);
             let sigs: Vec<(String, crate::chat::Sig)> = c
                 .arguments
@@ -2408,10 +2411,8 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
             match result {
                 Ok(()) => {
                     link.chat.lock().keep_command(&c.command);
-                    if !spammed(net, link, true) {
-                        link.inbound
-                            .add(play::Inbound::ChatCommand(c.command), body.len());
-                    }
+                    link.inbound
+                        .add(play::Inbound::ChatCommand(c.command), body.len());
                 }
                 Err(crate::chat::CommandRefusal::Chat(r)) => refuse(r),
                 Err(crate::chat::CommandRefusal::Signature) => {

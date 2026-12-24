@@ -1,6 +1,6 @@
 // Checks of plugins that act on a connection from the handshake until the join.
 
-use super::tests::{configure_halves, listen, next_join};
+use super::tests::{configure_halves, listen, listen_with, next_join};
 use super::*;
 use crate::LoginGate;
 use crate::configure::ConnectionHook;
@@ -191,6 +191,78 @@ async fn a_player_the_checks_refuse_counts_as_lost() {
     panic!("nobody was lost");
 }
 
+// A chat message no key signed.
+fn unsigned(text: &str) -> Vec<u8> {
+    use magnetite_protocol::packets::play::{ChatIn, LastSeenUpdate};
+    ChatIn {
+        message: text.into(),
+        timestamp: now_ms(),
+        salt: 0,
+        signature: None,
+        last_seen: LastSeenUpdate {
+            offset: 0,
+            acknowledged: 0,
+            checksum: 0,
+        },
+    }
+    .to_bytes()
+}
+
+#[tokio::test]
+async fn refused_messages_count_as_spam_and_nothing_follows_the_kick() {
+    use magnetite_data::packets::play::clientbound as cb;
+    let (net, addr) = listen_with(|config| config.chat_spam_seconds = 5).await;
+    let (seen, mut r, mut w) = configure_halves(addr, "en_us", &[]).await;
+    assert!(seen.finished);
+    let link = next_join(&net).await.link;
+    // Nobody hears a player whose chat is hidden.
+    link.chat_visibility.store(2, Ordering::Relaxed);
+    for _ in 0..100 {
+        w.push_raw(&unsigned("Hi"));
+    }
+    w.flush().await.unwrap();
+    let mut refused = 0;
+    loop {
+        let (id, _) = r.next().await.unwrap();
+        if id == cb::DISCONNECT {
+            break;
+        }
+        assert_eq!(id, cb::SYSTEM_CHAT);
+        refused += 1;
+    }
+    assert!((4..10).contains(&refused), "{refused}");
+    assert!(r.next().await.is_err(), "the connection ends");
+    assert!(link.inbound.pop().is_none());
+}
+
+#[tokio::test]
+async fn nothing_is_read_while_plugins_decide_about_a_kick() {
+    let (net, addr) = listen().await;
+    let (seen, _r, mut w) = configure_halves(addr, "en_us", &[]).await;
+    assert!(seen.finished);
+    let link = next_join(&net).await.link;
+    link.entity_id.store(4, Ordering::Relaxed);
+    net.kicks.heard.store(true, Ordering::Relaxed);
+    // Each of these is a reason for a kick.
+    for _ in 0..50 {
+        w.push_raw(&unsigned("a\u{7}"));
+    }
+    w.flush().await.unwrap();
+    for _ in 0..3 {
+        let kick = loop {
+            match net.kicks.waiting.pop() {
+                Some(kick) => break kick,
+                None => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(net.kicks.waiting.pop().is_none(), "one kick at a time");
+        // The plugin lets the player stay.
+        drop(kick);
+    }
+    assert!(!link.is_closed());
+}
+
 #[test]
 fn kicks_wait_for_the_game_once_plugins_listen() {
     let profile = GameProfile {
@@ -203,11 +275,13 @@ fn kicks_wait_for_the_game_once_plugins_listen() {
     link.kicks.heard.store(true, Ordering::Relaxed);
     assert!(!link.expel(Component::text("Idle"), "IDLING"));
     assert!(!link.is_closed());
-    let (player, why, cause) = link.kicks.waiting.pop().unwrap();
+    assert!(link.holds_reader(), "nobody decided yet");
+    let (player, why, cause, _) = link.kicks.waiting.pop().unwrap();
     assert_eq!(
         (player, why.plain_text().as_str(), cause),
         (4, "Idle", "IDLING")
     );
+    assert!(!link.holds_reader());
     link.kicks.heard.store(false, Ordering::Relaxed);
     assert!(link.expel(Component::text("Gone"), "TIMEOUT"));
     assert_eq!(link.quit_reason(), Link::QUIT_TIMED_OUT);

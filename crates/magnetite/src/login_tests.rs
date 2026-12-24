@@ -222,7 +222,8 @@ fn plugins_may_stop_a_kick_or_change_its_reason() {
     let idle = || Component::translate("multiplayer.disconnect.idling", vec![]);
     // Network threads leave the kick to the game once plugins listen.
     let kicks = s.game.net.kicks.clone();
-    kicks.waiting.push((id, idle(), "IDLING"));
+    let idling = (id, idle(), "IDLING", Arc::default());
+    kicks.waiting.push(idling);
     s.game.run_errands();
     assert!(kicks.heard.load(Ordering::Relaxed));
     assert!(!link.is_closed());
