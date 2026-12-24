@@ -184,11 +184,6 @@ public final class GameData {
         return material != null ? material : Material.AIR;
     }
 
-    /** Returns the number of blocks in the registry. */
-    public int blockCount() {
-        return blocks.size();
-    }
-
     /** Returns the registry index of a block key. */
     public int blockIndex(NamespacedKey key) {
         Integer index = blockIds.get(key);

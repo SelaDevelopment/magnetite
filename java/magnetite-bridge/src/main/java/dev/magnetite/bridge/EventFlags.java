@@ -57,21 +57,6 @@ public final class EventFlags {
         }
     }
 
-    /** Tells whether an event kind has any listener. */
-    public boolean hasAny(int kind) {
-        return (get(kind) & HAS_ANY) != 0;
-    }
-
-    /** Tells whether an event kind has a listener that must run on the Server thread. */
-    public boolean hasLegacy(int kind) {
-        return (get(kind) & HAS_LEGACY) != 0;
-    }
-
-    /** Tells whether Rust must wait for the event's result. */
-    public boolean needsResult(int kind) {
-        return (get(kind) & NEEDS_RESULT) != 0;
-    }
-
     private long offset(int kind) {
         return Objects.checkIndex((long) kind, segment.byteSize());
     }

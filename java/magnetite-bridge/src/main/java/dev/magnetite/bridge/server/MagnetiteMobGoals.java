@@ -443,11 +443,6 @@ public final class MagnetiteMobGoals implements MobGoals {
         }
     }
 
-    /** Tells how many plugin goals run Java code. */
-    public int pluginGoals() {
-        return entries.size();
-    }
-
     /** A vanilla goal as plugins see it. */
     static final class VanillaGoalView<T extends Mob> implements VanillaGoal<T> {
         final int mob;

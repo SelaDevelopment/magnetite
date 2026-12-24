@@ -255,7 +255,6 @@ public final class StructurePlaceDump {
                 }
             }
 
-            Set<Long> beardChunks = new HashSet<>();
             int chunksDone = 0;
             for (var ce : chosen.entrySet()) {
                 int cx = (int) (ce.getKey() >> 32);

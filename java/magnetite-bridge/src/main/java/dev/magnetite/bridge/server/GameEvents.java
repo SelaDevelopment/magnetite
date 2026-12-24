@@ -154,7 +154,6 @@ final class GameEvents {
     // An item flies to the player who touches it.
     private static final byte FLIES = 4;
     private static final byte[] NONE = new byte[0];
-    private static final byte[] NONE_FLAG = {0};
 
     private final MagnetiteServer server;
 
