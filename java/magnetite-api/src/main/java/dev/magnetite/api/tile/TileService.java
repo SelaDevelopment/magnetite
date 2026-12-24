@@ -32,9 +32,6 @@ public interface TileService {
     /** Returns the tiles of a world that were active in the last tick. */
     List<Tile> activeTiles(World world);
 
-    /** Returns the most expensive tiles of all worlds by average MSPT. */
+    /** Returns the most expensive tiles of all worlds. The first question starts to measure. */
     List<Tile> hottest(int limit);
-
-    /** Returns all quarantined tiles of all worlds. */
-    List<Tile> quarantined();
 }

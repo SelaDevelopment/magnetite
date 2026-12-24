@@ -17,6 +17,7 @@ import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.api.Packets;
 import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.api.ServerApi;
+import dev.magnetite.bridge.api.TileTasks;
 import dev.magnetite.bridge.base.AbstractServer;
 import dev.magnetite.bridge.bootstrap.BootstrapEvents;
 import dev.magnetite.bridge.command.MagnetiteCommands;
@@ -743,6 +744,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     public void releasePlugin(Plugin plugin) {
         scheduler.cancelTasks(plugin);
         globalQueue.cancel(plugin);
+        TileTasks.cancel(plugin);
         asyncScheduler.cancelTasks(plugin);
         for (MagnetitePlayer player : players.online()) {
             player.entityScheduler().cancel(plugin);

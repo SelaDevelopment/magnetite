@@ -59,6 +59,11 @@ pub struct LeaseChunks<'a> {
 }
 
 impl<'a> LeaseChunks<'a> {
+    /// The tile this lease belongs to.
+    pub fn tile(&self) -> TilePos {
+        self.tile
+    }
+
     /// True if the chunk is inside the lease.
     pub fn covers(&self, pos: ChunkPos) -> bool {
         self.tile.lease_covers(pos)

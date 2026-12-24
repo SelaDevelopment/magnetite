@@ -1,6 +1,6 @@
 # Getting started with the Java API
 
-> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md), the [snapshot service](snapshots.md), [block batches](block-batch.md) and the [metrics service](metrics.md) work. The tile and threading services are planned and throw UnsupportedOperationException.
+> Every service works. Java plugins do not run in parallel yet: the [plugin modes](threading.md#plugin-modes) and @ParallelSafe have no effect, and packet listeners hear play packets only.
 
 This page adds the Magnetite Java API to a Paper plugin and calls it for the first time.
 

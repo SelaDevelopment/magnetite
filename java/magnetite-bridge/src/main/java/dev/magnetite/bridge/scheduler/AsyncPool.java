@@ -45,10 +45,6 @@ public final class AsyncPool {
 
     private static ThreadFactory named(String prefix) {
         AtomicInteger counter = new AtomicInteger();
-        return runnable -> {
-            Thread t = new Thread(runnable, prefix + counter.incrementAndGet());
-            t.setDaemon(true);
-            return t;
-        };
+        return runnable -> new AsyncThread(runnable, prefix + counter.incrementAndGet());
     }
 }

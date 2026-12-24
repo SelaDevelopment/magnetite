@@ -52,14 +52,14 @@ Every call is safe from any thread. What it does depends on where you are:
 
 ## Next to the Java APIs
 
-The [Magnetite Java API](../java-api/overview.md) has bulk edits and snapshots. Its tile service is still planned.
+The [Magnetite Java API](../java-api/overview.md) offers the same ideas to Java plugins, but runs their code on the Server thread.
 
 | Concept | Rust | Java |
 |---|---|---|
 | Priorities | EventPriority, Lowest to Monitor | EventPriority, LOWEST to MONITOR |
 | Order | Rust listeners up to Highest run first, and Monitor ones last. Damage events reach Java first | All Java listeners run in between |
-| Schedulers | Tile, entity, global, main window, async | Region, entity, global region, Bukkit sync, async |
-| Tile info | TileInfo | TileInfo |
+| Schedulers | Tile, entity, global, main window, async | Tile.execute, region, entity, global region, Bukkit sync, async |
+| Tile info | TileInfo | TileService |
 | Bulk edits | BlockBatch | BlockBatch |
 | Snapshots | snapshot module | SnapshotService |
 

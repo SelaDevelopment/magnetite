@@ -395,6 +395,17 @@ public final class PlayerChannels {
         }
     }
 
+    private static final class NetworkThread extends FastThreadLocalThread {
+        NetworkThread(Runnable work, String name) {
+            super(work, name);
+        }
+    }
+
+    /** Tells whether the caller is an event loop of player connections. */
+    public static boolean isNetworkThread() {
+        return Thread.currentThread() instanceof NetworkThread;
+    }
+
     private static EventLoopGroup group() {
         EventLoopGroup g = group;
         if (g != null) {
@@ -409,7 +420,7 @@ public final class PlayerChannels {
                 }
                 AtomicInteger count = new AtomicInteger();
                 g = new MultiThreadIoEventLoopGroup(threads, run -> {
-                    Thread t = new FastThreadLocalThread(() -> {
+                    Thread t = new NetworkThread(() -> {
                         lowerThread();
                         run.run();
                     }, "Netty Server IO #" + count.getAndIncrement());

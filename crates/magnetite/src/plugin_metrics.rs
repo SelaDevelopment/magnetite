@@ -134,6 +134,8 @@ struct Records {
     load: Windows<Load>,
     // Kept while somebody asks.
     tiles: Option<Tiles>,
+    // The last tick without tile times.
+    since: u64,
     // When somebody asked for tiles last.
     asked: u64,
 }
@@ -141,6 +143,17 @@ struct Records {
 /// Times the metrics service reads.
 #[derive(Default)]
 pub(crate) struct Meter(Mutex<Records>);
+
+impl Records {
+    // Keeps the times of tiles from now on.
+    fn watch(&mut self) -> &Tiles {
+        self.asked = self.ticks;
+        if self.tiles.is_none() {
+            self.since = self.ticks + 1;
+        }
+        self.tiles.get_or_insert_default()
+    }
+}
 
 impl Meter {
     /// Keeps when a tick began and how long it took.
@@ -212,10 +225,9 @@ impl Meter {
     fn tiles(&self, window: usize, limit: usize) -> Vec<(u8, TilePos, Cost)> {
         let mut guard = self.0.lock();
         let r = &mut *guard;
-        r.asked = r.ticks;
         let tick = r.ticks;
-        let known = r.tiles.get_or_insert_default();
-        let mut out: Vec<_> = known
+        let mut out: Vec<_> = r
+            .watch()
             .iter()
             .map(|(&(dim, tile), w)| (dim, tile, w.sum(window, tick)))
             .filter(|t| t.2.ticks > 0)
@@ -224,6 +236,16 @@ impl Meter {
         out.sort_unstable_by(|a, b| b.2.ms.total_cmp(&a.2.ms).then((a.0, a.1).cmp(&(b.0, b.1))));
         out.truncate(limit);
         out
+    }
+
+    /// Milliseconds a tile took per tick in the shortest window.
+    pub fn tile_mean(&self, dim: u8, tile: TilePos) -> f64 {
+        let mut r = self.0.lock();
+        let tick = r.ticks;
+        let found = r.watch().get(&(dim, tile));
+        let ms = found.map_or(0.0, |w| f64::from(w.sum(0, tick).ms));
+        let timed = tick.saturating_sub(r.since);
+        ms / timed.clamp(1, u64::from(r.load.sum(0, tick).ticks).max(1)) as f64
     }
 }
 

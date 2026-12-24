@@ -494,6 +494,7 @@ impl GameHost {
             crate::block_batches::BLOCK_BATCH => self.batch_call(world, &mut r, &mut w)?,
             crate::plugin_snapshots::SNAPSHOTS => self.snapshot_call(world, &mut r, &mut w)?,
             crate::plugin_metrics::METRICS => self.metrics_call(&mut r, &mut w)?,
+            crate::plugin_tiles::TILES => self.tile_call(world, &mut r, &mut w)?,
             crate::plugin_packets::PACKETS_FORGET => self.kept_frames.lock().clear(),
             crate::plugin_packets::ENTITY_DATA => self.plugin_entity_data(&mut r, &mut w)?,
             crate::configuring::CONFIGURING => self.plugin_configuring(&mut r, &mut w)?,

@@ -2,7 +2,7 @@
 
 use crate::game::{Game, GameEntity};
 use magnetite_jvm::Lending;
-use magnetite_lattice::{ChunkMap, LeaseChunks};
+use magnetite_lattice::{ChunkMap, LeaseChunks, TilePos};
 use magnetite_world::ChunkPos;
 use std::cell::Cell;
 
@@ -125,6 +125,16 @@ pub(crate) fn end_tick() {
 /// Marks that tile workers run on other threads.
 pub(crate) fn set_stage(lending: Option<&Lending>) {
     STAGE.with(|s| s.set(lending.map_or(std::ptr::null(), std::ptr::from_ref)));
+}
+
+/// The world whose chunks this thread may touch and the tile when it borrows only one.
+pub(crate) fn reach() -> Option<(u8, Option<TilePos>)> {
+    let tile = match VIEW.with(Cell::get) {
+        View::Closed => return None,
+        View::Map(_) => None,
+        View::Lease(lease) => Some(lease.tile()),
+    };
+    Some((active(), tile))
 }
 
 /// True while the Server thread runs plugin code that may change the game.

@@ -38,7 +38,7 @@ PacketType chat = packets.type(ProtocolState.PLAY, PacketDirection.SERVERBOUND,
 
 ## Threading
 
-- Listeners run on network threads, never on the Server thread.
+- Listeners run on network threads, never on the Server thread. ThreadingService.context() is NETWORK there.
 - Many connections dispatch at once. Listeners must be thread-safe, fast and non-blocking.
 - Reading player state is fine. It returns published state.
 - To change the world, schedule it, for example with player.getScheduler().

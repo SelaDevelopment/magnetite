@@ -126,7 +126,7 @@ server.tiles returns TileInfo:
 | geometry | Tile size and halo |
 | tile_of | Tile owning a block |
 | tile_of_entity | Tile an entity is homed in |
-| stats, active_tiles | Per-tile MSPT, chunk, entity and player counts. The quarantine state is always Normal for now |
+| stats, active_tiles | Per-tile MSPT, chunk, entity and player counts |
 | current_tile | Lease held by the calling thread |
 | in_current_lease | Whether a write would apply immediately |
 

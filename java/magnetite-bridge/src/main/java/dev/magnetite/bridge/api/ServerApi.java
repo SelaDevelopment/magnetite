@@ -22,16 +22,16 @@ public final class ServerApi implements MagnetiteServer {
     private final Maps maps = new Maps();
     private final Metrics metrics;
     private final Snapshots snapshots;
+    private final Threads threads;
+    private final Tiles tiles;
 
     /** Creates the services of a server. Worlds are found by their Rust id. Captures end on the pool. */
     public ServerApi(Packets packets, IntFunction<@Nullable World> worlds, Executor pool) {
         this.packets = packets;
         this.metrics = new Metrics(worlds);
         this.snapshots = new Snapshots(worlds, pool);
-    }
-
-    private static UnsupportedOperationException planned(String service) {
-        return new UnsupportedOperationException("The " + service + " service is not available yet");
+        this.threads = new Threads(worlds);
+        this.tiles = new Tiles(threads, metrics);
     }
 
     @Override
@@ -66,12 +66,12 @@ public final class ServerApi implements MagnetiteServer {
 
     @Override
     public ThreadingService threading() {
-        throw planned("threading");
+        return threads;
     }
 
     @Override
     public TileService tiles() {
-        throw planned("tile");
+        return tiles;
     }
 
     @Override

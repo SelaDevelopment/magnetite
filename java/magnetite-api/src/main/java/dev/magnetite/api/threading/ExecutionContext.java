@@ -2,11 +2,11 @@ package dev.magnetite.api.threading;
 
 /** The kind of Magnetite thread the caller is on. */
 public enum ExecutionContext {
-    /** The Server thread outside P6. */
+    /** The Server thread outside P1 and P6. */
     SERVER_THREAD,
-    /** A Lattice worker ticking one tile in P2 to P4 under its lease. */
+    /** A Lattice worker that ticks one tile. No plugin code runs there yet. */
     TILE_WORKER,
-    /** The serial P1 Global phase. */
+    /** The Server thread during P1. */
     GLOBAL_PHASE,
     /** The Server thread during P6. */
     MAIN_WINDOW,
@@ -19,6 +19,6 @@ public enum ExecutionContext {
 
     /** Tells whether this context runs on the Server thread. */
     public boolean isServerThread() {
-        return this == SERVER_THREAD || this == MAIN_WINDOW;
+        return this == SERVER_THREAD || this == GLOBAL_PHASE || this == MAIN_WINDOW;
     }
 }

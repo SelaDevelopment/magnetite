@@ -25,6 +25,7 @@ import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.api.BlockBatches;
 import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.api.Snapshots;
+import dev.magnetite.bridge.api.TileTasks;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.VanillaCommand;
@@ -110,6 +111,10 @@ public final class Dispatcher implements UpcallHandler {
 
     @Override
     public void runTasks(long tick) {
+        if (tick == TileTasks.TICK) {
+            TileTasks.run();
+            return;
+        }
         PlayerChannels.runWaiting();
         Snapshots.poll();
         if (tick < 0) {

@@ -8,7 +8,7 @@ public enum TickPhase {
     GLOBAL(false),
     /** P2 runs player movement. */
     PLAYERS(true),
-    /** P3 runs block, fluid and random ticks. */
+    /** P3 runs tile tasks and then block, fluid and random ticks. */
     WORLD(true),
     /** P4 runs entities, block entities and entity scheduler tasks. */
     ENTITIES(true),

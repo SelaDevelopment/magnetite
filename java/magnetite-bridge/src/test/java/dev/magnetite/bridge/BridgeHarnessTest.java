@@ -1881,6 +1881,12 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void theTileAndThreadingServicesReachRust() throws Exception {
+        TileServiceHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void everyApiMethodHasCodeBehindIt() throws Exception {
         ApiGapHarness.run(BridgeHarnessTest::onServer);
     }

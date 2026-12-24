@@ -1957,7 +1957,6 @@ impl Game {
                 chunks: 0,
                 entities: 0,
                 players: 0,
-                quarantine: magnetite_api::tile::QuarantineState::Normal,
             });
             s.last_mspt = ms;
             s.avg_mspt = s.avg_mspt * 0.95 + ms * 0.05;
@@ -1969,30 +1968,14 @@ impl Game {
 
     // Counts the loaded chunks, entities and players a tile owns.
     fn count_tile(&self, s: &mut TileStats) {
-        let Some(map) = self.chunk_map_of(s.tile.world.raw() as u8) else {
-            return;
-        };
-        let rect = TileGeometry::DEFAULT.owned(s.tile.pos);
-        let (mut chunks, mut entities, mut players) = (0, 0, 0);
-        for x in rect.min.x..=rect.max.x {
-            for z in rect.min.z..=rect.max.z {
-                let Some(cell) = map.get(&magnetite_world::ChunkPos::new(x, z)) else {
-                    continue;
-                };
-                chunks += 1;
-                // Safe because the publish phase runs with no stage touching chunks.
-                for id in &unsafe { cell.get() }.entities {
-                    if self.views.contains_key(id) {
-                        players += 1;
-                    } else {
-                        entities += 1;
-                    }
-                }
-            }
-        }
-        s.chunks = chunks;
-        s.entities = entities;
-        s.players = players;
+        let TilePos { x, z } = s.tile.pos;
+        let held = self.tile_counts(
+            s.tile.world.raw() as u8,
+            magnetite_lattice::TilePos { x, z },
+        );
+        s.chunks = held.chunks;
+        s.entities = held.entities;
+        s.players = held.players;
     }
 }
 

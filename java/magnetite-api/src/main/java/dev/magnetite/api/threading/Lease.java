@@ -5,7 +5,7 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.jspecify.annotations.Nullable;
 
-/** Live write access to part of one world for the current sub-step. */
+/** Live write access to part of one world while one listener or task runs. */
 public interface Lease {
 
     /** Returns the world this lease writes to. */
@@ -14,7 +14,7 @@ public interface Lease {
     /** Returns the phase this lease was issued for. */
     TickPhase phase();
 
-    /** Returns the tile this lease belongs to. */
+    /** Returns the tile this lease belongs to. Null when it covers the whole world. */
     @Nullable TilePos tile();
 
     /** Tells whether this lease covers the whole world. */
@@ -23,7 +23,7 @@ public interface Lease {
     /** Tells whether the Server thread is borrowing this lease from a blocked tile worker. */
     boolean isLent();
 
-    /** Tells whether this lease is still usable on the current thread. */
+    /** Tells whether the listener or task this lease belongs to still runs on the current thread. */
     boolean isValid();
 
     /** Returns the lowest leased chunk X. */

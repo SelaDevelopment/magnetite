@@ -4,6 +4,7 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.scheduler.AsyncThread;
 import io.papermc.paper.chat.ChatRenderer;
 import io.papermc.paper.event.player.AsyncChatDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
@@ -47,11 +48,8 @@ final class ChatProcessor {
     ChatProcessor(MagnetiteServer server) {
         this.server = server;
         AtomicInteger counter = new AtomicInteger();
-        this.executor = Executors.newCachedThreadPool(runnable -> {
-            Thread t = new Thread(runnable, "Async Chat Thread - #" + counter.getAndIncrement());
-            t.setDaemon(true);
-            return t;
-        });
+        this.executor = Executors.newCachedThreadPool(
+                runnable -> new AsyncThread(runnable, "Async Chat Thread - #" + counter.getAndIncrement()));
     }
 
     /** A player message as Paper SignedMessage. */

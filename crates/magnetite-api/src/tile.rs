@@ -247,18 +247,6 @@ pub enum GeometryError {
     },
 }
 
-/// Overload state of a tile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum QuarantineState {
-    /// Ticked every tick at full rate.
-    #[default]
-    Normal,
-    /// Non-player systems are throttled.
-    Throttled,
-    /// Over budget for too long.
-    Quarantined,
-}
-
 /// Metrics for one active tile.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TileStats {
@@ -272,12 +260,10 @@ pub struct TileStats {
     pub avg_mspt: f32,
     /// Loaded chunks the tile owns.
     pub chunks: u32,
-    /// Entities homed in the tile.
+    /// Entities homed in the tile without its players.
     pub entities: u32,
     /// Players homed in the tile.
     pub players: u32,
-    /// Overload state.
-    pub quarantine: QuarantineState,
 }
 
 /// A write that needs a lease the current thread does not hold.

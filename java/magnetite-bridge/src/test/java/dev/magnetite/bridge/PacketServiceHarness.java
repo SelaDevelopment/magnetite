@@ -71,7 +71,6 @@ final class PacketServiceHarness {
         assertEquals(1, type(PacketDirection.CLIENTBOUND, "sound").id());
         assertEquals(0, type(PacketDirection.SERVERBOUND, "chat").id());
         assertTrue(packets.type(ProtocolState.STATUS, PacketDirection.CLIENTBOUND, Key.key("sound")).isEmpty());
-        assertThrows(UnsupportedOperationException.class, server::tiles);
     }
 
     private void listeners() {

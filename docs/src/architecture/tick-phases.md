@@ -25,7 +25,7 @@ The coordinator and the Server thread are the same thread. Java listeners always
 | P0 Ingest | Coordinator | No | Join, quit and chunk events |
 | P1 Global | Coordinator | No | Chat events, global tasks of Rust plugins |
 | P2 Players | Workers | Four color sub-steps | Player events |
-| P3 World | Workers | Four color sub-steps | Block events, tile tasks of Rust plugins |
+| P3 World | Workers | Four color sub-steps | Block events, tile tasks |
 | P4 Entities | Workers | Four color sub-steps | Entity events, entity tasks of Rust plugins |
 | P5 Commit | Coordinator | No | Events of the other worlds, vehicles, portals and raids |
 | P6 Main window | Server thread | No | Commands, every Bukkit and Paper scheduler task, tick events |
@@ -55,6 +55,7 @@ The coordinator and the Server thread are the same thread. Java listeners always
 
 - Scheduled block and fluid ticks, random ticks, block entities.
 - Tile scheduler tasks of Rust plugins run here in their owning tile.
+- [Tile tasks of Java plugins](../java-api/tiles.md#tileexecute) run first, one after another on the Server thread. Those of the other worlds run at the same point.
 
 ## P4 Entities
 

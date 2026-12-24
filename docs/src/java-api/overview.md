@@ -1,10 +1,10 @@
 # Java API overview
 
-> **Partly available.** The entry point, the [packet service](packets.md), the [map service](maps.md), the [snapshot service](snapshots.md), [block batches](block-batch.md) and the [metrics service](metrics.md) work. The tile and threading services are planned and throw UnsupportedOperationException.
+> Every service works. Java plugins do not run in parallel yet: the [plugin modes](threading.md#plugin-modes) and @ParallelSafe have no effect, and packet listeners hear play packets only.
 
 Magnetite runs unmodified Spigot and Paper plugins. Plugins keep compiling against paper-api and calling the Bukkit, Paper, region scheduler and Adventure APIs as usual.
 
-The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets, native map drawing, consistent snapshots, native block batches and detailed metrics today, and tiles later.
+The Magnetite Java API is an optional extension on top of paper-api. It exposes what only Magnetite has: typed packets, native map drawing, consistent snapshots, native block batches, detailed metrics and the tiles of the parallel tick.
 
 ## Relation to paper-api
 
@@ -61,8 +61,8 @@ server.blockBatch(world);    // new BlockBatch
 | Page | Covers |
 |---|---|
 | [Getting started](getting-started.md) | Dependency, plugin.yml keys, detecting Magnetite |
-| [Threading](threading.md) | Server thread, phases, parallel-safe, region schedulers |
-| [Tiles](tiles.md) | Tiles, colors, leases, quarantine, Tile.execute |
+| [Threading](threading.md) | Server thread, phases, leases, schedulers |
+| [Tiles](tiles.md) | Tiles, colors, ownership, cost, Tile.execute |
 | [Snapshots](snapshots.md) | Reads of the last tick and P7 captures |
 | [BlockBatch](block-batch.md) | Native bulk edits in P5 |
 | [Packets](packets.md) | Typed packet listeners and sends |

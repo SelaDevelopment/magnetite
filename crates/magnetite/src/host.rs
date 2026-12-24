@@ -450,6 +450,8 @@ pub(crate) struct GameHost {
     pub batches: crate::block_batches::Batches,
     /// Copies the snapshot service reads.
     pub snapshots: crate::plugin_snapshots::Snapshots,
+    /// What the tile and threading services read.
+    pub desk: crate::plugin_tiles::Desk,
 }
 
 impl GameHost {
@@ -523,6 +525,7 @@ impl GameHost {
             meter: Default::default(),
             batches: Default::default(),
             snapshots: Default::default(),
+            desk: Default::default(),
         }
     }
 

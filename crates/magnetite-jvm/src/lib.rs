@@ -25,6 +25,9 @@ pub const HAS_ANY: u8 = 1;
 /// First buffer size for upcalls that return text.
 const FIRST_CAP: usize = 4096;
 
+/// Tick number that asks Java for the tasks of tiles.
+const TILE_TASKS: i64 = -2;
+
 /// The running bridge. Upcalls must be made on the Server thread unless noted.
 #[derive(Clone, Copy)]
 pub struct Bridge {
@@ -121,6 +124,11 @@ impl Bridge {
         if let Some(f) = leaf::gate(self.table.up_run_tasks) {
             f(tick);
         }
+    }
+
+    /// Runs the tasks plugins put on tiles.
+    pub fn run_tile_tasks(&self) {
+        self.run_tasks(TILE_TASKS);
     }
 
     /// Fires the join event.

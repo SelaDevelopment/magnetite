@@ -1,7 +1,5 @@
 # Tiles in the Java API
 
-> **Not available yet.** This page describes the plan. On Magnetite today the tile service throws UnsupportedOperationException. The [other services](overview.md) work.
-
 Lattice splits each world into a fixed grid of tiles. Tiles are the unit of parallelism, ownership and cost.
 
 ## Geometry
@@ -10,7 +8,7 @@ Lattice splits each world into a fixed grid of tiles. Tiles are the unit of para
 |---|---|---|
 | Tile | T by T chunks, T is 4 by default | TileService.tileSize() |
 | Halo | M chunks around the tile, M is 2 by default | TileService.haloChunks() |
-| Lease | the tile plus its halo | writes inside it are live |
+| Lease | the tile plus its halo | what the code of one tile may touch |
 | Color | 0 to 3 | bit 0 is the tile X parity, bit 1 the tile Z parity |
 
 - Same-color leases never overlap, because the halo is at most half a tile. No locks, no region merging, no handoff.
@@ -48,22 +46,24 @@ player.sendMessage("Tile " + here.pos().x() + "," + here.pos().z()
 |---|---|
 | world, pos, color | identity |
 | isActive | ticked in the last tick |
-| isQuarantined | over budget, ticked every other tick |
-| msptAverage | mean P2 to P4 time over the last 100 ticks |
-| loadedChunkCount, entityCount, playerCount | counts as of the last tick |
-| execute | runs a task in the tile's next P3 |
+| msptAverage | mean P2 to P4 milliseconds per tick over the last 100 ticks |
+| loadedChunkCount, entityCount, playerCount | what the tile owns. Players are not counted as entities |
+| execute | runs a task before the tiles tick their blocks |
 
-Tile handles are cheap, thread-safe and equal by world and position.
+- Tile handles are cheap, thread-safe and equal by world and position. They read the current state with every call.
+- On the Server thread the counts are live. Other threads read a copy that is at most one tick old. The first question of a tick waits for the Server thread to make it.
+- Tiles are timed only while somebody asks. The first call of msptAverage or hottest starts it, so it answers 0 or an empty list. It ends 15 minutes after the last question.
 
 ## Ownership checks
 
 - TileService.owns(location) and owns(entity) tell whether the current thread holds a lease covering it.
-- They give the same answers as Bukkit.isOwnedByCurrentRegion.
-- In P6 every location is owned. On async and network threads nothing is.
+- During an event of a tile that is the tile and its halo. During a task of Tile.execute it is the same area around the tile of the task.
+- In the serial phases, such as P6, and between ticks every location is owned. On async and network threads nothing is.
+- Bukkit.isOwnedByCurrentRegion is true for everything on the Server thread, also during an event of a tile. Plugins written for region threads expect that where they may call the API.
 
 ```java
 if (tiles.owns(target)) {
-    target.getBlock().setType(Material.AIR);   // live
+    target.getBlock().setType(Material.AIR);
 } else {
     tiles.tileAt(target).execute(plugin, () -> target.getBlock().setType(Material.AIR));
 }
@@ -71,10 +71,14 @@ if (tiles.owns(target)) {
 
 ## Tile.execute
 
-- Runs the task in the tile's next P3 under its lease.
-- The tile counts as active for that tick, even with no players near it.
-- For legacy plugins the task runs on the Server thread by lease lending. For parallel plugins it runs on the tile worker.
-- The returned future completes on the thread that ran the task. It is cancelled if the plugin disables first.
+- Callable from any thread. The task runs once, at the start of the next P3, before any tile ticks its blocks.
+- It runs on the Server thread, one task after another in the order they were added. Tasks do not run in parallel, so a slow one delays the whole tick like a sync task.
+- No tile ticks while it runs. Reads and writes are live, and a chunk that is not loaded loads at once. Nothing stops a task from touching other tiles, but currentLease and owns answer for its tile, so code that follows them stays correct once tasks run in parallel.
+- A task does not make its tile tick. It also runs when no player is near and while the game is frozen.
+- A task added by a task runs in the next tick.
+- The returned future completes on the Server thread right after the task, with the exception if the task threw one. An exception that no callback waits for is logged.
+- Cancelling the future before the task starts keeps it from running. The futures of waiting tasks are cancelled when the plugin is disabled.
+- A disabled plugin gets an IllegalPluginAccessException.
 
 ```java
 tile.execute(plugin, () -> clearDroppedItems(tile))
@@ -84,23 +88,17 @@ tile.execute(plugin, () -> clearDroppedItems(tile))
         });
 ```
 
-## Overloaded tiles and quarantine
+## Overloaded tiles
 
-When one tile is too slow, Lattice applies these in order:
+Expensive tiles start first. When one tile is still too slow, the whole tick stretches, like vanilla lag. No tile is skipped or slowed down on its own.
 
-1. Fan out pure work inside the tile, such as pathfinding and collision checks.
-2. Throttle non-player systems in that tile.
-3. Quarantine: a tile over budget for several ticks is ticked every other tick.
-4. Otherwise the whole tick stretches, like vanilla lag.
-
-Find the culprits:
+hottest finds the culprits by their time over the last 100 ticks:
 
 ```java
 for (Tile tile : tiles.hottest(5)) {
-    sender.sendMessage(String.format("%s %d,%d  %.2f ms  %d entities%s",
+    sender.sendMessage(String.format("%s %d,%d  %.2f ms  %d entities",
             tile.world().getName(), tile.pos().x(), tile.pos().z(),
-            tile.msptAverage(), tile.entityCount(),
-            tile.isQuarantined() ? "  QUARANTINED" : ""));
+            tile.msptAverage(), tile.entityCount()));
 }
 ```
 

@@ -144,6 +144,7 @@ mod plugin_snapshots;
 mod plugin_spawn;
 mod plugin_stats;
 mod plugin_things;
+mod plugin_tiles;
 mod plugins;
 mod poi;
 mod portal_hooks;
@@ -450,12 +451,15 @@ pub fn start(mut config: Config) -> anyhow::Result<Handle> {
     })
 }
 
+/// Name of the network threads.
+pub(crate) const NET_THREAD: &str = "magnetite-net";
+
 /// Binds the listener and builds the game without starting the tick loop.
 pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
     magnetite_entity::loot_refill::set_rules(config.loot.rules()?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads((std::thread::available_parallelism().map_or(4, |n| n.get()) / 4).max(2))
-        .thread_name("magnetite-net")
+        .thread_name(NET_THREAD)
         .enable_all()
         .build()?;
     let online = Arc::new(AtomicUsize::new(0));

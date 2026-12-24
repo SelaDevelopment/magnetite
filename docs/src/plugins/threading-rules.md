@@ -20,6 +20,7 @@ Rust plugins do run on the tile workers. See [Rust events](../rust-api/events.md
 | Async events, such as AsyncPlayerPreLoginEvent | The thread that fires them |
 | Commands | P6 on the Server thread |
 | runTask, runTaskLater, runTaskTimer | P6 on the Server thread |
+| Tile.execute of the [Magnetite API](../java-api/tiles.md) | Start of P3 on the Server thread |
 | Global region and region scheduler | P6 on the Server thread, after Bukkit tasks |
 | Entity scheduler | P6 on the Server thread, after region tasks |
 | Async tasks, async scheduler | Async pool |

@@ -687,6 +687,10 @@ final class FakeRust {
             byte[] answer = batches.apply(world, request);
             return answer == null ? -1 : fill(out, capacity, answer);
         }
+        if (op == TILES) {
+            byte[] answer = tiles.apply(world, request);
+            return answer == null ? NOT_NOW : fill(out, capacity, answer);
+        }
         if (op == METRICS) {
             byte[] answer = metrics.apply(request);
             return answer == null ? -1 : fill(out, capacity, answer);
@@ -742,10 +746,14 @@ final class FakeRust {
     private static final int METRICS = 170;
     private static final int BLOCK_BATCH = 171;
     private static final int SNAPSHOTS = 172;
+    private static final int TILES = 174;
     private static final int NOT_NOW = -2;
 
     /** Answers the snapshot call. Null means that only the Server thread can look. */
     static volatile BiFunction<Integer, Wire.Reader, byte @Nullable []> snapshots = (world, request) -> null;
+
+    /** Answers the tile call. Null means that only the Server thread can look. */
+    static volatile BiFunction<Integer, Wire.Reader, byte @Nullable []> tiles = (world, request) -> null;
 
     /** Answers the block batch call. */
     static volatile BiFunction<Integer, Wire.Reader, byte @Nullable []> batches = (world, request) -> null;

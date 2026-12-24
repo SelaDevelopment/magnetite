@@ -663,6 +663,7 @@ impl Game {
                 self.tick_once();
                 crate::world_access::end_tick();
             }
+            self.host.desk.rest();
             self.world.cmd.tick.end_tick();
             let ms = start.elapsed().as_secs_f32() * 1000.0;
             crate::tick_detail::tick_end(ms);
@@ -823,6 +824,9 @@ impl Game {
         self.host
             .tick
             .store(self.plugin_tick() as i64, Ordering::Relaxed);
+        self.host.desk.begin(3);
+        self.tile_tasks();
+        self.host.desk.begin(6);
         self.land_batches(crate::block_batches::BUDGET);
         self.plugin_tasks();
         self.sync_plugins(false);
@@ -871,17 +875,20 @@ impl Game {
         let mut phase = |i: usize, start: Instant| t[i] = start.elapsed().as_secs_f32() * 1000.0;
 
         let s = Instant::now();
+        self.host.desk.begin(0);
         let tiles = self.ingest();
         phase(0, s);
         self.lap(0);
 
         let s = Instant::now();
+        self.host.desk.begin(1);
         self.global();
         self.native_stage(crate::native_plugins::Stage::Global);
         phase(1, s);
         self.lap(1);
 
         let s = Instant::now();
+        self.host.desk.begin(2);
         let world = self.world_info();
         {
             let shared = Shared {
@@ -920,6 +927,8 @@ impl Game {
         self.lap(2);
 
         let s = Instant::now();
+        self.host.desk.begin(3);
+        self.tile_tasks();
         {
             let shared = Shared {
                 entities: &self.entities,
@@ -958,6 +967,7 @@ impl Game {
         self.lap(3);
 
         let s = Instant::now();
+        self.host.desk.begin(4);
         let mut c = Clock::start();
         self.begin_spawning();
         c.lap(Part::Spawning);
@@ -999,6 +1009,7 @@ impl Game {
         self.lap_tiles();
 
         let s = Instant::now();
+        self.host.desk.begin(5);
         let mut c = Clock::start();
         self.lattice.commit(&mut self.chunks);
         c.lap(Part::Commit);
@@ -1057,11 +1068,13 @@ impl Game {
         self.lap(5);
 
         let s = Instant::now();
+        self.host.desk.begin(6);
         self.main_window();
         phase(6, s);
         self.lap(6);
 
         let s = Instant::now();
+        self.host.desk.begin(7);
         self.publish();
         self.publish_snapshots();
         let mut c = Clock::start();
@@ -1077,6 +1090,7 @@ impl Game {
         }
         self.timings.phases = t;
         self.timings.active_tiles = tiles.iter().map(Vec::len).sum();
+        self.note_ticked(tiles);
         self.busy_last = self.lattice.take_busy();
     }
 

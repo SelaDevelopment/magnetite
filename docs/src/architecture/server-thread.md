@@ -50,6 +50,7 @@ Hot events such as PlayerMoveEvent are batched per tile in P2. One handoff carri
 | runTask, runTaskLater, runTaskTimer | P6 on the Server thread |
 | runTaskAsynchronously and friends | Async pool |
 | callSyncMethod | Completes in P6 |
+| Tile.execute of the Magnetite API | Start of P3 on the Server thread, while no tile ticks |
 | Global region scheduler, region scheduler | P6 on the Server thread, after Bukkit tasks |
 | Entity scheduler | P6 on the Server thread, after region tasks |
 | Async scheduler | Async pool |

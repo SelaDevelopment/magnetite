@@ -1,6 +1,6 @@
 # Threading model for Java plugins
 
-> **Partly planned.** Threads, schedulers and lease lending work as described here. The plugin modes, @ParallelSafe, the ThreadingService and the [tile service](tiles.md) are not available yet.
+> Threads, schedulers, lease lending and the ThreadingService work as described here. The plugin modes and @ParallelSafe are planned: today every Java plugin runs on the Server thread.
 
 Magnetite ticks each world in parallel with the Lattice engine, yet Java plugins still see one main thread. This page says where your code runs and what it may touch.
 
@@ -11,7 +11,7 @@ Magnetite ticks each world in parallel with the Lattice engine, yet Java plugins
 | P0 Ingest | INGEST | Server thread, serial | join, quit and chunk events |
 | P1 Global | GLOBAL | Server thread, serial | chat events |
 | P2 Players | PLAYERS | tile workers, 4 colors | player events |
-| P3 World | WORLD | tile workers, 4 colors | block events |
+| P3 World | WORLD | tile workers, 4 colors | tasks of [Tile.execute](tiles.md#tileexecute), then block events |
 | P4 Entities | ENTITIES | tile workers, 4 colors | entity events |
 | P5 Commit | COMMIT | Server thread, serial | events of vehicles, portals, raids and the other worlds. Queued writes apply here |
 | P6 Main window | MAIN_WINDOW | Server thread | commands, sync tasks, callSyncMethod and the tasks of every tick scheduler |
@@ -59,7 +59,7 @@ player.getLocation(); // returns farAway before P5 applies the move
 
 ## Plugin modes
 
-Planned. Today every plugin works like LEGACY. A plugin that declares folia-supported loads, but its code runs on the Server thread too.
+Planned. Today every plugin works like LEGACY, and ThreadingService.mode says so for each of them. A plugin that declares folia-supported loads, but its code runs on the Server thread too.
 
 | PluginMode | Declared by | Behavior |
 |---|---|---|
@@ -72,7 +72,7 @@ Planned. Today every plugin works like LEGACY. A plugin that declares folia-supp
 
 ## @ParallelSafe on listeners
 
-Planned. Overrides the plugin mode for one listener class or one handler method. Method beats class beats plugin.
+Planned. The annotation has no effect yet. It will override the plugin mode for one listener class or one handler method. Method beats class beats plugin.
 
 ```java
 public final class VoidGuard implements Listener {
@@ -99,7 +99,7 @@ public final class VoidGuard implements Listener {
 
 These matter once plugin modes exist. Async tasks have to follow the rules about threads and blocking today.
 
-- Touch only what your lease covers. Check with TileService.owns or Bukkit.isOwnedByCurrentRegion.
+- Touch only what your lease covers. Check with TileService.owns.
 - Expect many threads at once. Your own collections must be concurrent.
 - Never block. No locks held across Bukkit calls, no joins on futures, no sleeps.
 - Do not keep a Lease past the call that obtained it.
@@ -112,6 +112,7 @@ These matter once plugin modes exist. Async tasks have to follow the rules about
 | BukkitScheduler runTask, runTaskLater, runTaskTimer | P6 | Server thread |
 | BukkitScheduler async tasks | any time | async pool |
 | callSyncMethod | completes in P6 | Server thread |
+| [Tile.execute](tiles.md#tileexecute) | start of P3 | Server thread |
 | GlobalRegionScheduler, RegionScheduler | P6, after Bukkit tasks | Server thread |
 | EntityScheduler | P6, after region tasks | Server thread |
 | AsyncScheduler | any time | async pool |
@@ -128,8 +129,6 @@ Futures given to the Server thread, such as teleportAsync and getChunkAtAsync, n
 
 ## Introspection
 
-Planned.
-
 ```java
 ThreadingService threading = Magnetite.server().threading();
 
@@ -144,10 +143,22 @@ lease.ifPresent(l -> plugin.getLogger().info(context + " in " + l.phase().label(
 
 | ExecutionContext | Meaning |
 |---|---|
-| SERVER_THREAD | Server thread outside P6, often on a lent lease |
-| TILE_WORKER | Lattice worker under a tile lease |
-| GLOBAL_PHASE | P1 |
+| SERVER_THREAD | Server thread outside P1 and P6, often on a lent lease |
+| TILE_WORKER | Lattice worker under a tile lease. No Java plugin code runs there yet |
+| GLOBAL_PHASE | Server thread in P1 |
 | MAIN_WINDOW | Server thread in P6 |
-| ASYNC | async pool |
+| ASYNC | threads of the async schedulers and of chat events |
 | NETWORK | network threads, where packet listeners run |
-| OTHER | threads Magnetite did not create |
+| OTHER | every other thread, such as world generation workers and threads of plugins |
+
+currentLease tells what the Server thread may touch right now:
+
+| Code that runs | Lease |
+|---|---|
+| A listener of an event a tile fired | the tile and its halo, isLent is true |
+| A task of Tile.execute | the tile and its halo, isLent is false |
+| Everything else in a tick, such as P6 | the whole world. Other worlds are free too |
+| Code between two ticks, or on any other thread | none |
+
+- currentPhase is empty between two ticks, for example while plugins start.
+- isValid turns false when the listener or task that asked for the lease returns.

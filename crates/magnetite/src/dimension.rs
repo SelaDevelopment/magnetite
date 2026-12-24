@@ -87,6 +87,8 @@ pub(crate) struct Extra {
     pub spawners: crate::spawners::Spawners,
     /// Blocks that got another shape since mobs last walked.
     pub reshaped: Vec<[i32; 3]>,
+    /// The tiles that ran last.
+    pub ticked: crate::plugin_tiles::Ticked,
 }
 
 /// A world that is not the active one.
@@ -1858,8 +1860,10 @@ impl Game {
                 continue;
             }
             self.lap(5);
+            self.host.desk.begin(0);
             let tiles = self.ingest_world();
             self.lap(0);
+            self.host.desk.begin(2);
             let world = self.world_info();
             {
                 let shared = crate::game::Shared {
@@ -1893,6 +1897,7 @@ impl Game {
             // Player events reach listeners before the world stage.
             self.flush_player_events();
             self.lap(2);
+            self.host.desk.begin(3);
             self.plan_paths_again();
             {
                 let shared = crate::game::Shared {
@@ -1927,6 +1932,7 @@ impl Game {
                     self.lap(3);
                     self.begin_spawning();
                 }
+                self.host.desk.begin(4);
                 run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
                     let _n = native.stage_guard(lease.tile(), Phase::Entities, lease);
                     native.lease_tasks(Stage::Entities, lease, &shared);
@@ -1935,7 +1941,9 @@ impl Game {
                 });
             }
             self.lap(4);
+            self.host.desk.begin(5);
             self.lap_tiles();
+            self.note_ticked(tiles);
             self.lattice.commit(&mut self.chunks);
             self.apply_tile_work();
             self.entity_block_hooks();

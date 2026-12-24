@@ -153,6 +153,28 @@ fn tiles_stop_after_a_window_without_questions() {
 }
 
 #[test]
+fn the_mean_of_a_tile_counts_the_ticks_it_slept() {
+    let m = Meter::default();
+    let tile = TilePos { x: 1, z: 2 };
+    assert_eq!(m.tile_mean(0, tile), 0.0);
+    let one = Load {
+        ticks: 1,
+        ..Load::default()
+    };
+    // The first tick only starts to measure.
+    m.note(&one, Vec::new());
+    for tick in 0..20 {
+        let ran = (tick % 2 == 0).then_some((0, tile, 3.0));
+        m.note(&one, ran.into_iter().collect());
+    }
+    assert_eq!(m.tile_mean(0, tile), 1.5);
+    for _ in 0..200 {
+        m.note(&one, vec![(0, tile, 2.0)]);
+    }
+    assert_eq!(m.tile_mean(0, tile), 2.0);
+}
+
+#[test]
 fn wrong_questions_are_refused() {
     let s = TestServer::new("metrics-refuse");
     for args in [&[][..], &[0], &[0, 99], &[9, 100], &[2, 100], &[2, 100, -1]] {

@@ -73,7 +73,7 @@ Vanilla mechanics that reach across a tile border stay exact as long as they rea
 
 Expensive tiles start first. If one tile still takes too long, the whole tick stretches, like vanilla lag.
 
-Per-tile MSPT is shown to admins by `/tps` and exposed in the Rust API. The API also has a quarantine state for tiles that tick less often, but nothing sets it yet.
+Per-tile MSPT is shown to admins by `/tps` and exposed in the Rust and Java APIs.
 
 ## Ownership in Rust
 

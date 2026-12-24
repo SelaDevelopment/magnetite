@@ -15,10 +15,10 @@ public interface ThreadingService {
     /** Returns the Server thread. */
     Thread serverThread();
 
-    /** Returns the lease held or borrowed by the current thread. */
+    /** Returns the lease held or borrowed by the current thread. Empty between ticks. */
     Optional<Lease> currentLease();
 
-    /** Returns the phase of the tick in progress. */
+    /** Returns the phase of the tick in progress. Empty between ticks. */
     Optional<TickPhase> currentPhase();
 
     /** Returns how Magnetite runs a plugin's code. */
