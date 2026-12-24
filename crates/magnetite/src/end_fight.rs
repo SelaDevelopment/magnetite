@@ -479,8 +479,8 @@ impl Game {
             .into_iter()
             .filter_map(|id| {
                 let e = self.ent(id)?;
-                (e.kind.name == "minecraft:ender_dragon" && e.is_alive() && !e.removed)
-                    .then_some((id, e.uuid))
+                let here = e.dim == self.dims.active && e.kind.name == "minecraft:ender_dragon";
+                (here && e.is_alive() && !e.removed).then_some((id, e.uuid))
             })
             .collect()
     }
@@ -760,7 +760,8 @@ impl Game {
             .into_iter()
             .filter_map(|id| {
                 let e = self.ent(id)?;
-                if e.kind.name != "minecraft:end_crystal" || e.removed {
+                let here = e.dim == self.dims.active && !e.removed;
+                if !here || e.kind.name != "minecraft:end_crystal" {
                     return None;
                 }
                 let b = e.bbox();
@@ -1512,6 +1513,31 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use magnetite_data::dims::{END, OVERWORLD};
+
+    #[test]
+    fn a_fight_counts_only_what_is_in_its_world() {
+        let mut s = crate::game::test_server::TestServer::new("fight-own-world");
+        let seed = s.game.world_seed(END);
+        let (x, z, ..) = magnetite_worldgen::feature::end_spikes(seed)[0];
+        let at = [f64::from(x) + 0.5, 100.0, f64::from(z) + 0.5];
+        let kinds = ["minecraft:end_crystal", "minecraft:ender_dragon"];
+        let mut put = |dim: u8| {
+            let g = &mut s.game;
+            kinds.map(|k| g.with_dim(dim, |g| g.summon(k, at)).flatten().expect(k))
+        };
+        let far = put(OVERWORLD);
+        let near = put(END);
+        for (dim, [crystal, dragon]) in [(OVERWORLD, far), (END, near)] {
+            s.game.with_dim(dim, |g| {
+                let dragons: Vec<i32> = g.dragons().iter().map(|d| d.0).collect();
+                let area = [-1.0, 3.0].map(|d| Vec3::from_array(at.map(|c| c + d)));
+                let crystals = g.crystals_in(area[0], area[1]);
+                assert_eq!(dragons, [dragon]);
+                assert_eq!(crystals.iter().map(|c| c.0).collect::<Vec<_>>(), [crystal]);
+            });
+        }
+    }
 
     #[test]
     fn gateways_shuffle_like_vanilla_init() {

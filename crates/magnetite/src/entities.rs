@@ -59,7 +59,7 @@ fn state_pos(s: &PubState) -> Vec3 {
 }
 
 impl Shared<'_> {
-    /// The published state of an entity of this world. Clients may name ids of other worlds.
+    /// The published state of an entity of this world.
     pub(crate) fn state(&self, id: i32) -> Option<PubState> {
         let s = self.entities.published(id)?.read();
         (s.dim == self.world.dim).then_some(s)
