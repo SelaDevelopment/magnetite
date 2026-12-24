@@ -98,9 +98,11 @@ pub fn owner_key(kind: &str) -> &'static str {
     }
 }
 
-/// Position of a saved entity.
+/// Position of a saved entity. None when it is no real place.
 pub fn entity_pos(tag: &Compound) -> Option<Vec3> {
-    read_doubles::<3>(tag, "Pos").map(Vec3::from_array)
+    read_doubles::<3>(tag, "Pos")
+        .filter(|p| p.iter().all(|n| n.is_finite()))
+        .map(Vec3::from_array)
 }
 
 /// Saved form of a non player entity.
@@ -533,7 +535,7 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
         | "minecraft:wither_skull"
         | "minecraft:dragon_fireball" => {
             let [x, y, z] = read_doubles::<3>(tag, "Motion")
-                .filter(|v| v.iter().any(|c| *c != 0.0))
+                .filter(|v| v.iter().any(|c| *c != 0.0) && v.iter().all(|c| c.is_finite()))
                 .unwrap_or([0.0, 0.0, 1.0]);
             let mut e = new_fireball(id, kind, pos, Vec3::new(x, y, z), None, false, entity_rng());
             if let Some(p) = int(tag, "ExplosionPower")
@@ -786,9 +788,11 @@ fn set_shared(e: &mut Entity<Infallible>, bit: i8, on: bool) {
 fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     let [x, y, z] = read_doubles::<3>(tag, "Motion").unwrap_or_default();
     // Vanilla drops a motion over ten blocks per tick on each axis.
-    let c = |v: f64| if v.abs() > 10.0 { 0.0 } else { v };
+    let c = |v: f64| if v.abs() <= 10.0 { v } else { 0.0 };
     e.vel = Vec3::new(c(x), c(y), c(z));
-    let [yaw, pitch] = read_doubles::<2>(tag, "Rotation").unwrap_or_default();
+    let [yaw, pitch] = read_doubles::<2>(tag, "Rotation")
+        .filter(|r| r.iter().all(|n| n.is_finite()))
+        .unwrap_or_default();
     e.yaw = yaw as f32;
     e.pitch = pitch as f32;
     e.head_yaw = e.yaw;
@@ -1185,5 +1189,21 @@ mod tests {
         let back = entity_from_tag(&entity_to_nbt(&f).unwrap(), 3).unwrap();
         assert_eq!(back.kind.name, "minecraft:dragon_fireball");
         assert!(!entity_to_nbt(&back).unwrap().contains_key("NoGravity"));
+    }
+
+    #[test]
+    fn numbers_that_are_none_do_not_come_back_from_a_save() {
+        let list = |v: &[f64]| Tag::List(v.iter().map(|n| Tag::Double(*n)).collect());
+        let mut tag = Compound::new();
+        tag.insert("id".into(), Tag::from("minecraft:cow"));
+        tag.insert("Pos".into(), list(&[1.0, f64::NAN, 2.0]));
+        assert!(entity_from_tag(&tag, 1).is_none());
+        tag.insert("Pos".into(), list(&[1.0, 64.0, 2.0]));
+        tag.insert("Motion".into(), list(&[f64::NAN, 1.0, f64::INFINITY]));
+        let turn = Tag::List(vec![Tag::Float(f32::NAN), Tag::Float(10.0)]);
+        tag.insert("Rotation".into(), turn);
+        let e = entity_from_tag(&tag, 1).expect("a cow");
+        assert_eq!(e.vel.to_array(), [0.0, 1.0, 0.0]);
+        assert_eq!((e.yaw, e.pitch), (0.0, 0.0));
     }
 }

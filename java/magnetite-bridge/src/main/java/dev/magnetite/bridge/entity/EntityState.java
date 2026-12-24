@@ -196,6 +196,7 @@ public final class EntityState {
 
     /** Sets the motion of an entity. */
     public static void velocity(int id, Vector v) {
+        v.checkFinite();
         call(dbl(dbl(dbl(request(id, VELOCITY), v.getX()), v.getY()), v.getZ()));
     }
 

@@ -423,10 +423,10 @@ impl Count {
                 let b = rng.next_int(a) + 1;
                 lo + rng.next_int(b)
             }
-            Count::Clamped(source, lo, hi) => source.sample(rng).clamp(*lo, *hi),
+            Count::Clamped(source, lo, hi) => source.sample(rng).max(*lo).min(*hi),
             Count::ClampedNormal(mean, dev, lo, hi) => {
                 let n = mean + rng.next_gaussian() as f32 * dev;
-                n.clamp(*lo as f32, *hi as f32) as i32
+                n.max(*lo as f32).min(*hi as f32) as i32
             }
             Count::Trapezoid(lo, hi, plateau) => {
                 if *plateau == 0 && *hi == -lo {

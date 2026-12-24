@@ -88,7 +88,7 @@ impl FloatProvider {
             FloatProvider::Constant(c) => c,
             FloatProvider::Uniform(min, max) => r.float() * (max - min) + min,
             FloatProvider::ClampedNormal(mean, dev, min, max) => {
-                (mean + r.gaussian() as f32 * dev).clamp(min, max)
+                (mean + r.gaussian() as f32 * dev).max(min).min(max)
             }
             FloatProvider::Trapezoid(min, max, plateau) => {
                 let range = max - min;

@@ -13,7 +13,7 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::{ChunkPos, ScheduledTick};
 use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 /// Most scheduled ticks one tile runs in a game tick.
@@ -71,9 +71,12 @@ fn chunk_of(pos: Pos) -> ChunkPos {
     ChunkPos::new(pos[0] >> 4, pos[2] >> 4)
 }
 
-// Entries of a data tag with the tags inside it.
-fn tagged(kind: &str, tag: &str, out: &mut Vec<String>, depth: u8) {
+// Entries of a data tag with the tags inside it. A tag counts once.
+fn tagged(kind: &str, tag: &str, out: &mut Vec<String>, seen: &mut HashSet<String>) {
     let path = short_id(tag);
+    if !seen.insert(path.to_owned()) {
+        return;
+    }
     let Some(file) = data_json(&format!("tags/{kind}/{path}.json")) else {
         return;
     };
@@ -82,8 +85,7 @@ fn tagged(kind: &str, tag: &str, out: &mut Vec<String>, depth: u8) {
             continue;
         };
         match name.strip_prefix('#') {
-            Some(inner) if depth < 8 => tagged(kind, inner, out, depth + 1),
-            Some(_) => {}
+            Some(inner) => tagged(kind, inner, out, seen),
             None => out.push(name.to_owned()),
         }
     }
@@ -95,7 +97,8 @@ fn short_id(name: &str) -> &str {
 
 // Adds the named features of a placed feature and of the ones inside it.
 fn placed_features(placed: &Value, out: &mut Vec<String>, depth: u8) {
-    if depth > 8 {
+    // A feature of a pack may hold itself.
+    if depth > 8 || out.len() > 4096 {
         return;
     }
     let file = placed
@@ -151,7 +154,7 @@ pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
     }
     let meal = "minecraft:can_spawn_from_bone_meal";
     let mut flowers = Vec::new();
-    tagged("worldgen/feature", meal, &mut flowers, 0);
+    tagged("worldgen/feature", meal, &mut flowers, &mut HashSet::new());
     let out: Vec<String> = found.into_iter().filter(|f| flowers.contains(f)).collect();
     if let Ok(mut known) = FLOWERS.lock() {
         known.insert(biome.to_owned(), out.clone());

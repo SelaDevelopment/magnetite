@@ -478,13 +478,13 @@ pub mod mth {
 
     /// Keeps an angle within a maximum turn of a target.
     pub fn rotate_if_necessary(base: f32, target: f32, max: f32) -> f32 {
-        let delta = degrees_difference(base, target).clamp(-max, max);
+        let delta = degrees_difference(base, target).clamp(-max.max(0.0), max.max(0.0));
         target - delta
     }
 
     /// Turns toward a target angle by at most a step.
     pub fn rotate_towards(from: f32, to: f32, max: f32) -> f32 {
-        from + degrees_difference(from, to).clamp(-max, max)
+        from + degrees_difference(from, to).clamp(-max.max(0.0), max.max(0.0))
     }
 
     /// True if two doubles are equal within vanilla tolerance.

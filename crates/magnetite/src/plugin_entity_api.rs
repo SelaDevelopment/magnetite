@@ -834,6 +834,9 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
         action::ROTATE => {
             // The head turns with the body.
             let (yaw, pitch) = (dval(arg(args, 0)) as f32, dval(arg(args, 1)) as f32);
+            if !yaw.is_finite() || !pitch.is_finite() {
+                return true;
+            }
             e.yaw = yaw;
             e.pitch = pitch.clamp(-90.0, 90.0);
             e.head_yaw = yaw;
@@ -845,8 +848,11 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
             } else {
                 let mut b = item;
                 match magnetite_nbt::read_network(&mut b) {
-                    Ok(Some(Tag::Compound(c))) if !c.is_empty() => Some(Tag::Compound(c)),
-                    _ => None,
+                    Ok(Some(Tag::Compound(c))) => (!c.is_empty()).then_some(Tag::Compound(c)),
+                    other => {
+                        tracing::error!("plugin data of an entity did not read: {other:?}");
+                        return true;
+                    }
                 }
             };
             e.set_kept(BUKKIT_VALUES, tag);

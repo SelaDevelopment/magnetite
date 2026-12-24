@@ -42,7 +42,8 @@ fn float_provider(v: Option<&Value>, rng: &mut Rng) -> f32 {
                 "constant" => f("value"),
                 "uniform" => between(rng, f("min_inclusive"), f("max_exclusive")),
                 "clamped" => float_provider(o.get("source"), rng)
-                    .clamp(f("min_inclusive"), f("max_inclusive")),
+                    .max(f("min_inclusive"))
+                    .min(f("max_inclusive")),
                 "trapezoid" => {
                     let (min, max, plateau) = (f("min"), f("max"), f("plateau"));
                     let range = max - min;

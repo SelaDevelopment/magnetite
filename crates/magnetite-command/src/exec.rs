@@ -296,6 +296,12 @@ enum Action {
         parent: bool,
         sender: ExecSource,
     },
+    // The lines of a function from one on.
+    Lines {
+        lines: Rc<Vec<(String, Arc<Walk>)>>,
+        at: usize,
+        sender: ExecSource,
+    },
     Unbound {
         cmd: Rc<Parsed>,
         sender: ExecSource,
@@ -483,17 +489,39 @@ impl<'a> Runner<'a> {
                     ret: cb,
                     discard_to,
                 });
-                for (text, walk) in lines.iter() {
-                    let cmd = Rc::new(Parsed {
-                        input: Rc::from(text.as_str()),
-                        walk: (**walk).clone(),
-                        level: 4,
-                    });
+                self.queue_next(
+                    &nf,
+                    Action::Lines {
+                        lines,
+                        at: 0,
+                        sender,
+                    },
+                );
+            }
+            // One line at a time keeps the queue short when functions call themselves.
+            Action::Lines { lines, at, sender } => {
+                let Some((text, walk)) = lines.get(at) else {
+                    return;
+                };
+                let cmd = Rc::new(Parsed {
+                    input: Rc::from(text.as_str()),
+                    walk: (**walk).clone(),
+                    level: 4,
+                });
+                self.queue_next(
+                    &frame,
+                    Action::Unbound {
+                        cmd,
+                        sender: sender.clone(),
+                    },
+                );
+                if at + 1 < lines.len() {
                     self.queue_next(
-                        &nf,
-                        Action::Unbound {
-                            cmd,
-                            sender: sender.clone(),
+                        &frame,
+                        Action::Lines {
+                            lines,
+                            at: at + 1,
+                            sender,
                         },
                     );
                 }

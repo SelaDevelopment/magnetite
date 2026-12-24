@@ -190,7 +190,7 @@ pub fn shuffle<T, R: RandomSource>(list: &mut [T], r: &mut R) {
 
 /// Random int between two inclusive bounds.
 pub fn between<R: RandomSource>(r: &mut R, min: i32, max: i32) -> i32 {
-    r.next_int_bound(max - min + 1) + min
+    r.next_int_bound((max - min).max(0) + 1) + min
 }
 
 /// Mth next int which tolerates an empty range.

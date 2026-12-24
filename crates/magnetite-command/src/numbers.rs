@@ -297,7 +297,8 @@ fn level_based(v: &Value, level: i32) -> f32 {
                 if d == 0.0 { 0.0 } else { n / d }
             }
             "clamped" => level_based(o.get("value").unwrap_or(&Value::Null), level)
-                .clamp(num(o.get("min")), num(o.get("max"))),
+                .max(num(o.get("min")))
+                .min(num(o.get("max"))),
             "exponent" => num(o.get("base")) * num(o.get("power")).powf(lvl - 1.0),
             "lookup" => match o
                 .get("values")

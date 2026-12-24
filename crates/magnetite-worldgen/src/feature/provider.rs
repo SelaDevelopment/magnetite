@@ -110,9 +110,9 @@ impl IntProvider {
                 let n = r.next_int_bound(n) + 1;
                 a + r.next_int_bound(n)
             }
-            IntProvider::Clamped(s, a, b) => s.sample(r).clamp(*a, *b),
+            IntProvider::Clamped(s, a, b) => s.sample(r).max(*a).min(*b),
             IntProvider::ClampedNormal(m, d, a, b) => {
-                (normal(r, *m, *d).clamp(*a as f32, *b as f32)) as i32
+                normal(r, *m, *d).max(*a as f32).min(*b as f32) as i32
             }
             IntProvider::Trapezoid(min, max, plateau) => {
                 if *plateau == 0 && *max == -*min {
@@ -205,7 +205,7 @@ impl FloatProvider {
         match self {
             FloatProvider::Const(c) => *c,
             FloatProvider::Uniform(a, b) => between_f(r, *a, *b),
-            FloatProvider::ClampedNormal(m, d, a, b) => normal(r, *m, *d).clamp(*a, *b),
+            FloatProvider::ClampedNormal(m, d, a, b) => normal(r, *m, *d).max(*a).min(*b),
             FloatProvider::Trapezoid(min, max, plateau) => {
                 let range = max - min;
                 let ps = (range - plateau) / 2.0;

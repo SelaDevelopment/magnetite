@@ -185,6 +185,10 @@ impl NbtPath {
 
     /// Merges a compound into every compound at this path.
     pub fn merge_into(&self, root: &mut Tag, source: &Compound) -> Result<i32, CommandError> {
+        let deep = self.nodes.len() + 1;
+        if deep > 512 || source.values().any(|v| snbt::too_deep(v, deep)) {
+            return Err(err("arguments.nbtpath.too_deep"));
+        }
         let mut counts = vec![0usize; self.nodes.len()];
         let mut changed = 0;
         let mut failure: Option<CommandError> = None;
@@ -509,5 +513,21 @@ mod tests {
         let q = NbtPath::parse("n").unwrap();
         assert_eq!(q.insert(0, &mut t, &[Tag::Int(9)]).unwrap(), 1);
         assert!(p.insert(10, &mut t, &[Tag::Int(1)]).is_err());
+    }
+
+    #[test]
+    fn a_merge_deeper_than_saved_data_may_be_is_refused() {
+        let Tag::Compound(source) = tag("{x:{y:1}}") else {
+            panic!("a compound");
+        };
+        let path = |n: usize| NbtPath::parse(&vec!["a"; n].join(".")).unwrap();
+        let mut t = tag("{}");
+        assert_eq!(path(400).merge_into(&mut t, &source).unwrap(), 1);
+        assert!(!snbt::too_deep(&t, 0));
+        for n in [510, 512, 16_000] {
+            let mut t = tag("{}");
+            assert!(path(n).merge_into(&mut t, &source).is_err(), "{n}");
+            assert_eq!(t, tag("{}"));
+        }
     }
 }

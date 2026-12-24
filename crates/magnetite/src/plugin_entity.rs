@@ -515,11 +515,17 @@ impl GameHost {
                     direct: r.int().unwrap_or(-1),
                 }
             }
-            sub::VELOCITY => EntityWrite::Velocity([
-                r.double().ok_or(-1)?,
-                r.double().ok_or(-1)?,
-                r.double().ok_or(-1)?,
-            ]),
+            sub::VELOCITY => {
+                let v = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                if !v.iter().all(|n| n.is_finite()) {
+                    return Err(-1);
+                }
+                EntityWrite::Velocity(v)
+            }
             sub::TAG_ADD => EntityWrite::TagAdd(text(r)?),
             sub::TAG_REMOVE => EntityWrite::TagRemove(text(r)?),
             _ => return Err(-1),

@@ -73,6 +73,9 @@ impl Template {
     }
 }
 
+// The most text a line may grow to.
+const MAX_LINE: usize = 2_000_000;
+
 /// One line of a function.
 #[derive(Debug, Clone)]
 pub enum FnLine {
@@ -152,6 +155,10 @@ impl Function {
                             values[i].clone()
                         })
                         .collect();
+                    let size: usize = picked.iter().map(String::len).sum();
+                    if size > MAX_LINE {
+                        return Err(text(format!("Command too long: {size}")).into());
+                    }
                     let cmd = t.substitute(&picked);
                     match compile(&cmd) {
                         Ok(w) => out.push((cmd, Arc::new(w))),

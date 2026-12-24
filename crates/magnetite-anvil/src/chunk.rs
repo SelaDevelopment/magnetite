@@ -805,9 +805,14 @@ fn blending_info(b: &Compound, has_noise_biomes: bool) -> Option<BlendingInfo> {
         ),
         _ => None,
     };
+    let (min_section, max_section) = (int("min_section")?, int("max_section")?);
+    // No world is higher than this.
+    if min_section < -128 || max_section > 128 || min_section > max_section {
+        return None;
+    }
     Some(BlendingInfo {
-        min_section: int("min_section")?,
-        max_section: int("max_section")?,
+        min_section,
+        max_section,
         heights: heights.filter(|h| h.len() == 16),
         has_noise_biomes,
     })
@@ -2100,5 +2105,17 @@ mod tests {
         let mut tag = write_proto(&p, 0);
         tag.insert("status".into(), Tag::from("minecraft:biomes"));
         assert_eq!(noise_biomes_of(&tag, MIN_Y, HEIGHT), p.noise_biomes);
+    }
+
+    #[test]
+    fn blending_beyond_every_world_is_left_out() {
+        let sections = |lo: i32, hi: i32| {
+            let b = magnetite_nbt::compound! { "min_section" => lo, "max_section" => hi };
+            blending_info(&b, true).map(|i| (i.min_section, i.max_section))
+        };
+        assert_eq!(sections(-4, 20), Some((-4, 20)));
+        for (lo, hi) in [(-4, i32::MAX), (i32::MIN, 20), (20, -4)] {
+            assert_eq!(sections(lo, hi), None);
+        }
     }
 }

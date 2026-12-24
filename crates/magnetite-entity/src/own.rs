@@ -257,7 +257,7 @@ impl<P> Entity<P> {
             return push;
         };
         let v = Vec3::new(a.double()?, a.double()?, a.double()?);
-        (v != Vec3::ZERO).then_some(v)
+        (v != Vec3::ZERO && v.to_array().iter().all(|n| n.is_finite())).then_some(v)
     }
 
     /// False when the plugin class refuses a ride with another entity.

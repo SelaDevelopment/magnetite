@@ -1528,29 +1528,26 @@ fn out_from_origin(origin: i32, lower: i32, upper: i32, step: i32) -> Vec<i32> {
 }
 
 /// Columns of a square spiral around the origin.
-fn spiral(radius: i32) -> Vec<[i32; 2]> {
+fn spiral(radius: i32) -> impl Iterator<Item = [i32; 2]> {
     // East, south, west, north as x and z steps.
     const DIRS: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
     let legs = 4 * radius;
-    let mut out = Vec::new();
     let mut last = [0, 1];
     let (mut leg, mut size, mut index) = (-1i32, 0i32, 0i32);
-    loop {
+    std::iter::from_fn(move || {
         let d = DIRS[((leg + 4) % 4) as usize];
-        let cursor = [last[0] + d[0], last[1] + d[1]];
-        last = cursor;
+        last = [last[0] + d[0], last[1] + d[1]];
         if index >= size {
             if leg >= legs {
-                break;
+                return None;
             }
             leg += 1;
             index = 0;
             size = leg / 2 + 1;
         }
         index += 1;
-        out.push(cursor);
-    }
-    out
+        Some(last)
+    })
 }
 
 /// The first biome a search finds.
@@ -1562,9 +1559,11 @@ fn closest_biome(
     mut wanted: impl FnMut([i32; 3]) -> Option<String>,
 ) -> Option<([i32; 3], String)> {
     let ys = out_from_origin(origin[1], min_y + 1, max_y + 1, step[1]);
-    for c in spiral(radius.div_euclid(step[0])) {
-        let x = origin[0] + c[0] * step[0];
-        let z = origin[2] + c[1] * step[0];
+    // No world is wider than this.
+    let radius = radius.clamp(0, 60_000_000);
+    for c in spiral(radius / step[0]) {
+        let x = origin[0].saturating_add(c[0] * step[0]);
+        let z = origin[2].saturating_add(c[1] * step[0]);
         for &y in &ys {
             if let Some(name) = wanted([x >> 2, y >> 2, z >> 2]) {
                 return Some(([x, y, z], name));

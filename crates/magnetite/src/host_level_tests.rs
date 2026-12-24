@@ -744,7 +744,7 @@ fn chunks_take_forced_flags_tickets_unloads_and_saved_fields() {
 fn biome_search_spirals_like_vanilla_and_spawn_settings_reach_spawning() {
     // The spiral starts at the centre and turns east then south.
     assert_eq!(
-        super::spiral(1),
+        super::spiral(1).collect::<Vec<_>>(),
         vec![
             [0, 0],
             [1, 0],
@@ -757,7 +757,7 @@ fn biome_search_spirals_like_vanilla_and_spawn_settings_reach_spawning() {
             [1, -1]
         ]
     );
-    assert_eq!(super::spiral(0), vec![[0, 0]]);
+    assert!(super::spiral(0).eq([[0, 0]]));
     // Heights alternate up and down from the origin until both ends are passed.
     assert_eq!(super::out_from_origin(5, 0, 10, 3), vec![5, 8, 2]);
     assert_eq!(super::out_from_origin(1, 0, 10, 3), vec![1, 4, 7, 10]);
