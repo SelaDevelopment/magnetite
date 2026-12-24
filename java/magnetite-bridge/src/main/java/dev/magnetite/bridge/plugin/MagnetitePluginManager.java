@@ -7,6 +7,7 @@ import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.EventKind;
 import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.api.PluginCosts;
 import dev.magnetite.bridge.base.AbstractPluginManager;
 import dev.magnetite.bridge.generator.GeneratorHost;
@@ -15,7 +16,9 @@ import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.server.Faults;
 import dev.magnetite.bridge.server.GameEvent;
 import dev.magnetite.bridge.server.Hooks;
+import dev.magnetite.bridge.server.OwnHooks;
 import dev.magnetite.bridge.server.ServerRecipes;
+import dev.magnetite.bridge.vanilla.OwnEntities;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
 import io.papermc.paper.plugin.PermissionManager;
@@ -821,6 +824,10 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                     int bits = 0;
                     for (var list : hook.lists()) {
                         bits |= listenerBits(list.get());
+                    }
+                    // Entity classes of plugins need no listener.
+                    if (hook.id() == OwnHooks.OWN_ENTITY && VanillaMode.ready() && OwnEntities.asked()) {
+                        bits |= EventFlags.HAS_ANY | EventFlags.HAS_LEGACY | EventFlags.NEEDS_RESULT;
                     }
                     flags.update(hook.id(), (byte) bits);
                 }

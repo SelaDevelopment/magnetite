@@ -114,6 +114,12 @@ pub(crate) fn arrow_pickup(
         if sim.game_mode == GameMode::Spectator {
             continue;
         }
+        if !e.own_touch(pid) {
+            continue;
+        }
+        let Some(sim) = p.player_mut() else {
+            continue;
+        };
         // Only its owner picks up a trident.
         if trident && owner.is_some_and(|o| o != pid) {
             continue;

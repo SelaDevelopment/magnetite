@@ -3,6 +3,8 @@
 use crate::entities::TileOut;
 use crate::game::{GameEntity, Shared};
 use magnetite_data::packets::play::serverbound as sb;
+use magnetite_entity::Vec3;
+use magnetite_entity::own::method;
 use magnetite_lattice::TileLease;
 
 /// One player's packet work inside its tile lease.
@@ -75,6 +77,17 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32, hand: u8, at: [f64; 3]
         return;
     }
     let (lease, out) = (&mut *ctx.lease, &mut *ctx.out);
+    if let Some(e) = crate::vehicles::grab(shared, lease, target)
+        && crate::vehicles::own_click(
+            shared,
+            ctx.player,
+            e,
+            method::INTERACT,
+            (hand, Vec3::from_array(at)),
+        )
+    {
+        return;
+    }
     crate::vehicles::with_hand(ctx.player, hand, |p| {
         crate::vehicles::click_entity(lease, shared, p, target, out);
     });

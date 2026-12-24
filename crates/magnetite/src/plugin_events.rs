@@ -760,6 +760,7 @@ pub(crate) fn dealers(
         ev::MOB_DAMAGE,
         ev::ENTITY_DEATH,
         ev::PLAYER_DEATH,
+        ids::OWN_ENTITY,
     ]
     .into_iter()
     .any(listening)
@@ -956,6 +957,11 @@ pub(crate) fn hook_hurts() {
         damage: hook_damage,
         death: hook_death,
         loot: crate::death_events::mob,
+        source: |src| {
+            let mut w = WireWriter::new();
+            hit_source(&mut w, src);
+            w.finish()
+        },
     });
 }
 

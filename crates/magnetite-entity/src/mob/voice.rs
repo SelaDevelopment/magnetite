@@ -1,6 +1,6 @@
 // The sounds a mob makes for its mood and its age and where it is.
 
-use crate::entity::{Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, Level};
 use magnetite_data::entity_data::{cat, chicken, cow, enderman, goat, panda, pig, wolf};
 use magnetite_data::entity_facts;
 use magnetite_protocol::types::MetaValue;
@@ -386,9 +386,40 @@ impl<P> Entity<P> {
     }
 
     /// Cries out from a hit or a death.
-    pub(crate) fn cry(&mut self, which: Voice, fx: &mut Vec<Effect>) {
-        if let Some(sound) = self.voice(which) {
-            self.speak(sound, fx);
+    pub(crate) fn cry(&mut self, which: Voice, src: &DamageSource, fx: &mut Vec<Effect>) {
+        if let (Some(sound), volume, pitch) = self.own_or_usual(which, src) {
+            self.play_sound(&sound, volume, pitch, fx);
+        }
+    }
+
+    // The sound of a hit or a death with its volume and pitch.
+    pub(super) fn own_or_usual(
+        &mut self,
+        which: Voice,
+        src: &DamageSource,
+    ) -> (Option<String>, f32, f32) {
+        let own = self.own_voice(1 + i32::from(which == Voice::Death), Some(src));
+        let own = own.unwrap_or_default();
+        let sound = match own.usual {
+            true => self.voice(which).map(str::to_owned),
+            false => own.sound,
+        };
+        (
+            sound,
+            own.volume.unwrap_or_else(|| self.voice_volume()),
+            own.pitch.unwrap_or_else(|| self.voice_pitch()),
+        )
+    }
+
+    /// Makes the sound this mob makes from time to time.
+    pub(super) fn chatter(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let own = self.own_voice(0, None).unwrap_or_default();
+        let sound = match own.usual {
+            true => self.ambient_voice(level),
+            false => own.sound,
+        };
+        if let Some(sound) = sound {
+            self.speak_as(&sound, (own.volume, own.pitch), fx);
         }
     }
 
@@ -401,12 +432,24 @@ impl<P> Entity<P> {
 
     /// Plays a sound with the voice of this mob.
     pub(crate) fn speak(&mut self, sound: &str, fx: &mut Vec<Effect>) {
-        let volume = if sound == SCREECH_SOUND {
-            SCREECH
-        } else {
-            self.voice_volume()
-        };
-        let pitch = self.voice_pitch();
+        self.speak_as(sound, (None, None), fx);
+    }
+
+    // The volume and pitch of a plugin class come first.
+    fn speak_as(
+        &mut self,
+        sound: &str,
+        (volume, pitch): (Option<f32>, Option<f32>),
+        fx: &mut Vec<Effect>,
+    ) {
+        let volume = volume.unwrap_or_else(|| {
+            if sound == SCREECH_SOUND {
+                SCREECH
+            } else {
+                self.voice_volume()
+            }
+        });
+        let pitch = pitch.unwrap_or_else(|| self.voice_pitch());
         self.play_sound(sound, volume, pitch, fx);
     }
 

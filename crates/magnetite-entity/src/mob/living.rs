@@ -300,6 +300,20 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) -> bool {
+        match self.own_hurt(src, amount, tick, fx) {
+            Some(hit) => hit,
+            None => self.hurt_now(src, amount, tick, fx),
+        }
+    }
+
+    /// Damages the entity without asking its plugin class.
+    pub fn hurt_now(
+        &mut self,
+        src: &DamageSource,
+        amount: f32,
+        tick: u64,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
         if self.shrugs_off(src) {
             return false;
         }
@@ -671,7 +685,7 @@ impl<P> Entity<P> {
                 let pitch = self.voice_pitch();
                 self.play_sound("minecraft:item.wolf_armor.damage", 1.0, pitch, fx);
             } else {
-                self.cry(Voice::Hurt, fx);
+                self.cry(Voice::Hurt, src, fx);
             }
             self.pricked(src, fx);
         }
@@ -758,6 +772,17 @@ impl<P> Entity<P> {
         if self.removed || self.m().dead {
             return true;
         }
+        match self.own_death(src, loud, fx) {
+            Some((died, ran)) => {
+                // It still falls over and goes away.
+                self.m().dead |= died && !ran;
+                died
+            }
+            None => self.die_now(src, loud, fx),
+        }
+    }
+
+    pub(crate) fn die_now(&mut self, src: &DamageSource, loud: bool, fx: &mut Vec<Effect>) -> bool {
         let mut kill = Kill {
             victim: self.id,
             pos: self.pos,
@@ -908,15 +933,16 @@ impl<P> Entity<P> {
         } else {
             0
         };
+        let (sound, volume, pitch) = self.own_or_usual(Voice::Death, src);
         let mut end = Passing {
             drops,
             xp,
             cry: DeathCry {
                 wanted: loud && !self.is_silent(),
-                sound: self.voice(Voice::Death).map(str::to_owned),
+                sound,
                 source: magnetite_data::entity_facts::of(self.kind.id).source,
-                volume: self.voice_volume(),
-                pitch: self.voice_pitch(),
+                volume,
+                pitch,
             },
             revive: f64::from(self.m().max_health),
             saved: false,
@@ -991,6 +1017,12 @@ impl<P> Entity<P> {
 
     /// Kills the entity like the kill command.
     pub fn kill(&mut self, tick: u64, fx: &mut Vec<Effect>) {
+        if !self.own_kill(tick, fx) {
+            self.kill_now(tick, fx);
+        }
+    }
+
+    pub(crate) fn kill_now(&mut self, tick: u64, fx: &mut Vec<Effect>) {
         match &self.body {
             Body::Mob(_) if self.is_dragon() => {
                 if !self.removed

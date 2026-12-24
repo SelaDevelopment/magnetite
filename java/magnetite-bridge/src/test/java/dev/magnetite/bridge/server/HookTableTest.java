@@ -41,6 +41,7 @@ class HookTableTest {
         }
         assertEquals(rows, Hooks.all().stream()
                 .map(hook -> hook.id() + " " + hook.name().replace("_", "").toLowerCase(Locale.ROOT)).toList());
-        assertFalse(Hooks.all().stream().anyMatch(hook -> hook.lists().isEmpty()));
+        assertFalse(Hooks.all().stream().filter(hook -> hook.id() != OwnHooks.OWN_ENTITY)
+                .anyMatch(hook -> hook.lists().isEmpty()));
     }
 }

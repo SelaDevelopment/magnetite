@@ -12,6 +12,7 @@ use crate::survival::is_spectator;
 use magnetite_block::{Dir, Level};
 use magnetite_entity::entity_hooks;
 use magnetite_entity::gameevent::{Emission, GameEvent};
+use magnetite_entity::own::method;
 use magnetite_entity::{
     Aabb, DamageSource, Effect, Ext, PLAYERS, STEPS, Vec3, VehicleOp, entity_rng, mth, new_boat,
     new_frame, new_minecart, new_painting, pick_painting,
@@ -28,7 +29,7 @@ use magnetite_world::ChunkPos;
 
 // Safe because callers check the lease covers the entity chunk first.
 #[allow(clippy::mut_from_ref)]
-pub(super) fn grab<'a>(
+pub(crate) fn grab<'a>(
     shared: &'a Shared<'_>,
     lease: &TileLease<'_>,
     id: i32,
@@ -120,6 +121,21 @@ pub(crate) fn hand_of(p: &GameEntity) -> u8 {
     u8::from(p.player().is_some_and(|s| s.inventory.selected == OFFHAND))
 }
 
+/// Lets the plugin class of an entity handle a click. False when the game goes on as usual.
+pub(crate) fn own_click(
+    shared: &Shared<'_>,
+    p: &mut GameEntity,
+    e: &mut GameEntity,
+    what: i32,
+    (hand, at): (u8, Vec3),
+) -> bool {
+    let done = e.own_click(what, p.id, hand, at).is_some();
+    if done {
+        crate::plugins::adopt_player(shared.host, p);
+    }
+    done
+}
+
 /// A player right clicks an entity with one hand.
 pub(crate) fn click_entity(
     lease: &mut TileLease<'_>,
@@ -206,6 +222,9 @@ fn interact(
     }
     if e.mob().is_some() {
         if lead_interact(shared, p, e, out) {
+            return true;
+        }
+        if own_click(shared, p, e, method::USE, (hand_of(p), Vec3::ZERO)) {
             return true;
         }
         let sneaking = held(p).2;

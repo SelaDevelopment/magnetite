@@ -114,7 +114,44 @@ class PluginAccessTest {
         PluginAccess access = new PluginAccess(PREFIX, PluginAccessTest::read);
         access.scan(read(PREFIX + "PluginRunner"));
         access.scan(read(PREFIX + "PluginChild"));
-        assertEquals(Set.of(PREFIX + "Thing", PREFIX + "Walker"), access.ticks(PREFIX + "Thing"));
+        assertEquals(Map.of(PREFIX + "Thing", Set.of(OwnMethod.TICK), PREFIX + "Walker", Set.of(OwnMethod.TICK)),
+                access.guarded(PREFIX + "Thing"));
+    }
+
+    /** Stands in for an entity class whose pushes a plugin changes. */
+    public static class Pushed extends Walker {
+        /** Moves away. */
+        public void push(double x, double y, double z) {
+        }
+
+        /** Tells whether it moves away. */
+        public boolean isPushable() {
+            return true;
+        }
+    }
+
+    /** Stands in for an entity class that is pushed like its parent. */
+    public static class Heavy extends Pushed {
+    }
+
+    /** Stands in for a plugin class that is never pushed. */
+    static class PluginHeavy extends Heavy {
+        @Override
+        public void push(double x, double y, double z) {
+        }
+
+        @Override
+        public boolean isPushable() {
+            return false;
+        }
+    }
+
+    @Test
+    void findsTheParentMethodsAPluginClassReplaces() {
+        PluginAccess access = new PluginAccess(PREFIX, PluginAccessTest::read);
+        access.scan(read(PREFIX + "PluginHeavy"));
+        assertEquals(Map.of(PREFIX + "Thing", Set.of(OwnMethod.TICK), PREFIX + "Walker", Set.of(OwnMethod.TICK),
+                PREFIX + "Pushed", Set.of(OwnMethod.PUSH)), access.guarded(PREFIX + "Thing"));
     }
 
     @Test

@@ -111,7 +111,7 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, tick: u64, fx: 
         {
             continue;
         }
-        if state(p).is_none_or(|s| s.xp_delay > 0) {
+        if !e.own_touch(pid) || state(p).is_none_or(|s| s.xp_delay > 0) {
             continue;
         }
         // Paper asks the pickup event first.

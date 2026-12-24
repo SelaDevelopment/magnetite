@@ -512,6 +512,11 @@ public final class MagnetiteMob implements InvocationHandler {
         return rec;
     }
 
+    /** Lets the next read ask Rust again. */
+    void refresh() {
+        readAt = Long.MIN_VALUE;
+    }
+
     /** Tells whether the entity left its world. */
     boolean gone() {
         return rec().has(FLAG_GONE) || gone;

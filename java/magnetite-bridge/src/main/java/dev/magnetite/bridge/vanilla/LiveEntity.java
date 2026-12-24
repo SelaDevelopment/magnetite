@@ -5,7 +5,7 @@ import dev.magnetite.bridge.Epoch;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.entity.MagnetiteDamageSource;
+import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.entity.Unspawned;
 import dev.magnetite.bridge.nbt.Nbt;
 import java.util.Arrays;
@@ -23,15 +23,11 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
-import net.minecraft.world.phys.Vec3;
-import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
-import org.bukkit.damage.DamageType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason;
-import org.bukkit.event.entity.EntityDamageEvent.DamageCause;
 import org.jspecify.annotations.Nullable;
 
 /** The Minecraft copy of an entity. */
@@ -200,15 +196,6 @@ public final class LiveEntity {
         add(level, entity, reason);
     }
 
-    // Reads the cause a plugin gave a damage source.
-    private static @Nullable DamageCause knownCause(DamageSource source) {
-        try {
-            return (DamageCause) DamageSource.class.getField("knownCause").get(source);
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
-    }
-
     /** Damages an entity of the server. Returns whether it got hurt or a negative number for other entities. */
     public static int hurt(Entity entity, DamageSource source, float amount) {
         CraftEntity known = entity instanceof LivePlayer player ? player.getBukkitEntity()
@@ -216,20 +203,16 @@ public final class LiveEntity {
         if (!(known instanceof LivingEntity bukkit) || Unspawned.waits(known)) {
             return -1;
         }
-        var damage = new MagnetiteDamageSource.Builder(Holders.bukkit(source.typeHolder(), DamageType.class))
-                .withCause(knownCause(source));
-        if (source.getEntity() != null) {
-            damage.withCausingEntity(bukkit(source.getEntity()));
-        }
-        if (source.getDirectEntity() != null) {
-            damage.withDirectEntity(bukkit(source.getDirectEntity()));
-        }
-        Vec3 from = source.sourcePositionRaw();
-        if (from != null) {
-            damage.withDamageLocation(new Location(bukkit.getWorld(), from.x, from.y, from.z));
-        }
+        OwnEntities.Own own = OwnEntities.of(entity);
         double before = bukkit.getHealth() + bukkit.getAbsorptionAmount();
-        bukkit.damage(amount, damage.build());
+        if (own != null && own.writes(OwnMethod.HURT)) {
+            if (OwnCalls.spared(own, source)) {
+                return 0;
+            }
+            EntityApis.damage(known, amount, HitSources.bukkit(source, known.getWorld()));
+        } else {
+            bukkit.damage(amount, HitSources.bukkit(source, known.getWorld()));
+        }
         return bukkit.isDead() || bukkit.getHealth() + bukkit.getAbsorptionAmount() < before ? 1 : 0;
     }
 }

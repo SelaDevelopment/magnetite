@@ -49,6 +49,8 @@ pub struct PluginState {
     pub jumping: bool,
     /// A wither travels through portals.
     pub portals: bool,
+    /// The class a plugin wrote for the entity.
+    pub own: crate::own::Own,
 }
 
 impl Default for PluginState {
@@ -71,6 +73,7 @@ impl Default for PluginState {
             no_action: 0,
             jumping: false,
             portals: false,
+            own: Default::default(),
         }
     }
 }

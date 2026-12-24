@@ -19,7 +19,7 @@ mod spin;
 mod throw;
 mod water;
 
-pub(crate) use interact::{Drive, click_entity, hand_of, with_hand};
+pub(crate) use interact::{Drive, click_entity, grab, hand_of, own_click, with_hand};
 pub(crate) use interact::{attack, chest_read, chest_write, open_container, packet, use_on_block};
 pub(crate) use interact::{bind_to_knot, painting_variants, tick_leashed};
 pub(crate) use rider_effects::Ridden;

@@ -36,6 +36,7 @@ public final class Hooks {
         WorldHooks.add();
         ProfileHooks.add();
         StateHooks.add();
+        OwnHooks.add();
     }
 
     private Hooks() {

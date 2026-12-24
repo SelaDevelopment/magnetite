@@ -56,6 +56,7 @@ pub mod mob;
 pub mod mob_hooks;
 pub mod nbt;
 mod orb;
+pub mod own;
 mod owner;
 mod passing;
 mod physics;

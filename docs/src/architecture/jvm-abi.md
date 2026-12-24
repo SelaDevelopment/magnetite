@@ -163,7 +163,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 44 | Particle | particle, position, counts | none |
 | 45 | Fake blocks | player, positions and states | none |
 | 46 | Connection | player, sub op | transferred flag, transfer, store or request cookie, poll answers, back to configuration |
-| 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity, the last movement and scoreboard tags. Damage is the amount, the attacker, the damage type, 1 to end the life without a hit, then a Bukkit cause or an empty text and the entity that deals the hit. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
+| 47 | Entity | entity id, sub op | effects, attributes and modifiers, damage, velocity, the last movement and scoreboard tags. Damage is the amount, the attacker, the damage type, flags with 1 to end the life without a hit and 2 when the plugin class of the entity knows of it, then a Bukkit cause or an empty text and the entity that deals the hit. Modifier add takes an optional trailing 1 for transient. Effect add answers 1 when the entity took the effect |
 | 48 | Player data | player, sub op | persistent data, recipe discovery, advancement progress |
 | 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes. Sub op 6 takes the last generation the caller knows and gives the current one. When they differ, 1 for a game without its own recipes and the changed recipes follow, each as id and JSON with an empty text for a removed one |
 | 50 | Command tree | player or minus one, labels or the finished list, plugin command nodes | none, the nodes join the client command tree |
@@ -189,8 +189,8 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
 | 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
 | 122 | Entity write | entity id, field, value | none, queued outside the main window |
-| 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 33 for entities | the answer |
-| 124 | Entity query | entity id, kinds 0 to 10 | the answer |
+| 123 | Entity action | entity id, kind, then the op 71 action format, with kinds 23 to 34 for entities. Kind 34 takes the bits of what the plugin class of the entity answers in event 347 | the answer |
+| 124 | Entity query | entity id, kinds 0 to 11. Kind 11 does what the parent of a plugin class does while event 347 asks about the entity. It takes 1 hurt, 2 die or 4 kill, the amount, and a damage type or an empty text for the same hit, then the attacker and the entity that deals the hit | the answer |
 | 125 | Mob action | entity id, action name, arguments | the answer |
 | 126 | Mob offers | entity id, sub op get or set, merchant recipes | the recipes |
 | 127 | Mob items | entity id, sub op get or set, container slots | the slots |
@@ -681,6 +681,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137 
 | 344 | LootReplenish | player, 0 with a block position or 1 with an entity, refused flag | |
 | 345 | Reconfigure | connection | none |
 | 346 | EntityRemove | entity, cause | none |
+| 347 | OwnEntity | entity id, what: 1 hurt with the hit and the amount, 2 die with the hit, 4 kill, 8 remove with a died flag, 16 interact and 32 use with the player id, hand and place, 64 touch with the player id, 128 push with the id of the other entity and the push, 256 ride and 512 carry with the id of the other entity and a force flag, 1024 voice with 0 ambient, 1 hurt or 2 death and the hit of the last two | nothing for the usual, else the result byte with 2 for done and 4 for yes, then the push that is left or the sound, volume and pitch |
 | 350 | Packet | player or minus one before the game, connection as a long, state from 0 for handshake to 4 for play, 1 for clientbound or 0, packet id, address bytes, body | nothing to let it pass, 1 to drop it, or 2 with the id and body of the replacement |
 | 511 | Permission question | player, permission | 1 when the player has it, 2 when not, 0 when Java does not know the player. No listener hears it |
 
@@ -691,7 +692,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.
-- Events 44 to 47 start their payload with the world index. Event kinds end at 346, and 350 carries packets.
+- Events 44 to 47 start their payload with the world index. Event kinds end at 347, and 350 carries packets.
 - Teleport causes are 0 command, 1 ender pearl, 2 consumable effect, 3 spectate, 4 nether portal, 5 end portal, 6 dismount and 7 exit bed. A location is x, y, z, yaw and pitch.
 - Spawn reasons travel as the name of the Bukkit SpawnReason, such as NATURAL or SPAWNER_EGG.
 - Action in PlayerInteract is 0 for left air, 1 for left block, 2 for right air and 3 for right block.

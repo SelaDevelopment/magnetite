@@ -1445,9 +1445,12 @@ pub(crate) fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: 
         let Some(sim) = p.player_mut() else {
             continue;
         };
-        if sim.game_mode == magnetite_command::GameMode::Spectator {
+        if sim.game_mode == magnetite_command::GameMode::Spectator || !e.own_touch(pid) {
             continue;
         }
+        let Some(sim) = p.player_mut() else {
+            continue;
+        };
         let Some(mut stack) = e.item().map(|i| i.stack.clone()) else {
             return;
         };

@@ -94,10 +94,10 @@ public final class VanillaRuntime {
     private static void patch(Collection<File> jars) {
         ClassPatch patch = new ClassPatch();
         PatchedJar.Content earlier = PatchedJar.read();
-        Set<String> ticks;
+        Map<String, Set<OwnMethod>> guarded;
         if (earlier != null) {
             patch.accept(earlier.types());
-            ticks = earlier.ticks();
+            guarded = earlier.guarded();
         } else {
             WorldField.add(patch);
             BukkitMembers.add(patch);
@@ -108,11 +108,11 @@ public final class VanillaRuntime {
             PlayerMembers.add(patch);
             BlockCaches.add(patch);
             MemberTable.add(patch);
-            ticks = PluginAccess.open(patch, jars);
+            guarded = PluginAccess.open(patch, jars);
             patch.define();
-            PatchedJar.save(patch.made(), ticks);
+            PatchedJar.save(patch.made(), guarded);
         }
-        OwnEntities.check(patch, ticks);
+        OwnEntities.check(patch, guarded);
         WorldField.check(patch);
     }
 

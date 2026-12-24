@@ -12,7 +12,7 @@ use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{entity, living_entity, mob};
 use magnetite_entity::entity_hooks::Push;
 use magnetite_entity::mob::PluginPath;
-use magnetite_entity::{Effect, GameOp, Vec3};
+use magnetite_entity::{DamageSource, Effect, GameOp, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::Tag;
@@ -65,6 +65,7 @@ pub(crate) mod action {
     pub const LEASH: i32 = 31;
     pub const WAYPOINT: i32 = 32;
     pub const PATH_RULE: i32 = 33;
+    pub const OWN_CLASS: i32 = 34;
 }
 
 /// Queries of the entity query op.
@@ -80,6 +81,7 @@ pub(crate) mod query {
     pub const DAYLIGHT: i32 = 8;
     pub const DEPARTURE: i32 = 9;
     pub const PATH_RULES: i32 = 10;
+    pub const AS_PARENT: i32 = 11;
 }
 
 /// The host op numbers.
@@ -766,6 +768,7 @@ fn immediate(kind: i32) -> bool {
             | action::PATH_STOP
             | action::PATH_FOLLOW
             | action::PATH_RULE
+            | action::OWN_CLASS
             | action::WAYPOINT
             | act::USE_START
             | act::USE_STOP
@@ -790,6 +793,7 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
         }
         action::PATH_STOP => e.plugin_stop_path(),
         action::PATH_RULE => e.set_plugin_path_rule(arg(args, 0) as usize, arg(args, 1) != 0),
+        action::OWN_CLASS => e.plugin_state_mut().own.answers = arg(args, 0) as i32,
         act::USE_START | act::USE_STOP | act::USE_COMPLETE => {
             // The using item flags.
             let using = kind == act::USE_START;
@@ -989,6 +993,20 @@ impl GameHost {
         .ok_or(-2)
     }
 
+    // A damage source a plugin made with the entities behind it.
+    fn named_source(&self, kind: &str, r: &mut WireReader<'_>) -> Result<DamageSource, i32> {
+        let (attacker, direct) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
+        let mut src = DamageSource::named(kind);
+        let by = crate::world_access::entity(attacker, |_, e| (e.pos, e.is_player())).flatten();
+        if let Some((pos, player)) = by {
+            src = src.caused_by(attacker, pos, player);
+        }
+        if direct >= 0 && direct != attacker {
+            src = src.dealt_by(direct);
+        }
+        Ok(src)
+    }
+
     fn entity_query(&self, id: i32, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         match r.int().ok_or(-1)? {
             query::TRACKERS => {
@@ -1101,6 +1119,16 @@ impl GameHost {
             query::DEPARTURE => {
                 let (why, reason) = self.departures.lock().of(id).ok_or(-2)?;
                 w.int(reason).str(why.cause().unwrap_or(""));
+            }
+            query::AS_PARENT => {
+                let what = r.int().ok_or(-1)?;
+                let amount = r.double().ok_or(-1)? as f32;
+                let other = match r.str() {
+                    Some(kind) if !kind.is_empty() => Some(self.named_source(kind, r)?),
+                    _ => None,
+                };
+                let done = crate::lent::with(id, |e| e.as_parent(what, amount, other));
+                w.int(i32::from(done.flatten().ok_or(-1)?));
             }
             query::WAYPOINT => {
                 let icon = self.icon_of(id)?;

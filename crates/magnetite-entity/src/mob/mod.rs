@@ -859,9 +859,7 @@ impl<P> Entity<P> {
         };
         if alive && self.rng.next_int(1000) < ambient {
             self.m().ambient_sound_time = -self.ambient_interval();
-            if let Some(sound) = self.ambient_voice(level) {
-                self.speak(&sound, fx);
-            }
+            self.chatter(level, fx);
         }
         if alive {
             self.mood_sound(level, fx);

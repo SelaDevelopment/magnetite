@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,10 +29,10 @@ final class PatchedJar {
 
     private static final String LIST = "magnetite-patched/";
     private static final String CLASS = "class ";
-    private static final String TICK = "tick ";
+    private static final String GUARD = "guard ";
 
-    /** What the jar on the class path holds. */
-    record Content(Set<String> types, Set<String> ticks) {
+    /** The classes of the jar and the methods of entity classes that ask plugins. */
+    record Content(Set<String> types, Map<String, Set<OwnMethod>> guarded) {
     }
 
     private PatchedJar() {
@@ -50,14 +52,14 @@ final class PatchedJar {
     }
 
     /** Writes the jar for the next start on a thread of its own. */
-    static void save(Map<String, byte[]> classes, Set<String> ticks) {
+    static void save(Map<String, byte[]> classes, Map<String, Set<OwnMethod>> guarded) {
         Path file = file();
         if (file == null || classes.isEmpty()) {
             return;
         }
         Thread writer = new Thread(() -> {
             try {
-                write(file, classes, ticks);
+                write(file, classes, guarded);
             } catch (IOException e) {
                 Logger.getLogger("Magnetite").log(Level.WARNING, "Could not write " + file, e);
             }
@@ -66,13 +68,18 @@ final class PatchedJar {
         writer.start();
     }
 
-    static void write(Path file, Map<String, byte[]> classes, Set<String> ticks) throws IOException {
+    static void write(Path file, Map<String, byte[]> classes, Map<String, Set<OwnMethod>> guarded)
+            throws IOException {
         Files.createDirectories(file.toAbsolutePath().getParent());
         Path part = file.resolveSibling(file.getFileName() + ".part");
         StringBuilder list = new StringBuilder();
         Map<String, byte[]> sorted = new TreeMap<>(classes);
         sorted.keySet().forEach(type -> list.append(CLASS).append(type).append('\n'));
-        ticks.stream().sorted().forEach(type -> list.append(TICK).append(type).append('\n'));
+        new TreeMap<>(guarded).forEach((type, methods) -> {
+            list.append(GUARD).append(type);
+            methods.stream().sorted().forEach(method -> list.append(' ').append(method.name()));
+            list.append('\n');
+        });
         try (OutputStream out = Files.newOutputStream(part); ZipOutputStream zip = new ZipOutputStream(out)) {
             zip.setMethod(ZipOutputStream.STORED);
             put(zip, list(file), list.toString().getBytes(StandardCharsets.UTF_8));
@@ -95,12 +102,17 @@ final class PatchedJar {
     }
 
     static Content parse(String text) {
-        Content content = new Content(new HashSet<>(), new HashSet<>());
+        Content content = new Content(new HashSet<>(), new HashMap<>());
         for (String line : List.of(text.split("\n"))) {
             if (line.startsWith(CLASS)) {
                 content.types().add(line.substring(CLASS.length()));
-            } else if (line.startsWith(TICK)) {
-                content.ticks().add(line.substring(TICK.length()));
+            } else if (line.startsWith(GUARD)) {
+                String[] words = line.substring(GUARD.length()).split(" ");
+                Set<OwnMethod> methods = EnumSet.noneOf(OwnMethod.class);
+                for (int i = 1; i < words.length; i++) {
+                    methods.add(OwnMethod.valueOf(words[i]));
+                }
+                content.guarded().put(words[0], methods);
             }
         }
         return content;

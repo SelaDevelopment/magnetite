@@ -400,6 +400,8 @@ pub mod ids {
         RECONFIGURE = 345;
         /// An entity goes away for a reason.
         ENTITY_REMOVE = 346;
+        /// The class a plugin wrote for an entity is asked what it does.
+        OWN_ENTITY = 347;
     }
 
     /// A block spreads to another block.
@@ -631,6 +633,12 @@ impl Payload {
     /// Appends bytes with an int length in front.
     pub fn bytes(&mut self, v: &[u8]) -> &mut Self {
         self.int(v.len() as i32);
+        self.buf.extend_from_slice(v);
+        self
+    }
+
+    /// Appends bytes that already have their form.
+    pub fn raw(&mut self, v: &[u8]) -> &mut Self {
         self.buf.extend_from_slice(v);
         self
     }

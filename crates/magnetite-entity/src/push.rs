@@ -228,7 +228,7 @@ impl<P> Entity<P> {
             } else {
                 None
             };
-            if let Some(push) = push {
+            if let Some(push) = self.own_push(n.id, push) {
                 self.vel = self.vel + push;
                 self.needs_sync = true;
             }

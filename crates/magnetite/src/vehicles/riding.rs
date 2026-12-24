@@ -6,6 +6,7 @@ use crate::host::flag;
 use crate::view::Outgoing;
 use magnetite_entity::Gone;
 use magnetite_entity::entity_hooks;
+use magnetite_entity::own::method;
 use magnetite_entity::vehicle_events::{self, Ref};
 use magnetite_entity::{
     BlockView, Ext, LeashSave, Vec3, VehicleOp, entity_rng, mth, new_knot, spawned,
@@ -137,7 +138,6 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool, told: bool)
     let (Some(p), Some(v)) = (peek(game, passenger), peek(game, vehicle)) else {
         return;
     };
-    let (rider, ridden) = (Ref::of(p), Ref::of(v));
     let (p_vehicle, p_removed, cooldown, p_sneak) =
         (p.vehicle, p.removed, p.boarding_cooldown, sneaking(p));
     let p_player = p.is_player();
@@ -159,7 +159,19 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool, told: bool)
         }
         cur = peek(game, c).and_then(|e| e.vehicle);
     }
-    if told && vehicle_events::enter(ridden, rider) {
+    for (id, what, with) in [
+        (passenger, method::RIDE, vehicle),
+        (vehicle, method::CARRY, passenger),
+    ] {
+        let asked = game.entities.get_mut(id);
+        if asked.is_some_and(|e| !e.own_ride(what, with, force)) {
+            return;
+        }
+    }
+    let (Some(p), Some(v)) = (peek(game, passenger), peek(game, vehicle)) else {
+        return;
+    };
+    if told && vehicle_events::enter(Ref::of(v), Ref::of(p)) {
         return;
     }
     if p_vehicle.is_some() && !dismount(game, passenger) {

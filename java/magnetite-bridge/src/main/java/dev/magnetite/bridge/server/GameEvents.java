@@ -662,7 +662,7 @@ final class GameEvents {
     }
 
     // An entity behind a hit.
-    private @Nullable Entity dealer(Wire.Reader in) {
+    private static @Nullable Entity dealer(MagnetiteServer server, Wire.Reader in) {
         int id = in.i32();
         String type = in.text();
         double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
@@ -679,7 +679,7 @@ final class GameEvents {
     }
 
     /** A hit with its source and the facts that only its event carries. */
-    private record Hit(MagnetiteDamageSource source, @Nullable Entity damager,
+    record Hit(MagnetiteDamageSource source, @Nullable Entity damager,
             EntityDamageEvent.@Nullable DamageCause cause, @Nullable MagnetiteBlock block,
             @Nullable BlockState lost) {
 
@@ -706,9 +706,9 @@ final class GameEvents {
     }
 
     // Attacker.
-    private Hit hit(Wire.Reader in) {
-        Entity causing = dealer(in);
-        Entity direct = dealer(in);
+    static Hit hit(MagnetiteServer server, Wire.Reader in) {
+        Entity causing = dealer(server, in);
+        Entity direct = dealer(server, in);
         if (causing != null && direct != null && causing.getEntityId() == direct.getEntityId()) {
             direct = causing;
         }
@@ -717,7 +717,7 @@ final class GameEvents {
             causing = direct;
         }
         DamageType type = WorldHookEvents.damageType(in.text());
-        Entity shown = dealer(in);
+        Entity shown = dealer(server, in);
         String cause = in.text();
         int kind = in.i32();
         MagnetiteWorld world = server.world(in.i32());
@@ -744,7 +744,7 @@ final class GameEvents {
     // Mob. Result cancel then the parts of the damage.
     private byte[] mobDamage(Wire.Reader in) {
         Entity victim = struck(in);
-        Hit hit = hit(in);
+        Hit hit = hit(server, in);
         HitMath math = HitMath.read(in);
         if (victim == null) {
             return NONE;
@@ -761,7 +761,7 @@ final class GameEvents {
     // Mob or stand and the hit that killed it. Result what it leaves.
     private byte[] mobDeath(Wire.Reader in) {
         LivingEntity victim = mob(in, true);
-        Hit hit = hit(in);
+        Hit hit = hit(server, in);
         Deaths body = Deaths.read(in);
         if (victim == null) {
             return NONE;
@@ -1258,7 +1258,7 @@ final class GameEvents {
     // Victim. Result cancel then final damage bits.
     private byte[] entityDamage(Wire.Reader in) {
         MagnetitePlayer victim = player(in.i32());
-        Hit hit = hit(in);
+        Hit hit = hit(server, in);
         HitMath math = HitMath.read(in);
         if (victim == null) {
             return NONE;
@@ -1274,7 +1274,7 @@ final class GameEvents {
     // Player, the deadly hit, the message and the rules. Result all of it after the listeners.
     private byte[] death(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
-        Hit hit = hit(in);
+        Hit hit = hit(server, in);
         Deaths body = Deaths.read(in);
         String message = in.text();
         boolean keep = in.i32() != 0;

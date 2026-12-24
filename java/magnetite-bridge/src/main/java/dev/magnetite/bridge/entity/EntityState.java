@@ -163,21 +163,35 @@ public final class EntityState {
         call(dbl(request(id, DAMAGE), amount).i32(source == null ? -1 : source.getEntityId()).text(type));
     }
 
+    // Flags of a hit.
+    private static final int KILLS = 1;
+    private static final int ASKED = 2;
+
     /** Damages an entity with a damage source whose causing entity is the attacker. */
     public static void damage(int id, double amount, DamageSource source) {
+        damage(id, amount, source, false);
+    }
+
+    /** Damages an entity whose plugin class may know of the hit already. */
+    static void damage(int id, double amount, DamageSource source, boolean asked) {
         Entity by = source.getCausingEntity() != null ? source.getCausingEntity() : source.getDirectEntity();
         Entity direct = source.getDirectEntity() != null ? source.getDirectEntity() : by;
         DamageCause cause = source instanceof MagnetiteDamageSource own ? own.cause() : null;
         call(dbl(request(id, DAMAGE), amount).i32(by == null ? -1 : by.getEntityId())
-                .text(source.getDamageType().getKey().toString()).i32(0).text(cause == null ? "" : cause.name())
+                .text(source.getDamageType().getKey().toString()).i32(asked ? ASKED : 0).text(cause == null ? "" : cause.name())
                 .i32(direct == null ? -1 : direct.getEntityId()));
     }
 
     /** Ends the life of an entity with a damage source and no hit. */
     static void kill(int id, DamageSource source) {
+        kill(id, source, false);
+    }
+
+    /** Ends the life of an entity whose plugin class may know of it already. */
+    static void kill(int id, DamageSource source, boolean asked) {
         Entity by = source.getCausingEntity() != null ? source.getCausingEntity() : source.getDirectEntity();
         call(dbl(request(id, DAMAGE), 0).i32(by == null ? -1 : by.getEntityId())
-                .text(source.getDamageType().getKey().toString()).i32(1));
+                .text(source.getDamageType().getKey().toString()).i32(asked ? KILLS | ASKED : KILLS));
     }
 
     /** Sets the motion of an entity. */

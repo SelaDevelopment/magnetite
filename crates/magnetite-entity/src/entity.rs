@@ -1494,6 +1494,8 @@ pub struct HurtHooks {
     pub death: fn(&HurtFacts, &DamageSource),
     /// Runs when a mob dies. Listeners may change what it leaves or save it.
     pub loot: fn(&HurtFacts, &DamageSource, &mut crate::passing::Passing),
+    /// Writes who is behind a hit.
+    pub source: fn(&DamageSource) -> Vec<u8>,
 }
 
 static HURT_HOOKS: std::sync::OnceLock<HurtHooks> = std::sync::OnceLock::new();

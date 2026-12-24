@@ -172,17 +172,20 @@ pub fn gone<P>(e: &mut Entity<P>, why: crate::Gone) {
     // Paper names no cause for a broken armor stand.
     let quiet = why == crate::Gone::Death && e.kind.name == "minecraft:armor_stand";
     let heard = !quiet && hooks::listening(ids::ENTITY_REMOVE);
+    // The entity still counts as valid while plugins hear about it.
+    let removed = std::mem::take(&mut e.removed);
     if let Some(cause) = why.cause().filter(|_| heard) {
-        // The entity still counts as valid while plugins hear about it.
-        let removed = std::mem::take(&mut e.removed);
         let (id, kind, pos) = (e.id, e.kind.name, e.pos.to_array());
         crate::lend(e, || {
             hooks::fire(ids::ENTITY_REMOVE, |p| {
                 p.entity(id, kind, pos).str(cause);
             })
         });
-        e.removed = removed;
     }
+    if why.destroys() {
+        e.own_removed(why == crate::Gone::Death);
+    }
+    e.removed = removed;
 }
 
 /// Tells plugins that an entity is about to leave the world of this thread.

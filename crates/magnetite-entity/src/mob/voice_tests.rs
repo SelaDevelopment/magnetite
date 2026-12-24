@@ -130,14 +130,26 @@ fn water_changes_a_voice() {
 fn sounds_have_the_category_of_the_mob_and_silent_ones_make_none() {
     let mut fx = Vec::new();
     let mut z = mob("minecraft:zombie");
-    z.cry(Voice::Hurt, &mut fx);
-    mob("minecraft:pig").cry(Voice::Hurt, &mut fx);
+    z.cry(
+        Voice::Hurt,
+        &DamageSource::plain("minecraft:generic"),
+        &mut fx,
+    );
+    mob("minecraft:pig").cry(
+        Voice::Hurt,
+        &DamageSource::plain("minecraft:generic"),
+        &mut fx,
+    );
     let heard: Vec<_> = played(&fx).iter().map(|s| s.1).collect();
     assert_eq!(heard, [HOSTILE, NEUTRAL]);
     fx.clear();
     z.meta
         .set(entity::DATA_SILENT.index, MetaValue::Boolean(true));
-    z.cry(Voice::Hurt, &mut fx);
+    z.cry(
+        Voice::Hurt,
+        &DamageSource::plain("minecraft:generic"),
+        &mut fx,
+    );
     assert!(walk(&mut z, &TestWorld::default(), 4).is_empty());
     assert!(played(&fx).is_empty());
 }

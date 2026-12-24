@@ -6,6 +6,7 @@ use crate::kept::Held;
 use crate::world_access;
 use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::entity_events::{EffectCause, cause};
+use magnetite_entity::own::method;
 use magnetite_entity::{DamageSource, EffectSpec, Modifier, Vec3, hit_cause};
 use magnetite_inventory::PluginRecipe;
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -232,6 +233,8 @@ enum EntityWrite {
         kind: String,
         /// Ends the life without a hit.
         kill: bool,
+        /// The plugin class of the entity knows of it.
+        asked: bool,
         /// Bukkit cause the plugin gave.
         cause: Option<&'static str>,
         /// Entity that deals the hit for the attacker.
@@ -496,14 +499,22 @@ impl GameHost {
                 EntityWrite::ModifierAdd(name, Modifier { id, amount, op }, transient)
             }
             sub::MODIFIER_REMOVE => EntityWrite::ModifierRemove(text(r)?, text(r)?),
-            sub::DAMAGE => EntityWrite::Damage {
-                amount: r.double().ok_or(-1)? as f32,
-                attacker: r.int().ok_or(-1)?,
-                kind: text(r)?,
-                kill: r.int() == Some(1),
-                cause: r.str().and_then(hit_cause::named),
-                direct: r.int().unwrap_or(-1),
-            },
+            sub::DAMAGE => {
+                let amount = r.double().ok_or(-1)? as f32;
+                let attacker = r.int().ok_or(-1)?;
+                let kind = text(r)?;
+                // Bit one kills and bit two marks a hit its plugin class knows of.
+                let bits = r.int().unwrap_or(0);
+                EntityWrite::Damage {
+                    amount,
+                    attacker,
+                    kind,
+                    kill: bits & 1 != 0,
+                    asked: bits & 2 != 0,
+                    cause: r.str().and_then(hit_cause::named),
+                    direct: r.int().unwrap_or(-1),
+                }
+            }
             sub::VELOCITY => EntityWrite::Velocity([
                 r.double().ok_or(-1)?,
                 r.double().ok_or(-1)?,
@@ -981,6 +992,7 @@ impl Game {
                 attacker,
                 kind,
                 kill,
+                asked,
                 cause,
                 direct,
             } => {
@@ -997,7 +1009,11 @@ impl Game {
                 src.note.cause = cause;
                 let src = crate::kills::with_tamer(&mut self.entities, src);
                 if kill {
+                    let quiet = asked && self.hush(id, method::DIE, true);
                     self.die_by(id, &src);
+                    if quiet {
+                        self.hush(id, method::DIE, false);
+                    }
                     return;
                 }
                 let scoreboard = &self.world.cmd.scoreboard;
@@ -1017,6 +1033,8 @@ impl Game {
                         tick,
                     };
                     crate::survival::damage::hurt(e, hit, &mut fx);
+                } else if asked {
+                    e.hurt_now(&src, amount, tick, &mut fx);
                 } else {
                     e.hurt(&src, amount, tick, &mut fx);
                 }
@@ -1035,6 +1053,21 @@ impl Game {
             EntityWrite::TagRemove(t) => self.edit_tag(id, t, false),
         }
         self.apply_effects(fx);
+    }
+
+    // Keeps the plugin class of an entity from being asked. False when it is not asked anyway.
+    fn hush(&mut self, id: i32, what: i32, on: bool) -> bool {
+        let Some(e) = self.entities.get_mut(id).filter(|e| e.answers(-1)) else {
+            return false;
+        };
+        let own = &mut e.plugin_state_mut().own;
+        let had = own.answers & what != 0;
+        if on {
+            own.answers &= !what;
+        } else {
+            own.answers |= what;
+        }
+        had
     }
 
     fn edit_tag(&mut self, id: i32, tag: String, add: bool) {

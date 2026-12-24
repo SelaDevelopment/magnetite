@@ -24,7 +24,8 @@ class PatchedJarTest {
     void theJarHoldsTheClassesAndNamesThem(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("made/minecraft-1.jar");
         Map<String, byte[]> classes = Map.of("a/B", new byte[] {1, 2}, "a/C", new byte[] {3});
-        PatchedJar.write(file, classes, Set.of("a/C"));
+        Map<String, Set<OwnMethod>> guarded = Map.of("a/C", Set.of(OwnMethod.TICK, OwnMethod.HURT));
+        PatchedJar.write(file, classes, guarded);
         try (Stream<Path> files = Files.list(file.getParent())) {
             assertEquals(List.of(file), files.toList());
         }
@@ -33,7 +34,7 @@ class PatchedJarTest {
             PatchedJar.Content content = PatchedJar.parse(
                     new String(bytes(loader, PatchedJar.list(file)), StandardCharsets.UTF_8));
             assertEquals(classes.keySet(), content.types());
-            assertEquals(Set.of("a/C"), content.ticks());
+            assertEquals(guarded, content.guarded());
         }
     }
 

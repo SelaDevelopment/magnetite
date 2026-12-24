@@ -17,9 +17,12 @@ import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -58,14 +61,14 @@ final class PluginAccess {
         this.source = source;
     }
 
-    /** Opens what the plugin jars name and returns the entity classes with a changed tick. */
-    static Set<String> open(ClassPatch patch, Collection<File> jars) {
+    /** Opens what the plugin jars name and returns the guarded methods of entity classes. */
+    static Map<String, Set<OwnMethod>> open(ClassPatch patch, Collection<File> jars) {
         PluginAccess access = new PluginAccess("net/minecraft/", ClassPatch::read);
         jars.parallelStream().map(PluginAccess::scanned).toList().forEach(access::take);
         access.hidden().forEach((type, opened) -> patch.add(type, original -> publish(original, opened)));
-        Set<String> ticks = access.ticks(ENTITY);
-        ticks.forEach(type -> patch.add(type, BukkitMembers::tick));
-        return ticks;
+        Map<String, Set<OwnMethod>> guarded = access.guarded(ENTITY);
+        guarded.forEach((type, methods) -> patch.add(type, original -> OwnMethod.guard(original, methods)));
+        return guarded;
     }
 
     private static PluginAccess scanned(File jar) {
@@ -150,28 +153,41 @@ final class PluginAccess {
         return out;
     }
 
-    /** Returns a base class and every class whose tick a plugin class inherits. */
-    Set<String> ticks(String base) {
-        Set<String> out = new HashSet<>();
-        out.add(base);
+    /** Returns the methods that plugin classes replace by the parent of a base class that has them. */
+    Map<String, Set<OwnMethod>> guarded(String base) {
+        Map<String, Set<OwnMethod>> out = new HashMap<>();
+        out.computeIfAbsent(base, type -> EnumSet.noneOf(OwnMethod.class)).add(OwnMethod.TICK);
         for (ClassModel child : children.values()) {
-            String type = child.superclass().map(ClassEntry::asInternalName).orElse("");
-            String found = null;
-            while (type.startsWith(prefix) && !type.equals(base)) {
-                ClassModel model = model(type).orElse(null);
-                if (model == null) {
-                    break;
+            List<ClassModel> parents = parents(child, base);
+            for (OwnMethod method : parents.isEmpty() ? new OwnMethod[0] : OwnMethod.values()) {
+                Member member = new Member("", method.method, method.type, false);
+                if (!method.guarded || method != OwnMethod.TICK && flags(child, member) < 0) {
+                    continue;
                 }
-                if (found == null && flags(model, new Member(type, "tick", "()V", false)) >= 0) {
-                    found = type;
-                }
-                type = model.superclass().map(ClassEntry::asInternalName).orElse("");
-            }
-            if (found != null && type.equals(base)) {
-                out.add(found);
+                parents.stream().filter(parent -> flags(parent, member) >= 0).findFirst()
+                        .ifPresent(parent -> out.computeIfAbsent(parent.thisClass().asInternalName(),
+                                type -> EnumSet.noneOf(OwnMethod.class)).add(method));
             }
         }
         return out;
+    }
+
+    // The Minecraft parents of a plugin class up to a base class. Empty for other classes.
+    private List<ClassModel> parents(ClassModel child, String base) {
+        List<ClassModel> out = new ArrayList<>();
+        ClassModel at = child;
+        while (at != null) {
+            String type = at.superclass().map(ClassEntry::asInternalName).orElse("");
+            boolean game = type.startsWith(prefix);
+            at = game ? model(type).orElse(null) : children.get(type);
+            if (game && at != null) {
+                out.add(at);
+            }
+            if (type.equals(base)) {
+                return out;
+            }
+        }
+        return List.of();
     }
 
     // The class or parent that declares a member.
