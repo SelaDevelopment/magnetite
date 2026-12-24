@@ -105,12 +105,16 @@ pub fn read_named(input: &mut &[u8]) -> R<(String, Compound)> {
     }
 }
 
+// Writes a string. One that is too long for its length field becomes empty.
 fn write_str(out: &mut Vec<u8>, s: &str) {
-    let mut buf = Vec::with_capacity(s.len());
-    encode_mutf8(s, &mut buf);
-    let len = buf.len().min(u16::MAX as usize);
-    out.extend_from_slice(&(len as u16).to_be_bytes());
-    out.extend_from_slice(&buf[..len]);
+    let start = out.len();
+    out.extend_from_slice(&[0; 2]);
+    let body = out.len();
+    encode_mutf8(s, out);
+    match u16::try_from(out.len() - body) {
+        Ok(len) => out[start..body].copy_from_slice(&len.to_be_bytes()),
+        Err(_) => out.truncate(body),
+    }
 }
 
 fn write_compound(out: &mut Vec<u8>, c: &Compound) {

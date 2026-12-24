@@ -185,6 +185,25 @@ mod tests {
     }
 
     #[test]
+    fn strings_that_do_not_fit_are_written_empty() {
+        let most = usize::from(u16::MAX);
+        let kept = |s: String| {
+            let c = compound! { "a" => s, "b" => 7i32 };
+            let mut buf = Vec::new();
+            write_named(&mut buf, "", &c);
+            let back = read_named(&mut buf.as_slice()).unwrap().1;
+            assert_eq!(back["b"], Tag::Int(7));
+            back["a"].as_str().unwrap().len()
+        };
+        assert_eq!(kept("x".repeat(most)), most);
+        assert_eq!(kept("x".repeat(most + 1)), 0);
+        // These take more bytes in the file than in memory.
+        assert_eq!(kept("\0".repeat(most / 2)), most / 2);
+        assert_eq!(kept("\0".repeat(most)), 0);
+        assert_eq!(kept("\u{1f980}".repeat(most / 4)), 0);
+    }
+
+    #[test]
     fn mixed_list_is_wrapped() {
         let tag = Tag::List(vec![Tag::Int(1), Tag::String("a".into())]);
         let mut buf = Vec::new();
