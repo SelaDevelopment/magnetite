@@ -1,6 +1,6 @@
 // One .mca region file with the vanilla header, sectors and external chunk files.
 
-use crate::lz4;
+use crate::{files, lz4};
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -210,6 +210,21 @@ impl RegionFile {
         compression.decode(&payload).map(Some)
     }
 
+    /// The sectors of a chunk with the bytes of its own file behind them.
+    pub fn stored_bytes(&mut self, x: i32, z: i32) -> Result<Vec<u8>> {
+        let off = self.offsets[index(x, z)];
+        let (start, count) = ((off >> 8) as u64, (off & 255) as usize);
+        let mut bytes = vec![0; count * SECTOR as usize];
+        self.file.seek(SeekFrom::Start(start * SECTOR))?;
+        self.file.read_exact(&mut bytes)?;
+        if bytes.get(4).is_some_and(|kind| kind & EXTERNAL != 0)
+            && let Some(more) = files::read(&self.external_path(x, z))?
+        {
+            bytes.extend(more);
+        }
+        Ok(bytes)
+    }
+
     // First fit run of free sectors.
     fn allocate(&mut self, count: usize) -> usize {
         let mut run = 0;
@@ -256,22 +271,31 @@ impl RegionFile {
         let old = self.offsets[i];
         let external = (data.len() + 5).div_ceil(SECTOR as usize) > MAX_INLINE_SECTORS;
         let (kind, payload): (u8, &[u8]) = if external {
-            std::fs::write(self.external_path(x, z), &data)?;
+            files::replace(&self.external_path(x, z), &data)?;
             (self.compression as u8 | EXTERNAL, &[])
         } else {
             (self.compression as u8, &data)
         };
         let need = (payload.len() + 5).div_ceil(SECTOR as usize);
-        self.free(old);
+        // The old sectors stay untouched until the header names the new ones.
         let start = self.allocate(need);
         let mut buf = Vec::with_capacity(need * SECTOR as usize);
         buf.extend_from_slice(&(payload.len() as u32 + 1).to_be_bytes());
         buf.push(kind);
         buf.extend_from_slice(payload);
         buf.resize(need * SECTOR as usize, 0);
-        self.file.seek(SeekFrom::Start(start as u64 * SECTOR))?;
-        self.file.write_all(&buf)?;
-        self.set_entry(i, ((start as u32) << 8) | need as u32, now)?;
+        let new = ((start as u32) << 8) | need as u32;
+        let written = self
+            .file
+            .seek(SeekFrom::Start(start as u64 * SECTOR))
+            .and_then(|_| self.file.write_all(&buf))
+            .and_then(|()| self.set_entry(i, new, now));
+        if let Err(e) = written {
+            self.offsets[i] = old;
+            self.free(new);
+            return Err(e);
+        }
+        self.free(old);
         if !external && old != 0 {
             let _ = std::fs::remove_file(self.external_path(x, z));
         }
@@ -344,6 +368,8 @@ mod tests {
         let a = vec![7u8; 10_000];
         r.write(1, 1, &a, 1).unwrap();
         r.write(2, 2, &a, 1).unwrap();
+        // The first rewrite needs new sectors and later ones take the free ones.
+        r.write(1, 1, &a, 2).unwrap();
         let len = std::fs::metadata(&path).unwrap().len();
         r.write(1, 1, &a, 2).unwrap();
         r.write(1, 1, &a, 3).unwrap();

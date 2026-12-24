@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 const PREFIX: &str = "classes-";
+/// The file that lies there while Java starts with an archive.
+const STARTING: &str = "starting-with-archive";
 /// Quiet time after the start before the archive is made.
 const WAIT: Duration = Duration::from_secs(60);
 /// Processors that leave enough room beside a full server.
@@ -73,7 +75,16 @@ pub(crate) fn prepare(jvm: &mut JvmConfig) -> Option<Recording> {
     }
     let home = jvm.home()?;
     let archive = file(jvm, &home)?;
-    if archive.is_file() {
+    let starting = class_cache::dir(&jvm.libraries).join(STARTING);
+    let failed = starting.exists();
+    if failed {
+        // The last start with an archive never got through.
+        let _ = fs::remove_file(&archive);
+        let _ = fs::remove_file(&starting);
+    }
+    if archive.is_file() && !failed {
+        // A closed folder takes no note and still has a good archive.
+        let _ = fs::write(&starting, "");
         jvm.properties.push((
             "magnetite.class-archive".into(),
             archive.display().to_string(),
@@ -92,6 +103,11 @@ pub(crate) fn prepare(jvm: &mut JvmConfig) -> Option<Recording> {
     jvm.args
         .push(format!("-XX:DumpLoadedClassList={}", list.display()));
     Some(recording)
+}
+
+/// Notes that Java came up with its archive.
+pub(crate) fn started(libraries: &Path) {
+    let _ = fs::remove_file(class_cache::dir(libraries).join(STARTING));
 }
 
 fn fits(args: &[String]) -> bool {
@@ -178,7 +194,14 @@ impl Recording {
         let part = archive.with_extension("part");
         let made = fs::write(&list, classes).is_ok() && self.run(&list, &part);
         let _ = fs::remove_file(&list);
-        if made && fs::rename(&part, &archive).is_ok() {
+        // A power cut must not leave half a file under the final name.
+        let written = made
+            && fs::OpenOptions::new()
+                .write(true)
+                .open(&part)
+                .and_then(|f| f.sync_all())
+                .is_ok();
+        if written && fs::rename(&part, &archive).is_ok() {
             tracing::debug!("made the class archive {}", archive.display());
         } else {
             let _ = fs::remove_file(&part);

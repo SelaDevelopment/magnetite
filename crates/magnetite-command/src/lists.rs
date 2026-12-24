@@ -1,3 +1,4 @@
+use magnetite_anvil::files;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
@@ -32,10 +33,17 @@ impl Ban {
     }
 }
 
+const OPS: &str = "ops.json";
+const WHITELIST: &str = "whitelist.json";
+const BANS: &str = "banned-players.json";
+const IP_BANS: &str = "banned-ips.json";
+
 /// Operators, whitelist and bans.
 #[derive(Debug, Default)]
 pub struct Lists {
     dir: PathBuf,
+    // Files that never opened since the start.
+    unread: Vec<&'static str>,
     /// Operators with their levels.
     pub ops: Vec<(Profile, u8)>,
     /// Operators that may join a full server.
@@ -57,6 +65,7 @@ impl Lists {
     pub fn load(dir: &Path, whitelist_on: bool, op_level: u8) -> Self {
         let mut l = Lists {
             dir: dir.to_owned(),
+            unread: vec![OPS, WHITELIST, BANS, IP_BANS],
             whitelist_on,
             op_level: op_level.clamp(1, 4),
             ..Default::default()
@@ -65,30 +74,28 @@ impl Lists {
         l
     }
 
-    /// Reads every file again.
+    /// Reads every file again. A list whose file does not read stays as it is.
     pub fn reload(&mut self) {
-        let ops = read(&self.dir.join("ops.json"));
-        self.ops = ops
-            .iter()
-            .filter_map(|v| Some((profile(v)?, v["level"].as_u64().unwrap_or(4) as u8)))
-            .collect();
-        self.bypass = ops
-            .iter()
-            .filter(|v| v["bypassesPlayerLimit"].as_bool() == Some(true))
-            .filter_map(|v| Some(profile(v)?.uuid))
-            .collect();
-        self.whitelist = read(&self.dir.join("whitelist.json"))
-            .iter()
-            .filter_map(profile)
-            .collect();
-        self.bans = read(&self.dir.join("banned-players.json"))
-            .iter()
-            .filter_map(|v| ban(v, true))
-            .collect();
-        self.ip_bans = read(&self.dir.join("banned-ips.json"))
-            .iter()
-            .filter_map(|v| ban(v, false))
-            .collect();
+        if let Some(ops) = self.read(OPS) {
+            self.ops = ops
+                .iter()
+                .filter_map(|v| Some((profile(v)?, v["level"].as_u64().unwrap_or(4) as u8)))
+                .collect();
+            self.bypass = ops
+                .iter()
+                .filter(|v| v["bypassesPlayerLimit"].as_bool() == Some(true))
+                .filter_map(|v| Some(profile(v)?.uuid))
+                .collect();
+        }
+        if let Some(list) = self.read(WHITELIST) {
+            self.whitelist = list.iter().filter_map(profile).collect();
+        }
+        if let Some(list) = self.read(BANS) {
+            self.bans = list.iter().filter_map(|v| ban(v, true)).collect();
+        }
+        if let Some(list) = self.read(IP_BANS) {
+            self.ip_bans = list.iter().filter_map(|v| ban(v, false)).collect();
+        }
     }
 
     /// Permission level of a player.
@@ -275,7 +282,7 @@ impl Lists {
             .iter()
             .map(|(p, l)| json!({"uuid": p.uuid.to_string(), "name": p.name, "level": l, "bypassesPlayerLimit": self.bypass.contains(&p.uuid)}))
             .collect();
-        write(&self.dir.join("ops.json"), v);
+        self.write(OPS, v);
     }
 
     fn save_whitelist(&self) {
@@ -284,7 +291,7 @@ impl Lists {
             .iter()
             .map(|p| json!({"uuid": p.uuid.to_string(), "name": p.name}))
             .collect();
-        write(&self.dir.join("whitelist.json"), v);
+        self.write(WHITELIST, v);
     }
 
     fn save_bans(&self) {
@@ -300,29 +307,45 @@ impl Lists {
             }
             v
         };
-        write(
-            &self.dir.join("banned-players.json"),
-            self.bans.iter().map(entry).collect(),
-        );
-        write(
-            &self.dir.join("banned-ips.json"),
-            self.ip_bans.iter().map(entry).collect(),
-        );
+        self.write(BANS, self.bans.iter().map(entry).collect());
+        self.write(IP_BANS, self.ip_bans.iter().map(entry).collect());
     }
-}
 
-fn read(path: &Path) -> Vec<Value> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok())
-        .unwrap_or_default()
-}
+    // The entries of a list. None when the file is there and does not read.
+    fn read(&mut self, name: &'static str) -> Option<Vec<Value>> {
+        let path = self.dir.join(name);
+        let bytes = match files::read(&path) {
+            Ok(bytes) => bytes.unwrap_or_default(),
+            Err(e) => {
+                tracing::error!("could not read {}: {e}", path.display());
+                return None;
+            }
+        };
+        self.unread.retain(|n| *n != name);
+        if bytes.trim_ascii().is_empty() {
+            return Some(Vec::new());
+        }
+        let list = serde_json::from_slice(&bytes).ok();
+        if list.is_none() {
+            let _ = files::set_aside(&path);
+        }
+        list
+    }
 
-fn write(path: &Path, v: Vec<Value>) {
-    if let Ok(s) = serde_json::to_string_pretty(&v)
-        && let Err(e) = std::fs::write(path, s)
-    {
-        tracing::warn!("could not write {}: {e}", path.display());
+    fn write(&self, name: &'static str, v: Vec<Value>) {
+        let path = self.dir.join(name);
+        if self.unread.contains(&name) {
+            tracing::error!(
+                "{} could not be read before and stays as it is, this change ends with the next start",
+                path.display()
+            );
+            return;
+        }
+        if let Ok(s) = serde_json::to_string_pretty(&v)
+            && let Err(e) = files::replace(&path, s.as_bytes())
+        {
+            tracing::warn!("could not write {}: {e}", path.display());
+        }
     }
 }
 
@@ -473,6 +496,26 @@ mod tests {
         assert_eq!(parse_date("forever"), None);
         assert_eq!(parse_date("2026-13-01 00:00:00 +0000"), None);
         assert_eq!(parse_date("2026-01-01 00:00:00"), None);
+    }
+
+    #[test]
+    fn a_list_that_never_opened_is_not_replaced() {
+        let dir = std::env::temp_dir().join(format!("magnetite-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A folder in its place does not open.
+        let ips = dir.join(IP_BANS);
+        std::fs::create_dir_all(&ips).unwrap();
+        let mut l = Lists::load(&dir, false, 4);
+        assert_eq!(l.unread, [IP_BANS]);
+        std::fs::remove_dir(&ips).unwrap();
+        assert!(l.ban(ban(None)));
+        assert!(dir.join(BANS).exists() && !ips.exists());
+        // Once it opens its changes count again.
+        std::fs::write(&ips, r#"[{"ip": "192.0.2.1"}]"#).unwrap();
+        l.reload();
+        assert!(l.pardon_ip("192.0.2.1"));
+        assert_eq!(std::fs::read(&ips).unwrap(), b"[]");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

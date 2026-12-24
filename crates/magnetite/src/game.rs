@@ -608,6 +608,7 @@ impl Game {
             .set(self.dispatcher.roots().to_vec());
         let host = self.host.clone();
         let started = crate::world_access::plugin_code(self, || Bridge::start(&config, host));
+        crate::class_archive::started(&config.libraries);
         self.send_gathered();
         crate::world_access::unbind();
         match started {
@@ -1715,13 +1716,19 @@ impl Game {
             .config
             .view_distance
             .min(info.view_distance.max(2) as i32);
+        // Saved data is read before the spawn packets.
+        let Ok(saved) = self.store.read_player(link.uuid()) else {
+            self.host.refused.lock().remove(&link.connection);
+            self.forget_early(link.connection);
+            link.disconnect(crate::logins::unread());
+            self.closed(&link.profile, link.addr);
+            return;
+        };
         let early = self.host.early.lock().remove(&link.connection);
         let id = early
             .as_ref()
             .map_or_else(|| self.entities.reserve_id(), |e| e.id);
         link.entity_id.store(id, Ordering::Relaxed);
-        // Saved data is read before the spawn packets.
-        let saved = self.store.read_player(link.uuid());
         // Listeners of the login event may have changed it.
         if early.as_ref().is_none_or(|e| !e.own_data) {
             self.host.load_pdc(link.uuid(), saved.as_ref());

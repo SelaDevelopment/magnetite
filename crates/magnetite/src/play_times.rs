@@ -107,7 +107,7 @@ impl GameHost {
                 .int(0);
             return;
         }
-        let Some(tag) = saves.read(uuid) else {
+        let Ok(Some(tag)) = saves.read(uuid) else {
             w.int(0).long(0).long(0).long(0).long(0).str("").int(0);
             return;
         };

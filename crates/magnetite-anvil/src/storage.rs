@@ -77,7 +77,7 @@ impl RegionStorage {
             return Ok(None);
         }
         let path = self.path(rx, rz);
-        if !create && !path.exists() {
+        if !create && !path.try_exists()? {
             if absent.len() > 4096 {
                 absent.retain(|_, t| t.elapsed() < ABSENT_FOR);
             }
@@ -117,6 +117,13 @@ impl RegionStorage {
         let (_, tag) = read_named(&mut bytes.as_slice())
             .map_err(|e| Error::new(ErrorKind::InvalidData, e.to_string()))?;
         Ok(Some(tag))
+    }
+
+    /// The bytes of a chunk the way they are stored.
+    pub fn stored(&self, x: i32, z: i32) -> Result<Vec<u8>> {
+        let region = self.region(x >> 5, z >> 5, false)?;
+        let region = region.ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+        region.lock().stored_bytes(x, z)
     }
 
     /// Writes the NBT of a chunk.

@@ -1333,14 +1333,7 @@ impl ChunkGen {
         let tag = match st.chunks.load_raw(pos) {
             Ok(Some(t)) => t,
             Ok(None) => return Disk::Nothing,
-            Err(e) => {
-                tracing::warn!(
-                    "chunk {} {} unreadable, generating it again: {e}",
-                    pos.x,
-                    pos.z
-                );
-                return Disk::Nothing;
-            }
+            Err(_) => return Disk::Nothing,
         };
         let g = self.inner.generator;
         let (min_y, height) = (g.min_y(), g.height());
@@ -1359,6 +1352,7 @@ impl ChunkGen {
                 let time = st.time.load(Ordering::Relaxed);
                 match read_chunk_in(&tag, pos, time, self.inner.dim, &upgrade) {
                     Ok(chunk) => {
+                        st.chunks.trust(pos);
                         let ents = st.chunks.load_entities(pos).unwrap_or_default();
                         Disk::Full(Some(Box::new(chunk)), ents)
                     }
@@ -1375,6 +1369,7 @@ impl ChunkGen {
             }
             Some(stage) => match read_proto(&tag, (pos, self.inner.dim), min_y, height, &upgrade) {
                 Ok(mut p) => {
+                    st.chunks.trust(pos);
                     let below = below_zero_of(&tag);
                     let meta = ProtoMeta {
                         upgrading: p.spawned(),

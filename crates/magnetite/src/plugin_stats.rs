@@ -152,7 +152,7 @@ impl GameHost {
                     w.bytes(pdc.get(&uuid).map_or(&[][..], Vec::as_slice));
                     return Ok(());
                 }
-                let saved = saves.read(uuid);
+                let saved = saves.read(uuid).map_err(|_| -2)?;
                 let mut bytes = Vec::new();
                 if let Some(Tag::Compound(c)) = saved.as_ref().and_then(|t| t.get("BukkitValues")) {
                     magnetite_nbt::write_network(&mut bytes, Some(&Tag::Compound(c.clone())));
@@ -170,7 +170,7 @@ impl GameHost {
                     return Ok(());
                 }
                 // An offline container only saves into an existing player file.
-                let mut tag = saves.read(uuid).ok_or(-1)?;
+                let mut tag = saves.read(uuid).map_err(|_| -2)?.ok_or(-1)?;
                 if c.is_empty() {
                     tag.shift_remove("BukkitValues");
                 } else {
@@ -180,7 +180,7 @@ impl GameHost {
             }
             offline::SPOTS => {
                 // The saved respawn point and last death spot.
-                let tag = saves.read(uuid).unwrap_or_default();
+                let tag = saves.read(uuid).map_err(|_| -2)?.unwrap_or_default();
                 write_spot(w, tag.get("respawn").and_then(Tag::as_compound), true);
                 write_spot(
                     w,

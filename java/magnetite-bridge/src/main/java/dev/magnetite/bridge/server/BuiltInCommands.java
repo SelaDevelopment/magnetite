@@ -173,7 +173,11 @@ final class BuiltInCommands {
                     try {
                         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
                         if (os.contains("win")) {
-                            new ProcessBuilder("cmd", "/c", "start", script.getPath()).start();
+                            // The quotes keep the characters of the path away from cmd.
+                            ProcessBuilder cmd = new ProcessBuilder(
+                                    "cmd", "/c", "start", "\"\"", "cmd", "/k", "@\"%RESTART_SCRIPT%\"");
+                            cmd.environment().put("RESTART_SCRIPT", script.getPath());
+                            cmd.start();
                         } else {
                             new ProcessBuilder("sh", script.getPath()).start();
                         }

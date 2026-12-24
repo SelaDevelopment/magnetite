@@ -85,7 +85,9 @@ Chunks saved before decoration keep the noise biomes their own noise biomes step
 Worlds from versions before 26.3 are upgraded once with vanilla's `--forceUpgrade`. A full Rust DataFixer is out of scope.
 
 - The server does not start on a world that still has the folder layout of an older version, and names the upgrade step.
-- A saved chunk from 1.17 or older, or one with damaged contents, is made again. The saved one is kept first in the `unreadable_chunks` folder of its dimension, as region files. A chunk whose stored bytes cannot be unpacked at all is made again without a copy.
+- A saved chunk from 1.17 or older, or one with damaged contents, is made again. The saved one is kept first in the `unreadable_chunks` folder of its dimension, as region files. A chunk whose stored bytes cannot be unpacked is made again too, and its bytes are kept there in a file that ends with `.damaged`.
+- A file that cannot be opened at all, for example because the disk fails, is never replaced. The chunk is made for the players around it and its changes are not saved until the stored one loads again. A player whose data cannot be opened is asked to try again later. Operators, whitelist and bans whose file cannot be opened at the start stay as they are on the disk, and changes to them end with the next start.
+- Player data and `level.dat` fall back to the copy from before the last save. A damaged file is kept beside it with `.damaged` behind its name. The server does not start with a damaged `level.dat` that has no such copy, or with a world another server holds.
 
 Generation beside a chunk the game holds reads its blocks as they are now. This matters in worlds whose edge chunks were deleted, as a changed chunk there is saved before its new neighbours are made.
 

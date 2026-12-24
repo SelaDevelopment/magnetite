@@ -393,10 +393,10 @@ impl ConnectionSettings {
         self.throttle_ms.unwrap_or(Self::THROTTLE_MS)
     }
 
-    /// Builds the limits of the network.
-    pub fn limits(&self) -> magnetite_net::Limits {
+    /// Builds the limits of the network for a process that may open that many files.
+    pub fn limits(&self, open_files: Option<usize>) -> magnetite_net::Limits {
         magnetite_net::Limits {
-            waiting: self.max_waiting,
+            waiting: crate::open_files::room_to_wait(self.max_waiting, open_files),
             waiting_per_address: self.max_waiting_per_address,
             login_pause: Duration::from_millis(u64::try_from(self.throttle()).unwrap_or(0)),
         }
@@ -1042,7 +1042,7 @@ ping = false
     fn the_connections_table_sets_the_limits() {
         let of = |text: &str| {
             let c = toml::from_str::<Config>(text).unwrap().connections;
-            let l = c.limits();
+            let l = c.limits(None);
             let pause = l.login_pause.as_millis();
             (l.waiting, l.waiting_per_address, pause)
         };

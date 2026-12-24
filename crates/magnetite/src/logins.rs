@@ -320,6 +320,11 @@ impl Gate {
     }
 }
 
+/// Tells a player that joining now would lose what is saved.
+pub(crate) fn unread() -> Component {
+    Component::text("Your saved data could not be read. Please try again later.")
+}
+
 fn kicked() -> Component {
     tr("multiplayer.disconnect.kicked", vec![])
 }
@@ -693,11 +698,13 @@ impl Game {
         if caller.gone.load(Ordering::Acquire) {
             return Some(kicked());
         }
-        let id = self.entities.reserve_id();
         let link = Link::of_caller(caller);
-        link.entity_id.store(id, Ordering::Relaxed);
         let uuid = link.uuid();
-        let saved = self.store.peek_player(uuid);
+        let Ok(saved) = self.store.peek_player(uuid) else {
+            return Some(unread());
+        };
+        let id = self.entities.reserve_id();
+        link.entity_id.store(id, Ordering::Relaxed);
         // The data of a player who is still online stays.
         let own_data = !self.view_uuids.contains(&uuid);
         if own_data {
@@ -766,7 +773,7 @@ impl Game {
 
     /// Where a player enters and whether it played here before.
     pub(crate) fn entry_place(&mut self, player: Uuid) -> (Place, bool) {
-        let saved = self.store.peek_player(player);
+        let saved = self.store.peek_player(player).unwrap_or_default();
         let place = self.saved_place(saved.as_ref());
         (place, saved.is_some())
     }

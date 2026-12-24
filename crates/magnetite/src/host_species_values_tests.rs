@@ -317,10 +317,16 @@ fn plugins_keep_a_player_from_the_disk() {
     keeps(&mut s, id, "saved", Val::Long(0));
     s.game.save_player(id);
     s.game.store.flush();
-    assert!(s.game.store.read_player(uuid).is_none(), "nothing saved");
+    assert!(
+        matches!(s.game.store.read_player(uuid), Ok(None)),
+        "nothing saved"
+    );
     keeps(&mut s, id, "saved", Val::Long(1));
     s.game.save_player(id);
     s.game.store.flush();
-    assert!(s.game.store.read_player(uuid).is_some(), "saved again");
+    assert!(
+        matches!(s.game.store.read_player(uuid), Ok(Some(_))),
+        "saved again"
+    );
     keeps(&mut s, id, "hurt_direction", Val::Double(45.0));
 }

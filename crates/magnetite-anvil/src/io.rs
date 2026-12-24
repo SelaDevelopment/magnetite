@@ -3,7 +3,7 @@
 use crate::storage::RegionStorage;
 use magnetite_nbt::Compound;
 use parking_lot::{Condvar, Mutex};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Result;
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -30,6 +30,8 @@ struct Pending {
 struct State {
     pending: HashMap<(i32, i32), Pending>,
     queue: VecDeque<(i32, i32)>,
+    // Chunks whose stored data stays as it is.
+    held: HashSet<(i32, i32)>,
     next_version: u64,
     busy: bool,
     closing: bool,
@@ -75,6 +77,9 @@ impl IoWorker {
 
     fn put(&self, x: i32, z: i32, payload: Option<Arc<dyn Savable>>) {
         let mut st = self.shared.state.lock();
+        if st.held.contains(&(x, z)) {
+            return;
+        }
         st.next_version += 1;
         let version = st.next_version;
         if st
@@ -95,6 +100,16 @@ impl IoWorker {
     /// Queues the removal of a chunk.
     pub fn remove(&self, x: i32, z: i32) {
         self.put(x, z, None);
+    }
+
+    /// Ignores writes of a chunk from now on. False when they were ignored before.
+    pub fn hold(&self, x: i32, z: i32) -> bool {
+        self.shared.state.lock().held.insert((x, z))
+    }
+
+    /// Takes writes of a chunk again.
+    pub fn release(&self, x: i32, z: i32) {
+        self.shared.state.lock().held.remove(&(x, z));
     }
 
     /// Reads a chunk.
@@ -208,6 +223,12 @@ mod tests {
             io.storage().read(49, 0).unwrap(),
             Some(compound! { "v" => 49i32 })
         );
+        assert!(io.hold(49, 0));
+        assert!(!io.hold(49, 0));
+        io.store(49, 0, Arc::new(compound! { "v" => 1i32 }));
+        io.remove(49, 0);
+        assert_eq!(io.load(49, 0).unwrap(), Some(compound! { "v" => 49i32 }));
+        io.release(49, 0);
         io.remove(49, 0);
         assert_eq!(io.load(49, 0).unwrap(), None);
         io.close();

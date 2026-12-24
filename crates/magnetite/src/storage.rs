@@ -5,8 +5,9 @@ use crate::plugin_gen::Helper;
 use crate::plugin_things::CLOUD_PARTICLE;
 use crate::poi::PoiIndex;
 use crate::skies;
+use anyhow::Context;
 use magnetite_anvil::{
-    BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot,
+    BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, files, read_chunk_in, snapshot,
     snapshot_owned, stage_of,
 };
 use magnetite_command::particle::{particle_from_tag, particle_tag};
@@ -20,14 +21,18 @@ use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
 use parking_lot::{Condvar, Mutex};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::fs::File;
-use std::io::Write;
+use std::fs::{File, TryLockError};
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 const OVERWORLD: &str = "minecraft:overworld";
+// Tries until a world that stays locked counts as in use.
+const LOCK_TRIES: u32 = 40;
+const LOCK_PAUSE: Duration = Duration::from_millis(250);
 // Ticket level of a forced chunk.
 const FORCED_LEVEL: i32 = 31;
 /// Ticks between automatic saves.
@@ -78,28 +83,56 @@ fn decode_file(bytes: &[u8]) -> Option<Compound> {
     read_named(&mut raw.as_slice()).ok().map(|(_, c)| c)
 }
 
-/// Reads a gzip or plain NBT file.
+// The tag in a file. None when there is no such file.
+fn read_tag(path: &Path) -> std::io::Result<Option<Compound>> {
+    let Some(bytes) = files::read(path)? else {
+        return Ok(None);
+    };
+    let tag = decode_file(&bytes);
+    tag.map(Some)
+        .ok_or_else(|| std::io::Error::new(ErrorKind::InvalidData, "the NBT does not read"))
+}
+
+/// Reads a gzip or plain NBT file. A damaged one is copied first.
 pub(crate) fn read_file(path: &Path) -> Option<Compound> {
-    decode_file(&std::fs::read(path).ok()?)
+    read_tag(path).unwrap_or_else(|e| {
+        tracing::error!("could not read {}: {e}", path.display());
+        if files::is_damage(&e) {
+            let _ = files::set_aside(path);
+        }
+        None
+    })
+}
+
+/// Reads a file and takes the copy from before its last save when it is gone or damaged.
+pub(crate) fn read_saved(path: &Path) -> std::io::Result<Option<Compound>> {
+    match read_tag(path) {
+        Ok(Some(tag)) => return Ok(Some(tag)),
+        Ok(None) => {}
+        Err(e) if files::is_damage(&e) => files::set_aside(path)?,
+        Err(e) => return Err(e),
+    }
+    let old = files::beside(path, "_old");
+    match read_tag(&old) {
+        Ok(Some(tag)) => {
+            tracing::warn!("{} is used", old.display());
+            Ok(Some(tag))
+        }
+        Ok(None) => Ok(None),
+        Err(e) if files::is_damage(&e) => files::set_aside(&old).map(|()| None),
+        Err(e) => Err(e),
+    }
 }
 
 // Writes a file through a temporary name.
 fn replace_file(path: &Path, tag: &Compound, keep_old: bool) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    let bytes = encode_file(tag);
+    if !keep_old || !path.exists() {
+        return files::replace(path, &bytes);
     }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("dat");
-    let new = path.with_extension(format!("{ext}_new"));
-    std::fs::write(&new, encode_file(tag))?;
-    if path.exists() {
-        if keep_old {
-            let old = path.with_extension(format!("{ext}_old"));
-            let _ = std::fs::remove_file(&old);
-            std::fs::rename(path, &old)?;
-        } else {
-            std::fs::remove_file(path)?;
-        }
-    }
+    let new = files::beside(path, "_new");
+    std::fs::write(&new, bytes)?;
+    std::fs::rename(path, files::beside(path, "_old"))?;
     std::fs::rename(&new, path)
 }
 
@@ -224,8 +257,12 @@ impl SavedPlayers {
     }
 
     /// The save of a player.
-    pub(crate) fn read(&self, uuid: uuid::Uuid) -> Option<Compound> {
-        self.files.read(&self.path(uuid))
+    pub(crate) fn read(&self, uuid: uuid::Uuid) -> std::io::Result<Option<Compound>> {
+        let path = self.path(uuid);
+        match self.files.queued(&path) {
+            Some(tag) => Ok(Some(tag)),
+            None => read_saved(&path),
+        }
     }
 
     /// Every player with a save.
@@ -337,10 +374,15 @@ impl Prefetch {
         let _ = std::thread::Builder::new()
             .name("player-prefetch".into())
             .spawn(move || {
-                let progress = crate::textsave::read(&adv_path)
-                    .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-                ahead.adv.finish(uuid, progress);
-                ahead.map.finish(uuid, ahead.files.read(&path));
+                ahead
+                    .adv
+                    .finish(uuid, crate::textsave::read_json(&adv_path));
+                let queued = ahead.files.queued(&path);
+                match queued.map_or_else(|| read_saved(&path), |tag| Ok(Some(tag))) {
+                    Ok(read) => ahead.map.finish(uuid, read),
+                    // The join tries again and tells the player.
+                    Err(_) => ahead.map.forget(uuid),
+                }
             });
     }
 
@@ -537,7 +579,30 @@ pub(crate) fn check_world(config: &crate::Config) -> anyhow::Result<()> {
         root.display(),
         magnetite_data::version::VERSION_NAME
     );
-    Ok(())
+    let level = root.join("level.dat");
+    let saved = read_saved(&level)
+        .with_context(|| format!("The file {} could not be read", level.display()))?;
+    anyhow::ensure!(
+        saved.is_some() || !level.exists(),
+        "The file {} is damaged. Put a backup in its place or delete it to start with new world settings.",
+        level.display()
+    );
+    wait_for_world(&root)
+}
+
+// Waits for another server that still stops and refuses a world that stays in use.
+fn wait_for_world(root: &Path) -> anyhow::Result<()> {
+    let path = root.join("session.lock");
+    for _ in 0..LOCK_TRIES {
+        let Ok(file) = File::options().write(true).open(&path) else {
+            return Ok(());
+        };
+        if !matches!(file.try_lock(), Err(TryLockError::WouldBlock)) {
+            return Ok(());
+        }
+        std::thread::sleep(LOCK_PAUSE);
+    }
+    anyhow::bail!("The world {} is in use by another server.", root.display())
 }
 
 impl WorldStore {
@@ -568,7 +633,7 @@ impl WorldStore {
         });
         let dimension = root.join("dimensions/minecraft/overworld");
         let chunks = Arc::new(ChunkStorage::open(&dimension, compression));
-        let level_file = read_file(&root.join("level.dat"));
+        let level_file = read_saved(&root.join("level.dat")).unwrap_or_default();
         let existed = level_file.is_some();
         let mut level = level_file
             .and_then(|f| f.get("Data").and_then(Tag::as_compound).cloned())
@@ -1069,23 +1134,27 @@ impl WorldStore {
     }
 
     /// Saved data of a player.
-    pub(crate) fn read_player(&self, uuid: uuid::Uuid) -> Option<Compound> {
+    pub(crate) fn read_player(&self, uuid: uuid::Uuid) -> std::io::Result<Option<Compound>> {
         let path = self.player_path(uuid);
         // A write still queued is newer than anything on disk.
         if let Some(t) = self.files.queued(&path) {
-            return Some(t);
+            return Ok(Some(t));
         }
-        match self.prefetch.map.take(uuid) {
-            Some(read) => read,
-            None => read_file(&path),
+        let read = match self.prefetch.map.take(uuid) {
+            Some(read) => Ok(read),
+            None => read_saved(&path),
+        };
+        if let Err(e) = &read {
+            tracing::error!("could not read {}: {e}", path.display());
         }
+        read
     }
 
     /// Saved data of a player that stays read ahead.
-    pub(crate) fn peek_player(&self, uuid: uuid::Uuid) -> Option<Compound> {
-        let saved = self.read_player(uuid);
+    pub(crate) fn peek_player(&self, uuid: uuid::Uuid) -> std::io::Result<Option<Compound>> {
+        let saved = self.read_player(uuid)?;
         self.prefetch.map.put(uuid, Slot::Read(saved.clone()));
-        saved
+        Ok(saved)
     }
 
     /// The player saves for reads of any thread.
@@ -1532,8 +1601,10 @@ pub(crate) fn load_or_generate(
         };
         match read_chunk_in(&tag, pos, time, dim, &upgrade) {
             Ok(c) => {
+                chunks.trust(pos);
+                let entities = chunks.load_entities(pos).unwrap_or_default();
                 chunks.set_loaded_biomes(pos, Some(c.column_biomes()));
-                return (c, chunks.load_entities(pos).unwrap_or_default());
+                return (c, entities);
             }
             Err(e) => {
                 tracing::warn!("chunk {} {} is corrupt, making it again: {e}", pos.x, pos.z);
@@ -2526,7 +2597,22 @@ mod tests {
         w.write(path.clone(), t2.clone(), true);
         assert_eq!(w.read(&path), Some(t2.clone()));
         w.flush();
-        assert_eq!(read_file(&path), Some(t2));
+        assert_eq!(read_file(&path).as_ref(), Some(&t2));
+        // A damaged save gives way to the one before it and stays beside it.
+        replace_file(&path, &t2, true).unwrap();
+        std::fs::write(&path, b"cut").unwrap();
+        assert_eq!(read_saved(&path).unwrap().as_ref(), Some(&t2));
+        assert_eq!(
+            std::fs::read(files::beside(&path, ".damaged")).unwrap(),
+            b"cut"
+        );
+        std::fs::remove_file(&path).unwrap();
+        assert!(read_saved(&path).unwrap().is_some());
+        assert!(
+            read_saved(&path.with_file_name("other.dat"))
+                .unwrap()
+                .is_none()
+        );
         w.write(path.clone(), compound(vec![("v", Tag::Int(3))]), true);
         w.flush();
         assert!(dir.join("a/b.dat_old").exists());
@@ -2554,13 +2640,13 @@ mod tests {
         // The player who was still online is saved after the read.
         store.write_player(id, data(2));
         store.flush();
-        assert_eq!(store.read_player(id), Some(data(2)));
+        assert_eq!(store.read_player(id).unwrap(), Some(data(2)));
         // A read that ends after the save counts for nothing.
         store.prefetch.map.put(id, Slot::Reading);
         store.write_player(id, data(3));
         store.prefetch.map.finish(id, Some(data(2)));
         store.flush();
-        assert_eq!(store.read_player(id), Some(data(3)));
+        assert_eq!(store.read_player(id).unwrap(), Some(data(3)));
         drop(store);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2683,6 +2769,12 @@ mod tests {
         assert!(told.contains("--forceUpgrade"), "{told}");
         region("dimensions/minecraft/overworld/region");
         assert!(check_world(&config).is_ok(), "an upgraded world");
+        let level = config.server_dir.join(&config.level_name).join("level.dat");
+        std::fs::write(&level, b"cut").expect("file");
+        let told = check_world(&config).expect_err("damaged").to_string();
+        assert!(told.contains("is damaged"), "{told}");
+        std::fs::write(files::beside(&level, "_old"), encode_file(&Compound::new())).expect("file");
+        assert!(check_world(&config).is_ok(), "the copy before it");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

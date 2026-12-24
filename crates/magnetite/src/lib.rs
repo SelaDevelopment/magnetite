@@ -107,6 +107,7 @@ mod native_world;
 mod nautilus;
 mod near;
 mod notices;
+mod open_files;
 mod orbs;
 mod pace;
 mod packets;
@@ -486,7 +487,7 @@ pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
             accept_transfers: config.accept_transfers,
             chat_spam_seconds: config.chat_spam_threshold_seconds,
             command_spam_seconds: config.command_spam_threshold_seconds,
-            limits: config.connections.limits(),
+            limits: config.connections.limits(open_files::raise()),
             icon: magnetite_net::load_icon(&config.server_dir.join("server-icon.png")),
             status_contact: config.status_contact_details.clone(),
             legacy_status: config.enable_legacy_status,

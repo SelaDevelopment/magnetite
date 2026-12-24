@@ -764,8 +764,7 @@ impl Game {
                     if a.waited < 100 {
                         return false;
                     }
-                    json = crate::textsave::read(&file(&self.store.root, uuid))
-                        .and_then(|b| serde_json::from_slice(&b).ok());
+                    json = crate::textsave::read_json(&file(&self.store.root, uuid));
                 }
             }
         }

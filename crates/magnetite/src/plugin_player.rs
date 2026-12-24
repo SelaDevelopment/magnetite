@@ -1569,7 +1569,7 @@ impl Game {
         let Some(uuid) = self.entities.get(id).map(|e| e.uuid) else {
             return;
         };
-        let Some(tag) = self.store.read_player(uuid) else {
+        let Ok(Some(tag)) = self.store.read_player(uuid) else {
             return;
         };
         self.host.load_pdc(uuid, Some(&tag));

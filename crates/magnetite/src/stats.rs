@@ -171,8 +171,7 @@ fn path(root: &Path, uuid: uuid::Uuid) -> PathBuf {
 
 /// Reads the saved stats of a player.
 pub(crate) fn load(root: &Path, uuid: uuid::Uuid) -> PlayerStats {
-    crate::textsave::read(&path(root, uuid))
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    crate::textsave::read_json(&path(root, uuid))
         .map(|v| PlayerStats::from_json(&v))
         .unwrap_or_default()
 }

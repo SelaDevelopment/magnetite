@@ -24,17 +24,28 @@ pub fn restart_if_asked(dir: &Path) {
         return;
     }
     tracing::info!("Attempting to restart with {name}");
-    let started = if cfg!(windows) {
-        Command::new("cmd")
-            .args(["/c", "start", ""])
-            .arg(&path)
-            .spawn()
-    } else {
-        Command::new("sh").arg(&path).spawn()
-    };
-    if let Err(e) = started {
+    if let Err(e) = run(&path).spawn() {
         tracing::error!("Could not run the restart script {name}: {e}");
     }
+}
+
+// The quotes keep the characters of the path away from cmd.
+#[cfg(windows)]
+fn run(script: &Path) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut line = std::ffi::OsString::from("/c start \"\" cmd /k @\"");
+    line.push(script);
+    line.push("\"");
+    let mut cmd = Command::new("cmd");
+    cmd.raw_arg(line);
+    cmd
+}
+
+#[cfg(not(windows))]
+fn run(script: &Path) -> Command {
+    let mut sh = Command::new("sh");
+    sh.arg(script);
+    sh
 }
 
 // The script spigot.yml names.

@@ -1,6 +1,7 @@
 #![doc = "Vanilla compatible region files, chunk data and background world IO for Magnetite."]
 
 mod chunk;
+pub mod files;
 mod io;
 mod lz4;
 mod region;
@@ -24,7 +25,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{ChunkPos, ColumnBiomes};
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::io::Result;
+use std::io::{ErrorKind, Result};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -262,13 +263,54 @@ impl ChunkStorage {
 
     /// Reads the saved NBT of a chunk.
     pub fn load_raw(&self, pos: ChunkPos) -> Result<Option<Compound>> {
-        self.region.load(pos.x, pos.z)
+        let read = self.region.load(pos.x, pos.z);
+        match &read {
+            Err(e) => self.protect(&self.region, "chunk", pos, e),
+            Ok(None) => self.trust(pos),
+            Ok(Some(_)) => {}
+        }
+        read
     }
 
-    /// Keeps a copy of a chunk nothing here can read.
+    /// The game goes on with the saved chunk so its saves count again.
+    pub fn trust(&self, pos: ChunkPos) {
+        if !self.loaded.lock().contains_key(&pos) {
+            self.region.release(pos.x, pos.z);
+        }
+    }
+
+    // Keeps saved data that could not be read from being replaced.
+    fn protect(&self, worker: &IoWorker, what: &str, pos: ChunkPos, e: &std::io::Error) {
+        let (x, z) = (pos.x, pos.z);
+        // What the game holds is newer than the file.
+        if self.loaded.lock().contains_key(&pos) || !worker.hold(x, z) {
+            return;
+        }
+        if files::is_damage(e) || e.kind() == ErrorKind::NotFound {
+            let kept = self.unread.dir().join(format!("{what}.{x}.{z}.damaged"));
+            let copied = worker
+                .storage()
+                .stored(x, z)
+                .and_then(|bytes| files::replace(&kept, &bytes));
+            if copied.is_ok() {
+                worker.release(x, z);
+                tracing::error!(
+                    "the saved {what} {x} {z} is damaged, a copy is kept in {}: {e}",
+                    kept.display()
+                );
+                return;
+            }
+        }
+        tracing::error!(
+            "the saved {what} {x} {z} could not be read and stays as it is, changes there are not saved until it loads again: {e}"
+        );
+    }
+
+    /// Keeps a copy of a chunk nothing here can read. A new one may take its place.
     pub fn set_aside(&self, pos: ChunkPos, tag: &Compound) {
         let dir = self.unread.dir().display();
         let (x, z) = (pos.x, pos.z);
+        self.trust(pos);
         if self.unread.contains(x, z) {
             return;
         }
@@ -296,7 +338,15 @@ impl ChunkStorage {
 
     /// Reads the saved entities of a chunk.
     pub fn load_entities(&self, pos: ChunkPos) -> Result<Vec<Compound>> {
-        let Some(tag) = self.entities.load(pos.x, pos.z)? else {
+        let read = self.entities.load(pos.x, pos.z);
+        match &read {
+            Err(e) => self.protect(&self.entities, "entities", pos, e),
+            Ok(_) if !self.loaded.lock().contains_key(&pos) => {
+                self.entities.release(pos.x, pos.z);
+            }
+            Ok(_) => {}
+        }
+        let Some(tag) = read? else {
             return Ok(Vec::new());
         };
         Ok(match tag.get("Entities") {
@@ -337,6 +387,58 @@ impl ChunkStorage {
 mod tests {
     use super::*;
     use magnetite_world::Chunk;
+
+    #[test]
+    fn data_that_does_not_read_is_never_lost() {
+        let dir = std::env::temp_dir().join(format!("magnetite-never-lost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let pos = ChunkPos::new(3, 4);
+        let tag = |v: i32| magnetite_nbt::compound! { "v" => v };
+        let storage = ChunkStorage::open(&dir, Compression::None);
+        storage.save_raw(pos, tag(1));
+        storage.close();
+        drop(storage);
+        // Damaged bytes are copied and then replaced.
+        let file = dir.join("region/r.0.0.mca");
+        let mut bytes = std::fs::read(&file).unwrap();
+        bytes[2 * 4096 + 5..2 * 4096 + 9].fill(0xff);
+        std::fs::write(&file, &bytes).unwrap();
+        let storage = ChunkStorage::open(&dir, Compression::None);
+        assert!(storage.load_raw(pos).is_err());
+        let kept = std::fs::read(dir.join("unreadable_chunks/chunk.3.4.damaged")).unwrap();
+        assert_eq!(kept, bytes[2 * 4096..]);
+        storage.save_raw(pos, tag(2));
+        storage.flush();
+        assert_eq!(storage.load_raw(pos).unwrap(), Some(tag(2)));
+        // A file that does not open keeps what it holds.
+        std::fs::create_dir_all(dir.join("entities/r.0.0.mca")).unwrap();
+        assert!(storage.load_entities(pos).is_err());
+        storage.save_entities(pos, vec![tag(3)]);
+        assert_eq!(storage.entities.pending(), 0);
+        std::fs::remove_dir(dir.join("entities/r.0.0.mca")).unwrap();
+        assert!(storage.load_entities(pos).is_ok());
+        storage.save_entities(pos, vec![tag(3)]);
+        assert_eq!(storage.load_entities(pos).unwrap(), vec![tag(3)]);
+        // A chunk that turns out to be new or lost is saved again.
+        for (x, lost) in [(1, false), (2, true)] {
+            let pos = ChunkPos::new(x * 32, 0);
+            let region = dir.join(format!("region/r.{x}.0.mca"));
+            std::fs::create_dir_all(&region).unwrap();
+            assert!(storage.load_raw(pos).is_err());
+            storage.save_raw(pos, tag(4));
+            assert_eq!(storage.region.pending(), 0);
+            std::fs::remove_dir(&region).unwrap();
+            if lost {
+                storage.set_aside(pos, &tag(5));
+            } else {
+                assert_eq!(storage.load_raw(pos).unwrap(), None);
+            }
+            storage.save_raw(pos, tag(4));
+            assert_eq!(storage.load_raw(pos).unwrap(), Some(tag(4)));
+        }
+        storage.close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn old_chunks_count_around_a_position_and_held_biomes_come_first() {

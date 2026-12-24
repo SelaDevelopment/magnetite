@@ -1,7 +1,8 @@
 // Text files such as player stats and advancements.
 
+use magnetite_anvil::files;
 use parking_lot::{Condvar, Mutex};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -9,6 +10,8 @@ use std::sync::{Arc, OnceLock};
 struct State {
     jobs: HashMap<PathBuf, Arc<String>>,
     queue: VecDeque<PathBuf>,
+    // Files that could not be read and stay as they are.
+    held: HashSet<PathBuf>,
     busy: bool,
 }
 
@@ -48,10 +51,7 @@ fn run(w: &Writer) {
                 w.wake.wait(&mut st);
             }
         };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(e) = std::fs::write(&path, text.as_bytes()) {
+        if let Err(e) = files::replace(&path, text.as_bytes()) {
             tracing::error!("saving {} failed: {e}", path.display());
         }
         let mut st = w.state.lock();
@@ -70,6 +70,9 @@ fn run(w: &Writer) {
 pub(crate) fn write(path: PathBuf, text: String) {
     let w = writer();
     let mut st = w.state.lock();
+    if st.held.contains(&path) {
+        return;
+    }
     if st.jobs.insert(path.clone(), Arc::new(text)).is_none() || !st.queue.contains(&path) {
         st.queue.push_back(path);
     }
@@ -81,7 +84,32 @@ pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
     if let Some(t) = writer().state.lock().jobs.get(path) {
         return Some(t.as_bytes().to_vec());
     }
-    std::fs::read(path).ok()
+    let read = files::read(path);
+    let mut st = writer().state.lock();
+    match read {
+        Ok(bytes) => {
+            st.held.remove(path);
+            bytes
+        }
+        Err(e) => {
+            tracing::error!(
+                "could not read {} and leaves it as it is: {e}",
+                path.display()
+            );
+            st.held.insert(path.to_owned());
+            None
+        }
+    }
+}
+
+/// The JSON of a file. A damaged one is copied first.
+pub(crate) fn read_json(path: &Path) -> Option<serde_json::Value> {
+    let bytes = read(path)?;
+    let json = serde_json::from_slice(&bytes).ok();
+    if json.is_none() {
+        let _ = files::set_aside(path);
+    }
+    json
 }
 
 /// True when the file exists or a write for it is queued.
@@ -112,6 +140,14 @@ mod tests {
         flush();
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
         assert!(exists(&path));
+        assert!(read_json(&path).is_none());
+        assert!(files::beside(&path, ".damaged").exists());
+        // A file that does not open keeps what it holds.
+        let folder = dir.join("a");
+        assert!(read(&folder).is_none());
+        write(folder.clone(), "gone".into());
+        flush();
+        assert!(folder.is_dir());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
