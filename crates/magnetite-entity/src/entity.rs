@@ -37,6 +37,35 @@ pub fn is_living_kind(kind: u32) -> bool {
 
 /// Reach of a creative player attack.
 pub const PLAYER_ATTACK_RANGE: f64 = 3.0 + 2.0 + 3.0;
+/// Farthest way on one axis in one move.
+const MAX_STEP: f64 = 512.0;
+/// Most blocks in the box of one move.
+const MAX_ROOM: f64 = 32.0 * 32.0 * 32.0;
+
+// Shortens a move whose box would hold too many blocks to look at.
+fn limited(delta: Vec3) -> Vec3 {
+    let fits = |v: Vec3| {
+        let ways = v.to_array().map(f64::abs);
+        let room: f64 = ways.iter().map(|n| n.max(1.0)).product();
+        room <= MAX_ROOM && ways.iter().all(|n| *n <= MAX_STEP)
+    };
+    if fits(delta) {
+        return delta;
+    }
+    if !delta.to_array().iter().all(|n| n.is_finite()) {
+        return Vec3::ZERO;
+    }
+    // The direction stays the same.
+    let most = delta
+        .to_array()
+        .iter()
+        .fold(0.0, |a: f64, n| a.max(n.abs()));
+    let mut step = delta * (MAX_STEP / most).min(1.0);
+    while !fits(step) {
+        step = step * 0.9;
+    }
+    step
+}
 
 /// The world as seen by an entity during its tick.
 pub trait Level: BlockView {
@@ -2189,6 +2218,7 @@ impl<P> Entity<P> {
             self.stuck = Vec3::ZERO;
             self.vel = Vec3::ZERO;
         }
+        let delta = limited(delta);
         let shaper = self.shaper();
         let movement = physics::move_box_for(
             view,
