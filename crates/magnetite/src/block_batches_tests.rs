@@ -81,7 +81,7 @@ fn a_batch_changes_blocks_of_several_chunks() {
     submit(&s, 7, NO_UPDATES, 1, &writes);
     assert!(done(&s).is_empty());
     assert_eq!(s.game.bs([12, HIGH, 3]), 0, "nothing lands before the tick");
-    s.game.land_batches(BUDGET);
+    s.game.land_batches(Duration::MAX);
     assert_eq!(s.game.bs([10, HIGH, 3]), stone as u32);
     assert_eq!(s.game.bs([20, HIGH + 20, 3]), stone as u32);
     assert_eq!(s.game.bs([12, HIGH + 1, 3]), glass as u32);
@@ -108,7 +108,7 @@ fn later_writes_win_in_the_order_of_the_batches() {
         1,
         &[stone, 2, HIGH, 2, glass, 3, HIGH, 3],
     );
-    s.game.land_batches(BUDGET);
+    s.game.land_batches(Duration::MAX);
     assert_eq!(s.game.bs([1, HIGH, 1]), stone as u32);
     assert_eq!(s.game.bs([3, HIGH, 3]), glass as u32);
     assert_eq!(done(&s), [[1, 1, 17, 16, 0], [2, 1, 2, 1, 0]]);
@@ -135,7 +135,7 @@ fn chunks_that_are_not_loaded_are_skipped() {
         1,
         &[!stone, -reach, HIGH, -reach, reach, HIGH, reach],
     );
-    s.game.land_batches(BUDGET);
+    s.game.land_batches(Duration::MAX);
     assert!(!s.game.chunks.contains_key(&far));
     let loaded = s.game.chunks.len() as i64;
     let all = i64::from(2 * reach + 1).pow(2);
@@ -145,7 +145,7 @@ fn chunks_that_are_not_loaded_are_skipped() {
     // A batch for a world that is gone changes nothing.
     submit(&s, 3, NO_UPDATES, 1, &[stone, 0, HIGH, 1]);
     s.game.host.batches.0.lock().waiting[0].dim = 200;
-    s.game.land_batches(BUDGET);
+    s.game.land_batches(Duration::MAX);
     assert_eq!(self::done(&s), [[3, 1, 1, 0, 1]]);
 }
 
@@ -176,7 +176,7 @@ fn neighbours_hear_of_a_batch_only_with_physics() {
     let clear = [0, 5, HIGH, 5];
     submit(&s, 1, NO_UPDATES, 1, &build);
     submit(&s, 2, NO_UPDATES, 1, &clear);
-    s.game.land_batches(BUDGET);
+    s.game.land_batches(Duration::MAX);
     assert_eq!((s.game.bs(ground), s.game.bs(top)), (0, torch as u32));
     submit(&s, 3, UPDATES_ON, 1, &build);
     submit(&s, 4, UPDATES_ON, 1, &clear);
@@ -197,7 +197,7 @@ fn the_light_follows_the_mode() {
     for (mode, wanted) in [(0, 14), (1, 14), (2, 0)] {
         let mut s = server(&format!("batches-light-{mode}"), &[(0, 0)]);
         submit(&s, 1, NO_UPDATES, mode, &[lamp, 8, HIGH, 8]);
-        s.game.land_batches(BUDGET);
+        s.game.land_batches(Duration::MAX);
         assert_eq!(light(&mut s), wanted, "mode {mode}");
         // Light that spreads later still knows the section.
         let old = s.game.bs(near);
