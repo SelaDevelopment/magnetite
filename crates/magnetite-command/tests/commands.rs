@@ -621,3 +621,17 @@ fn data_modify_stores_computed_numbers() {
     let list = "l append compute block 0 0 0 integer {type:\"constant\",value:4}";
     assert_eq!(put(list), "{n:9,l:[4]}");
 }
+
+#[test]
+fn a_server_without_a_jvm_answers_plugins_and_restart() {
+    let mut m = Mock::new("no-jvm");
+    let c = Source::console();
+    Dispatcher::with_options(true, false, true).execute(&mut m, &c, "restart");
+    assert!(!m.stopped);
+    let d = Dispatcher::with_options(true, false, false);
+    m.out.clear();
+    d.execute(&mut m, &c, "plugins");
+    assert!(m.lines(None)[0].starts_with("No Bukkit or Paper plugins are loaded"));
+    d.execute(&mut m, &c, "restart");
+    assert!(m.stopped);
+}

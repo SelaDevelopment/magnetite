@@ -481,6 +481,10 @@ pub trait Server {
     fn title(&mut self, player: i32, kind: TitleKind);
     /// Stops the server.
     fn stop(&mut self);
+    /// Stops the server and starts it again when the host has a script for that.
+    fn restart(&mut self) {
+        self.stop();
+    }
     /// Saves the world.
     fn save(&mut self, flush: bool) -> bool;
     /// Player slots.

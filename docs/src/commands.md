@@ -27,7 +27,8 @@ In online mode, a name that is neither online nor cached is looked up at Mojang 
 | Data | data, execute, function, schedule, return, reload, datapack, scoreboard, team, trigger, tag, bossbar, stopwatch, advancement, compute, debug, perf |
 | Effects | particle, playsound, stopsound, posteffect, waypoint |
 | Magnetite | tps, memory, ping |
-| With plugins on | plugins, version, restart, paper, mspt, callback |
+| Without plugins too | plugins, restart |
+| With a plugin installed | version, paper, mspt, callback |
 
 - `execute` supports every modifier, condition and store target, with vanilla fork and redirect rules.
 - Data pack functions load from `datapacks` in the world folder, with macros and the load and tick tags.

@@ -329,6 +329,7 @@ impl Game {
         let ping_command = config.commands.ping;
         // Paper sends the minecraft prefixed aliases of every vanilla command.
         let namespaced = config.plugins;
+        let jvm = config.plugins && !config.jvm_idle;
         let mut store = crate::storage::WorldStore::open(&config);
         if store.saved_hardcore() {
             config.hardcore = true;
@@ -482,7 +483,7 @@ impl Game {
             laps: Default::default(),
             mspt: 0.0,
             server_ms: 0.0,
-            dispatcher: Arc::new(Dispatcher::with_options(ping_command, namespaced)),
+            dispatcher: Arc::new(Dispatcher::with_options(ping_command, namespaced, jvm)),
             lists,
             world,
             mob_spawn: Default::default(),
@@ -521,7 +522,7 @@ impl Game {
 
     // The tick thread becomes the Server thread when plugins are enabled.
     pub(crate) fn start_bridge(&mut self) {
-        if !self.config.plugins || self.bridge.is_some() {
+        if !self.config.plugins || self.config.jvm_idle || self.bridge.is_some() {
             return;
         }
         let libraries = std::path::PathBuf::from(&self.config.libraries_dir);

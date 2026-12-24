@@ -70,6 +70,7 @@ mod host_world_queries;
 mod interact;
 mod item_meta;
 mod item_slots;
+mod jvm_need;
 mod kept;
 mod kills;
 mod last_effects;
@@ -153,6 +154,7 @@ mod raids;
 mod relations;
 mod reload;
 mod remote;
+mod restart;
 mod scan;
 mod scores;
 mod sections;
@@ -202,6 +204,7 @@ mod worlds;
 
 pub use config::{Args, Config};
 pub use logs::{crashed, flush as flush_logs};
+pub use restart::restart_if_asked;
 
 use magnetite_net::{Net, NetConfig, StatusSource};
 use magnetite_text::Component;
@@ -393,11 +396,16 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
 }
 
 /// Starts networking and the tick thread.
-pub fn start(config: Config) -> anyhow::Result<Handle> {
+pub fn start(mut config: Config) -> anyhow::Result<Handle> {
     storage::check_world(&config)?;
     containers::init();
+    config.jvm_idle = config.plugins && !jvm_need::jvm_needed(&config);
+    if config.jvm_idle {
+        jvm_need::make_folders(&config);
+        tracing::info!("No plugins found, so Java stays off");
+    }
     // Plugins get Mojang authlib and when needed Mojang's server jar downloaded.
-    if config.plugins {
+    if config.plugins && !config.jvm_idle {
         authlib::fetch(std::path::Path::new(&config.libraries_dir));
         vanilla::prepare(&config);
     }

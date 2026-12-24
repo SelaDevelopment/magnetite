@@ -27,6 +27,9 @@ pub struct Config {
     pub code_of_conduct: String,
     /// Load Bukkit and Paper plugins.
     pub plugins: bool,
+    /// Leaves the JVM off because nothing on the server needs it.
+    #[serde(skip)]
+    pub(crate) jvm_idle: bool,
     /// Load native Rust plugins.
     pub native_plugins: bool,
     /// Java home.
@@ -400,6 +403,11 @@ impl ConnectionSettings {
 
 // A whole number below a section of a YAML file.
 fn yaml_number(text: &str, section: &str, key: &str) -> Option<i64> {
+    yaml_text(text, section, key)?.parse().ok()
+}
+
+// A single line value below a section of a YAML file.
+pub(crate) fn yaml_text(text: &str, section: &str, key: &str) -> Option<String> {
     let entry = |line: &str| {
         let line = line.split(" #").next().unwrap_or_default();
         let (name, value) = line.split_once(':')?;
@@ -422,7 +430,7 @@ fn yaml_number(text: &str, section: &str, key: &str) -> Option<i64> {
             && let Some((name, value)) = entry(words)
             && name == key
         {
-            return value.parse().ok();
+            return Some(value);
         }
     }
     None
@@ -500,6 +508,7 @@ impl Default for Config {
             workers: 0,
             code_of_conduct: String::new(),
             plugins: true,
+            jvm_idle: false,
             native_plugins: true,
             java_home: String::new(),
             libraries_dir: "libraries".into(),
@@ -576,7 +585,7 @@ worldgen_threads = 0
 # enable-code-of-conduct in server.properties reads one text per language from codeofconduct
 code_of_conduct = ""
 
-# Bukkit and Paper plugins
+# Bukkit and Paper plugins. Java starts only when there is a plugin or an adapter
 plugins = true
 plugins_dir = "plugins"
 # Community adapter jars that extend another plugin, loaded with the plugins.

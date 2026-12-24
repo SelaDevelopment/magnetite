@@ -30,5 +30,6 @@ fn run() -> anyhow::Result<()> {
     magnetite::start_watchdog(&handle, max_tick, &dir);
     magnetite::console(&handle);
     handle.wait();
+    magnetite::restart_if_asked(&dir);
     Ok(())
 }

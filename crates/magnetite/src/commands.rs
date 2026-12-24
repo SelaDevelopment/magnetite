@@ -1066,6 +1066,11 @@ impl Server for Host<'_> {
         self.game.stopping = true;
     }
 
+    fn restart(&mut self) {
+        crate::restart::ask();
+        self.game.stopping = true;
+    }
+
     fn save(&mut self, flush: bool) -> bool {
         self.game.save_everything(flush)
     }

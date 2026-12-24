@@ -20,6 +20,12 @@ const EXTRA: &[(&str, u8, &str, &str)] = &[
     ("memory", 1, "magnetite.command.memory", "magnetite"),
 ];
 
+/// Commands the JVM side brings and Rust answers while no JVM runs.
+const WITHOUT_JVM: &[(&str, u8, &str, &str)] = &[
+    ("plugins", 1, "bukkit.command.plugins", "bukkit"),
+    ("restart", 1, "bukkit.command.restart", "spigot"),
+];
+
 /// Error a command returns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandError(pub Box<Component>);
@@ -207,16 +213,16 @@ fn add_root(
 impl Dispatcher {
     /// Builds the trees for every permission level.
     pub fn new() -> Self {
-        Self::with_options(true, false)
+        Self::with_options(true, false, true)
     }
 
     /// Builds the trees.
     pub fn with_ping(ping: bool) -> Self {
-        Self::with_options(ping, false)
+        Self::with_options(ping, false, true)
     }
 
     /// Builds the trees. Namespaced adds the prefixed aliases Paper sends.
-    pub fn with_options(ping: bool, namespaced: bool) -> Self {
+    pub fn with_options(ping: bool, namespaced: bool, jvm: bool) -> Self {
         let mut base = Tree::vanilla(4).clone();
         let mut required = vanilla_levels().to_vec();
         let mut roots = Vec::new();
@@ -230,7 +236,9 @@ impl Dispatcher {
                 permission: format!("minecraft.command.{}", base.node_name(target)),
             });
         }
-        for (name, level, perm, _) in EXTRA {
+        let without = if jvm { &[] } else { WITHOUT_JVM };
+        let extra = || EXTRA.iter().chain(without);
+        for (name, level, perm, _) in extra() {
             base.add_literals(name, &[]);
             let root = RootCommand {
                 label: (*name).to_owned(),
@@ -274,7 +282,7 @@ impl Dispatcher {
                 };
                 add_root(&base, &mut required, &mut roots, level, root);
             }
-            for (name, level, perm, namespace) in EXTRA {
+            for (name, level, perm, namespace) in extra() {
                 let Some(target) = base.literal(base.root, name) else {
                     continue;
                 };

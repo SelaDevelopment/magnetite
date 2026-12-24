@@ -22,6 +22,17 @@ pub fn run(name: &str, c: &mut Ctx) -> Result<i32, CommandError> {
             c.server.stop();
             Ok(1)
         }
+        "restart" => {
+            c.ok(tr("commands.stop.stopping", vec![]), true);
+            c.server.restart();
+            Ok(1)
+        }
+        "plugins" => {
+            c.send(text(
+                "No Bukkit or Paper plugins are loaded. Put their jars into the plugins folder and restart",
+            ));
+            Ok(0)
+        }
         "op" => op(c, true),
         "deop" => op(c, false),
         "ban" => ban(c),

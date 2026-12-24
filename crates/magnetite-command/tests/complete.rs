@@ -494,7 +494,7 @@ fn plugin_nodes_go_to_the_hook_with_offsets() {
 
 #[test]
 fn namespaced_aliases_resolve_and_follow_permissions() {
-    let d = Dispatcher::with_options(true, true);
+    let d = Dispatcher::with_options(true, true, true);
     let mut m = Mock::new("namespaced");
     let c = Source::console();
     let names = d.tree(4).names();
