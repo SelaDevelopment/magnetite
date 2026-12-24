@@ -90,6 +90,7 @@ A reader retries until it sees the same even sequence before and after.
 | dev.magnetite.bridge.logging | JUL handler that feeds the log downcall |
 | dev.magnetite.bridge.vanilla | Server objects around Mojang's classes, when those are present |
 | dev.magnetite.bridge.net | Netty channels of players and packet hooks |
+| dev.magnetite.bridge.api | The services behind the Magnetite Java API |
 | dev.magnetite.bridge.world, tile, generator | Worlds, block entities and plugin world generation |
 | dev.magnetite.bridge.inventory, registry, nbt, persistence | Items, menus, registries and persistent data |
 | dev.magnetite.bridge.bootstrap, lifecycle, command | Paper bootstrappers, lifecycle events and Brigadier commands |
@@ -158,4 +159,6 @@ A reader retries until it sees the same even sequence before and after.
 | magnetite.level-name | world | Name of the world folder |
 | magnetite.proxy | none | Proxy mode |
 | magnetite.max-players | 20 | Value of getMaxPlayers |
+| magnetite.connection-throttle | none | Milliseconds one address waits between two logins |
+| magnetite.vanilla | false | Set when plugins use Minecraft classes and the server jar is there |
 | magnetite.ffm.critical | true | Tests set false, since their fake natives re-enter Java |

@@ -41,6 +41,8 @@ Write the Rust from your understanding of the behaviour, with your own structure
 | ASM | BSD-3-Clause | Library Paper also ships and plugins use |
 | Commons IO | Apache-2.0 | Library Paper also ships and plugins use |
 | Maven Resolver | Apache-2.0 | Downloads the libraries plugins declare |
+| GeantyRef | Apache-2.0 | Library Paper also ships and plugins use |
+| Plexus Utils | Apache-2.0 | Utility classes the Maven libraries need |
 | Vineflower | Apache-2.0 | Decompiler run by the decompile task |
 | mimalloc | MIT | Global allocator of release builds |
 | zstd | MIT or Apache-2.0, zstd itself BSD | Compresses the plugin bridge inside release builds |

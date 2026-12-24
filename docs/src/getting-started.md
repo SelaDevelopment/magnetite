@@ -17,6 +17,8 @@ Each supported Minecraft version has a branch such as ver/26.4.1, and every push
 4. In a 26.4.1 client, add localhost to the server list.
 5. Type stop in the console to shut down.
 
+The server takes `--port`, `--bind` and `--config <path>` on the command line. The first two override server.properties, and the last names the magnetite.toml to use, with server.properties next to it.
+
 Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on the path. Hosting panels use the Linux build. See [Hosting panels](deploy/hosting-panels.md).
 
 ## Build from source
