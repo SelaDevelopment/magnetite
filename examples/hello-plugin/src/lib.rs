@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 
 use magnetite_api::packet::{ConnectionState, PacketDirection, PacketEvent, PacketFilter};
+use magnetite_api::plugin::Logger;
 use magnetite_api::prelude::*;
 use magnetite_api::scheduler::TileScheduler;
 use std::sync::Arc;
@@ -134,6 +135,44 @@ fn mob_command() -> CommandNode {
         }))
 }
 
+// Builds a glowing platform at the height of the argument in the first world.
+fn build_command(log: Logger) -> CommandNode {
+    let height = ArgumentType::Integer {
+        min: Some(-60),
+        max: Some(300),
+    };
+    literal("build").then(argument("y", height).executes(move |c| {
+        let y = c.get_int("y")?;
+        let world = c
+            .server()
+            .world(WorldId::from_raw(0))
+            .ok_or_else(|| CommandError::new("no world"))?;
+        let glow = c.server().blocks().parse("minecraft:glowstone");
+        let mut batch = BlockBatch::new(world.id());
+        batch.fill(
+            BlockPos::new(0, y, 0),
+            BlockPos::new(15, y, 15),
+            glow.map_err(fail)?,
+        );
+        let log = log.clone();
+        // Nothing around it has to know and the light may take a moment.
+        let batch = batch
+            .with_flags(BatchFlags::NO_NEIGHBOR_UPDATES | BatchFlags::DEFER_LIGHTING)
+            .on_complete(move |r| {
+                log.info(format!(
+                    "changed {} blocks in {} chunks and skipped {}",
+                    r.blocks_changed, r.chunks_touched, r.blocks_skipped
+                ));
+            });
+        let receipt = world.apply_batch(batch).map_err(fail)?;
+        c.source().send_message(Component::text(format!(
+            "building {} blocks",
+            receipt.blocks
+        )));
+        Ok(SINGLE_SUCCESS)
+    }))
+}
+
 // Moves the player between worlds and looks around wherever it is.
 fn world_commands(node: CommandNode, tiles: TileScheduler) -> CommandNode {
     node.then(literal("travel").executes(|c| {
@@ -241,11 +280,17 @@ impl Plugin for Hello {
     fn on_enable(&mut self, ctx: &PluginContext) -> Result<()> {
         let events = ctx.events();
 
-        // Greet players when they join.
+        // Greet players when they join and tell everyone in green.
         events.listen::<PlayerJoinEvent>(EventPriority::Normal, |event, _cx| {
             let _ = event
                 .player()
                 .send_message(Component::text("Welcome, the Rust plugin is running"));
+            let line = format!("{} is here", event.player().name());
+            event.join_message = Some(Component::text(line).color(NamedColor::Green));
+        })?;
+        // Nobody hears about players who leave.
+        events.listen::<PlayerQuitEvent>(EventPriority::Normal, |event, _cx| {
+            event.quit_message = None;
         })?;
 
         // Cancel lines with a banned word and clean up another one. Lowest runs first.
@@ -296,15 +341,21 @@ impl Plugin for Hello {
         let packets = self.packets.clone();
         let hits = self.hits.clone();
         let hit_world = self.hit_world.clone();
-        let root = world_commands(literal("hello"), ctx.tile_scheduler()).then(mob_command());
+        let root = world_commands(literal("hello"), ctx.tile_scheduler())
+            .then(mob_command())
+            .then(build_command(ctx.logger().clone()));
         ctx.register_command(
             root.description("Says hello")
-                .then(argument("name", ArgumentType::Word).executes(|c| {
-                    let name = c.get_string("name")?.to_owned();
-                    c.source()
-                        .send_message(Component::text(format!("Hello, {name}!")));
-                    Ok(SINGLE_SUCCESS)
-                }))
+                .then(
+                    argument("name", ArgumentType::Word)
+                        .suggests(|_, _| vec!["world".into(), "everyone".into()])
+                        .executes(|c| {
+                            let name = c.get_string("name")?.to_owned();
+                            c.source()
+                                .send_message(Component::text(format!("Hello, {name}!")));
+                            Ok(SINGLE_SUCCESS)
+                        }),
+                )
                 .then(literal("packets").executes(move |c| {
                     let n = packets.load(Ordering::Relaxed);
                     c.source().send_message(Component::text(if n > 0 {

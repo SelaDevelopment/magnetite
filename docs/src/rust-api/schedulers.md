@@ -10,6 +10,8 @@ Each scheduler runs a task in a fixed part of the tick and on a known thread.
 | MainWindowScheduler | P6 | Server thread | Whole world | BukkitScheduler sync tasks |
 | AsyncScheduler | None | Async pool | None | AsyncScheduler, async Bukkit tasks |
 
+The async pool has two threads that start with the first async task.
+
 Get them from PluginContext: tile_scheduler, entity_scheduler, global_scheduler, main_window_scheduler, async_scheduler. They are cheap to clone and safe to move into closures.
 
 ## Ticks

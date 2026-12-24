@@ -7,7 +7,7 @@ The server calls a Rust plugin when it loads, when it is enabled and when it is 
 | Hook | When | Thread | Typical work |
 |---|---|---|---|
 | on_load | Right before on_enable of the same plugin | Server thread | Read config, check dependencies |
-| on_enable | After worlds load, in the order LoadOrder and the dependencies give | Server thread | Register listeners, commands, tasks |
+| on_enable | At server start before the Java plugins, in the order LoadOrder and the dependencies give | Server thread | Register listeners, commands, tasks |
 | on_disable | Shutdown | Server thread | Save state, flush files |
 
 Only on_enable is required.
@@ -58,13 +58,12 @@ Names in these lists are Rust plugins. All of them load before the Java plugins.
 
 ## What the server cleans up
 
-On disable, after on_disable returns:
+On disable, after on_disable returns, and when on_load or on_enable fails:
 
 - all event listeners
 - all scheduled tasks
 - all registered commands
-
-Packet listeners stay registered until the server stops.
+- all packet listeners
 
 ## Errors
 

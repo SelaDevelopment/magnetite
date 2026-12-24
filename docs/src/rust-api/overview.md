@@ -25,7 +25,7 @@ cargo doc -p magnetite-api --open
 | tile | TilePos, TileId, TileColor, TileGeometry, TileInfo, TileStats, OutOfLease |
 | tick | Phase, ExecutionContext, Affinity, WriteOutcome |
 | snapshot | EntitySnapshot, PlayerSnapshot, RegionSnapshot |
-| batch | BlockBatch, BatchFlags, BatchReport |
+| batch | BlockBatch, BatchFlags, BatchReceipt, BatchReport |
 | command | Command builder, ArgumentType, CommandContext, CommandSource |
 | packet | PacketFilter, PacketEvent, PacketListener, VarInt helpers |
 | text | Component, Style, TextColor, NamedColor |
@@ -47,7 +47,7 @@ Every call is safe from any thread. What it does depends on where you are:
 | Foreign, which covers async and network threads | Published entity and player state plus your pending writes. Block reads fail with Error::WrongContext | Deferred |
 
 - Writes return WriteOutcome: Immediate or Deferred.
-- Deferred writes apply in submission order: blocks and player state at the end of P5 or P6, teleports, spawns and mob changes in P6. Your own reads see them at once.
+- Deferred writes apply in submission order: blocks and player state at the end of P5 or P6, batches in P5, teleports, spawns and mob changes in P6. Your own reads see them at once.
 - server.execution_context tells you where you are. Outside the game threads it reports Foreign.
 
 ## Next to the Java APIs
@@ -57,7 +57,7 @@ The [Magnetite Java API](../java-api/overview.md) offers the same ideas to Java 
 | Concept | Rust | Java |
 |---|---|---|
 | Priorities | EventPriority, Lowest to Monitor | EventPriority, LOWEST to MONITOR |
-| Order | Rust listeners up to Highest run first, and Monitor ones last. Damage events reach Java first | All Java listeners run in between |
+| Order | Rust listeners run first. Damage and broken blocks reach Java first | Rust Monitor listeners of joins, quits, moves, chat and commands run after Java |
 | Schedulers | Tile, entity, global, main window, async | Tile.execute, region, entity, global region, Bukkit sync, async |
 | Tile info | TileInfo | TileService |
 | Bulk edits | BlockBatch | BlockBatch |

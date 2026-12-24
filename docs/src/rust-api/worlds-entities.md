@@ -61,7 +61,9 @@ fn place_now(world: &WorldHandle, pos: BlockPos, state: BlockState) -> Result<bo
 
 - The overworld, the_nether and the_end are all first class. Entities, blocks, events and tile tasks work in each.
 - Block reads work in a tile of the same world, in the main window for any loaded world, and elsewhere on the Server thread for the world being ticked. Other cases fail with Error::WrongContext.
-- Pending block writes show up in reads straight away in every world.
+- Pending block writes and batches show up in reads straight away in every world.
+- set_block tells the neighbours of the block, so torches fall and redstone reacts.
+- entities_near and is_chunk_loaded read a copy the server keeps from the first call on. The first call from a listener on a tile or from another thread can find nothing.
 - Mobs and players can be teleported within a world or across worlds, pushed with a velocity, and renamed.
 
 ## Spawning
@@ -109,13 +111,24 @@ fn clear_box(world: &WorldHandle, a: BlockPos, b: BlockPos) -> Result<()> {
 
 | Flag | Effect |
 |---|---|
-| NO_NEIGHBOR_UPDATES | Skip neighbour and shape updates |
-| DEFER_LIGHTING | Relight touched chunks later in the background |
-| NO_DROPS | Replaced containers keep their contents |
+| NO_NEIGHBOR_UPDATES | Neighbours are not told and placed blocks do nothing. A torch without its wall stays |
+| DEFER_LIGHTING | The light of a large edit spreads between the next ticks. Without it the light is right at once |
+| NO_DROPS | Replaced containers drop nothing. What they held is gone |
 
-- The flags are not applied yet.
-- A batch inside the lease of a tile or entity task applies at once. Otherwise it is queued like any other write.
-- on_complete runs inside apply_batch on the calling thread, also when the batch is only queued. blocks_changed counts every block of the batch.
+- apply_batch always queues. The batch lands in P5 of the tick in whole chunk sections, and a large one goes on in the next ticks.
+- Reads see the batch at once. A set_block after it lands after it.
+- Blocks outside the world and in chunks that are not loaded are skipped.
+- An unknown block state or a batch of another world fails with Error::InvalidArgument and changes nothing.
+- apply_batch returns a BatchReceipt with the id of the batch and the blocks it asks for.
+- on_complete runs on the Server thread in the first main window after the whole batch landed.
+
+| BatchReport | Meaning |
+|---|---|
+| batch_id | The id of the receipt |
+| blocks_changed | Blocks that have another state than before |
+| blocks_skipped | Blocks outside the world or in chunks that are not loaded |
+| chunks_touched | Loaded chunks with writes |
+| tick | The tick the last block landed in |
 
 ## Tiles
 

@@ -47,13 +47,27 @@ home [set|<name>]
 | literal, argument | Start a node |
 | then | Add a child |
 | executes | Make the node runnable |
-| requires_permission | Hides and blocks the node for sources without the permission. Only operators have it for now |
-| requires | Blocks the node for sources that fail the check, without hiding it |
-| suggests | Tab completion for an argument. Not used yet |
-| description, alias | Help text and aliases, on the root node. The help text is not shown yet |
-| affinity | Where executors run, on the root node. Has no effect yet |
+| requires_permission | Hides and blocks the node for sources without the permission |
+| requires | Hides and blocks the node for sources that fail the check |
+| suggests | Tab completion for an argument. The server keeps the candidates that start with the typed text |
+| description | Help text on the root node, shown by /help and in the help of Java plugins |
+| alias | Another word for a literal node |
 
 The root is registered under its name and under the plugin name as a prefix.
+
+## Sources
+
+| SourceKind | Who runs the command | player |
+|---|---|---|
+| Player | A player | The player |
+| Console | The server console | None |
+| Remote | The RCON console. Replies go back to the client | None |
+| CommandBlock | A command block or a minecart with one | None |
+| Plugin | A source a plugin made | Whatever the plugin gives |
+
+- The console, RCON and command blocks have every permission. A player's permissions come from the permission system of the Java plugins. Without Java plugins operators have every permission and other players none.
+- Players and the console get tab completion. The console completes names of commands, literals, worlds, booleans, players and what suggests gives.
+- Java listeners see the line first through the command events of players, the console and RCON. They can change or cancel it.
 
 ## Argument types
 
@@ -85,6 +99,6 @@ Getters return CommandError with kind Syntax when an argument is missing or has 
 
 ## Where executors run
 
-Executors run on the Server thread. Players, command blocks and command block minecarts can run these commands. The console and RCON do not reach them yet.
+Executors run on the Server thread. Commands of players, the console and RCON run in P6. Command blocks and command block minecarts can run them too.
 
 Executors must be Fn, Send and Sync.

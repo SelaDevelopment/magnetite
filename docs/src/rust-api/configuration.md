@@ -46,4 +46,4 @@ Errors are ConfigError: Io, Parse or Serialize. They convert into Error::Config.
 
 ## Server settings
 
-server.settings returns ServerSettings: max players, online mode, view and simulation distance, MOTD and tile geometry. It is read only.
+server.settings returns ServerSettings: max players, online mode, view and simulation distance, MOTD and tile geometry. It is read only and shows changes that commands and plugins made since the last tick.

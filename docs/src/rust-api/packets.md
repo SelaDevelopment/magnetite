@@ -22,8 +22,9 @@ fn hook(ctx: &PluginContext, chat_id: i32) -> Result<()> {
 
 - A PacketEvent holds the connection, the player once in play, direction, state, packet id and payload.
 - The payload is the encoded fields after the packet id, already decrypted and decompressed.
-- cancel drops the packet. replace puts a RawPacket in its place, which may be of another type.
-- Only packets of the play state reach listeners for now.
+- cancel drops the packet, also when a listener replaced it. replace sends a RawPacket in its place, which may be of another type.
+- Only packets of the play state reach listeners. Registering a filter of another state fails with Error::Unsupported.
+- Listeners are removed when their plugin is disabled. unregister on the registration removes one earlier.
 
 ## Threads
 
@@ -35,9 +36,9 @@ fn hook(ctx: &PluginContext, chat_id: i32) -> Result<()> {
 
 | Constructor | Matches |
 |---|---|
-| PacketFilter::all | Every packet. Costly, since shared broadcast packets must be copied per connection. |
-| PacketFilter::serverbound | Serverbound packets in one state |
-| PacketFilter::clientbound | Clientbound packets in one state |
+| PacketFilter::all | Every play packet. Costly, since shared broadcast packets must be copied per connection. |
+| PacketFilter::serverbound | Serverbound packets. The state must be Play |
+| PacketFilter::clientbound | Clientbound packets. The state must be Play |
 | ids | Narrows to the given packet ids |
 
 Only matching packets reach the plugin. While any clientbound listener is registered, every connection gets its packets one by one instead of in shared batches.

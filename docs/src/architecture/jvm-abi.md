@@ -41,7 +41,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 13 | up_player_quit | void, int id | |
 | 14 | up_player_moves | void, int count, ptr int ids, ptr double moves, ptr byte cancelled | Ten doubles per move, from then to |
 | 15 | up_player_chat | int, int id, ptr utf8, int len | 0 lets Rust broadcast, 1 when Java handled it, 2 or more is a ticket for op 40 |
-| 16 | up_player_command | int, int id, ptr utf8, int len | Returns 1 when a plugin handled it |
+| 16 | up_player_command | int, int id, ptr utf8, int len | 0 lets Rust run the line, 1 when a plugin ran it, 2 when a listener cancelled it |
 | 17 | up_shutdown | void | Disables plugins |
 | 18 | event_flags | ptr byte | Rust owned, one byte per event kind |
 | 19 | event_kinds | long | Number of flag bytes |
@@ -168,7 +168,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 49 | Recipe | sub op | add, remove, get, list, clear and reset plugin recipes, and kind 8 for brewing mixes. Sub op 6 takes the last generation the caller knows and gives the current one. When they differ, 1 for a game without its own recipes and the changed recipes follow, each as id and JSON with an empty text for a removed one |
 | 50 | Command tree | player or minus one, labels or the finished list, plugin command nodes | none, the nodes join the client command tree |
 | 51 | Signed | player, argument name | the verified signed argument |
-| 53 | Vanilla commands | none | per vanilla root its label, gate 0 level, 1 permission or 2 open, the level and the permission |
+| 53 | Vanilla commands | none | per root its label, gate 0 level, 1 permission, 2 open or 3 command of a Rust plugin, the level, the permission and the description |
 | 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot, 11 tick with a fluid flag, block and state, 12 a call waits for the Server thread | spawn, biome, region data, block biome runs or none |
 | 61 | Raids | world, sub op 0 list, 1 omen, 2 waves, 3 the boss bar with the raid, a property name, a write flag and the value | raid records, sub op 3 answers the property value |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
@@ -216,6 +216,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 172 | Snapshots | sub op 0 the tick published last, 1 an entity by its UUID as two longs, 2 every player, 3 queues a capture of the world with an id as a long, 1 for its entities or 0, and a count of chunk boxes as their lowest and highest x and z. 4 takes the ids of finished captures. 5 reads the world of a capture by its id, 6 a chunk by the id and an index, 7 drops the capture. Works on any thread | for 0 the tick; for 1 and 2 the tick and a count of entity records, minus two while no copy exists and the caller is not the Server thread; for 3 minus one when the world is closed; for 4 a count of at most 256 and the ids; for 5 whether the world was open, tick, time, weather bits, chunk count and the entity records with their count; for 6 the chunk as described below |
 | 173 | Log line | level, name of the Java thread, text | none |
 | 174 | Tiles and threads | sub op 0 asks about the calling thread, 1 asks for one run of the tile tasks, 2 reads what a tile holds and 5 its mean time, both given as x and z, 3 lists the tiles of the world that ticked last, 4 copies what every tile holds for other threads. Works on any thread | for 0 the phase or minus one, 1 on a network thread or 0, then the world the thread may touch and the tile x and z when it borrows a tile; for 2 whether it ticked, then chunks, entities and players; for 3 a count, then x and z each; for 5 milliseconds per tick; for 2 and 3 minus two while there is no copy of this tick and the caller is not the Server thread |
+| 181 | Join and quit message | sub op 0 with the player asks what Rust plugins made of it, 1 with the player tells the final one as 1 when hidden or 2 with JSON | for 0 the message as 0 when nobody changed it, 1 when hidden or 2 with JSON, then 1 when Rust wants to hear the final one |
 | 160 | Send frames | player, a key or 0, count, then each packet as its id and body, at most 4098. Count minus one sends the frames kept under the key | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration, minus four when no frames are kept under the key |
 | 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat, 7 join again after coming back from the game, 8 a dialog with 0 to close it, 1 and a key or 2 and NBT | 1 when the connection was still there |
 | 166 | Forget frames | none | none, drops the frames kept by op 160, called once per tick |
@@ -681,6 +682,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137 
 | 345 | Reconfigure | connection | none |
 | 346 | EntityRemove | entity, cause | none |
 | 350 | Packet | player or minus one before the game, connection as a long, state from 0 for handshake to 4 for play, 1 for clientbound or 0, packet id, address bytes, body | nothing to let it pass, 1 to drop it, or 2 with the id and body of the replacement |
+| 511 | Permission question | player, permission | 1 when the player has it, 2 when not, 0 when Java does not know the player. No listener hears it |
 
 - A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host, transferred flag, the name and player id the client claimed and the id of its plugin pipeline as a long, or 0 when no plugin hooked it. A configuring connection adds the brand, the client options and the plugin channels the client listens to.
 - An address is 0 when it is missing, or 1 with the IP as text and the port. An optional text is 0 or 1 and the text. An empty reason means that there is none.
@@ -723,6 +725,7 @@ A menu record is an int code, the title as JSON text, an int slot count, then on
 - Rust merges the plugin labels as greedy ask server nodes into the client tree on join, after operator changes and when player_set_state gets field 16. Brigadier plugin nodes come through host op 50.
 - up_tab_complete gets the line without the slash. A request led by mark 1 asks only the plugin command, without AsyncTabCompleteEvent. The answer is completions joined by newlines. A first line of mark 2 and a number gives where they start in UTF-16 units, otherwise they replace the last word. An entry may carry a tooltip as JSON after mark 1. An answer of mark 3 alone means no plugin handled it.
 - Console lines go to up_console_command first, with one leading slash removed, so //wand reaches plugins as /wand. It returns 1 when Java handled or cancelled the line, and 0 sends it to the vanilla dispatcher.
+- Rust runs commands of Rust plugins itself. A line of a player or the console that starts one is led by mark 1 with the control character of code 1. Java then only fires the command event and answers 0 with the line unchanged. A line a listener changed runs through host op 42.
 - Sender minus two is the RCON remote console.
 - player_op_level reads ops.json through Rust. player_set_op_level edits it at once and resends the command tree in the next main window.
 

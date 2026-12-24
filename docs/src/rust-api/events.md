@@ -45,7 +45,9 @@ fn register(ctx: &PluginContext) -> Result<()> {
 | Monitor | Last | No, by convention |
 
 - Same priorities as Bukkit and the Java API.
-- Rust listeners up to Highest run before all Java listeners, and Monitor ones after them. For damage, Java listeners run first.
+- Rust listeners run before all Java listeners.
+- Monitor listeners of joins, quits, moves, chat and commands run after the Java listeners and see the final result.
+- For damage and broken blocks the Java listeners run first.
 
 ## Cancelling
 
@@ -80,10 +82,23 @@ fn protect_spawn(ctx: &PluginContext) -> Result<()> {
 | PlayerInteractEvent, PlayerInteractEntityEvent, InventoryClickEvent | P2 | Player's tile | Yes |
 | EntityDamageEvent | P2 for player attacks, P4 otherwise | Attacker's or victim's tile, or the Server thread for damage done there | Yes |
 | EntityDeathEvent | With the damage that killed | As for damage | No |
-| ExplosionEvent | When the explosion is applied | Server thread | Yes |
+| ExplosionEvent | P5 or P6, when the explosion is applied | Server thread | Yes |
 | ServerTickEvent | P6, start and end | Server thread | No |
 
-The join_message and quit_message fields are not applied yet.
+## What listeners can change
+
+| Event | Field | Effect |
+|---|---|---|
+| PlayerJoinEvent | join_message | The line everyone gets. None or an empty text shows none |
+| PlayerQuitEvent | quit_message | Same as join_message |
+| PlayerMoveEvent | to | The player is teleported there instead, also into another world. The Java listeners then hear a teleport and no move |
+| PlayerChatEvent | message | The text of the line |
+| PlayerCommandEvent | command | The line that runs |
+| BlockBreakEvent | drop_items, experience | What the block gives outside creative mode. The experience is given for every tool |
+| EntityDamageEvent | amount | The damage before armor |
+| ExplosionEvent | blocks | The blocks that break |
+
+Java listeners get the message, text or line the Rust listeners left, and what they leave is used.
 
 ## Custom events
 
@@ -110,4 +125,6 @@ fn claim(ctx: &PluginContext, hunter: PlayerHandle) -> Result<()> {
 ```
 
 - Custom events fire where call is made. Serial listeners run there too, one call at a time.
+- A serial listener that fires its own event is not called again for it. The server logs an error.
+- Listeners get events with the same name, Rust type path and size. Two plugins share an event through a common crate.
 - has_listeners reads the event flags. Skip building costly events nobody listens to.
