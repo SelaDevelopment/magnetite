@@ -6,7 +6,7 @@ Please read this before opening a pull request.
 
 - **No Mojang code or data.** `generated` and `reference` stay on your machine and are git ignored. See the [legal rules](docs/src/contributing/legal.md).
 - **Write your own code.** Read the decompiled source to understand how vanilla behaves, then write your own structure and names. No line by line translation, and no copied code, comments or data files.
-- **Stay vanilla exact.** If a change knowingly differs from vanilla, say so in the pull request.
+- **Plugins come first.** The Bukkit, Spigot and Paper API and its events have to work as documented. Vanilla details that no plugin can notice do not need a match.
 
 ## Setup
 
