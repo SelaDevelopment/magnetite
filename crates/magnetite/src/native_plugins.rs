@@ -1507,7 +1507,7 @@ impl NativeHost {
             .collect()
     }
 
-    // Events the Java bridge also hears: pre runs before the Java call.
+    // Events the Java bridge hears as well.
 
     /// The join event before Java. True when listeners changed the message.
     pub(crate) fn join_pre(&self, id: i32, message: &mut Option<Component>) -> bool {
