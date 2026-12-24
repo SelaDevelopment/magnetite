@@ -1780,6 +1780,15 @@ async fn play_phase(
                 }
             };
             last_read = Instant::now();
+            // Packets count before any listener runs for them.
+            if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
+                tracing::warn!("{} exceeded rate-limit", link.profile.name);
+                link.disconnect(Component::translate(
+                    "disconnect.exceeded_packet_rate",
+                    vec![],
+                ));
+                return Ok(false);
+            }
             let mut dropped = false;
             for tap in [net.tap.get(), net.ears.get()].into_iter().flatten() {
                 if !tap.active(false) || !tap.wants(false, id) {
@@ -1813,14 +1822,6 @@ async fn play_phase(
             // The player is out of the game already.
             if link.is_leaving() {
                 continue;
-            }
-            if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
-                tracing::warn!("{} exceeded rate-limit", link.profile.name);
-                link.disconnect(Component::translate(
-                    "disconnect.exceeded_packet_rate",
-                    vec![],
-                ));
-                return Ok(false);
             }
             // A cookie the server asked for is an answer.
             if id == magnetite_data::packets::play::serverbound::COOKIE_RESPONSE {

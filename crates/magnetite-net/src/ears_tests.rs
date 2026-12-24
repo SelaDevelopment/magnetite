@@ -1,6 +1,6 @@
 // Packet listeners on the network threads over a real connection.
 
-use super::tests::{configure_halves, listen, listen_compressed, next_join};
+use super::tests::{configure_halves, listen, listen_compressed, listen_with, next_join};
 use super::*;
 use crate::TapVerdict;
 use magnetite_data::packets::play::serverbound as sb;
@@ -97,6 +97,54 @@ async fn listeners_drop_and_swap_only_the_packets_they_want() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("the tick end never arrived");
+}
+
+// Takes every packet of the client away.
+#[derive(Default)]
+struct Greedy {
+    asked: AtomicUsize,
+}
+
+impl PacketTap for Greedy {
+    fn active(&self, outbound: bool) -> bool {
+        !outbound
+    }
+
+    fn wants(&self, outbound: bool, _: i32) -> bool {
+        !outbound
+    }
+
+    fn inbound(&self, _: &Link, _: i32, _: &[u8]) -> TapVerdict {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        TapVerdict::Cancel
+    }
+
+    fn outbound(&self, _: &Link, _: i32, _: &[u8]) -> TapVerdict {
+        TapVerdict::Pass
+    }
+}
+
+#[tokio::test]
+async fn packets_that_listeners_take_away_count_for_the_rate_limit() {
+    let (net, addr) = listen_with(|config| config.rate_limit = 100).await;
+    let ears = Arc::new(Greedy::default());
+    net.set_packet_ears(ears.clone());
+    let (seen, mut r, mut w) = configure_halves(addr, "en_us", &[]).await;
+    assert!(seen.finished);
+    let link = next_join(&net).await.link;
+    for _ in 0..1000 {
+        w.push_raw(&[sb::CLIENT_TICK_END as u8]);
+    }
+    w.flush().await.unwrap();
+    // The average is made once a second.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    w.push_raw(&[sb::CLIENT_TICK_END as u8]);
+    w.flush().await.unwrap();
+    let (id, _) = r.next().await.unwrap();
+    assert_eq!(id, magnetite_data::packets::play::clientbound::DISCONNECT);
+    assert!(link.is_closed());
+    let heard = ears.asked.load(Ordering::Relaxed);
+    assert!(heard <= 1000, "{heard}");
 }
 
 // Notes the packets before the game and changes some of them.
