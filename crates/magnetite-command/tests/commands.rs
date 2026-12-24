@@ -635,3 +635,14 @@ fn a_server_without_a_jvm_answers_plugins_and_restart() {
     d.execute(&mut m, &c, "restart");
     assert!(m.stopped);
 }
+
+#[test]
+fn stop_and_restart_need_the_same_level() {
+    let d = Dispatcher::with_options(true, false, false);
+    for level in 0..=4 {
+        let tree = d.player_tree(level, None);
+        let has = |label: &str| tree.literal(tree.root, label).is_some();
+        assert_eq!(has("restart"), has("stop"), "level {level}");
+        assert_eq!(has("restart"), level == 4);
+    }
+}

@@ -23,7 +23,7 @@ const EXTRA: &[(&str, u8, &str, &str)] = &[
 /// Commands the JVM side brings and Rust answers while no JVM runs.
 const WITHOUT_JVM: &[(&str, u8, &str, &str)] = &[
     ("plugins", 1, "bukkit.command.plugins", "bukkit"),
-    ("restart", 1, "bukkit.command.restart", "spigot"),
+    ("restart", 4, "bukkit.command.restart", "spigot"),
 ];
 
 /// Error a command returns.
