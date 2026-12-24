@@ -94,6 +94,8 @@ struct Open {
     dim: String,
     // A spectator looks inside without opening the lid.
     quiet: bool,
+    // The block entity types behind the menu when it opened.
+    kinds: Vec<String>,
 }
 
 impl Open {
@@ -105,6 +107,14 @@ impl Open {
             Backing::Ender => self.pos.into_iter().collect(),
             _ => Vec::new(),
         }
+    }
+
+    // True while the blocks behind the menu hold what they held at first.
+    fn stands(&self, level: &dyn Level) -> bool {
+        let blocks = self.backing.blocks().iter();
+        blocks
+            .zip(&self.kinds)
+            .all(|(&p, kind)| level.block_entity(p).is_some_and(|be| be.kind == *kind))
     }
 }
 
@@ -745,6 +755,14 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     {
         return;
     }
+    let blocks = open.backing.blocks();
+    if !blocks.is_empty() {
+        let kind = |l: &dyn Level, p| l.block_entity(p).map(|be| be.kind.clone());
+        open.kinds = with_level(ctx, |l| {
+            let kinds = blocks.iter().map(|&p| kind(l, p).unwrap_or_default());
+            kinds.collect()
+        });
+    }
     let Some(s) = sim(ctx) else { return };
     let seed = s.menus.enchant_seed;
     let menus = &mut s.menus;
@@ -837,6 +855,7 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
                     merchant: 0,
                     dim: String::new(),
                     quiet: false,
+                    kinds: Vec::new(),
                 },
             );
             if let Some(s) = sim(ctx) {
@@ -994,6 +1013,7 @@ fn plugin_run_menu(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             merchant: 0,
             dim,
             quiet: false,
+            kinds: Vec::new(),
         },
     );
     if let Some(s) = sim(ctx) {
@@ -1043,6 +1063,7 @@ fn plugin_open_station(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             merchant: 0,
             dim,
             quiet: false,
+            kinds: Vec::new(),
         },
     );
 }
@@ -1110,6 +1131,7 @@ fn plugin_open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
             merchant: 0,
             dim: String::new(),
             quiet: false,
+            kinds: Vec::new(),
         },
     );
 }
@@ -1332,6 +1354,7 @@ fn open_block_as(
             merchant: 0,
             dim,
             quiet: spectator,
+            kinds: Vec::new(),
         },
     );
 }
@@ -1389,6 +1412,7 @@ pub(crate) fn open_entity_chest(
             merchant: 0,
             dim: String::new(),
             quiet: false,
+            kinds: Vec::new(),
         },
     );
 }
@@ -1414,6 +1438,7 @@ pub(crate) fn open_mount(
             merchant: 0,
             dim: String::new(),
             quiet: false,
+            kinds: Vec::new(),
         },
     );
 }
@@ -1438,6 +1463,7 @@ pub(crate) fn show_trades(ctx: &mut PlayerCtx<'_, '_, '_>, m: crate::mobs::Merch
             merchant: m.id,
             dim: String::new(),
             quiet: false,
+            kinds: Vec::new(),
         },
     );
 }
@@ -1518,8 +1544,13 @@ fn sync_in(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
             open.menu.slots_changed();
         }
     } else if !matches!(open.backing, Backing::None | Backing::Ender) {
-        let backing = open.backing.clone();
-        with_level(ctx, |l| load_backing(l, &backing, &mut open.menu));
+        with_level(ctx, |l| {
+            if open.stands(l) {
+                load_backing(l, &open.backing, &mut open.menu);
+            } else {
+                open.menu.own.fill(ItemStack::empty());
+            }
+        });
         open.menu.slots_changed();
     }
 }
@@ -1531,8 +1562,11 @@ fn sync_out(ctx: &mut PlayerCtx<'_, '_, '_>, open: &mut Open) {
     } else if let Backing::Entity(eid) = open.backing {
         crate::vehicles::chest_write(ctx, eid, &open.menu.own);
     } else if !matches!(open.backing, Backing::None | Backing::Ender) {
-        let backing = open.backing.clone();
-        with_level(ctx, |l| store_backing(l, &backing, &mut open.menu));
+        with_level(ctx, |l| {
+            if open.stands(l) {
+                store_backing(l, &open.backing, &mut open.menu);
+            }
+        });
     }
     apply_events(ctx, &mut open.menu, open.pos, open.merchant);
 }
@@ -2182,13 +2216,17 @@ fn usable(ctx: &mut PlayerCtx<'_, '_, '_>, open: &Open) -> bool {
             _ => crate::mount_menu::in_reach(ctx, eid).is_some(),
         };
     }
-    let Some(p) = open.pos else { return true };
+    let Some(p) = open.pos else {
+        let loaded = |l: &dyn Level| open.backing.blocks().iter().all(|&p| l.is_loaded(p));
+        return with_level(ctx, |l| !loaded(l) || open.stands(l));
+    };
     let alive = with_level(ctx, |l| match open.backing {
         Backing::None => station_stands(open.menu.kind, bs::name(l.block(p))),
         Backing::Lectern(_) => l
             .block_entity(p)
             .is_some_and(|be| be.data.contains_key("Book")),
-        _ => l.block_entity(p).is_some(),
+        Backing::Ender => bs::name(l.block(p)) == "minecraft:ender_chest",
+        _ => open.stands(l),
     });
     alive && within_reach(ctx.player, p)
 }
@@ -2220,6 +2258,7 @@ fn interact(ctx: &mut PlayerCtx<'_, '_, '_>, container_id: i32, f: impl FnOnce(&
             merchant: 0,
             dim: String::new(),
             quiet: false,
+            kinds: Vec::new(),
         }
     } else if s
         .menus
@@ -2322,6 +2361,7 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
             merchant: 0,
             dim: String::new(),
             quiet: false,
+            kinds: Vec::new(),
         }
     } else {
         s.menus.open.take().expect("checked")

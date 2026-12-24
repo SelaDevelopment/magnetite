@@ -185,6 +185,49 @@ fn recipes_stay_marked_until_the_player_looks_at_them() {
     assert_eq!(recipe_book(e).fresh, [name.as_str()]);
 }
 
+// Whether a menu still takes the held stack after a block next to the player became another one.
+fn takes_after(name: &str, half: bool, next: &'static str) -> bool {
+    let (mut s, id) = server(name);
+    let at = beside(&mut s, id);
+    let other = magnetite_block::offset(at, Dir::East);
+    if half {
+        for (pos, part) in [(at, "left"), (other, "right")] {
+            put(&mut s, pos, "minecraft:chest", &[]);
+            let state = bs::with(bs::default_of("minecraft:chest"), "type", part);
+            s.game.with_level(|l| {
+                magnetite_block::set_block(l, pos, state, flags::KNOWN_SHAPE);
+            });
+        }
+    } else {
+        put(&mut s, at, "minecraft:chest", &[]);
+    }
+    hold(&mut s, id, make("minecraft:shulker_box", 1));
+    run(&mut s, id, &|| (), &|ctx| open_block(ctx, at));
+    let window = got::<p::OpenScreen>(&mut s).pop().expect("a menu");
+    let gone = if half { other } else { at };
+    let hotbar = if half { HOTBAR + 27 } else { HOTBAR };
+    run(&mut s, id, &|| (), &|ctx| {
+        with_level(ctx, |l| {
+            magnetite_block::set_block(l, gone, 0, flags::ALL);
+            if !next.is_empty() {
+                magnetite_block::set_block(l, gone, bs::default_of(next), flags::ALL);
+                l.set_block_entity(gone, magnetite_world::BlockEntity::new(next));
+            }
+        });
+        send(ctx, &quick(window.container_id, hotbar));
+    });
+    held(&mut s, id).is_empty()
+}
+
+#[test]
+fn a_menu_ends_with_the_block_entities_it_opened() {
+    assert!(takes_after("ends-same", false, "minecraft:chest"));
+    assert!(!takes_after("ends-box", false, "minecraft:shulker_box"));
+    assert!(!takes_after("ends-hopper", false, "minecraft:hopper"));
+    assert!(!takes_after("ends-half", true, ""));
+    assert!(!takes_after("ends-other-half", true, "minecraft:barrel"));
+}
+
 #[test]
 fn a_refused_chest_keeps_its_lid_shut() {
     use crate::plugin_events::fake as answers;
