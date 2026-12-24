@@ -132,3 +132,41 @@ fn plugins_choose_what_a_crafter_shows() {
     assert!(menu.own[9].is_empty());
     fake::forget();
 }
+
+#[test]
+fn only_plugins_offer_more_to_an_enchanted_item() {
+    let host = crate::fresh::fresh_tests::host("enchanted-twice");
+    let enchanted = || {
+        let mut menu = new_menu(3, Kind::Enchanting, Component::text("table"));
+        menu.creative = true;
+        let list = vec![EnchantmentLevel {
+            enchantment: 0,
+            level: 1,
+        }];
+        let before = Some(Inputs {
+            own: menu.own[..2].to_vec(),
+            text: None,
+        });
+        menu.own[0] = stack("diamond_sword", 1);
+        inv::enchant_apply(&mut menu, 0, list);
+        prepare(&host, (7, None), &mut menu, before);
+        menu
+    };
+    let menu = enchanted();
+    assert!((0..3).all(|row| inv::enchant_list(&menu, row).is_none()));
+    fake::answer(ev::PREPARE_ENCHANT, |_| {
+        let mut w = WireWriter::new();
+        for level in 1..=3 {
+            w.str("minecraft:unbreaking").int(level).int(5 * level);
+        }
+        let mut out = vec![2];
+        out.extend(w.finish());
+        out
+    });
+    let mut menu = enchanted();
+    fake::forget();
+    assert_eq!(menu.x.costs, [5, 10, 15]);
+    assert!(inv::enchant_list(&menu, 2).is_some());
+    inv::enchant_reseed(&mut menu, 9);
+    assert_eq!((menu.x.costs, menu.data[3]), ([5, 10, 15], 9));
+}

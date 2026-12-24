@@ -94,6 +94,7 @@ pub(crate) fn prepare(
 
 // Writes the offers into the menu and its data slots.
 fn set_offers(menu: &mut Menu, offers: &[Offer; 3]) {
+    menu.x.chosen_offers = true;
     for (i, (key, level, cost)) in offers.iter().enumerate() {
         let clue = if key.is_empty() {
             None

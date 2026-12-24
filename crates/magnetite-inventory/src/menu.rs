@@ -294,6 +294,8 @@ pub struct WorkstationState {
     pub clue: [i32; 3],
     /// Level of the clue enchantment.
     pub clue_level: [i32; 3],
+    /// Plugins chose the enchanting offers.
+    pub chosen_offers: bool,
     /// Stonecutter result recipes.
     pub options: Vec<&'static Recipe>,
     /// Furnace recipes used since the last take.

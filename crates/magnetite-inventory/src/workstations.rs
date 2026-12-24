@@ -738,8 +738,19 @@ pub fn enchant_changed(m: &mut Menu) {
         m.data[4 + i] = m.x.clue[i];
         m.data[7 + i] = m.x.clue_level[i];
     }
+    m.x.chosen_offers = false;
     m.data[3] = m.x.seed & 0xFFFF_FFF0u32 as i32;
     m.data[3] = m.x.seed;
+}
+
+/// Sets the seed of the next enchantment offers.
+pub fn enchant_reseed(m: &mut Menu, seed: i32) {
+    m.x.seed = seed;
+    if m.x.chosen_offers {
+        m.data[3] = seed;
+    } else {
+        enchant_changed(m);
+    }
 }
 
 fn pick_list(seed: i32, item: &ItemStack, row: i32, cost: i32) -> Vec<EnchantmentLevel> {
@@ -771,6 +782,10 @@ pub fn enchant_list(m: &Menu, id: i32) -> Option<Vec<EnchantmentLevel>> {
     let lapis = &m.own[1];
     let need = id + 1;
     if (lapis.is_empty() || lapis.count < need) && !m.creative {
+        return None;
+    }
+    // Only plugins offer more to an enchanted item.
+    if stack::is_enchanted(item) && !m.x.chosen_offers {
         return None;
     }
     let cost = m.x.costs[id as usize];
@@ -820,6 +835,7 @@ pub fn enchant_apply(m: &mut Menu, id: i32, list: Vec<EnchantmentLevel>) {
         m.events.push(Event::Levels(-need));
     }
     m.events.push(Event::Enchanted(need));
+    enchant_changed(m);
 }
 
 /// Shift click in the enchanting table.

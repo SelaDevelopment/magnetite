@@ -388,6 +388,7 @@ fn set_field(m: &mut Menu, r: &mut WireReader<'_>) {
         return;
     };
     if m.kind == Kind::Enchanting && f == field::OFFERS {
+        m.x.chosen_offers = true;
         // Each row is the enchantment key or empty.
         for i in 0..3 {
             let (Some(key), Some(level), Some(cost)) = (r.str(), r.int(), r.int()) else {

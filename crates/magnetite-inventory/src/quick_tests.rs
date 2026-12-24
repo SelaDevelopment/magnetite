@@ -194,3 +194,26 @@ fn smithing_tables_tell_when_three_items_make_nothing() {
     crate::workstations::smithing_changed(&mut m);
     assert_eq!(m.data, [0], "two items are no mistake");
 }
+
+#[test]
+fn an_enchanted_item_gets_no_more_offers() {
+    let mut m = open(Kind::Enchanting);
+    m.creative = true;
+    m.x.levels = 15;
+    m.own[0] = make("minecraft:diamond_sword", 1);
+    m.slots_changed();
+    assert!(m.x.costs.iter().all(|c| *c > 0));
+    assert!(m.button(2));
+    let once = m.own[0].clone();
+    assert!(crate::stack::is_enchanted(&once));
+    assert_eq!((m.x.costs, m.x.clue), ([0; 3], [-1; 3]));
+    crate::enchant_reseed(&mut m, 77);
+    assert_eq!((m.data[..4].to_vec(), m.x.seed), (vec![0, 0, 0, 77], 77));
+    m.x.costs = [1, 1, 1];
+    for row in 0..3 {
+        assert!(!m.button(row), "old prices count for nothing");
+    }
+    assert_eq!(m.own[0], once);
+    m.put(0, make("minecraft:diamond_sword", 1));
+    assert!(m.x.costs.iter().all(|c| *c > 0));
+}

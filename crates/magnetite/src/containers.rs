@@ -1745,7 +1745,7 @@ fn apply_events(
                 });
                 if let Some(s) = sim(ctx) {
                     s.menus.enchant_seed = with_level_seed(s);
-                    menu.x.seed = s.menus.enchant_seed;
+                    inv::enchant_reseed(menu, s.menus.enchant_seed);
                 }
             }
             Event::Beacon(..) | Event::CrafterSlot => {}
