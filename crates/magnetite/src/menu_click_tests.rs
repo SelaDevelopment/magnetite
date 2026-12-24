@@ -184,3 +184,28 @@ fn recipes_stay_marked_until_the_player_looks_at_them() {
     load(e, &tag);
     assert_eq!(recipe_book(e).fresh, [name.as_str()]);
 }
+
+#[test]
+fn a_refused_chest_keeps_its_lid_shut() {
+    use crate::plugin_events::fake as answers;
+    let (mut s, id) = server("click-refused");
+    let at = beside(&mut s, id).map(|c| c + 2);
+    put(&mut s, at, "minecraft:chest", &[]);
+    let open = |s: &mut TestServer, refused: bool| {
+        run(s, id, &|| (), &|ctx| {
+            if refused {
+                answers::answer(magnetite_jvm::events::INVENTORY_OPEN, |_| vec![1]);
+            }
+            open_block(ctx, at);
+            answers::forget();
+        });
+        let shown = got::<p::OpenScreen>(s).len();
+        (shown, viewer_count("minecraft:overworld", at))
+    };
+    assert_eq!(open(&mut s, true), (0, 0));
+    assert_eq!(open(&mut s, false), (1, 1));
+    // The new menu takes the place of the open one.
+    assert_eq!(open(&mut s, false), (1, 1));
+    run(&mut s, id, &|| (), &|ctx| close_open(ctx, true, 0));
+    assert_eq!(viewer_count("minecraft:overworld", at), 0);
+}

@@ -786,8 +786,25 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     }
     s.menus.plugin = from_plugin.then_some(open.menu.id);
     crate::plugin_menus::publish(&s.host, &open.menu, behind(&open), open.merchant);
+    let lids = (open.lids(), open.dim.clone());
     s.menus.open = Some(open);
     crate::advancements::menu_opened(s);
+    move_lids(ctx, lids, true);
+}
+
+// Counts the player at the lids of its menu.
+fn move_lids(ctx: &mut PlayerCtx<'_, '_, '_>, (lids, dim): (Vec<[i32; 3]>, String), opened: bool) {
+    if lids.is_empty() {
+        return;
+    }
+    let who = Some(ctx.id);
+    let change = if opened { 1 } else { -1 };
+    with_level(ctx, |l| {
+        for p in lids {
+            let n = viewers_add(&dim, p, change);
+            lid_event(l, p, n, opened, who);
+        }
+    });
 }
 
 // Applies a menu record queued by a plugin.
@@ -1305,19 +1322,6 @@ fn open_block_as(
         menu.own.resize(27, ItemStack::empty());
     }
     let dim = with_level(ctx, |l| l.dimension().to_owned());
-    let lids: Vec<[i32; 3]> = match &backing {
-        _ if spectator => Vec::new(),
-        Backing::Chest(list) => list.clone(),
-        Backing::Ender => vec![pos],
-        _ => Vec::new(),
-    };
-    let who = ctx.id;
-    with_level(ctx, |l| {
-        for &p in &lids {
-            let n = viewers_add(&dim, p, 1);
-            lid_event(l, p, n, true, Some(who));
-        }
-    });
     finish_open(
         ctx,
         Open {
@@ -1468,17 +1472,8 @@ fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool, reason: i32) {
             std::mem::take(&mut s.menus.ender)
         };
     }
-    let list = open.lids();
-    if !list.is_empty() {
-        let dim = open.dim.clone();
-        let who = ctx.id;
-        with_level(ctx, |l| {
-            for p in list {
-                let n = viewers_add(&dim, p, -1);
-                lid_event(l, p, n, false, Some(who));
-            }
-        });
-    }
+    let lids = open.lids();
+    move_lids(ctx, (lids, open.dim), false);
 }
 
 // Syncing the menu with the player and the block
