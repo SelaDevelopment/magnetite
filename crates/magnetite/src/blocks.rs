@@ -1338,6 +1338,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
                     .entity_uses
                     .push(crate::dispense_entity::EntityAct {
                         id,
+                        at: pos,
                         how,
                         item: item.clone(),
                         drops,

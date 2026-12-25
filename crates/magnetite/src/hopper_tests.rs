@@ -175,3 +175,96 @@ fn an_item_a_hopper_took_is_gone_for_everybody_else() {
     let taken = in_blocks(&mut s, &[[8, 80, 8]]) - 64 * 4 - 63;
     assert_eq!((mine + left + taken, taken), (2, 1));
 }
+
+// Two blocks at a corner that face what stands between them.
+fn facing([x, z]: [i32; 2]) -> [([i32; 3], &'static str); 2] {
+    [([x + 1, 80, z], "west"), ([x - 2, 80, z], "east")]
+}
+
+fn hold_still(s: &mut TestServer, kind: &str, [x, z]: [i32; 2]) -> i32 {
+    let at = [f64::from(x), 80.0, f64::from(z) + 0.5];
+    let id = s.game.summon(kind, at).expect("an entity");
+    let e = s.game.entities.get_mut(id).expect("an entity");
+    e.no_gravity = true;
+    id
+}
+
+// Gives both blocks a pulse in the same tick.
+fn pulse(s: &mut TestServer, blocks: &[[i32; 3]]) {
+    for block in ["redstone_block", "air"] {
+        for [x, y, z] in blocks {
+            run(s, &format!("setblock {x} {} {z} {block}", y + 1));
+        }
+        (0..8).for_each(|_| s.tick());
+    }
+}
+
+#[test]
+fn droppers_and_crafters_that_push_into_one_container_entity_lose_nothing() {
+    crate::containers::init();
+    for kind in ["dropper", "crafter"] {
+        for into in ["chest_minecart", "oak_chest_boat"] {
+            let mut s = world(&format!("push-{kind}-{into}"));
+            let target = hold_still(&mut s, &format!("minecraft:{into}"), CORNERS[0]);
+            let blocks = facing(CORNERS[0]).map(|(at, _)| at);
+            for ([x, y, z], facing) in facing(CORNERS[0]) {
+                let (state, item) = match kind {
+                    "dropper" => (format!("facing={facing}"), "dirt"),
+                    // One flower makes one dye.
+                    _ => (format!("orientation={facing}_up"), "dandelion"),
+                };
+                let held = format!("{{Items:[{{Slot:0b,id:{item},count:6}}]}}");
+                run(
+                    &mut s,
+                    &format!("setblock {x} {y} {z} {kind}[{state}]{held}"),
+                );
+            }
+            for _ in 0..6 {
+                pulse(&mut s, &blocks);
+                let all = in_blocks(&mut s, &blocks) + in_entity(&s, target) + in_items(&s);
+                assert_eq!(all, 12, "{kind} {into}");
+            }
+            assert_eq!(in_entity(&s, target), 12, "{kind} {into}");
+        }
+    }
+}
+
+#[test]
+fn dispensers_that_serve_one_entity_lose_nothing() {
+    use magnetite_entity::mob::equip::{BODY, HEAD};
+    use magnetite_protocol::types::MetaValue;
+    const CHEST: u8 = magnetite_data::entity_data::abstract_chested_horse::DATA_ID_CHEST.index;
+    let kinds = [
+        ("armor_stand", "iron_helmet"),
+        ("donkey", "chest"),
+        ("sulfur_cube", "dirt"),
+    ];
+    for (kind, item, at) in kinds.iter().flat_map(|k| CORNERS.map(|at| (k.0, k.1, at))) {
+        let mut s = world(&format!("serve-{kind}-{}", at[0]));
+        let target = hold_still(&mut s, &format!("minecraft:{kind}"), at);
+        run(
+            &mut s,
+            &format!(
+                "data merge entity @e[type={kind},limit=1] {{NoAI:1b,Tame:1b,PersistenceRequired:1b}}"
+            ),
+        );
+        let blocks = facing(at).map(|(at, _)| at);
+        for ([x, y, z], facing) in facing(at) {
+            let held = format!("{{Items:[{{Slot:0b,id:{item},count:1}}]}}");
+            run(
+                &mut s,
+                &format!("setblock {x} {y} {z} dispenser[facing={facing}]{held}"),
+            );
+        }
+        pulse(&mut s, &blocks);
+        let e = s.game.ent(target).expect("an entity");
+        let worn = match kind {
+            "armor_stand" => !e.equipment(HEAD).is_empty(),
+            "donkey" => e.meta.get(CHEST) == Some(&MetaValue::Boolean(true)),
+            _ => !e.equipment(BODY).is_empty(),
+        };
+        assert!(worn, "{kind}");
+        let left = in_blocks(&mut s, &blocks) + in_items(&s);
+        assert_eq!(left, 1, "{kind}");
+    }
+}

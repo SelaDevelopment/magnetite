@@ -21,6 +21,7 @@ fn dispenser_shears(s: &mut TestServer, id: i32, shears: &ItemStack) {
     s.game
         .dispense_on_entity(&crate::dispense_entity::EntityAct {
             id,
+            at: [0; 3],
             how: EntityUse::Shear,
             item: shears.clone(),
             drops,

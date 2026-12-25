@@ -221,6 +221,8 @@ pub(crate) fn leash_links(store: &Store<GameEntity>, near: &[i32], e: &GameEntit
 #[derive(Debug, Clone)]
 pub struct EntityAct {
     pub id: i32,
+    /// The block in front of the dispenser.
+    pub at: Pos,
     pub how: EntityUse,
     pub item: ItemStack,
     /// What shears take off a ready mob.
@@ -432,10 +434,28 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, drops: Vec<ItemStack>, fx: 
 impl Game {
     /// Carries out a dispenser use on an entity in the commit phase.
     pub(crate) fn dispense_on_entity(&mut self, act: &EntityAct) {
+        let spent = matches!(
+            act.how,
+            EntityUse::Equip | EntityUse::Chest | EntityUse::Swallow
+        );
+        if self.act_on_entity(act) || !spent {
+            return;
+        }
+        // Another dispenser came first and the item lands in front of this one.
+        let mut one = act.item.clone();
+        one.count = 1;
+        let [x, y, z] = act.at.map(f64::from);
+        let at = Vec3::new(x + 0.5, y + 0.25, z + 0.5);
+        let item = new_item(0, at, one, None, 10, entity_rng());
+        self.add_entity(magnetite_entity::spawned(item));
+    }
+
+    // False when the entity did not take the item.
+    fn act_on_entity(&mut self, act: &EntityAct) -> bool {
         let (id, how, item) = (act.id, act.how, &act.item);
         if how == EntityUse::Ignite {
             crate::sulfur::prime(self, id, false, false);
-            return;
+            return true;
         }
         let mut fx = Vec::new();
         let mut tied = Vec::new();
@@ -452,12 +472,9 @@ impl Game {
                 unsafe { self.entities.get_shared(*o) }.is_some_and(|x| x.leash == Some(id))
             });
         }
-        let Some(e) = self.entities.get_mut(id) else {
-            return;
+        let Some(e) = self.entities.get_mut(id).filter(|e| !e.removed) else {
+            return false;
         };
-        if e.removed {
-            return;
-        }
         match how {
             EntityUse::Shear => {
                 if e.leash.is_some() || !tied.is_empty() {
@@ -471,7 +488,7 @@ impl Game {
             }
             EntityUse::Equip => {
                 let Some(slot) = equip_slot(e, item) else {
-                    return;
+                    return false;
                 };
                 let mut one = item.clone();
                 one.count = 1;
@@ -491,23 +508,24 @@ impl Game {
                 }
             }
             EntityUse::Chest => {
-                if chest_ready(e) {
-                    e.meta.set(
-                        abstract_chested_horse::DATA_ID_CHEST.index,
-                        MetaValue::Boolean(true),
-                    );
-                    let snd = crate::mounts::chest_sound(mob_name(e));
-                    // The dispenser plays it as a block sound with a random pitch.
-                    let pitch = (e.rng.next_float() - e.rng.next_float()) * 0.2 + 1.0;
-                    let seed = e.rng.next_long();
-                    if let Some(packet) = sound_packet(snd, 4, e.pos, 1.0, pitch, seed) {
-                        fx.push(Effect::Sound { pos: e.pos, packet });
-                    }
+                if !chest_ready(e) {
+                    return false;
+                }
+                e.meta.set(
+                    abstract_chested_horse::DATA_ID_CHEST.index,
+                    MetaValue::Boolean(true),
+                );
+                let snd = crate::mounts::chest_sound(mob_name(e));
+                // The dispenser plays it as a block sound with a random pitch.
+                let pitch = (e.rng.next_float() - e.rng.next_float()) * 0.2 + 1.0;
+                let seed = e.rng.next_long();
+                if let Some(packet) = sound_packet(snd, 4, e.pos, 1.0, pitch, seed) {
+                    fx.push(Effect::Sound { pos: e.pos, packet });
                 }
             }
             EntityUse::Swallow => {
-                if swallows(e, item) {
-                    e.sulfur_swallow(item, &mut fx);
+                if !swallows(e, item) || !e.sulfur_swallow(item, &mut fx) {
+                    return false;
                 }
             }
             EntityUse::Ignite => {}
@@ -530,6 +548,7 @@ impl Game {
             }
         }
         self.apply_effects(fx);
+        true
     }
 }
 
