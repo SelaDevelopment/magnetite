@@ -637,6 +637,34 @@ fn a_server_without_a_jvm_answers_plugins_and_restart() {
 }
 
 #[test]
+fn short_names_run_the_full_command_without_a_jvm() {
+    let mut m = Mock::new("short-names");
+    let c = Source::console();
+    let d = Dispatcher::with_options(true, true, false);
+    let mut answer = |line: &str| {
+        m.out.clear();
+        d.execute(&mut m, &c, line);
+        m.lines(None)
+    };
+    for (short, full) in [
+        ("ver", "version"),
+        ("about", "version"),
+        ("pl", "plugins"),
+        ("?", "help"),
+    ] {
+        let expected = answer(full);
+        assert!(!expected.is_empty(), "{full}");
+        assert_eq!(answer(short), expected, "{short}");
+        assert_eq!(answer(&format!("bukkit:{short}")), expected, "{short}");
+        for level in 0..=4 {
+            let tree = d.player_tree(level, None);
+            let has = |label: &str| tree.literal(tree.root, label).is_some();
+            assert_eq!(has(short), has(full), "{short} at level {level}");
+        }
+    }
+}
+
+#[test]
 fn stop_and_restart_need_the_same_level() {
     let d = Dispatcher::with_options(true, false, false);
     for level in 0..=4 {

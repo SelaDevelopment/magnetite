@@ -31,6 +31,7 @@ In online mode, a name that is neither online nor cached is looked up at Mojang 
 | With a plugin installed | version, paper, mspt, callback |
 
 - `version` tells how many builds the server is behind, see [Updates](getting-started.md#updates).
+- `ver` and `about` are short for `version`, `pl` for `plugins` and `?` for `help`.
 - `execute` supports every modifier, condition and store target, with vanilla fork and redirect rules.
 - Data pack functions load from `datapacks` in the world folder, with macros and the load and tick tags.
 - `execute on` supports every relation: owner, leasher, target, attacker, origin, controller, vehicle and passengers.

@@ -26,6 +26,14 @@ const WITHOUT_JVM: &[(&str, u8, &str, &str)] = &[
     ("restart", 4, "bukkit.command.restart", "spigot"),
 ];
 
+/// Short names the JVM side brings with the command Rust runs for them while no JVM runs.
+const SHORT: &[(&str, &str)] = &[
+    ("ver", "version"),
+    ("about", "version"),
+    ("pl", "plugins"),
+    ("?", "help"),
+];
+
 /// Error a command returns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandError(pub Box<Component>);
@@ -247,6 +255,21 @@ impl Dispatcher {
                 permission: (*perm).to_owned(),
             };
             add_root(&base, &mut required, &mut roots, *level, root);
+        }
+        for (name, target) in if jvm { &[] } else { SHORT } {
+            let Some(known) = roots.iter().find(|r| r.label == *target).cloned() else {
+                continue;
+            };
+            let level = required[known.node];
+            let spaced = namespaced.then(|| format!("bukkit:{name}"));
+            for label in std::iter::once((*name).to_owned()).chain(spaced) {
+                base.add_alias(&label, known.node);
+                let root = RootCommand {
+                    label,
+                    ..known.clone()
+                };
+                add_root(&base, &mut required, &mut roots, level, root);
+            }
         }
         // Vanilla registers this only in debug builds.
         base.add_environment_attribute();
