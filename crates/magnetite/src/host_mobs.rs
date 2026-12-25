@@ -4,7 +4,7 @@ use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
-use magnetite_entity::{Aabb, Effect, Gone, Vec3, entity_hooks};
+use magnetite_entity::{Aabb, Effect, Gone, Vec3, entity_hooks, mth};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_text::Component;
@@ -271,7 +271,7 @@ impl MobWrite {
     pub(crate) fn show(&self, rec: &mut MobRec) {
         match self {
             Self::Health(h) => {
-                rec.health = h.clamp(0.0, rec.max_health);
+                rec.health = mth::clamp(*h, 0.0, rec.max_health);
                 rec.alive = rec.health > 0.0;
             }
             Self::Target(t) => rec.target = *t,

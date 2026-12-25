@@ -664,7 +664,7 @@ impl<P> Entity<P> {
         let dying = d.death > 0 || int("DragonPhase") == Some(Phase::Dying as i32);
         d.worth = int("Bukkit.expToDrop").filter(|_| dying);
         let hurt = tag.get("sitting_damage_received");
-        d.sitting_damage = hurt.and_then(|t| t.as_f64()).unwrap_or(0.0) as f32;
+        d.sitting_damage = hurt.and_then(crate::nbt::finite32).unwrap_or(0.0);
         if let Some(id) = int("DragonPhase") {
             self.enter_phase(Phase::of(id).unwrap_or(Phase::Hold));
         }

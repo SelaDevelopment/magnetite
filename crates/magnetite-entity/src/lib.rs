@@ -163,8 +163,8 @@ pub use physics::{
     collect_boxes, collect_boxes_for, collide_with_shapes, move_box, move_box_for, shaped_boxes,
 };
 pub use potion::{
-    CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, effect_acts,
-    new_cloud, set_potion_table, throw_potion,
+    CloudData, EffectApply, EffectSpec, PotionData, SplashHit, WIDEST_CLOUD, base_potion_effects,
+    effect_acts, new_cloud, set_potion_table, throw_potion,
 };
 pub use ray::{Meeting, clip_shape, walk_cells};
 pub use ride::VehicleOp;

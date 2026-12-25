@@ -627,12 +627,12 @@ pub(super) fn tick_crafter(level: &mut dyn Level, pos: Pos) {
     if !state::is(s, "minecraft:crafter") {
         return;
     }
-    let remaining = level
+    let left = level
         .block_entity(pos)
         .and_then(|b| b.data.get("crafting_ticks_remaining"))
         .and_then(Tag::as_i64)
-        .unwrap_or(0) as i32
-        - 1;
+        .unwrap_or(0) as i32;
+    let remaining = left.saturating_sub(1);
     if remaining >= 0 {
         if let Some(be) = level.block_entity_mut(pos) {
             be.data

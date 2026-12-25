@@ -246,10 +246,10 @@ impl<P> Entity<P> {
         let chosen = self.bee_state().rolls;
         self.roll(level, angry && !stung, chosen);
         let st = self.bee_state();
-        st.barred = (st.barred - 1).max(0);
+        st.barred = st.barred.saturating_sub(1).max(0);
         st.hive_wait = (st.hive_wait - 1).max(0);
         st.flower_wait = (st.flower_wait - 1).max(0);
-        st.dry += i32::from(!st.nectar);
+        st.dry = st.dry.saturating_add(i32::from(!st.nectar));
         if self.age.is_multiple_of(20) && !super::bee_goals::hive_valid(self, level) {
             self.bee_state().hive = None;
         }

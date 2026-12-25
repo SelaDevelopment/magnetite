@@ -3,6 +3,7 @@
 use crate::Gone;
 use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::nbt::finite32;
 use crate::physics::{BlockView, cell_boxes};
 use crate::ray::{clip_shape, walk_cells};
 use magnetite_data::blocks::{self, Fluid};
@@ -152,10 +153,6 @@ pub fn new_falling(id: i32, pos: Vec3, state: u32, rng: Rng) -> Entity<Infallibl
     e
 }
 
-fn float_of(t: &Tag) -> Option<f32> {
-    t.as_f64().map(|v| v as f32)
-}
-
 /// Falling block from saved data.
 pub fn from_nbt(id: i32, pos: Vec3, tag: &Compound, rng: Rng) -> Option<Entity<Infallible>> {
     let state = match tag.get("BlockState") {
@@ -172,7 +169,7 @@ pub fn from_nbt(id: i32, pos: Vec3, tag: &Compound, rng: Rng) -> Option<Entity<I
     f.cancel_drop = int("CancelDrop").is_some_and(|v| v != 0);
     f.auto_expire = int("Paper.AutoExpire").is_none_or(|v| v != 0);
     f.hurt_entities = int("HurtEntities").map_or(is_anvil(state), |v| v != 0);
-    f.damage_per_distance = tag.get("FallHurtAmount").and_then(float_of).unwrap_or(0.0);
+    f.damage_per_distance = tag.get("FallHurtAmount").and_then(finite32).unwrap_or(0.0);
     f.damage_max = int("FallHurtMax").unwrap_or(40) as i32;
     if let Some(Tag::Compound(c)) = tag.get("TileEntityData") {
         f.block_data = Some(c.clone());
@@ -260,7 +257,7 @@ impl<P> Entity<P> {
             self.remove(Gone::Despawn, fx);
             return FallStep::Falling;
         }
-        f.time += 1;
+        f.time = f.time.saturating_add(1);
         let (time, concrete) = (f.time, f.concrete);
         self.apply_gravity();
         let (_, landed) = self.move_self(level, self.vel, 0.0, false);

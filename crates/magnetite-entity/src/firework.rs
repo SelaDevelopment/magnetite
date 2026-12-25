@@ -187,7 +187,7 @@ impl<P> Entity<P> {
                 });
             }
         }
-        d.life += 1;
+        d.life = d.life.saturating_add(1);
         let has_explosion = explosions(&d.item) > 0;
         let bursts = hit.is_some_and(|h| h.1 || has_explosion);
         if bursts || d.life > d.lifetime {

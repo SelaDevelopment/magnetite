@@ -463,7 +463,7 @@ fn tick_catalyst(level: &mut dyn Level, pos: Pos) {
     let mut merge_at: Vec<(Pos, usize)> = Vec::new();
     let mut charge_at: Vec<(Pos, i32)> = Vec::new();
     for mut c in std::mem::take(&mut cursors) {
-        let cheb = (0..3).map(|i| (c.pos[i] - pos[i]).abs()).max().unwrap_or(0);
+        let cheb = (0..3).map(|i| c.pos[i].abs_diff(pos[i])).max().unwrap_or(0);
         if cheb > 1024 {
             continue;
         }

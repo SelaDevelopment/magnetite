@@ -336,7 +336,8 @@ fn squeeze(g: &Ground<'_>, at: Vec3, size: Size, s: &Shaper) -> Vec3 {
                 if taken {
                     continue;
                 }
-                let p: [f64; 3] = std::array::from_fn(|i| center[i].clamp(part[i][0], part[i][1]));
+                let p: [f64; 3] =
+                    std::array::from_fn(|i| mth::clamp(center[i], part[i][0], part[i][1]));
                 let far: f64 = (0..3).map(|i| (p[i] - center[i]).powi(2)).sum();
                 if best.is_none_or(|(d, _)| far < d) {
                     best = Some((far, p));

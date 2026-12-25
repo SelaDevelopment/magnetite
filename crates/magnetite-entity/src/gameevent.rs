@@ -433,10 +433,10 @@ pub fn containing(p: [f64; 3]) -> [i32; 3] {
 pub fn block_dist_sqr(a: [i32; 3], b: [i32; 3]) -> i64 {
     (0..3)
         .map(|i| {
-            let d = (a[i] - b[i]) as i64;
-            d * d
+            let d = i64::from(a[i].abs_diff(b[i]));
+            d.saturating_mul(d)
         })
-        .sum()
+        .fold(0, i64::saturating_add)
 }
 
 /// True when a listener at a point hears an event at another.

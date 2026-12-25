@@ -908,3 +908,20 @@ fn a_door_takes_over_the_half_of_another_door() {
     let shape = behaviour(lower).update_shape(&mut l, lower, at, Dir::Up, above, stone);
     assert_eq!(shape, 0);
 }
+
+#[test]
+fn a_stack_of_any_size_drops_in_a_few_parts() {
+    let stone = magnetite_data::registries::ITEM.id("stone").unwrap() as i32;
+    for count in [1, 64, 5000, i32::MAX] {
+        let mut l = crate::ticking::testlevel::TestLevel::new();
+        let stack = ItemStack::new(stone, count);
+        super::containers::drop_items(&mut l, [0, 1, 0], vec![stack]);
+        let parts: Vec<i32> = l.items.iter().map(|i| i.1.count).collect();
+        assert_eq!(
+            parts.iter().map(|n| i64::from(*n)).sum::<i64>(),
+            i64::from(count)
+        );
+        assert!(parts.len() <= 64);
+        assert!(count > 640 || parts.iter().all(|n| *n <= 30));
+    }
+}

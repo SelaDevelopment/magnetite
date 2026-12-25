@@ -130,7 +130,7 @@ impl<P> Entity<P> {
         if let Some(blast) = blast
             && let Some(ThingKind::Fireball { power, .. }) = ball.thing_mut().map(|t| &mut t.kind)
         {
-            *power = blast as f32;
+            *power = f32::from(blast as i8);
         }
         fx.push(Effect::Spawn(Box::new(ball)));
     }

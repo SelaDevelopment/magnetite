@@ -626,7 +626,7 @@ impl<P> Entity<P> {
         }
         {
             let s = self.sulfur();
-            s.pickup_timer = (s.pickup_timer - 1).max(0);
+            s.pickup_timer = s.pickup_timer.saturating_sub(1).max(0);
             s.push_cooldown = (s.push_cooldown - 1).max(0);
         }
         // The world checks the redstone power under an armed cube.

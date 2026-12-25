@@ -48,6 +48,16 @@ fn floats(v: [f32; 2]) -> Tag {
     Tag::List(v.iter().map(|&d| Tag::Float(d)).collect())
 }
 
+/// A saved number that is finite.
+pub(crate) fn finite(t: &Tag) -> Option<f64> {
+    t.as_f64().filter(|v| v.is_finite())
+}
+
+/// Same as finite for a field that holds a float.
+pub(crate) fn finite32(t: &Tag) -> Option<f32> {
+    t.as_f64().map(|v| v as f32).filter(|v| v.is_finite())
+}
+
 fn read_doubles<const N: usize>(tag: &Compound, key: &str) -> Option<[f64; N]> {
     let Tag::List(l) = tag.get(key)? else {
         return None;
@@ -71,7 +81,7 @@ fn int(tag: &Compound, key: &str) -> Option<i32> {
 }
 
 fn float(tag: &Compound, key: &str) -> Option<f32> {
-    tag.get(key)?.as_f64().map(|v| v as f32)
+    finite32(tag.get(key)?)
 }
 
 fn block_pos(tag: &Compound, key: &str) -> Option<BlockPos> {
@@ -541,9 +551,9 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
             if let Some(p) = int(tag, "ExplosionPower")
                 && let Some(ThingKind::Fireball { power, .. }) = e.thing_mut().map(|t| &mut t.kind)
             {
-                *power = p as f32;
+                *power = f32::from(p as i8);
             }
-            if let Some(a) = tag.get("acceleration_power").and_then(Tag::as_f64)
+            if let Some(a) = acceleration(tag)
                 && let Some(ThingKind::Fireball { accel, .. }) = e.thing_mut().map(|t| &mut t.kind)
             {
                 *accel = a;
@@ -576,7 +586,7 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
             if let Some(p) = float(tag, "explosion_power")
                 && let Some(ThingKind::Tnt { power, .. }) = e.thing_mut().map(|t| &mut t.kind)
             {
-                *power = p;
+                *power = p.clamp(0.0, 128.0);
             }
             if let Some(s) = tag
                 .get("block_state")
@@ -629,6 +639,13 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
             Some(e)
         }
     }
+}
+
+/// Speed a fireball or wind charge gains each tick.
+pub(crate) fn acceleration(tag: &Compound) -> Option<f64> {
+    const MOST: f64 = 10.0;
+    let saved = tag.get("acceleration_power").and_then(finite)?;
+    Some(saved.clamp(-MOST, MOST))
 }
 
 // Arrow fields beyond the pickup rule and the crit flag.
@@ -791,16 +808,17 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     let c = |v: f64| if v.abs() <= 10.0 { v } else { 0.0 };
     e.vel = Vec3::new(c(x), c(y), c(z));
     let [yaw, pitch] = read_doubles::<2>(tag, "Rotation")
+        .map(|r| r.map(|n| n as f32))
         .filter(|r| r.iter().all(|n| n.is_finite()))
         .unwrap_or_default();
-    e.yaw = yaw as f32;
-    e.pitch = pitch as f32;
+    e.yaw = yaw;
+    e.pitch = pitch;
     e.head_yaw = e.yaw;
     e.body_yaw = e.yaw;
     if let Some(u) = tag.get("UUID").and_then(uuid_from_tag) {
         e.uuid = u;
     }
-    if let Some(f) = tag.get("fall_distance").and_then(Tag::as_f64) {
+    if let Some(f) = tag.get("fall_distance").and_then(finite) {
         e.fall_distance = f;
     }
     e.leash_save = match tag.get("leash") {
@@ -866,6 +884,10 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
     }
     e.start_way();
 }
+
+#[cfg(test)]
+#[path = "saved_number_tests.rs"]
+mod number_tests;
 
 #[cfg(test)]
 mod tests {

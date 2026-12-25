@@ -403,7 +403,7 @@ impl<P> Entity<P> {
             return;
         }
         let own = self.horse().stay.unwrap_or(super::mount::LLAMA_STAY);
-        let left = trader.flatten().unwrap_or(own) - 1;
+        let left = trader.flatten().unwrap_or(own).saturating_sub(1);
         self.horse().stay = Some(left);
         if left <= 0 {
             self.unleash(false, fx);
@@ -472,7 +472,7 @@ impl<P> Entity<P> {
         }
         if t.last_decay == 0 {
             t.last_decay = now;
-        } else if now >= t.last_decay + GOSSIP_DECAY_TICKS {
+        } else if now >= t.last_decay.saturating_add(GOSSIP_DECAY_TICKS) {
             t.gossips.decay();
             t.last_decay = now;
         }

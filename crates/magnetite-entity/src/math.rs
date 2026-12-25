@@ -459,6 +459,12 @@ pub mod mth {
         table()[((v.abs() * SIN_SCALE + 16384.0 + 0.5) as i64 & 65535) as usize]
     }
 
+    /// A value held between two bounds that may cross.
+    pub fn clamp<T: PartialOrd>(v: T, min: T, max: T) -> T {
+        let v = if v > max { max } else { v };
+        if v < min { min } else { v }
+    }
+
     /// Angle wrapped into the half open range around zero.
     pub fn wrap_degrees(angle: f32) -> f32 {
         let mut a = angle % 360.0;
@@ -518,6 +524,16 @@ pub mod mth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_is_held_between_any_bounds() {
+        assert_eq!([-1, 3, 9].map(|v| mth::clamp(v, 0, 5)), [0, 3, 5]);
+        assert_eq!(mth::clamp(3, 0, -5), 0);
+        assert_eq!(mth::clamp(3.0, 2.0, f64::NEG_INFINITY), 2.0);
+        assert_eq!(mth::clamp(f32::INFINITY, 0.0, 1.0), 1.0);
+        assert_eq!(mth::clamp(7.0, f64::NAN, f64::NAN), 7.0);
+        assert!(mth::clamp(f64::NAN, 0.0, 1.0).is_nan());
+    }
 
     #[test]
     fn rng_ranges() {

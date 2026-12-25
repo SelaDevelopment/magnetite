@@ -510,9 +510,9 @@ impl<P> Entity<P> {
         let max = self.cart_max_speed(data);
         let m = self.vel;
         let step = Vec3::new(
-            (scale * m.x).clamp(-max, max),
+            mth::clamp(scale * m.x, -max, max),
             0.0,
-            (scale * m.z).clamp(-max, max),
+            mth::clamp(scale * m.z, -max, max),
         );
         self.move_cart(view, data, step, out);
         let (fx, fz) = (
@@ -619,7 +619,7 @@ impl<P> Entity<P> {
     fn come_off_track(&mut self, view: &impl Level, data: &mut CartData, out: &mut Vec<Effect>) {
         let max = self.cart_max_speed(data);
         let v = self.vel;
-        self.vel = Vec3::new(v.x.clamp(-max, max), v.y, v.z.clamp(-max, max));
+        self.vel = Vec3::new(mth::clamp(v.x, -max, max), v.y, mth::clamp(v.z, -max, max));
         if self.on_ground {
             let d = data.api.derailed;
             self.vel = self.vel.multiply(d.x, d.y, d.z);

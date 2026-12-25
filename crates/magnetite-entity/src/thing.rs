@@ -604,7 +604,8 @@ impl<P> Entity<P> {
     pub fn tick_thing(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.start_way();
         self.age += 1;
-        self.t().age += 1;
+        let t = self.t();
+        t.age = t.age.saturating_add(1);
         self.tick_burn(level, fx);
         if self.removed {
             return;
@@ -650,7 +651,7 @@ impl<P> Entity<P> {
         if self.on_ground {
             self.vel = self.vel.multiply(0.7, -0.5, 0.7);
         }
-        let fuse = fuse - 1;
+        let fuse = fuse.saturating_sub(1);
         if let ThingKind::Tnt { fuse: f, .. } = &mut self.t().kind {
             *f = fuse;
         }
@@ -785,7 +786,7 @@ impl<P> Entity<P> {
         } = &mut self.t().kind
             && !(*loyalty > 0 && *pickup == Pickup::Yes)
         {
-            *life += 1;
+            *life = life.saturating_add(1);
             if *life >= ARROW_LIFE {
                 self.remove(Gone::Despawn, fx);
                 return;
@@ -1819,7 +1820,7 @@ pub(crate) fn thing_from_nbt(
     }) = e.thing_mut()
     {
         *in_ground = get("inGround").is_some_and(|g| g != 0);
-        if let Some(d) = tag.get("damage").and_then(|t| t.as_f64()) {
+        if let Some(d) = tag.get("damage").and_then(crate::nbt::finite) {
             *base_damage = d;
         }
     }

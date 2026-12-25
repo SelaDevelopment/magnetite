@@ -451,7 +451,7 @@ impl<P> Entity<P> {
     pub fn set_health(&mut self, health: f32) {
         let h = if self.mob().is_some() {
             let m = self.m();
-            m.health = health.clamp(0.0, m.max_health);
+            m.health = mth::clamp(health, 0.0, m.max_health);
             m.health
         } else if let Some(h) = self.set_stand_health(health) {
             h

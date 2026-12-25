@@ -14,20 +14,21 @@ impl Game {
             trigger: award.trigger.and_then(|id| self.ent(id)).map(|e| e.uuid),
             source: award.source,
         };
-        while let Some(value) = award.next_value() {
-            if !award.whole && self.joins_orb(award.pos, value) {
+        while let Some((value, count)) = award.next_orb() {
+            if !award.whole && self.joins_orb(award.pos, value, count) {
                 continue;
             }
             let mut orb = new_orb(0, award.pos, award.way, value, entity_rng());
             if let Some(o) = orb.orb_mut() {
                 o.origin = origin;
+                o.count = count;
             }
             self.add_entity(spawned(orb));
         }
     }
 
     // Adds an orb to one that already lies there.
-    fn joins_orb(&mut self, pos: Vec3, value: i32) -> bool {
+    fn joins_orb(&mut self, pos: Vec3, value: i32, count: i32) -> bool {
         let half = Vec3::new(0.5, 0.5, 0.5);
         let area = Aabb::new(pos - half, pos + half);
         let group = entity_rng().next_int(GROUPS);
@@ -43,7 +44,7 @@ impl Game {
         let Some(orb) = self.entities.get_mut(id).and_then(|e| e.orb_mut()) else {
             return false;
         };
-        orb.count += 1;
+        orb.count = orb.count.saturating_add(count);
         orb.age = 0;
         true
     }

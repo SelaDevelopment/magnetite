@@ -76,10 +76,13 @@ pub(crate) fn exploded_positions_with(
     rng: &mut Rng,
     resistance: impl Fn(u32) -> Option<f32>,
 ) -> HashSet<[i32; 3]> {
+    // More power than this reaches past everything that is loaded.
+    const MOST: f32 = 512.0;
     let mut out = HashSet::new();
     if radius < 1.1 {
         return out;
     }
+    let radius = radius.min(MOST);
     for j in 0..16 {
         for k in 0..16 {
             for l in 0..16 {
@@ -117,12 +120,11 @@ pub(crate) fn exploded_positions_with(
 
 /// Share of an entity box that sees the explosion center.
 pub(crate) fn seen_percent(view: &impl BlockView, center: Vec3, b: &Aabb) -> f32 {
+    // Points on each side of a body.
+    const MOST: f64 = 32.0;
     let size = b.max - b.min;
-    let (dx, dy, dz) = (
-        1.0 / (size.x * 2.0 + 1.0),
-        1.0 / (size.y * 2.0 + 1.0),
-        1.0 / (size.z * 2.0 + 1.0),
-    );
+    let step = |side: f64| 1.0 / ((side * 2.0).min(MOST) + 1.0);
+    let (dx, dy, dz) = (step(size.x), step(size.y), step(size.z));
     let ox = (1.0 - (1.0 / dx).floor() * dx) / 2.0;
     let oz = (1.0 - (1.0 / dz).floor() * dz) / 2.0;
     if dx < 0.0 || dy < 0.0 || dz < 0.0 {
@@ -864,6 +866,24 @@ mod tests {
         assert!(p.len() > 40, "only {} blocks", p.len());
         assert!(p.iter().any(|b| b[1] < 0));
         assert!(p.iter().all(|b| mth::floor(0.0) <= 0 && b[1] >= -4));
+    }
+
+    #[test]
+    fn huge_blasts_and_bodies_take_a_bounded_look() {
+        let looks = std::cell::Cell::new(0u64);
+        struct Counted<'a>(&'a std::cell::Cell<u64>);
+        impl BlockView for Counted<'_> {
+            fn block(&self, _: i32, _: i32, _: i32) -> u32 {
+                self.0.set(self.0.get() + 1);
+                0
+            }
+        }
+        let view = Counted(&looks);
+        let center = Vec3::new(0.5, 60.0, 0.5);
+        exploded_positions(&view, (-64, 319), center, f32::INFINITY, &mut Rng::new(7));
+        let half = Vec3::new(128.0, 128.0, 128.0);
+        seen_percent(&view, center, &Aabb::new(center - half, center + half));
+        assert!(looks.get() < 20_000_000, "{} looks", looks.get());
     }
 
     #[test]

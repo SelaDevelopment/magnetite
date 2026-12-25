@@ -9,7 +9,7 @@ use magnetite_data::blocks;
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::Fresh;
-use magnetite_entity::{Aabb, Effect, Rng, Vec3};
+use magnetite_entity::{Aabb, Effect, Rng, Vec3, mth};
 use magnetite_world::{Chunk, ChunkPos};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -313,8 +313,11 @@ pub(crate) fn plan(
                 let y = level.top_spawn(kind, x, z);
                 if kind.summonable && rules::position_ok(level, kind, [x, y, z]) {
                     let w = f64::from(kind.width);
-                    let fx = f64::from(x).clamp(f64::from(xo) + w, f64::from(xo) + 16.0 - w);
-                    let fz = f64::from(z).clamp(f64::from(zo) + w, f64::from(zo) + 16.0 - w);
+                    let inside = |v: i32, low: i32| {
+                        let low = f64::from(low);
+                        mth::clamp(f64::from(v), low + w, low + 16.0 - w)
+                    };
+                    let (fx, fz) = (inside(x, xo), inside(z, zo));
                     let at = Vec3::new(fx, f64::from(y), fz);
                     let p = [fx.floor() as i32, y, fz.floor() as i32];
                     // A failed box or rule tries the same spot again.

@@ -988,7 +988,7 @@ impl<P> Entity<P> {
     }
 
     fn tick_fangs(&mut self, level: &impl Level, f: &mut FangsData, fx: &mut Vec<Effect>) {
-        f.warmup -= 1;
+        f.warmup = f.warmup.saturating_sub(1);
         if f.warmup >= 0 {
             return;
         }
@@ -1057,13 +1057,8 @@ impl<P> Entity<P> {
 
 // The old angle moved toward the new one by a share.
 fn lerp_rotation(old: f32, new: f32, weight: f32) -> f32 {
-    let mut o = old;
-    while new - o < -180.0 {
-        o -= 360.0;
-    }
-    while new - o >= 180.0 {
-        o += 360.0;
-    }
+    let turns = ((new - old + 180.0) / 360.0).floor();
+    let o = old + 360.0 * turns;
     o + (new - o) * weight
 }
 
@@ -1378,7 +1373,7 @@ impl<P> Entity<P> {
 /// Entity of this module from saved data.
 pub(crate) fn load(short: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<Infallible>> {
     let num = |k: &str| tag.get(k).and_then(Tag::as_i64);
-    let dbl = |k: &str| tag.get(k).and_then(Tag::as_f64);
+    let dbl = |k: &str| tag.get(k).and_then(crate::nbt::finite);
     let left = num("LeftOwner").is_some_and(|v| v != 0);
     let rng = crate::entity_rng();
     let mut e = match short {
@@ -1393,7 +1388,7 @@ pub(crate) fn load(short: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<En
                 rng,
             );
             if let Some(Missile::Wind(w)) = e.missile_mut() {
-                w.accel = dbl("acceleration_power").unwrap_or(0.1);
+                w.accel = crate::nbt::acceleration(tag).unwrap_or(0.1);
                 w.shot.left_owner = left;
             }
             e
@@ -1514,6 +1509,16 @@ mod tests {
             love: false,
             adult: true,
         }
+    }
+
+    #[test]
+    fn a_missile_turns_the_short_way_from_any_angle() {
+        assert_eq!(lerp_rotation(170.0, -170.0, 0.5), -180.0);
+        assert_eq!(lerp_rotation(-170.0, 170.0, 0.5), 180.0);
+        assert_eq!(lerp_rotation(10.0, 30.0, 0.5), 20.0);
+        assert_eq!(lerp_rotation(730.0, 30.0, 1.0), 30.0);
+        assert!(lerp_rotation(1.0e30, 0.0, 0.2).is_finite());
+        assert!(lerp_rotation(0.0, f32::MAX, 0.2).is_finite());
     }
 
     #[test]

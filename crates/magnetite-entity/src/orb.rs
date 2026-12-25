@@ -154,8 +154,10 @@ impl Award {
         self
     }
 
-    /// Takes the value of the next orb. None when nothing is left.
-    pub fn next_value(&mut self) -> Option<i32> {
+    /// Takes the value and count of the next orb.
+    pub fn next_orb(&mut self) -> Option<(i32, i32)> {
+        // A huge amount comes in orbs that count many times.
+        const MANY: i32 = 256;
         if self.amount <= 0 {
             return None;
         }
@@ -164,8 +166,9 @@ impl Award {
         } else {
             orb_value(self.amount)
         };
-        self.amount -= value;
-        Some(value)
+        let count = (self.amount / value / MANY).max(1);
+        self.amount -= value * count;
+        Some((value, count))
     }
 }
 
@@ -374,6 +377,18 @@ impl<P> Entity<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_huge_amount_comes_in_few_orbs_that_keep_every_point() {
+        for amount in [1, 77, 5000, 1_000_000, i32::MAX] {
+            let mut award = Award::new(Vec3::ZERO, amount, OrbReason::Unknown);
+            let orbs: Vec<_> = std::iter::from_fn(|| award.next_orb()).collect();
+            let points = |o: &(i32, i32)| i64::from(o.0) * i64::from(o.1);
+            assert_eq!(orbs.iter().map(points).sum::<i64>(), i64::from(amount));
+            assert!(orbs.len() < 3000, "{} orbs", orbs.len());
+            assert!(amount > 5000 || orbs.iter().all(|o| o.1 == 1));
+        }
+    }
 
     #[test]
     fn orb_sizes() {

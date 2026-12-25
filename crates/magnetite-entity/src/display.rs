@@ -2,6 +2,7 @@
 
 use crate::entity::Entity;
 use crate::item_nbt::{item_from_nbt, item_to_nbt, text_from_tag};
+use crate::nbt::finite;
 use magnetite_data::entity_data::{
     display as d, display_block_display as bd, display_item_display as id,
     display_text_display as td, interaction as it,
@@ -43,23 +44,12 @@ fn is_display(name: &str) -> bool {
 }
 
 fn num(tag: &Compound, key: &str) -> Option<f64> {
-    match tag.get(key)? {
-        Tag::Float(f) => Some(*f as f64),
-        Tag::Double(v) => Some(*v),
-        other => other.as_i64().map(|v| v as f64),
-    }
+    finite(tag.get(key)?)
 }
 
 fn floats_of(t: &Tag) -> Option<Vec<f64>> {
     let list: Vec<f64> = match t {
-        Tag::List(l) => l
-            .iter()
-            .map(|v| match v {
-                Tag::Float(f) => Some(*f as f64),
-                Tag::Double(v) => Some(*v),
-                other => other.as_i64().map(|v| v as f64),
-            })
-            .collect::<Option<_>>()?,
+        Tag::List(l) => l.iter().map(finite).collect::<Option<_>>()?,
         Tag::IntArray(a) => a.iter().map(|v| *v as f64).collect(),
         _ => return None,
     };

@@ -388,7 +388,11 @@ impl<P> Entity<P> {
         let Some(s) = self.convert_state() else {
             return;
         };
-        s.time = if converting { s.time + 1 } else { 0 };
+        s.time = if converting {
+            s.time.saturating_add(1)
+        } else {
+            0
+        };
         if s.time <= ZOMBIFY_TICKS {
             return;
         }

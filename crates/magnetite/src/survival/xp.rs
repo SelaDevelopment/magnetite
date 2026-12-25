@@ -4,7 +4,7 @@ use super::state;
 use crate::game::GameEntity;
 use magnetite_entity::enchant_fx::{SLOTS, count_in_slot};
 use magnetite_entity::enchant_values::repaired;
-use magnetite_entity::{Effect, Rng, item_info, sound_packet};
+use magnetite_entity::{Effect, Rng, item_info, mth, sound_packet};
 use magnetite_protocol::packets::play::SetPlayerInventory;
 use magnetite_protocol::types::ComponentValue;
 
@@ -89,7 +89,7 @@ pub(crate) fn set_points(e: &mut GameEntity, amount: i32) {
     if let Some(st) = state(e) {
         let limit = needed(st.xp_level) as f32;
         let max = (limit - 1.0) / limit;
-        st.xp_progress = (amount as f32 / limit).clamp(0.0, max);
+        st.xp_progress = mth::clamp(amount as f32 / limit, 0.0, max);
     }
 }
 

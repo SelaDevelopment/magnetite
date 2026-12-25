@@ -3,7 +3,7 @@
 use crate::fuel::{brewing_fuel, fuel_speed, fuel_ticks};
 use crate::recipe::{Cook, recipes};
 use crate::stack::{self, is, make};
-use magnetite_entity::{item_from_nbt, item_to_nbt};
+use magnetite_entity::{item_from_nbt, item_to_nbt, mth};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 
@@ -300,7 +300,7 @@ impl Furnace {
                                     self.cook_total = ticks;
                                 }
                             }
-                            self.cook += 1;
+                            self.cook = self.cook.saturating_add(1);
                             if self.cook >= self.cook_total {
                                 self.cook = 0;
                                 self.cook_total = self.ticks(base);
@@ -325,7 +325,7 @@ impl Furnace {
                 self.cook = 0;
             }
         } else if self.cook > 0 {
-            self.cook = (self.cook - 2).clamp(0, self.cook_total);
+            self.cook = mth::clamp(self.cook - 2, 0, self.cook_total);
         }
         if was_lit != is_lit {
             t.changed = true;
@@ -616,7 +616,7 @@ impl Campfire {
                     continue;
                 }
                 if !self.stopped[i] {
-                    self.times[i] += 1;
+                    self.times[i] = self.times[i].saturating_add(1);
                 }
                 if self.times[i] >= self.totals[i] {
                     let (recipe, out) = match recipes().cook(Cook::Campfire, &self.items[i]) {
@@ -632,7 +632,7 @@ impl Campfire {
                     changed = true;
                 }
             } else if self.times[i] > 0 {
-                self.times[i] = (self.times[i] - 2).clamp(0, self.totals[i]);
+                self.times[i] = mth::clamp(self.times[i] - 2, 0, self.totals[i]);
             }
         }
         (done, changed)
@@ -678,6 +678,31 @@ mod tests {
             out.extend(c.tick(true).0);
         }
         assert_eq!(stack::item_name(out[0].item), "minecraft:cooked_beef");
+    }
+
+    #[test]
+    fn any_saved_total_lets_a_cold_block_lose_its_progress() {
+        let raw = || make("minecraft:raw_iron", 1);
+        for (cook, total) in [(5, -1), (i32::MAX, i32::MIN), (1, 0), (9, 200)] {
+            let mut f = Furnace {
+                items: vec![raw(), ItemStack::empty(), ItemStack::empty()],
+                cook,
+                cook_total: total,
+                ..Default::default()
+            };
+            f.tick(0);
+            assert_eq!(f.cook, (cook - 2).min(total).max(0));
+            let mut c = Campfire {
+                items: vec![make("minecraft:beef", 1); 4],
+                ..Default::default()
+            };
+            (c.times[2], c.totals[2]) = (cook, total);
+            c.tick(false);
+            assert_eq!(c.times[2], (cook - 2).min(total).max(0));
+            (c.times[2], c.totals[2]) = (i32::MAX, i32::MAX);
+            c.tick(true);
+            assert!(c.items[2].is_empty(), "it is done at the largest total");
+        }
     }
 
     #[test]

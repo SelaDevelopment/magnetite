@@ -48,7 +48,7 @@ impl MoveControl {
 }
 
 pub(crate) fn rotlerp(a: f32, b: f32, max: f32) -> f32 {
-    let diff = mth::wrap_degrees(b - a).clamp(-max, max);
+    let diff = mth::clamp(mth::wrap_degrees(b - a), -max, max);
     let mut r = a + diff;
     if r < 0.0 {
         r += 360.0;

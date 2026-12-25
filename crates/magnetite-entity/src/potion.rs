@@ -16,6 +16,8 @@ use magnetite_protocol::types::{
 };
 use std::convert::Infallible;
 
+/// Largest radius of a cloud.
+pub const WIDEST_CLOUD: f32 = 32.0;
 const CLOUD_RADIUS: u8 = 8;
 const CLOUD_WAITING: u8 = 9;
 const CLOUD_PARTICLE: u8 = 10;
@@ -721,7 +723,7 @@ impl<P> Entity<P> {
     ) {
         self.start_way();
         let age = self.thing().map_or(0, |t| t.age);
-        if c.duration != -1 && age - c.wait_time >= c.duration {
+        if c.duration != -1 && age.saturating_sub(c.wait_time) >= c.duration {
             self.remove(Gone::Despawn, fx);
             return;
         }
@@ -732,7 +734,7 @@ impl<P> Entity<P> {
         }
         let mut radius = c.radius;
         if c.radius_per_tick != 0.0 {
-            radius += c.radius_per_tick;
+            radius = (radius + c.radius_per_tick).min(WIDEST_CLOUD);
             if radius < 0.5 {
                 self.remove(Gone::Despawn, fx);
                 return;
@@ -786,7 +788,7 @@ impl<P> Entity<P> {
             if !asked && !cloud_reaches(self.pos, c, &n, radius) {
                 continue;
             }
-            c.victims.push((n.id, age + c.reapply_delay));
+            c.victims.push((n.id, age.saturating_add(c.reapply_delay)));
             for spec in &c.effects {
                 let mut spec = spec.clone();
                 // Durations scale but stay at least a tick.
@@ -803,7 +805,7 @@ impl<P> Entity<P> {
                 }));
             }
             if c.radius_on_use != 0.0 {
-                radius += c.radius_on_use;
+                radius = (radius + c.radius_on_use).min(WIDEST_CLOUD);
                 if radius < 0.5 {
                     self.remove(Gone::Despawn, fx);
                     return;
@@ -812,7 +814,7 @@ impl<P> Entity<P> {
                 self.meta.set(CLOUD_RADIUS, MetaValue::Float(radius));
             }
             if c.duration_on_use != 0 && c.duration != -1 {
-                c.duration += c.duration_on_use;
+                c.duration = c.duration.saturating_add(c.duration_on_use);
                 if c.duration <= 0 {
                     self.remove(Gone::Despawn, fx);
                     return;

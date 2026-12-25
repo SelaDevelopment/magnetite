@@ -2,7 +2,7 @@
 
 use crate::Body;
 use crate::entity::{Entity, Level};
-use crate::math::{Aabb, Vec3};
+use crate::math::{Aabb, Vec3, mth};
 use magnetite_data::entities::{self, EntityTypeInfo};
 use magnetite_data::entity_data::{entity, interaction, phantom, pufferfish, salmon};
 use magnetite_protocol::types::MetaValue;
@@ -34,6 +34,8 @@ pub struct Size {
     pub shell: Option<(u8, f32)>,
 }
 
+/// Widest and tallest body in blocks.
+const LARGEST: f32 = 256.0;
 const ASLEEP: Size = Size::new(0.2, 0.2, 0.2);
 
 impl Size {
@@ -60,6 +62,16 @@ impl Size {
         Self {
             shell: self.shell,
             ..Self::new(self.width * by, self.height * by, self.eye * by)
+        }
+    }
+
+    // Shrinks a body that is larger than bodies may be.
+    fn bounded(self) -> Self {
+        let most = self.width.max(self.height);
+        if most > LARGEST {
+            self.scale(LARGEST / most)
+        } else {
+            self
         }
     }
 
@@ -156,7 +168,7 @@ impl<P> Entity<P> {
             .set(entity::DATA_POSE.index, MetaValue::Pose(pose));
     }
 
-    fn meta_number(&self, index: u8, unset: i32) -> i32 {
+    pub(crate) fn meta_number(&self, index: u8, unset: i32) -> i32 {
         match self.meta.get(index) {
             Some(MetaValue::Int(v)) => *v,
             _ => unset,
@@ -192,7 +204,7 @@ impl<P> Entity<P> {
         if fixed || self.scale == 1.0 {
             size
         } else {
-            size.scale(self.scale)
+            size.scale(self.scale).bounded()
         }
     }
 
@@ -327,7 +339,7 @@ fn closest_outside(center: Vec3, [lo, hi]: [[f64; 3]; 2], walls: &[Aabb]) -> Opt
                     continue;
                 }
                 let p: [f64; 3] =
-                    std::array::from_fn(|i| center[i].clamp(piece[i][0], piece[i][1]));
+                    std::array::from_fn(|i| mth::clamp(center[i], piece[i][0], piece[i][1]));
                 let d: f64 = (0..3).map(|i| (p[i] - center[i]).powi(2)).sum();
                 if best.is_none_or(|(b, _)| d < b) {
                     best = Some((d, p));

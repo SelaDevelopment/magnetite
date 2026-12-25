@@ -14,14 +14,21 @@ use std::sync::{Mutex, OnceLock};
 
 /// Spawns the items of a list tag.
 pub fn drop_items(level: &mut dyn Level, pos: Pos, items: Vec<ItemStack>) {
+    // The last part of a huge stack holds all that is left.
+    const MOST_PARTS: usize = 64;
     for mut stack in items {
+        let mut parts = 0;
         let (x, y, z) = (
             pos[0] as f64 + level.next_double() * 0.75 + 0.125,
             pos[1] as f64 + level.next_double() * 0.75,
             pos[2] as f64 + level.next_double() * 0.75 + 0.125,
         );
         while stack.count > 0 {
-            let n = (level.next_int(21) + 10).min(stack.count);
+            parts += 1;
+            let n = match parts {
+                MOST_PARTS => stack.count,
+                _ => (level.next_int(21) + 10).min(stack.count),
+            };
             let mut part = stack.clone();
             part.count = n;
             stack.count -= n;

@@ -293,7 +293,9 @@ impl Cluster {
             max_h as f64 / 2.0,
             0.0,
         ) as f32;
-        normal(rng, mean, self.deviation as f32).clamp(0.0, max_h as f32) as i32
+        normal(rng, mean, self.deviation as f32)
+            .max(0.0)
+            .min(max_h as f32) as i32
     }
 
     fn can_pool(&self, r: &Region, pos: Pos) -> bool {
@@ -676,7 +678,7 @@ impl Feature for LargeDrip {
         }
         let max_by_height = (height as f32 * self.max_ratio) as i32;
         let (rmin, rmax) = (self.radius.min(), self.radius.max());
-        let max_radius = max_by_height.clamp(rmin, rmax);
+        let max_radius = max_by_height.min(rmax).max(rmin);
         let radius = between(rng, rmin, max_radius);
         let mk = |root: Pos, up: bool, rng: &mut Rng, blunt: &FloatProvider| -> Drip {
             let bluntness = blunt.sample(rng) as f64;
@@ -703,7 +705,7 @@ impl Feature for LargeDrip {
                     (cos(dir as f64) * speed) as f64,
                     (sin(dir as f64) * speed) as f64,
                 )),
-                max_offset: 16 - radius,
+                max_offset: (16 - radius).max(0),
             }
         } else {
             Wind {

@@ -405,9 +405,9 @@ pub(crate) fn load(
 ) -> Option<Entity<Infallible>> {
     use magnetite_nbt::Tag;
     let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
-    let number = |k: &str| tag.get(k).and_then(Tag::as_f64);
+    let number = |k: &str| tag.get(k).and_then(crate::nbt::finite);
     let yaw = match tag.get("Rotation") {
-        Some(Tag::List(l)) => l.first().and_then(Tag::as_f64).unwrap_or(0.0) as f32,
+        Some(Tag::List(l)) => l.first().and_then(crate::nbt::finite32).unwrap_or(0.0),
         _ => 0.0,
     };
     let num = |k: &str| tag.get(k).and_then(Tag::as_i64);
@@ -544,8 +544,8 @@ pub(crate) fn load(
                 victims: Vec::new(),
                 particle: 0,
             };
-            let flt = |k: &str, d: f32| number(k).map_or(d, |f| f as f32);
-            data.radius = flt("Radius", 3.0);
+            let flt = |k: &str, d: f32| tag.get(k).and_then(crate::nbt::finite32).unwrap_or(d);
+            data.radius = flt("Radius", 3.0).clamp(0.0, crate::potion::WIDEST_CLOUD);
             data.duration = num("Duration").map_or(600, |v| v as i32);
             data.wait_time = num("WaitTime").map_or(20, |v| v as i32);
             data.reapply_delay = num("ReapplicationDelay").map_or(20, |v| v as i32);
@@ -613,7 +613,7 @@ pub(crate) fn load(
                 {
                     f.item = s;
                 }
-                f.rotation = num("ItemRotation").unwrap_or(0) as i32 % 8;
+                f.rotation = num("ItemRotation").unwrap_or(0).rem_euclid(8) as i32;
                 f.invisible = num("Invisible").is_some_and(|v| v != 0);
                 f.fixed = num("Fixed").is_some_and(|v| v != 0);
                 if let Some(d) = number("ItemDropChance") {

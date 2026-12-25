@@ -139,20 +139,24 @@ fn number(data: &Compound, key: &str) -> Option<i32> {
     data.get(key).and_then(Tag::as_i64).map(|n| n as i32)
 }
 
+#[cfg(test)]
+#[path = "saved_block_tests.rs"]
+mod saved_block_tests;
+
 // A bee grows up and calms down while it is inside.
 fn pass_time(bee: &mut Compound, ticks: i32) {
     if number(bee, "AgeLocked").unwrap_or(0) == 0
         && let Some(age) = number(bee, "Age").filter(|a| *a != 0)
     {
         let age = if age < 0 {
-            (age + ticks).min(0)
+            age.saturating_add(ticks).min(0)
         } else {
-            (age - ticks).max(0)
+            age.saturating_sub(ticks).max(0)
         };
         bee.insert("Age".into(), Tag::Int(age));
     }
     if let Some(love) = number(bee, "InLove") {
-        bee.insert("InLove".into(), Tag::Int((love - ticks).max(0)));
+        bee.insert("InLove".into(), Tag::Int(love.saturating_sub(ticks).max(0)));
     }
 }
 
@@ -461,7 +465,8 @@ impl Game {
         let before = bees.len();
         let mut stay = Vec::new();
         for mut bee in bees {
-            let ticks = number(&bee, "ticks_in_hive").unwrap_or(0) + STEP as i32;
+            let ticks = number(&bee, "ticks_in_hive").unwrap_or(0);
+            let ticks = ticks.saturating_add(STEP as i32);
             bee.insert("ticks_in_hive".into(), Tag::Int(ticks));
             let least = number(&bee, "min_ticks_in_hive").unwrap_or(600);
             let nectar = match bee.get("entity_data") {

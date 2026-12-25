@@ -193,7 +193,7 @@ impl<P> Entity<P> {
             return;
         };
         if out && self.is_alive() {
-            self.set_air_supply(before - 1);
+            self.set_air_supply(before.saturating_sub(1));
             if self.air_supply() <= -20 {
                 self.set_air_supply(0);
                 let dry = DamageSource::plain(damage).with_cause(hit_cause::DRYOUT);

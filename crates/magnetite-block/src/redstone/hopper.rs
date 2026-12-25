@@ -452,7 +452,7 @@ pub fn tick_hopper(level: &mut dyn Level, pos: Pos) {
     if !state::is(s, "minecraft:hopper") || level.block_entity(pos).is_none() {
         return;
     }
-    let cd = cooldown(level, pos) - 1;
+    let cd = cooldown(level, pos).saturating_sub(1);
     let now = level.game_time();
     if let Some(be) = level.block_entity_mut(pos) {
         be.data.insert("TransferCooldown".into(), Tag::Int(cd));

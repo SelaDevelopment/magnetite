@@ -315,7 +315,7 @@ impl<P> Entity<P> {
         let Some(r) = self.roll_mut() else {
             return;
         };
-        r.scute_time -= 1;
+        r.scute_time = r.scute_time.saturating_sub(1);
         if r.scute_time > 0 || baby || !drops {
             return;
         }

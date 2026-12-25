@@ -66,7 +66,7 @@ impl<P> Entity<P> {
             mth::floor(self.pos.y),
             mth::floor(self.pos.z),
         ];
-        if age == d.after - ABOUT_TO_SPAWN {
+        if age == d.after.saturating_sub(ABOUT_TO_SPAWN) {
             let at = Vec3::new(
                 block[0] as f64 + 0.5,
                 block[1] as f64 + 0.5,

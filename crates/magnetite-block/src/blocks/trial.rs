@@ -258,7 +258,7 @@ impl FullConfig {
 }
 
 fn pick<'a, T>(list: &'a [(T, i32)], level: &mut dyn Level) -> Option<&'a T> {
-    let total: i32 = list.iter().map(|e| e.1).sum();
+    let total = list.iter().fold(0i32, |n, e| n.saturating_add(e.1));
     if total <= 0 {
         return None;
     }

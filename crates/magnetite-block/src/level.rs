@@ -415,10 +415,11 @@ pub trait Level {
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: magnetite_nbt::Compound);
     /// Turns experience into orbs.
     fn award_xp(&mut self, mut award: magnetite_entity::Award) {
-        while let Some(value) = award.next_value() {
+        while let Some((value, count)) = award.next_orb() {
             let mut data = magnetite_nbt::Compound::new();
             let value = magnetite_nbt::Tag::Short(value as i16);
             data.insert("Value".into(), value);
+            data.insert("Count".into(), magnetite_nbt::Tag::Int(count));
             self.spawn_entity("minecraft:experience_orb", award.pos.to_array(), data);
         }
     }

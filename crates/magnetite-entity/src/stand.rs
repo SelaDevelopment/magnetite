@@ -6,7 +6,7 @@ use crate::enchant_fx::has_component;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::gameevent::GameEvent;
-use crate::math::{Rng, Vec3};
+use crate::math::{Rng, Vec3, mth};
 use crate::passing::{DeathCry, Passing};
 use crate::wear::{event_of, same_item};
 use magnetite_data::blocks;
@@ -394,7 +394,7 @@ impl<P> Entity<P> {
 
     // Sets the health of a stand and returns what fits.
     pub(crate) fn set_stand_health(&mut self, health: f32) -> Option<f32> {
-        let health = health.clamp(0.0, self.stand_max_health()?);
+        let health = mth::clamp(health, 0.0, self.stand_max_health()?);
         match self.ext_mut()? {
             Ext::Stand(s) => s.health = health,
             _ => return None,
@@ -606,12 +606,9 @@ impl<P> Entity<P> {
         }
         // Water and rain put the fire out.
         let top = self.bbox().max.y;
-        let (x, z) = (
-            crate::math::mth::floor(self.pos.x),
-            crate::math::mth::floor(self.pos.z),
-        );
-        let rain = level.rain_at(x, crate::math::mth::floor(self.pos.y), z)
-            || level.rain_at(x, crate::math::mth::floor(top), z);
+        let (x, z) = (mth::floor(self.pos.x), mth::floor(self.pos.z));
+        let rain =
+            level.rain_at(x, mth::floor(self.pos.y), z) || level.rain_at(x, mth::floor(top), z);
         if (self.in_water || rain) && burning {
             self.set_stand_fire(0);
             self.hiss_out(fx);

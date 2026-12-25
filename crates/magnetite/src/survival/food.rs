@@ -4,7 +4,7 @@ use super::{damage, rules, state};
 use crate::deeds::Tired;
 use crate::game::GameEntity;
 use magnetite_entity::entity_events::regain;
-use magnetite_entity::{DamageSource, Effect};
+use magnetite_entity::{DamageSource, Effect, mth};
 
 /// Adds exhaustion unless the player cannot be hurt.
 pub(crate) fn add_exhaustion(e: &mut GameEntity, amount: f32, why: Tired) {
@@ -32,7 +32,7 @@ pub(crate) fn add(e: &mut GameEntity, food: i32, saturation: f32) {
             return;
         };
         st.food = level;
-        st.saturation = (st.saturation + saturation).clamp(0.0, st.food as f32);
+        st.saturation = mth::clamp(st.saturation + saturation, 0.0, st.food as f32);
     }
 }
 

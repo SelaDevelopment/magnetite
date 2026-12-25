@@ -25,6 +25,9 @@ pub(crate) const KIND: &str = "minecraft:mob_spawner";
 /// Farthest player range the world stage answers from its lease.
 const LEASE_RANGE: f64 = 32.0;
 
+/// Most spawn attempts of one wave.
+const MOST_TRIES: i32 = i16::MAX as i32;
+
 /// Equipment slots by vanilla name.
 const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
@@ -255,7 +258,7 @@ impl Default for BaseSpawner {
 
 // A weighted pick.
 fn pick<T>(list: &[(T, i32)], rng: &mut Rng) -> Option<usize> {
-    let total: i32 = list.iter().map(|e| e.1.max(0)).sum();
+    let total = list.iter().fold(0i32, |n, e| n.saturating_add(e.1.max(0)));
     if total <= 0 {
         return None;
     }
@@ -429,7 +432,7 @@ impl BaseSpawner {
         w.next_changed |= picked;
         let data = next.clone();
         let mut spawned = false;
-        for _ in 0..self.count {
+        for _ in 0..self.count.min(MOST_TRIES) {
             match self.try_spawn(w, pos, &data) {
                 Try::Skip => {}
                 Try::Spawned => spawned = true,

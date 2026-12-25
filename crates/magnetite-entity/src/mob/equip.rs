@@ -794,8 +794,8 @@ impl super::Mob {
         }
         if let Some(Tag::Compound(d)) = tag.get("drop_chances") {
             for (i, n) in NAMES.iter().enumerate() {
-                if let Some(f) = d.get(*n).and_then(Tag::as_f64) {
-                    eq.drop[i] = f as f32;
+                if let Some(f) = d.get(*n).and_then(crate::nbt::finite32) {
+                    eq.drop[i] = f;
                 }
             }
         }

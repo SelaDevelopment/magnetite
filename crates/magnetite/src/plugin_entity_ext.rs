@@ -14,7 +14,7 @@ use magnetite_entity::Gone;
 use magnetite_entity::loot_refill::{self, Due};
 use magnetite_entity::{
     BlockView, BoatStatus, CartKind, Effect, Ext, GameOp, Missile, SplashHit, ThingKind,
-    collect_boxes, mth,
+    WIDEST_CLOUD, collect_boxes, mth,
 };
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -514,7 +514,7 @@ fn apply_cloud(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
         };
         match key {
             "radius" => {
-                c.radius = v.double()? as f32;
+                c.radius = mth::clamp(v.double()? as f32, 0.0, WIDEST_CLOUD);
                 radius_meta = Some(c.radius);
             }
             "duration" => c.duration = v.int()?,

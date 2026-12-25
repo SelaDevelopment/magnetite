@@ -1024,7 +1024,7 @@ impl<P> Entity<P> {
             return;
         }
         let m = self.m();
-        m.egg_time -= 1;
+        m.egg_time = m.egg_time.saturating_sub(1);
         if m.egg_time > 0 {
             return;
         }

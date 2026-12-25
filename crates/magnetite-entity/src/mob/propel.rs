@@ -463,9 +463,9 @@ pub(crate) fn lands_softly(name: &str) -> bool {
 fn approach(now: f32, to: f32, by: f32) -> f32 {
     let by = by.abs();
     if now < to {
-        (now + by).clamp(now, to)
+        mth::clamp(now + by, now, to)
     } else {
-        (now - by).clamp(to, now)
+        mth::clamp(now - by, to, now)
     }
 }
 

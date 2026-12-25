@@ -1,6 +1,7 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
 use crate::util::num;
+use magnetite_entity::mth;
 
 type R = Result<i32, CommandError>;
 
@@ -144,8 +145,8 @@ pub fn spreadplayers(c: &mut Ctx) -> R {
                 collide = true;
             }
             let (ox, oz) = (pos[i][0], pos[i][1]);
-            pos[i][0] = ox.clamp(min_x, max_x);
-            pos[i][1] = oz.clamp(min_z, max_z);
+            pos[i][0] = mth::clamp(ox, min_x, max_x);
+            pos[i][1] = mth::clamp(oz, min_z, max_z);
             if pos[i] != [ox, oz] {
                 collide = true;
             }

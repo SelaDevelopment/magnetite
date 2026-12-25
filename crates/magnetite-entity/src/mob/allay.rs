@@ -284,7 +284,7 @@ impl<P> Entity<P> {
             Some(s) if s.item == stack.item && s.components == stack.components => max - s.count,
             _ => 0,
         };
-        room.clamp(0, stack.count)
+        mth::clamp(room, 0, stack.count)
     }
 
     // The item plugins let it fly to.

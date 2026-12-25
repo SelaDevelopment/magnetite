@@ -1030,7 +1030,7 @@ impl Game {
         let from = self.dims.active;
         let scale = magnetite_data::dims::type_of(from).coordinate_scale
             / magnetite_data::dims::type_of(to).coordinate_scale;
-        let inside = |v: f64, lo: f64, hi: f64| v.clamp(lo, (hi - 1.0e-5).max(lo));
+        let inside = |v: f64, lo: f64, hi: f64| mth::clamp(v, lo, hi - 1.0e-5);
         let (mut x, mut z) = (e.pos.x * scale, e.pos.z * scale);
         if let Some(b) = self.world.cmd.border_of(name(to)) {
             x = inside(x, b.min_x(), b.max_x());

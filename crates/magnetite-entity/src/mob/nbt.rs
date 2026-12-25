@@ -3,10 +3,11 @@
 use super::{Mob, Species};
 use crate::entity::Entity;
 use crate::item_nbt::{item_from_nbt, item_to_nbt, uuid_from_tag, uuid_tag};
+use crate::math::mth;
 use crate::potion::EffectSpec;
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{
-    abstract_cube_mob, ageable_mob, creeper, mob, pufferfish, sheep, tamable_animal,
+    abstract_cube_mob, ageable_mob, creeper, mob, phantom, pufferfish, sheep, tamable_animal,
 };
 use magnetite_data::registries::{VILLAGER_PROFESSION, VILLAGER_TYPE};
 use magnetite_nbt::{Compound, Tag};
@@ -23,7 +24,7 @@ fn flag(tag: &Compound, key: &str) -> Option<bool> {
 }
 
 fn float(tag: &Compound, key: &str) -> Option<f32> {
-    tag.get(key)?.as_f64().map(|v| v as f32)
+    crate::nbt::finite32(tag.get(key)?)
 }
 
 fn short(name: &str) -> &str {
@@ -735,7 +736,7 @@ impl<P> Entity<P> {
         let m = self.m();
         // Without a saved health the mob starts at its full health.
         m.health = match float(tag, "Health") {
-            Some(h) => h.clamp(0.0, m.max_health),
+            Some(h) => mth::clamp(h, 0.0, m.max_health),
             None => m.max_health,
         };
         if let Some(t) = int(tag, "HurtTime") {
@@ -791,10 +792,10 @@ impl<P> Entity<P> {
             m.x.powered = p;
         }
         if let Some(f) = int(tag, "Fuse") {
-            m.x.max_swell = f;
+            m.x.max_swell = i32::from(f as i16);
         }
         if let Some(r) = int(tag, "ExplosionRadius") {
-            m.x.blast_radius = r;
+            m.x.blast_radius = i32::from(r as i8);
         }
         let species = m.species;
         let health = m.health;
@@ -821,7 +822,7 @@ impl<P> Entity<P> {
             }
             Species::Cube => {
                 if let Some(size) = int(tag, "Size") {
-                    self.set_cube_size((size + 1).clamp(1, 127));
+                    self.set_cube_size(size.saturating_add(1).clamp(1, 127));
                     let max = self.m().max_health;
                     let h = if tag.contains_key("Health") {
                         health.min(max)
@@ -901,6 +902,10 @@ impl<P> Entity<P> {
                 let state = self.puff_state().min(2);
                 self.meta
                     .init(pufferfish::PUFF_STATE.index, MetaValue::Int(state));
+            }
+            "phantom" => {
+                let size = self.meta_number(phantom::ID_SIZE.index, 0).clamp(0, 64);
+                self.meta.init(phantom::ID_SIZE.index, MetaValue::Int(size));
             }
             _ => {}
         }
