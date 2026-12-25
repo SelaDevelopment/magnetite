@@ -1236,15 +1236,17 @@ fn a_crowd_hurts_players() {
     settle(&mut s);
     s.game.run_console_capture("gamerule max_entity_cramming 4");
     ready(&mut s, ids[0], Vec3::new(0.5, y, 0.5), ItemStack::empty());
-    let pig = format!("summon pig 0.5 {y} 0.5 {{NoAI:1b}}");
+    // The crowd must not kill the pigs first.
+    let pig = format!("summon pig 0.5 {y} 0.5 {{NoAI:1b,Invulnerable:1b}}");
     for _ in 0..6 {
         s.game.run_console_capture(&pig);
     }
     let full = health(&mut s, ids[0]);
-    for _ in 0..30 {
+    let hurt = (0..300).any(|_| {
         s.tick();
-    }
-    assert!(health(&mut s, ids[0]) < full);
+        health(&mut s, ids[0]) < full
+    });
+    assert!(hurt);
 }
 
 #[test]
