@@ -3,19 +3,14 @@ package net.minecraft.server.level;
 
 import com.google.common.cache.LoadingCache;
 import com.mojang.authlib.GameProfile;
-import dev.magnetite.bridge.entity.MagnetitePlayer;
-import dev.magnetite.bridge.entity.PlayerHost;
 import dev.magnetite.bridge.vanilla.PlayerActs;
 import dev.magnetite.bridge.vanilla.SenderSource;
 import dev.magnetite.bridge.vanilla.SilentMenus;
-import java.net.InetSocketAddress;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.core.Holder;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
@@ -27,8 +22,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.stats.ServerStatsCounter;
 import net.minecraft.util.Util;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.entity.player.Player;
@@ -42,8 +35,6 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.ValueInput;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
-import org.bukkit.craftbukkit.potion.CraftPotionEffectType;
-import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.jspecify.annotations.Nullable;
 
@@ -69,6 +60,9 @@ public class ServerPlayer extends Player {
     public @Nullable Component listName;
     private ClientInformation information;
     private int windows;
+    private long lastAction = Util.getMillis();
+    private @Nullable Entity camera;
+    private @Nullable RespawnConfig respawn;
     private ContainerSynchronizer containerSynchronizer;
 
     /** Creates a player that exists only for the packets a plugin sends. */
@@ -186,22 +180,21 @@ public class ServerPlayer extends Player {
         return null;
     }
 
-    // Everything below needs a player that is online.
+    // LivePlayer changes what follows for players that are online.
 
     /** Tells whether the player left. */
     public boolean hasDisconnected() {
-        return !getBukkitEntity().isOnline();
+        return false;
     }
 
     /** Leaves the vehicle before the player goes. */
     public void disconnect() {
-        getBukkitEntity().leaveVehicle();
+        stopRiding();
     }
 
     /** Returns the address of the player as text. */
     public String getIpAddress() {
-        InetSocketAddress address = getBukkitEntity().getAddress();
-        return address == null || address.getAddress() == null ? "<unknown>" : address.getAddress().getHostAddress();
+        return "<unknown>";
     }
 
     /** Returns the view distance the client asks for. */
@@ -231,67 +224,17 @@ public class ServerPlayer extends Player {
 
     /** Counts the player as active again. */
     public void resetLastActionTime() {
-        getBukkitEntity().resetIdleDuration();
+        lastAction = Util.getMillis();
     }
 
     /** Returns when the player last did something. */
     public long getLastActionTime() {
-        return Util.getMillis() - getBukkitEntity().getIdleDuration().toMillis();
+        return lastAction;
     }
 
     /** Sends the client its health, food and experience again. */
     public void resetSentInfo() {
-        ((MagnetitePlayer) getBukkitEntity()).resend(PlayerHost.RESEND_HEALTH);
-    }
-
-    /** Sends the client again what it may do. */
-    @Override
-    public void onUpdateAbilities() {
-        ((MagnetitePlayer) getBukkitEntity()).resend(PlayerHost.RESEND_ABILITIES);
-    }
-
-    /** Returns a copy of the effects by their type. */
-    @Override
-    public Map<Holder<MobEffect>, MobEffectInstance> getActiveEffectsMap() {
-        return PlayerActs.effects(getBukkitEntity());
-    }
-
-    /** Returns a copy of the effects. */
-    @Override
-    public Collection<MobEffectInstance> getActiveEffects() {
-        return getActiveEffectsMap().values();
-    }
-
-    /** Tells whether the player has an effect. */
-    @Override
-    public boolean hasEffect(Holder<MobEffect> effect) {
-        return getEffect(effect) != null;
-    }
-
-    /** Returns one effect. */
-    @Override
-    public @Nullable MobEffectInstance getEffect(Holder<MobEffect> effect) {
-        return getActiveEffectsMap().get(effect);
-    }
-
-    /** Gives the player an effect. */
-    @Override
-    public boolean addEffect(MobEffectInstance effect, @Nullable Entity source) {
-        return getBukkitEntity().addPotionEffect(PlayerActs.effect(effect));
-    }
-
-    /** Takes an effect from the player. */
-    @Override
-    public boolean removeEffect(Holder<MobEffect> effect) {
-        boolean had = hasEffect(effect);
-        getBukkitEntity().removePotionEffect(CraftPotionEffectType.minecraftToBukkit(effect.value()));
-        return had;
-    }
-
-    /** Takes every effect from the player. */
-    @Override
-    public boolean removeAllEffects() {
-        return getBukkitEntity().clearActivePotionEffects();
+        // A player that exists only in packets has no client.
     }
 
     /** Returns what a client learns about the world it appears in. */
@@ -317,7 +260,7 @@ public class ServerPlayer extends Player {
 
     /** Returns what gets the messages of commands. */
     public CommandSource commandSource() {
-        return new SenderSource(getBukkitEntity());
+        return CommandSource.NULL;
     }
 
     /** Returns the command source of the player. */
@@ -332,13 +275,13 @@ public class ServerPlayer extends Player {
 
     /** Sets the experience level. */
     public void setExperienceLevels(int level) {
-        getBukkitEntity().setLevel(level);
+        experienceLevel = level;
     }
 
     /** Sets the points towards the next level. */
     public void setExperiencePoints(int points) {
-        float needed = getBukkitEntity().getExpToLevel();
-        getBukkitEntity().setExp(Math.clamp(points / needed, 0F, (needed - 1) / needed));
+        float needed = getXpNeededForNextLevel();
+        experienceProgress = Math.clamp(points / needed, 0F, (needed - 1) / needed);
     }
 
     /** Returns the statistics. */
@@ -348,33 +291,32 @@ public class ServerPlayer extends Player {
 
     /** Locks recipes. */
     public int resetRecipes(Collection<RecipeHolder<?>> recipes) {
-        return getBukkitEntity().undiscoverRecipes(PlayerActs.keys(recipes));
+        return 0;
     }
 
     /** Unlocks recipes by their keys. */
     public void awardRecipesByKey(List<ResourceKey<Recipe<?>>> recipes) {
-        getBukkitEntity().discoverRecipes(recipes.stream()
-                .map(key -> CraftNamespacedKey.fromMinecraft(key.identifier())).toList());
+        // A player that exists only in packets has no recipe book.
     }
 
     /** Returns the entity the player looks through. */
     public Entity getCamera() {
-        return PlayerActs.camera(this);
+        return camera == null ? this : camera;
     }
 
     /** Lets the player look through an entity. */
     public void setCamera(@Nullable Entity entity) {
-        PlayerActs.camera(this, entity == null ? this : entity);
+        camera = entity;
     }
 
     /** Returns the respawn point the player set. */
     public @Nullable RespawnConfig getRespawnConfig() {
-        return PlayerActs.respawn(this);
+        return respawn;
     }
 
     /** Sets the respawn point. */
     public void setRespawnPosition(@Nullable RespawnConfig respawn, boolean tell) {
-        PlayerActs.respawn(this, respawn, tell);
+        this.respawn = respawn;
     }
 
     /** Takes the respawn point of another player. */
@@ -384,6 +326,6 @@ public class ServerPlayer extends Player {
 
     /** Moves the player. */
     public void teleportTo(double x, double y, double z, PlayerTeleportEvent.TeleportCause cause) {
-        connection.teleport(x, y, z, getYRot(), getXRot(), cause);
+        setPos(x, y, z);
     }
 }

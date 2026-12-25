@@ -5,20 +5,26 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.entity.EntityClasses;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import net.minecraft.core.Holder;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -195,6 +201,12 @@ class OwnEntitiesVanillaTest {
             @Override
             protected void addAdditionalSaveData(ValueOutput output) {
             }
+        }
+
+        // A player as a plugin makes it for its packets.
+        static ServerPlayer shown() {
+            return new ServerPlayer(null, Players.allocate(Nowhere.class), new GameProfile(new UUID(1, 2), "Shown"),
+                    ClientInformation.createDefault());
         }
 
         /** An animal as a plugin writes it. */
@@ -461,6 +473,24 @@ class OwnEntitiesVanillaTest {
         real.ticks = false;
         assertTrue(own.tick());
         assertEquals(2, jumper.ran);
+    }
+
+    @Test
+    void aPlayerForPacketsNeedsNoBukkitPlayer() {
+        ServerPlayer player = Made.shown();
+        player.setGlowingTag(true);
+        assertTrue(player.isCurrentlyGlowing());
+        assertTrue(player.addEffect(new MobEffectInstance(MobEffects.SPEED, 200, 1)));
+        assertTrue(player.hasEffect(MobEffects.SPEED));
+        assertEquals(1, player.getActiveEffects().size());
+        assertTrue(player.removeEffect(MobEffects.SPEED));
+        assertFalse(player.removeAllEffects());
+        player.onUpdateAbilities();
+        player.setExperienceLevels(4);
+        assertEquals(4, player.experienceLevel);
+        assertEquals(player, player.getCamera());
+        assertNull(player.getRespawnConfig());
+        assertFalse(player.hasDisconnected());
     }
 
     @Test

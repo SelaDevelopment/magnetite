@@ -4,14 +4,18 @@ import static net.kyori.adventure.text.Component.text;
 
 import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.PlayerHost;
 import io.papermc.paper.adventure.PaperAdventure;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
@@ -23,6 +27,7 @@ import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenBookPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.dialog.Dialog;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -30,8 +35,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.stats.Stat;
+import net.minecraft.util.Util;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
@@ -43,6 +51,7 @@ import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.trading.MerchantOffers;
 import net.minecraft.world.level.ChunkPos;
@@ -59,6 +68,8 @@ import org.bukkit.block.sign.Side;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftEntity;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.craftbukkit.potion.CraftPotionEffectType;
+import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.MainHand;
@@ -395,6 +406,107 @@ public final class LivePlayer extends ServerPlayer {
     }
 
     @Override
+    public boolean hasDisconnected() {
+        return !bukkit.isOnline();
+    }
+
+    @Override
+    public void disconnect() {
+        bukkit.leaveVehicle();
+    }
+
+    @Override
+    public String getIpAddress() {
+        InetSocketAddress address = bukkit.getAddress();
+        return address == null || address.getAddress() == null ? super.getIpAddress()
+                : address.getAddress().getHostAddress();
+    }
+
+    @Override
+    public void resetLastActionTime() {
+        bukkit.resetIdleDuration();
+    }
+
+    @Override
+    public long getLastActionTime() {
+        return Util.getMillis() - bukkit.getIdleDuration().toMillis();
+    }
+
+    @Override
+    public void resetSentInfo() {
+        ((MagnetitePlayer) bukkit).resend(PlayerHost.RESEND_HEALTH);
+    }
+
+    @Override
+    public void onUpdateAbilities() {
+        ((MagnetitePlayer) bukkit).resend(PlayerHost.RESEND_ABILITIES);
+    }
+
+    @Override
+    public CommandSource commandSource() {
+        return new SenderSource(bukkit);
+    }
+
+    @Override
+    public Entity getCamera() {
+        return PlayerActs.camera(this);
+    }
+
+    @Override
+    public void setCamera(@Nullable Entity entity) {
+        PlayerActs.camera(this, entity == null ? this : entity);
+    }
+
+    @Override
+    public @Nullable RespawnConfig getRespawnConfig() {
+        return PlayerActs.respawn(this);
+    }
+
+    @Override
+    public void setRespawnPosition(@Nullable RespawnConfig respawn, boolean tell) {
+        PlayerActs.respawn(this, respawn, tell);
+    }
+
+    // Effects are copies
+
+    @Override
+    public Map<Holder<MobEffect>, MobEffectInstance> getActiveEffectsMap() {
+        return PlayerActs.effects(bukkit);
+    }
+
+    @Override
+    public Collection<MobEffectInstance> getActiveEffects() {
+        return getActiveEffectsMap().values();
+    }
+
+    @Override
+    public boolean hasEffect(Holder<MobEffect> effect) {
+        return getEffect(effect) != null;
+    }
+
+    @Override
+    public @Nullable MobEffectInstance getEffect(Holder<MobEffect> effect) {
+        return getActiveEffectsMap().get(effect);
+    }
+
+    @Override
+    public boolean addEffect(MobEffectInstance effect, @Nullable Entity source) {
+        return bukkit.addPotionEffect(PlayerActs.effect(effect));
+    }
+
+    @Override
+    public boolean removeEffect(Holder<MobEffect> effect) {
+        boolean had = hasEffect(effect);
+        bukkit.removePotionEffect(CraftPotionEffectType.minecraftToBukkit(effect.value()));
+        return had;
+    }
+
+    @Override
+    public boolean removeAllEffects() {
+        return bukkit.clearActivePotionEffects();
+    }
+
+    @Override
     public PermissionSet permissions() {
         return bukkit.isOp() ? LevelBasedPermissionSet.OWNER : PermissionSet.NO_PERMISSIONS;
     }
@@ -457,6 +569,28 @@ public final class LivePlayer extends ServerPlayer {
     }
 
     @Override
+    public void awardRecipesByKey(List<ResourceKey<Recipe<?>>> recipes) {
+        bukkit.discoverRecipes(recipes.stream()
+                .map(key -> CraftNamespacedKey.fromMinecraft(key.identifier())).toList());
+    }
+
+    @Override
+    public int resetRecipes(Collection<RecipeHolder<?>> recipes) {
+        return bukkit.undiscoverRecipes(PlayerActs.keys(recipes));
+    }
+
+    @Override
+    public void setExperienceLevels(int level) {
+        bukkit.setLevel(level);
+    }
+
+    @Override
+    public void setExperiencePoints(int points) {
+        float needed = bukkit.getExpToLevel();
+        bukkit.setExp(Math.clamp(points / needed, 0F, (needed - 1) / needed));
+    }
+
+    @Override
     public void giveExperiencePoints(int points) {
         bukkit.giveExp(points);
     }
@@ -471,6 +605,11 @@ public final class LivePlayer extends ServerPlayer {
     @Override
     public void teleportTo(double x, double y, double z) {
         connection.teleport(x, y, z, getYRot(), getXRot());
+    }
+
+    @Override
+    public void teleportTo(double x, double y, double z, PlayerTeleportEvent.TeleportCause cause) {
+        connection.teleport(x, y, z, getYRot(), getXRot(), cause);
     }
 
     @Override
