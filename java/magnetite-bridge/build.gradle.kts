@@ -97,7 +97,7 @@ dependencies {
     implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     constraints {
         // Older versions unpack archives outside the target folder.
-        runtimeOnly("org.codehaus.plexus:plexus-utils:3.6.1")
+        runtimeOnly("org.codehaus.plexus:plexus-utils:4.3.0")
     }
     // Apache 2.0 Netty for the per player channel facade. Paper ships it on its class path too.
     implementation("io.netty:netty-transport:4.2.22.Final")
@@ -109,7 +109,7 @@ dependencies {
     // Paper ships these for its own use and plugins read them too.
     runtimeOnly("org.ow2.asm:asm-commons:9.11.1")
     runtimeOnly("commons-io:commons-io:2.22.0")
-    runtimeOnly("io.leangen.geantyref:geantyref:1.3.16")
+    runtimeOnly("io.leangen.geantyref:geantyref:2.0.1")
 
     apiGen(project(":magnetite-apigen"))
 
