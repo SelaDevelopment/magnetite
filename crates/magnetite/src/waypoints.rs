@@ -37,14 +37,78 @@ enum Mode {
     Chunk([i32; 2]),
 }
 
+#[derive(Clone, Copy)]
 struct Conn {
     mode: Mode,
-    uuid: Uuid,
-    icon: Arc<WaypointIcon>,
+    // Number of the icon.
+    icon: u32,
 }
 
-// Connections of one receiver by source id.
-type Row = HashMap<i32, Conn, IdBuild>;
+// Connections of one receiver by the place of the source.
+#[derive(Default)]
+struct Row {
+    conns: Vec<Option<Conn>>,
+    live: usize,
+}
+
+impl Row {
+    // Makes room for this many places.
+    fn fit(&mut self, places: usize) {
+        if self.conns.len() < places {
+            let want = places.next_multiple_of(16);
+            self.conns.reserve_exact(want - self.conns.len());
+            self.conns.resize(want, None);
+        }
+    }
+}
+
+// A set of places.
+#[derive(Default)]
+struct Places(Vec<u64>);
+
+impl Places {
+    fn insert(&mut self, place: u32) {
+        let word = place as usize / 64;
+        if self.0.len() <= word {
+            self.0.resize(word + 1, 0);
+        }
+        self.0[word] |= 1 << (place % 64);
+    }
+
+    fn remove(&mut self, place: u32) {
+        if let Some(w) = self.0.get_mut(place as usize / 64) {
+            *w &= !(1 << (place % 64));
+        }
+    }
+
+    fn contains(&self, place: u32) -> bool {
+        self.0
+            .get(place as usize / 64)
+            .is_some_and(|w| w >> (place % 64) & 1 != 0)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.iter().enumerate().flat_map(|(i, &word)| {
+            let mut left = word;
+            std::iter::from_fn(move || {
+                let bit = (left != 0).then(|| left.trailing_zeros())?;
+                left &= left - 1;
+                Some(i as u32 * 64 + bit)
+            })
+        })
+    }
+}
+
+impl FromIterator<u32> for Places {
+    fn from_iter<T: IntoIterator<Item = u32>>(places: T) -> Self {
+        let mut out = Self::default();
+        places.into_iter().for_each(|p| out.insert(p));
+        out
+    }
+}
+
+// No source is at this place.
+const NOBODY: u32 = u32::MAX;
 
 /// What a receiver has loaded and where its packets go.
 pub(crate) trait Bar: Sync {
@@ -90,8 +154,8 @@ struct RowState {
     pos: [f64; 3],
     // Receiver position when every pair was last redone.
     anchor: [f64; 3],
-    watch: Ids,
-    unstable: Vec<i32>,
+    watch: Places,
+    unstable: Vec<u32>,
 }
 
 // A source as it was last tick.
@@ -102,14 +166,12 @@ struct Snap {
     spectator: bool,
     range: f64,
     icon: Arc<WaypointIcon>,
+    icon_number: u32,
+    place: u32,
     epoch: u64,
 }
 
 impl Snap {
-    fn same(&self, s: &Source) -> bool {
-        self.pos == s.pos && self.same_block(s)
-    }
-
     // Everything but the exact position is the same and the source is still in the same block.
     fn same_block(&self, s: &Source) -> bool {
         self.uuid == s.uuid
@@ -127,11 +189,39 @@ pub(crate) struct Waypoints {
     // Counts runs.
     epoch: u64,
     last: HashMap<i32, Snap, IdBuild>,
-    // Source ids that changed.
-    changes: VecDeque<(u64, Vec<i32>, Vec<i32>)>,
+    // Places of the sources that changed.
+    changes: VecDeque<(u64, Vec<u32>, Vec<u32>)>,
     views: Ids,
-    // Players that left since the last prune.
-    left: Vec<i32>,
+    // Who has each place.
+    uuids: Vec<Uuid>,
+    free: Vec<u32>,
+    // Places of sources that went away and may still be in a row.
+    gone: HashMap<i32, u32, IdBuild>,
+    icons: Icons,
+}
+
+// Numbers icons so rows compare them fast. No number is used twice.
+#[derive(Default)]
+struct Icons {
+    known: Vec<(Arc<WaypointIcon>, u32)>,
+    next: u32,
+}
+
+// Icons remembered at most.
+const MOST_ICONS: usize = 64;
+
+impl Icons {
+    fn number(&mut self, icon: &Arc<WaypointIcon>) -> u32 {
+        if let Some((_, n)) = self.known.iter().find(|(i, _)| *i == *icon) {
+            return *n;
+        }
+        if self.known.len() >= MOST_ICONS {
+            self.known.remove(0);
+        }
+        self.next = self.next.wrapping_add(1);
+        self.known.push((icon.clone(), self.next));
+        self.next
+    }
 }
 
 /// A receiver due this tick with what its connections depend on.
@@ -155,6 +245,8 @@ pub(crate) struct Source {
     pub spectator: bool,
     pub range: f64,
     pub icon: Arc<WaypointIcon>,
+    icon_number: u32,
+    place: u32,
     // Track, update and untrack packets every receiver of this tick shares.
     shared: [OnceLock<Bytes>; 5],
 }
@@ -177,6 +269,8 @@ impl Source {
             spectator,
             range,
             icon,
+            icon_number: 0,
+            place: NOBODY,
             shared: Default::default(),
         }
     }
@@ -406,7 +500,7 @@ impl Waypoints {
         tick: u64,
         enabled: bool,
         ids: &[i32],
-        sources: Vec<Source>,
+        mut sources: Vec<Source>,
         due: Vec<Recv<'_>>,
     ) {
         if ids.is_empty() {
@@ -414,7 +508,9 @@ impl Waypoints {
             self.last.clear();
             self.changes.clear();
             self.views.clear();
-            self.left.clear();
+            self.uuids.clear();
+            self.free.clear();
+            self.gone.clear();
             return;
         }
         self.epoch += 1;
@@ -423,9 +519,11 @@ impl Waypoints {
         if tick.is_multiple_of(100) {
             self.prune();
         }
-        self.note_sources(&sources);
-        let by_id: HashMap<i32, usize, IdBuild> =
-            sources.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+        self.note_sources(&mut sources);
+        let mut at_place = vec![NOBODY; self.uuids.len()];
+        for (i, s) in sources.iter().enumerate() {
+            at_place[s.place as usize] = i as u32;
+        }
         let mut jobs: Vec<(Recv<'_>, Option<RowState>)> = due
             .into_iter()
             .map(|r| {
@@ -441,7 +539,7 @@ impl Waypoints {
                 && st.epoch + 1 >= oldest
                 && !since.contains_key(&st.epoch)
             {
-                let mut list: Vec<i32> = self
+                let mut list: Vec<u32> = self
                     .changes
                     .iter()
                     .filter(|c| c.0 > st.epoch)
@@ -461,7 +559,8 @@ impl Waypoints {
         }
         let ctx = Ctx {
             sources: &sources,
-            by_id: &by_id,
+            at_place: &at_place,
+            uuids: &self.uuids,
             enabled,
         };
         pool::each_mut(&mut jobs, 4, |(r, st)| {
@@ -493,10 +592,11 @@ impl Waypoints {
                 epoch: 0,
                 pos: r.pos,
                 anchor: r.pos,
-                watch: Ids::default(),
+                watch: Places::default(),
                 unstable: Vec::new(),
             });
             state.key = key;
+            state.conns.fit(ctx.uuids.len());
             let mut out = Burst::new();
             match changed {
                 // Redoing everything is as cheap once most sources changed.
@@ -523,46 +623,61 @@ impl Waypoints {
         if ids.len() == self.views.len() && ids.iter().all(|id| self.views.contains(id)) {
             return;
         }
-        let now: Ids = ids.iter().copied().collect();
-        self.left
-            .extend(self.views.iter().filter(|id| !now.contains(id)).copied());
-        self.views = now;
+        self.views = ids.iter().copied().collect();
     }
 
-    // Drops rows of players that left and connections to them.
+    // Drops rows of players that left and frees the places no row needs.
     fn prune(&mut self) {
         let views = &self.views;
         self.rows.retain(|r, _| views.contains(r));
-        let left: Vec<i32> = std::mem::take(&mut self.left)
-            .into_iter()
-            .filter(|id| !views.contains(id))
-            .collect();
-        if left.is_empty() {
-            return;
-        }
-        for st in self.rows.values_mut() {
-            for id in &left {
-                st.conns.remove(id);
+        let (rows, free) = (&self.rows, &mut self.free);
+        self.gone.retain(|_, place| {
+            let has = |st: &RowState| {
+                let conn = st.conns.conns.get(*place as usize);
+                conn.is_some_and(Option::is_some)
+            };
+            let held = rows.values().any(has);
+            if !held {
+                free.push(*place);
             }
-        }
+            held
+        });
     }
 
-    // Compares the sources with last tick and notes the ids that changed.
-    fn note_sources(&mut self, sources: &[Source]) {
+    // Compares the sources with last tick and notes the places of those that changed.
+    fn note_sources(&mut self, sources: &mut [Source]) {
         let epoch = self.epoch;
         let mut changed = Vec::new();
         let mut moved = Vec::new();
-        for s in sources {
+        for s in sources.iter_mut() {
             match self.last.get_mut(&s.id) {
-                Some(l) if l.same(s) => l.epoch = epoch,
-                // Only pairs that watch the exact position notice a move inside the block.
                 Some(l) if l.same_block(s) => {
-                    moved.push(s.id);
-                    l.pos = s.pos;
+                    // Only pairs that watch the exact position notice a move inside the block.
+                    if l.pos != s.pos {
+                        moved.push(l.place);
+                        l.pos = s.pos;
+                    }
                     l.epoch = epoch;
+                    (s.place, s.icon_number) = (l.place, l.icon_number);
                 }
-                _ => {
-                    changed.push(s.id);
+                old => {
+                    let same = old.as_ref().filter(|l| Arc::ptr_eq(&l.icon, &s.icon));
+                    let number = same.map(|l| l.icon_number);
+                    s.place = match old {
+                        Some(l) => l.place,
+                        // A source that comes back gets its old place.
+                        None => self
+                            .gone
+                            .remove(&s.id)
+                            .or_else(|| self.free.pop())
+                            .unwrap_or_else(|| {
+                                self.uuids.push(s.uuid);
+                                self.uuids.len() as u32 - 1
+                            }),
+                    };
+                    self.uuids[s.place as usize] = s.uuid;
+                    s.icon_number = number.unwrap_or_else(|| self.icons.number(&s.icon));
+                    changed.push(s.place);
                     self.last.insert(
                         s.id,
                         Snap {
@@ -572,6 +687,8 @@ impl Waypoints {
                             spectator: s.spectator,
                             range: s.range,
                             icon: s.icon.clone(),
+                            icon_number: s.icon_number,
+                            place: s.place,
                             epoch,
                         },
                     );
@@ -579,10 +696,12 @@ impl Waypoints {
             }
         }
         if self.last.len() != sources.len() {
+            let gone = &mut self.gone;
             self.last.retain(|&id, l| {
                 let keep = l.epoch == epoch;
                 if !keep {
-                    changed.push(id);
+                    changed.push(l.place);
+                    gone.insert(id, l.place);
                 }
                 keep
             });
@@ -595,53 +714,63 @@ impl Waypoints {
 }
 
 // Sources changed since a run.
-type Since = (Vec<i32>, Ids, Ids);
+type Since = (Vec<u32>, Places, Places);
 
 // What every due receiver of a run reads.
 struct Ctx<'a> {
     sources: &'a [Source],
-    by_id: &'a HashMap<i32, usize, IdBuild>,
+    // Index of the source at each place.
+    at_place: &'a [u32],
+    uuids: &'a [Uuid],
     enabled: bool,
 }
 
 impl Ctx<'_> {
+    // The source at a place when the receiver can see it.
+    fn seen_at(&self, r: &Recv<'_>, place: u32) -> Option<&Source> {
+        let i = *self.at_place.get(place as usize)?;
+        self.sources.get(i as usize).filter(|s| self.seen(r, s))
+    }
+
     fn seen(&self, r: &Recv<'_>, s: &Source) -> bool {
         s.id != r.rid && s.dim == r.dim && self.enabled && r.receive > 0.0
     }
 
     // Redoes every pair of a receiver.
     fn full(&self, r: &Recv<'_>, st: &mut RowState, out: &mut Burst) {
-        st.watch.clear();
+        st.watch.0.fill(0);
         st.unstable.clear();
         let mut kept = 0;
         for s in self.sources {
             if self.seen(r, s) {
                 let bits = redo(r, &mut st.conns, s, out);
                 kept += usize::from(bits & KEPT != 0);
-                // The watch set was cleared above and ids come once.
                 if bits & WATCH != 0 {
-                    st.watch.insert(s.id);
+                    st.watch.insert(s.place);
                 }
                 if bits & UNSTABLE != 0 {
-                    st.unstable.push(s.id);
+                    st.unstable.push(s.place);
                 }
             }
         }
         st.anchor = r.pos;
         // Every connection left belongs to a source seen above.
-        if kept == st.conns.len() {
+        if kept == st.conns.live {
             return;
         }
-        st.conns.retain(|sid, c| {
-            let keep = self
-                .by_id
-                .get(sid)
-                .is_some_and(|&i| self.seen(r, &self.sources[i]));
-            if !keep {
-                out.push(&untrack(c.uuid));
+        for place in 0..self.uuids.len() as u32 {
+            if self.seen_at(r, place).is_none() {
+                self.cut(&mut st.conns, place, out);
             }
-            keep
-        });
+        }
+    }
+
+    // Ends the connection to a place.
+    fn cut(&self, row: &mut Row, place: u32, out: &mut Burst) {
+        if row.conns[place as usize].take().is_some() {
+            row.live -= 1;
+            out.push(&untrack(self.uuids[place as usize]));
+        }
     }
 
     // Redoes the pairs whose source changed.
@@ -649,45 +778,37 @@ impl Ctx<'_> {
         &self,
         r: &Recv<'_>,
         st: &mut RowState,
-        since: (&[i32], &Ids, &Ids),
+        since: (&[u32], &Places, &Places),
         out: &mut Burst,
     ) {
         let (changed, set, moved) = since;
         let mut extra = std::mem::take(&mut st.unstable);
         // Pairs that depend on exact positions follow every move.
         if r.pos != st.pos {
-            extra.extend(st.watch.iter().copied());
+            extra.extend(st.watch.iter());
         } else {
-            extra.extend(st.watch.iter().copied().filter(|id| moved.contains(id)));
+            extra.extend(st.watch.iter().filter(|&p| moved.contains(p)));
         }
-        extra.retain(|id| !set.contains(id));
+        extra.retain(|&p| !set.contains(p));
         extra.sort_unstable();
         extra.dedup();
-        for &id in changed.iter().chain(&extra) {
-            let bits = match self.by_id.get(&id) {
-                Some(&i) if self.seen(r, &self.sources[i]) => {
-                    redo(r, &mut st.conns, &self.sources[i], out)
-                }
-                _ => {
-                    if let Some(c) = st.conns.remove(&id) {
-                        out.push(&untrack(c.uuid));
-                    }
+        for &place in changed.iter().chain(&extra) {
+            let bits = match self.seen_at(r, place) {
+                Some(s) => redo(r, &mut st.conns, s, out),
+                None => {
+                    self.cut(&mut st.conns, place, out);
                     0
                 }
             };
-            note(st, id, bits);
+            if bits & WATCH != 0 {
+                st.watch.insert(place);
+            } else {
+                st.watch.remove(place);
+            }
+            if bits & UNSTABLE != 0 {
+                st.unstable.push(place);
+            }
         }
-    }
-}
-
-fn note(st: &mut RowState, id: i32, bits: u8) {
-    if bits & WATCH != 0 {
-        st.watch.insert(id);
-    } else if !st.watch.is_empty() {
-        st.watch.remove(&id);
-    }
-    if bits & UNSTABLE != 0 {
-        st.unstable.push(id);
     }
 }
 
@@ -720,7 +841,7 @@ fn redo(r: &Recv<'_>, row: &mut Row, s: &Source, out: &mut Burst) -> u8 {
         }
     };
     let broken = |mode: Mode| match mode {
-        Mode::Azimuth(_) => ignore || visible(cur_chunk) || !far,
+        Mode::Azimuth(_) => ignore || !far || visible(cur_chunk),
         Mode::Block(last) => {
             ignore || (0..3).map(|i| (last[i] - cur_block[i]).abs()).sum::<i32>() > 1
         }
@@ -733,7 +854,8 @@ fn redo(r: &Recv<'_>, row: &mut Row, s: &Source, out: &mut Burst) -> u8 {
                 || visible(last)
         }
     };
-    let after = match row.get_mut(&s.id) {
+    let place = &mut row.conns[s.place as usize];
+    let after = match place {
         Some(conn) => {
             if !broken(conn.mode) {
                 let next = match conn.mode {
@@ -744,11 +866,10 @@ fn redo(r: &Recv<'_>, row: &mut Row, s: &Source, out: &mut Burst) -> u8 {
                     Mode::Block(last) => (last != cur_block).then_some(Mode::Block(cur_block)),
                     Mode::Chunk(last) => (last != cur_chunk).then_some(Mode::Chunk(cur_chunk)),
                 };
-                let icon_changed = !Arc::ptr_eq(&conn.icon, &s.icon) && *conn.icon != *s.icon;
-                if next.is_some() || icon_changed {
+                if next.is_some() || conn.icon != s.icon_number {
                     let m = next.unwrap_or(conn.mode);
                     conn.mode = m;
-                    conn.icon = s.icon.clone();
+                    conn.icon = s.icon_number;
                     s.encode_into(2, Some(m), out);
                     Some((m, true))
                 } else {
@@ -757,26 +878,23 @@ fn redo(r: &Recv<'_>, row: &mut Row, s: &Source, out: &mut Burst) -> u8 {
             } else if let Some(m) = make() {
                 *conn = Conn {
                     mode: m,
-                    uuid: s.uuid,
-                    icon: s.icon.clone(),
+                    icon: s.icon_number,
                 };
                 s.encode_into(0, Some(m), out);
                 Some((m, true))
             } else {
                 s.untrack_into(out);
-                row.remove(&s.id);
+                *place = None;
+                row.live -= 1;
                 None
             }
         }
         None => make().map(|m| {
-            row.insert(
-                s.id,
-                Conn {
-                    mode: m,
-                    uuid: s.uuid,
-                    icon: s.icon.clone(),
-                },
-            );
+            *place = Some(Conn {
+                mode: m,
+                icon: s.icon_number,
+            });
+            row.live += 1;
             s.encode_into(0, Some(m), out);
             (m, true)
         }),

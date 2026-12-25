@@ -18,9 +18,6 @@ impl Plain {
         }
         if tick.is_multiple_of(100) {
             self.conns.retain(|r, _| ids.contains(r));
-            for row in self.conns.values_mut() {
-                row.retain(|s, _| ids.contains(s));
-            }
         }
         let by_id: HashMap<i32, usize> =
             sources.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
