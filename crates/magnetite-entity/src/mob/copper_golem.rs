@@ -350,7 +350,8 @@ impl<P> Entity<P> {
     }
 
     fn picking_up(&self) -> bool {
-        self.holding().is_empty()
+        let hand = self.mob().and_then(|m| m.x.equip.slots.get(MAINHAND));
+        hand.is_none_or(ItemStack::is_empty)
     }
 
     fn wanted(&self, state: u32) -> bool {
@@ -440,7 +441,8 @@ impl<P> Entity<P> {
         self.m().nav.stop();
     }
 
-    fn clear_memories(&mut self) {
+    /// Forgets the chests it tried.
+    pub fn clear_memories(&mut self) {
         self.stop_targeting();
         let g = self.golem();
         g.visited.clear();
@@ -558,20 +560,17 @@ impl<P> Entity<P> {
     }
 
     // Which of the four reached interactions applies.
-    fn interaction_for(&self, at: [i32; 3], facts: &ContainerFacts) -> Interaction {
-        let empty = facts.items.iter().all(ItemStack::is_empty);
+    fn interaction_for(&self, at: [i32; 3], level: &impl Level) -> Interaction {
         if self.picking_up() {
-            if empty {
-                Interaction::TakeNone
-            } else {
+            if level.container_holds(at, None) {
                 Interaction::Take
+            } else {
+                Interaction::TakeNone
             }
         } else {
             let held = self.holding();
-            let fits = || {
-                let same = |s: &ItemStack| !s.is_empty() && s.item == held.item;
-                empty || facts.items.iter().any(same)
-            };
+            let fits =
+                || level.container_holds(at, Some(held.item)) || !level.container_holds(at, None);
             if crate::work_hooks::golem_sort(self, &held, at).unwrap_or_else(fits) {
                 Interaction::Put
             } else {
@@ -667,10 +666,8 @@ impl<P> Entity<P> {
                 self.stop_in_place();
                 self.golem().phase = Phase::Queuing;
             } else if self.within(level, t, range) {
-                if let Some(facts) = self.target_facts(level) {
-                    let i = self.interaction_for(t, &facts);
-                    self.golem().interaction = Some(i);
-                }
+                let i = self.interaction_for(t, level);
+                self.golem().interaction = Some(i);
                 self.golem().phase = Phase::Interacting;
             } else {
                 self.walk_to_target(level);
@@ -699,11 +696,11 @@ impl<P> Entity<P> {
 
     // Moves the items after a full interaction.
     fn finish_interaction(&mut self, level: &impl Level, t: [i32; 3], fx: &mut Vec<Effect>) {
-        let Some(facts) = level.container_at(t) else {
+        if level.container_at(t).is_none() {
             self.stop_targeting();
             return;
-        };
-        match self.interaction_for(t, &facts) {
+        }
+        match self.interaction_for(t, level) {
             Interaction::Take => {
                 fx.push(Effect::Game(GameOp::MobWork(MobWork::ChestTake {
                     golem: self.id,
@@ -712,17 +709,11 @@ impl<P> Entity<P> {
                 self.clear_memories();
             }
             Interaction::Put => {
-                let mut items = facts.items.clone();
-                let left = put_into(&mut items, self.holding());
                 fx.push(Effect::Game(GameOp::MobWork(MobWork::ChestPut {
                     golem: self.id,
                     pos: t,
                 })));
-                if left.is_empty() {
-                    self.clear_memories();
-                } else {
-                    self.stop_targeting();
-                }
+                self.stop_targeting();
             }
             Interaction::TakeNone | Interaction::PutNone => self.stop_targeting(),
         }

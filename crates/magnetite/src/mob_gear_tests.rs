@@ -9,6 +9,7 @@ use magnetite_entity::mob::copper_golem::MobWork;
 use magnetite_entity::mob::equip::{MAINHAND, SADDLE};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_entity::{Effect, Vec3};
+use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 
 fn state(name: &str) -> u32 {
@@ -274,6 +275,64 @@ fn copper_golems_carry_items_from_copper_chests_to_chests() {
     );
     let e = s.game.entities.get_mut(golem).expect("golem");
     assert!(e.equipment(MAINHAND).is_empty());
+}
+
+#[test]
+fn golems_leave_the_other_stacks_of_a_double_chest_alone() {
+    let (mut s, _, y) = world("gear-double");
+    let [west, east] = [[4, y, 7], [5, y, 7]];
+    let half = |kind| magnetite_block::state::with(state("chest"), "type", kind);
+    set(&mut s, west, half("left"));
+    set(&mut s, east, half("right"));
+    let halves = s
+        .game
+        .with_level(|l| crate::containers::chest_halves(l.block(west), west));
+    assert!(halves.contains(&east));
+    // One slot holds an item this version does not know.
+    let mut full = vec![stack("dirt", 64); 27];
+    full[3] = stack("cobblestone", 60);
+    put_items(&mut s, halves[0], &full);
+    put_items(&mut s, halves[1], &[stack("dirt", 1)]);
+    let kinds = |s: &mut TestServer, new: Option<&str>| {
+        s.game.with_level(|l| {
+            let be = l.block_entity_mut(halves[0]).expect("chest");
+            let Some(Tag::List(list)) = be.data.get_mut("Items") else {
+                return Vec::new();
+            };
+            if let (Some(new), Some(Tag::Compound(c))) = (new, list.get_mut(5)) {
+                c.insert("id".into(), new.into());
+            }
+            let ids = list.iter().filter_map(Tag::as_compound);
+            ids.filter_map(|c| c.get("id")?.as_str().map(str::to_owned))
+                .collect()
+        })
+    };
+    let mut before = kinds(&mut s, Some("other:thing"));
+    before.sort();
+    let same = |s: &mut TestServer| {
+        let mut now = kinds(s, None);
+        now.sort();
+        now == before
+    };
+    let at = [4.5, f64::from(y), 5.5];
+    let golem = s.game.summon("minecraft:copper_golem", at).expect("golem");
+    let hold = |s: &mut TestServer, item| {
+        let e = s.game.entities.get_mut(golem).expect("golem");
+        e.set_equipment(MAINHAND, item);
+    };
+    hold(&mut s, stack("cobblestone", 16));
+    let pos = halves[1];
+    crate::mob_gear::mob_work(&mut s.game, MobWork::ChestPut { golem, pos });
+    let first = chest_items(&mut s, halves[0]);
+    let second = chest_items(&mut s, halves[1]);
+    assert_eq!((first[3].count, first[4].count), (64, 64));
+    assert_eq!((second[0].count, second[1].count), (1, 12));
+    assert_eq!(item_name(&second[1]), "minecraft:cobblestone");
+    assert!(same(&mut s), "the unknown stack stays");
+    hold(&mut s, ItemStack::empty());
+    crate::mob_gear::mob_work(&mut s.game, MobWork::ChestTake { golem, pos });
+    assert_eq!(chest_items(&mut s, halves[0])[0].count, 48);
+    assert!(same(&mut s), "the unknown stack stays");
 }
 
 #[test]

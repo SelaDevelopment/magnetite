@@ -501,6 +501,10 @@ pub trait Level: BlockView {
     fn container_at(&self, _pos: [i32; 3]) -> Option<ContainerFacts> {
         None
     }
+    /// True when a chest holds an item of a kind or anything at all.
+    fn container_holds(&self, _pos: [i32; 3], _item: Option<i32>) -> bool {
+        false
+    }
 }
 
 /// A chest as a copper golem sees it.
@@ -510,8 +514,6 @@ pub struct ContainerFacts {
     pub pos: [i32; 3],
     /// Block state.
     pub state: u32,
-    /// Items of the whole container.
-    pub items: Vec<ItemStack>,
     /// Players and mobs that have it open.
     pub viewers: i32,
     /// Locked with a key item.

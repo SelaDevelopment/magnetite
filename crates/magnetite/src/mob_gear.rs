@@ -2,14 +2,17 @@
 
 use crate::game::Game;
 use crate::vehicles::golems::{Birth, come_alive};
-use magnetite_block::Level as _;
+use magnetite_block::Level;
+use magnetite_block::blocks::put_container_slot;
 use magnetite_block::items::stack::item_in_tag;
 use magnetite_block::pattern::Build;
 use magnetite_entity::Gone;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::enchant_fx::has_component;
 use magnetite_entity::entity_events::{Who, change_block};
-use magnetite_entity::{Effect, Vec3};
+use magnetite_entity::{Effect, Vec3, item_from_nbt};
+use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::types::ItemStack;
 
 // Shared read of an entity.
 fn peek(game: &Game, id: i32) -> Option<&crate::game::GameEntity> {
@@ -106,77 +109,98 @@ pub(crate) fn lay_sniffer_egg(game: &mut Game, pos: Vec3) {
 
 // Chests copper golems work with.
 
+const CHEST_SLOTS: usize = 27;
+
 fn chest_kind(state: u32) -> bool {
     magnetite_entity::mob::copper_golem::is_source(state)
         || magnetite_entity::mob::copper_golem::is_destination(state)
 }
 
-// Reads a chest and its other half through block and data readers.
-fn facts_with(
-    dim: u8,
-    pos: [i32; 3],
-    block: &dyn Fn([i32; 3]) -> u32,
-    data: &dyn Fn([i32; 3]) -> Option<magnetite_nbt::Compound>,
-) -> Option<magnetite_entity::ContainerFacts> {
-    let state = block(pos);
-    if !chest_kind(state) {
-        return None;
-    }
-    let halves = crate::containers::chest_halves(state, pos);
-    let name = crate::dimension::name(dim);
-    let mut items = Vec::new();
-    let mut viewers = 0;
-    let mut locked = false;
-    for &p in &halves {
-        let d = data(p).unwrap_or_default();
-        items.extend(magnetite_inventory::furnace::read_items(&d, 27));
-        locked |= d.contains_key("lock");
-        viewers = viewers.max(crate::containers::viewer_count(name, p));
-    }
-    let above = block([pos[0], pos[1] + 1, pos[2]]);
-    Some(magnetite_entity::ContainerFacts {
-        pos,
-        state,
-        items,
-        viewers,
-        locked,
-        other: halves.iter().copied().find(|p| *p != pos),
-        blocked: magnetite_data::blocks::is_solid_render(above),
-    })
+fn lease_chunk<'a>(
+    lease: &'a magnetite_lattice::TileLease<'_>,
+    p: [i32; 3],
+) -> Option<&'a magnetite_world::Chunk> {
+    let at = magnetite_world::ChunkPos::new(p[0] >> 4, p[2] >> 4);
+    lease.chunk(at).ok().flatten()
 }
 
 fn lease_block(lease: &magnetite_lattice::TileLease<'_>, p: [i32; 3]) -> u32 {
-    lease
-        .chunk(magnetite_world::ChunkPos::new(p[0] >> 4, p[2] >> 4))
-        .ok()
-        .flatten()
-        .map_or(0, |c| {
-            c.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize)
-        })
+    lease_chunk(lease, p).map_or(0, |c| {
+        c.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize)
+    })
 }
 
-fn lease_data(
-    lease: &magnetite_lattice::TileLease<'_>,
+fn lease_data<'a>(
+    lease: &'a magnetite_lattice::TileLease<'_>,
     p: [i32; 3],
-) -> Option<magnetite_nbt::Compound> {
-    let c = lease
-        .chunk(magnetite_world::ChunkPos::new(p[0] >> 4, p[2] >> 4))
-        .ok()
-        .flatten()?;
-    c.block_entities
-        .get(&magnetite_world::local_key(p[0], p[1], p[2]))
-        .map(|be| be.data.clone())
+) -> Option<&'a Compound> {
+    let c = lease_chunk(lease, p)?;
+    c.block_entity(p[0] & 15, p[1], p[2] & 15)
+        .map(|be| &be.data)
 }
 
-/// The chest at a block as a copper golem in a lease sees it.
+/// The chest at a block as a mob in a lease sees it.
 pub(crate) fn container_at(
     lease: &magnetite_lattice::TileLease<'_>,
     dim: u8,
     pos: [i32; 3],
 ) -> Option<magnetite_entity::ContainerFacts> {
-    facts_with(dim, pos, &|p| lease_block(lease, p), &|p| {
-        lease_data(lease, p)
+    let state = lease_block(lease, pos);
+    if !chest_kind(state) {
+        return None;
+    }
+    let halves = crate::containers::chest_halves(state, pos);
+    let name = crate::dimension::name(dim);
+    let viewers = |p: &[i32; 3]| crate::containers::viewer_count(name, *p);
+    let locked = |p: &[i32; 3]| lease_data(lease, *p).is_some_and(|d| d.contains_key("lock"));
+    let above = lease_block(lease, [pos[0], pos[1] + 1, pos[2]]);
+    Some(magnetite_entity::ContainerFacts {
+        pos,
+        state,
+        viewers: halves.iter().map(viewers).max().unwrap_or(0),
+        locked: halves.iter().any(locked),
+        other: halves.iter().copied().find(|p| *p != pos),
+        blocked: magnetite_data::blocks::is_solid_render(above),
     })
+}
+
+// The item id of a saved stack.
+fn saved_item(saved: &Compound) -> Option<i32> {
+    let id = magnetite_data::registries::ITEM.id(saved.get("id")?.as_str()?)?;
+    let count = saved.get("count").and_then(Tag::as_i64).unwrap_or(1);
+    (id != 0 && count > 0).then_some(id as i32)
+}
+
+/// True when a chest in a lease holds an item of a kind or anything at all.
+pub(crate) fn container_holds(
+    lease: &magnetite_lattice::TileLease<'_>,
+    pos: [i32; 3],
+    item: Option<i32>,
+) -> bool {
+    let halves = crate::containers::chest_halves(lease_block(lease, pos), pos);
+    halves.into_iter().any(|p| {
+        let saved = lease_data(lease, p).map(saved_slots);
+        saved.into_iter().flatten().flatten().any(|c| {
+            let id = saved_item(c);
+            id.is_some() && (item.is_none() || item == id)
+        })
+    })
+}
+
+// What the slots of one chest hold.
+fn saved_slots(data: &Compound) -> [Option<&Compound>; CHEST_SLOTS] {
+    let mut out = [None; CHEST_SLOTS];
+    let Some(Tag::List(list)) = data.get("Items") else {
+        return out;
+    };
+    for c in list.iter().filter_map(Tag::as_compound) {
+        let slot = c.get("Slot").and_then(Tag::as_i64);
+        let slot = slot.and_then(|s| usize::try_from(s).ok());
+        if let Some(place) = slot.and_then(|s| out.get_mut(s)) {
+            *place = Some(c);
+        }
+    }
+    out
 }
 
 /// Chests in loaded lease chunks around a block.
@@ -264,9 +288,60 @@ fn gift_flower(game: &mut Game, golem: i32, target: i32) {
     );
 }
 
+// Takes items of the first stack of a chest.
+fn chest_take(l: &mut dyn Level, halves: &[[i32; 3]]) -> ItemStack {
+    for &p in halves {
+        let Some(be) = l.block_entity(p) else {
+            continue;
+        };
+        let slots = saved_slots(&be.data).into_iter().enumerate();
+        let first = slots
+            .filter_map(|(slot, c)| Some((slot, item_from_nbt(c?)?)))
+            .next();
+        let Some((slot, stack)) = first else {
+            continue;
+        };
+        let mut left = [stack];
+        let taken = magnetite_entity::mob::copper_golem::take_from(&mut left);
+        if let Some(be) = l.block_entity_mut(p) {
+            put_container_slot(be, slot, &left[0]);
+        }
+        return taken;
+    }
+    ItemStack::empty()
+}
+
+// Puts a stack into a chest and gives what is left of it.
+fn chest_put(l: &mut dyn Level, halves: &[[i32; 3]], mut held: ItemStack) -> ItemStack {
+    for &p in halves {
+        let Some(be) = l.block_entity_mut(p) else {
+            continue;
+        };
+        for slot in 0..CHEST_SLOTS {
+            if held.is_empty() {
+                return held;
+            }
+            let there = match saved_slots(&be.data)[slot] {
+                None => Some(ItemStack::empty()),
+                Some(c) if saved_item(c) == Some(held.item) => item_from_nbt(c),
+                Some(_) => None,
+            };
+            let Some(there) = there else {
+                continue;
+            };
+            let before = there.count;
+            let mut place = [there];
+            held = magnetite_entity::mob::copper_golem::put_into(&mut place, held);
+            if place[0].count != before {
+                put_container_slot(be, slot, &place[0]);
+            }
+        }
+    }
+    held
+}
+
 // Moves items between a chest and the hand of a golem.
 fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
-    use magnetite_entity::mob::copper_golem::{put_into, take_from};
     use magnetite_entity::mob::equip::MAINHAND;
     let Some(held) = game
         .entities
@@ -282,26 +357,12 @@ fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
             return None;
         }
         let halves = crate::containers::chest_halves(state, pos);
-        let mut items = Vec::new();
-        for &p in &halves {
-            let d = l
-                .block_entity(p)
-                .map(|be| be.data.clone())
-                .unwrap_or_default();
-            items.extend(magnetite_inventory::furnace::read_items(&d, 27));
-        }
         let hand = if take {
-            take_from(&mut items)
+            chest_take(l, &halves)
         } else {
-            put_into(&mut items, held.clone())
+            chest_put(l, &halves, held)
         };
-        for (i, &p) in halves.iter().enumerate() {
-            if let Some(be) = l.block_entity_mut(p) {
-                magnetite_inventory::furnace::write_items(
-                    &mut be.data,
-                    &items[i * 27..(i + 1) * 27],
-                );
-            }
+        for &p in &halves {
             magnetite_block::update_neighbour_for_output_signal(
                 l,
                 p,
@@ -314,6 +375,9 @@ fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
         return;
     };
     if let Some(e) = game.entities.get_mut(golem) {
+        if !take && hand.is_empty() {
+            e.clear_memories();
+        }
         e.hold(MAINHAND, hand);
     }
 }

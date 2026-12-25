@@ -18,6 +18,10 @@ struct World {
     now: Cell<u64>,
     time: Cell<i64>,
     chests: RefCell<Vec<ContainerFacts>>,
+    // What the chests hold in the same order.
+    stacks: RefCell<Vec<Vec<ItemStack>>>,
+    // Times a golem looked into a chest.
+    looks: Cell<u32>,
     player: Option<NearPlayer>,
 }
 
@@ -28,6 +32,8 @@ impl World {
             now: Cell::new(0),
             time: Cell::new(0),
             chests: RefCell::new(Vec::new()),
+            stacks: RefCell::new(Vec::new()),
+            looks: Cell::new(0),
             player: None,
         }
     }
@@ -40,9 +46,30 @@ impl World {
         self.chests.borrow_mut().push(ContainerFacts {
             pos,
             state,
-            items: all,
             ..Default::default()
         });
+        self.stacks.borrow_mut().push(all);
+    }
+
+    fn place_of(&self, pos: [i32; 3]) -> usize {
+        let chests = self.chests.borrow();
+        chests.iter().position(|c| c.pos == pos).unwrap()
+    }
+
+    // The game moves the items a golem asked for.
+    fn carry(&self, g: &mut Entity<()>, w: MobWork) {
+        match w {
+            MobWork::ChestTake { pos, .. } => {
+                let taken = take_from(&mut self.stacks.borrow_mut()[self.place_of(pos)]);
+                g.set_equipment(MAINHAND, taken);
+            }
+            MobWork::ChestPut { pos, .. } => {
+                let held = g.equipment(MAINHAND);
+                let left = put_into(&mut self.stacks.borrow_mut()[self.place_of(pos)], held);
+                g.set_equipment(MAINHAND, left);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -85,6 +112,12 @@ impl Level for World {
     }
     fn container_at(&self, pos: [i32; 3]) -> Option<ContainerFacts> {
         self.chests.borrow().iter().find(|c| c.pos == pos).cloned()
+    }
+    fn container_holds(&self, pos: [i32; 3], item: Option<i32>) -> bool {
+        self.looks.set(self.looks.get() + 1);
+        let stacks = self.stacks.borrow();
+        let mut filled = stacks[self.place_of(pos)].iter().filter(|s| !s.is_empty());
+        filled.any(|s| item.is_none_or(|i| s.item == i))
     }
 }
 
@@ -189,22 +222,7 @@ fn golem_carries_items_from_a_copper_chest_to_a_chest() {
         let mut fx = Vec::new();
         g.tick_mob(&w, &mut fx);
         for x in work(&fx) {
-            match x {
-                // The game moves the items.
-                MobWork::ChestTake { pos, .. } => {
-                    let mut chests = w.chests.borrow_mut();
-                    let c = chests.iter_mut().find(|c| c.pos == pos).unwrap();
-                    let taken = take_from(&mut c.items);
-                    g.set_equipment(MAINHAND, taken);
-                }
-                MobWork::ChestPut { pos, .. } => {
-                    let mut chests = w.chests.borrow_mut();
-                    let c = chests.iter_mut().find(|c| c.pos == pos).unwrap();
-                    let left = put_into(&mut c.items, g.equipment(MAINHAND));
-                    g.set_equipment(MAINHAND, left);
-                }
-                _ => {}
-            }
+            w.carry(&mut g, x);
             seen.push(x);
         }
         if seen.iter().any(|x| matches!(x, MobWork::ChestPut { .. })) {
@@ -237,11 +255,40 @@ fn golem_carries_items_from_a_copper_chest_to_a_chest() {
         )),
         "no items put away, saw {seen:?}"
     );
-    let chests = w.chests.borrow();
-    let dest = chests.iter().find(|c| c.pos == [-4, 0, 0]).unwrap();
-    assert_eq!(dest.items[0].count, 16, "a golem carries sixteen at most");
-    let src = chests.iter().find(|c| c.pos == [4, 0, 0]).unwrap();
-    assert_eq!(src.items[0].count, 24);
+    let stacks = w.stacks.borrow();
+    let count = |pos| stacks[w.place_of(pos)][0].count;
+    assert_eq!(count([-4, 0, 0]), 16, "a golem carries sixteen at most");
+    assert_eq!(count([4, 0, 0]), 24);
+    assert!(
+        w.looks.get() <= 8,
+        "a golem looks into a chest at the start and the end of its work, not {} times",
+        w.looks.get()
+    );
+}
+
+#[test]
+fn a_waiting_golem_does_not_look_into_chests() {
+    let mut w = World::new();
+    w.chest(
+        "minecraft:copper_chest",
+        [2, 0, 0],
+        vec![item("cobblestone", 40)],
+    );
+    w.chests.borrow_mut()[0].viewers = 1;
+    let mut g = mob("minecraft:copper_golem", Vec3::new(0.5, 0.0, 0.5));
+    let mut run = |w: &World| {
+        let mut fx = Vec::new();
+        for _ in 0..200 {
+            w.now.set(w.now.get() + 1);
+            g.tick_mob(w, &mut fx);
+        }
+        work(&fx)
+    };
+    assert!(run(&w).is_empty());
+    assert_eq!(w.looks.get(), 0);
+    w.chests.borrow_mut()[0].viewers = 0;
+    let takes = |x: &MobWork| matches!(x, MobWork::ChestTake { .. });
+    assert!(run(&w).iter().any(takes), "its turn came");
 }
 
 // Runs a golem next to a full copper chest or with an item next to a chest.

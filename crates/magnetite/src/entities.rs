@@ -582,6 +582,10 @@ impl Level for LeaseView<'_, '_> {
         crate::mob_gear::container_at(self.lease, self.world.dim, pos)
     }
 
+    fn container_holds(&self, pos: [i32; 3], item: Option<i32>) -> bool {
+        crate::mob_gear::container_holds(self.lease, pos, item)
+    }
+
     fn hive_full(&self, pos: [i32; 3]) -> Option<bool> {
         let c = self
             .lease
