@@ -2,6 +2,7 @@
 
 use crate::game::Game;
 use crate::host::GameHost;
+use magnetite_command::updates;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_light::{Changed, Neighbourhood, light_chunk, section_mask};
 use magnetite_world::{BitMask, ChunkPos};
@@ -14,6 +15,8 @@ pub(crate) mod sub {
     pub const CHUNK_INFO: i32 = 1;
     /// Relights the lit chunks around a player and lists them in the order they were relit.
     pub const FIX_LIGHT: i32 = 2;
+    /// How this server stands against the published builds.
+    pub const UPDATES: i32 = 3;
 }
 
 /// Mob categories in the order Paper lists them.
@@ -75,6 +78,10 @@ impl GameHost {
                 for c in done {
                     w.int(c.x).int(c.z);
                 }
+            }
+            sub::UPDATES => {
+                let (standing, line) = updates::status();
+                w.int(standing as i32).str(&line).str(updates::DOWNLOADS);
             }
             _ => return Err(-1),
         }

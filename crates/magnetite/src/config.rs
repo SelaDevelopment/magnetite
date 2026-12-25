@@ -44,6 +44,8 @@ pub struct Config {
     pub jvm_args: Vec<String>,
     /// Keep the Java classes ready for faster starts.
     pub class_archive: bool,
+    /// Look for newer builds on GitHub and tell about them.
+    pub update_check: bool,
     /// Game mode for new players.
     #[serde(skip)]
     pub game_mode: String,
@@ -518,6 +520,7 @@ impl Default for Config {
             adapters_dir: "adapters".into(),
             jvm_args: vec!["-Xmx2G".into(), "-XX:+UseG1GC".into()],
             class_archive: true,
+            update_check: true,
             game_mode: "survival".into(),
             difficulty: "easy".into(),
             hardcore: false,
@@ -602,6 +605,10 @@ libraries_dir = "libraries"
 jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
 # Keeps the Java classes ready so later starts are faster. It takes about 200 MB of disk
 class_archive = true
+
+# Looks for newer builds on GitHub after the start and every 6 hours.
+# The console and /version tell when the server is behind
+update_check = true
 
 # Built-in Magnetite commands
 [commands]

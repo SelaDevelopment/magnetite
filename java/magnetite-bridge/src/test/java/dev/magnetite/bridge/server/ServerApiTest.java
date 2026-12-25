@@ -35,9 +35,9 @@ class ServerApiTest {
     @Test
     void publishedBuildsShowTheirNumber() {
         PlainTextComponentSerializer plain = PlainTextComponentSerializer.plainText();
-        assertEquals("You are running a development version.",
-                plain.serialize(BuiltInCommands.Fetcher.status(0)));
-        assertTrue(plain.serialize(BuiltInCommands.Fetcher.status(12)).startsWith("You are running build 12."));
+        assertEquals("Newest.", plain.serialize(BuiltInCommands.Fetcher.status(2, "Newest.", "https://page")));
+        assertEquals("Behind.\nDownload it at https://page",
+                plain.serialize(BuiltInCommands.Fetcher.status(3, "Behind.", "https://page")));
         assertEquals("build.12", MagnetiteBuildInfo.serverVersion(12));
         assertEquals(MagnetiteBuildInfo.bridgeVersion(), MagnetiteBuildInfo.serverVersion(0));
     }

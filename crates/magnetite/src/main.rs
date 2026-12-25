@@ -25,10 +25,12 @@ fn run() -> anyhow::Result<()> {
         return Ok(());
     }
     let (max_tick, dir) = (config.max_tick_time, config.server_dir.clone());
+    let look = config.update_check;
     let handle = magnetite::start(config)?;
     magnetite::log_ready(handle.addr, since);
     magnetite::start_watchdog(&handle, max_tick, &dir);
     magnetite::console(&handle);
+    magnetite::look_for_updates(&handle, look);
     handle.wait();
     magnetite::restart_if_asked(&dir);
     Ok(())

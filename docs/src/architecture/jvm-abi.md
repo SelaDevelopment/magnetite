@@ -186,7 +186,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 89 | Chunk | kinds 0 to 16 for forced chunks, plugin tickets, unload that answers 0 and waits while game code waits for the plugin, load with flags 1 to generate and 2 to keep it for 600 ticks, inhabited time, load level, persistent data, generation state, sending a chunk again and letting a kept chunk go | the answer |
 | 90 | Locate | kind 0 structures, 1 structure type, 2 biome, 3 POI | positions |
 | 91 | World settings | kind 0 spawn limits, 1 set them, 2 save, 3 hardcore, 4 a clock by its index, 5 set a clock with its index, 0 ticks, 1 pause or 2 rate and the value, 6 weather timers, 7 set a timer with 0 clear, 1 rain or 2 thunder and the ticks, 8 block entity counts, 9 and 10 automatic save of one world | the answer, for 4 the ticks, whether it is paused and the rate bits, for 6 the clear, rain and thunder timers, for 8 all block entities of loaded chunks and those that tick |
-| 100 | Paper info | sub op 0 mob caps, 1 chunk info, 2 fixlight with player and radius | counts per category, chunk counts, or relit chunks |
+| 100 | Paper info | sub op 0 mob caps, 1 chunk info, 2 fixlight with player and radius, 3 updates | counts per category, chunk counts, relit chunks, or for updates 0 development, 1 unknown, 2 newest or 3 behind with the line to show and the download page |
 | 105 | Mob state | entity id, key, 0 get or 1 set with a value | the value |
 | 121 | Entity read | entity id | a record of 60 longs, the first 44 laid out like the op 71 player record |
 | 122 | Entity write | entity id, field, value | none, queued outside the main window |

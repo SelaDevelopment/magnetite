@@ -143,6 +143,8 @@ pub mod tps;
 pub mod tree;
 /// The trigger command.
 pub mod trigger;
+/// Newer builds of this server.
+pub mod updates;
 /// The name to UUID cache of usercache.json.
 pub mod usercache;
 /// Shared helpers.

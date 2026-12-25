@@ -192,6 +192,7 @@ mod tile_defaults;
 mod traders;
 mod ui;
 mod unloading;
+mod updates;
 mod vanilla;
 mod vehicles;
 mod view;
@@ -212,6 +213,7 @@ mod worlds;
 pub use config::{Args, Config};
 pub use logs::{crashed, flush as flush_logs};
 pub use restart::restart_if_asked;
+pub use updates::look_for_updates;
 
 use magnetite_net::{Net, NetConfig, StatusSource};
 use magnetite_text::Component;

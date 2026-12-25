@@ -127,6 +127,7 @@ java_home = ""
 libraries_dir = "libraries"
 jvm_args = ["-Xmx2G", "-XX:+UseG1GC"]
 class_archive = true
+update_check = true
 
 [commands]
 ping = true
@@ -171,6 +172,7 @@ haproxy_trusted = ["127.0.0.1/8", "::1"]
 | libraries_dir | libraries | Bridge jars |
 | jvm_args | Xmx2G, G1 | JVM options, see [Java options](#java-options) |
 | class_archive | true | Keep the Java classes ready so later starts are faster |
+| update_check | true | Look for newer builds, see [Updates](#updates) |
 | commands.ping | true | Offer /ping to every player |
 | worlds.nether, worlds.end | true | The server has the Nether and the End. Portals to a world that is off do nothing |
 | loot.auto_replenish | false | Chests and other containers with a loot table fill again after a while |
@@ -220,6 +222,12 @@ The `[connections]` limits hold back floods of connections. Server list pings co
 - With a `proxy.mode` the limits are off, because every connection comes from the proxy. Set limits on the proxy instead.
 - With `haproxy` on, the address in the PROXY header counts and not the one of the proxy.
 - A TCP proxy or tunnel without PROXY protocol gives all players the same address. Set `throttle_ms = 0` and raise `max_waiting_per_address` there.
+
+## Updates
+
+The server looks for newer builds after it started and every 6 hours. When it is behind, the console says by how many builds and where to download the newest one. The version command shows the same, and both also tell when Magnetite is out for a newer Minecraft version. Nothing is downloaded or installed on its own.
+
+The list of builds comes from GitHub's public API, and the request holds nothing about your server or its players. update_check = false in magnetite.toml turns it off. Builds you compile yourself have no number and never look.
 
 ## Plugins
 

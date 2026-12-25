@@ -1,6 +1,8 @@
 package dev.magnetite.bridge.server;
 
 import com.destroystokyo.paper.util.VersionFetcher;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.command.VanillaCommand;
 import dev.magnetite.bridge.command.VanillaCommands;
 import java.io.File;
@@ -15,6 +17,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Location;
@@ -228,20 +231,35 @@ final class BuiltInCommands {
 
         @Override
         public long getCacheTime() {
-            return 720000;
+            return 1000;
         }
 
         @Override
         public Component getVersionMessage() {
-            return status(MinecraftVersion.BUILD);
+            if (HostCall.available()) {
+                HostCall.Result r = HostCall.ask(HostCall.PAPER_INFO, 0, new Wire.Writer().i32(3).toBytes());
+                if (r.ok()) {
+                    Wire.Reader answer = r.reader();
+                    return status(answer.i32(), answer.text(), answer.text());
+                }
+            }
+            if (MinecraftVersion.BUILD == 0) {
+                return status(0, "You are running a development version.", "");
+            }
+            return status(1, "You are running build " + MinecraftVersion.BUILD + ".", "");
         }
 
-        static Component status(int build) {
-            if (build == 0) {
-                return Component.text("You are running a development version.", TextColor.color(0xFF5300));
-            }
-            return Component.text("You are running build " + build + ". Magnetite does not check for updates.",
-                    NamedTextColor.YELLOW);
+        // Shows the line of the server with a color for where it stands.
+        static Component status(int standing, String line, String page) {
+            return switch (standing) {
+                case 0 -> Component.text(line, TextColor.color(0xFF5300));
+                case 2 -> Component.text(line, NamedTextColor.GREEN);
+                case 3 -> Component.text(line, NamedTextColor.YELLOW)
+                        .appendNewline()
+                        .append(Component.text("Download it at " + page, NamedTextColor.YELLOW)
+                                .clickEvent(ClickEvent.openUrl(page)));
+                default -> Component.text(line, NamedTextColor.YELLOW);
+            };
         }
     }
 

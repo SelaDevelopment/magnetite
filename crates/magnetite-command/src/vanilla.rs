@@ -5,8 +5,9 @@ use crate::lang::{render, text, tr};
 use crate::lists::{Ban, now};
 use crate::server::{Difficulty, ModeChange, Server, SpawnPlace, TitleKind, Weather, changed};
 use crate::state::normalize;
+use crate::updates::{DOWNLOADS, Standing};
 use crate::util::num;
-use magnetite_text::{Component, NamedColor};
+use magnetite_text::{ClickEvent, Component, NamedColor};
 
 /// Runs one vanilla or Magnetite command by name.
 pub fn run(name: &str, c: &mut Ctx) -> Result<i32, CommandError> {
@@ -738,6 +739,13 @@ fn version(c: &mut Ctx) -> Result<i32, CommandError> {
     ];
     for l in lines {
         c.send(l);
+    }
+    let (standing, line) = crate::updates::status();
+    c.send(text(line));
+    if standing == Standing::Behind {
+        let mut link = text(format!("Download it at {DOWNLOADS}")).color(NamedColor::Yellow);
+        link.style.click = Some(Box::new(ClickEvent::OpenUrl(DOWNLOADS.into())));
+        c.send(link);
     }
     Ok(1)
 }
