@@ -37,13 +37,13 @@ impl<'a, 'b> StructureHook<'a, 'b> {
     }
 }
 
-type Cell<'r> = RefCell<&'r mut Region>;
+type Cell<'r, 'a> = RefCell<&'r mut Region<'a>>;
 
-struct View<'c, 'r> {
-    cell: &'c Cell<'r>,
+struct View<'c, 'r, 'a> {
+    cell: &'c Cell<'r, 'a>,
 }
 
-impl HeightProvider for View<'_, '_> {
+impl HeightProvider for View<'_, '_, '_> {
     fn heights(&self, chunk: ChunkPos) -> Arc<ChunkHeights> {
         let r = self.cell.borrow();
         let (bx, bz) = (chunk.x * 16, chunk.z * 16);
@@ -82,11 +82,11 @@ impl HeightProvider for View<'_, '_> {
     }
 }
 
-struct Runner<'c, 'r> {
-    cell: &'c Cell<'r>,
+struct Runner<'c, 'r, 'a> {
+    cell: &'c Cell<'r, 'a>,
 }
 
-impl FeatureRunner for Runner<'_, '_> {
+impl FeatureRunner for Runner<'_, '_, '_> {
     fn run(
         &self,
         level: &mut Level<'_, '_>,

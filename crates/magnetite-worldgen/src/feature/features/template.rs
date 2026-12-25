@@ -41,7 +41,7 @@ impl Drop for GeneratorScope {
 }
 
 struct RegionView<'a> {
-    r: &'a Region,
+    r: &'a Region<'a>,
 }
 
 impl HeightProvider for RegionView<'_> {

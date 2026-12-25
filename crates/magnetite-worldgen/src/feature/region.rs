@@ -5,7 +5,8 @@ use super::pos::Pos;
 use crate::generator::TerrainBlocks;
 use crate::random::{Random, RandomSource};
 use crate::shape::{GenTick, GenTicks, ShapeWorld};
-use magnetite_world::ColumnBiomes;
+use magnetite_world::{Chunk, ColumnBiomes};
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 /// Heightmap kinds kept while decorating.
@@ -98,21 +99,97 @@ pub struct WriteLimits {
     pub complete: [bool; 9],
 }
 
-struct RChunk {
+// A chunk of the world that keeps what a feature writes apart.
+struct Live<'a> {
+    chunk: &'a Chunk,
+    // Written states by cell.
+    written: BTreeMap<usize, u32>,
+}
+
+impl Live<'_> {
+    fn before(&self, cell: usize) -> u32 {
+        let y = self.chunk.min_y() + (cell >> 8) as i32;
+        self.chunk.block(cell & 15, y, (cell >> 4) & 15)
+    }
+
+    fn get(&self, cell: usize) -> u32 {
+        let new = self.written.get(&cell).copied();
+        new.unwrap_or_else(|| self.before(cell))
+    }
+
+    fn set(&mut self, cell: usize, state: u32) -> bool {
+        let differs = self.get(cell) != state;
+        if differs {
+            self.written.insert(cell, state);
+        }
+        differs
+    }
+
+    // First free y of a column.
+    fn height_at(&self, kind: Hm, column: usize) -> i32 {
+        let sections = &self.chunk.sections;
+        let filled = sections.iter().rposition(|s| !s.is_empty());
+        let mut layers = filled.map_or(0, |i| (i + 1) * 16);
+        let worldgen = matches!(kind, Hm::WorldSurfaceWg | Hm::OceanFloorWg);
+        if !worldgen && let Some((cell, _)) = self.written.last_key_value() {
+            layers = layers.max((cell >> 8) + 1);
+        }
+        let flags = hm_flags();
+        let counts = |layer: &usize| {
+            let cell = layer << 8 | column;
+            if worldgen {
+                flags[self.before(cell) as usize] & 1 != 0
+            } else {
+                flags[self.get(cell) as usize] & (1 << kind as usize) != 0
+            }
+        };
+        let top = (0..layers).rev().find(counts);
+        self.chunk.min_y() + top.map_or(0, |layer| layer as i32 + 1)
+    }
+}
+
+struct RChunk<'a> {
     changed: bool,
     // A complete chunk.
     complete: bool,
     // Positions marked for post processing.
     post: Vec<[i32; 3]>,
     ticks: GenTicks,
+    // Empty for a live chunk.
     states: Vec<u32>,
     hm: [[i32; 256]; 4],
     wg: [Vec<i32>; 2],
-    biomes: Arc<ColumnBiomes>,
+    // Empty for a live chunk.
+    biomes: Option<Arc<ColumnBiomes>>,
+    live: Option<Live<'a>>,
+}
+
+impl RChunk<'_> {
+    #[inline]
+    fn get(&self, cell: usize) -> u32 {
+        match self.states.get(cell) {
+            Some(s) => *s,
+            None => self.get_live(cell),
+        }
+    }
+
+    #[cold]
+    fn get_live(&self, cell: usize) -> u32 {
+        self.live.as_ref().map_or(0, |l| l.get(cell))
+    }
+
+    // Writes a state and tells whether the block changed.
+    #[inline]
+    fn put(&mut self, cell: usize, state: u32) -> bool {
+        match self.states.get_mut(cell) {
+            Some(s) => std::mem::replace(s, state) != state,
+            None => self.live.as_mut().is_some_and(|l| l.set(cell, state)),
+        }
+    }
 }
 
 /// A 3x3 chunk region around a center chunk.
-pub struct Region {
+pub struct Region<'a> {
     /// Center chunk x.
     pub cx: i32,
     /// Center chunk z.
@@ -126,7 +203,7 @@ pub struct Region {
     pub gen_min_y: i32,
     /// Generator depth.
     pub gen_depth: i32,
-    chunks: Vec<RChunk>,
+    chunks: Vec<RChunk<'a>>,
     rand: Random,
     /// World seed.
     pub seed: i64,
@@ -144,14 +221,55 @@ pub struct Region {
     landed: Vec<([i32; 3], u32)>,
 }
 
-impl Region {
+impl<'a> Region<'a> {
+    /// Builds a region over nine loaded chunks that stay as they are.
+    pub fn live(cx: i32, cz: i32, sea_level: i32, chunks: [&'a Chunk; 9]) -> Region<'a> {
+        let (min_y, height) = (chunks[0].min_y(), chunks[0].height());
+        let chunks = chunks.map(|chunk| RChunk {
+            changed: false,
+            complete: false,
+            post: Vec::new(),
+            ticks: GenTicks::default(),
+            states: Vec::new(),
+            hm: [[min_y; 256]; 4],
+            wg: [Vec::new(), Vec::new()],
+            biomes: None,
+            live: Some(Live {
+                chunk,
+                written: BTreeMap::new(),
+            }),
+        });
+        Self::of(cx, cz, sea_level, [min_y, height], chunks.into())
+    }
+
+    /// Takes the blocks that differ from the loaded chunks.
+    pub fn take_written(&mut self) -> Vec<([i32; 3], u32)> {
+        let mut out = Vec::new();
+        for (i, c) in self.chunks.iter_mut().enumerate() {
+            let Some(live) = &mut c.live else { continue };
+            let (x, z) = (self.cx - 1 + i as i32 % 3, self.cz - 1 + i as i32 / 3);
+            for (cell, state) in std::mem::take(&mut live.written) {
+                if live.before(cell) != state {
+                    let (dx, dy, dz) = (cell & 15, cell >> 8, (cell >> 4) & 15);
+                    let at = [
+                        x * 16 + dx as i32,
+                        self.min_y + dy as i32,
+                        z * 16 + dz as i32,
+                    ];
+                    out.push((at, state));
+                }
+            }
+        }
+        out
+    }
+
     /// Builds a region from the terrain of the nine chunks.
     pub fn new(
         cx: i32,
         cz: i32,
         sea_level: i32,
         terrain: Vec<(TerrainBlocks, Arc<ColumnBiomes>)>,
-    ) -> Region {
+    ) -> Region<'a> {
         assert_eq!(terrain.len(), 9);
         let min_y = terrain[0].0.blocks.min_y;
         let height = terrain[0].0.blocks.height;
@@ -200,10 +318,21 @@ impl Region {
                     states,
                     hm,
                     wg,
-                    biomes,
+                    biomes: Some(biomes),
+                    live: None,
                 }
             })
             .collect();
+        Self::of(cx, cz, sea_level, [min_y, height], chunks)
+    }
+
+    fn of(
+        cx: i32,
+        cz: i32,
+        sea_level: i32,
+        [min_y, height]: [i32; 2],
+        chunks: Vec<RChunk<'a>>,
+    ) -> Region<'a> {
         Region {
             cx,
             cz,
@@ -270,11 +399,10 @@ impl Region {
             return block_states::ids().void_air.def;
         }
         match self.slot(p.x, p.z) {
-            Some(s) => {
-                self.chunks[s].states[(((p.y - self.min_y) as usize * 16) + (p.z & 15) as usize)
-                    * 16
-                    + (p.x & 15) as usize]
-            }
+            Some(s) => self.chunks[s].get(
+                (((p.y - self.min_y) as usize * 16) + (p.z & 15) as usize) * 16
+                    + (p.x & 15) as usize,
+            ),
             None => block_states::ids().air.def,
         }
     }
@@ -293,7 +421,7 @@ impl Region {
             self.landed.push(([p.x, p.y, p.z], state));
         }
         self.chunks[s].changed = true;
-        self.chunks[s].states[idx] = state;
+        self.chunks[s].put(idx, state);
     }
 
     /// Marks a position for post processing.
@@ -375,11 +503,13 @@ impl Region {
         let flags = hm_flags();
         let ch = &mut self.chunks[s];
         // A complete chunk drops the write and still reports success.
-        if ch.complete || ch.states[idx] == state {
+        if ch.complete || !ch.put(idx, state) {
             return true;
         }
         ch.changed = true;
-        ch.states[idx] = state;
+        if ch.live.is_some() {
+            return true;
+        }
         let f = flags[state as usize];
         let col = lz * 16 + lx;
         for k in 0..4 {
@@ -414,6 +544,9 @@ impl Region {
             return self.min_y;
         };
         let col = ((z & 15) * 16 + (x & 15)) as usize;
+        if let Some(live) = &self.chunks[s].live {
+            return live.height_at(kind, col);
+        }
         match kind {
             Hm::WorldSurfaceWg => self.chunks[s].wg[0][col],
             Hm::OceanFloorWg => self.chunks[s].wg[1][col],
@@ -424,21 +557,25 @@ impl Region {
     /// Biome id stored for a block.
     pub fn biome_at(&self, x: i32, y: i32, z: i32) -> u32 {
         let s = self.slot(x, z).unwrap_or(4);
-        self.chunks[s].biomes.get(x, y, z)
+        let c = &self.chunks[s];
+        match (&c.biomes, &c.live) {
+            (Some(biomes), _) => biomes.get(x, y, z),
+            (None, Some(l)) => l.chunk.biome((x & 15) as usize, y, (z & 15) as usize),
+            (None, None) => 0,
+        }
     }
 
     /// Distinct biome ids the palettes of the whole region list.
     pub fn biome_ids(&self) -> Vec<u32> {
         let mut seen = std::collections::BTreeSet::new();
         for c in &self.chunks {
-            seen.extend(c.biomes.distinct());
+            match (&c.biomes, &c.live) {
+                (Some(biomes), _) => seen.extend(biomes.distinct()),
+                (None, Some(l)) => seen.extend(l.chunk.column_biomes().distinct()),
+                (None, None) => {}
+            }
         }
         seen.into_iter().collect()
-    }
-
-    /// Consumes the region and returns the states of the nine chunks.
-    pub fn into_states(self) -> Vec<Vec<u32>> {
-        self.chunks.into_iter().map(|c| c.states).collect()
     }
 
     /// Consumes the region and returns the states of the nine chunks with a flag for each that was written.
@@ -475,7 +612,7 @@ impl Region {
     }
 }
 
-impl ShapeWorld for Region {
+impl ShapeWorld for Region<'_> {
     fn block_at(&self, [x, y, z]: [i32; 3]) -> u32 {
         self.get(Pos { x, y, z })
     }
@@ -496,7 +633,7 @@ impl ShapeWorld for Region {
     }
 }
 
-impl RandomSource for Region {
+impl RandomSource for Region<'_> {
     fn fork(&mut self) -> Random {
         self.rand.fork()
     }
@@ -529,7 +666,7 @@ impl RandomSource for Region {
     }
 }
 
-impl Region {
+impl Region<'_> {
     /// Sets the world seed, dimension and the region random.
     pub fn configure(&mut self, seed: i64, dim: crate::generator::Dimension, rand: Random) {
         self.seed = seed;

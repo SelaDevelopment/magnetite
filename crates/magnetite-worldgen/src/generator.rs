@@ -1071,7 +1071,7 @@ impl WorldGenerator {
         &self,
         center: ChunkPos,
         terrain: Vec<TerrainChunk>,
-    ) -> (Region, Vec<Arc<ColumnBiomes>>) {
+    ) -> (Region<'static>, Vec<Arc<ColumnBiomes>>) {
         let s = self.state.settings();
         let biomes: Vec<Arc<ColumnBiomes>> = terrain.iter().map(|t| t.biomes.clone()).collect();
         let tiles = terrain.into_iter().map(|t| (t.blocks, t.biomes)).collect();

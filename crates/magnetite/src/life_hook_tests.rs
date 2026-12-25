@@ -242,6 +242,29 @@ fn bone_meal_on_grass_fires_one_fertilize_event() {
 }
 
 #[test]
+fn bone_meal_grows_one_feature_on_a_block_in_a_tick() {
+    let mut s = server("life-one-feature");
+    let blocks = ["moss_block", "crimson_nylium"].map(|n| format!("minecraft:{n}"));
+    let spots = [[4, 80, 6], [9, 80, 6]];
+    s.game.with_level(|level| {
+        for (at, block) in spots.iter().zip(&blocks) {
+            let state = magnetite_block::state::default_of(block);
+            magnetite_block::Level::write(level, *at, state);
+        }
+    });
+    let info = s.game.world_info();
+    let mut out = crate::blocks::BlockOut::default();
+    let mut level = crate::blocks::GameLevel::new(&mut s.game.chunks, info, 1, &mut out);
+    for _ in 0..50 {
+        for at in spots {
+            assert!(magnetite_block::ticking::bonemeal(&mut level, at));
+        }
+    }
+    let grown: Vec<_> = out.features.iter().map(|f| f.1).collect();
+    assert_eq!(grown, spots.map(|[x, y, z]| [x, y + 1, z]));
+}
+
+#[test]
 fn client_options_read_back_by_kind() {
     use magnetite_protocol::packets::config::ClientInformation;
     let info = ClientInformation {

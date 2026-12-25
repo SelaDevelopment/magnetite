@@ -18,7 +18,7 @@ use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{BlockEntityData, BlockEvent, LevelEvent};
 use magnetite_protocol::types::{BlockPos, ItemStack};
 use magnetite_world::{BlockEntity, Chunk, ChunkPos, ScheduledTick};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 /// The level event of an end portal that opens.
@@ -201,6 +201,8 @@ pub(crate) struct BlockOut {
         magnetite_block::plugin::Grower,
         magnetite_block::Fertilize,
     )>,
+    // Blocks where a feature grows already.
+    growing: HashSet<Pos>,
     /// Item entities that hoppers took whole.
     pub taken_items: Vec<i32>,
     /// Container entities whose loot a hopper asked for.
@@ -975,18 +977,25 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn place_feature(&mut self, feature: &str, pos: Pos) -> bool {
-        let by = magnetite_block::plugin::grower();
-        self.out.features.push((feature.to_owned(), pos, by));
-        true
+        let free = self.out.growing.insert(pos);
+        if free {
+            let by = magnetite_block::plugin::grower();
+            self.out.features.push((feature.to_owned(), pos, by));
+        }
+        free
     }
 
     fn place_fertilized(
         &mut self,
         pos: Pos,
         by: magnetite_block::plugin::Grower,
-        grown: magnetite_block::Fertilize,
+        mut grown: magnetite_block::Fertilize,
     ) -> Result<(), magnetite_block::Fertilize> {
-        self.out.fertilized.push((pos, by, grown));
+        let growing = &mut self.out.growing;
+        grown.features.retain(|(_, at)| growing.insert(*at));
+        if !grown.changes.is_empty() || !grown.features.is_empty() {
+            self.out.fertilized.push((pos, by, grown));
+        }
         Ok(())
     }
 

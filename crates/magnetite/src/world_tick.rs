@@ -10,7 +10,7 @@ use magnetite_entity::{Effect, FallStep, Gone};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
-use magnetite_world::{ChunkPos, ScheduledTick};
+use magnetite_world::{Chunk, ChunkPos, ScheduledTick};
 use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -562,56 +562,23 @@ pub(crate) fn feature_changes(
     seed: i64,
     dim: u8,
 ) -> Option<GrownFeature> {
-    use magnetite_worldgen::feature::{Region, block_states, configured};
-    use magnetite_worldgen::generator::{NoiseBlocks, TerrainBlocks};
+    use magnetite_worldgen::feature::{Region, configured};
     use magnetite_worldgen::random::Random;
     let center = chunk_of(pos);
-    let mut tiles = Vec::with_capacity(9);
-    let mut originals: Vec<Vec<u32>> = Vec::with_capacity(9);
-    let mut floor = 0;
-    for dz in -1..=1 {
-        for dx in -1..=1 {
-            let cp = ChunkPos::new(center.x + dx, center.z + dz);
+    let around: Option<Vec<&Chunk>> = (0..9)
+        .map(|i| {
+            let at = ChunkPos::new(center.x - 1 + i % 3, center.z - 1 + i / 3);
             // Safe because this runs on the tick thread outside the stages.
-            let c = chunks.get(&cp).map(|cell| unsafe { cell.get() })?;
-            let (min_y, height) = (c.min_y(), c.height());
-            floor = min_y;
-            let mut states = vec![0u32; (height * 256) as usize];
-            let mut top = vec![min_y; 256];
-            for (si, s) in c.sections.iter().enumerate() {
-                for y in 0..16usize {
-                    for z in 0..16usize {
-                        for x in 0..16usize {
-                            let st = s.get(x, y, z);
-                            states[((si * 16 + y) * 16 + z) * 16 + x] = st;
-                            if !block_states::is_air(st) {
-                                top[z * 16 + x] = min_y + (si * 16 + y) as i32 + 1;
-                            }
-                        }
-                    }
-                }
-            }
-            originals.push(states.clone());
-            tiles.push((
-                TerrainBlocks {
-                    blocks: NoiseBlocks {
-                        min_y,
-                        height,
-                        states,
-                    },
-                    world_surface_wg: top.clone(),
-                    ocean_floor_wg: top,
-                },
-                std::sync::Arc::new(c.column_biomes()),
-            ));
-        }
-    }
+            chunks.get(&at).map(|cell| unsafe { cell.get() })
+        })
+        .collect();
+    let around: [&Chunk; 9] = around?.try_into().ok()?;
     let (kind, sea) = match dim {
         1 => (magnetite_worldgen::generator::Dimension::Nether, 32),
         2 => (magnetite_worldgen::generator::Dimension::End, 0),
         _ => (magnetite_worldgen::generator::Dimension::Overworld, 63),
     };
-    let mut region = Region::new(center.x, center.z, sea, tiles);
+    let mut region = Region::live(center.x, center.z, sea, around);
     region.configure(
         seed,
         kind,
@@ -623,9 +590,7 @@ pub(crate) fn feature_changes(
         z: pos[2],
     };
     // Plants that grow into the feature leave their block first.
-    let here = chunks.get(&center).map(|c| {
-        unsafe { c.get() }.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize)
-    })?;
+    let here = around[4].block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize);
     if magnetite_block::ticking::in_tag(here, "minecraft:saplings")
         || matches!(
             magnetite_block::state::name(here),
@@ -644,21 +609,8 @@ pub(crate) fn feature_changes(
     let ticks = region.take_ticks().into_iter().flatten().collect();
     let block_entities = std::mem::take(&mut region.block_entities);
     let entities = region.entities.iter().map(|e| e.to_nbt()).collect();
-    let after = region.into_states();
-    let mut changes = Vec::new();
-    for (i, (new, old)) in after.iter().zip(&originals).enumerate() {
-        let cp = ChunkPos::new(center.x + (i % 3) as i32 - 1, center.z + (i / 3) as i32 - 1);
-        for (idx, (n, o)) in new.iter().zip(old).enumerate() {
-            if n != o {
-                let x = (idx % 16) as i32;
-                let z = ((idx / 16) % 16) as i32;
-                let y = (idx / 256) as i32 + floor;
-                changes.push(([cp.x * 16 + x, y, cp.z * 16 + z], *n));
-            }
-        }
-    }
     Some(GrownFeature {
-        changes,
+        changes: region.take_written(),
         ticks,
         block_entities,
         entities,
