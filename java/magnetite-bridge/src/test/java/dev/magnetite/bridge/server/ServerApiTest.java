@@ -39,7 +39,7 @@ class ServerApiTest {
         assertEquals("Behind.\nDownload it at https://page",
                 plain.serialize(BuiltInCommands.Fetcher.status(3, "Behind.", "https://page")));
         assertEquals("build.12", MagnetiteBuildInfo.serverVersion(12));
-        assertEquals(MagnetiteBuildInfo.bridgeVersion(), MagnetiteBuildInfo.serverVersion(0));
+        assertEquals("dev", MagnetiteBuildInfo.serverVersion(0));
     }
 
     @Test

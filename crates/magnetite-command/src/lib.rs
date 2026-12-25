@@ -176,11 +176,10 @@ pub fn server_version() -> String {
 }
 
 fn version_of(build: Option<&str>) -> String {
+    let minecraft = magnetite_data::version::VERSION_NAME;
     match build {
-        Some(number) if !number.is_empty() => {
-            format!("{}-build.{number}", magnetite_data::version::VERSION_NAME)
-        }
-        _ => env!("CARGO_PKG_VERSION").to_owned(),
+        Some(number) if !number.is_empty() => format!("{minecraft}-build.{number}"),
+        _ => format!("{minecraft}-dev"),
     }
 }
 
@@ -191,7 +190,7 @@ mod tests {
     #[test]
     fn published_builds_show_their_number() {
         assert!(version_of(Some("12")).ends_with("-build.12"));
-        assert_eq!(version_of(Some("")), env!("CARGO_PKG_VERSION"));
-        assert_eq!(version_of(None), env!("CARGO_PKG_VERSION"));
+        assert!(version_of(Some("")).ends_with("-dev"));
+        assert!(version_of(None).ends_with("-dev"));
     }
 }

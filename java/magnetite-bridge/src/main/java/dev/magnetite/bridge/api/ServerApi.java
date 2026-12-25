@@ -36,7 +36,7 @@ public final class ServerApi implements MagnetiteServer {
 
     @Override
     public String version() {
-        return MagnetiteBuildInfo.bridgeVersion();
+        return MagnetiteBuildInfo.fullVersion();
     }
 
     @Override

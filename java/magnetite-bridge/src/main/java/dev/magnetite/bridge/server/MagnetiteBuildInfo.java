@@ -24,15 +24,14 @@ public final class MagnetiteBuildInfo implements ServerBuildInfo {
     public MagnetiteBuildInfo() {
     }
 
-    /** Returns the bridge version from the jar manifest. */
-    public static String bridgeVersion() {
-        String version = MagnetiteBuildInfo.class.getPackage().getImplementationVersion();
-        return version != null ? version : "dev";
+    /** Returns the Minecraft release with the build that runs. */
+    public static String fullVersion() {
+        return MINECRAFT_VERSION + "-" + serverVersion(MinecraftVersion.BUILD);
     }
 
     // The part of the version after the Minecraft release.
     static String serverVersion(int build) {
-        return build > 0 ? "build." + build : bridgeVersion();
+        return build > 0 ? "build." + build : "dev";
     }
 
     @Override
@@ -82,7 +81,7 @@ public final class MagnetiteBuildInfo implements ServerBuildInfo {
 
     @Override
     public String asString(StringRepresentation representation) {
-        String simple = MINECRAFT_VERSION + "-" + serverVersion(MinecraftVersion.BUILD);
+        String simple = fullVersion();
         return switch (representation) {
             case VERSION_SIMPLE -> simple;
             case VERSION_FULL -> simple + " (MC: " + MINECRAFT_VERSION + ")";
