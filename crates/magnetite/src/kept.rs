@@ -8,6 +8,7 @@ use crate::host_species::{Val, riding};
 use crate::shown_rides::Ride;
 use crate::view::Outgoing;
 use crate::world_access;
+use magnetite_entity::Taken;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use std::collections::HashSet;
@@ -402,7 +403,7 @@ impl Game {
 
     // Puts a waiting entity back into the queue.
     fn end_visit(&mut self, id: i32) {
-        let e = self.entities.remove(id);
+        let e = self.entities.remove(id).map(Taken::into_inner);
         self.host.ops.lock().visiting.retain(|v| *v != id);
         let Some(e) = e else {
             // The action took it away.

@@ -576,7 +576,7 @@ impl Game {
         // Plugins still see a bomb that goes away with the blast.
         let gone = std::mem::replace(&mut e.removed, false);
         let answer = magnetite_entity::lend(e, ask);
-        e.removed = gone;
+        e.removed |= gone;
         answer
     }
 

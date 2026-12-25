@@ -836,6 +836,7 @@ impl Game {
 
     // While paused only connections, console and remote commands run.
     pub(crate) fn paused_tick(&mut self) {
+        self.host.bury();
         let _native = self
             .native
             .enter(magnetite_api::tick::ExecutionContext::ServerThread);
@@ -902,6 +903,7 @@ impl Game {
     }
 
     fn tick_once(&mut self) {
+        self.host.bury();
         self.tick += 1;
         self.host
             .tick
@@ -2083,10 +2085,11 @@ impl Game {
         self.host.pdc.lock().remove(&view.link.uuid());
         self.drop_player_links(id);
         self.tell_removed(id);
-        if let Some(e) = self.entities.remove(id)
-            && let Some(c) = self.chunks.get_mut(&e.chunk)
-        {
-            c.inner_mut().entities.retain(|&x| x != id);
+        if let Some(e) = self.entities.remove(id) {
+            if let Some(c) = self.chunks.get_mut(&e.chunk) {
+                c.inner_mut().entities.retain(|&x| x != id);
+            }
+            self.host.left.lock().part(e);
         }
         self.pairing.remove(&id);
         self.trackers.remove(&id);

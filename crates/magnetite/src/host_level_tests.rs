@@ -132,12 +132,13 @@ fn call(
     let host = s.game.host.clone();
     crate::world_access::open(&s.game.chunks);
     crate::world_access::set_active(s.game.dims.active);
-    if bound {
-        crate::world_access::bind(&s.game);
-    }
     let mut out = WireWriter::new();
-    let r = host.level_call(op, 0, &mut WireReader::new(&input), &mut out);
-    crate::world_access::unbind();
+    let mut ask = || host.level_call(op, 0, &mut WireReader::new(&input), &mut out);
+    let r = if bound {
+        crate::world_access::plugin_code(&s.game, ask)
+    } else {
+        ask()
+    };
     crate::world_access::close();
     r.map(|_| out.finish())
 }
@@ -956,6 +957,50 @@ fn plugins_leave_an_unloaded_chunk_unsaved() {
     };
     assert!(!left(1), "the block was never saved");
     assert!(left(0));
+}
+
+#[test]
+fn a_chunk_unloads_after_the_event_that_asked_for_it() {
+    use super::chunk::{LOAD, UNLOAD};
+    use crate::world_access::{game_mut, lend, plugin_code};
+    let (mut s, _, at) = world("host-level-unload-later");
+    let far = [(at[0] >> 4) + 30, (at[2] >> 4) + 30];
+    let pos = magnetite_world::ChunkPos::new(far[0], far[1]);
+    let host = s.game.host.clone();
+    let chunk = |kind: i32| {
+        let mut w = WireWriter::new();
+        w.int(kind).int(far[0]).int(far[1]).int(1);
+        let mut out = WireWriter::new();
+        host.level_call(
+            super::op::CHUNK,
+            0,
+            &mut WireReader::new(&w.finish()),
+            &mut out,
+        )
+        .expect("chunk call");
+        int(&out.finish())
+    };
+    crate::world_access::open(&s.game.chunks);
+    assert_eq!(plugin_code(&s.game, || chunk(LOAD)), 1);
+    let there = |s: &TestServer| s.game.chunks.contains_key(&pos);
+    let cow = s.game.summon(
+        "minecraft:cow",
+        [
+            f64::from(far[0] * 16 + 8),
+            100.0,
+            f64::from(far[1] * 16 + 8),
+        ],
+    );
+    let cow = cow.expect("a cow");
+    assert_eq!(lend(&s.game, || chunk(UNLOAD)), 0);
+    let later = lend(&s.game, || game_mut(|g| plugin_code(g, || chunk(UNLOAD))));
+    assert_eq!(later, Some(0), "an event inside an event waits too");
+    assert!(there(&s) && s.game.entities.contains(cow));
+    plugin_code(&s.game, || s.game.host.settle());
+    assert!(!there(&s) && !s.game.entities.contains(cow));
+    assert_eq!(plugin_code(&s.game, || chunk(LOAD)), 1);
+    assert_eq!(plugin_code(&s.game, || chunk(UNLOAD)), 1);
+    assert!(!there(&s), "nothing waits outside of events");
 }
 
 #[test]

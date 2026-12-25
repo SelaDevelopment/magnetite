@@ -400,6 +400,32 @@ fn listeners_hear_no_move_out_of_the_world() -> Result<()> {
 }
 
 #[test]
+fn listeners_hear_of_mobs_and_things_that_die() -> Result<()> {
+    crate::plugin_events::hook_hurts();
+    let mut s = TestServer::new("native-deaths");
+    let id = join(&mut s, 1)[0];
+    let seen = Seen::default();
+    let note = seen.clone();
+    events(&s).listen::<EntityDeathEvent>(EventPriority::Normal, move |e, _| {
+        note.lock().push(e.entity().id().to_string());
+    })?;
+    let [x, y, z] = s.game.ent(id).expect("player").pos.to_array();
+    let src = magnetite_entity::DamageSource::generic_kill();
+    let mut died = Vec::new();
+    for kind in ["cow", "end_crystal", "oak_boat", "minecart"] {
+        let kind = format!("minecraft:{kind}");
+        let victim = s.game.summon(&kind, [x + 3.0, y, z]).expect("a victim");
+        let _native = s.game.native.enter(ExecutionContext::ServerThread);
+        let e = s.game.entities.get_mut(victim).expect("a victim");
+        assert!(e.hurt(&src, 100.0, 100, &mut Vec::new()), "{kind}");
+        assert!(!e.is_alive(), "{kind}");
+        died.push(format!("entity {victim}"));
+    }
+    assert_eq!(*seen.lock(), died);
+    Ok(())
+}
+
+#[test]
 fn listeners_hear_change_and_stop_moves_and_turns() -> Result<()> {
     let mut s = TestServer::new("native-move");
     let id = join(&mut s, 1)[0];

@@ -23,6 +23,8 @@ thread_local! {
     static TICKING: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
     // True while plugin code runs that no game code waits for.
     static FREE: Cell<bool> = const { Cell::new(false) };
+    // True while game code waits for a plugin call at any depth.
+    static WAITED: Cell<bool> = const { Cell::new(false) };
     // Plugin calls that keep their changes together.
     static HELD: Cell<u32> = const { Cell::new(0) };
     // What holds the tile workers back while a stage runs.
@@ -67,15 +69,19 @@ pub(crate) fn bind(game: &Game) {
 struct Marks {
     game: *const Game,
     free: bool,
+    waited: bool,
     held: u32,
     used: [u64; 4],
 }
 
 impl Marks {
     fn set(game: *const Game, free: bool) -> Self {
+        let waited = WAITED.get() || !free && !FREE.get();
         let mut used = [0; 4];
-        if !free {
+        if waited || !free {
             used = USED.get();
+        }
+        if !free {
             let dim = usize::from(active());
             used[dim / 64] |= 1 << (dim % 64);
         }
@@ -83,6 +89,7 @@ impl Marks {
             used: USED.replace(used),
             game: GAME.with(|g| g.replace(game)),
             free: FREE.with(|f| f.replace(free)),
+            waited: WAITED.replace(waited),
             held: HELD.with(|h| h.replace(0)),
         }
     }
@@ -92,6 +99,7 @@ impl Drop for Marks {
     fn drop(&mut self) {
         GAME.with(|g| g.set(self.game));
         FREE.with(|f| f.set(self.free));
+        WAITED.set(self.waited);
         HELD.with(|h| h.set(self.held));
         USED.set(self.used);
     }
@@ -106,6 +114,7 @@ pub(crate) fn plugin_code<R>(game: &Game, f: impl FnOnce() -> R) -> R {
 /// Lends the game to plugin calls that change nothing in it.
 pub(crate) fn lend<R>(game: &Game, f: impl FnOnce() -> R) -> R {
     let _marks = Marks::set(game, false);
+    WAITED.set(true);
     f()
 }
 
@@ -114,10 +123,20 @@ pub(crate) fn free() -> bool {
     FREE.with(Cell::get) && HELD.with(Cell::get) == 0 && in_main_window()
 }
 
+// True while game code waits for the plugin call that runs.
+fn waited() -> bool {
+    WAITED.get() || !FREE.get()
+}
+
+/// True while game code may still work with what a call takes away.
+pub(crate) fn nested() -> bool {
+    in_main_window() && waited()
+}
+
 /// True while game code that waits for a plugin works in a world.
 pub(crate) fn in_use(dim: u8) -> bool {
     let bit = 1 << (dim % 64);
-    !FREE.get() && (active() == dim || USED.get()[usize::from(dim / 64)] & bit != 0)
+    waited() && (active() == dim || USED.get()[usize::from(dim / 64)] & bit != 0)
 }
 
 /// Keeps plugin changes together until the matching release.

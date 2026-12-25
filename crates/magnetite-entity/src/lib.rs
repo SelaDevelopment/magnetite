@@ -197,6 +197,58 @@ pub struct Slot<T> {
     pub published: EntityPub,
 }
 
+impl<T> Slot<T> {
+    fn holding(data: Option<T>) -> Box<Self> {
+        Box::new(Self {
+            data: UnsafeCell::new(data),
+            published: EntityPub::default(),
+        })
+    }
+}
+
+/// An entity that left its store and still stands at the same place in memory.
+pub struct Taken<T>(Box<Slot<T>>);
+
+// Safe because shared access only reads the entity.
+unsafe impl<T: Sync> Sync for Taken<T> {}
+
+impl<T> Taken<T> {
+    /// Moves the entity out.
+    pub fn into_inner(self) -> T {
+        match self.0.data.into_inner() {
+            Some(e) => e,
+            None => unreachable!("a taken slot holds its entity"),
+        }
+    }
+}
+
+impl<T> From<T> for Taken<T> {
+    fn from(e: T) -> Self {
+        Self(Slot::holding(Some(e)))
+    }
+}
+
+impl<T> std::ops::Deref for Taken<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // Safe because changes need the only borrow.
+        match unsafe { &*self.0.data.get() } {
+            Some(e) => e,
+            None => unreachable!("a taken slot holds its entity"),
+        }
+    }
+}
+
+impl<T> std::ops::DerefMut for Taken<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        match self.0.data.get_mut() {
+            Some(e) => e,
+            None => unreachable!("a taken slot holds its entity"),
+        }
+    }
+}
+
 /// Fast hasher for small integer keys such as entity ids and chunk positions.
 #[derive(Default)]
 pub struct IdHasher(u64);
@@ -324,10 +376,7 @@ impl<T> Store<T> {
         let slot = match self.free.pop() {
             Some(s) => s,
             None => {
-                self.slots.push(Box::new(Slot {
-                    data: UnsafeCell::new(None),
-                    published: EntityPub::default(),
-                }));
+                self.slots.push(Slot::holding(None));
                 (self.slots.len() - 1) as u32
             }
         };
@@ -350,12 +399,13 @@ impl<T> Store<T> {
         self.joined
     }
 
-    /// Removes an entity.
-    pub fn remove(&mut self, id: i32) -> Option<T> {
+    /// Removes an entity without moving it in memory.
+    pub fn remove(&mut self, id: i32) -> Option<Taken<T>> {
         let slot = self.index.remove(&id)?;
         self.solid.retain(|s| *s != id);
         self.free.push(slot);
-        self.slots[slot as usize].data.get_mut().take()
+        let mut old = std::mem::replace(&mut self.slots[slot as usize], Slot::holding(None));
+        old.data.get_mut().is_some().then(|| Taken(old))
     }
 
     fn slot(&self, id: i32) -> Option<&Slot<T>> {
@@ -431,7 +481,7 @@ mod tests {
         let mut s: Store<u32> = Store::default();
         let a = s.insert(1, PubState::default());
         let b = s.insert(2, PubState::default());
-        assert_eq!(s.remove(a), Some(1));
+        assert_eq!(s.remove(a).map(Taken::into_inner), Some(1));
         let c = s.insert(3, PubState::default());
         assert!(c > b && c != a);
         assert_eq!(s.slots.len(), 2);
@@ -441,5 +491,20 @@ mod tests {
         let r = s.reserve_id();
         s.insert_with_id(r, 9, PubState::default());
         assert_eq!(s.len(), 3);
+    }
+
+    #[test]
+    fn a_removed_entity_stays_in_place_while_others_join() {
+        let mut s: Store<String> = Store::default();
+        let a = s.insert("first".into(), PubState::default());
+        let at = std::ptr::from_ref(s.get(a).expect("an entity"));
+        let mut gone = s.remove(a).expect("an entity");
+        let b = s.insert("second".into(), PubState::default());
+        assert!(std::ptr::eq(&raw const *gone, at));
+        gone.push('!');
+        assert_eq!(
+            (gone.as_str(), s.get(b)),
+            ("first!", Some(&"second".to_owned()))
+        );
     }
 }

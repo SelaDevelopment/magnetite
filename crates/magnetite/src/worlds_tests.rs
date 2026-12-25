@@ -472,6 +472,11 @@ fn a_world_in_use_does_not_unload() {
             })
         });
         assert_eq!(refused, Some(Some(Err(NOT_NOW))));
+        // A later event on the way is no way around it.
+        let refused = world_access::lend(g, || {
+            world_access::game_mut(|g| world_access::plugin_code(g, || unload(1)))
+        });
+        assert_eq!(refused, Some(Err(NOT_NOW)));
     });
     assert!(s.game.loaded_dims().contains(&id));
     assert!(world_access::plugin_code(&s.game, || unload(2)).is_ok());

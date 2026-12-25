@@ -2,6 +2,8 @@
 
 use crate::game::GameEntity;
 use crate::host::GameHost;
+use crate::world_access;
+use magnetite_entity::Taken;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -14,8 +16,10 @@ pub(crate) struct Left {
     // Every entity a plugin got and still has.
     held: HashSet<i32>,
     // Those that left. One is missing while a change works on it.
-    kept: HashMap<i32, Option<Arc<GameEntity>>>,
+    kept: HashMap<i32, Option<Arc<Taken<GameEntity>>>>,
     order: VecDeque<i32>,
+    // Those that game code may still work with until the next tick.
+    resting: Vec<Arc<Taken<GameEntity>>>,
 }
 
 impl Left {
@@ -25,12 +29,13 @@ impl Left {
     }
 
     /// Keeps an entity that left when a plugin still holds it.
-    pub(crate) fn keep(&mut self, mut e: GameEntity) {
+    pub(crate) fn keep(&mut self, mut e: Taken<GameEntity>) {
         let id = e.id;
+        e.removed = true;
         if !self.held.contains(&id) {
+            self.part(e);
             return;
         }
-        e.removed = true;
         if self.kept.insert(id, Some(Arc::new(e))).is_none() {
             self.order.push_back(id);
         }
@@ -38,7 +43,14 @@ impl Left {
             let Some(old) = self.order.pop_front() else {
                 break;
             };
-            self.kept.remove(&old);
+            self.resting.extend(self.kept.remove(&old).flatten());
+        }
+    }
+
+    /// Drops an entity once no game code works with it any more.
+    pub(crate) fn part(&mut self, e: Taken<GameEntity>) {
+        if world_access::nested() {
+            self.resting.push(Arc::new(e));
         }
     }
 
@@ -47,7 +59,7 @@ impl Left {
         let before = self.kept.len();
         for id in ids {
             self.held.remove(id);
-            self.kept.remove(id);
+            self.resting.extend(self.kept.remove(id).flatten());
         }
         if self.kept.len() < before {
             let kept = &self.kept;
@@ -62,6 +74,12 @@ impl Left {
 }
 
 impl GameHost {
+    /// Drops the entities that waited for the end of the last tick.
+    pub(crate) fn bury(&self) {
+        let gone = std::mem::take(&mut self.left.lock().resting);
+        drop(gone);
+    }
+
     /// Reads an entity that left the world.
     pub(crate) fn with_left<R>(&self, id: i32, f: impl FnOnce(&GameEntity) -> R) -> Option<R> {
         let e = self.left.lock().kept.get(&id)?.clone()?;
@@ -83,8 +101,10 @@ impl GameHost {
             std::thread::yield_now();
         }
         let out = Arc::get_mut(&mut e).map(|e| magnetite_entity::apart(id, || change(e)));
-        if let Some(place) = self.left.lock().kept.get_mut(&id) {
-            *place = Some(e);
+        let mut left = self.left.lock();
+        match left.kept.get_mut(&id) {
+            Some(place) => *place = Some(e),
+            None => left.resting.push(e),
         }
         out
     }

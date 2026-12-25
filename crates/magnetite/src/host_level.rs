@@ -70,7 +70,7 @@ mod act {
 }
 
 /// Kinds of the world action.
-mod world {
+pub(crate) mod world {
     pub const LIGHTNING: i32 = 0;
     pub const EXPLODE: i32 = 1;
     pub const LEVEL_EVENT: i32 = 2;
@@ -725,7 +725,10 @@ impl GameHost {
             }
             chunk::UNLOAD => {
                 let save = r.int().ok_or(-1)? != 0;
-                match now(|g| g.plugin_unload(dim, cpos, save)) {
+                // Game code that waits may still work in the chunk.
+                let waits = world_access::nested();
+                let gone = (!waits).then(|| now(|g| g.plugin_unload(dim, cpos, save)));
+                match gone.flatten() {
                     Some(gone) => {
                         w.int(i32::from(gone));
                     }

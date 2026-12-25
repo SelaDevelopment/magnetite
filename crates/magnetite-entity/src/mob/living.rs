@@ -337,7 +337,9 @@ impl<P> Entity<P> {
         }
         let was_alive = self.is_alive();
         let hit = self.hurt_heard(src, amount, tick, fx);
-        if was_alive && !self.is_alive() && self.item().is_none() {
+        // A plugin took the mob away inside the hit. Things go away when they die.
+        let taken = self.removed && self.mob().is_some();
+        if was_alive && !self.is_alive() && !taken && self.item().is_none() {
             (hooks.death)(&facts, src);
         }
         hit
