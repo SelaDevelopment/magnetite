@@ -1520,7 +1520,7 @@ mod tests {
         let mut s = crate::game::test_server::TestServer::new("fight-own-world");
         let seed = s.game.world_seed(END);
         let (x, z, ..) = magnetite_worldgen::feature::end_spikes(seed)[0];
-        let at = [f64::from(x) + 0.5, 100.0, f64::from(z) + 0.5];
+        let at = [f64::from(x) + 0.5, 180.0, f64::from(z) + 0.5];
         let kinds = ["minecraft:end_crystal", "minecraft:ender_dragon"];
         let mut put = |dim: u8| {
             let g = &mut s.game;
