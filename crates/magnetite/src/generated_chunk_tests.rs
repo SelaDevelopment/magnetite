@@ -444,7 +444,7 @@ fn ores_of_new_neighbours_change_only_the_sections_of_a_held_chunk() {
     let rest = |g: &mut Game, p: ChunkPos| {
         let content = Content::of(g, p);
         let c = chunk(g, p);
-        let ticks = (c.block_ticks.clone(), c.fluid_ticks.clone());
+        let ticks = (c.block_ticks.to_vec(), c.fluid_ticks.to_vec());
         let marks = c.meta.post_processing.clone();
         (content, ticks, marks, format!("{:?}", c.light), c.unsaved)
     };

@@ -3,17 +3,19 @@ mod chunk;
 mod flat;
 mod light;
 mod palette;
+mod ticks;
 
 pub use biomes::{BiomeUpscaler, ColumnBiomes, biome_index};
 pub use chunk::height;
 pub use chunk::{
-    BlockEntity, Chunk, ChunkCell, ChunkMeta, ChunkPos, ScheduledTick, Section, heightmap_flags,
-    is_border_sample, local_key,
+    BlockEntity, Chunk, ChunkCell, ChunkMeta, ChunkPos, Section, heightmap_flags, is_border_sample,
+    local_key,
 };
 pub use flat::FlatGenerator;
 pub use light::{ChunkLight, Layers, Nibbles};
 pub use magnetite_protocol::types::BitMask;
 pub use palette::{Kind, PalettedContainer};
+pub use ticks::{ScheduledTick, TickList};
 
 use std::sync::OnceLock;
 

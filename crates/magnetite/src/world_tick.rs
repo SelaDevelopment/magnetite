@@ -10,7 +10,7 @@ use magnetite_entity::{Effect, FallStep, Gone};
 use magnetite_lattice::{ChunkMap, TileLease};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::ItemStack;
-use magnetite_world::{Chunk, ChunkPos, ScheduledTick};
+use magnetite_world::{Chunk, ChunkPos, ScheduledTick, TickList};
 use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -176,7 +176,7 @@ fn collect_due(
     block: &mut Vec<Due>,
     fluid: &mut Vec<Due>,
 ) {
-    let take = |list: &mut Vec<ScheduledTick>, out: &mut Vec<Due>| {
+    let take = |list: &mut TickList, out: &mut Vec<Due>| {
         if !list.iter().any(|t| t.due <= time) {
             return;
         }

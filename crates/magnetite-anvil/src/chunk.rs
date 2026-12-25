@@ -69,8 +69,8 @@ pub fn snapshot(chunk: &Chunk, game_time: i64) -> ChunkSnapshot {
             .iter()
             .map(|(&k, be)| (chunk.key_pos(k), be.clone()))
             .collect(),
-        block_ticks: chunk.block_ticks.clone(),
-        fluid_ticks: chunk.fluid_ticks.clone(),
+        block_ticks: chunk.block_ticks.to_vec(),
+        fluid_ticks: chunk.fluid_ticks.to_vec(),
         inhabited_time: chunk.meta.inhabited_time,
         structures: chunk.meta.structures.clone(),
         plugin_values: chunk.meta.plugin_values.clone(),
@@ -94,8 +94,8 @@ pub fn snapshot_owned(chunk: Chunk, game_time: i64) -> ChunkSnapshot {
         sections: chunk.sections,
         light: chunk.light,
         block_entities,
-        block_ticks: chunk.block_ticks,
-        fluid_ticks: chunk.fluid_ticks,
+        block_ticks: chunk.block_ticks.into(),
+        fluid_ticks: chunk.fluid_ticks.into(),
         inhabited_time: chunk.meta.inhabited_time,
         structures: chunk.meta.structures,
         plugin_values: chunk.meta.plugin_values,
@@ -1152,8 +1152,8 @@ pub fn read_chunk_in(
             chunk.block_entities.insert(local_key(x, y, z), be);
         }
     }
-    chunk.block_ticks = ticks_from(tag.get("block_ticks"), game_time, false, pos);
-    chunk.fluid_ticks = ticks_from(tag.get("fluid_ticks"), game_time, true, pos);
+    chunk.block_ticks = ticks_from(tag.get("block_ticks"), game_time, false, pos).into();
+    chunk.fluid_ticks = ticks_from(tag.get("fluid_ticks"), game_time, true, pos).into();
     chunk.meta.inhabited_time = at("InhabitedTime").unwrap_or(0);
     if let Some(s) = tag.get("structures").and_then(Tag::as_compound) {
         chunk.meta.structures = s.clone();
@@ -1292,7 +1292,7 @@ impl ProtoContent {
         default_block_entities(chunk);
         let started = |mut l: Vec<ScheduledTick>| {
             l.iter_mut().for_each(|t| t.due += game_time);
-            l
+            l.into()
         };
         chunk.block_ticks = started(self.block_ticks);
         chunk.fluid_ticks = started(self.fluid_ticks);

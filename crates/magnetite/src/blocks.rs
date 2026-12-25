@@ -602,7 +602,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         } else {
             &mut c.block_ticks
         };
-        if list.iter().any(|t| t.pos == pos && t.kind == kind) {
+        if list.has(pos, kind) {
             return;
         }
         list.push(ScheduledTick {
@@ -727,11 +727,8 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn has_scheduled_tick(&self, pos: Pos, block: u32) -> bool {
-        self.chunks.chunk(chunk_of(pos)).is_some_and(|c| {
-            c.block_ticks
-                .iter()
-                .any(|t| t.pos == pos && t.kind == block)
-        })
+        let chunk = self.chunks.chunk(chunk_of(pos));
+        chunk.is_some_and(|c| c.block_ticks.has(pos, block))
     }
 
     fn level_event(&mut self, event: i32, pos: Pos, data: i32) {

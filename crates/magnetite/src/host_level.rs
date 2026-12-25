@@ -1080,7 +1080,7 @@ fn scheduled(dim: u8, pos: Pos, state: u32, of_fluid: bool) -> Result<bool, i32>
         } else {
             &c.block_ticks
         };
-        ticks.iter().any(|t| t.pos == pos && t.kind == kind)
+        ticks.has(pos, kind)
     });
     match waits {
         Err(-3) => Ok(false),

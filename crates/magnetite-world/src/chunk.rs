@@ -1,5 +1,6 @@
 use crate::light::ChunkLight;
 use crate::palette::{Kind, PalettedContainer};
+use crate::ticks::TickList;
 use crate::{HEIGHT, MIN_Y, has_fluid, is_air};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
@@ -133,21 +134,6 @@ impl BlockEntity {
             data: Compound::new(),
         }
     }
-}
-
-/// A pending block or fluid tick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScheduledTick {
-    /// Block position.
-    pub pos: [i32; 3],
-    /// Block or fluid registry id.
-    pub kind: u32,
-    /// Game time when it runs.
-    pub due: i64,
-    /// Lower runs first among ticks due together.
-    pub priority: i8,
-    /// Scheduling order among ticks due together.
-    pub sub: i64,
 }
 
 // Offset that keeps the y of every vanilla build height positive in a block entity key.
@@ -298,9 +284,9 @@ pub struct Chunk {
     /// Block entities by local key.
     pub block_entities: BTreeMap<u32, BlockEntity>,
     /// Pending block ticks.
-    pub block_ticks: Vec<ScheduledTick>,
+    pub block_ticks: TickList,
     /// Pending fluid ticks.
-    pub fluid_ticks: Vec<ScheduledTick>,
+    pub fluid_ticks: TickList,
     /// Changed since the last save.
     pub unsaved: bool,
     /// True for a chunk whose generation just finished.
@@ -330,8 +316,8 @@ impl Chunk {
             entities: Vec::new(),
             light: ChunkLight::new(min_y, height),
             block_entities: BTreeMap::new(),
-            block_ticks: Vec::new(),
-            fluid_ticks: Vec::new(),
+            block_ticks: TickList::default(),
+            fluid_ticks: TickList::default(),
             unsaved: false,
             generated: false,
             meta: ChunkMeta::default(),
