@@ -1,5 +1,6 @@
 // Menu state and the container click protocol.
 
+use crate::recipe::Recipe;
 use crate::stack::{self, matches_hashed, same_stack, split};
 use magnetite_protocol::types::{HashedStack, ItemStack, MerchantOffer};
 use magnetite_text::Component;
@@ -294,9 +295,7 @@ pub struct WorkstationState {
     /// Level of the clue enchantment.
     pub clue_level: [i32; 3],
     /// Stonecutter result recipes.
-    pub options: Vec<usize>,
-    /// Recipe that produced the current result.
-    pub recipe: Option<usize>,
+    pub options: Vec<&'static Recipe>,
     /// Furnace recipes used since the last take.
     pub recipes_used: Vec<(String, i32)>,
     /// Merchant offers.

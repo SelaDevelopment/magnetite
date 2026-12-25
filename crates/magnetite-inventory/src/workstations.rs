@@ -2,7 +2,7 @@
 
 use crate::enchant::{self, JRandom};
 use crate::menu::{Event, Kind, Menu};
-use crate::recipe::{self, Grid, Kind as RK, recipes};
+use crate::recipe::{self, Grid, Kind as RK, Recipe, recipes};
 use crate::stack::{self, is, make};
 use magnetite_entity::item_info;
 use magnetite_protocol::types::{BannerLayer, ComponentValue, EnchantmentLevel, Holder, ItemStack};
@@ -31,17 +31,11 @@ pub fn furnace_take(m: &mut Menu, taken: &ItemStack) {
 /// Recomputes the stonecutter recipe list and result.
 pub fn stonecutter_changed(m: &mut Menu) {
     let input = m.own[0].clone();
-    let opts: Vec<usize> = if input.is_empty() {
-        Vec::new()
-    } else {
-        let r = recipes();
-        let ids: Vec<String> = r.stonecut(&input).iter().map(|x| x.id.clone()).collect();
-        ids.iter()
-            .filter_map(|id| r.all.iter().position(|x| &x.id == id))
-            .collect()
-    };
-    if opts != m.x.options {
-        m.x.options = opts;
+    let options = recipes().stonecut(&input);
+    let ids = |list: &[&Recipe]| list.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    let same = ids(&options) == ids(&m.x.options);
+    m.x.options = options;
+    if !same {
         m.x.selected = -1;
         m.data[0] = -1;
     }
@@ -49,13 +43,10 @@ pub fn stonecutter_changed(m: &mut Menu) {
 }
 
 fn stonecutter_result(m: &mut Menu) {
-    let sel = m.x.selected;
-    let all = recipes();
     // The list goes by item type like the client.
-    let result = usize::try_from(sel)
+    let result = usize::try_from(m.x.selected)
         .ok()
         .and_then(|i| m.x.options.get(i))
-        .and_then(|&r| all.all.get(r))
         .filter(|r| matches!(&r.kind, RK::Stonecutting(i) if i.test(&m.own[0])))
         .map(|r| r.result.clone());
     m.own[1] = result.unwrap_or_else(ItemStack::empty);
@@ -79,10 +70,7 @@ pub fn stonecutter_take(m: &mut Menu, taken: &ItemStack) {
         m.events.push(Event::Made(taken.clone()));
     }
     let picked = usize::try_from(m.x.selected).ok();
-    let used = picked
-        .and_then(|i| m.x.options.get(i))
-        .and_then(|&i| recipes().all.get(i));
-    if let Some(r) = used {
+    if let Some(r) = picked.and_then(|i| m.x.options.get(i)) {
         let items = vec![m.own[0].clone()];
         m.events.push(Event::Crafted(r.id.clone(), items));
     }

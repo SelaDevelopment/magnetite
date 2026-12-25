@@ -1594,6 +1594,49 @@ mod tests {
         assert!(stack::same_stack(&m.own[1], &gem));
     }
 
+    // Recipes that come and go while a stonecutter is open do not change what it offers.
+    #[test]
+    fn an_open_stonecutter_keeps_its_recipes() {
+        let set = |id: &str, from: &str, to: &str| {
+            let json = serde_json::json!({
+                "type": "minecraft:stonecutting",
+                "ingredient": from,
+                "result": { "id": to, "count": 1 },
+            });
+            change_plugin_recipes(PluginRecipe::Set(id.into(), json));
+        };
+        set(
+            "magnetite_test:cut_a",
+            "minecraft:lapis_block",
+            "minecraft:dirt",
+        );
+        set(
+            "magnetite_test:cut_b",
+            "minecraft:bee_nest",
+            "minecraft:honeycomb",
+        );
+        let mut m = crate::new_menu(1, crate::menu::Kind::Stonecutter, Default::default());
+        m.own[0] = make("minecraft:bee_nest", 2);
+        crate::workstations::stonecutter_changed(&mut m);
+        change_plugin_recipes(PluginRecipe::Remove("magnetite_test:cut_a".into()));
+        assert!(crate::workstations::stonecutter_button(&mut m, 0));
+        assert!(stack::same_stack(
+            &m.own[1],
+            &make("minecraft:honeycomb", 1)
+        ));
+        // The pick stays while the input offers the same recipes.
+        set(
+            "magnetite_test:cut_a",
+            "minecraft:lapis_block",
+            "minecraft:dirt",
+        );
+        crate::workstations::stonecutter_changed(&mut m);
+        assert!(stack::same_stack(
+            &m.own[1],
+            &make("minecraft:honeycomb", 1)
+        ));
+    }
+
     // Plugin predicate seven takes any stack with a custom name.
     fn named_only(id: i32, s: &ItemStack) -> bool {
         id == 7 && stack::custom_name(s).is_some()

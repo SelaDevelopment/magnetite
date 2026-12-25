@@ -161,13 +161,10 @@ fn loom(host: &GameHost, player: i32, menu: &mut Menu, n: i32) {
 }
 
 fn stonecutter(host: &GameHost, player: i32, menu: &mut Menu, n: i32) {
-    let all = &inv::recipes().all;
-    let id = |&r: &usize| all.get(r).map(|r| r.id.as_str());
-    let picked = usize::try_from(n)
-        .ok()
-        .and_then(|i| menu.x.options.get(i))
-        .and_then(id);
-    let Some(picked) = picked else { return };
+    let picked = usize::try_from(n).ok().and_then(|i| menu.x.options.get(i));
+    let Some(picked) = picked.map(|r| r.id.as_str()) else {
+        return;
+    };
     let asked = live(host, player, menu, |m| {
         hooks::fire(ids::STONECUTTER_PICK, |p| {
             view(p, player, m).str(picked);
@@ -179,7 +176,7 @@ fn stonecutter(host: &GameHost, player: i32, menu: &mut Menu, n: i32) {
     };
     if !a.cancelled() {
         let key = a.str().unwrap_or_default();
-        let other = menu.x.options.iter().position(|r| id(r) == Some(&key));
+        let other = menu.x.options.iter().position(|r| r.id == key);
         menu.button(other.map_or(n, |i| i as i32));
     }
     menu.broadcast_full();

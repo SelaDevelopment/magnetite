@@ -218,11 +218,7 @@ fn typed_state(menu: &Menu) -> (Vec<i32>, Vec<String>) {
             (vec![x.selected], keys.collect())
         }
         Kind::Stonecutter => {
-            let all = &magnetite_inventory::recipes().all;
-            let keys = x
-                .options
-                .iter()
-                .filter_map(|&i| all.get(i).map(|r| r.id.clone()));
+            let keys = x.options.iter().map(|r| r.id.clone());
             (vec![x.selected], keys.collect())
         }
         Kind::Crafter => {
