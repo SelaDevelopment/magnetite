@@ -597,6 +597,13 @@ impl Mineshaft {
 }
 
 impl PiecePlacer for Mineshaft {
+    fn begun(&self) -> bool {
+        match &self.part {
+            Part::Corridor { spider_placed, .. } => spider_placed.load(Ordering::Relaxed),
+            _ => false,
+        }
+    }
+
     fn save(&self, _piece: &Piece, tag: &mut Compound) -> bool {
         tag.insert("MST".into(), Tag::Int(self.mesa as i32));
         match &self.part {

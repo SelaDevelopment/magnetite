@@ -181,7 +181,70 @@ mod tests {
             assert!(asked > 0);
             assert_eq!(find(), found);
             assert_eq!(watcher.seen.lock().unwrap().len(), asked);
+            // Starts made a second time keep the first answer.
+            sg.trim_shared([]);
+            assert_eq!(find(), found);
+            assert_eq!(watcher.seen.lock().unwrap().len(), asked);
         }
+    }
+
+    #[test]
+    fn dropped_starts_come_back_the_same() {
+        let g = WorldGenerator::new(Dimension::Overworld, 5).unwrap();
+        let (pos, _) = start_near(&g);
+        let starts = Arc::default();
+        let sg = StructureGenerator::with_starts(&g, &starts);
+        let near = ChunkPos::new(pos.x + 3, pos.z - 4);
+        let boxes = || {
+            let all = sg
+                .starts_reaching(near)
+                .into_iter()
+                .chain(sg.cached_starts(pos).to_vec());
+            all.map(|s| (s.structure.clone(), s.chunk, s.bbox, s.pieces.len()))
+                .collect::<Vec<_>>()
+        };
+        let first = boxes();
+        assert!(!first.is_empty());
+        starts.trim([near], |_| false);
+        assert_eq!(starts.kept(), 17 * 17);
+        starts.trim([ChunkPos::new(near.x + 40, near.z)], |_| false);
+        assert_eq!(starts.kept(), 0);
+        assert_eq!(boxes(), first);
+    }
+
+    #[test]
+    fn a_start_stays_until_all_of_it_is_placed() {
+        let g = WorldGenerator::new(Dimension::Overworld, 5).unwrap();
+        let starts = Arc::default();
+        let sg = StructureGenerator::with_starts(&g, &starts);
+        let hut = sg
+            .defs()
+            .structures
+            .iter()
+            .position(|s| s.id.ends_with("swamp_hut"));
+        let sets = sg.defs().sets.iter();
+        let set = sets
+            .enumerate()
+            .position(|(_, s)| s.structures.iter().any(|o| Some(o.0) == hut));
+        let (set, hut) = (set.unwrap(), hut.unwrap());
+        let start = (0..1_000_000)
+            .map(|i| ChunkPos::new(i % 1000, i / 1000))
+            .filter(|p| sg.is_structure_chunk(set, p.x, p.z))
+            .find_map(|p| sg.cached_starts(p).iter().find(|s| s.index == hut).cloned())
+            .expect("a hut");
+        let far = [ChunkPos::new(start.chunk.x + 40, start.chunk.z)];
+        let (mut chunk, _) = sg.noise_chunk(start.chunk, false);
+        assert!(sg.place_in_chunk(&start, &mut chunk) > 0);
+        starts.trim(far, |_| false);
+        assert_eq!(starts.kept(), 1);
+        assert!(Arc::ptr_eq(&sg.cached_starts(start.chunk)[0], &start));
+        let b = start.bbox;
+        let part = |p: ChunkPos| {
+            let (x, z) = (p.x * 16, p.z * 16);
+            b.intersects_xz(x, z, x + 15, z + 15)
+        };
+        starts.trim(far, part);
+        assert_eq!(starts.kept(), 0);
     }
 
     #[test]

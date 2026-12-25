@@ -1080,7 +1080,8 @@ impl ChunkGen {
 
     /// Drops requests and spare terrain outside the area still needed.
     pub fn prune(&self, keep: impl Fn(ChunkPos) -> bool) {
-        let mut s = self.inner.state.lock();
+        let mut state = self.inner.state.lock();
+        let s = &mut *state;
         s.wanted.retain(|p| keep(*p));
         s.pending.retain(|p| keep(*p));
         // Terrain that no decoration touched yet can be made again later without changes.
@@ -1101,7 +1102,6 @@ impl ChunkGen {
         s.dirty = dirty;
         s.delivered.retain(|p| keep(*p));
         s.probed.retain(|p| keep(*p));
-        let s = &mut *s;
         let (finals, unlit) = (&s.finals, &s.unlit);
         s.entities
             .retain(|p, _| keep(*p) || finals.contains_key(p) || unlit.contains_key(p));
@@ -1127,6 +1127,12 @@ impl ChunkGen {
             .proto
             .lock()
             .retain(|p, _| keep(*p) || terrain.contains_key(p));
+        let work: Vec<ChunkPos> = s.wanted.iter().chain(s.terrain.keys()).copied().collect();
+        self.inner
+            .starts
+            .trim(work.iter().copied(), |p| s.decorated.contains(&p));
+        drop(state);
+        self.inner.structures().trim_shared(work);
     }
 
     /// Queues the generation state that changed since the last save.
@@ -2389,6 +2395,37 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(120), "kept forever");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn a_pruned_pipeline_drops_its_starts_and_makes_them_again() {
+        let near: Vec<ChunkPos> = (0..3).map(|x| ChunkPos::new(x, 0)).collect();
+        let dir = std::env::temp_dir().join(format!("magnetite-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let new = || ChunkGen::new(Dimension::Overworld, 21, 2).unwrap();
+        let (cg, plain) = (new(), new());
+        let disk = ChunkStorage::open(&dir, magnetite_anvil::Compression::Zlib);
+        cg.set_storage(Arc::new(disk), Arc::default());
+        wait_for(&cg, &near[..2]);
+        let start = Instant::now();
+        // Terrain of running jobs still needs its starts.
+        loop {
+            cg.save_frontier();
+            cg.prune(|_| false);
+            let kept = cg.inner.starts.kept();
+            if kept < 17 {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "{kept} kept");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let list = &near[2..];
+        let (got, want) = (wait_for(&cg, list), wait_for(&plain, list));
+        for p in list {
+            assert_eq!(got[p].meta.structures, want[p].meta.structures);
+        }
+        drop(cg);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

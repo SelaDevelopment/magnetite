@@ -25,7 +25,7 @@ use defs::{BiomeSet, Defs, Kind, StructureDef};
 pub use geom::{BoundingBox, Direction, Mirror, Pos, Rotation};
 use magnetite_world::ChunkPos;
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Extra data a piece keeps for placing blocks later.
@@ -57,6 +57,11 @@ pub trait PiecePlacer: Send + Sync + std::fmt::Debug {
 
     /// Adds the saved fields of the piece in the vanilla format.
     fn save(&self, _piece: &Piece, _tag: &mut magnetite_nbt::Compound) -> bool {
+        false
+    }
+
+    /// True once a placement left something for the next one.
+    fn begun(&self) -> bool {
         false
     }
 }
@@ -380,6 +385,24 @@ impl<'a> GenCtx<'a> {
     }
 }
 
+impl StructureStart {
+    // True when a piece keeps what its first placement chose.
+    fn begun(&self) -> bool {
+        self.pieces.iter().any(|p| match &p.data {
+            PieceData::Custom(c) => c.begun(),
+            PieceData::Template(t) => t.begun(),
+            _ => false,
+        })
+    }
+
+    // Chunks the start reaches.
+    fn chunks(&self) -> impl Iterator<Item = ChunkPos> {
+        let b = self.bbox;
+        let (x, z) = (b.min_x >> 4..=b.max_x >> 4, b.min_z >> 4..=b.max_z >> 4);
+        x.flat_map(move |x| z.clone().map(move |z| ChunkPos::new(x, z)))
+    }
+}
+
 /// Starts of one chunk.
 #[derive(Default)]
 pub(crate) struct StartSlot {
@@ -424,6 +447,36 @@ pub struct Shared {
 pub struct Starts {
     cache: Mutex<StartCache>,
     saved: Mutex<Option<Arc<SavedStartsFn>>>,
+    // What plugins said about a start by chunk and structure.
+    answers: Mutex<HashMap<(i32, i32, usize), bool>>,
+}
+
+impl Starts {
+    /// Drops the starts that no chunk in work can reach.
+    pub fn trim(
+        &self,
+        work: impl IntoIterator<Item = ChunkPos>,
+        placed: impl Fn(ChunkPos) -> bool,
+    ) {
+        let cells: HashSet<(i32, i32)> = work.into_iter().map(|p| (p.x >> 3, p.z >> 3)).collect();
+        let near = |x: i32, z: i32| {
+            (-1..=1).any(|dx| (-1..=1).any(|dz| cells.contains(&((x >> 3) + dx, (z >> 3) + dz))))
+        };
+        self.cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|&(x, z), slot| {
+                let Some(list) = slot.list.get() else {
+                    return true;
+                };
+                near(x, z) || list.iter().any(|s| s.begun() && !s.chunks().all(&placed))
+            });
+    }
+
+    /// Number of chunks whose starts are kept.
+    pub fn kept(&self) -> usize {
+        self.cache.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
 }
 
 impl Shared {
@@ -670,8 +723,23 @@ impl<'a> StructureGenerator<'a> {
 
     // A fresh start unless a plugin refuses it.
     fn told(&self, start: StructureStart) -> Option<StructureStart> {
-        let events = self.gen_.structure_events();
-        events.is_none_or(|e| e.starts(&start)).then_some(start)
+        let Some(events) = self.gen_.structure_events() else {
+            return Some(start);
+        };
+        let key = (start.chunk.x, start.chunk.z, start.index);
+        let answers = || {
+            self.starts
+                .answers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        };
+        let known = answers().get(&key).copied();
+        let stays = known.unwrap_or_else(|| {
+            let stays = events.starts(&start);
+            answers().insert(key, stays);
+            stays
+        });
+        stays.then_some(start)
     }
 
     // The cache of made starts.
@@ -695,6 +763,11 @@ impl<'a> StructureGenerator<'a> {
     pub fn set_saved_starts(&self, lookup: Arc<SavedStartsFn>) {
         *self.starts.saved.lock().unwrap_or_else(|e| e.into_inner()) = Some(lookup);
         self.cached_lists().clear();
+    }
+
+    /// Drops the shared starts that no chunk in work can reach.
+    pub fn trim_shared(&self, work: impl IntoIterator<Item = ChunkPos>) {
+        self.shared.starts.trim(work, |_| false);
     }
 
     pub(crate) fn make_starts(&self, pos: ChunkPos) -> Arc<Vec<Arc<StructureStart>>> {

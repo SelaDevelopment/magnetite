@@ -78,6 +78,14 @@ pub struct TemplatePiece {
 }
 
 impl TemplatePiece {
+    // True once the first placement chose the height.
+    pub(in crate::structure) fn begun(&self) -> bool {
+        self.adjusted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
     /// Piece with default settings.
     pub fn new(template: &str, pos: Pos, rotation: Rotation) -> TemplatePiece {
         TemplatePiece {

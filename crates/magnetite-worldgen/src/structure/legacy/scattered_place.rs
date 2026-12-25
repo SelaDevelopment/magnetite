@@ -84,6 +84,11 @@ impl Ground {
         lock(&self.state).1
     }
 
+    // True once the first placement chose the height.
+    fn begun(&self) -> bool {
+        lock(&self.state).0 != -1
+    }
+
     fn average(
         &self,
         level: &Level<'_, '_>,
@@ -385,6 +390,10 @@ pub(in crate::structure) fn load(
 }
 
 impl PiecePlacer for DesertPyramid {
+    fn begun(&self) -> bool {
+        self.ground.begun()
+    }
+
     fn save(&self, piece: &Piece, tag: &mut magnetite_nbt::Compound) -> bool {
         scattered_fields(&self.ground, piece, tag);
         for (i, c) in self.chests.iter().enumerate() {
@@ -650,6 +659,10 @@ impl Temple<'_, '_, '_, '_> {
 }
 
 impl PiecePlacer for JungleTemple {
+    fn begun(&self) -> bool {
+        self.ground.begun()
+    }
+
     fn save(&self, piece: &Piece, tag: &mut magnetite_nbt::Compound) -> bool {
         scattered_fields(&self.ground, piece, tag);
         flag_tag(tag, "placedMainChest", &self.main_chest);
@@ -947,6 +960,10 @@ impl SwampHut {
 }
 
 impl PiecePlacer for SwampHut {
+    fn begun(&self) -> bool {
+        self.ground.begun()
+    }
+
     fn save(&self, piece: &Piece, tag: &mut magnetite_nbt::Compound) -> bool {
         scattered_fields(&self.ground, piece, tag);
         flag_tag(tag, "Witch", &self.witch);
