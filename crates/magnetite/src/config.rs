@@ -667,7 +667,7 @@ advancements = true
 stats = true
 
 # Limits of connections whose player has not joined yet, 0 turns one off.
-# They never count for connections from a proxy set up below
+# They never count for connections from a proxy set up in this file
 [connections]
 max_waiting = 1024
 # Raise this for a load test or for many players who join from one address
@@ -750,12 +750,15 @@ impl Args {
 }
 
 impl Config {
-    /// Loads magnetite.toml.
+    /// Loads magnetite.toml and adds the settings it misses.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
             std::fs::write(path, TEMPLATE)?;
         }
-        Ok(toml::from_str(&std::fs::read_to_string(path)?)?)
+        let text = std::fs::read_to_string(path)?;
+        let config = toml::from_str(&text)?;
+        crate::missing_settings::add(path, &text, TEMPLATE);
+        Ok(config)
     }
 
     /// Loads both config files and applies command line overrides.
@@ -1139,6 +1142,12 @@ ping = false
         std::fs::write(&args.config, "[connections]\nthrottle_ms = 100\n").unwrap();
         assert_eq!(throttle(), 100);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_written_file_holds_the_usual_values() {
+        let read = |text: &str| format!("{:?}", toml::from_str::<Config>(text).unwrap());
+        assert_eq!(read(TEMPLATE), read(""));
     }
 
     #[test]

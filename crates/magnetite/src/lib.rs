@@ -94,6 +94,7 @@ mod maps;
 mod memory;
 mod menu_asks;
 mod menu_events;
+mod missing_settings;
 mod mob_gear;
 mod mob_items;
 mod mob_world;

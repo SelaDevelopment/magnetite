@@ -113,7 +113,7 @@ A 64 by 64 `server-icon.png` next to server.properties is shown in the server li
 
 ## magnetite.toml
 
-Magnetite settings.
+Magnetite settings. At every start the server adds the settings a newer build brought to the file, with their default values. Your own values and comments stay, and the console names what was added.
 
 ```toml
 workers = 0
